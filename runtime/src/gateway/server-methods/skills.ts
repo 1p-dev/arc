@@ -41,7 +41,9 @@ export function formatSkillStatusEntryForWire(
   projectId?: string,
 ) {
   const { requirements: _requirements, configChecks: _configChecks, ...rest } = entry;
-  if (entry.source !== "easy-project") return rest;
+  if (entry.source !== "easy-project") {
+    return rest;
+  }
   const { baseDir: _baseDir, filePath: _filePath, ...projectEntry } = rest;
   return {
     ...projectEntry,

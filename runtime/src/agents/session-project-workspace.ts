@@ -33,17 +33,25 @@ export type WorkspaceIdentity = { workspaceId: string; workspaceName: string };
  * workspace for the project.
  */
 export function resolveSessionProjectWorkspace(sessionKey: string | undefined): SessionProjectWorkspace | null {
-  if (!sessionKey) return null;
+  if (!sessionKey) {
+    return null;
+  }
   try {
     const projectId = sessionIndexGetProjectId(sessionKey);
-    if (!projectId || projectId === DEFAULT_PROJECT_ID) return null;
+    if (!projectId || projectId === DEFAULT_PROJECT_ID) {
+      return null;
+    }
     const project = getProject(projectId);
     const workspaceId = project?.defaultWorkspaceId;
-    if (!workspaceId) return null;
+    if (!workspaceId) {
+      return null;
+    }
     const row = getOrchestrationDb().prepare("SELECT localPath, name FROM workspaces WHERE id = ?").get(workspaceId) as
       | { localPath?: string; name?: string }
       | undefined;
-    if (!row?.localPath) return null;
+    if (!row?.localPath) {
+      return null;
+    }
     // The name is what makes a wrong workspace legible in a tool result; an
     // unnamed row still resolves, it just cannot be described (#615).
     return { workspaceDir: row.localPath, workspaceId, workspaceName: row.name || workspaceId };
@@ -64,15 +72,21 @@ export function resolveSessionProjectWorkspace(sessionKey: string | undefined): 
  * reason as above: this only ever decorates a result that has already happened.
  */
 export function resolveWorkspaceByPath(dir: string | undefined): WorkspaceIdentity | null {
-  if (!dir) return null;
+  if (!dir) {
+    return null;
+  }
   try {
     const statement = getOrchestrationDb().prepare("SELECT id, name FROM workspaces WHERE localPath = ?");
     let current = nodePath.resolve(dir);
     for (;;) {
       const row = statement.get(current) as { id?: string; name?: string } | undefined;
-      if (row?.id) return { workspaceId: row.id, workspaceName: row.name || row.id };
+      if (row?.id) {
+        return { workspaceId: row.id, workspaceName: row.name || row.id };
+      }
       const parent = nodePath.dirname(current);
-      if (parent === current) return null;
+      if (parent === current) {
+        return null;
+      }
       current = parent;
     }
   } catch {

@@ -185,7 +185,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
     expect(after.skills).toEqual(expected.skills);
     expect(after.identity).toEqual(expected.identity);
     expect(after.subagents).toEqual(expected.subagents);
-    expect(Object.keys(after).sort()).toEqual(Object.keys(expected).sort());
+    expect(Object.keys(after).toSorted()).toEqual(Object.keys(expected).toSorted());
   });
 
   // The same edit written the way a real writer writes it: merged by id into
@@ -212,7 +212,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
 
     const after = readAgentEntry("main");
     expect(after.tools).toEqual(nextTools);
-    expect(Object.keys(after).sort()).toEqual(Object.keys(richMainEntry(tmpDir)).sort());
+    expect(Object.keys(after).toSorted()).toEqual(Object.keys(richMainEntry(tmpDir)).toSorted());
     expect(readAgentEntry("helper").name).toBe("Helper");
   });
 
@@ -338,7 +338,7 @@ describe("a roster that covers every file-backed agent", () => {
     );
 
     const after = readAgentEntry("main");
-    expect(Object.keys(after).sort()).toEqual(["default", "id", "name", "tools"]);
+    expect(Object.keys(after).toSorted()).toEqual(["default", "id", "name", "tools"]);
     expect(after.workspace).toBeUndefined();
     expect(after.identity).toBeUndefined();
     const line = warnings.find((entry) => entry.includes("agents/main/agent.json"));
@@ -388,7 +388,7 @@ describe("a writer that declares itself authoritative", () => {
       { ...read.writeOptions, agentFileAuthoritativeIds: ["main"] },
     );
 
-    expect(Object.keys(readAgentEntry("main")).sort()).toEqual(["id", "name", "tools"]);
+    expect(Object.keys(readAgentEntry("main")).toSorted()).toEqual(["id", "name", "tools"]);
   });
 
   it("does not make an id it never declared authoritative", async () => {

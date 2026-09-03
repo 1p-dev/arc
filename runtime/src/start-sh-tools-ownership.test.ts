@@ -17,9 +17,13 @@ async function readStartSh(): Promise<string> {
 /** A shell function body, from `name() {` to the closing brace in column 0. */
 function extractFunction(startSh: string, name: string): string {
   const open = startSh.indexOf(`${name}() {`);
-  if (open === -1) throw new Error(`function ${name} not found in start.sh`);
+  if (open === -1) {
+    throw new Error(`function ${name} not found in start.sh`);
+  }
   const close = startSh.indexOf("\n}", open);
-  if (close === -1) throw new Error(`function ${name} is unterminated`);
+  if (close === -1) {
+    throw new Error(`function ${name} is unterminated`);
+  }
   return startSh.slice(open, close + 2);
 }
 
@@ -38,11 +42,15 @@ function toolsChownBlock(startSh: string): string {
 function declaredToolPrefixes(dockerfile: string): string[] {
   const names = new Set<string>();
   for (const [, name, rawValue] of dockerfile.matchAll(/^ENV\s+([A-Z0-9_]+)=(.+)$/gm)) {
-    if (name === "PATH" || name === "EASY_TOOLS") continue;
+    if (name === "PATH" || name === "EASY_TOOLS") {
+      continue;
+    }
     const segment = /^"?\$\{EASY_TOOLS\}\/([^/"\s:]+)/.exec(rawValue);
-    if (segment) names.add(segment[1]);
+    if (segment) {
+      names.add(segment[1]);
+    }
   }
-  return [...names].sort();
+  return [...names].toSorted();
 }
 
 /**
@@ -162,7 +170,7 @@ describe("ops/deploy/start.sh persistent tool ownership", () => {
         "rustup",
         "uv",
         "yarn",
-      ].sort(),
+      ].toSorted(),
     );
 
     // This is the omission that produced #300: pnpm, pipx and yarn had persistent

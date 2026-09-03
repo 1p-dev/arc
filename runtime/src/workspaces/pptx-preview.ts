@@ -78,7 +78,9 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
   let lastCleanupAt = 0;
 
   async function cleanupStaleCache(now: number): Promise<void> {
-    if (now - lastCleanupAt < Math.min(cacheMaxAgeMs, 60 * 60 * 1000)) return;
+    if (now - lastCleanupAt < Math.min(cacheMaxAgeMs, 60 * 60 * 1000)) {
+      return;
+    }
     lastCleanupAt = now;
     let entries: string[];
     try {
@@ -93,7 +95,9 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
           const filePath = join(cacheRoot, entry);
           try {
             const fileStat = await stat(filePath);
-            if (now - fileStat.mtimeMs > cacheMaxAgeMs) await rm(filePath, { force: true });
+            if (now - fileStat.mtimeMs > cacheMaxAgeMs) {
+              await rm(filePath, { force: true });
+            }
           } catch {
             // Another request or the operating system may have removed it.
           }
@@ -143,7 +147,9 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
       }
 
       const sourceStat = await stat(inputPath);
-      if (!sourceStat.isFile()) throw new Error("PowerPoint preview source is not a file");
+      if (!sourceStat.isFile()) {
+        throw new Error("PowerPoint preview source is not a file");
+      }
       if (sourceStat.size > maxSourceBytes) {
         throw new Error(`PowerPoint preview source exceeds ${maxSourceBytes} bytes`);
       }
@@ -154,10 +160,14 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
 
       const key = sourceCacheKey(inputPath, sourceStat.size, sourceStat.mtimeMs);
       const cachePath = join(cacheRoot, `${key}.pdf`);
-      if (await existingNonEmptyFile(cachePath)) return cachePath;
+      if (await existingNonEmptyFile(cachePath)) {
+        return cachePath;
+      }
 
       const current = inFlight.get(key);
-      if (current) return current;
+      if (current) {
+        return current;
+      }
 
       const pending = convert(resolve(inputPath), cachePath).finally(() => {
         inFlight.delete(key);

@@ -3,9 +3,13 @@ import { ENGRAM_FAILURE_PERMANENCE, ENGRAM_FAILURE_SCOPES, type EngramFailureCla
 const FAILURE_KEY_PATTERN = /^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*$/;
 
 function requiredText(value: unknown, maxLength: number): string | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string") {
+    return null;
+  }
   const normalized = value.trim();
-  if (!normalized || normalized.length > maxLength) return null;
+  if (!normalized || normalized.length > maxLength) {
+    return null;
+  }
   return normalized;
 }
 
@@ -15,7 +19,9 @@ function requiredKey(value: unknown): string | null {
 }
 
 export function parseEngramFailureClassification(value: unknown): EngramFailureClassification | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
   const candidate = value as Record<string, unknown>;
   const scope = ENGRAM_FAILURE_SCOPES.find((item) => item === candidate.scope);
   const permanence = ENGRAM_FAILURE_PERMANENCE.find((item) => item === candidate.permanence);
@@ -23,12 +29,16 @@ export function parseEngramFailureClassification(value: unknown): EngramFailureC
   const code = requiredKey(candidate.code);
   const reason = requiredText(candidate.reason, 2_000);
   const remediation = requiredText(candidate.remediation, 2_000);
-  if (!scope || !permanence || !category || !code || !reason || !remediation) return null;
+  if (!scope || !permanence || !category || !code || !reason || !remediation) {
+    return null;
+  }
   return { scope, permanence, category, code, reason, remediation };
 }
 
 export function parseEngramFailureFromError(error: unknown): EngramFailureClassification | null {
-  if (!error || typeof error !== "object") return null;
+  if (!error || typeof error !== "object") {
+    return null;
+  }
   return parseEngramFailureClassification((error as { engramFailure?: unknown }).engramFailure);
 }
 
@@ -99,10 +109,14 @@ export function isPermanentMemorySpaceFailure(
 
 export function unclassifiedEngramFailureReason(input: { failure?: unknown; error?: unknown }): string {
   const error = requiredText(input.error, 2_000);
-  if (error) return error;
+  if (error) {
+    return error;
+  }
   if (input.failure && typeof input.failure === "object" && !Array.isArray(input.failure)) {
     const reason = requiredText((input.failure as Record<string, unknown>).reason, 2_000);
-    if (reason) return reason;
+    if (reason) {
+      return reason;
+    }
   }
   return "Engram reported a failure without a complete valid classification.";
 }

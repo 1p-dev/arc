@@ -329,11 +329,21 @@ export function createContextSearchTool(agentId: string, workspaceDir?: string, 
         const projectId = sessionKey ? getSessionProjectId(sessionKey) : undefined;
 
         // Management actions
-        if (p.action === "sources") return handleSources(agentId, projectId);
-        if (p.action === "sync") return handleSync(agentId, projectId);
-        if (p.action === "set_defaults") return handleSetDefaults(agentId, projectId, p.sourceIds ?? []);
-        if (p.action === "add_defaults") return handleAddDefaults(agentId, projectId, p.sourceIds ?? []);
-        if (p.action === "remove_defaults") return handleRemoveDefaults(agentId, projectId, p.sourceIds ?? []);
+        if (p.action === "sources") {
+          return handleSources(agentId, projectId);
+        }
+        if (p.action === "sync") {
+          return handleSync(agentId, projectId);
+        }
+        if (p.action === "set_defaults") {
+          return handleSetDefaults(agentId, projectId, p.sourceIds ?? []);
+        }
+        if (p.action === "add_defaults") {
+          return handleAddDefaults(agentId, projectId, p.sourceIds ?? []);
+        }
+        if (p.action === "remove_defaults") {
+          return handleRemoveDefaults(agentId, projectId, p.sourceIds ?? []);
+        }
 
         // Search mode -- need at least query or keywords
         if (!p.query && !p.keywords) {
@@ -528,7 +538,9 @@ export async function handleSearchWithHits(
   const foldSources: ContextSource[] = [];
   for (const id of dynamicSourceIds) {
     const s = registeredSources.find((source) => source.id === id);
-    if (s && s.type === "fold") foldSources.push(s);
+    if (s && s.type === "fold") {
+      foldSources.push(s);
+    }
   }
 
   // Source-count ceiling. An explicitly pinned oversized list is the caller's
@@ -544,7 +556,9 @@ export async function handleSearchWithHits(
     const config = source.config as { rootPath?: string };
     const slug = foldSourceSlug(source);
     const rootPath = config.rootPath?.trim();
-    if (slug && rootPath) foldRootPathBySlug.set(slug, rootPath);
+    if (slug && rootPath) {
+      foldRootPathBySlug.set(slug, rootPath);
+    }
   }
 
   const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
@@ -562,18 +576,32 @@ export async function handleSearchWithHits(
   const hintedSkills = await resolveEffectiveHintedSkills(agentId, workspaceDir);
   if (projectId) {
     const projectConfig = await readProjectSkillsConfig(projectId).catch(() => null);
-    for (const skillName of projectConfig?.hinted ?? []) hintedSkills.add(skillName);
+    for (const skillName of projectConfig?.hinted ?? []) {
+      hintedSkills.add(skillName);
+    }
   }
 
   // Track skipped providers for time filtering (shared across both queries)
   const skipped: string[] = [];
   if (hasTimeFilter) {
-    if (limits.skills > 0) skipped.push("skills (no timestamp support)");
-    if (limits.tools > 0) skipped.push("tools (no timestamp support)");
-    if (limits.flows > 0 && workspaceDir) skipped.push("flows (no timestamp support)");
-    if (limits.triggers > 0) skipped.push("triggers (no timestamp support)");
-    if (limits.forge_templates > 0) skipped.push("forge_templates (no timestamp support)");
-    if (limits.agents > 0) skipped.push("agents (no timestamp support)");
+    if (limits.skills > 0) {
+      skipped.push("skills (no timestamp support)");
+    }
+    if (limits.tools > 0) {
+      skipped.push("tools (no timestamp support)");
+    }
+    if (limits.flows > 0 && workspaceDir) {
+      skipped.push("flows (no timestamp support)");
+    }
+    if (limits.triggers > 0) {
+      skipped.push("triggers (no timestamp support)");
+    }
+    if (limits.forge_templates > 0) {
+      skipped.push("forge_templates (no timestamp support)");
+    }
+    if (limits.agents > 0) {
+      skipped.push("agents (no timestamp support)");
+    }
   }
 
   // Two query buckets: q1 always runs, q2 runs only when params.query2 is set.
@@ -618,7 +646,9 @@ export async function handleSearchWithHits(
     const { query, keywords } = queryInputs[idx];
     buckets.push({ query, keywords, results: [], errors: [] });
 
-    if (!query && !keywords) continue;
+    if (!query && !keywords) {
+      continue;
+    }
 
     if (limits.fts5 > 0 && keywords) {
       const fts5TimeoutMs = params.timeout ?? DEFAULT_FTS5_TIMEOUT_MS;

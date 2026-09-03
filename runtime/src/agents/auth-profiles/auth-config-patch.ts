@@ -26,7 +26,9 @@ function configFilesAlias(left: string, right: string): boolean {
     const rightStat = fs.statSync(right, { bigint: true });
     const { dev: leftDev, ino: leftIno } = leftStat;
     const { dev: rightDev, ino: rightIno } = rightStat;
-    if (leftDev === rightDev && leftIno === rightIno) return true;
+    if (leftDev === rightDev && leftIno === rightIno) {
+      return true;
+    }
   } catch {
     // Fall through to path identity when one side is absent or unreadable.
   }
@@ -64,8 +66,12 @@ export async function patchGatewayConfig(
   try {
     const outcome = await mutateConfigFile(
       (config) => {
-        if (!config.auth) config.auth = {};
-        if (!config.auth.profiles) config.auth.profiles = {};
+        if (!config.auth) {
+          config.auth = {};
+        }
+        if (!config.auth.profiles) {
+          config.auth.profiles = {};
+        }
         const existing = config.auth.profiles[profileId];
         if (existing && existing.provider === provider && existing.mode === mode) {
           return SKIP_WRITE;
@@ -105,8 +111,12 @@ export async function patchGatewayConfig(
       let fileChanged = false;
 
       // Add auth profile entry (skip if already present with same values).
-      if (!config.auth) config.auth = {};
-      if (!config.auth.profiles) config.auth.profiles = {};
+      if (!config.auth) {
+        config.auth = {};
+      }
+      if (!config.auth.profiles) {
+        config.auth.profiles = {};
+      }
       const existing = config.auth.profiles[profileId];
       if (!existing || existing.provider !== provider || existing.mode !== mode) {
         config.auth.profiles[profileId] = { provider, mode };

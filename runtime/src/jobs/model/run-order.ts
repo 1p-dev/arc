@@ -15,7 +15,9 @@ export function orderJobRuns(job: Pick<Job, "runs">, runs: readonly Run[]): Run[
 
   for (const id of job.runs) {
     const run = byId.get(id);
-    if (!run) continue;
+    if (!run) {
+      continue;
+    }
     ordered.push(run);
     seen.add(id);
   }
@@ -23,7 +25,7 @@ export function orderJobRuns(job: Pick<Job, "runs">, runs: readonly Run[]): Run[
   ordered.push(
     ...runs
       .filter((run) => !seen.has(run.id))
-      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
+      .toSorted((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
   );
   return ordered;
 }

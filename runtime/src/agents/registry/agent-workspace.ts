@@ -55,14 +55,18 @@ function asConfig(value: unknown): Record<string, any> | undefined {
 
 function findAgentEntry(config: unknown, agentId: string): AgentEntry | undefined {
   const list = asConfig(config)?.agents?.list;
-  if (!Array.isArray(list)) return undefined;
+  if (!Array.isArray(list)) {
+    return undefined;
+  }
   const target = agentId.trim().toLowerCase();
   return list.find((entry: AgentEntry) => typeof entry?.id === "string" && entry.id.trim().toLowerCase() === target);
 }
 
 function workspaceFromConfig(config: unknown, agentId: string): string | undefined {
   const cfg = asConfig(config);
-  if (!cfg || !findAgentEntry(cfg, agentId)) return undefined;
+  if (!cfg || !findAgentEntry(cfg, agentId)) {
+    return undefined;
+  }
   return resolveGatewayAgentWorkspaceDir(cfg as any, agentId);
 }
 
@@ -80,17 +84,23 @@ function composeDiskConfig(raw: string): Record<string, any> {
  */
 export function resolveAgentWorkspaceDirSync(agentId: string, options: WorkspaceResolutionOptions = {}): string {
   const runtimeWorkspace = usableWorkspace(options.runtimeWorkspaceDir);
-  if (runtimeWorkspace) return runtimeWorkspace;
+  if (runtimeWorkspace) {
+    return runtimeWorkspace;
+  }
 
   const suppliedWorkspace = workspaceFromConfig(options.config, agentId);
-  if (suppliedWorkspace) return suppliedWorkspace;
+  if (suppliedWorkspace) {
+    return suppliedWorkspace;
+  }
 
   let fallbackConfig = asConfig(options.config) ?? {};
   try {
     const config = composeDiskConfig(fs.readFileSync(resolveEasyConfigPath(), "utf-8"));
     fallbackConfig = config;
     const registeredWorkspace = workspaceFromConfig(config, agentId);
-    if (registeredWorkspace) return registeredWorkspace;
+    if (registeredWorkspace) {
+      return registeredWorkspace;
+    }
   } catch {
     /* fall through to Easy's canonical fallback */
   }
@@ -104,17 +114,23 @@ export async function resolveAgentWorkspaceDir(
   options: WorkspaceResolutionOptions = {},
 ): Promise<string> {
   const runtimeWorkspace = usableWorkspace(options.runtimeWorkspaceDir);
-  if (runtimeWorkspace) return runtimeWorkspace;
+  if (runtimeWorkspace) {
+    return runtimeWorkspace;
+  }
 
   const suppliedWorkspace = workspaceFromConfig(options.config, agentId);
-  if (suppliedWorkspace) return suppliedWorkspace;
+  if (suppliedWorkspace) {
+    return suppliedWorkspace;
+  }
 
   let fallbackConfig = asConfig(options.config) ?? {};
   try {
     const config = composeDiskConfig(await fsp.readFile(resolveEasyConfigPath(), "utf-8"));
     fallbackConfig = config;
     const registeredWorkspace = workspaceFromConfig(config, agentId);
-    if (registeredWorkspace) return registeredWorkspace;
+    if (registeredWorkspace) {
+      return registeredWorkspace;
+    }
   } catch {
     /* fall through to Easy's canonical fallback */
   }
@@ -146,9 +162,13 @@ export async function listConfiguredAgentWorkspaces(): Promise<Array<{ agentId: 
   try {
     const config = composeDiskConfig(await fsp.readFile(resolveEasyConfigPath(), "utf-8"));
     const list = config?.agents?.list;
-    if (!Array.isArray(list)) return [];
+    if (!Array.isArray(list)) {
+      return [];
+    }
     return list.flatMap((entry: AgentEntry) => {
-      if (typeof entry?.id !== "string" || !entry.id) return [];
+      if (typeof entry?.id !== "string" || !entry.id) {
+        return [];
+      }
       const workspaceDir = resolveGatewayAgentWorkspaceDir(config as any, entry.id);
       return [{ agentId: entry.id, workspaceDir }];
     });

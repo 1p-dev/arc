@@ -359,7 +359,9 @@ export function buildTeamChatGuidanceSystemEntry(params: {
   now?: number;
 }): SystemEntryAgentMessage | undefined {
   const text = buildTeamChatInboundSystemContext(params.teamChat);
-  if (!text || !params.teamChat) return undefined;
+  if (!text || !params.teamChat) {
+    return undefined;
+  }
   return buildSystemEntryMessage({
     type: TEAM_CHAT_GUIDANCE_SYSTEM_ENTRY_TYPE,
     text,
@@ -376,7 +378,9 @@ export function buildTeamChatGuidanceSystemEntry(params: {
 }
 
 export function isTeamChatGuidanceSystemEntry(message: unknown): boolean {
-  if (!message || typeof message !== "object" || Array.isArray(message)) return false;
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return false;
+  }
   return (
     normalizeSystemEntryMeta((message as Record<string, unknown>).openclawSystem)?.type ===
     TEAM_CHAT_GUIDANCE_SYSTEM_ENTRY_TYPE
@@ -409,11 +413,15 @@ function stripTeamChatReplyRouteFooter(text: string): string {
 export function stripTeamChatModelEnvelope(text: string): string {
   const withoutReplyRoute = stripTeamChatReplyRouteFooter(text);
   const start = withoutReplyRoute.search(/\S/);
-  if (start < 0) return withoutReplyRoute;
+  if (start < 0) {
+    return withoutReplyRoute;
+  }
   const firstBreak = withoutReplyRoute.indexOf("\n", start);
   const firstEnd = firstBreak < 0 ? withoutReplyRoute.length : firstBreak;
   const firstLine = withoutReplyRoute.slice(start, firstEnd).replace(/\r$/, "");
-  if (!RESERVED_TEAM_CHAT_HEADER_RE.test(firstLine)) return withoutReplyRoute;
+  if (!RESERVED_TEAM_CHAT_HEADER_RE.test(firstLine)) {
+    return withoutReplyRoute;
+  }
 
   let cursor = firstBreak < 0 ? withoutReplyRoute.length : firstBreak + 1;
   const secondBreak = withoutReplyRoute.indexOf("\n", cursor);
@@ -427,12 +435,16 @@ export function stripTeamChatModelEnvelope(text: string): string {
 
 export function stripTeamChatModelEnvelopeFromAssistantMessage(message: AgentMessage): AgentMessage {
   const raw = message as unknown as Record<string, unknown>;
-  if (raw.role !== "assistant") return message;
+  if (raw.role !== "assistant") {
+    return message;
+  }
   if (typeof raw.content === "string") {
     const content = stripTeamChatModelEnvelope(raw.content);
     return content === raw.content ? message : ({ ...raw, content } as unknown as AgentMessage);
   }
-  if (!Array.isArray(raw.content)) return message;
+  if (!Array.isArray(raw.content)) {
+    return message;
+  }
   const index = raw.content.findIndex(
     (block) =>
       block &&
@@ -441,10 +453,14 @@ export function stripTeamChatModelEnvelopeFromAssistantMessage(message: AgentMes
       (block as { type?: unknown }).type === "text" &&
       typeof (block as { text?: unknown }).text === "string",
   );
-  if (index < 0) return message;
+  if (index < 0) {
+    return message;
+  }
   const block = raw.content[index] as Record<string, unknown>;
   const text = stripTeamChatModelEnvelope(block.text as string);
-  if (text === block.text) return message;
+  if (text === block.text) {
+    return message;
+  }
   const content = [...raw.content];
   content[index] = { ...block, text };
   return { ...raw, content } as unknown as AgentMessage;

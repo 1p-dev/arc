@@ -169,9 +169,15 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
   const preferredSlug = ctx.preferredId ? slugify(ctx.preferredId) : "";
   const nameSlug = name ? slugify(name) : "";
   const draftSlug = slugify(draftId);
-  if (preferredSlug) candidates.push(preferredSlug);
-  if (nameSlug && nameSlug !== preferredSlug) candidates.push(nameSlug);
-  if (draftSlug && draftSlug !== nameSlug && draftSlug !== preferredSlug) candidates.push(draftSlug);
+  if (preferredSlug) {
+    candidates.push(preferredSlug);
+  }
+  if (nameSlug && nameSlug !== preferredSlug) {
+    candidates.push(nameSlug);
+  }
+  if (draftSlug && draftSlug !== nameSlug && draftSlug !== preferredSlug) {
+    candidates.push(draftSlug);
+  }
   let id = "";
   for (const base of candidates) {
     if (!existingIds.has(base)) {
@@ -185,7 +191,9 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
         break;
       }
     }
-    if (id) break;
+    if (id) {
+      break;
+    }
   }
   if (!id) {
     return {
@@ -219,7 +227,9 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
       message: `Catalogue pack '${packLabel}' is an internal-worker template -- it can't be forged as a sandboxed customer-facing agent. Use a sandbox-tagged pack, or hand-build via the sandboxed-agent skill.`,
     };
   }
-  if (packSandboxTag === true) spec.sandbox = true; // a sandbox-tagged pack always forges jailed
+  if (packSandboxTag === true) {
+    spec.sandbox = true;
+  } // a sandbox-tagged pack always forges jailed
 
   // 0) Resolve + VERIFY the pack BEFORE minting. Untrusted packs (synthesised
   //    today, remote later) run the fail-closed security gate inside
@@ -243,11 +253,9 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
   //    falls back to ["job-worker", "job-worker-<domain>"]).
   const tool = createAgentCreateTool({ projectIds: ctx.projectIds });
   const draftForceLoaded = Array.isArray(spec.skills?.forceLoaded)
-    ? (spec.skills!.forceLoaded as string[]).map(String).filter(Boolean)
+    ? spec.skills.forceLoaded.map(String).filter(Boolean)
     : [];
-  const draftHinted = Array.isArray(spec.skills?.hinted)
-    ? (spec.skills!.hinted as string[]).map(String).filter(Boolean)
-    : [];
+  const draftHinted = Array.isArray(spec.skills?.hinted) ? spec.skills.hinted.map(String).filter(Boolean) : [];
   const mergedSkills = [...new Set([...draftForceLoaded, ...draftHinted])];
   const createParams: Record<string, unknown> = {
     agentId: id,
@@ -264,11 +272,21 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
   // as its template ("vacation" finds the forged Travel Agent, not just the
   // pack it came from).
   const searchKeywords = await resolveSearchKeywords(spec);
-  if (searchKeywords && searchKeywords.length > 0) createParams.searchKeywords = searchKeywords;
-  if (mergedSkills.length > 0) createParams.skills = mergedSkills;
-  if (spec.sandbox) createParams.sandbox = true;
-  if (spec.owner) createParams.ownerAgentId = spec.owner;
-  if (spec.emoji) createParams.emoji = spec.emoji;
+  if (searchKeywords && searchKeywords.length > 0) {
+    createParams.searchKeywords = searchKeywords;
+  }
+  if (mergedSkills.length > 0) {
+    createParams.skills = mergedSkills;
+  }
+  if (spec.sandbox) {
+    createParams.sandbox = true;
+  }
+  if (spec.owner) {
+    createParams.ownerAgentId = spec.owner;
+  }
+  if (spec.emoji) {
+    createParams.emoji = spec.emoji;
+  }
   const createResult = await tool.execute("create-agent-from-spec", createParams);
   const createText = (createResult as any).content?.[0]?.text;
   let parsed: any = {};

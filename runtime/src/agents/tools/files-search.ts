@@ -163,7 +163,9 @@ async function searchWorkspaceFiles(
     const body = stripHighlight((hit.hl_body as string) ?? "") || ((hit.body as string) ?? "");
     const title = (hit.title as string) ?? "";
     const snippet = truncate(title || body, 120);
-    if (!wsPath || !snippet) continue;
+    if (!wsPath || !snippet) {
+      continue;
+    }
     out.push({ provider: "fts5", path: wsPath, snippet });
   }
   return out;
@@ -173,7 +175,9 @@ async function searchLocalFlows(keywords: string, limit: number, workspaceDir: s
   let globalWorkspacePath: string | undefined;
   try {
     const defaultWs = await workspaceGetDefault();
-    if (defaultWs?.localPath) globalWorkspacePath = defaultWs.localPath;
+    if (defaultWs?.localPath) {
+      globalWorkspacePath = defaultWs.localPath;
+    }
   } catch {
     // best-effort
   }
@@ -197,7 +201,9 @@ function dedupeByPath(results: Result[]): Result[] {
       out.push(r);
       continue;
     }
-    if (seen.has(key)) continue;
+    if (seen.has(key)) {
+      continue;
+    }
     seen.add(key);
     out.push(r);
   }
@@ -213,7 +219,9 @@ function format(opts: {
 }): string {
   const lines: string[] = [];
   const flags: string[] = [`${opts.elapsed}ms`, `${opts.results.length} results`];
-  if (opts.errors.length > 0) flags.push(`${opts.errors.length} error(s)`);
+  if (opts.errors.length > 0) {
+    flags.push(`${opts.errors.length} error(s)`);
+  }
   lines.push(`files_search: "${opts.keywords}" | ${flags.join(" | ")}`);
   lines.push("");
   for (const r of opts.results) {
@@ -236,9 +244,13 @@ function stripHighlight(s: string): string {
 }
 
 function truncate(str: string, maxLen: number): string {
-  if (!str) return "";
+  if (!str) {
+    return "";
+  }
   const clean = str.replace(/\s+/g, " ").trim();
-  if (clean.length <= maxLen) return clean;
+  if (clean.length <= maxLen) {
+    return clean;
+  }
   return clean.slice(0, maxLen - 3) + "...";
 }
 

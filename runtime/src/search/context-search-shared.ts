@@ -169,7 +169,9 @@ export type SessionSearchLocator = {
 };
 
 export function projectScopeIncludesRuntimeHit(scope: ProjectContextSearchScope, hit: FlowRuntimeHit): boolean {
-  if (hit.kind === "provider") return scope.workspaces.has(hit.workspaceId);
+  if (hit.kind === "provider") {
+    return scope.workspaces.has(hit.workspaceId);
+  }
   return projectScopeIncludesFlow(scope, hit.workspaceId, hit.flowName);
 }
 
@@ -205,8 +207,12 @@ export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 // ---------------------------------------------------------------------------
 
 export function truncate(str: string, maxLen: number): string {
-  if (!str) return "";
+  if (!str) {
+    return "";
+  }
   const clean = str.replace(/\s+/g, " ").trim();
-  if (clean.length <= maxLen) return clean;
+  if (clean.length <= maxLen) {
+    return clean;
+  }
   return clean.slice(0, maxLen - 3) + "...";
 }

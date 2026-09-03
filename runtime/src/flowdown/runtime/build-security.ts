@@ -181,14 +181,18 @@ export function validateDeclaredCredentialsAreUsed(params: {
   artifact: FlowArtifactSpec;
 }): void {
   const artifactPath = resolveArtifactPath(params);
-  if (!artifactPath || !existsSync(artifactPath)) return; // other gates handle a missing artifact
+  if (!artifactPath || !existsSync(artifactPath)) {
+    return;
+  } // other gates handle a missing artifact
   let declared: FlowVaultBindingDefinition[];
   try {
     declared = readFlowBuildVaultBindings(params.artifact);
   } catch {
     return; // parseFlowVaultBindingDefinitions reports a malformed declaration itself
   }
-  if (declared.length === 0) return;
+  if (declared.length === 0) {
+    return;
+  }
 
   // Walk the artifact's local import graph: artifact.mjs plus every ./x.mjs it
   // (transitively) imports. Bounded by the same 256-file scan limit the
@@ -199,7 +203,9 @@ export function validateDeclaredCredentialsAreUsed(params: {
   const sources: string[] = [];
   while (queue.length > 0 && visited.size < 256) {
     const file = queue.shift()!;
-    if (visited.has(file)) continue;
+    if (visited.has(file)) {
+      continue;
+    }
     visited.add(file);
     let text: string;
     try {
@@ -212,10 +218,15 @@ export function validateDeclaredCredentialsAreUsed(params: {
       /\bfrom\s+["'](\.{1,2}\/[^"']+)["']|\bimport\s*\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g,
     )) {
       const rel = match[1] ?? match[2];
-      if (!rel) continue;
+      if (!rel) {
+        continue;
+      }
       const target = resolve(dirname(file), rel);
-      if (existsSync(target)) queue.push(target);
-      else if (existsSync(`${target}.mjs`)) queue.push(`${target}.mjs`);
+      if (existsSync(target)) {
+        queue.push(target);
+      } else if (existsSync(`${target}.mjs`)) {
+        queue.push(`${target}.mjs`);
+      }
     }
   }
   const corpus = sources.join("\n");
@@ -224,7 +235,9 @@ export function validateDeclaredCredentialsAreUsed(params: {
   for (const definition of declared) {
     const name = definition.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const called = new RegExp(`\\b(?:credentials|vault)\\s*\\.\\s*(?:use|request)\\s*\\(\\s*["'\`]${name}["'\`]`);
-    if (!called.test(corpus)) unused.push(definition.name);
+    if (!called.test(corpus)) {
+      unused.push(definition.name);
+    }
   }
   if (unused.length > 0) {
     throw new Error(
@@ -244,7 +257,9 @@ export function validatePrimitiveUsage(params: {
   triggerSubscriptions: unknown[];
 }): void {
   const artifactPath = resolveArtifactPath(params);
-  if (!artifactPath || !existsSync(artifactPath)) return; // other gates handle a missing artifact
+  if (!artifactPath || !existsSync(artifactPath)) {
+    return;
+  } // other gates handle a missing artifact
   const source = readFileSync(artifactPath, "utf8");
 
   const hasChannelTrigger = params.triggerSubscriptions.some((sub) => {
@@ -258,8 +273,12 @@ export function validatePrimitiveUsage(params: {
     const importsConversation =
       /from\s+["']flowdown-runtime\/conversation["']/.test(source) || /AgentConversation\b/.test(source);
     const missing: string[] = [];
-    if (!importsInbound) missing.push("flowdown-runtime/inbound (normaliseInbound)");
-    if (!importsConversation) missing.push("flowdown-runtime/conversation (AgentConversation router)");
+    if (!importsInbound) {
+      missing.push("flowdown-runtime/inbound (normaliseInbound)");
+    }
+    if (!importsConversation) {
+      missing.push("flowdown-runtime/conversation (AgentConversation router)");
+    }
     if (missing.length > 0) {
       throw new Error(
         `Flowdown build acceptance failed: this flow has a channel.message trigger but artifact.mjs does not use the v5 routing primitives (${missing.join(", ")}). ` +
@@ -350,15 +369,23 @@ export function collectFlowArtifactSecurityFindings(params: {
   );
   const files: string[] = [];
   const walk = (directory: string): void => {
-    for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (entry.name === "node_modules" || entry.name === ".git" || entry.name === ".flowdown-state") continue;
+    for (const entry of readdirSync(directory, { withFileTypes: true }).toSorted((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      if (entry.name === "node_modules" || entry.name === ".git" || entry.name === ".flowdown-state") {
+        continue;
+      }
       const path = join(directory, entry.name);
       if (entry.isDirectory()) {
         walk(path);
         continue;
       }
-      if (!entry.isFile() || !/\.(?:mjs|cjs|js|ts|sh|py)$/iu.test(entry.name)) continue;
-      if (/(?:^|\.)test\.|^scenarios\.test\./iu.test(entry.name)) continue;
+      if (!entry.isFile() || !/\.(?:mjs|cjs|js|ts|sh|py)$/iu.test(entry.name)) {
+        continue;
+      }
+      if (/(?:^|\.)test\.|^scenarios\.test\./iu.test(entry.name)) {
+        continue;
+      }
       files.push(path);
       if (files.length > 256) {
         throw new Error("Flowdown build acceptance failed: artifact source exceeds the 256-file security scan limit");
@@ -376,7 +403,9 @@ export function collectFlowArtifactSecurityFindings(params: {
     const lines = source.split(/\r?\n/u);
     for (let index = 0; index < lines.length; index += 1) {
       for (const rule of FLOW_ARTIFACT_SECURITY_RULES) {
-        if (!rule.pattern.test(lines[index] ?? "")) continue;
+        if (!rule.pattern.test(lines[index] ?? "")) {
+          continue;
+        }
         findings.push({
           file: relative(root, path).replaceAll("\\", "/"),
           line: index + 1,
@@ -387,7 +416,9 @@ export function collectFlowArtifactSecurityFindings(params: {
     }
   }
   for (const key of Object.keys(params.artifactEnv ?? {})) {
-    if (key === FLOWDOWN_VAULT_BINDINGS_ENV) continue;
+    if (key === FLOWDOWN_VAULT_BINDINGS_ENV) {
+      continue;
+    }
     if (/(?:API_KEY|TOKEN|PASSWORD|SECRET|PRIVATE_KEY|CREDENTIALS_PATH)/iu.test(key)) {
       findings.push({
         file: "<artifact.env>",
@@ -406,7 +437,9 @@ export function validateAgentSafeFlowArtifact(params: {
   artifactEnv?: Record<string, string>;
 }): void {
   const findings = collectFlowArtifactSecurityFindings(params);
-  if (findings.length === 0) return;
+  if (findings.length === 0) {
+    return;
+  }
   const details = findings
     .slice(0, 12)
     .map((finding) => `${finding.file}:${finding.line} [${finding.rule}] ${finding.message}`)
@@ -440,7 +473,9 @@ export async function validateScenarios(params: {
 }): Promise<void> {
   const flowDir = dirname(params.flowPath);
   const scenariosPath = resolveSnapshotFile(params.flowPath, params.artifactCwd, "scenarios.test.mjs");
-  if (!existsSync(scenariosPath)) return; // no scenarios -> smoke is the only gate
+  if (!existsSync(scenariosPath)) {
+    return;
+  } // no scenarios -> smoke is the only gate
 
   const cwd = params.artifactCwd && isAbsolute(params.artifactCwd) ? params.artifactCwd : flowDir;
   const result = await runIsolatedFlowCheck({
@@ -471,9 +506,13 @@ export async function validateScenarios(params: {
  * the cell can be a primary symbol with parenthetical context.
  */
 export function extractPrimaryFunctionName(raw: string): string | null {
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
   let trimmed = raw.replace(/`/g, "").trim();
-  if (!trimmed || trimmed.includes("<")) return null;
+  if (!trimmed || trimmed.includes("<")) {
+    return null;
+  }
   // Drop parenthetical context so a descriptive cell reduces to its primary
   // reference: `handleTrigger (reads inbound)` -> `handleTrigger`,
   // `n/a (manifest)` -> `n/a`. Without this the last-identifier heuristic below
@@ -482,17 +521,23 @@ export function extractPrimaryFunctionName(raw: string): string | null {
   // rejected a valid whatsapp-ping build (a manifest-level triggerSubscriptions
   // row legitimately has no runtime function).
   trimmed = trimmed.replace(/\([^)]*\)/g, " ").trim();
-  if (!trimmed) return null;
+  if (!trimmed) {
+    return null;
+  }
   // Rows that map to config rather than a runtime function (a manifest-level
   // trigger subscription, a binding, etc.) carry a not-applicable marker in the
   // Function name cell. There is no call-graph node to check, so skip
   // reachability for them. Compare on letters/digits only so `n/a`, `N / A`,
   // `none` and `n.a.` all collapse to the same marker token.
   const marker = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (NON_FUNCTION_CELL_MARKERS.has(marker)) return null;
+  if (NON_FUNCTION_CELL_MARKERS.has(marker)) {
+    return null;
+  }
   // Take an identifier-looking token (drop method-qualifier prefix).
   const match = trimmed.match(/[A-Za-z_$][\w$]*/g);
-  if (!match || match.length === 0) return null;
+  if (!match || match.length === 0) {
+    return null;
+  }
   // For `Module.foo` style, the leaf is more discriminating; for `foo / bar`
   // (multi-row), prefer the first.
   const tokens = match.filter((t) => !RESERVED_JS_KEYWORDS.has(t));
@@ -572,7 +617,9 @@ export const RESERVED_JS_KEYWORDS = new Set([
  */
 export function computeReachableFunctions(source: string, entry: string): Set<string> {
   const defs = extractFunctionDefinitions(source);
-  if (!defs.has(entry)) return new Set();
+  if (!defs.has(entry)) {
+    return new Set();
+  }
 
   // Build caller -> callees
   const callees = new Map<string, Set<string>>();
@@ -585,7 +632,9 @@ export function computeReachableFunctions(source: string, entry: string): Set<st
   while (queue.length > 0) {
     const next = queue.shift()!;
     const out = callees.get(next);
-    if (!out) continue;
+    if (!out) {
+      continue;
+    }
     for (const target of out) {
       if (!reachable.has(target)) {
         reachable.add(target);
@@ -611,18 +660,24 @@ export function extractFunctionDefinitions(source: string): Map<string, string> 
     // the body, intermittently returning null so the function (even `main`)
     // dropped out of the call graph.
     const body = sliceBalancedBody(source, source.indexOf("{", m.index + m[0].length) + 1);
-    if (body !== null) defs.set(name, body);
+    if (body !== null) {
+      defs.set(name, body);
+    }
   }
   // const|let|var assigned: `(?:export\s+)?(?:const|let|var)\s+name\s*=\s*(?:async\s+)?(?:function|\()...`
   const assignRe =
     /(?:^|[\n;{])\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b|\()/g;
   while ((m = assignRe.exec(source)) !== null) {
     const name = m[1];
-    if (defs.has(name)) continue;
+    if (defs.has(name)) {
+      continue;
+    }
     // Move past `=` then capture from the function start
     const startAfterEq = m.index + m[0].length;
     const body = sliceBalancedBody(source, source.indexOf("{", startAfterEq) + 1);
-    if (body !== null) defs.set(name, body);
+    if (body !== null) {
+      defs.set(name, body);
+    }
   }
   return defs;
 }
@@ -640,7 +695,9 @@ export function extractFunctionDefinitions(source: string): Map<string, string> 
  * with a different wiring or splits the row.
  */
 export function sliceBalancedBody(source: string, openIdx: number): string | null {
-  if (openIdx < 0 || openIdx >= source.length) return null;
+  if (openIdx < 0 || openIdx >= source.length) {
+    return null;
+  }
   let depth = 1;
   let i = openIdx;
   let inString: '"' | "'" | "`" | null = null;
@@ -650,7 +707,9 @@ export function sliceBalancedBody(source: string, openIdx: number): string | nul
     const c = source[i];
     const next = source[i + 1];
     if (inLineComment) {
-      if (c === "\n") inLineComment = false;
+      if (c === "\n") {
+        inLineComment = false;
+      }
     } else if (inBlockComment) {
       if (c === "*" && next === "/") {
         inBlockComment = false;
@@ -659,17 +718,27 @@ export function sliceBalancedBody(source: string, openIdx: number): string | nul
     } else if (inString) {
       if (c === "\\") {
         i++;
-      } else if (c === inString) inString = null;
+      } else if (c === inString) {
+        inString = null;
+      }
     } else {
-      if (c === "/" && next === "/") inLineComment = true;
-      else if (c === "/" && next === "*") inBlockComment = true;
-      else if (c === '"' || c === "'" || c === "`") inString = c as '"' | "'" | "`";
-      else if (c === "{") depth++;
-      else if (c === "}") depth--;
+      if (c === "/" && next === "/") {
+        inLineComment = true;
+      } else if (c === "/" && next === "*") {
+        inBlockComment = true;
+      } else if (c === '"' || c === "'" || c === "`") {
+        inString = c;
+      } else if (c === "{") {
+        depth++;
+      } else if (c === "}") {
+        depth--;
+      }
     }
     i++;
   }
-  if (depth !== 0) return null;
+  if (depth !== 0) {
+    return null;
+  }
   return source.slice(openIdx, i - 1);
 }
 
@@ -680,8 +749,12 @@ export function extractCalledIdentifiers(body: string, defs: Map<string, string>
   let m: RegExpExecArray | null;
   while ((m = callRe.exec(body)) !== null) {
     const name = m[2];
-    if (!defs.has(name)) continue; // only count calls to functions defined in this file
-    if (RESERVED_JS_KEYWORDS.has(name)) continue;
+    if (!defs.has(name)) {
+      continue;
+    } // only count calls to functions defined in this file
+    if (RESERVED_JS_KEYWORDS.has(name)) {
+      continue;
+    }
     out.add(name);
   }
   return out;

@@ -35,7 +35,9 @@ const TESTS_VITEST_CONFIG = path.join(REPO_ROOT, "platform-tests/vitest.config.t
 
 const created: string[] = [];
 afterEach(() => {
-  for (const dir of created.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of created.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 function tempDir(prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -87,7 +89,9 @@ function parseAllAliasFinds(): string[] {
 
 function resolveWith(entries: AliasEntry[], id: string): string | null {
   for (const entry of entries) {
-    if (entry.find.test(id)) return id.replace(entry.find, entry.replacement);
+    if (entry.find.test(id)) {
+      return id.replace(entry.find, entry.replacement);
+    }
   }
   return null;
 }
@@ -111,10 +115,14 @@ describe("platform-tests/vitest.config.ts plugin-sdk aliases", () => {
       const openclaw = entry === "index" ? "openclaw/plugin-sdk" : `openclaw/plugin-sdk/${entry}`;
       const left = resolveWith(entries, easy);
       const right = resolveWith(entries, openclaw);
-      if (left === null) unresolved.push(easy);
+      if (left === null) {
+        unresolved.push(easy);
+      }
       // R1 step 4: `openclaw` answers for one release, and it must be the SAME
       // module, not a second copy with its own state.
-      if (left !== right) disagreeing.push(`${entry}: ${left} vs ${right}`);
+      if (left !== right) {
+        disagreeing.push(`${entry}: ${left} vs ${right}`);
+      }
     }
     expect({ unresolved, disagreeing }).toEqual({ unresolved: [], disagreeing: [] });
   });

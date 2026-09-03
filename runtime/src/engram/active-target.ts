@@ -40,7 +40,9 @@ export function assertSnapshotMatchesEngramTarget(
   snapshot: MemorySpaceSnapshot,
   target: NativeEngramActiveTarget,
 ): void {
-  if (snapshot.slug !== target.slug) throw new Error("engram_sleep_target_binding_changed");
+  if (snapshot.slug !== target.slug) {
+    throw new Error("engram_sleep_target_binding_changed");
+  }
   assertEngramTargetBinding(snapshot, target.targetBinding);
 }
 
@@ -49,7 +51,9 @@ async function readVerifiedSnapshot(
   target: NativeEngramActiveTarget,
 ): Promise<MemorySpaceSnapshot> {
   const snapshot = await provider.getSnapshot({ id: target.targetBinding.memoryId });
-  if (!snapshot) throw new Error(`memory_space_not_found:${target.slug}`);
+  if (!snapshot) {
+    throw new Error(`memory_space_not_found:${target.slug}`);
+  }
   assertSnapshotMatchesEngramTarget(snapshot, target);
   return snapshot;
 }
@@ -71,7 +75,9 @@ export async function requireActiveNativeEngramTarget(
   const lease = await coordinator.beginOperation({ agentId, sessionKey });
   let released = false;
   const release = async () => {
-    if (released) return;
+    if (released) {
+      return;
+    }
     released = true;
     await coordinator.endOperation(lease.id);
   };

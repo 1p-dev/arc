@@ -99,7 +99,9 @@ function walk(dir: string, out: string[] = []): string[] {
  * throws.
  */
 function walkRoot(dir: string, retired: boolean): string[] {
-  if (retired && !fs.existsSync(dir)) return [];
+  if (retired && !fs.existsSync(dir)) {
+    return [];
+  }
   return walk(dir);
 }
 

@@ -126,7 +126,9 @@ function addPart(part: string, min: number, max: number, aliases: Record<string,
 
 function resolveValue(token: string, aliases: Record<string, number>): number {
   const key = token.trim().toUpperCase();
-  if (aliases[key] !== undefined) return aliases[key];
+  if (aliases[key] !== undefined) {
+    return aliases[key];
+  }
   const n = parseInt(token, 10);
   if (!Number.isFinite(n)) {
     throw new Error(`cron value "${token}" is not a number or known alias`);
@@ -163,9 +165,15 @@ export function nextFireMs(schedule: CronSchedule, afterMs: number = Date.now())
 }
 
 function matches(s: CronSchedule, d: Date): boolean {
-  if (!s.minute.has(d.getMinutes())) return false;
-  if (!s.hour.has(d.getHours())) return false;
-  if (!s.month.has(d.getMonth() + 1)) return false;
+  if (!s.minute.has(d.getMinutes())) {
+    return false;
+  }
+  if (!s.hour.has(d.getHours())) {
+    return false;
+  }
+  if (!s.month.has(d.getMonth() + 1)) {
+    return false;
+  }
   // cron DOM/DOW have an OR semantic when both are restricted: a
   // match on either counts. If one is "*" (full set), use only the
   // other. Follows POSIX crontab spec.
@@ -173,15 +181,23 @@ function matches(s: CronSchedule, d: Date): boolean {
   const dowStar = isFull(s.dow, 0, 6);
   const domMatch = s.dom.has(d.getDate());
   const dowMatch = s.dow.has(d.getDay());
-  if (domStar && dowStar) return true;
-  if (domStar) return dowMatch;
-  if (dowStar) return domMatch;
+  if (domStar && dowStar) {
+    return true;
+  }
+  if (domStar) {
+    return dowMatch;
+  }
+  if (dowStar) {
+    return domMatch;
+  }
   return domMatch || dowMatch;
 }
 
 function isFull(set: Set<number>, min: number, max: number): boolean {
   for (let i = min; i <= max; i++) {
-    if (!set.has(i)) return false;
+    if (!set.has(i)) {
+      return false;
+    }
   }
   return true;
 }

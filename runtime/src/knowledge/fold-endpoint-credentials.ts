@@ -130,17 +130,25 @@ function nonEmpty(value: unknown): string | null {
 
 function parseExtraEndpoints(): Array<{ url: string; tokenVar: string; label?: string }> {
   const raw = process.env.FOLD_ENDPOINTS?.trim();
-  if (!raw) return [];
+  if (!raw) {
+    return [];
+  }
   try {
     const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
     return parsed.flatMap((entry) => {
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        return [];
+      }
       const record = entry as Record<string, unknown>;
       const url = nonEmpty(record.url);
       const tokenVar = nonEmpty(record.tokenVar);
       const label = nonEmpty(record.label);
-      if (!url || !tokenVar) return [];
+      if (!url || !tokenVar) {
+        return [];
+      }
       return [{ url: normaliseUrl(url), tokenVar, ...(label ? { label } : {}) }];
     });
   } catch {
@@ -167,7 +175,9 @@ async function readFoldConfig(): Promise<{
   if (!fold.url || fold.token) {
     try {
       const snapshot = (await readConfigFileSnapshotForWrite()) as unknown as ConfigSnapshotForWrite;
-      if (!snapshot.snapshot.valid) return { fold };
+      if (!snapshot.snapshot.valid) {
+        return { fold };
+      }
       const value = snapshot.snapshot.config.fold;
       const resolved =
         value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -186,16 +196,23 @@ async function ensureCandidate(params: {
   report: FoldCredentialMigrationReport;
 }): Promise<string | null> {
   const existing = await readFoldSourceCredential(params.credentialId);
-  if (!params.token) return existing;
+  if (!params.token) {
+    return existing;
+  }
   if (existing === params.token) {
     params.report.alreadyImported += 1;
     return existing;
   }
   await setFoldSourceCredential(params.credentialId, params.token);
   const verified = await readFoldSourceCredential(params.credentialId);
-  if (verified !== params.token) throw new Error("fold_credential_migration_verification_failed");
-  if (existing === null) params.report.imported += 1;
-  else params.report.rotated += 1;
+  if (verified !== params.token) {
+    throw new Error("fold_credential_migration_verification_failed");
+  }
+  if (existing === null) {
+    params.report.imported += 1;
+  } else {
+    params.report.rotated += 1;
+  }
   return verified;
 }
 
@@ -244,7 +261,9 @@ async function resolveDescriptor(params: {
     : configId && configValue
       ? { credentialId: configId, token: configValue }
       : null;
-  if (!selected) return null;
+  if (!selected) {
+    return null;
+  }
   return {
     url: normaliseUrl(descriptor.url),
     tokenVar: descriptor.tokenVar,
@@ -255,31 +274,42 @@ async function resolveDescriptor(params: {
 
 function parseEnvAssignmentValue(raw: string): string {
   const value = raw.trim();
-  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))
+  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
     return value.slice(1, -1);
+  }
   return value;
 }
 
 async function scrubDotenv(valuesByName: Map<string, Set<string>>): Promise<number> {
-  if (valuesByName.size === 0) return 0;
+  if (valuesByName.size === 0) {
+    return 0;
+  }
   const pathname = easyStatePath(".env");
   let raw: string;
   try {
     raw = await readFile(pathname, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return 0;
+    }
     throw error;
   }
   let removed = 0;
   const next = raw.split(/\r?\n/u).filter((line) => {
     const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/u);
-    if (!match) return true;
+    if (!match) {
+      return true;
+    }
     const values = valuesByName.get(match[1] ?? "");
-    if (!values?.has(parseEnvAssignmentValue(match[2] ?? ""))) return true;
+    if (!values?.has(parseEnvAssignmentValue(match[2] ?? ""))) {
+      return true;
+    }
     removed += 1;
     return false;
   });
-  if (removed === 0) return 0;
+  if (removed === 0) {
+    return 0;
+  }
   const content = `${next.filter((line, index) => line || index < next.length - 1).join("\n")}\n`;
   const tempPath = `${pathname}.${process.pid}.${Date.now()}.tmp`;
   await writeFile(tempPath, content, { encoding: "utf8", mode: 0o600 });
@@ -288,11 +318,15 @@ async function scrubDotenv(valuesByName: Map<string, Set<string>>): Promise<numb
 }
 
 async function scrubConfigToken(params: { config: FoldConfig; snapshot?: ConfigSnapshotForWrite }): Promise<number> {
-  if (!params.config.token || !params.snapshot) return 0;
+  if (!params.config.token || !params.snapshot) {
+    return 0;
+  }
   const fold = params.snapshot.snapshot.config.fold;
   const current =
     fold && typeof fold === "object" && !Array.isArray(fold) ? nonEmpty((fold as Record<string, unknown>).token) : null;
-  if (current !== params.config.token) return 0;
+  if (current !== params.config.token) {
+    return 0;
+  }
   await writeConfigFile(
     params.snapshot.snapshot.config as unknown as Parameters<typeof writeConfigFile>[0],
     {
@@ -320,8 +354,9 @@ async function migrateConfiguredEndpoints(): Promise<MigrationState> {
       descriptors.some(
         (existing) => endpointKey(existing.url, existing.tokenVar) === endpointKey(endpoint.url, endpoint.tokenVar),
       )
-    )
+    ) {
       continue;
+    }
     descriptors.push({ ...endpoint, includeConfigToken: false });
   }
 
@@ -335,7 +370,9 @@ async function migrateConfiguredEndpoints(): Promise<MigrationState> {
       report,
       migratedDotenvValues,
     });
-    if (resolved) endpoints.set(endpointKey(resolved.url, resolved.tokenVar), resolved);
+    if (resolved) {
+      endpoints.set(endpointKey(resolved.url, resolved.tokenVar), resolved);
+    }
   }
 
   const preserveLegacySources =
@@ -354,14 +391,16 @@ async function migrateConfiguredEndpoints(): Promise<MigrationState> {
     }
   }
   report.dotenvValuesRemoved = preserveLegacySources ? 0 : await scrubDotenv(migratedDotenvValues);
-  report.externallyManagedNames = [...new Set(report.externallyManagedNames)].sort();
+  report.externallyManagedNames = [...new Set(report.externallyManagedNames)].toSorted();
   state.latestReport = report;
   return { endpoints, report };
 }
 
 async function migrateConfiguredEndpointsOnce(): Promise<MigrationState> {
   const claim = await claimVaultMigration(FOLD_ENDPOINT_CREDENTIAL_MIGRATION_ID);
-  if (claim.status === "complete" || claim.status === "busy") return createEmptyState();
+  if (claim.status === "complete" || claim.status === "busy") {
+    return createEmptyState();
+  }
   let release = true;
   try {
     const state = await migrateConfiguredEndpoints();
@@ -393,7 +432,9 @@ export async function resolveFoldEndpointCredential(params: {
   const migration = await (state.migrationPromise ?? (state.migrationPromise = migrateConfiguredEndpoints()));
   const key = endpointKey(params.url, params.tokenVar);
   const cached = migration.endpoints.get(key);
-  if (cached) return cached;
+  if (cached) {
+    return cached;
+  }
 
   const read = await readFoldConfig();
   const report = migration.report;
@@ -412,7 +453,9 @@ export async function resolveFoldEndpointCredential(params: {
     report,
     migratedDotenvValues,
   });
-  if (resolved) migration.endpoints.set(key, resolved);
+  if (resolved) {
+    migration.endpoints.set(key, resolved);
+  }
   if (getVaultInstallationProfile({ stateDir: easyStatePath() }).profile !== "legacy-compatible") {
     if (read.fold.token && includeConfigToken) {
       report.configValuesRemoved += await scrubConfigToken({
@@ -422,7 +465,7 @@ export async function resolveFoldEndpointCredential(params: {
     }
     report.dotenvValuesRemoved += await scrubDotenv(migratedDotenvValues);
   }
-  report.externallyManagedNames = [...new Set(report.externallyManagedNames)].sort();
+  report.externallyManagedNames = [...new Set(report.externallyManagedNames)].toSorted();
   state.latestReport = report;
   return resolved;
 }
@@ -430,7 +473,9 @@ export async function resolveFoldEndpointCredential(params: {
 export async function resolveDefaultFoldEndpointCredential(): Promise<ResolvedFoldEndpointCredential | null> {
   const read = await readFoldConfig();
   const url = nonEmpty(process.env.FOLD_URL) ?? read.fold.url;
-  if (!url) return null;
+  if (!url) {
+    return null;
+  }
   return resolveFoldEndpointCredential({ url, tokenVar: "FOLD_TOKEN", label: "local" });
 }
 

@@ -23,7 +23,9 @@ export function formatText(
 
   lines.push("Pass 1 (structural):");
   for (const r of pass1Results) {
-    if (options.quiet && r.status === "pass") continue;
+    if (options.quiet && r.status === "pass") {
+      continue;
+    }
     lines.push(formatResultLine(r, options.fix));
   }
 
@@ -31,7 +33,9 @@ export function formatText(
     lines.push("");
     lines.push("Pass 2 (semantic):");
     for (const r of pass2Results) {
-      if (options.quiet && r.status === "pass") continue;
+      if (options.quiet && r.status === "pass") {
+        continue;
+      }
       lines.push(formatResultLine(r, options.fix));
     }
   } else if (!options.quiet) {
@@ -55,7 +59,9 @@ function formatResultLine(r: LintResult, showFix?: boolean): string {
   const icon = r.status === "pass" ? TICK : r.status === "warning" ? WARN : r.status === "skip" ? "-" : CROSS;
   const desc = RULE_MAP[r.rule]?.description ?? r.rule;
   let detail = "";
-  if (r.status !== "pass" && r.message && r.message !== desc) detail = " - " + r.message;
+  if (r.status !== "pass" && r.message && r.message !== desc) {
+    detail = " - " + r.message;
+  }
   // Don't duplicate step name in location if it's already in the message
   const stepSuffix =
     r.step && !r.message?.includes(`"${r.step}"`)
@@ -64,7 +70,9 @@ function formatResultLine(r: LintResult, showFix?: boolean): string {
         ? ` (line ${r.line})`
         : "";
   let line = `  ${icon} ${r.rule} ${desc}${detail}${stepSuffix}`;
-  if (showFix && r.fix) line += `\n      \u21B3 Fix: ${r.fix}`;
+  if (showFix && r.fix) {
+    line += `\n      \u21B3 Fix: ${r.fix}`;
+  }
   return line;
 }
 
@@ -113,10 +121,18 @@ export function formatJSON(
 function serialise(r: LintResult): SerializedResult {
   const out: SerializedResult = { rule: r.rule, status: r.status, message: r.message };
   const description = RULE_MAP[r.rule]?.description;
-  if (description) out.description = description;
-  if (r.step != null) out.step = r.step;
-  if (r.line != null) out.line = r.line;
-  if (r.fix) out.fix = r.fix;
+  if (description) {
+    out.description = description;
+  }
+  if (r.step != null) {
+    out.step = r.step;
+  }
+  if (r.line != null) {
+    out.line = r.line;
+  }
+  if (r.fix) {
+    out.fix = r.fix;
+  }
   return out;
 }
 

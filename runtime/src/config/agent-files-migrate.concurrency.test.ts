@@ -35,7 +35,9 @@ afterEach(() => {
   migrationInterleave.configPath = "";
   migrationInterleave.triggered = 0;
   migrationInterleave.winnerRaw = "";
-  if (root) fs.rmSync(root, { recursive: true, force: true });
+  if (root) {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
   root = undefined;
 });
 

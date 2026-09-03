@@ -81,7 +81,9 @@ function scanLine(line: string, lineNum: number, scriptPath: string): Finding[] 
   const findings: Finding[] = [];
   // Skip comments and empty lines
   const trimmed = line.trim();
-  if (!trimmed || trimmed.startsWith("#")) return findings;
+  if (!trimmed || trimmed.startsWith("#")) {
+    return findings;
+  }
 
   // 1. Hardcoded user-home paths
   const userHomeMatch = line.match(/(\/(?:home|Users|root|var\/lib)\/[^/\s'"`)]+)/);
@@ -169,7 +171,9 @@ function walkScriptsDir(dir: string): string[] {
     const full = nodePath.join(dir, e.name);
     if (e.isFile()) {
       const ext = nodePath.extname(e.name).toLowerCase();
-      if (SCRIPT_EXTS.has(ext)) out.push(full);
+      if (SCRIPT_EXTS.has(ext)) {
+        out.push(full);
+      }
     } else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules") {
       out.push(...walkScriptsDir(full));
     }
@@ -220,7 +224,9 @@ export function createFlowdownScanScriptsTool(workspaceDir: string) {
       let flowDir = resolved;
       try {
         const stat = nodeFs.statSync(resolved);
-        if (stat.isFile()) flowDir = nodePath.dirname(resolved);
+        if (stat.isFile()) {
+          flowDir = nodePath.dirname(resolved);
+        }
       } catch {
         return {
           content: [{ type: "text", text: JSON.stringify({ error: "not_found", path: resolved }) }],
@@ -234,7 +240,9 @@ export function createFlowdownScanScriptsTool(workspaceDir: string) {
       }
 
       const scripts: string[] = [];
-      for (const d of scriptDirs) scripts.push(...walkScriptsDir(d));
+      for (const d of scriptDirs) {
+        scripts.push(...walkScriptsDir(d));
+      }
 
       const { findings, scanned } = scanScripts(scripts);
       const errorCount = findings.filter((f) => f.severity === "error").length;

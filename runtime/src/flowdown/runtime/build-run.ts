@@ -172,12 +172,16 @@ import { extractLastAssistantText } from "./subagent-messages.js";
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function resolveWorkspaceId(input: string): string {
-  if (UUID_RE.test(input)) return input;
+  if (UUID_RE.test(input)) {
+    return input;
+  }
   try {
     const row = getDb().prepare("SELECT id FROM workspaces WHERE slug = ? LIMIT 1").get(input) as
       | { id?: string }
       | undefined;
-    if (row?.id) return row.id;
+    if (row?.id) {
+      return row.id;
+    }
   } catch {
     // fall through to original input
   }
@@ -195,7 +199,9 @@ export function resolveWorkspaceId(input: string): string {
 export function resolveBuildShape(params: Record<string, unknown>, flowPath: string): FlowShape {
   const known: FlowShape[] = ["state-machine", "agent", "llm-stepped"];
   const explicit = typeof params.shape === "string" ? params.shape.trim() : "";
-  if ((known as string[]).includes(explicit)) return explicit as FlowShape;
+  if ((known as string[]).includes(explicit)) {
+    return explicit as FlowShape;
+  }
   try {
     const src =
       typeof params.sourceText === "string" && params.sourceText
@@ -203,7 +209,9 @@ export function resolveBuildShape(params: Record<string, unknown>, flowPath: str
         : existsSync(flowPath)
           ? readFileSync(flowPath, "utf8")
           : "";
-    if (src) return parseFlow(src, flowPath).shape;
+    if (src) {
+      return parseFlow(src, flowPath).shape;
+    }
   } catch {
     // unreadable / unparseable source -- fall through to the default
   }
@@ -304,7 +312,7 @@ export async function runFlowBuild(
       smokeCasesUsed = resolveAcceptanceSmokeCases(params).map((smokeCase) => ({
         ...smokeCase,
         input: {
-          ...(agentSmokeInput ?? {}),
+          ...agentSmokeInput,
           ...smokeCase.input,
         },
       }));
@@ -498,7 +506,9 @@ export async function runFlowBuild(
           })
         : { build: createFlowBuild(buildParams), triggers: [] };
     const { build, triggers } = persisted;
-    if (status === "built") stagedArtifact!.retain();
+    if (status === "built") {
+      stagedArtifact!.retain();
+    }
 
     if (status === "built") {
       writeFlowBuildInfo(dirname(flowPath), build, acceptanceSmoke, "flow.build", smokeCasesUsed);

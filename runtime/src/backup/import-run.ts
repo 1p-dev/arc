@@ -86,7 +86,9 @@ import { sha256Buffer } from "./zip-stream.js";
 /** Compute the diff for a staged import. */
 export async function previewImport(importId: string): Promise<ImportDiff> {
   const rec = getImport(importId);
-  if (!rec) throw new Error(`import not found: ${importId}`);
+  if (!rec) {
+    throw new Error(`import not found: ${importId}`);
+  }
 
   const stagingDir = importStagingDir(importId);
 
@@ -108,7 +110,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   // 1. Extract all zip parts into the staging dir.
   const partFiles = readdirSync(stagingDir)
     .filter((f) => f.startsWith("export-") && f.endsWith(".zip"))
-    .sort();
+    .toSorted();
   for (const f of partFiles) {
     await extractAllToDir(join(stagingDir, f), stagingDir);
   }
@@ -116,7 +118,9 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   // 2. Read the master manifest. Prefer the sidecar file if present
   //    (carries correct part checksums); otherwise read the in-zip copy.
   const master = readMasterManifest(stagingDir);
-  if (!master) throw new Error("master manifest not found in staged parts");
+  if (!master) {
+    throw new Error("master manifest not found in staged parts");
+  }
   if (master.schemaVersion === 1 && master.entities.some((entity) => entity.type === "projects")) {
     throw new Error(
       "legacy Projects-table snapshots cannot be applied through project-aware import; use a V2 Project bundle",
@@ -175,13 +179,19 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     // does not exist live.
     const missing: string[] = [];
     for (const dep of entity.deps) {
-      if (presentIds.has(dep)) continue;
+      if (presentIds.has(dep)) {
+        continue;
+      }
       // Use parseDepId (splits on the FIRST colon) so flow deps
       // `flow:<workspaceId>::<flowName>` resolve to the full id, not a truncated
       // one — a manual dep.split(":") would corrupt the id.
       const parsed = parseDepId(dep);
-      if (!parsed || !hasApplier(parsed.type)) continue;
-      if (!getApplier(parsed.type).exists(parsed.id)) missing.push(dep);
+      if (!parsed || !hasApplier(parsed.type)) {
+        continue;
+      }
+      if (!getApplier(parsed.type).exists(parsed.id)) {
+        missing.push(dep);
+      }
     }
     diff.push({
       type: entity.type,
@@ -226,7 +236,9 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
  * skipped or failed afterwards -- worth a line, never worth failing the import.
  */
 export function reportDroppedMemberships(dropped: ProjectGraphDroppedMembership[]): void {
-  if (dropped.length === 0) return;
+  if (dropped.length === 0) {
+    return;
+  }
   getTaggedLogger("backup-import").warn(
     {
       evt: "membership-entity-missing",
@@ -246,7 +258,9 @@ export async function applyImport(
 ): Promise<{ applied: number; skipped: number }> {
   validateResolutionProjectIds(resolution);
   const rec = getImport(importId);
-  if (!rec) throw new Error(`import not found: ${importId}`);
+  if (!rec) {
+    throw new Error(`import not found: ${importId}`);
+  }
   if (rec.status !== "previewed") {
     throw new Error(`import not previewed: ${rec.status}`);
   }
@@ -262,7 +276,9 @@ export async function applyImport(
 
   const stagingDir = importStagingDir(importId);
   const master = readMasterManifest(stagingDir);
-  if (!master) throw new Error("master manifest missing");
+  if (!master) {
+    throw new Error("master manifest missing");
+  }
 
   // Re-validate integrity right before mutating (preview may have been a while
   // ago, and apply is the destructive step).
@@ -305,7 +321,9 @@ export async function applyImport(
       ? (() => {
           const usedSourceProjectIds = new Set(plan.memberships.map((membership) => membership.sourceProjectId));
           for (const entity of plan.entities) {
-            if (entity.type !== "projectSkill" || entity.operation === "skip") continue;
+            if (entity.type !== "projectSkill" || entity.operation === "skip") {
+              continue;
+            }
             usedSourceProjectIds.add(parseProjectSkillEntityId(entity.sourceId).projectId);
           }
           for (const connection of plan.foldSourceConnections) {
@@ -315,7 +333,9 @@ export async function applyImport(
             .filter((source) => usedSourceProjectIds.has(source.sourceId))
             .map((source) => {
               const targetId = plan.projectIdMap[source.sourceId];
-              if (!targetId) throw new Error(`source project is not mapped: ${source.sourceId}`);
+              if (!targetId) {
+                throw new Error(`source project is not mapped: ${source.sourceId}`);
+              }
               return {
                 sourceId: source.sourceId,
                 targetId,
@@ -331,8 +351,12 @@ export async function applyImport(
             });
         })()
       : [];
-  if (plan) validateExistingProjectDefaultWorkspaceTargets(plan);
-  if (plan && v2Master) validateV6ProjectDefaultWorkspacePlan(v2Master, plan, projectInputs);
+  if (plan) {
+    validateExistingProjectDefaultWorkspaceTargets(plan);
+  }
+  if (plan && v2Master) {
+    validateV6ProjectDefaultWorkspacePlan(v2Master, plan, projectInputs);
+  }
   if (
     master.schemaVersion === 1 &&
     master.entities.some((entity) => ["agent", "workspace", "job", "flow"].includes(entity.type)) &&
@@ -369,9 +393,13 @@ export async function applyImport(
     db.exec("BEGIN");
     if (plan && v2Master && projectInputs.length > 0) {
       for (const projectInput of projectInputs) {
-        if (!projectInput.create || projectInput.avatar.kind !== "image") continue;
+        if (!projectInput.create || projectInput.avatar.kind !== "image") {
+          continue;
+        }
         const source = v2Master.projects.find((project) => project.sourceId === projectInput.sourceId);
-        if (!source?.avatarAsset) throw new Error("project avatar asset is missing");
+        if (!source?.avatarAsset) {
+          throw new Error("project avatar asset is missing");
+        }
         fsUndo.push(
           await installImportedProjectAvatar(join(stagingDir, source.avatarAsset.path), projectInput.targetId),
         );
@@ -391,7 +419,9 @@ export async function applyImport(
     for (const entity of entitiesToApply) {
       const key = `${entity.type}:${entity.id}`;
       const planned = plan ? plannedByKey.get(key) : undefined;
-      if (plan && !planned) continue;
+      if (plan && !planned) {
+        continue;
+      }
       if (!hasApplier(entity.type)) {
         skipped++;
         continue;
@@ -415,8 +445,11 @@ export async function applyImport(
         fsUndo,
         fsCleanup,
       });
-      if (wrote) applied++;
-      else skipped++;
+      if (wrote) {
+        applied++;
+      } else {
+        skipped++;
+      }
       if (!plan && resolution.targetProjectId) {
         const projectType = PROJECT_TYPE_BY_ENTITY_TYPE[entity.type];
         if (projectType && (wrote || resolution.linkExistingToProjects?.includes(key))) {
@@ -469,7 +502,9 @@ export async function applyImport(
       }
     } else if (resolution.targetProjectId && v1Memberships.length > 0) {
       const target = getProject(resolution.targetProjectId);
-      if (!target) throw new Error(`target project not found: ${resolution.targetProjectId}`);
+      if (!target) {
+        throw new Error(`target project not found: ${resolution.targetProjectId}`);
+      }
       reportDroppedMemberships(
         applyProjectGraph({
           projects: [
@@ -497,7 +532,7 @@ export async function applyImport(
     } catch {
       // already rolled back / no active txn
     }
-    for (const undo of fsUndo.reverse()) {
+    for (const undo of fsUndo.toReversed()) {
       try {
         await undo();
       } catch {

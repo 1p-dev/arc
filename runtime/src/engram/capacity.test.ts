@@ -53,7 +53,7 @@ describe("Engram provider capacity", () => {
       provider: "anthropic",
       reason: "Every metered anthropic account for Engram's primary route is inside the 10% reserve.",
     });
-    summary.providers[1]!.windows[0]!.usedPercent = 89;
+    summary.providers[1].windows[0].usedPercent = 89;
     expect(evaluateEngramCapacity({ provider: "anthropic", reservePercent: 10, summary })).toEqual({
       paused: false,
       provider: "anthropic",

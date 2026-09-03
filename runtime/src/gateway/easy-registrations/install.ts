@@ -312,12 +312,14 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // we silently skip registry insertion (the tool still registers normally).
   // MUST run before any registerTool call below.
   {
-    const origRegisterTool = (api as any).registerTool.bind(api);
+    const origRegisterTool = api.registerTool.bind(api);
     const stubCtx: any = { agentId: "__registry_probe__", sessionKey: "", workspaceDir: "" };
-    (api as any).registerTool = (factory: any, ...rest: any[]) => {
+    api.registerTool = (factory: any, ...rest: any[]) => {
       try {
         const def = typeof factory === "function" ? factory(stubCtx) : factory;
-        if (def && typeof def === "object") recordPluginTool(def);
+        if (def && typeof def === "object") {
+          recordPluginTool(def);
+        }
       } catch {
         /* factory needs real ctx -- skip registry capture */
       }
@@ -689,7 +691,9 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
         const result = await bootRun("branding:reconcile", async () =>
           reconcileBranding(stateDir, brandSourceFromSettings(await readSiteSettings(stateDir))),
         );
-        if (result.regenerated) console.log("[branding] reconciled hosted assets on boot");
+        if (result.regenerated) {
+          console.log("[branding] reconciled hosted assets on boot");
+        }
       } catch (err) {
         console.error("[branding] boot reconcile failed:", err);
       }

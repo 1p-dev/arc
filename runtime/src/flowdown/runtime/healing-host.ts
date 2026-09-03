@@ -103,7 +103,9 @@ export function registerFlowRuntimeHealingHost(host: FlowRuntimeHealingHost): vo
   // Idempotent within a process: `register()` runs several times per boot and
   // each pass calls this. Keeping the first host is not merely tolerable, it is
   // what the callers have already been reading.
-  if (current.host) return;
+  if (current.host) {
+    return;
+  }
   current.host = host;
 }
 
@@ -120,7 +122,9 @@ export function getFlowRuntimeHealingHost(): FlowRuntimeHealingHost | undefined 
  */
 export function registerFlowRuntimeHealingFallbackBackend(fallback: FlowRuntimeHealingFallbackBackend): void {
   const current = slot();
-  if (current.fallback) return;
+  if (current.fallback) {
+    return;
+  }
   current.fallback = fallback;
 }
 

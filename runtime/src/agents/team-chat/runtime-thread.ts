@@ -44,14 +44,18 @@ function rejectUnavailableProjectAgent(params: {
 }): ReturnType<typeof jsonResult> | undefined {
   if (params.targetSessionKey && isAcpSessionKey(params.targetSessionKey)) {
     const loaded = params.context.loadSessionEntry(params.targetSessionKey);
-    if (isAuthorizedAcpSession(loaded.canonicalKey, loaded.entry)) return undefined;
+    if (isAuthorizedAcpSession(loaded.canonicalKey, loaded.entry)) {
+      return undefined;
+    }
   }
   const scope = params.deps.resolveAgentProjectScope({
     cfg: params.context.cfg,
     requesterSessionKey: params.context.requesterSessionKey,
     requesterAgentId: params.context.requesterAgentId,
   });
-  if (scope.agentIds.has(params.targetAgentId)) return undefined;
+  if (scope.agentIds.has(params.targetAgentId)) {
+    return undefined;
+  }
   return jsonResult({
     status: "forbidden",
     error: `Agent "${params.targetAgentId}" is not available in this Project. Use oc_agents_list to discover valid targets.`,

@@ -23,8 +23,12 @@ import type { SubagentRun } from "./timings.js";
 export function canSetNeedsResume(job: Job): boolean {
   // Per-job cap (#29): a job may set team.config.maxResumeAttempts, including
   // 0 to forbid auto-resume entirely. resumeBudgetExhausted honours it.
-  if (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS)) return false;
-  if (!job.orchestrator?.lastResumedAt) return true;
+  if (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS)) {
+    return false;
+  }
+  if (!job.orchestrator?.lastResumedAt) {
+    return true;
+  }
   return Date.now() - new Date(job.orchestrator.lastResumedAt).getTime() > RESUME_COOLDOWN_MS;
 }
 
@@ -42,7 +46,9 @@ export function syncJobSnapshot(target: Job, source: Job): void {
 }
 
 function resumeLimitAttentionAt(job: Job): string | undefined {
-  if (job.orchestrator?.bailedOutAt) return job.orchestrator.bailedOutAt;
+  if (job.orchestrator?.bailedOutAt) {
+    return job.orchestrator.bailedOutAt;
+  }
   if (
     job.orchestrator?.needsOperatorAt &&
     job.orchestrator.needsOperatorReason?.startsWith("Resume blocked by maxResumeAttempts=")
@@ -54,21 +60,29 @@ function resumeLimitAttentionAt(job: Job): string | undefined {
 
 export async function reconcileResumeAttention(job: Job, log: TaggedLogger): Promise<boolean> {
   const resumeAttentionAt = resumeLimitAttentionAt(job);
-  if (!resumeAttentionAt) return true;
+  if (!resumeAttentionAt) {
+    return true;
+  }
 
   return withJobLock(job.id, async () => {
     const currentJob = await getJob(job.id);
-    if (!currentJob || currentJob.status !== "active") return false;
+    if (!currentJob || currentJob.status !== "active") {
+      return false;
+    }
 
     const currentAttentionAt = resumeLimitAttentionAt(currentJob);
     if (!currentAttentionAt) {
       syncJobSnapshot(job, currentJob);
       return true;
     }
-    if (currentJob.orchestrator?.pendingReview) return false;
+    if (currentJob.orchestrator?.pendingReview) {
+      return false;
+    }
 
     const [tasks, activities] = await Promise.all([listTasks(job.id), listActivities(job.id)]);
-    if (!hasSupersedingWork(currentAttentionAt, tasks, activities)) return false;
+    if (!hasSupersedingWork(currentAttentionAt, tasks, activities)) {
+      return false;
+    }
 
     currentJob.orchestrator = clearOperatorAttention(currentJob.orchestrator);
     currentJob.updatedAt = new Date().toISOString();
@@ -80,17 +94,23 @@ export async function reconcileResumeAttention(job: Job, log: TaggedLogger): Pro
 }
 
 export async function clearCompletedResumeAttention(job: Job, log: TaggedLogger): Promise<boolean> {
-  if (job.status !== "completed" || !resumeLimitAttentionAt(job)) return false;
+  if (job.status !== "completed" || !resumeLimitAttentionAt(job)) {
+    return false;
+  }
 
   return withJobLock(job.id, async () => {
     const currentJob = await getJob(job.id);
     if (!currentJob || currentJob.status !== "completed" || !resumeLimitAttentionAt(currentJob)) {
-      if (currentJob) syncJobSnapshot(job, currentJob);
+      if (currentJob) {
+        syncJobSnapshot(job, currentJob);
+      }
       return false;
     }
 
     const [runs, tasks] = await Promise.all([listRuns(job.id), listTasks(job.id)]);
-    if (!classifyTerminal(runs, tasks).allClean) return false;
+    if (!classifyTerminal(runs, tasks).allClean) {
+      return false;
+    }
 
     currentJob.orchestrator = clearOperatorAttention(currentJob.orchestrator);
     currentJob.updatedAt = new Date().toISOString();
@@ -106,14 +126,20 @@ export async function clearCompletedResumeAttention(job: Job, log: TaggedLogger)
 
 export async function clearSupersededResumeRequest(job: Job, log: TaggedLogger): Promise<void> {
   const since = job.orchestrator?.needsResumeSince;
-  if (!job.orchestrator?.needsResume || !since) return;
+  if (!job.orchestrator?.needsResume || !since) {
+    return;
+  }
 
   await withJobLock(job.id, async () => {
     const currentJob = await getJob(job.id);
-    if (!currentJob?.orchestrator?.needsResume || currentJob.status !== "active") return;
+    if (!currentJob?.orchestrator?.needsResume || currentJob.status !== "active") {
+      return;
+    }
     const currentSince = currentJob.orchestrator.needsResumeSince;
     const [tasks, runs, activities] = await Promise.all([listTasks(job.id), listRuns(job.id), listActivities(job.id)]);
-    if (!hasProgressAfter(currentSince, tasks, activities, runs)) return;
+    if (!hasProgressAfter(currentSince, tasks, activities, runs)) {
+      return;
+    }
 
     currentJob.orchestrator = {
       ...currentJob.orchestrator,

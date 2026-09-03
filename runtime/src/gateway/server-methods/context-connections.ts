@@ -82,7 +82,7 @@ export const contextConnectionsHandlers: GatewayRequestHandlers = {
 
   "context_connections.bulk_update": async ({ params, respond }) => {
     try {
-      const raw = (params ?? {}) as Record<string, unknown>;
+      const raw = params ?? {};
       if ("accessPreset" in raw || "confirmPublicWrite" in raw) {
         respond(false, {
           error: "memory_acl_update_not_supported",

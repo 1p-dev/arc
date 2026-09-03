@@ -228,13 +228,13 @@ describe("gateway session-reader wire contract", () => {
 
       // The fixture must actually be the no-transcript case, or this asserts nothing.
       expect(history.items).toHaveLength(0);
-      expect(catalog.sessions[0]!.rev).toContain("missing");
+      expect(catalog.sessions[0].rev).toContain("missing");
 
       expect(
         history.rev,
         "the history and catalog endpoints must return the identical revision for " +
           "the same session; the indexer compares them for equality (#522)",
-      ).toBe(catalog.sessions[0]!.rev);
+      ).toBe(catalog.sessions[0].rev);
     } finally {
       await harness.close();
     }
@@ -268,13 +268,17 @@ describe("gateway session-reader wire contract", () => {
     const mutated = JSON.parse(JSON.stringify(reports.sample)) as {
       reports: Array<Record<string, unknown>>;
     };
-    for (const row of mutated.reports) delete row.compactionEntryId;
+    for (const row of mutated.reports) {
+      delete row.compactionEntryId;
+    }
     expect(checkShape(mutated, reports.shape).join("\n")).toContain("compactionEntryId");
 
     const added = JSON.parse(JSON.stringify(reports.sample)) as {
       reports: Array<Record<string, unknown>>;
     };
-    for (const row of added.reports) row.reportEntryId = "report-entry-1";
+    for (const row of added.reports) {
+      row.reportEntryId = "report-entry-1";
+    }
     expect(checkShape(added, reports.shape).join("\n")).toContain("undeclared key");
   });
 });

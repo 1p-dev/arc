@@ -38,7 +38,9 @@ type VoiceBotUrlCache = {
 const urlCache = resolveGlobalSingleton<VoiceBotUrlCache>(Symbol.for("easy.voice.bot-url-cache"), () => ({}));
 
 function readVoiceBotUrlFromConfig(): string | undefined {
-  if (urlCache.botUrl !== undefined) return urlCache.botUrl ?? undefined;
+  if (urlCache.botUrl !== undefined) {
+    return urlCache.botUrl ?? undefined;
+  }
   try {
     const parsed = JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as {
       voice?: { botUrl?: unknown };
@@ -59,7 +61,9 @@ function readVoiceBotUrlFromConfig(): string | undefined {
  * an explicit VOICE_BOT_PUBLIC_URL export.
  */
 function readVoiceBotPublicUrlFromConfig(): string | undefined {
-  if (urlCache.publicBotUrl !== undefined) return urlCache.publicBotUrl ?? undefined;
+  if (urlCache.publicBotUrl !== undefined) {
+    return urlCache.publicBotUrl ?? undefined;
+  }
   try {
     const parsed = JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as {
       voice?: { publicBotUrl?: unknown };

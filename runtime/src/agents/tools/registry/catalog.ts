@@ -171,14 +171,22 @@ export function recordPluginTool(def: {
   parameters?: unknown;
   ownerOnly?: boolean;
 }): void {
-  if (!def?.name || typeof def.name !== "string") return;
-  if (!def.description || typeof def.description !== "string") return;
-  if (def.name === "teammate_message" || def.name === "teammate_broadcast") return;
+  if (!def?.name || typeof def.name !== "string") {
+    return;
+  }
+  if (!def.description || typeof def.description !== "string") {
+    return;
+  }
+  if (def.name === "teammate_message" || def.name === "teammate_broadcast") {
+    return;
+  }
   // A plugin tool's `ownerOnly: true` is its declaration; the boot probe is
   // the first place the gateway sees it, so the name set learns it here
   // (before any run constructs the tool) rather than the catalogue carrying
   // a flag of its own.
-  if (def.ownerOnly === true) teachOwnerOnlyToolName(def.name);
+  if (def.ownerOnly === true) {
+    teachOwnerOnlyToolName(def.name);
+  }
   registry.set(def.name, {
     name: def.name,
     label: typeof def.label === "string" ? def.label : undefined,
@@ -193,7 +201,7 @@ export function recordPluginTool(def: {
 // ---------------------------------------------------------------------------
 
 export function listTools(): ToolEntry[] {
-  return Array.from(registry.values()).sort((a, b) => a.name.localeCompare(b.name));
+  return Array.from(registry.values()).toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
 export function getTool(name: string): ToolEntry | undefined {
@@ -208,25 +216,39 @@ export function getTool(name: string): ToolEntry | undefined {
  */
 export function searchTools(query: string, limit = 10): ToolEntry[] {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (terms.length === 0) return listTools().slice(0, limit);
+  if (terms.length === 0) {
+    return listTools().slice(0, limit);
+  }
 
   const scored: Array<{ entry: ToolEntry; score: number }> = [];
   for (const entry of registry.values()) {
     const haystack = `${entry.name} ${entry.label ?? ""} ${entry.description}`.toLowerCase();
     let score = 0;
     for (const term of terms) {
-      if (haystack.includes(term)) score += 1;
+      if (haystack.includes(term)) {
+        score += 1;
+      }
       // Bonus for exact name match
-      if (entry.name.toLowerCase() === term) score += 5;
+      if (entry.name.toLowerCase() === term) {
+        score += 5;
+      }
       // Bonus for term appearing in name (vs description only)
-      if (entry.name.toLowerCase().includes(term)) score += 2;
+      if (entry.name.toLowerCase().includes(term)) {
+        score += 2;
+      }
     }
-    if (score > 0) scored.push({ entry, score });
+    if (score > 0) {
+      scored.push({ entry, score });
+    }
   }
 
   scored.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
-    if (a.entry.source !== b.entry.source) return a.entry.source === "plugin" ? -1 : 1;
+    if (b.score !== a.score) {
+      return b.score - a.score;
+    }
+    if (a.entry.source !== b.entry.source) {
+      return a.entry.source === "plugin" ? -1 : 1;
+    }
     return a.entry.name.localeCompare(b.entry.name);
   });
 

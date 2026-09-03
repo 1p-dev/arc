@@ -74,11 +74,11 @@ describe("SessionStore provider", () => {
     SessionStore.forEach(
       storePath,
       (row) => {
-        seen.push(row.entry.sessionId!);
+        seen.push(row.entry.sessionId);
       },
       { batchSize: 2 },
     );
-    expect(seen.sort()).toEqual(["s0", "s1", "s2", "s3", "s4"]);
+    expect(seen.toSorted()).toEqual(["s0", "s1", "s2", "s3", "s4"]);
   });
 
   it("reports corrupt rows strictly, advances raw pages past them, and deletes by exact CAS", async () => {
@@ -98,7 +98,9 @@ describe("SessionStore provider", () => {
 
     const strict = SessionStore.getStrict(storePath, "agent:main:corrupt");
     expect(strict).toMatchObject({ state: "corrupt", updatedAt: 2 });
-    if (strict.state !== "corrupt") throw new Error("expected corrupt row");
+    if (strict.state !== "corrupt") {
+      throw new Error("expected corrupt row");
+    }
     const page = SessionStore.listPage(storePath, { order: "oldest", limit: 2 });
     expect(page.scanned).toBe(2);
     expect(page.rows.map((row) => row.sessionKey)).toEqual(["agent:main:valid-a"]);

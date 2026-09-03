@@ -234,8 +234,8 @@ describe("the end-of-job turns", () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
 
     expect(deliver.calls).toHaveLength(1);
-    expect(deliver.calls[0]!.sessionKey).toBe(OPERATOR);
-    expect(deliver.calls[0]!.input.type).toBe("job-completion");
+    expect(deliver.calls[0].sessionKey).toBe(OPERATOR);
+    expect(deliver.calls[0].input.type).toBe("job-completion");
 
     // Stamped, so the next tick does not tell the operator twice.
     await vi.advanceTimersByTimeAsync(POLL_MS);
@@ -252,7 +252,7 @@ describe("the end-of-job turns", () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
 
     expect(deliver.calls).toHaveLength(1);
-    expect(deliver.calls[0]!.input.type).toBe("job-cancelled");
+    expect(deliver.calls[0].input.type).toBe("job-cancelled");
     await service.stop();
   });
 

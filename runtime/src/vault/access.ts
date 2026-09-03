@@ -40,7 +40,9 @@ export interface VaultToolContext {
 }
 
 function nonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const normalized = value.trim();
   return normalized || undefined;
 }
@@ -51,10 +53,14 @@ function composedAgentConfig(config?: AgentConfig): AgentConfig {
 
 function configuredAgents(config?: AgentConfig): Array<{ id: string; name?: string }> {
   const list = composedAgentConfig(config).agents?.list;
-  if (!Array.isArray(list)) return [];
+  if (!Array.isArray(list)) {
+    return [];
+  }
   return list.flatMap((entry) => {
     const id = nonEmptyString(entry?.id);
-    if (!id) return [];
+    if (!id) {
+      return [];
+    }
     return [{ id, name: nonEmptyString(entry.name) }];
   });
 }
@@ -78,20 +84,28 @@ export function resolveVaultProjectId(
 /** Resolve an exact configured agent ID or one unambiguous exact display name. */
 export function resolveConfiguredVaultAgentId(config: AgentConfig | undefined, value: string): string | undefined {
   const normalized = nonEmptyString(value);
-  if (!normalized) return undefined;
+  if (!normalized) {
+    return undefined;
+  }
   const agents = configuredAgents(config);
   const byId = agents.find((entry) => entry.id === normalized);
-  if (byId) return byId.id;
+  if (byId) {
+    return byId.id;
+  }
   const defaultAgentId = resolveDefaultAgentId(composedAgentConfig(config));
-  if (normalized === defaultAgentId) return defaultAgentId;
+  if (normalized === defaultAgentId) {
+    return defaultAgentId;
+  }
   const foldedName = normalized.toLocaleLowerCase();
   const byName = agents.filter((entry) => entry.name?.toLocaleLowerCase() === foldedName);
-  return byName.length === 1 ? byName[0]!.id : undefined;
+  return byName.length === 1 ? byName[0].id : undefined;
 }
 
 function isConfiguredVaultAgentId(config: AgentConfig | undefined, value: string): boolean {
   const normalized = nonEmptyString(value);
-  if (!normalized) return false;
+  if (!normalized) {
+    return false;
+  }
   return (
     configuredAgents(config).some((entry) => entry.id === normalized) ||
     resolveDefaultAgentId(composedAgentConfig(config)) === normalized
@@ -124,13 +138,17 @@ export function validateVaultAccessRequestIdentities(
     return { ok: false, reason: "target_project_not_found" };
   }
   if (target.principalType === "agent") {
-    if (!target.principalId) return { ok: false, reason: "target_invalid" };
+    if (!target.principalId) {
+      return { ok: false, reason: "target_invalid" };
+    }
     return isConfiguredVaultAgentId(config, target.principalId)
       ? { ok: true }
       : { ok: false, reason: "target_agent_not_found" };
   }
   if (target.principalType === "project") {
-    if (!target.principalId) return { ok: false, reason: "target_invalid" };
+    if (!target.principalId) {
+      return { ok: false, reason: "target_invalid" };
+    }
     if (target.principalId !== target.projectId) {
       return { ok: false, reason: "target_project_mismatch" };
     }
@@ -138,7 +156,9 @@ export function validateVaultAccessRequestIdentities(
       ? { ok: true }
       : { ok: false, reason: "target_project_not_found" };
   }
-  if (target.principalType === "trusted-agents") return { ok: true };
+  if (target.principalType === "trusted-agents") {
+    return { ok: true };
+  }
   return { ok: false, reason: "target_invalid" };
 }
 
@@ -149,7 +169,9 @@ export function resolveDefaultAgentId(config?: AgentConfig): string {
 
 export function isVaultAgentSurfaceAllowed(context: VaultToolContext): boolean {
   const agentId = nonEmptyString(context.agentId);
-  if (!agentId || agentId === PASSTHROUGH_AGENT_ID) return false;
+  if (!agentId || agentId === PASSTHROUGH_AGENT_ID) {
+    return false;
+  }
   return !isAgentSandboxed(agentId);
 }
 
@@ -183,7 +205,9 @@ export function createVaultAgentContext(
     throw new Error("vault_surface_unavailable");
   }
   const agentId = nonEmptyString(context.agentId);
-  if (!agentId) throw new Error("vault_surface_unavailable");
+  if (!agentId) {
+    throw new Error("vault_surface_unavailable");
+  }
   const sessionKey = nonEmptyString(context.sessionKey);
   const projectId = resolveActiveProjectId({
     agentId,

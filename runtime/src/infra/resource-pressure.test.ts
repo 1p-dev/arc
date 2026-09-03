@@ -371,7 +371,9 @@ describe("starvation arm (#575)", () => {
       return tickAt(tracker, atMs, gap);
     };
     // Enter, then recover -- the cooldown starts at the recovery tick.
-    for (const gap of [ON_TIME, STARVED, STARVED, ON_TIME, ON_TIME, ON_TIME, ON_TIME]) step(gap);
+    for (const gap of [ON_TIME, STARVED, STARVED, ON_TIME, ON_TIME, ON_TIME, ON_TIME]) {
+      step(gap);
+    }
     // Second burst, immediately: inside the 120s cooldown.
     step(STARVED);
     const inside = step(STARVED);
@@ -379,7 +381,9 @@ describe("starvation arm (#575)", () => {
     expect(inside.state).toBe("ok");
 
     // Walk well past the cooldown on time, then burst again.
-    for (let i = 0; i < 14; i += 1) step(ON_TIME);
+    for (let i = 0; i < 14; i += 1) {
+      step(ON_TIME);
+    }
     step(STARVED);
     const after = step(STARVED);
     expect(after.starvation.entered).toBe(true);

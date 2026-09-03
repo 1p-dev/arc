@@ -10,7 +10,9 @@ function toolText(obj: unknown) {
 /** Pull the `description:` value out of a SKILL.md's leading frontmatter block. */
 function skillDescription(md: string): string {
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(md);
-  if (!fm) return "";
+  if (!fm) {
+    return "";
+  }
   const m = /^description:\s*(.+)$/m.exec(fm[1]);
   return m ? m[1].trim().replace(/^["']|["']$/g, "") : "";
 }
@@ -69,7 +71,9 @@ export function createForgePackOpenTool() {
       try {
         const entries = await fs.readdir(skillsDir, { withFileTypes: true });
         for (const e of entries) {
-          if (!e.isDirectory()) continue;
+          if (!e.isDirectory()) {
+            continue;
+          }
           let description = "";
           try {
             const md = await fs.readFile(nodePath.join(skillsDir, e.name, "SKILL.md"), "utf-8");

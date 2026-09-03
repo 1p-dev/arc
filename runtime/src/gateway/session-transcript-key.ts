@@ -41,7 +41,9 @@ function transcriptKeyCacheSet(targetPath: string, sessionKey: string): void {
   TRANSCRIPT_SESSION_KEY_CACHE.set(targetPath, sessionKey);
   while (TRANSCRIPT_SESSION_KEY_CACHE.size > TRANSCRIPT_SESSION_KEY_CACHE_MAX) {
     const oldestKey = TRANSCRIPT_SESSION_KEY_CACHE.keys().next().value;
-    if (oldestKey === undefined) break;
+    if (oldestKey === undefined) {
+      break;
+    }
     TRANSCRIPT_SESSION_KEY_CACHE.delete(oldestKey);
     transcriptKeyCacheEvictions++;
   }

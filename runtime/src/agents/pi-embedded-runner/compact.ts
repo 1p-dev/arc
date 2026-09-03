@@ -529,7 +529,9 @@ async function syncPostCompactionSessionUsage(
   deps: PostCompactionSessionUsageDeps = postCompactionSessionUsageDeps,
 ): Promise<void> {
   const sessionKey = params.sessionKey.trim();
-  if (!sessionKey) return;
+  if (!sessionKey) {
+    return;
+  }
   const measuredTokens =
     typeof params.tokensAfter === "number" && Number.isFinite(params.tokensAfter) && params.tokensAfter >= 0
       ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(params.tokensAfter))
@@ -1282,14 +1284,14 @@ export async function compactEmbeddedPiSessionDirect(
 
       // pi 0.8x gates prompt() on the runtime knowing the model's provider;
       // inline-config and plugin-dynamic models need a minimal registration.
-      await ensureRuntimeAuthForModel(modelRegistry as DiscoveredModelRegistry, effectiveModel);
+      await ensureRuntimeAuthForModel(modelRegistry, effectiveModel);
 
       const { session } = await createHeadlessAgentSession({
         cwd: effectiveWorkspace,
         agentDir,
         // pi 0.8x: createAgentSession takes the composed ModelRuntime instead
         // of authStorage/modelRegistry; the discovered registry carries it.
-        modelRuntime: (modelRegistry as DiscoveredModelRegistry).modelRuntime,
+        modelRuntime: modelRegistry.modelRuntime,
         model: effectiveModel,
         thinkingLevel: mapThinkingLevel(params.thinkLevel),
         // splitSdkTools always routes every tool through customTools; disable
@@ -1310,7 +1312,7 @@ export async function compactEmbeddedPiSessionDirect(
       // pi 0.82: per-call api keys reach a custom streamFunction only through
       // the agent's getApiKey callback; wire it to the credential store the
       // runtime keys are injected into.
-      installRuntimeApiKeyResolver(session.agent, authStorage as AuthProfilesCredentialStore);
+      installRuntimeApiKeyResolver(session.agent, authStorage);
       applySystemPromptOverrideToSession(session, systemPromptOverride());
       assertEngramSessionIsolation({
         agentId: sessionAgentId,

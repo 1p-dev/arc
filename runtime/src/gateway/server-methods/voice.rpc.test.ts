@@ -98,7 +98,7 @@ type Responded = { ok: boolean; payload?: any; error?: any } | undefined;
 
 async function invoke(method: string, params: Record<string, unknown>): Promise<Responded> {
   let response: Responded;
-  await voiceHandlers[method]!({
+  await voiceHandlers[method]({
     params,
     respond(ok: boolean, payload?: unknown, error?: unknown) {
       response = { ok, payload, error };

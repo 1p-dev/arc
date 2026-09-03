@@ -139,7 +139,9 @@ function buildAttentionState(job: Job) {
  * do without one.
  */
 function summariseFlowdownWorkflow(workflow: FlowdownCompileWorkflow | undefined): Record<string, unknown> | null {
-  if (workflow?.kind !== "flowdown-compile") return null;
+  if (workflow?.kind !== "flowdown-compile") {
+    return null;
+  }
   const { token: _preflightToken, ...operatorPreflight } = workflow.operatorPreflight;
   const { token: _permitToken, ...dispatchPermit } = workflow.dispatchPermit;
   return {
@@ -271,9 +273,13 @@ export function createJobStatusTool() {
       // operator messages). Coordinator skill prose covers this branch.
       const now = Date.now();
       const enrichedTasks = tasks.map((task) => {
-        if (task.status !== "claimed" || !task.sessionKey) return task;
+        if (task.status !== "claimed" || !task.sessionKey) {
+          return task;
+        }
         const lastMs = lastOperatorMessageMs(task.sessionKey);
-        if (lastMs === null) return task;
+        if (lastMs === null) {
+          return task;
+        }
         return {
           ...task,
           operatorEngagedAt: new Date(lastMs).toISOString(),
@@ -371,9 +377,15 @@ export function createJobStatusTool() {
         const found = enrichedTasks.find((task) => task.id === requestedTaskId);
         payload.task = found ?? { error: "task_not_found", taskId: requestedTaskId };
       }
-      if (detail.has("tasks")) payload.taskList = enrichedTasks;
-      if (detail.has("runs")) payload.runDetail = orderedRuns;
-      if (detail.has("messages")) payload.recentMessages = messages.slice(-10);
+      if (detail.has("tasks")) {
+        payload.taskList = enrichedTasks;
+      }
+      if (detail.has("runs")) {
+        payload.runDetail = orderedRuns;
+      }
+      if (detail.has("messages")) {
+        payload.recentMessages = messages.slice(-10);
+      }
 
       if (!requestedTaskId && detail.size === 0) {
         payload.more =

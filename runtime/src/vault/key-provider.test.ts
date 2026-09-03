@@ -296,7 +296,9 @@ describe("vault key providers", () => {
   });
 
   it("rejects symlinked mounted key files", () => {
-    if (process.platform === "win32") return;
+    if (process.platform === "win32") {
+      return;
+    }
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-keyring-link-"));
     tempRoots.push(root);
     const target = path.join(root, "target.json");

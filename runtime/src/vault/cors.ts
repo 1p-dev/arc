@@ -19,12 +19,16 @@ export function vaultRequestOrigin(
   options: VaultCorsOptions = {},
 ): string | undefined {
   const origin = headers.origin;
-  if (typeof origin !== "string" || !origin) return "server";
+  if (typeof origin !== "string" || !origin) {
+    return "server";
+  }
 
   try {
     const parsed = new URL(origin);
     const host = new URL(`http://${headers.host ?? ""}`);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return undefined;
+    }
 
     const originIsLoopback = isLoopbackHostname(parsed.hostname);
     const hostIsLoopback = isLoopbackHostname(host.hostname);
@@ -45,8 +49,12 @@ export function vaultCorsHeaders(
   options: VaultCorsOptions = {},
 ): Record<string, string> | undefined {
   const origin = vaultRequestOrigin(headers, options);
-  if (!origin) return undefined;
-  if (origin === "server") return {};
+  if (!origin) {
+    return undefined;
+  }
+  if (origin === "server") {
+    return {};
+  }
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "POST, PUT, OPTIONS",

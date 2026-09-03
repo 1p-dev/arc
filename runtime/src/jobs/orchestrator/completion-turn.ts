@@ -80,7 +80,9 @@ function reportDuplicate(
   job: Job,
   onDuplicate?: DuplicateCallbackReporter,
 ): void {
-  if (receiptStatus === "queued") return;
+  if (receiptStatus === "queued") {
+    return;
+  }
   onDuplicate?.({
     idempotencyKey,
     generation: job.orchestrator?.notifyGeneration ?? 0,
@@ -104,7 +106,9 @@ function lifecycleKey(prefix: string, job: Job): string {
 
 export function buildJobCompletionTurn(job: Job, summary: string) {
   const operatorSession = resolveJobOperatorSession(job);
-  if (!operatorSession) return null;
+  if (!operatorSession) {
+    return null;
+  }
   const jobPath = `/jobs/${job.id}`;
   return {
     sessionKey: operatorSession,
@@ -146,7 +150,9 @@ export async function queueJobCompletionTurn(params: {
     return "skipped";
   }
   const delivery = buildJobCompletionTurn(params.job, params.summary);
-  if (!delivery) return "skipped";
+  if (!delivery) {
+    return "skipped";
+  }
 
   const now = params.now ?? (() => new Date().toISOString());
 
@@ -154,7 +160,9 @@ export async function queueJobCompletionTurn(params: {
   try {
     receipt = await params.deliver(delivery);
   } catch (error) {
-    if (!isPermanentDeliveryFailure(error)) throw error;
+    if (!isPermanentDeliveryFailure(error)) {
+      throw error;
+    }
     params.job.orchestrator = {
       ...params.job.orchestrator,
       completionNotifyAbandonedAt: now(),
@@ -167,7 +175,9 @@ export async function queueJobCompletionTurn(params: {
   // lifecycle's callback was already accepted, which is exactly what a retry
   // should observe. Before the scoping it silently meant "deduped against the
   // PREVIOUS completion", and stamping it as notified is what hid the loss.
-  if (receipt.status === "dropped") return "retry";
+  if (receipt.status === "dropped") {
+    return "retry";
+  }
   reportDuplicate(receipt.status, delivery.idempotencyKey, params.job, params.onDuplicate);
 
   params.job.orchestrator = {
@@ -179,7 +189,9 @@ export async function queueJobCompletionTurn(params: {
 
 export function buildJobCancellationTurn(job: Job, reason: string) {
   const operatorSession = resolveJobOperatorSession(job);
-  if (!operatorSession) return null;
+  if (!operatorSession) {
+    return null;
+  }
   const jobPath = `/jobs/${job.id}`;
   return {
     sessionKey: operatorSession,
@@ -221,7 +233,9 @@ export async function queueJobCancellationTurn(params: {
     return "skipped";
   }
   const delivery = buildJobCancellationTurn(params.job, params.reason);
-  if (!delivery) return "skipped";
+  if (!delivery) {
+    return "skipped";
+  }
 
   const now = params.now ?? (() => new Date().toISOString());
 
@@ -229,7 +243,9 @@ export async function queueJobCancellationTurn(params: {
   try {
     receipt = await params.deliver(delivery);
   } catch (error) {
-    if (!isPermanentDeliveryFailure(error)) throw error;
+    if (!isPermanentDeliveryFailure(error)) {
+      throw error;
+    }
     params.job.orchestrator = {
       ...params.job.orchestrator,
       cancellationReason: params.reason,
@@ -243,7 +259,9 @@ export async function queueJobCancellationTurn(params: {
   // lifecycle's callback was already accepted, which is exactly what a retry
   // should observe. Before the scoping it silently meant "deduped against the
   // PREVIOUS completion", and stamping it as notified is what hid the loss.
-  if (receipt.status === "dropped") return "retry";
+  if (receipt.status === "dropped") {
+    return "retry";
+  }
   reportDuplicate(receipt.status, delivery.idempotencyKey, params.job, params.onDuplicate);
 
   params.job.orchestrator = {

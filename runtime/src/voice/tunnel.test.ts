@@ -48,7 +48,9 @@ const { sockets, FakeWebSocket } = vi.hoisted(() => {
       return (this.handlers.get(event) ?? []).length;
     }
     emit(event: string, ...args: unknown[]): void {
-      for (const handler of [...(this.handlers.get(event) ?? [])]) handler(...args);
+      for (const handler of [...(this.handlers.get(event) ?? [])]) {
+        handler(...args);
+      }
     }
     send(data: string): void {
       this.sent.push(data);
@@ -420,7 +422,7 @@ describe("LLM proxying", () => {
         }),
       );
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      const [url, init] = fetchMock.mock.calls[0]!;
+      const [url, init] = fetchMock.mock.calls[0];
       expect(url).toBe("http://127.0.0.1:18789/v1/chat/completions");
       const headers = init!.headers as Record<string, string>;
       // The routing surface is what puts a live call on the latency-sensitive
@@ -459,7 +461,7 @@ describe("LLM proxying", () => {
         }),
       );
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      const headers = fetchMock.mock.calls[0]![1]!.headers as Record<string, string>;
+      const headers = fetchMock.mock.calls[0][1]!.headers as Record<string, string>;
       expect(headers["x-easy-session-key"]).toBe("agent:main:voice:1");
       expect(headers["x-openclaw-session-key"]).toBe("agent:main:voice:1");
       expect(headers["x-easy-transport"]).toBe("voice");
@@ -488,7 +490,7 @@ describe("LLM proxying", () => {
         }),
       );
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      const headers = fetchMock.mock.calls[0]![1]!.headers as Record<string, string>;
+      const headers = fetchMock.mock.calls[0][1]!.headers as Record<string, string>;
       expect(headers["x-easy-routing-surface"]).toBe("voice");
       expect(headers.Authorization).toBe("Bearer tok-abc");
     } finally {
@@ -509,11 +511,14 @@ describe("LLM proxying", () => {
       socket.emit("message", JSON.stringify({ type: "auth_ok", capabilities: [] }));
       socket.emit("message", JSON.stringify({ type: "request", id: "llm-2", method: "llm.chat", body: {} }));
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      expect(fetchMock.mock.calls[0]![0]).toBe("http://127.0.0.1:19999/v1/chat/completions");
+      expect(fetchMock.mock.calls[0][0]).toBe("http://127.0.0.1:19999/v1/chat/completions");
     } finally {
       vi.unstubAllGlobals();
-      if (previous === undefined) delete process.env.EASY_GATEWAY_PORT;
-      else process.env.EASY_GATEWAY_PORT = previous;
+      if (previous === undefined) {
+        delete process.env.EASY_GATEWAY_PORT;
+      } else {
+        process.env.EASY_GATEWAY_PORT = previous;
+      }
     }
   });
 });

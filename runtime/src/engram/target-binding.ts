@@ -14,7 +14,9 @@ function normaliseRelativePath(value: string, errorCode: string): string {
 
 function normaliseIndexedRoot(value: string): string {
   const root = value.trim().replaceAll("\\", "/").replace(/\/+$/g, "") || ".";
-  if (root === ".") return root;
+  if (root === ".") {
+    return root;
+  }
   return normaliseRelativePath(root, "engram_indexed_root_invalid");
 }
 

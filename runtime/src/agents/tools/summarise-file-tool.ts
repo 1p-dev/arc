@@ -373,7 +373,7 @@ async function runDocumentConversion(
     await runCommand("pdftotext", ["-layout", inputPath, outputPath]);
   } catch (error) {
     if (isDocumentRuntimeUnavailable(error, "pdftotext")) {
-      throw new Error("document_extraction_runtime_unavailable:markitdown,pdftotext");
+      throw new Error("document_extraction_runtime_unavailable:markitdown,pdftotext", { cause: error });
     }
     throw error;
   }

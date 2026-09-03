@@ -50,7 +50,9 @@ function err(code: string, message: string) {
  *  Lands in journalctl on mai under the runtime service unit. */
 function log(event: string, fields: Record<string, unknown> = {}): void {
   const parts: string[] = [`[memory-systems] ${event}`];
-  for (const [k, v] of Object.entries(fields)) parts.push(`${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
+  for (const [k, v] of Object.entries(fields)) {
+    parts.push(`${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
+  }
   console.log(parts.join(" "));
 }
 
@@ -127,9 +129,13 @@ export function createMemorySystemGetTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
-        if (!slug) return err("invalid_slug", "slug required");
+        if (!slug) {
+          return err("invalid_slug", "slug required");
+        }
         const detail = getMemorySystemDetail(slug);
-        if (!detail) return err("not_found", `memory system not found: ${slug}`);
+        if (!detail) {
+          return err("not_found", `memory system not found: ${slug}`);
+        }
         const { settings, coordinator, queue } = await readCoordinatedMemoryState(detail.slug);
         const sleepRunning = queue?.status === "launching" || queue?.status === "running";
         const inbox_files = countInboxFiles(detail);
@@ -190,9 +196,13 @@ export function createMemorySystemSettingsGetTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
-        if (!slug) return err("invalid_slug", "slug required");
+        if (!slug) {
+          return err("invalid_slug", "slug required");
+        }
         const row = getMemorySystem(slug);
-        if (!row) return err("not_found", `memory system not found: ${slug}`);
+        if (!row) {
+          return err("not_found", `memory system not found: ${slug}`);
+        }
         const settings = await readCoordinatedMemorySettings(row.slug);
         return ok({ settings, system_root: row.system_root });
       } catch (e: any) {
@@ -232,9 +242,13 @@ export function createMemorySystemSettingsSetTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
-        if (!slug) return err("invalid_slug", "slug required");
+        if (!slug) {
+          return err("invalid_slug", "slug required");
+        }
         const row = getMemorySystem(slug);
-        if (!row) return err("not_found", `memory system not found: ${slug}`);
+        if (!row) {
+          return err("not_found", `memory system not found: ${slug}`);
+        }
         const current = await readCoordinatedMemorySettings(slug);
         const next: MemorySystemSettings = {
           sleep: {
@@ -296,13 +310,21 @@ export function createMemorySystemUpdateAccessTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
-        if (!slug) return err("invalid_slug", "slug required");
-        if (!params.access || typeof params.access !== "object") return err("invalid_access", "access object required");
+        if (!slug) {
+          return err("invalid_slug", "slug required");
+        }
+        if (!params.access || typeof params.access !== "object") {
+          return err("invalid_access", "access object required");
+        }
         const current = getMemorySystem(slug);
-        if (!current) return err("not_found", `memory system not found: ${slug}`);
+        if (!current) {
+          return err("not_found", `memory system not found: ${slug}`);
+        }
         // Validate via the canonical parser
         const validated = parseAccessJson(JSON.stringify(params.access));
-        if (!validated.ok) return err("invalid_access", validated.error);
+        if (!validated.ok) {
+          return err("invalid_access", validated.error);
+        }
         const permitted = validateLegacyMemoryAccessUpdate({
           memoryId: slug,
           spaceKind: current.space_kind,
@@ -310,9 +332,11 @@ export function createMemorySystemUpdateAccessTool() {
           current: current.access_json,
           next: validated.value,
         });
-        if (!permitted.ok) return err(permitted.code, permitted.message);
+        if (!permitted.ok) {
+          return err(permitted.code, permitted.message);
+        }
         const actor = typeof params.actor === "string" ? params.actor.trim() : "agent";
-        const row = updateAccessJson(slug, validated.value as AccessJson, actor || "agent");
+        const row = updateAccessJson(slug, validated.value, actor || "agent");
         log("update_access", {
           slug,
           actor: actor || "agent",
@@ -394,9 +418,15 @@ export function createMemorySystemRegisterTool() {
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
         const wsPath = typeof params.workspace_path === "string" ? params.workspace_path.trim() : "";
         const systemRoot = typeof params.system_root === "string" ? params.system_root.trim() : "";
-        if (!slug) return err("invalid_slug", "slug required");
-        if (!wsPath) return err("invalid_workspace", "workspace_path required");
-        if (!systemRoot) return err("invalid_system_root", "system_root required");
+        if (!slug) {
+          return err("invalid_slug", "slug required");
+        }
+        if (!wsPath) {
+          return err("invalid_workspace", "workspace_path required");
+        }
+        if (!systemRoot) {
+          return err("invalid_system_root", "system_root required");
+        }
         if (!contractFilesPresent(systemRoot)) {
           return err(
             "contract_files_missing",
@@ -432,12 +462,20 @@ export function createMemorySystemRegisterTool() {
             type FoldSourceCfg = { slug?: string; projectId?: string; url?: string; tokenVar?: string };
             if (foldProjectId) {
               for (const s of listSources()) {
-                if (s.type !== "fold") continue;
+                if (s.type !== "fold") {
+                  continue;
+                }
                 const cfg = s.config as FoldSourceCfg;
                 if (cfg.projectId === foldProjectId) {
-                  if (!foldProject && cfg.slug) foldProject = cfg.slug;
-                  if (!foldEndpointUrl && cfg.url) foldEndpointUrl = cfg.url;
-                  if (!foldTokenVar && cfg.tokenVar) foldTokenVar = cfg.tokenVar;
+                  if (!foldProject && cfg.slug) {
+                    foldProject = cfg.slug;
+                  }
+                  if (!foldEndpointUrl && cfg.url) {
+                    foldEndpointUrl = cfg.url;
+                  }
+                  if (!foldTokenVar && cfg.tokenVar) {
+                    foldTokenVar = cfg.tokenVar;
+                  }
                   break;
                 }
               }
@@ -445,9 +483,15 @@ export function createMemorySystemRegisterTool() {
               const src = getSource(`fold:${foldProject}`);
               if (src) {
                 const cfg = src.config as FoldSourceCfg;
-                if (!foldProjectId && cfg.projectId) foldProjectId = cfg.projectId;
-                if (!foldEndpointUrl && cfg.url) foldEndpointUrl = cfg.url;
-                if (!foldTokenVar && cfg.tokenVar) foldTokenVar = cfg.tokenVar;
+                if (!foldProjectId && cfg.projectId) {
+                  foldProjectId = cfg.projectId;
+                }
+                if (!foldEndpointUrl && cfg.url) {
+                  foldEndpointUrl = cfg.url;
+                }
+                if (!foldTokenVar && cfg.tokenVar) {
+                  foldTokenVar = cfg.tokenVar;
+                }
               }
             }
           } catch {
@@ -514,9 +558,13 @@ export function createMemorySystemDeleteTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
-        if (!slug) return err("invalid_slug", "slug required");
+        if (!slug) {
+          return err("invalid_slug", "slug required");
+        }
         const row = getMemorySystem(slug);
-        if (!row) return err("not_found", `memory system not found: ${slug}`);
+        if (!row) {
+          return err("not_found", `memory system not found: ${slug}`);
+        }
         const trash = params.trash === true;
 
         // Coordinator row first, before anything on disk moves. If this fails
@@ -561,7 +609,9 @@ export function createMemorySystemDeleteTool() {
           coordinator_row_deleted: coordinator.memorySettingsDeleted,
           queue_item_settled: coordinator.queueItemSettled,
         });
-        if (removed) emitMemorySystemsUpdated(slug, { action: "delete", trashed_to });
+        if (removed) {
+          emitMemorySystemsUpdated(slug, { action: "delete", trashed_to });
+        }
         return ok({
           slug,
           unregistered: removed,
@@ -593,7 +643,9 @@ export function createMemorySystemSleepTriggerTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
-        if (!slug) return err("invalid_slug", "slug required");
+        if (!slug) {
+          return err("invalid_slug", "slug required");
+        }
         const result = await triggerCoordinatedSleep(slug);
         log("sleep_trigger", { slug, queue_id: result.queueId, status: result.status });
         return ok({ result });
@@ -644,8 +696,12 @@ export function createFoldRelocateTool() {
       try {
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
         const newSystemRoot = typeof params.new_system_root === "string" ? params.new_system_root.trim() : "";
-        if (!slug) return err("invalid_slug", "slug required");
-        if (!newSystemRoot) return err("invalid_system_root", "new_system_root required");
+        if (!slug) {
+          return err("invalid_slug", "slug required");
+        }
+        if (!newSystemRoot) {
+          return err("invalid_system_root", "new_system_root required");
+        }
         const newWorkspacePath =
           typeof params.new_workspace_path === "string" && params.new_workspace_path.trim()
             ? params.new_workspace_path.trim()
@@ -716,13 +772,17 @@ export function createMemorySystemRescanTool() {
       try {
         const one = typeof params.slug === "string" && params.slug.trim() ? params.slug.trim() : null;
         const rows = one ? [getMemorySystem(one)] : listMemorySystems();
-        if (one && !rows[0]) return err("not_found", `memory system not found: ${one}`);
+        if (one && !rows[0]) {
+          return err("not_found", `memory system not found: ${one}`);
+        }
 
         const refreshed: string[] = [];
         const titles_changed: Array<{ slug: string; from: string | null; to: string | null }> = [];
         const errors: Array<{ slug: string; reason: string }> = [];
         for (const row of rows) {
-          if (!row) continue;
+          if (!row) {
+            continue;
+          }
           if (!existsSync(row.system_root)) {
             errors.push({ slug: row.slug, reason: `system_root missing on disk: ${row.system_root}` });
             continue;
@@ -761,7 +821,9 @@ export function createMemorySystemRescanTool() {
           discovered = report.registered.filter((s) => !known.has(s));
           skipped_v1_engrams = report.skipped_v1_engrams;
           skipped_duplicates = report.skipped_duplicates;
-          for (const e of report.errors) errors.push({ slug: e.path, reason: e.reason });
+          for (const e of report.errors) {
+            errors.push({ slug: e.path, reason: e.reason });
+          }
         }
 
         log("rescan", {
@@ -826,14 +888,19 @@ export function createMemorySystemAttachFoldTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
-        if (!slug) return err("invalid_slug", "slug required");
+        if (!slug) {
+          return err("invalid_slug", "slug required");
+        }
 
         const { isFoldConfigured } = await import("./fold-client.js");
-        if (!isFoldConfigured())
+        if (!isFoldConfigured()) {
           return err("fold_not_configured", "Fold is not configured on this install (no FOLD_URL).");
+        }
 
         const row = getMemorySystem(slug);
-        if (!row) return err("not_found", `memory system not found: ${slug}`);
+        if (!row) {
+          return err("not_found", `memory system not found: ${slug}`);
+        }
         // NOTE: a pre-existing binding is NOT a short-circuit. attachFold
         // verifies it against the system's current root and heals what it
         // finds (stale root → relocate + reindex; deleted project → fresh

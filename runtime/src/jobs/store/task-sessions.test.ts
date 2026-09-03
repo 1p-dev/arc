@@ -59,13 +59,13 @@ function seedSession(over: Record<string, unknown>): void {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
-      row.id as string,
-      row.jobId as string,
-      row.taskId as string,
-      row.sessionKey as string,
+      row.id,
+      row.jobId,
+      row.taskId,
+      row.sessionKey,
       row.agentId as string | null,
-      row.role as string,
-      row.recordedAt as string,
+      row.role,
+      row.recordedAt,
       row.message as string | null,
     );
 }

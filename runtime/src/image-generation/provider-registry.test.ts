@@ -30,7 +30,7 @@ describe("image-generation provider registry", () => {
     expect(
       listImageGenerationProviders()
         .map((provider) => provider.id)
-        .sort(),
+        .toSorted(),
     ).toEqual(["fal", "google", "openai", "openai-codex", "openrouter", "xai"]);
     expect(loadEasyPluginsMock).not.toHaveBeenCalled();
   });

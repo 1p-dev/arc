@@ -75,7 +75,7 @@ describe("listPersistedAgentProfiles", () => {
     fs.writeFileSync(path.join(stateDir, "agents", "anon", "profile.json"), '{"name":"No Id"}');
 
     const profiles = await listPersistedAgentProfiles(env);
-    expect(profiles.map((p) => p.agentId).sort()).toEqual(["bay", "scout"]);
+    expect(profiles.map((p) => p.agentId).toSorted()).toEqual(["bay", "scout"]);
   });
 
   it("an absent agents dir lists nothing", async () => {

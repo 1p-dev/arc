@@ -273,16 +273,28 @@ export function assessResumeProgress(
     // evidence of anything. Recorded as progress so the next wake starts clean.
     reasons.push("first_resume");
   } else {
-    if (signature.step !== previous.step) reasons.push("current_step");
-    if (signature.done !== previous.done) reasons.push("completed_steps");
-    if (signature.state !== previous.state) reasons.push("run_state");
-    if (!SELF_SCHEDULED_WAKE_TYPES.has(signature.wake)) reasons.push("external_wake");
+    if (signature.step !== previous.step) {
+      reasons.push("current_step");
+    }
+    if (signature.done !== previous.done) {
+      reasons.push("completed_steps");
+    }
+    if (signature.state !== previous.state) {
+      reasons.push("run_state");
+    }
+    if (!SELF_SCHEDULED_WAKE_TYPES.has(signature.wake)) {
+      reasons.push("external_wake");
+    }
     // `previous.at` is the moment the PREVIOUS wake was assessed, not the moment
     // its event was written: the artifact it spawned may have done its work in
     // between, and dating the window from the later stamp would lose exactly
     // that work -- an error in the one direction this guard must not make.
-    if (hasWorkSince(run.id, previous.at)) reasons.push("work_event");
-    if (hasOutstandingAsk(run.id)) reasons.push("open_ask");
+    if (hasWorkSince(run.id, previous.at)) {
+      reasons.push("work_event");
+    }
+    if (hasOutstandingAsk(run.id)) {
+      reasons.push("open_ask");
+    }
   }
 
   const progressed = reasons.length > 0;
@@ -319,7 +331,7 @@ function completedStepKey(run: FlowRun): string {
   const steps = run.steps ?? {};
   const names = Object.keys(steps)
     .filter((name) => steps[name]?.status === "completed")
-    .sort();
+    .toSorted();
   return names.join(" ");
 }
 
@@ -347,7 +359,9 @@ function runStateDigest(runId: string): string {
            FROM flow_run_state WHERE runId = ? ORDER BY key`,
       )
       .all(runId) as Array<{ key: string; len: number; head: string }>;
-    if (rows.length === 0) return "";
+    if (rows.length === 0) {
+      return "";
+    }
     const hash = createHash("sha1");
     for (const row of rows) {
       hash.update(`${row.key}${SEP}${row.len}${SEP}${row.head}${SEP}`);
@@ -390,7 +404,9 @@ function hasWorkSince(runId: string, since: number): boolean {
 function hasOutstandingAsk(runId: string): boolean {
   try {
     for (const status of OUTSTANDING_ASK_STATUSES) {
-      if (listAsks({ ownerRunId: runId, status, limit: 1 }).length > 0) return true;
+      if (listAsks({ ownerRunId: runId, status, limit: 1 }).length > 0) {
+        return true;
+      }
     }
     return false;
   } catch {
@@ -401,7 +417,9 @@ function hasOutstandingAsk(runId: string): boolean {
 
 function wakeType(resumeEvent: ResumeWake | undefined): string {
   const type = (resumeEvent?.event as { type?: unknown } | undefined)?.type;
-  if (typeof type === "string" && type) return type;
+  if (typeof type === "string" && type) {
+    return type;
+  }
   // No usable type: fall back to the matcher that won. A timer matcher is the
   // run's own alarm; anything else is treated as external.
   return resumeEvent?.matchedAwait?.kind === "timer" ? "timer.fired" : "unknown";
@@ -413,9 +431,13 @@ function wakeType(resumeEvent: ResumeWake | undefined): string {
 
 function readSignature(event: { payload: unknown } | undefined): ResumeProgressSignature | null {
   const progress = (event?.payload as { progress?: unknown } | null | undefined)?.progress;
-  if (!progress || typeof progress !== "object") return null;
+  if (!progress || typeof progress !== "object") {
+    return null;
+  }
   const p = progress as Record<string, unknown>;
-  if (typeof p.at !== "number") return null;
+  if (typeof p.at !== "number") {
+    return null;
+  }
   return {
     at: p.at,
     step: typeof p.step === "string" ? p.step : null,
@@ -437,8 +459,11 @@ function countTrailingNoProgress(recent: Array<{ payload: unknown }>): number {
   for (const event of recent) {
     const progress = (event?.payload as { progress?: unknown } | null | undefined)?.progress;
     const progressed = (progress as { progressed?: unknown } | undefined)?.progressed;
-    if (progressed === false) count++;
-    else break;
+    if (progressed === false) {
+      count++;
+    } else {
+      break;
+    }
   }
   return count;
 }

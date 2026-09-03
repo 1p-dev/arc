@@ -34,15 +34,25 @@ function environmentSecrets(input: ProviderCredentialDiscoveryInput, name: strin
 }
 
 function sourcePrecedence(candidate: VaultMigrationCandidate): number {
-  if (candidate.sourceType === "auth-profile") return 0;
-  if (candidate.sourceType === "process-env") return 1;
-  if (candidate.sourceType === "config-env") return 2;
+  if (candidate.sourceType === "auth-profile") {
+    return 0;
+  }
+  if (candidate.sourceType === "process-env") {
+    return 1;
+  }
+  if (candidate.sourceType === "config-env") {
+    return 2;
+  }
   return 3;
 }
 
 function nativeVaultRef(credential: AuthProfileCredential /* secret-scan-ok */): boolean {
-  if (credential.type === "api_key") return credential.keyRef?.source === "vault";
-  if (credential.type === "token") return credential.tokenRef?.source === "vault";
+  if (credential.type === "api_key") {
+    return credential.keyRef?.source === "vault";
+  }
+  if (credential.type === "token") {
+    return credential.tokenRef?.source === "vault";
+  }
   return credential.oauthRef?.source === "vault";
 }
 
@@ -53,7 +63,9 @@ function authProfileCandidate(params: {
 }): VaultMigrationCandidate | undefined {
   const materialValue = params.credential.type === "api_key" ? params.credential.key : params.credential.token;
   const material = typeof materialValue === "string" ? materialValue.trim() : "";
-  if (!material || nativeVaultRef(params.credential)) return undefined;
+  if (!material || nativeVaultRef(params.credential)) {
+    return undefined;
+  }
   const provider = params.credential.provider.trim().toLowerCase();
   const sourceId = `auth-profile:${params.profileId}`;
   const candidate = {
@@ -83,8 +95,12 @@ function oauthProfileCandidate(params: {
   credential: Extract<AuthProfileCredential, { type: "oauth" }>; // secret-scan-ok
   precedence: number;
 }): VaultMigrationCandidate | undefined {
-  if (nativeVaultRef(params.credential)) return undefined;
-  if (!params.credential.access?.trim() || !params.credential.refresh?.trim()) return undefined;
+  if (nativeVaultRef(params.credential)) {
+    return undefined;
+  }
+  if (!params.credential.access?.trim() || !params.credential.refresh?.trim()) {
+    return undefined;
+  }
   const provider = params.credential.provider.trim().toLowerCase();
   const sourceId = oauthVaultSourceId(params.profileId);
   const candidate = {
@@ -256,6 +272,6 @@ export function discoverProviderCredentialCandidates(input: ProviderCredentialDi
     ...integrations.unknown,
     ...chutesClientUnknown,
     ...authProfiles.unknown,
-  ].sort((left, right) => left.sourceId.localeCompare(right.sourceId));
+  ].toSorted((left, right) => left.sourceId.localeCompare(right.sourceId));
   return { candidates, unknown };
 }

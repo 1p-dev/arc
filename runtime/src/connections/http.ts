@@ -31,9 +31,11 @@ export function createConnectionOAuthHttpHandler(input: {
     // Preserve the plugin-owned legacy /oauth/callback route used by rclone.
     // The runtime owns every other /oauth/* path so malformed or unknown
     // adapter routes cannot fall through to a plugin or the control UI.
-    if (!url.pathname.startsWith("/oauth/") || url.pathname === "/oauth/callback") return false;
+    if (!url.pathname.startsWith("/oauth/") || url.pathname === "/oauth/callback") {
+      return false;
+    }
     const match = /^\/oauth\/([a-z0-9][a-z0-9-]{0,63})\/callback$/u.exec(url.pathname);
-    if (!match || !input.service.hasAdapter(match[1]!)) {
+    if (!match || !input.service.hasAdapter(match[1])) {
       sendPlain(res, 404, "Not Found");
       return true;
     }
@@ -43,7 +45,7 @@ export function createConnectionOAuthHttpHandler(input: {
       return true;
     }
     try {
-      const result = await input.service.oauthCallback(match[1]!, {
+      const result = await input.service.oauthCallback(match[1], {
         state: url.searchParams.get("state") ?? undefined,
         code: url.searchParams.get("code") ?? undefined,
         error: url.searchParams.get("error") ?? undefined,

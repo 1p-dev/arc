@@ -30,22 +30,38 @@ export function matchEvent(matcher: EventMatcher, event: FlowEvent): boolean {
 }
 
 function matchChannelMessage(matcher: Extract<EventMatcher, { kind: "channel_message" }>, event: FlowEvent): boolean {
-  if (event.type !== "channel.message") return false;
-  const p = event.payload as Record<string, unknown>;
+  if (event.type !== "channel.message") {
+    return false;
+  }
+  const p = event.payload;
 
-  if (matcher.channel && p.channel !== matcher.channel) return false;
-  if (matcher.accountId && p.accountId !== matcher.accountId) return false;
-  if (matcher.conversationId && p.conversationId !== matcher.conversationId) return false;
-  if (matcher.from && p.senderId !== matcher.from) return false;
+  if (matcher.channel && p.channel !== matcher.channel) {
+    return false;
+  }
+  if (matcher.accountId && p.accountId !== matcher.accountId) {
+    return false;
+  }
+  if (matcher.conversationId && p.conversationId !== matcher.conversationId) {
+    return false;
+  }
+  if (matcher.from && p.senderId !== matcher.from) {
+    return false;
+  }
 
   if (matcher.text) {
-    if (typeof p.text !== "string" || p.text !== matcher.text) return false;
+    if (typeof p.text !== "string" || p.text !== matcher.text) {
+      return false;
+    }
   }
   if (matcher.textRegex) {
-    if (typeof p.text !== "string") return false;
+    if (typeof p.text !== "string") {
+      return false;
+    }
     try {
       const re = new RegExp(matcher.textRegex, "i");
-      if (!re.test(p.text)) return false;
+      if (!re.test(p.text)) {
+        return false;
+      }
     } catch {
       return false; // invalid regex never matches
     }
@@ -59,9 +75,13 @@ function matchChannelMessage(matcher: Extract<EventMatcher, { kind: "channel_mes
  * winning child or null if none matches.
  */
 export function findWinningChildMatcher(matcher: EventMatcher, event: FlowEvent): EventMatcher | null {
-  if (matcher.kind !== "any_of") return matchEvent(matcher, event) ? matcher : null;
+  if (matcher.kind !== "any_of") {
+    return matchEvent(matcher, event) ? matcher : null;
+  }
   for (const child of matcher.matchers) {
-    if (matchEvent(child, event)) return child;
+    if (matchEvent(child, event)) {
+      return child;
+    }
   }
   return null;
 }

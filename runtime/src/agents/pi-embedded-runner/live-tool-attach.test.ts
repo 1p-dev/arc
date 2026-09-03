@@ -144,7 +144,7 @@ describe("createLiveToolAttach unresolved annotation", () => {
     const wrapped = attach.wrapTools([{ name: "tools_load", execute: async () => loadResult }]);
     attach.setAgent({ state: { tools: [] } });
 
-    const result = (await (wrapped[0]!.execute as () => Promise<unknown>)()) as {
+    const result = (await (wrapped[0].execute as () => Promise<unknown>)()) as {
       content: Array<{ type: string; text?: string }>;
     };
 
@@ -193,7 +193,7 @@ describe("transparent autoload", () => {
     };
     const { wrapped, autoLoadPending } = setupAutoload(realResult);
 
-    const result = (await (wrapped[0]!.execute as (...a: unknown[]) => Promise<unknown>)({
+    const result = (await (wrapped[0].execute as (...a: unknown[]) => Promise<unknown>)({
       toolCallId: "call-1",
       params: { tools: ["web_search"] },
     })) as Record<string, unknown>;
@@ -239,7 +239,7 @@ describe("transparent autoload", () => {
     ]);
     attach.setAgent({ state: { tools: [] } });
 
-    await (wrapped[0]!.execute as (...args: unknown[]) => Promise<unknown>)({
+    await (wrapped[0].execute as (...args: unknown[]) => Promise<unknown>)({
       toolCallId: "call-prepare",
       params: { tools: ["web_search"] },
     });
@@ -275,7 +275,7 @@ describe("transparent autoload", () => {
     const wrapped = attach.wrapTools([{ name: "tools_load", execute: async () => loadResult }]);
     attach.setAgent({ state: { tools: [] } });
 
-    const result = await (wrapped[0]!.execute as (...args: unknown[]) => Promise<unknown>)({
+    const result = await (wrapped[0].execute as (...args: unknown[]) => Promise<unknown>)({
       toolCallId: "call-invalid",
       params: { tools: ["web_search"] },
     });
@@ -292,7 +292,7 @@ describe("transparent autoload", () => {
     };
     const { wrapped } = setupAutoload(realResult);
 
-    const result = (await (wrapped[0]!.execute as (...args: unknown[]) => Promise<unknown>)({
+    const result = (await (wrapped[0].execute as (...args: unknown[]) => Promise<unknown>)({
       toolCallId: "call-1",
       params: { tools: ["web_search"] },
     })) as Record<string, unknown>;
@@ -324,7 +324,7 @@ describe("transparent autoload", () => {
     const wrapped = attach.wrapTools([{ name: "tools_load", execute: async () => loadResult }]);
     attach.setAgent({ state: { tools: [] } });
 
-    const result = await (wrapped[0]!.execute as (...a: unknown[]) => Promise<unknown>)({
+    const result = await (wrapped[0].execute as (...a: unknown[]) => Promise<unknown>)({
       toolCallId: "call-2",
       params: {},
     });
@@ -335,7 +335,7 @@ describe("transparent autoload", () => {
   it("returns the plain load result for an ordinary tools_load call", async () => {
     const { wrapped } = setupAutoload({ status: "ok" });
 
-    const result = (await (wrapped[0]!.execute as (...a: unknown[]) => Promise<unknown>)({
+    const result = (await (wrapped[0].execute as (...a: unknown[]) => Promise<unknown>)({
       toolCallId: "unrelated-call",
       params: { tools: ["web_search"] },
     })) as Record<string, unknown>;

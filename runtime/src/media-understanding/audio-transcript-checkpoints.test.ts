@@ -6,7 +6,9 @@ import { SqliteAudioTranscriptCheckpointStore } from "./audio-transcript-checkpo
 const databases: DatabaseSync[] = [];
 
 afterEach(() => {
-  for (const db of databases.splice(0)) db.close();
+  for (const db of databases.splice(0)) {
+    db.close();
+  }
 });
 
 function createStore(): SqliteAudioTranscriptCheckpointStore {

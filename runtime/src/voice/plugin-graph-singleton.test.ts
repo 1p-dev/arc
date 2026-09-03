@@ -78,8 +78,11 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) {
+    delete process.env.EASY_STATE_DIR;
+  } else {
+    process.env.EASY_STATE_DIR = previousStateDir;
+  }
   rmSync(stateDir, { recursive: true, force: true });
 });
 

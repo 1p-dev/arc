@@ -38,7 +38,9 @@ function legacyHome(): string {
 afterEach(() => {
   while (tempRoots.length > 0) {
     const root = tempRoots.pop();
-    if (root) fs.rmSync(root, { recursive: true, force: true });
+    if (root) {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   }
 });
 

@@ -12,7 +12,9 @@ type BrowserProfileRow = {
 
 function nonEmpty(value: string, error: string): string {
   const normalized = value.trim();
-  if (!normalized) throw new Error(error);
+  if (!normalized) {
+    throw new Error(error);
+  }
   return normalized;
 }
 
@@ -23,7 +25,9 @@ function normalizeProfileName(value: string): string {
 function assertProject(projectId: string): string {
   const normalized = nonEmpty(projectId, "project_id_required");
   const found = getEasyDb().prepare("SELECT 1 FROM projects WHERE id = ?").get(normalized);
-  if (!found) throw new Error("project_not_found");
+  if (!found) {
+    throw new Error("project_not_found");
+  }
   return normalized;
 }
 
@@ -113,7 +117,9 @@ export function unlinkProjectBrowserProfile(projectIdValue: string, profileNameV
       .prepare("DELETE FROM project_browser_profiles WHERE project_id = ? AND profile_name = ?")
       .run(projectId, profileName).changes ?? 0,
   );
-  if (changed > 0) emitProjectsChanged({ action: "browser_profile_unlink", projectId });
+  if (changed > 0) {
+    emitProjectsChanged({ action: "browser_profile_unlink", projectId });
+  }
   return changed > 0;
 }
 
@@ -122,6 +128,8 @@ export function removeBrowserProfileBindings(profileNameValue: string): number {
   const changed = Number(
     getEasyDb().prepare("DELETE FROM project_browser_profiles WHERE profile_name = ?").run(profileName).changes ?? 0,
   );
-  if (changed > 0) emitProjectsChanged({ action: "browser_profile_delete" });
+  if (changed > 0) {
+    emitProjectsChanged({ action: "browser_profile_delete" });
+  }
   return changed;
 }

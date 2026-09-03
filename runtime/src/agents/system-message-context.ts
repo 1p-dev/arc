@@ -90,7 +90,9 @@ function markPlainSystemMessageContent(content: unknown): unknown[] {
       ? [{ type: "text", text: content }]
       : [];
   const textIndex = blocks.findIndex(isTextBlock);
-  if (textIndex === -1) return blocks;
+  if (textIndex === -1) {
+    return blocks;
+  }
   const block = blocks[textIndex] as TextBlock;
   blocks[textIndex] = { ...block, text: stripSystemMessagePrefix(block.text) };
   return blocks;

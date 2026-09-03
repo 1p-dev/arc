@@ -120,13 +120,21 @@ function buildAgentEntry(model: DevFakeModel, existing?: Record<string, unknown>
 export function applyDevFakeMutations(config: EasyConfig, enabled: boolean): boolean {
   let changed = false;
 
-  if (!config.models) config.models = {};
-  if (!config.models.providers) config.models.providers = {};
-  if (!config.agents) config.agents = {};
-  if (!Array.isArray(config.agents.list)) config.agents.list = [];
+  if (!config.models) {
+    config.models = {};
+  }
+  if (!config.models.providers) {
+    config.models.providers = {};
+  }
+  if (!config.agents) {
+    config.agents = {};
+  }
+  if (!Array.isArray(config.agents.list)) {
+    config.agents.list = [];
+  }
 
-  const providers = config.models.providers as Record<string, unknown>;
-  const list = config.agents.list as Array<Record<string, unknown>>;
+  const providers = config.models.providers;
+  const list = config.agents.list;
 
   if (enabled) {
     const desired = buildProviderEntry();
@@ -190,17 +198,23 @@ export function applyDevFakeMutations(config: EasyConfig, enabled: boolean): boo
  */
 function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, val: unknown) => {
-    if (val === null || typeof val !== "object" || Array.isArray(val)) return val;
+    if (val === null || typeof val !== "object" || Array.isArray(val)) {
+      return val;
+    }
     const source = val as Record<string, unknown>;
     const sorted: Record<string, unknown> = {};
-    for (const key of Object.keys(source).sort()) sorted[key] = source[key];
+    for (const key of Object.keys(source).toSorted()) {
+      sorted[key] = source[key];
+    }
     return sorted;
   });
 }
 
 /** Key paths at which two values differ, deepest-named, order-insensitive. */
 function changedConfigPaths(before: unknown, after: unknown, at = "$", out: string[] = []): string[] {
-  if (canonicalJson(before) === canonicalJson(after)) return out;
+  if (canonicalJson(before) === canonicalJson(after)) {
+    return out;
+  }
   const bothPlain = (v: unknown): v is Record<string, unknown> =>
     typeof v === "object" && v !== null && !Array.isArray(v);
   if (bothPlain(before) && bothPlain(after)) {
@@ -250,9 +264,13 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): 
         // in another key order stops being a reason to rewrite the file. The
         // pair can only ever turn a write into a skip, never the reverse.
         const changed = applyDevFakeMutations(config, enabled);
-        if (!changed) return SKIP_WRITE;
+        if (!changed) {
+          return SKIP_WRITE;
+        }
         changedPaths = changedConfigPaths(before, config);
-        if (changedPaths.length === 0) return SKIP_WRITE;
+        if (changedPaths.length === 0) {
+          return SKIP_WRITE;
+        }
 
         const afterIds = new Set(
           (config.agents?.list ?? []).map((entry) => String(entry?.id ?? "")).filter(isDevFakeAgentId),
@@ -266,7 +284,9 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): 
         agentFileDeleteIds,
       },
     );
-    if (outcome === SKIP_WRITE) return;
+    if (outcome === SKIP_WRITE) {
+      return;
+    }
     const why = ` [changed: ${changedPaths.join(", ")}]`;
     logger.info(
       enabled
@@ -363,7 +383,9 @@ function reconcileDevFakeAgentTags(enabled: boolean, logger: Logger): void {
 /** Start the loopback test server once per process (globalThis-guarded). */
 export function startDevFakeServer(logger: Logger): void {
   const g = globalThis as Record<string, unknown>;
-  if (g.__easyDevFakeServerStarted) return;
+  if (g.__easyDevFakeServerStarted) {
+    return;
+  }
   g.__easyDevFakeServerStarted = true;
 
   const port = resolveDevFakePort();

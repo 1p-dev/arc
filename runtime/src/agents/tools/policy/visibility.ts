@@ -80,7 +80,9 @@ export function requiresOperatorNotifyTool(
  * allowlist denotes a public/support policy and keeps teammate out unless the
  * operator explicitly opted it in. */
 export function requiresTeammateTool(agentId: string, isSandbox: boolean, policy: AgentToolPolicy | null): boolean {
-  if (!requiresToolLoader(agentId, isSandbox, policy)) return false;
+  if (!requiresToolLoader(agentId, isSandbox, policy)) {
+    return false;
+  }
   return !policy?.allow || policy.allow.includes(TEAMMATE_TOOL_NAME);
 }
 
@@ -153,7 +155,7 @@ export function resolveToolVisibilityFromInputs(inputs: ToolVisibilityInputs): R
     baseNames = [...explicit, ...rest];
   }
   const baseSet = new Set(baseNames);
-  const loadedExtra = loaded.filter((n) => !baseSet.has(n)).sort();
+  const loadedExtra = loaded.filter((n) => !baseSet.has(n)).toSorted();
   const forceLoadedNames = new Set<string>([...baseNames, ...loadedExtra, ...inputs.modeForcedTools]);
 
   const hintedNames = new Set(effective.hinted.filter((n) => isAllowed(n) && !forceLoadedNames.has(n)));

@@ -115,10 +115,14 @@ function selectHealthProfileCandidates(params: {
   for (const profileId of profileIds) {
     // The raw canonical tombstone is explicit operator intent. A read-only CLI
     // overlay can never lift it or trigger an automatic reconnect.
-    if (Object.hasOwn(params.persistedStore?.externalCliRemoved ?? {}, profileId)) continue;
+    if (Object.hasOwn(params.persistedStore?.externalCliRemoved ?? {}, profileId)) {
+      continue;
+    }
     const canonical = Object.hasOwn(persistedProfiles, profileId);
     const credential = canonical ? persistedProfiles[profileId] : params.store.profiles[profileId];
-    if (credential === undefined) continue;
+    if (credential === undefined) {
+      continue;
+    }
     candidates.push({ profileId, credential, bootstrap: !canonical });
   }
   return candidates;
@@ -129,7 +133,9 @@ function selectHealthProfileCandidates(params: {
 // ---------------------------------------------------------------------------
 
 function isOAuthCredential(cred: unknown): cred is StoredOAuthCredential {
-  if (!cred || typeof cred !== "object") return false;
+  if (!cred || typeof cred !== "object") {
+    return false;
+  }
   const candidate = cred as Record<string, unknown>;
   if (
     candidate.type !== "oauth" ||
@@ -171,7 +177,9 @@ async function proactiveRefresh(
 ): Promise<boolean> {
   // Cooldown check
   const lastAttempt = lastRefreshAttempt.get(profileId) ?? 0;
-  if (Date.now() - lastAttempt < REFRESH_COOLDOWN_MS) return false;
+  if (Date.now() - lastAttempt < REFRESH_COOLDOWN_MS) {
+    return false;
+  }
   lastRefreshAttempt.set(profileId, Date.now());
 
   // Under single-store (the default), refresh the canonical directly rather
@@ -228,18 +236,26 @@ async function runHealthCheck(log: Logger): Promise<void> {
     try {
       const tStat = Date.now();
       const stat = fs.lstatSync(filePath);
-      if (stat.isSymbolicLink()) realPath = fs.realpathSync(filePath);
+      if (stat.isSymbolicLink()) {
+        realPath = fs.realpathSync(filePath);
+      }
       const statMs = Date.now() - tStat;
-      if (statMs > 50) log.warn(`[auth-health] slow sync stat: ${statMs}ms for ${filePath}`);
+      if (statMs > 50) {
+        log.warn(`[auth-health] slow sync stat: ${statMs}ms for ${filePath}`);
+      }
     } catch {
       // A single-store runtime load can still contain a CLI-imported profile
       // even when no canonical JSON file exists yet. Legacy mode remains a raw
       // filesystem scan, so a missing path there has nothing to inspect.
-      if (!singleStore) continue;
+      if (!singleStore) {
+        continue;
+      }
     }
 
     // Skip if we already checked this real file
-    if (seen.has(realPath)) continue;
+    if (seen.has(realPath)) {
+      continue;
+    }
     seen.add(realPath);
 
     const tRead = Date.now();
@@ -264,8 +280,12 @@ async function runHealthCheck(log: Logger): Promise<void> {
       store = null;
     }
     const readMs = Date.now() - tRead;
-    if (readMs > 50) log.warn(`[auth-health] slow sync read: ${readMs}ms for ${agentDir}`);
-    if (!store) continue;
+    if (readMs > 50) {
+      log.warn(`[auth-health] slow sync read: ${readMs}ms for ${agentDir}`);
+    }
+    if (!store) {
+      continue;
+    }
 
     const now = Date.now();
 
@@ -275,7 +295,9 @@ async function runHealthCheck(log: Logger): Promise<void> {
       singleStore,
     })) {
       const { profileId, credential: cred } = candidate;
-      if (!isOAuthCredential(cred)) continue;
+      if (!isOAuthCredential(cred)) {
+        continue;
+      }
 
       const timeLeft = cred.expires - now;
       const hasRefresh = hasOAuthRefreshMaterial(cred);
@@ -319,8 +341,12 @@ let intervalHandle: ReturnType<typeof setInterval> | null = null;
  * (hooks vs runtime methods vs agent contexts), each with a fresh module scope.
  */
 export function startAuthHealthCheck(log: Logger): void {
-  if (intervalHandle) return;
-  if ((globalThis as any).__authHealthStarted) return;
+  if (intervalHandle) {
+    return;
+  }
+  if ((globalThis as any).__authHealthStarted) {
+    return;
+  }
   (globalThis as any).__authHealthStarted = true;
 
   log.info(`[auth-health] starting periodic check (every ${CHECK_INTERVAL_MS / 60000}m)`);

@@ -81,7 +81,9 @@ function capturedAgentId(data: CapturedLlmInput, fallbackAgentId: string): strin
 
 async function listAgentWorkspaces(): Promise<Array<{ agentId: string; workspaceDir: string }>> {
   const configured = await listConfiguredAgentWorkspaces();
-  if (configured.length > 0) return configured;
+  if (configured.length > 0) {
+    return configured;
+  }
 
   const workspacesRoot = resolveEasyWorkspacesDir();
   try {
@@ -105,10 +107,14 @@ async function scanAgentSessions(fallbackAgentId: string, workspaceDir: string):
   try {
     const files = await fs.readdir(capturesDir);
     for (const file of files) {
-      if (!file.endsWith(".json")) continue;
+      if (!file.endsWith(".json")) {
+        continue;
+      }
       const fileHash = file.replace(/\.json$/, "");
       const data = await safeReadJson<CapturedLlmInput>(nodePath.join(capturesDir, file));
-      if (!data || typeof data.capturedAt !== "number") continue;
+      if (!data || typeof data.capturedAt !== "number") {
+        continue;
+      }
       summaries.push(summarise(capturedAgentId(data, fallbackAgentId), fileHash, false, data));
     }
   } catch {
@@ -144,7 +150,9 @@ export const observeHandlers: GatewayRequestHandlers = {
       const uniqueWorkspaces = new Map<string, { agentId: string; workspaceDir: string }>();
       for (const workspace of workspaces) {
         const key = nodePath.resolve(workspace.workspaceDir);
-        if (!uniqueWorkspaces.has(key)) uniqueWorkspaces.set(key, workspace);
+        if (!uniqueWorkspaces.has(key)) {
+          uniqueWorkspaces.set(key, workspace);
+        }
       }
       const all: SessionSummary[] = [];
       for (const workspace of uniqueWorkspaces.values()) {

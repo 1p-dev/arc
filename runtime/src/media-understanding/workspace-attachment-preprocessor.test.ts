@@ -27,7 +27,9 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  for (const db of databases.splice(0)) db.close();
+  for (const db of databases.splice(0)) {
+    db.close();
+  }
   await fs.rm(testRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 10 });
 });
 

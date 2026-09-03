@@ -41,7 +41,9 @@ const modeState = resolveGlobalSingleton<ConversationModeState>(
 const ENABLE_RETRY_DELAYS_MS = [1_000, 3_000, 10_000] as const;
 
 function cleanString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const trimmed = value.trim();
   return trimmed || undefined;
 }
@@ -53,7 +55,9 @@ function storePathForAgent(agentId: string): string {
 function getPersistedSpeakBack(agentId: string, sessionKey: string): boolean | undefined {
   try {
     const entry = SessionStore.get(storePathForAgent(agentId), sessionKey);
-    if (!entry) return undefined;
+    if (!entry) {
+      return undefined;
+    }
     return Boolean(entry.conversationModes?.includes(SPEAK_BACK_MODE));
   } catch {
     return undefined;
@@ -87,9 +91,13 @@ async function persistSpeakBackMode(
  * source once the first message creates that row.
  */
 export function isSpeakBackModeActive(agentId: string, sessionKey: string): boolean {
-  if (!agentId || !sessionKey) return false;
+  if (!agentId || !sessionKey) {
+    return false;
+  }
   const pending = modeState.speakBackBySession.get(sessionKey);
-  if (pending?.agentId === agentId && pending.pending) return true;
+  if (pending?.agentId === agentId && pending.pending) {
+    return true;
+  }
   return getPersistedSpeakBack(agentId, sessionKey) === true;
 }
 
@@ -152,7 +160,9 @@ function appendModeEntry(record: ActiveModeRecord, enabled: boolean): AppendSyst
 
 async function materialiseEnabledMode(record: ActiveModeRecord): Promise<boolean> {
   const stateResult = await persistSpeakBackMode(record, true);
-  if (stateResult === "no-entry") return false;
+  if (stateResult === "no-entry") {
+    return false;
+  }
   const current = modeState.speakBackBySession.get(record.sessionKey);
   if (current?.activationId === record.activationId && current.agentId === record.agentId) {
     current.pending = false;
@@ -188,7 +198,7 @@ export async function setSpeakBackMode(params: {
 
   const existing = modeState.speakBackBySession.get(sessionKey);
   const persisted = getPersistedSpeakBack(agentId, sessionKey);
-  const wasEnabled = persisted === true || (existing?.agentId === agentId && existing.pending === true);
+  const wasEnabled = persisted === true || (existing?.agentId === agentId && existing.pending);
   const activationId = cleanString(params.activationId) ?? existing?.activationId ?? randomUUID();
 
   if (params.enabled) {
@@ -201,23 +211,31 @@ export async function setSpeakBackMode(params: {
     modeState.speakBackBySession.set(sessionKey, record);
     if (record.pending) {
       const materialised = await materialiseEnabledMode(record);
-      if (!materialised) scheduleEnableRetries(record);
+      if (!materialised) {
+        scheduleEnableRetries(record);
+      }
     }
     return { enabled: true, changed: !wasEnabled, activationId };
   }
 
   modeState.speakBackBySession.delete(sessionKey);
-  if (!wasEnabled) return { enabled: false, changed: false };
+  if (!wasEnabled) {
+    return { enabled: false, changed: false };
+  }
 
   const record: ActiveModeRecord = { activationId, agentId, sessionKey, pending: false };
   const stateResult = await persistSpeakBackMode(record, false);
-  if (stateResult !== "no-entry") appendModeEntry(record, false);
+  if (stateResult !== "no-entry") {
+    appendModeEntry(record, false);
+  }
   return { enabled: false, changed: true };
 }
 
 /** Standing prompt line used on the first turn before a new session can persist its mode entry. */
 export function buildConversationModeContext(agentId: string, sessionKey: string): string | undefined {
-  if (!isSpeakBackModeActive(agentId, sessionKey)) return undefined;
+  if (!isSpeakBackModeActive(agentId, sessionKey)) {
+    return undefined;
+  }
   if (hasActiveVoiceCall(sessionKey)) {
     return [
       "[Conversation mode precedence: Live voice is active; Speak back is paused]",

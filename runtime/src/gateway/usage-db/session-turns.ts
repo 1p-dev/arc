@@ -26,15 +26,21 @@ type TranscriptMessage = {
 };
 
 function readCostTotal(usage: unknown): number {
-  if (!usage || typeof usage !== "object" || Array.isArray(usage)) return 0;
+  if (!usage || typeof usage !== "object" || Array.isArray(usage)) {
+    return 0;
+  }
   const cost = (usage as { cost?: unknown }).cost;
-  if (!cost || typeof cost !== "object" || Array.isArray(cost)) return 0;
+  if (!cost || typeof cost !== "object" || Array.isArray(cost)) {
+    return 0;
+  }
   const total = (cost as { total?: unknown }).total;
   return typeof total === "number" && Number.isFinite(total) && total > 0 ? total : 0;
 }
 
 function countToolCalls(content: unknown): number {
-  if (!Array.isArray(content)) return 0;
+  if (!Array.isArray(content)) {
+    return 0;
+  }
   let count = 0;
   for (const part of content) {
     if (part && typeof part === "object" && (part as { type?: unknown }).type === "toolCall") {
@@ -45,10 +51,14 @@ function countToolCalls(content: unknown): number {
 }
 
 function readTimestamp(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
   if (typeof value === "string") {
     const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) return parsed;
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
   }
   return undefined;
 }
@@ -75,16 +85,24 @@ export type SessionTurnInput = {
 export function recordSessionTurn(input: SessionTurnInput): boolean {
   const sessionKey = input.sessionKey.trim();
   const messageId = input.messageId.trim();
-  if (!sessionKey || !messageId) return false;
+  if (!sessionKey || !messageId) {
+    return false;
+  }
   const message = input.message;
-  if (!message || typeof message !== "object" || Array.isArray(message)) return false;
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return false;
+  }
 
   const typed = message as TranscriptMessage;
-  if (typed.role !== "assistant") return false;
+  if (typed.role !== "assistant") {
+    return false;
+  }
 
   const usage = normalizeUsage(typed.usage as UsageLike | undefined);
   const costUsd = readCostTotal(typed.usage);
-  if (!usage && costUsd === 0) return false;
+  if (!usage && costUsd === 0) {
+    return false;
+  }
 
   const input_ = usage?.input ?? 0;
   const output = usage?.output ?? 0;
@@ -92,10 +110,14 @@ export function recordSessionTurn(input: SessionTurnInput): boolean {
   const cacheWrite = usage?.cacheWrite ?? 0;
   // A turn that reports no tokens and no cost is not spend; recording it would
   // inflate the call count with entries nobody was billed for.
-  if (input_ + output + cacheRead + cacheWrite === 0 && costUsd === 0) return false;
+  if (input_ + output + cacheRead + cacheWrite === 0 && costUsd === 0) {
+    return false;
+  }
 
   const model = typeof typed.model === "string" && typed.model.trim() ? typed.model.trim() : "";
-  if (!model) return false;
+  if (!model) {
+    return false;
+  }
 
   // Spend is attributed to the agent that did the work. A session key without an
   // agent segment falls back to the key itself, so nothing is silently dropped.

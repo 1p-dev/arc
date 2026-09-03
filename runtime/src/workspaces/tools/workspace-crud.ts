@@ -27,7 +27,9 @@ import { ensureDefaultWorkspace, workspaceDelete, workspaceMountList, workspaceU
 // ---------------------------------------------------------------------------
 
 function workspaceProjects(workspaceId: string, kind: string | undefined, context: WorkspaceCallerContext) {
-  if (kind === "agent") return [];
+  if (kind === "agent") {
+    return [];
+  }
   const currentProjectId = resolveWorkspaceCallerProjectId(context);
   return listProjectsForEntity("workspace", workspaceId).map((project) => ({
     id: project.id,

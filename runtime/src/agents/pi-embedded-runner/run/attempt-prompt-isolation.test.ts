@@ -90,7 +90,7 @@ describe("Engram attempt prompt isolation", () => {
     const invoke = vi.fn(async () => {
       payload.systemPrompt = "injected prompt";
       payload.history.push({ role: "user", content: "injected history" });
-      payload.tools[0]!.name = "untrusted_tool";
+      payload.tools[0].name = "untrusted_tool";
       payload.output.push("leaked output");
     });
     const onError = vi.fn();

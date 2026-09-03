@@ -63,7 +63,9 @@ export function generateApiKey(): { token: string; keyPrefix: string; keyHash: s
 function parseScopes(value: string): ApiKeyScope[] {
   try {
     const parsed = JSON.parse(value) as unknown;
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
     const items: unknown[] = parsed;
     return items.filter((scope): scope is ApiKeyScope => typeof scope === "string" && KNOWN_SCOPES.has(scope));
   } catch {
@@ -163,7 +165,9 @@ export function ensureHistoryReadServiceApiKey(
   if (provenExisting) {
     if (input.replaceUnproven) {
       for (const record of existing) {
-        if (record.id !== provenExisting.id) revokeApiKey(record.id);
+        if (record.id !== provenExisting.id) {
+          revokeApiKey(record.id);
+        }
       }
     }
     return {
@@ -173,10 +177,12 @@ export function ensureHistoryReadServiceApiKey(
     };
   }
   if (existing.length > 0 && !input.replaceUnproven) {
-    return { created: false, record: existing[0]! };
+    return { created: false, record: existing[0] };
   }
   if (input.replaceUnproven) {
-    for (const record of existing) revokeApiKey(record.id);
+    for (const record of existing) {
+      revokeApiKey(record.id);
+    }
   }
   const created = createApiKey({
     name: HISTORY_READ_SERVICE_KEY_NAME,
@@ -212,7 +218,9 @@ export function revokeApiKey(id: string): boolean {
  * storage error — a lookup failure must never authenticate.
  */
 export function resolveApiKeyByToken(token: string): ApiKeyRecord | null {
-  if (!token.startsWith(API_KEY_TOKEN_PREFIX)) return null;
+  if (!token.startsWith(API_KEY_TOKEN_PREFIX)) {
+    return null;
+  }
   try {
     const row = getEasyDb()
       .prepare(
@@ -222,9 +230,15 @@ export function resolveApiKeyByToken(token: string): ApiKeyRecord | null {
           WHERE key_hash = ?`,
       )
       .get(hashApiKey(token)) as ApiKeyRow | undefined;
-    if (!row) return null;
-    if (row.revoked_at !== null) return null;
-    if (row.expires_at !== null && Number(row.expires_at) <= Date.now()) return null;
+    if (!row) {
+      return null;
+    }
+    if (row.revoked_at !== null) {
+      return null;
+    }
+    if (row.expires_at !== null && Number(row.expires_at) <= Date.now()) {
+      return null;
+    }
     return toRecord(row);
   } catch {
     return null;

@@ -424,7 +424,7 @@ export class CgroupReader {
  * for anything else in the family. Display only: kills/attribution use PIDs.
  */
 function friendlyProcessName(name: string): string {
-  if (/^openclaw-gatewa/.test(name)) {
+  if (name.startsWith("openclaw-gatewa")) {
     return "easy-gateway";
   }
   if (name.startsWith("openclaw")) {

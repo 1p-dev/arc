@@ -32,7 +32,9 @@ vi.mock("../client.js", () => ({
       constructed.push(options);
     }
     start() {
-      if (behaviour.mode === "hello") queueMicrotask(() => this.options.onHelloOk?.());
+      if (behaviour.mode === "hello") {
+        queueMicrotask(() => this.options.onHelloOk?.());
+      }
       if (behaviour.mode === "error") {
         queueMicrotask(() => this.options.onConnectError?.(new Error("refused")));
       }
@@ -61,7 +63,9 @@ let saved: Record<string, string | undefined>;
 
 beforeEach(() => {
   saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
-  for (const k of ENV_KEYS) delete process.env[k];
+  for (const k of ENV_KEYS) {
+    delete process.env[k];
+  }
   constructed.length = 0;
   stopped.count = 0;
   behaviour.mode = "hello";
@@ -69,8 +73,11 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const [k, v] of Object.entries(saved)) {
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
+    if (v === undefined) {
+      delete process.env[k];
+    } else {
+      process.env[k] = v;
+    }
   }
 });
 

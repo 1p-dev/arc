@@ -188,7 +188,9 @@ function uniqueStrings(values: readonly string[]): string[] {
   const out: string[] = [];
   for (const value of values) {
     const id = value.trim();
-    if (!id || seen.has(id)) continue;
+    if (!id || seen.has(id)) {
+      continue;
+    }
     seen.add(id);
     out.push(id);
   }
@@ -196,7 +198,9 @@ function uniqueStrings(values: readonly string[]): string[] {
 }
 
 function normalizeIds(value: unknown, field: string, issues: ContextConnectionsValidationIssue[]): string[] {
-  if (value === undefined) return [];
+  if (value === undefined) {
+    return [];
+  }
   if (!Array.isArray(value)) {
     issues.push({ code: "invalid_selection", message: `${field} must be an array.` });
     return [];
@@ -216,7 +220,9 @@ function dedupeIssues(issues: ContextConnectionsValidationIssue[]): ContextConne
   const seen = new Set<string>();
   return issues.filter((issue) => {
     const key = JSON.stringify(issue);
-    if (seen.has(key)) return false;
+    if (seen.has(key)) {
+      return false;
+    }
     seen.add(key);
     return true;
   });
@@ -307,10 +313,16 @@ const ALWAYS_AVAILABLE = [
 ];
 
 function searchable(item: ContextConnectionInspectItem, query: string): boolean {
-  if (!query) return true;
+  if (!query) {
+    return true;
+  }
   const haystack = [item.id, item.name, item.description ?? ""];
-  if (item.entityType === "memory") haystack.push(item.audience, ...item.owners);
-  if (item.entityType === "workspace") haystack.push(item.workspaceKind ?? "", item.agentId ?? "");
+  if (item.entityType === "memory") {
+    haystack.push(item.audience, ...item.owners);
+  }
+  if (item.entityType === "workspace") {
+    haystack.push(item.workspaceKind ?? "", item.agentId ?? "");
+  }
   return haystack.join("\n").toLocaleLowerCase().includes(query);
 }
 
@@ -330,7 +342,9 @@ function encodeCursor(offset: number, signature: string): string {
 }
 
 function decodeCursor(cursor: string | undefined, signature: string): number {
-  if (!cursor) return 0;
+  if (!cursor) {
+    return 0;
+  }
   try {
     const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as Partial<CursorPayload>;
     if (parsed.v !== 1 || !Number.isInteger(parsed.offset) || (parsed.offset ?? -1) < 0) {
@@ -341,7 +355,9 @@ function decodeCursor(cursor: string | undefined, signature: string): number {
     }
     return parsed.offset!;
   } catch (error) {
-    if (error instanceof ContextConnectionsError) throw error;
+    if (error instanceof ContextConnectionsError) {
+      throw error;
+    }
     throw new ContextConnectionsError("invalid_cursor", "The connection-list cursor is invalid.");
   }
 }
@@ -410,7 +426,9 @@ export function createContextConnectionsService(
   const deps = dependencies;
 
   async function requireProjectAccess(projectId: string, context: ContextConnectionsCallContext): Promise<void> {
-    if (!context.requireProjectAccess) return;
+    if (!context.requireProjectAccess) {
+      return;
+    }
     if (!context.callerAgentId) {
       throw new ContextConnectionsError(
         "caller_identity_required",
@@ -457,7 +475,9 @@ export function createContextConnectionsService(
       throw new ContextConnectionsError("project_not_found", errorMessage(error));
     }
     const project = (await deps.listProjects()).find((candidate) => candidate.id === projectId);
-    if (!project) throw new ContextConnectionsError("project_not_found", "Project not found.");
+    if (!project) {
+      throw new ContextConnectionsError("project_not_found", "Project not found.");
+    }
     await requireProjectAccess(projectId, context);
     return project;
   }
@@ -597,7 +617,7 @@ export function createContextConnectionsService(
     const filtered = items
       .filter((item) => membershipMatches(item.linked, membership))
       .filter((item) => searchable(item, query))
-      .sort(itemOrder);
+      .toSorted(itemOrder);
     const page = filtered.slice(offset, offset + limit);
     const nextOffset = offset + page.length;
     return {
@@ -669,7 +689,7 @@ export function createContextConnectionsService(
         });
       }
       if (workspace.memorySpaceIds.length > 0) {
-        const memorySpaceId = workspace.memorySpaceIds[0]!;
+        const memorySpaceId = workspace.memorySpaceIds[0];
         const memory = (await deps.listMemories()).find((candidate) => candidate.id === memorySpaceId);
         return ownerResult({
           reason: "workspace_contains_memory_spaces",
@@ -786,13 +806,17 @@ export function createContextConnectionsService(
     const sourceById = new Map(sources.map((source) => [source.id, source]));
     const resourcesBySource = new Map<string, ContextPreviewResource[]>();
     for (const memory of memories) {
-      if (!memory.sourceId) continue;
+      if (!memory.sourceId) {
+        continue;
+      }
       const resources = resourcesBySource.get(memory.sourceId) ?? [];
       resources.push({ entityType: "memory", entityId: memory.id });
       resourcesBySource.set(memory.sourceId, resources);
     }
     for (const workspace of workspaces) {
-      if (!workspace.sourceId) continue;
+      if (!workspace.sourceId) {
+        continue;
+      }
       const resources = resourcesBySource.get(workspace.sourceId) ?? [];
       resources.push({ entityType: "workspace", entityId: workspace.id });
       resourcesBySource.set(workspace.sourceId, resources);
@@ -800,7 +824,7 @@ export function createContextConnectionsService(
 
     const toPreviewItem = (sourceId: string, resolution: ContextSourceResolution): ContextPreviewSourceItem => {
       const source = sourceById.get(sourceId);
-      const provenance = resolution.provenance[sourceId]!;
+      const provenance = resolution.provenance[sourceId];
       return {
         sourceId,
         name: source?.name ?? sourceId,
@@ -857,7 +881,7 @@ export function createContextConnectionsService(
         projectRelation: automaticResolution.provenance[sourceId]?.projectRelation ?? null,
         reason: "outside_sandbox",
         projectRelations: automaticResolution.provenance[sourceId]?.projectRelation
-          ? [automaticResolution.provenance[sourceId]!.projectRelation!]
+          ? [automaticResolution.provenance[sourceId].projectRelation]
           : [],
       });
     }
@@ -872,14 +896,16 @@ export function createContextConnectionsService(
         projectRelation: automaticResolution.provenance[sourceId]?.projectRelation ?? null,
         reason: "trimmed_by_source_limit",
         projectRelations: automaticResolution.provenance[sourceId]?.projectRelation
-          ? [automaticResolution.provenance[sourceId]!.projectRelation!]
+          ? [automaticResolution.provenance[sourceId].projectRelation]
           : [],
       });
     }
     const memoryLinksById = new Map(memoryLinks.map((link) => [link.entityId, link]));
     const workspaceLinksById = new Map(workspaceLinks.map((link) => [link.entityId, link]));
     for (const memory of memories) {
-      if (!linkedMemoryIds.has(memory.id) || memory.sourceId) continue;
+      if (!linkedMemoryIds.has(memory.id) || memory.sourceId) {
+        continue;
+      }
       const relation = linkMembership(memoryLinksById.get(memory.id)).membership;
       unavailable.push({
         sourceId: null,
@@ -893,13 +919,17 @@ export function createContextConnectionsService(
       });
     }
     for (const workspace of workspaces) {
-      if (!linkedWorkspaceIds.has(workspace.id) || workspace.sourceId) continue;
+      if (!linkedWorkspaceIds.has(workspace.id) || workspace.sourceId) {
+        continue;
+      }
       const reason = workspace.foldAttached
         ? ("fold_source_unavailable" as const)
         : workspace.kind === "agent"
           ? ("missing_fold_binding" as const)
           : null;
-      if (!reason) continue;
+      if (!reason) {
+        continue;
+      }
       const relation = linkMembership(workspaceLinksById.get(workspace.id)).membership;
       unavailable.push({
         sourceId: null,
@@ -949,8 +979,11 @@ export function createContextConnectionsService(
         try {
           await requireProjectAccess(project.id, context);
         } catch (error) {
-          if (error instanceof ContextConnectionsError) appendValidationError(issues, error, project.id);
-          else issues.push({ code: "project_access_denied", message: errorMessage(error), projectId: project.id });
+          if (error instanceof ContextConnectionsError) {
+            appendValidationError(issues, error, project.id);
+          } else {
+            issues.push({ code: "project_access_denied", message: errorMessage(error), projectId: project.id });
+          }
         }
       }
       return projects;
@@ -963,12 +996,17 @@ export function createContextConnectionsService(
     try {
       const projectId = await deps.resolveProject(requested);
       const project = projects.find((candidate) => candidate.id === projectId);
-      if (!project) throw new Error("project_not_found");
+      if (!project) {
+        throw new Error("project_not_found");
+      }
       try {
         await requireProjectAccess(projectId, context);
       } catch (error) {
-        if (error instanceof ContextConnectionsError) appendValidationError(issues, error, projectId);
-        else throw error;
+        if (error instanceof ContextConnectionsError) {
+          appendValidationError(issues, error, projectId);
+        } else {
+          throw error;
+        }
       }
       return [project];
     } catch (error) {
@@ -1248,7 +1286,9 @@ export function createContextConnectionsService(
       });
     }
 
-    if (issues.length > 0) throwValidation(issues);
+    if (issues.length > 0) {
+      throwValidation(issues);
+    }
 
     const projectIds = targetProjects.map((project) => project.id);
     const results: ContextConnectionBulkResult[] = [];
@@ -1256,14 +1296,20 @@ export function createContextConnectionsService(
     if (membershipAction === "ensure" && agentIds.length > 0) {
       for (const project of targetProjects) {
         const links = linksByProject.get(project.id)?.get("agent") ?? [];
-        for (const link of links) if (!linkMembership(link).mutable) immutableAgents.add(link.entityId);
+        for (const link of links) {
+          if (!linkMembership(link).mutable) immutableAgents.add(link.entityId);
+        }
       }
     }
 
     async function applyMembership(entityType: "agent" | "memory" | "workspace", entityId: string): Promise<void> {
-      if (!membershipAction) return;
+      if (!membershipAction) {
+        return;
+      }
       if (connectionScope === "global") {
-        if (entityType === "agent") return;
+        if (entityType === "agent") {
+          return;
+        }
         try {
           const current = await deps.getGlobalResourceLink(entityType, entityId);
           const desiredEnabled = membershipAction === "ensure";
@@ -1341,7 +1387,9 @@ export function createContextConnectionsService(
               // silently stop every one of them.
               const satisfied =
                 state.linkPolicy === desiredPolicy || (state.linkPolicy === "manage" && desiredPolicy === "use");
-              if (state.linked && (!state.mutable || satisfied)) continue;
+              if (state.linked && (!state.mutable || satisfied)) {
+                continue;
+              }
               await deps.setProjectResourceLink(entityType, entityId, projectId, desiredPolicy);
               changed = true;
             } else if (state.linked && state.mutable) {
@@ -1364,7 +1412,9 @@ export function createContextConnectionsService(
           membershipAction === "ensure"
             ? uniqueStrings([...current, ...projectIds])
             : current.filter((projectId) => !projectIds.includes(projectId));
-        if (next.length === 0) next.push(deps.defaultProjectId);
+        if (next.length === 0) {
+          next.push(deps.defaultProjectId);
+        }
         if (sameIdSet(current, next)) {
           results.push({ type: "project_membership", entityType, entityId, status: "unchanged", projectIds });
           return;
@@ -1384,9 +1434,15 @@ export function createContextConnectionsService(
       }
     }
 
-    for (const agentId of agentIds) await applyMembership("agent", agentId);
-    for (const memoryId of memoryIds) await applyMembership("memory", memoryId);
-    for (const workspaceId of workspaceIds) await applyMembership("workspace", workspaceId);
+    for (const agentId of agentIds) {
+      await applyMembership("agent", agentId);
+    }
+    for (const memoryId of memoryIds) {
+      await applyMembership("memory", memoryId);
+    }
+    for (const workspaceId of workspaceIds) {
+      await applyMembership("workspace", workspaceId);
+    }
 
     if (membershipAction && sourceIds.length > 0) {
       for (const projectId of projectIds) {
@@ -1403,7 +1459,9 @@ export function createContextConnectionsService(
             membershipAction === "ensure"
               ? uniqueStrings([...current, ...sourceIds.filter((sourceId) => !effectiveExisting.has(sourceId))])
               : current.filter((sourceId) => !sourceIds.includes(sourceId));
-          if (!sameIdSet(current, next)) await deps.setProjectSourceIds(projectId, next);
+          if (!sameIdSet(current, next)) {
+            await deps.setProjectSourceIds(projectId, next);
+          }
           for (const sourceId of sourceIds) {
             const changed =
               membershipAction === "ensure" ? !effectiveExisting.has(sourceId) : current.includes(sourceId);

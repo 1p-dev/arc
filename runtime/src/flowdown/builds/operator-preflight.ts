@@ -20,14 +20,20 @@ export function classifyFlowdownCompileComplexity(flow: ParsedFlow): FlowdownCom
   const signals: string[] = [];
   const triggerCount = flow.triggers.length > 0 ? flow.triggers.length : flow.trigger.trim() ? 1 : 0;
   const entryCount = triggerCount + (flow.entryPoint ? 1 : 0);
-  if (entryCount !== 1) signals.push("entry_path_count_not_one");
+  if (entryCount !== 1) {
+    signals.push("entry_path_count_not_one");
+  }
 
   const steps = flow.steps;
-  if (steps.some((step) => step.keywords.WAIT.length > 0)) signals.push("durable_wait_or_resume");
+  if (steps.some((step) => step.keywords.WAIT.length > 0)) {
+    signals.push("durable_wait_or_resume");
+  }
   if (steps.some((step) => step.keywords.ASK_OPERATOR.length > 0)) {
     signals.push("durable_operator_interaction");
   }
-  if (steps.some((step) => step.keywords.RUN_FLOW.length > 0)) signals.push("subflow");
+  if (steps.some((step) => step.keywords.RUN_FLOW.length > 0)) {
+    signals.push("subflow");
+  }
 
   const source = [flow.trigger, flow.descriptionLong, ...steps.map((step) => step.body), flow.onFlowError].join("\n");
   if (/\b(callback|correlat(?:e|ed|ion)|resume token)\b/iu.test(source)) {
@@ -61,7 +67,9 @@ export function classifyFlowdownCompileComplexity(flow: ParsedFlow): FlowdownCom
   if (/\b(fus(?:e|ion)|combine|merge)\b.{0,60}\b(reference|example|template)s?\b/iu.test(source)) {
     signals.push("reference_fusion");
   }
-  if (flow.shape !== "state-machine") signals.push("non_default_runtime_shape");
+  if (flow.shape !== "state-machine") {
+    signals.push("non_default_runtime_shape");
+  }
 
   const uniqueSignals = [...new Set(signals)];
   return {
@@ -306,7 +314,7 @@ export function verifyFlowdownJobDispatchPermit(
   if (
     !permit ||
     permit.version !== 1 ||
-    permit.capabilitiesReady !== true ||
+    !permit.capabilitiesReady ||
     !/^[a-f0-9]{64}$/i.test(permit.sourceHash ?? "") ||
     !/^[a-f0-9]{64}$/i.test(permit.reviewHash ?? "") ||
     !/^[a-f0-9]{64}$/i.test(permit.capabilityReportDigest ?? "") ||
@@ -355,7 +363,9 @@ function stripOperatorPreflightSections(review: string): string {
       // the four exact marker rows, including plain text and lower headings.
       // An old marker must never hide later operator decisions from the hash.
       const removedLeadingSeparator = kept.at(-1)?.trim() === "";
-      if (removedLeadingSeparator) kept.pop();
+      if (removedLeadingSeparator) {
+        kept.pop();
+      }
       index = blockEnd;
       if (!removedLeadingSeparator && kept.length === 0 && lines[index + 1]?.trim() === "") {
         index += 1;
@@ -368,9 +378,13 @@ function stripOperatorPreflightSections(review: string): string {
 }
 
 function operatorPreflightBlockEnd(lines: string[], start: number): number | null {
-  if (!/^## Operator pre-flight\s*$/i.test(lines[start] ?? "")) return null;
+  if (!/^## Operator pre-flight\s*$/i.test(lines[start] ?? "")) {
+    return null;
+  }
   let cursor = start + 1;
-  if ((lines[cursor] ?? "").trim() === "") cursor += 1;
+  if ((lines[cursor] ?? "").trim() === "") {
+    cursor += 1;
+  }
   const patterns = [
     /^- Source SHA-256:\s*`?[a-f0-9]{64}`?\s*$/i,
     /^- Review SHA-256:\s*`?[a-f0-9]{64}`?\s*$/i,
@@ -378,7 +392,9 @@ function operatorPreflightBlockEnd(lines: string[], start: number): number | nul
     /^- Unresolved operator inputs:\s*[^\r\n]+\s*$/i,
   ];
   for (const pattern of patterns) {
-    if (!pattern.test(lines[cursor] ?? "")) return null;
+    if (!pattern.test(lines[cursor] ?? "")) {
+      return null;
+    }
     cursor += 1;
   }
   return cursor - 1;

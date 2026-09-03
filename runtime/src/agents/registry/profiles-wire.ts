@@ -69,9 +69,15 @@ export function toAgentRosterProfile(profile: AgentProfile): AgentRosterProfile 
     role: profile.role,
     strengths: profile.strengths,
   };
-  if (profile.description !== undefined) roster.description = profile.description;
-  if (profile.model !== undefined) roster.model = profile.model;
-  if (profile.emoji !== undefined) roster.emoji = profile.emoji;
+  if (profile.description !== undefined) {
+    roster.description = profile.description;
+  }
+  if (profile.model !== undefined) {
+    roster.model = profile.model;
+  }
+  if (profile.emoji !== undefined) {
+    roster.emoji = profile.emoji;
+  }
   return roster;
 }
 

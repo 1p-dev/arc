@@ -156,7 +156,9 @@ export function checkFlowdownCredentialIdentities(
   value: unknown,
   options: CredentialIdentityCheckOptions = {},
 ): CredentialIdentityCheck {
-  if (value === undefined) return { ok: true, credentials: [] };
+  if (value === undefined) {
+    return { ok: true, credentials: [] };
+  }
   if (!Array.isArray(value)) {
     return {
       ok: false,
@@ -210,9 +212,13 @@ export function checkFlowdownCredentialIdentities(
       }
     }
     const label = isNonEmpty(entry.name) ? `'${entry.name}'` : `credentials[${index}]`;
-    if (!isNonEmpty(entry.name)) faults.push(`${label} is missing name`);
+    if (!isNonEmpty(entry.name)) {
+      faults.push(`${label} is missing name`);
+    }
     const missing = missingFields(entry);
-    if (missing.length > 0) faults.push(`${label} is missing ${missing.join(", ")}`);
+    if (missing.length > 0) {
+      faults.push(`${label} is missing ${missing.join(", ")}`);
+    }
   }
   if (unoffered.length > 0) {
     return {

@@ -220,7 +220,7 @@ describe("gateway e2e", () => {
     // before the next test starts even when this test times out mid-flight.
     const cleanups: Array<() => Promise<void> | void> = [];
     pendingCleanup = async () => {
-      for (const fn of cleanups.splice(0).reverse()) {
+      for (const fn of cleanups.splice(0).toReversed()) {
         await fn();
       }
     };

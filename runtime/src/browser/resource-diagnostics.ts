@@ -280,7 +280,9 @@ export function readBrowserResourceDiagnostics(
       owner = parent;
       userDataDir = extractBrowserUserDataDir(owner.cmdline);
     }
-    if (!userDataDir || !isInsideDirectory(managedRoot, userDataDir)) continue;
+    if (!userDataDir || !isInsideDirectory(managedRoot, userDataDir)) {
+      continue;
+    }
     const resolvedUserDataDir = path.resolve(userDataDir);
     const pids = ownedProcessCountsByUserDataDir.get(resolvedUserDataDir) ?? new Set<number>();
     pids.add(processEntry.pid);
@@ -337,7 +339,7 @@ export function readBrowserResourceDiagnostics(
   }
   if (resolvedBrowserConfig) {
     const nativeProfileNamesByUserDataDir = new Map<string, string>();
-    for (const profileName of Object.keys(resolvedBrowserConfig.profiles).sort()) {
+    for (const profileName of Object.keys(resolvedBrowserConfig.profiles).toSorted()) {
       const profile = resolveProfile(resolvedBrowserConfig, profileName);
       if (!profile || profile.driver !== "openclaw" || !profile.cdpIsLoopback) {
         continue;
@@ -412,7 +414,7 @@ export function readBrowserResourceDiagnostics(
       sessions: safeSessions,
       recentReleases,
       processes: summarizeOwnedProcesses(processSnapshot, ownershipProvedPids),
-      profiles: Array.from(profilesByUserDataDir.values()).sort((left, right) =>
+      profiles: Array.from(profilesByUserDataDir.values()).toSorted((left, right) =>
         left.profile.localeCompare(right.profile),
       ),
     },

@@ -730,7 +730,7 @@ describe("bundled plugin root completeness diagnostics", () => {
     const [present, absent] = BUNDLED_PLUGIN_METADATA;
     expect(present).toBeDefined();
     expect(absent).toBeDefined();
-    materialiseBundledEntry(bundledRoot, present as GeneratedBundledPluginMetadata);
+    materialiseBundledEntry(bundledRoot, present);
 
     const result = discoverWithBundledRoot(bundledRoot, stateDir);
 
@@ -776,7 +776,7 @@ describe("bundled plugin root completeness diagnostics", () => {
     const bundledRoot = path.join(stateDir, "dist-runtime", "extensions");
     mkdirSafe(bundledRoot);
     const [present, hollow] = BUNDLED_PLUGIN_METADATA;
-    materialiseBundledEntry(bundledRoot, present as GeneratedBundledPluginMetadata);
+    materialiseBundledEntry(bundledRoot, present);
     const hollowDir = path.join(bundledRoot, hollow?.dirName ?? "");
     mkdirSafe(hollowDir);
 

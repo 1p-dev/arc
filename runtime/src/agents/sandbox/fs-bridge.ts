@@ -272,7 +272,9 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
     // symlink-safe (lstat, never follows out of the tree). Each hit is still read
     // back through the guarded readFile.
     const target = this.resolveResolvedPath({ filePath: params.dir ?? ".", cwd: params.cwd });
-    if (!target.hostPath) return [];
+    if (!target.hostPath) {
+      return [];
+    }
     return listRegularFilesUnderHostPath(target.hostPath, params.maxFiles);
   }
 
@@ -358,9 +360,13 @@ export function parseListedFilePaths(stdout: string): string[] {
   const out: string[] = [];
   for (const line of stdout.split("\n")) {
     const trimmed = line.replace(/\r$/, "");
-    if (!trimmed) continue;
+    if (!trimmed) {
+      continue;
+    }
     const rel = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
-    if (rel && rel !== "." && rel !== "..") out.push(rel);
+    if (rel && rel !== "." && rel !== "..") {
+      out.push(rel);
+    }
   }
   return out;
 }

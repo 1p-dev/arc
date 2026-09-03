@@ -15,8 +15,12 @@ export function checkCapabilities(flow: ParsedFlow, availableIds: string[]): Cap
   const availableNames = new Set([...available].filter((id) => !id.includes(":")).map((id) => id.toLowerCase()));
 
   const isAvailable = (req: { id: string; kind: string; name: string }) => {
-    if (available.has(req.id)) return true;
-    if (availableNames.has(req.name.toLowerCase())) return true;
+    if (available.has(req.id)) {
+      return true;
+    }
+    if (availableNames.has(req.name.toLowerCase())) {
+      return true;
+    }
     // A caller may also pass "skill:send-email" directly
     return false;
   };
@@ -39,8 +43,12 @@ export function checkCapabilities(flow: ParsedFlow, availableIds: string[]): Cap
   const addImplicit = (kind: string, name: string, description: string) => {
     const id = `${kind}:${name}`;
     // Skip anything already declared explicitly
-    if (declared.some((d) => d.id === id)) return;
-    if (implicitMap.has(id)) return;
+    if (declared.some((d) => d.id === id)) {
+      return;
+    }
+    if (implicitMap.has(id)) {
+      return;
+    }
     const req = { id, kind, name };
     implicitMap.set(id, {
       id,
@@ -55,7 +63,9 @@ export function checkCapabilities(flow: ParsedFlow, availableIds: string[]): Cap
   for (const step of flow.steps) {
     for (const rs of step.keywords.RUN_SKILL) {
       const target = (rs.target as string) || "";
-      if (target) addImplicit("skill", target, `Used by step "${step.name}"`);
+      if (target) {
+        addImplicit("skill", target, `Used by step "${step.name}"`);
+      }
     }
     if (step.keywords.ASK_OPERATOR.length > 0) {
       addImplicit("channel", "operator", "Human escalation path");
@@ -92,7 +102,9 @@ export function formatCapabilityReport(report: CapabilityReport): string {
     for (const c of report.declared) {
       const icon = c.available ? "\u2713" : "\u2717";
       lines.push(`  ${icon} ${c.id}${c.description ? " -- " + c.description : ""}`);
-      if (!c.available) lines.push(`      ${c.note}`);
+      if (!c.available) {
+        lines.push(`      ${c.note}`);
+      }
     }
     lines.push("");
   }
@@ -102,7 +114,9 @@ export function formatCapabilityReport(report: CapabilityReport): string {
     for (const c of report.implicit) {
       const icon = c.available ? "\u2713" : "\u2717";
       lines.push(`  ${icon} ${c.id} -- ${c.description}`);
-      if (!c.available) lines.push(`      ${c.note}`);
+      if (!c.available) {
+        lines.push(`      ${c.note}`);
+      }
     }
     lines.push("");
   }

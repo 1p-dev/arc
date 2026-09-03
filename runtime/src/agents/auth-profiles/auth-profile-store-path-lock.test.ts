@@ -16,7 +16,9 @@ function createTempDir(): string {
 
 async function waitForPath(filePath: string): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (fs.existsSync(filePath)) return;
+    if (fs.existsSync(filePath)) {
+      return;
+    }
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   throw new Error(`timed out waiting for ${filePath}`);
@@ -43,7 +45,7 @@ describe("withAuthProfileStorePathLocks", () => {
 
     const plan = __testing.buildAuthProfileStoreLockPlan([source, alias, canonical, alias]);
 
-    expect(plan).toEqual([fs.realpathSync(canonical), fs.realpathSync(source)].sort());
+    expect(plan).toEqual([fs.realpathSync(canonical), fs.realpathSync(source)].toSorted());
   });
 
   it("waits for an in-flight SQLite writer before entering the migration task", async () => {

@@ -49,7 +49,9 @@ export interface SavedUserPromptVaultCredential {
 }
 
 function normalizedOptionalText(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const normalized = value.trim();
   return normalized || undefined;
 }

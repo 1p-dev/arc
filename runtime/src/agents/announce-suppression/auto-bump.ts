@@ -104,13 +104,17 @@ export function markAutoContinuationPending(
 
 export function clearAutoContinuationPending(sessionKey: string, continuationId: string): void {
   const pending = AUTO_CONTINUATION_PENDING.get(sessionKey);
-  if (pending?.continuationId !== continuationId) return;
+  if (pending?.continuationId !== continuationId) {
+    return;
+  }
   AUTO_CONTINUATION_PENDING.delete(sessionKey);
 }
 
 export function peekAutoContinuationPending(sessionKey: string): AutoContinuationPending | null {
   const entry = AUTO_CONTINUATION_PENDING.get(sessionKey);
-  if (!entry) return null;
+  if (!entry) {
+    return null;
+  }
   if (Date.now() > entry.expiresAt) {
     AUTO_CONTINUATION_PENDING.delete(sessionKey);
     return null;
@@ -133,7 +137,9 @@ export function peekAutoContinuationPending(sessionKey: string): AutoContinuatio
  */
 export function hasAutoBumpPending(sessionKey: string): boolean {
   const entry = PENDING.get(sessionKey);
-  if (!entry) return false;
+  if (!entry) {
+    return false;
+  }
   PENDING.delete(sessionKey);
   if (Date.now() - entry.scheduledAt > PENDING_TTL_MS) {
     return false;
@@ -151,6 +157,8 @@ export function hasAutoBumpPending(sessionKey: string): boolean {
  */
 export function peekAutoBumpPending(sessionKey: string): boolean {
   const entry = PENDING.get(sessionKey);
-  if (!entry) return false;
+  if (!entry) {
+    return false;
+  }
   return Date.now() - entry.scheduledAt <= PENDING_TTL_MS;
 }

@@ -81,7 +81,9 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
     process.env[EASY_CONFIG_PATH_ENV.legacy] = tmpPath;
     try {
       const { snapshot } = await readConfigFileSnapshotForWrite();
-      if (snapshot.valid) return null;
+      if (snapshot.valid) {
+        return null;
+      }
       return snapshot.issues.map((i: { path: string; message: string }) =>
         i.path ? `${i.path}: ${i.message}` : i.message,
       );
@@ -229,7 +231,9 @@ async function readConfig(): Promise<Record<string, any> | null> {
 
 /** Save captured pre-write bytes to a date-stamped .bak after a successful write. */
 async function backupConfigRaw(current: string | null): Promise<string | null> {
-  if (current === null) return null; // nothing to back up (first write)
+  if (current === null) {
+    return null;
+  } // nothing to back up (first write)
   await fs.mkdir(backupDir(), { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const dest = path.join(backupDir(), `openclaw.${stamp}.bak.json`);
@@ -238,7 +242,7 @@ async function backupConfigRaw(current: string | null): Promise<string | null> {
   try {
     const entries = (await fs.readdir(backupDir()))
       .filter((f) => f.startsWith("openclaw.") && f.endsWith(".bak.json"))
-      .sort();
+      .toSorted();
     for (let i = 0; i < entries.length - 30; i++) {
       await fs.unlink(path.join(backupDir(), entries[i])).catch(() => {});
     }
@@ -297,9 +301,11 @@ function writeFailurePayload(error: unknown): WriteFailurePayload {
     error: "write_failed",
     message: error instanceof Error ? error.message : String(error),
   };
-  if (!(error instanceof WriteConfigFailure)) return payload;
+  if (!(error instanceof WriteConfigFailure)) {
+    return payload;
+  }
   const { result, ...details } = error.details;
-  return { ...payload, ...details, ...(result ?? {}) };
+  return { ...payload, ...details, ...result };
 }
 
 /**
@@ -348,7 +354,9 @@ async function writeConfig(
   let completedResult: WriteConfigResult | undefined;
   let releaseAttempted = false;
   const releaseLock = async () => {
-    if (releaseAttempted) return;
+    if (releaseAttempted) {
+      return;
+    }
     releaseAttempted = true;
     await release();
   };
@@ -498,7 +506,7 @@ async function writeConfig(
       unpersisted = [...intendedAgentIds]
         .filter((id) => diffConfig(beforeAgents[id], expectedAgents[id]).changeCount > 0)
         .filter((id) => diffConfig(readAgentEntryFile(id), expectedAgents[id]).changeCount > 0)
-        .sort();
+        .toSorted();
     }
     const persisted = diffPersistedConfig({
       beforeRoot: stripAgentsListForDisk(before),
@@ -578,7 +586,9 @@ async function writeConfig(
 }
 
 function summariseWriteResult(result: Pick<WriteConfigResult, "diff" | "configDiff">): string {
-  if (!result.configDiff.suspiciousShrink) return summariseConfigDiff(result.diff);
+  if (!result.configDiff.suspiciousShrink) {
+    return summariseConfigDiff(result.diff);
+  }
   const summary = summariseConfigDiff(
     result.diff.suspiciousShrink ? { ...result.diff, suspiciousShrink: false } : result.diff,
   );
@@ -598,7 +608,9 @@ function noWriteResult(config: Record<string, any>): WriteConfigResult {
 
 function findAgent(config: Record<string, any>, agentId: string): Record<string, any> | null {
   const list = config?.agents?.list;
-  if (!Array.isArray(list)) return null;
+  if (!Array.isArray(list)) {
+    return null;
+  }
   return list.find((a: any) => a.id === agentId) ?? null;
 }
 
@@ -676,7 +688,9 @@ function applyUpdates(agent: Record<string, any>, updates: Record<string, any>):
   const changed: string[] = [];
 
   for (const [key, value] of Object.entries(updates)) {
-    if (value === undefined || value === null) continue;
+    if (value === undefined || value === null) {
+      continue;
+    }
 
     if (key.includes(".")) {
       // Nested path like "identity.emoji"
@@ -713,12 +727,16 @@ export function applyAgentOp(
 ):
   | { ok: true; agentId: string; changed: string[]; rejected: string[] }
   | { ok: false; error: string; message: string } {
-  if (!agentId) return { ok: false, error: "missing_param", message: "agentId is required" };
+  if (!agentId) {
+    return { ok: false, error: "missing_param", message: "agentId is required" };
+  }
   if (!updates || Object.keys(updates).length === 0) {
     return { ok: false, error: "missing_param", message: "updates is required and must not be empty" };
   }
   const agent = findAgent(config, agentId);
-  if (!agent) return { ok: false, error: "agent_not_found", message: `No agent with id '${agentId}'` };
+  if (!agent) {
+    return { ok: false, error: "agent_not_found", message: `No agent with id '${agentId}'` };
+  }
   if (agentId === "engram") {
     return {
       ok: false,
@@ -733,7 +751,9 @@ export function applyAgentOp(
   // even one tools.* field can silently erase the agent's complete role policy.
   // Reject the whole operation before applying any otherwise-safe field.
   const toolPolicyKeys = agentToolPolicyUpdateKeys(updates);
-  if (toolPolicyKeys.length > 0) return toolPolicyAuthorityError(toolPolicyKeys);
+  if (toolPolicyKeys.length > 0) {
+    return toolPolicyAuthorityError(toolPolicyKeys);
+  }
 
   const rejected: string[] = [];
   const safeUpdates: Record<string, any> = {};
@@ -766,7 +786,9 @@ export function applyConfigOp(
 ):
   | { ok: true; section: string; updated: string[]; unchanged: string[]; skipped: string[] }
   | { ok: false; error: string; message: string } {
-  if (!section) return { ok: false, error: "missing_param", message: "section is required" };
+  if (!section) {
+    return { ok: false, error: "missing_param", message: "section is required" };
+  }
   if (!updates || Object.keys(updates).length === 0) {
     return { ok: false, error: "missing_param", message: "updates is required and must not be empty" };
   }
@@ -847,7 +869,9 @@ export function applyConfigOp(
       fresh[key] = value;
       updated.push(key);
     }
-    if (updated.length > 0) config[section] = fresh;
+    if (updated.length > 0) {
+      config[section] = fresh;
+    }
   }
 
   // Every supplied value was null/absent, so the call asked for nothing this writer
@@ -885,10 +909,14 @@ export async function updateAgentFieldsSafely(
   updates: Record<string, any>,
 ): Promise<{ changed: string[]; rejected: string[] }> {
   const config = await readConfig();
-  if (!config) throw new Error(`config_not_found: ${configPath()}`);
+  if (!config) {
+    throw new Error(`config_not_found: ${configPath()}`);
+  }
   const baseConfig = structuredClone(config);
   const result = applyAgentOp(config, agentId, updates);
-  if (!result.ok) throw new Error(`${result.error}: ${result.message}`);
+  if (!result.ok) {
+    throw new Error(`${result.error}: ${result.message}`);
+  }
   if (result.changed.length > 0) {
     await writeConfig(config, undefined, baseConfig);
     notifyAgentsChanged({ action: "update_agent", agentId });
@@ -987,7 +1015,9 @@ export function createSiteAdminTool(sessionKey?: string) {
       };
 
       const config = await readConfig();
-      if (!config) return err("config_not_found", `Could not read ${configPath()}`);
+      if (!config) {
+        return err("config_not_found", `Could not read ${configPath()}`);
+      }
       const baseConfig = structuredClone(config);
 
       switch (action) {
@@ -1000,15 +1030,21 @@ export function createSiteAdminTool(sessionKey?: string) {
         }
 
         case "get_agent": {
-          if (!agentId) return err("missing_param", "agentId is required for get_agent");
+          if (!agentId) {
+            return err("missing_param", "agentId is required for get_agent");
+          }
           const agent = findAgent(config, agentId);
-          if (!agent) return err("agent_not_found", `No agent with id '${agentId}'`);
+          if (!agent) {
+            return err("agent_not_found", `No agent with id '${agentId}'`);
+          }
           return ok({ agent });
         }
 
         case "update_agent": {
           const result = applyAgentOp(config, agentId!, updates!);
-          if (!result.ok) return err(result.error, result.message);
+          if (!result.ok) {
+            return err(result.error, result.message);
+          }
 
           if (result.changed.length === 0) {
             let noWrite: WriteConfigResult;
@@ -1040,9 +1076,12 @@ export function createSiteAdminTool(sessionKey?: string) {
           }
 
           const parts = [`Updated ${result.changed.length} field(s).`];
-          if (result.rejected.length > 0)
+          if (result.rejected.length > 0) {
             parts.push(`Rejected ${result.rejected.length} unknown key(s): ${result.rejected.join(", ")}.`);
-          if (written) parts.push(summariseWriteResult(written) + ".");
+          }
+          if (written) {
+            parts.push(summariseWriteResult(written) + ".");
+          }
           // Identity/display fields apply live (notifyAgentsChanged pushed an
           // agents.updated). Only tell the agent a restart might be needed when a
           // field that genuinely needs one (tools, skills, model, ...) changed --
@@ -1069,7 +1108,9 @@ export function createSiteAdminTool(sessionKey?: string) {
         }
 
         case "get_config": {
-          if (!section) return err("missing_param", "section is required for get_config");
+          if (!section) {
+            return err("missing_param", "section is required for get_config");
+          }
           const value = config[section];
           if (value === undefined) {
             return ok({ section, exists: false, message: `No '${section}' key in config.` });
@@ -1079,7 +1120,9 @@ export function createSiteAdminTool(sessionKey?: string) {
 
         case "update_config": {
           const result = applyConfigOp(config, section!, updates!, params.replace === true);
-          if (!result.ok) return err(result.error, result.message);
+          if (!result.ok) {
+            return err(result.error, result.message);
+          }
 
           if (result.updated.length === 0) {
             let noWrite: WriteConfigResult;
@@ -1133,7 +1176,9 @@ export function createSiteAdminTool(sessionKey?: string) {
           // op, even transiently. The batch remains all-or-nothing.
           for (let i = 0; i < ops.length; i++) {
             const op = ops[i];
-            if (op.action !== "update_agent") continue;
+            if (op.action !== "update_agent") {
+              continue;
+            }
             const toolPolicyKeys = agentToolPolicyUpdateKeys(op.updates ?? {});
             if (toolPolicyKeys.length > 0) {
               const rejection = toolPolicyAuthorityError(toolPolicyKeys);

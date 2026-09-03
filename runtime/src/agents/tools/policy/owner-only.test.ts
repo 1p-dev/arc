@@ -29,7 +29,9 @@ const previous: Record<string, string | undefined> = {};
 
 beforeAll(async () => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "owner-only-s6-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) previous[key] = process.env[key];
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) {
+    previous[key] = process.env[key];
+  }
   process.env.EASY_STATE_DIR = directory;
   process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
   // A managed agent with no policy: the allowlist is null, so the owner-only
@@ -39,8 +41,11 @@ beforeAll(async () => {
 
 afterAll(() => {
   for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) {
-    if (previous[key] === undefined) delete process.env[key];
-    else process.env[key] = previous[key];
+    if (previous[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = previous[key];
+    }
   }
   fs.rmSync(directory, { recursive: true, force: true });
 });

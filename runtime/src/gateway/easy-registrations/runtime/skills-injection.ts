@@ -32,13 +32,21 @@ export interface ResolvedSkillBody {
 }
 
 export function parseSkillNames(value: unknown): string[] {
-  if (value == null) return [];
-  if (!Array.isArray(value)) throw new Error("skills must be an array of skill names");
+  if (value == null) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error("skills must be an array of skill names");
+  }
   const out: string[] = [];
   for (const v of value) {
-    if (typeof v !== "string" || !v.trim()) continue;
+    if (typeof v !== "string" || !v.trim()) {
+      continue;
+    }
     const name = v.trim();
-    if (!out.includes(name)) out.push(name);
+    if (!out.includes(name)) {
+      out.push(name);
+    }
   }
   return out;
 }
@@ -54,11 +62,15 @@ export function parseSkillNames(value: unknown): string[] {
  * the placeholder explaining the situation.
  */
 export async function resolveSkillsForRun(run: FlowRun, names: string[]): Promise<ResolvedSkillBody[]> {
-  if (names.length === 0) return [];
+  if (names.length === 0) {
+    return [];
+  }
   let workspaceDir: string | undefined;
   try {
     const ws = await workspaceGet(run.workspaceId);
-    if (ws?.localPath) workspaceDir = ws.localPath;
+    if (ws?.localPath) {
+      workspaceDir = ws.localPath;
+    }
   } catch {
     // best effort -- a missing workspace just means no workspace-scoped lookup
   }
@@ -89,7 +101,9 @@ export async function resolveSkillsForRun(run: FlowRun, names: string[]): Promis
  * is already here; nothing to call.
  */
 export function buildSkillsPreamble(skills: ResolvedSkillBody[]): string {
-  if (skills.length === 0) return "";
+  if (skills.length === 0) {
+    return "";
+  }
   const sections = skills.map(
     (s) => `<<< SKILL: ${s.name} (${s.source}) >>>\n${s.content}\n<<< END SKILL: ${s.name} >>>`,
   );

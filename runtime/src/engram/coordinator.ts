@@ -181,7 +181,9 @@ function asError(error: unknown): string {
 }
 
 function parsedTime(value: string | null): number | null {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -276,7 +278,9 @@ export class EngramCoordinator {
   }
 
   async start(): Promise<void> {
-    if (this.started) return;
+    if (this.started) {
+      return;
+    }
     this.stopping = false;
     this.startedAt = this.now();
     this.unregisterCoreBridge = registerEngramCoreBridge(this.buildCoreBridge());
@@ -284,7 +288,7 @@ export class EngramCoordinator {
 
     const recovery = recoverEngramLeases(this.ownerId, this.now(), this.db);
     if (recovery.failureEvents.length > 0) {
-      const first = recovery.failureEvents[0]!;
+      const first = recovery.failureEvents[0];
       const reason =
         recovery.failureEvents.length === 1
           ? first.reason
@@ -306,7 +310,9 @@ export class EngramCoordinator {
   }
 
   async stop(): Promise<void> {
-    if (!this.started) return;
+    if (!this.started) {
+      return;
+    }
     this.stopping = true;
     this.started = false;
     this.startedAt = null;
@@ -323,7 +329,7 @@ export class EngramCoordinator {
     const active = this.activeQueueItems();
     if (active.length > 0) {
       try {
-        await this.failSuspicious(active[0]!, shutdownReason, "failed");
+        await this.failSuspicious(active[0], shutdownReason, "failed");
       } catch (error) {
         log.warn(`failed to record Engram shutdown failure: ${asError(error)}`);
         try {
@@ -345,7 +351,9 @@ export class EngramCoordinator {
   }
 
   kick(): void {
-    if (!this.started) return;
+    if (!this.started) {
+      return;
+    }
     if (this.ticking) {
       this.kickPending = true;
       return;
@@ -366,7 +374,9 @@ export class EngramCoordinator {
     this.modelAdmissionRevision += 1;
     this.cachedProviderReadiness = null;
     this.cachedCapacity = null;
-    if (options.refreshUsage) invalidateProviderUsageSummaryCache();
+    if (options.refreshUsage) {
+      invalidateProviderUsageSummaryCache();
+    }
   }
 
   recheckModelAdmission(options: { refreshUsage?: boolean } = {}): void {
@@ -376,7 +386,9 @@ export class EngramCoordinator {
   }
 
   private async tick(): Promise<void> {
-    if (!this.started) return;
+    if (!this.started) {
+      return;
+    }
     const now = this.now();
     if (this.nextScanAt === null || now >= this.nextScanAt) {
       await this.scanAndQueue(now);
@@ -386,7 +398,9 @@ export class EngramCoordinator {
   }
 
   private kickHealth(): void {
-    if (!this.started || this.healthFailClosedReason) return;
+    if (!this.started || this.healthFailClosedReason) {
+      return;
+    }
     if (this.healthTicking) {
       this.healthKickPending = true;
       return;
@@ -405,7 +419,9 @@ export class EngramCoordinator {
   }
 
   private async healthTick(): Promise<void> {
-    if (!this.started || this.healthFailClosedReason) return;
+    if (!this.started || this.healthFailClosedReason) {
+      return;
+    }
     if (this.failureEpisode) {
       await this.failureEpisode;
       return;
@@ -413,7 +429,7 @@ export class EngramCoordinator {
     const now = this.now();
     const recovery = recoverExpiredEngramLeases(now, this.db, this.ownerId);
     if (recovery.failureEvents.length > 0) {
-      const first = recovery.failureEvents[0]!;
+      const first = recovery.failureEvents[0];
       const reason =
         recovery.failureEvents.length === 1
           ? first.reason
@@ -478,15 +494,23 @@ export class EngramCoordinator {
     }
     importLegacyEngramSettings(spaces, this.db);
     syncEngramMemoryInventory(spaces, this.db);
-    if (await this.failRemovedActiveMemorySpace(spaces)) return;
-    if (await this.failChangedActiveTarget(adapter)) return;
+    if (await this.failRemovedActiveMemorySpace(spaces)) {
+      return;
+    }
+    if (await this.failChangedActiveTarget(adapter)) {
+      return;
+    }
     const registered = new Set(spaces.map((space) => space.slug.trim()).filter(Boolean));
     const spacesBySlug = new Map(spaces.map((space) => [space.slug.trim(), space]));
     const activeSlugs = new Set(this.activeQueueItems().map((item) => item.slug));
     let baselineMaintenanceAttempts = 0;
     for (const memory of listEngramMemorySettings(this.db)) {
-      if (!registered.has(memory.slug)) continue;
-      if (activeSlugs.has(memory.slug)) continue;
+      if (!registered.has(memory.slug)) {
+        continue;
+      }
+      if (activeSlugs.has(memory.slug)) {
+        continue;
+      }
       const space = spacesBySlug.get(memory.slug);
       const baselineDue =
         !(memory.faultAt && !memory.sleepEnabled) &&
@@ -499,17 +523,25 @@ export class EngramCoordinator {
       if (baselineDue && baselineMaintenanceAttempts >= MAX_BASELINE_MAINTENANCE_ATTEMPTS_PER_SCAN) {
         continue;
       }
-      if (baselineDue) baselineMaintenanceAttempts += 1;
+      if (baselineDue) {
+        baselineMaintenanceAttempts += 1;
+      }
       const baseline = await this.maintainMemoryBaseline({
         memory,
         space,
         adapter,
         now,
       });
-      if (baseline === "halted") return;
-      if (baseline === "deferred") continue;
+      if (baseline === "halted") {
+        return;
+      }
+      if (baseline === "deferred") {
+        continue;
+      }
       const maintainedMemory = getEngramMemorySettings(memory.slug, this.db);
-      if (!maintainedMemory?.sleepEnabled) continue;
+      if (!maintainedMemory?.sleepEnabled) {
+        continue;
+      }
       try {
         const inspectedPending = await withTimeout(
           () => Promise.resolve(adapter.inspectPending(memory.slug)),
@@ -517,7 +549,9 @@ export class EngramCoordinator {
           `Engram pending-work scan for ${memory.slug}`,
         );
         const currentMemory = getEngramMemorySettings(memory.slug, this.db);
-        if (!currentMemory?.sleepEnabled) continue;
+        if (!currentMemory?.sleepEnabled) {
+          continue;
+        }
         const pending = withRequiredInitialCleanup(currentMemory, inspectedPending);
         const candidate = evaluateAutomaticEngramCandidate({
           memory: currentMemory,
@@ -543,7 +577,9 @@ export class EngramCoordinator {
           error,
           context: "Engram pending-work scan failed",
         });
-        if (!isolated) return;
+        if (!isolated) {
+          return;
+        }
       }
     }
   }
@@ -558,12 +594,16 @@ export class EngramCoordinator {
   ): Promise<boolean> {
     const faultAt = this.now();
     const items = listEngramQueueForSlugs([slug], this.db);
-    for (const item of items) this.clearRunGuards(item.id);
+    for (const item of items) {
+      this.clearRunGuards(item.id);
+    }
     const sessionKeys = new Set(
       items.flatMap((item) => (item.status !== "queued" && item.sessionKey ? [item.sessionKey] : [])),
     );
     const disabled = disableEngramMemoryAfterScanFailure({ slug, failure, expectedQueueId, now: faultAt }, this.db);
-    if (!disabled) return false;
+    if (!disabled) {
+      return false;
+    }
     if (sessionKeys.size > 0) {
       await this.abortSessionsBounded(failure.reason, sessionKeys, "Engram target-local session abort");
     }
@@ -607,7 +647,9 @@ export class EngramCoordinator {
     if (isPermanentMemorySpaceFailure(failure)) {
       try {
         const applied = await this.disableMemoryAfterPreflightFailure(input.slug, failure, input.trigger?.id);
-        if (!applied) return true;
+        if (!applied) {
+          return true;
+        }
         this.kick();
         return true;
       } catch (error) {
@@ -632,7 +674,9 @@ export class EngramCoordinator {
     force?: boolean;
     trigger?: EngramQueueItem;
   }): Promise<"ready" | "deferred" | "halted"> {
-    if (input.memory.faultAt && !input.memory.sleepEnabled) return "deferred";
+    if (input.memory.faultAt && !input.memory.sleepEnabled) {
+      return "deferred";
+    }
     const due =
       input.force ||
       isEngramBaselineMaintenanceDue({
@@ -799,7 +843,9 @@ export class EngramCoordinator {
   private async failRemovedActiveMemorySpace(spaces: readonly { slug: string }[]): Promise<boolean> {
     const registered = new Set(spaces.map((space) => space.slug.trim()).filter(Boolean));
     const missing = this.activeQueueItems().find((item) => !registered.has(item.slug));
-    if (!missing) return false;
+    if (!missing) {
+      return false;
+    }
     const episode = await this.failSuspicious(
       missing,
       "The target Memory Space disappeared from the registry during its active Engram run.",
@@ -864,12 +910,18 @@ export class EngramCoordinator {
     }
 
     for (const missed of listEngramMissedHealthChecks(now, 100, this.db)) {
-      if (this.failureEpisode) return;
-      if (await this.settleMissedHealthCheck(adapter, missed, now)) return;
+      if (this.failureEpisode) {
+        return;
+      }
+      if (await this.settleMissedHealthCheck(adapter, missed, now)) {
+        return;
+      }
     }
 
     for (const due of listEngramHealthChecksDue(now, 100, this.db)) {
-      if (this.failureEpisode) return;
+      if (this.failureEpisode) {
+        return;
+      }
       let marked: EngramQueueItem;
       try {
         marked = markEngramHealthCheckSent({ queueId: due.id, leaseOwner: this.ownerId, now }, this.db);
@@ -991,8 +1043,9 @@ export class EngramCoordinator {
   }
 
   private async dispatchAvailable(): Promise<void> {
-    if (!this.started || this.failureEpisode || this.healthFailClosedReason || this.hasAcceptedGlobalFaultIntent())
+    if (!this.started || this.failureEpisode || this.healthFailClosedReason || this.hasAcceptedGlobalFaultIntent()) {
       return;
+    }
     const { pause, maxConcurrent } = await this.resolveDispatchState();
     this.lastPause = pause;
     if (
@@ -1001,8 +1054,9 @@ export class EngramCoordinator {
       this.failureEpisode ||
       this.healthFailClosedReason ||
       this.hasAcceptedGlobalFaultIntent()
-    )
+    ) {
       return;
+    }
 
     while (
       this.started &&
@@ -1011,9 +1065,13 @@ export class EngramCoordinator {
       !this.hasAcceptedGlobalFaultIntent()
     ) {
       const claimed = claimNextEngram(maxConcurrent, this.ownerId, LAUNCH_LEASE_MS, this.now(), this.db);
-      if (!claimed) return;
+      if (!claimed) {
+        return;
+      }
       await this.launchClaim(claimed);
-      if (this.failureEpisode || this.healthFailClosedReason) return;
+      if (this.failureEpisode || this.healthFailClosedReason) {
+        return;
+      }
     }
   }
 
@@ -1029,15 +1087,23 @@ export class EngramCoordinator {
     if (generation !== this.controlGeneration) {
       return this.controlCancellationReason ?? "Engram launch was cancelled by the coordinator.";
     }
-    if (!this.started) return "Engram coordinator stopped before launch completed.";
-    if (this.failureEpisode) return "Engram launch was cancelled by the global safety response.";
+    if (!this.started) {
+      return "Engram coordinator stopped before launch completed.";
+    }
+    if (this.failureEpisode) {
+      return "Engram launch was cancelled by the global safety response.";
+    }
     const settings = getEngramCoordinatorSettings(this.db);
     if (!settings.enabled || settings.circuitDisabledAt !== null) {
       return "Engram was switched off before launch completed.";
     }
     const memory = getEngramMemorySettings(slug, this.db);
-    if (!memory) return "The target Memory Space was removed before launch completed.";
-    if (!memory.sleepEnabled) return "Sleep was switched off for this Memory Space.";
+    if (!memory) {
+      return "The target Memory Space was removed before launch completed.";
+    }
+    if (!memory.sleepEnabled) {
+      return "Sleep was switched off for this Memory Space.";
+    }
     return null;
   }
 
@@ -1425,7 +1491,9 @@ export class EngramCoordinator {
           reason: "Engram is waiting for a connected model provider.",
         };
       }
-      if (revision !== this.modelAdmissionRevision) return this.resolveDispatchState();
+      if (revision !== this.modelAdmissionRevision) {
+        return this.resolveDispatchState();
+      }
       this.cachedProviderReadiness = { at: this.now(), value };
       providerReadiness = value;
     }
@@ -1481,7 +1549,9 @@ export class EngramCoordinator {
       if (!capacity) {
         const revision = this.modelAdmissionRevision;
         const value = await this.capacityDecision(settings.capacityReservePercent);
-        if (revision !== this.modelAdmissionRevision) return this.resolveDispatchState();
+        if (revision !== this.modelAdmissionRevision) {
+          return this.resolveDispatchState();
+        }
         this.cachedCapacity = { at: this.now(), value };
         capacity = value;
       }
@@ -1543,7 +1613,9 @@ export class EngramCoordinator {
   }
 
   private async failClosedCoordinator(error: unknown, context: string): Promise<void> {
-    if (this.healthFailClosedReason) return;
+    if (this.healthFailClosedReason) {
+      return;
+    }
     const reason = `${context}: ${asError(error)}`;
     this.healthFailClosedReason = reason;
     this.lastPause = unavailablePause(reason);
@@ -1744,7 +1816,9 @@ export class EngramCoordinator {
      */
     pendingSnapshotAfter?: readonly string[] | null,
   ): Promise<EngramFailureEpisodeResult> {
-    if (this.failureEpisode) return await this.failureEpisode;
+    if (this.failureEpisode) {
+      return await this.failureEpisode;
+    }
     if (!this.activeQueueItems().some((item) => item.id === trigger.id)) {
       return { applied: false, settings: getEngramCoordinatorSettings(this.db) };
     }
@@ -1771,15 +1845,21 @@ export class EngramCoordinator {
     reason: string,
     failure?: EngramFailureClassification,
   ): Promise<EngramCoordinatorSettings> {
-    const concurrentEpisode = this.failureEpisode as Promise<EngramFailureEpisodeResult> | null;
-    if (concurrentEpisode) return (await concurrentEpisode).settings;
+    const concurrentEpisode = this.failureEpisode;
+    if (concurrentEpisode) {
+      return (await concurrentEpisode).settings;
+    }
     const active = this.activeQueueItems()[0];
     if (active) {
       const episode = await this.failSuspicious(active, reason, "failed", undefined, slug, failure);
-      if (episode.applied) return episode.settings;
+      if (episode.applied) {
+        return episode.settings;
+      }
     }
-    const followingEpisode = this.failureEpisode as Promise<EngramFailureEpisodeResult> | null;
-    if (followingEpisode) return (await followingEpisode).settings;
+    const followingEpisode = this.failureEpisode;
+    if (followingEpisode) {
+      return (await followingEpisode).settings;
+    }
     this.invalidateActiveLaunches(reason);
     this.failureEpisode = (async () => {
       let settings: EngramCoordinatorSettings;
@@ -1809,7 +1889,9 @@ export class EngramCoordinator {
     reason: string,
     failure?: EngramFailureClassification,
   ): Promise<EngramCoordinatorSettings> {
-    if (this.failureEpisode) return (await this.failureEpisode).settings;
+    if (this.failureEpisode) {
+      return (await this.failureEpisode).settings;
+    }
     this.invalidateActiveLaunches(reason);
     this.failureEpisode = this.applyRecoveredLaunchFailure(slug, reason, failure);
     try {
@@ -1919,7 +2001,9 @@ export class EngramCoordinator {
   }
 
   getActiveTarget(caller: EngramCallerContext) {
-    if (this.stopping || caller.agentId !== ENGRAM_AGENT_ID || !caller.sessionKey) return null;
+    if (this.stopping || caller.agentId !== ENGRAM_AGENT_ID || !caller.sessionKey) {
+      return null;
+    }
     const active = getActiveEngramBySession(caller.sessionKey, this.db);
     return this.isLiveOwnedRun(active) && active.targetBinding
       ? {
@@ -1933,9 +2017,13 @@ export class EngramCoordinator {
 
   beginOperation(caller: EngramCallerContext): EngramOperationLease {
     const target = this.getActiveTarget(caller);
-    if (!target) throw new Error("engram_active_target_not_found");
+    if (!target) {
+      throw new Error("engram_active_target_not_found");
+    }
     const active = getActiveEngramBySession(target.sessionKey, this.db);
-    if (!active) throw new Error("engram_active_target_not_found");
+    if (!active) {
+      throw new Error("engram_active_target_not_found");
+    }
     let gate = this.operationGates.get(active.id);
     if (!gate) {
       gate = { phase: "open", activeLeaseIds: new Set(), drainWaiters: new Set() };
@@ -1966,7 +2054,9 @@ export class EngramCoordinator {
       active.id !== queueId ||
       !this.isLiveOwnedRun(active)
     ) {
-      if (queueId && gate?.phase !== "revoked") this.clearRunGuards(queueId);
+      if (queueId && gate?.phase !== "revoked") {
+        this.clearRunGuards(queueId);
+      }
       throw new Error("engram_operation_lease_revoked");
     }
 
@@ -1979,7 +2069,7 @@ export class EngramCoordinator {
         `Engram target binding could not be verified before a workspace mutation: ${asError(error)}`,
         "failed",
       );
-      throw new Error("engram_operation_lease_revoked");
+      throw new Error("engram_operation_lease_revoked", { cause: error });
     }
 
     const currentLease = this.operationLeases.get(id);
@@ -1994,7 +2084,9 @@ export class EngramCoordinator {
       currentActive.id !== queueId ||
       !this.isLiveOwnedRun(currentActive)
     ) {
-      if (currentGate?.phase !== "revoked") this.clearRunGuards(queueId);
+      if (currentGate?.phase !== "revoked") {
+        this.clearRunGuards(queueId);
+      }
       throw new Error("engram_operation_lease_revoked");
     }
     if (!sameTargetBinding(lease.target.targetBinding, currentBinding)) {
@@ -2054,17 +2146,25 @@ export class EngramCoordinator {
   endOperation(leaseId: string): void {
     const id = leaseId.trim();
     const lease = this.operationLeases.get(id);
-    if (!lease) return;
+    if (!lease) {
+      return;
+    }
     this.operationLeases.delete(id);
     const { queueId } = lease;
     const gate = this.operationGates.get(queueId);
-    if (!gate) return;
+    if (!gate) {
+      return;
+    }
     gate.activeLeaseIds.delete(id);
     if (gate.activeLeaseIds.size === 0) {
       const state = gate.phase === "revoked" ? "revoked" : "drained";
-      for (const resolve of gate.drainWaiters) resolve(state);
+      for (const resolve of gate.drainWaiters) {
+        resolve(state);
+      }
       gate.drainWaiters.clear();
-      if (gate.phase === "revoked") this.operationGates.delete(queueId);
+      if (gate.phase === "revoked") {
+        this.operationGates.delete(queueId);
+      }
     }
   }
 
@@ -2074,28 +2174,44 @@ export class EngramCoordinator {
       gate = { phase: "open", activeLeaseIds: new Set(), drainWaiters: new Set() };
       this.operationGates.set(queueId, gate);
     }
-    if (gate.phase === "revoked") return Promise.resolve(false);
+    if (gate.phase === "revoked") {
+      return Promise.resolve(false);
+    }
     gate.phase = "completing";
-    if (gate.activeLeaseIds.size === 0) return Promise.resolve(true);
-    return new Promise<boolean>((resolve) => gate!.drainWaiters.add((state) => resolve(state === "drained")));
+    if (gate.activeLeaseIds.size === 0) {
+      return Promise.resolve(true);
+    }
+    return new Promise<boolean>((resolve) => gate.drainWaiters.add((state) => resolve(state === "drained")));
   }
 
   private clearRunGuards(queueId: string): void {
     this.completionIntents.delete(queueId);
     const gate = this.operationGates.get(queueId);
-    if (!gate) return;
+    if (!gate) {
+      return;
+    }
     gate.phase = "revoked";
-    for (const resolve of gate.drainWaiters) resolve("revoked");
+    for (const resolve of gate.drainWaiters) {
+      resolve("revoked");
+    }
     gate.drainWaiters.clear();
-    if (gate.activeLeaseIds.size === 0) this.operationGates.delete(queueId);
+    if (gate.activeLeaseIds.size === 0) {
+      this.operationGates.delete(queueId);
+    }
   }
 
   async checkpointSleep(input: EngramSleepCheckpointInput): Promise<EngramSleepCheckpointResult> {
-    if (this.healthFailClosedReason) throw new Error("engram_health_supervisor_unavailable");
+    if (this.healthFailClosedReason) {
+      throw new Error("engram_health_supervisor_unavailable");
+    }
     const target = this.getActiveTarget(input.caller);
-    if (!target) throw new Error("engram_active_target_not_found");
+    if (!target) {
+      throw new Error("engram_active_target_not_found");
+    }
     const active = getActiveEngramBySession(target.sessionKey, this.db);
-    if (!active) throw new Error("engram_active_target_not_found");
+    if (!active) {
+      throw new Error("engram_active_target_not_found");
+    }
     const gate = this.operationGates.get(active.id);
     if (gate?.phase === "completing" || this.completionIntents.has(active.id)) {
       throw new Error("engram_completion_in_progress");
@@ -2106,7 +2222,7 @@ export class EngramCoordinator {
     } catch (error) {
       const reason = `Engram target binding could not be verified: ${asError(error)}`;
       await this.failSuspicious(active, reason, "failed");
-      throw new Error(reason);
+      throw new Error(reason, { cause: error });
     }
     if (!sameTargetBinding(active.targetBinding, currentBinding)) {
       const reason = "Engram target binding changed during the active sleep run.";
@@ -2272,7 +2388,9 @@ export class EngramCoordinator {
 
     let pending;
     try {
-      if (!active.targetBinding) throw new Error("engram_target_binding_missing");
+      if (!active.targetBinding) {
+        throw new Error("engram_target_binding_missing");
+      }
       pending = await this.runtimeAdapter().inspectPending(active.slug, active.targetBinding);
     } catch (error) {
       // Carry the classification through, exactly as the agent-supplied fault
@@ -2388,9 +2506,13 @@ export class EngramCoordinator {
   }
 
   async settlePersistedSleepCompletion(caller: EngramCallerContext & { toolCallId?: string }): Promise<boolean> {
-    if (this.stopping || caller.agentId !== ENGRAM_AGENT_ID || !caller.sessionKey) return false;
+    if (this.stopping || caller.agentId !== ENGRAM_AGENT_ID || !caller.sessionKey) {
+      return false;
+    }
     const active = getActiveEngramBySession(caller.sessionKey, this.db);
-    if (!this.isLiveOwnedRun(active) || !active.agentRunId) return false;
+    if (!this.isLiveOwnedRun(active) || !active.agentRunId) {
+      return false;
+    }
     const intent = this.completionIntents.get(active.id);
     const outcome = intent?.outcome;
     if (!intent || intent.agentRunId !== active.agentRunId || !outcome) {
@@ -2424,8 +2546,12 @@ export class EngramCoordinator {
       memory = getEngramMemorySettings(normalized, this.db);
       space = spaces.find((candidate) => candidate.slug.trim() === normalized);
     }
-    if (!memory) throw new Error("engram_memory_space_not_found");
-    if (!memory.sleepEnabled) throw new Error("engram_memory_space_sleep_disabled");
+    if (!memory) {
+      throw new Error("engram_memory_space_not_found");
+    }
+    if (!memory.sleepEnabled) {
+      throw new Error("engram_memory_space_sleep_disabled");
+    }
     const baseline = await this.maintainMemoryBaseline({
       memory,
       space,
@@ -2451,10 +2577,12 @@ export class EngramCoordinator {
         error,
         context: "Engram pending-work scan failed during manual trigger",
       });
-      throw new Error(reason);
+      throw new Error(reason, { cause: error });
     }
     pending = withRequiredInitialCleanup(memory, pending);
-    if (!pending.hasWork) throw new Error("engram_memory_space_has_no_pending_work");
+    if (!pending.hasWork) {
+      throw new Error("engram_memory_space_has_no_pending_work");
+    }
     const settings = getEngramCoordinatorSettings(this.db);
     const lastStarted = parsedTime(memory.lastStartedAt);
     const now = this.now();
@@ -2485,8 +2613,12 @@ export class EngramCoordinator {
 
   async getMemoryStates(slugs: readonly string[]): Promise<EngramMemoryCoordinatorState[]> {
     const normalized = [...new Set(slugs.map((slug) => slug.trim()).filter(Boolean))];
-    if (normalized.length === 0) return [];
-    if (normalized.length > 200) throw new Error("engram_slug_query_out_of_range");
+    if (normalized.length === 0) {
+      return [];
+    }
+    if (normalized.length > 200) {
+      throw new Error("engram_slug_query_out_of_range");
+    }
 
     let settings = listEngramMemorySettingsForSlugs(normalized, this.db);
     const known = new Set(settings.map((memory) => memory.slug));
@@ -2502,7 +2634,9 @@ export class EngramCoordinator {
     const queueBySlug = new Map(listEngramQueueForSlugs(normalized, this.db).map((queue) => [queue.slug, queue]));
     return normalized.flatMap((slug) => {
       const memory = settingsBySlug.get(slug);
-      if (!memory) return [];
+      if (!memory) {
+        return [];
+      }
       const queued = queueBySlug.get(slug);
       return [
         {
@@ -2585,7 +2719,9 @@ export class EngramCoordinator {
    */
   async deleteMemory(slug: string): Promise<EngramMemoryDeletion> {
     const normalized = slug.trim();
-    if (!normalized) throw new Error("slug_required");
+    if (!normalized) {
+      throw new Error("slug_required");
+    }
     const reason = "The Memory Space was deleted.";
     const sessionKeys = new Set(
       this.activeQueueItems()
@@ -2641,7 +2777,9 @@ export class EngramCoordinator {
 
   cancelQueueItem(id: string): boolean {
     const cancelled = cancelQueuedEngramById(id, this.db);
-    if (cancelled) this.emitUpdate();
+    if (cancelled) {
+      this.emitUpdate();
+    }
     return cancelled;
   }
 
@@ -2704,12 +2842,16 @@ export class EngramCoordinator {
   }
 
   private emitUpdate(): void {
-    if (!this.broadcast || this.updateBroadcastPending) return;
+    if (!this.broadcast || this.updateBroadcastPending) {
+      return;
+    }
     this.updateBroadcastPending = true;
     void this.snapshot({ memoryLimit: 50 })
       .then((snapshot) => {
         const fingerprint = JSON.stringify(snapshot);
-        if (fingerprint === this.lastBroadcastFingerprint) return;
+        if (fingerprint === this.lastBroadcastFingerprint) {
+          return;
+        }
         this.lastBroadcastFingerprint = fingerprint;
         this.broadcast?.("engram.coordinator.updated", snapshot, { dropIfSlow: true });
       })
@@ -2723,7 +2865,9 @@ export class EngramCoordinator {
 let activeCoordinator: EngramCoordinator | null = null;
 
 export async function startEngramCoordinator(deps: EngramCoordinatorDependencies): Promise<EngramCoordinator> {
-  if (activeCoordinator) await activeCoordinator.stop();
+  if (activeCoordinator) {
+    await activeCoordinator.stop();
+  }
   const coordinator = new EngramCoordinator(deps);
   activeCoordinator = coordinator;
   try {
@@ -2737,7 +2881,9 @@ export async function startEngramCoordinator(deps: EngramCoordinatorDependencies
 }
 
 export function getEngramCoordinator(): EngramCoordinator {
-  if (!activeCoordinator) throw new Error("engram_coordinator_not_started");
+  if (!activeCoordinator) {
+    throw new Error("engram_coordinator_not_started");
+  }
   return activeCoordinator;
 }
 

@@ -60,10 +60,14 @@ async function writePluginState(state: Record<string, unknown>): Promise<void> {
 }
 
 function parseOwnerMap(raw: unknown): OwnerMap {
-  if (!raw || typeof raw !== "object") return {};
+  if (!raw || typeof raw !== "object") {
+    return {};
+  }
   const out: OwnerMap = {};
   for (const [agentId, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof value === "string" && value.length > 0) out[agentId] = value;
+    if (typeof value === "string" && value.length > 0) {
+      out[agentId] = value;
+    }
   }
   return out;
 }
@@ -76,14 +80,18 @@ export function loadAgentOwnershipCache(): void {
 
 /** Get the owner agent for a given agent id, or null if none recorded. */
 export function getAgentOwner(agentId: string): string | null {
-  if (state.cache === null) loadAgentOwnershipCache();
+  if (state.cache === null) {
+    loadAgentOwnershipCache();
+  }
   return state.cache?.[agentId] ?? null;
 }
 
 /** Snapshot of all owner assignments (for debug / audit). */
 export function getAllAgentOwners(): OwnerMap {
-  if (state.cache === null) loadAgentOwnershipCache();
-  return { ...(state.cache ?? {}) };
+  if (state.cache === null) {
+    loadAgentOwnershipCache();
+  }
+  return { ...state.cache };
 }
 
 /**
@@ -107,7 +115,9 @@ export async function setAgentOwner(agentId: string, ownerAgentId: string): Prom
 export async function deleteAgentOwner(agentId: string): Promise<void> {
   const stored = await readPluginState();
   const map = parseOwnerMap(stored.ownerAgent);
-  if (!(agentId in map)) return;
+  if (!(agentId in map)) {
+    return;
+  }
   delete map[agentId];
   stored.ownerAgent = map;
   await writePluginState(stored);

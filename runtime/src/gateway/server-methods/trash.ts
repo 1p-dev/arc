@@ -48,7 +48,9 @@ function readTrashFilters(params: unknown): Omit<TrashedChatListOptions, "limit"
 
 function requireSupportedTrashType(params: unknown): typeof CHAT_TRASH_TYPE {
   const value = params && typeof params === "object" ? (params as Record<string, unknown>).type : undefined;
-  if (value !== CHAT_TRASH_TYPE) throw new Error("unsupported_trash_type");
+  if (value !== CHAT_TRASH_TYPE) {
+    throw new Error("unsupported_trash_type");
+  }
   return CHAT_TRASH_TYPE;
 }
 
@@ -59,12 +61,18 @@ function readTrashKey(params: unknown): string {
 
 function readTrashChatTreeItems(params: unknown): TrashChatTreeItem[] {
   const value = params && typeof params === "object" ? (params as Record<string, unknown>).items : undefined;
-  if (!Array.isArray(value)) return [];
+  if (!Array.isArray(value)) {
+    return [];
+  }
   return value.flatMap((item) => {
-    if (!item || typeof item !== "object") return [];
+    if (!item || typeof item !== "object") {
+      return [];
+    }
     const row = item as Record<string, unknown>;
     const key = typeof row.key === "string" ? row.key.trim() : "";
-    if (!key) return [];
+    if (!key) {
+      return [];
+    }
     return [
       {
         key,

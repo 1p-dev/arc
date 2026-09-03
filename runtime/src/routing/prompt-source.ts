@@ -21,9 +21,17 @@ export type PromptSource = "webchat" | "voice" | "subagent" | "channel" | "unkno
 
 /** Detect prompt source from session key pattern. */
 export function detectPromptSource(sessionKey: string): PromptSource {
-  if (!sessionKey) return "unknown";
-  if (sessionKey.includes(":aa:")) return "webchat";
-  if (sessionKey.includes(":voice:")) return "voice";
-  if (sessionKey.includes(":subagent:")) return "subagent";
+  if (!sessionKey) {
+    return "unknown";
+  }
+  if (sessionKey.includes(":aa:")) {
+    return "webchat";
+  }
+  if (sessionKey.includes(":voice:")) {
+    return "voice";
+  }
+  if (sessionKey.includes(":subagent:")) {
+    return "subagent";
+  }
   return "channel";
 }

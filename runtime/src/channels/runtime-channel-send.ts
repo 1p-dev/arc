@@ -50,10 +50,16 @@ type GatewayOutboundSender = (params: {
 }) => Promise<unknown>;
 
 function readStringField(value: unknown, field: string): string | undefined {
-  if (!value || typeof value !== "object") return undefined;
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
   const candidate = (value as Record<string, unknown>)[field];
-  if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
-  if (typeof candidate === "number" && Number.isFinite(candidate)) return String(candidate);
+  if (typeof candidate === "string" && candidate.trim()) {
+    return candidate.trim();
+  }
+  if (typeof candidate === "number" && Number.isFinite(candidate)) {
+    return String(candidate);
+  }
   return undefined;
 }
 
@@ -81,7 +87,9 @@ type EmailSendInput = {
 export function resolveDefaultEmailAccountId(): string | null {
   try {
     const cfgPath = getConfigPath();
-    if (!existsSync(cfgPath)) return null;
+    if (!existsSync(cfgPath)) {
+      return null;
+    }
     const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as {
       channels?: { email?: { defaultAccount?: string; accounts?: Record<string, unknown> } };
     };
@@ -108,7 +116,9 @@ export function deriveEmailSubject(body: string): string {
     .replace(/[*_`]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (!cleaned) return "Message from your assistant";
+  if (!cleaned) {
+    return "Message from your assistant";
+  }
   const maxLength = 78;
   return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength - 1).trimEnd()}…` : cleaned;
 }
@@ -129,7 +139,9 @@ function getEmailChannelRuntimeFromGlobal(): {
   const globalKey = "__easyEmailChannelGlobals__";
   const globalRecord = globalThis as unknown as Record<string, { runtimeSingleton?: unknown } | undefined>;
   const runtime = globalRecord[globalKey]?.runtimeSingleton;
-  if (!runtime || typeof runtime !== "object") return null;
+  if (!runtime || typeof runtime !== "object") {
+    return null;
+  }
   return typeof (runtime as { send?: unknown }).send === "function"
     ? (runtime as { send: (accountId: string, msg: EmailSendInput) => Promise<unknown> })
     : null;

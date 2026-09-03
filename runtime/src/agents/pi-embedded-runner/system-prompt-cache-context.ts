@@ -9,7 +9,9 @@ type ContextWithFinalSystemContext = Context & {
 /** Carry the hook-owned final suffix to provider payload wrappers without serialising it. */
 export function withFinalSystemContextForCache(context: Context, finalSystemContext: string): Context {
   const trimmed = finalSystemContext.trim();
-  if (!trimmed) return context;
+  if (!trimmed) {
+    return context;
+  }
 
   const next = { ...context } as ContextWithFinalSystemContext;
   Object.defineProperty(next, FINAL_SYSTEM_CONTEXT, {

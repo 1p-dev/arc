@@ -16,7 +16,7 @@ import type { GatewayRequestHandlers } from "./types.js";
 export const projectSetupHandlers: GatewayRequestHandlers = {
   "project.setup.create": async ({ params, respond }) => {
     try {
-      const input = (params ?? {}) as Record<string, unknown>;
+      const input = params ?? {};
       const result = await createProvisionedProject({
         name: required(input.name, "project_name_required"),
         description: typeof input.description === "string" || input.description === null ? input.description : null,

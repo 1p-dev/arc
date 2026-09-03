@@ -95,7 +95,9 @@ describe("the runtime-build stage carries what runtime/src imports", () => {
     const offenders = outOfPackageImports().filter((entry) => {
       // .dockerignore drops runtime/**/*.test.ts from the build context, so a
       // test file never reaches the stage and cannot break it.
-      if (/\.test\.tsx?$/.test(entry.file)) return false;
+      if (/\.test\.tsx?$/.test(entry.file)) {
+        return false;
+      }
       return !COPIED_INTO_THE_STAGE.has(entry.target.split(path.sep)[0]);
     });
     expect(

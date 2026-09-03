@@ -51,13 +51,17 @@ export type QuarantineRunParams = {
 export async function quarantineRun(params: QuarantineRunParams): Promise<void> {
   try {
     for (const wait of listWaitsForRun(params.runId)) {
-      if (wait.status === "open") markOrphaned(wait.waitId);
+      if (wait.status === "open") {
+        markOrphaned(wait.waitId);
+      }
     }
   } catch {
     /* the transition below is the load-bearing half */
   }
   await applyTransition(params.runId, (current) => {
-    if (TERMINAL_STATUSES.has(current.status)) return { runAfter: current, events: [] };
+    if (TERMINAL_STATUSES.has(current.status)) {
+      return { runAfter: current, events: [] };
+    }
     return {
       runAfter: {
         ...current,
@@ -76,7 +80,7 @@ export async function quarantineRun(params: QuarantineRunParams): Promise<void> 
             // whoever reads the trail, because a quarantine that looks like an
             // ordinary failure gets triaged as one.
             needsOperator: true,
-            ...(params.detail ?? {}),
+            ...params.detail,
           },
           triggeredBy: "runtime",
         },

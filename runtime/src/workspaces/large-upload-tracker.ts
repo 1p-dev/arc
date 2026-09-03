@@ -97,13 +97,17 @@ function largeBytesThreshold(): number {
 export function isArchivePath(filePath: string): boolean {
   const base = filePath.toLowerCase();
   const dot = base.lastIndexOf(".");
-  if (dot < 0) return false;
+  if (dot < 0) {
+    return false;
+  }
   return ARCHIVE_EXTS.has(base.slice(dot + 1));
 }
 
 /** Decoded byte length of a base64 string, computed without allocating a Buffer. */
 export function base64ByteLength(b64: string): number {
-  if (!b64) return 0;
+  if (!b64) {
+    return 0;
+  }
   const len = b64.length;
   const padding = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
   return Math.max(0, Math.floor((len * 3) / 4) - padding);
@@ -129,10 +133,14 @@ export function maybeRecordUpload(params: {
   path: string;
   sizeBytes: number;
 }): boolean {
-  if (!params.workspaceId || !params.path || !params.workspaceRoot) return false;
+  if (!params.workspaceId || !params.path || !params.workspaceRoot) {
+    return false;
+  }
   const archive = isArchivePath(params.path);
   const threshold = archive ? ARCHIVE_FLOOR_BYTES : largeBytesThreshold();
-  if (params.sizeBytes < threshold) return false;
+  if (params.sizeBytes < threshold) {
+    return false;
+  }
 
   const item: LargeUploadItem = {
     path: params.path,
@@ -155,7 +163,9 @@ export function maybeRecordUpload(params: {
  * the read side off the database and robust to id/path mapping.
  */
 export function getPendingLargeUploadsForDir(agentDir: string | undefined): LargeUploadItem[] {
-  if (!agentDir || store.map.size === 0) return [];
+  if (!agentDir || store.map.size === 0) {
+    return [];
+  }
   const norm = normalisePath(agentDir);
   const cutoff = Date.now() - TTL_MS;
   const out: LargeUploadItem[] = [];
@@ -163,8 +173,11 @@ export function getPendingLargeUploadsForDir(agentDir: string | undefined): Larg
   for (const [workspaceId, list] of store.map) {
     const fresh = list.filter((i) => i.recordedAt >= cutoff);
     if (fresh.length !== list.length) {
-      if (fresh.length === 0) store.map.delete(workspaceId);
-      else store.map.set(workspaceId, fresh);
+      if (fresh.length === 0) {
+        store.map.delete(workspaceId);
+      } else {
+        store.map.set(workspaceId, fresh);
+      }
     }
     for (const item of fresh) {
       // Through the canon API, in both directions as before: the recorded
@@ -189,9 +202,15 @@ export function clearLargeUploads(workspaceId: string): void {
 }
 
 function formatBytes(n: number): string {
-  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)}GB`;
-  if (n >= 1024 ** 2) return `${Math.round(n / 1024 ** 2)}MB`;
-  if (n >= 1024) return `${Math.round(n / 1024)}KB`;
+  if (n >= 1024 ** 3) {
+    return `${(n / 1024 ** 3).toFixed(1)}GB`;
+  }
+  if (n >= 1024 ** 2) {
+    return `${Math.round(n / 1024 ** 2)}MB`;
+  }
+  if (n >= 1024) {
+    return `${Math.round(n / 1024)}KB`;
+  }
   return `${n}B`;
 }
 
@@ -201,7 +220,9 @@ function formatBytes(n: number): string {
  * cache turn to turn. Mirrors the PENDING_FLOW_ASKS section shape.
  */
 export function renderLargeUploadSection(items: LargeUploadItem[]): string {
-  if (!items || items.length === 0) return "";
+  if (!items || items.length === 0) {
+    return "";
+  }
   const lines: string[] = [
     "# UPLOADED_FILES",
     "",

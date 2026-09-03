@@ -35,10 +35,14 @@ function readPromptAssetFromRoot(params: {
   for (const relativePath of relativePaths) {
     try {
       const prompt = fs.readFileSync(path.join(params.packageRoot, relativePath), "utf8").trim();
-      if (!prompt) throw new Error(params.emptyError);
+      if (!prompt) {
+        throw new Error(params.emptyError);
+      }
       return prompt;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        continue;
+      }
       throw error;
     }
   }
@@ -46,13 +50,17 @@ function readPromptAssetFromRoot(params: {
 }
 
 export function readEngramBasePrompt(): string {
-  if (cachedPrompt !== undefined) return cachedPrompt;
+  if (cachedPrompt !== undefined) {
+    return cachedPrompt;
+  }
   const packageRoot = resolveEasyPackageRootSync({
     moduleUrl: import.meta.url,
     argv1: process.argv[1],
     cwd: process.cwd(),
   });
-  if (!packageRoot) throw new Error("engram_base_prompt_package_root_unavailable");
+  if (!packageRoot) {
+    throw new Error("engram_base_prompt_package_root_unavailable");
+  }
 
   cachedPrompt = readEngramBasePromptFromRoot(packageRoot, { preferDist: !RUNNING_FROM_SOURCE });
   return cachedPrompt;
@@ -69,13 +77,17 @@ export function readEngramBasePromptFromRoot(packageRoot: string, options: { pre
 }
 
 export function readEngramCleanupPrompt(): string {
-  if (cachedCleanupPrompt !== undefined) return cachedCleanupPrompt;
+  if (cachedCleanupPrompt !== undefined) {
+    return cachedCleanupPrompt;
+  }
   const packageRoot = resolveEasyPackageRootSync({
     moduleUrl: import.meta.url,
     argv1: process.argv[1],
     cwd: process.cwd(),
   });
-  if (!packageRoot) throw new Error("engram_cleanup_prompt_package_root_unavailable");
+  if (!packageRoot) {
+    throw new Error("engram_cleanup_prompt_package_root_unavailable");
+  }
 
   cachedCleanupPrompt = readEngramCleanupPromptFromRoot(packageRoot, {
     preferDist: !RUNNING_FROM_SOURCE,

@@ -30,7 +30,9 @@ const tunnelState = voiceTunnelSlot();
  */
 export function resolveVoiceTunnelGatewayToken(): string | undefined {
   const fromEnv = process.env.EASY_GATEWAY_TOKEN?.trim() || process.env.CLAWDBOT_GATEWAY_TOKEN?.trim();
-  if (fromEnv) return fromEnv;
+  if (fromEnv) {
+    return fromEnv;
+  }
   try {
     const parsed = JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as {
       gateway?: { auth?: { token?: unknown } };
@@ -59,7 +61,9 @@ export function ensureVoiceTunnel(logger: TunnelLogger): VoiceTunnelClient | nul
   }
   const voiceBotUrl = getVoiceBotUrl();
   const gatewayToken = resolveVoiceTunnelGatewayToken();
-  if (!voiceBotUrl || !gatewayToken) return null;
+  if (!voiceBotUrl || !gatewayToken) {
+    return null;
+  }
 
   const client = new VoiceTunnelClient({
     voiceBotUrl,

@@ -95,7 +95,9 @@ describe("Codex refresh projection", () => {
       }),
     });
     expect(refreshed.status).toBe("updated");
-    if (refreshed.status !== "updated") return;
+    if (refreshed.status !== "updated") {
+      return;
+    }
 
     expect(
       (

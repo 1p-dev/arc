@@ -133,7 +133,9 @@ let gcFn: (() => void) | null = null;
 let gcResolved = false;
 
 function getGC(): (() => void) | null {
-  if (gcResolved) return gcFn;
+  if (gcResolved) {
+    return gcFn;
+  }
   gcResolved = true;
   try {
     const existing = (globalThis as Record<string, unknown>).gc;
@@ -159,10 +161,18 @@ function getGC(): (() => void) | null {
 // garbage-vs-reservation split), not a fix. Throttled + capped + sampler-only, so
 // runtime is never touched even when enabled.
 function samplerGC(st: ProfilerState, rssNow: number): void {
-  if (process.env.EASY_BOOT_GC !== "on") return;
-  if (rssNow < 1500) return;
-  if ((st.bootGCs ?? 0) >= 10) return;
-  if (nowMs() - (st.lastGCAt ?? 0) < 3000) return;
+  if (process.env.EASY_BOOT_GC !== "on") {
+    return;
+  }
+  if (rssNow < 1500) {
+    return;
+  }
+  if ((st.bootGCs ?? 0) >= 10) {
+    return;
+  }
+  if (nowMs() - (st.lastGCAt ?? 0) < 3000) {
+    return;
+  }
   st.lastGCAt = nowMs();
   st.bootGCs = (st.bootGCs ?? 0) + 1;
   const gc = getGC();
@@ -207,7 +217,9 @@ function getState(): ProfilerState {
 /** Point the profiler at the plugin logger (else it falls back to console). */
 export function setBootLogger(logger: BootLogger): void {
   const st = getState();
-  if (logger && (logger.info || logger.warn)) st.logger = logger;
+  if (logger && (logger.info || logger.warn)) {
+    st.logger = logger;
+  }
 }
 
 /** ms spent in Easy core before our plugin first loaded. */
@@ -216,12 +228,18 @@ export function bootStartOffsetMs(): number {
 }
 
 function ensureSampler(st: ProfilerState): void {
-  if (st.sampler || st.stopped) return;
+  if (st.sampler || st.stopped) {
+    return;
+  }
   st.firstSpanAt ??= nowMs();
   const sampler = setInterval(() => {
     const r = rssMb();
-    if (r > st.peakRssMb) st.peakRssMb = r;
-    if (st.samples.length < MAX_SAMPLES) st.samples.push({ tOffsetMs: nowMs(), rssMb: r });
+    if (r > st.peakRssMb) {
+      st.peakRssMb = r;
+    }
+    if (st.samples.length < MAX_SAMPLES) {
+      st.samples.push({ tOffsetMs: nowMs(), rssMb: r });
+    }
     samplerGC(st, r);
     // #89 spike attribution: when EASY_BOOT_HEAPSNAPSHOT=1, write ONE heap
     // snapshot the moment RSS crosses 1.5GB -- i.e. at the transient boot peak
@@ -249,10 +267,14 @@ function ensureSampler(st: ProfilerState): void {
 }
 
 function commitSpan(st: ProfilerState, span: BootSpan): void {
-  if (span.rssAfterMb > st.peakRssMb) st.peakRssMb = span.rssAfterMb;
+  if (span.rssAfterMb > st.peakRssMb) {
+    st.peakRssMb = span.rssAfterMb;
+  }
   // First-occurrence only: keep the cold-boot picture clean despite repeated
   // register() passes and runtime re-invocations of wrapped helpers.
-  if (st.seen.has(span.name)) return;
+  if (st.seen.has(span.name)) {
+    return;
+  }
   st.seen.add(span.name);
   st.spans.push(span);
   scheduleEmit(st);
@@ -277,10 +299,14 @@ export async function bootTime<T>(name: string, fn: () => Promise<T>): Promise<T
   const st = getState();
   // After boot winds down the wrappers are pass-throughs -- the same helpers
   // sit on runtime hot paths (e.g. workspace reindex) and must add nothing.
-  if (st.stopped) return fn();
+  if (st.stopped) {
+    return fn();
+  }
   ensureSampler(st);
   const firstTime = !st.seen.has(name);
-  if (firstTime) st.logger.info?.(`[boot] start name=${name} rss=${rssMb()}MB`);
+  if (firstTime) {
+    st.logger.info?.(`[boot] start name=${name} rss=${rssMb()}MB`);
+  }
   const startOffsetMs = nowMs();
   const cpu0 = process.cpuUsage();
   const mem0 = process.memoryUsage();
@@ -294,7 +320,9 @@ export async function bootTime<T>(name: string, fn: () => Promise<T>): Promise<T
     throw err;
   } finally {
     const span = buildSpan(name, startOffsetMs, cpu0, mem0, status, error);
-    if (firstTime) logDone(st, span);
+    if (firstTime) {
+      logDone(st, span);
+    }
     commitSpan(st, span);
   }
 }
@@ -302,10 +330,14 @@ export async function bootTime<T>(name: string, fn: () => Promise<T>): Promise<T
 /** Time a synchronous boot step. Records once per unique name; re-throws errors. */
 export function bootTimeSync<T>(name: string, fn: () => T): T {
   const st = getState();
-  if (st.stopped) return fn();
+  if (st.stopped) {
+    return fn();
+  }
   ensureSampler(st);
   const firstTime = !st.seen.has(name);
-  if (firstTime) st.logger.info?.(`[boot] start name=${name} rss=${rssMb()}MB`);
+  if (firstTime) {
+    st.logger.info?.(`[boot] start name=${name} rss=${rssMb()}MB`);
+  }
   const startOffsetMs = nowMs();
   const cpu0 = process.cpuUsage();
   const mem0 = process.memoryUsage();
@@ -319,7 +351,9 @@ export function bootTimeSync<T>(name: string, fn: () => T): T {
     throw err;
   } finally {
     const span = buildSpan(name, startOffsetMs, cpu0, mem0, status, error);
-    if (firstTime) logDone(st, span);
+    if (firstTime) {
+      logDone(st, span);
+    }
     commitSpan(st, span);
   }
 }
@@ -350,7 +384,9 @@ function buildSpan(
 /** Feed a pre-measured span (for code that already self-times, e.g. warmup). */
 export function bootRecord(span: Partial<BootSpan> & { name: string; wallMs: number }): void {
   const st = getState();
-  if (st.stopped) return;
+  if (st.stopped) {
+    return;
+  }
   ensureSampler(st);
   const full: BootSpan = {
     name: span.name,
@@ -363,7 +399,9 @@ export function bootRecord(span: Partial<BootSpan> & { name: string; wallMs: num
     status: span.status ?? "ok",
     error: span.error,
   };
-  if (!st.seen.has(full.name)) logDone(st, full);
+  if (!st.seen.has(full.name)) {
+    logDone(st, full);
+  }
   commitSpan(st, full);
 }
 
@@ -391,14 +429,20 @@ export function bootRecord(span: Partial<BootSpan> & { name: string; wallMs: num
  */
 export async function bootRun<T>(name: string, fn: () => Promise<T>): Promise<T> {
   const st = getState();
-  if (st.stopped) return fn();
+  if (st.stopped) {
+    return fn();
+  }
   const gate = getGate("boot-tasks", gateWidthFromEnv("EASY_BOOT_CONCURRENCY", 2));
   return gate.run({}, () => bootTime(name, fn));
 }
 
 function scheduleEmit(st: ProfilerState): void {
-  if (st.stopped) return;
-  if (st.settleTimer) clearTimeout(st.settleTimer);
+  if (st.stopped) {
+    return;
+  }
+  if (st.settleTimer) {
+    clearTimeout(st.settleTimer);
+  }
   const t = setTimeout(() => emitReport("settle"), SETTLE_DEBOUNCE_MS);
   t.unref?.();
   st.settleTimer = t;
@@ -411,7 +455,9 @@ export function bootEmitNow(reason: string): void {
 
 function emitReport(reason: string): void {
   const st = getState();
-  if (st.spans.length === 0) return;
+  if (st.spans.length === 0) {
+    return;
+  }
 
   writeJsonReport(st, reason);
 
@@ -431,19 +477,31 @@ function emitReport(reason: string): void {
     t.unref?.();
     st.readyGraceTimer = t;
   }
-  if (reason === "hard-stop") stopProfiler(st, "hard-stop");
+  if (reason === "hard-stop") {
+    stopProfiler(st, "hard-stop");
+  }
 }
 
 /** Final wind-down: write the last report and stop the sampler/timers so the
  *  profiler doesn't tick for the life of a long-lived runtime process. */
 function stopProfiler(st: ProfilerState, why: string): void {
-  if (st.stopped) return;
+  if (st.stopped) {
+    return;
+  }
   st.stopped = true;
   writeJsonReport(st, why);
-  if (st.sampler) clearInterval(st.sampler);
-  if (st.hardTimer) clearTimeout(st.hardTimer);
-  if (st.settleTimer) clearTimeout(st.settleTimer);
-  if (st.readyGraceTimer) clearTimeout(st.readyGraceTimer);
+  if (st.sampler) {
+    clearInterval(st.sampler);
+  }
+  if (st.hardTimer) {
+    clearTimeout(st.hardTimer);
+  }
+  if (st.settleTimer) {
+    clearTimeout(st.settleTimer);
+  }
+  if (st.readyGraceTimer) {
+    clearTimeout(st.readyGraceTimer);
+  }
 }
 
 function pad(s: string, n: number): string {
@@ -479,17 +537,25 @@ function logSummary(st: ProfilerState, reason: string): void {
   // Primary view: by wall time.
   lines.push("[boot] -- by wall time --");
   lines.push(header);
-  for (const s of [...st.spans].sort((a, b) => b.wallMs - a.wallMs)) lines.push(rowFor(s));
+  for (const s of [...st.spans].toSorted((a, b) => b.wallMs - a.wallMs)) {
+    lines.push(rowFor(s));
+  }
 
   // #89 view: by RSS delta.
   lines.push("[boot] -- by RSS delta (memory) --");
-  for (const s of [...st.spans].sort((a, b) => b.rssDeltaMb - a.rssDeltaMb)) lines.push(rowFor(s));
+  for (const s of [...st.spans].toSorted((a, b) => b.rssDeltaMb - a.rssDeltaMb)) {
+    lines.push(rowFor(s));
+  }
 
   // CPU view.
   lines.push("[boot] -- by CPU time --");
-  for (const s of [...st.spans].sort((a, b) => b.cpuMs - a.cpuMs)) lines.push(rowFor(s));
+  for (const s of [...st.spans].toSorted((a, b) => b.cpuMs - a.cpuMs)) {
+    lines.push(rowFor(s));
+  }
 
-  for (const l of lines) st.logger.info?.(l);
+  for (const l of lines) {
+    st.logger.info?.(l);
+  }
 }
 
 function rowFor(s: BootSpan): string {

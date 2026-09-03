@@ -100,12 +100,12 @@ describe("wakeCoordinatorForTaskEvent", () => {
     await settle();
 
     expect(deliver.fn).toHaveBeenCalledTimes(1);
-    const sent = deliver.calls[0]!;
+    const sent = deliver.calls[0];
     expect(sent.sessionKey).toBe(COORDINATOR);
     expect(sent.input.kind).toBe("user");
     expect(sent.input.text.startsWith(`${TASK_EVENT_MARKER} `)).toBe(true);
 
-    const payload = JSON.parse(sent.input.text.slice(TASK_EVENT_MARKER.length + 1).split("\n\n")[0]!);
+    const payload = JSON.parse(sent.input.text.slice(TASK_EVENT_MARKER.length + 1).split("\n\n")[0]);
     expect(payload).toEqual({
       type: "completed",
       taskId: TASK,
@@ -130,10 +130,10 @@ describe("wakeCoordinatorForTaskEvent", () => {
     });
     await settle();
 
-    const text = deliver.calls[0]!.input.text;
+    const text = deliver.calls[0].input.text;
     expect(text).toContain("Follow the recovery ladder");
     expect(text).toContain("recoveryAttempts");
-    expect(JSON.parse(text.slice(TASK_EVENT_MARKER.length + 1).split("\n\n")[0]!).reason).toBe("worker died");
+    expect(JSON.parse(text.slice(TASK_EVENT_MARKER.length + 1).split("\n\n")[0]).reason).toBe("worker died");
   });
 
   it("tells the coordinator a dropped task simply left the board", async () => {
@@ -148,7 +148,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
     });
     await settle();
 
-    expect(deliver.calls[0]!.input.text).toContain("no longer needed");
+    expect(deliver.calls[0].input.text).toContain("no longer needed");
   });
 
   it("truncates a long reason rather than sending it whole", async () => {
@@ -164,7 +164,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
     });
     await settle();
 
-    const payload = JSON.parse(deliver.calls[0]!.input.text.slice(TASK_EVENT_MARKER.length + 1).split("\n\n")[0]!);
+    const payload = JSON.parse(deliver.calls[0].input.text.slice(TASK_EVENT_MARKER.length + 1).split("\n\n")[0]);
     expect(payload.reason).toHaveLength(200);
   });
 
@@ -189,7 +189,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
     });
     await settle();
 
-    const sent = deliver.calls[0]!;
+    const sent = deliver.calls[0];
     expect(sent.input.inputProvenance).toEqual({
       kind: "inter_session",
       sourceSessionKey: WORKER,
@@ -221,7 +221,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
     });
     await settle();
 
-    const sent = deliver.calls[0]!;
+    const sent = deliver.calls[0];
     expect(sent.input.teamChat!.record.fromSessionKey).toBe(`agent:job:internal:${JOB}`);
     expect(sent.input.teamChat!.record.fromAgentId).toBe("job");
     expect(sent.input.teamChat!.record.replyTo).toBeUndefined();
@@ -245,7 +245,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
     expect(deliver.calls).toHaveLength(2);
     // Deliberately NOT batched: the cost of a duplicate nudge is one extra
     // turn, the cost of a missed one is another two-minute timeout.
-    expect(deliver.calls[0]!.idempotencyKey).not.toBe(deliver.calls[1]!.idempotencyKey);
+    expect(deliver.calls[0].idempotencyKey).not.toBe(deliver.calls[1].idempotencyKey);
     for (const call of deliver.calls) {
       expect(call.idempotencyKey.startsWith(`task-event:${JOB}:${TASK}:completed:`)).toBe(true);
     }
@@ -439,7 +439,7 @@ describe("addressing a run that never synced a coordinator session", () => {
     await settle();
 
     expect(deliver.calls).toHaveLength(1);
-    expect(deliver.calls[0]!.sessionKey).toBe(DISPATCHER);
+    expect(deliver.calls[0].sessionKey).toBe(DISPATCHER);
   });
 
   it("still prefers the run's own coordinator when it has one", async () => {
@@ -469,8 +469,8 @@ describe("addressing a run that never synced a coordinator session", () => {
     });
     await settle();
 
-    expect(deliver.calls[0]!.sessionKey).toBe(COORDINATOR);
-    expect(deliver.calls[0]!.sessionKey).not.toBe(DISPATCHER);
+    expect(deliver.calls[0].sessionKey).toBe(COORDINATOR);
+    expect(deliver.calls[0].sessionKey).not.toBe(DISPATCHER);
   });
 
   it("still skips when neither the run nor the ledger names anyone", async () => {

@@ -21,11 +21,21 @@ const resizedAvatarCache = new Map<string, Promise<AgentAvatarHttpImage>>();
 
 function contentTypeForAvatarPath(filePath: string): string {
   const ext = nodePath.extname(filePath).toLowerCase();
-  if (ext === ".webp") return "image/webp";
-  if (ext === ".png") return "image/png";
-  if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
-  if (ext === ".gif") return "image/gif";
-  if (ext === ".svg") return "image/svg+xml";
+  if (ext === ".webp") {
+    return "image/webp";
+  }
+  if (ext === ".png") {
+    return "image/png";
+  }
+  if (ext === ".jpg" || ext === ".jpeg") {
+    return "image/jpeg";
+  }
+  if (ext === ".gif") {
+    return "image/gif";
+  }
+  if (ext === ".svg") {
+    return "image/svg+xml";
+  }
   return "application/octet-stream";
 }
 
@@ -33,7 +43,9 @@ function rememberAvatar(cacheKey: string, imagePromise: Promise<AgentAvatarHttpI
   resizedAvatarCache.set(cacheKey, imagePromise);
   while (resizedAvatarCache.size > AGENT_AVATAR_CACHE_LIMIT) {
     const oldestKey = resizedAvatarCache.keys().next().value;
-    if (typeof oldestKey !== "string") break;
+    if (typeof oldestKey !== "string") {
+      break;
+    }
     resizedAvatarCache.delete(oldestKey);
   }
   return imagePromise;

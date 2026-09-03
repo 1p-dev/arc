@@ -85,7 +85,9 @@ export function cleanupFlowBuildArtifacts(params: CleanupFlowBuildArtifactsParam
       retained = new Set<string>();
       retainedByFlow.set(key, retained);
     }
-    if (retained.size < keepLatestPerFlow) retained.add(build.id);
+    if (retained.size < keepLatestPerFlow) {
+      retained.add(build.id);
+    }
   }
 
   const result: CleanupFlowBuildArtifactsResult = {

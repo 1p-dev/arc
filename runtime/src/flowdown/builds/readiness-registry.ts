@@ -112,7 +112,9 @@ export function getIssuedFlowReadinessReport(reportId: string): IssuedFlowReadin
       WHERE reportId = ?`,
     )
     .get(reportId) as Record<string, unknown> | undefined;
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
   return {
     version: 1,
     reportId: String(row.reportId),

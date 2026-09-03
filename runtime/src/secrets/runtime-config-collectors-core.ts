@@ -76,7 +76,9 @@ function collectSkillAssignments(params: {
       },
     });
     const env = isRecord(entry.env) ? entry.env : undefined;
-    if (!env) continue;
+    if (!env) {
+      continue;
+    }
     for (const [envKey, envValue] of Object.entries(env)) {
       collectSecretInputAssignment({
         value: envValue,
@@ -439,7 +441,9 @@ function collectVoiceCallPluginAssignments(params: {
   const entries = isRecord(plugins?.entries) ? plugins.entries : undefined;
   const entry = isRecord(entries?.["voice-call"]) ? entries["voice-call"] : undefined;
   const config = isRecord(entry?.config) ? entry.config : undefined;
-  if (!entry || !config) return;
+  if (!entry || !config) {
+    return;
+  }
   const pluginActive = entry.enabled !== false;
   const specs: Array<{
     parts: string[];
@@ -469,9 +473,13 @@ function collectVoiceCallPluginAssignments(params: {
     let parent: Record<string, unknown> | undefined = config;
     for (const part of spec.parts.slice(0, -1)) {
       parent = isRecord(parent?.[part]) ? parent[part] : undefined;
-      if (!parent) break;
+      if (!parent) {
+        break;
+      }
     }
-    if (!parent) continue;
+    if (!parent) {
+      continue;
+    }
     const field = spec.parts.at(-1)!;
     collectSecretInputAssignment({
       value: parent[field],
@@ -482,7 +490,7 @@ function collectVoiceCallPluginAssignments(params: {
       active: pluginActive && spec.active,
       inactiveReason: "voice-call credential is not active for the selected provider.",
       apply: (value) => {
-        parent![field] = value;
+        parent[field] = value;
       },
     });
   }

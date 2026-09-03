@@ -40,7 +40,7 @@ describe("openFlowRuntimeAgentSession", () => {
     });
 
     expect(setSessionProjectId).toHaveBeenCalledTimes(1);
-    const [boundKey, boundProject] = setSessionProjectId.mock.calls[0]!;
+    const [boundKey, boundProject] = setSessionProjectId.mock.calls[0];
     expect(boundKey).toBe(sessionKey);
     expect(boundProject).toBe(run.projectId);
   });
@@ -75,7 +75,7 @@ describe("openFlowRuntimeAgentSession", () => {
 
     expect(sessionKey).toContain("flow-runtime");
     expect(onUnbound).toHaveBeenCalledTimes(1);
-    expect(onUnbound.mock.calls[0]![0]).toMatchObject({
+    expect(onUnbound.mock.calls[0][0]).toMatchObject({
       sessionKey,
       projectId: run.projectId,
       reason: "project_not_found",

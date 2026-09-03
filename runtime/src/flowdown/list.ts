@@ -80,8 +80,9 @@ function walkFlowFiles(flowsDir: string): string[] {
     }
     for (const e of entries) {
       const full = nodePath.join(dir, e.name);
-      if (e.isFile() && e.name === "FLOW.md") out.push(full);
-      else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "scripts") {
+      if (e.isFile() && e.name === "FLOW.md") {
+        out.push(full);
+      } else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "scripts") {
         visit(full);
       }
     }
@@ -106,11 +107,17 @@ export async function listFlows(
   const out: FlowSummary[] = [];
 
   for (const ws of workspaces) {
-    if (!ws.localPath) continue;
-    if (params.workspaceId && ws.id !== params.workspaceId) continue;
+    if (!ws.localPath) {
+      continue;
+    }
+    if (params.workspaceId && ws.id !== params.workspaceId) {
+      continue;
+    }
 
     const flowsDir = nodePath.join(ws.localPath, "flows");
-    if (!nodeFs.existsSync(flowsDir)) continue;
+    if (!nodeFs.existsSync(flowsDir)) {
+      continue;
+    }
 
     const wsName = (ws as { name?: string }).name || ws.id;
 
@@ -127,7 +134,9 @@ export async function listFlows(
       try {
         const content = nodeFs.readFileSync(flowPath, "utf-8");
         const parsed = parseFlow(content, nodePath.basename(flowPath));
-        if (!parsed.name) continue;
+        if (!parsed.name) {
+          continue;
+        }
 
         const triggerCandidates = buildFlowTriggerSubscriptions({
           workspaceId: ws.id,
@@ -184,8 +193,12 @@ export async function listFlows(
   // Sort: most-recently-modified first. Workspace + name are tiebreakers
   // for the (rare) case of identical mtimes so the order stays stable.
   out.sort((a, b) => {
-    if (a.modifiedAt !== b.modifiedAt) return b.modifiedAt - a.modifiedAt;
-    if (a.workspaceName !== b.workspaceName) return a.workspaceName.localeCompare(b.workspaceName);
+    if (a.modifiedAt !== b.modifiedAt) {
+      return b.modifiedAt - a.modifiedAt;
+    }
+    if (a.workspaceName !== b.workspaceName) {
+      return a.workspaceName.localeCompare(b.workspaceName);
+    }
     return a.name.localeCompare(b.name);
   });
 

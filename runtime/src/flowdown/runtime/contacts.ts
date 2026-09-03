@@ -105,7 +105,9 @@ function rowToList(row: Row): ContactList {
 }
 
 function safeJson(value: unknown): Record<string, unknown> | unknown[] | null {
-  if (value == null) return null;
+  if (value == null) {
+    return null;
+  }
   try {
     return JSON.parse(String(value));
   } catch {
@@ -154,7 +156,9 @@ export function createContact(input: CreateContactInput): Contact {
       ),
     );
   const created = getContact(id);
-  if (!created) throw new Error(`createContact: row ${id} not visible after insert`);
+  if (!created) {
+    throw new Error(`createContact: row ${id} not visible after insert`);
+  }
   return created;
 }
 
@@ -170,7 +174,9 @@ export interface UpdateContactInput {
 
 export function updateContact(id: string, patch: UpdateContactInput): Contact | null {
   const current = getContact(id);
-  if (!current) return null;
+  if (!current) {
+    return null;
+  }
   const next: Required<Pick<Contact, "displayName" | "kind" | "isPrimary" | "listId" | "tags">> & {
     metadata: Record<string, unknown> | unknown[] | null;
   } = {
@@ -223,7 +229,9 @@ export function deleteContact(id: string): boolean {
 
 export function getContact(id: string): Contact | null {
   const row = getDb().prepare("SELECT * FROM contacts WHERE id = ?").get(id) as Row | undefined;
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
   const channels = listChannelsForContact(String(row.id));
   return rowToContact(row, channels);
 }
@@ -303,7 +311,9 @@ export function listContacts(filter: ListContactsFilter): Contact[] {
     const required = new Set(filter.tags);
     contacts = contacts.filter((c) => {
       const have = new Set(c.tags);
-      for (const t of required) if (!have.has(t)) return false;
+      for (const t of required) {
+        if (!have.has(t)) return false;
+      }
       return true;
     });
     // Slice AFTER the tag filter so pagination over tagged results is correct.
@@ -341,7 +351,9 @@ export function listAllContacts(filter: Omit<ListContactsFilter, "limit" | "offs
   for (let offset = 0; offset < max; offset += pageSize) {
     const page = listContacts({ ...filter, limit: pageSize, offset });
     out.push(...page);
-    if (page.length < pageSize) break;
+    if (page.length < pageSize) {
+      break;
+    }
   }
   return out.length > max ? out.slice(0, max) : out;
 }
@@ -363,7 +375,9 @@ export function getPrimaryContact(scope: { listId?: string; workspaceId?: string
          LIMIT 1`,
     )
     .get(...sqlParams(listId, kind)) as Row | undefined;
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
   return rowToContact(row, listChannelsForContact(String(row.id)));
 }
 
@@ -463,7 +477,9 @@ export function addChannel(input: AddChannelInput): ContactChannel {
     throw err;
   }
   const created = getChannel(id);
-  if (!created) throw new Error(`addChannel: row ${id} not visible after insert`);
+  if (!created) {
+    throw new Error(`addChannel: row ${id} not visible after insert`);
+  }
   return created;
 }
 
@@ -478,7 +494,9 @@ export interface UpdateChannelInput {
 
 export function updateChannel(id: string, patch: UpdateChannelInput): ContactChannel | null {
   const current = getChannel(id);
-  if (!current) return null;
+  if (!current) {
+    return null;
+  }
   const next = {
     account: patch.account === undefined ? current.account : patch.account,
     address: patch.address ?? current.address,
@@ -579,10 +597,14 @@ export function findChannelByAddress(input: FindByChannelAddressInput): {
   const row = getDb()
     .prepare(`SELECT * FROM contact_channels WHERE ${clauses.join(" AND ")} LIMIT 1`)
     .get(...sqlParams(...args)) as Row | undefined;
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
   const ch = rowToChannel(row);
   const contact = getContact(ch.contactId);
-  if (!contact) return null;
+  if (!contact) {
+    return null;
+  }
   return { channel: ch, contact };
 }
 
@@ -608,12 +630,14 @@ export function createContactList(input: CreateContactListInput): ContactList {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/UNIQUE constraint failed.*contact_lists/i.test(msg)) {
-      throw new Error(`A contact list named '${input.name}' already exists.`);
+      throw new Error(`A contact list named '${input.name}' already exists.`, { cause: err });
     }
     throw err;
   }
   const created = getContactList(id);
-  if (!created) throw new Error(`createContactList: row ${id} not visible after insert`);
+  if (!created) {
+    throw new Error(`createContactList: row ${id} not visible after insert`);
+  }
   ensureProjectEntityLinked("contact_list", id, input.projectIds);
   return created;
 }
@@ -625,7 +649,9 @@ export interface UpdateContactListInput {
 
 export function updateContactList(id: string, patch: UpdateContactListInput): ContactList | null {
   const current = getContactList(id);
-  if (!current) return null;
+  if (!current) {
+    return null;
+  }
   const next = {
     name: patch.name ?? current.name,
     description: patch.description === undefined ? current.description : patch.description,
@@ -638,7 +664,7 @@ export function updateContactList(id: string, patch: UpdateContactListInput): Co
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/UNIQUE constraint failed.*contact_lists/i.test(msg)) {
-      throw new Error(`A contact list named '${next.name}' already exists.`);
+      throw new Error(`A contact list named '${next.name}' already exists.`, { cause: err });
     }
     throw err;
   }
@@ -661,7 +687,9 @@ export function deleteContactList(id: string): boolean {
   }
   const result = getDb().prepare("DELETE FROM contact_lists WHERE id = ?").run(id);
   const deleted = Number(result.changes) > 0;
-  if (deleted) deleteLinksForEntity("contact_list", id);
+  if (deleted) {
+    deleteLinksForEntity("contact_list", id);
+  }
   return deleted;
 }
 

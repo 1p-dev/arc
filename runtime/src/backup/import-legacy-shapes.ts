@@ -52,7 +52,9 @@ import {
 import type { ImportPlan } from "./planner.js";
 
 export function validateFoldSourceConnections(master: MasterManifest): void {
-  if (![4, 5, 6].includes(master.schemaVersion)) return;
+  if (![4, 5, 6].includes(master.schemaVersion)) {
+    return;
+  }
   if (
     (master.schemaVersion === 4 && !isMasterManifestV4(master)) ||
     (master.schemaVersion === 5 && !isMasterManifestV5(master)) ||
@@ -79,7 +81,9 @@ export function validateFoldSourceConnections(master: MasterManifest): void {
 }
 
 export function validateProjectLinkPolicies(master: MasterManifest, stagingDir: string): void {
-  if (master.schemaVersion !== 5 && master.schemaVersion !== 6) return;
+  if (master.schemaVersion !== 5 && master.schemaVersion !== 6) {
+    return;
+  }
   if (
     (master.schemaVersion === 5 && !isMasterManifestV5(master)) ||
     (master.schemaVersion === 6 && !isMasterManifestV6(master))
@@ -119,7 +123,9 @@ export function validateProjectLinkPolicies(master: MasterManifest, stagingDir: 
     let metadata: Record<string, unknown>;
     try {
       const parsed = JSON.parse(readFileSync(safeStagingPath(stagingDir, entity.path), "utf-8")) as unknown;
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error();
+      }
       metadata = parsed as Record<string, unknown>;
     } catch {
       throw new Error(`invalid global link target: ${link.sourceEntityId}`);
@@ -135,14 +141,18 @@ export function validateProjectLinkPolicies(master: MasterManifest, stagingDir: 
 }
 
 export function validateProjectDefaultWorkspaces(master: MasterManifest, stagingDir: string): void {
-  if (master.schemaVersion !== 6) return;
+  if (master.schemaVersion !== 6) {
+    return;
+  }
   if (!isMasterManifestV6(master)) {
     throw new Error("invalid V6 Project default Workspace section");
   }
   const entityByKey = new Map(master.entities.map((entity) => [`${entity.type}:${entity.id}`, entity]));
   for (const project of master.projects) {
     const workspaceId = project.defaultWorkspaceSourceId;
-    if (!workspaceId) continue;
+    if (!workspaceId) {
+      continue;
+    }
     const entity = entityByKey.get(`workspace:${workspaceId}`);
     const membership = master.memberships.find(
       (candidate) =>
@@ -157,7 +167,9 @@ export function validateProjectDefaultWorkspaces(master: MasterManifest, staging
     let metadata: Record<string, unknown>;
     try {
       const parsed = JSON.parse(readFileSync(safeStagingPath(stagingDir, entity.path), "utf-8")) as unknown;
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error();
+      }
       metadata = parsed as Record<string, unknown>;
     } catch {
       throw new Error(`invalid Project default Workspace: ${project.sourceId}`);
@@ -170,7 +182,9 @@ export function validateProjectDefaultWorkspaces(master: MasterManifest, staging
 
 export function hasValidLocalProjectDefault(projectId: string): boolean {
   const workspaceId = getProject(projectId)?.defaultWorkspaceId;
-  if (!workspaceId || !getApplier("workspace").exists(workspaceId)) return false;
+  if (!workspaceId || !getApplier("workspace").exists(workspaceId)) {
+    return false;
+  }
   return (
     isStandaloneProjectWorkspaceId(workspaceId) &&
     getProjectLink(projectId, "workspace", workspaceId)?.access === "manage"
@@ -182,16 +196,24 @@ export function validateV6ProjectDefaultWorkspacePlan(
   plan: ImportPlan,
   projectInputs: Array<{ sourceId: string; targetId: string; create: boolean }>,
 ): void {
-  if (master.schemaVersion !== 6) return;
+  if (master.schemaVersion !== 6) {
+    return;
+  }
   for (const projectInput of projectInputs) {
     const sourceProject = master.projects.find((candidate) => candidate.sourceId === projectInput.sourceId);
-    if (!sourceProject?.defaultWorkspaceSourceId) continue;
+    if (!sourceProject?.defaultWorkspaceSourceId) {
+      continue;
+    }
     const plannedDefault = plan.projectDefaultWorkspaces.find(
       (candidate) =>
         candidate.sourceProjectId === projectInput.sourceId && candidate.targetProjectId === projectInput.targetId,
     );
-    if (plannedDefault) continue;
-    if (!projectInput.create && hasValidLocalProjectDefault(projectInput.targetId)) continue;
+    if (plannedDefault) {
+      continue;
+    }
+    if (!projectInput.create && hasValidLocalProjectDefault(projectInput.targetId)) {
+      continue;
+    }
     throw new Error(`Project '${projectInput.sourceId}' requires a direct-manage default Workspace mapping`);
   }
 }
@@ -201,7 +223,9 @@ export async function provisionLegacyImportedProjectDefaults(
   fsUndo: Array<() => void | Promise<void>>,
 ): Promise<void> {
   for (const projectInput of projectInputs) {
-    if (!projectInput.create) continue;
+    if (!projectInput.create) {
+      continue;
+    }
     const canonicalPath = canonicalProjectWorkspacePath(projectInput.targetId);
     const pathExisted = existsSync(canonicalPath);
     const setup = await ensureProjectDefaultWorkspace(projectInput.targetId);

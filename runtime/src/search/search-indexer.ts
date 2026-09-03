@@ -117,7 +117,9 @@ type PendingSessionReindex = {
 /** Non-negative integer from the environment, falling back when unset or junk. */
 function readPositiveIntEnv(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
-  if (!raw) return fallback;
+  if (!raw) {
+    return fallback;
+  }
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
@@ -158,18 +160,28 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
 
   function maybeDeletePendingSession(sessionKey: string): void {
     const state = pendingSessions.get(sessionKey);
-    if (!state) return;
-    if (state.dirty || state.timer || state.inFlight) return;
+    if (!state) {
+      return;
+    }
+    if (state.dirty || state.timer || state.inFlight) {
+      return;
+    }
     pendingSessions.delete(sessionKey);
   }
 
   function armSessionTimer(sessionKey: string): void {
     const state = pendingSessions.get(sessionKey);
-    if (!state || state.inFlight) return;
-    if (state.timer) clearTimeout(state.timer);
+    if (!state || state.inFlight) {
+      return;
+    }
+    if (state.timer) {
+      clearTimeout(state.timer);
+    }
     state.timer = setTimeout(() => {
       const current = pendingSessions.get(sessionKey);
-      if (!current) return;
+      if (!current) {
+        return;
+      }
       current.timer = undefined;
       void flushSessionReindex(sessionKey);
     }, SESSION_DEBOUNCE_MS);
@@ -177,7 +189,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
 
   async function flushSessionReindex(sessionKey: string): Promise<void> {
     const state = pendingSessions.get(sessionKey);
-    if (!state) return;
+    if (!state) {
+      return;
+    }
     if (state.inFlight || !state.dirty) {
       maybeDeletePendingSession(sessionKey);
       return;
@@ -194,7 +208,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
       })
       .finally(() => {
         const current = pendingSessions.get(sessionKey);
-        if (!current || current.inFlight !== run) return;
+        if (!current || current.inFlight !== run) {
+          return;
+        }
         current.inFlight = undefined;
         if (current.dirty) {
           armSessionTimer(sessionKey);
@@ -208,11 +224,15 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
 
   function scheduleSessionReindex(sessionKey: string, agentId?: string): void {
     const state = pendingSessions.get(sessionKey) ?? { dirty: false };
-    if (state.timer) clearTimeout(state.timer);
+    if (state.timer) {
+      clearTimeout(state.timer);
+    }
     state.dirty = true;
     state.agentId = agentId ?? state.agentId;
     pendingSessions.set(sessionKey, state);
-    if (state.inFlight) return;
+    if (state.inFlight) {
+      return;
+    }
     armSessionTimer(sessionKey);
   }
 
@@ -222,12 +242,16 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
       clearTimeout(state.timer);
       state.timer = undefined;
     }
-    if (state) state.dirty = false;
+    if (state) {
+      state.dirty = false;
+    }
 
     // Let an already-started ingest finish before clearing the scope, so its
     // late response cannot put the trashed chat back. A restore that arrives
     // while we wait marks the same state dirty and is reingested afterwards.
-    if (state?.inFlight) await state.inFlight;
+    if (state?.inFlight) {
+      await state.inFlight;
+    }
     await replaceScope(config, `session:${sessionKey}`, []);
     maybeDeletePendingSession(sessionKey);
   }
@@ -265,7 +289,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
 
   function forgetShippedScopesAfterFullReindex(): void {
     const current = fullReindexGeneration();
-    if (current === shippedGeneration) return;
+    if (current === shippedGeneration) {
+      return;
+    }
     // A full reindex rebuilds the indexer's side from scratch, so what we last
     // shipped is no longer evidence of what it holds.
     shippedGeneration = current;
@@ -275,18 +301,28 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
 
   function maybeDeletePendingWorkspace(workspaceId: string): void {
     const state = pendingWorkspaces.get(workspaceId);
-    if (!state) return;
-    if (state.dirty || state.timer || state.inFlight) return;
+    if (!state) {
+      return;
+    }
+    if (state.dirty || state.timer || state.inFlight) {
+      return;
+    }
     pendingWorkspaces.delete(workspaceId);
   }
 
   function armWorkspaceTimer(workspaceId: string): void {
     const state = pendingWorkspaces.get(workspaceId);
-    if (!state || state.inFlight) return;
-    if (state.timer) clearTimeout(state.timer);
+    if (!state || state.inFlight) {
+      return;
+    }
+    if (state.timer) {
+      clearTimeout(state.timer);
+    }
     state.timer = setTimeout(() => {
       const current = pendingWorkspaces.get(workspaceId);
-      if (!current) return;
+      if (!current) {
+        return;
+      }
       current.timer = undefined;
       void flushWorkspaceReindex(workspaceId);
     }, WORKSPACE_DEBOUNCE_MS);
@@ -294,7 +330,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
 
   async function flushWorkspaceReindex(workspaceId: string): Promise<void> {
     const state = pendingWorkspaces.get(workspaceId);
-    if (!state) return;
+    if (!state) {
+      return;
+    }
     if (state.inFlight || !state.dirty) {
       maybeDeletePendingWorkspace(workspaceId);
       return;
@@ -399,7 +437,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
       })
       .finally(() => {
         const current = pendingWorkspaces.get(workspaceId);
-        if (!current || current.inFlight !== run) return;
+        if (!current || current.inFlight !== run) {
+          return;
+        }
         current.inFlight = undefined;
         if (current.dirty) {
           armWorkspaceTimer(workspaceId);
@@ -413,10 +453,14 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
 
   function scheduleWorkspaceReindex(workspaceId: string): void {
     const state = pendingWorkspaces.get(workspaceId) ?? { dirty: false };
-    if (state.timer) clearTimeout(state.timer);
+    if (state.timer) {
+      clearTimeout(state.timer);
+    }
     state.dirty = true;
     pendingWorkspaces.set(workspaceId, state);
-    if (state.inFlight) return;
+    if (state.inFlight) {
+      return;
+    }
     armWorkspaceTimer(workspaceId);
   }
 
@@ -426,7 +470,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
 
   function scheduleScopeReindex(scope: "agents" | "skills"): void {
     const existing = pendingScopes.get(scope);
-    if (existing) clearTimeout(existing);
+    if (existing) {
+      clearTimeout(existing);
+    }
     pendingScopes.set(
       scope,
       setTimeout(() => {
@@ -473,7 +519,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
           const action = typeof event.payload?.action === "string" ? event.payload.action : undefined;
           // Archiving changes sidebar visibility only. The transcript remains
           // searchable, so do not spend a search-indexer request reingesting it.
-          if (action === "archive" || action === "unarchive" || action === "archive_bulk") return;
+          if (action === "archive" || action === "unarchive" || action === "archive_bulk") {
+            return;
+          }
           if ((action === "trash_bulk" || action === "restore_bulk") && Array.isArray(event.payload?.sessionKeys)) {
             const sessionKeys = [
               ...new Set(
@@ -504,10 +552,16 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
                     ),
                   ]
                 : [];
-              for (const key of searchDeleteSessionKeys) await removeSessionFromSearch(key);
-              for (const key of searchReindexSessionKeys) scheduleSessionReindex(key);
+              for (const key of searchDeleteSessionKeys) {
+                await removeSessionFromSearch(key);
+              }
+              for (const key of searchReindexSessionKeys) {
+                scheduleSessionReindex(key);
+              }
             } else {
-              for (const key of sessionKeys) scheduleSessionReindex(key);
+              for (const key of sessionKeys) {
+                scheduleSessionReindex(key);
+              }
             }
             return;
           }
@@ -537,7 +591,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
 function changedPaths(shipped: Map<string, string>, current: Map<string, string>): string[] {
   const out: string[] = [];
   for (const [relativePath, fingerprint] of current) {
-    if (shipped.get(relativePath) !== fingerprint) out.push(relativePath);
+    if (shipped.get(relativePath) !== fingerprint) {
+      out.push(relativePath);
+    }
   }
   return out;
 }
@@ -546,7 +602,9 @@ function changedPaths(shipped: Map<string, string>, current: Map<string, string>
 function vanishedPaths(shipped: Map<string, string>, current: Map<string, string>): string[] {
   const out: string[] = [];
   for (const relativePath of shipped.keys()) {
-    if (!current.has(relativePath)) out.push(relativePath);
+    if (!current.has(relativePath)) {
+      out.push(relativePath);
+    }
   }
   return out;
 }
@@ -562,7 +620,9 @@ async function reindexScope(
   config: SearchIndexerConfig,
   body: { scope: string; sessionKey?: string; agentId?: string },
 ): Promise<void> {
-  if (!config.url) return;
+  if (!config.url) {
+    return;
+  }
   const endpoint = new URL("/ingest/reindex-scope", config.url);
   await requestJson(endpoint, body, config.apiKey, "POST", WRITE_REQUEST_TIMEOUT_MS);
 }
@@ -580,7 +640,9 @@ type IngestOutcome = {
 type IngestResponse = { ok?: boolean; indexed?: number; deleted?: number; scopeCount?: number };
 
 async function postIngest(config: SearchIndexerConfig, pathname: string, body: unknown): Promise<IngestOutcome> {
-  if (!config.url) return { bytes: 0 };
+  if (!config.url) {
+    return { bytes: 0 };
+  }
   const endpoint = new URL(pathname, config.url);
   const payload = JSON.stringify(body);
   const response = await requestSerialized<IngestResponse>(
@@ -627,6 +689,7 @@ async function patchScope(
     if (error instanceof Error && error.message.startsWith("search_indexer_http_404")) {
       throw new Error(
         "indexer does not support /ingest/patch (older image); its hourly reconcile keeps this workspace current until it is updated, and this pass will be retried",
+        { cause: error },
       );
     }
     throw error;
@@ -654,7 +717,7 @@ export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResul
     );
     return {
       configured: true,
-      ok: payload?.ok === true,
+      ok: payload?.ok,
       url: config.url,
       version: payload?.version,
       indexName: payload?.indexName,
@@ -722,11 +785,21 @@ export async function querySearchIndex(
 
   const endpoint = new URL("/search", config.url);
   endpoint.searchParams.set("q", params.q);
-  if (params.type) endpoint.searchParams.set("type", params.type);
-  if (params.filter) endpoint.searchParams.set("filter", params.filter);
-  if (typeof params.limit === "number") endpoint.searchParams.set("limit", String(params.limit));
-  if (typeof params.offset === "number") endpoint.searchParams.set("offset", String(params.offset));
-  if (params.sort?.length) endpoint.searchParams.set("sort", params.sort.join(","));
+  if (params.type) {
+    endpoint.searchParams.set("type", params.type);
+  }
+  if (params.filter) {
+    endpoint.searchParams.set("filter", params.filter);
+  }
+  if (typeof params.limit === "number") {
+    endpoint.searchParams.set("limit", String(params.limit));
+  }
+  if (typeof params.offset === "number") {
+    endpoint.searchParams.set("offset", String(params.offset));
+  }
+  if (params.sort?.length) {
+    endpoint.searchParams.set("sort", params.sort.join(","));
+  }
 
   // Membership id sets outgrow a query string -- a 549-session project serialises to
   // tens of KB, past the request-header budget -- so a scoped search goes over POST
@@ -762,7 +835,9 @@ export async function querySearchIndex(
         // An indexer older than the membership contract has no POST /search. Degrading
         // to the unscoped GET keeps search working through a staggered deploy: callers
         // still post-filter, so the result is today's behaviour, never a leak.
-        if (!(error instanceof Error) || !error.message.startsWith("search_indexer_http_404")) throw error;
+        if (!(error instanceof Error) || !error.message.startsWith("search_indexer_http_404")) {
+          throw error;
+        }
       }
     }
     return await requestJson<SearchQueryResult>(endpoint, undefined, config.apiKey, "GET", transportMs, signal);
@@ -825,7 +900,9 @@ async function requestSerialized<T>(
     let onAbort: (() => void) | undefined;
     const cleanup = () => {
       clearTimeout(timer);
-      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+      if (signal && onAbort) {
+        signal.removeEventListener("abort", onAbort);
+      }
     };
     const timer = setTimeout(() => {
       if (!settled) {
@@ -857,7 +934,9 @@ async function requestSerialized<T>(
         const chunks: Buffer[] = [];
         res.on("data", (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
         res.on("end", () => {
-          if (settled) return;
+          if (settled) {
+            return;
+          }
           settled = true;
           cleanup();
           const status = res.statusCode ?? 500;
@@ -876,7 +955,9 @@ async function requestSerialized<T>(
     // abandoned query stops occupying the indexer.
     if (signal) {
       onAbort = () => {
-        if (settled) return;
+        if (settled) {
+          return;
+        }
         settled = true;
         cleanup();
         req.destroy();
@@ -886,7 +967,9 @@ async function requestSerialized<T>(
     }
 
     req.on("error", (err) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       cleanup();
       reject(err);

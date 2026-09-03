@@ -88,7 +88,9 @@ function requireMountTarget(params: unknown, respond: RespondFn): { workspaceId:
 export const workspaceMountActionHandlers: GatewayRequestHandlers = {
   "workspace.mount.progress": async ({ params, respond }) => {
     const target = requireMountTarget(params, respond);
-    if (!target) return;
+    if (!target) {
+      return;
+    }
     const { workspaceId, mountId } = target;
     try {
       const db = getDb();
@@ -174,7 +176,9 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
   },
   "workspace.mount.history": async ({ params, respond }) => {
     const target = requireMountTarget(params, respond);
-    if (!target) return;
+    if (!target) {
+      return;
+    }
     const { workspaceId, mountId } = target;
     const { limit } = params as { limit?: number };
     try {
@@ -221,7 +225,9 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
   },
   "workspace.mount.resync": async ({ params, respond }) => {
     const target = requireMountTarget(params, respond);
-    if (!target) return;
+    if (!target) {
+      return;
+    }
     const { workspaceId, mountId } = target;
     try {
       const db = getDb();

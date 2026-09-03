@@ -38,8 +38,12 @@ const HERMETIC_LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]
 
 function hermeticHostname(input: RequestInfo | URL): string | undefined {
   try {
-    if (typeof input === "string") return new URL(input).hostname;
-    if (input instanceof URL) return input.hostname;
+    if (typeof input === "string") {
+      return new URL(input).hostname;
+    }
+    if (input instanceof URL) {
+      return input.hostname;
+    }
     if (typeof Request !== "undefined" && input instanceof Request) {
       return new URL(input.url).hostname;
     }

@@ -7,7 +7,9 @@ import { createAgentsListTool } from "./agents-list-tool.js";
 function readJsonResult(result: unknown): Record<string, unknown> {
   const content = (result as { content?: Array<{ type?: string; text?: string }> }).content ?? [];
   const text = content.find((entry) => entry.type === "text")?.text;
-  if (!text) throw new Error("agents_list returned no JSON text");
+  if (!text) {
+    throw new Error("agents_list returned no JSON text");
+  }
   return JSON.parse(text) as Record<string, unknown>;
 }
 
@@ -19,7 +21,7 @@ function registryOf(
   return () => {
     const map = new Map<string, AgentRegistryRecord>();
     for (const entry of cfg.agents?.list ?? []) {
-      const id = entry.id as string;
+      const id = entry.id;
       map.set(id, {
         agentId: id,
         entry,

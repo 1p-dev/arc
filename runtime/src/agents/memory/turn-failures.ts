@@ -185,7 +185,9 @@ const SHELL_TEXT_FAILURE_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 function shouldScanShellFailureText(toolName: unknown): boolean {
-  if (typeof toolName !== "string" || !toolName.trim()) return true;
+  if (typeof toolName !== "string" || !toolName.trim()) {
+    return true;
+  }
   return SHELL_TEXT_FAILURE_TOOLS.has(toolName.trim());
 }
 
@@ -366,12 +368,12 @@ export function detectToolFailure(input: {
   if (typeof result === "string") {
     text = result;
   } else if (Array.isArray(result)) {
-    text = (result as any[])
+    text = result
       .filter((c) => c && typeof c === "object" && (c.type === "text" || typeof c.text === "string"))
       .map((c: any) => c.text ?? "")
       .join("\n");
   } else if (Array.isArray(input?.content)) {
-    text = (input.content as any[])
+    text = input.content
       .filter((c) => c && typeof c === "object" && (c.type === "text" || typeof c.text === "string"))
       .map((c: any) => c.text ?? "")
       .join("\n");
@@ -412,23 +414,30 @@ export function detectToolFailure(input: {
 /** Truncate / clean an error string so it stays prompt-friendly. */
 function summariseError(err: unknown): string {
   let raw: string;
-  if (err == null) raw = "(no error message)";
-  else if (typeof err === "string") raw = err;
-  else if (err instanceof Error) raw = err.message;
-  else if (typeof err === "object") {
+  if (err == null) {
+    raw = "(no error message)";
+  } else if (typeof err === "string") {
+    raw = err;
+  } else if (err instanceof Error) {
+    raw = err.message;
+  } else if (typeof err === "object") {
     try {
       raw = JSON.stringify(err);
     } catch {
       raw = String(err);
     }
-  } else raw = String(err);
+  } else {
+    raw = String(err);
+  }
   raw = raw.replace(/\s+/g, " ").trim();
   return truncateForModel(raw, 240, { what: "error" });
 }
 
 /** Record a failed tool call for a session. */
 export function recordToolFailure(sessionKey: string, toolName: string, error: unknown): void {
-  if (!sessionKey) return;
+  if (!sessionKey) {
+    return;
+  }
   const existing = prune(store.map.get(sessionKey) ?? []);
   existing.push({
     toolName: toolName || "unknown",
@@ -455,16 +464,24 @@ export function hasUnresolvedFailures(sessionKey: string): boolean {
  * failure arms it again via recordToolFailure().
  */
 export function consumeSuccessHint(sessionKey: string): boolean {
-  if (!sessionKey) return false;
-  if (!hasUnresolvedFailures(sessionKey)) return false;
-  if (store.hintShown.has(sessionKey)) return false;
+  if (!sessionKey) {
+    return false;
+  }
+  if (!hasUnresolvedFailures(sessionKey)) {
+    return false;
+  }
+  if (store.hintShown.has(sessionKey)) {
+    return false;
+  }
   store.hintShown.add(sessionKey);
   return true;
 }
 
 /** Get pruned recent failures for a session (does not clear -- caller decides). */
 export function getRecentFailures(sessionKey: string): FailureRecord[] {
-  if (!sessionKey) return [];
+  if (!sessionKey) {
+    return [];
+  }
   const records = prune(store.map.get(sessionKey) ?? []);
   if (records.length === 0) {
     store.map.delete(sessionKey);
@@ -483,10 +500,16 @@ export function clearFailures(sessionKey: string): void {
 
 /** A successful call that directly persisted a correction to an existing skill. */
 export function isDirectSkillSave(toolName: unknown, params: unknown): boolean {
-  if (!params || typeof params !== "object") return false;
+  if (!params || typeof params !== "object") {
+    return false;
+  }
   const raw = params as Record<string, unknown>;
-  if (toolName === "project_skills_admin") return raw.action === "update";
-  if (toolName !== "edit") return false;
+  if (toolName === "project_skills_admin") {
+    return raw.action === "update";
+  }
+  if (toolName !== "edit") {
+    return false;
+  }
   const filePath = raw.path ?? raw.file_path ?? raw.filePath;
   return typeof filePath === "string" && /(?:^|[\\/])SKILL\.md$/i.test(filePath.trim());
 }
@@ -497,7 +520,9 @@ export function isDirectSkillSave(toolName: unknown, params: unknown): boolean {
  */
 export function buildFailuresWarning(sessionKey: string): string {
   const failures = getRecentFailures(sessionKey);
-  if (failures.length === 0) return "";
+  if (failures.length === 0) {
+    return "";
+  }
 
   const lines = failures.map((f) => `- \`${f.toolName}\` failed: ${f.errorSummary}`);
 

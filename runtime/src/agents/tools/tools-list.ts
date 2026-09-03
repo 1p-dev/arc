@@ -56,7 +56,7 @@ export function createToolsListTool(workspaceDir?: string, agentId?: string, reg
 
         const configured = current.tools ?? { forceLoaded: [], hinted: [] };
         const effective = getEffectiveToolsConfig(current, aid, false);
-        const promoted = aid && sessionKey ? getLoadedTools(aid, sessionKey).slice().sort() : [];
+        const promoted = aid && sessionKey ? getLoadedTools(aid, sessionKey).slice().toSorted() : [];
 
         const toolsets = listToolsets().map((t) => ({
           id: t.id,

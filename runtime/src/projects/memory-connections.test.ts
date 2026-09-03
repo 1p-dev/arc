@@ -91,7 +91,7 @@ describe("Memory project connections", () => {
     expect(
       listGlobalMemoryConnections()
         .map((connection) => connection.memoryId)
-        .sort(),
+        .toSorted(),
     ).toEqual(["global-only", "inherited-write", "shared"]);
     expect(
       resolveMemoryConnections({

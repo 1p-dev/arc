@@ -118,15 +118,25 @@ async function reapZombieRuns(
 ): Promise<boolean> {
   const now = Date.now();
   for (const run of runs) {
-    if (run.status !== "active") continue;
-    if (!run.coordinatorSessionKey) continue;
+    if (run.status !== "active") {
+      continue;
+    }
+    if (!run.coordinatorSessionKey) {
+      continue;
+    }
     const ageMs = now - new Date(run.createdAt).getTime();
-    if (ageMs < STALE_RUN_GRACE_MS) continue;
-    if (tasks.some((t) => t.runId === run.id)) continue;
+    if (ageMs < STALE_RUN_GRACE_MS) {
+      continue;
+    }
+    if (tasks.some((t) => t.runId === run.id)) {
+      continue;
+    }
     // Final gate: a real (even if briefly idle) coordinator would have a
     // session entry. transcriptAgeMs returns null when the session store
     // has no entry for the key -- i.e. the spawn never produced a session.
-    if (transcriptAgeMs(run.coordinatorSessionKey) !== null) continue;
+    if (transcriptAgeMs(run.coordinatorSessionKey) !== null) {
+      continue;
+    }
 
     const ageMin = Math.round(ageMs / 60_000);
     const reason = `Coordinator spawn never started (run ${run.id}, age ${ageMin}m, no session, no tasks).`;
@@ -185,13 +195,17 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
   // alone burned through one instance's quota overnight). Sticky across restarts;
   // an operator must clear `bailedOutAt` to re-arm the loop.
   if (job.orchestrator?.bailedOutAt) {
-    if (!(await reconcileResumeAttention(job, log))) return;
+    if (!(await reconcileResumeAttention(job, log))) {
+      return;
+    }
   }
 
   // Same hard stop for a job that closed dirty (terminal with failed work) and
   // is awaiting operator attention (#29). Don't auto-complete, resume, or spawn.
   if (job.orchestrator?.needsOperatorAt) {
-    if (!(await reconcileResumeAttention(job, log))) return;
+    if (!(await reconcileResumeAttention(job, log))) {
+      return;
+    }
   }
 
   // Pending operator input: the coordinator hit a decision only the operator
@@ -215,7 +229,9 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
   // leave it armed for the service's resume dispatcher below (#150).
   if (job.orchestrator?.needsResume) {
     await clearSupersededResumeRequest(job, log);
-    if (job.orchestrator?.needsResume) return;
+    if (job.orchestrator?.needsResume) {
+      return;
+    }
   }
 
   const tasks = await listTasks(job.id);
@@ -235,7 +251,9 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       // newly raised review or an answered review's resume request.
       await withJobLock(job.id, async () => {
         const currentJob = await getJob(job.id);
-        if (!currentJob || currentJob.status !== "active") return;
+        if (!currentJob || currentJob.status !== "active") {
+          return;
+        }
         if (currentJob.orchestrator?.pendingReview || currentJob.orchestrator?.needsResume) {
           syncJobSnapshot(job, currentJob);
           return;
@@ -303,20 +321,28 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
   // a coordinator session key but no on-disk session and no tasks past the
   // grace period, fail it and bubble the failure to the creating chat.
   // Returning here lets the next tick see the updated state cleanly.
-  if (await reapZombieRuns(job, runs, tasks, subagentRun, log)) return;
+  if (await reapZombieRuns(job, runs, tasks, subagentRun, log)) {
+    return;
+  }
 
   let needsResume = false;
   let resumeReason = "";
   let resumeTrigger: OrchestratorResumeTrigger | null = null;
 
   for (const task of tasks) {
-    if (task.status !== "claimed" || !task.claimedAt) continue;
+    if (task.status !== "claimed" || !task.claimedAt) {
+      continue;
+    }
     const age = now - new Date(task.claimedAt).getTime();
-    if (age < CLAIMED_TIMEOUT_MS) continue;
+    if (age < CLAIMED_TIMEOUT_MS) {
+      continue;
+    }
 
     const taskActivities = activities.filter((activity) => activity.taskId === task.id);
     const latest = taskActivities[taskActivities.length - 1];
-    if (latest && now - new Date(latest.timestamp).getTime() < RECENT_ACTIVITY_MS) continue;
+    if (latest && now - new Date(latest.timestamp).getTime() < RECENT_ACTIVITY_MS) {
+      continue;
+    }
 
     // Worker-liveness gate: a compile/build worker runs long single
     // turns that produce no task-board activity but DO keep writing to
@@ -400,11 +426,15 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
   }
 
   for (const task of tasks) {
-    if (task.status !== "planning") continue;
+    if (task.status !== "planning") {
+      continue;
+    }
     const taskActivities = activities.filter((activity) => activity.taskId === task.id);
     const latest = taskActivities[taskActivities.length - 1];
     const lastTime = latest ? new Date(latest.timestamp).getTime() : new Date(task.createdAt).getTime();
-    if (now - lastTime < PLANNING_TIMEOUT_MS) continue;
+    if (now - lastTime < PLANNING_TIMEOUT_MS) {
+      continue;
+    }
 
     // Worker-liveness gate (same rationale as the claimed loop): a plan
     // agent doing deep discovery writes to its transcript continuously
@@ -457,15 +487,21 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
   }
 
   for (const task of tasks) {
-    if (task.status !== "failed") continue;
+    if (task.status !== "failed") {
+      continue;
+    }
     const failedAt = task.completedAt ? new Date(task.completedAt).getTime() : 0;
-    if (failedAt > 0 && now - failedAt < UNHANDLED_FAILURE_GRACE_MS) continue;
+    if (failedAt > 0 && now - failedAt < UNHANDLED_FAILURE_GRACE_MS) {
+      continue;
+    }
     const taskActivities = activities.filter((activity) => activity.taskId === task.id);
     const hasEscalation = taskActivities.some(
       (activity) =>
         (activity.kind === "escalated" || activity.kind === "retried") && activity.agent !== task.assignedTo,
     );
-    if (hasEscalation) continue;
+    if (hasEscalation) {
+      continue;
+    }
 
     log.info({ evt: "task-unhandled-failure", job: job.id, task: task.id });
     await appendActivity(
@@ -541,25 +577,39 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
   // the coordinator was about to do and causes wrong-agent assignments.
   if (!needsResume) {
     for (const run of runs) {
-      if (run.status !== "active") continue;
+      if (run.status !== "active") {
+        continue;
+      }
       const runTasks = tasks.filter((task) => task.runId === run.id);
-      if (runTasks.length === 0) continue;
+      if (runTasks.length === 0) {
+        continue;
+      }
       const inFlight = runTasks.filter((task) => ["pending", "approved", "claimed", "planning"].includes(task.status));
-      if (inFlight.length > 0) continue;
+      if (inFlight.length > 0) {
+        continue;
+      }
       // Find the most recent terminal-task timestamp -- either completedAt
       // on a done/failed task, or claimedAt as a fallback. Include the job's
       // updatedAt because resuming an old terminal run deliberately reopens
       // coordinator work before any task has been retried. Without that
       // timestamp the watchdog immediately replays the run's old completion.
       let latestActivityMs = new Date(job.updatedAt).getTime();
-      if (!Number.isFinite(latestActivityMs)) latestActivityMs = 0;
+      if (!Number.isFinite(latestActivityMs)) {
+        latestActivityMs = 0;
+      }
       for (const t of runTasks) {
         const ts = t.completedAt ?? t.claimedAt ?? t.createdAt;
-        if (!ts) continue;
+        if (!ts) {
+          continue;
+        }
         const tsMs = new Date(ts).getTime();
-        if (tsMs > latestActivityMs) latestActivityMs = tsMs;
+        if (tsMs > latestActivityMs) {
+          latestActivityMs = tsMs;
+        }
       }
-      if (latestActivityMs > 0 && now - latestActivityMs < STALE_RUN_GRACE_MS) continue;
+      if (latestActivityMs > 0 && now - latestActivityMs < STALE_RUN_GRACE_MS) {
+        continue;
+      }
       // The run is finalising: all its tasks are terminal, it is just waiting for
       // the coordinator to call run_complete. If the operator is engaged with /
       // interrupting the coordinator, back off (don't reap or nudge under them) --
@@ -611,10 +661,16 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
   // can see it instead of stalling silently again.
   if (!needsResume) {
     for (const run of runs) {
-      if (run.status !== "active") continue;
-      if (tasks.some((task) => task.runId === run.id)) continue;
+      if (run.status !== "active") {
+        continue;
+      }
+      if (tasks.some((task) => task.runId === run.id)) {
+        continue;
+      }
       const ageMs = now - new Date(run.createdAt).getTime();
-      if (!Number.isFinite(ageMs)) continue;
+      if (!Number.isFinite(ageMs)) {
+        continue;
+      }
 
       // A transcript written recently means the coordinator is mid-turn.
       // Planning writes to the transcript on every tool call while the task
@@ -632,7 +688,9 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
       // cannot predate it; a reading that says otherwise is not evidence of a
       // stall and must not be treated as one.
       const coordinatorSilent = tAge !== null && tAge >= WORKER_LIVENESS_MS && tAge <= ageMs;
-      if (ageMs < TASKLESS_RUN_GRACE_MS && !coordinatorSilent) continue;
+      if (ageMs < TASKLESS_RUN_GRACE_MS && !coordinatorSilent) {
+        continue;
+      }
 
       // A job waiting on provider capacity is not a job whose coordinator
       // died. The holds live in `resumeJob`, which runs AFTER this branch has
@@ -730,11 +788,15 @@ export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: Subage
     return;
   }
 
-  if (!resumeTrigger) return;
+  if (!resumeTrigger) {
+    return;
+  }
 
   await withJobLock(job.id, async () => {
     const currentJob = await getJob(job.id);
-    if (!currentJob || currentJob.status !== "active") return;
+    if (!currentJob || currentJob.status !== "active") {
+      return;
+    }
     const [latestTasks, latestRuns, latestActivities] = await Promise.all([
       listTasks(job.id),
       listRuns(job.id),

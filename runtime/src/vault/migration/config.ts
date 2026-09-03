@@ -35,16 +35,26 @@ const LEGACY_MEMORY_ENV_NAMES = new Set([
 const MAX_CONFIG_MIGRATION_MATERIAL_BYTES = 1024 * 1024;
 
 function isMigratableConfigTarget(path: string, targetId: string): boolean {
-  if (targetId !== "skills.entries.*.env.*") return true;
+  if (targetId !== "skills.entries.*.env.*") {
+    return true;
+  }
   return SECRET_LIKE_SKILL_ENV_NAME.test(path.split(".").at(-1) ?? "");
 }
 
 function inferKind(path: string, value: unknown): VaultItemKind {
-  if (typeof value === "object" && value !== null) return "credential-bundle";
+  if (typeof value === "object" && value !== null) {
+    return "credential-bundle";
+  }
   const normalized = path.toLocaleLowerCase();
-  if (normalized.includes("private") || normalized.includes("identity")) return "private-key";
-  if (normalized.includes("certificate")) return "certificate";
-  if (normalized.includes("password")) return "password";
+  if (normalized.includes("private") || normalized.includes("identity")) {
+    return "private-key";
+  }
+  if (normalized.includes("certificate")) {
+    return "certificate";
+  }
+  if (normalized.includes("password")) {
+    return "password";
+  }
   if (normalized.includes("token") || normalized.includes("apikey") || normalized.includes("secret")) {
     return "api-key";
   }
@@ -52,8 +62,12 @@ function inferKind(path: string, value: unknown): VaultItemKind {
 }
 
 function materialForValue(value: unknown): Buffer | undefined {
-  if (typeof value === "string") return value.trim() ? Buffer.from(value, "utf8") : undefined;
-  if (value && typeof value === "object") return Buffer.from(JSON.stringify(value), "utf8");
+  if (typeof value === "string") {
+    return value.trim() ? Buffer.from(value, "utf8") : undefined;
+  }
+  if (value && typeof value === "object") {
+    return Buffer.from(JSON.stringify(value), "utf8");
+  }
   return undefined;
 }
 
@@ -72,7 +86,9 @@ function discoverConfigCandidates(
   const unknown: VaultMigrationScanResult["unknown"] = [];
   const defaults = config.secrets?.defaults;
   for (const target of discoverConfigSecretTargets(config)) {
-    if (!isMigratableConfigTarget(target.path, target.entry.id)) continue;
+    if (!isMigratableConfigTarget(target.path, target.entry.id)) {
+      continue;
+    }
     if (coerceSecretRef(target.refValue, defaults) || coerceSecretRef(target.value, defaults)) {
       continue;
     }
@@ -184,10 +200,14 @@ export async function cutoverEasyConfigMigration(
   for (const { candidate, planTarget } of candidates) {
     const record = await importVaultMigrationCandidate(runtime, candidate);
     records.push(record);
-    if (record.ref && record.status !== "failed") targets.push({ ...planTarget, ref: record.ref });
+    if (record.ref && record.status !== "failed") {
+      targets.push({ ...planTarget, ref: record.ref });
+    }
   }
   const imported = { records, summary: importSummary(records) };
-  if (targets.length === 0) return { imported, applied: null };
+  if (targets.length === 0) {
+    return { imported, applied: null };
+  }
   const plan: SecretsApplyPlan = {
     version: 1,
     protocolVersion: 1,

@@ -43,8 +43,12 @@ export function mergeSections(
     if (!existing) {
       byRange.set(s.range, { ...s });
     } else {
-      if ((s.score ?? -1) > (existing.score ?? -1)) existing.score = s.score;
-      if (!existing.snippet && s.snippet) existing.snippet = s.snippet;
+      if ((s.score ?? -1) > (existing.score ?? -1)) {
+        existing.score = s.score;
+      }
+      if (!existing.snippet && s.snippet) {
+        existing.snippet = s.snippet;
+      }
     }
   }
   return [...byRange.values()];
@@ -64,7 +68,7 @@ export function mergeQueryMatches(
       existing.score = match.score;
     }
   }
-  return byAngle.size > 0 ? [...byAngle.values()].sort((left, right) => left.angle - right.angle) : undefined;
+  return byAngle.size > 0 ? [...byAngle.values()].toSorted((left, right) => left.angle - right.angle) : undefined;
 }
 
 /**
@@ -160,7 +164,9 @@ export function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
               dup.provider = `${dup.provider}+${r.provider}`;
             }
             const queryMatches = mergeQueryMatches(dup.queryMatches, r.queryMatches);
-            if (queryMatches) dup.queryMatches = queryMatches;
+            if (queryMatches) {
+              dup.queryMatches = queryMatches;
+            }
             continue;
           }
         }
@@ -199,7 +205,9 @@ export function aggregateQueryBuckets(buckets: ReadonlyArray<ReadonlyArray<Unifi
   for (let rank = 0; rank < maxLength; rank++) {
     for (let angle = 0; angle < buckets.length; angle++) {
       const result = buckets[angle][rank];
-      if (!result) continue;
+      if (!result) {
+        continue;
+      }
       tagged.push({
         ...result,
         queryMatches: mergeQueryMatches(result.queryMatches, [
@@ -224,7 +232,9 @@ export function filterFoldFallbackResults(results: UnifiedResult[]): UnifiedResu
   const protectedFoldResults: UnifiedResult[] = [];
   const weakFoldResults: Array<{ result: UnifiedResult; score: number; index: number }> = [];
   results.forEach((result, index) => {
-    if (foldProjectSlugFromProvider(result.provider) === null) return;
+    if (foldProjectSlugFromProvider(result.provider) === null) {
+      return;
+    }
     const providers = result.provider.split("+");
     const foldOnly = providers.length > 0 && providers.every((provider) => provider.startsWith("fold:"));
     const score = bestResultScore(result);
@@ -236,11 +246,13 @@ export function filterFoldFallbackResults(results: UnifiedResult[]): UnifiedResu
   });
 
   const weakBudget = Math.min(FOLD_WEAK_RESULT_LIMIT, Math.max(0, FOLD_RESULT_TARGET - protectedFoldResults.length));
-  if (weakFoldResults.length <= weakBudget) return results;
+  if (weakFoldResults.length <= weakBudget) {
+    return results;
+  }
 
   const keptWeak = new Set(
     weakFoldResults
-      .sort(
+      .toSorted(
         (left, right) =>
           right.score - left.score ||
           (right.result.queryMatches?.length ?? 0) - (left.result.queryMatches?.length ?? 0) ||
@@ -261,9 +273,13 @@ export function capSessionResultsPerChat(results: UnifiedResult[]): UnifiedResul
   const counts = new Map<string, number>();
   return results.filter((result) => {
     const sessionKey = result.session?.sessionKey;
-    if (!sessionKey) return true;
+    if (!sessionKey) {
+      return true;
+    }
     const count = counts.get(sessionKey) ?? 0;
-    if (count >= MAX_SESSION_RESULTS_PER_CHAT) return false;
+    if (count >= MAX_SESSION_RESULTS_PER_CHAT) {
+      return false;
+    }
     counts.set(sessionKey, count + 1);
     return true;
   });
@@ -275,15 +291,22 @@ export function capSessionResultsPerChat(results: UnifiedResult[]): UnifiedResul
  * per-chat ceiling. */
 export function allocateGroupedSessionResults(results: UnifiedResult[], limit: number): UnifiedResult[] {
   const topLevelLimit = Math.max(0, Math.floor(limit));
-  if (topLevelLimit === 0) return [];
+  if (topLevelLimit === 0) {
+    return [];
+  }
 
   const sessionCandidates = new Map<string, UnifiedResult[]>();
   for (const result of results) {
     const sessionKey = result.session?.sessionKey;
-    if (!sessionKey) continue;
+    if (!sessionKey) {
+      continue;
+    }
     const candidates = sessionCandidates.get(sessionKey);
-    if (candidates) candidates.push(result);
-    else sessionCandidates.set(sessionKey, [result]);
+    if (candidates) {
+      candidates.push(result);
+    } else {
+      sessionCandidates.set(sessionKey, [result]);
+    }
   }
 
   const selected = new Set<UnifiedResult>();
@@ -293,14 +316,20 @@ export function allocateGroupedSessionResults(results: UnifiedResult[], limit: n
   for (const result of results) {
     const sessionKey = result.session?.sessionKey;
     if (sessionKey) {
-      if (seenSessionKeys.has(sessionKey)) continue;
+      if (seenSessionKeys.has(sessionKey)) {
+        continue;
+      }
       seenSessionKeys.add(sessionKey);
-      if (topLevelCount >= topLevelLimit) continue;
+      if (topLevelCount >= topLevelLimit) {
+        continue;
+      }
       selectedSessionKeys.push(sessionKey);
       topLevelCount++;
       continue;
     }
-    if (topLevelCount >= topLevelLimit) continue;
+    if (topLevelCount >= topLevelLimit) {
+      continue;
+    }
     selected.add(result);
     topLevelCount++;
   }
@@ -309,7 +338,9 @@ export function allocateGroupedSessionResults(results: UnifiedResult[], limit: n
   for (const sessionKey of selectedSessionKeys) {
     const candidates = sessionCandidates.get(sessionKey) ?? [];
     const baseCount = Math.min(DEFAULT_SESSION_RESULTS_PER_CHAT, candidates.length);
-    for (let index = 0; index < baseCount; index++) selected.add(candidates[index]);
+    for (let index = 0; index < baseCount; index++) {
+      selected.add(candidates[index]);
+    }
     selectedCounts.set(sessionKey, baseCount);
   }
 
@@ -317,16 +348,22 @@ export function allocateGroupedSessionResults(results: UnifiedResult[], limit: n
   while (spareCapacity > 0) {
     let expanded = false;
     for (const sessionKey of selectedSessionKeys) {
-      if (spareCapacity <= 0) break;
+      if (spareCapacity <= 0) {
+        break;
+      }
       const candidates = sessionCandidates.get(sessionKey) ?? [];
       const count = selectedCounts.get(sessionKey) ?? 0;
-      if (count >= MAX_SESSION_RESULTS_PER_CHAT || count >= candidates.length) continue;
+      if (count >= MAX_SESSION_RESULTS_PER_CHAT || count >= candidates.length) {
+        continue;
+      }
       selected.add(candidates[count]);
       selectedCounts.set(sessionKey, count + 1);
       spareCapacity--;
       expanded = true;
     }
-    if (!expanded) break;
+    if (!expanded) {
+      break;
+    }
   }
 
   return results.filter((result) => selected.has(result));

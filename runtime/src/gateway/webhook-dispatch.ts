@@ -126,7 +126,7 @@ export async function dispatchRegistryEndpoint(
   }
 
   const ctx: HookMappingContext = { payload, headers, url, path: requestName };
-  const target = (endpoint.target ?? {}) as Record<string, unknown>;
+  const target = endpoint.target ?? {};
 
   // 5. Dispatch by kind (only notify / agent_turn are served here).
   if (endpoint.kind === "notify") {
@@ -150,7 +150,9 @@ export async function dispatchRegistryEndpoint(
         fire: { ok: false, error: result.error },
       };
     }
-    if (replayKey) deps.replay?.remember(replayKey, NOTIFY_REPLAY_SENTINEL);
+    if (replayKey) {
+      deps.replay?.remember(replayKey, NOTIFY_REPLAY_SENTINEL);
+    }
     return { status: 200, body: { ok: true, delivered: true }, fire: { ok: true } };
   }
 
@@ -191,7 +193,9 @@ export async function dispatchRegistryEndpoint(
       allowUnsafeExternalContent: false,
       externalContentSource: "webhook",
     });
-    if (replayKey) deps.replay?.remember(replayKey, runId);
+    if (replayKey) {
+      deps.replay?.remember(replayKey, runId);
+    }
     return { status: 200, body: { ok: true, runId }, fire: { ok: true } };
   }
 
@@ -212,7 +216,9 @@ function resolveMessage(target: Record<string, unknown>, ctx: HookMappingContext
         : undefined;
   if (tmpl) {
     const rendered = renderTemplate(tmpl, ctx).trim();
-    if (rendered) return rendered;
+    if (rendered) {
+      return rendered;
+    }
   }
   if (typeof target.message === "string" && target.message.trim()) {
     return target.message.trim();

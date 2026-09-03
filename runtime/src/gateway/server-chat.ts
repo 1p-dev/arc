@@ -56,19 +56,29 @@ function appendRunBoundSystemEntry(
 
 function readTeamChatToolMessages(data: Record<string, unknown>): TeamChatMessageDescriptor[] {
   const toolName = typeof data.name === "string" ? data.name.trim().toLowerCase() : "";
-  if (!TEAM_CHAT_TOOL_NAMES.has(toolName)) return [];
+  if (!TEAM_CHAT_TOOL_NAMES.has(toolName)) {
+    return [];
+  }
 
   const messages: TeamChatMessageDescriptor[] = [];
   const seen = new Set<string>();
   for (const source of [data.partialResult, data.result]) {
-    if (!source || typeof source !== "object" || Array.isArray(source)) continue;
+    if (!source || typeof source !== "object" || Array.isArray(source)) {
+      continue;
+    }
     const details = (source as { details?: unknown }).details;
-    if (!details || typeof details !== "object" || Array.isArray(details)) continue;
+    if (!details || typeof details !== "object" || Array.isArray(details)) {
+      continue;
+    }
     const candidates = (details as { teamChatMessages?: unknown }).teamChatMessages;
-    if (!Array.isArray(candidates)) continue;
+    if (!Array.isArray(candidates)) {
+      continue;
+    }
     for (const candidate of candidates) {
       const normalized = normalizeTeamChatMessageDescriptor(candidate);
-      if (!normalized) continue;
+      if (!normalized) {
+        continue;
+      }
       const record = normalized.teamChat;
       const key = [
         record.threadId,
@@ -78,10 +88,14 @@ function readTeamChatToolMessages(data: Record<string, unknown>): TeamChatMessag
         record.toSessionKey ?? "",
         normalized.message,
       ].join("\u0000");
-      if (seen.has(key)) continue;
+      if (seen.has(key)) {
+        continue;
+      }
       seen.add(key);
       messages.push(normalized);
-      if (messages.length >= 8) return messages;
+      if (messages.length >= 8) {
+        return messages;
+      }
     }
   }
   return messages;
@@ -1026,7 +1040,7 @@ export function createAgentEventHandler({
     // the answering model changed. Idempotent per run; best-effort.
     if (sessionKey && lifecyclePhase === "fallback") {
       try {
-        const d = (evt.data ?? {}) as Record<string, unknown>;
+        const d = evt.data ?? {};
         const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
         const fromProvider = str(d.selectedProvider);
         const fromModel = str(d.selectedModel);

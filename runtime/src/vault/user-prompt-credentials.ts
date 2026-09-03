@@ -38,7 +38,9 @@ export class InvalidCredentialNameError extends Error {
 }
 
 export function assertValidUserPromptCredentialName(name: string): void {
-  if (!USER_PROMPT_CREDENTIAL_NAME_RE.test(name)) throw new InvalidCredentialNameError(name);
+  if (!USER_PROMPT_CREDENTIAL_NAME_RE.test(name)) {
+    throw new InvalidCredentialNameError(name);
+  }
 }
 
 function pathFor(name: string): string {
@@ -91,7 +93,9 @@ export async function readUserPromptCredential(name: string): Promise<string | n
   try {
     return await readFile(pathFor(name), "utf-8");
   } catch (err: any) {
-    if (err && err.code === "ENOENT") return null;
+    if (err && err.code === "ENOENT") {
+      return null;
+    }
     throw err;
   }
 }
@@ -102,14 +106,20 @@ export async function listUserPromptCredentials(): Promise<SavedCredentialMeta[]
   try {
     entries = await readdir(resolveCredentialsRoot());
   } catch (err: any) {
-    if (err && err.code === "ENOENT") return [];
+    if (err && err.code === "ENOENT") {
+      return [];
+    }
     throw err;
   }
 
   const out: SavedCredentialMeta[] = [];
   for (const entry of entries) {
-    if (!USER_PROMPT_CREDENTIAL_NAME_RE.test(entry)) continue;
-    if (entry.endsWith(".tmp")) continue;
+    if (!USER_PROMPT_CREDENTIAL_NAME_RE.test(entry)) {
+      continue;
+    }
+    if (entry.endsWith(".tmp")) {
+      continue;
+    }
     const full = path.join(resolveCredentialsRoot(), entry);
     try {
       const buf = await readFile(full);
@@ -128,7 +138,9 @@ export async function deleteUserPromptCredential(name: string): Promise<boolean>
     await unlink(pathFor(name));
     return true;
   } catch (err: any) {
-    if (err && err.code === "ENOENT") return false;
+    if (err && err.code === "ENOENT") {
+      return false;
+    }
     throw err;
   }
 }

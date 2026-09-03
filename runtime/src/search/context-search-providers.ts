@@ -70,8 +70,12 @@ export async function searchFts5(
     const typeClause = types.map((t) => `type = "${t}"`).join(" OR ");
     filterParts.push(types.length > 1 ? `(${typeClause})` : typeClause);
   }
-  if (after) filterParts.push(`updated_at >= "${after}"`);
-  if (before) filterParts.push(`updated_at <= "${before}"`);
+  if (after) {
+    filterParts.push(`updated_at >= "${after}"`);
+  }
+  if (before) {
+    filterParts.push(`updated_at <= "${before}"`);
+  }
 
   const filter = filterParts.length > 0 ? filterParts.join(" AND ") : undefined;
 
@@ -108,7 +112,9 @@ export async function searchFts5(
       const session = buildFts5SessionLocator(hit, docType);
 
       // Skip results with no useful content
-      if (!snippet) return null;
+      if (!snippet) {
+        return null;
+      }
 
       return {
         provider: "fts5",
@@ -165,7 +171,9 @@ export function toolsetResults(keywords: string): UnifiedResult[] {
   // in every prompt, repeating the same groups in every search result is pure
   // duplication -- the agent already has the full list in front of it. These
   // rows exist to replace that table, not to sit alongside it.
-  if (!arePromptCataloguesHidden()) return [];
+  if (!arePromptCataloguesHidden()) {
+    return [];
+  }
   return searchToolsets(keywords, 3).map((set, i) => ({
     provider: "tools",
     type: "toolset",
@@ -205,8 +213,12 @@ export async function searchFlowsProvider(
   let globalWorkspaceId: string | undefined;
   try {
     const defaultWs = await workspaceGetDefault();
-    if (defaultWs?.localPath) globalWorkspacePath = defaultWs.localPath;
-    if (defaultWs?.id) globalWorkspaceId = defaultWs.id;
+    if (defaultWs?.localPath) {
+      globalWorkspacePath = defaultWs.localPath;
+    }
+    if (defaultWs?.id) {
+      globalWorkspaceId = defaultWs.id;
+    }
   } catch {
     // best effort -- a missing default workspace just means no global flows
   }
@@ -259,7 +271,9 @@ export async function searchTriggersProvider(
   );
   const hits = rawHits
     .filter((hit) => {
-      if (!projectScope) return true;
+      if (!projectScope) {
+        return true;
+      }
       return projectScopeIncludesRuntimeHit(projectScope, hit);
     })
     .slice(0, limit);
@@ -303,32 +317,46 @@ export async function searchAgentsProvider(
   const { isAgentSandboxed } = await import("../agents/sandbox/sandboxed-agents.js");
   const { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } = await import("../agents/policy/system-agents.js");
   const profiles = getAllAgentProfiles();
-  if (profiles.length === 0) return [];
+  if (profiles.length === 0) {
+    return [];
+  }
 
   const tokens = tokenise(keywords);
-  if (tokens.length === 0) return [];
+  if (tokens.length === 0) {
+    return [];
+  }
 
   const scored: Array<{ profile: AgentProfile; score: number }> = [];
   for (const p of profiles) {
-    if (projectScope && !projectScope.agents.has(p.agentId)) continue;
+    if (projectScope && !projectScope.agents.has(p.agentId)) {
+      continue;
+    }
     // Don't surface coordinators/orchestrators as work targets.
-    if (p.role === "coordinator" || p.role === "orchestrator") continue;
+    if (p.role === "coordinator" || p.role === "orchestrator") {
+      continue;
+    }
     // Nor the reserved system agents. The relay endpoint has no tools,
     // skills or memory and cannot claim a task, report completion or reply;
     // engram is reserved for memory maintenance. Both are listed by
     // agents_list with `dispatchable: false`, and a routing search that
     // still offered them would contradict that roster -- which is exactly
     // how a coordinator ends up escalating a dispatch it cannot make.
-    if (p.agentId === PASSTHROUGH_AGENT_ID || p.agentId === ENGRAM_AGENT_ID) continue;
+    if (p.agentId === PASSTHROUGH_AGENT_ID || p.agentId === ENGRAM_AGENT_ID) {
+      continue;
+    }
     // Don't surface sandboxed (public/customer-facing) agents as work
     // targets either. They run with a tight exclusive allowlist (no
     // shell, no workspace browse) -- assigning them produces an
     // immediate fail. Every agents_list entry still carries a `sandbox`
     // flag so the operator can find and configure them, but routing
     // searches treat them as "not an option".
-    if (isAgentSandboxed(p.agentId)) continue;
+    if (isAgentSandboxed(p.agentId)) {
+      continue;
+    }
     const score = scoreAgent(p, tokens, SYNONYMS);
-    if (score > 0) scored.push({ profile: p, score });
+    if (score > 0) {
+      scored.push({ profile: p, score });
+    }
   }
   scored.sort((a, b) => b.score - a.score || a.profile.agentId.localeCompare(b.profile.agentId));
 
@@ -359,11 +387,13 @@ export async function searchForgeTemplatesProvider(
   // Regular (non-verbose) searches stay strict: no match, no result.
   if (results.length === 0 && options.verbose) {
     const byCategory = await listForgeTemplatesByCategory();
-    if (byCategory.size === 0) return [];
+    if (byCategory.size === 0) {
+      return [];
+    }
     const lines: string[] = [
       "No template matched those keywords. Full catalogue below -- reason over it, re-search with different words, or offer build-from-scratch.",
     ];
-    for (const cat of [...byCategory.keys()].sort()) {
+    for (const cat of [...byCategory.keys()].toSorted()) {
       const entries = byCategory
         .get(cat)!
         .map((t) => `\`${t.id}\`${t.name ? ` (${t.name})` : ""}`)
@@ -425,11 +455,19 @@ export async function searchForgeTemplatesProvider(
  * value is passed through unchanged; null/undefined is omitted by the caller.
  */
 export function toRfc3339(value?: string): string | undefined {
-  if (!value) return undefined;
+  if (!value) {
+    return undefined;
+  }
   const v = value.trim();
-  if (!v) return undefined;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return `${v}T00:00:00Z`; // date-only -> start of day UTC
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v)) return `${v}Z`; // datetime without tz -> assume UTC
+  if (!v) {
+    return undefined;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    return `${v}T00:00:00Z`;
+  } // date-only -> start of day UTC
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v)) {
+    return `${v}Z`;
+  } // datetime without tz -> assume UTC
   if (/^\d+$/.test(v)) {
     // unix epoch (seconds or ms)
     const n = Number(v);
@@ -440,16 +478,24 @@ export function toRfc3339(value?: string): string | undefined {
 
 export function firstSentence(text: string): string {
   const clean = text.replace(/\s+/g, " ").trim();
-  if (!clean) return "";
+  if (!clean) {
+    return "";
+  }
   const dot = clean.search(/[.!?](\s|$)/);
-  if (dot === -1) return clean;
+  if (dot === -1) {
+    return clean;
+  }
   return clean.slice(0, dot + 1);
 }
 
 /** Format a Fold hit's line span as a `:start-end` (or `:start`) suffix. */
 export function foldLineRange(r: { line_start?: number; line_end?: number }): string {
-  if (r.line_start != null && r.line_end != null) return `:${r.line_start}-${r.line_end}`;
-  if (r.line_start != null) return `:${r.line_start}`;
+  if (r.line_start != null && r.line_end != null) {
+    return `:${r.line_start}-${r.line_end}`;
+  }
+  if (r.line_start != null) {
+    return `:${r.line_start}`;
+  }
   return "";
 }
 
@@ -467,13 +513,17 @@ export async function searchFoldSource(
   gateOpts?: GateRunOptions,
 ): Promise<UnifiedResult[]> {
   const client = await getClientForSource(source);
-  if (!client) return [];
+  if (!client) {
+    return [];
+  }
   const config = source.config as { slug?: string; projectId?: string };
   const slug = foldSourceSlug(source);
   // Durable UUID wins so a Fold-side rename cannot silently break recall.
   // Legacy discovered rows may still have only the slug.
   const foldProject = source.foldProjectId ?? config.projectId ?? config.slug ?? "";
-  if (!foldProject) return [];
+  if (!foldProject) {
+    return [];
+  }
 
   // Fetch generously, then band-trim
   const fetchLimit = Math.max(FOLD_RAW_FETCH, softCap);
@@ -482,8 +532,12 @@ export async function searchFoldSource(
   // FTS5 path handles bare dates itself, so it is left untouched).
   const foldAfter = toRfc3339(after);
   const foldBefore = toRfc3339(before);
-  if (foldAfter) searchParams.after = foldAfter;
-  if (foldBefore) searchParams.before = foldBefore;
+  if (foldAfter) {
+    searchParams.after = foldAfter;
+  }
+  if (foldBefore) {
+    searchParams.before = foldBefore;
+  }
 
   const { results } = await client.search(foldProject, searchParams, gateOpts);
   const mapped = results.map((r: FoldSearchResult): UnifiedResult => {
@@ -547,7 +601,9 @@ export function buildFts5SessionLocator(
     return undefined;
   }
   const sessionKey = nonEmptyHitString(hit.session_key);
-  if (!sessionKey) return undefined;
+  if (!sessionKey) {
+    return undefined;
+  }
   const sessionTitle = nonEmptyHitString(hit.session_title) ?? nonEmptyHitString(hit.title);
   const agentId = nonEmptyHitString(hit.agent_id);
   const role = nonEmptyHitString(hit.message_role);
@@ -654,17 +710,27 @@ export function buildFts5Snippet(hit: Record<string, unknown>, docType: string):
     case "session_message": {
       // Skip tool result messages -- intermediate computation, not knowledge
       const role = (hit.message_role as string) ?? "";
-      if (/^tool/i.test(role)) return "";
+      if (/^tool/i.test(role)) {
+        return "";
+      }
 
       const content = hlBody || body;
-      if (!content || content.length < 10) return "";
+      if (!content || content.length < 10) {
+        return "";
+      }
 
       const trimmed = content.trim();
       // Skip tool result noise patterns
-      if (/^toolResult\s#/i.test(trimmed)) return "";
-      if (/^(assistant|user)\s#\d+\s\(agent:/i.test(trimmed)) return "";
+      if (/^toolResult\s#/i.test(trimmed)) {
+        return "";
+      }
+      if (/^(assistant|user)\s#\d+\s\(agent:/i.test(trimmed)) {
+        return "";
+      }
       // Skip framing/injection prefixes (chat context, subagent context, timestamps)
-      if (/^\[(Chat messages|Subagent Context|Current message|Sat|Sun|Mon|Tue|Wed|Thu|Fri)\b/i.test(trimmed)) return "";
+      if (/^\[(Chat messages|Subagent Context|Current message|Sat|Sun|Mon|Tue|Wed|Thu|Fri)\b/i.test(trimmed)) {
+        return "";
+      }
 
       // A couple of lines of context around the match (not just one line).
       return truncate(trimmed, 240);
@@ -694,7 +760,9 @@ export function buildFts5Snippet(hit: Record<string, unknown>, docType: string):
  * Results without scores are placed in their own band at the end.
  */
 export function bandTrim(results: UnifiedResult[], softCap: number): UnifiedResult[] {
-  if (results.length === 0) return results;
+  if (results.length === 0) {
+    return results;
+  }
 
   // Separate scored from unscored
   const scored = results.filter((r) => r.score != null);
@@ -725,9 +793,13 @@ export function bandTrim(results: UnifiedResult[], softCap: number): UnifiedResu
   // Return complete bands until soft cap, never splitting a band
   const out: UnifiedResult[] = [];
   for (const band of bands) {
-    if (out.length >= softCap) break;
+    if (out.length >= softCap) {
+      break;
+    }
     out.push(...band);
-    if (out.length >= FOLD_HARD_CEILING) break;
+    if (out.length >= FOLD_HARD_CEILING) {
+      break;
+    }
   }
 
   // Append unscored up to ceiling

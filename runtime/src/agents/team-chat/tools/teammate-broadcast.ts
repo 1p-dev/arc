@@ -98,7 +98,9 @@ export function createTeammateBroadcastTool(agentId?: string, callerSessionKey?:
         result.status === "accepted" ? result.teamChatMessages : [],
       );
       const publicResults = results.map((result) => {
-        if (result.status !== "accepted") return result;
+        if (result.status !== "accepted") {
+          return result;
+        }
         const { teamChatMessages: _teamChatMessages, ...publicResult } = result;
         return publicResult;
       });

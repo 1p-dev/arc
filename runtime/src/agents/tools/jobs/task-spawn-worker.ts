@@ -96,7 +96,9 @@ const TASK_LINK_HEADER = (taskId: string, jobId: string) =>
  */
 function buildWorkspaceContractBlock(job: Job | null): string {
   const ws = job?.workspaces?.[0];
-  if (!ws || ws.provider !== "local" || !ws.workspaceId) return "";
+  if (!ws || ws.provider !== "local" || !ws.workspaceId) {
+    return "";
+  }
   const basePath = ws.path ?? "";
   const absDir = ws.uri ? (basePath ? `${ws.uri.replace(/[/\\]+$/, "")}/${basePath}` : ws.uri) : "";
   const lines = [
@@ -411,7 +413,7 @@ export function createTaskSpawnWorkerTool(callerAgentId?: string, callerSessionK
               "The complex-flow compile task must depend on the completed planner task. No task was claimed and no worker was started.",
             );
           }
-          const context = verifyFlowdownCompileContext(job!, snapshot.sourceHash);
+          const context = verifyFlowdownCompileContext(job, snapshot.sourceHash);
           if (!context.ok) {
             return err(
               "flowdown_compile_context_invalid",

@@ -55,7 +55,9 @@ async function provisionSandbox(params: {
     params.toolProfile,
     "--no-register", // plugin writes openclaw.json itself, atomically with workspace setup
   ];
-  if (params.admin) args.push("--admin");
+  if (params.admin) {
+    args.push("--admin");
+  }
 
   try {
     const { stdout } = await execFile("sudo", args, { timeout: 30_000 });
@@ -72,7 +74,7 @@ async function provisionSandbox(params: {
     };
   } catch (err: any) {
     const message = err?.stderr || err?.message || String(err);
-    throw new Error(`sandbox-agent provisioning failed: ${message}`);
+    throw new Error(`sandbox-agent provisioning failed: ${message}`, { cause: err });
   }
 }
 
@@ -161,7 +163,9 @@ async function readConfigOrNull(): Promise<Record<string, any> | null> {
 
 function findAgent(config: Record<string, any>, agentId: string): Record<string, any> | null {
   const list = config?.agents?.list;
-  if (!Array.isArray(list)) return null;
+  if (!Array.isArray(list)) {
+    return null;
+  }
   return list.find((a: any) => a.id === agentId) ?? null;
 }
 
@@ -418,7 +422,9 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
 
         // --- d) Copy avatar into workspace ---
         const avatarCopied = await copyAvatarToWorkspace(workspace, domain);
-        if (avatarCopied) result.filesWritten.push(AVATAR_FILENAME);
+        if (avatarCopied) {
+          result.filesWritten.push(AVATAR_FILENAME);
+        }
 
         // --- e) Register the agent's working directory as a named workspace.
         // We used to also register the agent's config dir (~/.openclaw/agents/<id>)
@@ -457,7 +463,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
               now,
               ws.id,
             );
-            agentWorkspaceId = ws.id as string;
+            agentWorkspaceId = ws.id;
           }
         } catch {
           // Non-fatal: workspace registration failure should not block agent creation
@@ -582,9 +588,15 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
         try {
           const outcome = await mutateConfigFile(
             (fresh) => {
-              if (findAgent(fresh, normalised)) return SKIP_WRITE;
-              if (!fresh.agents) fresh.agents = {};
-              if (!Array.isArray(fresh.agents.list)) fresh.agents.list = [];
+              if (findAgent(fresh, normalised)) {
+                return SKIP_WRITE;
+              }
+              if (!fresh.agents) {
+                fresh.agents = {};
+              }
+              if (!Array.isArray(fresh.agents.list)) {
+                fresh.agents.list = [];
+              }
               fresh.agents.list.push(agentEntry);
               return true;
             },
@@ -605,7 +617,9 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
             throw writeErr;
           }
         }
-        if (agentWorkspaceId) deleteLinksForEntity("workspace", agentWorkspaceId);
+        if (agentWorkspaceId) {
+          deleteLinksForEntity("workspace", agentWorkspaceId);
+        }
         if (!registered) {
           // A concurrent agent_create with the same id won the lock first.
           return {

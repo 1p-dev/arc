@@ -87,8 +87,9 @@ export function checkAgentChatRequesterAccess(
       sessionKey: loaded.canonicalKey,
       entry: loaded.entry,
     })
-  )
+  ) {
     return { ok: true };
+  }
   return {
     ok: false,
     status: "forbidden",

@@ -127,7 +127,9 @@ const browserLoginDeps = {
 
 function normalizeProfileName(value: string): string {
   const profile = value.trim().toLowerCase();
-  if (!profile) throw new Error("browser profile is required");
+  if (!profile) {
+    throw new Error("browser profile is required");
+  }
   return profile;
 }
 
@@ -171,7 +173,7 @@ function listBrowserLoginDownloads(session: BrowserLoginSession): BrowserLoginDo
           return [];
         }
       })
-      .sort((left, right) => right.modifiedAt.localeCompare(left.modifiedAt));
+      .toSorted((left, right) => right.modifiedAt.localeCompare(left.modifiedAt));
   } catch {
     return [];
   }
@@ -179,7 +181,9 @@ function listBrowserLoginDownloads(session: BrowserLoginSession): BrowserLoginDo
 
 function decodeDownloadName(suffix: string): string | null {
   const encodedName = suffix.slice("/downloads/".length);
-  if (!encodedName || encodedName.includes("/")) return null;
+  if (!encodedName || encodedName.includes("/")) {
+    return null;
+  }
   try {
     const name = decodeURIComponent(encodedName);
     if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\\")) {
@@ -208,7 +212,9 @@ function handleBrowserLoginCapabilityCors(req: IncomingMessage, res: ServerRespo
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", allowedMethods);
   res.setHeader("Access-Control-Allow-Headers", "Accept, Content-Type");
-  if (req.method !== "OPTIONS") return false;
+  if (req.method !== "OPTIONS") {
+    return false;
+  }
   res.statusCode = 204;
   res.setHeader("Allow", allowedMethods);
   res.end();
@@ -221,7 +227,9 @@ function serveBrowserLoginDownload(
   session: BrowserLoginSession,
   suffix: string,
 ): void {
-  if (handleBrowserLoginCapabilityCors(req, res, "GET, HEAD")) return;
+  if (handleBrowserLoginCapabilityCors(req, res, "GET, HEAD")) {
+    return;
+  }
   if (req.method !== "GET" && req.method !== "HEAD") {
     res.statusCode = 405;
     res.setHeader("Allow", "GET, HEAD, OPTIONS");
@@ -284,12 +292,20 @@ function resolvePublicLoginUrl(path: string): string {
   ];
   for (const candidate of candidates) {
     const raw = candidate?.trim();
-    if (!raw) continue;
+    if (!raw) {
+      continue;
+    }
     try {
       const parsed = new URL(raw);
-      if (parsed.protocol === "ws:") parsed.protocol = "http:";
-      if (parsed.protocol === "wss:") parsed.protocol = "https:";
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") continue;
+      if (parsed.protocol === "ws:") {
+        parsed.protocol = "http:";
+      }
+      if (parsed.protocol === "wss:") {
+        parsed.protocol = "https:";
+      }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        continue;
+      }
       return `${parsed.origin}${path}`;
     } catch {
       // Try the next deployment URL.
@@ -365,7 +381,9 @@ function resolveManagedProfile(profileName: string): {
   const cfg = browserLoginDeps.loadConfig();
   const resolved = resolveBrowserConfig(cfg.browser, cfg);
   const profile = resolveProfile(resolved, profileName);
-  if (!profile) throw new Error(`browser profile "${profileName}" was not found`);
+  if (!profile) {
+    throw new Error(`browser profile "${profileName}" was not found`);
+  }
   if (profile.driver !== "openclaw" || !profile.cdpIsLoopback) {
     throw new Error("human login requires a local Easy-managed browser profile");
   }
@@ -394,16 +412,26 @@ async function ensureVisualBrowserPage(
   options: { closeRestoredPages?: boolean } = {},
 ): Promise<void> {
   const pending = pageEnsuringByProfile.get(profileName);
-  if (pending) return await pending;
+  if (pending) {
+    return await pending;
+  }
 
   const expectedBackend = getVisualBrowserBackend(profileName);
   const promise = (async () => {
-    if (!expectedBackend || getVisualBrowserBackend(profileName) !== expectedBackend) return;
+    if (!expectedBackend || getVisualBrowserBackend(profileName) !== expectedBackend) {
+      return;
+    }
     await browserLoginDeps.browserStart(undefined, { profile: profileName });
-    if (getVisualBrowserBackend(profileName) !== expectedBackend) return;
+    if (getVisualBrowserBackend(profileName) !== expectedBackend) {
+      return;
+    }
     const tabs = await browserLoginDeps.browserTabs(undefined, { profile: profileName });
-    if (tabs.some((tab) => (tab.type ?? "page") === "page")) return;
-    if (!expectedBackend || getVisualBrowserBackend(profileName) !== expectedBackend) return;
+    if (tabs.some((tab) => (tab.type ?? "page") === "page")) {
+      return;
+    }
+    if (!expectedBackend || getVisualBrowserBackend(profileName) !== expectedBackend) {
+      return;
+    }
     const opened = await browserLoginDeps.browserOpenTab(undefined, "about:blank", {
       profile: profileName,
     });
@@ -552,7 +580,9 @@ async function ensureVisualBackend(params: {
       }
       return backend;
     } catch (error) {
-      if (backend) await stopVisualBrowserBackend(params.profile.name).catch(() => {});
+      if (backend) {
+        await stopVisualBrowserBackend(params.profile.name).catch(() => {});
+      }
       await browserLoginDeps.browserStart(undefined, { profile: params.profile.name }).catch(() => {});
       throw error;
     }
@@ -631,7 +661,9 @@ export async function startBrowserObserve(params: {
     scheduleSessionExpiry(existing, Math.max(60_000, Math.min(params.ttlMs ?? DEFAULT_LOGIN_TTL_MS, 2 * 60 * 60_000)));
     return toInfo(existing);
   }
-  if (existing) forgetSession(existing);
+  if (existing) {
+    forgetSession(existing);
+  }
   const { resolved, profile } = resolveManagedProfile(profileName);
   const backend = await ensureVisualBackend({
     resolved,
@@ -691,7 +723,9 @@ export async function startBrowserLogin(params: {
     syncBrowserLoginSessionBackend(active, backend);
     return toInfo(active);
   }
-  if (active) forgetSession(active);
+  if (active) {
+    forgetSession(active);
+  }
   const { resolved, profile } = resolveManagedProfile(profileName);
   const backend = await ensureVisualBackend({
     resolved,
@@ -743,7 +777,9 @@ export async function finishBrowserLogin(params: {
   const profile = normalizeProfileName(params.profile);
   const activeSession = findSessionByProfile(profile);
   const session = activeSession ?? findObserverSessionByProfile(profile);
-  if (!session) return { ok: true, profile, resumed: false };
+  if (!session) {
+    return { ok: true, profile, resumed: false };
+  }
   if (!activeSession) {
     if (params.resumeAutomation !== false) {
       return { ok: true, profile, resumed: false };
@@ -896,16 +932,22 @@ function parseLoginRequest(urlValue: string | undefined): {
 } | null {
   const url = new URL(urlValue ?? "/", "http://localhost");
   const match = url.pathname.match(/^\/v1\/browser-login\/([A-Za-z0-9_-]+)(\/.*)?$/);
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
   const session = sessionsByToken.get(match[1] ?? "") ?? null;
   return { session, suffix: match[2] || "/", search: url.search };
 }
 
 export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerResponse): boolean {
   const parsed = parseLoginRequest(req.url);
-  if (!parsed) return false;
+  if (!parsed) {
+    return false;
+  }
   if (parsed.suffix === "/status") {
-    if (handleBrowserLoginCapabilityCors(req, res, "GET, HEAD")) return true;
+    if (handleBrowserLoginCapabilityCors(req, res, "GET, HEAD")) {
+      return true;
+    }
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.statusCode = 405;
       res.setHeader("Allow", "GET, HEAD, OPTIONS");
@@ -966,7 +1008,9 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
     return true;
   }
   if (parsed.suffix === "/hand-back") {
-    if (handleBrowserLoginCapabilityCors(req, res, "POST")) return true;
+    if (handleBrowserLoginCapabilityCors(req, res, "POST")) {
+      return true;
+    }
     if (req.method !== "POST") {
       res.statusCode = 405;
       res.setHeader("Allow", "POST, OPTIONS");
@@ -993,7 +1037,9 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
     return true;
   }
   if (parsed.suffix === "/request-control") {
-    if (handleBrowserLoginCapabilityCors(req, res, "POST")) return true;
+    if (handleBrowserLoginCapabilityCors(req, res, "POST")) {
+      return true;
+    }
     if (req.method !== "POST") {
       res.statusCode = 405;
       res.setHeader("Allow", "POST, OPTIONS");
@@ -1069,7 +1115,9 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
     });
   });
   upstream.on("error", () => {
-    if (!res.headersSent) res.statusCode = 502;
+    if (!res.headersSent) {
+      res.statusCode = 502;
+    }
     res.end("Browser login unavailable");
   });
   req.pipe(upstream);
@@ -1083,7 +1131,9 @@ function writeUpgradeFailure(socket: Duplex, status: "404 Not Found" | "502 Bad 
 
 export function handleBrowserLoginUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean {
   const parsed = parseLoginRequest(req.url);
-  if (!parsed) return false;
+  if (!parsed) {
+    return false;
+  }
   if (!parsed.session) {
     writeUpgradeFailure(socket, "404 Not Found");
     return true;
@@ -1100,7 +1150,9 @@ export function handleBrowserLoginUpgrade(req: IncomingMessage, socket: Duplex, 
       headers.push(`${name.toLowerCase() === "host" ? "Host" : name}: ${headerValue}`);
     }
     upstream.write(`${requestLine}${headers.join("\r\n")}\r\n\r\n`);
-    if (head.length > 0) upstream.write(head);
+    if (head.length > 0) {
+      upstream.write(head);
+    }
     socket.pipe(upstream).pipe(socket);
   });
   upstream.once("error", () => writeUpgradeFailure(socket, "502 Bad Gateway"));
@@ -1136,7 +1188,9 @@ async function waitForPort(port: number, timeoutMs = 10_000): Promise<void> {
       socket.once("error", () => resolve(false));
       socket.connect(port, "127.0.0.1");
     });
-    if (ready) return;
+    if (ready) {
+      return;
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error(`timed out waiting for browser login port ${port}`);
@@ -1148,7 +1202,9 @@ async function waitForNoVncHttp(port: number, timeoutMs = 10_000): Promise<void>
     const ready = await new Promise<boolean>((resolve) => {
       let settled = false;
       const finish = (value: boolean) => {
-        if (settled) return;
+        if (settled) {
+          return;
+        }
         settled = true;
         resolve(value);
       };
@@ -1173,7 +1229,9 @@ async function waitForNoVncHttp(port: number, timeoutMs = 10_000): Promise<void>
       request.once("error", () => finish(false));
       request.end();
     });
-    if (ready) return;
+    if (ready) {
+      return;
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error(`timed out waiting for browser login HTTP service on port ${port}`);
@@ -1188,9 +1246,15 @@ function stopChild(child: ChildProcess | null | undefined): void {
 
 function reserveDisplayNumber(): number {
   for (let displayNumber = 100; displayNumber < 1_000; displayNumber += 1) {
-    if (RESERVED_DISPLAY_NUMBERS.has(displayNumber)) continue;
-    if (fs.existsSync(`/tmp/.X11-unix/X${displayNumber}`)) continue;
-    if (fs.existsSync(`/tmp/.X${displayNumber}-lock`)) continue;
+    if (RESERVED_DISPLAY_NUMBERS.has(displayNumber)) {
+      continue;
+    }
+    if (fs.existsSync(`/tmp/.X11-unix/X${displayNumber}`)) {
+      continue;
+    }
+    if (fs.existsSync(`/tmp/.X${displayNumber}-lock`)) {
+      continue;
+    }
     RESERVED_DISPLAY_NUMBERS.add(displayNumber);
     return displayNumber;
   }
@@ -1208,8 +1272,11 @@ async function writeTigerVncPasswordFile(password: string, outputPath: string): 
   await new Promise<void>((resolve, reject) => {
     child.once("error", reject);
     child.once("exit", (code) => {
-      if (code === 0) resolve();
-      else reject(new Error(`vncpasswd exited (${code}): ${stderr.trim()}`));
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`vncpasswd exited (${code}): ${stderr.trim()}`));
+      }
     });
   });
   fs.writeFileSync(outputPath, Buffer.concat(stdout), { mode: 0o600 });
@@ -1222,7 +1289,9 @@ async function waitForXDisplay(display: string, timeoutMs = 10_000): Promise<voi
       () => true,
       () => false,
     );
-    if (ready) return;
+    if (ready) {
+      return;
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error(`timed out waiting for browser login display ${display}`);
@@ -1243,8 +1312,12 @@ async function waitForWindowManager(display: string, timeoutMs = 5_000): Promise
     const info = await runCommand(process.env.EASY_WMCTRL_PATH?.trim() || "wmctrl", ["-m"], 2_000, {
       DISPLAY: display,
     }).catch(() => "");
-    if (/^Name:/m.test(info)) return true;
-    if (Date.now() >= deadline) return false;
+    if (/^Name:/m.test(info)) {
+      return true;
+    }
+    if (Date.now() >= deadline) {
+      return false;
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }
@@ -1428,7 +1501,9 @@ async function startLocalBrowserLoginBackend(params: {
       },
       stop: async () => {
         stopChild(websockify);
-        if (chrome) await stopEasyChrome(chrome);
+        if (chrome) {
+          await stopEasyChrome(chrome);
+        }
         stopChild(openbox);
         stopChild(tigerVnc.child);
         RESERVED_DISPLAY_NUMBERS.delete(tigerVnc.displayNumber);
@@ -1438,7 +1513,9 @@ async function startLocalBrowserLoginBackend(params: {
     };
   } catch (error) {
     stopChild(websockify);
-    if (chrome) await stopEasyChrome(chrome).catch(() => stopChild(chrome?.proc));
+    if (chrome) {
+      await stopEasyChrome(chrome).catch(() => stopChild(chrome?.proc));
+    }
     stopChild(openbox);
     stopChild(tigerVnc.child);
     RESERVED_DISPLAY_NUMBERS.delete(tigerVnc.displayNumber);
@@ -1473,8 +1550,11 @@ async function runCommand(
     });
     child.once("exit", (code) => {
       clearTimeout(timer);
-      if (code === 0) resolve(stdout.trim());
-      else reject(new Error(`${command} exited ${code}: ${stderr.trim()}`));
+      if (code === 0) {
+        resolve(stdout.trim());
+      } else {
+        reject(new Error(`${command} exited ${code}: ${stderr.trim()}`));
+      }
     });
   });
 }
@@ -1523,6 +1603,7 @@ async function stopDockerBrowserLoginContainer(
         throw new AggregateError(
           [stopError, removeError, verifyError],
           `Failed to stop or verify browser login container ${containerId}.`,
+          { cause: verifyError },
         );
       }
       const stillExists = remainingContainers.split(/\s+/).filter(Boolean).includes(containerId);
@@ -1530,6 +1611,7 @@ async function stopDockerBrowserLoginContainer(
         throw new AggregateError(
           [stopError, removeError],
           `Failed to stop browser login container ${containerId}; it is still present.`,
+          { cause: removeError },
         );
       }
     }
@@ -1566,7 +1648,9 @@ async function requestVisualBrowserCloseByCdp(params: {
     DOCKER_BROWSER_CLOSE_TIMEOUT_MS,
     params.resolved.ssrfPolicy,
   ).catch(() => null);
-  if (!wsUrl) return;
+  if (!wsUrl) {
+    return;
+  }
   await withCdpSocket(
     wsUrl,
     async (send) => {
@@ -1713,9 +1797,13 @@ async function startDockerBrowserLoginBackend(params: {
       const output = await runCommand(docker, ["port", containerId, "6080/tcp"]).catch(() => "");
       const match = output.match(/:(\d+)\s*$/m);
       noVncPort = Number(match?.[1] ?? 0);
-      if (!noVncPort) await new Promise((resolve) => setTimeout(resolve, 100));
+      if (!noVncPort) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
     }
-    if (!noVncPort) throw new Error("Docker did not publish the browser login noVNC port");
+    if (!noVncPort) {
+      throw new Error("Docker did not publish the browser login noVNC port");
+    }
     await waitForNoVncHttp(noVncPort, 15_000);
     await configureDockerBrowserDownloadFallback(docker, containerId, containerDownloadDir);
     const processOwner = await resolveDockerBrowserProcessOwner(docker, containerId, userDataDir).catch(

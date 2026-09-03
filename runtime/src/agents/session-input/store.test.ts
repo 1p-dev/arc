@@ -12,7 +12,9 @@ function createStore() {
 const openDatabases: Array<{ close(): void }> = [];
 
 afterEach(() => {
-  for (const db of openDatabases.splice(0)) db.close();
+  for (const db of openDatabases.splice(0)) {
+    db.close();
+  }
 });
 
 describe("session input queue store", () => {

@@ -35,16 +35,22 @@ export async function readBoundedResponseText(
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
     throw new Error("oauth_response_too_large");
   }
-  if (!response.body) return "";
+  if (!response.body) {
+    return "";
+  }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {
     for (;;) {
       const result = await reader.read();
-      if (result.done) break;
+      if (result.done) {
+        break;
+      }
       total += result.value.byteLength;
-      if (total > maxBytes) throw new Error("oauth_response_too_large");
+      if (total > maxBytes) {
+        throw new Error("oauth_response_too_large");
+      }
       chunks.push(result.value);
     }
     const body = Buffer.allocUnsafe(total);
@@ -61,7 +67,9 @@ export async function readBoundedResponseText(
   } finally {
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
-    for (const chunk of chunks) chunk.fill(0);
+    for (const chunk of chunks) {
+      chunk.fill(0);
+    }
   }
 }
 

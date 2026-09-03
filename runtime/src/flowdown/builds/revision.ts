@@ -51,7 +51,7 @@ export function findFlowdownRevisionResumeTarget(input: {
         path.resolve(workflow.verification.flowPath) === path.resolve(input.flowPath)
       );
     })
-    .sort((left, right) => {
+    .toSorted((left, right) => {
       const leftMatchesBuild = left.team.config.workflow?.verification.sourceHash === build.sourceHash ? 1 : 0;
       const rightMatchesBuild = right.team.config.workflow?.verification.sourceHash === build.sourceHash ? 1 : 0;
       return rightMatchesBuild - leftMatchesBuild || right.updatedAt.localeCompare(left.updatedAt);

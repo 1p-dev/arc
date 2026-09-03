@@ -33,7 +33,9 @@ interface ActiveRun {
 function readActiveRuns(): ActiveRun[] {
   try {
     const parsed = JSON.parse(fs.readFileSync(statePath("active-runs.json"), "utf-8")) as unknown;
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
     return parsed.filter(
       (r): r is ActiveRun =>
         !!r &&
@@ -76,7 +78,7 @@ export function createActiveRunsTool() {
           startedAt: r.startedAt,
           ageMs: Number.isFinite(r.startedAt) ? now - r.startedAt : null,
         }))
-        .sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
+        .toSorted((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
       return {
         content: [
           {

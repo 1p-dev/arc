@@ -135,12 +135,16 @@ const OVERSIZED_UNIT_MIN_KEEP_CHARS = 2_000;
  */
 export function truncateOversizedUnit(unit: string): string | undefined {
   const keep = Math.max(OVERSIZED_UNIT_MIN_KEEP_CHARS, Math.floor(unit.length * OVERSIZED_UNIT_KEEP_RATIO));
-  if (keep >= unit.length) return undefined;
+  if (keep >= unit.length) {
+    return undefined;
+  }
   const half = Math.floor(keep / 2);
   const head = unit.slice(0, half);
   const tail = unit.slice(unit.length - half);
   const omitted = unit.length - head.length - tail.length;
-  if (omitted <= 0) return undefined;
+  if (omitted <= 0) {
+    return undefined;
+  }
   return `${head}\n\n[... ${omitted} characters omitted: this turn was too large for one compaction request ...]\n\n${tail}`;
 }
 
@@ -159,7 +163,9 @@ function packUnits(units: readonly string[], chunkChars: number): string[][] {
     current.push(unit);
     currentChars += unit.length;
   }
-  if (current.length > 0) chunks.push(current);
+  if (current.length > 0) {
+    chunks.push(current);
+  }
   return chunks;
 }
 
@@ -223,7 +229,9 @@ export async function summariseSource(params: SummariseParams): Promise<Summaris
       const classified = params.isOverflow?.(error) === true;
       const oversizedFirstAttempt =
         !classified && params.sourceExceedsOneRequest === true && chunkUnits.length === units.length;
-      if (!classified && !oversizedFirstAttempt) throw error;
+      if (!classified && !oversizedFirstAttempt) {
+        throw error;
+      }
       // One unit left and it still will not fit. Halving cannot help -- units
       // are whole turns and are never split -- so this used to be the end of
       // the road: a single oversized turn threw away the ENTIRE compaction,
@@ -233,11 +241,13 @@ export async function summariseSource(params: SummariseParams): Promise<Summaris
       if (chunkUnits.length < 2) {
         const only = chunkUnits[0];
         const shrunk = only === undefined ? undefined : truncateOversizedUnit(only);
-        if (shrunk === undefined || alreadyTruncated.has(only as string)) throw error;
+        if (shrunk === undefined || alreadyTruncated.has(only)) {
+          throw error;
+        }
         alreadyTruncated.add(shrunk);
         params.onOverflow?.({
           units: 1,
-          unitChars: (only as string).length,
+          unitChars: only.length,
           reason: `single oversized unit truncated to ${shrunk.length} chars: ${
             error instanceof Error ? error.message : String(error)
           }`,

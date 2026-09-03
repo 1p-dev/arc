@@ -142,7 +142,9 @@ export async function parkResumeWithNoRunnableRun(
   const nowIso = new Date().toISOString();
   await withJobLock(job.id, async () => {
     const latest = await getJob(job.id);
-    if (!latest || latest.status !== "active") return;
+    if (!latest || latest.status !== "active") {
+      return;
+    }
     latest.orchestrator = {
       ...latest.orchestrator,
       needsResume: false,

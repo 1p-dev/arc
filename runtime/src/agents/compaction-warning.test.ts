@@ -619,7 +619,9 @@ describe("compaction warning generations", () => {
 
     const entry = sessionManager.getEntries().at(-1);
     expect(entry?.type).toBe("message");
-    if (entry?.type !== "message") return;
+    if (entry?.type !== "message") {
+      return;
+    }
     const message = entry.message as {
       content: string;
       openclawSystem?: { data?: Record<string, unknown> };

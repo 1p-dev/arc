@@ -789,9 +789,11 @@ export function formatAssistantErrorText(
   // (providers like z.ai/GLM overload 429 for "insufficient balance / recharge").
   if (isBillingErrorMessage(raw)) {
     const stated = extractProviderStatedRefusal(raw);
-    return formatBillingErrorMessage(opts?.provider, opts?.model ?? msg.model, {
-      ...(stated ? { providerStated: stated } : {}),
-    });
+    return formatBillingErrorMessage(
+      opts?.provider,
+      opts?.model ?? msg.model,
+      stated ? { providerStated: stated } : {},
+    );
   }
 
   if (isRevokedAuthTokenErrorMessage(raw)) {

@@ -22,9 +22,13 @@ export type SessionProjectChange = SessionProjectAssignment & {
  */
 export function assignInitialSessionProject(sessionKey: string, projectId: string): SessionProjectAssignment {
   const key = sessionKey.trim();
-  if (!key) throw new Error("session_key_required");
+  if (!key) {
+    throw new Error("session_key_required");
+  }
   const targetProjectId = projectId.trim();
-  if (!targetProjectId) throw new Error("project_id_required");
+  if (!targetProjectId) {
+    throw new Error("project_id_required");
+  }
   const existing = sessionIndexGet(key);
   const started =
     existing !== null &&
@@ -70,7 +74,9 @@ export async function changeSessionProjects(sessionKeys: string[], projectId: st
   const changed: SessionProjectChange[] = [];
 
   for (const assignment of assignments) {
-    if (!assignment.changed) continue;
+    if (!assignment.changed) {
+      continue;
+    }
     const row = sessionIndexGet(assignment.sessionKey);
     const previousProjectName = getProject(assignment.previousProjectId)?.name ?? null;
     const projectName = getProject(assignment.projectId)?.name ?? null;

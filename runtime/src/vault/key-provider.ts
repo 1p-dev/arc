@@ -131,7 +131,9 @@ export class StaticVaultKeyProvider implements VaultKeyProvider {
   }
 
   dispose(): void {
-    for (const key of this.#keys.values()) key.fill(0);
+    for (const key of this.#keys.values()) {
+      key.fill(0);
+    }
     this.#keys.clear();
   }
 }
@@ -239,7 +241,9 @@ function parseMountedKeyRing(filePath: string): MountedKeyRing {
         parentMode: fs.statSync(parentPath).mode,
         processUid: typeof process.getuid === "function" ? process.getuid() : undefined,
       });
-      for (const problem of problems) log.error(problem);
+      for (const problem of problems) {
+        log.error(problem);
+      }
     }
     if (stat.size > MAX_KEY_FILE_BYTES) {
       throw new Error("Vault key file is too large");
@@ -260,7 +264,9 @@ function parseMountedKeyRing(filePath: string): MountedKeyRing {
 
 /** Create an owner-only versioned key ring without ever placing the KEK in an environment value. */
 export function initializeVaultKeyRingFile(filePath: string): boolean {
-  if (fs.existsSync(filePath)) return false;
+  if (fs.existsSync(filePath)) {
+    return false;
+  }
   const directory = path.dirname(filePath);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (process.platform !== "win32") {
@@ -291,7 +297,9 @@ export function initializeVaultKeyRingFile(filePath: string): boolean {
   try {
     fs.linkSync(temporaryPath, filePath);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      throw error;
+    }
   } finally {
     fs.unlinkSync(temporaryPath);
   }
@@ -331,7 +339,9 @@ export function loadVaultKeyProviderFromEnvironment(
   const filePath = explicitFilePath || resolveDefaultVaultKeyRingPath(stateDir);
   if (!fs.existsSync(filePath)) {
     const autoInitEnabled = readEasyEnv(vaultEnv, EASY_VAULT_AUTO_INIT_ENV) !== "0";
-    if (!autoInitEnabled || fs.existsSync(vaultDbPath)) return undefined;
+    if (!autoInitEnabled || fs.existsSync(vaultDbPath)) {
+      return undefined;
+    }
     initializeVaultKeyRingFile(filePath);
   }
 

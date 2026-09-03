@@ -59,11 +59,15 @@ function num(record: LogTransportRecord, key: string): number | undefined {
  * itself a decision by carrying our event marker.
  */
 function findDecisionPayload(record: LogTransportRecord): LogTransportRecord | null {
-  if (record.event === DECISION_EVENT) return record;
+  if (record.event === DECISION_EVENT) {
+    return record;
+  }
   for (const value of Object.values(record)) {
     if (value && typeof value === "object" && !Array.isArray(value)) {
       const candidate = value as LogTransportRecord;
-      if (candidate.event === DECISION_EVENT) return candidate;
+      if (candidate.event === DECISION_EVENT) {
+        return candidate;
+      }
     }
   }
   return null;
@@ -95,12 +99,18 @@ let installed = false;
 let sink: ((decision: CapturedDecision) => void) | null = null;
 
 function ensureTransportInstalled(): void {
-  if (installed) return;
+  if (installed) {
+    return;
+  }
   installed = true;
   registerLogTransport((record: LogTransportRecord) => {
-    if (!sink) return;
+    if (!sink) {
+      return;
+    }
     const payload = findDecisionPayload(record);
-    if (!payload) return;
+    if (!payload) {
+      return;
+    }
 
     const provider = str(payload, "candidateProvider");
     const model = str(payload, "candidateModel");
@@ -139,7 +149,9 @@ export function captureDecisions(): DecisionCapture {
 
 /** Render a captured walk for an assertion failure message. */
 export function formatWalk(decisions: CapturedDecision[]): string {
-  if (decisions.length === 0) return "(no decisions emitted)";
+  if (decisions.length === 0) {
+    return "(no decisions emitted)";
+  }
   return decisions
     .map((d, i) => `  ${i + 1}. ${d.decision} ${d.candidate} reason=${d.reason ?? "-"} next=${d.next}`)
     .join("\n");

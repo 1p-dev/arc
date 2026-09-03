@@ -57,7 +57,9 @@ export function createEasyVaultReferenceSource(
       const references: VaultItemReference[] = [];
 
       for (const binding of dependencies.listVoiceBindings()) {
-        if (binding.ref.id !== item.id) continue;
+        if (binding.ref.id !== item.id) {
+          continue;
+        }
         references.push(
           nativeReference(
             `voice:${binding.credentialId}`,
@@ -98,9 +100,13 @@ export function createEasyVaultReferenceSource(
       }
 
       for (const alias of item.metadata.aliases) {
-        if (!alias.startsWith(DYNAMIC_TOOL_SLOT_ALIAS_PREFIX)) continue;
+        if (!alias.startsWith(DYNAMIC_TOOL_SLOT_ALIAS_PREFIX)) {
+          continue;
+        }
         const slot = alias.slice(DYNAMIC_TOOL_SLOT_ALIAS_PREFIX.length);
-        if (!slot) continue;
+        if (!slot) {
+          continue;
+        }
         references.push(
           nativeReference(
             `dynamic-tool:${slot}`,

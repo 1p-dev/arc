@@ -41,13 +41,19 @@ export function resolveNextIndex(
         .filter((l) => l.lineNum >= branch.startLine && l.lineNum <= branch.endLine)
         .map((l) => l.text)
         .join("\n");
-      if (/\*\*STOP\*\*/.test(branchBody)) return -1;
-      if (/\*\*RETURN\*\*/.test(branchBody)) return -2;
+      if (/\*\*STOP\*\*/.test(branchBody)) {
+        return -1;
+      }
+      if (/\*\*RETURN\*\*/.test(branchBody)) {
+        return -2;
+      }
       const gotoMatch = branchBody.match(/\*\*GOTO\*\*\s+(.+?)(?:\s*$|\s*\n)/m);
       if (gotoMatch) {
         const target = gotoMatch[1].trim().replace(/[`*]/g, "");
         const targetIndex = steps.findIndex((s) => s.name.toLowerCase() === target.toLowerCase());
-        if (targetIndex >= 0) return targetIndex;
+        if (targetIndex >= 0) {
+          return targetIndex;
+        }
       }
     }
   } else {
@@ -61,11 +67,17 @@ export function resolveNextIndex(
     for (const kw of currentStep.keywords.GOTO) {
       if (isActive(kw) && kw.target) {
         const targetIndex = steps.findIndex((s) => s.name.toLowerCase() === kw.target!.toLowerCase());
-        if (targetIndex >= 0) return targetIndex;
+        if (targetIndex >= 0) {
+          return targetIndex;
+        }
       }
     }
-    if (currentStep.keywords.STOP.some(isActive)) return -1;
-    if (currentStep.keywords.RETURN.some(isActive)) return -2;
+    if (currentStep.keywords.STOP.some(isActive)) {
+      return -1;
+    }
+    if (currentStep.keywords.RETURN.some(isActive)) {
+      return -2;
+    }
   }
 
   const nextIndex = currentStepIndex + 1;
@@ -84,7 +96,9 @@ export function resolveNextIndex(
  */
 export function escalationFor(step: FlowStep): string | null {
   for (const r of step.keywords.RETRY) {
-    if (r.delayMs && r.delayMs > 0) return "RETRY with a delay (requires a durable timer)";
+    if (r.delayMs && r.delayMs > 0) {
+      return "RETRY with a delay (requires a durable timer)";
+    }
   }
   if (step.keywords.WAIT.length > 0 && step.keywords.ASK_OPERATOR.length === 0) {
     return "a standalone WAIT/timer (cannot run durably inline)";

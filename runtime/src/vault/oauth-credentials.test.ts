@@ -95,7 +95,9 @@ describe("OAuth vault credentials", () => {
       credential: credential(), // secret-scan-ok
       dependencies: { service, managementContext },
     });
-    if (!isVaultBackedOAuthCredential(stored.credential)) throw new Error("expected vault ref");
+    if (!isVaultBackedOAuthCredential(stored.credential)) {
+      throw new Error("expected vault ref");
+    }
 
     const rotated = await rotateOAuthCredential({
       profileId: "openai-codex:work",

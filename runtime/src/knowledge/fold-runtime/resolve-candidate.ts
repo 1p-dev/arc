@@ -41,10 +41,18 @@ function statusOf(error: unknown): number | null {
  */
 export function classifyFoldError(error: unknown): FoldRuntimeReason {
   const status = statusOf(error);
-  if (status === null) return "endpoint_unavailable";
-  if (status === 404) return "project_missing";
-  if (status === 401 || status === 403) return "auth_failed";
-  if (status >= 500) return "endpoint_unavailable";
+  if (status === null) {
+    return "endpoint_unavailable";
+  }
+  if (status === 404) {
+    return "project_missing";
+  }
+  if (status === 401 || status === 403) {
+    return "auth_failed";
+  }
+  if (status >= 500) {
+    return "endpoint_unavailable";
+  }
   return "unknown";
 }
 

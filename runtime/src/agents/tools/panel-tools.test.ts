@@ -27,7 +27,9 @@ const access = vi.hoisted(() => ({
 vi.mock("../template-registry.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getTemplate: async (id: string) => {
-    if (registry.unavailable) throw new Error("template registry unavailable");
+    if (registry.unavailable) {
+      throw new Error("template registry unavailable");
+    }
     return registry.known.has(id) ? { id, title: id } : undefined;
   },
 }));
@@ -35,7 +37,9 @@ vi.mock("../template-registry.js", async (importOriginal) => ({
 vi.mock("../../workspaces/access.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   requireWorkspaceAccess: async () => {
-    if (access.refuse) throw new Error(access.refuse);
+    if (access.refuse) {
+      throw new Error(access.refuse);
+    }
     return { workspace: { id: access.resolvedId } };
   },
 }));
@@ -47,7 +51,7 @@ import { PanelCommandInput } from "./registry/tool-schemas.js";
 type ToolResult = { content: Array<{ text: string }> };
 
 function payload(result: unknown): Record<string, any> {
-  return JSON.parse((result as ToolResult).content[0]!.text) as Record<string, any>;
+  return JSON.parse((result as ToolResult).content[0].text) as Record<string, any>;
 }
 
 async function panel(params: Record<string, unknown>): Promise<Record<string, any>> {
@@ -366,8 +370,8 @@ describe("preview_url embeddability probe", () => {
       embeddable: false,
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ method: "HEAD" });
-    expect(fetchMock.mock.calls[1]![1]).toMatchObject({ method: "GET" });
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "HEAD" });
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "GET" });
   });
 
   it("retries with GET on a 405 or 501 rather than reading those headers", async () => {

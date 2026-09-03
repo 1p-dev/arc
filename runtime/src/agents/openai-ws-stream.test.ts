@@ -1564,9 +1564,11 @@ describe("createOpenAIWebSocketStreamFn — in-flight failure (tenant 5e6f7082)"
     signal?: AbortSignal;
     abortBeforeFrames?: AbortController;
   }): Promise<Array<Record<string, unknown>>> {
-    const streamFn = createOpenAIWebSocketStreamFn("sk-test", params.sessionId, {
-      ...(params.signal ? { signal: params.signal } : {}),
-    });
+    const streamFn = createOpenAIWebSocketStreamFn(
+      "sk-test",
+      params.sessionId,
+      params.signal ? { signal: params.signal } : {},
+    );
     try {
       const stream = streamFn(
         modelStub as Parameters<typeof streamFn>[0],

@@ -126,7 +126,7 @@ async function setPostCompactionUsage(): Promise<void> {
 
 async function invoke(method: keyof typeof chatMutationHandlers, params: Record<string, unknown>) {
   let response: { ok: boolean; payload: unknown } | undefined;
-  await chatMutationHandlers[method]!({
+  await chatMutationHandlers[method]({
     params,
     respond(ok: boolean, payload?: unknown) {
       response = { ok, payload };
@@ -191,8 +191,11 @@ afterEach(() => {
   setEasyDbPathForTests(null);
   closeSessionsDb();
   setSessionsDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) {
+    delete process.env.EASY_STATE_DIR;
+  } else {
+    process.env.EASY_STATE_DIR = previousStateDir;
+  }
   clearConfigCache();
   rmSync(root, { recursive: true, force: true });
 });
@@ -248,8 +251,8 @@ describe("native chat transcript mutations", () => {
       title: string;
       messagesCopied: number;
     };
-    expect(Object.keys(payload).sort()).toEqual(
-      ["messagesCopied", "projectId", "sessionId", "sessionKey", "title"].sort(),
+    expect(Object.keys(payload).toSorted()).toEqual(
+      ["messagesCopied", "projectId", "sessionId", "sessionKey", "title"].toSorted(),
     );
     const forkEntry = SessionStore.get(storePath, payload.sessionKey);
     expect(forkEntry).toMatchObject({
@@ -273,7 +276,7 @@ describe("native chat transcript mutations", () => {
       outputTokens: 0,
       lastTurnPromptTokens: 30_750,
     });
-    const header = JSON.parse(readFileSync(forkEntry!.sessionFile!, "utf8").split("\n")[0]!);
+    const header = JSON.parse(readFileSync(forkEntry!.sessionFile!, "utf8").split("\n")[0]);
     expect(header).toMatchObject({
       id: payload.sessionId,
       parentSession: transcriptPath,
@@ -462,7 +465,7 @@ describe("native chat transcript mutations", () => {
     await started;
 
     let response: { ok: boolean; payload: unknown } | undefined;
-    const rewind = chatMutationHandlers["chat.rewind"]!({
+    const rewind = chatMutationHandlers["chat.rewind"]({
       params: { sessionKey: SOURCE_KEY, transcriptSeq: 1 },
       respond(ok: boolean, payload?: unknown) {
         response = { ok, payload };

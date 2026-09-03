@@ -41,7 +41,9 @@ describe("vault item reference discovery", () => {
 
   it("fails closed when a reference document exceeds the traversal limit", () => {
     let input: Record<string, unknown> = {};
-    for (let depth = 0; depth < 40; depth += 1) input = { nested: input };
+    for (let depth = 0; depth < 40; depth += 1) {
+      input = { nested: input };
+    }
     expect(() => findNativeEasyVaultReferencePaths(input, "item-1")).toThrow("Vault reference depth limit exceeded");
   });
 

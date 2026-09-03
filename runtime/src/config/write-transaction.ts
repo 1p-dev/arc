@@ -166,7 +166,7 @@ function normalizedIdentity(identity: ConfigSourceIdentity): ConfigSourceIdentit
     canonicalPath: canonicalizeConfigPathSync(identity.canonicalPath),
     exists: identity.exists,
     rootRawHash: identity.rootRawHash,
-    includes: Object.freeze(includes.sort((a, b) => a.canonicalPath.localeCompare(b.canonicalPath))),
+    includes: Object.freeze(includes.toSorted((a, b) => a.canonicalPath.localeCompare(b.canonicalPath))),
     agentFilesMode: identity.agentFilesMode,
     agentFilesPresent: identity.agentFilesPresent,
     agentFilesHash: identity.agentFilesHash,
@@ -201,7 +201,7 @@ function lineageKey(canonicalPath: string, value: unknown): string | null {
 
 function pruneLineageRegistry(): void {
   while (CONFIG_SOURCE_LINEAGE.size > MAX_LINEAGE_BUCKETS) {
-    const oldest = CONFIG_SOURCE_LINEAGE.keys().next().value as string | undefined;
+    const oldest = CONFIG_SOURCE_LINEAGE.keys().next().value;
     if (oldest === undefined) {
       return;
     }

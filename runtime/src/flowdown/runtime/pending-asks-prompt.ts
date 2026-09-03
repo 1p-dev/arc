@@ -30,18 +30,24 @@ import type { PendingAsk } from "./types.js";
  * given moment, and we don't want to bulk up their prompts.
  */
 export function renderPendingAsksSection(sessionKey: string | null | undefined): string {
-  if (!sessionKey) return "";
+  if (!sessionKey) {
+    return "";
+  }
   const asks = listOpenAsksForMediator(sessionKey);
-  if (asks.length === 0) return "";
+  if (asks.length === 0) {
+    return "";
+  }
 
   // Sort: critical first, then normal, then fyi; within each bucket the
   // oldest (most-deadline-pressured) first.
   const urgencyRank: Record<string, number> = { critical: 0, normal: 1, fyi: 2 };
-  const sorted = [...asks].sort((a, b) => {
+  const sorted = [...asks].toSorted((a, b) => {
     const ua = urgencyOf(a);
     const ub = urgencyOf(b);
     const rankDelta = (urgencyRank[ua] ?? 1) - (urgencyRank[ub] ?? 1);
-    if (rankDelta !== 0) return rankDelta;
+    if (rankDelta !== 0) {
+      return rankDelta;
+    }
     return a.createdAt.localeCompare(b.createdAt);
   });
 
@@ -93,6 +99,8 @@ function renderAskBlock(ask: PendingAsk): string {
 function urgencyOf(ask: PendingAsk): string {
   const meta = ask.metadata ?? {};
   const u = (meta as { urgency?: unknown }).urgency;
-  if (u === "critical" || u === "normal" || u === "fyi") return u;
+  if (u === "critical" || u === "normal" || u === "fyi") {
+    return u;
+  }
   return "normal";
 }

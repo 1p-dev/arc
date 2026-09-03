@@ -222,7 +222,7 @@ export function registerGatewayRestartRecoveryRun(item: QueuedSessionInput): (()
     return finishAuthorityRegistration;
   }
   const chain: GatewayRestartChainMetadata = isCurrentRestartItem
-    ? { rootRunId: rootRunId!, restartCount: restartCount! }
+    ? { rootRunId: rootRunId, restartCount: restartCount }
     : { rootRunId: interruptedRunId, restartCount: 1 };
   const metadata: GatewayRestartRecoveryRegistration = {
     ...chain,
@@ -591,7 +591,9 @@ export function prepareGatewayRestartRecoveryForOperatorTurn(params: {
   chatAbortControllers: Map<string, ChatAbortControllerEntry>;
 }): void {
   const sessionKey = params.sessionKey.trim();
-  if (!sessionKey) return;
+  if (!sessionKey) {
+    return;
+  }
 
   gatewayRestartOperatorTurnSessions.add(sessionKey);
   surfaceInterruptedRun(sessionKey);
@@ -600,7 +602,9 @@ export function prepareGatewayRestartRecoveryForOperatorTurn(params: {
   );
 
   for (const [runId, recovery] of gatewayRestartRecoveryRuns) {
-    if (recovery.sessionKey !== sessionKey) continue;
+    if (recovery.sessionKey !== sessionKey) {
+      continue;
+    }
     recovery.superseded = true;
     surfaceGatewayRestartEntry({
       entry: recovery.entry,

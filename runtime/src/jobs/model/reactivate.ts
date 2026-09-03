@@ -13,7 +13,9 @@ import { clearOperatorAttention, clearTerminalNotifications } from "./safety.js"
  * cap-exhausted job. No-op if already active.
  */
 export async function reactivateJobIfNeeded(job: Job, now = new Date().toISOString()): Promise<void> {
-  if (job.status === "active") return;
+  if (job.status === "active") {
+    return;
+  }
   job.status = "active";
   job.orchestrator = {
     ...clearTerminalNotifications(clearOperatorAttention(job.orchestrator)),

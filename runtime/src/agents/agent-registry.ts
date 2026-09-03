@@ -140,7 +140,9 @@ export async function listPersistedAgentProfiles(env: NodeJS.ProcessEnv = proces
     try {
       const raw = await fsp.readFile(path.join(agentsDir, dir, AGENT_PROFILE_BASENAME), "utf-8");
       const profile = JSON.parse(raw);
-      if (profile && profile.agentId) profiles.push(profile);
+      if (profile && profile.agentId) {
+        profiles.push(profile);
+      }
     } catch {
       // No profile.json for this agent -- skip
     }
@@ -227,7 +229,9 @@ export function clearAgentProfileCache(agentId?: string): void {
   }
   const id = normalizeAgentId(agentId);
   for (const [filePath, entry] of profileCache) {
-    if (entry.agentId === id) profileCache.delete(filePath);
+    if (entry.agentId === id) {
+      profileCache.delete(filePath);
+    }
   }
 }
 
@@ -256,12 +260,18 @@ const SENTENCE_SAFE_ABBREVIATIONS = new Set([
 /** True when the full stop at `index` closes a sentence rather than an
  *  abbreviation or an initial. */
 function isSentenceBoundary(text: string, index: number): boolean {
-  if (text[index] !== ".") return true; // "!" and "?" never abbreviate here
+  if (text[index] !== ".") {
+    return true;
+  } // "!" and "?" never abbreviate here
   const preceding = text.slice(0, index);
   const lastWord = (preceding.match(/[^\s]+$/)?.[0] ?? "").toLowerCase();
   // "U.S." / "A." -- a trailing single letter, optionally dotted.
-  if (/(^|\.)[a-z]$/.test(lastWord)) return false;
-  if (SENTENCE_SAFE_ABBREVIATIONS.has(lastWord.replace(/^\W+/, ""))) return false;
+  if (/(^|\.)[a-z]$/.test(lastWord)) {
+    return false;
+  }
+  if (SENTENCE_SAFE_ABBREVIATIONS.has(lastWord.replace(/^\W+/, ""))) {
+    return false;
+  }
   return true;
 }
 
@@ -272,7 +282,9 @@ export function briefFromProfile(profile: AgentProfileRecord | null, maxChars = 
   // agent forged without strengths text stores "" rather than undefined and
   // would never fall through to description.
   const source = (profile?.strengths || profile?.description || "").replace(/\s+/g, " ").trim();
-  if (!source) return "";
+  if (!source) {
+    return "";
+  }
 
   let firstSentence = source;
   const terminator = /[.!?](\s|$)/g;
@@ -284,7 +296,9 @@ export function briefFromProfile(profile: AgentProfileRecord | null, maxChars = 
     }
   }
 
-  if (firstSentence.length <= maxChars) return firstSentence;
+  if (firstSentence.length <= maxChars) {
+    return firstSentence;
+  }
   // Cap the RESULT at maxChars, ellipsis included, so callers can size a
   // column against it.
   const budget = Math.max(1, maxChars - 3);
@@ -301,7 +315,9 @@ export function briefFromProfile(profile: AgentProfileRecord | null, maxChars = 
  *  `main`, which listAgentIds admits with no array row behind it. */
 function entryForRegisteredId(cfg: EasyConfig, agentId: string): AgentEntry {
   for (const entry of listAgentEntries(cfg)) {
-    if (entry?.id && normalizeAgentId(entry.id) === agentId) return entry;
+    if (entry?.id && normalizeAgentId(entry.id) === agentId) {
+      return entry;
+    }
   }
   return { id: agentId } as AgentEntry;
 }
@@ -368,6 +384,8 @@ export function getAgentRegistryRecord(
   opts: { env?: NodeJS.ProcessEnv } = {},
 ): AgentRegistryRecord | null {
   const id = normalizeAgentId(agentId);
-  if (!isRegisteredAgentId(cfg, id)) return null;
+  if (!isRegisteredAgentId(cfg, id)) {
+    return null;
+  }
   return buildRecord(cfg, id, opts.env ?? process.env);
 }

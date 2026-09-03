@@ -15,7 +15,9 @@ describe("Easy HTTP integration", () => {
   it("runs Easy core routes before plugin routes", async () => {
     const pluginHandler = vi.fn(async () => false);
     const easyHandler = vi.fn(async (req: IncomingMessage, res: ServerResponse) => {
-      if (req.url !== "/api/auth/login") return false;
+      if (req.url !== "/api/auth/login") {
+        return false;
+      }
       res.statusCode = 401;
       res.end("Unauthorized");
       return true;
@@ -108,7 +110,9 @@ describe("Easy HTTP integration", () => {
         server.listen(0, "127.0.0.1", () => resolve());
       });
       const address = server.address();
-      if (!address || typeof address === "string") throw new Error("missing listener address");
+      if (!address || typeof address === "string") {
+        throw new Error("missing listener address");
+      }
       localPort = address.port;
       const baseUrl = `http://127.0.0.1:${localPort}`;
 

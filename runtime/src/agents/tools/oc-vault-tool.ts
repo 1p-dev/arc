@@ -63,7 +63,9 @@ type OcVaultDependencies = {
 };
 
 export function createOcVaultTool(context: VaultToolContext, dependencies: OcVaultDependencies = {}) {
-  if (!isVaultAgentSurfaceAllowed(context)) return null;
+  if (!isVaultAgentSurfaceAllowed(context)) {
+    return null;
+  }
 
   return {
     name: "oc_vault",
@@ -197,12 +199,15 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
       },
     } as const,
     async execute(_id: string, raw: Record<string, unknown>) {
-      if (!isVaultAgentSurfaceAllowed(context)) return errorResult("access_denied");
+      if (!isVaultAgentSurfaceAllowed(context)) {
+        return errorResult("access_denied");
+      }
       try {
         if (raw.action === "search") {
           const tags = stringArray(raw.tags);
-          if (raw.tags !== undefined && !tags)
+          if (raw.tags !== undefined && !tags) {
             return errorResult("invalid_request", { reason: "tags_must_be_strings" });
+          }
           const kind = text(raw.kind);
           if (kind && !VAULT_ITEM_KINDS.includes(kind as VaultItemKind)) {
             return errorResult("invalid_request", {
@@ -280,8 +285,9 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             });
           }
           const tags = stringArray(raw.tags);
-          if (raw.tags !== undefined && !tags)
+          if (raw.tags !== undefined && !tags) {
             return errorResult("invalid_request", { reason: "tags_must_be_strings" });
+          }
           let spec: VaultGenerateSpec;
           try {
             spec = parseVaultGenerateSpec({ length: raw.length, format: raw.format });
@@ -358,7 +364,9 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
           const access = await service
             .checkItemAccess(authorization, { itemId: ref.id, mode: "use" })
             .catch((error) => {
-              if (error instanceof VaultAccessDeniedError) return undefined;
+              if (error instanceof VaultAccessDeniedError) {
+                return undefined;
+              }
               throw error;
             });
           if (access?.allowed) {
@@ -387,7 +395,9 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             });
           }
           const requesterAgentId = text(context.agentId);
-          if (!requesterAgentId) return errorResult("access_denied");
+          if (!requesterAgentId) {
+            return errorResult("access_denied");
+          }
           const requested = await service.requestAccess(authorization, {
             itemId: ref.id,
             actions: ["discover", "use"],
@@ -513,7 +523,9 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             .checkItemAccess(authorization, { itemId: ref.id, mode: "use" })
             .then((result) => result.item)
             .catch((error) => {
-              if (error instanceof VaultAccessDeniedError) return undefined;
+              if (error instanceof VaultAccessDeniedError) {
+                return undefined;
+              }
               throw error;
             });
           const requested = await service.requestAccess(authorization, {
@@ -527,7 +539,9 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             return jsonResult({ ok: true, status: "already_granted", grant: requested.grant });
           }
           const requesterAgentId = text(context.agentId);
-          if (!requesterAgentId) return errorResult("access_denied");
+          if (!requesterAgentId) {
+            return errorResult("access_denied");
+          }
           const notification = await (dependencies.notifyOperator ?? dependencies.notifyMain ?? askOperator)({
             question: accessRequestQuestion({
               context,
@@ -640,14 +654,18 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
           });
         }
         const ref = parseRef(raw.ref);
-        if (!ref) return errorResult("invalid_request", { reason: "missing_ref" });
+        if (!ref) {
+          return errorResult("invalid_request", { reason: "missing_ref" });
+        }
         const authorization = createVaultAgentContext(context, {
           consumer: "oc_vault",
           purpose: text(raw.purpose) ?? "read an explicitly shared secure note",
         });
         const service = await getVaultService();
         const result = await service.getItem(authorization, { itemId: ref.id, mode: "read" });
-        if (result.mode !== "read") return errorResult("access_denied");
+        if (result.mode !== "read") {
+          return errorResult("access_denied");
+        }
         return {
           content: [{ type: "text" as const, text: result.value.toString("utf8") }],
           details: createSensitiveToolResultDetails({

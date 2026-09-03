@@ -486,13 +486,14 @@ function replacePreparedTargets(prepared, options) {
             if (actualSha256 !== entry.expectedSha256) {
               throw new Error(
                 `refusing to remove SHA-256 ${actualSha256}; expected this transaction's ${entry.expectedSha256}`,
+                { cause: error },
               );
             }
             renameSync(entry.targetPath, entry.failedPath);
             removeFileIfPresent(entry.failedPath);
           }
           if (existsSync(entry.targetPath)) {
-            throw new Error("new target still exists after rollback");
+            throw new Error("new target still exists after rollback", { cause: error });
           }
         } catch (rollbackError) {
           rollbackErrors.push(
@@ -513,7 +514,7 @@ function replacePreparedTargets(prepared, options) {
         renameSync(entry.backupPath, entry.targetPath);
         const restoredSha256 = sha256(readFileSync(entry.targetPath));
         if (restoredSha256 !== entry.originalSha256) {
-          throw new Error(`restored SHA-256 ${restoredSha256}; expected ${entry.originalSha256}`);
+          throw new Error(`restored SHA-256 ${restoredSha256}; expected ${entry.originalSha256}`, { cause: error });
         }
         removeFileIfPresent(entry.failedPath);
       } catch (rollbackError) {
@@ -531,6 +532,7 @@ function replacePreparedTargets(prepared, options) {
       throw new AggregateError(
         [error, ...rollbackErrors],
         "Pi patch failed and its original files could not be restored completely.",
+        { cause: error },
       );
     }
     throw error;

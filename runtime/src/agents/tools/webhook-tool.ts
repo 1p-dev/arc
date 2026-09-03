@@ -93,10 +93,18 @@ export function createWebhookTool(opts?: WebhookToolOptions, deps?: WebhookToolD
             kind: params.kind,
             target: params.target ?? {},
           };
-          if (typeof params.name === "string") createParams.name = params.name;
-          if (params.auth && typeof params.auth === "object") createParams.auth = params.auth;
-          if (typeof params.expiresMs === "number") createParams.expiresMs = params.expiresMs;
-          if (Array.isArray(params.ipAllowlist)) createParams.ipAllowlist = params.ipAllowlist;
+          if (typeof params.name === "string") {
+            createParams.name = params.name;
+          }
+          if (params.auth && typeof params.auth === "object") {
+            createParams.auth = params.auth;
+          }
+          if (typeof params.expiresMs === "number") {
+            createParams.expiresMs = params.expiresMs;
+          }
+          if (Array.isArray(params.ipAllowlist)) {
+            createParams.ipAllowlist = params.ipAllowlist;
+          }
           if (agentId) {
             createParams.agentId = agentId;
             createParams.creator = agentId;
@@ -108,7 +116,9 @@ export function createWebhookTool(opts?: WebhookToolOptions, deps?: WebhookToolD
         case "revoke": {
           const id = readStringParam(params, "id", { required: true });
           const revokeParams: Record<string, unknown> = { id };
-          if (typeof params.reason === "string") revokeParams.reason = params.reason;
+          if (typeof params.reason === "string") {
+            revokeParams.reason = params.reason;
+          }
           return jsonResult(await callGateway("webhook.endpoint.revoke", gatewayOpts, revokeParams));
         }
         default:

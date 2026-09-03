@@ -46,7 +46,9 @@ export function projectEntityTypesWithPresenceCheck(): ProjectEntityType[] {
  */
 export function projectEntityPresence(entityType: ProjectEntityType, entityId: string): ProjectEntityPresence {
   const check = presenceChecks.get(entityType);
-  if (!check) return "unknown";
+  if (!check) {
+    return "unknown";
+  }
   try {
     return check(entityId) ? "present" : "absent";
   } catch {

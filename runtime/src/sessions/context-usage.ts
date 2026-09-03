@@ -67,7 +67,9 @@ const sessionCompactionPolicies = resolveGlobalSingleton(
 );
 
 function normalizeBoundaryTokens(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    return undefined;
+  }
   return Math.floor(value);
 }
 
@@ -89,7 +91,9 @@ function normalizeOptionalText(value: unknown): string | undefined {
 export function recordSessionCompactionPolicy(params: RecordSessionCompactionPolicyParams): void {
   const sessionKey = params.sessionKey.trim();
   const sessionId = params.sessionId.trim();
-  if (!sessionKey) return;
+  if (!sessionKey) {
+    return;
+  }
 
   const contextWindowTokens = normalizeContextWindowTokens(params.contextWindowTokens); // secret-scan-ok -- token count
   const warningBoundaryTokens = normalizeBoundaryTokens(params.warningBoundaryTokens); // secret-scan-ok -- token count
@@ -117,9 +121,13 @@ export function recordSessionCompactionPolicy(params: RecordSessionCompactionPol
     ...(params.suppression === "openai_server" ? { suppression: params.suppression } : {}),
   });
 
-  if (sessionCompactionPolicies.size <= MAX_SESSION_COMPACTION_POLICIES) return;
+  if (sessionCompactionPolicies.size <= MAX_SESSION_COMPACTION_POLICIES) {
+    return;
+  }
   const oldestSessionKey = sessionCompactionPolicies.keys().next().value;
-  if (typeof oldestSessionKey === "string") sessionCompactionPolicies.delete(oldestSessionKey);
+  if (typeof oldestSessionKey === "string") {
+    sessionCompactionPolicies.delete(oldestSessionKey);
+  }
 }
 
 function readSessionCompactionPolicy(params: {
@@ -129,9 +137,15 @@ function readSessionCompactionPolicy(params: {
   model: string | null;
 }): StoredSessionCompactionPolicy | undefined {
   const policy = sessionCompactionPolicies.get(params.sessionKey);
-  if (!policy || !params.sessionId || policy.sessionId !== params.sessionId) return undefined;
-  if (policy.provider && policy.provider !== params.provider) return undefined;
-  if (policy.model && policy.model !== params.model) return undefined;
+  if (!policy || !params.sessionId || policy.sessionId !== params.sessionId) {
+    return undefined;
+  }
+  if (policy.provider && policy.provider !== params.provider) {
+    return undefined;
+  }
+  if (policy.model && policy.model !== params.model) {
+    return undefined;
+  }
 
   sessionCompactionPolicies.delete(params.sessionKey);
   sessionCompactionPolicies.set(params.sessionKey, policy);
@@ -265,7 +279,9 @@ export interface SessionContextUsage {
 }
 
 export async function getSessionContextUsage(sessionKey: string): Promise<SessionContextUsage | null> {
-  if (!sessionKey) return null;
+  if (!sessionKey) {
+    return null;
+  }
   const row = sessionIndexGetUsage(sessionKey);
 
   let model: string | null = null;
@@ -310,7 +326,9 @@ export async function getSessionContextUsage(sessionKey: string): Promise<Sessio
   // chat, or the first turn after a model switch hasn't completed) still has
   // useful model/override info -- return it with zeroed token figures rather
   // than nothing.
-  if (!row && !hasSessionEntry) return null;
+  if (!row && !hasSessionEntry) {
+    return null;
+  }
 
   // The dispatch model's runner policy still owns the boundaries (warning,
   // compaction trigger, suppression): those describe the model the NEXT turn

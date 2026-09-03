@@ -22,7 +22,9 @@ export function getEngramAssetPaths(root = projectRoot): EngramAssetPath[] {
 export async function copyEngramAssets(paths: readonly EngramAssetPath[]): Promise<void> {
   for (const { source, destination } of paths) {
     const prompt = await fs.readFile(source, "utf8");
-    if (!prompt.trim()) throw new Error(`Engram asset is empty: ${path.basename(source)}`);
+    if (!prompt.trim()) {
+      throw new Error(`Engram asset is empty: ${path.basename(source)}`);
+    }
     await fs.mkdir(path.dirname(destination), { recursive: true });
     await fs.copyFile(source, destination);
   }

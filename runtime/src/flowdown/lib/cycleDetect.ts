@@ -19,16 +19,24 @@ export interface CycleDetectionContext {
  * including parent itself).
  */
 export function wouldCreateCycle(parentRun: FlowRun, childFlowName: string, ctx: CycleDetectionContext): boolean {
-  if (parentRun.flowName === childFlowName) return true;
+  if (parentRun.flowName === childFlowName) {
+    return true;
+  }
 
   let cursor: FlowRun | null = parentRun;
   const seen = new Set<string>();
   while (cursor && cursor.parentRunId) {
-    if (seen.has(cursor.id)) return false; // defensive -- should not happen
+    if (seen.has(cursor.id)) {
+      return false;
+    } // defensive -- should not happen
     seen.add(cursor.id);
     const parent = ctx.getRun(cursor.parentRunId);
-    if (!parent) return false;
-    if (parent.flowName === childFlowName) return true;
+    if (!parent) {
+      return false;
+    }
+    if (parent.flowName === childFlowName) {
+      return true;
+    }
     cursor = parent;
   }
   return false;
@@ -43,9 +51,11 @@ export function describeCycle(parentRun: FlowRun, childFlowName: string, ctx: Cy
   let cursor: FlowRun | null = parentRun;
   while (cursor && cursor.parentRunId) {
     const parent = ctx.getRun(cursor.parentRunId);
-    if (!parent) break;
+    if (!parent) {
+      break;
+    }
     chain.push(parent.flowName);
     cursor = parent;
   }
-  return chain.reverse().join(" -> ");
+  return chain.toReversed().join(" -> ");
 }

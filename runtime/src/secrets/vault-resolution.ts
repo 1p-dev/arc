@@ -13,7 +13,9 @@ function segments(path: string): string[] {
 export function vaultConsumerForSecretPath(path: string): string {
   const parts = segments(path);
   const target = resolveConfigSecretTargetByPath(parts);
-  if (target?.providerId) return `provider:${target.providerId}`;
+  if (target?.providerId) {
+    return `provider:${target.providerId}`;
+  }
   if (
     parts[0] === "plugins" &&
     parts[1] === "entries" &&
@@ -58,11 +60,21 @@ export function vaultConsumerForSecretPath(path: string): string {
   if (parts[0] === "skills" && parts[1] === "entries") {
     return `skill:${parts[2] ?? "default"}`;
   }
-  if (parts[0] === "agents" && parts.includes("memorySearch")) return "memory-search";
-  if (parts[0] === "gateway") return "gateway";
-  if (parts[0] === "cron") return "cron";
-  if (parts[0] === "hooks") return "hooks";
-  if (parts.includes("sandbox") && parts.includes("ssh")) return "sandbox-ssh";
+  if (parts[0] === "agents" && parts.includes("memorySearch")) {
+    return "memory-search";
+  }
+  if (parts[0] === "gateway") {
+    return "gateway";
+  }
+  if (parts[0] === "cron") {
+    return "cron";
+  }
+  if (parts[0] === "hooks") {
+    return "hooks";
+  }
+  if (parts.includes("sandbox") && parts.includes("ssh")) {
+    return "sandbox-ssh";
+  }
   return target ? `secret-target:${target.entry.id}` : "runtime-secret";
 }
 

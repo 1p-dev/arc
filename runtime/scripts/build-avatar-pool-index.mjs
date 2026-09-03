@@ -67,7 +67,9 @@ const reservedHashes = new Set();
 if (existsSync(packsDir)) {
   for (const id of readdirSync(packsDir)) {
     const avatarPath = path.join(packsDir, id, "avatar.webp");
-    if (!existsSync(avatarPath)) continue;
+    if (!existsSync(avatarPath)) {
+      continue;
+    }
     reservedHashes.add(createHash("md5").update(readFileSync(avatarPath)).digest("hex"));
   }
 }
@@ -88,9 +90,13 @@ const legacyDir = avatarAssetsDir;
 const reservedSlugs = new Set(HISTORICAL_CORE_SLUGS);
 if (existsSync(legacyDir)) {
   for (const dir of [legacyDir, path.join(legacyDir, "legacy")]) {
-    if (!existsSync(dir)) continue;
+    if (!existsSync(dir)) {
+      continue;
+    }
     for (const f of readdirSync(dir)) {
-      if (!/\.(webp|png|jpe?g)$/i.test(f)) continue;
+      if (!/\.(webp|png|jpe?g)$/i.test(f)) {
+        continue;
+      }
       reservedHashes.add(
         createHash("md5")
           .update(readFileSync(path.join(dir, f)))
@@ -106,7 +112,9 @@ const kept = [];
 let missing = 0;
 let usedByPacks = 0;
 for (const a of entries) {
-  if (!a || typeof a.slug !== "string") continue;
+  if (!a || typeof a.slug !== "string") {
+    continue;
+  }
   const imgPath = path.join(poolDir, `${a.slug}.webp`);
   if (!existsSync(imgPath)) {
     missing++;

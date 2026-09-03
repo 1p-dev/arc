@@ -43,15 +43,21 @@ export async function buildBootstrapBlock(params: {
   // the very next turn (mtime check per read), missing files skip as
   // before (readFileCached returns null).
   for (const filename of STANDARD_BOOTSTRAP_FILES) {
-    if ((FORCE_DISABLED_FILES as readonly string[]).includes(filename)) continue;
+    if (FORCE_DISABLED_FILES.includes(filename)) {
+      continue;
+    }
     // AGENTS.md is the third persistent instruction scope. For agents that
     // get the hierarchy it is rendered by the instruction section below,
     // right after the site and project files, so all three keep their
     // locked order under their own scope headings; rendering it here too
     // would inject it twice. Sandbox and engram agents skip the hierarchy
     // and keep their own AGENTS.md here, which is all they ever see.
-    if (filename === "AGENTS.md" && rendersHierarchy) continue;
-    if (!isBootstrapFileEnabled(promptConfig, filename)) continue;
+    if (filename === "AGENTS.md" && rendersHierarchy) {
+      continue;
+    }
+    if (!isBootstrapFileEnabled(promptConfig, filename)) {
+      continue;
+    }
     const content = await readFileCached(nodePath.join(workspaceDir, filename));
     const trimmed = content?.trim();
     if (trimmed && hasMeaningfulContent(filename, trimmed)) {

@@ -36,9 +36,14 @@ let configHome: string;
 const saved: Record<string, string | undefined> = {};
 
 function setEnv(name: string, value: string | undefined): void {
-  if (!(name in saved)) saved[name] = process.env[name];
-  if (value === undefined) delete process.env[name];
-  else process.env[name] = value;
+  if (!(name in saved)) {
+    saved[name] = process.env[name];
+  }
+  if (value === undefined) {
+    delete process.env[name];
+  } else {
+    process.env[name] = value;
+  }
 }
 
 function writeConfigAt(file: string, config: unknown): void {
@@ -58,8 +63,11 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const [name, value] of Object.entries(saved)) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
   }
   rmSync(stateDir, { recursive: true, force: true });
   rmSync(configHome, { recursive: true, force: true });

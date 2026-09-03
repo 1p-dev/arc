@@ -66,7 +66,9 @@ export type ContextSource = {
  * gained the dedicated identity fields. */
 export function sourceFoldProjectId(source: { config: unknown; foldProjectId?: unknown }): string | null {
   const firstClass = typeof source.foldProjectId === "string" ? source.foldProjectId.trim() : "";
-  if (firstClass) return firstClass;
+  if (firstClass) {
+    return firstClass;
+  }
   const legacy =
     source.config && typeof source.config === "object"
       ? (source.config as Partial<FoldSourceConfig>).projectId
@@ -147,7 +149,9 @@ export async function resolveFoldEndpoints(): Promise<FoldEndpoint[]> {
 
   const endpoints: FoldEndpoint[] = [];
   for (const descriptor of descriptors) {
-    if (await resolveFoldEndpointCredential(descriptor)) endpoints.push(descriptor);
+    if (await resolveFoldEndpointCredential(descriptor)) {
+      endpoints.push(descriptor);
+    }
   }
   return endpoints;
 }
@@ -184,7 +188,9 @@ export async function getClientForSource(source: ContextSource): Promise<FoldCli
   const tokenVar = cfg.tokenVar;
 
   if (source.isManual) {
-    if (!url) return null;
+    if (!url) {
+      return null;
+    }
     const normUrl = url.replace(/\/+$/, "");
     const cacheKey = `manual:${source.id}`;
     let client = _clientCache.get(cacheKey);
@@ -238,13 +244,17 @@ function legacyTableExists(db: ReturnType<typeof getDb>, table: string): boolean
 }
 
 function readLegacySources(db: ReturnType<typeof getDb>): ContextSource[] {
-  if (!legacyTableExists(db, "context_sources")) return [];
+  if (!legacyTableExists(db, "context_sources")) {
+    return [];
+  }
   const rows = db.prepare("SELECT * FROM context_sources ORDER BY type, name").all() as Record<string, unknown>[];
   return rows.map(rowToSource);
 }
 
 function readLegacyDefaults(db: ReturnType<typeof getDb>): AgentContextDefault[] {
-  if (!legacyTableExists(db, "agent_context_defaults")) return [];
+  if (!legacyTableExists(db, "agent_context_defaults")) {
+    return [];
+  }
   const rows = db
     .prepare("SELECT * FROM agent_context_defaults WHERE included = 1 ORDER BY agentId, priority DESC, sourceId")
     .all() as Record<string, unknown>[];
@@ -257,7 +267,9 @@ function legacyResourceSourceIds(db: ReturnType<typeof getDb>, sources: readonly
   const sourceIds = new Set(sources.map((source) => source.id));
   for (const source of sources) {
     const foldProjectId = sourceFoldProjectId(source);
-    if (foldProjectId) byFoldProjectId.set(foldProjectId, source.id);
+    if (foldProjectId) {
+      byFoldProjectId.set(foldProjectId, source.id);
+    }
   }
 
   try {
@@ -267,7 +279,9 @@ function legacyResourceSourceIds(db: ReturnType<typeof getDb>, sources: readonly
         (system.fold_project && sourceIds.has(`fold:${system.fold_project}`)
           ? `fold:${system.fold_project}`
           : undefined);
-      if (sourceId) ids.add(sourceId);
+      if (sourceId) {
+        ids.add(sourceId);
+      }
     }
   } catch {
     // A missing legacy resource table simply contributes no derived edges.
@@ -279,7 +293,9 @@ function legacyResourceSourceIds(db: ReturnType<typeof getDb>, sources: readonly
       .all() as Array<{ foldProjectId: string }>;
     for (const workspace of workspaces) {
       const sourceId = byFoldProjectId.get(workspace.foldProjectId);
-      if (sourceId) ids.add(sourceId);
+      if (sourceId) {
+        ids.add(sourceId);
+      }
     }
   } catch {
     // Best-effort legacy classification; new plugin DBs may not have workspaces yet.
@@ -298,7 +314,9 @@ function legacyResourceSourceIds(db: ReturnType<typeof getDb>, sources: readonly
  */
 export function ensureContextSourceStoreReady(): void {
   const legacyDb = getDb();
-  if (legacyImportState.db === legacyDb) return;
+  if (legacyImportState.db === legacyDb) {
+    return;
+  }
 
   const sources = readLegacySources(legacyDb).filter((source) => source.type === "fold");
   const defaults = readLegacyDefaults(legacyDb);
@@ -309,17 +327,23 @@ export function ensureContextSourceStoreReady(): void {
     // Memory Space and Workspace sources are derived from project resource
     // links at runtime. Never turn an old agent default into a redundant direct
     // project source edge that could outlive the resource membership.
-    if (resourceSourceIds.has(entry.sourceId)) continue;
+    if (resourceSourceIds.has(entry.sourceId)) {
+      continue;
+    }
     const projects = listProjectsForEntity("agent", entry.agentId);
     // An agent with no central project membership is deleted or otherwise no
     // longer active. Do not turn its stale automatic Fold default into a
     // standalone source on Default Project.
-    if (projects.length === 0) continue;
+    if (projects.length === 0) {
+      continue;
+    }
     const projectIds = projects.map((project) => project.id);
     for (const projectId of projectIds) {
       const key = `${projectId}\u0000${entry.sourceId}`;
       const previous = projectSources.get(key);
-      if (previous && previous.priority >= entry.priority) continue;
+      if (previous && previous.priority >= entry.priority) {
+        continue;
+      }
       projectSources.set(key, {
         projectId,
         sourceId: entry.sourceId,
@@ -363,8 +387,11 @@ function legacyOrphanDefaultSourceIds(legacyDb: ReturnType<typeof getDb>): Set<s
       activeDefaultSourceIds.add(entry.sourceId);
       continue;
     }
-    if (projects.length > 0) activeDefaultSourceIds.add(entry.sourceId);
-    else orphanDefaultSourceIds.add(entry.sourceId);
+    if (projects.length > 0) {
+      activeDefaultSourceIds.add(entry.sourceId);
+    } else {
+      orphanDefaultSourceIds.add(entry.sourceId);
+    }
   }
 
   return new Set(
@@ -480,20 +507,28 @@ export function setProjectSources(projectId: string, sourceIds: string[]): void 
 }
 
 export function addProjectSources(projectId: string, sourceIds: string[]): void {
-  if (sourceIds.length === 0) return;
+  if (sourceIds.length === 0) {
+    return;
+  }
   const existing = getProjectSourceIds(projectId);
   const seen = new Set(existing);
   const merged = [...existing];
   for (const id of sourceIds) {
-    if (seen.has(id)) continue;
+    if (seen.has(id)) {
+      continue;
+    }
     seen.add(id);
     merged.push(id);
   }
-  if (merged.length !== existing.length) setProjectSources(projectId, merged);
+  if (merged.length !== existing.length) {
+    setProjectSources(projectId, merged);
+  }
 }
 
 export function removeProjectSources(projectId: string, sourceIds: string[]): void {
-  if (sourceIds.length === 0) return;
+  if (sourceIds.length === 0) {
+    return;
+  }
   const drop = new Set(sourceIds);
   setProjectSources(
     projectId,
@@ -514,7 +549,9 @@ export function getAgentMemorySystemSourceIds(agentId: string, projectId?: strin
   } catch {
     return [];
   }
-  if (systems.length === 0) return [];
+  if (systems.length === 0) {
+    return [];
+  }
   let policies: ReadonlyMap<string, MemorySystemScopePolicy> | undefined;
   try {
     policies = resolveMemorySystemScopePolicies(projectId);
@@ -531,9 +568,13 @@ export function getAgentMemorySystemSourceIds(agentId: string, projectId?: strin
       access: sys.access_json,
       policy: memorySystemScopePolicy(policies, sys.slug),
     });
-    if (!access.search) continue;
+    if (!access.search) {
+      continue;
+    }
     const sourceId = resolveMemorySystemFoldSourceId(sys, sources);
-    if (sourceId) out.push(sourceId);
+    if (sourceId) {
+      out.push(sourceId);
+    }
   }
   return out;
 }
@@ -586,7 +627,9 @@ export function getContextSourceResourceSnapshot(
   for (const system of systems) {
     addMemorySystemProvenance(memoryProvenanceByFoldSlug, system);
     const sourceId = resolveMemorySystemFoldSourceId(system, sources);
-    if (!sourceId) continue;
+    if (!sourceId) {
+      continue;
+    }
     const policy = memorySystemScopePolicy(scope?.memoryPolicies, system.slug);
     const access = resolveMemorySystemAccess({
       agentId,
@@ -623,7 +666,9 @@ export function getContextSourceResourceSnapshot(
   const sourceIdByProjectId = new Map<string, string>();
   for (const source of sources) {
     const projectId = sourceFoldProjectId(source);
-    if (projectId) sourceIdByProjectId.set(projectId, source.id);
+    if (projectId) {
+      sourceIdByProjectId.set(projectId, source.id);
+    }
   }
   const workspaces: ContextSourceWorkspaceBinding[] = [];
   try {
@@ -640,7 +685,9 @@ export function getContextSourceResourceSnapshot(
       .all() as Array<{ id: string; foldProjectId: string }>;
     for (const row of rows) {
       const sourceId = sourceIdByProjectId.get(row.foldProjectId);
-      if (!sourceId) continue;
+      if (!sourceId) {
+        continue;
+      }
       const connection = scope?.workspaceConnections?.get(row.id);
       const owner = scope?.ownedWorkspaceIds?.has(row.id) ?? false;
       const access = resolveProjectResourceAccess({ owner, connection });
@@ -673,13 +720,19 @@ export function resolveMemorySystemFoldSourceId(
 ): string | null {
   if (sys.fold_project_id) {
     for (const src of sources) {
-      if (src.type !== "fold") continue;
-      if (sourceFoldProjectId(src) === sys.fold_project_id) return src.id;
+      if (src.type !== "fold") {
+        continue;
+      }
+      if (sourceFoldProjectId(src) === sys.fold_project_id) {
+        return src.id;
+      }
     }
   }
   if (sys.fold_project) {
     const direct = getSource(`fold:${sys.fold_project}`);
-    if (direct) return direct.id;
+    if (direct) {
+      return direct.id;
+    }
   }
   return null;
 }
@@ -698,7 +751,9 @@ function addMemorySystemProvenance(
   target: Map<string, MemoryProvenance>,
   system: ReturnType<typeof listMemorySystems>[number],
 ): void {
-  if (!system.fold_project) return;
+  if (!system.fold_project) {
+    return;
+  }
   target.set(system.fold_project, {
     slug: system.slug,
     title: system.title,
@@ -778,13 +833,17 @@ export type AgentFoldStatus =
     };
 
 export function getAgentFoldStatus(agentId: string): AgentFoldStatus {
-  if (!agentId) return { kind: "no_agent_workspace" };
+  if (!agentId) {
+    return { kind: "no_agent_workspace" };
+  }
   try {
     const db = getDb();
     const row = db
       .prepare("SELECT id, name, slug, foldProjectId FROM workspaces WHERE agentId = ? AND kind = 'agent' LIMIT 1")
       .get(...sqlParams(agentId)) as { id?: string; name?: string; slug?: string; foldProjectId?: string } | undefined;
-    if (!row?.id) return { kind: "no_agent_workspace" };
+    if (!row?.id) {
+      return { kind: "no_agent_workspace" };
+    }
 
     const workspaceId = row.id;
     const workspaceName = row.name || row.slug || agentId;
@@ -834,20 +893,28 @@ export function getAgentOwnFoldSourceId(agentId: string): string | null {
 export function buildSourceAgentIndex(): Map<string, { agentId: string; workspaceName: string }> {
   const index = new Map<string, { agentId: string; workspaceName: string }>();
   const rows = listAgentWorkspaceFoldRows();
-  if (rows.length === 0) return index;
+  if (rows.length === 0) {
+    return index;
+  }
 
   const sources = listSources();
   // Map projectId -> source id once
   const projectIdToSource = new Map<string, string>();
   for (const s of sources) {
     const projectId = sourceFoldProjectId(s);
-    if (projectId) projectIdToSource.set(projectId, s.id);
+    if (projectId) {
+      projectIdToSource.set(projectId, s.id);
+    }
   }
 
   for (const row of rows) {
-    if (!row.foldProjectId || !row.agentId) continue;
+    if (!row.foldProjectId || !row.agentId) {
+      continue;
+    }
     const sourceId = projectIdToSource.get(row.foldProjectId);
-    if (!sourceId) continue;
+    if (!sourceId) {
+      continue;
+    }
     index.set(sourceId, {
       agentId: row.agentId,
       workspaceName: row.name || row.slug || row.agentId,
@@ -862,7 +929,9 @@ export function buildSourceAgentIndex(): Map<string, { agentId: string; workspac
 
 async function syncFromEndpoint(endpoint: FoldEndpoint): Promise<number> {
   const credential = await resolveFoldEndpointCredential(endpoint);
-  if (!credential) return 0;
+  if (!credential) {
+    return 0;
+  }
 
   const client = new FoldClient(endpoint.url, credential.token);
   let synced = 0;
@@ -894,7 +963,9 @@ async function syncFromEndpoint(endpoint: FoldEndpoint): Promise<number> {
 }
 
 function sourceCataloguesMatch(before: readonly ContextSource[], after: readonly ContextSource[]): boolean {
-  if (before.length !== after.length) return false;
+  if (before.length !== after.length) {
+    return false;
+  }
   const beforeById = new Map(before.map((source) => [source.id, source]));
   for (const source of after) {
     const previous = beforeById.get(source.id);
@@ -922,7 +993,9 @@ export async function syncSources(): Promise<{
   const results = await Promise.allSettled(endpoints.map((ep) => syncFromEndpoint(ep)));
 
   for (const r of results) {
-    if (r.status === "fulfilled") synced += r.value;
+    if (r.status === "fulfilled") {
+      synced += r.value;
+    }
   }
 
   const sources = listSources();
@@ -938,7 +1011,9 @@ export async function syncSources(): Promise<{
  */
 export async function ensureSourcesSynced(): Promise<boolean> {
   const existing = listSources();
-  if (existing.length > 0) return false;
+  if (existing.length > 0) {
+    return false;
+  }
   await syncSources();
   return true;
 }

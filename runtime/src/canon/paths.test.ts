@@ -49,7 +49,9 @@ function makeTempRoot(): string {
 afterEach(() => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    if (dir) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   }
 });
 
@@ -154,10 +156,16 @@ describe("canon paths: the effective home", () => {
       expect(easyConfigHomePath("skills", "x", "SKILL.md")).toBe(path.join(configHome, "skills", "x", "SKILL.md"));
     } finally {
       process.env.HOME = savedHome;
-      if (savedState === undefined) delete process.env.EASY_STATE_DIR;
-      else process.env.EASY_STATE_DIR = savedState;
-      if (savedEasyHome === undefined) delete process.env.EASY_HOME;
-      else process.env.EASY_HOME = savedEasyHome;
+      if (savedState === undefined) {
+        delete process.env.EASY_STATE_DIR;
+      } else {
+        process.env.EASY_STATE_DIR = savedState;
+      }
+      if (savedEasyHome === undefined) {
+        delete process.env.EASY_HOME;
+      } else {
+        process.env.EASY_HOME = savedEasyHome;
+      }
     }
   });
 });

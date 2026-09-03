@@ -266,7 +266,9 @@ export async function resolveClawHubAuthToken(): Promise<string | undefined> {
       })
     ).apiKey;
   } catch (error) {
-    if (vaultCutover) throw error;
+    if (vaultCutover) {
+      throw error;
+    }
   }
 
   for (const configPath of resolveClawHubConfigPaths()) {

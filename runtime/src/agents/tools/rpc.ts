@@ -203,7 +203,7 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
 function handleCatalogue(ctx: GatewayMethodContext): void {
   const groups = listGroups().map((g) => ({
     ...g,
-    template: getGroupTemplate(g.id as ToolGroup),
+    template: getGroupTemplate(g.id),
   }));
   const tools = listTools().map((t) => ({
     name: t.name,
@@ -217,7 +217,9 @@ function handleCatalogue(ctx: GatewayMethodContext): void {
 // ── Helpers ──────────────────────────────────────────────────────────
 
 function sanitiseList(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
+  if (!Array.isArray(value)) {
+    return [];
+  }
   return value.filter((v): v is string => typeof v === "string" && v.length > 0);
 }
 
@@ -239,19 +241,29 @@ async function readAgentEntry(agentId: string): Promise<Record<string, any> | nu
  * the worker toolset until the next boot.
  */
 function deriveStoredRole(entry: Record<string, any>): AgentRole {
-  if (entry.tools?.deny?.includes("*")) return "passthrough";
-  if (entry.tools?.profile === "messaging") return "coordinator";
+  if (entry.tools?.deny?.includes("*")) {
+    return "passthrough";
+  }
+  if (entry.tools?.profile === "messaging") {
+    return "coordinator";
+  }
   return "worker";
 }
 
 /** Best-effort guess of the group for an agent that has no stored override. */
 function inferGroupFromConfig(tools: ResolvedToolConfig): ToolGroup {
-  if (tools.deny?.includes("*")) return "passthrough";
+  if (tools.deny?.includes("*")) {
+    return "passthrough";
+  }
   if (tools.allow?.includes("onboarding_complete") || tools.sandbox?.tools?.allow?.includes("onboarding_complete")) {
     return "support";
   }
-  if (tools.profile === "messaging") return "coordinator";
-  if (tools.profile === "full") return "main";
+  if (tools.profile === "messaging") {
+    return "coordinator";
+  }
+  if (tools.profile === "full") {
+    return "main";
+  }
   return "worker";
 }
 
@@ -284,7 +296,9 @@ async function reconcileAgentTools(agentId: string, logger: Logger): Promise<Res
       (config) => {
         const list = Array.isArray(config?.agents?.list) ? (config.agents.list as any[]) : null;
         const entry = list?.find((a) => a.id === agentId);
-        if (!entry) return SKIP_WRITE;
+        if (!entry) {
+          return SKIP_WRITE;
+        }
         found = true;
         const isSandbox = isActiveSandboxMode(entry.sandbox);
         target = resolveAgentTools(agentId, deriveStoredRole(entry), !!entry.default, isSandbox);

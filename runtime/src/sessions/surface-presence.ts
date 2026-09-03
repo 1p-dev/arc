@@ -133,7 +133,9 @@ const locatorSurfacePriorityBridge = Symbol.for("easy.session-locator.surface-pr
 function prioritizeSurfaceSession(sessionKey: string): void {
   const root = globalThis as unknown as Record<PropertyKey, unknown>;
   const prioritize = root[locatorSurfacePriorityBridge];
-  if (typeof prioritize !== "function") return;
+  if (typeof prioritize !== "function") {
+    return;
+  }
   try {
     (prioritize as (key: string) => void)(sessionKey);
   } catch {
@@ -157,8 +159,12 @@ function sessionMap(sessionKey: string): Map<string, SurfaceAttachment> {
 function sweepStale(map: Map<string, SurfaceAttachment>): void {
   const cutoff = Date.now() - STALE_AFTER_MS;
   for (const [id, record] of map) {
-    if (record.persistent) continue;
-    if (Date.parse(record.refreshedAt) < cutoff) map.delete(id);
+    if (record.persistent) {
+      continue;
+    }
+    if (Date.parse(record.refreshedAt) < cutoff) {
+      map.delete(id);
+    }
   }
 }
 
@@ -174,7 +180,9 @@ function sweepStale(map: Map<string, SurfaceAttachment>): void {
  */
 function baselineSurface(sessionKey: string): string | undefined {
   const channel = extractGatewayChannelFromSessionKey(sessionKey);
-  if (channel) return channel;
+  if (channel) {
+    return channel;
+  }
   return detectPromptSource(sessionKey) === "webchat" ? "webchat" : undefined;
 }
 
@@ -232,9 +240,13 @@ export function refreshSurface(sessionKey: string, input: AttachInput): SurfaceA
 export function detachSurface(sessionKey: string, surface: string, instanceId: string): boolean {
   const map = attachmentsBySession.get(sessionKey);
   const existing = map?.get(instanceId);
-  if (!map || !existing) return false;
+  if (!map || !existing) {
+    return false;
+  }
   map.delete(instanceId);
-  if (map.size === 0) attachmentsBySession.delete(sessionKey);
+  if (map.size === 0) {
+    attachmentsBySession.delete(sessionKey);
+  }
 
   const descriptor = descriptorFor(surface);
   if (descriptor.entryWorthy) {
@@ -251,7 +263,9 @@ export function detachSurface(sessionKey: string, surface: string, instanceId: s
  */
 export function getActiveSurfaces(sessionKey: string): SurfaceAttachment[] {
   const map = attachmentsBySession.get(sessionKey);
-  if (map) sweepStale(map);
+  if (map) {
+    sweepStale(map);
+  }
 
   const bySurface = new Map<string, SurfaceAttachment>();
   const baseline = baselineSurface(sessionKey);
@@ -280,10 +294,14 @@ export function getActiveSurfaces(sessionKey: string): SurfaceAttachment[] {
  *  a webchat-born session is not necessarily open in a browser now. */
 export function hasDynamicSurface(sessionKey: string, surface: string): boolean {
   const map = attachmentsBySession.get(sessionKey);
-  if (!map) return false;
+  if (!map) {
+    return false;
+  }
   sweepStale(map);
   for (const record of map.values()) {
-    if (record.surface === surface) return true;
+    if (record.surface === surface) {
+      return true;
+    }
   }
   return false;
 }
@@ -347,18 +365,24 @@ export function recordSurfaceChange(opts: {
  */
 export function buildSurfaceContext(sessionKey: string, isFirstTurn: boolean): string | undefined {
   const surfaces = getActiveSurfaces(sessionKey);
-  if (surfaces.length === 0) return undefined;
+  if (surfaces.length === 0) {
+    return undefined;
+  }
 
   const fragments = surfaces.map((s) => s.label ?? descriptorFor(s.surface).label);
   const lines = [`[Active surfaces: ${fragments.join(" | ")}]`];
 
   for (const s of surfaces) {
-    if (s.extraLines?.length) lines.push(...s.extraLines);
+    if (s.extraLines?.length) {
+      lines.push(...s.extraLines);
+    }
   }
 
   if (isFirstTurn) {
     for (const s of surfaces) {
-      if (s.firstTurnInstruction) lines.push(s.firstTurnInstruction);
+      if (s.firstTurnInstruction) {
+        lines.push(s.firstTurnInstruction);
+      }
     }
   }
 

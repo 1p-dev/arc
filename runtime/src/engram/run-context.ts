@@ -29,7 +29,9 @@ export async function loadEngramOwnerRole(agentId: string): Promise<EngramOwnerR
   const workspaceDir = resolveAgentWorkspaceDir(loadConfig(), agentId);
   const files = await loadWorkspaceBootstrapFiles(workspaceDir);
   const role = files.find((file) => file.name === DEFAULT_ROLE_FILENAME);
-  if (!role || role.missing || typeof role.content !== "string") return null;
+  if (!role || role.missing || typeof role.content !== "string") {
+    return null;
+  }
   return { content: role.content, sourcePath: role.path };
 }
 

@@ -61,13 +61,15 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     // derived from `capabilities["tool-use"]`. Derived from the catalogue rather
     // than pinned to an id, so a model prune cannot break it.
     const registry = await discoverModels(discoverAuthStorage(dir), dir);
-    const dispatchableWithCompat = (Object.values(CURATED).flat() as CuratedModel[]).filter(
-      (m) => m.api && m.cost && toModelDefinition(m).compat,
-    );
+    const dispatchableWithCompat = Object.values(CURATED)
+      .flat()
+      .filter((m) => m.api && m.cost && toModelDefinition(m).compat);
     expect(dispatchableWithCompat.length).toBeGreaterThan(0);
     for (const row of dispatchableWithCompat) {
       const resolved = registry.find(row.provider, row.id) as { compat?: unknown } | undefined;
-      if (!resolved) continue; // credential-gated provider; other cases cover resolution
+      if (!resolved) {
+        continue;
+      } // credential-gated provider; other cases cover resolution
       expect(resolved.compat, `${row.provider}/${row.id} lost its compat in registration`).toEqual(
         toModelDefinition(row).compat,
       );

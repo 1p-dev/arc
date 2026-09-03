@@ -58,14 +58,18 @@ function getProcessEasyAuthService(): Promise<EasyAuthService> {
 function firstEnvironmentValue(...names: string[]): string | undefined {
   for (const name of names) {
     const value = process.env[name]?.trim();
-    if (value) return value;
+    if (value) {
+      return value;
+    }
   }
   return undefined;
 }
 
 function parseCompatibilityPort(...names: string[]): number | undefined {
   const raw = firstEnvironmentValue(...names);
-  if (!raw) return undefined;
+  if (!raw) {
+    return undefined;
+  }
   const port = Number(raw);
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
     throw new Error(`Invalid Easy compatibility port: ${raw}`);

@@ -49,7 +49,9 @@ function readSubagentRuns(): SubagentRunRecord[] {
   try {
     const parsed = JSON.parse(fs.readFileSync(statePath("subagents", "runs.json"), "utf-8")) as unknown;
     const runs = (parsed as { runs?: unknown })?.runs;
-    if (!runs || typeof runs !== "object") return [];
+    if (!runs || typeof runs !== "object") {
+      return [];
+    }
     return Object.values(runs as Record<string, SubagentRunRecord>).filter(
       (r): r is SubagentRunRecord => !!r && typeof r === "object",
     );
@@ -101,7 +103,7 @@ export function createSubagentRunsTool() {
             likelyStuck: typeof r.endedAt !== "number" && ageMs !== null && ageMs > LIKELY_STUCK_AGE_MS,
           };
         })
-        .sort((a, b) => (b.ageMs ?? 0) - (a.ageMs ?? 0));
+        .toSorted((a, b) => (b.ageMs ?? 0) - (a.ageMs ?? 0));
 
       const likelyStuck = entries.filter((e) => e.likelyStuck).length;
       return {

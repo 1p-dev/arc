@@ -54,8 +54,12 @@ export function validateLegacyMemoryAccessUpdate(input: {
 }): LegacyMemoryAccessUpdateValidation {
   const canonicalOwner = input.spaceKind === "agent" ? input.ownerAgentId : null;
   for (const agentId of Object.keys(input.next.agents)) {
-    if (agentId === "*" || input.current.agents[agentId]) continue;
-    if (canonicalOwner === agentId) continue;
+    if (agentId === "*" || input.current.agents[agentId]) {
+      continue;
+    }
+    if (canonicalOwner === agentId) {
+      continue;
+    }
     return {
       ok: false,
       code: "named_access_creation_disabled",
@@ -63,7 +67,9 @@ export function validateLegacyMemoryAccessUpdate(input: {
     };
   }
   for (const ownerId of input.next.owners) {
-    if (input.current.owners.includes(ownerId) || canonicalOwner === ownerId) continue;
+    if (input.current.owners.includes(ownerId) || canonicalOwner === ownerId) {
+      continue;
+    }
     return {
       ok: false,
       code: "owner_access_creation_disabled",
@@ -118,23 +124,22 @@ export function resolveMemorySystemAccess(input: ResolveMemorySystemAccessInput)
     const named = input.access.agents[agentId];
     // A named entry DECIDES, even all-false: an explicit `r: false` beats the
     // public `*` fallback (same precedence as jailReadAccess).
-    const publicFallback =
-      named === undefined && input.access.audience === "public" && input.access.agents["*"]?.r === true;
+    const publicFallback = named === undefined && input.access.audience === "public" && input.access.agents["*"]?.r;
     // The legacy owners overlay stays readable in the jail (jailReadAccess
     // honours it) but never writable.
     const ownerOverlay = input.access.owners.includes(agentId);
-    const read = ownerOverlay || named?.r === true || publicFallback;
+    const read = ownerOverlay || named?.r || publicFallback;
     return {
       read,
-      write: named?.w === true,
+      write: named?.w,
       // Search parity with the jail: sandbox_memory_search searches every
       // system the jail may READ, so search follows read here (an explicit
       // named `s` may narrow it, never widen it).
-      search: ownerOverlay || (named !== undefined ? named.s === true : read),
+      search: ownerOverlay || (named !== undefined ? named.s : read),
       primaryOwner: false,
       legacyNamedOverlay: named !== undefined && (named.r || named.w || named.s),
       legacyOwnerOverlay: ownerOverlay,
-      scope: read || named?.w === true ? "legacy" : "none",
+      scope: read || named?.w ? "legacy" : "none",
     };
   }
 
@@ -158,9 +163,9 @@ export function resolveMemorySystemAccess(input: ResolveMemorySystemAccessInput)
           : "none";
 
   return {
-    read: normalReadSearch || legacyOwnerOverlay || named?.r === true,
-    write: normalWrite || named?.w === true,
-    search: normalReadSearch || legacyOwnerOverlay || named?.s === true,
+    read: normalReadSearch || legacyOwnerOverlay || named?.r,
+    write: normalWrite || named?.w,
+    search: normalReadSearch || legacyOwnerOverlay || named?.s,
     primaryOwner,
     legacyNamedOverlay,
     legacyOwnerOverlay,

@@ -35,7 +35,9 @@ const EMPTY_CHAT_FOLDERS_STATE: ChatFoldersState = {
 
 function requiredText(value: string, code: string): string {
   const clean = value.trim();
-  if (!clean) throw new Error(code);
+  if (!clean) {
+    throw new Error(code);
+  }
   return clean;
 }
 
@@ -57,12 +59,16 @@ export function uniqueChatFolderName(
   excludeId?: string,
 ): string | null {
   const clean = cleanFolderName(requestedName);
-  if (!clean) return null;
+  if (!clean) {
+    return null;
+  }
 
   const taken = new Set(
     folders.filter((folder) => folder.id !== excludeId).map((folder) => folderNameKey(folder.name)),
   );
-  if (!taken.has(folderNameKey(clean))) return clean;
+  if (!taken.has(folderNameKey(clean))) {
+    return clean;
+  }
 
   const numbered = clean.match(/^(.*)\s+(\d+)$/);
   const numberedSuffix = numbered ? Number.parseInt(numbered[2], 10) : 0;
@@ -71,7 +77,9 @@ export function uniqueChatFolderName(
   while (true) {
     const suffixText = ` ${suffix}`;
     const candidate = `${base.slice(0, MAX_CHAT_FOLDER_NAME_LENGTH - suffixText.length).trimEnd()}${suffixText}`;
-    if (!taken.has(folderNameKey(candidate))) return candidate;
+    if (!taken.has(folderNameKey(candidate))) {
+      return candidate;
+    }
     suffix += 1;
   }
 }
@@ -80,7 +88,9 @@ export function chatFolderSubtreeIds(folders: readonly ChatFolder[], rootId: str
   const children = new Map<string, string[]>();
   for (const folder of folders) {
     const parentId = folder.parentId ?? null;
-    if (!parentId) continue;
+    if (!parentId) {
+      continue;
+    }
     const entries = children.get(parentId) ?? [];
     entries.push(folder.id);
     children.set(parentId, entries);
@@ -90,7 +100,9 @@ export function chatFolderSubtreeIds(folders: readonly ChatFolder[], rootId: str
   const pending = [rootId];
   while (pending.length > 0) {
     const id = pending.pop()!;
-    if (result.has(id)) continue;
+    if (result.has(id)) {
+      continue;
+    }
     result.add(id);
     pending.push(...(children.get(id) ?? []));
   }
@@ -103,12 +115,18 @@ export function coerceChatFoldersState(raw: unknown): ChatFoldersState {
   const ids = new Set<string>();
   if (Array.isArray(value.folders)) {
     for (const candidate of value.folders) {
-      if (!candidate || typeof candidate !== "object") continue;
+      if (!candidate || typeof candidate !== "object") {
+        continue;
+      }
       const folder = candidate as Partial<ChatFolder>;
       const id = typeof folder.id === "string" ? folder.id.trim() : "";
-      if (!id || ids.has(id)) continue;
+      if (!id || ids.has(id)) {
+        continue;
+      }
       const name = uniqueChatFolderName(folders, typeof folder.name === "string" ? folder.name : "Folder");
-      if (!name) continue;
+      if (!name) {
+        continue;
+      }
       ids.add(id);
       folders.push({
         id,
@@ -122,7 +140,9 @@ export function coerceChatFoldersState(raw: unknown): ChatFoldersState {
   const assign: Record<string, string> = {};
   if (value.assign && typeof value.assign === "object" && !Array.isArray(value.assign)) {
     for (const [sessionKey, folderId] of Object.entries(value.assign)) {
-      if (sessionKey.trim() && typeof folderId === "string") assign[sessionKey] = folderId;
+      if (sessionKey.trim() && typeof folderId === "string") {
+        assign[sessionKey] = folderId;
+      }
     }
   }
 
@@ -143,7 +163,9 @@ export function readChatFolders(projectId: string, db: DatabaseSync = getEasyDb(
   const row = db.prepare("SELECT value_json FROM ui_preferences WHERE key = ?").get(preferenceKey(projectId)) as
     | { value_json: string }
     | undefined;
-  if (!row) return coerceChatFoldersState(EMPTY_CHAT_FOLDERS_STATE);
+  if (!row) {
+    return coerceChatFoldersState(EMPTY_CHAT_FOLDERS_STATE);
+  }
   return coerceChatFoldersState(JSON.parse(row.value_json) as unknown);
 }
 
@@ -158,10 +180,14 @@ function updateChatFolders(
 function resolveFolderId(state: ChatFoldersState, value: string, code = "chat_folder_not_found"): string {
   const ref = requiredText(value, code);
   const byId = state.folders.find((folder) => folder.id === ref);
-  if (byId) return byId.id;
+  if (byId) {
+    return byId.id;
+  }
   const key = folderNameKey(ref);
   const byName = state.folders.find((folder) => folderNameKey(folder.name) === key);
-  if (byName) return byName.id;
+  if (byName) {
+    return byName.id;
+  }
   throw new Error(`${code}:${ref}`);
 }
 
@@ -169,14 +195,18 @@ function newFolderId(folders: readonly ChatFolder[]): string {
   const taken = new Set(folders.map((folder) => folder.id));
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const id = randomUUID().slice(0, 8);
-    if (!taken.has(id)) return id;
+    if (!taken.has(id)) {
+      return id;
+    }
   }
   throw new Error("chat_folder_id_generation_failed");
 }
 
 function cleanSessionKeys(values: readonly string[]): string[] {
   const sessionKeys = [...new Set(values.map((value) => value.trim()).filter(Boolean))];
-  if (sessionKeys.length === 0) throw new Error("chat_folder_session_keys_required");
+  if (sessionKeys.length === 0) {
+    throw new Error("chat_folder_session_keys_required");
+  }
   if (sessionKeys.length > MAX_CHAT_FOLDER_ASSIGNMENTS_PER_CALL) {
     throw new Error(`chat_folder_session_keys_limit:${MAX_CHAT_FOLDER_ASSIGNMENTS_PER_CALL}`);
   }
@@ -198,11 +228,15 @@ function assertSessionsInProject(sessionKeys: readonly string[], projectId: stri
             AND chat.sessionKey IN (${placeholders})`,
       )
       .all(DEFAULT_PROJECT_ID, ...batch) as Array<{ sessionKey: string; projectId: string }>;
-    for (const row of rows) found.set(row.sessionKey, row.projectId);
+    for (const row of rows) {
+      found.set(row.sessionKey, row.projectId);
+    }
   }
 
   const missing = sessionKeys.filter((sessionKey) => !found.has(sessionKey));
-  if (missing.length > 0) throw new Error(`chat_folder_sessions_not_found:${missing.join(",")}`);
+  if (missing.length > 0) {
+    throw new Error(`chat_folder_sessions_not_found:${missing.join(",")}`);
+  }
   const outside = sessionKeys.filter((sessionKey) => found.get(sessionKey) !== projectId);
   if (outside.length > 0) {
     throw new Error(`chat_folder_sessions_outside_project:${outside.join(",")}`);
@@ -223,7 +257,9 @@ export function createChatFolder(
     projectId,
     (current, transactionDb) => {
       const name = uniqueChatFolderName(current.folders, input.name);
-      if (!name) throw new Error("chat_folder_name_required");
+      if (!name) {
+        throw new Error("chat_folder_name_required");
+      }
       const parentId = input.parent ? resolveFolderId(current, input.parent, "chat_folder_parent_not_found") : null;
       const sessionKeys = input.sessionKeys && input.sessionKeys.length > 0 ? cleanSessionKeys(input.sessionKeys) : [];
       if (sessionKeys.length > 0) {
@@ -231,7 +267,9 @@ export function createChatFolder(
       }
       created = { id: newFolderId(current.folders), name, parentId };
       const assign = { ...current.assign };
-      for (const sessionKey of sessionKeys) assign[sessionKey] = created.id;
+      for (const sessionKey of sessionKeys) {
+        assign[sessionKey] = created.id;
+      }
       return {
         ...current,
         folders: [...current.folders, created],
@@ -254,7 +292,9 @@ export function renameChatFolder(
     (state) => {
       const folderId = resolveFolderId(state, folder);
       const name = uniqueChatFolderName(state.folders, nameValue, folderId);
-      if (!name) throw new Error("chat_folder_name_required");
+      if (!name) {
+        throw new Error("chat_folder_name_required");
+      }
       return {
         ...state,
         folders: state.folders.map((entry) => (entry.id === folderId ? { ...entry, name } : entry)),
@@ -281,7 +321,9 @@ export function moveChatFolder(
       return {
         ...state,
         folders: state.folders.map((entry) => {
-          if (entry.id === folderId) return { ...entry, parentId };
+          if (entry.id === folderId) {
+            return { ...entry, parentId };
+          }
           if (parentId && entry.id === parentId && entry.collapsed) {
             return { ...entry, collapsed: false };
           }
@@ -305,7 +347,9 @@ export function reorderChatFolder(
     (state) => {
       const folderId = resolveFolderId(state, folder);
       const targetId = resolveFolderId(state, target, "chat_folder_target_not_found");
-      if (folderId === targetId) throw new Error("chat_folder_reorder_same_target");
+      if (folderId === targetId) {
+        throw new Error("chat_folder_reorder_same_target");
+      }
       const moved = state.folders.find((entry) => entry.id === folderId)!;
       const targetFolder = state.folders.find((entry) => entry.id === targetId)!;
       const validIds = new Set(state.folders.map((entry) => entry.id));
@@ -338,8 +382,11 @@ export function deleteChatFolder(
       deletedFolderIds = [...deleted];
       const assign: Record<string, string> = {};
       for (const [sessionKey, assignedFolderId] of Object.entries(current.assign)) {
-        if (deleted.has(assignedFolderId)) unfiledSessionKeys.push(sessionKey);
-        else assign[sessionKey] = assignedFolderId;
+        if (deleted.has(assignedFolderId)) {
+          unfiledSessionKeys.push(sessionKey);
+        } else {
+          assign[sessionKey] = assignedFolderId;
+        }
       }
       return {
         ...current,
@@ -366,8 +413,11 @@ export function assignChatsToFolder(
       const folderId = folder ? resolveFolderId(state, folder) : null;
       const assign = { ...state.assign };
       for (const sessionKey of sessionKeys) {
-        if (folderId) assign[sessionKey] = folderId;
-        else delete assign[sessionKey];
+        if (folderId) {
+          assign[sessionKey] = folderId;
+        } else {
+          delete assign[sessionKey];
+        }
       }
       return { ...state, assign };
     },

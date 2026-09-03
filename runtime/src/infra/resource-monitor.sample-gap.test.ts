@@ -104,7 +104,9 @@ async function makeStateDir(): Promise<string> {
 async function waitFor(predicate: () => boolean, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (predicate()) return true;
+    if (predicate()) {
+      return true;
+    }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return predicate();
@@ -148,7 +150,9 @@ describe("observed sample interval (#570)", () => {
     const gaps: number[] = [];
     await waitFor(() => {
       const observed = getResourceMonitorSnapshot()?.observedIntervalMs;
-      if (typeof observed === "number" && gaps.at(-1) !== observed) gaps.push(observed);
+      if (typeof observed === "number" && gaps.at(-1) !== observed) {
+        gaps.push(observed);
+      }
       return gaps.length >= 2 && Math.max(...gaps) >= Math.min(...gaps) * 1.8;
     }, 15_000);
 
@@ -201,7 +205,7 @@ describe("fixed-interval scheduling (#575)", () => {
     expect(gaps.length).toBeGreaterThanOrEqual(3);
     // The midpoint between the two schedulers' predictions, as a median so one
     // hiccup on a loaded box cannot decide it.
-    const sorted = [...gaps].sort((a, b) => a - b);
+    const sorted = [...gaps].toSorted((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)];
     expect(median).toBeLessThan(2_300);
   });

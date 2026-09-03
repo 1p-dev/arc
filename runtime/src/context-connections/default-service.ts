@@ -130,7 +130,9 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
           global: false,
         };
       });
-      if (entityType === "agent") return direct;
+      if (entityType === "agent") {
+        return direct;
+      }
       const links = new Map<string, ConnectionProjectLink>(direct.map((link) => [link.entityId, link]));
       for (const link of listGlobalLinks(entityType)) {
         const current = links.get(link.entityId);

@@ -110,10 +110,14 @@ export async function listInstalledSkillNames(
       continue;
     }
     for (const e of entries) {
-      if (!e.isDirectory() || e.name.startsWith(".")) continue;
+      if (!e.isDirectory() || e.name.startsWith(".")) {
+        continue;
+      }
       const skillFile = nodePath.join(root, e.name, "SKILL.md");
       try {
-        if (nodeFs.existsSync(skillFile)) seen.add(e.name.toLowerCase());
+        if (nodeFs.existsSync(skillFile)) {
+          seen.add(e.name.toLowerCase());
+        }
       } catch {
         /* skip */
       }
@@ -180,7 +184,9 @@ export async function resolveFlowPath(rawPath: string, workspaceId: string | und
   // "/a/b/c/a/b/c/file" where /a/b/c is repeated. Best-effort scan for
   // any path prefix that contains itself twice.
   const dup = findSelfRepeat(norm);
-  if (dup) return dup;
+  if (dup) {
+    return dup;
+  }
   return norm;
 }
 
@@ -192,7 +198,9 @@ export async function resolveFlowPath(rawPath: string, workspaceId: string | und
 function findSelfRepeat(p: string): string | null {
   // Look for any segment prefix that appears twice back-to-back
   for (let i = 1; i < p.length; i++) {
-    if (p[i] !== "/") continue;
+    if (p[i] !== "/") {
+      continue;
+    }
     const prefix = p.slice(0, i);
     const rest = p.slice(i);
     // path-comparison-allow: a self-repeat scan -- both sides are slices of
@@ -265,7 +273,9 @@ export class FlowPathAccessError extends Error {
  * splitting its message again would lose the specific code for the generic one.
  */
 export function asFlowPathAccessError(error: unknown): FlowPathAccessError {
-  if (error instanceof FlowPathAccessError) return error;
+  if (error instanceof FlowPathAccessError) {
+    return error;
+  }
   const { code, message } = splitWorkspaceRefusal(error);
   return new FlowPathAccessError(code, message);
 }
@@ -330,14 +340,18 @@ function findFlowFiles(target: string): string[] {
   //  - a parent `flows/` directory (walk for every FLOW.md)
   try {
     const stat = nodeFs.statSync(target, { throwIfNoEntry: false });
-    if (!stat) return [];
+    if (!stat) {
+      return [];
+    }
     if (stat.isFile()) {
       return nodePath.basename(target) === "FLOW.md" ? [target] : [];
     }
     if (stat.isDirectory()) {
       // Directory with FLOW.md directly? Treat as a single flow.
       const direct = nodePath.join(target, "FLOW.md");
-      if (nodeFs.existsSync(direct)) return [direct];
+      if (nodeFs.existsSync(direct)) {
+        return [direct];
+      }
       // Otherwise walk subdirectories for FLOW.md files.
       const out: string[] = [];
       const visit = (dir: string) => {
@@ -417,11 +431,16 @@ function lintFile(
 }
 
 function semanticStatus(results: LintResult[]): Exclude<FlowdownSemanticLintStatus, "pending"> {
-  if (results.some((result) => result.rule === "Z1" && (result.status === "error" || result.status === "warning")))
+  if (results.some((result) => result.rule === "Z1" && (result.status === "error" || result.status === "warning"))) {
     return "incomplete";
+  }
   const flowRuleResults = results.filter((result) => result.rule !== "Z1");
-  if (flowRuleResults.some((result) => result.status === "error")) return "fail";
-  if (flowRuleResults.some((result) => result.status === "skip")) return "incomplete";
+  if (flowRuleResults.some((result) => result.status === "error")) {
+    return "fail";
+  }
+  if (flowRuleResults.some((result) => result.status === "skip")) {
+    return "incomplete";
+  }
   return "pass";
 }
 
@@ -430,11 +449,15 @@ function mergeSemanticResults(primary: LintResult[], challenge: LintResult[]): L
   return ruleOrder.flatMap((rule) => {
     const candidates = [...primary, ...challenge].filter((result) => result.rule === rule);
     const findings = candidates.filter((result) => result.status !== "pass");
-    if (findings.length === 0) return candidates.slice(0, 1);
+    if (findings.length === 0) {
+      return candidates.slice(0, 1);
+    }
     const seen = new Set<string>();
     return findings.filter((result) => {
       const key = [result.status, result.step ?? "", result.message].join("\u0000");
-      if (seen.has(key)) return false;
+      if (seen.has(key)) {
+        return false;
+      }
       seen.add(key);
       return true;
     });
@@ -445,9 +468,11 @@ function combinedSemanticStatus(
   primary: LintResult[],
   challenge: LintResult[],
 ): Exclude<FlowdownSemanticLintStatus, "pending"> {
-  const statuses = [semanticStatus(primary), semanticStatus(challenge)];
-  if (statuses.includes("incomplete")) return "incomplete";
-  if (statuses.includes("fail")) return "fail";
+  const statuses = new Set([semanticStatus(primary), semanticStatus(challenge)]);
+  if (statuses.has("incomplete")) return "incomplete";
+  if (statuses.has("fail")) {
+    return "fail";
+  }
   return "pass";
 }
 
@@ -854,13 +879,17 @@ export async function handleFlowdownLint({ params, respond }: any) {
   const rawPath = params?.path as string | undefined;
   const workspaceId = params?.workspaceId as string | undefined;
   const projectId = typeof params?.projectId === "string" ? params.projectId.trim() || undefined : undefined;
-  if (!rawPath) return respond(false, { error: "missing_path" });
+  if (!rawPath) {
+    return respond(false, { error: "missing_path" });
+  }
 
   const resolved = await resolveFlowPath(rawPath, workspaceId);
   const flowsDir = (params.flowsDir as string | undefined) || undefined;
 
   const files = findFlowFiles(resolved);
-  if (files.length === 0) return respond(false, { error: "not_found", message: `No .flow.md files at "${resolved}"` });
+  if (files.length === 0) {
+    return respond(false, { error: "not_found", message: `No .flow.md files at "${resolved}"` });
+  }
 
   let allFlows: ParsedFlow[] | null = null;
   if (files.length > 1) {
@@ -875,7 +904,9 @@ export async function handleFlowdownLint({ params, respond }: any) {
   if (workspaceId) {
     try {
       const ws = await workspaceGet(workspaceId);
-      if (ws?.localPath) skillSearchRoot = ws.localPath;
+      if (ws?.localPath) {
+        skillSearchRoot = ws.localPath;
+      }
     } catch {
       /* fall back to derived */
     }

@@ -33,8 +33,10 @@ async function invoke(method: keyof typeof engramHandlers, params: Record<string
     params,
     respond,
   } as unknown as Parameters<typeof handler>[0]);
-  if (responses.length !== 1) throw new Error("handler did not respond exactly once");
-  return responses[0]!;
+  if (responses.length !== 1) {
+    throw new Error("handler did not respond exactly once");
+  }
+  return responses[0];
 }
 
 beforeEach(() => {

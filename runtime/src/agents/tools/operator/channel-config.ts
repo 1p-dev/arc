@@ -119,12 +119,16 @@ export function createOperatorChannelConfigTool() {
 
         case "clear": {
           const channelId = params.channel as string | undefined;
-          if (!channelId) return err("missing_param", "channel is required for action=clear");
+          if (!channelId) {
+            return err("missing_param", "channel is required for action=clear");
+          }
           const newChannels = { ...config.channels };
           delete newChannels[channelId];
           const newRouting: Record<string, string[]> = {};
           for (const [k, v] of Object.entries(config.routing)) {
-            if (Array.isArray(v)) newRouting[k] = v.filter((c) => c !== channelId);
+            if (Array.isArray(v)) {
+              newRouting[k] = v.filter((c) => c !== channelId);
+            }
           }
           const next: ConfigShape = { channels: newChannels, routing: newRouting };
           await writeConfig(next);
@@ -133,7 +137,9 @@ export function createOperatorChannelConfigTool() {
 
         case "test": {
           const channelId = params.channel as string | undefined;
-          if (!channelId) return err("missing_param", "channel is required for action=test");
+          if (!channelId) {
+            return err("missing_param", "channel is required for action=test");
+          }
           const targets = config.channels[channelId];
           if (channelId !== "in-app" && (!targets || targets.length === 0)) {
             return err("not_configured", `No targets configured for channel '${channelId}'. Use action=set first.`);
@@ -166,8 +172,11 @@ export function createOperatorChannelConfigTool() {
 function coerceTarget(obj: Record<string, unknown>): OperatorChannelTarget {
   const out: OperatorChannelTarget = {};
   for (const [k, v] of Object.entries(obj)) {
-    if (typeof v === "string") out[k] = v;
-    else if (v != null) out[k] = String(v);
+    if (typeof v === "string") {
+      out[k] = v;
+    } else if (v != null) {
+      out[k] = String(v);
+    }
   }
   return out;
 }

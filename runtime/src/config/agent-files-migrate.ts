@@ -151,13 +151,17 @@ function syncDirectory(directoryPath: string): void {
   try {
     fd = fs.openSync(directoryPath, "r");
   } catch (error) {
-    if (isUnsupportedDirectorySyncError(error)) return;
+    if (isUnsupportedDirectorySyncError(error)) {
+      return;
+    }
     throw error;
   }
   try {
     fs.fsyncSync(fd);
   } catch (error) {
-    if (!isUnsupportedDirectorySyncError(error)) throw error;
+    if (!isUnsupportedDirectorySyncError(error)) {
+      throw error;
+    }
   } finally {
     fs.closeSync(fd);
   }
@@ -196,7 +200,9 @@ function assertBackupArtifactPathSafe(
   try {
     artifactLstat = fs.lstatSync(resolvedArtifactPath);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return;
+    }
     throw error;
   }
   if (artifactLstat.isSymbolicLink()) {
@@ -210,7 +216,9 @@ function assertBackupArtifactPathSafe(
       protectedStat = fs.statSync(protectedPath);
       protectedRealPath = fs.realpathSync(protectedPath);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        continue;
+      }
       throw error;
     }
     if (

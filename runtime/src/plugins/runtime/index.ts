@@ -271,7 +271,9 @@ function createLateBindingSubagent(explicit?: PluginRuntime["subagent"]): Plugin
 }
 
 function createLateBindingSessionInput(explicit?: PluginRuntime["sessionInput"]): PluginRuntime["sessionInput"] {
-  if (explicit) return explicit;
+  if (explicit) {
+    return explicit;
+  }
   const unavailable = createUnavailableSessionInputRuntime();
   return new Proxy(unavailable, {
     get(_target, prop, _receiver) {
@@ -282,7 +284,9 @@ function createLateBindingSessionInput(explicit?: PluginRuntime["sessionInput"])
 }
 
 function createLateBindingConnections(explicit?: PluginRuntime["connections"]): PluginRuntime["connections"] {
-  if (explicit) return explicit;
+  if (explicit) {
+    return explicit;
+  }
   gatewaySubagentState.unavailableConnections ??= createUnavailableConnectionsRuntime();
   const unavailable = gatewaySubagentState.unavailableConnections;
   gatewaySubagentState.gatewayConnectionsFacade ??= new Proxy(unavailable, {

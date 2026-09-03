@@ -108,7 +108,7 @@ export function buildCleanAgentChildEnvironment(input: AgentChildEnvironmentInpu
 
   if (blocked.length > 0) {
     throw new Error(
-      `Agent child environment cannot contain credentials or runtime capabilities: ${[...new Set(blocked)].sort().join(", ")}`,
+      `Agent child environment cannot contain credentials or runtime capabilities: ${[...new Set(blocked)].toSorted().join(", ")}`,
     );
   }
 

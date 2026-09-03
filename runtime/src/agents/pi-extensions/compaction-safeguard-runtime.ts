@@ -78,7 +78,7 @@ export function setActiveCompactionOperationId(
   options?: { forcedFirstKeptEntryId?: string; compactorSourceUntrusted?: boolean },
 ): () => void {
   const previous = registry.get(sessionManager);
-  const next = { ...(previous ?? {}), activeOperationId: operationId };
+  const next = { ...previous, activeOperationId: operationId };
   if (options?.compactorSourceUntrusted === true) {
     next.compactorSourceUntrusted = true;
   } else {

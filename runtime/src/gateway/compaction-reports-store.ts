@@ -88,7 +88,9 @@ type ReportCursor = {
 };
 
 function requiredText(value: unknown): string | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string") {
+    return null;
+  }
   const normalized = value.trim();
   return normalized ? normalized : null;
 }
@@ -214,7 +216,9 @@ function normalizeRecord(record: CompactionReportRecord): CompactionReportRecord
     report: record.report,
     createdAt: record.createdAt,
   });
-  if (!parsed) throw new Error("invalid_compaction_report_record");
+  if (!parsed) {
+    throw new Error("invalid_compaction_report_record");
+  }
   return parsed;
 }
 
@@ -282,11 +286,15 @@ export function parseCompactionReportEntry(
     return null;
   }
   const entry = entryValue as Record<string, unknown>;
-  if (entry.type !== "compaction") return null;
+  if (entry.type !== "compaction") {
+    return null;
+  }
   const compactionEntryId = requiredBoundedText(entry.id, COMPACTION_REPORT_MAX_IDENTIFIER_UTF8_BYTES);
   const createdAt = isoTimestamp(entry.timestamp);
   const report = requiredBoundedText(entry.summary, COMPACTION_REPORT_MAX_REPORT_UTF8_BYTES);
-  if (!compactionEntryId || !createdAt || !report) return null;
+  if (!compactionEntryId || !createdAt || !report) {
+    return null;
+  }
 
   const details =
     entry.details && typeof entry.details === "object" && !Array.isArray(entry.details)
@@ -311,7 +319,9 @@ export function parseCompactionReportEntry(
 export function upsertCompactionReportFromEntry(sessionKeyValue: string, entryValue: unknown): boolean {
   try {
     const record = parseCompactionReportEntry(sessionKeyValue, entryValue);
-    if (!record) return false;
+    if (!record) {
+      return false;
+    }
     upsertCompactionReport(record);
     return true;
   } catch {
@@ -322,7 +332,9 @@ export function upsertCompactionReportFromEntry(sessionKeyValue: string, entryVa
 export function getCompactionReport(sessionKeyValue: string, operationIdValue: string): CompactionReportRecord | null {
   const sessionKey = requiredText(sessionKeyValue);
   const operationId = requiredText(operationIdValue);
-  if (!sessionKey || !operationId) return null;
+  if (!sessionKey || !operationId) {
+    return null;
+  }
   try {
     const row = getEasyDb()
       .prepare(
@@ -339,7 +351,9 @@ export function getCompactionReport(sessionKeyValue: string, operationIdValue: s
 
 export function listSessionCompactionReports(sessionKeyValue: string): CompactionReportRecord[] {
   const sessionKey = requiredText(sessionKeyValue);
-  if (!sessionKey) return [];
+  if (!sessionKey) {
+    return [];
+  }
   try {
     const rows = getEasyDb()
       .prepare(
@@ -384,13 +398,19 @@ export function getReportRevsBySessionKeys(sessionKeys: readonly string[]): Map<
   const seen = new Set<string>();
   for (const value of sessionKeys) {
     const sessionKey = value.trim();
-    if (!sessionKey || seen.has(sessionKey)) continue;
+    if (!sessionKey || seen.has(sessionKey)) {
+      continue;
+    }
     seen.add(sessionKey);
     deduplicated.push(sessionKey);
-    if (deduplicated.length >= MAX_REPORT_REV_KEY_LOOKUP) break;
+    if (deduplicated.length >= MAX_REPORT_REV_KEY_LOOKUP) {
+      break;
+    }
   }
   const revs = new Map<string, string>();
-  if (deduplicated.length === 0) return revs;
+  if (deduplicated.length === 0) {
+    return revs;
+  }
 
   try {
     const db = getEasyDb();
@@ -411,7 +431,9 @@ export function getReportRevsBySessionKeys(sessionKeys: readonly string[]): Map<
         .all(...chunk) as ReportRevRow[];
       for (const row of rows) {
         const sessionKey = requiredText(row.sessionKey);
-        if (!sessionKey) continue;
+        if (!sessionKey) {
+          continue;
+        }
         revs.set(sessionKey, formatReportRev(row));
       }
     }
@@ -438,7 +460,9 @@ let reportRevWarnAt = 0;
  */
 function warnReportRevLookupFailed(error: unknown): void {
   const now = Date.now();
-  if (now - reportRevWarnAt < REPORT_REV_WARN_INTERVAL_MS) return;
+  if (now - reportRevWarnAt < REPORT_REV_WARN_INTERVAL_MS) {
+    return;
+  }
   reportRevWarnAt = now;
   console.warn(
     `[compaction-reports] report revision lookup failed; the session catalog is serving ` +
@@ -452,12 +476,16 @@ export const EMPTY_REPORT_REV = "0";
 
 function formatReportRev(row: ReportRevRow): string {
   const total = Number(row.total ?? 0);
-  if (!Number.isFinite(total) || total <= 0) return EMPTY_REPORT_REV;
+  if (!Number.isFinite(total) || total <= 0) {
+    return EMPTY_REPORT_REV;
+  }
   return `${total}:${requiredText(row.newest) ?? ""}:${requiredText(row.lastOperationId) ?? ""}`;
 }
 
 function normalizePageLimit(limit: number | undefined): number {
-  if (!Number.isSafeInteger(limit) || (limit ?? 0) < 1) return DEFAULT_REPORT_PAGE_SIZE;
+  if (!Number.isSafeInteger(limit) || (limit ?? 0) < 1) {
+    return DEFAULT_REPORT_PAGE_SIZE;
+  }
   return Math.min(limit!, MAX_REPORT_PAGE_SIZE);
 }
 
@@ -477,7 +505,9 @@ function decodeCursor(value: string): ReportCursor | null {
     const createdAt = isoTimestamp(parsed.createdAt);
     const sessionKey = requiredText(parsed.sessionKey);
     const operationId = requiredText(parsed.operationId);
-    if (parsed.version !== 1 || !createdAt || !sessionKey || !operationId) return null;
+    if (parsed.version !== 1 || !createdAt || !sessionKey || !operationId) {
+      return null;
+    }
     return { version: 1, createdAt, sessionKey, operationId };
   } catch {
     return null;
@@ -492,7 +522,9 @@ export function listCompactionReportsPage(
 ): CompactionReportsPage {
   const limit = normalizePageLimit(options.limit);
   const cursor = options.cursor === undefined ? undefined : decodeCursor(options.cursor);
-  if (options.cursor !== undefined && !cursor) return { reports: [] };
+  if (options.cursor !== undefined && !cursor) {
+    return { reports: [] };
+  }
   try {
     const rows = (
       cursor
@@ -553,9 +585,13 @@ export function getCoveredRangeForEntry(
 ): CompactionReportCoverage | null {
   const sessionKey = requiredText(sessionKeyValue);
   const entryId = requiredText(entryIdValue);
-  if (!sessionKey || !entryId) return null;
+  if (!sessionKey || !entryId) {
+    return null;
+  }
   const timestamp = entryTs === undefined ? undefined : nullableEpochMs(entryTs);
-  if (entryTs !== undefined && timestamp === null) return null;
+  if (entryTs !== undefined && timestamp === null) {
+    return null;
+  }
   try {
     const row = getEasyDb()
       .prepare(
@@ -606,7 +642,9 @@ function resolveSessionIdForReportsRepair(sessionKey: string, transcriptPath: st
       .get(sessionKey) as { sessionId?: unknown; transcriptPath?: unknown } | undefined;
     const sessionId = requiredText(row?.sessionId);
     const indexedPath = requiredText(row?.transcriptPath);
-    if (!sessionId || !indexedPath) return null;
+    if (!sessionId || !indexedPath) {
+      return null;
+    }
     return path.resolve(indexedPath) === transcriptPath ? sessionId : null;
   } catch {
     return null;
@@ -637,7 +675,9 @@ function readExactAt(fd: number, buffer: Buffer, position: number): void {
   let consumed = 0;
   while (consumed < buffer.length) {
     const bytesRead = readSync(fd, buffer, consumed, buffer.length - consumed, position + consumed);
-    if (bytesRead <= 0) throw new Error("transcript_ended_during_bounded_report_read");
+    if (bytesRead <= 0) {
+      throw new Error("transcript_ended_during_bounded_report_read");
+    }
     consumed += bytesRead;
   }
 }
@@ -649,7 +689,9 @@ function readCompactionRecordsFromOffsets(
   transcriptPath: string,
   rows: CompactionOffsetRow[],
 ): { records: CompactionReportRecord[]; bytesRead: number } {
-  if (rows.length === 0) return { records: [], bytesRead: 0 };
+  if (rows.length === 0) {
+    return { records: [], bytesRead: 0 };
+  }
   const fd = openSync(transcriptPath, "r");
   try {
     const records: CompactionReportRecord[] = [];
@@ -665,7 +707,9 @@ function readCompactionRecordsFromOffsets(
         continue;
       }
       const record = parseCompactionReportEntry(sessionKey, parsed);
-      if (record) records.push(record);
+      if (record) {
+        records.push(record);
+      }
     }
     return { records, bytesRead };
   } finally {
@@ -681,7 +725,9 @@ function replaceSessionCompactionReports(sessionKey: string, records: Compaction
     const insert = db.prepare(
       `INSERT INTO compaction_reports (${reportColumns()}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
-    for (const record of records) insert.run(...reportSqlValues(normalizeRecord(record)));
+    for (const record of records) {
+      insert.run(...reportSqlValues(normalizeRecord(record)));
+    }
     db.exec("COMMIT");
   } catch (error) {
     try {
@@ -698,7 +744,9 @@ function deriveSessionCompactionReports(
   transcriptPath: string,
 ): { reports: number; bytesRead: number } {
   const sessionId = resolveSessionIdForReportsRepair(sessionKey, transcriptPath);
-  if (!sessionId) return { reports: 0, bytesRead: 0 };
+  if (!sessionId) {
+    return { reports: 0, bytesRead: 0 };
+  }
   const offsetRows = readCompactionOffsetRows(sessionId);
   const { records, bytesRead } = readCompactionRecordsFromOffsets(sessionKey, transcriptPath, offsetRows);
   replaceSessionCompactionReports(sessionKey, records);
@@ -716,7 +764,9 @@ function deriveSessionCompactionReports(
  */
 export function repairSessionReports(sessionKeyValue: string, transcriptPathValue: string): void {
   const sessionKey = requiredText(sessionKeyValue);
-  if (!sessionKey || typeof transcriptPathValue !== "string" || !transcriptPathValue.trim()) return;
+  if (!sessionKey || typeof transcriptPathValue !== "string" || !transcriptPathValue.trim()) {
+    return;
+  }
   try {
     deriveSessionCompactionReports(sessionKey, path.resolve(transcriptPathValue));
   } catch {
@@ -790,8 +840,12 @@ function selectNextReportSweepCandidate(): ReportSweepCandidate | null {
   try {
     const cursor = readReportRepairSweepCursor();
     const candidate = nextReportSweepCandidate(cursor);
-    if (candidate) return candidate;
-    if (cursor) writeReportRepairSweepCursor("");
+    if (candidate) {
+      return candidate;
+    }
+    if (cursor) {
+      writeReportRepairSweepCursor("");
+    }
     return null;
   } catch {
     return null;
@@ -834,7 +888,9 @@ function markReportSweepState(sessionKey: string, state: "ready" | "failed", rea
  *  upsert at index-parse time instead. */
 export function runSessionCompactionReportRepairSlice(): CompactionReportRepairSliceResult {
   const candidate = selectNextReportSweepCandidate();
-  if (!candidate) return { status: "idle" };
+  if (!candidate) {
+    return { status: "idle" };
+  }
   try {
     const outcome = deriveSessionCompactionReports(candidate.sessionKey, path.resolve(candidate.transcriptPath));
     markReportSweepState(candidate.sessionKey, "ready");
@@ -884,7 +940,9 @@ export function runSessionCompactionReportPruneSlice(): CompactionReportPruneSli
       )
       .get() as { sessionKey?: unknown; throughRowId?: unknown } | undefined;
     const candidateKey = requiredText(row?.sessionKey);
-    if (!candidateKey) return { status: "idle" };
+    if (!candidateKey) {
+      return { status: "idle" };
+    }
     sessionKey = candidateKey;
     const throughRowId = typeof row?.throughRowId === "number" ? row.throughRowId : 0;
 

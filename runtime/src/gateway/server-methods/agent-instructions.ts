@@ -15,10 +15,16 @@ function fail(respond: RespondFn, error: unknown): void {
 
 function readTarget(params: Record<string, unknown>): InstructionFileTarget {
   const scope = typeof params.scope === "string" ? params.scope.trim() : "";
-  if (scope !== "site" && scope !== "project") throw new Error("invalid_instruction_scope");
-  if (scope === "site") return { scope: scope as InstructionScope };
+  if (scope !== "site" && scope !== "project") {
+    throw new Error("invalid_instruction_scope");
+  }
+  if (scope === "site") {
+    return { scope: scope as InstructionScope };
+  }
   const projectId = typeof params.projectId === "string" ? params.projectId.trim() : "";
-  if (!projectId) throw new Error("project_id_required");
+  if (!projectId) {
+    throw new Error("project_id_required");
+  }
   return { scope, projectId };
 }
 
@@ -34,7 +40,9 @@ export const agentInstructionsHandlers: GatewayRequestHandlers = {
   "instructions.set": async ({ params, respond }) => {
     try {
       const target = readTarget(params);
-      if (typeof params.content !== "string") throw new Error("instruction_content_required");
+      if (typeof params.content !== "string") {
+        throw new Error("instruction_content_required");
+      }
       const expectedRevision =
         params.expectedRevision === null
           ? null

@@ -66,7 +66,9 @@ function clean(value: string | undefined): string | undefined {
 
 export function resolveWorkspaceCallerProjectId(context: WorkspaceCallerContext): string | null {
   const explicit = clean(context.projectId);
-  if (explicit) return explicit;
+  if (explicit) {
+    return explicit;
+  }
   const sessionKey = clean(context.sessionKey);
   return sessionKey ? getSessionProjectId(sessionKey) : null;
 }
@@ -114,7 +116,9 @@ function workspaceLinkProjectScope(context: WorkspaceCallerContext): {
 }
 
 function normaliseBasePath(value: string | undefined): string | undefined {
-  if (value === undefined || !value.trim()) return undefined;
+  if (value === undefined || !value.trim()) {
+    return undefined;
+  }
   const slashPath = value.trim().replaceAll("\\", "/").replace(/^\/+/, "");
   if (slashPath.includes("\0") || /^[A-Za-z]:\//.test(slashPath)) {
     throw new Error("invalid_workspace_base_path");
@@ -257,8 +261,12 @@ function describeInaccessibleWorkspace(workspace: Workspace, context: WorkspaceC
 export function splitWorkspaceRefusal(error: unknown): { code: string; message: string } {
   const message = error instanceof Error ? error.message : String(error);
   const coded = /^([a-z][a-z0-9_]*): (.+)$/s.exec(message);
-  if (coded) return { code: coded[1]!, message: coded[2]! };
-  if (/^[a-z][a-z0-9_]*$/.test(message)) return { code: message, message };
+  if (coded) {
+    return { code: coded[1], message: coded[2] };
+  }
+  if (/^[a-z][a-z0-9_]*$/.test(message)) {
+    return { code: message, message };
+  }
   return { code: "workspace_access_failed", message };
 }
 
@@ -268,7 +276,9 @@ export async function requireWorkspaceAccess(
   requirement: WorkspaceAccessRequirement,
 ): Promise<AccessibleWorkspace> {
   const workspace = await workspaceGet(workspaceIdOrSlug.trim());
-  if (!workspace) throw new Error("workspace_not_found_or_inaccessible");
+  if (!workspace) {
+    throw new Error("workspace_not_found_or_inaccessible");
+  }
   if (requirement === "manage" && workspace.agentId === ENGRAM_AGENT_ID) {
     throw new Error("protected_system_agent: Engram's agent workspace is fixed");
   }
@@ -306,7 +316,9 @@ export async function requireWorkspaceAccess(
             : null;
         })();
   const access = resolveWorkspaceCallerAccess({ workspace, context, connection });
-  if (!access.use) throw new Error(describeInaccessibleWorkspace(workspace, context));
+  if (!access.use) {
+    throw new Error(describeInaccessibleWorkspace(workspace, context));
+  }
   if (requirement === "manage" && !access.manage) {
     throw new Error("workspace_manage_access_required");
   }
@@ -319,23 +331,31 @@ function jobBasePathConnection(input: {
   context: WorkspaceCallerContext;
 }): ResolvedEntityLink | null {
   const projectId = resolveWorkspaceCallerProjectId(input.context);
-  if (!projectId) return null;
+  if (!projectId) {
+    return null;
+  }
   const connections = resolveEntityLinks({
     entityType: "job",
     projectId,
     inheritedProjectIds: inheritedProjectIds(input.context),
   }).filter((connection) => connection.projectIds.length > 0);
-  if (connections.length === 0) return null;
+  if (connections.length === 0) {
+    return null;
+  }
   const getJob = getDb().prepare("SELECT id, workspaces FROM jobs WHERE id = ?");
   const workspaceRoot = path.resolve(input.workspace.localPath);
 
   for (const connection of connections) {
     const row = getJob.get(connection.entityId) as { id: string; workspaces: string } | undefined;
-    if (!row) continue;
+    if (!row) {
+      continue;
+    }
     let refs: Array<{ workspaceId?: string; uri?: string; path?: string }>;
     try {
       const parsed = JSON.parse(row.workspaces) as unknown;
-      if (!Array.isArray(parsed)) continue;
+      if (!Array.isArray(parsed)) {
+        continue;
+      }
       refs = parsed as Array<{
         workspaceId?: string;
         uri?: string;
@@ -351,11 +371,15 @@ function jobBasePathConnection(input: {
       } catch {
         continue;
       }
-      if (!jobBasePath) continue;
+      if (!jobBasePath) {
+        continue;
+      }
       const sameWorkspace = ref.workspaceId
         ? ref.workspaceId === input.workspace.id
         : typeof ref.uri === "string" && path.resolve(ref.uri) === workspaceRoot;
-      if (!sameWorkspace) continue;
+      if (!sameWorkspace) {
+        continue;
+      }
       // path-comparison-allow: two workspace-RELATIVE basePaths, both already
       // measured against the same workspace root. No absolute path here.
       if (
@@ -387,11 +411,17 @@ export async function requireWorkspaceBasePathAccess(
     const workspaceAccess = await requireWorkspaceAccess(workspaceIdOrSlug, context, requirement);
     return { ...workspaceAccess, basePath, entitlement: "workspace" };
   } catch (workspaceError) {
-    if (!basePath) throw workspaceError;
+    if (!basePath) {
+      throw workspaceError;
+    }
     const workspace = await workspaceGet(workspaceIdOrSlug.trim());
-    if (!workspace) throw new Error("workspace_not_found_or_inaccessible");
+    if (!workspace) {
+      throw new Error("workspace_not_found_or_inaccessible");
+    }
     const jobConnection = jobBasePathConnection({ workspace, basePath, context });
-    if (!jobConnection) throw workspaceError;
+    if (!jobConnection) {
+      throw workspaceError;
+    }
     return {
       workspace,
       basePath,
@@ -422,7 +452,7 @@ export async function requireWorkspacePathAccess(
   const matches = (await workspaceList())
     .map((candidate) => ({ candidate, relative: relativeWithin(candidate.localPath, target) }))
     .filter((entry): entry is { candidate: Workspace; relative: string } => entry.relative !== null)
-    .sort((left, right) => right.candidate.localPath.length - left.candidate.localPath.length);
+    .toSorted((left, right) => right.candidate.localPath.length - left.candidate.localPath.length);
   const match = matches[0];
   const workspace = match?.candidate;
   // Not an id that did not resolve: the path is inside no Workspace at all.
@@ -448,8 +478,10 @@ function memoryAccessForPath(
   const target = path.resolve(targetPath);
   const memory = listMemorySystems()
     .filter((candidate) => pathIsWithin(candidate.system_root, target))
-    .sort((left, right) => right.system_root.length - left.system_root.length)[0];
-  if (!memory) return { matched: false, read: false, write: false };
+    .toSorted((left, right) => right.system_root.length - left.system_root.length)[0];
+  if (!memory) {
+    return { matched: false, read: false, write: false };
+  }
   const policies = resolveMemorySystemScopePolicies(
     resolveWorkspaceCallerProjectId(context) ?? undefined,
     inheritedProjectIds(context),
@@ -482,11 +514,15 @@ export async function requireWorkspaceFileAccess(
   requirement: WorkspaceAccessRequirement,
 ): Promise<AccessibleWorkspace> {
   const workspace = await workspaceGet(workspaceIdOrSlug.trim());
-  if (!workspace) throw new Error("workspace_not_found_or_inaccessible");
+  if (!workspace) {
+    throw new Error("workspace_not_found_or_inaccessible");
+  }
   const basePath = normaliseBasePath(basePathValue);
   const root = basePath ? path.resolve(workspace.localPath, basePath) : path.resolve(workspace.localPath);
   const target = relativePathValue ? path.resolve(root, relativePathValue) : root;
-  if (!pathIsWithin(root, target)) throw new Error("invalid_workspace_path");
+  if (!pathIsWithin(root, target)) {
+    throw new Error("invalid_workspace_path");
+  }
 
   const memoryAccess = memoryAccessForPath(target, context);
   if (memoryAccess.matched) {

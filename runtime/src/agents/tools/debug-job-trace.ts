@@ -114,7 +114,9 @@ export function createDebugJobTraceTool() {
       // Deduplicate session keys
       const seen = new Set<string>();
       const uniqueSources = sessionSources.filter((s) => {
-        if (seen.has(s.key)) return false;
+        if (seen.has(s.key)) {
+          return false;
+        }
         seen.add(s.key);
         return true;
       });
@@ -125,7 +127,9 @@ export function createDebugJobTraceTool() {
       for (const { key } of uniqueSources) {
         if (!store[key]) {
           const agentDir = parseAgentIdFromKey(key);
-          if (agentDir) agentDirsNeeded.add(agentDir);
+          if (agentDir) {
+            agentDirsNeeded.add(agentDir);
+          }
         }
       }
       for (const agentDir of agentDirsNeeded) {
@@ -164,7 +168,9 @@ export function createDebugJobTraceTool() {
             total: meta.totalTokens,
             context: meta.contextTokens,
           };
-          if (meta.totalTokens) totalReportedTokens += meta.totalTokens;
+          if (meta.totalTokens) {
+            totalReportedTokens += meta.totalTokens;
+          }
 
           filePath = await resolveSessionFile(meta, key);
         } else {
@@ -207,7 +213,7 @@ export function createDebugJobTraceTool() {
 
       // Build timeline from activities
       const timeline = activities
-        .sort((a: any, b: any) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
+        .toSorted((a: any, b: any) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
         .slice(0, 100)
         .map((a: any) => ({
           time: a.timestamp,

@@ -41,11 +41,15 @@ function clone(value: any) {
 }
 
 function stableValue(value: any): any {
-  if (Array.isArray(value)) return value.map(stableValue);
-  if (!isPlainObject(value)) return value;
+  if (Array.isArray(value)) {
+    return value.map(stableValue);
+  }
+  if (!isPlainObject(value)) {
+    return value;
+  }
   return Object.fromEntries(
     Object.keys(value)
-      .sort()
+      .toSorted()
       .map((key): [string, any] => [key, stableValue(value[key])]),
   );
 }
@@ -70,7 +74,9 @@ function readAuthStore(filePath: any) {
   try {
     parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
   } catch (error: any) {
-    throw new Error(`cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+    });
   }
   return assertAuthStore(parsed, filePath);
 }
@@ -93,7 +99,9 @@ function credentialExpires(credential: any) {
 }
 
 function appendUnique(values: any, value: any) {
-  if (!values.includes(value)) values.push(value);
+  if (!values.includes(value)) {
+    values.push(value);
+  }
 }
 
 function mergeObjectMissing(target: any, source: any) {
@@ -111,7 +119,9 @@ function mergeProfileMetadataEntry(target: any, profileId: any, value: any) {
     target[profileId] = clone(value);
     return true;
   }
-  if (!isPlainObject(target[profileId]) || !isPlainObject(value)) return false;
+  if (!isPlainObject(target[profileId]) || !isPlainObject(value)) {
+    return false;
+  }
   const before = stableJson(target[profileId]);
   mergeObjectMissing(target[profileId], value);
   return before !== stableJson(target[profileId]);
@@ -128,7 +138,9 @@ function moveProfileMetadataEntry(store: any, key: any, profileId: any, recovere
 }
 
 function credentialProvider(credential: any) {
-  if (!isPlainObject(credential) || typeof credential.provider !== "string") return undefined;
+  if (!isPlainObject(credential) || typeof credential.provider !== "string") {
+    return undefined;
+  }
   const provider = credential.provider.trim();
   return provider || undefined;
 }
@@ -146,7 +158,9 @@ function externalCliRemovedProfileIds(store: any) {
 }
 
 function removeTombstonedProfileReferences(store: any, tombstonedProfileIds: any) {
-  if (tombstonedProfileIds.size === 0) return false;
+  if (tombstonedProfileIds.size === 0) {
+    return false;
+  }
   const before = stableJson(store);
   for (const profileId of tombstonedProfileIds) {
     delete store.profiles[profileId];
@@ -154,7 +168,9 @@ function removeTombstonedProfileReferences(store: any, tombstonedProfileIds: any
 
   if (isPlainObject(store.order)) {
     for (const [provider, profileIds] of Object.entries(store.order)) {
-      if (!Array.isArray(profileIds)) continue;
+      if (!Array.isArray(profileIds)) {
+        continue;
+      }
       const retained = profileIds.filter(
         (profileId) => typeof profileId !== "string" || !tombstonedProfileIds.has(profileId),
       );
@@ -164,7 +180,9 @@ function removeTombstonedProfileReferences(store: any, tombstonedProfileIds: any
         delete store.order[provider];
       }
     }
-    if (Object.keys(store.order).length === 0) delete store.order;
+    if (Object.keys(store.order).length === 0) {
+      delete store.order;
+    }
   }
 
   if (isPlainObject(store.lastGood)) {
@@ -173,13 +191,21 @@ function removeTombstonedProfileReferences(store: any, tombstonedProfileIds: any
         delete store.lastGood[provider];
       }
     }
-    if (Object.keys(store.lastGood).length === 0) delete store.lastGood;
+    if (Object.keys(store.lastGood).length === 0) {
+      delete store.lastGood;
+    }
   }
 
   for (const key of ["usageStats", "accounts"]) {
-    if (!isPlainObject(store[key])) continue;
-    for (const profileId of tombstonedProfileIds) delete store[key][profileId];
-    if (Object.keys(store[key]).length === 0) delete store[key];
+    if (!isPlainObject(store[key])) {
+      continue;
+    }
+    for (const profileId of tombstonedProfileIds) {
+      delete store[key][profileId];
+    }
+    if (Object.keys(store[key]).length === 0) {
+      delete store[key];
+    }
   }
 
   return before !== stableJson(store);
@@ -196,14 +222,20 @@ function reconcileAuthProfileStoreMetadata(storeInput: any) {
   const orderedProfiles = new Set();
   if (isPlainObject(store.order)) {
     for (const [storedProvider, profileIds] of Object.entries(store.order)) {
-      if (!Array.isArray(profileIds)) continue;
+      if (!Array.isArray(profileIds)) {
+        continue;
+      }
       for (const profileId of profileIds) {
         if (typeof profileId !== "string" || !hasProfile(profileId) || orderedProfiles.has(profileId)) {
           continue;
         }
         const provider = credentialProvider(profiles[profileId]) ?? storedProvider.trim();
-        if (!provider) continue;
-        if (!Array.isArray(order[provider])) order[provider] = [];
+        if (!provider) {
+          continue;
+        }
+        if (!Array.isArray(order[provider])) {
+          order[provider] = [];
+        }
         order[provider].push(profileId);
         orderedProfiles.add(profileId);
       }
@@ -214,9 +246,13 @@ function reconcileAuthProfileStoreMetadata(storeInput: any) {
   const lastGood: Record<string, any> = {};
   if (isPlainObject(store.lastGood)) {
     for (const [storedProvider, profileId] of Object.entries(store.lastGood)) {
-      if (typeof profileId !== "string" || !hasProfile(profileId)) continue;
+      if (typeof profileId !== "string" || !hasProfile(profileId)) {
+        continue;
+      }
       const provider = credentialProvider(profiles[profileId]) ?? storedProvider.trim();
-      if (!provider || Object.prototype.hasOwnProperty.call(lastGood, provider)) continue;
+      if (!provider || Object.prototype.hasOwnProperty.call(lastGood, provider)) {
+        continue;
+      }
       lastGood[provider] = profileId;
     }
   }
@@ -226,7 +262,9 @@ function reconcileAuthProfileStoreMetadata(storeInput: any) {
     const metadata: Record<string, any> = {};
     if (isPlainObject(store[key])) {
       for (const [profileId, value] of Object.entries(store[key])) {
-        if (hasProfile(profileId)) metadata[profileId] = clone(value);
+        if (hasProfile(profileId)) {
+          metadata[profileId] = clone(value);
+        }
       }
     }
     setReconciledMetadata(store, key, metadata);
@@ -332,7 +370,9 @@ export function mergeAuthProfileStores(
   changed ||= tombstonedReferencesRemoved;
 
   for (const [profileId, sourceCredential] of Object.entries(source.profiles)) {
-    if (tombstonedProfileIds.has(profileId)) continue;
+    if (tombstonedProfileIds.has(profileId)) {
+      continue;
+    }
     const canonicalCredential = canonical.profiles[profileId]; // secret-scan-ok: runtime data, not a literal
     if (!canonicalCredential) {
       canonical.profiles[profileId] = clone(sourceCredential);
@@ -386,9 +426,13 @@ export function mergeAuthProfileStores(
   }
 
   if (isPlainObject(source.order)) {
-    if (!isPlainObject(canonical.order)) canonical.order = {};
+    if (!isPlainObject(canonical.order)) {
+      canonical.order = {};
+    }
     for (const [provider, sourceOrder] of Object.entries(source.order)) {
-      if (!Array.isArray(sourceOrder)) continue;
+      if (!Array.isArray(sourceOrder)) {
+        continue;
+      }
       const targetOrder = Array.isArray(canonical.order[provider]) ? [...canonical.order[provider]] : [];
       for (const sourceProfileId of sourceOrder) {
         if (typeof sourceProfileId !== "string" || tombstonedProfileIds.has(sourceProfileId)) {
@@ -409,8 +453,12 @@ export function mergeAuthProfileStores(
       isPlainObject(credential) && typeof credential.provider === "string"
         ? credential.provider
         : collision.profileId.split(":", 1)[0];
-    if (!provider) continue;
-    if (!isPlainObject(canonical.order)) canonical.order = {};
+    if (!provider) {
+      continue;
+    }
+    if (!isPlainObject(canonical.order)) {
+      canonical.order = {};
+    }
     const targetOrder = Array.isArray(canonical.order[provider]) ? [...canonical.order[provider]] : [];
     appendUnique(targetOrder, collision.profileId);
     appendUnique(targetOrder, collision.recoveredId);
@@ -418,7 +466,9 @@ export function mergeAuthProfileStores(
   }
 
   if (isPlainObject(source.lastGood)) {
-    if (!isPlainObject(canonical.lastGood)) canonical.lastGood = {};
+    if (!isPlainObject(canonical.lastGood)) {
+      canonical.lastGood = {};
+    }
     for (const [provider, sourceProfileId] of Object.entries(source.lastGood)) {
       if (
         typeof sourceProfileId !== "string" ||
@@ -433,9 +483,13 @@ export function mergeAuthProfileStores(
   }
 
   if (isPlainObject(source.usageStats)) {
-    if (!isPlainObject(canonical.usageStats)) canonical.usageStats = {};
+    if (!isPlainObject(canonical.usageStats)) {
+      canonical.usageStats = {};
+    }
     for (const [sourceProfileId, sourceStats] of Object.entries(source.usageStats)) {
-      if (tombstonedProfileIds.has(sourceProfileId)) continue;
+      if (tombstonedProfileIds.has(sourceProfileId)) {
+        continue;
+      }
       const targetProfileId = profileIdMap.get(sourceProfileId) ?? sourceProfileId;
       if (!canonical.usageStats[targetProfileId]) {
         canonical.usageStats[targetProfileId] = clone(sourceStats);
@@ -454,7 +508,9 @@ export function mergeAuthProfileStores(
       changed = true;
     }
     for (const [sourceProfileId, sourceAccount] of Object.entries(source.accounts)) {
-      if (tombstonedProfileIds.has(sourceProfileId)) continue;
+      if (tombstonedProfileIds.has(sourceProfileId)) {
+        continue;
+      }
       const targetProfileId = profileIdMap.get(sourceProfileId) ?? sourceProfileId;
       const accountChanged = mergeProfileMetadataEntry(canonical.accounts, targetProfileId, sourceAccount);
       changed ||= accountChanged;
@@ -509,7 +565,9 @@ export function writeJsonFileAtomic(filePath: string, value: unknown): void {
       // Directory fsync is not available on every platform. The file itself is durable.
     }
   } finally {
-    if (fd !== undefined) fs.closeSync(fd);
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+    }
     try {
       fs.rmSync(tempPath, { force: true });
     } catch {}
@@ -535,12 +593,16 @@ export function normaliseCanonicalAuthProfileStore(canonicalPath: string): {
       } catch {
         store = { version: 1, profiles: {} };
       }
-      if (!store) throw error;
+      if (!store) {
+        throw error;
+      }
     }
     writeJsonFileAtomic(canonicalPath, store);
     return { status: "materialised" };
   }
-  if (!stat.isFile()) throw new Error(`${canonicalPath} is not a regular auth profile file`);
+  if (!stat.isFile()) {
+    throw new Error(`${canonicalPath} is not a regular auth profile file`);
+  }
   readAuthStore(canonicalPath);
   return { status: "validated" };
 }
@@ -549,7 +611,9 @@ export function normaliseCanonicalAuthProfileStore(canonicalPath: string): {
 export function reconcileCanonicalAuthProfileStore(canonicalPath: string): { status: "unchanged" | "reconciled" } {
   const canonical = readAuthStore(canonicalPath);
   const reconciled = reconcileAuthProfileStoreMetadata(canonical);
-  if (!reconciled.changed) return { status: "unchanged" };
+  if (!reconciled.changed) {
+    return { status: "unchanged" };
+  }
 
   writeJsonFileAtomic(canonicalPath, reconciled.store);
   const verified = readAuthStore(canonicalPath);
@@ -563,7 +627,9 @@ function lstatOrNull(filePath: any) {
   try {
     return fs.lstatSync(filePath);
   } catch (error: any) {
-    if (error?.code === "ENOENT") return null;
+    if (error?.code === "ENOENT") {
+      return null;
+    }
     throw error;
   }
 }
@@ -595,7 +661,9 @@ function replaceWithSymlink(linkPath: any, targetPath: any) {
     if (!pathsResolveTogether(linkPath, targetPath)) {
       throw new Error(`symlink verification failed for ${linkPath}`);
     }
-    if (backedUp) fs.rmSync(backupPath, { recursive: true, force: true });
+    if (backedUp) {
+      fs.rmSync(backupPath, { recursive: true, force: true });
+    }
   } catch (error: any) {
     try {
       fs.rmSync(stagedLink, { force: true });
@@ -672,7 +740,9 @@ function scanDirectoryMerge(sourceRoot: any, targetRoot: any, relativePath: any,
   if (targetStat && !targetStat.isDirectory()) {
     throw new Error(`durable CLI path collision at ${targetDir}`);
   }
-  if (!targetStat) operations.directories.push({ source: sourceDir, target: targetDir });
+  if (!targetStat) {
+    operations.directories.push({ source: sourceDir, target: targetDir });
+  }
 
   for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
     const relative = path.join(relativePath, entry.name);
@@ -703,7 +773,7 @@ function scanDirectoryMerge(sourceRoot: any, targetRoot: any, relativePath: any,
 }
 
 function applyDirectoryMerge(operations: any) {
-  for (const operation of operations.directories.sort((a: any, b: any) => a.target.length - b.target.length)) {
+  for (const operation of operations.directories.toSorted((a: any, b: any) => a.target.length - b.target.length)) {
     fs.mkdirSync(operation.target, {
       recursive: true,
       mode: fs.statSync(operation.source).mode & 0o777,
@@ -730,7 +800,9 @@ export function migrateDirectoryToSymlink(
 } {
   const sourceStat = lstatOrNull(sourcePath);
   const targetStat = lstatOrNull(targetPath);
-  if (!sourceStat && !targetStat) return { status: "absent" };
+  if (!sourceStat && !targetStat) {
+    return { status: "absent" };
+  }
   if (sourceStat?.isSymbolicLink() && pathsResolveTogether(sourcePath, targetPath)) {
     return { status: "already-linked" };
   }
@@ -746,7 +818,9 @@ export function migrateDirectoryToSymlink(
     }
     if (resolvedSource) {
       const resolvedStat = fs.statSync(resolvedSource);
-      if (!resolvedStat.isDirectory()) throw new Error(`${sourcePath} does not resolve to a directory`);
+      if (!resolvedStat.isDirectory()) {
+        throw new Error(`${sourcePath} does not resolve to a directory`);
+      }
       fs.mkdirSync(targetPath, { recursive: true, mode: 0o700 });
       const operations = { directories: [], files: [] };
       scanDirectoryMerge(resolvedSource, targetPath, "", operations);
@@ -757,11 +831,15 @@ export function migrateDirectoryToSymlink(
   }
 
   if (!sourceStat) {
-    if (!targetStat?.isDirectory()) throw new Error(`${targetPath} is not a durable CLI directory`);
+    if (!targetStat?.isDirectory()) {
+      throw new Error(`${targetPath} is not a durable CLI directory`);
+    }
     replaceWithSymlink(sourcePath, targetPath);
     return { status: "linked" };
   }
-  if (!sourceStat.isDirectory()) throw new Error(`${sourcePath} is not a CLI home directory`);
+  if (!sourceStat.isDirectory()) {
+    throw new Error(`${sourcePath} is not a CLI home directory`);
+  }
 
   fs.mkdirSync(targetPath, { recursive: true, mode: 0o700 });
   const operations = { directories: [], files: [] };
@@ -785,7 +863,9 @@ function addRecoveryStats(total: any, next: any) {
 function filesEqualByChunks(left: any, right: any) {
   const leftStat = fs.statSync(left);
   const rightStat = fs.statSync(right);
-  if (leftStat.size !== rightStat.size) return false;
+  if (leftStat.size !== rightStat.size) {
+    return false;
+  }
   const leftFd = fs.openSync(left, "r");
   const rightFd = fs.openSync(right, "r");
   const leftBuffer = Buffer.allocUnsafe(64 * 1024);
@@ -799,7 +879,9 @@ function filesEqualByChunks(left: any, right: any) {
       if (leftRead !== rightRead || !leftBuffer.subarray(0, leftRead).equals(rightBuffer.subarray(0, rightRead))) {
         return false;
       }
-      if (leftRead === 0) break;
+      if (leftRead === 0) {
+        break;
+      }
       position += leftRead;
     }
     return position === leftStat.size;
@@ -818,7 +900,9 @@ function fsyncFile(filePath: any) {
       // Windows does not permit fsync on the read-only descriptor used here.
       // Production publication is Linux-only and must fail closed if fsync
       // cannot establish durability.
-      if (process.platform !== "win32" || error?.code !== "EPERM") throw error;
+      if (process.platform !== "win32" || error?.code !== "EPERM") {
+        throw error;
+      }
     }
   } finally {
     fs.closeSync(fd);
@@ -855,15 +939,21 @@ function copyRegularFileAtomicMissingOnly(source: any, target: any, sourceStat: 
   try {
     fs.copyFileSync(source, tempPath, fs.constants.COPYFILE_EXCL);
     fs.chmodSync(tempPath, sourceStat.mode & 0o777);
-    if (!filesEqualByChunks(source, tempPath)) throw new Error("copy verification failed");
+    if (!filesEqualByChunks(source, tempPath)) {
+      throw new Error("copy verification failed");
+    }
     fsyncFile(tempPath);
     fs.linkSync(tempPath, target);
     published = true;
-    if (!filesEqualByChunks(source, target)) throw new Error("published copy verification failed");
+    if (!filesEqualByChunks(source, target)) {
+      throw new Error("published copy verification failed");
+    }
     fsyncDirectory(targetDirectory);
     return "recovered";
   } catch (error: any) {
-    if (error?.code === "EEXIST" && !published) return "retained";
+    if (error?.code === "EEXIST" && !published) {
+      return "retained";
+    }
     if (published) {
       // Publication is the commit point. A later verify/fsync failure cannot
       // safely roll the pathname back: an uncooperative writer may already
@@ -875,7 +965,9 @@ function copyRegularFileAtomicMissingOnly(source: any, target: any, sourceStat: 
         { cause: error },
       );
       publishedError.published = true;
-      if (error?.code) publishedError.code = error.code;
+      if (error?.code) {
+        publishedError.code = error.code;
+      }
       throw publishedError;
     }
     throw error;
@@ -900,14 +992,18 @@ function recoverMissingFile(source: any, target: any, stats: any) {
   try {
     sourceStat = fs.lstatSync(source);
   } catch (error: any) {
-    if (error?.code !== "ENOENT") stats.failed += 1;
+    if (error?.code !== "ENOENT") {
+      stats.failed += 1;
+    }
     return;
   }
   if (sourceStat.isSymbolicLink()) {
     stats.skippedLinks += 1;
     return;
   }
-  if (!sourceStat.isFile()) return;
+  if (!sourceStat.isFile()) {
+    return;
+  }
   let targetStat;
   try {
     targetStat = lstatOrNull(target);
@@ -933,14 +1029,18 @@ function recoverMissingTree(source: any, target: any, stats: any) {
   try {
     sourceStat = fs.lstatSync(source);
   } catch (error: any) {
-    if (error?.code !== "ENOENT") stats.failed += 1;
+    if (error?.code !== "ENOENT") {
+      stats.failed += 1;
+    }
     return;
   }
   if (sourceStat.isSymbolicLink()) {
     stats.skippedLinks += 1;
     return;
   }
-  if (!sourceStat.isDirectory()) return;
+  if (!sourceStat.isDirectory()) {
+    return;
+  }
 
   let targetStat;
   try {
@@ -971,7 +1071,9 @@ function recoverMissingTree(source: any, target: any, stats: any) {
   try {
     entries = fs.readdirSync(source, { withFileTypes: true });
   } catch (error: any) {
-    if (error?.code !== "ENOENT") stats.failed += 1;
+    if (error?.code !== "ENOENT") {
+      stats.failed += 1;
+    }
     return;
   }
   for (const entry of entries) {
@@ -1019,14 +1121,18 @@ function inspectSqliteFamily(basePath: any, stats: any, source: any) {
  */
 function recoverMissingSqliteFamily(source: any, target: any, stats: any) {
   const sourceFamily = inspectSqliteFamily(source, stats, true);
-  if (!sourceFamily.safe || sourceFamily.members.length === 0) return;
+  if (!sourceFamily.safe || sourceFamily.members.length === 0) {
+    return;
+  }
   if (!sourceFamily.members.some((member) => member.suffix === "")) {
     // Orphaned sidecars are not a recoverable database.
     stats.failed += 1;
     return;
   }
   const targetFamily = inspectSqliteFamily(target, stats, false);
-  if (!targetFamily.safe) return;
+  if (!targetFamily.safe) {
+    return;
+  }
   if (targetFamily.members.length > 0) {
     // Never combine members from two database generations.
     stats.retained += sourceFamily.members.length;
@@ -1062,7 +1168,9 @@ export function recoverMissingFilesystemEntries(entries: FilesystemRecoveryEntry
       recoverMissingFile(entry.source, entry.target, stats);
     }
   }
-  for (const stats of Object.values(labels)) addRecoveryStats(total, stats);
+  for (const stats of Object.values(labels)) {
+    addRecoveryStats(total, stats);
+  }
   return { total, labels };
 }
 
@@ -1085,7 +1193,9 @@ export function runOneTimeFilesystemRecovery({
       total: FilesystemRecoveryStats;
       labels: Record<string, FilesystemRecoveryStats>;
     } {
-  if (fs.existsSync(markerPath)) return { status: "already-complete" };
+  if (fs.existsSync(markerPath)) {
+    return { status: "already-complete" };
+  }
 
   let result;
   try {

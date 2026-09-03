@@ -55,7 +55,9 @@ function slot(): HostSlot {
  */
 export function registerFlowRuntimeAskReplyHost(host: FlowRuntimeAskReplyHost): void {
   const current = slot();
-  if (current.host) return;
+  if (current.host) {
+    return;
+  }
   current.host = host;
 }
 

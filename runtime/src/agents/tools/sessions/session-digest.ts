@@ -28,8 +28,12 @@ import { SessionDigestInput } from "../registry/tool-schemas.js";
  * tool_use blocks, and other non-text content.
  */
 function extractTextContent(content: unknown): string {
-  if (typeof content === "string") return content.trim();
-  if (!Array.isArray(content)) return "";
+  if (typeof content === "string") {
+    return content.trim();
+  }
+  if (!Array.isArray(content)) {
+    return "";
+  }
 
   const texts: string[] = [];
   for (const block of content) {
@@ -37,7 +41,9 @@ function extractTextContent(content: unknown): string {
       // Keep only text blocks -- skip thinking, tool_use, tool_result, image, etc.
       if (block.type === "text" && typeof block.text === "string") {
         const trimmed = block.text.trim();
-        if (trimmed) texts.push(trimmed);
+        if (trimmed) {
+          texts.push(trimmed);
+        }
       }
     }
   }
@@ -59,13 +65,19 @@ function buildDigest(
 
   for (const entry of entries) {
     const msg = entry.message;
-    if (!msg) continue;
+    if (!msg) {
+      continue;
+    }
 
     // Skip system and tool messages entirely
-    if (msg.role === "system" || msg.role === "tool") continue;
+    if (msg.role === "system" || msg.role === "tool") {
+      continue;
+    }
 
     const text = extractTextContent(msg.content);
-    if (!text) continue;
+    if (!text) {
+      continue;
+    }
 
     const label = msg.role === "user" ? "Operator" : "Assistant";
     const block = `### ${label}\n\n${text}\n`;

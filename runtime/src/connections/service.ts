@@ -81,14 +81,18 @@ async function discoverConnectionItem(params: {
       itemId: params.ref.id,
       mode: "use",
     });
-    if (access.allowed) return access;
+    if (access.allowed) {
+      return access;
+    }
     accessError = new VaultAccessDeniedError();
   } catch (error) {
     accessError = error;
   }
 
   const projectId = params.caller.projectId?.trim();
-  if (!(accessError instanceof VaultAccessDeniedError) || !projectId) throw accessError;
+  if (!(accessError instanceof VaultAccessDeniedError) || !projectId) {
+    throw accessError;
+  }
   try {
     const management: VaultAuthorizationContext = {
       principalType: "operator",
@@ -137,7 +141,9 @@ async function discoverConnectionItem(params: {
       itemId: params.ref.id,
       mode: "use",
     });
-    if (!upgraded.allowed) throw accessError;
+    if (!upgraded.allowed) {
+      throw accessError;
+    }
     return upgraded;
   } catch {
     throw accessError;
@@ -148,7 +154,9 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
   const adapters = new Map<string, ConnectionAdapter>();
   const register = (adapter: ConnectionAdapter): void => {
     const id = adapterName(adapter.id);
-    if (adapters.has(id)) throw new Error(`connection adapter already registered: ${id}`);
+    if (adapters.has(id)) {
+      throw new Error(`connection adapter already registered: ${id}`);
+    }
     adapters.set(id, adapter);
   };
   const googleWorkspace = createGoogleWorkspaceConnectionAdapter(dependencies);
@@ -156,12 +164,16 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
   if (resolveEasyTestServiceReceiverUrl(dependencies.env ?? process.env)) {
     register(createEasyTestServiceConnectionAdapter(dependencies));
   }
-  for (const adapter of dependencies.additionalAdapters ?? []) register(adapter);
+  for (const adapter of dependencies.additionalAdapters ?? []) {
+    register(adapter);
+  }
 
   const get = (id: string): ConnectionAdapter => {
     const normalized = adapterName(id);
     const adapter = adapters.get(normalized);
-    if (!adapter) throw new Error(`unsupported connection adapter: ${normalized}`);
+    if (!adapter) {
+      throw new Error(`unsupported connection adapter: ${normalized}`);
+    }
     return adapter;
   };
 
@@ -169,7 +181,7 @@ export function createConnectionService(dependencies: ConnectionServiceDependenc
     catalogue: async (params = {}) => {
       const selected = params.adapter ? [get(params.adapter)] : [...adapters.values()];
       return selected
-        .sort((left, right) => left.id.localeCompare(right.id))
+        .toSorted((left, right) => left.id.localeCompare(right.id))
         .map((adapter) => structuredClone(adapter.manifest));
     },
     requirements: async (params) => {

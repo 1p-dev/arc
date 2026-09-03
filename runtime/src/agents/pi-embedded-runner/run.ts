@@ -1265,7 +1265,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
               // and deliberately not cooled), keep the pre-seam behaviour: don't burn a
               // sibling, fall through to model fallback. Cooldown/rate-limit yield is
               // the only case that rotates a pin off its account (operator decision).
-              if (rotatingOffPin && !isProfileInCooldown(authStore, preferredProfileId as string)) {
+              if (rotatingOffPin && !isProfileInCooldown(authStore, preferredProfileId)) {
                 return false;
               }
               if (typeof lastProfileId === "string") {

@@ -62,23 +62,33 @@ export function registerContactsGateway(api: EasyPluginApi): void {
 
   register("contacts.lists.get", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return fail(respond, "missing_field", "id is required");
+    if (!id) {
+      return fail(respond, "missing_field", "id is required");
+    }
     const list = getContactList(id);
-    if (!list) return fail(respond, "not_found", `Contact list '${id}' not found`);
+    if (!list) {
+      return fail(respond, "not_found", `Contact list '${id}' not found`);
+    }
     ok(respond, { list });
   });
 
   register("contacts.lists.getByName", async ({ params, respond }) => {
     const name = stringField(params, "name");
-    if (!name) return fail(respond, "missing_field", "name is required");
+    if (!name) {
+      return fail(respond, "missing_field", "name is required");
+    }
     const list = getContactListByName(name);
-    if (!list) return fail(respond, "not_found", `No list named '${name}'`);
+    if (!list) {
+      return fail(respond, "not_found", `No list named '${name}'`);
+    }
     ok(respond, { list });
   });
 
   register("contacts.lists.create", async ({ params, respond }) => {
     const name = stringField(params, "name");
-    if (!name) return fail(respond, "missing_field", "name is required");
+    if (!name) {
+      return fail(respond, "missing_field", "name is required");
+    }
     try {
       const list = createContactList({
         id: stringField(params, "id") || undefined,
@@ -97,14 +107,21 @@ export function registerContactsGateway(api: EasyPluginApi): void {
 
   register("contacts.lists.update", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return fail(respond, "missing_field", "id is required");
+    if (!id) {
+      return fail(respond, "missing_field", "id is required");
+    }
     try {
       const patch: Parameters<typeof updateContactList>[1] = {};
-      if (typeof params?.name === "string") patch.name = params.name;
-      if (params?.description !== undefined)
+      if (typeof params?.name === "string") {
+        patch.name = params.name;
+      }
+      if (params?.description !== undefined) {
         patch.description = typeof params.description === "string" ? params.description : null;
+      }
       const list = updateContactList(id, patch);
-      if (!list) return fail(respond, "not_found", `Contact list '${id}' not found`);
+      if (!list) {
+        return fail(respond, "not_found", `Contact list '${id}' not found`);
+      }
       ok(respond, { list });
     } catch (e) {
       fail(respond, "update_failed", (e as Error).message);
@@ -113,10 +130,14 @@ export function registerContactsGateway(api: EasyPluginApi): void {
 
   register("contacts.lists.delete", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return fail(respond, "missing_field", "id is required");
+    if (!id) {
+      return fail(respond, "missing_field", "id is required");
+    }
     try {
       const removed = deleteContactList(id);
-      if (!removed) return fail(respond, "not_found", `Contact list '${id}' not found`);
+      if (!removed) {
+        return fail(respond, "not_found", `Contact list '${id}' not found`);
+      }
       ok(respond, { deletedId: id });
     } catch (e) {
       fail(respond, "delete_failed", (e as Error).message);
@@ -143,9 +164,13 @@ export function registerContactsGateway(api: EasyPluginApi): void {
 
   register("contacts.get", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return fail(respond, "missing_field", "id is required");
+    if (!id) {
+      return fail(respond, "missing_field", "id is required");
+    }
     const contact = getContact(id);
-    if (!contact) return fail(respond, "not_found", `Contact '${id}' not found`);
+    if (!contact) {
+      return fail(respond, "not_found", `Contact '${id}' not found`);
+    }
     ok(respond, { contact });
   });
 
@@ -153,7 +178,9 @@ export function registerContactsGateway(api: EasyPluginApi): void {
     const displayName = stringField(params, "displayName");
     const kind = stringField(params, "kind") as ContactKind;
     const listId = stringField(params, "listId") || MAIN_LIST_ID;
-    if (!displayName) return fail(respond, "missing_field", "displayName is required");
+    if (!displayName) {
+      return fail(respond, "missing_field", "displayName is required");
+    }
     if (!kind || !["operator", "team", "customer", "external"].includes(kind)) {
       return fail(respond, "invalid_kind", "kind must be operator|team|customer|external");
     }
@@ -181,13 +208,23 @@ export function registerContactsGateway(api: EasyPluginApi): void {
 
   register("contacts.update", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return fail(respond, "missing_field", "id is required");
+    if (!id) {
+      return fail(respond, "missing_field", "id is required");
+    }
     try {
       const patch: Parameters<typeof updateContact>[1] = {};
-      if (typeof params?.displayName === "string") patch.displayName = params.displayName;
-      if (typeof params?.kind === "string") patch.kind = params.kind as ContactKind;
-      if (typeof params?.isPrimary === "boolean") patch.isPrimary = params.isPrimary;
-      if (typeof params?.listId === "string") patch.listId = params.listId;
+      if (typeof params?.displayName === "string") {
+        patch.displayName = params.displayName;
+      }
+      if (typeof params?.kind === "string") {
+        patch.kind = params.kind as ContactKind;
+      }
+      if (typeof params?.isPrimary === "boolean") {
+        patch.isPrimary = params.isPrimary;
+      }
+      if (typeof params?.listId === "string") {
+        patch.listId = params.listId;
+      }
       if (Array.isArray(params?.tags)) {
         patch.tags = (params.tags as unknown[]).filter((t): t is string => typeof t === "string");
       }
@@ -195,7 +232,9 @@ export function registerContactsGateway(api: EasyPluginApi): void {
         patch.metadata = isPlainObject(params.metadata) ? params.metadata : null;
       }
       const contact = updateContact(id, patch);
-      if (!contact) return fail(respond, "not_found", `Contact '${id}' not found`);
+      if (!contact) {
+        return fail(respond, "not_found", `Contact '${id}' not found`);
+      }
       ok(respond, { contact });
     } catch (e) {
       fail(respond, "update_failed", (e as Error).message);
@@ -204,16 +243,22 @@ export function registerContactsGateway(api: EasyPluginApi): void {
 
   register("contacts.delete", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return fail(respond, "missing_field", "id is required");
+    if (!id) {
+      return fail(respond, "missing_field", "id is required");
+    }
     const removed = deleteContact(id);
-    if (!removed) return fail(respond, "not_found", `Contact '${id}' not found`);
+    if (!removed) {
+      return fail(respond, "not_found", `Contact '${id}' not found`);
+    }
     ok(respond, { deletedId: id });
   });
 
   register("contacts.findByAddress", async ({ params, respond }) => {
     const channel = stringField(params, "channel");
     const address = stringField(params, "address");
-    if (!channel || !address) return fail(respond, "missing_field", "channel + address are required");
+    if (!channel || !address) {
+      return fail(respond, "missing_field", "channel + address are required");
+    }
     const listId = stringField(params, "listId") || undefined;
     const account = stringField(params, "account") || null;
     const hit = findChannelByAddress({ channel, address, account, listId });
@@ -229,25 +274,33 @@ export function registerContactsGateway(api: EasyPluginApi): void {
   register("contacts.findProviderForAddress", async ({ params, respond }) => {
     const channel = stringField(params, "channel");
     const address = stringField(params, "address");
-    if (!channel || !address) return fail(respond, "missing_field", "channel + address are required");
+    if (!channel || !address) {
+      return fail(respond, "missing_field", "channel + address are required");
+    }
     const lower = address.toLowerCase();
     const matches = listFlowProvidersByManagedBy("channel-adapter")
       .filter((p) => {
         const m = p.manifest as Record<string, unknown> | undefined;
-        if (!m || m.channel !== channel) return false;
+        if (!m || m.channel !== channel) {
+          return false;
+        }
         const md = isPlainObject(m.metadata) ? m.metadata : null;
-        if (!md) return false;
+        if (!md) {
+          return false;
+        }
         // Top-level address (preferred) or inbound.imap.user fallback —
         // mirrors extractPrimaryAddress in flowdown/ingress/channel-provider-reconciler.ts.
         const top = typeof md.address === "string" ? md.address.toLowerCase() : null;
-        if (top === lower) return true;
+        if (top === lower) {
+          return true;
+        }
         const inbound = isPlainObject(md.inbound) ? md.inbound : null;
         const imap = inbound && isPlainObject(inbound.imap) ? inbound.imap : null;
         const user = imap && typeof imap.user === "string" ? imap.user.toLowerCase() : null;
         return user === lower;
       })
       .map((p) => {
-        const m = p.manifest as Record<string, unknown>;
+        const m = p.manifest;
         return {
           providerId: p.id,
           providerName: p.name,
@@ -294,23 +347,43 @@ export function registerContactsGateway(api: EasyPluginApi): void {
 
   register("contacts.channels.update", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return fail(respond, "missing_field", "id is required");
+    if (!id) {
+      return fail(respond, "missing_field", "id is required");
+    }
     const current = getChannel(id);
-    if (!current) return fail(respond, "not_found", `Channel row '${id}' not found`);
+    if (!current) {
+      return fail(respond, "not_found", `Channel row '${id}' not found`);
+    }
     const patch: Parameters<typeof updateChannel>[1] = {};
-    if (typeof params?.account === "string") patch.account = params.account;
-    if (params?.account === null) patch.account = null;
-    if (typeof params?.address === "string") patch.address = params.address;
+    if (typeof params?.account === "string") {
+      patch.account = params.account;
+    }
+    if (params?.account === null) {
+      patch.account = null;
+    }
+    if (typeof params?.address === "string") {
+      patch.address = params.address;
+    }
     if (Array.isArray(params?.urgencies)) {
       patch.urgencies = (params.urgencies as unknown[]).filter((v): v is string => typeof v === "string");
     }
-    if (typeof params?.priority === "number") patch.priority = params.priority;
-    if (typeof params?.verified === "boolean") patch.verified = params.verified;
-    if (params?.notifyVia === null) patch.notifyVia = null;
-    if (typeof params?.notifyVia === "string") patch.notifyVia = params.notifyVia;
+    if (typeof params?.priority === "number") {
+      patch.priority = params.priority;
+    }
+    if (typeof params?.verified === "boolean") {
+      patch.verified = params.verified;
+    }
+    if (params?.notifyVia === null) {
+      patch.notifyVia = null;
+    }
+    if (typeof params?.notifyVia === "string") {
+      patch.notifyVia = params.notifyVia;
+    }
     try {
       const ch = updateChannel(id, patch);
-      if (!ch) return fail(respond, "not_found", `Channel row '${id}' not found`);
+      if (!ch) {
+        return fail(respond, "not_found", `Channel row '${id}' not found`);
+      }
       ok(respond, { channel: ch });
     } catch (e) {
       if (e instanceof ContactChannelAddressInUseError) {
@@ -322,9 +395,13 @@ export function registerContactsGateway(api: EasyPluginApi): void {
 
   register("contacts.channels.delete", async ({ params, respond }) => {
     const id = stringField(params, "id");
-    if (!id) return fail(respond, "missing_field", "id is required");
+    if (!id) {
+      return fail(respond, "missing_field", "id is required");
+    }
     const removed = deleteChannel(id);
-    if (!removed) return fail(respond, "not_found", `Channel row '${id}' not found`);
+    if (!removed) {
+      return fail(respond, "not_found", `Channel row '${id}' not found`);
+    }
     ok(respond, { deletedId: id });
   });
 }

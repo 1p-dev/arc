@@ -46,7 +46,9 @@ export const MEMORY_EXCLUDED_SEGMENTS = new Set([
 
 export function includeMemoryFile(relPath: string): boolean {
   const parts = relPath.split("/");
-  if (parts.some((part) => MEMORY_EXCLUDED_SEGMENTS.has(part.toLowerCase()))) return false;
+  if (parts.some((part) => MEMORY_EXCLUDED_SEGMENTS.has(part.toLowerCase()))) {
+    return false;
+  }
   const filename = parts.at(-1)?.toLowerCase();
   return filename !== "scan-state.json" && filename !== "index.sqlite";
 }
@@ -58,7 +60,9 @@ export function memoryWorkspace(row: { workspace_path: string; system_root: stri
   const workspace = getDb()
     .prepare("SELECT id, localPath FROM workspaces WHERE localPath = ? LIMIT 1")
     .get(...sqlParams(row.workspace_path)) as { id: string; localPath: string } | undefined;
-  if (!workspace) throw new Error(`memory space workspace is not registered: ${row.workspace_path}`);
+  if (!workspace) {
+    throw new Error(`memory space workspace is not registered: ${row.workspace_path}`);
+  }
   // Two independently PERSISTED columns for one tree: `workspaces.localPath`
   // and `memory_systems.system_root`, written at different times and so
   // possibly under different spellings of the config home. Raw, the backup
@@ -85,12 +89,16 @@ export const memorySystemPacker: EntityPacker = {
   },
   async deps(id) {
     const row = getMemorySystem(id);
-    if (!row) return [];
+    if (!row) {
+      return [];
+    }
     return [depId("workspace", memoryWorkspace(row).id)];
   },
   async pack(id, ctx) {
     const row = getMemorySystem(id);
-    if (!row) throw new Error(`memory space not found: ${id}`);
+    if (!row) {
+      throw new Error(`memory space not found: ${id}`);
+    }
     const workspace = memoryWorkspace(row);
     const segment = flowArchiveSegment(id);
     const bundle: MemorySystemBundle = {
@@ -110,7 +118,9 @@ export const memorySystemPacker: EntityPacker = {
     const path = `memorySystems/${segment}/metadata.json`;
     await ctx.writer.append(path, buf);
     for await (const file of walkFilesAsync(row.system_root)) {
-      if (!includeMemoryFile(file.relPath)) continue;
+      if (!includeMemoryFile(file.relPath)) {
+        continue;
+      }
       await ctx.writer.appendFile(file.absPath, `memorySystems/${segment}/files/${file.relPath}`);
     }
     return {
@@ -146,7 +156,9 @@ export const contactListPacker: EntityPacker = {
     const list = db.prepare("SELECT * FROM contact_lists WHERE id = ?").get(...sqlParams(id)) as
       | Record<string, unknown>
       | undefined;
-    if (!list) throw new Error(`contact list not found: ${id}`);
+    if (!list) {
+      throw new Error(`contact list not found: ${id}`);
+    }
     const contacts = db.prepare("SELECT * FROM contacts WHERE listId = ? ORDER BY id").all(...sqlParams(id)) as Record<
       string,
       unknown
@@ -189,9 +201,13 @@ export function portableScheduledTask(source: Record<string, unknown>): {
   job.state = typeof state.attemptCount === "number" ? { attemptCount: state.attemptCount } : {};
   let requiresDeliveryReconnect = false;
   const stripAccount = (value: unknown): void => {
-    if (!value || typeof value !== "object") return;
+    if (!value || typeof value !== "object") {
+      return;
+    }
     const row = value as Record<string, unknown>;
-    if (typeof row.accountId === "string" && row.accountId) requiresDeliveryReconnect = true;
+    if (typeof row.accountId === "string" && row.accountId) {
+      requiresDeliveryReconnect = true;
+    }
     delete row.accountId;
   };
   stripAccount(job.delivery);
@@ -199,7 +215,9 @@ export function portableScheduledTask(source: Record<string, unknown>): {
     stripAccount((job.delivery as Record<string, unknown>).failureDestination);
   }
   stripAccount(job.failureAlert);
-  if (requiresDeliveryReconnect) job.enabled = false;
+  if (requiresDeliveryReconnect) {
+    job.enabled = false;
+  }
   return { job, requiresDeliveryReconnect };
 }
 
@@ -218,7 +236,9 @@ export const scheduledTaskPacker: EntityPacker = {
   },
   async pack(id, ctx) {
     const row = getScheduledTaskAdapter().getJob(id);
-    if (!row) throw new Error(`scheduled task not found: ${id}`);
+    if (!row) {
+      throw new Error(`scheduled task not found: ${id}`);
+    }
     const payload = portableScheduledTask(row);
     const buf = Buffer.from(JSON.stringify(payload, null, 2), "utf-8");
     const path = `scheduledTasks/${flowArchiveSegment(id)}/task.json`;

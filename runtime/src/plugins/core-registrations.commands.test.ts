@@ -69,8 +69,11 @@ afterEach(() => {
   clearCoreCommandsForTest();
   resetGlobalHookRunner();
   resetPluginRuntimeStateForTest();
-  if (previousBundledDir === undefined) delete process.env.EASY_BUNDLED_PLUGINS_DIR;
-  else process.env.EASY_BUNDLED_PLUGINS_DIR = previousBundledDir;
+  if (previousBundledDir === undefined) {
+    delete process.env.EASY_BUNDLED_PLUGINS_DIR;
+  } else {
+    process.env.EASY_BUNDLED_PLUGINS_DIR = previousBundledDir;
+  }
   fs.rmSync(root, { recursive: true, force: true });
 });
 

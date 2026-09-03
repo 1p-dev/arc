@@ -291,8 +291,10 @@ export class TestHarnessState {
 
   setScenario(id: string, scenario: TestHarnessScenario): void {
     if (!this.scenarios.has(id) && this.scenarios.size >= MAX_SCENARIOS) {
-      const oldest = this.scenarios.keys().next().value as string | undefined;
-      if (oldest) this.scenarios.delete(oldest);
+      const oldest = this.scenarios.keys().next().value;
+      if (oldest) {
+        this.scenarios.delete(oldest);
+      }
     }
     this.scenarios.set(id, {
       steps: scenario.steps,
@@ -305,7 +307,9 @@ export class TestHarnessState {
     id: string,
   ): { id: string; cursor: number; total: number; remaining: number; createdAt: string } | undefined {
     const state = this.scenarios.get(id);
-    if (!state) return undefined;
+    if (!state) {
+      return undefined;
+    }
     return {
       id,
       cursor: state.cursor,
@@ -321,9 +325,13 @@ export class TestHarnessState {
 
   claimStep(candidateIds: readonly (string | undefined)[]): ClaimedTestHarnessStep | undefined {
     for (const id of candidateIds) {
-      if (!id) continue;
+      if (!id) {
+        continue;
+      }
       const state = this.scenarios.get(id);
-      if (!state || state.cursor >= state.steps.length) continue;
+      if (!state || state.cursor >= state.steps.length) {
+        continue;
+      }
       const index = state.cursor;
       state.cursor += 1;
       return { scenarioId: id, index, step: state.steps[index] };
@@ -350,9 +358,13 @@ export class TestHarnessState {
     nowMs = Date.now(),
   ): ActiveTestHarnessCooldown | undefined {
     for (const id of candidateIds) {
-      if (!id) continue;
+      if (!id) {
+        continue;
+      }
       const until = this.cooldowns.get(id);
-      if (until === undefined) continue;
+      if (until === undefined) {
+        continue;
+      }
       if (until <= nowMs) {
         this.cooldowns.delete(id);
         continue;

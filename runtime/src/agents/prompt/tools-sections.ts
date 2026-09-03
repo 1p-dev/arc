@@ -23,12 +23,16 @@ import { listToolsets } from "../tools/registry/toolsets.js";
  */
 export function buildHintedToolsSection(tools: ResolvedToolVisibility["hinted"]): string {
   // Temporary experiment: catalogue tables off, discovery via search only.
-  if (arePromptCataloguesHidden()) return "";
-  if (tools.length === 0) return "";
+  if (arePromptCataloguesHidden()) {
+    return "";
+  }
+  if (tools.length === 0) {
+    return "";
+  }
 
   const rows = tools
     .slice()
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .toSorted((a, b) => a.name.localeCompare(b.name))
     .map((t) => {
       const desc = (t.description || "").replace(/\s+/g, " ").trim() || "—";
       return `| ${t.name} | ${desc} |`;
@@ -52,9 +56,13 @@ export function buildHintedToolsSection(tools: ResolvedToolVisibility["hinted"])
  */
 export function buildToolsetsSection(): string {
   // Temporary experiment: catalogue tables off, discovery via search only.
-  if (arePromptCataloguesHidden()) return "";
+  if (arePromptCataloguesHidden()) {
+    return "";
+  }
   const sets = listToolsets();
-  if (sets.length === 0) return "";
+  if (sets.length === 0) {
+    return "";
+  }
 
   const rows = sets.map((s) => {
     const desc = (s.description || "").replace(/\s+/g, " ").trim() || "—";

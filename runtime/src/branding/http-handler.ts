@@ -71,7 +71,9 @@ async function readFileOrNull(file: string): Promise<Buffer | null> {
 export function createBrandingHttpHandler(stateDir: string, readMeta: BrandMetaReader) {
   return async function brandingHttpHandler(req: any, res: ServerResponse): Promise<boolean> {
     const url = new URL(req.url ?? "/", "http://localhost");
-    if (!url.pathname.startsWith("/__branding__")) return false;
+    if (!url.pathname.startsWith("/__branding__")) {
+      return false;
+    }
 
     if (req.method === "OPTIONS") {
       send(res, 204, "", {

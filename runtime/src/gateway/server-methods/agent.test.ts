@@ -93,7 +93,7 @@ vi.mock("../../config/config.js", async () => {
 
 vi.mock("../../agents/agent-scope.js", () => ({
   listAgentIds: (...args: unknown[]) => (mocks.listAgentIds as (...args: unknown[]) => unknown)(...args),
-  isRegisteredAgentId: (_cfg: unknown, agentId: string) => (mocks.listAgentIds() as string[]).includes(agentId),
+  isRegisteredAgentId: (_cfg: unknown, agentId: string) => mocks.listAgentIds().includes(agentId),
   // `agent.identity.get` reaches both of these -- resolveAgentConfig through
   // resolveAgentIdentity, and resolveDefaultAgentId when the caller names no
   // agent. The double answers from the same config the handler was given, so

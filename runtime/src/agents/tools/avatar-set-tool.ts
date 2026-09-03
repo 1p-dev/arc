@@ -45,7 +45,9 @@ async function readConfig(): Promise<Record<string, any> | null> {
 
 function findAgent(config: Record<string, any>, agentId: string): Record<string, any> | null {
   const list = config?.agents?.list;
-  if (!Array.isArray(list)) return null;
+  if (!Array.isArray(list)) {
+    return null;
+  }
   return list.find((a: any) => a.id === agentId) ?? null;
 }
 
@@ -55,16 +57,22 @@ function resolveWorkspace(agent: Record<string, any>, agentId: string): string {
 
 async function downloadImage(url: string): Promise<Buffer> {
   const resp = await fetch(url, { redirect: "follow" });
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status}`);
+  }
   const contentType = resp.headers.get("content-type") ?? "";
-  if (!contentType.startsWith("image/")) throw new Error(`Not an image: ${contentType}`);
+  if (!contentType.startsWith("image/")) {
+    throw new Error(`Not an image: ${contentType}`);
+  }
   const ab = await resp.arrayBuffer();
   return Buffer.from(ab);
 }
 
 function decodeDataUrl(dataUrl: string): Buffer | null {
   const match = /^data:image\/\w+;base64,(.+)$/.exec(dataUrl);
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
   return Buffer.from(match[1], "base64");
 }
 
@@ -73,7 +81,9 @@ function decodeDataUrl(dataUrl: string): Buffer | null {
 async function readPoolAvatar(slug: string): Promise<Buffer | null> {
   const dir = path.resolve(resolveAvatarPoolDir());
   const filePath = path.resolve(dir, `${slug}.webp`);
-  if (!filePath.startsWith(dir + path.sep)) return null;
+  if (!filePath.startsWith(dir + path.sep)) {
+    return null;
+  }
   try {
     return await fs.readFile(filePath);
   } catch {
@@ -163,7 +173,7 @@ export function createAvatarSetTool(callerAgentId?: string) {
 
       const poolMatch = POOL_SLUG_RE.exec(source);
       if (poolMatch) {
-        const decoded = await readPoolAvatar(poolMatch[1]!);
+        const decoded = await readPoolAvatar(poolMatch[1]);
         if (!decoded) {
           return {
             content: [
@@ -234,9 +244,15 @@ export function createAvatarSetTool(callerAgentId?: string) {
         await mutateConfigFile(
           (fresh) => {
             const entry = (fresh?.agents?.list ?? []).find((a: any) => a?.id === agentId);
-            if (!entry) return SKIP_WRITE;
-            if (!entry.identity) entry.identity = {};
-            if (entry.identity.avatar === AVATAR_FILENAME) return SKIP_WRITE;
+            if (!entry) {
+              return SKIP_WRITE;
+            }
+            if (!entry.identity) {
+              entry.identity = {};
+            }
+            if (entry.identity.avatar === AVATAR_FILENAME) {
+              return SKIP_WRITE;
+            }
             entry.identity.avatar = AVATAR_FILENAME;
             return true;
           },

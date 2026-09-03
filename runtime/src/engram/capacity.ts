@@ -46,7 +46,9 @@ export async function getEngramProviderReadinessDecision(
     const providers = new Set([route.primary.provider]);
     for (const fallback of route.fallbacks) {
       const parsed = parseModelRef(fallback, route.primary.provider);
-      if (parsed) providers.add(parsed.provider);
+      if (parsed) {
+        providers.add(parsed.provider);
+      }
     }
     const agentDir = (dependencies.resolveAgentDir ?? resolveAgentDir)(cfg, "engram");
     const hasAuth = dependencies.hasAvailableAuthForProvider ?? hasAvailableAuthForProvider;

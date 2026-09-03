@@ -443,7 +443,9 @@ export async function launchEasyChrome(
       profile,
       userDataDir,
     });
-    if (initialUrl) args.push("--", initialUrl);
+    if (initialUrl) {
+      args.push("--", initialUrl);
+    }
     // stdio tuple: discard stdout to prevent buffer saturation in constrained
     // environments (e.g. Docker), while keeping stderr piped for diagnostics.
     // Cast to ChildProcessWithoutNullStreams so callers can use .stderr safely;

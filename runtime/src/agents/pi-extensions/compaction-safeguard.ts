@@ -125,7 +125,9 @@ type MarkedCompactionSourceResult =
     };
 
 function messageFromDiscardedEntry(entry: SessionEntry): AgentMessage | undefined {
-  if (entry.type === "compaction") return undefined;
+  if (entry.type === "compaction") {
+    return undefined;
+  }
   return sessionEntryToContextMessages(entry)[0];
 }
 
@@ -138,9 +140,13 @@ function buildMarkedCompactionSource(params: {
   const firstKeptEntryIndex = params.branchEntries.findIndex(
     (entry, index) => index >= boundaryStart && entry.id === params.preparation.firstKeptEntryId,
   );
-  if (firstKeptEntryIndex < 0) return { ok: false, reason: "first_kept_entry_missing" };
+  if (firstKeptEntryIndex < 0) {
+    return { ok: false, reason: "first_kept_entry_missing" };
+  }
   const discardedEntries = params.branchEntries.slice(boundaryStart, firstKeptEntryIndex);
-  if (discardedEntries.length === 0) return { ok: false, reason: "empty_discarded_range" };
+  if (discardedEntries.length === 0) {
+    return { ok: false, reason: "empty_discarded_range" };
+  }
   let retainedTrailMessages: AgentMessage[];
   try {
     retainedTrailMessages = params.branchEntries
@@ -164,7 +170,9 @@ function buildMarkedCompactionSource(params: {
     for (const entry of discardedEntries) {
       pendingMarkerEntries.push(entry);
       const projectedMessage = messageFromDiscardedEntry(entry);
-      if (!projectedMessage) continue;
+      if (!projectedMessage) {
+        continue;
+      }
       sources.push({
         entry,
         projectedMessage,
@@ -175,7 +183,9 @@ function buildMarkedCompactionSource(params: {
   } catch {
     return { ok: false, reason: "preparation_entry_identity_mismatch" };
   }
-  if (sources.length === 0) return { ok: false, reason: "empty_serialized_range" };
+  if (sources.length === 0) {
+    return { ok: false, reason: "empty_serialized_range" };
+  }
   if (pendingMarkerEntries.length > 0) {
     sources.at(-1)?.markerEntries.push(...pendingMarkerEntries);
   }
@@ -276,9 +286,13 @@ function buildMarkedCompactionSource(params: {
 }
 
 function buildRetainedTrailContinuityHint(retainedTrailMessages: readonly AgentMessage[]): string | undefined {
-  if (retainedTrailMessages.length === 0) return undefined;
+  if (retainedTrailMessages.length === 0) {
+    return undefined;
+  }
   const serialized = serializeConversation(convertToLlm(stripToolResultDetails([...retainedTrailMessages]))).trim();
-  if (!serialized) return undefined;
+  if (!serialized) {
+    return undefined;
+  }
   const body =
     serialized.length <= MAX_RETAINED_TRAIL_HINT_CHARS
       ? serialized
@@ -725,7 +739,9 @@ function sanitizeOperatorCompactionInstruction(value: string): string {
     .map((line) => sanitizeForPromptLiteral(line))
     .join("\n")
     .trim();
-  if (!normalized) return "";
+  if (!normalized) {
+    return "";
+  }
   return normalized.slice(0, MAX_UNTRUSTED_INSTRUCTION_CHARS).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
@@ -807,7 +823,9 @@ const DETERMINISTIC_SECTION_PRIORITY: Record<DeterministicCheckpointSectionKind,
 
 function formatLatestPendingAskSection(latestAsk: string | null): string {
   const ask = latestAsk ? sanitizeDeterministicSuffixPayload(latestAsk).trim() : "";
-  if (!ask) return "";
+  if (!ask) {
+    return "";
+  }
   const capped = ask.length > 1_000 ? `${ask.slice(0, 997)}...` : ask;
   return `\n\n## Latest pending user ask\n- ${capped}`;
 }
@@ -826,7 +844,9 @@ function assembleFinalCheckpoint(params: {
   const sections = params.deterministicSections
     .filter((section) => section.content.trim())
     .toSorted((left, right) => DETERMINISTIC_SECTION_PRIORITY[left.kind] - DETERMINISTIC_SECTION_PRIORITY[right.kind]);
-  if (!validateCheckpointStructure(params.checkpoint).safeToDiscard) return null;
+  if (!validateCheckpointStructure(params.checkpoint).safeToDiscard) {
+    return null;
+  }
   const finalCheckpoint = appendSummarySection(params.checkpoint, renderSuffix(sections));
   return { checkpoint: finalCheckpoint, partial: false };
 }

@@ -9,15 +9,23 @@ let database: DatabaseSync | null = null;
 let databasePathOverride: string | null = null;
 
 export function resolveEasyDbPath(): string {
-  if (databasePathOverride) return databasePathOverride;
-  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") return ":memory:";
+  if (databasePathOverride) {
+    return databasePathOverride;
+  }
+  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
+    return ":memory:";
+  }
   return path.join(resolveStateDir(), "easy.db");
 }
 
 export function getEasyDb(): DatabaseSync {
-  if (database) return database;
+  if (database) {
+    return database;
+  }
   const file = resolveEasyDbPath();
-  if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (file !== ":memory:") {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+  }
   const sqlite = requireNodeSqlite();
   database = new sqlite.DatabaseSync(file);
   database.exec("PRAGMA journal_mode = WAL;");

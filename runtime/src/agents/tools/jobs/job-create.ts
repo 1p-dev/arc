@@ -54,12 +54,16 @@ function toTitleCase(value: string): string {
 
 function humanTitleFromSlug(slug: string): string {
   const parts = slug.split("-").filter((part) => part.length > 0 && !/^\d{8,}$/.test(part));
-  if (parts.length === 0) return "Untitled Job";
+  if (parts.length === 0) {
+    return "Untitled Job";
+  }
   return toTitleCase(parts.slice(0, 8).join(" "));
 }
 
 function clipText(value: string, max: number): string {
-  if (value.length <= max) return value;
+  if (value.length <= max) {
+    return value;
+  }
   const clipped = value.slice(0, max);
   const boundary = Math.max(clipped.lastIndexOf(". "), clipped.lastIndexOf(", "), clipped.lastIndexOf(" "));
   const cut = boundary > Math.floor(max * 0.6) ? clipped.slice(0, boundary).trimEnd() : clipped.trimEnd();
@@ -422,7 +426,9 @@ export function createJobCreateTool(
       }
       for (let index = 0; index < requested.length; index += 1) {
         const item = requested[index];
-        if (item.provider !== "local" || !item.uri?.trim()) continue;
+        if (item.provider !== "local" || !item.uri?.trim()) {
+          continue;
+        }
         const matchedWorkspaceId = resolveWorkspaceIdForLocalPathSync(item.uri);
         if (!matchedWorkspaceId) {
           return {
@@ -515,7 +521,9 @@ export function createJobCreateTool(
             // convention basePath (jobs/<YYYY>/<Month>/<slug>) so the UI Plan
             // tab and file links resolve correctly.
             const matchedWorkspaceId = explicitWorkspaceIds.get(index);
-            if (!matchedWorkspaceId) throw new Error("workspace_not_registered");
+            if (!matchedWorkspaceId) {
+              throw new Error("workspace_not_registered");
+            }
             // When the URI matches a registered workspace, compute the
             // convention basePath AND mkdir it. The empty-URI branch
             // creates the subdir via initLocalWorkspace(jobAbsPath); the
@@ -543,7 +551,9 @@ export function createJobCreateTool(
             // updatePlanTimestampForWorkspace (and any other consumer that
             // expects `uri` to mean "workspace root"). See engram inbox
             // 2026-05-20-workspace-scoping-four-pieces.md.
-            if (!projectDefaultWorkspace) throw new Error("project_default_workspace_unavailable");
+            if (!projectDefaultWorkspace) {
+              throw new Error("project_default_workspace_unavailable");
+            }
             const jobAbsPath = jobDirInWorkspace(projectDefaultWorkspace.localPath, metadata.slug);
             const jobRelPath = path.relative(projectDefaultWorkspace.localPath, jobAbsPath).replace(/\\/g, "/");
             await initLocalWorkspace(id, jobAbsPath);

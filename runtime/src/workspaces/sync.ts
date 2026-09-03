@@ -135,7 +135,9 @@ export const DROPBOX_NAMESPACE_SCOPE = "account_info.read";
  * unscoped apps -- and silence is not evidence of a gap, so it reports none.
  */
 export function dropboxMissingScopes(granted: string | undefined): string[] {
-  if (typeof granted !== "string" || granted.trim().length === 0) return [];
+  if (typeof granted !== "string" || granted.trim().length === 0) {
+    return [];
+  }
   const held = new Set(granted.split(/\s+/u).filter(Boolean));
   return held.has(DROPBOX_NAMESPACE_SCOPE) ? [] : [DROPBOX_NAMESPACE_SCOPE];
 }
@@ -148,14 +150,22 @@ export function dropboxMissingScopes(granted: string | undefined): string[] {
  * personal account gets nothing and keeps rclone's default behaviour.
  */
 export function dropboxTeamNamespaceParams(rootInfo: unknown): Record<string, unknown> {
-  if (!rootInfo || typeof rootInfo !== "object") return {};
+  if (!rootInfo || typeof rootInfo !== "object") {
+    return {};
+  }
   const { root_namespace_id: root, home_namespace_id: home } = rootInfo as {
     root_namespace_id?: unknown;
     home_namespace_id?: unknown;
   };
-  if (typeof root !== "string" || root.length === 0) return {};
-  if (typeof home !== "string" || home.length === 0) return {};
-  if (root === home) return {};
+  if (typeof root !== "string" || root.length === 0) {
+    return {};
+  }
+  if (typeof home !== "string" || home.length === 0) {
+    return {};
+  }
+  if (root === home) {
+    return {};
+  }
   return { root_namespace: root };
 }
 
@@ -218,7 +228,9 @@ async function lookupDropboxNamespace(accessToken: string): Promise<DropboxNames
  */
 async function resolveDropboxRemoteParams(input: { accessToken: string }): Promise<Record<string, unknown>> {
   const lookup = await lookupDropboxNamespace(input.accessToken);
-  if (lookup.ok) return lookup.params;
+  if (lookup.ok) {
+    return lookup.params;
+  }
   console.warn(
     `[workspace-sync] dropbox team namespace unresolved, falling back to the member namespace: ${lookup.detail}`,
   );
@@ -319,7 +331,9 @@ function parseJson<T>(value: string): T {
 
 function requiredEnv(name: string): string {
   const value = process.env[name]?.trim();
-  if (!value) throw new Error(`missing_env:${name}`);
+  if (!value) {
+    throw new Error(`missing_env:${name}`);
+  }
   return value;
 }
 
@@ -357,7 +371,9 @@ function resolveGatewayBaseUrl(): string {
   const publicBase = optionalEnv("EASY_GATEWAY_PUBLIC_URL");
   const listenBase = readEasyEnv(process.env, EASY_GATEWAY_LISTEN_URL_ENV);
   const base = publicBase ?? listenBase;
-  if (!base) throw new Error(`missing_env:${EASY_GATEWAY_LISTEN_URL_ENV.easy}`);
+  if (!base) {
+    throw new Error(`missing_env:${EASY_GATEWAY_LISTEN_URL_ENV.easy}`);
+  }
   let parsed: URL;
   try {
     parsed = new URL(base);
@@ -376,7 +392,9 @@ function resolveGatewayBaseUrl(): string {
 function relayCallbackUrl(): string {
   const url = requiredEnv("RELAY_CALLBACK_URL");
   const parsed = new URL(url);
-  if (parsed.protocol !== "https:") throw new Error("invalid_relay_callback_url");
+  if (parsed.protocol !== "https:") {
+    throw new Error("invalid_relay_callback_url");
+  }
   return parsed.toString();
 }
 
@@ -413,7 +431,9 @@ export function makeRemoteName(provider: string, jobId?: string): string {
 }
 
 function normalizeRemotePath(subPath?: string): string {
-  if (!subPath) return "";
+  if (!subPath) {
+    return "";
+  }
   return subPath.replaceAll("\\", "/").replace(/^\/+/, "");
 }
 
@@ -431,7 +451,9 @@ function resolveLocalWorkspacePath(
   const localWorkspace = job.workspaces?.find(
     (workspace) => workspace.provider === "local" && workspace.uri.trim().length > 0,
   );
-  if (!localWorkspace) throw new Error("local_workspace_required");
+  if (!localWorkspace) {
+    throw new Error("local_workspace_required");
+  }
   const base = localWorkspace.uri;
   const relative = normalizeRemotePath(subPath);
   return relative ? path.join(base, relative) : base;
@@ -528,7 +550,9 @@ type RcloneCommandOption = string | boolean;
 // arguments so boolean switches and the required --config= stay distinct.
 function encodeRcloneCommandOptions(options: Record<string, RcloneCommandOption>): string[] {
   return Object.entries(options).flatMap(([name, value]) => {
-    if (value === false) return [];
+    if (value === false) {
+      return [];
+    }
     return [value === true ? `--${name}` : `--${name}=${value}`];
   });
 }
@@ -644,7 +668,7 @@ async function createRcloneRemote(params: {
       token: params.tokenJson,
       // Force non-interactive backend config path (no local auth webserver bind).
       config_is_local: false,
-      ...(params.extraParams ?? {}),
+      ...params.extraParams,
     },
   };
 
@@ -652,7 +676,9 @@ async function createRcloneRemote(params: {
 }
 
 function isRcloneMissingRemoteError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
+  if (!(error instanceof Error)) {
+    return false;
+  }
   const message = error.message.toLowerCase();
   return message.includes("didn't find section in config file") || message.includes("not found");
 }
@@ -661,16 +687,22 @@ async function deleteRcloneRemote(remoteName: string): Promise<void> {
   try {
     await rcloneRc("config/delete", { name: remoteName });
   } catch (error) {
-    if (isRcloneMissingRemoteError(error)) return;
+    if (isRcloneMissingRemoteError(error)) {
+      return;
+    }
     throw error;
   }
 }
 
 function extractRcloneJobId(payload: unknown): number | undefined {
-  if (!payload || typeof payload !== "object") return undefined;
+  if (!payload || typeof payload !== "object") {
+    return undefined;
+  }
   const jobId = (payload as { jobid?: unknown }).jobid ?? (payload as { jobId?: unknown }).jobId;
 
-  if (typeof jobId === "number") return jobId;
+  if (typeof jobId === "number") {
+    return jobId;
+  }
   if (typeof jobId === "string") {
     const parsed = Number.parseInt(jobId, 10);
     return Number.isFinite(parsed) ? parsed : undefined;
@@ -679,31 +711,43 @@ function extractRcloneJobId(payload: unknown): number | undefined {
 }
 
 function findBytesTransferred(value: unknown): number | undefined {
-  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : undefined;
+  }
   if (typeof value === "string") {
     const parsed = Number.parseInt(value, 10);
     return Number.isFinite(parsed) ? parsed : undefined;
   }
-  if (!value || typeof value !== "object") return undefined;
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
 
   const direct = (value as { bytes?: unknown }).bytes;
   if (direct !== undefined) {
     const parsed = findBytesTransferred(direct);
-    if (parsed !== undefined) return parsed;
+    if (parsed !== undefined) {
+      return parsed;
+    }
   }
 
   for (const nested of Object.values(value as Record<string, unknown>)) {
     const parsed = findBytesTransferred(nested);
-    if (parsed !== undefined) return parsed;
+    if (parsed !== undefined) {
+      return parsed;
+    }
   }
 
   return undefined;
 }
 
 function rcloneCoreCommandFailure(output: unknown): string | undefined {
-  if (!output || typeof output !== "object") return undefined;
+  if (!output || typeof output !== "object") {
+    return undefined;
+  }
   const result = output as RcloneCoreCommandResult;
-  if (result.error !== true) return undefined;
+  if (result.error !== true) {
+    return undefined;
+  }
   return truncateForModel(redactGoogleWorkspaceDriveSecrets(result.result?.trim() || "sync_failed", []), 600, {
     what: "sync error",
   });
@@ -733,7 +777,9 @@ function htmlResponse(title: string, body: string): string {
 }
 
 export function parseSyncError(error: unknown): string {
-  if (!(error instanceof Error)) return "workspace_sync_failed";
+  if (!(error instanceof Error)) {
+    return "workspace_sync_failed";
+  }
   if (error.message.startsWith("missing_env:")) {
     return `Missing environment variable: ${error.message.split(":")[1] ?? "unknown"}`;
   }
@@ -829,8 +875,12 @@ export function workspaceGoogleDriveRemoteConnect(params: {
 }): WorkspaceRemote {
   const connectionId = params.connectionId.trim();
   const projectId = params.projectId.trim();
-  if (!connectionId) throw new Error("connection_id_required");
-  if (!projectId) throw new Error("project_id_required");
+  if (!connectionId) {
+    throw new Error("connection_id_required");
+  }
+  if (!projectId) {
+    throw new Error("project_id_required");
+  }
   const db = getDb();
   const existing = db
     .prepare(
@@ -839,7 +889,9 @@ export function workspaceGoogleDriveRemoteConnect(params: {
        ORDER BY createdAt ASC LIMIT 1`,
     )
     .get(connectionId, projectId) as Record<string, unknown> | undefined;
-  if (existing) return rowToWorkspaceRemote(existing);
+  if (existing) {
+    return rowToWorkspaceRemote(existing);
+  }
 
   const id = randomUUID();
   const remoteName = makeRemoteName("gdrive");
@@ -872,7 +924,9 @@ export async function workspaceRemotesDisconnect(params: {
   const remoteRow = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(params.remoteId) as
     | Record<string, unknown>
     | undefined;
-  if (!remoteRow) throw new Error("remote_not_found");
+  if (!remoteRow) {
+    throw new Error("remote_not_found");
+  }
 
   const remote = rowToWorkspaceRemote(remoteRow);
   requireWorkspaceRemoteProjectAccess(remote, params.projectId);
@@ -881,7 +935,9 @@ export async function workspaceRemotesDisconnect(params: {
   }
 
   if (params.removeConfig !== false) {
-    if (!remote.connectionRefId) await deleteRcloneRemote(remote.remoteName);
+    if (!remote.connectionRefId) {
+      await deleteRcloneRemote(remote.remoteName);
+    }
   }
 
   // Remove all mount points that reference this remote before deleting it
@@ -922,12 +978,16 @@ function getRemoteOrThrow(remoteId: string): WorkspaceRemote {
   const row = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(remoteId) as
     | Record<string, unknown>
     | undefined;
-  if (!row) throw new Error("remote_not_found");
+  if (!row) {
+    throw new Error("remote_not_found");
+  }
   return rowToWorkspaceRemote(row);
 }
 
 export function requireWorkspaceRemoteProjectAccess(remote: WorkspaceRemote, projectId?: string): void {
-  if (!remote.connectionRefId) return;
+  if (!remote.connectionRefId) {
+    return;
+  }
   const callerProjectId = projectId?.trim();
   if (!callerProjectId || remote.connectionProjectId !== callerProjectId) {
     // Match a missing remote so callers cannot use this check to discover a
@@ -952,7 +1012,9 @@ async function rcloneRemoteConfig(remoteName: string): Promise<Record<string, un
 async function rcloneRemoteTokenJson(remoteName: string): Promise<string> {
   const conf = await rcloneRemoteConfig(remoteName);
   const token = conf && typeof conf.token === "string" ? conf.token : undefined;
-  if (!token) throw new Error("remote_token_unavailable");
+  if (!token) {
+    throw new Error("remote_token_unavailable");
+  }
   return token;
 }
 
@@ -973,7 +1035,9 @@ async function freshAccessToken(provider: OAuthProvider, tokenJson: string): Pro
     return parsed.access_token;
   }
   if (!parsed.refresh_token) {
-    if (parsed.access_token) return parsed.access_token;
+    if (parsed.access_token) {
+      return parsed.access_token;
+    }
     throw new Error("remote_token_unavailable");
   }
   const { clientId, clientSecret } = providerEnv(provider);
@@ -1272,7 +1336,9 @@ function rcloneJobConfig(): Record<string, unknown> {
     UseListR: process.env.WORKSPACE_SYNC_FAST_LIST !== "0",
   };
   const bwLimit = optionalEnv("WORKSPACE_SYNC_BWLIMIT");
-  if (bwLimit) config.BwLimit = bwLimit;
+  if (bwLimit) {
+    config.BwLimit = bwLimit;
+  }
   return config;
 }
 
@@ -1370,13 +1436,17 @@ export async function workspaceSync(params: {
   projectId?: string;
 }): Promise<{ operationId: string }> {
   const job = await getJob(params.jobId);
-  if (!job) throw new Error("job_not_found");
+  if (!job) {
+    throw new Error("job_not_found");
+  }
 
   const db = getDb();
   const remoteRow = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(params.remoteId) as
     | Record<string, unknown>
     | undefined;
-  if (!remoteRow) throw new Error("remote_not_found");
+  if (!remoteRow) {
+    throw new Error("remote_not_found");
+  }
   const remote = rowToWorkspaceRemote(remoteRow);
   requireWorkspaceRemoteProjectAccess(remote, params.projectId);
 
@@ -1508,7 +1578,9 @@ export async function workspaceSyncMount(params: {
   const remoteRow = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(params.remoteId) as
     | Record<string, unknown>
     | undefined;
-  if (!remoteRow) throw new Error("remote_not_found");
+  if (!remoteRow) {
+    throw new Error("remote_not_found");
+  }
   const remote = rowToWorkspaceRemote(remoteRow);
 
   const cleanLocal = normalizeRemotePath(params.localSubPath);
@@ -1597,7 +1669,9 @@ export async function rcloneHasBisyncBaseline(params: { localPath: string; remot
   try {
     const paths = await rcloneRc<{ cache?: unknown }>("config/paths", {});
     const cache = typeof paths?.cache === "string" ? paths.cache.trim() : "";
-    if (!cache) return false;
+    if (!cache) {
+      return false;
+    }
     const session = bisyncSessionName(params.localPath, params.remoteFsPath);
     // `fs: "/"` addresses the rclone container's own filesystem, the same way
     // the stale-lock recovery reaches the workdir.
@@ -1649,15 +1723,23 @@ export async function refreshSyncOperation(
   const row = db.prepare("SELECT * FROM sync_operations WHERE id = ?").get(params.operationId) as
     | Record<string, unknown>
     | undefined;
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
 
   const operation = rowToSyncOperation(row);
-  if (operation.status !== "running") return operation;
-  if (!operation.rcloneJobId && operation.rcloneJobId !== 0) return operation;
+  if (operation.status !== "running") {
+    return operation;
+  }
+  if (!operation.rcloneJobId && operation.rcloneJobId !== 0) {
+    return operation;
+  }
 
   try {
     const status = await rcloneRc<RcloneJobStatus>("job/status", { jobid: operation.rcloneJobId });
-    if (!status.finished) return operation;
+    if (!status.finished) {
+      return operation;
+    }
 
     const commandFailure = rcloneCoreCommandFailure(status.output);
     const success = status.success !== false && !status.error && !commandFailure;
@@ -1801,11 +1883,15 @@ function normaliseRemoteSize(value: unknown): WorkspaceRemoteSize {
 function cacheWorkspaceRemoteSize(key: string, size: WorkspaceRemoteSize): void {
   const now = Date.now();
   for (const [candidate, entry] of workspaceRemoteSizeCache) {
-    if (entry.expiresAt <= now) workspaceRemoteSizeCache.delete(candidate);
+    if (entry.expiresAt <= now) {
+      workspaceRemoteSizeCache.delete(candidate);
+    }
   }
   while (workspaceRemoteSizeCache.size >= WORKSPACE_REMOTE_SIZE_CACHE_MAX) {
-    const oldest = workspaceRemoteSizeCache.keys().next().value as string | undefined;
-    if (!oldest) break;
+    const oldest = workspaceRemoteSizeCache.keys().next().value;
+    if (!oldest) {
+      break;
+    }
     workspaceRemoteSizeCache.delete(oldest);
   }
   workspaceRemoteSizeCache.set(key, { ...size, expiresAt: now + WORKSPACE_REMOTE_SIZE_CACHE_TTL_MS });
@@ -1841,7 +1927,9 @@ export async function workspaceRemoteSize(params: {
     try {
       size = normaliseRemoteSize(JSON.parse(output) as unknown);
     } catch (error) {
-      if (error instanceof SyntaxError) throw new Error("Google Drive returned an invalid folder size");
+      if (error instanceof SyntaxError) {
+        throw new Error("Google Drive returned an invalid folder size");
+      }
       throw error;
     }
   } else {
@@ -1872,17 +1960,23 @@ export async function healDropboxTeamNamespace(remote: {
   provider: string;
   remoteName: string;
 }): Promise<DropboxNamespaceOutcome> {
-  if (remote.provider !== "dropbox") return { status: "not_dropbox" };
+  if (remote.provider !== "dropbox") {
+    return { status: "not_dropbox" };
+  }
 
   const config = await rcloneRemoteConfig(remote.remoteName).catch(() => undefined);
-  if (!config) return { status: "remote_unavailable" };
+  if (!config) {
+    return { status: "remote_unavailable" };
+  }
   // Already pinned: whatever it lists is the honest answer, and no Dropbox
   // call is spent on a healthy connection.
   if (typeof config.root_namespace === "string" && config.root_namespace.length > 0) {
     return { status: "already_pinned", namespace: config.root_namespace };
   }
   const tokenJson = typeof config.token === "string" ? config.token : undefined;
-  if (!tokenJson) return { status: "remote_unavailable" };
+  if (!tokenJson) {
+    return { status: "remote_unavailable" };
+  }
 
   let accessToken: string;
   try {
@@ -1976,7 +2070,9 @@ async function listRemoteDirEntries(
     });
     try {
       const parsed = JSON.parse(output) as unknown;
-      if (!Array.isArray(parsed)) throw new Error("not_an_array");
+      if (!Array.isArray(parsed)) {
+        throw new Error("not_an_array");
+      }
       entries = parsed as Array<Record<string, unknown>>;
     } catch {
       throw new Error("Google Drive returned an invalid folder listing");

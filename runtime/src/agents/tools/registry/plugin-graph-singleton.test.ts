@@ -51,7 +51,7 @@ beforeAll(async () => {
   });
   pluginGraph = Object.assign(
     {},
-    (await jiti.import(
+    await jiti.import(
       join(
         dirname(fileURLToPath(import.meta.url)),
         "..",
@@ -62,10 +62,10 @@ beforeAll(async () => {
         "registry",
         "agent-tool-config.ts",
       ),
-    )) as object,
-    (await jiti.import(
+    ),
+    await jiti.import(
       join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "agents", "tools", "registry", "catalog.ts"),
-    )) as object,
+    ),
   ) as PluginSdkToolRegistry;
 });
 

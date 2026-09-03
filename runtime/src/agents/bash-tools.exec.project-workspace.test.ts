@@ -61,8 +61,12 @@ describe("exec project workspace default", () => {
     }
     resetProcessRegistryForTests();
     workspaceResolvers.byPath = (dir) => {
-      if (dir === projectWorkspace) return { workspaceId: "ws-5ede7948", workspaceName: "Lighthouse" };
-      if (dir === agentWorkspace) return { workspaceId: "ws-main", workspaceName: "main" };
+      if (dir === projectWorkspace) {
+        return { workspaceId: "ws-5ede7948", workspaceName: "Lighthouse" };
+      }
+      if (dir === agentWorkspace) {
+        return { workspaceId: "ws-main", workspaceName: "main" };
+      }
       return null;
     };
     workspaceResolvers.bySession = (sessionKey) =>

@@ -26,7 +26,9 @@ function pickParams(values: Record<string, string>, keys: string[]): Record<stri
   const params: Record<string, unknown> = {};
   for (const key of keys) {
     const value = values[key];
-    if (value !== undefined && value !== "") params[key] = value;
+    if (value !== undefined && value !== "") {
+      params[key] = value;
+    }
   }
   return params;
 }
@@ -135,7 +137,9 @@ function normalizeValues(def: FormProviderDef, raw: Record<string, string> | und
     if (field.required && !value) {
       throw new Error(`${field.label} is required.`);
     }
-    if (value) values[field.name] = value;
+    if (value) {
+      values[field.name] = value;
+    }
   }
   return values;
 }
@@ -144,9 +148,13 @@ function normalizeValues(def: FormProviderDef, raw: Record<string, string> | und
 function scrubSecrets(message: string, def: FormProviderDef, values: Record<string, string>): string {
   let scrubbed = message;
   for (const field of def.fields) {
-    if (field.type !== "password") continue;
+    if (field.type !== "password") {
+      continue;
+    }
     const secret = values[field.name];
-    if (secret) scrubbed = scrubbed.split(secret).join("[redacted]");
+    if (secret) {
+      scrubbed = scrubbed.split(secret).join("[redacted]");
+    }
   }
   return scrubbed;
 }
@@ -190,7 +198,7 @@ export async function workspaceRemoteConnectForm(params: {
     });
   } catch (error) {
     const reason = error instanceof Error && error.message ? error.message : "unknown error";
-    throw new Error(`Could not connect: ${scrubSecrets(reason, def, values)}`);
+    throw new Error(`Could not connect: ${scrubSecrets(reason, def, values)}`, { cause: error });
   }
 
   // Prove the credentials actually work before keeping the remote.
@@ -213,10 +221,12 @@ export async function workspaceRemoteConnectForm(params: {
       } catch {
         // best-effort cleanup; the failed remote may already be gone
       }
-      throw new Error(`Could not connect: ${scrubSecrets(reason, def, values)}`);
+      throw new Error(`Could not connect: ${scrubSecrets(reason, def, values)}`, { cause: error });
     }
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 
   const db = getDb();

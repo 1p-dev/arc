@@ -33,8 +33,11 @@ beforeEach(async () => {
 afterEach(async () => {
   closeEasyDb();
   setEasyDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) {
+    delete process.env.EASY_STATE_DIR;
+  } else {
+    process.env.EASY_STATE_DIR = previousStateDir;
+  }
   await rm(fixtureRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 10 });
 });
 

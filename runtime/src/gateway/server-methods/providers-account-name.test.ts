@@ -22,7 +22,9 @@ async function invoke(params: Record<string, unknown>): Promise<Result> {
       result = { ok, payload, error } as Result;
     },
   } as never);
-  if (!result) throw new Error("handler did not respond");
+  if (!result) {
+    throw new Error("handler did not respond");
+  }
   return result;
 }
 
@@ -61,7 +63,7 @@ describe("providers.setAccountName", () => {
   });
 
   it("clears a name and rejects unknown accounts", async () => {
-    store.profiles["openai-codex:default"]!.metadata = {
+    store.profiles["openai-codex:default"].metadata = {
       plan: "pro",
       displayName: "D2",
     };

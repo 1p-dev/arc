@@ -233,7 +233,9 @@ ${tagged}`).checkpoint,
       coveredRange,
     });
     expect(forged.ok).toBe(false);
-    if (!forged.ok) expect(forged.reasons).toContain("unknown_citation:invented:entry-omega");
+    if (!forged.ok) {
+      expect(forged.reasons).toContain("unknown_citation:invented:entry-omega");
+    }
   });
 });
 

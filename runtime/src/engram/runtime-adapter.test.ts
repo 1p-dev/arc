@@ -374,7 +374,7 @@ describe("gateway Engram runtime adapter", () => {
     expect(loadOwnerRole).toHaveBeenCalledOnce();
     expect(loadOwnerRole).toHaveBeenCalledWith("legal-agent");
     expect(now).toHaveBeenCalledOnce();
-    const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
+    const contextEntry = transport.run.mock.calls[0][0].inputSystemEntry!;
     const contextData = contextEntry.data as {
       memorySlug: string;
       files: Array<{
@@ -462,7 +462,7 @@ describe("gateway Engram runtime adapter", () => {
     ).resolves.toEqual({ agentRunId: "agent-run-1" });
 
     expect(loadCleanupPrompt).toHaveBeenCalledOnce();
-    const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
+    const contextEntry = transport.run.mock.calls[0][0].inputSystemEntry!;
     expect((contextEntry.data as { files: Array<{ name: string }> }).files).toContainEqual(
       expect.objectContaining({ name: "engram-clean.md" }),
     );
@@ -496,7 +496,7 @@ describe("gateway Engram runtime adapter", () => {
     ).resolves.toEqual({ agentRunId: "agent-run-1" });
 
     expect(loadCleanupPrompt).toHaveBeenCalledOnce();
-    const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
+    const contextEntry = transport.run.mock.calls[0][0].inputSystemEntry!;
     expect(contextEntry.data).toMatchObject({ cleanupDue: true });
     expect(contextEntry.text).toContain("## Admitted inbox items (0)");
     expect(contextEntry.text).toContain("Reconcile the established space.");
@@ -519,7 +519,7 @@ describe("gateway Engram runtime adapter", () => {
     ).resolves.toEqual({ agentRunId: "agent-run-1" });
 
     expect(loadCleanupPrompt).toHaveBeenCalledOnce();
-    const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
+    const contextEntry = transport.run.mock.calls[0][0].inputSystemEntry!;
     expect(contextEntry.data).toMatchObject({ cleanupDue: true });
     expect(contextEntry.text).toContain("# Periodic cleanup");
   });
@@ -542,7 +542,7 @@ describe("gateway Engram runtime adapter", () => {
     await adapter.launch(launchRequest(initial));
 
     expect(loadCleanupPrompt).not.toHaveBeenCalled();
-    const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
+    const contextEntry = transport.run.mock.calls[0][0].inputSystemEntry!;
     expect((contextEntry.data as { files: Array<{ name: string }> }).files).not.toContainEqual(
       expect.objectContaining({ name: "engram-clean.md" }),
     );
@@ -578,7 +578,7 @@ describe("gateway Engram runtime adapter", () => {
       adapter.launch(launchRequest(initial, {}, ["inbox:admitted.md", MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY])),
     ).resolves.toEqual({ agentRunId: "agent-run-1" });
     expect(transport.run).toHaveBeenCalledOnce();
-    expect(transport.run.mock.calls[0]![0].inputSystemEntry?.data).toMatchObject({
+    expect(transport.run.mock.calls[0][0].inputSystemEntry?.data).toMatchObject({
       cleanupDue: true,
     });
   });
@@ -625,7 +625,7 @@ describe("gateway Engram runtime adapter", () => {
     });
 
     expect(loadOwnerRole).not.toHaveBeenCalled();
-    const contextEntry = transport.run.mock.calls[0]![0].inputSystemEntry!;
+    const contextEntry = transport.run.mock.calls[0][0].inputSystemEntry!;
     expect((contextEntry.data as { files: Array<{ name: string }> }).files).toEqual([
       expect.objectContaining({ name: "README.md" }),
       expect.objectContaining({ name: "SUMMARY.md" }),

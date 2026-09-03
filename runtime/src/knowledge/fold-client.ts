@@ -366,7 +366,9 @@ export class FoldClient {
     const url = new URL(`${this.baseUrl}${path}`);
     if (query) {
       for (const [k, v] of Object.entries(query)) {
-        if (v !== undefined) url.searchParams.set(k, String(v));
+        if (v !== undefined) {
+          url.searchParams.set(k, String(v));
+        }
       }
     }
 
@@ -435,7 +437,9 @@ export class FoldClient {
       return (await res.json()) as T;
     } finally {
       clearTimeout(backstop);
-      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+      if (signal && onAbort) {
+        signal.removeEventListener("abort", onAbort);
+      }
     }
   }
 
@@ -465,7 +469,9 @@ export class FoldClient {
       });
       projects.push(...res.projects);
       total = res.total ?? projects.length;
-      if (projects.length >= total || res.projects.length === 0) break;
+      if (projects.length >= total || res.projects.length === 0) {
+        break;
+      }
     }
     return { projects, total };
   }
@@ -811,7 +817,9 @@ const state = resolveGlobalSingleton<FoldClientState>(Symbol.for("easy.knowledge
 }));
 
 function readFoldConfigFromEasy(): { url: string | null } {
-  if (state.configCache !== undefined) return state.configCache;
+  if (state.configCache !== undefined) {
+    return state.configCache;
+  }
   try {
     // The config path is resolved by the canon, never spelled out: k8s and bare
     // metal put it in different places. Read once and cached below, so an
@@ -835,8 +843,12 @@ function resolveFoldUrl(): string | null {
 
 export async function getFoldClient(): Promise<FoldClient | null> {
   const resolved = await resolveDefaultFoldEndpointCredential();
-  if (!resolved) return null;
-  if (state.client?.credentialId === resolved.credentialId) return state.client.client;
+  if (!resolved) {
+    return null;
+  }
+  if (state.client?.credentialId === resolved.credentialId) {
+    return state.client.client;
+  }
   const client = new FoldClient(resolved.url, resolved.token);
   state.client = { credentialId: resolved.credentialId, client };
   return client;

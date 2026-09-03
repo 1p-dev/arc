@@ -93,14 +93,20 @@ export function createGatewayReloadHandlers(params: {
   };
   const scheduleCatalogReset = (nextConfig: ReturnType<typeof loadConfig>) => {
     pendingCatalogConfig = nextConfig; // ALWAYS the latest -- the converged write
-    if (catalogResetTimer) clearTimeout(catalogResetTimer);
+    if (catalogResetTimer) {
+      clearTimeout(catalogResetTimer);
+    }
     catalogResetTimer = setTimeout(() => {
       catalogResetTimer = null;
       const cfg = pendingCatalogConfig;
       pendingCatalogConfig = null;
-      if (cfg) runCatalogReset(cfg);
+      if (cfg) {
+        runCatalogReset(cfg);
+      }
     }, CATALOG_RESET_DEBOUNCE_MS);
-    if (typeof catalogResetTimer.unref === "function") catalogResetTimer.unref();
+    if (typeof catalogResetTimer.unref === "function") {
+      catalogResetTimer.unref();
+    }
   };
 
   const applyHotReload = async (plan: GatewayReloadPlan, nextConfig: ReturnType<typeof loadConfig>) => {

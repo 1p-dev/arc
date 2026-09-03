@@ -314,7 +314,9 @@ export const debugHandlers: GatewayRequestHandlers = {
 
       if (!filePath && resolvedSessionId && sessionKey) {
         const agentDir = parseAgentIdFromKey(sessionKey);
-        if (agentDir) filePath = await findDeletedTranscriptById(agentDir, resolvedSessionId);
+        if (agentDir) {
+          filePath = await findDeletedTranscriptById(agentDir, resolvedSessionId);
+        }
       }
 
       if (!filePath) {
@@ -368,7 +370,7 @@ export const debugHandlers: GatewayRequestHandlers = {
         // session record rather than maintaining a lossy projection that can
         // drift whenever the runtime adds metadata. __agentDir is an internal
         // lookup hint injected by this module, not part of the stored record.
-        const storedMeta = { ...(meta as Record<string, unknown>) };
+        const storedMeta = { ...meta };
         delete storedMeta.__agentDir;
         result.meta = storedMeta;
       }

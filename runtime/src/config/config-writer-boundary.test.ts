@@ -34,8 +34,12 @@ async function listProductionCodeFiles(root: string): Promise<string[]> {
   const files: string[] = [];
   for (const entry of await fs.readdir(root, { withFileTypes: true })) {
     const absolutePath = path.join(root, entry.name);
-    if (entry.isDirectory() && entry.name === "node_modules") continue;
-    if (NON_PRODUCTION_CODE_FILES.has(absolutePath)) continue;
+    if (entry.isDirectory() && entry.name === "node_modules") {
+      continue;
+    }
+    if (NON_PRODUCTION_CODE_FILES.has(absolutePath)) {
+      continue;
+    }
     if (entry.isDirectory()) {
       files.push(...(await listProductionCodeFiles(absolutePath)));
       continue;
@@ -89,11 +93,15 @@ function identifierLooksCanonicalConfig(name: string): boolean {
 
 function collectCanonicalBindingNames(name: ts.BindingName, target: Set<string>): void {
   if (ts.isIdentifier(name)) {
-    if (identifierLooksCanonicalConfig(name.text)) target.add(name.text);
+    if (identifierLooksCanonicalConfig(name.text)) {
+      target.add(name.text);
+    }
     return;
   }
   for (const element of name.elements) {
-    if (!ts.isOmittedExpression(element)) collectCanonicalBindingNames(element.name, target);
+    if (!ts.isOmittedExpression(element)) {
+      collectCanonicalBindingNames(element.name, target);
+    }
   }
 }
 
@@ -118,8 +126,12 @@ function unwrapExpression(expression: ts.Expression): ts.Expression {
 
 function callName(expression: ts.Expression): string | null {
   const current = unwrapExpression(expression);
-  if (ts.isIdentifier(current)) return current.text;
-  if (ts.isPropertyAccessExpression(current)) return current.name.text;
+  if (ts.isIdentifier(current)) {
+    return current.text;
+  }
+  if (ts.isPropertyAccessExpression(current)) {
+    return current.name.text;
+  }
   if (
     ts.isElementAccessExpression(current) &&
     current.argumentExpression &&
@@ -135,8 +147,12 @@ function expressionCanResolveToCanonicalConfig(
   canonicalAliases: ReadonlySet<string>,
 ): boolean {
   const current = unwrapExpression(expression);
-  if (ts.isIdentifier(current)) return canonicalAliases.has(current.text);
-  if (ts.isStringLiteralLike(current)) return /(?:^|[/\\])openclaw\.json$/u.test(current.text);
+  if (ts.isIdentifier(current)) {
+    return canonicalAliases.has(current.text);
+  }
+  if (ts.isStringLiteralLike(current)) {
+    return /(?:^|[/\\])openclaw\.json$/u.test(current.text);
+  }
   if (ts.isTemplateExpression(current) || ts.isNoSubstitutionTemplateLiteral(current)) {
     return current.getText().includes("openclaw.json");
   }
@@ -162,7 +178,9 @@ function expressionCanResolveToCanonicalConfig(
   }
   if (ts.isCallExpression(current)) {
     const name = callName(current.expression);
-    if (name === "getConfigPath" || name === "resolveConfigPath") return true;
+    if (name === "getConfigPath" || name === "resolveConfigPath") {
+      return true;
+    }
     if (
       (name === "join" || name === "resolve") &&
       current.arguments.some((argument) => isOpenClawConfigLiteral(argument))
@@ -173,7 +191,7 @@ function expressionCanResolveToCanonicalConfig(
       current.arguments.length === 1 &&
       (name === "canonicalizeConfigPathSync" || name === "realpathSync" || name === "resolve")
     ) {
-      return expressionCanResolveToCanonicalConfig(current.arguments[0]!, canonicalAliases);
+      return expressionCanResolveToCanonicalConfig(current.arguments[0], canonicalAliases);
     }
     return false;
   }
@@ -185,7 +203,9 @@ function expressionCanResolveToCanonicalConfig(
   }
   if (ts.isObjectLiteralExpression(current)) {
     return current.properties.some((property) => {
-      if (!ts.isPropertyAssignment(property)) return false;
+      if (!ts.isPropertyAssignment(property)) {
+        return false;
+      }
       const name = property.name;
       const propertyName = ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
       return (
@@ -243,7 +263,9 @@ function findRawCanonicalConfigWrites(
       if (bindings && ts.isNamedImports(bindings)) {
         for (const element of bindings.elements) {
           const importedName = element.propertyName?.text ?? element.name.text;
-          if (RAW_FS_MUTATION_NAMES.has(importedName)) rawFunctionNames.add(element.name.text);
+          if (RAW_FS_MUTATION_NAMES.has(importedName)) {
+            rawFunctionNames.add(element.name.text);
+          }
         }
       }
     }
@@ -283,7 +305,9 @@ function findRawCanonicalConfigWrites(
   const bodyCallsRawWriter = (body: ts.ConciseBody): boolean => {
     let callsRawWriter = false;
     const visit = (node: ts.Node): void => {
-      if (callsRawWriter) return;
+      if (callsRawWriter) {
+        return;
+      }
       if (ts.isCallExpression(node)) {
         const name = callName(node.expression);
         if (name && rawFunctionNames.has(name)) {
@@ -291,7 +315,9 @@ function findRawCanonicalConfigWrites(
           return;
         }
       }
-      if (node !== body && ts.isFunctionLike(node)) return;
+      if (node !== body && ts.isFunctionLike(node)) {
+        return;
+      }
       ts.forEachChild(node, visit);
     };
     visit(body);
@@ -369,11 +395,17 @@ function findMutateConfigFileCalls(
 }
 
 function optionsCarryWriterLabel(options: ts.ObjectLiteralExpression | null): boolean {
-  if (!options) return false;
+  if (!options) {
+    return false;
+  }
   return options.properties.some((property) => {
     const name = property.name && ts.isIdentifier(property.name) ? property.name.text : null;
-    if (name !== "label") return false;
-    if (!ts.isPropertyAssignment(property)) return true;
+    if (name !== "label") {
+      return false;
+    }
+    if (!ts.isPropertyAssignment(property)) {
+      return true;
+    }
     const value = property.initializer;
     return !ts.isStringLiteralLike(value) || value.text.trim().length > 0;
   });
@@ -590,10 +622,10 @@ describe("production config writer boundary", () => {
     // The alias rule itself has ONE implementation, in auth-config-patch.ts:
     // dev+ino first, realpath as the fallback. auth-remove.ts imports the
     // predicate rather than repeating the checks.
-    const owner = await readRepoSource(holders[0]!);
+    const owner = await readRepoSource(holders[0]);
     expect(owner).toMatch(/realpathSync/u);
     expect(owner).toMatch(/\b(?:dev|ino)\b/u);
-    const importer = await readRepoSource(holders[1]!);
+    const importer = await readRepoSource(holders[1]);
     expect(importer).not.toMatch(/realpathSync/u);
 
     // These are the ONLY auth modules holding the raw helper, and both reach it
@@ -716,7 +748,9 @@ describe("production config writer boundary", () => {
     const scriptRoots = [path.join(RUNTIME_ROOT, "scripts"), path.join(REPO_ROOT, "plugin", "scripts")];
     for (const root of roots) {
       for (const filePath of await listProductionCodeFiles(root)) {
-        if (approvedCentralFiles.has(filePath)) continue;
+        if (approvedCentralFiles.has(filePath)) {
+          continue;
+        }
         const source = await fs.readFile(filePath, "utf8");
         const isScript = scriptRoots.some(
           (scriptRoot) => filePath === scriptRoot || filePath.startsWith(`${scriptRoot}${path.sep}`),
@@ -769,7 +803,9 @@ describe("production config writer boundary", () => {
         /if \[\[ ! -f "\$CONFIG_JSON" \]\]; then[\s\S]*?>"\$CONFIG_JSON"/u,
       ],
     ] as const) {
-      if (pattern.test(source)) offenders.push(label);
+      if (pattern.test(source)) {
+        offenders.push(label);
+      }
     }
     expect(offenders).toEqual([]);
   });
@@ -809,9 +845,13 @@ describe("production config writer boundary", () => {
     for (const root of [path.join(RUNTIME_ROOT, "src"), path.join(RUNTIME_ROOT, "extensions")]) {
       for (const filePath of await listProductionCodeFiles(root)) {
         const source = await fs.readFile(filePath, "utf8");
-        if (!source.includes("mutateConfigFile")) continue;
+        if (!source.includes("mutateConfigFile")) {
+          continue;
+        }
         for (const call of findMutateConfigFileCalls(source, filePath)) {
-          if (optionsCarryWriterLabel(call.options)) continue;
+          if (optionsCarryWriterLabel(call.options)) {
+            continue;
+          }
           offenders.push(`${path.relative(REPO_ROOT, filePath)}:${call.line}`);
         }
       }
@@ -825,16 +865,16 @@ describe("production config writer boundary", () => {
   it("the writer-label finder sees a bare call and an empty label", () => {
     const bare = findMutateConfigFileCalls("await mutateConfigFile((config) => { return true; });\n", "probe.ts");
     expect(bare).toHaveLength(1);
-    expect(optionsCarryWriterLabel(bare[0]!.options)).toBe(false);
+    expect(optionsCarryWriterLabel(bare[0].options)).toBe(false);
 
     const empty = findMutateConfigFileCalls('await mutateConfigFile((config) => true, { label: "" });\n', "probe.ts");
-    expect(optionsCarryWriterLabel(empty[0]!.options)).toBe(false);
+    expect(optionsCarryWriterLabel(empty[0].options)).toBe(false);
 
     const named = findMutateConfigFileCalls(
       'await mutateConfigFile((config) => true, { lockTimeoutMs: 5, label: "probe" });\n',
       "probe.ts",
     );
-    expect(optionsCarryWriterLabel(named[0]!.options)).toBe(true);
+    expect(optionsCarryWriterLabel(named[0].options)).toBe(true);
   });
 
   it("keeps sandbox lifecycle OS-only while retaining shipped no-op flags", async () => {

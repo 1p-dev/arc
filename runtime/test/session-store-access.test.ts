@@ -48,7 +48,7 @@ function collectSourceFiles(dir: string, out: string[] = []): string[] {
       continue;
     }
     // Test files and their harnesses may seed fixtures on disk.
-    if (/\.test\.ts$/.test(entry.name) || /(^|[.-])test-(?:harness|support|helpers|mocks)\./.test(entry.name)) {
+    if (entry.name.endsWith(".test.ts") || /(^|[.-])test-(?:harness|support|helpers|mocks)\./.test(entry.name)) {
       continue;
     }
     if (/\.(?:e2e-harness|test-harness|cases)\.ts$/.test(entry.name)) {
@@ -85,7 +85,7 @@ function findRawSessionReaders(): string[] {
       }
     }
   }
-  return [...new Set(offenders)].sort();
+  return [...new Set(offenders)].toSorted();
 }
 
 describe("session store access", () => {

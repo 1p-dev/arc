@@ -65,14 +65,22 @@ type RoutingUnavailableModel = {
 };
 
 function listRefModels(table: RoutingTable, use: ListRef | undefined): string[] {
-  if (!use) return [];
-  if ("models" in use) return use.models;
-  if ("list" in use) return table.lists?.[use.list]?.models ?? [];
+  if (!use) {
+    return [];
+  }
+  if ("models" in use) {
+    return use.models;
+  }
+  if ("list" in use) {
+    return table.lists?.[use.list]?.models ?? [];
+  }
   return [];
 }
 
 function routingDiagnostics(value: unknown): RoutingDiagnostic[] {
-  if (!value || typeof value !== "object") return [];
+  if (!value || typeof value !== "object") {
+    return [];
+  }
   const record = value as Record<string, unknown>;
   const details =
     record.details && typeof record.details === "object" ? (record.details as Record<string, unknown>) : undefined;
@@ -130,7 +138,9 @@ function withTableLock<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 function parseModels(params: Record<string, unknown>): string[] | null {
-  if (!Array.isArray(params.models)) return null;
+  if (!Array.isArray(params.models)) {
+    return null;
+  }
   const models = params.models.map((m) => String(m ?? "").trim()).filter(Boolean);
   return models;
 }
@@ -145,7 +155,9 @@ function parseModels(params: Record<string, unknown>): string[] | null {
  *    operator explicitly confirmed otherwise.
  */
 async function chainWarnings(models: string[]): Promise<string | undefined> {
-  if (models.length === 0) return undefined;
+  if (models.length === 0) {
+    return undefined;
+  }
   const warnings: string[] = [];
   if (models.length === 1) {
     warnings.push(
@@ -309,25 +321,31 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
           case "simulate": {
             const context: Record<string, unknown> = {};
             for (const key of ["agentId", "surface", "taskKind", "jobId", "flowId", "scope"]) {
-              if (typeof params[key] === "string" && params[key]) context[key] = params[key];
+              if (typeof params[key] === "string" && params[key]) {
+                context[key] = params[key];
+              }
             }
             if (typeof params.channel === "string" && params.channel) {
               context.messageChannel = params.channel;
             }
-            if (context.surface === "voice") context.voiceMode = true;
+            if (context.surface === "voice") {
+              context.voiceMode = true;
+            }
             const route = await withLoopbackGateway(async (client) => client.request("routing.test", { context }));
             return ok({ route });
           }
           case "set_default": {
             const models = parseModels(params);
-            if (!models) return err("invalid_params", "set_default needs models: string[]");
+            if (!models) {
+              return err("invalid_params", "set_default needs models: string[]");
+            }
             const diagnostics = await withTableLock(async () => {
               const table = await getTable();
               if (models.length === 0) {
                 delete table.default;
               } else if (table.default && "list" in table.default) {
                 const id = table.default.list;
-                table.lists = { ...table.lists, [id]: { ...(table.lists?.[id] ?? {}), models } };
+                table.lists = { ...table.lists, [id]: { ...table.lists?.[id], models } };
               } else {
                 table.default = { models };
               }
@@ -355,7 +373,9 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                   (Array.isArray(rule.when[0]?.value) ? rule.when[0].value[0] : rule.when[0]?.value) === agentId,
               );
               if (models.length === 0) {
-                if (idx >= 0) rules.splice(idx, 1);
+                if (idx >= 0) {
+                  rules.splice(idx, 1);
+                }
               } else {
                 const rule: RoutingRule = {
                   id: idx >= 0 ? rules[idx].id : `agent-${agentId}`,
@@ -363,8 +383,11 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                   role: idx >= 0 ? rules[idx].role : undefined,
                   use: { models },
                 };
-                if (idx >= 0) rules[idx] = rule;
-                else rules.push(rule);
+                if (idx >= 0) {
+                  rules[idx] = rule;
+                } else {
+                  rules.push(rule);
+                }
               }
               return setTable({ ...table, rules });
             });
@@ -399,8 +422,11 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                 role: typeof params.role === "string" && params.role ? params.role : undefined,
                 use: { models },
               };
-              if (idx >= 0) rules[idx] = rule;
-              else rules.push(rule);
+              if (idx >= 0) {
+                rules[idx] = rule;
+              } else {
+                rules.push(rule);
+              }
               if (typeof params.position === "number" && Number.isInteger(params.position)) {
                 const from = idx >= 0 ? idx : rules.length - 1;
                 const to = Math.max(0, Math.min(rules.length - 1, params.position));
@@ -426,7 +452,9 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
                 ? params.ruleIds.map((v) => String(v ?? "").trim())
                 : [typeof params.ruleId === "string" ? params.ruleId.trim() : ""]
             ).filter(Boolean);
-            if (ids.length === 0) return err("invalid_params", "remove_rule needs ruleId or ruleIds.");
+            if (ids.length === 0) {
+              return err("invalid_params", "remove_rule needs ruleId or ruleIds.");
+            }
             const { removed, missing, diagnostics } = await withTableLock(async () => {
               const table = await getTable();
               const rules = [...(table.rules ?? [])];
@@ -434,8 +462,11 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               const missing: string[] = [];
               for (const id of ids) {
                 const idx = rules.findIndex((rule) => rule.id === id);
-                if (idx < 0) missing.push(id);
-                else removed.push(...rules.splice(idx, 1));
+                if (idx < 0) {
+                  missing.push(id);
+                } else {
+                  removed.push(...rules.splice(idx, 1));
+                }
               }
               const diagnostics = removed.length > 0 ? await setTable({ ...table, rules }) : [];
               return { removed, missing, diagnostics };
@@ -459,8 +490,11 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             const order = params.providers.map((p) => String(p ?? "").trim()).filter(Boolean);
             const diagnostics = await withTableLock(async () => {
               const table = await getTable();
-              if (order.length === 0) delete table.providerOrder;
-              else table.providerOrder = order;
+              if (order.length === 0) {
+                delete table.providerOrder;
+              } else {
+                table.providerOrder = order;
+              }
               return setTable(table);
             });
             return ok({
@@ -470,9 +504,13 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             });
           }
           case "set_chat": {
-            if (!sessionKey) return err("no_session", "No calling session to scope the route to.");
+            if (!sessionKey) {
+              return err("no_session", "No calling session to scope the route to.");
+            }
             const models = parseModels(params);
-            if (!models) return err("invalid_params", "set_chat needs models: string[]");
+            if (!models) {
+              return err("invalid_params", "set_chat needs models: string[]");
+            }
             await withLoopbackGateway(async (client) => {
               await client.request("routing.session.set", {
                 sessionKey,
@@ -491,9 +529,11 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
         }
       } catch (e) {
         const diagnostics = routingDiagnostics(e);
-        return err("routing_failed", e instanceof Error ? e.message : String(e), {
-          ...(diagnostics.length > 0 ? { diagnostics } : {}),
-        });
+        return err(
+          "routing_failed",
+          e instanceof Error ? e.message : String(e),
+          diagnostics.length > 0 ? { diagnostics } : {},
+        );
       }
     },
   };

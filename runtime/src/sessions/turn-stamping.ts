@@ -193,7 +193,7 @@ export function stampExternalUserCustomMessageTurn(params: {
     return params.details;
   }
   return {
-    ...(asRecord(params.details) ?? {}),
+    ...asRecord(params.details),
     openclawTurn: turnNo,
   };
 }

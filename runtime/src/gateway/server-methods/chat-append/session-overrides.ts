@@ -31,7 +31,9 @@ const CHAT_SESSION_OVERRIDE_KEYS = new Set<keyof ChatSessionOverrides>([
 export function parseChatSessionOverrides(
   raw: unknown,
 ): { ok: true; value?: ChatSessionOverrides } | { ok: false; message: string } {
-  if (raw === undefined) return { ok: true };
+  if (raw === undefined) {
+    return { ok: true };
+  }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return { ok: false, message: "sessionOverrides must be an object" };
   }

@@ -80,7 +80,9 @@ function prepareRunningHealthCheck(db: DatabaseSync, capabilityNow?: () => numbe
   const queued = enqueueEngram({ slug: "test-memory", triggerKind: "automatic", reason: "files", priority: 1 }, db);
   const claimNow = now + 1_000;
   const claimed = claimNextEngram(2, owner, 5 * 60_000, claimNow, db);
-  if (!claimed) throw new Error("test claim failed");
+  if (!claimed) {
+    throw new Error("test claim failed");
+  }
   const sessionKey = `agent:engram:sleep:test-memory:${queued.id}`;
   prepareEngramLaunch(
     {
@@ -146,7 +148,9 @@ afterEach(() => {
   mocks.appendSystemEntryInSessionLane.mockClear();
   mocks.adoptSessionInputRun.mockReset();
   mocks.adoptSessionInputRun.mockReturnValue(true);
-  for (const db of openDatabases.splice(0)) db.close();
+  for (const db of openDatabases.splice(0)) {
+    db.close();
+  }
 });
 
 describe("Engram durable health input admission", () => {
@@ -441,7 +445,9 @@ describe("Engram health check reaches a run that is still working (agency-agent#
     let attempts = 0;
     mocks.steerSystemEntryIntoActiveRun.mockImplementation((_sessionId, _entry, opts) => {
       attempts += 1;
-      if (attempts < 3) return false;
+      if (attempts < 3) {
+        return false;
+      }
       opts?.onDrained?.();
       return true;
     });
@@ -523,7 +529,9 @@ describe("Engram health check reaches a run that is still working (agency-agent#
     let attempts = 0;
     mocks.steerSystemEntryIntoActiveRun.mockImplementation(() => {
       attempts += 1;
-      if (attempts === 1) return false;
+      if (attempts === 1) {
+        return false;
+      }
       throw new Error("engram_admission_prepared_run_not_active");
     });
 

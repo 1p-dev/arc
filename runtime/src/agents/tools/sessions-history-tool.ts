@@ -190,31 +190,59 @@ function historyRecord(value: unknown): Record<string, unknown> | undefined {
 
 function isSystemHistoryMessage(value: unknown): boolean {
   const message = historyRecord(value);
-  if (!message) return false;
-  if (message.role === "system") return true;
-  if (historyRecord(message.openclawSystem)) return true;
-  if (historyRecord(message.provenance)?.kind === "internal_system") return true;
+  if (!message) {
+    return false;
+  }
+  if (message.role === "system") {
+    return true;
+  }
+  if (historyRecord(message.openclawSystem)) {
+    return true;
+  }
+  if (historyRecord(message.provenance)?.kind === "internal_system") {
+    return true;
+  }
   const marker = historyRecord(message.__openclaw);
-  if (historyRecord(marker?.system)) return true;
+  if (historyRecord(marker?.system)) {
+    return true;
+  }
   return typeof marker?.kind === "string" && SYSTEM_HISTORY_KINDS.has(marker.kind);
 }
 
 function isChatHistoryMessage(value: unknown, opts: { includeSystem: boolean; includeTools: boolean }): boolean {
   const message = historyRecord(value);
-  if (!message) return false;
-  if (isSystemHistoryMessage(message)) return opts.includeSystem;
-  if (message.role === "user" || message.role === "assistant") return true;
+  if (!message) {
+    return false;
+  }
+  if (isSystemHistoryMessage(message)) {
+    return opts.includeSystem;
+  }
+  if (message.role === "user" || message.role === "assistant") {
+    return true;
+  }
   return opts.includeTools && (message.role === "tool" || message.role === "toolResult");
 }
 
 function historyBlockText(block: unknown, includeTools: boolean): string | undefined {
-  if (typeof block === "string") return block;
+  if (typeof block === "string") {
+    return block;
+  }
   const record = historyRecord(block);
-  if (!record) return undefined;
-  if (typeof record.text === "string") return record.text;
-  if (typeof record.thinking === "string") return `[Reasoning]\n${record.thinking}`;
-  if (record.type === "image") return "[Image omitted]";
-  if (!includeTools) return undefined;
+  if (!record) {
+    return undefined;
+  }
+  if (typeof record.text === "string") {
+    return record.text;
+  }
+  if (typeof record.thinking === "string") {
+    return `[Reasoning]\n${record.thinking}`;
+  }
+  if (record.type === "image") {
+    return "[Image omitted]";
+  }
+  if (!includeTools) {
+    return undefined;
+  }
   const toolName =
     typeof record.name === "string" ? record.name : typeof record.toolName === "string" ? record.toolName : undefined;
   if (record.type === "toolCall" || record.type === "tool_use") {
@@ -228,31 +256,49 @@ function historyBlockText(block: unknown, includeTools: boolean): string | undef
 
 function historyMessageText(value: unknown, includeTools: boolean): string {
   const message = historyRecord(value);
-  if (!message) return "[Non-text message omitted]";
-  if (typeof message.content === "string") return message.content;
+  if (!message) {
+    return "[Non-text message omitted]";
+  }
+  if (typeof message.content === "string") {
+    return message.content;
+  }
   if (Array.isArray(message.content)) {
     const text = message.content
       .map((block) => historyBlockText(block, includeTools))
       .filter((part): part is string => Boolean(part))
       .join("\n");
-    if (text) return text;
+    if (text) {
+      return text;
+    }
   }
-  if (typeof message.text === "string") return message.text;
+  if (typeof message.text === "string") {
+    return message.text;
+  }
   return "[Non-text message omitted]";
 }
 
 function historyMessageLabel(value: unknown): string {
   const message = historyRecord(value);
-  if (!message) return "Message";
+  if (!message) {
+    return "Message";
+  }
   if (isSystemHistoryMessage(message)) {
     const system = historyRecord(message.openclawSystem) ?? historyRecord(historyRecord(message.__openclaw)?.system);
     const type = typeof system?.type === "string" ? system.type : undefined;
     return type ? `System:${type}` : "System";
   }
-  if (message.role === "user") return "User";
-  if (message.role === "assistant") return "Agent";
-  if (message.role === "toolResult") return "Tool result";
-  if (message.role === "tool") return "Tool";
+  if (message.role === "user") {
+    return "User";
+  }
+  if (message.role === "assistant") {
+    return "Agent";
+  }
+  if (message.role === "toolResult") {
+    return "Tool result";
+  }
+  if (message.role === "tool") {
+    return "Tool";
+  }
   return typeof message.role === "string" ? message.role : "Message";
 }
 
@@ -395,7 +441,9 @@ function buildHistorySummaryRow(params: {
 
 function readHistorySummaryMarker(value: unknown): HistoryMarker | undefined {
   const row = historyRecord(value);
-  if (!row || !Number.isSafeInteger(row.seq) || (row.seq as number) < 1) return undefined;
+  if (!row || !Number.isSafeInteger(row.seq) || (row.seq as number) < 1) {
+    return undefined;
+  }
   return {
     ...(typeof row.entryId === "string" && row.entryId ? { id: row.entryId } : {}),
     seq: row.seq as number,
@@ -427,8 +475,12 @@ function formatChatHistoryPayload(
     lines.push(
       `Page: seq ${String(firstSeq)}-${String(lastSeq)} of ${String(latestSeq)} · ${payload.messages.length} messages · ${payload.bytes} bytes`,
     );
-    if (page.older) lines.push(`Older cursor: ${JSON.stringify(page.older)}`);
-    if (page.newer) lines.push(`Newer cursor: ${JSON.stringify(page.newer)}`);
+    if (page.older) {
+      lines.push(`Older cursor: ${JSON.stringify(page.older)}`);
+    }
+    if (page.newer) {
+      lines.push(`Newer cursor: ${JSON.stringify(page.newer)}`);
+    }
     if (page.rangeContinuation) {
       lines.push(`Range continuation: ${JSON.stringify(page.rangeContinuation)}`);
     }
@@ -441,7 +493,9 @@ function formatChatHistoryPayload(
       ...(payload.contentTruncated ? ["content truncated"] : []),
       ...(payload.contentRedacted ? ["sensitive content redacted"] : []),
     ];
-    if (flags.length > 0) lines.push(`Notice: ${flags.join("; ")}`);
+    if (flags.length > 0) {
+      lines.push(`Notice: ${flags.join("; ")}`);
+    }
   }
   lines.push("");
   for (const message of payload.messages) {
@@ -509,11 +563,21 @@ function historySummaryActionText(action: HistoryToolInvocation): string {
 }
 
 function historySummaryRowLabel(row: HistorySummaryRow): string {
-  if (row.kind === "system") return row.eventType ? `System:${row.eventType}` : "System";
-  if (row.role === "user") return "User";
-  if (row.role === "agent") return "Agent";
-  if (row.role === "toolResult") return "Tool result";
-  if (row.role === "tool") return "Tool";
+  if (row.kind === "system") {
+    return row.eventType ? `System:${row.eventType}` : "System";
+  }
+  if (row.role === "user") {
+    return "User";
+  }
+  if (row.role === "agent") {
+    return "Agent";
+  }
+  if (row.role === "toolResult") {
+    return "Tool result";
+  }
+  if (row.role === "tool") {
+    return "Tool";
+  }
   return row.role;
 }
 
@@ -548,7 +612,9 @@ function formatSummaryHistoryPayload(payload: {
       ...(payload.contentTruncated ? ["source content truncated"] : []),
       ...(payload.contentRedacted ? ["sensitive content redacted"] : []),
     ];
-    if (flags.length > 0) lines.push(`Notice: ${flags.join("; ")}`);
+    if (flags.length > 0) {
+      lines.push(`Notice: ${flags.join("; ")}`);
+    }
   }
   for (const [label, action] of Object.entries(payload.actions)) {
     const actionLabel = label === "rangeContinuation" ? "Continue range" : `Continue ${label}`;
@@ -761,7 +827,9 @@ function enforceSessionsHistoryHardCap(params: {
 }
 
 function readAroundEntryParam(value: unknown): { entryId: string; ts?: number } | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
   const record = value as Record<string, unknown>;
   const entryId = typeof record.entryId === "string" ? record.entryId.trim() : "";
   const ts = record.ts;
@@ -772,7 +840,9 @@ function readAroundEntryParam(value: unknown): { entryId: string; ts?: number } 
 }
 
 function readTurnRangeParam(value: unknown): { from: number; to: number } | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
   const record = value as Record<string, unknown>;
   if (
     !Number.isSafeInteger(record.from) ||
@@ -786,7 +856,9 @@ function readTurnRangeParam(value: unknown): { from: number; to: number } | null
 }
 
 function readHistoryRangeParam(value: unknown): HistoryRange | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
   const record = value as Record<string, unknown>;
   const lineage = typeof record.lineage === "string" ? record.lineage.trim() : undefined;
   if (
@@ -806,7 +878,9 @@ function readHistoryRangeParam(value: unknown): HistoryRange | null {
 }
 
 function readHistoryCursorParam(value: unknown): HistoryCursor | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
   const record = value as Record<string, unknown>;
   const direction = record.direction;
   const lineage = typeof record.lineage === "string" ? record.lineage.trim() : "";
@@ -822,7 +896,9 @@ function readHistoryCursorParam(value: unknown): HistoryCursor | null {
 }
 
 function readHistoryMaxBytes(value: unknown): number | null {
-  if (value === undefined) return SESSIONS_HISTORY_MAX_BYTES;
+  if (value === undefined) {
+    return SESSIONS_HISTORY_MAX_BYTES;
+  }
   if (
     !Number.isSafeInteger(value) ||
     (value as number) < SESSIONS_HISTORY_MIN_BYTES ||
@@ -834,11 +910,17 @@ function readHistoryMaxBytes(value: unknown): number | null {
 }
 
 function readHistoryMarker(value: unknown): HistoryMarker | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
   const meta = (value as { __openclaw?: unknown }).__openclaw;
-  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return undefined;
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+    return undefined;
+  }
   const record = meta as Record<string, unknown>;
-  if (!Number.isSafeInteger(record.seq) || (record.seq as number) < 1) return undefined;
+  if (!Number.isSafeInteger(record.seq) || (record.seq as number) < 1) {
+    return undefined;
+  }
   return {
     ...(typeof record.id === "string" && record.id ? { id: record.id } : {}),
     seq: record.seq as number,
@@ -853,8 +935,10 @@ function capHistoryItemsByDirection<T>(
   maxBytes: number,
   retainOldest: boolean,
 ): { items: T[]; bytes: number } {
-  if (!retainOldest) return capArrayByJsonBytes(items, maxBytes);
-  const capped = capArrayByJsonBytes([...items].reverse(), maxBytes);
+  if (!retainOldest) {
+    return capArrayByJsonBytes(items, maxBytes);
+  }
+  const capped = capArrayByJsonBytes([...items].toReversed(), maxBytes);
   capped.items.reverse();
   return capped;
 }

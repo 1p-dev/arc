@@ -88,7 +88,9 @@ function openaiBaseUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, "");
   try {
     const u = new URL(trimmed);
-    if (!u.pathname || u.pathname === "/") return `${trimmed}/v1`;
+    if (!u.pathname || u.pathname === "/") {
+      return `${trimmed}/v1`;
+    }
     return trimmed;
   } catch {
     return trimmed;
@@ -347,7 +349,9 @@ export function createProvidersTool() {
               return err("invalid_params", "connect (custom endpoint) needs baseUrl.");
             }
             const conn = normalizeConnection(params);
-            if (!conn.id) return err("invalid_params", "name did not yield a usable id.");
+            if (!conn.id) {
+              return err("invalid_params", "name did not yield a usable id.");
+            }
             await withLoopbackGateway(async (client) => {
               await client.request("providers.connect", {
                 provider: {
@@ -458,7 +462,9 @@ export function createProvidersTool() {
             const outcome = await withLoopbackGateway(async (client) => {
               const listed = await client.request<{ providers?: Array<Record<string, unknown>> }>("providers.list", {});
               const exists = (listed?.providers ?? []).some((p) => String(p.id) === targetId);
-              if (!exists) return { found: false as const };
+              if (!exists) {
+                return { found: false as const };
+              }
               await client.request("providers.delete", { id: targetId });
               // Flush so the provider drops out of the catalogue + pickers (incl.
               // the image-model list) immediately, not just the providers list.

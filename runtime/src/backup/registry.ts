@@ -267,7 +267,9 @@ export function updateImportStatus(
   const sets: string[] = ["status = ?"];
   const params: unknown[] = [status];
   for (const [key, value] of Object.entries(patch)) {
-    if (value === undefined) continue;
+    if (value === undefined) {
+      continue;
+    }
     sets.push(`${key} = ?`);
     params.push(value);
   }

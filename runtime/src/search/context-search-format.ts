@@ -50,10 +50,15 @@ export function appendSessionResultGroups(
   const groups = new Map<string, UnifiedResult[]>();
   for (const result of results) {
     const sessionKey = result.session?.sessionKey;
-    if (!sessionKey) continue;
+    if (!sessionKey) {
+      continue;
+    }
     const group = groups.get(sessionKey);
-    if (group) group.push(result);
-    else groups.set(sessionKey, [result]);
+    if (group) {
+      group.push(result);
+    } else {
+      groups.set(sessionKey, [result]);
+    }
   }
 
   for (const [sessionKey, matches] of groups) {
@@ -64,7 +69,9 @@ export function appendSessionResultGroups(
     const sharedLineage = lineages.length === 1 ? lineages[0] : undefined;
     lines.push(`- ${title}${agentLabel}`);
     lines.push(`  chat: ${toChatReference(sessionKey)}`);
-    if (detail && sharedLineage) lines.push(`  lineage: ${sharedLineage}`);
+    if (detail && sharedLineage) {
+      lines.push(`  lineage: ${sharedLineage}`);
+    }
     lines.push(`  matches (${matches.length}, maximum ${MAX_SESSION_RESULTS_PER_CHAT}):`);
     for (const match of matches) {
       const session = match.session!;
@@ -121,8 +128,12 @@ export function formatResults(opts: {
   const queryStr = opts.buckets
     .map((b) => {
       const parts: string[] = [];
-      if (b.query) parts.push(`"${b.query}"`);
-      if (b.keywords && b.keywords !== b.query) parts.push(`kw:"${b.keywords}"`);
+      if (b.query) {
+        parts.push(`"${b.query}"`);
+      }
+      if (b.keywords && b.keywords !== b.query) {
+        parts.push(`kw:"${b.keywords}"`);
+      }
       return parts.join(" + ");
     })
     .filter(Boolean)
@@ -136,7 +147,9 @@ export function formatResults(opts: {
 
   const flags: string[] = [];
   flags.push(`${opts.elapsed}ms`);
-  if (multi) flags.push(`${opts.buckets.length} queries`);
+  if (multi) {
+    flags.push(`${opts.buckets.length} queries`);
+  }
   if (sessionResults.length === totalResults && sessionResults.length > 0) {
     flags.push(
       `${sessionChatCount} ${sessionChatCount === 1 ? "chat" : "chats"}, ` +
@@ -151,8 +164,12 @@ export function formatResults(opts: {
       );
     }
   }
-  if (totalErrors > 0) flags.push(`${totalErrors} error(s)`);
-  if (opts.backpressureSkips) flags.push(`${opts.backpressureSkips} skipped (backpressure)`);
+  if (totalErrors > 0) {
+    flags.push(`${totalErrors} error(s)`);
+  }
+  if (opts.backpressureSkips) {
+    flags.push(`${opts.backpressureSkips} skipped (backpressure)`);
+  }
 
   lines.push(`context_search: ${queryStr} | ${flags.join(" | ")}`);
   lines.push("");
@@ -178,11 +195,17 @@ export function formatResults(opts: {
     const seen = new Map<string, MemoryProvenance>();
     for (const r of allResults) {
       const foldSlug = foldProjectSlugFromProvider(r.provider);
-      if (!foldSlug) continue;
+      if (!foldSlug) {
+        continue;
+      }
       const info = provenance.get(foldSlug);
-      if (!info) continue;
+      if (!info) {
+        continue;
+      }
       const ownInternal = info.audience === "internal" && info.owners.includes(opts.agentId);
-      if (!ownInternal) seen.set(info.slug, info);
+      if (!ownInternal) {
+        seen.set(info.slug, info);
+      }
     }
     if (seen.size > 0) {
       const labels = [...seen.values()].map(
@@ -208,8 +231,11 @@ export function formatResults(opts: {
   for (const result of opts.results) {
     const providerTag = formatResultProviderTag(result, opts.memoryProvenanceByFoldSlug);
     const group = resultGroups.get(providerTag);
-    if (group) group.push(result);
-    else resultGroups.set(providerTag, [result]);
+    if (group) {
+      group.push(result);
+    } else {
+      resultGroups.set(providerTag, [result]);
+    }
   }
 
   for (const [providerTag, results] of resultGroups) {
@@ -237,7 +263,7 @@ export function formatResults(opts: {
       // carry snippets, one span per line so the agent can pick the right one
       // before reading; otherwise the compact single-line span list.
       if (r.sections && r.sections.length > 0) {
-        const ordered = [...r.sections].sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+        const ordered = [...r.sections].toSorted((a, b) => (b.score ?? -1) - (a.score ?? -1));
         const shown = ordered.slice(0, FOLD_SECTIONS_SHOWN);
         const overflow = ordered.length > shown.length ? ` (+${ordered.length - shown.length} more)` : "";
         if (shown.some((s) => s.snippet)) {
@@ -270,9 +296,13 @@ export function formatResults(opts: {
 
   const roots = new Map<string, string | null>();
   for (const result of opts.results) {
-    if (!result.filePath) continue;
+    if (!result.filePath) {
+      continue;
+    }
     const foldSlug = foldProjectSlugFromProvider(result.provider);
-    if (!foldSlug) continue;
+    if (!foldSlug) {
+      continue;
+    }
     const label = formatFoldSourceTag(foldSlug, opts.memoryProvenanceByFoldSlug);
     const rootPath =
       opts.memoryProvenanceByFoldSlug.get(foldSlug)?.indexedRoot ?? opts.foldRootPathBySlug.get(foldSlug) ?? null;
@@ -298,9 +328,13 @@ export function formatError(message: string): string {
 /** Compact query provenance for an aggregated row. Unscored single-query
  * matches stay unlabelled; convergence and provider scores remain visible. */
 export function formatQueryMatches(matches: UnifiedResult["queryMatches"]): string {
-  if (!matches || matches.length === 0) return "";
+  if (!matches || matches.length === 0) {
+    return "";
+  }
   const hasScore = matches.some((match) => match.score != null);
-  if (matches.length === 1 && !hasScore) return "";
+  if (matches.length === 1 && !hasScore) {
+    return "";
+  }
   return ` ${matches
     .map((match) => (match.score == null ? `q${match.angle + 1}` : `q${match.angle + 1}:${match.score.toFixed(2)}`))
     .join(" ")}`;

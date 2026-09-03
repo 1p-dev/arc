@@ -74,15 +74,13 @@ beforeAll(async () => {
   });
   pluginGraph = Object.assign(
     {},
-    (await jiti.import(
-      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "ownership.ts"),
-    )) as object,
-    (await jiti.import(
+    await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "ownership.ts")),
+    await jiti.import(
       join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "sandboxed-agents.ts"),
-    )) as object,
-    (await jiti.import(
+    ),
+    await jiti.import(
       join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "skills", "agent-skill-role.ts"),
-    )) as object,
+    ),
   ) as PluginSdkAgents;
   pluginSandbox = (await jiti.import(
     fileURLToPath(new URL("./sandboxed-agents.ts", import.meta.url)),
@@ -110,8 +108,11 @@ afterEach(() => {
     ["EASY_STATE_DIR", previousStateDir],
     ["EASY_AGENT_FILES", previousAgentFiles],
   ] as const) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
   }
   invalidateSandboxCache();
   invalidateAgentRoleCache();

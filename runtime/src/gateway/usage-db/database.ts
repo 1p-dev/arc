@@ -24,15 +24,23 @@ let databasePathOverride: string | null = null;
 let statements = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
 
 export function resolveUsageDbPath(): string {
-  if (databasePathOverride) return databasePathOverride;
-  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") return ":memory:";
+  if (databasePathOverride) {
+    return databasePathOverride;
+  }
+  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
+    return ":memory:";
+  }
   return path.join(resolveStateDir(), "usage.db");
 }
 
 export function getUsageDb(): DatabaseSync {
-  if (database) return database;
+  if (database) {
+    return database;
+  }
   const file = resolveUsageDbPath();
-  if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (file !== ":memory:") {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+  }
   const sqlite = requireNodeSqlite();
   database = new sqlite.DatabaseSync(file);
   database.exec("PRAGMA journal_mode = WAL;");

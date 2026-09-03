@@ -67,8 +67,11 @@ describe("dynamic-tool secret store across plugin loader module graphs", () => {
   }, 120_000);
 
   afterAll(() => {
-    if (savedStateDir === undefined) delete process.env.EASY_STATE_DIR;
-    else process.env.EASY_STATE_DIR = savedStateDir;
+    if (savedStateDir === undefined) {
+      delete process.env.EASY_STATE_DIR;
+    } else {
+      process.env.EASY_STATE_DIR = savedStateDir;
+    }
     resetDynamicToolSecretStoreForTests();
     fs.rmSync(dir, { recursive: true, force: true });
   });

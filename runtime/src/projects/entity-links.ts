@@ -64,8 +64,11 @@ export function reconcileProjectEntityLinks(entityType: ProjectEntityType, entit
     const eligible = workspaceOwnership
       ? workspaceOwnership.get(entityId)?.standalone === true
       : isDirectProjectResourceLinkable("memory", entityId);
-    if (eligible) eligibleIds.push(entityId);
-    else changed += deleteLinksForEntity(entityType, entityId);
+    if (eligible) {
+      eligibleIds.push(entityId);
+    } else {
+      changed += deleteLinksForEntity(entityType, entityId);
+    }
   }
   return changed + reconcileProjectEntityIds(entityType, eligibleIds);
 }
@@ -89,7 +92,9 @@ export function registerOrchestrationEntityPresenceChecks(): void {
   // operator a membership they never touched.
   registerProjectEntityPresenceCheck("flow", (entityId) => {
     const separator = entityId.indexOf("::");
-    if (separator <= 0) return false;
+    if (separator <= 0) {
+      return false;
+    }
     return rowExists("workspaces", entityId.slice(0, separator));
   });
 }

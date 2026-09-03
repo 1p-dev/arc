@@ -14,7 +14,9 @@ type NotificationSource =
   | { kind: string; [key: string]: unknown };
 
 export function projectIdForJobNotification(jobId: string): string | undefined {
-  if (!jobId.trim()) return undefined;
+  if (!jobId.trim()) {
+    return undefined;
+  }
   return listProjectsForEntity("job", jobId)[0]?.id;
 }
 

@@ -11,10 +11,14 @@ function readSessionEntryTimestampMs(entry: SessionEntry): number | null {
     message?: { timestamp?: unknown };
   };
   for (const value of [record.timestamp, record.message?.timestamp]) {
-    if (typeof value === "number" && Number.isFinite(value)) return Math.trunc(value);
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return Math.trunc(value);
+    }
     if (typeof value === "string") {
       const parsed = Date.parse(value);
-      if (Number.isFinite(parsed)) return parsed;
+      if (Number.isFinite(parsed)) {
+        return parsed;
+      }
     }
   }
   return null;

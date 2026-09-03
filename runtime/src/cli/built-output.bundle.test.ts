@@ -63,7 +63,7 @@ async function stageRootRuntimePackages(): Promise<void> {
   };
   rootRuntimePackages = [
     ...new Set([...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.optionalDependencies ?? {})]),
-  ].sort();
+  ].toSorted();
 
   const rootNodeModules = path.join(packageRoot, "node_modules");
   await Promise.all(

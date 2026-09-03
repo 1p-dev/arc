@@ -10,7 +10,9 @@ function optionalText(value: unknown): string | undefined {
 }
 
 function parseJsonObject(value: unknown): Record<string, unknown> {
-  if (typeof value !== "string") throw new Error("connection OAuth intent is corrupt");
+  if (typeof value !== "string") {
+    throw new Error("connection OAuth intent is corrupt");
+  }
   const parsed = JSON.parse(value) as unknown;
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("connection OAuth intent is corrupt");
@@ -19,7 +21,9 @@ function parseJsonObject(value: unknown): Record<string, unknown> {
 }
 
 function parseStringArray(value: unknown): string[] {
-  if (typeof value !== "string") throw new Error("connection OAuth intent is corrupt");
+  if (typeof value !== "string") {
+    throw new Error("connection OAuth intent is corrupt");
+  }
   const parsed = JSON.parse(value) as unknown;
   if (
     !Array.isArray(parsed) ||
@@ -33,7 +37,9 @@ function parseStringArray(value: unknown): string[] {
 }
 
 function parseOrigin(value: unknown): SessionInputOrigin | undefined {
-  if (value === null || value === undefined || value === "") return undefined;
+  if (value === null || value === undefined || value === "") {
+    return undefined;
+  }
   return parseJsonObject(value) as SessionInputOrigin;
 }
 
@@ -152,7 +158,9 @@ export class ConnectionOAuthIntentStore {
         intent.id,
       );
     const updated = this.get(intent.adapter, intent.id);
-    if (!updated) throw new Error("connection OAuth intent disappeared");
+    if (!updated) {
+      throw new Error("connection OAuth intent disappeared");
+    }
     return updated;
   }
 

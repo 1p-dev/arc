@@ -29,7 +29,9 @@ export function isToolReachableBySandboxAgent(
 ): boolean {
   const agentCfg = cfg && agentId ? resolveAgentConfig(cfg, agentId) : undefined;
   const mode = agentCfg?.sandbox?.mode ?? cfg?.agents?.defaults?.sandbox?.mode ?? "off";
-  if (mode === "off") return true; // not jailed -> the sandbox boundary does not apply
+  if (mode === "off") {
+    return true;
+  } // not jailed -> the sandbox boundary does not apply
 
   const sandboxAllow = agentCfg?.tools?.sandbox?.tools?.allow;
   const mainAllow = agentCfg?.tools?.allow;
@@ -42,7 +44,9 @@ export function isToolReachableBySandboxAgent(
   // widen past it. Provisioning regenerates that allowlist from the floor, so
   // the two normally agree -- but a hand-edited config, or a future writer
   // nobody has thought of, would otherwise be honoured as written.
-  if (!isWithinJailFloor(toolName)) return false;
+  if (!isWithinJailFloor(toolName)) {
+    return false;
+  }
 
   // Fail-closed: an unset/empty allowlist reaches nothing (never DEFAULT_TOOL_ALLOW).
   return allow.length > 0 && isToolAllowed({ allow, deny }, toolName);

@@ -49,7 +49,9 @@ export function installWorkerLedgerHooks(api: EasyPluginApi): void {
     });
   });
 
-  if ((globalThis as any)[PRUNED]) return;
+  if ((globalThis as any)[PRUNED]) {
+    return;
+  }
   (globalThis as any)[PRUNED] = true;
   try {
     const result = pruneOldTerminalWorkerRuns(90);

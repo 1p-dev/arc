@@ -76,7 +76,9 @@ function capabilityCandidates(flow: ParsedFlow): CapabilityCandidate[] {
 }
 
 function requestedFilter(requested: string[] | undefined): ((candidate: CapabilityCandidate) => boolean) | null {
-  if (requested === undefined) return null;
+  if (requested === undefined) {
+    return null;
+  }
   const values = new Set(requested.map((value) => value.trim().toLowerCase()).filter(Boolean));
   return (candidate) => values.has(candidate.id.toLowerCase()) || values.has(candidate.name.toLowerCase());
 }
@@ -111,14 +113,18 @@ async function isAuthoritativelyAvailable(
   }
 
   if (kind === "tool") {
-    if (!getTool(name)) return false;
+    if (!getTool(name)) {
+      return false;
+    }
     return inventory.toolAllowlist === null || inventory.toolAllowlist.has(name);
   }
 
   if (kind === "channel") {
     // ASK OPERATOR always has the durable in-app request path. External
     // channels still require a live adapter-backed provider row.
-    if (normalisedName === "operator") return true;
+    if (normalisedName === "operator") {
+      return true;
+    }
     return inventory.providers.some(
       (provider) =>
         provider.kind === "channel-message" &&
@@ -133,9 +139,15 @@ async function isAuthoritativelyAvailable(
     );
   }
 
-  if (kind === "service") return normalisedName === "job-runner";
-  if (kind === "agent") return Boolean(getAgentProfile(name));
-  if (kind === "flow") return inventory.flowNames.has(normalisedName);
+  if (kind === "service") {
+    return normalisedName === "job-runner";
+  }
+  if (kind === "agent") {
+    return Boolean(getAgentProfile(name));
+  }
+  if (kind === "flow") {
+    return inventory.flowNames.has(normalisedName);
+  }
 
   return false;
 }

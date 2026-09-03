@@ -28,10 +28,14 @@ const MAX_HELP_URL_CHARS = 2048;
  */
 function resolveHelpUrl(): string | undefined {
   const raw = process.env.HELP_URL?.trim();
-  if (!raw || raw.length > MAX_HELP_URL_CHARS) return undefined;
+  if (!raw || raw.length > MAX_HELP_URL_CHARS) {
+    return undefined;
+  }
   try {
     const url = new URL(raw);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return undefined;
+    }
     // Echo the canonicalised href, never the raw string. WHATWG parsing is
     // lenient — `https:host` (missing //), backslashes, stray tabs all parse
     // as https — but the client re-validates with a strict `^https?://` check
@@ -116,23 +120,35 @@ async function readSiteSettingsFile(stateDir: string): Promise<StoredSiteSetting
 }
 
 function cleanString(value: unknown, fallback: string, maxLength: number): string {
-  if (typeof value !== "string") return fallback;
+  if (typeof value !== "string") {
+    return fallback;
+  }
   const trimmed = value.trim();
-  if (!trimmed) return fallback;
+  if (!trimmed) {
+    return fallback;
+  }
   return trimmed.slice(0, maxLength);
 }
 
 function cleanOptionalString(value: unknown, maxLength: number): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const trimmed = value.trim();
-  if (!trimmed) return undefined;
+  if (!trimmed) {
+    return undefined;
+  }
   return trimmed.slice(0, maxLength);
 }
 
 function cleanLogoDataUrl(value: unknown): string | undefined {
   const logo = cleanOptionalString(value, MAX_LOGO_DATA_URL_CHARS);
-  if (!logo) return undefined;
-  if (!/^data:image\/(png|webp|jpeg|jpg|svg\+xml);base64,/i.test(logo)) return undefined;
+  if (!logo) {
+    return undefined;
+  }
+  if (!/^data:image\/(png|webp|jpeg|jpg|svg\+xml);base64,/i.test(logo)) {
+    return undefined;
+  }
   return logo;
 }
 
@@ -147,8 +163,12 @@ function cleanLogoDataUrl(value: unknown): string | undefined {
  */
 function cleanRasterDataUrl(value: unknown): string | undefined {
   const img = cleanOptionalString(value, MAX_LOGO_DATA_URL_CHARS);
-  if (!img) return undefined;
-  if (!/^data:image\/(png|webp|jpeg|jpg);base64,/i.test(img)) return undefined;
+  if (!img) {
+    return undefined;
+  }
+  if (!/^data:image\/(png|webp|jpeg|jpg);base64,/i.test(img)) {
+    return undefined;
+  }
   return img;
 }
 
@@ -178,24 +198,40 @@ function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
     }
   }
   const icon = cleanRasterDataUrl(value.siteIconDataUrl);
-  if (icon) settings.siteIconDataUrl = icon;
+  if (icon) {
+    settings.siteIconDataUrl = icon;
+  }
   const topbarLogo = cleanLogoDataUrl(value.topbarLogoDataUrl);
-  if (topbarLogo) settings.topbarLogoDataUrl = topbarLogo;
+  if (topbarLogo) {
+    settings.topbarLogoDataUrl = topbarLogo;
+  }
   const topbarColor = cleanTopbarColor(value.topbarColor);
-  if (topbarColor) settings.topbarColor = topbarColor;
+  if (topbarColor) {
+    settings.topbarColor = topbarColor;
+  }
   // Same validation shape as topbarColor — short CSS-colour string
   // accepted as-is. UI sends a 7-char hex from the native picker by
   // default; operators may paste hsl()/rgb() from a brand guide.
   const accentColor = cleanTopbarColor(value.accentColor);
-  if (accentColor) settings.accentColor = accentColor;
+  if (accentColor) {
+    settings.accentColor = accentColor;
+  }
   const topbarIconColor = cleanTopbarColor(value.topbarIconColor);
-  if (topbarIconColor) settings.topbarIconColor = topbarIconColor;
+  if (topbarIconColor) {
+    settings.topbarIconColor = topbarIconColor;
+  }
   const avatar = cleanRasterDataUrl(value.userAvatarDataUrl);
-  if (avatar) settings.userAvatarDataUrl = avatar;
+  if (avatar) {
+    settings.userAvatarDataUrl = avatar;
+  }
   const role = cleanOptionalString(value.userRole, 80);
-  if (role) settings.userRole = role;
+  if (role) {
+    settings.userRole = role;
+  }
   const completedAt = cleanOptionalString(value.brandingCompletedAt, 64);
-  if (completedAt) settings.brandingCompletedAt = completedAt;
+  if (completedAt) {
+    settings.brandingCompletedAt = completedAt;
+  }
   if (typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)) {
     settings.updatedAt = value.updatedAt;
   }
@@ -204,7 +240,9 @@ function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
 
 export async function readSiteSettings(stateDir: string): Promise<StoredSiteSettings> {
   const fileSettings = await readSiteSettingsFile(stateDir);
-  if (fileSettings) return fileSettings;
+  if (fileSettings) {
+    return fileSettings;
+  }
 
   // Migration path for installs that saved branding in the shared
   // plugin-state.json before branding had its own state file.
@@ -249,9 +287,15 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
   const raw = patch && typeof patch === "object" ? (patch as Record<string, unknown>) : {};
   const merged: Record<string, unknown> = { ...current };
 
-  if ("siteName" in raw) merged.siteName = raw.siteName;
-  if ("siteDescription" in raw) merged.siteDescription = raw.siteDescription;
-  if ("userName" in raw) merged.userName = raw.userName;
+  if ("siteName" in raw) {
+    merged.siteName = raw.siteName;
+  }
+  if ("siteDescription" in raw) {
+    merged.siteDescription = raw.siteDescription;
+  }
+  if ("userName" in raw) {
+    merged.userName = raw.userName;
+  }
 
   if ("siteLogoDataUrl" in raw) {
     const logo = cleanLogoDataUrl(raw.siteLogoDataUrl);
@@ -266,23 +310,32 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
 
   if ("siteIconDataUrl" in raw) {
     const icon = cleanRasterDataUrl(raw.siteIconDataUrl);
-    if (icon) merged.siteIconDataUrl = icon;
-    else delete merged.siteIconDataUrl;
+    if (icon) {
+      merged.siteIconDataUrl = icon;
+    } else {
+      delete merged.siteIconDataUrl;
+    }
   }
 
   // Topbar logo (light-on-dark variant for the navy topbar). Optional —
   // when null/invalid we delete so the topbar falls back to siteLogoDataUrl.
   if ("topbarLogoDataUrl" in raw) {
     const topbarLogo = cleanLogoDataUrl(raw.topbarLogoDataUrl);
-    if (topbarLogo) merged.topbarLogoDataUrl = topbarLogo;
-    else delete merged.topbarLogoDataUrl;
+    if (topbarLogo) {
+      merged.topbarLogoDataUrl = topbarLogo;
+    } else {
+      delete merged.topbarLogoDataUrl;
+    }
   }
 
   // Operator-chosen topbar colour. Empty/null reverts to default brand navy.
   if ("topbarColor" in raw) {
     const colour = cleanTopbarColor(raw.topbarColor);
-    if (colour) merged.topbarColor = colour;
-    else delete merged.topbarColor;
+    if (colour) {
+      merged.topbarColor = colour;
+    } else {
+      delete merged.topbarColor;
+    }
   }
 
   // Operator-chosen accent colour. Drives `--brand-icon` at runtime on
@@ -291,8 +344,11 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
   // colour string accepted as-is.
   if ("accentColor" in raw) {
     const accent = cleanTopbarColor(raw.accentColor);
-    if (accent) merged.accentColor = accent;
-    else delete merged.accentColor;
+    if (accent) {
+      merged.accentColor = accent;
+    } else {
+      delete merged.accentColor;
+    }
   }
 
   // Operator-chosen topbar icon colour. Drives `--topbar-icon-color` at
@@ -301,26 +357,38 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
   // based on the topbar's relative luminance.
   if ("topbarIconColor" in raw) {
     const iconColour = cleanTopbarColor(raw.topbarIconColor);
-    if (iconColour) merged.topbarIconColor = iconColour;
-    else delete merged.topbarIconColor;
+    if (iconColour) {
+      merged.topbarIconColor = iconColour;
+    } else {
+      delete merged.topbarIconColor;
+    }
   }
 
   if ("userAvatarDataUrl" in raw) {
     const avatar = cleanRasterDataUrl(raw.userAvatarDataUrl);
-    if (avatar) merged.userAvatarDataUrl = avatar;
-    else delete merged.userAvatarDataUrl;
+    if (avatar) {
+      merged.userAvatarDataUrl = avatar;
+    } else {
+      delete merged.userAvatarDataUrl;
+    }
   }
 
   if ("userRole" in raw) {
     const role = cleanOptionalString(raw.userRole, 80);
-    if (role) merged.userRole = role;
-    else delete merged.userRole;
+    if (role) {
+      merged.userRole = role;
+    } else {
+      delete merged.userRole;
+    }
   }
 
   if ("brandingCompletedAt" in raw) {
     const completedAt = cleanOptionalString(raw.brandingCompletedAt, 64);
-    if (completedAt) merged.brandingCompletedAt = completedAt;
-    else delete merged.brandingCompletedAt;
+    if (completedAt) {
+      merged.brandingCompletedAt = completedAt;
+    } else {
+      delete merged.brandingCompletedAt;
+    }
   }
 
   const next = normaliseSiteSettings({ ...merged, updatedAt: Date.now() });
@@ -400,7 +468,9 @@ export function toClientSettings(
   delete (out as StoredSiteSettings).siteLogoFormatVersion;
   if (opts?.includeHelpUrl !== false) {
     const helpUrl = resolveHelpUrl();
-    if (helpUrl) out.helpUrl = helpUrl;
+    if (helpUrl) {
+      out.helpUrl = helpUrl;
+    }
   }
   return out;
 }

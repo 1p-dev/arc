@@ -44,7 +44,9 @@ export interface BackupGatewayOptions {
 const BACKUP_TTL_HOURS = 24;
 
 function configureBackupRuntime(context?: { cron?: ScheduledTaskAdapter }): void {
-  if (context?.cron) configureScheduledTaskAdapter(context.cron);
+  if (context?.cron) {
+    configureScheduledTaskAdapter(context.cron);
+  }
 }
 
 export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGatewayOptions): void {
@@ -63,15 +65,17 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       respond(false, undefined, { code: "scope_required", message: "export scope is required" });
       return;
     }
-    const flags = ((params?.flags as ExportFlags | undefined) ?? {
+    const flags = (params?.flags as ExportFlags | undefined) ?? {
       includeDependencies: true,
       includeWorkspaceFiles: false,
       includeSecrets: false,
-    }) as ExportFlags;
+    };
     try {
       validateExportScope(scope, selection);
       const graph = captureExportProjectGraph(scope);
-      if (scope.kind !== "global") validateSelectionAgainstProjectGraph(selection, graph);
+      if (scope.kind !== "global") {
+        validateSelectionAgainstProjectGraph(selection, graph);
+      }
     } catch (err) {
       respond(false, undefined, {
         code: "invalid_scope",
@@ -147,7 +151,9 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     try {
       const { listEntityCandidates } = await import("./pack.js");
       const selectionKey = SELECTION_KEY_BY_TYPE[type];
-      if (!selectionKey) throw new Error(`unknown backup entity type: ${type}`);
+      if (!selectionKey) {
+        throw new Error(`unknown backup entity type: ${type}`);
+      }
       validateExportScope(scope, { [selectionKey]: "all" } as Selection);
       const graph = captureExportProjectGraph(scope);
       const eligible = scope.kind === "global" ? undefined : eligibleIdsByEntityType(graph)[type];

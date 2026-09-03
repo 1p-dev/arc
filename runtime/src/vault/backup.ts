@@ -19,7 +19,9 @@ export async function createVaultDatabaseSnapshot(sourcePath: string, destinatio
     } finally {
       snapshot.close();
     }
-    if (process.platform !== "win32") fs.chmodSync(destinationPath, 0o600);
+    if (process.platform !== "win32") {
+      fs.chmodSync(destinationPath, 0o600);
+    }
     return pages;
   } finally {
     source.close();

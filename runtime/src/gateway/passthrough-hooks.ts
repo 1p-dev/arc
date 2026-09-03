@@ -63,10 +63,18 @@ export function installPassthroughHook(api: EasyPluginApi): void {
   // Attempt-level failures and explicitly selected models stay silent.
   api.on("agent_end", async (event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-    if (ctx.agentId !== PASSTHROUGH_AGENT_ID) return;
-    if (sessionKey.startsWith(PASSTHROUGH_TEST_PREFIX)) return;
-    if (event.success !== false || event.terminal !== true) return;
-    if (event.failureReason !== "model_not_found" || event.implicitModel !== true) return;
+    if (ctx.agentId !== PASSTHROUGH_AGENT_ID) {
+      return;
+    }
+    if (sessionKey.startsWith(PASSTHROUGH_TEST_PREFIX)) {
+      return;
+    }
+    if (event.success !== false || event.terminal !== true) {
+      return;
+    }
+    if (event.failureReason !== "model_not_found" || event.implicitModel !== true) {
+      return;
+    }
 
     try {
       await notifySiteAssist({

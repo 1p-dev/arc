@@ -247,7 +247,9 @@ export function installCoreAgentTools(): void {
     registerTool: (factory: (ctx: unknown) => unknown) => {
       try {
         const def = typeof factory === "function" ? factory(stubCtx) : factory;
-        if (def && typeof def === "object") recordPluginTool(def as never);
+        if (def && typeof def === "object") {
+          recordPluginTool(def as never);
+        }
       } catch {
         /* factory needs real ctx -- skip registry capture */
       }
@@ -302,7 +304,9 @@ export function installCoreAgentTools(): void {
       // the resume cap, load governor and provider-capacity holds all still
       // apply to an operator-initiated resume.
       const job = await getJob(jobId);
-      if (!job) return false;
+      if (!job) {
+        return false;
+      }
       return await resumeJob(job, (p) => api.runtime.subagent.run(p), createTaggedLogger(api.logger, "job-resume"));
     }, ctx.sessionKey),
   );

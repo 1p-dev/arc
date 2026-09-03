@@ -37,7 +37,9 @@ import { resolveDefaultSessionStorePath } from "../../../config/sessions/paths.j
  * the store must not be mutated here, so the array is copied before return.
  */
 export function getLoadedTools(agentId: string, sessionKey: string): string[] {
-  if (!agentId || !sessionKey) return [];
+  if (!agentId || !sessionKey) {
+    return [];
+  }
   try {
     const entry = SessionStore.get(resolveDefaultSessionStorePath(agentId), sessionKey);
     return [...(entry?.loadedTools ?? [])];
@@ -80,7 +82,9 @@ export async function loadTools(
         added.push(name);
       }
     }
-    if (added.length === 0) return null;
+    if (added.length === 0) {
+      return null;
+    }
     return { loadedTools: next, updatedAt: Date.now() };
   });
   return { added, alreadyPresent };

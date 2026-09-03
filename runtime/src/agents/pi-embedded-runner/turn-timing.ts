@@ -61,7 +61,9 @@ function entryFor(sessionKey: string): TurnTimingMarks {
     // aborts) would otherwise accumulate for the life of the runtime.
     if (m.size >= MAX_ENTRIES) {
       const oldest = m.keys().next().value;
-      if (oldest !== undefined) m.delete(oldest);
+      if (oldest !== undefined) {
+        m.delete(oldest);
+      }
     }
     e = {};
     m.set(sessionKey, e);
@@ -77,13 +79,17 @@ function sessionTag(sessionKey: string | undefined): string {
 
 /** Mark the start of runtime turn processing (chat.send handler entry). */
 export function markGatewayEntry(sessionKey: string | undefined): void {
-  if (!turnTimingEnabled() || !sessionKey) return;
+  if (!turnTimingEnabled() || !sessionKey) {
+    return;
+  }
   entryFor(sessionKey).gatewayEntryAt = Date.now();
 }
 
 /** Re-key a gateway-entry mark once the canonical session key is known. */
 export function aliasGatewayEntry(rawKey: string | undefined, canonicalKey: string | undefined): void {
-  if (!turnTimingEnabled() || !rawKey || !canonicalKey || rawKey === canonicalKey) return;
+  if (!turnTimingEnabled() || !rawKey || !canonicalKey || rawKey === canonicalKey) {
+    return;
+  }
   const m = getMarks();
   const e = m.get(rawKey);
   if (e) {
@@ -94,7 +100,9 @@ export function aliasGatewayEntry(rawKey: string | undefined, canonicalKey: stri
 
 /** Mark the embedded run about to enqueue on its lanes; logs runtime-side prep time. */
 export function markRunEnqueued(sessionKey: string | undefined): void {
-  if (!turnTimingEnabled() || !sessionKey) return;
+  if (!turnTimingEnabled() || !sessionKey) {
+    return;
+  }
   const e = entryFor(sessionKey);
   e.runEnqueuedAt = Date.now();
   if (e.gatewayEntryAt !== undefined) {
@@ -106,7 +114,9 @@ export function markRunEnqueued(sessionKey: string | undefined): void {
 
 /** Lane lock acquired: the run is actually starting. Logs queue wait. */
 export function markLaneAcquired(sessionKey: string | undefined): void {
-  if (!turnTimingEnabled() || !sessionKey) return;
+  if (!turnTimingEnabled() || !sessionKey) {
+    return;
+  }
   const m = getMarks();
   const e = m.get(sessionKey);
   const now = Date.now();
@@ -121,7 +131,9 @@ export function markLaneAcquired(sessionKey: string | undefined): void {
 
 /** Report the transcript load duration (prewarm + SessionManager.open). */
 export function recordSessionLoad(sessionKey: string | undefined, ms: number): void {
-  if (!turnTimingEnabled()) return;
+  if (!turnTimingEnabled()) {
+    return;
+  }
   log.info(`[turn-timing] session=${sessionTag(sessionKey)} session-load=${ms}ms`);
 }
 
@@ -132,7 +144,9 @@ export function recordSessionLoad(sessionKey: string | undefined, ms: number): v
  * provider invocation.
  */
 export function wrapStreamFnTurnTiming(baseFn: StreamFn, sessionKey: string | undefined): StreamFn {
-  if (!turnTimingEnabled()) return baseFn;
+  if (!turnTimingEnabled()) {
+    return baseFn;
+  }
   const tag = sessionTag(sessionKey);
   return (model, context, options) => {
     const requestAt = Date.now();
@@ -141,7 +155,7 @@ export function wrapStreamFnTurnTiming(baseFn: StreamFn, sessionKey: string | un
     if (maybeStream && typeof maybeStream === "object" && "then" in maybeStream) {
       return Promise.resolve(maybeStream).then(instrument);
     }
-    return instrument(maybeStream as StreamLike);
+    return instrument(maybeStream);
   };
 }
 

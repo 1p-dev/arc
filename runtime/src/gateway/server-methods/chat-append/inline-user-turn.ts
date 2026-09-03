@@ -47,11 +47,17 @@ export function respondInlineUserTurnRejection(
 export function readInlineUserTurnRejection(
   error: unknown,
 ): { message: string; attemptedBytes: number; limitBytes: number } | undefined {
-  if (!error || typeof error !== "object" || Array.isArray(error)) return undefined;
+  if (!error || typeof error !== "object" || Array.isArray(error)) {
+    return undefined;
+  }
   const record = error as Record<string, unknown>;
-  if (record.code !== INLINE_USER_TURN_REJECTED_CODE) return undefined;
+  if (record.code !== INLINE_USER_TURN_REJECTED_CODE) {
+    return undefined;
+  }
   const details = record.details;
-  if (!details || typeof details !== "object" || Array.isArray(details)) return undefined;
+  if (!details || typeof details !== "object" || Array.isArray(details)) {
+    return undefined;
+  }
   const attemptedBytes = (details as Record<string, unknown>).attemptedBytes;
   const limitBytes = (details as Record<string, unknown>).limitBytes;
   if (

@@ -69,7 +69,9 @@ export function createAsk(params: CreateAskParams): PendingAsk {
   // Idempotent: if a row already exists for this correlationId and is still
   // open, return it as-is rather than creating a duplicate.
   const existing = getAskByCorrelationId(correlationId);
-  if (existing) return existing;
+  if (existing) {
+    return existing;
+  }
 
   getDb()
     .prepare(
@@ -152,7 +154,9 @@ export function listAsks(filter: {
  *     calling session against the ask's owner before mutating state.
  */
 export function listOpenAsksForMediator(mediatorSessionKey: string): PendingAsk[] {
-  if (!mediatorSessionKey) return [];
+  if (!mediatorSessionKey) {
+    return [];
+  }
   const rows = getDb()
     .prepare(
       `SELECT * FROM pending_asks
@@ -206,7 +210,9 @@ export function findOpenAskAwaitingInboundFrom(params: {
 }): PendingAsk | null {
   const channel = params.channel.trim().toLowerCase();
   const address = params.address.trim().toLowerCase();
-  if (!channel || !address) return null;
+  if (!channel || !address) {
+    return null;
+  }
   const accountId = params.accountId?.trim() ?? null;
   const contactId = params.contactId?.trim() ?? null;
   const inboundCode = subjectThreadCode(params.text) ?? subjectThreadCode(params.subject);
@@ -230,16 +236,26 @@ export function findOpenAskAwaitingInboundFrom(params: {
         resolved?: { channel?: string; accountId?: string; address?: string; contactId?: string };
       }
     )?.resolved;
-    if (!resolved?.channel) continue;
-    if (resolved.channel.toLowerCase() !== channel) continue;
+    if (!resolved?.channel) {
+      continue;
+    }
+    if (resolved.channel.toLowerCase() !== channel) {
+      continue;
+    }
     // accountId mismatch is OK if either side is null (some channels don't
     // multiplex accounts) but if both sides specify, they must match.
-    if (accountId && resolved.accountId && resolved.accountId !== accountId) continue;
+    if (accountId && resolved.accountId && resolved.accountId !== accountId) {
+      continue;
+    }
     const addrMatch = !!resolved.address && resolved.address.toLowerCase() === address;
     const contactMatch = !!contactId && !!resolved.contactId && resolved.contactId === contactId;
-    if (addrMatch || contactMatch) candidates.push(ask);
+    if (addrMatch || contactMatch) {
+      candidates.push(ask);
+    }
   }
-  if (candidates.length === 0) return null;
+  if (candidates.length === 0) {
+    return null;
+  }
   // Disambiguate by thread code when the reply carries one and an ask shares it.
   // The ask's code lives in the outbound body it sent (ask.goal); fall back to a
   // code in its subject for flows that put it there instead.
@@ -249,7 +265,9 @@ export function findOpenAskAwaitingInboundFrom(params: {
         subjectThreadCode(a.goal) ?? subjectThreadCode((a.metadata as { subject?: unknown } | undefined)?.subject);
       return !!askCode && askCode === inboundCode;
     });
-    if (byCode) return byCode;
+    if (byCode) {
+      return byCode;
+    }
   }
   return candidates[0];
 }
@@ -262,7 +280,9 @@ const THREAD_CODE_RE = /\[([A-Za-z]{2,5}\d{2,6})\]/;
  * upper-cased, or null when the text carries none.
  */
 function subjectThreadCode(text?: unknown): string | null {
-  if (typeof text !== "string") return null;
+  if (typeof text !== "string") {
+    return null;
+  }
   const m = text.match(THREAD_CODE_RE);
   return m ? m[1].toUpperCase() : null;
 }
@@ -273,7 +293,9 @@ function subjectThreadCode(text?: unknown): string | null {
 
 export function touchIdleDeadline(correlationId: string): PendingAsk | null {
   const ask = getAskByCorrelationId(correlationId);
-  if (!ask || isTerminal(ask.status)) return ask;
+  if (!ask || isTerminal(ask.status)) {
+    return ask;
+  }
   const idleDeadline = isoFromOffset(ask.idleTimeoutMs);
   const cappedDeadline = idleDeadline < ask.hardDeadline ? idleDeadline : ask.hardDeadline;
   const now = nowIso();
@@ -290,12 +312,20 @@ export function extendHardDeadline(
   correlationId: string,
   addMs: number,
 ): { ok: true; ask: PendingAsk } | { ok: false; reason: string } {
-  if (addMs <= 0) return { ok: false, reason: "addMs_must_be_positive" };
-  if (addMs > MAX_EXTEND_PER_CALL_MS) return { ok: false, reason: "addMs_over_per_call_cap" };
+  if (addMs <= 0) {
+    return { ok: false, reason: "addMs_must_be_positive" };
+  }
+  if (addMs > MAX_EXTEND_PER_CALL_MS) {
+    return { ok: false, reason: "addMs_over_per_call_cap" };
+  }
 
   const ask = getAskByCorrelationId(correlationId);
-  if (!ask) return { ok: false, reason: "ask_not_found" };
-  if (isTerminal(ask.status)) return { ok: false, reason: "ask_already_terminal" };
+  if (!ask) {
+    return { ok: false, reason: "ask_not_found" };
+  }
+  if (isTerminal(ask.status)) {
+    return { ok: false, reason: "ask_already_terminal" };
+  }
   if (ask.extendedByMs + addMs > MAX_EXTEND_TOTAL_MS) {
     return { ok: false, reason: "addMs_over_total_cap" };
   }
@@ -319,7 +349,9 @@ export function extendHardDeadline(
 
 export function setStatus(correlationId: string, status: PendingAskStatus): void {
   const ask = getAskByCorrelationId(correlationId);
-  if (!ask || isTerminal(ask.status)) return;
+  if (!ask || isTerminal(ask.status)) {
+    return;
+  }
   getDb()
     .prepare("UPDATE pending_asks SET status = ?, lastActivityAt = ? WHERE correlationId = ?")
     .run(...sqlParams(status, nowIso(), correlationId));
@@ -331,8 +363,12 @@ export function setStatus(correlationId: string, status: PendingAskStatus): void
 
 export function markCompleted(correlationId: string, resultPayload: Record<string, unknown>): PendingAsk | null {
   const ask = getAskByCorrelationId(correlationId);
-  if (!ask) return null;
-  if (isTerminal(ask.status)) return ask;
+  if (!ask) {
+    return null;
+  }
+  if (isTerminal(ask.status)) {
+    return ask;
+  }
   const now = nowIso();
   getDb()
     .prepare(
@@ -349,8 +385,12 @@ export function markCompleted(correlationId: string, resultPayload: Record<strin
 
 export function markTimedOut(correlationId: string, reason: "idle" | "hard_deadline"): PendingAsk | null {
   const ask = getAskByCorrelationId(correlationId);
-  if (!ask) return null;
-  if (isTerminal(ask.status)) return ask;
+  if (!ask) {
+    return null;
+  }
+  if (isTerminal(ask.status)) {
+    return ask;
+  }
   const now = nowIso();
   getDb()
     .prepare(
@@ -367,8 +407,12 @@ export function markTimedOut(correlationId: string, reason: "idle" | "hard_deadl
 
 export function markFailed(correlationId: string, reason: string, detail?: Record<string, unknown>): PendingAsk | null {
   const ask = getAskByCorrelationId(correlationId);
-  if (!ask) return null;
-  if (isTerminal(ask.status)) return ask;
+  if (!ask) {
+    return null;
+  }
+  if (isTerminal(ask.status)) {
+    return ask;
+  }
   const now = nowIso();
   getDb()
     .prepare(
@@ -386,8 +430,12 @@ export function markFailed(correlationId: string, reason: string, detail?: Recor
 
 export function markCancelled(correlationId: string, reason: string): PendingAsk | null {
   const ask = getAskByCorrelationId(correlationId);
-  if (!ask) return null;
-  if (isTerminal(ask.status)) return ask;
+  if (!ask) {
+    return null;
+  }
+  if (isTerminal(ask.status)) {
+    return ask;
+  }
   const now = nowIso();
   getDb()
     .prepare(

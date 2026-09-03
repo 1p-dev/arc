@@ -90,7 +90,7 @@ export function stageFlowBuildArtifact(artifact: FlowArtifactSpec, fallbackCwd: 
     );
   } catch (error) {
     nodeFs.rmSync(stagingCwd, { recursive: true, force: true });
-    throw new Error(`Could not stage the Flowdown build artifact: ${(error as Error).message}`);
+    throw new Error(`Could not stage the Flowdown build artifact: ${(error as Error).message}`, { cause: error });
   }
 
   const stagedArtifact = rebaseFlowArtifact(artifact, sourceCwd, stagingCwd);
@@ -128,7 +128,7 @@ export function stageFlowBuildArtifact(artifact: FlowArtifactSpec, fallbackCwd: 
         acceptanceSeal = { integrityHash, executableFiles };
       } catch (error) {
         removeFlowBuildArtifactDirectory(acceptanceCwd);
-        throw new Error(`Could not create the Flowdown acceptance copy: ${(error as Error).message}`);
+        throw new Error(`Could not create the Flowdown acceptance copy: ${(error as Error).message}`, { cause: error });
       }
       acceptanceCopies.add(acceptanceCwd);
       let discarded = false;
@@ -136,7 +136,9 @@ export function stageFlowBuildArtifact(artifact: FlowArtifactSpec, fallbackCwd: 
         cwd: acceptanceCwd,
         artifact: rebaseFlowArtifact(stagedArtifact, stagingCwd, acceptanceCwd),
         discard() {
-          if (discarded) return;
+          if (discarded) {
+            return;
+          }
           discarded = true;
           acceptanceCopies.delete(acceptanceCwd);
           removeFlowBuildArtifactDirectory(acceptanceCwd);
@@ -144,7 +146,9 @@ export function stageFlowBuildArtifact(artifact: FlowArtifactSpec, fallbackCwd: 
       };
     },
     promote() {
-      if (promotedArtifact) return promotedArtifact;
+      if (promotedArtifact) {
+        return promotedArtifact;
+      }
       if (acceptanceCopies.size > 0) {
         throw new Error("Cannot promote a Flowdown build artifact while an acceptance copy is active.");
       }
@@ -182,7 +186,9 @@ export function stageFlowBuildArtifact(artifact: FlowArtifactSpec, fallbackCwd: 
       retained = true;
     },
     discard() {
-      if (retained) return;
+      if (retained) {
+        return;
+      }
       for (const acceptanceCwd of acceptanceCopies) {
         removeFlowBuildArtifactDirectory(acceptanceCwd);
       }
@@ -195,7 +201,9 @@ export function stageFlowBuildArtifact(artifact: FlowArtifactSpec, fallbackCwd: 
 /** Verify the server-computed seal stored with an accepted artifact record. */
 export function assertFlowBuildArtifactIntegrity(artifact: FlowArtifactSpec): void {
   const cwd = artifact.cwd?.trim();
-  if (!cwd || !isImmutableFlowBuildArtifactDirectory(cwd)) return;
+  if (!cwd || !isImmutableFlowBuildArtifactDirectory(cwd)) {
+    return;
+  }
   if (!artifact.integrityHash?.trim()) {
     throw new Error("Flowdown accepted artifact is missing its integrity seal; recompile the flow.");
   }
@@ -223,11 +231,13 @@ export function computeFlowBuildArtifactHash(directory: string, options: FlowBui
   const executable = new Set(executableFiles);
   const unseenExecutable = new Set(executableFiles);
   const hash = createHash("sha256");
-  if (version === 2) hash.update("flowdown-artifact-integrity:v2\0");
+  if (version === 2) {
+    hash.update("flowdown-artifact-integrity:v2\0");
+  }
   const walk = (current: string): void => {
     const entries = nodeFs
       .readdirSync(current, { withFileTypes: true })
-      .sort((left, right) =>
+      .toSorted((left, right) =>
         version === 2 ? compareArtifactPath(left.name, right.name) : left.name.localeCompare(right.name),
       );
     for (const entry of entries) {
@@ -241,7 +251,9 @@ export function computeFlowBuildArtifactHash(directory: string, options: FlowBui
         walk(path);
         continue;
       }
-      if (!entry.isFile()) continue;
+      if (!entry.isFile()) {
+        continue;
+      }
       if (version === 2) {
         const executableMarker = executable.has(relative) ? "x" : "-";
         unseenExecutable.delete(relative);
@@ -269,7 +281,7 @@ export function listFlowBuildArtifactExecutableFiles(directory: string): string[
   const walk = (current: string): void => {
     const entries = nodeFs
       .readdirSync(current, { withFileTypes: true })
-      .sort((left, right) => compareArtifactPath(left.name, right.name));
+      .toSorted((left, right) => compareArtifactPath(left.name, right.name));
     for (const entry of entries) {
       const path = nodePath.join(current, entry.name);
       const relative = nodePath.relative(root, path).split(nodePath.sep).join("/");
@@ -284,18 +296,22 @@ export function listFlowBuildArtifactExecutableFiles(directory: string): string[
     }
   };
   walk(root);
-  return executable.sort(compareArtifactPath);
+  return executable.toSorted(compareArtifactPath);
 }
 
 /** Remove a staged or promoted tree, including read-only accepted snapshots. */
 export function removeFlowBuildArtifactDirectory(directory: string): void {
-  if (!nodeFs.existsSync(directory)) return;
+  if (!nodeFs.existsSync(directory)) {
+    return;
+  }
   makeFlowBuildArtifactTreeWritable(directory);
   nodeFs.rmSync(directory, { recursive: true, force: true });
 }
 
 export function isImmutableFlowBuildArtifactDirectory(value: string | undefined): boolean {
-  if (!value?.trim()) return false;
+  if (!value?.trim()) {
+    return false;
+  }
   // The root is derived from the state dir; `value` is a PERSISTED build cwd.
   // Raw, a promoted build recorded before the 2026-09-02 spelling flip stopped
   // reading as immutable, the read-only workspace guard came off, and the run
@@ -307,10 +323,16 @@ export function isImmutableFlowBuildArtifactDirectory(value: string | undefined)
 }
 
 function shouldCopyCandidatePath(sourceRoot: string, source: string): boolean {
-  if (nodePath.resolve(source) === nodePath.resolve(sourceRoot)) return true;
+  if (nodePath.resolve(source) === nodePath.resolve(sourceRoot)) {
+    return true;
+  }
   const basename = nodePath.basename(source);
-  if (basename === "build-info.json" || basename === "compile-state.json") return false;
-  if (/^\.bindings\.patch-[a-f0-9-]+\.json$/i.test(basename)) return false;
+  if (basename === "build-info.json" || basename === "compile-state.json") {
+    return false;
+  }
+  if (/^\.bindings\.patch-[a-f0-9-]+\.json$/i.test(basename)) {
+    return false;
+  }
   return true;
 }
 
@@ -327,7 +349,9 @@ export function rebaseFlowArtifact(artifact: FlowArtifactSpec, sourceCwd: string
 }
 
 function rebasePathInsideDirectory(value: string, sourceCwd: string, targetCwd: string): string {
-  if (!nodePath.isAbsolute(value)) return value;
+  if (!nodePath.isAbsolute(value)) {
+    return value;
+  }
   const resolved = nodePath.resolve(value);
   const relative = nodePath.relative(sourceCwd, resolved);
   // path-comparison-allow: `sourceCwd` against a path from the SAME build
@@ -372,7 +396,9 @@ function validateArtifactPaths(artifact: FlowArtifactSpec, sourceCwd: string): v
 
   for (const arg of artifact.args ?? []) {
     const candidate = pathLikeArgument(arg);
-    if (!candidate) continue;
+    if (!candidate) {
+      continue;
+    }
     const resolved = nodePath.isAbsolute(candidate)
       ? nodePath.resolve(candidate)
       : nodePath.resolve(sourceCwd, candidate);
@@ -406,7 +432,9 @@ function inspectCandidateTree(sourceCwd: string): void {
   const walk = (directory: string): void => {
     for (const entry of nodeFs.readdirSync(directory, { withFileTypes: true })) {
       const path = nodePath.join(directory, entry.name);
-      if (!shouldCopyCandidatePath(sourceCwd, path)) continue;
+      if (!shouldCopyCandidatePath(sourceCwd, path)) {
+        continue;
+      }
       if (entry.isSymbolicLink()) {
         throw new Error(`Flowdown artifact snapshots do not allow symbolic links: ${path}`);
       }
@@ -414,7 +442,9 @@ function inspectCandidateTree(sourceCwd: string): void {
         walk(path);
         continue;
       }
-      if (!entry.isFile()) continue;
+      if (!entry.isFile()) {
+        continue;
+      }
       files += 1;
       bytes += nodeFs.statSync(path).size;
       if (files > maxFiles || bytes > maxBytes) {
@@ -506,18 +536,24 @@ function normaliseExecutableFiles(value: unknown, rootDirectory: string): string
     seen.add(entry);
     files.push(entry);
   }
-  return files.sort(compareArtifactPath);
+  return files.toSorted(compareArtifactPath);
 }
 
 function pathLikeArgument(value: string): string | null {
   let candidate = value.trim();
-  if (!candidate) return null;
+  if (!candidate) {
+    return null;
+  }
   if (candidate.startsWith("-")) {
     const separator = candidate.indexOf("=");
-    if (separator < 0) return null;
+    if (separator < 0) {
+      return null;
+    }
     candidate = candidate.slice(separator + 1);
   }
-  if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(candidate)) return null;
+  if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(candidate)) {
+    return null;
+  }
   return nodePath.isAbsolute(candidate) || isPathLikeValue(candidate) ? candidate : null;
 }
 
@@ -546,7 +582,9 @@ function findSymbolicLinkComponent(directory: string): string | null {
   const relative = resolved.slice(parsed.root.length);
   for (const segment of relative.split(nodePath.sep).filter(Boolean)) {
     current = nodePath.join(current, segment);
-    if (nodeFs.lstatSync(current).isSymbolicLink()) return current;
+    if (nodeFs.lstatSync(current).isSymbolicLink()) {
+      return current;
+    }
   }
   return null;
 }

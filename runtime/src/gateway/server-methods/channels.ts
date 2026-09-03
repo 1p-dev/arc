@@ -309,9 +309,13 @@ export const channelsHandlers: GatewayRequestHandlers = {
       NonNullable<ReturnType<typeof getActivePluginRegistry>>["plugins"][number]
     >();
     for (const record of getActivePluginRegistry()?.plugins ?? []) {
-      if (record.status !== "error") continue;
+      if (record.status !== "error") {
+        continue;
+      }
       for (const channelId of record.declaredChannelIds ?? []) {
-        if (channelId.trim()) failedChannelPlugins.set(channelId.trim().toLowerCase(), record);
+        if (channelId.trim()) {
+          failedChannelPlugins.set(channelId.trim().toLowerCase(), record);
+        }
       }
     }
 
@@ -425,7 +429,9 @@ export const channelsHandlers: GatewayRequestHandlers = {
       catalogSources.set(plugin.id, plugin);
     }
     for (const [channelId, record] of failedChannelPlugins) {
-      if (catalogSources.has(channelId)) continue;
+      if (catalogSources.has(channelId)) {
+        continue;
+      }
       const label = channelLabelFromId(channelId);
       catalogSources.set(channelId, {
         id: channelId,

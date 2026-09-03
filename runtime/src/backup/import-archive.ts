@@ -39,7 +39,9 @@ export function readMasterManifest(stagingDir: string): MasterManifest | null {
   if (existsSync(candidate)) {
     const raw = readFileSync(candidate, "utf-8");
     const parsed = JSON.parse(raw) as MasterManifest;
-    if (isMasterManifest(parsed)) return parsed;
+    if (isMasterManifest(parsed)) {
+      return parsed;
+    }
   }
   return null;
 }
@@ -47,7 +49,9 @@ export function readMasterManifest(stagingDir: string): MasterManifest | null {
 export async function extractAllToDir(zipPath: string, destDir: string): Promise<void> {
   await new Promise<void>((resolveP, reject) => {
     yauzl.open(zipPath, { lazyEntries: true }, (err, zipfile) => {
-      if (err || !zipfile) return reject(err);
+      if (err || !zipfile) {
+        return reject(err);
+      }
       zipfile.readEntry();
       zipfile.on("entry", (entry) => {
         // Zip-slip guard: reject any entry that would resolve outside destDir
@@ -60,13 +64,15 @@ export async function extractAllToDir(zipPath: string, destDir: string): Promise
           reject(guardErr);
           return;
         }
-        if (/\/$/.test(entry.fileName)) {
+        if (entry.fileName.endsWith("/")) {
           mkdirSync(outPath, { recursive: true });
           zipfile.readEntry();
           return;
         }
         zipfile.openReadStream(entry, (openErr, stream) => {
-          if (openErr || !stream) return reject(openErr);
+          if (openErr || !stream) {
+            return reject(openErr);
+          }
           mkdirSync(join(outPath, ".."), { recursive: true });
           const ws = createWriteStream(outPath);
           stream.pipe(ws);
@@ -83,7 +89,9 @@ export async function extractAllToDir(zipPath: string, destDir: string): Promise
 export async function extractEntryToBuffer(zipPath: string, entryName: string): Promise<Buffer | null> {
   return new Promise((resolve, reject) => {
     yauzl.open(zipPath, { lazyEntries: true }, (err, zipfile) => {
-      if (err || !zipfile) return reject(err);
+      if (err || !zipfile) {
+        return reject(err);
+      }
       let found: Buffer | null = null;
       zipfile.readEntry();
       zipfile.on("entry", (entry) => {
@@ -92,7 +100,9 @@ export async function extractEntryToBuffer(zipPath: string, entryName: string): 
           return;
         }
         zipfile.openReadStream(entry, (openErr, stream) => {
-          if (openErr || !stream) return reject(openErr);
+          if (openErr || !stream) {
+            return reject(openErr);
+          }
           const chunks: Buffer[] = [];
           stream.on("data", (c: Buffer) => chunks.push(c));
           stream.on("end", () => {

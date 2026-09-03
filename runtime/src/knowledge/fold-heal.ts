@@ -60,7 +60,9 @@ export function readHealDb(mainWorkspace: string): HealDb | null {
   try {
     const raw = fs.readFileSync(healDbPath(mainWorkspace), "utf-8");
     const parsed = JSON.parse(raw) as HealDb;
-    if (typeof parsed?.foldMemoryHealVersion !== "number") return null;
+    if (typeof parsed?.foldMemoryHealVersion !== "number") {
+      return null;
+    }
     return parsed;
   } catch {
     return null;
@@ -77,9 +79,13 @@ export function readHealDb(mainWorkspace: string): HealDb | null {
  * boot retries.
  */
 export async function waitForFold(opts?: { timeoutMs?: number; intervalMs?: number; logger?: Log }): Promise<boolean> {
-  if (!isFoldConfigured()) return false;
+  if (!isFoldConfigured()) {
+    return false;
+  }
   const client = await getFoldClient();
-  if (!client) return false;
+  if (!client) {
+    return false;
+  }
   const timeoutMs = opts?.timeoutMs ?? 10 * 60_000;
   const intervalMs = opts?.intervalMs ?? 15_000;
   const deadline = Date.now() + timeoutMs;
@@ -87,8 +93,9 @@ export async function waitForFold(opts?: { timeoutMs?: number; intervalMs?: numb
   for (;;) {
     try {
       await client.health();
-      if (attempt > 0)
+      if (attempt > 0) {
         opts?.logger?.info?.(`[fold-heal] fold is up (after ${attempt} retr${attempt === 1 ? "y" : "ies"})`);
+      }
       return true;
     } catch {
       if (Date.now() + intervalMs > deadline) {
@@ -141,9 +148,13 @@ export async function runFoldBindingHealSweep(opts: { mainWorkspace: string; log
   if (existing && existing.foldMemoryHealVersion >= FOLD_HEAL_VERSION) {
     return skipped("already_done");
   }
-  if (!isFoldConfigured()) return skipped("fold_not_configured");
+  if (!isFoldConfigured()) {
+    return skipped("fold_not_configured");
+  }
   const client = await getFoldClient();
-  if (!client) return skipped("fold_not_configured");
+  if (!client) {
+    return skipped("fold_not_configured");
+  }
 
   const { listMemorySystems, foldIndexedRoot } = await import("./memory-systems.js");
   const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("./fold-manager.js");
@@ -244,19 +255,29 @@ export async function runFoldBindingHealSweep(opts: { mainWorkspace: string; log
     }
     const systems = listMemorySystems(); // re-read: the heal above rewrote bindings
     for (const s of systems) {
-      if (s.fold_project_id) claimedIds.add(s.fold_project_id);
-      if (s.fold_project) claimedSlugs.add(s.fold_project);
+      if (s.fold_project_id) {
+        claimedIds.add(s.fold_project_id);
+      }
+      if (s.fold_project) {
+        claimedSlugs.add(s.fold_project);
+      }
     }
 
     for (const p of projects) {
-      if (claimedIds.has(p.id) || claimedSlugs.has(p.slug)) continue;
+      if (claimedIds.has(p.id) || claimedSlugs.has(p.slug)) {
+        continue;
+      }
       const projectRoot = p.root_path.replace(/\/+$/, "");
       const dupOf = systems.find((s) => {
-        if (!s.fold_project_id && !s.fold_project) return false;
+        if (!s.fold_project_id && !s.fold_project) {
+          return false;
+        }
         // Spelling-aware (see `fold-manager.ts` foldPathEquals): raw, a
         // healthy project bound to a row written under the other spelling read
         // as an unclaimed orphan, and the heal DELETED it.
-        if (!foldPathEquals(toFoldPath(foldIndexedRoot(s.system_root)), projectRoot)) return false;
+        if (!foldPathEquals(toFoldPath(foldIndexedRoot(s.system_root)), projectRoot)) {
+          return false;
+        }
         const boundSlug = s.fold_project ?? "";
         return p.slug === s.slug || boundSlug.startsWith(`${p.slug}-mem`) || p.slug.startsWith(s.slug);
       });
@@ -298,7 +319,7 @@ export async function runFoldBindingHealSweep(opts: { mainWorkspace: string; log
   // heal's version, and a whole-file replace here would silently re-arm it.
   const currentHealDb = readHealDb(mainWorkspace);
   writeHealDb(mainWorkspace, {
-    ...(currentHealDb ?? {}),
+    ...currentHealDb,
     foldMemoryHealVersion: FOLD_HEAL_VERSION,
     updatedAt: new Date().toISOString(),
     lastResult: {
@@ -365,34 +386,46 @@ export async function runFoldNoChunksHeal(opts: {
   if ((existing?.foldNoChunksHealVersion ?? 0) >= FOLD_NO_CHUNKS_HEAL_VERSION) {
     return skipped("already_done");
   }
-  if (!isFoldConfigured()) return skipped("fold_not_configured");
+  if (!isFoldConfigured()) {
+    return skipped("fold_not_configured");
+  }
   const client = await getFoldClient();
-  if (!client) return skipped("fold_not_configured");
+  if (!client) {
+    return skipped("fold_not_configured");
+  }
 
   const { listMemorySystems } = await import("./memory-systems.js");
   const refs: Array<{ ref: string; projectRef: string }> = [];
   for (const row of listMemorySystems()) {
     const projectRef = row.fold_project_id || row.fold_project;
-    if (projectRef) refs.push({ ref: `memory-system:${row.slug}`, projectRef });
+    if (projectRef) {
+      refs.push({ ref: `memory-system:${row.slug}`, projectRef });
+    }
   }
   const db = getDb();
   const wsRows = db
     .prepare("SELECT id, name, foldProjectId FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''")
     .all() as Array<{ id: string; name?: string; foldProjectId: string }>;
-  for (const w of wsRows) refs.push({ ref: `workspace:${w.name ?? w.id}`, projectRef: w.foldProjectId });
+  for (const w of wsRows) {
+    refs.push({ ref: `workspace:${w.name ?? w.id}`, projectRef: w.foldProjectId });
+  }
 
   const result: NoChunksHealResult = { ran: true, checked: 0, healed: [], errors: [] };
   // A 0.2.2 shared binding can put a memory system and its agent's workspace
   // on the SAME fold project; heal each project once.
   const seen = new Set<string>();
   for (const { ref, projectRef } of refs) {
-    if (seen.has(projectRef)) continue;
+    if (seen.has(projectRef)) {
+      continue;
+    }
     seen.add(projectRef);
     result.checked++;
     try {
       const stats = await client.getProjectStats(projectRef);
       const stale = stats.skipped_by_reason?.no_chunks ?? 0;
-      if (stale <= 0) continue;
+      if (stale <= 0) {
+        continue;
+      }
 
       const markerIds: string[] = [];
       // Fold caps list pages at 100 rows whatever limit is requested, so
@@ -402,12 +435,14 @@ export async function runFoldNoChunksHeal(opts: {
       for (let offset = 0; ; ) {
         const page = await client.listMemories(projectRef, { limit: pageSize, offset });
         for (const m of page.memories) {
-          if ((m.metadata as Record<string, unknown> | undefined)?.no_chunks === true) {
+          if (m.metadata?.no_chunks === true) {
             markerIds.push(m.id);
           }
         }
         offset += page.memories.length;
-        if (page.memories.length === 0 || offset >= page.total) break;
+        if (page.memories.length === 0 || offset >= page.total) {
+          break;
+        }
         await pause(Math.min(paceMs, 500));
       }
       if (markerIds.length === 0) {
@@ -467,15 +502,21 @@ export interface EmptyIndexProbeResult {
 export async function runFoldEmptyIndexProbe(opts?: { logger?: Log }): Promise<EmptyIndexProbeResult> {
   const logger = opts?.logger;
   const result: EmptyIndexProbeResult = { checked: 0, reindexed: [], errors: [] };
-  if (!isFoldConfigured()) return result;
+  if (!isFoldConfigured()) {
+    return result;
+  }
   const client = await getFoldClient();
-  if (!client) return result;
+  if (!client) {
+    return result;
+  }
 
   const { listMemorySystems } = await import("./memory-systems.js");
   const { ensureMemorySystemIndexed, countFilesUnder } = await import("./fold-manager.js");
 
   for (const row of listMemorySystems()) {
-    if (!row.fold_project_id && !row.fold_project) continue;
+    if (!row.fold_project_id && !row.fold_project) {
+      continue;
+    }
     result.checked++;
     try {
       const idx = await ensureMemorySystemIndexed(row.slug);
@@ -510,9 +551,13 @@ export async function runFoldEmptyIndexProbe(opts?: { logger?: Log }): Promise<E
       const subdir = w.foldSubdir ? w.foldSubdir.replace(/^[/\\]+|[/\\]+$/g, "") : "";
       const sourceDir = subdir ? path.join(w.localPath, subdir) : w.localPath;
       const files = countFilesUnder(sourceDir);
-      if (files === 0) continue;
+      if (files === 0) {
+        continue;
+      }
       const stats = await client.getProjectStats(w.foldProjectId);
-      if (stats.total_memories > 0 && stats.total_memories >= files) continue;
+      if (stats.total_memories > 0 && stats.total_memories >= files) {
+        continue;
+      }
       await client.reindexProject(w.foldProjectId);
       result.reindexed.push(`workspace:${w.name ?? w.id}`);
       logger?.info?.(

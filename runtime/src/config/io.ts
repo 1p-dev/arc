@@ -801,13 +801,17 @@ async function syncConfigDirectory(directoryPath: string, ioFs: typeof fs.promis
   try {
     handle = await ioFs.open(directoryPath, "r");
   } catch (error) {
-    if (isUnsupportedDirectorySyncError(error)) return;
+    if (isUnsupportedDirectorySyncError(error)) {
+      return;
+    }
     throw error;
   }
   try {
     await handle.sync();
   } catch (error) {
-    if (!isUnsupportedDirectorySyncError(error)) throw error;
+    if (!isUnsupportedDirectorySyncError(error)) {
+      throw error;
+    }
   } finally {
     await handle.close().catch(() => undefined);
   }
@@ -845,7 +849,9 @@ async function assertConfigArtifactPathSafe(params: {
       params.deps.fs.promises.stat(artifactPath),
     ]);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return;
+    }
     throw error;
   }
   const resolvedArtifactRealPath = path.resolve(artifactRealPath);
@@ -858,7 +864,9 @@ async function assertConfigArtifactPathSafe(params: {
         params.deps.fs.promises.stat(protectedPath),
       ]);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        continue;
+      }
       throw error;
     }
     if (
@@ -1204,7 +1212,9 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
   function candidateValidatesCleanly(candidateRaw: string): boolean {
     try {
       const parsedRes = parseConfigJson5(candidateRaw, deps.json5);
-      if (!parsedRes.ok) return false;
+      if (!parsedRes.ok) {
+        return false;
+      }
       const envCopy = { ...deps.env };
       const readResolution = resolveConfigForRead(
         resolveConfigIncludesForRead(parsedRes.parsed, configPath, deps),
@@ -1783,12 +1793,16 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
    * bypasses the cache (R19), so it has no such window.
    */
   function composeSnapshotAgentsList(snapshot: ConfigFileSnapshot): ConfigFileSnapshot {
-    if (!snapshot.valid) return snapshot;
+    if (!snapshot.valid) {
+      return snapshot;
+    }
     const composed = composeAgentsListFromFiles(snapshot.config, {
       env: deps.env,
       logger: deps.logger,
     });
-    if (composed === snapshot.config) return snapshot;
+    if (composed === snapshot.config) {
+      return snapshot;
+    }
     const finalized = finalizeSnapshotConfig(composed);
     const sourceIdentity = resolveConfigWriteBaseline({
       canonicalPath: canonicalizeConfigPathSync(configPath, deps.fs),
@@ -2197,6 +2211,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
                 throw new AggregateError(
                   [error, rollbackError],
                   "config structural migration failed and staged agent files could not be restored",
+                  { cause: rollbackError },
                 );
               }
               if (artifactPrepared && plan.postCommitArtifact) {
@@ -2802,6 +2817,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
                 throw new AggregateError(
                   [err, rollbackError],
                   "config write failed and staged agent files could not be restored",
+                  { cause: err },
                 );
               }
             }

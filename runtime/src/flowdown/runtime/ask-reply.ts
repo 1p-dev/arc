@@ -77,7 +77,9 @@ export async function completeAskWithReply(
         });
         if (parsed && typeof parsed === "object") {
           for (const [k, v] of Object.entries(parsed)) {
-            if (!(k in replyPayload)) replyPayload[k] = v;
+            if (!(k in replyPayload)) {
+              replyPayload[k] = v;
+            }
           }
           replyPayload.parsed = parsed;
           host.info(
@@ -110,10 +112,14 @@ export async function completeAskWithReply(
  * LLM hop where none is needed.
  */
 function schemaWantsStructuredParse(schema: unknown): boolean {
-  if (!schema || typeof schema !== "object") return false;
+  if (!schema || typeof schema !== "object") {
+    return false;
+  }
   const s = schema as Record<string, unknown>;
   const branches = unionBranches(s);
-  if (branches.length > 0) return branches.some(objectHasConstrainedField);
+  if (branches.length > 0) {
+    return branches.some(objectHasConstrainedField);
+  }
   return objectHasConstrainedField(s);
 }
 
@@ -125,10 +131,14 @@ function unionBranches(s: Record<string, unknown>): Record<string, unknown>[] {
 
 /** True if an object schema has at least one enum- or const-constrained property. */
 function objectHasConstrainedField(s: Record<string, unknown>): boolean {
-  if (s.type !== "object" || !s.properties || typeof s.properties !== "object") return false;
+  if (s.type !== "object" || !s.properties || typeof s.properties !== "object") {
+    return false;
+  }
   return Object.values(s.properties as Record<string, unknown>).some((p) => {
-    if (!p || typeof p !== "object") return false;
+    if (!p || typeof p !== "object") {
+      return false;
+    }
     const pp = p as { enum?: unknown };
-    return (Array.isArray(pp.enum) && pp.enum.length > 0) || "const" in (p as object);
+    return (Array.isArray(pp.enum) && pp.enum.length > 0) || "const" in p;
   });
 }

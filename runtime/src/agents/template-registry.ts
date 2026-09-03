@@ -202,7 +202,9 @@ export interface ForgeTemplateLite {
 
 function parseFrontmatter(raw: string): { meta: Record<string, unknown>; body: string } {
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(raw);
-  if (!match) return { meta: {}, body: raw };
+  if (!match) {
+    return { meta: {}, body: raw };
+  }
 
   const yamlBlock = match[1];
   const body = match[2];
@@ -215,7 +217,9 @@ function parseFrontmatter(raw: string): { meta: Record<string, unknown>; body: s
     // Array item: "  - value"
     const arrayItem = /^\s+-\s+(.+)$/.exec(line);
     if (arrayItem && currentKey) {
-      if (!currentArray) currentArray = [];
+      if (!currentArray) {
+        currentArray = [];
+      }
       currentArray.push(arrayItem[1].trim());
       continue;
     }
@@ -252,11 +256,15 @@ function parseFrontmatter(raw: string): { meta: Record<string, unknown>; body: s
 }
 
 function toStringArray(val: unknown): string[] {
-  if (Array.isArray(val)) return val.map(String);
+  if (Array.isArray(val)) {
+    return val.map(String);
+  }
   if (typeof val === "string") {
     // Handle inline YAML array: [a, b, c]
     const match = /^\[(.+)]$/.exec(val);
-    if (match) return match[1].split(",").map((s) => s.trim());
+    if (match) {
+      return match[1].split(",").map((s) => s.trim());
+    }
     return [val];
   }
   return [];
@@ -276,7 +284,9 @@ export function bundledTemplatesDir(): string {
   // when ruling R4's convergence removed the directory -- 0 of 77 templates,
   // createFromTemplate blocked (verify-77 D1).
   const override = process.env.AGENCY_BUNDLED_TEMPLATES_DIR;
-  if (override && existsSync(override)) return override;
+  if (override && existsSync(override)) {
+    return override;
+  }
   // Otherwise the canon answers, for all three install layouts. This module
   // used to find the gallery by adjacency to itself, which was true only while
   // it lived inside the plugin bundle; from the runtime that resolves a
@@ -310,7 +320,9 @@ async function loadTemplatesFromDir(
   const templates: AgentTemplate[] = [];
 
   for (const entry of entries) {
-    if (!entry.endsWith(".md")) continue;
+    if (!entry.endsWith(".md")) {
+      continue;
+    }
     const filePath = path.join(dir, entry);
     try {
       const raw = await fs.readFile(filePath, "utf-8");
@@ -392,7 +404,9 @@ async function walkTextFiles(root: string, relPrefix = ""): Promise<Array<{ path
     return out;
   }
   for (const e of entries) {
-    if (e.name.startsWith(".")) continue;
+    if (e.name.startsWith(".")) {
+      continue;
+    }
     const abs = path.join(root, e.name);
     const rel = relPrefix ? path.posix.join(relPrefix, e.name) : e.name;
     if (e.isDirectory()) {
@@ -406,7 +420,9 @@ async function walkTextFiles(root: string, relPrefix = ""): Promise<Array<{ path
         // skip non-text / unreadable
       }
     }
-    if (out.length >= 256) break;
+    if (out.length >= 256) {
+      break;
+    }
   }
   return out;
 }
@@ -426,7 +442,9 @@ async function walkFilePaths(root: string, relPrefix = ""): Promise<string[]> {
     return out;
   }
   for (const e of entries) {
-    if (e.name.startsWith(".")) continue;
+    if (e.name.startsWith(".")) {
+      continue;
+    }
     const abs = path.join(root, e.name);
     const rel = relPrefix ? path.posix.join(relPrefix, e.name) : e.name;
     if (e.isDirectory()) {
@@ -434,7 +452,9 @@ async function walkFilePaths(root: string, relPrefix = ""): Promise<string[]> {
     } else if (e.isFile()) {
       out.push(rel);
     }
-    if (out.length >= 256) break;
+    if (out.length >= 256) {
+      break;
+    }
   }
   return out;
 }
@@ -461,7 +481,9 @@ export function parseRoleSections(body: string): { sections: Record<string, stri
     const text = buffer.join("\n").trim();
     if (text || currentKey !== "_preamble") {
       sections[currentKey] = text;
-      if (!order.includes(currentKey)) order.push(currentKey);
+      if (!order.includes(currentKey)) {
+        order.push(currentKey);
+      }
     }
     buffer = [];
   };
@@ -488,9 +510,13 @@ export function renderRoleSections(sections: Record<string, string>, order: stri
   const out: string[] = [];
   for (const key of order) {
     const content = sections[key];
-    if (content === undefined) continue;
+    if (content === undefined) {
+      continue;
+    }
     if (key === "_preamble") {
-      if (content.trim()) out.push(content.trim());
+      if (content.trim()) {
+        out.push(content.trim());
+      }
       continue;
     }
     out.push(`# ${key}\n\n${content.trim()}`);
@@ -533,7 +559,9 @@ async function loadPackAvatarMeta(
       ? (parsed.gender as "male" | "female" | "androgynous")
       : undefined;
     const description = typeof parsed.description === "string" ? parsed.description : undefined;
-    if (!gender && !description) return undefined;
+    if (!gender && !description) {
+      return undefined;
+    }
     return { gender, description };
   } catch {
     return undefined;
@@ -560,7 +588,9 @@ async function loadPack(
   let meta: Record<string, unknown>;
   try {
     meta = parseYaml(metaRaw) as Record<string, unknown>;
-    if (!meta || typeof meta !== "object") return null;
+    if (!meta || typeof meta !== "object") {
+      return null;
+    }
   } catch {
     return null;
   }
@@ -595,9 +625,13 @@ async function loadPack(
           let emoji: string | undefined = typeof fm.emoji === "string" ? fm.emoji : undefined;
           if (!emoji && typeof fm.metadata === "string") {
             const m = /"emoji"\s*:\s*"([^"]+)"/.exec(fm.metadata);
-            if (m) emoji = m[1];
+            if (m) {
+              emoji = m[1];
+            }
           }
-          if (name || description || emoji) meta[slug] = { name, description, emoji };
+          if (name || description || emoji) {
+            meta[slug] = { name, description, emoji };
+          }
         } catch {
           // skill file missing or unreadable — skip
         }
@@ -614,8 +648,9 @@ async function loadPack(
   try {
     const toolsRaw = await fs.readFile(path.join(packDir, "tools.yaml"), "utf-8");
     const parsed = parseYaml(toolsRaw);
-    if (Array.isArray(parsed)) tools = parsed;
-    else if (parsed && typeof parsed === "object" && Array.isArray((parsed as { tools?: unknown[] }).tools)) {
+    if (Array.isArray(parsed)) {
+      tools = parsed;
+    } else if (parsed && typeof parsed === "object" && Array.isArray((parsed as { tools?: unknown[] }).tools)) {
       tools = (parsed as { tools: unknown[] }).tools;
     }
   } catch {
@@ -713,10 +748,16 @@ async function loadPacksFromDir(
   }
   const out: AgentTemplate[] = [];
   for (const e of entries) {
-    if (!e.isDirectory()) continue;
-    if (e.name.startsWith(".")) continue;
+    if (!e.isDirectory()) {
+      continue;
+    }
+    if (e.name.startsWith(".")) {
+      continue;
+    }
     const pack = await loadPack(path.join(packsRoot, e.name), e.name, source, opts);
-    if (pack) out.push(pack);
+    if (pack) {
+      out.push(pack);
+    }
   }
   return out;
 }
@@ -766,7 +807,9 @@ function galleryIndexPath(): string {
  * nothing breaks -- just logs a warning.
  */
 export async function listSummaries(forceReload = false): Promise<AgentTemplateSummary[]> {
-  if (cache.summaries && !forceReload) return cache.summaries;
+  if (cache.summaries && !forceReload) {
+    return cache.summaries;
+  }
 
   let bundled: AgentTemplateSummary[];
   try {
@@ -792,19 +835,27 @@ export async function listSummaries(forceReload = false): Promise<AgentTemplateS
 
   // User templates win on id collision (they override bundled).
   const byId = new Map<string, AgentTemplateSummary>();
-  for (const s of bundled) byId.set(s.id, s);
-  for (const s of userSummaries) byId.set(s.id, s);
+  for (const s of bundled) {
+    byId.set(s.id, s);
+  }
+  for (const s of userSummaries) {
+    byId.set(s.id, s);
+  }
 
-  cache.summaries = [...byId.values()].sort((a, b) => {
+  cache.summaries = [...byId.values()].toSorted((a, b) => {
     const catCmp = a.category.localeCompare(b.category);
-    if (catCmp !== 0) return catCmp;
+    if (catCmp !== 0) {
+      return catCmp;
+    }
     return a.name.localeCompare(b.name);
   });
   return cache.summaries;
 }
 
 export async function loadTemplates(forceReload = false): Promise<AgentTemplate[]> {
-  if (cache.templates && !forceReload) return cache.templates;
+  if (cache.templates && !forceReload) {
+    return cache.templates;
+  }
 
   // Scan all four sources in parallel. Precedence (later wins on id clash):
   //   1. bundled simple   (lowest)
@@ -819,14 +870,24 @@ export async function loadTemplates(forceReload = false): Promise<AgentTemplate[
   ]);
 
   const byId = new Map<string, AgentTemplate>();
-  for (const t of bundledSimple) byId.set(t.id, t);
-  for (const t of bundledPacks) byId.set(t.id, t);
-  for (const t of userSimple) byId.set(t.id, t);
-  for (const t of userPacks) byId.set(t.id, t);
+  for (const t of bundledSimple) {
+    byId.set(t.id, t);
+  }
+  for (const t of bundledPacks) {
+    byId.set(t.id, t);
+  }
+  for (const t of userSimple) {
+    byId.set(t.id, t);
+  }
+  for (const t of userPacks) {
+    byId.set(t.id, t);
+  }
 
-  cache.templates = [...byId.values()].sort((a, b) => {
+  cache.templates = [...byId.values()].toSorted((a, b) => {
     const catCmp = a.category.localeCompare(b.category);
-    if (catCmp !== 0) return catCmp;
+    if (catCmp !== 0) {
+      return catCmp;
+    }
     return a.name.localeCompare(b.name);
   });
 
@@ -854,9 +915,13 @@ export async function loadTemplates(forceReload = false): Promise<AgentTemplate[
  */
 export async function getTemplate(id: string): Promise<AgentTemplate | null> {
   const wanted = id.trim();
-  if (!wanted) return null;
+  if (!wanted) {
+    return null;
+  }
   const gallery = await listSummaries();
-  if (!gallery.some((summary) => summary.id === wanted)) return null;
+  if (!gallery.some((summary) => summary.id === wanted)) {
+    return null;
+  }
   const all = await loadTemplates();
   return all.find((t) => t.id === wanted) ?? null;
 }
@@ -907,25 +972,33 @@ function buildTemplateSearchText(t: AgentTemplate): string {
   const meta = t.skills?.meta;
   if (meta) {
     for (const m of Object.values(meta)) {
-      if (m?.name) parts.push(m.name);
-      if (m?.description) parts.push(m.description);
+      if (m?.name) {
+        parts.push(m.name);
+      }
+      if (m?.description) {
+        parts.push(m.description);
+      }
     }
   }
   if (t.knowledge) {
     for (const k of t.knowledge) {
       parts.push(k.path.replace(/^KNOWLEDGE\//, ""));
-      if (k.content)
+      if (k.content) {
         parts.push(
           truncateForModel(k.content, 400, {
             what: "knowledge file",
             howToGetTheRest: `\`workspace_read_file\` on \`${k.path}\` returns the whole file.`,
           }),
         );
+      }
     }
   }
   // Bulk role/body text last -- lower priority under the length cap.
-  if (t.roleSections) parts.push(...Object.values(t.roleSections));
-  else if (t.body) parts.push(t.body);
+  if (t.roleSections) {
+    parts.push(...Object.values(t.roleSections));
+  } else if (t.body) {
+    parts.push(t.body);
+  }
 
   const text = parts.filter(Boolean).join(" ").replace(/\s+/g, " ").trim().toLowerCase();
   return text.length > SEARCH_TEXT_MAX ? text.slice(0, SEARCH_TEXT_MAX) : text;
@@ -1079,12 +1152,18 @@ export async function listTemplatesLite(): Promise<ForgeTemplateLite[]> {
   ]);
 
   const byId = new Map<string, ForgeTemplateLite>();
-  for (const t of bundled) byId.set(t.id, t);
-  for (const t of [...userSimple, ...userPacks]) byId.set(t.id, templateToLite(t));
+  for (const t of bundled) {
+    byId.set(t.id, t);
+  }
+  for (const t of [...userSimple, ...userPacks]) {
+    byId.set(t.id, templateToLite(t));
+  }
 
-  return [...byId.values()].sort((a, b) => {
+  return [...byId.values()].toSorted((a, b) => {
     const catCmp = a.category.localeCompare(b.category);
-    if (catCmp !== 0) return catCmp;
+    if (catCmp !== 0) {
+      return catCmp;
+    }
     return a.name.localeCompare(b.name);
   });
 }

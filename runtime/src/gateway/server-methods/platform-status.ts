@@ -108,7 +108,9 @@ const onboardingCompleted = (): boolean => {
     try {
       const statePath = easyWorkspaceStatePath(defaultWorkspace());
       const raw = fsSync.readFileSync(statePath, "utf-8");
-      if (raw.includes('"setupCompletedAt"')) setOnboardingDone(true);
+      if (raw.includes('"setupCompletedAt"')) {
+        setOnboardingDone(true);
+      }
     } catch {
       /* leave false */
     }

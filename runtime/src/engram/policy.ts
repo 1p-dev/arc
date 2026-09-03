@@ -70,8 +70,12 @@ export function withRequiredInitialCleanup(
 }
 
 export function engramCleanupModeFromPendingKeys(pendingKeys: readonly string[]): "none" | "first_sleep" | "periodic" {
-  if (pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY)) return "first_sleep";
-  if (pendingKeys.includes(ENGRAM_PERIODIC_CLEANUP_PENDING_KEY)) return "periodic";
+  if (pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY)) {
+    return "first_sleep";
+  }
+  if (pendingKeys.includes(ENGRAM_PERIODIC_CLEANUP_PENDING_KEY)) {
+    return "periodic";
+  }
   return "none";
 }
 
@@ -87,13 +91,17 @@ export function isPeriodicEngramCleanupDue(params: {
   lastCleanupAttemptAt: string | null;
   now: number;
 }): boolean {
-  if (params.successfulRunsSinceCleanup + 1 < ENGRAM_PERIODIC_CLEANUP_SUCCESS_INTERVAL) return false;
+  if (params.successfulRunsSinceCleanup + 1 < ENGRAM_PERIODIC_CLEANUP_SUCCESS_INTERVAL) {
+    return false;
+  }
   const lastAttemptAt = parsedTime(params.lastCleanupAttemptAt);
   return lastAttemptAt === null || params.now - lastAttemptAt >= ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS;
 }
 
 function parsedTime(value: string | null | undefined): number | null {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -106,7 +114,9 @@ export function evaluateAutomaticEngramCandidate(params: {
 }): EngramAutomaticCandidate | null {
   const { memory, now } = params;
   const pending = withRequiredInitialCleanup(memory, params.pending);
-  if (!memory.sleepEnabled || !pending.hasWork) return null;
+  if (!memory.sleepEnabled || !pending.hasWork) {
+    return null;
+  }
 
   const timeAnchor = parsedTime(memory.lastSleepAt) ?? parsedTime(memory.discoveredAt) ?? parsedTime(memory.migratedAt);
   const dueByTime =
@@ -114,7 +124,9 @@ export function evaluateAutomaticEngramCandidate(params: {
   const dueByFiles = pending.inboxFiles >= memory.thresholdFiles && pending.inboxFiles > 0;
   const dueByZone = pending.hasZoneWork;
   const dueByCleanup = pending.pendingKeys.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY);
-  if (!dueByFiles && !dueByTime && !dueByZone && !dueByCleanup) return null;
+  if (!dueByFiles && !dueByTime && !dueByZone && !dueByCleanup) {
+    return null;
+  }
 
   const intervalMinutes = Math.max(MINIMUM_START_INTERVAL_MINUTES, Math.trunc(params.minStartIntervalMinutes));
   const lastStartedAt = parsedTime(memory.lastStartedAt);

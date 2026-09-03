@@ -276,7 +276,9 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
       // 2. Seed builtins that have no profile.json yet
       let seeded = 0;
       for (const builtin of BUILTIN_PROFILES) {
-        if (persistedIds.has(builtin.agentId)) continue;
+        if (persistedIds.has(builtin.agentId)) {
+          continue;
+        }
         const profile = {
           ...builtin,
           preloadSkills: preloadMap[builtin.agentId] ?? builtin.preloadSkills ?? [],
@@ -289,7 +291,9 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
 
       // 3. Seed config-only agents that have no profile.json yet
       for (const entry of configAgents) {
-        if (!entry?.id || persistedIds.has(entry.id)) continue;
+        if (!entry?.id || persistedIds.has(entry.id)) {
+          continue;
+        }
         const domainSkill = (entry.skills ?? []).find((s: string) => s.startsWith("job-worker-"));
         const domain = domainSkill ? domainSkill.replace("job-worker-", "") : "general";
         const profile = {
@@ -308,7 +312,9 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
         seeded++;
       }
 
-      if (seeded > 0) log.info(`[startup] seeded ${seeded} agent profile(s) to disk`);
+      if (seeded > 0) {
+        log.info(`[startup] seeded ${seeded} agent profile(s) to disk`);
+      }
 
       // Seeding is all this step does now. Profiles are READ from disk per
       // call by the runtime registry, so there is nothing to hydrate into
@@ -353,7 +359,9 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
         try {
           pluginDataMigration = await mutateConfigFile(
             async (freshConfig) => {
-              if (!freshConfig.pluginData) return SKIP_WRITE;
+              if (!freshConfig.pluginData) {
+                return SKIP_WRITE;
+              }
               const pluginStatePath = nodePath.join(stateDir, "plugin-state.json");
               let pluginState: Record<string, unknown> = {};
               try {
@@ -377,7 +385,9 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
             { label: "plugin-data-migration" },
           );
         } catch (error) {
-          if ((error as { persisted?: unknown } | null)?.persisted !== true) throw error;
+          if ((error as { persisted?: unknown } | null)?.persisted !== true) {
+            throw error;
+          }
           pluginDataMigration = true;
           log.warn(`[startup] pluginData removal persisted but runtime refresh failed: ${error}`);
         }
@@ -386,9 +396,12 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
         }
         if (agents.length > 0) {
           const result = await bootTime("agent-workspaces:register", () => ensureAgentWorkspaces(agents));
-          if (result.registered > 0) log.info(`[workspace] registered ${result.registered} agent workspace(s)`);
-          if (result.cleanedUp > 0)
+          if (result.registered > 0) {
+            log.info(`[workspace] registered ${result.registered} agent workspace(s)`);
+          }
+          if (result.cleanedUp > 0) {
             log.info(`[workspace] cleaned up ${result.cleanedUp} duplicate agent workspace row(s)`);
+          }
           await workspaceAutoPinMain(resolveDefaultAgentId(config));
 
           // Auto-attach Fold to every agent workspace's `fold/` subdir if it
@@ -397,8 +410,12 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
           try {
             const { ensureFoldAttachedForAgentWorkspaces } = await import("../knowledge/fold-manager.js");
             const fa = await bootTime("fold:auto-attach", () => ensureFoldAttachedForAgentWorkspaces(log));
-            if (fa.attached > 0) log.info(`[workspace] auto-attached Fold to ${fa.attached} agent workspace(s)`);
-            if (fa.failed > 0) log.warn(`[workspace] Fold auto-attach failed for ${fa.failed} workspace(s)`);
+            if (fa.attached > 0) {
+              log.info(`[workspace] auto-attached Fold to ${fa.attached} agent workspace(s)`);
+            }
+            if (fa.failed > 0) {
+              log.warn(`[workspace] Fold auto-attach failed for ${fa.failed} workspace(s)`);
+            }
           } catch (err) {
             log.warn(`[workspace] Fold auto-attach pass failed: ${err instanceof Error ? err.message : String(err)}`);
           }
@@ -561,7 +578,9 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
       // the runtime; sweeping before it answers turns the whole roll-to-fix
       // pass into a no-op until the NEXT roll. Bounded wait; on timeout the
       // marker stays unwritten so the next boot retries.
-      if (!(await waitForFold({ logger: log }))) return;
+      if (!(await waitForFold({ logger: log }))) {
+        return;
+      }
       const sweep = await bootTime("fold-heal:binding-sweep", () =>
         runFoldBindingHealSweep({ mainWorkspace: mainWs, logger: log }),
       );
@@ -636,7 +655,9 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
         seedUpdateDbIfMissing({ mainWorkspace: mainWs, currentVersion, logger: log }),
       )
         .then((result) => {
-          if (!result) log.info(`[update-gate] onboarding not complete -- update db already seeded`);
+          if (!result) {
+            log.info(`[update-gate] onboarding not complete -- update db already seeded`);
+          }
         })
         .catch((err) =>
           log.warn(`[update-gate] install seed failed: ${err instanceof Error ? err.message : String(err)}`),

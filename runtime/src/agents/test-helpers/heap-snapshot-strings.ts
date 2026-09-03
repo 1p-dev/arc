@@ -47,7 +47,9 @@ export function countHeapStringNodesByPrefix(snapshotPath: string, prefixes: rea
   const nodes = new Float64Array(nodeCount * NF);
   {
     let i = nodesAt;
-    while (buf[i] !== 0x5b) i++;
+    while (buf[i] !== 0x5b) {
+      i++;
+    }
     i++;
     let n = 0;
     let cur = 0;
@@ -58,7 +60,9 @@ export function countHeapStringNodesByPrefix(snapshotPath: string, prefixes: rea
         cur = cur * 10 + (c - 0x30);
         inNum = true;
       } else if (c === 0x5d) {
-        if (inNum) nodes[n++] = cur;
+        if (inNum) {
+          nodes[n++] = cur;
+        }
         break;
       } else if (inNum) {
         nodes[n++] = cur;
@@ -76,7 +80,9 @@ export function countHeapStringNodesByPrefix(snapshotPath: string, prefixes: rea
   const stringEnds: number[] = [];
   {
     let i = stringsAt;
-    while (buf[i] !== 0x5b) i++;
+    while (buf[i] !== 0x5b) {
+      i++;
+    }
     i++;
     let inStr = false;
     let start = 0;
@@ -104,13 +110,19 @@ export function countHeapStringNodesByPrefix(snapshotPath: string, prefixes: rea
   const prefixBytes = prefixes.map((prefix) => ({ prefix, bytes: Buffer.from(prefix, "utf8") }));
   const counts = new Map<string, number>(prefixes.map((prefix) => [prefix, 0]));
   for (let n = 0; n < nodeCount; n++) {
-    if (nodes[n * NF + F_TYPE] !== STRING_TYPE) continue;
+    if (nodes[n * NF + F_TYPE] !== STRING_TYPE) {
+      continue;
+    }
     const idx = nodes[n * NF + F_NAME];
-    if (idx >= stringStarts.length) continue;
+    if (idx >= stringStarts.length) {
+      continue;
+    }
     const start = stringStarts[idx];
     const end = stringEnds[idx];
     for (const { prefix, bytes } of prefixBytes) {
-      if (end - start < bytes.length) continue;
+      if (end - start < bytes.length) {
+        continue;
+      }
       let match = true;
       for (let b = 0; b < bytes.length; b++) {
         if (buf[start + b] !== bytes[b]) {
@@ -118,7 +130,9 @@ export function countHeapStringNodesByPrefix(snapshotPath: string, prefixes: rea
           break;
         }
       }
-      if (match) counts.set(prefix, (counts.get(prefix) ?? 0) + 1);
+      if (match) {
+        counts.set(prefix, (counts.get(prefix) ?? 0) + 1);
+      }
     }
   }
   return counts;

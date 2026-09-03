@@ -71,7 +71,9 @@ export async function teardownAgentRegistration(params: {
   const steps: TeardownStep[] = [];
   const record = (step: string, ok: boolean, note?: string) => {
     steps.push(note ? { step, ok, note } : { step, ok });
-    if (!ok) log.warn?.(`agent-teardown(${agentId}): ${step} failed${note ? `: ${note}` : ""}`);
+    if (!ok) {
+      log.warn?.(`agent-teardown(${agentId}): ${step} failed${note ? `: ${note}` : ""}`);
+    }
   };
 
   // The registration is the authority for whether this agent exists. Commit
@@ -174,7 +176,7 @@ export async function teardownAgentRegistration(params: {
   if (moveFilesToDefault) {
     if (!db) {
       record("move_files_to_default", false, "plugin database unavailable after commit");
-    } else
+    } else {
       try {
         const defaultWsRow = db.prepare("SELECT localPath FROM workspaces WHERE isDefault = 1").get() as
           | { localPath: string }
@@ -194,12 +196,13 @@ export async function teardownAgentRegistration(params: {
       } catch (err) {
         record("move_files_to_default", false, String(err));
       }
+    }
   }
 
   // 2) Detach Fold projects bound to the agent's workspaces.
   if (!db) {
     record("fold_detach", false, "plugin database unavailable after commit");
-  } else
+  } else {
     try {
       const wsRows = db.prepare("SELECT id, foldProjectId FROM workspaces WHERE agentId = ?").all(agentId) as Array<{
         id: string;
@@ -222,11 +225,12 @@ export async function teardownAgentRegistration(params: {
     } catch (err) {
       record("fold_detach", false, String(err));
     }
+  }
 
   // 3) Disconnect workspace remotes (Google Drive etc.).
   if (!db) {
     record("workspace_remotes", false, "plugin database unavailable after commit");
-  } else
+  } else {
     try {
       const { workspaceRemotesDisconnect } = await import("../../workspaces/sync.js");
       const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
@@ -246,6 +250,7 @@ export async function teardownAgentRegistration(params: {
     } catch (err) {
       record("workspace_remotes", false, String(err));
     }
+  }
 
   // 4) Deprovision the OS-level sandbox (oc-<id> uid, keys, sshd drop-in) for
   //    sandboxed agents. The CLI call is best-effort by design, so report
@@ -276,8 +281,12 @@ export async function teardownAgentRegistration(params: {
     const { listMemorySystems, deleteMemorySystem } = await import("../../knowledge/memory-systems.js");
     const { deleteCoordinatedMemory } = await import("../../engram/coordinator-bridge.js");
     const orphaned = listMemorySystems().filter((row) => {
-      if (row.owner_agent_id === agentId) return true;
-      if (!agentWorkspace) return false;
+      if (row.owner_agent_id === agentId) {
+        return true;
+      }
+      if (!agentWorkspace) {
+        return false;
+      }
       // Through the canon API: `agentWorkspace` comes from the registry entry
       // or `resolveEasyWorkspacesDir`, while `row.system_root` is PERSISTED.
       // Raw, a Space written under the other spelling was not seen as living
@@ -303,7 +312,7 @@ export async function teardownAgentRegistration(params: {
 
   if (!db) {
     record("plugin_db_rows", false, "plugin database unavailable after commit");
-  } else
+  } else {
     try {
       const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
       // Imported dynamically to match this file's deferred-db idiom: agent teardown
@@ -326,6 +335,7 @@ export async function teardownAgentRegistration(params: {
     } catch (err) {
       record("plugin_db_rows", false, String(err));
     }
+  }
 
   // 7) Persisted profile.json. Disk is the only source of truth now -- there
   //    is no in-memory registry to unregister from -- but drop the runtime's
@@ -386,7 +396,9 @@ export async function teardownAgentRegistration(params: {
       const agentTrashDir = nodePath.join(trashBase, `agent-${agentId}-${ts}`);
       const stateEntries = await fs.readdir(agentStateDir, { withFileTypes: true }).catch(() => []);
       for (const entry of stateEntries) {
-        if (entry.name === ".deleted") continue;
+        if (entry.name === ".deleted") {
+          continue;
+        }
         await fs.mkdir(agentTrashDir, { recursive: true });
         await fs
           .rename(nodePath.join(agentStateDir, entry.name), nodePath.join(agentTrashDir, entry.name))

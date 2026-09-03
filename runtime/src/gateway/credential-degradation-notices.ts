@@ -56,7 +56,9 @@ const CHANNEL_LABELS: Record<string, string> = {
  */
 export function describeCredentialConsumer(path: string): string {
   const parts = path.split(".").filter(Boolean);
-  if (parts.length === 0) return "Credential";
+  if (parts.length === 0) {
+    return "Credential";
+  }
   if (parts[0] === "channels" && parts[1]) {
     const channel = CHANNEL_LABELS[parts[1]] ?? titleCase(parts[1]);
     if (parts[2] === "accounts" && parts[3]) {

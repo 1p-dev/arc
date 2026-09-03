@@ -278,7 +278,9 @@ async function authorizeGoogleWorkspaceUse(
 
 function callerSession(caller: ConnectionCallerContext): string {
   const sessionKey = optionalText(caller.sessionKey, 2_048);
-  if (!sessionKey) throw new Error("a current chat session is required to start OAuth");
+  if (!sessionKey) {
+    throw new Error("a current chat session is required to start OAuth");
+  }
   return sessionKey;
 }
 
@@ -289,7 +291,9 @@ function callbackUrl(dependencies: GoogleWorkspaceConnectionAdapterDependencies)
 function callerVaultContext(caller: ConnectionCallerContext): VaultAuthorizationContext {
   const sessionKey = callerSession(caller);
   const agentId = optionalText(caller.agentId, 200);
-  if (!agentId) throw new Error("a current agent is required to manage connections");
+  if (!agentId) {
+    throw new Error("a current agent is required to manage connections");
+  }
   return {
     principalType: "agent",
     principalId: agentId,
@@ -313,7 +317,9 @@ async function requireVaultUse(
     itemId,
     mode: "use",
   });
-  if (!access.allowed) throw new VaultAccessDeniedError();
+  if (!access.allowed) {
+    throw new VaultAccessDeniedError();
+  }
   return access.item;
 }
 
@@ -363,9 +369,13 @@ async function connectedGoogleItems(
   });
   const authorised: VaultSearchResult[] = [];
   for (const item of visible) {
-    if (!isConnectedGoogleWorkspaceItem(item)) continue;
+    if (!isConnectedGoogleWorkspaceItem(item)) {
+      continue;
+    }
     const access = await service.checkItemAccess(context, { itemId: item.id, mode: "use" });
-    if (access.allowed) authorised.push(access.item);
+    if (access.allowed) {
+      authorised.push(access.item);
+    }
   }
   return authorised;
 }
@@ -380,7 +390,9 @@ function googleDriveFailureStatus(response: Response, body: string): GoogleWorks
   ) {
     return "api_disabled";
   }
-  if (response.status === 401 || response.status === 403) return "reconnect_required";
+  if (response.status === 401 || response.status === 403) {
+    return "reconnect_required";
+  }
   return "temporarily_unavailable";
 }
 
@@ -419,7 +431,9 @@ async function probeGoogleDriveAccount(
       clearTimeout(timeout);
     }
     const body = (await response.text()).slice(0, 64 * 1024);
-    if (!response.ok) return { status: googleDriveFailureStatus(response, body), ...account };
+    if (!response.ok) {
+      return { status: googleDriveFailureStatus(response, body), ...account };
+    }
     return { status: "ready", ...account };
   } catch (error) {
     const message = error instanceof Error ? error.message.toLowerCase() : "";
@@ -441,7 +455,9 @@ async function driveReadiness(
 ): Promise<GoogleWorkspaceDriveReadiness> {
   const service = deps.service ?? (await getVaultService());
   const items = await connectedGoogleItems(service, input);
-  if (items.length === 0) return { status: "missing_connection" };
+  if (items.length === 0) {
+    return { status: "missing_connection" };
+  }
   const results = await Promise.all(items.map(async (item) => await probeGoogleDriveAccount(item, service, deps)));
   if (results.length > 1) {
     return {
@@ -462,10 +478,14 @@ async function driveReadiness(
     (result): result is GoogleWorkspaceDriveReadiness & { connectionId: string } =>
       result.status === "ready" && typeof result.connectionId === "string",
   );
-  if (ready.length === 1) return ready[0];
+  if (ready.length === 1) {
+    return ready[0];
+  }
   for (const status of ["api_disabled", "missing_scope", "reconnect_required", "temporarily_unavailable"] as const) {
     const match = results.find((result) => result.status === status);
-    if (match) return match;
+    if (match) {
+      return match;
+    }
   }
   return { status: "missing_connection" };
 }
@@ -478,7 +498,9 @@ async function driveCredentials(
 ): Promise<GoogleWorkspaceDriveCredentials> {
   const service = deps.service ?? (await getVaultService());
   const item = await requireVaultUse(service, input.caller, input.connectionId);
-  if (!isConnectedGoogleWorkspaceItem(item)) throw new Error("Google Workspace is not connected");
+  if (!isConnectedGoogleWorkspaceItem(item)) {
+    throw new Error("Google Workspace is not connected");
+  }
   let material: Buffer | undefined;
   let projectedToken: Buffer | undefined;
   try {
@@ -601,7 +623,9 @@ async function status(
       return { status: "not_found" };
     }
     const intent = deps.store.get(GOOGLE_WORKSPACE_ADAPTER_ID, id);
-    if (!intent || !connectionVisibleToProject(intent.projectId, projectId)) return { status: "not_found" };
+    if (!intent || !connectionVisibleToProject(intent.projectId, projectId)) {
+      return { status: "not_found" };
+    }
     return {
       status: intent.status,
       connectionId: intent.id,
@@ -611,7 +635,9 @@ async function status(
       services: parseGoogleWorkspaceIntentOptions(intent.options).services,
     };
   }
-  if (!input.credentialRef) throw new Error("connectionId or credentialRef is required");
+  if (!input.credentialRef) {
+    throw new Error("connectionId or credentialRef is required");
+  }
   const ref = parseVaultRef(input.credentialRef);
   const service = deps.service ?? (await getVaultService());
   const item = await requireVaultUse(service, input.caller, ref.id);
@@ -633,7 +659,9 @@ async function disconnect(
   const service = deps.service ?? (await getVaultService());
   const item = await service.getManagedItem(callerVaultContext(input.caller), ref.id);
   const management = connectionOperatorContext(item.projectId);
-  if (!isConnectedGoogleWorkspaceItem(item)) return { status: "not_connected", credentialRef: ref };
+  if (!isConnectedGoogleWorkspaceItem(item)) {
+    return { status: "not_connected", credentialRef: ref };
+  }
   const expiresAt = (deps.now ?? Date.now)() + 60_000;
   const setupGrant = await service.grantItem(management, {
     itemId: item.id,

@@ -83,7 +83,9 @@ export function registerFlowProviderGateway(api: EasyPluginApi): void {
       reconcileChannelProvidersOnce();
       await discoverFlowProviders();
       const provider = getFlowProvider(providerId);
-      if (!provider) throw new Error(`provider not found: ${providerId}`);
+      if (!provider) {
+        throw new Error(`provider not found: ${providerId}`);
+      }
       return { provider };
     }),
   );
@@ -115,7 +117,9 @@ export function registerFlowProviderGateway(api: EasyPluginApi): void {
       reconcileChannelProvidersOnce();
       await discoverFlowProviders();
       const provider = getFlowProvider(providerId);
-      if (!provider) throw new Error(`provider not found: ${providerId}`);
+      if (!provider) {
+        throw new Error(`provider not found: ${providerId}`);
+      }
       rejectChannelAdapterLifecycle(provider, "sample");
       const run = await startFlowProvider({
         providerId,
@@ -137,7 +141,9 @@ export function registerFlowProviderGateway(api: EasyPluginApi): void {
       reconcileChannelProvidersOnce();
       await discoverFlowProviders();
       const provider = getFlowProvider(providerId);
-      if (!provider) throw new Error(`provider not found: ${providerId}`);
+      if (!provider) {
+        throw new Error(`provider not found: ${providerId}`);
+      }
       rejectChannelAdapterLifecycle(provider, "start");
       return {
         run: await startFlowProvider({
@@ -157,7 +163,9 @@ export function registerFlowProviderGateway(api: EasyPluginApi): void {
         reconcileChannelProvidersOnce();
         await discoverFlowProviders();
         const provider = getFlowProvider(providerId);
-        if (provider) rejectChannelAdapterLifecycle(provider, "stop");
+        if (provider) {
+          rejectChannelAdapterLifecycle(provider, "stop");
+        }
       }
       return {
         run: await stopFlowProviderRun({
@@ -176,7 +184,9 @@ export function registerFlowProviderGateway(api: EasyPluginApi): void {
       reconcileChannelProvidersOnce();
       await discoverFlowProviders();
       const provider = getFlowProvider(providerId);
-      if (!provider) throw new Error(`provider not found: ${providerId}`);
+      if (!provider) {
+        throw new Error(`provider not found: ${providerId}`);
+      }
       rejectChannelAdapterLifecycle(provider, "restart");
       try {
         await stopFlowProviderRun({ providerId, reason: "provider_restart" });
@@ -226,11 +236,15 @@ export function registerFlowProviderGateway(api: EasyPluginApi): void {
           throw new Error(`Channel-adapter providers only support active or disabled (got: ${state}).`);
         }
         const target = parseChannelAdapterProviderId(providerId);
-        if (!target) throw new Error(`unrecognised channel-adapter provider id: ${providerId}`);
+        if (!target) {
+          throw new Error(`unrecognised channel-adapter provider id: ${providerId}`);
+        }
         await setChannelAdapterEnabled(target, state === "active");
         reconcileChannelProvidersOnce();
         const updated = getFlowProvider(providerId);
-        if (!updated) throw new Error(`provider not found after toggle: ${providerId}`);
+        if (!updated) {
+          throw new Error(`provider not found after toggle: ${providerId}`);
+        }
         return { provider: updated };
       }
       if (state === "active" && params.overrideApproval !== true) {
@@ -322,9 +336,13 @@ function createFlowProviderBridgeHandlers(
     }
     const bindingName = requiredString(params.binding, "binding");
     const request = isPlainObject(params.request) ? params.request : null;
-    if (!request) throw new Error("credential request must be an object");
+    if (!request) {
+      throw new Error("credential request must be an object");
+    }
     const binding = getFlowProviderVaultBinding(runId, bindingName);
-    if (!binding) throw new Error("credential binding is missing, expired, or released");
+    if (!binding) {
+      throw new Error("credential binding is missing, expired, or released");
+    }
     return executeInstalledFlowRuntimeCredentialRequest({
       bindingName,
       runtimeIdentity: binding.runtimeIdentity,
@@ -388,7 +406,9 @@ function createFlowProviderBridgeHandlers(
         }
         const binding = requiredString(params.binding, "binding");
         const released = await releaseFlowProviderVaultBinding(runId, binding);
-        if (!released) throw new Error("credential binding is missing, expired, or released");
+        if (!released) {
+          throw new Error("credential binding is missing, expired, or released");
+        }
         return { ok: true, binding, released: true };
       },
     ],
@@ -398,7 +418,7 @@ function createFlowProviderBridgeHandlers(
 function withResponse(fn: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {
   return async ({ params, respond }) => {
     try {
-      respond(true, await fn((params ?? {}) as Record<string, unknown>));
+      respond(true, await fn(params ?? {}));
     } catch (err) {
       respond(false, {
         error: "flow_provider_error",
@@ -409,18 +429,26 @@ function withResponse(fn: (params: Record<string, unknown>) => Promise<unknown>)
 }
 
 function parseOptionalState(value: unknown): FlowProviderState | undefined {
-  if (value == null) return undefined;
+  if (value == null) {
+    return undefined;
+  }
   return parseRequiredState(value);
 }
 
 function parseRequiredState(value: unknown): FlowProviderState {
-  if (value === "draft" || value === "active" || value === "disabled") return value;
+  if (value === "draft" || value === "active" || value === "disabled") {
+    return value;
+  }
   throw new Error("state must be draft, active, or disabled");
 }
 
 function parseOptionalRunStatus(value: unknown): FlowProviderRunStatus | undefined {
-  if (value == null) return undefined;
-  if (value === "running" || value === "completed" || value === "failed" || value === "stopped") return value;
+  if (value == null) {
+    return undefined;
+  }
+  if (value === "running" || value === "completed" || value === "failed" || value === "stopped") {
+    return value;
+  }
   throw new Error("status must be running, completed, failed, or stopped");
 }
 
@@ -434,7 +462,9 @@ function requiredString(value: unknown, name: string): string {
 async function requireProviderId(value: unknown): Promise<string> {
   const providerId = requiredString(value, "providerId");
   await discoverFlowProviders();
-  if (!getFlowProvider(providerId)) throw new Error(`provider not found: ${providerId}`);
+  if (!getFlowProvider(providerId)) {
+    throw new Error(`provider not found: ${providerId}`);
+  }
   return providerId;
 }
 

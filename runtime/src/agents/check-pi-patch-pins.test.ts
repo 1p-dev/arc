@@ -86,7 +86,7 @@ describe("check-pi-patch-pins verifyTargetHashes", () => {
 
     const corrupted = verifyTargetHashes(patchText, {
       piRoot: missingRoot,
-      targets: corrupt(created[0]!.relativePath, "patchedSha256"),
+      targets: corrupt(created[0].relativePath, "patchedSha256"),
     });
     expect(corrupted.problems).toHaveLength(1);
     expect(corrupted.problems[0]).toContain("created by the patch");

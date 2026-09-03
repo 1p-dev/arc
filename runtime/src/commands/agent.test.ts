@@ -997,7 +997,7 @@ describe("agentCommand", () => {
       setChatCatalogDbPathForTests(path.join(home, "easy.db"));
       mockConfig(home, store);
       try {
-        const sessionEntry = readSessionStore<SessionEntry>(store)[sessionKey]!;
+        const sessionEntry = readSessionStore<SessionEntry>(store)[sessionKey];
         await expect(
           ensurePassthroughSessionGenerationIdentity({
             sessionKey,
@@ -1443,7 +1443,9 @@ describe("agentCommand", () => {
       });
       const lifecycle: Array<Record<string, unknown>> = [];
       const stop = onAgentEvent((evt) => {
-        if (evt.stream === "lifecycle") lifecycle.push(evt.data);
+        if (evt.stream === "lifecycle") {
+          lifecycle.push(evt.data);
+        }
       });
 
       await agentCommand({ message: "hi", to: "+1555" }, runtime);
@@ -1607,7 +1609,9 @@ describe("agentCommand", () => {
       mockConfig(home, store);
       const lifecycle: Array<Record<string, unknown>> = [];
       const stop = onAgentEvent((evt) => {
-        if (evt.stream === "lifecycle") lifecycle.push(evt.data);
+        if (evt.stream === "lifecycle") {
+          lifecycle.push(evt.data);
+        }
       });
       vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
         const attemptTimeout = {

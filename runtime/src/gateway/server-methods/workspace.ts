@@ -95,7 +95,9 @@ import type { GatewayRequestHandlers, RespondFn } from "./types.js";
  * either. The refusal travels in the payload, like most of this module's.
  */
 function refuseEngramWorkspaceMutation(workspace: { agentId?: string | null }, respond: RespondFn): boolean {
-  if (workspace.agentId !== ENGRAM_AGENT_ID) return false;
+  if (workspace.agentId !== ENGRAM_AGENT_ID) {
+    return false;
+  }
   respond(false, {
     error: "protected_system_agent",
     message: "Engram's agent workspace is fixed. Configure only its Model Router rule.",
@@ -547,7 +549,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(ws, respond)) return;
+    if (refuseEngramWorkspaceMutation(ws, respond)) {
+      return;
+    }
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
       const result = await writeWorkspaceFileFromBase64(ref, path, contentBase64, overwrite !== false);
@@ -576,7 +580,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(ws, respond)) return;
+    if (refuseEngramWorkspaceMutation(ws, respond)) {
+      return;
+    }
     try {
       const ref = { provider: "local" as const, uri: ws.localPath };
       const result = await mkdirWorkspace(ref, path);
@@ -593,7 +599,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(ws, respond)) return;
+    if (refuseEngramWorkspaceMutation(ws, respond)) {
+      return;
+    }
     const protection = getWorkspaceProtection(ws);
     if (isProtectedPath(protection, path)) {
       respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be deleted.` });
@@ -615,7 +623,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(ws, respond)) return;
+    if (refuseEngramWorkspaceMutation(ws, respond)) {
+      return;
+    }
     const protection = getWorkspaceProtection(ws);
     if (isProtectedPath(protection, path)) {
       respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be renamed.` });
@@ -637,7 +647,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "not_found", message: `Workspace ${workspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(ws, respond)) return;
+    if (refuseEngramWorkspaceMutation(ws, respond)) {
+      return;
+    }
     const protection = getWorkspaceProtection(ws);
     if (isProtectedPath(protection, path)) {
       respond(false, undefined, { code: "protected_path", message: `"${path}" is protected and cannot be moved.` });
@@ -669,7 +681,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "not_found", message: `Destination workspace ${destWorkspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(destWs, respond)) return;
+    if (refuseEngramWorkspaceMutation(destWs, respond)) {
+      return;
+    }
     try {
       const srcRef = { provider: "local" as const, uri: srcWs.localPath };
       const destRef = { provider: "local" as const, uri: destWs.localPath };
@@ -697,7 +711,9 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       respond(false, { error: "not_found", message: `Destination workspace ${destWorkspaceId} not found.` });
       return;
     }
-    if (refuseEngramWorkspaceMutation(srcWs, respond) || refuseEngramWorkspaceMutation(destWs, respond)) return;
+    if (refuseEngramWorkspaceMutation(srcWs, respond) || refuseEngramWorkspaceMutation(destWs, respond)) {
+      return;
+    }
     const protection = getWorkspaceProtection(srcWs);
     if (isProtectedPath(protection, sourcePath)) {
       respond(false, undefined, {

@@ -57,13 +57,17 @@ function validateInput(schema: DynamicToolDefinition["input_schema"], input: Rec
   const required = schema.required ?? [];
 
   for (const key of required) {
-    if (!(key in input)) errors.push(`missing required field: ${key}`);
+    if (!(key in input)) {
+      errors.push(`missing required field: ${key}`);
+    }
   }
 
   for (const [key, value] of Object.entries(input)) {
-    const spec = (props as Record<string, unknown>)[key] as Record<string, unknown> | undefined;
+    const spec = props[key] as Record<string, unknown> | undefined;
     if (!spec) {
-      if (schema.additionalProperties === false) errors.push(`unknown field: ${key}`);
+      if (schema.additionalProperties === false) {
+        errors.push(`unknown field: ${key}`);
+      }
       continue;
     }
     const specType = spec.type as string | undefined;
@@ -92,22 +96,34 @@ function validateInput(schema: DynamicToolDefinition["input_schema"], input: Rec
         errors.push(`${key}: expected number`);
         continue;
       }
-      if (specType === "integer" && !Number.isInteger(value)) errors.push(`${key}: expected integer`);
-      if (typeof spec.minimum === "number" && value < spec.minimum) errors.push(`${key}: minimum ${spec.minimum}`);
-      if (typeof spec.maximum === "number" && value > spec.maximum) errors.push(`${key}: maximum ${spec.maximum}`);
+      if (specType === "integer" && !Number.isInteger(value)) {
+        errors.push(`${key}: expected integer`);
+      }
+      if (typeof spec.minimum === "number" && value < spec.minimum) {
+        errors.push(`${key}: minimum ${spec.minimum}`);
+      }
+      if (typeof spec.maximum === "number" && value > spec.maximum) {
+        errors.push(`${key}: maximum ${spec.maximum}`);
+      }
     } else if (specType === "boolean") {
-      if (typeof value !== "boolean") errors.push(`${key}: expected boolean`);
+      if (typeof value !== "boolean") {
+        errors.push(`${key}: expected boolean`);
+      }
     } else if (specType === "array") {
       if (!Array.isArray(value)) {
         errors.push(`${key}: expected array`);
         continue;
       }
-      if (typeof spec.minItems === "number" && value.length < spec.minItems)
+      if (typeof spec.minItems === "number" && value.length < spec.minItems) {
         errors.push(`${key}: minItems ${spec.minItems}`);
-      if (typeof spec.maxItems === "number" && value.length > spec.maxItems)
+      }
+      if (typeof spec.maxItems === "number" && value.length > spec.maxItems) {
         errors.push(`${key}: maxItems ${spec.maxItems}`);
+      }
     } else if (specType === "object") {
-      if (!value || typeof value !== "object" || Array.isArray(value)) errors.push(`${key}: expected object`);
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        errors.push(`${key}: expected object`);
+      }
     }
   }
   return errors;
@@ -148,7 +164,9 @@ function lookupPath(source: Record<string, unknown>, dotPath: string): unknown {
   const parts = dotPath.split(".");
   let cur: unknown = source;
   for (const p of parts) {
-    if (cur == null || typeof cur !== "object") return undefined;
+    if (cur == null || typeof cur !== "object") {
+      return undefined;
+    }
     cur = (cur as Record<string, unknown>)[p];
   }
   return cur;
@@ -156,7 +174,9 @@ function lookupPath(source: Record<string, unknown>, dotPath: string): unknown {
 
 /** Stringify a scalar for safe URL/header insertion. Rejects non-scalar. */
 function scalarOrThrow(value: unknown, token: string): string {
-  if (value === null || value === undefined) throw new Error(`template '{{${token}}}' resolved to null/undefined`);
+  if (value === null || value === undefined) {
+    throw new Error(`template '{{${token}}}' resolved to null/undefined`);
+  }
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
     return String(value);
   }
@@ -169,7 +189,9 @@ function substituteString(template: string, input: Record<string, unknown>, secr
     if (token.startsWith("secret:")) {
       const name = token.slice("secret:".length);
       const val = secrets[name];
-      if (val === undefined) throw new Error(`secret '${name}' not found in store`);
+      if (val === undefined) {
+        throw new Error(`secret '${name}' not found in store`);
+      }
       return val;
     }
     if (token.startsWith("input.")) {
@@ -181,8 +203,12 @@ function substituteString(template: string, input: Record<string, unknown>, secr
 }
 
 function substituteDeep(value: unknown, input: Record<string, unknown>, secrets: Record<string, string>): unknown {
-  if (typeof value === "string") return substituteString(value, input, secrets);
-  if (Array.isArray(value)) return value.map((v) => substituteDeep(v, input, secrets));
+  if (typeof value === "string") {
+    return substituteString(value, input, secrets);
+  }
+  if (Array.isArray(value)) {
+    return value.map((v) => substituteDeep(v, input, secrets));
+  }
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
@@ -199,7 +225,9 @@ function projectFields(body: unknown, fields: string[]): Record<string, unknown>
   const out: Record<string, unknown> = {};
   for (const fieldPath of fields) {
     const value = lookupPath(body as Record<string, unknown>, fieldPath);
-    if (value === undefined) continue;
+    if (value === undefined) {
+      continue;
+    }
     setByPath(out, fieldPath, value);
   }
   return out;
@@ -210,7 +238,9 @@ function setByPath(target: Record<string, unknown>, dotPath: string, value: unkn
   let cur = target;
   for (let i = 0; i < parts.length - 1; i++) {
     const p = parts[i];
-    if (typeof cur[p] !== "object" || cur[p] === null) cur[p] = {};
+    if (typeof cur[p] !== "object" || cur[p] === null) {
+      cur[p] = {};
+    }
     cur = cur[p] as Record<string, unknown>;
   }
   cur[parts[parts.length - 1]] = value;
@@ -620,14 +650,18 @@ export async function previewResolvedRequest(
       response_fields: definition.response.fields,
     };
   }
-  if (definition.impl.kind !== "http") return { error: "unsupported_impl" };
+  if (definition.impl.kind !== "http") {
+    return { error: "unsupported_impl" };
+  }
   const neededSecrets = referencedSecretNames(definition);
   const presentSecrets = await resolveSecrets(neededSecrets);
   const resolved_secrets_present = Object.keys(presentSecrets);
   const resolved_secrets_missing = neededSecrets.filter((n) => !(n in presentSecrets));
   // Redact: show secret names in-place rather than values.
   const redactedSecretsMap: Record<string, string> = {};
-  for (const name of neededSecrets) redactedSecretsMap[name] = `<vault:${name}>`;
+  for (const name of neededSecrets) {
+    redactedSecretsMap[name] = `<vault:${name}>`;
+  }
   const http = definition.impl;
   const effectiveInput = applyInputDefaults(definition.input_schema, input);
   try {
@@ -652,7 +686,9 @@ export async function previewResolvedRequest(
       resolved_secrets_present,
       resolved_secrets_missing,
     };
-    if (body !== undefined) result.body = body;
+    if (body !== undefined) {
+      result.body = body;
+    }
     return result;
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };

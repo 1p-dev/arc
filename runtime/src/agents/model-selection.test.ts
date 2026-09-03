@@ -694,7 +694,7 @@ describe("model-selection", () => {
       // as CONNECTED when the config row carries a credential signal
       // (router.ts isConnectedConfigProvider, 2026-07-22); without one the
       // row is treated as a bare catalogue echo and skipped.
-      cfg.models!.providers!["openai-codex"]!.apiKey = "sk-test-codex"; // pragma: allowlist secret
+      cfg.models!.providers!["openai-codex"].apiKey = "sk-test-codex"; // pragma: allowlist secret
       const result = resolveConfiguredRefForTest(cfg);
       expect(result).toEqual({ provider: "openai-codex", model: "gpt-5.4" });
     });

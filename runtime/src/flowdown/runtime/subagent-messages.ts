@@ -10,26 +10,38 @@
 export function extractLastAssistantText(messages: unknown[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
     const msg = messages[i] as Record<string, unknown> | undefined;
-    if (!msg || msg.role !== "assistant") continue;
+    if (!msg || msg.role !== "assistant") {
+      continue;
+    }
     const text = extractContentText(msg.content);
-    if (text.trim()) return text.trim();
+    if (text.trim()) {
+      return text.trim();
+    }
   }
   return "";
 }
 
 /** Flatten a message's content (string, or parts carrying `text`) to one string. */
 export function extractContentText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
+  if (typeof content === "string") {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return "";
+  }
   const parts: string[] = [];
   for (const part of content) {
     if (typeof part === "string") {
       parts.push(part);
       continue;
     }
-    if (!part || typeof part !== "object") continue;
+    if (!part || typeof part !== "object") {
+      continue;
+    }
     const obj = part as Record<string, unknown>;
-    if (typeof obj.text === "string") parts.push(obj.text);
+    if (typeof obj.text === "string") {
+      parts.push(obj.text);
+    }
   }
   return parts.join("\n");
 }

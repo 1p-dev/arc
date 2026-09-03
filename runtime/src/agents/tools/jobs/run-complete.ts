@@ -125,10 +125,16 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
 
         const unblockedRuns: string[] = [];
         for (const candidate of runs) {
-          if (candidate.status !== "planned") continue;
-          if (candidate.dependsOn.length === 0) continue;
+          if (candidate.status !== "planned") {
+            continue;
+          }
+          if (candidate.dependsOn.length === 0) {
+            continue;
+          }
           const allDependenciesMet = candidate.dependsOn.every((depId) => doneRunIds.has(depId));
-          if (!allDependenciesMet) continue;
+          if (!allDependenciesMet) {
+            continue;
+          }
           await updateRun(candidate.id, { status: "pending" });
           candidate.status = "pending";
           unblockedRuns.push(candidate.id);

@@ -38,7 +38,9 @@ const executionAdmission = new AsyncLocalStorage<ExecutionAdmission>();
 
 function required(value: string, label: string): string {
   const trimmed = value.trim();
-  if (!trimmed) throw new Error(`${label}_required`);
+  if (!trimmed) {
+    throw new Error(`${label}_required`);
+  }
   return trimmed;
 }
 
@@ -281,7 +283,9 @@ export function assertEngramExecutionAdmission(params: {
   agentId: string | undefined;
   sessionKey: string | undefined;
 }): void {
-  if (!isEngramAgentId(params.agentId)) return;
+  if (!isEngramAgentId(params.agentId)) {
+    return;
+  }
   const active = executionAdmission.getStore();
   if (!active || !params.sessionKey || active.sessionKey !== params.sessionKey) {
     throw new Error(ENGRAM_ADMISSION_REQUIRED_ERROR);

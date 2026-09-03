@@ -37,7 +37,9 @@ export type FlowdownWorkflowReplacementResult =
 export async function retireClearedFlowdownStages(jobId: string, cleared: FlowdownCompileDispatch[]): Promise<void> {
   for (const stage of cleared) {
     for (const worker of listWorkerRuns({ jobId, taskId: stage.taskId, includeTerminal: true })) {
-      if (isWorkerTerminal(worker.status)) continue;
+      if (isWorkerTerminal(worker.status)) {
+        continue;
+      }
       // `retired`, not `cancelled`: an operator's `job_cancel` is a pause that
       // `job_resume` reverses by returning its workers to `running`, and this
       // session must never come back that way. Its stage reservation is gone,

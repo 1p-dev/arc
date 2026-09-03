@@ -66,11 +66,15 @@ export function readCompactionPromptAssetFromRoot(
     try {
       text = fs.readFileSync(path.join(packageRoot, relativePath), "utf8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        continue;
+      }
       throw error;
     }
     const trimmed = text.replace(/^﻿/u, "").trim();
-    if (!trimmed) throw new Error(`compaction_prompt_asset_empty:${filename}`);
+    if (!trimmed) {
+      throw new Error(`compaction_prompt_asset_empty:${filename}`);
+    }
     return trimmed;
   }
   throw new Error(`compaction_prompt_asset_unavailable:${filename}`);
@@ -82,7 +86,9 @@ export function readCompactionPromptAsset(filename: CompactionPromptAssetFilenam
     argv1: process.argv[1],
     cwd: process.cwd(),
   });
-  if (!packageRoot) throw new Error("compaction_prompt_asset_package_root_unavailable");
+  if (!packageRoot) {
+    throw new Error("compaction_prompt_asset_package_root_unavailable");
+  }
   return readCompactionPromptAssetFromRoot(packageRoot, filename, {
     preferDist: !RUNNING_FROM_SOURCE,
   });

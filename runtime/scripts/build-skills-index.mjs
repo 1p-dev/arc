@@ -96,34 +96,47 @@ function md5(s) {
 function field(content, name) {
   const norm = content.replace(/\r\n/g, "\n");
   const m = norm.match(/^---\n([\s\S]*?)\n---/);
-  if (!m) return undefined;
+  if (!m) {
+    return undefined;
+  }
   const fm = m[1];
   const q = fm.match(new RegExp(`^${name}:\\s*"([^"\\n]*)"`, "m"));
-  if (q) return q[1].trim();
+  if (q) {
+    return q[1].trim();
+  }
   const sq = fm.match(new RegExp(`^${name}:\\s*'([^'\\n]*)'`, "m"));
-  if (sq) return sq[1].trim();
+  if (sq) {
+    return sq[1].trim();
+  }
   const u = fm.match(new RegExp(`^${name}:\\s*(.+)`, "m"));
   return u?.[1]?.trim();
 }
 function arrayField(content, name) {
   const raw = field(content, name);
-  if (!raw) return [];
+  if (!raw) {
+    return [];
+  }
   const arr = raw.match(/^\[([^\]]+)\]$/);
-  if (arr)
+  if (arr) {
     return arr[1]
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
+  }
   return raw ? [raw] : [];
 }
 function emoji(content) {
   const e = field(content, "emoji");
-  if (e) return e;
+  if (e) {
+    return e;
+  }
   const meta = field(content, "metadata");
   if (meta) {
     try {
       const j = JSON.parse(meta)?.openclaw?.emoji;
-      if (j) return j;
+      if (j) {
+        return j;
+      }
     } catch {
       /* multi-line / json5 */
     }
@@ -145,7 +158,9 @@ async function readDirs(dir) {
 
 async function indexEntry(name, kind, role, dir) {
   const content = await fs.readFile(path.join(dir, name, "SKILL.md"), "utf-8").catch(() => null);
-  if (!content) return null;
+  if (!content) {
+    return null;
+  }
   const tier = field(content, "tier") === "deferred" ? "deferred" : "core";
   return {
     name,
@@ -163,20 +178,28 @@ const skills = [];
 
 // Universal (skip generated catalogue + README).
 for (const name of await readDirs(path.join(contentRoot, "skills"))) {
-  if (name === "skill-catalogue" || name.startsWith("skill-catalogue-")) continue;
+  if (name === "skill-catalogue" || name.startsWith("skill-catalogue-")) {
+    continue;
+  }
   const e = await indexEntry(name, "universal", null, path.join(contentRoot, "skills"));
-  if (e) skills.push(e);
+  if (e) {
+    skills.push(e);
+  }
 }
 // Children.
 for (const name of await readDirs(path.join(contentRoot, "skill-data"))) {
   const e = await indexEntry(name, "child", null, path.join(contentRoot, "skill-data"));
-  if (e) skills.push(e);
+  if (e) {
+    skills.push(e);
+  }
 }
 // Role-scoped.
 for (const role of ROLES) {
   for (const name of await readDirs(path.join(contentRoot, "skills-agent", role))) {
     const e = await indexEntry(name, "role", role, path.join(contentRoot, "skills-agent", role));
-    if (e) skills.push(e);
+    if (e) {
+      skills.push(e);
+    }
   }
 }
 

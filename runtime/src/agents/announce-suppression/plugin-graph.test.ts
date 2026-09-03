@@ -46,12 +46,12 @@ beforeAll(async () => {
   });
   pluginGraph = Object.assign(
     {},
-    (await jiti.import(
+    await jiti.import(
       join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "announce-suppression", "auto-bump.ts"),
-    )) as object,
-    (await jiti.import(
+    ),
+    await jiti.import(
       join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "announce-suppression", "worker-inflight.ts"),
-    )) as object,
+    ),
   ) as PluginSdkAnnounceSuppression;
 });
 

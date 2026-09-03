@@ -19,7 +19,9 @@ type Response = { ok: boolean; payload?: unknown; error?: { message?: string } }
 
 async function call(method: string, params: Record<string, unknown>): Promise<Response> {
   const handler = agentInstructionsHandlers[method];
-  if (!handler) throw new Error(`no handler registered for ${method}`);
+  if (!handler) {
+    throw new Error(`no handler registered for ${method}`);
+  }
   let captured: Response | undefined;
   await handler({
     params,
@@ -27,7 +29,9 @@ async function call(method: string, params: Record<string, unknown>): Promise<Re
       captured = { ok, payload, error };
     },
   } as never);
-  if (!captured) throw new Error(`${method} did not respond`);
+  if (!captured) {
+    throw new Error(`${method} did not respond`);
+  }
   return captured;
 }
 
@@ -46,8 +50,11 @@ beforeEach(async () => {
 afterEach(async () => {
   closeEasyDb();
   setEasyDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) {
+    delete process.env.EASY_STATE_DIR;
+  } else {
+    process.env.EASY_STATE_DIR = previousStateDir;
+  }
   await rm(fixtureRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 10 });
 });
 

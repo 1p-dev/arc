@@ -271,8 +271,12 @@ export function classifyRunOnBoot(
   run: FlowRun,
   deps: { hasActiveArtifact?: (runId: string) => boolean; processStartedAt: string },
 ): RehydrationVerdict {
-  if (TERMINAL_STATUSES.has(run.status)) return { action: "skip", reason: "terminal" };
-  if (deps.hasActiveArtifact?.(run.id)) return { action: "skip", reason: "active_process" };
+  if (TERMINAL_STATUSES.has(run.status)) {
+    return { action: "skip", reason: "terminal" };
+  }
+  if (deps.hasActiveArtifact?.(run.id)) {
+    return { action: "skip", reason: "active_process" };
+  }
   if (run.updatedAt && run.updatedAt >= deps.processStartedAt) {
     return { action: "skip", reason: "touched_this_process" };
   }
@@ -303,14 +307,16 @@ export function classifyRunOnBoot(
     const child = getRun(childId);
     return !!child && !TERMINAL_STATUSES.has(child.status);
   });
-  if (liveChild) return { action: "rehydrate", reason: "live_child" };
+  if (liveChild) {
+    return { action: "rehydrate", reason: "live_child" };
+  }
 
   // Nothing outstanding. Was a wake consumed and lost, or was the artifact
   // genuinely mid-step? `matched` and `timed_out` are both consumed: the
   // dispatcher took the wait and no sweep will ever reopen it.
   const consumed = waits
     .filter((w) => w.status === "matched" || w.status === "timed_out")
-    .sort((a, b) => String(a.resolvedAt ?? "").localeCompare(String(b.resolvedAt ?? "")))
+    .toSorted((a, b) => String(a.resolvedAt ?? "").localeCompare(String(b.resolvedAt ?? "")))
     .pop();
   if (consumed) {
     return {
@@ -371,7 +377,9 @@ export async function rehydrateFlowRunsOnBoot(deps: RehydrationDeps = {}): Promi
         hasActiveArtifact: deps.hasActiveArtifact,
         processStartedAt,
       });
-      if (verdict.action === "skip") continue;
+      if (verdict.action === "skip") {
+        continue;
+      }
 
       if (verdict.action === "rehydrate") {
         // The transition comes FIRST, so a re-arm is never left behind for a
@@ -398,7 +406,9 @@ export async function rehydrateFlowRunsOnBoot(deps: RehydrationDeps = {}): Promi
             ],
           };
         });
-        if (outcome === "stale") continue;
+        if (outcome === "stale") {
+          continue;
+        }
         if (verdict.rearmAsk) {
           // The subscription the interrupted artifact never got to register.
           // Bounded by the ask's own hard deadline: if nobody answers, the ask
@@ -450,7 +460,9 @@ export async function rehydrateFlowRunsOnBoot(deps: RehydrationDeps = {}): Promi
           ],
         };
       });
-      if (settled) result.failed.push(run.id);
+      if (settled) {
+        result.failed.push(run.id);
+      }
     } catch (err) {
       // Counted, durable, and swallowed -- in that order. Swallowing alone is
       // what let a poisoned run be retried on every boot for ever with nothing
@@ -472,7 +484,9 @@ export async function scheduleFlowRunRehydrationAfterBoot(
   logger: { info: (m: string) => void; warn: (m: string) => void },
   deps: RehydrationDeps = {},
 ): Promise<void> {
-  if (gate.scheduled || gate.done) return;
+  if (gate.scheduled || gate.done) {
+    return;
+  }
   gate.scheduled = true;
   let waited: BootWindowWait | undefined;
   try {
@@ -480,7 +494,9 @@ export async function scheduleFlowRunRehydrationAfterBoot(
   } catch {
     waited = undefined;
   }
-  if (gate.done) return;
+  if (gate.done) {
+    return;
+  }
   gate.done = true;
   try {
     const result = await rehydrateFlowRunsOnBoot(deps);

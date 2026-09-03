@@ -88,8 +88,12 @@ describe("the sandbox classifier has one owner", () => {
       for (const rule of FORBIDDEN) {
         for (const line of source.split("\n")) {
           // Comments narrate the history of this defect on purpose.
-          if (line.trim().startsWith("*") || line.trim().startsWith("//")) continue;
-          if (rule.pattern.test(line)) offences.push(`${relative}: ${rule.name} -- ${line.trim()}`);
+          if (line.trim().startsWith("*") || line.trim().startsWith("//")) {
+            continue;
+          }
+          if (rule.pattern.test(line)) {
+            offences.push(`${relative}: ${rule.name} -- ${line.trim()}`);
+          }
         }
       }
     }

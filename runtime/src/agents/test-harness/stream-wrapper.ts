@@ -18,7 +18,9 @@ export function testHarnessContextHeaders(
   model: { provider: string },
   context: TestHarnessContext,
 ): Record<string, string> {
-  if (model.provider !== TEST_HARNESS_PROVIDER_ID) return {};
+  if (model.provider !== TEST_HARNESS_PROVIDER_ID) {
+    return {};
+  }
   return {
     ...(context.sessionKey ? { [HARNESS_SESSION_HEADER]: context.sessionKey } : {}),
     ...(context.runId ? { [HARNESS_RUN_HEADER]: context.runId } : {}),

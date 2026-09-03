@@ -53,7 +53,7 @@ const ALLOWED_READERS = [
   "src/plugins/provider-model-defaults.ts",
   "src/plugins/provider-model-primary.ts",
   "src/security/audit-extra.sync.ts",
-].sort();
+].toSorted();
 
 const LEGACY_FIELD = /agents\.defaults\.model\b/;
 
@@ -76,7 +76,7 @@ describe("routing-order reader guard", () => {
     const readers = files
       .filter((file) => LEGACY_FIELD.test(fs.readFileSync(file, "utf8")))
       .map((file) => `src/${path.relative(srcRoot, file).replaceAll(path.sep, "/")}`)
-      .sort();
+      .toSorted();
     expect(readers).toEqual(ALLOWED_READERS);
   });
 });

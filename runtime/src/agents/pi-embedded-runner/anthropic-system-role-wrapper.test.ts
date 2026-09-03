@@ -62,7 +62,7 @@ function runWrapper(params: {
   let contextMessagesSeen: unknown;
   const underlying: StreamFn = (model, context, options) => {
     contextMessagesSeen = (context as { messages?: unknown }).messages;
-    const payload = buildPayloadFromContext(context as Context);
+    const payload = buildPayloadFromContext(context);
     void options?.onPayload?.(payload, model);
     payloadMessages = payload.messages as PayloadMessage[];
     return {} as ReturnType<StreamFn>;
@@ -117,7 +117,7 @@ describe("anthropic system-role messages wrapper", () => {
       messages: [user("hello"), systemEntry("[System message] mode changed"), assistant("ok")],
     });
     expect(payloadMessages.map((message) => message.role)).toEqual(["user", "system", "assistant"]);
-    expect(textOf(payloadMessages[1]!)).toBe("[System message] mode changed");
+    expect(textOf(payloadMessages[1])).toBe("[System message] mode changed");
   });
 
   it("promotes a trailing entry after a user turn", () => {
@@ -125,7 +125,7 @@ describe("anthropic system-role messages wrapper", () => {
       messages: [user("hello"), systemEntry("[System message] deadline moved")],
     });
     expect(payloadMessages.map((message) => message.role)).toEqual(["user", "system"]);
-    expect(textOf(payloadMessages[1]!)).toBe("[System message] deadline moved");
+    expect(textOf(payloadMessages[1])).toBe("[System message] deadline moved");
   });
 
   it("promotes an entry after a tool_result carrier (mid-turn injection)", () => {
@@ -150,15 +150,15 @@ describe("anthropic system-role messages wrapper", () => {
       ],
     });
     expect(payloadMessages.map((message) => message.role)).toEqual(["user", "assistant", "user", "user"]);
-    expect(textOf(payloadMessages[2]!)).toBe("[System message] gateway restarted");
+    expect(textOf(payloadMessages[2])).toBe("[System message] gateway restarted");
   });
 
   it("keeps a leading entry as user (cannot be messages[0])", () => {
     const { payloadMessages } = runWrapper({
       messages: [systemEntry("[System message] first"), assistant("hi")],
     });
-    expect(payloadMessages[0]!.role).toBe("user");
-    expect(textOf(payloadMessages[0]!)).toBe("[System message] first");
+    expect(payloadMessages[0].role).toBe("user");
+    expect(textOf(payloadMessages[0])).toBe("[System message] first");
   });
 
   it("keeps an entry followed by a user message as user", () => {
@@ -192,7 +192,7 @@ describe("anthropic system-role messages wrapper", () => {
       ],
     });
     expect(payloadMessages.map((message) => message.role)).toEqual(["user", "user", "assistant"]);
-    expect(textOf(payloadMessages[1]!)).toBe("[System message] screenshot attached");
+    expect(textOf(payloadMessages[1])).toBe("[System message] screenshot attached");
   });
 
   it("never promotes ordinary user text, even when it mimics the system label", () => {
@@ -249,7 +249,7 @@ describe("anthropic system-role messages wrapper", () => {
     ] as never[]);
     const { payloadMessages } = runWrapper({ messages: finalized });
     expect(payloadMessages.map((message) => message.role)).toEqual(["user", "system", "assistant"]);
-    expect(textOf(payloadMessages[1]!)).toContain("terse mode enabled");
+    expect(textOf(payloadMessages[1])).toContain("terse mode enabled");
   });
 
   it("does not mutate the caller's context messages", () => {
@@ -267,7 +267,7 @@ describe("anthropic system-role messages wrapper", () => {
     });
     expect(contextMessagesSeen).toBe(messages);
     expect(payloadMessages.map((message) => message.role)).toEqual(["user", "user", "assistant"]);
-    expect(textOf(payloadMessages[1]!)).toBe("[System message] note");
+    expect(textOf(payloadMessages[1])).toBe("[System message] note");
   });
 
   it("passes through non-anthropic providers and custom base URLs", () => {

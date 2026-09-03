@@ -86,7 +86,9 @@ export function uniqueStrings(values: Array<string | undefined>): string[] {
 }
 
 export function optionalText(value: unknown, maxLength = 1_024): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const normalized = value.trim();
   if (!normalized || normalized.length > maxLength || /[\0\r\n]/u.test(normalized)) {
     return undefined;
@@ -95,7 +97,9 @@ export function optionalText(value: unknown, maxLength = 1_024): string | undefi
 }
 
 export function optionalEmail(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const normalized = value.trim().toLowerCase();
   if (
     !normalized ||
@@ -145,14 +149,14 @@ export function normalizeGoogleWorkspaceOptions(input: Record<string, unknown>):
   }
   const services = rawServices.map((entry) => (typeof entry === "string" ? entry.trim().toLowerCase() : ""));
   if (services.some((service) => !(service in SERVICE_CATALOGUE))) {
-    throw new Error(`services must use: ${Object.keys(SERVICE_CATALOGUE).sort().join(", ")}`);
+    throw new Error(`services must use: ${Object.keys(SERVICE_CATALOGUE).toSorted().join(", ")}`);
   }
   const access = input.access === undefined ? "readwrite" : input.access;
   if (access !== "readonly" && access !== "readwrite") {
     throw new Error("access must be readonly or readwrite");
   }
   return {
-    services: [...new Set(services as GoogleWorkspaceService[])].sort(),
+    services: [...new Set(services as GoogleWorkspaceService[])].toSorted(),
     access,
   };
 }
@@ -180,13 +184,17 @@ export function getGoogleWorkspaceConnectionRequirements(
   return {
     ...options,
     callbackUrl,
-    apis: options.services.map((service) => SERVICE_CATALOGUE[service].api).sort(),
+    apis: options.services.map((service) => SERVICE_CATALOGUE[service].api).toSorted(),
     scopes: uniqueStrings([
       ...IDENTITY_SCOPES,
       ...options.services.map((service) => SERVICE_CATALOGUE[service][options.access]),
-    ]).sort((left, right) => {
-      if (left === "openid") return -1;
-      if (right === "openid") return 1;
+    ]).toSorted((left, right) => {
+      if (left === "openid") {
+        return -1;
+      }
+      if (right === "openid") {
+        return 1;
+      }
       return left.localeCompare(right);
     }),
   };
@@ -205,7 +213,9 @@ export function parseVaultRef(value: unknown): VaultRef {
     throw new Error("credentialRef must be the native Vault reference from secure capture");
   }
   const id = optionalText(record.id, 200);
-  if (!id) throw new Error("credentialRef must include an item ID");
+  if (!id) {
+    throw new Error("credentialRef must include an item ID");
+  }
   return { source: "vault", provider: "easy", id };
 }
 
@@ -250,7 +260,9 @@ export function parseGoogleOAuthWebClient(material: Uint8Array, expectedCallback
 }
 
 export function normalizeConnectionOrigin(value: SessionInputOrigin | undefined): SessionInputOrigin | undefined {
-  if (!value) return undefined;
+  if (!value) {
+    return undefined;
+  }
   const provider = optionalText(value.provider, 200);
   const accountId = optionalText(value.accountId, 200);
   const to = optionalText(value.to, 1_024);
@@ -258,7 +270,9 @@ export function normalizeConnectionOrigin(value: SessionInputOrigin | undefined)
     typeof value.threadId === "number" && Number.isSafeInteger(value.threadId)
       ? value.threadId
       : optionalText(value.threadId, 500);
-  if (!provider && !accountId && !to && threadId === undefined) return undefined;
+  if (!provider && !accountId && !to && threadId === undefined) {
+    return undefined;
+  }
   return {
     ...(provider ? { provider } : {}),
     ...(accountId ? { accountId } : {}),

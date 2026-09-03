@@ -286,7 +286,7 @@ describe("buildJobResumePrompt", () => {
   });
 
   it.each([[undefined], [""], ["   "], ["Unknown"]])("omits the reason block for %s", async (reason) => {
-    const text = await buildJobResumePrompt(job(), [], undefined, reason as string | undefined);
+    const text = await buildJobResumePrompt(job(), [], undefined, reason);
     expect(text).not.toContain("## Why you're being resumed");
   });
 

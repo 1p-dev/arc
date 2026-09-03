@@ -242,7 +242,9 @@ async function handleStart(
   callerContext: WorkspaceCallerContext,
 ) {
   const flowName = typeof params.flowName === "string" ? params.flowName : "";
-  if (!flowName) return err("missing_flow_name", "flowName is required for start.");
+  if (!flowName) {
+    return err("missing_flow_name", "flowName is required for start.");
+  }
 
   const inputs = (params.inputs as Record<string, unknown> | undefined) ?? {};
 
@@ -321,7 +323,9 @@ async function handleStart(
 
 function handleAdvance(params: Record<string, unknown>) {
   const run = getRunOrFail(params);
-  if ("error" in run) return run.result;
+  if ("error" in run) {
+    return run.result;
+  }
 
   const currentStep = run.flow.steps[run.currentStepIndex];
   const result = params.result ?? null;
@@ -387,7 +391,9 @@ function handleAdvance(params: Record<string, unknown>) {
 
 function handleFail(params: Record<string, unknown>) {
   const run = getRunOrFail(params);
-  if ("error" in run) return run.result;
+  if ("error" in run) {
+    return run.result;
+  }
 
   const currentStep = run.flow.steps[run.currentStepIndex];
   const reason = typeof params.reason === "string" ? params.reason : "unknown error";
@@ -454,7 +460,9 @@ function handleFail(params: Record<string, unknown>) {
 
 function handleReturn(params: Record<string, unknown>) {
   const run = getRunOrFail(params);
-  if ("error" in run) return run.result;
+  if ("error" in run) {
+    return run.result;
+  }
 
   const result = params.result ?? null;
   run.status = "completed";
@@ -469,7 +477,9 @@ function handleReturn(params: Record<string, unknown>) {
 
 function handleStop(params: Record<string, unknown>) {
   const run = getRunOrFail(params);
-  if ("error" in run) return run.result;
+  if ("error" in run) {
+    return run.result;
+  }
 
   const reason = typeof params.reason === "string" ? params.reason : "stopped by agent";
   run.status = "stopped";
@@ -488,7 +498,9 @@ function handleStop(params: Record<string, unknown>) {
  */
 function handleWhereAmI(params: Record<string, unknown>) {
   const run = getRunOrFail(params);
-  if ("error" in run) return run.result;
+  if ("error" in run) {
+    return run.result;
+  }
   return ok(buildStepBriefing(run, { forceFull: true }));
 }
 
@@ -625,7 +637,9 @@ function formatBranches(branches: FlowBranchInfo[]) {
 function checkForEscalation(flow: ParsedFlow): string | null {
   for (const step of flow.steps) {
     const reason = checkStepForEscalation(step);
-    if (reason) return `Step "${step.name}": ${reason}`;
+    if (reason) {
+      return `Step "${step.name}": ${reason}`;
+    }
   }
   return null;
 }
@@ -685,9 +699,13 @@ function lookupFailed(code: string, message: string): RunLookupFailure {
 
 function getRunOrFail(params: Record<string, unknown>): InlineRun | RunLookupFailure {
   const runId = typeof params.runId === "string" ? params.runId : "";
-  if (!runId) return lookupFailed("missing_run_id", "runId is required for this action.");
+  if (!runId) {
+    return lookupFailed("missing_run_id", "runId is required for this action.");
+  }
   const run = activeRunMap().get(runId);
-  if (!run) return lookupFailed("run_not_found", `No active inline run with id ${runId}.`);
+  if (!run) {
+    return lookupFailed("run_not_found", `No active inline run with id ${runId}.`);
+  }
   return run;
 }
 
@@ -703,7 +721,9 @@ function getRunOrFail(params: Record<string, unknown>): InlineRun | RunLookupFai
  */
 function isConductorRun(params: Record<string, unknown>): boolean {
   const runId = typeof params.runId === "string" ? params.runId : "";
-  if (!runId || activeRunMap().has(runId)) return false;
+  if (!runId || activeRunMap().has(runId)) {
+    return false;
+  }
   const run = getRun(runId);
   return !!run && (run as { shape?: string }).shape === "llm-stepped";
 }
@@ -720,7 +740,9 @@ function isConductorRun(params: Record<string, unknown>): boolean {
 function handleConductorReport(action: string, params: Record<string, unknown>) {
   const runId = typeof params.runId === "string" ? params.runId : "";
   const run = getRun(runId);
-  if (!run) return err("run_not_found", `No flow run '${runId}'.`);
+  if (!run) {
+    return err("run_not_found", `No flow run '${runId}'.`);
+  }
 
   if (action === "whereami") {
     return ok({

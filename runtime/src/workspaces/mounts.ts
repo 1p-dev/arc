@@ -61,8 +61,12 @@ const MASS_DELETE_GUARD_RE = /too many deletes|max.?delete/i;
  * missing files back, burying the very signal the guard exists to raise (#557).
  */
 export function syncErrorNeedsResync(errMsg?: string | null): boolean {
-  if (!errMsg) return false;
-  if (MASS_DELETE_GUARD_RE.test(errMsg)) return false;
+  if (!errMsg) {
+    return false;
+  }
+  if (MASS_DELETE_GUARD_RE.test(errMsg)) {
+    return false;
+  }
   return MISSING_BASELINE_RE.test(errMsg);
 }
 
@@ -106,7 +110,9 @@ export function stripAnsiCodes(text: string): string {
 }
 
 export function classifySyncError(raw: string | undefined | null): ClassifiedSyncError | null {
-  if (!raw || !raw.trim()) return null;
+  if (!raw || !raw.trim()) {
+    return null;
+  }
   const detail = stripAnsiCodes(raw).trim();
   const lower = detail.toLowerCase();
 
@@ -240,15 +246,23 @@ export function assessMountMirror(params: {
   /** Passes that must all be re-baselines before we say so. */
   minimumPasses?: number;
 }): MountMirrorWarning | null {
-  if (params.direction !== "bisync") return null;
+  if (params.direction !== "bisync") {
+    return null;
+  }
   const settled = params.recentPasses.filter((pass) => pass.status !== "running");
   const minimum = params.minimumPasses ?? MIRROR_WARNING_MIN_PASSES;
-  if (settled.length < minimum) return null;
+  if (settled.length < minimum) {
+    return null;
+  }
   // A single successful ordinary pass means the pair is baselined and deletions
   // are propagating; nothing to warn about however many re-baselines preceded it.
-  if (settled.some((pass) => pass.status === "done" && !pass.resync)) return null;
+  if (settled.some((pass) => pass.status === "done" && !pass.resync)) {
+    return null;
+  }
   const resyncPasses = settled.filter((pass) => pass.resync).length;
-  if (resyncPasses < minimum) return null;
+  if (resyncPasses < minimum) {
+    return null;
+  }
   return {
     kind: "never_baselined",
     resyncPasses,
@@ -298,7 +312,9 @@ function canonicalBisyncPath(fsPath: string): string {
 function stripHexSuffix(path: string): string {
   const open = path.indexOf("{");
   const close = path.indexOf("}");
-  if (open >= 0 && close > open) return path.slice(0, open) + path.slice(close + 1);
+  if (open >= 0 && close > open) {
+    return path.slice(0, open) + path.slice(close + 1);
+  }
   return path;
 }
 
@@ -338,7 +354,9 @@ export function cleanMountPath(raw: string | undefined | null): string {
     .replace(/\\/g, "/")
     .replace(/\/{2,}/g, "/")
     .replace(/^\/+|\/+$/g, "");
-  if (!cleaned) return "";
+  if (!cleaned) {
+    return "";
+  }
   const segments = cleaned.split("/").map((segment) => segment.trim());
   if (segments.some((segment) => segment.length === 0 || segment === "." || segment === "..")) {
     throw new Error("Folder paths cannot contain '.' or '..' segments.");
@@ -360,9 +378,13 @@ export function pathRelation(a: string, b: string): MountOverlapRelation | null 
   const segsB = segmentsOf(b);
   const shared = Math.min(segsA.length, segsB.length);
   for (let i = 0; i < shared; i++) {
-    if (segsA[i] !== segsB[i]) return null;
+    if (segsA[i] !== segsB[i]) {
+      return null;
+    }
   }
-  if (segsA.length === segsB.length) return "same";
+  if (segsA.length === segsB.length) {
+    return "same";
+  }
   return segsA.length > segsB.length ? "inside" : "contains";
 }
 
@@ -496,8 +518,12 @@ export function isScheduledSyncCircuitOpen(consecutiveFailures: number): boolean
  * once the failure circuit is open.
  */
 export function scheduledSyncBackoffMs(consecutiveFailures: number): number {
-  if (consecutiveFailures < 3) return 0;
-  if (!isScheduledSyncCircuitOpen(consecutiveFailures)) return 10 * 60 * 1000;
+  if (consecutiveFailures < 3) {
+    return 0;
+  }
+  if (!isScheduledSyncCircuitOpen(consecutiveFailures)) {
+    return 10 * 60 * 1000;
+  }
   return Number.POSITIVE_INFINITY;
 }
 
@@ -513,7 +539,9 @@ export function scheduledSyncBackoffMs(consecutiveFailures: number): number {
  * Manual syncs bypass pacing entirely.
  */
 export function scheduledSyncPacingMs(lastDurationMs: number | null | undefined): number {
-  if (typeof lastDurationMs !== "number" || !Number.isFinite(lastDurationMs) || lastDurationMs <= 0) return 0;
+  if (typeof lastDurationMs !== "number" || !Number.isFinite(lastDurationMs) || lastDurationMs <= 0) {
+    return 0;
+  }
   return Math.min(2 * lastDurationMs, 60 * 60 * 1000);
 }
 
@@ -531,7 +559,9 @@ export function shouldSkipScheduledSync(input: {
   lastCompletedAtMs?: number | null;
   lastDurationMs?: number | null;
 }): boolean {
-  if (isScheduledSyncCircuitOpen(input.consecutiveFailures)) return true;
+  if (isScheduledSyncCircuitOpen(input.consecutiveFailures)) {
+    return true;
+  }
   const backoff = scheduledSyncBackoffMs(input.consecutiveFailures);
   if (backoff > 0 && input.lastAttemptAtMs !== null && input.nowMs - input.lastAttemptAtMs < backoff) {
     return true;

@@ -234,7 +234,9 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "easy-boot-test-"));
   workspace = join(root, "workspace");
   mkdirSync(workspace, { recursive: true });
-  for (const key of ENV_KEYS) savedEnv.set(key, process.env[key]);
+  for (const key of ENV_KEYS) {
+    savedEnv.set(key, process.env[key]);
+  }
   const configPath = join(root, "openclaw.json");
   writeFileSync(configPath, JSON.stringify({ agents: { list: [] } }), "utf-8");
   process.env.EASY_CONFIG_PATH = configPath;
@@ -246,8 +248,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   for (const [key, value] of savedEnv) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
   resetBootState();
   rmSync(root, { recursive: true, force: true });

@@ -88,7 +88,9 @@ type SkillNotesLimitResult = {
 };
 
 function isSkillNotesLimitResult(value: unknown): value is SkillNotesLimitResult {
-  if (!value || typeof value !== "object") return false;
+  if (!value || typeof value !== "object") {
+    return false;
+  }
   const candidate = value as Partial<SkillNotesLimitResult>;
   return (
     candidate.written === false &&
@@ -100,7 +102,9 @@ function isSkillNotesLimitResult(value: unknown): value is SkillNotesLimitResult
 }
 
 function skillNotesResultPath(value: unknown): string | undefined {
-  if (!value || typeof value !== "object") return undefined;
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
   const candidate = value as { path?: unknown };
   return typeof candidate.path === "string" ? candidate.path : undefined;
 }
@@ -148,8 +152,10 @@ const memoryGuideCache: MemoryGuideCache = ((globalThis as any).__saveMemoryGuid
 
 function pruneMemoryGuideCache(): void {
   while (memoryGuideCache.entries.size > MEMORY_GUIDE_CACHE_MAX_ENTRIES) {
-    const oldest = memoryGuideCache.entries.keys().next().value as string | undefined;
-    if (!oldest) break;
+    const oldest = memoryGuideCache.entries.keys().next().value;
+    if (!oldest) {
+      break;
+    }
     memoryGuideCache.entries.delete(oldest);
   }
 }
@@ -198,10 +204,14 @@ function assertDirectoryHasNoLinkedComponents(params: {
         `Memory Space "${params.row.slug}" has a linked ${params.label} path. Saving is disabled until the operator repairs that path.`,
       );
     }
-    if (!stat.isDirectory()) throw new Error("not_directory");
+    if (!stat.isDirectory()) {
+      throw new Error("not_directory");
+    }
     return realpathSync(params.directory);
   } catch (error) {
-    if (error instanceof MemoryWorkspaceTargetError) throw error;
+    if (error instanceof MemoryWorkspaceTargetError) {
+      throw error;
+    }
     throw new MemoryWorkspaceTargetError(
       params.missingCode,
       `Memory Space "${params.row.slug}" has no usable ${params.label}. Ask the operator to repair its Memory Space paths before saving.`,
@@ -236,7 +246,9 @@ async function resolveMemoryWorkspaceTarget(row: MemorySystemRow): Promise<Memor
   let realWorkspaceRoot: string;
   try {
     realWorkspaceRoot = realpathSync(workspaceRoot);
-    if (!statSync(realWorkspaceRoot).isDirectory()) throw new Error("not_directory");
+    if (!statSync(realWorkspaceRoot).isDirectory()) {
+      throw new Error("not_directory");
+    }
   } catch {
     throw new MemoryWorkspaceTargetError(
       "memory_workspace_not_registered",
@@ -341,7 +353,9 @@ const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "S
 
 function ordinal(n: number): string {
   const v = n % 100;
-  if (v >= 11 && v <= 13) return "th";
+  if (v >= 11 && v <= 13) {
+    return "th";
+  }
   switch (n % 10) {
     case 1:
       return "st";
@@ -368,7 +382,9 @@ function formatFriendlyDate(d: Date): string {
  */
 const REVEAL_MAX_CHARS = 16_000;
 function truncateReveal(text: string): string {
-  if (text.length <= REVEAL_MAX_CHARS) return text;
+  if (text.length <= REVEAL_MAX_CHARS) {
+    return text;
+  }
   return `${text.slice(0, REVEAL_MAX_CHARS)}\n… (truncated — ${text.length - REVEAL_MAX_CHARS} more chars. Do NOT bulk-edit from this view: read the full NOTES.md at its path first, or the hidden tail is deleted.)`;
 }
 
@@ -572,11 +588,19 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
                 library: "skills",
                 name: skillName,
               });
-              if (overlay.content !== null) reveal.project = truncateReveal(overlay.content);
+              if (overlay.content !== null) {
+                reveal.project = truncateReveal(overlay.content);
+              }
             }
-            if (sources.project !== null) reveal.project = truncateReveal(sources.project);
-            if (sources.user !== null) reveal.agent = truncateReveal(sources.user);
-            if (sources.shared !== null) reveal.shared = truncateReveal(sources.shared);
+            if (sources.project !== null) {
+              reveal.project = truncateReveal(sources.project);
+            }
+            if (sources.user !== null) {
+              reveal.agent = truncateReveal(sources.user);
+            }
+            if (sources.shared !== null) {
+              reveal.shared = truncateReveal(sources.shared);
+            }
             return reveal;
           };
           const bulkEditHint = `To clean up, call save_memory({ skill: "${skillName}", notes: "<full distilled text>" }) — it rewrites the ${scope} NOTES.md with exactly that text. Keep the persisted result at or below 4,096 UTF-8 bytes; an empty string clears the file.`;
@@ -611,7 +635,9 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
                     content: notesEdit,
                   })
                 : await replaceSkillNotes(destDir, notesEdit);
-            if (sessionKey) clearFailures(sessionKey);
+            if (sessionKey) {
+              clearFailures(sessionKey);
+            }
             if (isSkillNotesLimitResult(editResult)) {
               console.log(
                 `[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} skipped=${editResult.reason} current_bytes=${editResult.currentBytes} proposed_bytes=${editResult.proposedBytes}`,
@@ -658,7 +684,9 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
                   });
                   return await appendSkillNote(destDir, skillEntry, [scope === "agent" ? other.shared : other.user]);
                 })();
-          if (sessionKey) clearFailures(sessionKey);
+          if (sessionKey) {
+            clearFailures(sessionKey);
+          }
           const resultPath = skillNotesResultPath(result);
           if (!result.written) {
             console.log(
@@ -835,7 +863,7 @@ export function accessibleSystems(
 ): MemorySystemRow[] {
   return listMemorySystems()
     .filter((row) => accessCheck(row, agentId, policies).w)
-    .sort((left, right) => {
+    .toSorted((left, right) => {
       const priority = memoryWritePriority(left, agentId, policies) - memoryWritePriority(right, agentId, policies);
       return priority || left.slug.localeCompare(right.slug);
     });
@@ -847,7 +875,9 @@ function memoryWritePriority(
   policies?: ReturnType<typeof resolveMemorySystemScopePolicies>,
 ): number {
   const policy = memorySystemScopePolicy(policies, row.slug);
-  if (row.space_kind === "shared" && policy.projectLinked && policy.projectWrite) return 0;
+  if (row.space_kind === "shared" && policy.projectLinked && policy.projectWrite) {
+    return 0;
+  }
 
   const access = resolveMemorySystemAccess({
     agentId,
@@ -856,8 +886,12 @@ function memoryWritePriority(
     access: row.access_json,
     policy,
   });
-  if (access.primaryOwner) return 1;
-  if (row.space_kind === "shared" && policy.global && policy.globalWrite) return 2;
+  if (access.primaryOwner) {
+    return 1;
+  }
+  if (row.space_kind === "shared" && policy.global && policy.globalWrite) {
+    return 2;
+  }
   return 3;
 }
 
@@ -878,11 +912,15 @@ function memoryWriteScopeLabel(
   if (row.space_kind === "shared" && policy.projectLinked && policy.projectWrite) {
     labels.push("current project");
   }
-  if (access.primaryOwner) labels.push("primary agent");
+  if (access.primaryOwner) {
+    labels.push("primary agent");
+  }
   if (row.space_kind === "shared" && policy.global && policy.globalWrite) {
     labels.push("global");
   }
-  if (labels.length === 0 && access.write) labels.push("legacy direct grant");
+  if (labels.length === 0 && access.write) {
+    labels.push("legacy direct grant");
+  }
   return labels.join(", ");
 }
 
@@ -937,7 +975,9 @@ function renderWorkspaceTarget(target: MemoryWorkspaceTarget): string[] {
 
 function memoryGuideDescription(row: MemorySystemRow): string | null {
   const summary = row.summary?.trim();
-  if (summary) return summary;
+  if (summary) {
+    return summary;
+  }
   const purpose = row.purpose?.trim();
   return purpose ? purpose.split(/\r?\n/, 1)[0].trim() : null;
 }
@@ -1035,7 +1075,9 @@ function renderSingleSystemGuideForConversation(
 ): string | Record<string, unknown> {
   const guide = renderSingleSystemGuide(row, target, writeScopeLabel);
   const sessionId = context.sessionId?.trim();
-  if (!sessionId) return guide;
+  if (!sessionId) {
+    return guide;
+  }
 
   pruneMemoryGuideCache();
   const key = JSON.stringify([sessionId, context.agentId ?? "", row.slug]);

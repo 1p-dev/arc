@@ -56,7 +56,9 @@ export function countStagedParts(stagingDir: string): number {
  */
 export async function onPartUploaded(importId: string, _partPath: string, partFilename: string): Promise<void> {
   const rec = getImport(importId);
-  if (!rec) throw new Error(`import not found: ${importId}`);
+  if (!rec) {
+    throw new Error(`import not found: ${importId}`);
+  }
 
   const stagingDir = importStagingDir(importId);
   const partsReceived = countStagedParts(stagingDir);

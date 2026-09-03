@@ -55,7 +55,9 @@ export function registerCoreVerbs(api: EasyPluginApi): void {
   registerRuntimeMethod(api, "flow.runtime.state.set", async (params) => {
     const runId = requiredString(params.runId, "runId");
     const key = requiredString(params.key, "key");
-    if (!("value" in params)) throw new Error("value is required");
+    if (!("value" in params)) {
+      throw new Error("value is required");
+    }
     setState(runId, key, params.value);
     return { ok: true };
   });
@@ -126,9 +128,13 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function validateMatcher(value: unknown): EventMatcher {
-  if (!isPlainObject(value)) throw new Error("match must be an object");
+  if (!isPlainObject(value)) {
+    throw new Error("match must be an object");
+  }
   const kind = (value as { kind?: unknown }).kind;
-  if (typeof kind !== "string") throw new Error("match.kind is required");
+  if (typeof kind !== "string") {
+    throw new Error("match.kind is required");
+  }
   switch (kind) {
     case "correlation":
       return { kind: "correlation", id: requiredString((value as any).id, "match.id") };

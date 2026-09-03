@@ -57,7 +57,7 @@ function buildToolFactory(def: DynamicToolDefinition): (ctx: unknown) => unknown
           ...(callerSession !== undefined && { sessionKey: callerSession }),
         });
         const body = result.ok
-          ? { ok: true, ...(result.payload ?? {}) }
+          ? { ok: true, ...result.payload }
           : {
               ok: false,
               error: result.error?.code,
@@ -75,7 +75,9 @@ export function registerAllOnBoot(api: PluginApiShape): void {
   const defs = listDefinitionsSync();
   const active: DynamicToolDefinition[] = [];
   for (const def of defs) {
-    if (def.retiredAt) continue;
+    if (def.retiredAt) {
+      continue;
+    }
     try {
       api.registerTool(buildToolFactory(def));
       _registeredNames.add(def.name);
@@ -94,7 +96,9 @@ export function registerAllOnBoot(api: PluginApiShape): void {
  * has already been written by the caller regardless.
  */
 export function registerOne(api: PluginApiShape, def: DynamicToolDefinition): boolean {
-  if (def.retiredAt) return false;
+  if (def.retiredAt) {
+    return false;
+  }
   try {
     api.registerTool(buildToolFactory(def));
     _registeredNames.add(def.name);

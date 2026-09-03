@@ -194,18 +194,26 @@ export function parseTriggerState(value: unknown): FlowTriggerRuntimeState | nul
 export function isEmailSenderAllowed(accountIdInput: string | null | undefined, address: string): boolean {
   try {
     const addr = address.trim().toLowerCase();
-    if (!addr) return true;
+    if (!addr) {
+      return true;
+    }
     const cfgPath = resolveEasyConfigPath();
-    if (!existsSync(cfgPath)) return true;
+    if (!existsSync(cfgPath)) {
+      return true;
+    }
     const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as {
       channels?: { email?: { accounts?: Record<string, { filters?: { allowFrom?: unknown } }> } };
     };
     const accounts = cfg.channels?.email?.accounts ?? {};
     const accountId = accountIdInput?.trim() || resolveDefaultEmailAccountId() || undefined;
     const allow = accountId ? accounts[accountId]?.filters?.allowFrom : undefined;
-    if (!Array.isArray(allow) || allow.length === 0) return true; // empty list = allow all
+    if (!Array.isArray(allow) || allow.length === 0) {
+      return true;
+    } // empty list = allow all
     return allow.some((entry) => {
-      if (typeof entry !== "string" || !entry.trim()) return false;
+      if (typeof entry !== "string" || !entry.trim()) {
+        return false;
+      }
       const pat = entry
         .trim()
         .toLowerCase()
@@ -220,12 +228,16 @@ export function isEmailSenderAllowed(accountIdInput: string | null | undefined, 
 
 export function throwAcceptanceAgentFixtureFailure(runId: string): void {
   const fixtureFailure = listEvents({ runId, limit: 10_000 }).find((event) => {
-    if (event.kind !== "agent_call_failed" || !isPlainObject(event.payload)) return false;
+    if (event.kind !== "agent_call_failed" || !isPlainObject(event.payload)) {
+      return false;
+    }
     return (
       event.payload.status === "acceptance_fixture_missing" || event.payload.status === "acceptance_fixture_invalid"
     );
   });
-  if (!fixtureFailure || !isPlainObject(fixtureFailure.payload)) return;
+  if (!fixtureFailure || !isPlainObject(fixtureFailure.payload)) {
+    return;
+  }
   throw new Error(
     `Flowdown acceptance smoke failed for run ${runId}: ${String(fixtureFailure.payload.message ?? fixtureFailure.payload.status)}`,
   );

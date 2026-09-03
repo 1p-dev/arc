@@ -47,12 +47,16 @@ type NotesInput = {
 };
 
 function bulletList(items: string[] | undefined, fallback: string): string {
-  if (!items || items.length === 0) return `_${fallback}_`;
+  if (!items || items.length === 0) {
+    return `_${fallback}_`;
+  }
   return items.map((line) => `- ${line.trim()}`).join("\n");
 }
 
 function packageList(items: PackageEntry[] | undefined): string {
-  if (!items || items.length === 0) return "_No external npm packages besides Flowdown CLI._";
+  if (!items || items.length === 0) {
+    return "_No external npm packages besides Flowdown CLI._";
+  }
   return items
     .map((p) => {
       const why = p.why ? ` — ${p.why.trim()}` : "";
@@ -62,7 +66,9 @@ function packageList(items: PackageEntry[] | undefined): string {
 }
 
 function credentialList(items: CredentialEntry[] | undefined): string {
-  if (!items || items.length === 0) return "_None._";
+  if (!items || items.length === 0) {
+    return "_None._";
+  }
   return items
     .map((c) => {
       const why = c.why ? ` — ${c.why.trim()}` : "";
@@ -72,7 +78,9 @@ function credentialList(items: CredentialEntry[] | undefined): string {
 }
 
 function pitfallBlock(items: PitfallEntry[] | undefined): string {
-  if (!items || items.length === 0) return "_None._";
+  if (!items || items.length === 0) {
+    return "_None._";
+  }
   const safe = items.filter((p) => p.kind === "safe_to_heal");
   const warn = items.filter((p) => p.kind === "warn_operator");
   const parts: string[] = [];
@@ -255,7 +263,9 @@ export function createFlowCompilationNotesTool(workspaceDir?: string, callerCont
             return err("workspace_access_denied", (error as Error).message);
           }
         }
-        if (!workspaceRoot) workspaceRoot = workspaceDir ?? null;
+        if (!workspaceRoot) {
+          workspaceRoot = workspaceDir ?? null;
+        }
         if (!workspaceRoot) {
           return err("no_workspace", "could not resolve workspace path; pass workspaceId or run inside a workspace");
         }

@@ -71,11 +71,15 @@ const ENGRAM_ADAPTER_REGISTRY_KEY: unique symbol = Symbol.for(
 const registry = resolveGlobalSingleton<EngramAdapterRegistry>(ENGRAM_ADAPTER_REGISTRY_KEY, () => ({}));
 
 export function registerEngramCoreBridge(bridge: RegisteredEngramCoreBridge): () => void {
-  if (registry.core) throw new Error("engram_core_bridge_already_registered");
+  if (registry.core) {
+    throw new Error("engram_core_bridge_already_registered");
+  }
   const registration = { value: bridge };
   registry.core = registration;
   return () => {
-    if (registry.core === registration) delete registry.core;
+    if (registry.core === registration) {
+      delete registry.core;
+    }
   };
 }
 

@@ -85,7 +85,9 @@ export type ResumeJobOutcome = ResumeJobFailure | ResumeJobSuccess;
 export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJobOutcome> {
   const { jobId, reason, callerSessionKey, dispatchResume } = input;
   const job = await getJob(jobId);
-  if (!job) return { status: "error", error: "not_found", message: `Job ${jobId} not found.` };
+  if (!job) {
+    return { status: "error", error: "not_found", message: `Job ${jobId} not found.` };
+  }
   // The one thing resume must not paper over. A pending review is a live
   // question waiting on a person, not a paused job: clearing it here would
   // resume the coordinator into the same blocked decision and lose the

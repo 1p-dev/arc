@@ -74,7 +74,9 @@ export async function seedAuthoritativeSessionTitle(params: {
   );
 
   const reconciled = await titleSessionStore.reconcileTitle(storePath, params.sessionKey);
-  if (reconciled.current?.title?.trim()) return reconciled;
+  if (reconciled.current?.title?.trim()) {
+    return reconciled;
+  }
   return titleSessionStore.setTitle(storePath, params.sessionKey, params.title, "system");
 }
 

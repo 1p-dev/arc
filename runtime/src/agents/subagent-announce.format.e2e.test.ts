@@ -242,10 +242,7 @@ describe("subagent announce formatting", () => {
     resolveMainSessionKeySpy.mockReset().mockImplementation(() => "agent:main:main");
     sessionStoreGetSpy
       .mockReset()
-      .mockImplementation(
-        (_storePath: string, sessionKey: string) =>
-          (loadSessionStoreFixture() as Record<string, SessionEntry>)[sessionKey],
-      );
+      .mockImplementation((_storePath: string, sessionKey: string) => loadSessionStoreFixture()[sessionKey]);
     getGlobalHookRunnerSpy
       .mockReset()
       .mockImplementation(() => hookRunnerMock as unknown as ReturnType<typeof hookRunnerGlobal.getGlobalHookRunner>);

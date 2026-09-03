@@ -24,7 +24,9 @@
 
 export function evalJsonPath(value: unknown, expression: string): unknown[] {
   const expr = (expression ?? "").trim();
-  if (!expr || !expr.startsWith("$")) return [];
+  if (!expr || !expr.startsWith("$")) {
+    return [];
+  }
   const tokens = tokenise(expr.slice(1));
   return applyTokens([value], tokens);
 }
@@ -40,20 +42,26 @@ function tokenise(path: string): Token[] {
       i++;
       // collect identifier
       const start = i;
-      while (i < path.length && /[A-Za-z0-9_\-]/.test(path[i])) i++;
+      while (i < path.length && /[A-Za-z0-9_-]/.test(path[i])) {
+        i++;
+      }
       if (i === start) {
         throw new Error(`invalid JSONPath: stray '.' at offset ${i}`);
       }
       out.push({ kind: "key", name: path.slice(start, i) });
     } else if (ch === "[") {
       const closeIdx = path.indexOf("]", i);
-      if (closeIdx < 0) throw new Error(`invalid JSONPath: unclosed '[' at offset ${i}`);
+      if (closeIdx < 0) {
+        throw new Error(`invalid JSONPath: unclosed '[' at offset ${i}`);
+      }
       const inner = path.slice(i + 1, closeIdx).trim();
       if (inner === "*") {
         out.push({ kind: "wildcard" });
       } else {
         const n = parseInt(inner, 10);
-        if (!Number.isFinite(n)) throw new Error(`invalid JSONPath: '[${inner}]' is not an index or '*'`);
+        if (!Number.isFinite(n)) {
+          throw new Error(`invalid JSONPath: '[${inner}]' is not an index or '*'`);
+        }
         out.push({ kind: "index", index: n });
       }
       i = closeIdx + 1;
@@ -69,27 +77,39 @@ function applyTokens(values: unknown[], tokens: Token[]): unknown[] {
   for (const tok of tokens) {
     const next: unknown[] = [];
     for (const v of current) {
-      if (v == null) continue;
+      if (v == null) {
+        continue;
+      }
       if (tok.kind === "key") {
         if (typeof v === "object" && !Array.isArray(v)) {
           const rec = v as Record<string, unknown>;
-          if (tok.name in rec) next.push(rec[tok.name]);
+          if (tok.name in rec) {
+            next.push(rec[tok.name]);
+          }
         }
       } else if (tok.kind === "index") {
         if (Array.isArray(v)) {
           const item = v[tok.index];
-          if (item !== undefined) next.push(item);
+          if (item !== undefined) {
+            next.push(item);
+          }
         }
       } else if (tok.kind === "wildcard") {
         if (Array.isArray(v)) {
-          for (const item of v) next.push(item);
+          for (const item of v) {
+            next.push(item);
+          }
         } else if (typeof v === "object" && v !== null) {
-          for (const item of Object.values(v as Record<string, unknown>)) next.push(item);
+          for (const item of Object.values(v as Record<string, unknown>)) {
+            next.push(item);
+          }
         }
       }
     }
     current = next;
-    if (current.length === 0) return [];
+    if (current.length === 0) {
+      return [];
+    }
   }
   return current;
 }
@@ -114,9 +134,13 @@ export function hashStateValue(values: unknown[]): string {
 }
 
 function canonicalJson(v: unknown): string {
-  if (v == null || typeof v !== "object") return JSON.stringify(v);
-  if (Array.isArray(v)) return "[" + v.map(canonicalJson).join(",") + "]";
-  const keys = Object.keys(v as Record<string, unknown>).sort();
+  if (v == null || typeof v !== "object") {
+    return JSON.stringify(v);
+  }
+  if (Array.isArray(v)) {
+    return "[" + v.map(canonicalJson).join(",") + "]";
+  }
+  const keys = Object.keys(v as Record<string, unknown>).toSorted();
   return (
     "{" + keys.map((k) => JSON.stringify(k) + ":" + canonicalJson((v as Record<string, unknown>)[k])).join(",") + "}"
   );

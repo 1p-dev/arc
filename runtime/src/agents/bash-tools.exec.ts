@@ -802,9 +802,13 @@ export function createExecTool(
       let vaultReleasePromise: Promise<void> | undefined;
       const vaultWorkspaceRoot = path.resolve(trustedWorkspaceRoot ?? workdir);
       const releasePreparedVaultUse = async (): Promise<void> => {
-        if (!preparedVaultUse || !preparedVaultRuntimeIdentity || !agentId) return;
+        if (!preparedVaultUse || !preparedVaultRuntimeIdentity || !agentId) {
+          return;
+        }
         const sessionIds = vaultUseSessionIds(preparedVaultUse);
-        if (sessionIds.length === 0) return;
+        if (sessionIds.length === 0) {
+          return;
+        }
         vaultReleasePromise ??= releaseAgentExecVaultUse({
           sessionIds,
           agentId,

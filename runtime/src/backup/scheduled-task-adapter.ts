@@ -42,6 +42,8 @@ export function configureScheduledTaskAdapter(next: ScheduledTaskAdapter | null)
 
 export function getScheduledTaskAdapter(): ScheduledTaskAdapter {
   const { adapter } = adapterState();
-  if (!adapter) throw new Error("scheduled-task backup adapter is unavailable");
+  if (!adapter) {
+    throw new Error("scheduled-task backup adapter is unavailable");
+  }
   return adapter;
 }

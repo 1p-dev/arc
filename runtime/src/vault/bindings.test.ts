@@ -41,7 +41,9 @@ describe("vault use bindings", () => {
   });
 
   afterEach(() => {
-    for (const store of stores.splice(0)) store.close();
+    for (const store of stores.splice(0)) {
+      store.close();
+    }
     fs.rmSync(root, { recursive: true, force: true });
   });
 

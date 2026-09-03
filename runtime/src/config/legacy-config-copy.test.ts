@@ -31,8 +31,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (savedConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-  else process.env.EASY_CONFIG_PATH = savedConfigPath;
+  if (savedConfigPath === undefined) {
+    delete process.env.EASY_CONFIG_PATH;
+  } else {
+    process.env.EASY_CONFIG_PATH = savedConfigPath;
+  }
   fs.rmSync(root, { recursive: true, force: true });
 });
 

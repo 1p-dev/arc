@@ -38,14 +38,20 @@ function previousIdAt(previous: unknown, path: readonly string[]): string | unde
   for (const segment of path) {
     if (Array.isArray(cursor)) {
       const index = Number(segment);
-      if (!Number.isInteger(index)) return undefined;
+      if (!Number.isInteger(index)) {
+        return undefined;
+      }
       cursor = cursor[index];
       continue;
     }
-    if (!isRecord(cursor)) return undefined;
+    if (!isRecord(cursor)) {
+      return undefined;
+    }
     cursor = cursor[segment];
   }
-  if (!isRecord(cursor)) return undefined;
+  if (!isRecord(cursor)) {
+    return undefined;
+  }
   const id = cursor.id;
   return typeof id === "string" && id && id !== REDACTED_SENTINEL ? id : undefined;
 }
@@ -63,7 +69,9 @@ export function restoreRedactedSecretRefs(next: unknown, previous: unknown): Sec
       node.forEach((entry, index) => walk(entry, path.concat(String(index))));
       return;
     }
-    if (!isRecord(node)) return;
+    if (!isRecord(node)) {
+      return;
+    }
 
     if (isSecretRefShape(node) && node.id === REDACTED_SENTINEL) {
       const recovered = previousIdAt(previous, path);

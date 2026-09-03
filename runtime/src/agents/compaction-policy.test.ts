@@ -255,7 +255,9 @@ describe("resolveCompactionPolicy", () => {
     });
 
     expect(result.ok).toBe(false);
-    if (result.ok) return;
+    if (result.ok) {
+      return;
+    }
     expect(result.reason).toBe("single_turn_requires_split");
   });
 
@@ -270,7 +272,9 @@ describe("resolveCompactionPolicy", () => {
     });
 
     expect(result.ok).toBe(false);
-    if (result.ok) return;
+    if (result.ok) {
+      return;
+    }
     expect(result.reason).toBe("no_real_history");
   });
 

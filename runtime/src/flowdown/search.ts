@@ -177,7 +177,9 @@ function entryForFile(file: string, isAgentLocal: boolean): SearchableFlow | nul
   try {
     const content = nodeFs.readFileSync(file, "utf-8");
     const flow = parseFlow(content, nodePath.basename(file));
-    if (!flow.name) return null;
+    if (!flow.name) {
+      return null;
+    }
     return {
       name: flow.name,
       description: flow.description ?? "",
@@ -199,26 +201,38 @@ function entryForFile(file: string, isAgentLocal: boolean): SearchableFlow | nul
 // with `?`, default with `=value`.
 const EP_SUMMARY_BULLET = /^-\s+`([^`]+)`\s*(?:\(([^)]*)\))?/;
 function buildEntryPointSummary(entryPoint: { rawBullets: string[] }): string {
-  if (entryPoint.rawBullets.length === 0) return "()";
+  if (entryPoint.rawBullets.length === 0) {
+    return "()";
+  }
   const parts: string[] = [];
   for (const raw of entryPoint.rawBullets) {
     const m = raw.match(EP_SUMMARY_BULLET);
-    if (!m) continue;
+    if (!m) {
+      continue;
+    }
     const name = m[1].trim();
     const mods = (m[2] || "").split(",").map((p) => p.trim());
     let required = false;
     let defaultValue: string | undefined;
     for (const p of mods) {
-      if (/^required$/i.test(p)) required = true;
-      else if (/^optional$/i.test(p)) required = false;
-      else {
+      if (/^required$/i.test(p)) {
+        required = true;
+      } else if (/^optional$/i.test(p)) {
+        required = false;
+      } else {
         const dm = p.match(/^default\s+(.+)$/i);
-        if (dm) defaultValue = dm[1].trim();
+        if (dm) {
+          defaultValue = dm[1].trim();
+        }
       }
     }
-    if (defaultValue !== undefined) parts.push(`${name}=${defaultValue}`);
-    else if (required) parts.push(name);
-    else parts.push(`${name}?`);
+    if (defaultValue !== undefined) {
+      parts.push(`${name}=${defaultValue}`);
+    } else if (required) {
+      parts.push(name);
+    } else {
+      parts.push(`${name}?`);
+    }
   }
   return `(${parts.join(", ")})`;
 }
@@ -228,7 +242,9 @@ function buildDirIndex(flowsDir: string, isAgentLocal: boolean): DirFlowIndex {
   if (nodeFs.existsSync(flowsDir)) {
     for (const file of walkFlowFiles(flowsDir)) {
       const flow = entryForFile(file, isAgentLocal);
-      if (!flow) continue;
+      if (!flow) {
+        continue;
+      }
       const nameStems = tokenise(flow.name);
       const descStems = tokenise(flow.description);
       const triggerStems = tokenise(flow.trigger);
@@ -259,7 +275,9 @@ function getOrBuildDirIndex(workspaceLocalPath: string, isAgentLocal: boolean): 
     // a different call. Re-tag the entries so the scorer sees the right
     // provenance without re-reading disk.
     if (existing.indexed.some((e) => e.flow.isAgentLocal !== isAgentLocal)) {
-      for (const e of existing.indexed) e.flow.isAgentLocal = isAgentLocal;
+      for (const e of existing.indexed) {
+        e.flow.isAgentLocal = isAgentLocal;
+      }
     }
     return existing;
   }
@@ -292,7 +310,9 @@ const AGENT_LOCAL_BOOST = 1.5;
  *   - agent-local boost applied at the end
  */
 function scoreFlow(entry: IndexedFlow, queryStemmed: string[]): number {
-  if (queryStemmed.length === 0) return 0;
+  if (queryStemmed.length === 0) {
+    return 0;
+  }
 
   let score = 0;
   for (const qStem of queryStemmed) {
@@ -337,9 +357,13 @@ function scoreFlow(entry: IndexedFlow, queryStemmed: string[]): number {
  * Empty query returns empty array.
  */
 export function searchFlows(query: string, opts: FlowSearchOptions, limit: number = 5): SearchableFlow[] {
-  if (!query) return [];
+  if (!query) {
+    return [];
+  }
   const queryStemmed = tokenise(query);
-  if (queryStemmed.length === 0) return [];
+  if (queryStemmed.length === 0) {
+    return [];
+  }
 
   const agentDir = opts.agentWorkspacePath ? flowsDirFor(opts.agentWorkspacePath) : null;
   const globalDir = opts.globalWorkspacePath ? flowsDirFor(opts.globalWorkspacePath) : null;
@@ -371,7 +395,7 @@ export function searchFlows(query: string, opts: FlowSearchOptions, limit: numbe
   }
 
   return [...byPath.values()]
-    .sort((a, b) => b.score - a.score)
+    .toSorted((a, b) => b.score - a.score)
     .slice(0, limit)
     .map((r) => {
       const f = r.entry.flow;

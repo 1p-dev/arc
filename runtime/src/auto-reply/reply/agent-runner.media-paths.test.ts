@@ -12,8 +12,12 @@ vi.mock("../../agents/model-fallback.js", () => ({
     callerSignal: AbortSignal | undefined,
     candidateSignal: AbortSignal | undefined,
   ) => {
-    if (!candidateSignal) return callerSignal;
-    if (!callerSignal) return candidateSignal;
+    if (!candidateSignal) {
+      return callerSignal;
+    }
+    if (!callerSignal) {
+      return candidateSignal;
+    }
     return AbortSignal.any([callerSignal, candidateSignal]);
   },
   resolveSessionActiveModelCandidate: (entry: { modelProvider?: string; model?: string } | null | undefined) =>

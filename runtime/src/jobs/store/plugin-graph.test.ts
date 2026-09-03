@@ -47,12 +47,8 @@ describe("the jobs store across plugin loader module graphs", () => {
     });
     pluginGraph = Object.assign(
       {},
-      (await jiti.import(
-        join(dirname(fileURLToPath(import.meta.url)), "..", "..", "jobs", "store", "jobs.ts"),
-      )) as object,
-      (await jiti.import(
-        join(dirname(fileURLToPath(import.meta.url)), "..", "..", "jobs", "store", "tasks.ts"),
-      )) as object,
+      await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "jobs", "store", "jobs.ts")),
+      await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "jobs", "store", "tasks.ts")),
     ) as PluginSdkJobs;
   });
 

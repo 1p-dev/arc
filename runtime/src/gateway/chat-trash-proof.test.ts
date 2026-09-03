@@ -126,10 +126,10 @@ function seedThreeGenerationLineage(): string[] {
     resetArchivePath(sessionsDir, PREVIOUS_ID, CURRENT_CREATED_AT),
     resetArchivePath(sessionsDir, OLDEST_ID, PREVIOUS_CREATED_AT),
   ];
-  writeTranscript(paths[0]!, CURRENT_ID, CURRENT_CREATED_AT);
-  writeTranscript(paths[1]!, CURRENT_ID, CURRENT_CREATED_AT);
-  writeTranscript(paths[2]!, PREVIOUS_ID, PREVIOUS_CREATED_AT);
-  writeTranscript(paths[3]!, OLDEST_ID, OLDEST_CREATED_AT);
+  writeTranscript(paths[0], CURRENT_ID, CURRENT_CREATED_AT);
+  writeTranscript(paths[1], CURRENT_ID, CURRENT_CREATED_AT);
+  writeTranscript(paths[2], PREVIOUS_ID, PREVIOUS_CREATED_AT);
+  writeTranscript(paths[3], OLDEST_ID, OLDEST_CREATED_AT);
   return paths;
 }
 
@@ -156,8 +156,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   for (const [key, value] of Object.entries(originalEnvironment)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
 });
@@ -335,7 +338,9 @@ describe("chat Trash transcript proof", () => {
     seedThreeGenerationLineage();
     const snapshot = capture();
     for (const generation of snapshot.generations) {
-      for (const variant of generation.variants) fs.rmSync(variant.path);
+      for (const variant of generation.variants) {
+        fs.rmSync(variant.path);
+      }
     }
 
     const absent = verifyCapturedChatTrashGenerationsAbsent(snapshot);
@@ -364,7 +369,9 @@ describe("chat Trash transcript proof", () => {
 
     const result = dropCapturedChatTrashHistoryIndexes(snapshot, (sessionId) => {
       calls.push(sessionId);
-      if (sessionId === PREVIOUS_ID) throw new Error("index busy");
+      if (sessionId === PREVIOUS_ID) {
+        throw new Error("index busy");
+      }
     });
 
     expect(calls).toEqual([CURRENT_ID, PREVIOUS_ID, OLDEST_ID]);
@@ -426,7 +433,10 @@ describe("chat Trash transcript proof", () => {
     );
     expect(fs.existsSync(newer)).toBe(false);
     expect(fs.existsSync(older)).toBe(true);
-    expect(result.snapshot.generations[0]?.variants.map((variant) => variant.kind).sort()).toEqual(["deleted", "live"]);
+    expect(result.snapshot.generations[0]?.variants.map((variant) => variant.kind).toSorted()).toEqual([
+      "deleted",
+      "live",
+    ]);
   });
 
   it("indexes a large transcript directory once per shared migration capture pass", () => {

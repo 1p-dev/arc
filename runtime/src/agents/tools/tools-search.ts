@@ -67,8 +67,12 @@ function trimEntry(entry: ToolEntry, includeSchema: boolean, attached: Set<strin
     source: entry.source,
     loaded: attached.has(entry.name),
   };
-  if (entry.label && entry.label !== entry.name) out.label = entry.label;
-  if (includeSchema && entry.parameters) out.parameters = entry.parameters;
+  if (entry.label && entry.label !== entry.name) {
+    out.label = entry.label;
+  }
+  if (includeSchema && entry.parameters) {
+    out.parameters = entry.parameters;
+  }
   return out;
 }
 
@@ -85,7 +89,9 @@ async function computeAttachedSet(
   agentId: string,
   sessionKey: string,
 ): Promise<Set<string>> {
-  if (!agentId) return new Set();
+  if (!agentId) {
+    return new Set();
+  }
   try {
     const config: PromptConfig = workspaceDir
       ? ((await readPromptConfig(workspaceDir)) ?? getDefaultConfig(inferPromptConfigRoleHint({ agentId })))

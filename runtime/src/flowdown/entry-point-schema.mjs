@@ -68,8 +68,12 @@ function isPlainObject(value) {
 }
 
 export function entryPointActualType(value) {
-  if (value === null) return "null";
-  if (Array.isArray(value)) return "array";
+  if (value === null) {
+    return "null";
+  }
+  if (Array.isArray(value)) {
+    return "array";
+  }
   return typeof value;
 }
 
@@ -147,7 +151,9 @@ function checkProperty(name, value, propSchema) {
     }
     if (propSchema.uniqueItems === true) {
       const seen = new Set(value.map((item) => JSON.stringify(item)));
-      if (seen.size !== value.length) errors.push(`field "${name}" must not contain duplicates`);
+      if (seen.size !== value.length) {
+        errors.push(`field "${name}" must not contain duplicates`);
+      }
     }
     const itemType =
       isPlainObject(propSchema.items) && typeof propSchema.items.type === "string" ? propSchema.items.type : null;
@@ -190,7 +196,9 @@ export function checkEntryPointInput(input, schema) {
   const errors = [];
 
   for (const name of required) {
-    if (!(name in input)) errors.push(`missing required field "${name}"`);
+    if (!(name in input)) {
+      errors.push(`missing required field "${name}"`);
+    }
   }
 
   // Defaults are applied HERE, once, for every consumer. Before this the
@@ -198,17 +206,25 @@ export function checkEntryPointInput(input, schema) {
   // different inputs depending on which validator saw it (#584).
   const value = { ...input };
   for (const [name, propSchema] of Object.entries(properties)) {
-    if (name in value) continue;
-    if (isPlainObject(propSchema) && "default" in propSchema) value[name] = propSchema.default;
+    if (name in value) {
+      continue;
+    }
+    if (isPlainObject(propSchema) && "default" in propSchema) {
+      value[name] = propSchema.default;
+    }
   }
 
   for (const [name, fieldValue] of Object.entries(value)) {
     const propSchema = properties[name];
     if (!propSchema) {
-      if (!additionalProps) errors.push(`unknown field "${name}" (additionalProperties: false)`);
+      if (!additionalProps) {
+        errors.push(`unknown field "${name}" (additionalProperties: false)`);
+      }
       continue;
     }
-    if (!isPlainObject(propSchema)) continue;
+    if (!isPlainObject(propSchema)) {
+      continue;
+    }
     errors.push(...checkProperty(name, fieldValue, propSchema));
   }
 

@@ -24,7 +24,7 @@ afterEach(() => {
 
 async function call(method: string, params: Record<string, unknown> = {}) {
   let result: { ok: boolean; payload?: unknown; error?: { message?: string } } | undefined;
-  await projectsHandlers[method]!({
+  await projectsHandlers[method]({
     params,
     respond: (ok: boolean, payload?: unknown, error?: { message?: string }) => {
       result = { ok, payload, error };

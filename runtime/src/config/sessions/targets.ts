@@ -360,7 +360,9 @@ export function resolveAllAgentSessionStoreTargetsSyncWithDiagnostics(
         recordFsIssue("store_path_unreadable", error, agentId);
         continue;
       }
-      if (!validatedStorePath) continue;
+      if (!validatedStorePath) {
+        continue;
+      }
       const existing = targets.get(agentId);
       if (existing && comparableStorePath(existing.storePath) !== comparableStorePath(validatedStorePath)) {
         issues.push({ code: "target_invalid", agentId });
@@ -372,7 +374,7 @@ export function resolveAllAgentSessionStoreTargetsSyncWithDiagnostics(
 
   return {
     targets: dedupeTargetsByStorePath(
-      [...targets.values()].sort((left, right) => left.agentId.localeCompare(right.agentId)),
+      [...targets.values()].toSorted((left, right) => left.agentId.localeCompare(right.agentId)),
     ),
     issues: issues.toSorted((left, right) =>
       `${left.code}:${left.agentId ?? ""}:${left.errno ?? ""}`.localeCompare(

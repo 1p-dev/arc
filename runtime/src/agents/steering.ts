@@ -194,7 +194,9 @@ export function steerSystemEntryIntoActiveRun(
     ...(opts.origin ? { origin: opts.origin } : {}),
     ...(opts.onRejected ? { onRejected: opts.onRejected } : {}),
   });
-  if (!ref) return false;
+  if (!ref) {
+    return false;
+  }
   registerPendingMidTurnSteer({
     steerId: opts.steerId ?? generateSecureUuid(),
     sessionId,

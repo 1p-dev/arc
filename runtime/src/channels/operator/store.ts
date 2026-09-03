@@ -42,7 +42,9 @@ type ParsedDocument = { status: "valid"; document: OperatorChannelConfigDocument
 function parseDocument(file: string): ParsedDocument {
   try {
     const raw = fs.readFileSync(file, "utf8");
-    if (!raw.trim()) return { status: "invalid" };
+    if (!raw.trim()) {
+      return { status: "invalid" };
+    }
     const parsed = JSON.parse(raw) as unknown;
     return parsed && typeof parsed === "object" && !Array.isArray(parsed)
       ? { status: "valid", document: parsed as OperatorChannelConfigDocument }
@@ -74,10 +76,14 @@ export function readOperatorChannelConfig(
   paths: OperatorChannelConfigPaths = resolveOperatorChannelConfigPaths(),
 ): OperatorChannelConfigDocument {
   const canonical = parseDocument(paths.canonical);
-  if (canonical.status === "valid") return canonical.document;
+  if (canonical.status === "valid") {
+    return canonical.document;
+  }
 
   const legacy = parseDocument(paths.legacy);
-  if (legacy.status !== "valid") return {};
+  if (legacy.status !== "valid") {
+    return {};
+  }
   if (canonical.status === "missing" && path.resolve(paths.canonical) !== path.resolve(paths.legacy)) {
     try {
       writeDocumentAtomic(paths.canonical, legacy.document);

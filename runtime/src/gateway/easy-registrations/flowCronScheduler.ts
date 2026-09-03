@@ -66,8 +66,12 @@ function findDueSlot(job: Cron, previousFireAt: number, now: number): Date | nul
   try {
     const fromDate = previousFireAt > 0 ? new Date(previousFireAt) : new Date(now - 60_000);
     const slot = job.nextRun(fromDate);
-    if (!slot) return null;
-    if (slot.getTime() > now) return null;
+    if (!slot) {
+      return null;
+    }
+    if (slot.getTime() > now) {
+      return null;
+    }
     return slot;
   } catch {
     return null;
@@ -75,18 +79,26 @@ function findDueSlot(job: Cron, previousFireAt: number, now: number): Date | nul
 }
 
 async function tick(api: EasyPluginApi): Promise<void> {
-  if (_running) return;
+  if (_running) {
+    return;
+  }
   _running = true;
   try {
     const all = await getAllFlowTriggerSubscriptions();
     const now = Date.now();
 
     for (const subscription of all) {
-      if (subscription.type !== "cron") continue;
-      if (subscription.state !== "active") continue;
+      if (subscription.type !== "cron") {
+        continue;
+      }
+      if (subscription.state !== "active") {
+        continue;
+      }
 
       const schedule = readSchedule(subscription);
-      if (!schedule) continue;
+      if (!schedule) {
+        continue;
+      }
 
       const parsed = parseSchedule(schedule.expression, schedule.timezone);
       if ("error" in parsed) {
@@ -100,7 +112,9 @@ async function tick(api: EasyPluginApi): Promise<void> {
       }
       const previousFireAt = subscription.lastFiredAt ?? subscription.registeredAt ?? 0;
       const slot = findDueSlot(parsed.job, previousFireAt, now);
-      if (!slot) continue;
+      if (!slot) {
+        continue;
+      }
 
       api.logger.info(
         `[flow-cron] firing ${subscription.flowName} trigger ${subscription.id} (schedule="${schedule.expression}" tz=${schedule.timezone ?? "local"}, slot=${slot.toISOString()})`,
@@ -150,7 +164,9 @@ export async function runFlowCronTick(api: EasyPluginApi): Promise<void> {
 }
 
 export function startFlowCronScheduler(api: EasyPluginApi): void {
-  if (_timer) return;
+  if (_timer) {
+    return;
+  }
   // Run once shortly after startup so a freshly-restarted runtime
   // picks up missed slots without waiting for the first interval.
   setTimeout(() => {
@@ -159,7 +175,9 @@ export function startFlowCronScheduler(api: EasyPluginApi): void {
   _timer = setInterval(() => {
     void tick(api);
   }, TICK_INTERVAL_MS);
-  if (typeof _timer.unref === "function") _timer.unref();
+  if (typeof _timer.unref === "function") {
+    _timer.unref();
+  }
   api.logger.info(`[flow-cron] scheduler started (tick=${TICK_INTERVAL_MS}ms)`);
 }
 

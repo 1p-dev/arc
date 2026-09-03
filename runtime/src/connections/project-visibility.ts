@@ -18,8 +18,14 @@ export function connectionVisibleToProject(
   ownerProjectId: string | undefined | null,
   callerProjectId: string | undefined | null,
 ): boolean {
-  if (!callerProjectId) return true;
-  if (!ownerProjectId) return true;
-  if (ownerProjectId === callerProjectId) return true;
+  if (!callerProjectId) {
+    return true;
+  }
+  if (!ownerProjectId) {
+    return true;
+  }
+  if (ownerProjectId === callerProjectId) {
+    return true;
+  }
   return ownerProjectId === DEFAULT_PROJECT_ID;
 }

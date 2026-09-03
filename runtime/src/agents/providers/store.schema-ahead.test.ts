@@ -62,7 +62,7 @@ describe("providers store opened at a schema this build does not know", () => {
     countProviders();
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ store: "providers", recorded: "99", readable: true });
-    expect(seen[0]!.expected).toBeLessThan(99);
+    expect(seen[0].expected).toBeLessThan(99);
   });
 
   it("says so, differently, when the recorded version is not a number", () => {

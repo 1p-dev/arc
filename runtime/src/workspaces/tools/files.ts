@@ -107,11 +107,15 @@ export function createWorkspaceListFilesTool(context: WorkspaceCallerContext = {
 // reads see it too (harmless context aligning with the skill); freelance
 // attempts get corrected at the earliest possible moment.
 function detectLlmSteppedFlowMd(relPath: string, content: string): boolean {
-  if (!relPath) return false;
+  if (!relPath) {
+    return false;
+  }
   // Match the file name as the final segment regardless of separator style
   // (the same call accepts `flows/<name>/FLOW.md` and absolute paths).
   const name = relPath.split(/[/\\]/).pop()?.toUpperCase() ?? "";
-  if (name !== "FLOW.MD") return false;
+  if (name !== "FLOW.MD") {
+    return false;
+  }
   // Parse `## Shape` section value. Accept backticks/whitespace.
   // The shape line is on its own bullet/line after the heading.
   const m = content.match(/^##\s+Shape\s*\n+\s*`?([a-z-]+)`?\s*$/im);
@@ -134,7 +138,9 @@ function flowNameFromPath(relPath: string): string | null {
   // prefix already trimmed). Pick the segment immediately preceding FLOW.md.
   const parts = relPath.split(/[/\\]/);
   const idx = parts.findIndex((p) => p.toUpperCase() === "FLOW.MD");
-  if (idx <= 0) return null;
+  if (idx <= 0) {
+    return null;
+  }
   return parts[idx - 1] || null;
 }
 
@@ -240,9 +246,15 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
  */
 function isProtectedSandboxPath(relPath: string): boolean {
   const normalised = relPath.replace(/^\.?\//, "").toLowerCase();
-  if (normalised === "suggestions.md") return true;
-  if (normalised === "agents.md" || normalised === "role.md") return true;
-  if (normalised.startsWith("knowledge/")) return true;
+  if (normalised === "suggestions.md") {
+    return true;
+  }
+  if (normalised === "agents.md" || normalised === "role.md") {
+    return true;
+  }
+  if (normalised.startsWith("knowledge/")) {
+    return true;
+  }
   return false;
 }
 
@@ -270,8 +282,12 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         temp?: boolean;
       };
 
-      if (!content && !sourcePath) return err("missing_content", "Either content or source_path is required.");
-      if (content && sourcePath) return err("invalid_params", "Provide content or source_path, not both.");
+      if (!content && !sourcePath) {
+        return err("missing_content", "Either content or source_path is required.");
+      }
+      if (content && sourcePath) {
+        return err("invalid_params", "Provide content or source_path, not both.");
+      }
 
       // Protected paths: a sandboxed agent writing into its OWN workspace is
       // blocked from touching identity / knowledge / suggestions files.
@@ -312,7 +328,9 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
             ? undefined
             : resolveSessionProjectWorkspace(context.sessionKey ?? "")?.workspaceId;
           const chosenWsId = rawWsId || sessionWorkspaceId;
-          if (!chosenWsId) return err("missing_workspace_id", "workspaceId is required when temp is not set.");
+          if (!chosenWsId) {
+            return err("missing_workspace_id", "workspaceId is required when temp is not set.");
+          }
           effectiveWsId = chosenWsId;
           effectiveBasePath = rawBasePath;
         }
@@ -322,7 +340,9 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         effectiveBasePath = resolved.basePath;
         const ref = resolved.ref;
         const planLockMessage = await flowdownCompilePlanLockMessage(context, [{ ref, relPath }]);
-        if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
+        if (planLockMessage) {
+          return err("flowdown_compile_plan_locked", planLockMessage);
+        }
 
         // A job-scoped write whose path names a mounted folder would land beside
         // the mount rather than in it, and nothing downstream would say so: the
@@ -340,7 +360,9 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           } catch {
             // Never block a write because the mount lookup itself failed.
           }
-          if (conflict) return err("cloud_sync_folder_shadowed", conflict);
+          if (conflict) {
+            return err("cloud_sync_folder_shadowed", conflict);
+          }
         }
 
         // Hold the per-file lock across the actual write so a blind overwrite
@@ -452,10 +474,18 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
       // into its project workspace must be editable without it having to go
       // and find an id, or it will reach for the one it knows -- its own (#615).
       const chosenWsId = rawWsId || resolveSessionProjectWorkspace(context.sessionKey ?? "")?.workspaceId;
-      if (!chosenWsId) return err("missing_workspace_id", "workspaceId is required.");
-      if (!relPath) return err("missing_path", "path is required.");
-      if (typeof oldString !== "string") return err("missing_old_string", "old_string is required.");
-      if (typeof newString !== "string") return err("missing_new_string", "new_string is required.");
+      if (!chosenWsId) {
+        return err("missing_workspace_id", "workspaceId is required.");
+      }
+      if (!relPath) {
+        return err("missing_path", "path is required.");
+      }
+      if (typeof oldString !== "string") {
+        return err("missing_old_string", "old_string is required.");
+      }
+      if (typeof newString !== "string") {
+        return err("missing_new_string", "new_string is required.");
+      }
       if (oldString === newString) {
         return err("noop", "old_string and new_string are identical -- nothing to do.");
       }
@@ -491,7 +521,9 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
         effectiveWorkspaceId = resolved.workspaceId;
         effectiveBasePath = resolved.basePath;
         const planLockMessage = await flowdownCompilePlanLockMessage(context, [{ ref, relPath }]);
-        if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
+        if (planLockMessage) {
+          return err("flowdown_compile_plan_locked", planLockMessage);
+        }
       } catch (error) {
         return err("workspace_edit_file_failed", (error as Error).message);
       }
@@ -531,7 +563,9 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
           let pos = 0;
           while (true) {
             const idx = current.indexOf(oldString, pos);
-            if (idx === -1) break;
+            if (idx === -1) {
+              break;
+            }
             count += 1;
             pos = idx + oldString.length;
           }
@@ -612,7 +646,9 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
           { ref: source.ref, relPath },
           { ref: destination.ref, relPath: destinationPath },
         ]);
-        if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
+        if (planLockMessage) {
+          return err("flowdown_compile_plan_locked", planLockMessage);
+        }
         const result = await withWorkspaceFileLocks(
           [lockKeyFor(source.ref, relPath), lockKeyFor(source.ref, destinationPath)],
           () => moveWorkspaceFile(source.ref, relPath, destinationPath, revalidateWorkspaceCommit),
@@ -661,7 +697,9 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
       try {
         const resolved = await resolveAccessibleRef(workspaceId, basePath, context, "manage", relPath);
         const planLockMessage = await flowdownCompilePlanLockMessage(context, [{ ref: resolved.ref, relPath }]);
-        if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
+        if (planLockMessage) {
+          return err("flowdown_compile_plan_locked", planLockMessage);
+        }
         const result = await workspaceFileLock.enqueue(lockKeyFor(resolved.ref, relPath), () =>
           deleteWorkspaceFile(resolved.ref, relPath, revalidateWorkspaceCommit),
         );

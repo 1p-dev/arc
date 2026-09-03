@@ -6,7 +6,9 @@ type ServiceProvider = FoldSourcesService | (() => FoldSourcesService | Promise<
 type CurrentProjectProvider = (sessionKey?: string) => string | Promise<string>;
 
 async function resolveService(provider?: ServiceProvider): Promise<FoldSourcesService> {
-  if (!provider) return getFoldSourcesService();
+  if (!provider) {
+    return getFoldSourcesService();
+  }
   return typeof provider === "function" ? provider() : provider;
 }
 
@@ -101,7 +103,9 @@ export function createFoldSourcesTool(
     async execute(_id: string, raw: Record<string, unknown>) {
       try {
         const agentId = typeof callerAgentId === "string" ? callerAgentId.trim() : "";
-        if (!agentId) throw new FoldSourcesError("caller_identity_required", "A caller agent identity is required.");
+        if (!agentId) {
+          throw new FoldSourcesError("caller_identity_required", "A caller agent identity is required.");
+        }
         if (agentId === "passthrough") {
           throw new FoldSourcesError(
             "passthrough_agent_not_manageable",

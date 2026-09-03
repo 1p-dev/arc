@@ -189,7 +189,9 @@ describe("unclassified failure on an oversized source", () => {
     let attempt = 0;
     const call = vi.fn<SummariseCall>(async () => {
       attempt += 1;
-      if (attempt === 1) throw new Unknown("Your input exceeds the context window of this model");
+      if (attempt === 1) {
+        throw new Unknown("Your input exceeds the context window of this model");
+      }
       return "piece";
     });
 
@@ -242,7 +244,9 @@ describe("unclassified failure on an oversized source", () => {
     let attempt = 0;
     const call = vi.fn<SummariseCall>(async () => {
       attempt += 1;
-      if (attempt === 1) throw new Unknown("Your input exceeds the context window of this model");
+      if (attempt === 1) {
+        throw new Unknown("Your input exceeds the context window of this model");
+      }
       return "summary of the truncated turn";
     });
 
@@ -268,7 +272,9 @@ describe("oversized single unit", () => {
     let attempt = 0;
     const call = vi.fn<SummariseCall>(async () => {
       attempt += 1;
-      if (attempt === 1) throw new Refused("prompt is too long");
+      if (attempt === 1) {
+        throw new Refused("prompt is too long");
+      }
       return "summary of the truncated turn";
     });
 
@@ -295,7 +301,9 @@ describe("oversized single unit", () => {
     let attempt = 0;
     const call = vi.fn<SummariseCall>(async () => {
       attempt += 1;
-      if (attempt === 1) throw new Refused("prompt is too long");
+      if (attempt === 1) {
+        throw new Refused("prompt is too long");
+      }
       return "ok";
     });
     const onOverflow = vi.fn();

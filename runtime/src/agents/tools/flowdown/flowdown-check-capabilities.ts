@@ -50,10 +50,14 @@ export interface FlowdownReferencePaths {
 
 export function resolveFlowdownReferencePaths(flow?: ParsedFlow): FlowdownReferencePaths | null {
   const runtimeRoot = resolveFlowdownRuntimeJsDir();
-  if (!runtimeRoot) return null;
+  if (!runtimeRoot) {
+    return null;
+  }
   const referenceCataloguePath = nodePath.join(runtimeRoot, "lib", "CATALOGUE.md");
   const examplesPath = nodePath.join(runtimeRoot, "lib", "examples");
-  if (!nodeFs.existsSync(referenceCataloguePath) || !nodeFs.existsSync(examplesPath)) return null;
+  if (!nodeFs.existsSync(referenceCataloguePath) || !nodeFs.existsSync(examplesPath)) {
+    return null;
+  }
   const recommendedExampleName = flow ? selectFlowdownReferenceExample(flow) : null;
   const candidate = recommendedExampleName ? nodePath.join(examplesPath, recommendedExampleName) : null;
   const recommendedExamplePath = candidate && nodeFs.existsSync(candidate) ? candidate : null;
@@ -245,7 +249,7 @@ function digestCapabilityReport(report: CapabilityReport): string {
       name: entry.name,
       available: entry.available,
     }))
-    .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+    .toSorted((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
   return createHash("sha256")
     .update(
       JSON.stringify({
@@ -464,7 +468,9 @@ export function createFlowdownCheckCapabilitiesTool(workspaceDir: string, caller
 export async function handleFlowdownCheckCapabilities({ params, respond }: any) {
   const rawPath = params?.path as string | undefined;
   const workspaceId = params?.workspaceId as string | undefined;
-  if (!rawPath) return respond(false, { error: "missing_path" });
+  if (!rawPath) {
+    return respond(false, { error: "missing_path" });
+  }
 
   const resolved = await resolveFlowPath(rawPath, workspaceId);
   if (!nodeFs.existsSync(resolved)) {
@@ -504,7 +510,11 @@ export async function handleFlowdownCheckCapabilities({ params, respond }: any) 
 }
 
 function parseCapabilityRestriction(value: unknown): string[] | undefined {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value)) return [];
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    return [];
+  }
   return value.filter((entry): entry is string => typeof entry === "string");
 }

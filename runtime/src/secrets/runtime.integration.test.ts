@@ -314,7 +314,7 @@ describe("secrets runtime snapshot integration", () => {
       });
 
       expect(seen).toHaveLength(1);
-      const changed = diffConfigPaths(seen[0]!.previousSourceConfig, seen[0]!.sourceConfig);
+      const changed = diffConfigPaths(seen[0].previousSourceConfig, seen[0].sourceConfig);
       expect(changed).not.toHaveLength(0);
       expect(changed.filter((p) => p !== "channels" && !p.startsWith("channels."))).toEqual([]);
     });

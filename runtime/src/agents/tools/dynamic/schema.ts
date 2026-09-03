@@ -166,7 +166,9 @@ export function validateDefinition(input: unknown): ValidationResult {
   if (!def.input_schema || typeof def.input_schema !== "object") {
     add("input_schema", "required");
   } else {
-    if (def.input_schema.type !== "object") add("input_schema.type", "must be 'object'");
+    if (def.input_schema.type !== "object") {
+      add("input_schema.type", "must be 'object'");
+    }
     if (!def.input_schema.properties || typeof def.input_schema.properties !== "object") {
       add("input_schema.properties", "required object");
     }
@@ -187,7 +189,9 @@ export function validateDefinition(input: unknown): ValidationResult {
       add("impl.url", "required non-empty string");
     } else {
       const origin = resolveFixedOrigin(h.url);
-      if (!origin.ok) add("impl.url", origin.reason);
+      if (!origin.ok) {
+        add("impl.url", origin.reason);
+      }
     }
     if (h.timeout_ms !== undefined) {
       if (typeof h.timeout_ms !== "number" || h.timeout_ms < 100 || h.timeout_ms > 120_000) {
@@ -199,7 +203,9 @@ export function validateDefinition(input: unknown): ValidationResult {
         add("impl.headers", "must be an object");
       } else {
         for (const [k, v] of Object.entries(h.headers)) {
-          if (typeof v !== "string") add(`impl.headers.${k}`, "header value must be a string");
+          if (typeof v !== "string") {
+            add(`impl.headers.${k}`, "header value must be a string");
+          }
         }
       }
     }
@@ -235,7 +241,9 @@ export function validateDefinition(input: unknown): ValidationResult {
       add("impl.pinned", "must be an object of author-fixed target arguments");
     } else if (a.pinned) {
       for (const k of Object.keys(a.pinned)) {
-        if (forbiddenKey(k)) add(`impl.pinned.${k}`, "forbidden key name");
+        if (forbiddenKey(k)) {
+          add(`impl.pinned.${k}`, "forbidden key name");
+        }
       }
     }
     if (a.map !== undefined) {
@@ -243,10 +251,12 @@ export function validateDefinition(input: unknown): ValidationResult {
         add("impl.map", "must be an object mapping input field -> target parameter name");
       } else {
         for (const [from, to] of Object.entries(a.map)) {
-          if (typeof to !== "string" || !to)
+          if (typeof to !== "string" || !to) {
             add(`impl.map.${from}`, "target parameter name must be a non-empty string");
-          else if (forbiddenKey(to) || forbiddenKey(from)) add(`impl.map.${from}`, "forbidden key name");
-          if (a.pinned && Object.prototype.hasOwnProperty.call(a.pinned, to as string)) {
+          } else if (forbiddenKey(to) || forbiddenKey(from)) {
+            add(`impl.map.${from}`, "forbidden key name");
+          }
+          if (a.pinned && Object.prototype.hasOwnProperty.call(a.pinned, to)) {
             add(`impl.map.${from}`, `maps onto pinned target parameter '${to}' -- pinned always wins, remove one`);
           }
         }
@@ -266,7 +276,9 @@ export function validateDefinition(input: unknown): ValidationResult {
           "template placeholders are not supported in alias impls (pinned values are literals; use `map` for caller input)",
         );
       } else if (v && typeof v === "object") {
-        for (const [k, x] of Object.entries(v)) scanTemplates(x, `${path}.${k}`);
+        for (const [k, x] of Object.entries(v)) {
+          scanTemplates(x, `${path}.${k}`);
+        }
       }
     };
     scanTemplates(a.pinned ?? {}, "impl.pinned");
@@ -323,10 +335,12 @@ export function buildAliasArgs(
     }
   }
   for (const key of Object.keys(effectiveInput)) {
-    if (!(key in map)) dropped.push(key);
+    if (!(key in map)) {
+      dropped.push(key);
+    }
   }
   Object.assign(args, pinned);
-  return { args, dropped: dropped.sort() };
+  return { args, dropped: dropped.toSorted() };
 }
 
 // ── Template helpers ─────────────────────────────────────────────────
@@ -391,23 +405,31 @@ export function resolveFixedOrigin(urlTemplate: string): { ok: true; origin: str
  */
 export function referencedSecretNames(def: DynamicToolDefinition): string[] {
   const names = new Set<string>();
-  if (def.impl.kind !== "http") return [];
+  if (def.impl.kind !== "http") {
+    return [];
+  }
   const scan = (v: unknown) => {
     if (typeof v === "string") {
       for (const tok of extractTemplateTokens(v)) {
         if (tok.startsWith("secret:")) {
           const name = tok.slice("secret:".length);
-          if (SECRET_NAME_RE.test(name)) names.add(name);
+          if (SECRET_NAME_RE.test(name)) {
+            names.add(name);
+          }
         }
       }
     } else if (Array.isArray(v)) {
-      for (const x of v) scan(x);
+      for (const x of v) {
+        scan(x);
+      }
     } else if (v && typeof v === "object") {
-      for (const x of Object.values(v)) scan(x);
+      for (const x of Object.values(v)) {
+        scan(x);
+      }
     }
   };
   scan(def.impl.url);
   scan(def.impl.headers ?? {});
   scan(def.impl.body ?? null);
-  return Array.from(names).sort();
+  return Array.from(names).toSorted();
 }

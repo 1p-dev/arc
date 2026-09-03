@@ -45,7 +45,9 @@ function readAndCache(): CacheState {
   } catch {
     return { mtimeMs: 0, sandboxedIds: new Set() };
   }
-  if (state.cache && state.cache.mtimeMs === stat.mtimeMs) return state.cache;
+  if (state.cache && state.cache.mtimeMs === stat.mtimeMs) {
+    return state.cache;
+  }
 
   let config: { agents?: { list?: Array<{ id?: string; sandbox?: unknown }> } } = {};
   try {
@@ -55,16 +57,20 @@ function readAndCache(): CacheState {
   }
 
   const ids = new Set<string>();
-  const list = Array.isArray(config.agents?.list) ? config.agents!.list : [];
+  const list = Array.isArray(config.agents?.list) ? config.agents.list : [];
   for (const entry of list) {
-    if (typeof entry.id !== "string") continue;
+    if (typeof entry.id !== "string") {
+      continue;
+    }
     // A sandbox block is only meaningful when `mode` is an active isolation
     // mode. Easy uses `{mode: "off"}` as an explicit "this agent is NOT
     // sandboxed" marker -- the block is present but declares opt-out. Earlier
     // logic treated any truthy sandbox block as sandboxed, which classified
     // main on host.example.com (`sandbox: {mode: "off"}`) as sandboxed and rewrote its
     // tool config to the support group on every sweep, stripping exec.
-    if (isActiveSandboxMode(entry.sandbox)) ids.add(entry.id);
+    if (isActiveSandboxMode(entry.sandbox)) {
+      ids.add(entry.id);
+    }
   }
   state.cache = { mtimeMs: stat.mtimeMs, sandboxedIds: ids };
   return state.cache;
@@ -78,7 +84,9 @@ function readAndCache(): CacheState {
  * already holds without paying the file-read cost of isAgentSandboxed().
  */
 export function isActiveSandboxMode(sandbox: unknown): boolean {
-  if (!sandbox || typeof sandbox !== "object") return false;
+  if (!sandbox || typeof sandbox !== "object") {
+    return false;
+  }
   const mode = (sandbox as { mode?: unknown }).mode;
   if (mode === undefined || mode === null) {
     // Legacy configs that set sandbox = {} with no mode. Historically these
@@ -86,19 +94,23 @@ export function isActiveSandboxMode(sandbox: unknown): boolean {
     // silently.
     return true;
   }
-  if (typeof mode !== "string") return false;
+  if (typeof mode !== "string") {
+    return false;
+  }
   return mode !== "off" && mode !== "none" && mode !== "disabled";
 }
 
 /** Return true if the named agent declares an active `sandbox` block. */
 export function isAgentSandboxed(agentId: string): boolean {
-  if (!agentId) return false;
+  if (!agentId) {
+    return false;
+  }
   return readAndCache().sandboxedIds.has(agentId);
 }
 
 /** Snapshot of all sandboxed agent ids. */
 export function listSandboxedAgents(): string[] {
-  return Array.from(readAndCache().sandboxedIds).sort();
+  return Array.from(readAndCache().sandboxedIds).toSorted();
 }
 
 /** Force a cache drop (used after a config write we initiated). */

@@ -52,7 +52,7 @@ export type ChatTrashChildAbsenceResult = Readonly<{
 }>;
 
 /** Child markers remain until the final atomic Trash purge; their files must not. */
-export function verifyChatTrashChildProofsAbsent(children: readonly TrashItem<"chat">[]): ChatTrashChildAbsenceResult {
+export function verifyChatTrashChildProofsAbsent(children: readonly TrashItem[]): ChatTrashChildAbsenceResult {
   const unverifiedKeys = children
     .filter((child) => !verifyCapturedChatTrashGenerationsAbsent(child.snapshot).completeHistoryAbsent)
     .map((child) => child.entityKey);
@@ -93,7 +93,9 @@ function mismatch(params: {
 }
 
 function planParent(params: { runtime: RuntimeIdentity; requestedParentKey?: string }): ChatTrashParentProof | null {
-  if (params.runtime?.parent) return params.runtime.parent;
+  if (params.runtime?.parent) {
+    return params.runtime.parent;
+  }
   const requestedParentKey = params.requestedParentKey?.trim();
   return requestedParentKey ? { key: requestedParentKey, relation: "parentSessionKey" } : null;
 }
@@ -109,7 +111,7 @@ export function preparePermanentChatDelete(params: {
   requestedParentKey?: string;
   runtime: RuntimeIdentity;
   catalogue: Pick<ChatRecord, "sessionKey" | "sessionId" | "agentId"> | null;
-  trash: TrashItem<"chat"> | null;
+  trash: TrashItem | null;
   requireTrashItem: boolean;
   /**
    * Delete only the immutable Trash generation when the mutable runtime or
@@ -353,7 +355,9 @@ export function purgePermanentChatDeleteTranscripts(params: {
             ),
           ),
         );
-        if (candidateSessionFiles.size === 0) candidateSessionFiles.add(undefined);
+        if (candidateSessionFiles.size === 0) {
+          candidateSessionFiles.add(undefined);
+        }
         for (const sessionFile of candidateSessionFiles) {
           for (const filePath of purgeGeneration({
             sessionId: generation.sessionId,

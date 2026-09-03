@@ -105,7 +105,9 @@ function slotNames(item: VaultStoredItem): string[] {
   const provenance = item.metadata.provenance;
   if (provenance?.sourceType === SOURCE_TYPE && provenance.sourceId?.startsWith(`${SOURCE_TYPE}:`)) {
     const legacyName = provenance.sourceId.slice(SOURCE_TYPE.length + 1);
-    if (/^[a-z][a-z0-9_]{1,63}$/.test(legacyName)) names.push(legacyName);
+    if (/^[a-z][a-z0-9_]{1,63}$/.test(legacyName)) {
+      names.push(legacyName);
+    }
   }
   return [...new Set(names)];
 }
@@ -167,7 +169,7 @@ function metadataWithoutSlot(item: VaultStoredItem, name: string): VaultItemMeta
       ? {
           provenance: {
             ...provenance,
-            sourceId: sourceId(remainingSlots[0]!),
+            sourceId: sourceId(remainingSlots[0]),
             sourceName: remainingSlots[0],
           },
         }
@@ -180,7 +182,9 @@ async function revokeIntegrationGrantIfUnused(
   context: VaultAuthorizationContext,
   item: VaultStoredItem,
 ): Promise<void> {
-  if (slotNames(item).length > 0) return;
+  if (slotNames(item).length > 0) {
+    return;
+  }
   const grants = await service.listItemGrants(context, item.id);
   for (const grant of grants) {
     if (
@@ -222,8 +226,9 @@ async function ensureIntegrationGrant(
       (grant) =>
         grant.principalType === "integration" && grant.principalId === INTEGRATION_ID && grant.actions.includes("use"),
     )
-  )
+  ) {
     return;
+  }
   await service.grantItem(context, {
     itemId,
     principalType: "integration",
@@ -286,11 +291,15 @@ async function migrateLegacyStore(): Promise<void> {
       secrets?: Record<string, LegacySecretEntry>;
     };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return;
+    }
     throw error;
   }
   const entries = Object.entries(parsed.secrets ?? {});
-  if (entries.length === 0) return;
+  if (entries.length === 0) {
+    return;
+  }
   const service = await getVaultService();
   for (const [name, entry] of entries) {
     if (!entry || typeof entry.value !== "string" || !entry.value) {
@@ -310,8 +319,9 @@ async function migrateLegacyStore(): Promise<void> {
     );
     const expected = Buffer.from(entry.value, "utf8");
     try {
-      if (value.length !== expected.length || !timingSafeEqual(value, expected))
+      if (value.length !== expected.length || !timingSafeEqual(value, expected)) {
         throw new Error("dynamic-tool migration verification failed");
+      }
     } finally {
       value.fill(0);
       expected.fill(0);
@@ -371,7 +381,7 @@ export async function listSecretNames(): Promise<
         ...(item.metadata.description ? { description: item.metadata.description } : {}),
       })),
     )
-    .sort((left, right) => left.name.localeCompare(right.name));
+    .toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
 /** Resolve only the names fixed in a dynamic-tool definition. */
@@ -383,7 +393,9 @@ export async function resolveSecrets(names: string[]): Promise<Record<string, st
     const item = (await findSlotItems(service, operatorContext("locate a dynamic-tool secret"), name)).find(
       (candidate) => candidate.status === "active",
     );
-    if (!item || item.status !== "active") continue;
+    if (!item || item.status !== "active") {
+      continue;
+    }
     const value = await service.resolveForIntegration(integrationContext(`execute dynamic tool with ${name}`), item.id);
     try {
       out[name] = value.toString("utf8");
@@ -411,7 +423,9 @@ export async function setSecretFromVaultRef(params: {
   const service = await readyService();
   const context = operatorContext("attach a vault item to a dynamic-tool secret slot", params.projectId);
   const target = await service.getManagedItem(context, ref.id);
-  if (target.status !== "active") throw new Error("ref must reference an active vault item");
+  if (target.status !== "active") {
+    throw new Error("ref must reference an active vault item");
+  }
   if (target.expiresAt !== undefined && target.expiresAt <= Date.now()) {
     throw new Error("ref has expired");
   }
@@ -428,7 +442,9 @@ export async function setSecretFromVaultRef(params: {
   await ensureIntegrationGrant(service, context, linked.id);
 
   for (const item of previous) {
-    if (item.id === linked.id) continue;
+    if (item.id === linked.id) {
+      continue;
+    }
     const remainingSlots = slotNames(item).filter((slot) => slot !== name);
     if (
       item.metadata.provenance?.sourceType === SOURCE_TYPE &&
@@ -448,7 +464,9 @@ export async function deleteSecret(name: string): Promise<boolean> {
   const service = await readyService();
   const context = operatorContext("delete a dynamic-tool secret");
   const items = await findSlotItems(service, context, normalized);
-  if (items.length === 0) return false;
+  if (items.length === 0) {
+    return false;
+  }
   for (const item of items) {
     const remainingSlots = slotNames(item).filter((slot) => slot !== normalized);
     if (

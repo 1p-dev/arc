@@ -180,7 +180,9 @@ export function registerFlowTriggerGateway(api: EasyPluginApi): void {
 
 function publishChannelMessageToV4(message: Record<string, unknown>) {
   const channel = typeof message.channel === "string" ? message.channel : undefined;
-  if (!channel) return null;
+  if (!channel) {
+    return null;
+  }
   const chatId =
     typeof message.chatId === "string"
       ? message.chatId
@@ -221,8 +223,12 @@ function registerFlowChannelMessageHook(api: EasyPluginApi): void {
     async (event: unknown, context: unknown) => {
       try {
         const message = normaliseMessageReceivedEvent(event, context);
-        if (!message) return;
-        if (!claimLiveMessage(message)) return;
+        if (!message) {
+          return;
+        }
+        if (!claimLiveMessage(message)) {
+          return;
+        }
         const result = await dispatchChannelEvent(api, message, "message_received");
         const report = isPlainObject(result.report) ? result.report : {};
         const total = Number(report.total ?? 0);
@@ -230,7 +236,9 @@ function registerFlowChannelMessageHook(api: EasyPluginApi): void {
         const fired = Number(report.fired ?? 0);
         const outcomes = Array.isArray(report.outcomes) ? report.outcomes : [];
         for (const rawOutcome of outcomes) {
-          if (!isPlainObject(rawOutcome) || rawOutcome.fired !== true) continue;
+          if (!isPlainObject(rawOutcome) || rawOutcome.fired !== true) {
+            continue;
+          }
           api.logger.info(
             `[flowdown] natural_ingress reason=message_received channel=${encodeURIComponent(String(message.channel ?? "?"))} accountId=${encodeURIComponent(String(message.accountId ?? ""))} subscription=${encodeURIComponent(String(rawOutcome.subscriptionId ?? "?"))} run=${encodeURIComponent(String(rawOutcome.runId ?? "?"))}`,
           );
@@ -345,14 +353,16 @@ async function requireSubscription(id: string): Promise<FlowTriggerSubscription>
   const subscription = (await getAllFlowTriggerSubscriptions()).find(
     (entry) => entry.id === id || entry.subscriptionId === id,
   );
-  if (!subscription) throw new Error(`trigger subscription not found: ${id}`);
+  if (!subscription) {
+    throw new Error(`trigger subscription not found: ${id}`);
+  }
   return subscription;
 }
 
 function withResponse(fn: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {
   return async ({ params, respond }) => {
     try {
-      respond(true, await fn((params ?? {}) as Record<string, unknown>));
+      respond(true, await fn(params ?? {}));
     } catch (err) {
       respond(false, {
         error: "flow_trigger_error",
@@ -363,7 +373,9 @@ function withResponse(fn: (params: Record<string, unknown>) => Promise<unknown>)
 }
 
 function parseState(value: unknown): FlowTriggerRuntimeState {
-  if (value === "active" || value === "draft" || value === "disabled") return value;
+  if (value === "active" || value === "draft" || value === "disabled") {
+    return value;
+  }
   throw new Error("state must be active, draft, or disabled");
 }
 
@@ -378,7 +390,9 @@ function claimLiveMessage(message: Record<string, unknown>): boolean {
   const seen = getLiveMessageDedupe();
   const now = Date.now();
   for (const [key, expiresAt] of seen) {
-    if (expiresAt <= now) seen.delete(key);
+    if (expiresAt <= now) {
+      seen.delete(key);
+    }
   }
   const channel = typeof message.channel === "string" ? message.channel : "";
   const accountId = typeof message.accountId === "string" ? message.accountId : "";
@@ -388,8 +402,12 @@ function claimLiveMessage(message: Record<string, unknown>): boolean {
   const timestamp =
     typeof message.timestamp === "number" && Number.isFinite(message.timestamp) ? String(message.timestamp) : "";
   const key = [channel, accountId, chatId, messageId || `${timestamp}:${text}`].join(":");
-  if (!channel || !key.trim()) return false;
-  if (seen.has(key)) return false;
+  if (!channel || !key.trim()) {
+    return false;
+  }
+  if (seen.has(key)) {
+    return false;
+  }
   seen.set(key, now + 60_000);
   return true;
 }
@@ -398,7 +416,9 @@ function getLiveMessageDedupe(): Map<string, number> {
   const root = globalThis as typeof globalThis & {
     __flowdownLiveMessageDedupe?: Map<string, number>;
   };
-  if (!root.__flowdownLiveMessageDedupe) root.__flowdownLiveMessageDedupe = new Map();
+  if (!root.__flowdownLiveMessageDedupe) {
+    root.__flowdownLiveMessageDedupe = new Map();
+  }
   return root.__flowdownLiveMessageDedupe;
 }
 

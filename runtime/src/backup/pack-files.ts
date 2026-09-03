@@ -32,7 +32,9 @@ export function* walkFiles(root: string): Generator<{ absPath: string; relPath: 
       } catch {
         continue;
       }
-      if (st.isSymbolicLink()) continue;
+      if (st.isSymbolicLink()) {
+        continue;
+      }
       if (st.isDirectory()) {
         stack.push(abs);
       } else if (st.isFile()) {
@@ -65,13 +67,17 @@ export async function* walkFilesAsync(
       } catch {
         continue;
       }
-      if (st.isSymbolicLink()) continue;
+      if (st.isSymbolicLink()) {
+        continue;
+      }
       if (st.isDirectory()) {
         stack.push(abs);
       } else if (st.isFile()) {
         yield { absPath: abs, relPath: relative(root, abs).split("\\").join("/") };
         count++;
-        if (count % yieldEvery === 0) await yieldTick();
+        if (count % yieldEvery === 0) {
+          await yieldTick();
+        }
       }
     }
   }

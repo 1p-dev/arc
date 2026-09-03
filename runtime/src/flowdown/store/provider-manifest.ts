@@ -49,9 +49,13 @@ export function readProviderManifest(params: {
 
 function parseFrontMatter(content: string): Record<string, unknown> {
   const lines = content.replace(/\r\n/g, "\n").split("\n");
-  if (lines[0]?.trim() !== "---") return {};
+  if (lines[0]?.trim() !== "---") {
+    return {};
+  }
   const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
-  if (end < 0) return {};
+  if (end < 0) {
+    return {};
+  }
   return parseSimpleYaml(lines.slice(1, end));
 }
 
@@ -61,11 +65,15 @@ function deriveProviderDescription(
   kind: FlowProviderKind,
 ): string | null {
   const fromManifest = stringValue(manifest.description);
-  if (fromManifest) return fromManifest;
+  if (fromManifest) {
+    return fromManifest;
+  }
 
   const body = markdownBody(content);
   const paragraph = firstPlainParagraph(body);
-  if (paragraph) return paragraph;
+  if (paragraph) {
+    return paragraph;
+  }
 
   const events = Array.isArray(manifest.eventTypes)
     ? manifest.eventTypes.filter((item): item is string => typeof item === "string")
@@ -89,7 +97,9 @@ function deriveProviderDescription(
 
 function markdownBody(content: string): string {
   const lines = content.replace(/\r\n/g, "\n").split("\n");
-  if (lines[0]?.trim() !== "---") return content;
+  if (lines[0]?.trim() !== "---") {
+    return content;
+  }
   const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
   return end >= 0 ? lines.slice(end + 1).join("\n") : content;
 }
@@ -105,7 +115,9 @@ function firstPlainParagraph(markdown: string): string {
       inFence = !inFence;
       continue;
     }
-    if (inFence) continue;
+    if (inFence) {
+      continue;
+    }
     if (!line || line.startsWith("#") || line.startsWith("|") || line.startsWith("- ") || line.startsWith("* ")) {
       if (current.length) {
         paragraphs.push(current.join(" "));
@@ -115,7 +127,9 @@ function firstPlainParagraph(markdown: string): string {
     }
     current.push(line);
   }
-  if (current.length) paragraphs.push(current.join(" "));
+  if (current.length) {
+    paragraphs.push(current.join(" "));
+  }
   const paragraph = paragraphs
     .map((text) =>
       text
@@ -131,9 +145,13 @@ function parseSimpleYaml(lines: string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (let i = 0; i < lines.length; i++) {
     const line = stripComment(lines[i]);
-    if (!line.trim()) continue;
+    if (!line.trim()) {
+      continue;
+    }
     const top = line.match(/^([A-Za-z0-9_-]+):(?:\s*(.*))?$/);
-    if (!top) continue;
+    if (!top) {
+      continue;
+    }
     const key = top[1];
     const rest = top[2]?.trim() ?? "";
     if (rest) {
@@ -167,7 +185,9 @@ function parseYamlBlock(lines: string[]): unknown {
       while (i + 1 < cleaned.length && !/^\s*-\s+/.test(cleaned[i + 1])) {
         i += 1;
         const child = cleaned[i].match(/^\s*([A-Za-z0-9_-]+):\s*(.*)$/);
-        if (child) obj[child[1]] = parseScalar(child[2].trim());
+        if (child) {
+          obj[child[1]] = parseScalar(child[2].trim());
+        }
       }
       values.push(obj);
     }
@@ -176,7 +196,9 @@ function parseYamlBlock(lines: string[]): unknown {
   const obj: Record<string, unknown> = {};
   for (const line of cleaned) {
     const match = line.match(/^\s*([A-Za-z0-9_-]+):\s*(.*)$/);
-    if (match) obj[match[1]] = parseScalar(match[2].trim());
+    if (match) {
+      obj[match[1]] = parseScalar(match[2].trim());
+    }
   }
   return obj;
 }
@@ -187,11 +209,19 @@ function stripComment(line: string): string {
 }
 
 function parseScalar(value: string): unknown {
-  if (value === "") return "";
+  if (value === "") {
+    return "";
+  }
   const unquoted = value.replace(/^['"]|['"]$/g, "");
-  if (unquoted === "true") return true;
-  if (unquoted === "false") return false;
-  if (/^-?\d+(?:\.\d+)?$/.test(unquoted)) return Number(unquoted);
+  if (unquoted === "true") {
+    return true;
+  }
+  if (unquoted === "false") {
+    return false;
+  }
+  if (/^-?\d+(?:\.\d+)?$/.test(unquoted)) {
+    return Number(unquoted);
+  }
   return unquoted;
 }
 

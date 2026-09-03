@@ -94,7 +94,9 @@ export class Gate {
       const waiter: Waiter = {
         cancelled: false,
         admit: () => {
-          if (timer) clearTimeout(timer);
+          if (timer) {
+            clearTimeout(timer);
+          }
           st.active++;
           resolve();
         },
@@ -105,7 +107,9 @@ export class Gate {
           // Remove eagerly: under sustained shedding, cancelled waiters would
           // otherwise pile up in the queue until a release() sweeps past them.
           const idx = st.queue.indexOf(waiter);
-          if (idx !== -1) st.queue.splice(idx, 1);
+          if (idx !== -1) {
+            st.queue.splice(idx, 1);
+          }
           reject(new GateSkippedError(this.key, admitWithinMs));
         }, admitWithinMs);
         timer.unref?.();
@@ -119,10 +123,14 @@ export class Gate {
     st.active--;
     // Re-check the width: getGate refreshes max per call, so a shrunk width
     // must actually drain instead of back-filling every freed slot.
-    if (st.active >= st.max) return;
+    if (st.active >= st.max) {
+      return;
+    }
     while (st.queue.length > 0) {
       const next = st.queue.shift()!;
-      if (next.cancelled) continue;
+      if (next.cancelled) {
+        continue;
+      }
       next.admit(); // increments active
       break;
     }
@@ -145,7 +153,9 @@ export class Gate {
     try {
       return await fn(controller.signal);
     } finally {
-      if (timer) clearTimeout(timer);
+      if (timer) {
+        clearTimeout(timer);
+      }
       this.release();
     }
   }
@@ -174,7 +184,9 @@ export function getGate(key: string, max: number): Gate {
 export function deleteGateIfIdle(key: string): boolean {
   const registry = gateRegistry();
   const state = registry.get(key);
-  if (!state || state.active !== 0 || state.queue.length !== 0) return false;
+  if (!state || state.active !== 0 || state.queue.length !== 0) {
+    return false;
+  }
   return registry.delete(key);
 }
 
@@ -193,7 +205,9 @@ export function gateWidthFromEnv(envName: string, fallback: number): number {
   const raw = process.env[envName];
   if (raw !== undefined && raw.trim() !== "") {
     const n = Number(raw);
-    if (Number.isFinite(n)) return n <= 0 ? Infinity : n;
+    if (Number.isFinite(n)) {
+      return n <= 0 ? Infinity : n;
+    }
   }
   return fallback;
 }

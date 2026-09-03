@@ -100,7 +100,9 @@ export type ConnectionsToolDependencies = {
 };
 
 function vaultRef(value: unknown): VaultRef | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
   const record = value as Record<string, unknown>;
   if (
     record.source !== "vault" ||
@@ -115,7 +117,9 @@ function vaultRef(value: unknown): VaultRef | undefined {
 }
 
 function connectionRef(value: unknown): ConnectionRef | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
   const record = value as Record<string, unknown>;
   if (
     record.source !== "connection" ||
@@ -211,7 +215,7 @@ export function createConnectionsTool(
         if (action === "catalogue") {
           return jsonResult({
             status: "ok",
-            adapters: await runtime.catalogue({ ...(requestedAdapter ? { adapter } : {}) }),
+            adapters: await runtime.catalogue(requestedAdapter ? { adapter } : {}),
           });
         }
         if (!adapter) {

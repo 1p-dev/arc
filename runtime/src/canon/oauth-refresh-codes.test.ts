@@ -14,7 +14,7 @@ function readPatchSource(): string {
 }
 
 function codesInBlock(block: string): string[] {
-  return [...block.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).sort();
+  return [...block.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).toSorted();
 }
 
 describe("canon oauth refresh code vocabulary", () => {
@@ -33,8 +33,8 @@ describe("canon oauth refresh code vocabulary", () => {
   it("derives the pi terminal set as terminal ∩ pi-recognized", () => {
     const expected = [...OAUTH_REFRESH_TERMINAL_CODES]
       .filter((code) => PI_OAUTH_REFRESH_RECOGNIZED_CODES.has(code))
-      .sort();
-    expect([...PI_OAUTH_REFRESH_TERMINAL_CODES].sort()).toEqual(expected);
+      .toSorted();
+    expect([...PI_OAUTH_REFRESH_TERMINAL_CODES].toSorted()).toEqual(expected);
   });
 
   // The per-adapter terminal sets embedded in the pi dist patch (Radius, Kimi)
@@ -46,7 +46,7 @@ describe("canon oauth refresh code vocabulary", () => {
     const patchSource = readPatchSource();
     const blocks = [...patchSource.matchAll(/TERMINAL_REFRESH_ERROR_CODES = new Set\(\[([\s\S]*?)\]\);/g)];
     expect(blocks.length, "expected the Radius and Kimi terminal blocks in the patch").toBe(2);
-    const canonical = [...PI_OAUTH_REFRESH_TERMINAL_CODES].sort();
+    const canonical = [...PI_OAUTH_REFRESH_TERMINAL_CODES].toSorted();
     for (const block of blocks) {
       expect(codesInBlock(block[1])).toEqual(canonical);
     }

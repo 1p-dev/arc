@@ -50,7 +50,7 @@ export function withAuthProfileDisplayName(
   credential: AuthProfileCredential, // secret-scan-ok -- typed runtime value, not a literal secret
   displayName: string | undefined,
 ): AuthProfileCredential {
-  const metadata = { ...(credential.metadata ?? {}) };
+  const metadata = { ...credential.metadata };
   if (displayName) {
     metadata[PROVIDER_ACCOUNT_NAME_METADATA_KEY] = displayName;
   } else {

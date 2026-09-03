@@ -47,7 +47,9 @@ export function createEngramFoldSearchTool(
       try {
         signal?.throwIfAborted();
         const query = typeof params.query === "string" ? params.query.trim() : "";
-        if (!query) throw new Error("query_required");
+        if (!query) {
+          throw new Error("query_required");
+        }
         const active = await requireActiveNativeEngramTarget(caller, dependencies);
         release = active.release;
         await active.assertActive();
@@ -56,7 +58,9 @@ export function createEngramFoldSearchTool(
         const selectedId = requestedSlug
           ? (await active.provider.listSpaces()).find((space) => space.slug === requestedSlug)?.id
           : active.snapshot.id;
-        if (!selectedId) throw new Error(`Memory Space not found: ${requestedSlug}`);
+        if (!selectedId) {
+          throw new Error(`Memory Space not found: ${requestedSlug}`);
+        }
         const selector = { id: selectedId } as const;
         const limit =
           typeof params.limit === "number" && Number.isFinite(params.limit)

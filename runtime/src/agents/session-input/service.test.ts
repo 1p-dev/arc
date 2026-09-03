@@ -200,12 +200,16 @@ describe("session input delivery service", () => {
     const firstRun = deferred();
     let interruptCallbacks: SessionInputSteerCallbacks | undefined;
     const trySteer = vi.fn((item: { idempotencyKey: string }, callbacks: SessionInputSteerCallbacks) => {
-      if (item.idempotencyKey !== "browser-handback-1") return false;
+      if (item.idempotencyKey !== "browser-handback-1") {
+        return false;
+      }
       interruptCallbacks = callbacks;
       return true;
     });
     const runTurn = vi.fn(async (item: { idempotencyKey: string }) => {
-      if (item.idempotencyKey === "connection-callback-1") await firstRun.promise;
+      if (item.idempotencyKey === "connection-callback-1") {
+        await firstRun.promise;
+      }
     });
     const harness = createHarness({
       trySteer: trySteer as Parameters<typeof createSessionInputDeliveryService>[0]["trySteer"],
@@ -254,7 +258,9 @@ describe("session input delivery service", () => {
     const firstRun = deferred();
     const trySteer = vi.fn(() => false);
     const runTurn = vi.fn(async (item: { idempotencyKey: string }) => {
-      if (item.idempotencyKey === "busy-1") await firstRun.promise;
+      if (item.idempotencyKey === "busy-1") {
+        await firstRun.promise;
+      }
     });
     const harness = createHarness({
       trySteer,
@@ -632,7 +638,9 @@ describe("session input delivery service", () => {
 
   it("drops one repeatedly failing head and continues the same chat queue", async () => {
     const runTurn = vi.fn(async (item: { payload: { input: { text: string } } }) => {
-      if (item.payload.input.text === "bad") throw new Error("permanent adapter failure");
+      if (item.payload.input.text === "bad") {
+        throw new Error("permanent adapter failure");
+      }
     });
     const appendFailureNotice = vi.fn(async () => {});
     const harness = createHarness({
@@ -672,7 +680,9 @@ describe("session input delivery service", () => {
   it("does not let a blocked chat prevent another chat from completing", async () => {
     const blocked = deferred();
     const runTurn = vi.fn(async (item: { sessionKey: string }) => {
-      if (item.sessionKey.endsWith("slow")) await blocked.promise;
+      if (item.sessionKey.endsWith("slow")) {
+        await blocked.promise;
+      }
     });
     const harness = createHarness({
       maxConcurrent: 2,
@@ -859,7 +869,9 @@ describe("session input capacity is freed at dispatch, not run-end (#595)", () =
     await vi.waitFor(() => expect(harness.deps.runTurn).toHaveBeenCalledTimes(3));
     expect(dispatched.toSorted()).toEqual(["agent:main:a", "agent:main:b", "agent:main:c"]);
 
-    for (const gate of blockers.values()) gate.resolve();
+    for (const gate of blockers.values()) {
+      gate.resolve();
+    }
     await harness.service.waitForIdle();
   });
 

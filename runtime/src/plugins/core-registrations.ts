@@ -104,7 +104,9 @@ const state = resolveGlobalSingleton<CoreRegistrationsState>(Symbol.for("easy.pl
 }));
 
 function build(): void {
-  if (state.typed && state.legacy && state.builtFrom === state.installers.length) return;
+  if (state.typed && state.legacy && state.builtFrom === state.installers.length) {
+    return;
+  }
   const typed: PluginHookRegistration[] = [];
   const legacy: LegacyRegistration[] = [];
   const logger = createSubsystemLogger("plugins");
@@ -130,7 +132,9 @@ function build(): void {
       legacy.push({ events: list, handler: handler as InternalHookHandler, name: opts?.name?.trim() ?? "" });
     },
   } as unknown as EasyPluginApi;
-  for (const install of state.installers) install(api);
+  for (const install of state.installers) {
+    install(api);
+  }
   state.typed = typed;
   state.legacy = legacy;
   state.builtFrom = state.installers.length;
@@ -146,9 +150,13 @@ function build(): void {
  * -- `registerInternalHook` itself pushes without looking.
  */
 function installInternalHooksIfEnabled(): void {
-  for (const { event, handler } of state.registeredLegacy) unregisterInternalHook(event, handler);
+  for (const { event, handler } of state.registeredLegacy) {
+    unregisterInternalHook(event, handler);
+  }
   state.registeredLegacy = [];
-  if (state.config?.hooks?.internal?.enabled !== true) return;
+  if (state.config?.hooks?.internal?.enabled !== true) {
+    return;
+  }
   build();
   for (const { events, handler } of state.legacy!) {
     for (const event of events) {
@@ -168,11 +176,15 @@ function installInternalHooksIfEnabled(): void {
 export function registerCoreHookInstallers(installers: readonly CoreHookInstaller[]): void {
   let added = false;
   for (const install of installers) {
-    if (state.installers.includes(install)) continue;
+    if (state.installers.includes(install)) {
+      continue;
+    }
     state.installers.push(install);
     added = true;
   }
-  if (!added) return;
+  if (!added) {
+    return;
+  }
   state.typed = null;
   state.legacy = null;
   installInternalHooksIfEnabled();
@@ -197,7 +209,9 @@ export function coreLegacyHooks(): ReadonlyArray<{ events: string[]; name: strin
  * config enables the internal hook system.
  */
 export function installCoreInternalHooks(config: EasyPluginApi["config"] | undefined): void {
-  if (config) state.config = config;
+  if (config) {
+    state.config = config;
+  }
   installInternalHooksIfEnabled();
 }
 
@@ -253,7 +267,9 @@ export function clearCoreCommandsForTest(): void {
  * here precisely because it must survive every rebuild without replay.
  */
 export function registerCoreHttpRoute(route: EasyPluginHttpRouteParams): void {
-  if (state.httpRoutes.some((existing) => existing.path === route.path)) return;
+  if (state.httpRoutes.some((existing) => existing.path === route.path)) {
+    return;
+  }
   state.httpRoutes.push({
     pluginId: CORE_HOOK_PLUGIN_ID,
     source: CORE_HOOK_SOURCE,
@@ -332,12 +348,16 @@ export function clearCoreServicesForTest(): void {
  */
 export function registerCoreHookInstallersBefore(installers: readonly CoreHookInstaller[]): void {
   let added = false;
-  for (const install of [...installers].reverse()) {
-    if (state.installers.includes(install)) continue;
+  for (const install of [...installers].toReversed()) {
+    if (state.installers.includes(install)) {
+      continue;
+    }
     state.installers.unshift(install);
     added = true;
   }
-  if (!added) return;
+  if (!added) {
+    return;
+  }
   state.typed = null;
   state.legacy = null;
   installInternalHooksIfEnabled();

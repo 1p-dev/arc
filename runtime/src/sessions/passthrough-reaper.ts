@@ -176,7 +176,9 @@ export type PassthroughReaperDependencies = {
 };
 
 function errorCode(error: unknown): string | null {
-  if (!error || typeof error !== "object" || !("code" in error)) return null;
+  if (!error || typeof error !== "object" || !("code" in error)) {
+    return null;
+  }
   const value = (error as { code?: unknown }).code;
   return typeof value === "string" ? value : null;
 }
@@ -186,7 +188,9 @@ function errorMessage(error: unknown): string {
 }
 
 function toEpochMs(raw: unknown): number {
-  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return raw;
+  }
   if (typeof raw === "string") {
     const parsed = Date.parse(raw);
     return Number.isFinite(parsed) ? parsed : 0;
@@ -254,11 +258,17 @@ function inspectProof(
         pathsSafe = false;
         continue;
       }
-      if (variant.header.id !== generation.sessionId) pathsSafe = false;
-      if (variant.mtimeMs >= cutoff) hasFreshVariant = true;
+      if (variant.header.id !== generation.sessionId) {
+        pathsSafe = false;
+      }
+      if (variant.mtimeMs >= cutoff) {
+        hasFreshVariant = true;
+      }
     }
   }
-  if (hasFreshVariant) return "fresh";
+  if (hasFreshVariant) {
+    return "fresh";
+  }
   if (
     pathsSafe &&
     ["complete", "current_absent"].includes(proof.lineageStatus) &&
@@ -474,7 +484,7 @@ const DEFAULT_DEPENDENCIES: PassthroughReaperDependencies = {
   deleteCorruptStoreEntry: (storePath, sessionKey, expectation) =>
     SessionStore.deleteCorrupt(storePath, sessionKey, expectation),
   restoreStoreEntryIfAbsent: async (storePath, sessionKey, entry) => {
-    await SessionStore.mutate(storePath, sessionKey, (existing) => (existing ? undefined : (entry as SessionEntry)));
+    await SessionStore.mutate(storePath, sessionKey, (existing) => (existing ? undefined : entry));
     return SessionStore.getStrict(storePath, sessionKey).state === "found";
   },
   listExpiredCatalogueRows,
@@ -497,7 +507,9 @@ async function canonicalDirectory(storePath: string, deps: PassthroughReaperDepe
   try {
     return await deps.realpath(directory);
   } catch (error) {
-    if (errorCode(error) === "ENOENT") return directory;
+    if (errorCode(error) === "ENOENT") {
+      return directory;
+    }
     throw error;
   }
 }
@@ -651,7 +663,9 @@ async function restoreQuarantinedFileBestEffort(
     await deps.lstat(originalPath);
     return "original_exists";
   } catch (error) {
-    if (errorCode(error) !== "ENOENT") return "failed";
+    if (errorCode(error) !== "ENOENT") {
+      return "failed";
+    }
   }
   try {
     await deps.rename(quarantinePath, originalPath);
@@ -691,7 +705,9 @@ async function quarantineAndRemoveProofFiles(params: {
       canonicalPath = await params.deps.realpath(resolvedPath);
       before = await params.deps.lstat(resolvedPath);
     } catch (error) {
-      if (errorCode(error) === "ENOENT") continue;
+      if (errorCode(error) === "ENOENT") {
+        continue;
+      }
       clean = false;
       continue;
     }
@@ -730,7 +746,9 @@ async function quarantineAndRemoveProofFiles(params: {
       await params.deps.rename(canonicalPath, quarantinePath);
     } catch (error) {
       await removeFileBestEffort(manifestPath, params.deps);
-      if (errorCode(error) !== "ENOENT") clean = false;
+      if (errorCode(error) !== "ENOENT") {
+        clean = false;
+      }
       continue;
     }
 
@@ -853,18 +871,24 @@ async function cleanupSiblingsState(params: {
     if (sibling !== siblingRaw || !isInsideDirectory(params.canonicalStoreDirectory, sibling)) {
       return "unsafe";
     }
-    if (sibling === params.quarantinePath) continue;
+    if (sibling === params.quarantinePath) {
+      continue;
+    }
     try {
       await params.deps.lstat(`${sibling}.json`);
       return "wait";
     } catch (error) {
-      if (errorCode(error) !== "ENOENT") throw error;
+      if (errorCode(error) !== "ENOENT") {
+        throw error;
+      }
     }
     try {
       await params.deps.lstat(sibling);
       return "unsafe";
     } catch (error) {
-      if (errorCode(error) !== "ENOENT") throw error;
+      if (errorCode(error) !== "ENOENT") {
+        throw error;
+      }
     }
   }
   return "ready";
@@ -999,7 +1023,9 @@ async function drainQuarantineManifest(params: {
     await recordMatureQuarantineFailure(manifestPath, manifest, deps);
     return false;
   }
-  if (siblingState === "wait") return false;
+  if (siblingState === "wait") {
+    return false;
+  }
   if (siblingState === "unsafe") {
     await retireQuarantineManifest(manifestPath, deps);
     return false;
@@ -1093,7 +1119,7 @@ async function drainMatureQuarantines(params: {
   try {
     names = (await params.deps.listDirectory(params.canonicalStoreDirectory))
       .filter((name) => name.startsWith(".passthrough-reaper-") && name.endsWith(QUARANTINE_MANIFEST_SUFFIX))
-      .sort((left, right) => left.localeCompare(right));
+      .toSorted((left, right) => left.localeCompare(right));
   } catch (error) {
     if (errorCode(error) !== "ENOENT") {
       params.log.warn(`[passthrough-reaper] quarantine scan failed: ${errorMessage(error)}`);
@@ -1110,7 +1136,7 @@ async function drainMatureQuarantines(params: {
   quarantineScanOffsets.set(params.canonicalStoreDirectory, (start + count) % names.length);
   let drained = 0;
   for (let index = 0; index < count; index += 1) {
-    const name = names[(start + index) % names.length]!;
+    const name = names[(start + index) % names.length];
     const manifestPath = path.join(params.canonicalStoreDirectory, name);
     const quarantinePath = manifestPath.slice(0, -".json".length);
     if (
@@ -1138,7 +1164,9 @@ async function restoreRetrySource(
   deps: PassthroughReaperDependencies,
   log: Logger,
 ): Promise<void> {
-  if (candidate.source !== "store" || !candidate.storeEntry) return;
+  if (candidate.source !== "store" || !candidate.storeEntry) {
+    return;
+  }
   try {
     if (!(await deps.restoreStoreEntryIfAbsent(storePath, candidate.sessionKey, candidate.storeEntry))) {
       log.warn("[passthrough-reaper] failed to restore a retryable runtime marker");
@@ -1171,10 +1199,14 @@ async function processCandidate(params: {
   }
 
   const generationIds = new Set<string>();
-  if (candidate.sessionId) generationIds.add(candidate.sessionId);
+  if (candidate.sessionId) {
+    generationIds.add(candidate.sessionId);
+  }
   if (metadataExpectation.catalogue?.agentId === PASSTHROUGH_AGENT_ID) {
     const catalogueSessionId = metadataExpectation.catalogue.sessionId.trim();
-    if (catalogueSessionId) generationIds.add(catalogueSessionId);
+    if (catalogueSessionId) {
+      generationIds.add(catalogueSessionId);
+    }
   }
   const trash = metadataExpectation.trash;
   if (
@@ -1184,7 +1216,9 @@ async function processCandidate(params: {
     trash.sessionKey === candidate.sessionKey
   ) {
     const trashSessionId = trash.currentSessionId?.trim();
-    if (trashSessionId) generationIds.add(trashSessionId);
+    if (trashSessionId) {
+      generationIds.add(trashSessionId);
+    }
   }
 
   const proofs = new Map<string, { proof: ChatTrashProofSnapshotV1; disposition: ProofDisposition }>();
@@ -1226,7 +1260,9 @@ async function processCandidate(params: {
       throw new Error("session_store_unavailable");
     }
     if (candidate.source === "store") {
-      if (currentRead.state !== "found") return { removed: false };
+      if (currentRead.state !== "found") {
+        return { removed: false };
+      }
       const current = currentRead.entry;
       if (
         cleanSessionId(current) !== candidate.sessionId ||
@@ -1240,7 +1276,9 @@ async function processCandidate(params: {
         updatedAt: candidate.storeEntry!.updatedAt,
         sessionFile: candidate.sessionFile ?? null,
       });
-      if (removed === "conflict") return { removed: false };
+      if (removed === "conflict") {
+        return { removed: false };
+      }
       removedStoreRow = removed === "deleted";
       const afterDelete = deps.readStoreEntry(storePath, candidate.sessionKey);
       if (afterDelete.state === "unavailable") {
@@ -1267,8 +1305,12 @@ async function processCandidate(params: {
         return { removed: false };
       }
       const removed = await deps.deleteCorruptStoreEntry(storePath, candidate.sessionKey, expected);
-      if (removed === "conflict") return { removed: false };
-      if (removed === "unavailable") throw new Error("session_store_unavailable");
+      if (removed === "conflict") {
+        return { removed: false };
+      }
+      if (removed === "unavailable") {
+        throw new Error("session_store_unavailable");
+      }
       removedStoreRow = removed === "deleted";
       const afterDelete = deps.readStoreEntry(storePath, candidate.sessionKey);
       if (afterDelete.state === "unavailable") {
@@ -1276,11 +1318,15 @@ async function processCandidate(params: {
       }
       storeAbsent = afterDelete.state === "missing";
     } else {
-      if (currentRead.state !== "missing") return { removed: false };
+      if (currentRead.state !== "missing") {
+        return { removed: false };
+      }
       storeAbsent = true;
     }
   } catch (error) {
-    if (removedStoreRow) await restoreRetrySource(candidate, storePath, deps, log);
+    if (removedStoreRow) {
+      await restoreRetrySource(candidate, storePath, deps, log);
+    }
     return { removed: false, deferredReason: `store_delete:${errorMessage(error)}` };
   }
   if (!storeAbsent) {
@@ -1298,7 +1344,9 @@ async function processCandidate(params: {
       allowTrashDelete,
     );
   } catch (error) {
-    if (removedStoreRow) await restoreRetrySource(candidate, storePath, deps, log);
+    if (removedStoreRow) {
+      await restoreRetrySource(candidate, storePath, deps, log);
+    }
     return { removed: false, deferredReason: `metadata_cleanup:${errorMessage(error)}` };
   }
 
@@ -1322,7 +1370,9 @@ async function processCandidate(params: {
 
   let removedTranscript = false;
   for (const { proof, disposition } of proofs.values()) {
-    if (disposition !== "deletable") continue;
+    if (disposition !== "deletable") {
+      continue;
+    }
     const fileResult = await quarantineAndRemoveProofFiles({
       proof,
       now,
@@ -1332,11 +1382,17 @@ async function processCandidate(params: {
       deps,
     });
     removedTranscript ||= fileResult.removed;
-    if (!fileResult.clean) continue;
-    if (fileResult.historyDeferred) continue;
+    if (!fileResult.clean) {
+      continue;
+    }
+    if (fileResult.historyDeferred) {
+      continue;
+    }
     try {
       const absence = deps.verifyAbsence(proof);
-      if (!absence.capturedGenerationsAbsent || absence.probeErrors.length > 0) continue;
+      if (!absence.capturedGenerationsAbsent || absence.probeErrors.length > 0) {
+        continue;
+      }
       const history = deps.dropHistoryIndexes(proof);
       if (!history.ok) {
         log.warn("[passthrough-reaper] post-delete history-index cleanup was incomplete");
@@ -1372,7 +1428,9 @@ export async function reapPassthroughSessionsOnce(
   let catalogueExhausted = false;
 
   const collectStoreCandidates = (limit: number): void => {
-    if (limit <= 0 || storeExhausted || storeRowsRemaining <= 0) return;
+    if (limit <= 0 || storeExhausted || storeRowsRemaining <= 0) {
+      return;
+    }
     try {
       const pageLimit = Math.min(limit, storeRowsRemaining);
       let offset = scanOffsets.store;
@@ -1386,7 +1444,9 @@ export async function reapPassthroughSessionsOnce(
       storeRowsRemaining -= page.scanned;
       let reachedFreshRows = false;
       for (const corrupt of page.corruptRows) {
-        if (!isPassthroughSessionKey(corrupt.sessionKey)) continue;
+        if (!isPassthroughSessionKey(corrupt.sessionKey)) {
+          continue;
+        }
         if (corrupt.updatedAt >= cutoff) {
           reachedFreshRows = true;
           break;
@@ -1403,7 +1463,9 @@ export async function reapPassthroughSessionsOnce(
         });
       }
       for (const { sessionKey, entry } of rows) {
-        if (!isPassthroughSessionKey(sessionKey)) continue;
+        if (!isPassthroughSessionKey(sessionKey)) {
+          continue;
+        }
         const timestampMs = toEpochMs(entry.updatedAt);
         const sessionId = cleanSessionId(entry);
         // Invalid passthrough timestamps cannot establish liveness. Exact
@@ -1431,7 +1493,9 @@ export async function reapPassthroughSessionsOnce(
   };
 
   const collectCatalogueCandidates = (limit: number): void => {
-    if (limit <= 0 || catalogueExhausted || catalogueRowsRemaining <= 0) return;
+    if (limit <= 0 || catalogueExhausted || catalogueRowsRemaining <= 0) {
+      return;
+    }
     try {
       const pageLimit = Math.min(limit, catalogueRowsRemaining);
       let offset = scanOffsets.catalogue;
@@ -1442,7 +1506,9 @@ export async function reapPassthroughSessionsOnce(
       }
       catalogueRowsRemaining -= rows.length;
       for (const row of rows) {
-        if (candidates.size >= MAX_CANDIDATES_PER_SWEEP) break;
+        if (candidates.size >= MAX_CANDIDATES_PER_SWEEP) {
+          break;
+        }
         if (
           row.agentId !== PASSTHROUGH_AGENT_ID ||
           !isPassthroughSessionKey(row.sessionKey) ||
@@ -1452,14 +1518,20 @@ export async function reapPassthroughSessionsOnce(
         }
         const timestampMs = toEpochMs(row.updatedAt);
         const sessionId = row.sessionId.trim();
-        if (timestampMs > 0 && timestampMs >= cutoff) continue;
+        if (timestampMs > 0 && timestampMs >= cutoff) {
+          continue;
+        }
         const storeRead = deps.readStoreEntry(storePath, row.sessionKey);
         if (storeRead.state === "unavailable") {
           throw new Error("session_store_unavailable");
         }
-        if (storeRead.state === "found") continue;
+        if (storeRead.state === "found") {
+          continue;
+        }
         if (storeRead.state === "corrupt") {
-          if (storeRead.updatedAt >= cutoff) continue;
+          if (storeRead.updatedAt >= cutoff) {
+            continue;
+          }
           candidates.set(row.sessionKey, {
             source: "store_corrupt",
             sessionKey: row.sessionKey,
@@ -1501,7 +1573,9 @@ export async function reapPassthroughSessionsOnce(
       collectCatalogueCandidates(chunk);
     }
     fillStoreNext = !fillStoreNext;
-    if (candidates.size === sizeBefore && storeExhausted && catalogueExhausted) break;
+    if (candidates.size === sizeBefore && storeExhausted && catalogueExhausted) {
+      break;
+    }
   }
 
   let removed = 0;
@@ -1526,7 +1600,9 @@ export async function reapPassthroughSessionsOnce(
       deps,
       log,
     });
-    if (outcome.removed) removed += 1;
+    if (outcome.removed) {
+      removed += 1;
+    }
     if (outcome.deferredReason) {
       deferred += 1;
       const category = outcome.deferredReason.split(":", 1)[0] ?? "unknown";
@@ -1575,7 +1651,9 @@ const reaperState = resolveGlobalSingleton(
 
 /** Start the hourly passthrough reaper. Safe to call more than once. */
 export function startPassthroughReaper(log: Logger): void {
-  if (reaperState.started) return;
+  if (reaperState.started) {
+    return;
+  }
   reaperState.started = true;
 
   log.info(

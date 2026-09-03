@@ -102,7 +102,9 @@ function projectionInput(
 
 function httpPolicy(input: EasyTestServiceMaterialProjectionInput): VaultHttpUsePolicy {
   const policy = input.binding.policy;
-  if (policy.protocol !== "http") throw new Error("expected HTTP test policy");
+  if (policy.protocol !== "http") {
+    throw new Error("expected HTTP test policy");
+  }
   return policy;
 }
 

@@ -43,7 +43,9 @@ type RawToolCallBlock = {
 };
 
 function isToolCallBlock(block: unknown): block is RawToolCallBlock {
-  if (!block || typeof block !== "object") return false;
+  if (!block || typeof block !== "object") {
+    return false;
+  }
   const type = (block as { type?: unknown }).type;
   return type === "toolCall" || type === "toolUse" || type === "functionCall";
 }
@@ -65,14 +67,18 @@ function buildReference(value: string): string {
  */
 function boundInputValue(input: unknown, maxChars: number): { value: unknown; changed: boolean } {
   if (typeof input === "string") {
-    if (input.length <= maxChars) return { value: input, changed: false };
+    if (input.length <= maxChars) {
+      return { value: input, changed: false };
+    }
     return { value: buildReference(input), changed: true };
   }
   if (Array.isArray(input)) {
     let changed = false;
     const next = input.map((entry) => {
       const bounded = boundInputValue(entry, maxChars);
-      if (bounded.changed) changed = true;
+      if (bounded.changed) {
+        changed = true;
+      }
       return bounded.value;
     });
     return changed ? { value: next, changed: true } : { value: input, changed: false };
@@ -82,7 +88,9 @@ function boundInputValue(input: unknown, maxChars: number): { value: unknown; ch
     const next: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(input as Record<string, unknown>)) {
       const bounded = boundInputValue(entry, maxChars);
-      if (bounded.changed) changed = true;
+      if (bounded.changed) {
+        changed = true;
+      }
       next[key] = bounded.value;
     }
     return changed ? { value: next, changed: true } : { value: input, changed: false };
@@ -100,18 +108,28 @@ export function capToolCallInputSize(
   message: AgentMessage,
   maxChars: number = MAX_PERSISTED_TOOL_CALL_INPUT_CHARS,
 ): AgentMessage {
-  if ((message as { role?: unknown }).role !== "assistant") return message;
+  if ((message as { role?: unknown }).role !== "assistant") {
+    return message;
+  }
   const content = (message as { content?: unknown }).content;
-  if (!Array.isArray(content)) return message;
+  if (!Array.isArray(content)) {
+    return message;
+  }
 
   let changed = false;
   const nextContent = content.map((block: unknown) => {
-    if (!isToolCallBlock(block)) return block;
-    let nextBlock = block as RawToolCallBlock;
+    if (!isToolCallBlock(block)) {
+      return block;
+    }
+    let nextBlock = block;
     for (const field of ["input", "arguments"] as const) {
-      if (!(field in nextBlock)) continue;
+      if (!(field in nextBlock)) {
+        continue;
+      }
       const raw = nextBlock[field];
-      if (raw === undefined || raw === null) continue;
+      if (raw === undefined || raw === null) {
+        continue;
+      }
       const bounded = boundInputValue(raw, maxChars);
       if (bounded.changed) {
         nextBlock = { ...nextBlock, [field]: bounded.value };

@@ -93,7 +93,9 @@ export function errorMessage(error: unknown): string {
 }
 
 export function required(value: unknown, error: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(error);
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(error);
+  }
   return value.trim();
 }
 
@@ -132,10 +134,14 @@ async function assertCanonicalProjectWorkspaceFilesystemPath(localPath: string):
     localStat = await fs.lstat(localPath);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ENOTDIR") return;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return;
+    }
     throw error;
   }
-  if (localStat.isSymbolicLink()) throw new Error("project_workspace_path_symlink");
+  if (localStat.isSymbolicLink()) {
+    throw new Error("project_workspace_path_symlink");
+  }
 
   const localRealPath = await fs.realpath(localPath);
   if (!pathIsWithin(rootRealPath, localRealPath)) {
@@ -149,7 +155,9 @@ async function pathExists(value: string): Promise<boolean> {
     return true;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return false;
+    }
     throw error;
   }
 }
@@ -164,10 +172,14 @@ async function failedProjectProvisioningWasFullyCleaned(input: {
   projectId: string;
   canonicalPathExistedBefore: boolean | null;
 }): Promise<boolean> {
-  if (input.canonicalPathExistedBefore === null) return false;
+  if (input.canonicalPathExistedBefore === null) {
+    return false;
+  }
   try {
     const localPath = canonicalProjectWorkspacePath(input.projectId);
-    if (await workspaceFindByLocalPath(localPath)) return false;
+    if (await workspaceFindByLocalPath(localPath)) {
+      return false;
+    }
     return input.canonicalPathExistedBefore || !(await pathExists(localPath));
   } catch {
     return false;
@@ -190,12 +202,18 @@ function assertDefaultWorkspaceAccess(projectId: string, workspace: Workspace): 
 
 async function resolveWorkspaceByIdSlugOrName(value: string): Promise<Workspace> {
   const direct = await workspaceGet(value);
-  if (direct) return direct;
+  if (direct) {
+    return direct;
+  }
   const matches = (await workspaceList()).filter(
     (workspace) => workspace.name.trim().toLocaleLowerCase() === value.toLocaleLowerCase(),
   );
-  if (matches.length === 0) throw new Error("workspace_not_found");
-  if (matches.length > 1) throw new Error("workspace_name_ambiguous");
+  if (matches.length === 0) {
+    throw new Error("workspace_not_found");
+  }
+  if (matches.length > 1) {
+    throw new Error("workspace_name_ambiguous");
+  }
   return matches[0];
 }
 
@@ -283,14 +301,18 @@ async function provisionMissingProjectDefaultWorkspace(project: Project): Promis
     const selected = await resolveProjectDefaultWorkspace(project.id);
     if (workspaceCreated) {
       await workspaceDelete(workspace.id);
-      if (!localPathExisted) await fs.rm(localPath, { recursive: true, force: true });
+      if (!localPathExisted) {
+        await fs.rm(localPath, { recursive: true, force: true });
+      }
     }
     return { project: updated, defaultWorkspace: selected, workspaceCreated: false };
   } catch (error) {
     if (!existing) {
       try {
         const createdWorkspace = workspace ?? (await workspaceFindByLocalPath(localPath));
-        if (createdWorkspace) await workspaceDelete(createdWorkspace.id);
+        if (createdWorkspace) {
+          await workspaceDelete(createdWorkspace.id);
+        }
         if (!localPathExisted) {
           await fs.rm(localPath, { recursive: true, force: true });
         }
@@ -310,17 +332,23 @@ async function provisionMissingProjectDefaultWorkspace(project: Project): Promis
 export async function ensureProjectDefaultWorkspace(projectValue: string): Promise<ProjectSetupResult> {
   const projectId = resolveProjectIdByIdOrName(projectValue);
   const current = setupLocks.get(projectId);
-  if (current) return current;
+  if (current) {
+    return current;
+  }
   const pending = (async () => {
     const project = getProject(projectId);
-    if (!project) throw new Error("project_not_found");
+    if (!project) {
+      throw new Error("project_not_found");
+    }
     return provisionMissingProjectDefaultWorkspace(project);
   })();
   setupLocks.set(projectId, pending);
   try {
     return await pending;
   } finally {
-    if (setupLocks.get(projectId) === pending) setupLocks.delete(projectId);
+    if (setupLocks.get(projectId) === pending) {
+      setupLocks.delete(projectId);
+    }
   }
 }
 
@@ -387,7 +415,9 @@ export function registerProjectDefaultWorkspaceReconciler(
 ): () => void {
   return onProjectsChanged((event) => {
     const projectId = event.projectId;
-    if (event.action !== "create" || !projectId || setupState.createDepth > 0) return;
+    if (event.action !== "create" || !projectId || setupState.createDepth > 0) {
+      return;
+    }
     void ensureProjectDefaultWorkspace(projectId).catch((error) => {
       options.onFailure?.(projectId, error);
     });
@@ -400,7 +430,9 @@ export async function setManagedProjectDefaultWorkspace(input: {
   workspace?: string;
 }): Promise<ProjectSetupResult> {
   const projectId = resolveProjectIdByIdOrName(required(input.project, "project_id_required"));
-  if (!input.workspace?.trim()) return ensureProjectDefaultWorkspace(projectId);
+  if (!input.workspace?.trim()) {
+    return ensureProjectDefaultWorkspace(projectId);
+  }
   const workspace = await resolveWorkspaceByIdSlugOrName(input.workspace.trim());
   assertDefaultWorkspaceAccess(projectId, workspace);
   return {
@@ -411,7 +443,11 @@ export async function setManagedProjectDefaultWorkspace(input: {
 }
 
 export function readAvatar(value: unknown): ProjectAvatar | undefined {
-  if (value === undefined) return undefined;
-  if (!value || typeof value !== "object") throw new Error("invalid_project_avatar");
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!value || typeof value !== "object") {
+    throw new Error("invalid_project_avatar");
+  }
   return value as ProjectAvatar;
 }

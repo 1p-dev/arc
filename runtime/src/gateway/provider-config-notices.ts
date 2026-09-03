@@ -102,7 +102,7 @@ function isLiteralSecret(value: unknown): boolean {
  */
 function hasDispatchApi(model: unknown): boolean {
   const row = asRecord(model);
-  return typeof row?.api === "string" && (row.api as string).length > 0;
+  return typeof row?.api === "string" && row.api.length > 0;
 }
 
 /**

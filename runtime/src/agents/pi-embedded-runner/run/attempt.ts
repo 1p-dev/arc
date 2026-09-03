@@ -2856,7 +2856,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
       const innerStreamFn = activeSession.agent.streamFunction;
       activeSession.agent.streamFunction = (model, context, options) => {
-        const signal = runAbortController.signal as AbortSignal;
+        const signal = runAbortController.signal;
         // Short-circuit EVERY provider call once this attempt's run signal has
         // tripped -- not just the sessions_yield pre-empt this guard was built
         // for. pi's own Agent.abort() is non-sticky (each loop gets a fresh

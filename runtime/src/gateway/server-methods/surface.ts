@@ -67,7 +67,9 @@ export const surfaceHandlers: GatewayRequestHandlers = {
       if (surface === "webchat" && event !== "detach" && !wasPresent) {
         try {
           const changed = sessionIndexMarkRead(sessionKey);
-          if (changed) emitSessionIndexRead(sessionKey);
+          if (changed) {
+            emitSessionIndexRead(sessionKey);
+          }
         } catch (error) {
           // Presence is part of prompt context and must remain available if the
           // optional sidebar index is temporarily unavailable.

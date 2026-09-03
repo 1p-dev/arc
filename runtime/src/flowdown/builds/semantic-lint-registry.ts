@@ -120,7 +120,9 @@ export function inspectCurrentFlowdownSemanticLint(input: {
     .get(input.sourceHash.toLowerCase(), input.reviewHash.toLowerCase(), flowPath, workspaceId) as
     | Record<string, unknown>
     | undefined;
-  if (exact) return storedRecord(exact);
+  if (exact) {
+    return storedRecord(exact);
+  }
 
   const previous = getDb()
     .prepare(

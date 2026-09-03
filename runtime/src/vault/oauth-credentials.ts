@@ -48,7 +48,9 @@ function isNativeVaultRef(value: SecretRef | undefined): value is VaultRef {
 }
 
 function nonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const trimmed = value.trim();
   return trimmed || undefined;
 }

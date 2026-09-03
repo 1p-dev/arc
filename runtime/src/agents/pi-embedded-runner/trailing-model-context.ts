@@ -56,7 +56,9 @@ type ContextWithEphemeralModelContent = Context & {
  */
 export function withEphemeralModelContent(context: Context, wireTexts: readonly string[]): Context {
   const texts = wireTexts.map((text) => text.trim()).filter(Boolean);
-  if (texts.length === 0) return context;
+  if (texts.length === 0) {
+    return context;
+  }
 
   const next = { ...context } as ContextWithEphemeralModelContent;
   Object.defineProperty(next, EPHEMERAL_MODEL_CONTENT, {
@@ -85,7 +87,9 @@ export function getEphemeralModelContent(context: Context): readonly string[] | 
  */
 export function withTrailingModelContext(context: Context, trailingContext: string): Context {
   const trimmed = trailingContext.trim();
-  if (!trimmed) return context;
+  if (!trimmed) {
+    return context;
+  }
 
   const entry = buildSystemEntryMessage({
     type: "agent-turn-context",

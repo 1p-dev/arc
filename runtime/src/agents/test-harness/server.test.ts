@@ -164,7 +164,9 @@ describe("test harness HTTP provider", () => {
 
   afterEach(async () => {
     for (const handle of handles.splice(0)) {
-      if (!handle.server.listening) continue;
+      if (!handle.server.listening) {
+        continue;
+      }
       await new Promise<void>((resolve) => handle.server.close(() => resolve()));
     }
   });
@@ -178,7 +180,9 @@ describe("test harness HTTP provider", () => {
     handles.push(handle);
     await new Promise<void>((resolve) => handle.server.listen(0, "127.0.0.1", resolve));
     const address = handle.server.address();
-    if (!address || typeof address === "string") throw new Error("server has no address");
+    if (!address || typeof address === "string") {
+      throw new Error("server has no address");
+    }
     return { handle, origin: `http://127.0.0.1:${address.port}`, port: address.port };
   }
 
@@ -291,9 +295,7 @@ describe("test harness HTTP provider", () => {
     expect(sse).toContain('"cached_tokens":80');
     expect(sse).toContain('"cache_creation_tokens":11');
 
-    const captured = (await (
-      await fetch(`${origin}/control/requests/${encodeURIComponent("session:test")}`)
-    ).json()) as any;
+    const captured = await (await fetch(`${origin}/control/requests/${encodeURIComponent("session:test")}`)).json();
     expect(captured.requests).toHaveLength(1);
     expect(captured.requests[0]).toMatchObject({
       protocol: "openai-responses",
@@ -355,7 +357,7 @@ describe("test harness HTTP provider", () => {
       messages: [{ role: "user", content: "FAIL 401" }],
     });
     expect(response.status).toBe(401);
-    const body = (await response.json()) as any;
+    const body = await response.json();
     expect(body.error).toMatchObject({ type: "authentication_error", code: "invalid_api_key" });
   });
 
@@ -418,12 +420,12 @@ describe("test harness HTTP provider", () => {
     const { origin } = await start();
     const response = await post(`${origin}${path}`, requestBody);
     expect(response.status).toBe(400);
-    const body = (await response.json()) as any;
+    const body = await response.json();
     expect(body.error.type).toBe("invalid_request_error");
-    if (code) expect(body.error.code).toBe(code);
-    const captured = (await (
-      await fetch(`${origin}/control/requests/${encodeURIComponent("session:test")}`)
-    ).json()) as any;
+    if (code) {
+      expect(body.error.code).toBe(code);
+    }
+    const captured = await (await fetch(`${origin}/control/requests/${encodeURIComponent("session:test")}`)).json();
     expect(captured.requests).toHaveLength(1);
     expect(captured.requests[0]).toMatchObject({
       estimatedInputTokens: Math.ceil(JSON.stringify(requestBody).length / 4), // secret-scan-ok -- deterministic token estimate
@@ -495,9 +497,9 @@ describe("test harness HTTP provider", () => {
       },
     ).result();
     expect(result.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: "text", text: reply })]));
-    const captures = (await (
+    const captures = await (
       await fetch(`${testHarnessBaseUrl(row.api, port).replace(/\/v1$/, "")}/control/requests/pi-session`)
-    ).json()) as any;
+    ).json();
     const requestBody = captures.requests[0].body;
     const input = Math.ceil(JSON.stringify(requestBody).length / 4);
     const output = Math.ceil(reply.length / 4);
@@ -848,7 +850,9 @@ describe("test harness HTTP provider", () => {
 
       const decoded = decodeEasyCompactionResponse(text).checkpoint;
       expect(decoded.ok).toBe(true);
-      if (!decoded.ok) return;
+      if (!decoded.ok) {
+        return;
+      }
       const structure = validateCheckpointStructure(decoded.text, { expectedNonce: nonce });
       expect(structure.reasons).toEqual([]);
       // Every bullet cites the source's first and last markers, in the exact

@@ -41,9 +41,13 @@ function removeProfileReferencesFromConfig(config: any, profileId: string): bool
 
   if (config.auth?.order && typeof config.auth.order === "object") {
     for (const [provider, ids] of Object.entries(config.auth.order)) {
-      if (!Array.isArray(ids)) continue;
+      if (!Array.isArray(ids)) {
+        continue;
+      }
       const filtered = ids.filter((id): id is string => id !== profileId);
-      if (filtered.length === ids.length) continue;
+      if (filtered.length === ids.length) {
+        continue;
+      }
       changed = true;
       if (filtered.length > 0) {
         config.auth.order[provider] = filtered;
@@ -87,7 +91,9 @@ export async function handleOnboardAuthRemove(params: {
     try {
       const outcome = await mutateConfigFile(
         (config) => {
-          if (!config.env?.vars?.[envVar]) return SKIP_WRITE;
+          if (!config.env?.vars?.[envVar]) {
+            return SKIP_WRITE;
+          }
           delete config.env.vars[envVar];
           return true;
         },

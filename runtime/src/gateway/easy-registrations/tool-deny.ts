@@ -81,8 +81,12 @@ const PROTECTED_FILES: Array<{
 function pathNamesGuardedFile(lowerPath: string, lowerPattern: string): boolean {
   for (let from = 0; ; ) {
     const at = lowerPath.indexOf(lowerPattern, from);
-    if (at === -1) return false;
-    if (at === 0 || lowerPath[at - 1] === "/") return true;
+    if (at === -1) {
+      return false;
+    }
+    if (at === 0 || lowerPath[at - 1] === "/") {
+      return true;
+    }
     from = at + 1;
   }
 }
@@ -109,7 +113,9 @@ export async function ensureToolsDenied(log: {
         const existing: string[] = Array.isArray(config.tools.deny) ? config.tools.deny : [];
         const existingSet = new Set(existing);
         const toAdd = DENIED_TOOLS.filter((t) => !existingSet.has(t));
-        if (toAdd.length === 0) return SKIP_WRITE; // already up to date
+        if (toAdd.length === 0) {
+          return SKIP_WRITE;
+        } // already up to date
         config.tools.deny = [...existing, ...toAdd];
         return toAdd;
         // Generous lock budget: a queued boot write must wait its turn, not
@@ -132,7 +138,9 @@ export async function ensureToolsDenied(log: {
  */
 function extractFilePath(event: any): string | undefined {
   const params = event?.params;
-  if (!params || typeof params !== "object") return undefined;
+  if (!params || typeof params !== "object") {
+    return undefined;
+  }
   const raw = params.path ?? params.file_path;
   return typeof raw === "string" ? raw : undefined;
 }
@@ -152,7 +160,9 @@ export function registerToolDenyHook(api: {
   const fileGuards = new Map<string, Array<{ pattern: string; reason: string }>>();
   for (const entry of PROTECTED_FILES) {
     for (const tool of entry.tools) {
-      if (!fileGuards.has(tool)) fileGuards.set(tool, []);
+      if (!fileGuards.has(tool)) {
+        fileGuards.set(tool, []);
+      }
       fileGuards.get(tool)!.push({ pattern: entry.pattern, reason: entry.reason });
     }
   }

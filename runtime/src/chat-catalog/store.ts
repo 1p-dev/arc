@@ -117,42 +117,62 @@ const CHAT_UPSERT_SQL = `
 
 function requiredText(value: unknown, error: string): string {
   const normalized = typeof value === "string" ? value.trim() : "";
-  if (!normalized) throw new Error(error);
+  if (!normalized) {
+    throw new Error(error);
+  }
   return normalized;
 }
 
 function nullableText(value: unknown, error: string): string | null {
-  if (value === undefined || value === null) return null;
-  if (typeof value !== "string") throw new Error(error);
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== "string") {
+    throw new Error(error);
+  }
   return value;
 }
 
 function nullableIdentifier(value: unknown, error: string): string | null {
-  if (value === undefined || value === null) return null;
-  if (typeof value !== "string") throw new Error(error);
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== "string") {
+    throw new Error(error);
+  }
   const normalized = value.trim();
   return normalized || null;
 }
 
 function nonNegativeInteger(value: unknown, fallback: number, error: string): number {
   const candidate = value === undefined ? fallback : value;
-  if (!Number.isSafeInteger(candidate) || Number(candidate) < 0) throw new Error(error);
+  if (!Number.isSafeInteger(candidate) || Number(candidate) < 0) {
+    throw new Error(error);
+  }
   return Number(candidate);
 }
 
 function nullableNonNegativeInteger(value: unknown, error: string): number | null {
-  if (value === undefined || value === null) return null;
+  if (value === undefined || value === null) {
+    return null;
+  }
   return nonNegativeInteger(value, 0, error);
 }
 
 function booleanValue(value: unknown, fallback: boolean, error: string): boolean {
-  if (value === undefined) return fallback;
-  if (typeof value !== "boolean") throw new Error(error);
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value !== "boolean") {
+    throw new Error(error);
+  }
   return value;
 }
 
 function normalizeTitleSource(value: unknown): ChatTitleSource | null {
-  if (value === undefined || value === null) return null;
+  if (value === undefined || value === null) {
+    return null;
+  }
   if (typeof value !== "string" || !(CHAT_TITLE_SOURCES as readonly string[]).includes(value)) {
     throw new Error("chat_title_source_invalid");
   }
@@ -160,7 +180,9 @@ function normalizeTitleSource(value: unknown): ChatTitleSource | null {
 }
 
 function normalizeContextProjectionSource(value: unknown): ChatContextProjectionSource | null {
-  if (value === undefined || value === null) return null;
+  if (value === undefined || value === null) {
+    return null;
+  }
   if (typeof value !== "string" || !(CHAT_CONTEXT_PROJECTION_SOURCES as readonly string[]).includes(value)) {
     throw new Error("chat_context_projection_source_invalid");
   }
@@ -169,7 +191,9 @@ function normalizeContextProjectionSource(value: unknown): ChatContextProjection
 
 function normalizeCurrentPreview(value: unknown): string | null {
   const preview = nullableText(value, "chat_current_preview_invalid");
-  if (preview === null) return null;
+  if (preview === null) {
+    return null;
+  }
   try {
     JSON.parse(preview);
   } catch {
@@ -887,7 +911,9 @@ export function recordEngramSessionContextChat(input: EngramSessionContextChatIn
   persistEngramSessionTitleAuthority(sessionKey, title);
 
   const recorded = getChat(sessionKey);
-  if (!recorded) throw new Error("engram_chat_record_missing_after_write");
+  if (!recorded) {
+    throw new Error("engram_chat_record_missing_after_write");
+  }
   return recorded;
 }
 
@@ -920,7 +946,9 @@ export function importChats(entries: readonly ChatImportEntry[]): ChatImportResu
     const normalized = normalizeChat(entry);
     normalizedByKey.set(normalized.sessionKey, normalized);
   }
-  if (normalizedByKey.size === 0) return { processed: 0, created: 0, updated: 0 };
+  if (normalizedByKey.size === 0) {
+    return { processed: 0, created: 0, updated: 0 };
+  }
 
   const db = getChatCatalogDb();
   const exists = db.prepare("SELECT 1 FROM session_index WHERE sessionKey = ?");
@@ -934,8 +962,11 @@ export function importChats(entries: readonly ChatImportEntry[]): ChatImportResu
       const isExisting = Boolean(exists.get(entry.sessionKey));
       const projectRow = project.get(entry.sessionKey) as { project_id: string } | undefined;
       upsert.run(...chatValues(entry, projectRow?.project_id ?? DEFAULT_PROJECT_ID));
-      if (isExisting) updated += 1;
-      else created += 1;
+      if (isExisting) {
+        updated += 1;
+      } else {
+        created += 1;
+      }
     }
     db.exec("COMMIT");
   } catch (error) {
@@ -948,7 +979,9 @@ export function importChats(entries: readonly ChatImportEntry[]): ChatImportResu
 export function updateChat(sessionKeyValue: string, patch: ChatUpdate): ChatRecord | null {
   const sessionKey = requiredText(sessionKeyValue, "chat_session_key_required");
   const existing = getChat(sessionKey);
-  if (!existing) return null;
+  if (!existing) {
+    return null;
+  }
   importChats([{ ...recordToImportEntry(existing), ...patch, sessionKey, createdAt: existing.createdAt }]);
   return getChat(sessionKey);
 }
@@ -956,7 +989,9 @@ export function updateChat(sessionKeyValue: string, patch: ChatUpdate): ChatReco
 /** Remove catalogue rows only. Lifecycle callers own transcripts, Trash and search cleanup. */
 export function deleteChats(sessionKeyValues: readonly string[]): number {
   const sessionKeys = [...new Set(sessionKeyValues.map((key) => key.trim()).filter(Boolean))];
-  if (sessionKeys.length === 0) return 0;
+  if (sessionKeys.length === 0) {
+    return 0;
+  }
   const db = getChatCatalogDb();
   const remove = db.prepare("DELETE FROM session_index WHERE sessionKey = ?");
   let removed = 0;

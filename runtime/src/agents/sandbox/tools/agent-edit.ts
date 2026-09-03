@@ -44,11 +44,19 @@ function err(code: string, message: string, extra: Record<string, unknown> = {})
 
 function sanitiseKnowledgePath(relPath: string): string | null {
   // Must be inside KNOWLEDGE/ and must be a markdown file. No path traversal.
-  if (!relPath || typeof relPath !== "string") return null;
+  if (!relPath || typeof relPath !== "string") {
+    return null;
+  }
   const normalised = relPath.replace(/\\/g, "/").replace(/^\.?\/+/, "");
-  if (normalised.includes("..")) return null;
-  if (!normalised.startsWith("KNOWLEDGE/")) return null;
-  if (!/^KNOWLEDGE\/[a-z0-9][a-z0-9._-]{0,120}\.md$/i.test(normalised)) return null;
+  if (normalised.includes("..")) {
+    return null;
+  }
+  if (!normalised.startsWith("KNOWLEDGE/")) {
+    return null;
+  }
+  if (!/^KNOWLEDGE\/[a-z0-9][a-z0-9._-]{0,120}\.md$/i.test(normalised)) {
+    return null;
+  }
   return normalised;
 }
 
@@ -108,11 +116,15 @@ export function createSandboxAgentEditTool(callerAgentId: string, config?: unkno
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const { agentId, edits } = params as { agentId: string; edits: Edits };
-      if (!agentId) return err("missing_agent_id", "agentId is required");
+      if (!agentId) {
+        return err("missing_agent_id", "agentId is required");
+      }
       if (agentId === ENGRAM_AGENT_ID) {
         return err("protected_system_agent", "Engram's system configuration is fixed.");
       }
-      if (!edits || typeof edits !== "object") return err("missing_edits", "edits is required");
+      if (!edits || typeof edits !== "object") {
+        return err("missing_edits", "edits is required");
+      }
 
       try {
         assertOwnerOrThrow(callerAgentId, agentId);
@@ -137,10 +149,12 @@ export function createSandboxAgentEditTool(callerAgentId: string, config?: unkno
         }
       } else if (edits.group || edits.alsoAllow || edits.deny) {
         const group = edits.group ?? "support";
-        if (!isKnownGroup(group)) return err("invalid_group", `unknown group '${group}'`);
+        if (!isKnownGroup(group)) {
+          return err("invalid_group", `unknown group '${group}'`);
+        }
         try {
           const stored = await setAgentToolConfig(agentId, {
-            group: group as Parameters<typeof setAgentToolConfig>[1]["group"],
+            group: group,
             alsoAllow: edits.alsoAllow ?? [],
             deny: edits.deny ?? [],
           });
@@ -228,7 +242,9 @@ export function createSandboxAgentEditTool(callerAgentId: string, config?: unkno
             continue;
           }
           deleteShare(agentId, wsKey);
-          if (wsKey !== workspaceId) deleteShare(agentId, workspaceId);
+          if (wsKey !== workspaceId) {
+            deleteShare(agentId, workspaceId);
+          }
           unshareResults.push({ workspaceId, action: "unshared" });
         }
         summary.unshares = unshareResults;

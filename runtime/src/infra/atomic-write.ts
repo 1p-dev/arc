@@ -30,7 +30,9 @@ async function renameWithContentionRetry(tmp: string, target: string): Promise<v
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       const delay = RENAME_RETRY_DELAYS_MS[attempt];
-      if ((code !== "EPERM" && code !== "EACCES") || delay === undefined) throw err;
+      if ((code !== "EPERM" && code !== "EACCES") || delay === undefined) {
+        throw err;
+      }
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }

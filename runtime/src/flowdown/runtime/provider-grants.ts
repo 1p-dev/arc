@@ -92,6 +92,8 @@ export function validateFlowProviderGrant(params: {
 function cleanupExpiredFlowProviderGrants(): void {
   const now = Date.now();
   for (const [id, grant] of grantMap()) {
-    if (grant.expiresAt <= now) grantMap().delete(id);
+    if (grant.expiresAt <= now) {
+      grantMap().delete(id);
+    }
   }
 }

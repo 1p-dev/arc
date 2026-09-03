@@ -154,7 +154,9 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
   const handleLine = (lineBuf: Buffer, byteStart: number) => {
     const byteEnd = byteStart + lineBuf.length;
     const text = lineBuf.toString("utf-8").trim();
-    if (!text) return;
+    if (!text) {
+      return;
+    }
     let parsed: any = null;
     try {
       parsed = JSON.parse(text);
@@ -184,7 +186,9 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
     if (isMessage && role === "assistant" && Array.isArray(parsed.message.content)) {
       hasToolCall = parsed.message.content.some((c: any) => c && (c.type === "toolCall" || c.type === "tool_use"));
     }
-    if (isMessage) totalMessageCount += 1;
+    if (isMessage) {
+      totalMessageCount += 1;
+    }
     const contextEstimate = estimateEntryContextTokens(parsed);
     const meta: EntryMeta = {
       id,
@@ -203,7 +207,9 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
       byteEnd,
     };
     entries.push(meta);
-    if (id) byId.set(id, meta);
+    if (id) {
+      byId.set(id, meta);
+    }
   };
 
   const input = createReadStream(sourceFile);
@@ -224,7 +230,9 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
     pending = buf;
   }
   // Trailing line without a final newline.
-  if (pending.length) handleLine(pending, lineStart);
+  if (pending.length) {
+    handleLine(pending, lineStart);
+  }
 
   return { headerLine, header, entries, byId, totalMessageCount };
 }
@@ -272,11 +280,15 @@ function addEntryEstimate(projection: PathProjection, entry: EntryMeta): void {
 
 /** Mirror Pi's buildContextEntries ordering for the selected root-to-leaf path. */
 function resolvePathProjection(path: readonly EntryMeta[]): PathProjection | undefined {
-  if (path.length === 0) return undefined;
+  if (path.length === 0) {
+    return undefined;
+  }
 
   let latestCompactionIndex = -1;
   for (let index = 0; index < path.length; index += 1) {
-    if (path[index]?.entryType === "compaction") latestCompactionIndex = index;
+    if (path[index]?.entryType === "compaction") {
+      latestCompactionIndex = index;
+    }
   }
 
   const projection: PathProjection = {
@@ -286,7 +298,9 @@ function resolvePathProjection(path: readonly EntryMeta[]): PathProjection | und
   };
   if (latestCompactionIndex >= 0) {
     const compaction = path[latestCompactionIndex];
-    if (!compaction) return projection;
+    if (!compaction) {
+      return projection;
+    }
 
     // The checkpoint and retained pre-compaction trail form a new prompt. Old
     // provider measurements inside that trail described the pre-compaction
@@ -298,14 +312,18 @@ function resolvePathProjection(path: readonly EntryMeta[]): PathProjection | und
     if (firstKeptIndex >= 0) {
       for (let index = firstKeptIndex; index < latestCompactionIndex; index += 1) {
         const entry = path[index];
-        if (entry) addEntryEstimate(projection, entry);
+        if (entry) {
+          addEntryEstimate(projection, entry);
+        }
       }
     }
 
     // A provider measurement after the latest compaction is absolute again.
     for (let index = latestCompactionIndex + 1; index < path.length; index += 1) {
       const entry = path[index];
-      if (!entry) continue;
+      if (!entry) {
+        continue;
+      }
       if (entry.measuredProjectedInputTokens !== null) {
         projection.displayTokens = entry.measuredProjectedInputTokens; // secret-scan-ok -- numeric token count
         projection.conservativeTokens = entry.measuredProjectedInputTokens; // secret-scan-ok -- numeric token count
@@ -341,7 +359,9 @@ export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): 
   for (const e of index.entries) {
     if (e.isSeqEntry) {
       seq += 1;
-      if (seq === cutoffSeq) target = e;
+      if (seq === cutoffSeq) {
+        target = e;
+      }
     }
   }
   if (!target && cutoffSeq === Infinity) {
@@ -416,7 +436,9 @@ export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): 
   let cur: EntryMeta | undefined = target;
   let reachedRoot = false;
   while (cur) {
-    if (seen.has(cur)) break; // cycle
+    if (seen.has(cur)) {
+      break;
+    } // cycle
     seen.add(cur);
     pathMeta.push(cur);
     if (cur.parentId === null) {
@@ -472,14 +494,18 @@ export async function writeRangesFromSource(params: {
   outErr.catch(() => {});
 
   const writeChunk = async (chunk: string | Buffer) => {
-    if (!out.write(chunk)) await once(out, "drain");
+    if (!out.write(chunk)) {
+      await once(out, "drain");
+    }
   };
 
   try {
     await writeChunk(headerLine + "\n");
     for (const r of ranges) {
       const len = r.byteEnd - r.byteStart;
-      if (len <= 0) continue;
+      if (len <= 0) {
+        continue;
+      }
       const buf = Buffer.allocUnsafe(len);
       await src.read(buf, 0, len, r.byteStart);
       await writeChunk(buf);
@@ -489,7 +515,9 @@ export async function writeRangesFromSource(params: {
       out.end((e: Error | null | undefined) => (e ? reject(e) : resolve()));
     });
     await src.close();
-    if (inPlace) await fs.rename(writeTarget, destination);
+    if (inPlace) {
+      await fs.rename(writeTarget, destination);
+    }
     invalidateSessionTranscriptMutation({
       path: destination,
       reason: inPlace ? "rewrite" : "replace",
@@ -556,8 +584,11 @@ export function planDelete(index: TranscriptIndex, removeSeqs: Set<number>): Del
   for (const e of index.entries) {
     if (e.parentId) {
       const arr = childrenByParent.get(e.parentId);
-      if (arr) arr.push(e);
-      else childrenByParent.set(e.parentId, [e]);
+      if (arr) {
+        arr.push(e);
+      } else {
+        childrenByParent.set(e.parentId, [e]);
+      }
     }
   }
 
@@ -565,7 +596,9 @@ export function planDelete(index: TranscriptIndex, removeSeqs: Set<number>): Del
   let seq = 0;
   let removedMessageCount = 0;
   for (const e of index.entries) {
-    if (!e.isSeqEntry) continue;
+    if (!e.isSeqEntry) {
+      continue;
+    }
     seq += 1;
     if (removeSeqs.has(seq) && e.id) {
       if (e.entryType === "compaction") {
@@ -579,7 +612,9 @@ export function planDelete(index: TranscriptIndex, removeSeqs: Set<number>): Del
         };
       }
       removedIds.add(e.id);
-      if (e.isMessage) removedMessageCount += 1;
+      if (e.isMessage) {
+        removedMessageCount += 1;
+      }
     }
   }
 
@@ -603,7 +638,9 @@ export function planDelete(index: TranscriptIndex, removeSeqs: Set<number>): Del
         if (child.role === "toolResult" && child.id) {
           if (!removedIds.has(child.id)) {
             removedIds.add(child.id);
-            if (child.isMessage) removedMessageCount += 1;
+            if (child.isMessage) {
+              removedMessageCount += 1;
+            }
           }
         }
       }
@@ -643,7 +680,9 @@ export function planDelete(index: TranscriptIndex, removeSeqs: Set<number>): Del
     return pid;
   };
   for (const e of index.entries) {
-    if (!e.id || removedIds.has(e.id)) continue;
+    if (!e.id || removedIds.has(e.id)) {
+      continue;
+    }
     if (e.parentId !== null && removedIds.has(e.parentId)) {
       reparent.set(e.id, resolveAncestor(e.parentId));
     }
@@ -652,13 +691,17 @@ export function planDelete(index: TranscriptIndex, removeSeqs: Set<number>): Del
   // Validate: the would-be leaf (last surviving entry in file order) must still
   // reach a root through the re-parented chain.
   let leaf: EntryMeta | null = null;
-  for (const e of index.entries) if (e.id && !removedIds.has(e.id)) leaf = e;
+  for (const e of index.entries) {
+    if (e.id && !removedIds.has(e.id)) leaf = e;
+  }
   if (leaf) {
     const seen = new Set<string>();
     let cur: EntryMeta | undefined = leaf;
     let reached = false;
     while (cur && cur.id) {
-      if (seen.has(cur.id)) break;
+      if (seen.has(cur.id)) {
+        break;
+      }
       seen.add(cur.id);
       const nextParent: string | null = reparent.has(cur.id) ? reparent.get(cur.id)! : cur.parentId;
       if (nextParent === null) {
@@ -706,7 +749,9 @@ export async function applyDeletePlan(file: string, plan: DeletePlan): Promise<v
   try {
     for await (const rawLine of rl) {
       const trimmed = rawLine.trim();
-      if (!trimmed) continue;
+      if (!trimmed) {
+        continue;
+      }
       let parsed: any = null;
       try {
         parsed = JSON.parse(trimmed);
@@ -714,14 +759,18 @@ export async function applyDeletePlan(file: string, plan: DeletePlan): Promise<v
         parsed = null;
       }
       const id = typeof parsed?.id === "string" ? parsed.id : null;
-      if (id && plan.removedIds.has(id)) continue; // drop removed entry
+      if (id && plan.removedIds.has(id)) {
+        continue;
+      } // drop removed entry
 
       let lineToWrite = trimmed;
       if (id && plan.reparent.has(id)) {
         parsed.parentId = plan.reparent.get(id);
         lineToWrite = JSON.stringify(parsed);
       }
-      if (!out.write(lineToWrite + "\n")) await once(out, "drain");
+      if (!out.write(lineToWrite + "\n")) {
+        await once(out, "drain");
+      }
     }
     rl.close();
     input.destroy();

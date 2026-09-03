@@ -131,7 +131,9 @@ export function rowToFlowBuild(row: Record<string, unknown>): FlowBuild {
 }
 
 function parseEntryPointSchema(value: unknown): Record<string, unknown> | null {
-  if (value == null || typeof value !== "string" || value.trim() === "") return null;
+  if (value == null || typeof value !== "string" || value.trim() === "") {
+    return null;
+  }
   try {
     const parsed = JSON.parse(value);
     return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
@@ -141,7 +143,9 @@ function parseEntryPointSchema(value: unknown): Record<string, unknown> | null {
 }
 
 function parseAcceptance(value: unknown): AcceptanceSmokeResult | null {
-  if (value == null || typeof value !== "string" || value.trim() === "") return null;
+  if (value == null || typeof value !== "string" || value.trim() === "") {
+    return null;
+  }
   try {
     const parsed = JSON.parse(value) as unknown;
     return isPlainObject(parsed) ? (parsed as unknown as AcceptanceSmokeResult) : null;
@@ -314,9 +318,13 @@ export function markFlowBuildArtifactCleaned(buildId: string, cleanedAt = nowIso
 }
 
 export function computeFlowSourceHash(flowPath: string, sourceText?: string): string | null {
-  if (typeof sourceText === "string") return sha256(sourceText);
+  if (typeof sourceText === "string") {
+    return sha256(sourceText);
+  }
   const resolved = nodePath.resolve(flowPath);
-  if (!nodeFs.existsSync(resolved) || !nodeFs.statSync(resolved).isFile()) return null;
+  if (!nodeFs.existsSync(resolved) || !nodeFs.statSync(resolved).isFile()) {
+    return null;
+  }
   return sha256(nodeFs.readFileSync(resolved, "utf8"));
 }
 
@@ -325,18 +333,26 @@ function sha256(text: string): string {
 }
 
 function normaliseSpecHashes(value: unknown): Record<string, string> {
-  if (value == null) return {};
-  if (!isPlainObject(value)) throw new Error("specHashes must be an object of string values");
+  if (value == null) {
+    return {};
+  }
+  if (!isPlainObject(value)) {
+    throw new Error("specHashes must be an object of string values");
+  }
   const out: Record<string, string> = {};
   for (const [key, hash] of Object.entries(value)) {
-    if (typeof hash !== "string") throw new Error("specHashes must be an object of string values");
+    if (typeof hash !== "string") {
+      throw new Error("specHashes must be an object of string values");
+    }
     out[key] = hash;
   }
   return out;
 }
 
 function normaliseAcceptedRevision(value: unknown): number | null {
-  if (value == null) return null;
+  if (value == null) {
+    return null;
+  }
   if (!Number.isSafeInteger(value) || Number(value) < 1) {
     throw new Error("acceptedRevision must be a positive integer");
   }
@@ -359,7 +375,9 @@ function nextAcceptedRevision(db: ReturnType<typeof getDb>, workspaceId: string,
 }
 
 function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpec {
-  if (!value || typeof value !== "object") throw new Error("artifact is required");
+  if (!value || typeof value !== "object") {
+    throw new Error("artifact is required");
+  }
   const command = requiredString(value.command, "artifact.command");
   const args = value.args == null ? [] : value.args;
   if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")) {
@@ -402,7 +420,9 @@ export function flowBuildArtifactDirectory(build: FlowBuild): string | null {
     return nodePath.resolve(build.artifact.cwd);
   }
   const executableArg = (build.artifact.args ?? []).find((arg) => /\.(?:mjs|cjs|js)$/i.test(arg));
-  if (!executableArg || !nodePath.isAbsolute(executableArg)) return null;
+  if (!executableArg || !nodePath.isAbsolute(executableArg)) {
+    return null;
+  }
   return nodePath.dirname(executableArg);
 }
 
@@ -412,26 +432,39 @@ export function findExpiredOrphanCompileDirs(params: {
   olderThanMs: number;
   knownArtifactDirs: Set<string>;
 }): string[] {
-  if (!nodeFs.existsSync(params.buildsRoot) || !nodeFs.statSync(params.buildsRoot).isDirectory()) return [];
+  if (!nodeFs.existsSync(params.buildsRoot) || !nodeFs.statSync(params.buildsRoot).isDirectory()) {
+    return [];
+  }
   const dirs: string[] = [];
   for (const entry of nodeFs.readdirSync(params.buildsRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory() || (!entry.name.startsWith("flow_compile_") && !entry.name.startsWith("flow_build_")))
+    if (!entry.isDirectory() || (!entry.name.startsWith("flow_compile_") && !entry.name.startsWith("flow_build_"))) {
       continue;
+    }
     const dir = nodePath.resolve(params.buildsRoot, entry.name);
-    if (!isPathInside(params.buildsRoot, dir)) continue;
-    if (params.knownArtifactDirs.has(dir)) continue;
+    if (!isPathInside(params.buildsRoot, dir)) {
+      continue;
+    }
+    if (params.knownArtifactDirs.has(dir)) {
+      continue;
+    }
     const statePath = nodePath.join(dir, "compile-state.json");
     const state = readCompileStateIfPresent(statePath);
-    if (state?.status === "running") continue;
+    if (state?.status === "running") {
+      continue;
+    }
     const time = state?.updatedAt ? Date.parse(state.updatedAt) : nodeFs.statSync(dir).mtimeMs;
-    if (!Number.isFinite(time) || params.now.getTime() - time < params.olderThanMs) continue;
+    if (!Number.isFinite(time) || params.now.getTime() - time < params.olderThanMs) {
+      continue;
+    }
     dirs.push(dir);
   }
   return dirs;
 }
 
 function readCompileStateIfPresent(statePath: string): { status?: string; updatedAt?: string } | null {
-  if (!nodeFs.existsSync(statePath)) return null;
+  if (!nodeFs.existsSync(statePath)) {
+    return null;
+  }
   try {
     const parsed = JSON.parse(nodeFs.readFileSync(statePath, "utf8")) as unknown;
     return isPlainObject(parsed)

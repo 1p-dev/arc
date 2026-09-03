@@ -203,7 +203,9 @@ export function createFlowdownCheckReadinessTool(
     parameters: FlowdownCheckReadinessInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const rawPath = typeof params.path === "string" ? params.path.trim() : "";
-      if (!rawPath) return toolError("missing_path", "path is required");
+      if (!rawPath) {
+        return toolError("missing_path", "path is required");
+      }
 
       let resolved: string;
       let workspaceRoot: string;
@@ -438,7 +440,9 @@ export function createFlowdownCheckReadinessTool(
 }
 
 function parseChannelDeliveryExpectations(value: unknown): ChannelDeliveryExpectation[] {
-  if (value == null) return [];
+  if (value == null) {
+    return [];
+  }
   if (!Array.isArray(value) || value.length === 0) {
     throw new Error("delivery must contain at least one entry when provided");
   }
@@ -446,12 +450,18 @@ function parseChannelDeliveryExpectations(value: unknown): ChannelDeliveryExpect
     throw new Error("delivery accepts at most 100 entries");
   }
   return value.map((raw, index) => {
-    if (!isPlainObject(raw)) throw new Error(`delivery[${index}] must be an object`);
+    if (!isPlainObject(raw)) {
+      throw new Error(`delivery[${index}] must be an object`);
+    }
     const id = stringValue(raw.id)?.trim();
     const channel = stringValue(raw.channel)?.trim().toLowerCase();
     const accountId = stringValue(raw.accountId)?.trim() || DEFAULT_CHANNEL_ACCOUNT_ID;
-    if (!id) throw new Error(`delivery[${index}].id is required`);
-    if (!channel) throw new Error(`delivery[${index}].channel is required`);
+    if (!id) {
+      throw new Error(`delivery[${index}].id is required`);
+    }
+    if (!channel) {
+      throw new Error(`delivery[${index}].channel is required`);
+    }
     return { id, channel, accountId };
   });
 }
@@ -474,7 +484,9 @@ async function readGatewayReadinessSnapshot(params: {
         timeoutMs: 10_000,
       });
       for (const expectation of params.ingress) {
-        if (expectation.kind !== "channel") continue;
+        if (expectation.kind !== "channel") {
+          continue;
+        }
         const admission = await safeRequest<ChannelAdmissionPayload>(client, "channels.ingress.check", {
           channel: expectation.channel,
           accountId: expectation.accountId,
@@ -603,7 +615,7 @@ function buildWebhookSnapshot(params: {
   );
   const evidenceSubscription = active
     .slice()
-    .sort((left, right) => (right.lastFiredAt ?? 0) - (left.lastFiredAt ?? 0))[0];
+    .toSorted((left, right) => (right.lastFiredAt ?? 0) - (left.lastFiredAt ?? 0))[0];
   const endpoints = Array.isArray(params.gateway.webhooks?.endpoints) ? params.gateway.webhooks.endpoints : [];
   const endpoint = endpoints.find((row) => row.name === params.expectation.name && row.enabled !== false);
   const endpointAuth = isPlainObject(endpoint?.auth) ? endpoint.auth : {};
@@ -654,7 +666,7 @@ function latestDurableNaturalIngressAt(params: {
     return undefined;
   }
   let latestAt: number | undefined;
-  const firstSubscription = params.subscriptions[0]!;
+  const firstSubscription = params.subscriptions[0];
   const subscriptionIds = new Set(params.subscriptions.map((entry) => entry.id));
   const runs = params.getRuns({
     workspaceId: firstSubscription.workspaceId,
@@ -662,15 +674,21 @@ function latestDurableNaturalIngressAt(params: {
     limit: 100,
   });
   for (const run of runs) {
-    if (run.buildId !== params.acceptedBuildId) continue;
+    if (run.buildId !== params.acceptedBuildId) {
+      continue;
+    }
     const triggeredBy = isPlainObject(run.triggeredBy) ? run.triggeredBy : {};
     if (triggeredBy.kind !== "trigger" || !subscriptionIds.has(String(triggeredBy.ref ?? ""))) {
       continue;
     }
     const trigger = isPlainObject(run.inputs.trigger) ? run.inputs.trigger : {};
-    if (!params.naturalReasons.includes(stringValue(trigger.reason) ?? "")) continue;
+    if (!params.naturalReasons.includes(stringValue(trigger.reason) ?? "")) {
+      continue;
+    }
     const startedAt = timestampValue(run.startedAt);
-    if (!startedAt || startedAt < params.evidenceSince) continue;
+    if (!startedAt || startedAt < params.evidenceSince) {
+      continue;
+    }
     latestAt = latestAt ? Math.max(latestAt, startedAt) : startedAt;
   }
   return latestAt;
@@ -681,7 +699,9 @@ function providerSnapshot(provider: FlowProvider | null): ReadinessProviderSnaps
 }
 
 function accountSnapshot(row: Record<string, unknown> | undefined): ReadinessAccountSnapshot | undefined {
-  if (!row) return undefined;
+  if (!row) {
+    return undefined;
+  }
   return {
     exists: true,
     enabled: booleanValue(row.enabled),
@@ -695,7 +715,9 @@ function accountSnapshot(row: Record<string, unknown> | undefined): ReadinessAcc
 }
 
 function admissionSnapshot(payload: ChannelAdmissionPayload | undefined): ReadinessAdmissionSnapshot | undefined {
-  if (!payload || !payload.decision || !Array.isArray(payload.checks)) return undefined;
+  if (!payload || !payload.decision || !Array.isArray(payload.checks)) {
+    return undefined;
+  }
   return {
     decision: payload.decision,
     checks: payload.checks.flatMap((entry) =>
@@ -714,12 +736,16 @@ export function summariseGatewayDiagnostics(
   const record = (code: string, at?: number) => {
     const current = counts.get(code) ?? { count: 0 };
     current.count += 1;
-    if (at && (!current.latestAt || at > current.latestAt)) current.latestAt = at;
+    if (at && (!current.latestAt || at > current.latestAt)) {
+      current.latestAt = at;
+    }
     counts.set(code, current);
   };
   for (const line of lines.slice(-1200)) {
     const parsed = parseLogLine(line);
-    if (parsed.at && parsed.at < evidenceSince) continue;
+    if (parsed.at && parsed.at < evidenceSince) {
+      continue;
+    }
     if (expectation.kind === "channel") {
       const channelPattern = escapeRegExp(expectation.channel);
       const encodedChannelPattern = escapeRegExp(encodeURIComponent(expectation.channel));
@@ -739,10 +765,13 @@ export function summariseGatewayDiagnostics(
         const plainAccountPattern = escapeRegExp(expectation.accountId);
         if (new RegExp(`\\[email-channel\\].*\\baccount=${plainAccountPattern}(?:\\s|$)`, "i").test(parsed.text)) {
           const outcome = parsed.text.match(/pipeline outcome=(accept|autoreply|reject)\b/i)?.[1]?.toLowerCase();
-          if (outcome === "reject") record("email_pipeline_rejected", parsed.at);
-          else if (outcome === "accept" || outcome === "autoreply") record("email_pipeline_accepted", parsed.at);
-          else if (/imap fetched\b/i.test(parsed.text)) record("email_imap_fetched", parsed.at);
-          else if (/disconnected|monitor error|connection error/i.test(parsed.text)) {
+          if (outcome === "reject") {
+            record("email_pipeline_rejected", parsed.at);
+          } else if (outcome === "accept" || outcome === "autoreply") {
+            record("email_pipeline_accepted", parsed.at);
+          } else if (/imap fetched\b/i.test(parsed.text)) {
+            record("email_imap_fetched", parsed.at);
+          } else if (/disconnected|monitor error|connection error/i.test(parsed.text)) {
             record("email_connection_error", parsed.at);
           }
           continue;
@@ -774,12 +803,14 @@ export function summariseGatewayDiagnostics(
         record("webhook_natural_fired", parsed.at);
         continue;
       }
-      if (!new RegExp(`webhook.*${namePattern}|${namePattern}.*webhook`, "i").test(parsed.text)) continue;
+      if (!new RegExp(`webhook.*${namePattern}|${namePattern}.*webhook`, "i").test(parsed.text)) {
+        continue;
+      }
       record(/reject|denied|error|failed/i.test(parsed.text) ? "webhook_rejected" : "webhook_observed", parsed.at);
     }
   }
   return [...counts.entries()]
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([code, value]) => ({
       code,
       count: value.count,
@@ -818,8 +849,12 @@ export function webhookEventScope(
   subscriptions: FlowTriggerSubscription[],
   expected: string[],
 ): "compatible" | "mismatch" | "unknown" {
-  if (subscriptions.length === 0) return "mismatch";
-  if (expected.length === 0) return "unknown";
+  if (subscriptions.length === 0) {
+    return "mismatch";
+  }
+  if (expected.length === 0) {
+    return "unknown";
+  }
   const declared = subscriptions.flatMap((subscription) => {
     const filter = isPlainObject(subscription.declaration.filter) ? subscription.declaration.filter : {};
     return [
@@ -847,16 +882,22 @@ function parseAuthMode(value: unknown): "path" | "hmac" | "bearer" | undefined {
 }
 
 function parseReadinessPhase(value: unknown): FlowReadinessPhase | undefined {
-  if (value == null) return "prebuild";
+  if (value == null) {
+    return "prebuild";
+  }
   return value === "prebuild" || value === "activation" ? value : undefined;
 }
 
 export function isPublicCallbackUrl(value: unknown): boolean {
   const raw = stringValue(value);
-  if (!raw) return false;
+  if (!raw) {
+    return false;
+  }
   try {
     const url = new URL(raw);
-    if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return false;
+    }
     return !isBlockedPublicCallbackHost(url.hostname);
   } catch {
     return false;
@@ -872,7 +913,9 @@ function isBlockedPublicCallbackHost(value: string): boolean {
     .toLowerCase()
     .replace(/^\[|\]$/g, "")
     .replace(/\.$/, "");
-  if (!host) return true;
+  if (!host) {
+    return true;
+  }
   if (
     host === "localhost" ||
     host === "localhost.localdomain" ||
@@ -884,8 +927,12 @@ function isBlockedPublicCallbackHost(value: string): boolean {
     return true;
   }
   const family = isIP(host);
-  if (family === 4) return isBlockedIpv4(host);
-  if (family === 6) return isBlockedIpv6(host);
+  if (family === 4) {
+    return isBlockedIpv4(host);
+  }
+  if (family === 6) {
+    return isBlockedIpv6(host);
+  }
   // A single-label DNS name is local/search-domain dependent, not a stable
   // public callback address.
   return !host.includes(".");
@@ -912,10 +959,14 @@ function isBlockedIpv4(value: string): boolean {
 
 function isBlockedIpv6(value: string): boolean {
   const normalised = value.toLowerCase();
-  if (normalised === "::" || normalised === "::1") return true;
+  if (normalised === "::" || normalised === "::1") {
+    return true;
+  }
   // IPv4-mapped literals are never needed for a public callback address and
   // can otherwise disguise a private IPv4 target in hexadecimal form.
-  if (normalised.startsWith("::ffff:")) return true;
+  if (normalised.startsWith("::ffff:")) {
+    return true;
+  }
   const [firstPart = "0", secondPart = "0"] = normalised.split(":");
   const first = Number.parseInt(firstPart || "0", 16);
   const second = Number.parseInt(secondPart || "0", 16);
@@ -945,7 +996,9 @@ function timestampValue(value: unknown): number | undefined {
   if (typeof value === "number" && Number.isFinite(value)) {
     return value < 10_000_000_000 ? value * 1000 : value;
   }
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : undefined;
 }

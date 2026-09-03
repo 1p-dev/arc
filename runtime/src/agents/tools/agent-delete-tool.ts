@@ -62,9 +62,13 @@ function readComposedConfig(): Record<string, any> | undefined {
 
 function findAgentEntry(config: Record<string, any> | undefined, agentId: string): Record<string, any> | undefined {
   const fileEntry = readAgentEntryFile(agentId);
-  if (fileEntry) return fileEntry;
+  if (fileEntry) {
+    return fileEntry;
+  }
   const list = config?.agents?.list;
-  if (!Array.isArray(list)) return undefined;
+  if (!Array.isArray(list)) {
+    return undefined;
+  }
   return list.find((a: any) => a?.id === agentId);
 }
 
@@ -184,7 +188,9 @@ export function createAgentDeleteTool() {
     },
     async execute(_id: string, params: Record<string, unknown> = {}) {
       const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
-      if (!agentId) return err("invalid_agentId", "agentId is required");
+      if (!agentId) {
+        return err("invalid_agentId", "agentId is required");
+      }
 
       if (agentId === "main") {
         return err("protected_agent", "main is the platform's own agent and cannot be deleted.");
@@ -198,7 +204,9 @@ export function createAgentDeleteTool() {
 
       const config = readComposedConfig();
       const entry = findAgentEntry(config, agentId);
-      if (!entry) return err("not_found", `no agent registered with id '${agentId}'`);
+      if (!entry) {
+        return err("not_found", `no agent registered with id '${agentId}'`);
+      }
       if (entry.default === true || config?.agents?.default === agentId) {
         return err("protected_agent", `'${agentId}' is the default agent and cannot be deleted.`);
       }

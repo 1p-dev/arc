@@ -154,7 +154,9 @@ export function setFlowProviderSupervisorRuntimeForTests(
 
 export async function startFlowProvider(params: StartFlowProviderParams): Promise<FlowProviderRun> {
   const provider = getFlowProvider(params.providerId);
-  if (!provider) throw new Error(`provider not found: ${params.providerId}`);
+  if (!provider) {
+    throw new Error(`provider not found: ${params.providerId}`);
+  }
   if (!params.dryRun && provider.state !== "active") {
     throw new Error(`provider ${provider.name} must be active before it can start`);
   }
@@ -242,7 +244,9 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
     });
   } catch (error) {
     revokeFlowProviderGrant(grant.id);
-    if (gatewayCapabilityId) runtime.revokeGatewayCapability(gatewayCapabilityId);
+    if (gatewayCapabilityId) {
+      runtime.revokeGatewayCapability(gatewayCapabilityId);
+    }
     await vaultInvocation?.cleanup().catch(() => undefined);
     if (run) {
       finishFlowProviderRun({
@@ -280,7 +284,9 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
   child.on("close", (code, signal) => {
     activeRuns().delete(run.id);
     void releaseProviderAuthority(active);
-    if (active.stopping) return;
+    if (active.stopping) {
+      return;
+    }
     if (code === 0) {
       finishFlowProviderRun({ runId: run.id, status: "completed" });
     } else {
@@ -301,16 +307,22 @@ export async function stopFlowProviderRun(params: {
   reason?: string;
 }): Promise<FlowProviderRun> {
   const runId = params.runId ?? latestRunningProviderRunId(params.providerId);
-  if (!runId) throw new Error("runId or providerId with a running provider is required");
+  if (!runId) {
+    throw new Error("runId or providerId with a running provider is required");
+  }
   const run = getFlowProviderRun(runId);
-  if (!run) throw new Error(`provider run not found: ${runId}`);
+  if (!run) {
+    throw new Error(`provider run not found: ${runId}`);
+  }
 
   const active = activeRuns().get(runId);
   if (active) {
     active.stopping = true;
     activeRuns().delete(runId);
     await releaseProviderAuthority(active);
-    if (!active.child.killed) active.child.kill();
+    if (!active.child.killed) {
+      active.child.kill();
+    }
   }
   return finishFlowProviderRun({
     runId,
@@ -341,9 +353,13 @@ function latestRunningProviderRunId(providerId?: string): string | null {
 }
 
 function releaseProviderAuthority(active: ActiveProviderRun): Promise<void> {
-  if (active.authorityRelease) return active.authorityRelease;
+  if (active.authorityRelease) {
+    return active.authorityRelease;
+  }
   active.authorityRelease = (async () => {
-    if (active.authorityReleased) return;
+    if (active.authorityReleased) {
+      return;
+    }
     active.authorityReleased = true;
     revokeFlowProviderGrant(active.grantId);
     if (active.gatewayCapabilityId) {
@@ -381,7 +397,9 @@ function resolveProviderArtifact(provider: FlowProvider, params: StartFlowProvid
 
 function resolveFlowdownCliPath(): string {
   const fromEnv = process.env.FLOWDOWN_CLI_PATH;
-  if (fromEnv && nodeFs.existsSync(fromEnv)) return fromEnv;
+  if (fromEnv && nodeFs.existsSync(fromEnv)) {
+    return fromEnv;
+  }
   const cwd = process.cwd();
   return (
     flowdownCliCandidates({ moduleDir, home: process.env.HOME ?? "", cwd }).find((candidate) =>
@@ -399,10 +417,14 @@ function stringArray(value: unknown): string[] {
 }
 
 function stringRecord(value: unknown): Record<string, string> {
-  if (!isPlainObject(value)) return {};
+  if (!isPlainObject(value)) {
+    return {};
+  }
   const out: Record<string, string> = {};
   for (const [key, child] of Object.entries(value)) {
-    if (typeof child === "string") out[key] = child;
+    if (typeof child === "string") {
+      out[key] = child;
+    }
   }
   return out;
 }

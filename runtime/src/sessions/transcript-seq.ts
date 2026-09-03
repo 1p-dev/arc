@@ -148,7 +148,7 @@ function mutationCursorsEqual(
 function cachePersistedSeed(transcriptPath: string, seed: PersistedSeqSeed): void {
   PERSISTED_SEED_CACHE.delete(transcriptPath);
   while (PERSISTED_SEED_CACHE.size >= MAX_SESSION_TRANSCRIPT_MUTATION_PATHS) {
-    const oldestPath = PERSISTED_SEED_CACHE.keys().next().value as string | undefined;
+    const oldestPath = PERSISTED_SEED_CACHE.keys().next().value;
     if (oldestPath === undefined) {
       break;
     }

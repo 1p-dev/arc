@@ -47,7 +47,9 @@ describe("project avatar storage across plugin loader module graphs", () => {
   }, 120_000);
 
   afterEach(async () => {
-    if (directory) await rm(directory, { recursive: true, force: true });
+    if (directory) {
+      await rm(directory, { recursive: true, force: true });
+    }
     directory = "";
   });
 

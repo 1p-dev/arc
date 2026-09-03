@@ -27,10 +27,14 @@ export async function readUpdateDb(dbPath: string): Promise<UpdateDb | null> {
   try {
     const raw = await fs.readFile(dbPath, "utf-8");
     const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.lastVersion === "string") return parsed as UpdateDb;
+    if (parsed && typeof parsed.lastVersion === "string") {
+      return parsed as UpdateDb;
+    }
     return null;
   } catch (err: any) {
-    if (err?.code === "ENOENT") return null;
+    if (err?.code === "ENOENT") {
+      return null;
+    }
     throw err;
   }
 }
@@ -47,7 +51,9 @@ export async function writeUpdateDb(dbPath: string, db: UpdateDb): Promise<void>
  */
 export function envOverride(): string | null {
   const raw = process.env.EASY_UPDATE_GATE;
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
   const v = raw.trim().toLowerCase();
   if (v === "off" || v === "skip" || v === "disabled" || v === "false" || v === "0") {
     return v;
@@ -61,11 +67,15 @@ export async function seedUpdateDbIfMissing(params: {
   logger?: UpdateGateLogger;
 }): Promise<UpdateGateResult | null> {
   const override = envOverride();
-  if (override) return { action: "disabled", reason: override };
+  if (override) {
+    return { action: "disabled", reason: override };
+  }
 
   const dbPath = updateDbPath(params.mainWorkspace);
   const current = await readUpdateDb(dbPath);
-  if (current) return null;
+  if (current) {
+    return null;
+  }
 
   await writeUpdateDb(dbPath, {
     lastVersion: params.currentVersion,

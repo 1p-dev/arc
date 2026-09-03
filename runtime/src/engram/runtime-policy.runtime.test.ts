@@ -71,7 +71,7 @@ describe("Engram native runtime tool surface", () => {
     });
     expect(runtimeTools.map((tool) => tool.name)).toEqual(ENGRAM_NATIVE_TOOL_NAMES);
 
-    const duplicate = { ...runtimeTools[0]!, name: "fold_search" };
+    const duplicate = { ...runtimeTools[0], name: "fold_search" };
     expect(() =>
       clampEngramTools({
         agentId: "engram",

@@ -158,12 +158,16 @@ const RESTART_HEADER_RACE_WINDOW_MS = 10_000;
 
 function cleanRequired(value: string, name: string): string {
   const cleaned = value.trim();
-  if (!cleaned) throw new Error(`${name}_required`);
+  if (!cleaned) {
+    throw new Error(`${name}_required`);
+  }
   return cleaned;
 }
 
 function errorCode(error: unknown): string | null {
-  if (!error || typeof error !== "object" || !("code" in error)) return null;
+  if (!error || typeof error !== "object" || !("code" in error)) {
+    return null;
+  }
   const code = (error as { code?: unknown }).code;
   return typeof code === "string" && code ? code : null;
 }
@@ -178,7 +182,9 @@ function canonicalPath(filePath: string): string {
 
 function addMissing(evidence: MutableEvidence, filePath: string, operation: ChatTrashMissingProbe["operation"]): void {
   const key = `${operation}\0${filePath}`;
-  if (evidence.missingKeys.has(key)) return;
+  if (evidence.missingKeys.has(key)) {
+    return;
+  }
   evidence.missingKeys.add(key);
   evidence.missing.push({ path: filePath, operation, code: "ENOENT" });
 }
@@ -196,14 +202,18 @@ function addProbeError(
   }
   const message = errorMessage(error);
   const key = `${operation}\0${filePath}\0${code ?? ""}\0${message}`;
-  if (evidence.errorKeys.has(key)) return;
+  if (evidence.errorKeys.has(key)) {
+    return;
+  }
   evidence.errorKeys.add(key);
   evidence.probeErrors.push({ path: filePath, operation, code, message });
 }
 
 function addIssue(evidence: MutableEvidence, issue: ChatTrashProofIssue): void {
   const key = `${issue.code}\0${issue.sessionId}\0${issue.path ?? ""}\0${issue.detail}`;
-  if (evidence.issueKeys.has(key)) return;
+  if (evidence.issueKeys.has(key)) {
+    return;
+  }
   evidence.issueKeys.add(key);
   evidence.issues.push(issue);
 }
@@ -213,14 +223,20 @@ function variantKind(fileName: string): {
   archiveTimestampMs: number | null;
 } {
   const deletedAt = parseSessionArchiveTimestamp(fileName, "deleted");
-  if (deletedAt !== null) return { kind: "deleted", archiveTimestampMs: deletedAt };
+  if (deletedAt !== null) {
+    return { kind: "deleted", archiveTimestampMs: deletedAt };
+  }
   const resetAt = parseSessionArchiveTimestamp(fileName, "reset");
-  if (resetAt !== null) return { kind: "reset", archiveTimestampMs: resetAt };
+  if (resetAt !== null) {
+    return { kind: "reset", archiveTimestampMs: resetAt };
+  }
   return { kind: "live", archiveTimestampMs: null };
 }
 
 function parsedHeader(record: unknown): ChatTrashTranscriptHeaderProof | null {
-  if (!record || typeof record !== "object") return null;
+  if (!record || typeof record !== "object") {
+    return null;
+  }
   const row = record as Record<string, unknown>;
   if (
     row.type !== "session" ||
@@ -233,7 +249,9 @@ function parsedHeader(record: unknown): ChatTrashTranscriptHeaderProof | null {
   }
   const timestamp = row.timestamp.trim();
   const timestampMs = Date.parse(timestamp);
-  if (!Number.isFinite(timestampMs)) return null;
+  if (!Number.isFinite(timestampMs)) {
+    return null;
+  }
   return {
     id: row.id.trim(),
     timestamp,
@@ -250,15 +268,17 @@ function parsedHeader(record: unknown): ChatTrashTranscriptHeaderProof | null {
  */
 function knownGatewayRestartHeaderRace(text: string, expectedSessionId: string): HeaderReadResult | null {
   const lines = text.split(/\r?\n/).slice(0, 3);
-  if (lines.length < 3 || lines.some((line) => !line.trim())) return null;
+  if (lines.length < 3 || lines.some((line) => !line.trim())) {
+    return null;
+  }
 
   let leadingRecord: unknown;
   let noticeRecord: unknown;
   let expectedRecord: unknown;
   try {
-    leadingRecord = JSON.parse(lines[0]!);
-    noticeRecord = JSON.parse(lines[1]!);
-    expectedRecord = JSON.parse(lines[2]!);
+    leadingRecord = JSON.parse(lines[0]);
+    noticeRecord = JSON.parse(lines[1]);
+    expectedRecord = JSON.parse(lines[2]);
   } catch {
     return null;
   }
@@ -370,7 +390,9 @@ function readTranscriptHeader(
     const headerId = parsed.id.trim();
     if (headerId !== expectedSessionId) {
       const knownRestartRace = knownGatewayRestartHeaderRace(text, expectedSessionId);
-      if (knownRestartRace) return knownRestartRace;
+      if (knownRestartRace) {
+        return knownRestartRace;
+      }
       addIssue(evidence, {
         code: "transcript_header_session_id_mismatch",
         sessionId: expectedSessionId,
@@ -404,7 +426,9 @@ function readTranscriptHeader(
     addProbeError(evidence, filePath, "read", error);
     return errorCode(error) === "ENOENT" ? { status: "missing" } : { status: "error" };
   } finally {
-    if (descriptor !== undefined) fs.closeSync(descriptor);
+    if (descriptor !== undefined) {
+      fs.closeSync(descriptor);
+    }
   }
 }
 
@@ -421,7 +445,9 @@ function readVariant(filePath: string, expectedSessionId: string, evidence: Muta
     return { status: "error" };
   }
   const header = readTranscriptHeader(filePath, expectedSessionId, evidence);
-  if (header.status !== "ok") return { status: header.status };
+  if (header.status !== "ok") {
+    return { status: header.status };
+  }
   const classified = variantKind(path.basename(filePath));
   return {
     status: "ok",
@@ -438,8 +464,12 @@ function readVariant(filePath: string, expectedSessionId: string, evidence: Muta
 }
 
 function deepFreeze<T>(value: T): T {
-  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
-  for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) {
+    return value;
+  }
+  for (const child of Object.values(value as Record<string, unknown>)) {
+    deepFreeze(child);
+  }
   return Object.freeze(value);
 }
 
@@ -481,7 +511,7 @@ function scanDirectory(
       .readdirSync(directory, { withFileTypes: true })
       .filter((entry) => entry.isFile() || entry.isSymbolicLink())
       .map((entry) => entry.name)
-      .sort((left, right) => left.localeCompare(right));
+      .toSorted((left, right) => left.localeCompare(right));
     if (stats) {
       stats.directoryScans += 1;
       stats.indexedNames += inventory.names.length;
@@ -493,7 +523,9 @@ function scanDirectory(
     };
     for (const name of inventory.names) {
       const sessionId = parseUsageCountedSessionIdFromFileName(name);
-      if (sessionId) addName(inventory.namesBySessionId, sessionId, name);
+      if (sessionId) {
+        addName(inventory.namesBySessionId, sessionId, name);
+      }
       const deletedMarker = name.lastIndexOf(".deleted.");
       const resetMarker = name.lastIndexOf(".reset.");
       const archiveMarker = Math.max(deletedMarker, resetMarker);
@@ -525,7 +557,7 @@ function resolveCandidates(
   )
     .map(canonicalPath)
     .filter((candidate, index, values) => values.indexOf(candidate) === index)
-    .sort((left, right) => left.localeCompare(right));
+    .toSorted((left, right) => left.localeCompare(right));
   for (const candidate of candidates) {
     scanDirectory(path.dirname(candidate), inventories, evidence, captureContext?.stats);
   }
@@ -550,17 +582,23 @@ function collectGenerationPaths(
   }
   for (const [directory, bases] of basesByDirectory) {
     const inventory = inventories.get(directory);
-    if (!inventory) continue;
+    if (!inventory) {
+      continue;
+    }
     const matchingNames = new Set(inventory.namesBySessionId.get(sessionId) ?? []);
     for (const base of bases) {
-      for (const name of inventory.namesByCandidateBase.get(base) ?? []) matchingNames.add(name);
+      for (const name of inventory.namesByCandidateBase.get(base) ?? []) {
+        matchingNames.add(name);
+      }
     }
-    if (stats) stats.candidateNameLookups += matchingNames.size;
+    if (stats) {
+      stats.candidateNameLookups += matchingNames.size;
+    }
     for (const name of matchingNames) {
       paths.add(canonicalPath(path.join(inventory.directory, name)));
     }
   }
-  return [...paths].sort((left, right) => left.localeCompare(right));
+  return [...paths].toSorted((left, right) => left.localeCompare(right));
 }
 
 function collectGeneration(
@@ -580,10 +618,12 @@ function collectGeneration(
     params.captureContext?.stats,
   )) {
     const result = readVariant(filePath, sessionId, evidence);
-    if (result.status === "ok") variants.push(result.proof);
+    if (result.status === "ok") {
+      variants.push(result.proof);
+    }
   }
-  const uniqueVariants = [...new Map(variants.map((variant) => [variant.path, variant])).values()].sort((left, right) =>
-    left.path.localeCompare(right.path),
+  const uniqueVariants = [...new Map(variants.map((variant) => [variant.path, variant])).values()].toSorted(
+    (left, right) => left.path.localeCompare(right.path),
   );
   const timestamps = [
     ...new Map(uniqueVariants.map((variant) => [variant.header.timestampMs, variant.header.timestamp])).entries(),
@@ -597,7 +637,7 @@ function collectGeneration(
     });
   }
   const [headerTimestampMs, headerTimestamp] =
-    timestamps.length === 1 ? [timestamps[0]![0], timestamps[0]![1]] : [null, null];
+    timestamps.length === 1 ? [timestamps[0][0], timestamps[0][1]] : [null, null];
   return {
     sessionId,
     candidatePaths,
@@ -614,7 +654,9 @@ function findResetPredecessors(
   evidence: MutableEvidence,
   stats?: ChatTrashProofCaptureStats,
 ): string[] {
-  if (generation.headerTimestampMs === null) return [];
+  if (generation.headerTimestampMs === null) {
+    return [];
+  }
   const predecessorIds = new Set<string>();
   const generationDirectories = new Set([
     ...generation.candidatePaths.map((candidate) => canonicalPath(path.dirname(candidate))),
@@ -622,9 +664,13 @@ function findResetPredecessors(
   ]);
   for (const directory of generationDirectories) {
     const inventory = inventories.get(directory);
-    if (!inventory) continue;
+    if (!inventory) {
+      continue;
+    }
     const matchingNames = inventory.resetNamesByTimestamp.get(generation.headerTimestampMs) ?? [];
-    if (stats) stats.candidateNameLookups += matchingNames.length;
+    if (stats) {
+      stats.candidateNameLookups += matchingNames.length;
+    }
     for (const name of matchingNames) {
       const predecessorId = parseUsageCountedSessionIdFromFileName(name);
       const filePath = canonicalPath(path.join(inventory.directory, name));
@@ -638,14 +684,16 @@ function findResetPredecessors(
         continue;
       }
       const result = readVariant(filePath, predecessorId, evidence);
-      if (result.status !== "ok") continue;
+      if (result.status !== "ok") {
+        continue;
+      }
       predecessorIds.add(predecessorId);
       const paths = knownPathsByGeneration.get(predecessorId) ?? new Set<string>();
       paths.add(filePath);
       knownPathsByGeneration.set(predecessorId, paths);
     }
   }
-  const ids = [...predecessorIds].sort((left, right) => left.localeCompare(right));
+  const ids = [...predecessorIds].toSorted((left, right) => left.localeCompare(right));
   if (ids.length > 1) {
     addIssue(evidence, {
       code: "ambiguous_reset_predecessor",
@@ -661,9 +709,15 @@ function resolveLineageStatus(params: {
   current: ChatTrashGenerationProof;
   evidence: MutableEvidence;
 }): ChatTrashLineageStatus {
-  if (params.evidence.probeErrors.length > 0) return "probe_error";
-  if (params.evidence.issues.length > 0) return "ambiguous";
-  if (params.current.variants.length === 0) return "current_absent";
+  if (params.evidence.probeErrors.length > 0) {
+    return "probe_error";
+  }
+  if (params.evidence.issues.length > 0) {
+    return "ambiguous";
+  }
+  if (params.current.variants.length === 0) {
+    return "current_absent";
+  }
   return "complete";
 }
 
@@ -737,7 +791,7 @@ export function captureChatTrashProof(paramsValue: CaptureChatTrashProofParams):
     });
   }
 
-  const current = generations[0]!;
+  const current = generations[0];
   const snapshot: ChatTrashProofSnapshotV1 = {
     version: CHAT_TRASH_PROOF_VERSION,
     capturedAt: new Date().toISOString(),
@@ -749,8 +803,8 @@ export function captureChatTrashProof(paramsValue: CaptureChatTrashProofParams):
     generationIds,
     generations,
     lineageStatus: resolveLineageStatus({ current, evidence }),
-    missing: evidence.missing.sort((left, right) => left.path.localeCompare(right.path)),
-    probeErrors: evidence.probeErrors.sort((left, right) => left.path.localeCompare(right.path)),
+    missing: evidence.missing.toSorted((left, right) => left.path.localeCompare(right.path)),
+    probeErrors: evidence.probeErrors.toSorted((left, right) => left.path.localeCompare(right.path)),
     issues: evidence.issues,
   };
   return deepFreeze(snapshot);
@@ -791,10 +845,10 @@ export function restoreCapturedDeletedChatTranscript(params: {
   if (current.variants.length === 0 || current.variants.some((variant) => variant.kind !== "deleted")) {
     throw new Error("deleted_archive_current_variants_are_not_exclusively_deleted");
   }
-  const deletedVariant = [...current.variants].sort(
+  const deletedVariant = [...current.variants].toSorted(
     (left, right) =>
       (right.archiveTimestampMs ?? -1) - (left.archiveTimestampMs ?? -1) || right.path.localeCompare(left.path),
-  )[0]!;
+  )[0];
   if (deletedVariant.header.id !== snapshot.currentSessionId) {
     throw new Error("deleted_archive_header_identity_mismatch");
   }
@@ -827,7 +881,7 @@ export function restoreCapturedDeletedChatTranscript(params: {
           }
         : variant,
     )
-    .sort((left, right) => left.path.localeCompare(right.path));
+    .toSorted((left, right) => left.path.localeCompare(right.path));
   if (
     refreshed.lineageStatus !== "complete" ||
     refreshed.probeErrors.length > 0 ||
@@ -915,7 +969,9 @@ export function verifyChatTrashProofIdentity(params: {
     };
   }
   const runtime = params.runtime;
-  if (!runtime) return { ok: true, runtimeState: "already_absent" };
+  if (!runtime) {
+    return { ok: true, runtimeState: "already_absent" };
+  }
   if (runtime.sessionKey !== snapshot.sessionKey) {
     return {
       ok: false,
@@ -997,7 +1053,9 @@ export function verifyCapturedChatTrashGenerationsAbsent(
 
   for (const filePath of exactPaths) {
     try {
-      if (fs.statSync(filePath).isFile()) remaining.add(canonicalPath(filePath));
+      if (fs.statSync(filePath).isFile()) {
+        remaining.add(canonicalPath(filePath));
+      }
     } catch (error) {
       addProbeError(evidence, filePath, "stat", error);
     }
@@ -1011,9 +1069,13 @@ export function verifyCapturedChatTrashGenerationsAbsent(
       continue;
     }
     for (const entry of entries) {
-      if (!entry.isFile() && !entry.isSymbolicLink()) continue;
+      if (!entry.isFile() && !entry.isSymbolicLink()) {
+        continue;
+      }
       const parsedSessionId = parseUsageCountedSessionIdFromFileName(entry.name);
-      if (!parsedSessionId || !generationIds.has(parsedSessionId)) continue;
+      if (!parsedSessionId || !generationIds.has(parsedSessionId)) {
+        continue;
+      }
       remaining.add(canonicalPath(path.join(directory, entry.name)));
     }
   }
@@ -1024,9 +1086,9 @@ export function verifyCapturedChatTrashGenerationsAbsent(
     completeHistoryAbsent: capturedGenerationsAbsent && snapshot.lineageStatus === "complete",
     lineageStatus: snapshot.lineageStatus,
     generationIds: [...snapshot.generationIds],
-    remainingPaths: [...remaining].sort((left, right) => left.localeCompare(right)),
-    missing: evidence.missing.sort((left, right) => left.path.localeCompare(right.path)),
-    probeErrors: evidence.probeErrors.sort((left, right) => left.path.localeCompare(right.path)),
+    remainingPaths: [...remaining].toSorted((left, right) => left.localeCompare(right)),
+    missing: evidence.missing.toSorted((left, right) => left.path.localeCompare(right.path)),
+    probeErrors: evidence.probeErrors.toSorted((left, right) => left.path.localeCompare(right.path)),
   });
 }
 

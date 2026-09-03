@@ -155,12 +155,16 @@ async function readBounded(
   budget: ReadBudget,
 ): Promise<Buffer> {
   const length = Math.min(requestedBytes, budget.remaining);
-  if (length <= 0) return Buffer.alloc(0);
+  if (length <= 0) {
+    return Buffer.alloc(0);
+  }
   const buffer = Buffer.allocUnsafe(length);
   let bytesRead = 0;
   while (bytesRead < length) {
     const read = await handle.read(buffer, bytesRead, length - bytesRead, position + bytesRead);
-    if (read.bytesRead === 0) break;
+    if (read.bytesRead === 0) {
+      break;
+    }
     bytesRead += read.bytesRead;
     budget.noteRead(read.bytesRead);
   }
@@ -174,18 +178,24 @@ async function probeTimestampAtOrAfter(
   budget: ReadBudget,
 ): Promise<TimestampProbe | null> {
   const buffer = await readBounded(handle, offset, Math.min(READ_CHUNK_BYTES, fileSize - offset), budget);
-  if (buffer.length === 0) return null;
+  if (buffer.length === 0) {
+    return null;
+  }
 
   let lineStart = 0;
   if (offset > 0) {
     const firstNewline = buffer.indexOf(0x0a);
-    if (firstNewline < 0) return null;
+    if (firstNewline < 0) {
+      return null;
+    }
     lineStart = firstNewline + 1;
   }
 
   while (lineStart < buffer.length) {
     const newline = buffer.indexOf(0x0a, lineStart);
-    if (newline < 0 && offset + buffer.length < fileSize) return null;
+    if (newline < 0 && offset + buffer.length < fileSize) {
+      return null;
+    }
     const lineEnd = newline >= 0 ? newline : buffer.length;
     const parsed = parseLogLine(decodeLogLine(buffer.subarray(lineStart, lineEnd)));
     const timeMs = parsed?.time ? Date.parse(parsed.time) : Number.NaN;
@@ -196,7 +206,9 @@ async function probeTimestampAtOrAfter(
         lineEnd: offset + lineEnd + (newline >= 0 ? 1 : 0),
       };
     }
-    if (newline < 0) return null;
+    if (newline < 0) {
+      return null;
+    }
     lineStart = newline + 1;
   }
   return null;
@@ -237,7 +249,9 @@ async function findHistoricalReadEnd(
   let carry = Buffer.alloc(0);
   while (readPosition < fileSize && budget.remaining > 0) {
     const chunk = await readBounded(handle, readPosition, Math.min(READ_CHUNK_BYTES, fileSize - readPosition), budget);
-    if (chunk.length === 0) break;
+    if (chunk.length === 0) {
+      break;
+    }
     const blockStart = readPosition - carry.length;
     const block = Buffer.concat([carry, chunk]);
     let cursor = 0;
@@ -382,13 +396,17 @@ export async function readRecentLogLines(params: ReadRecentLogLinesParams): Prom
       if (params.untilMs !== undefined) {
         const seek = await findHistoricalReadEnd(handle, position, params.untilMs, budget);
         position = seek.position;
-        if (!seek.complete) result.scanTruncated = true;
+        if (!seek.complete) {
+          result.scanTruncated = true;
+        }
       }
       while (position > 0 && budget.remaining > 0 && collected.length < maxLines) {
         const readSize = Math.min(READ_CHUNK_BYTES, position, budget.remaining);
         const readPosition = position - readSize;
         const chunk = await readBounded(handle, readPosition, readSize, budget);
-        if (chunk.length !== readSize) throw new Error("log file changed while it was being read");
+        if (chunk.length !== readSize) {
+          throw new Error("log file changed while it was being read");
+        }
         position = readPosition;
 
         const block = Buffer.concat([chunk, leadingFragment]);
@@ -443,7 +461,7 @@ export async function readRecentLogLines(params: ReadRecentLogLinesParams): Prom
   }
 
   result.lines = collected
-    .sort((a, b) => a.timeMs - b.timeMs || b.scanOrder - a.scanOrder)
+    .toSorted((a, b) => a.timeMs - b.timeMs || b.scanOrder - a.scanOrder)
     .map(({ time, line }) => ({ time, line }));
   return result;
 }

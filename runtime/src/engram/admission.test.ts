@@ -46,7 +46,9 @@ function prepareLaunch(db: DatabaseSync) {
   const owner = "coordinator:test";
   const queued = enqueueEngram({ slug: "test-memory", triggerKind: "automatic", reason: "files", priority: 1 }, db);
   const claimed = claimNextEngram(2, owner, 5 * 60_000, BASE_TIME, db);
-  if (!claimed) throw new Error("test claim failed");
+  if (!claimed) {
+    throw new Error("test claim failed");
+  }
   const sessionKey = `agent:engram:sleep:test-memory:${queued.id}`;
   const expiresAt = BASE_TIME + 5 * 60_000;
   prepareEngramLaunch(
@@ -83,7 +85,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const db of openDatabases.splice(0)) db.close();
+  for (const db of openDatabases.splice(0)) {
+    db.close();
+  }
   vi.useRealTimers();
 });
 

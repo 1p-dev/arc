@@ -90,15 +90,19 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
           result: rawResult,
           // Carry the structured details envelope so a RETURNED {status:"error"}
           // failure is recorded (it would otherwise read as a success here too).
-          details: event?.details ?? (rawResult as any)?.details,
+          details: event?.details ?? rawResult?.details,
         });
         // Skip recording exploratory failures (resource probes returning
         // not_found, idempotent task lifecycle retries, dependency waits).
         // They're expected outcomes -- recording them would arm the
         // success-after-failure hint and trigger an unwanted save-the-lesson
         // ceremony on the next successful call. See EXPLORATORY_ERROR_CODES.
-        if (failure && !failure.exploratory) recordToolFailure(sessionKey, tn, failure.summary);
-        if (!failure && isDirectSkillSave(tn, event?.params)) clearFailures(sessionKey);
+        if (failure && !failure.exploratory) {
+          recordToolFailure(sessionKey, tn, failure.summary);
+        }
+        if (!failure && isDirectSkillSave(tn, event?.params)) {
+          clearFailures(sessionKey);
+        }
         // NOTE: consecutive-failure loop counting (the "Tool X not found" /
         // repeated-identical-failure tracker) now happens in the
         // before_message_write hook (assistant-images.ts), synchronous with the
@@ -119,7 +123,9 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
     ) {
       api.logger.info(`[after_tool_call] toolName=${tn} params_keys=${Object.keys(event?.params ?? {}).join(",")}`);
     }
-    if (!FILE_WRITE_TOOLS.has(tn)) return;
+    if (!FILE_WRITE_TOOLS.has(tn)) {
+      return;
+    }
     const filePath = event?.params?.path ?? event?.params?.file_path ?? event?.params?.filePath;
     if (typeof filePath !== "string") {
       api.logger.info(`[after_tool_call] no path in params for ${tn}`);
@@ -157,7 +163,9 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
     // when there is nothing to capture.
     recordLlmInput(agentId ?? "unknown", typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "");
     const systemPrompt = event?.systemPrompt;
-    if (!agentId || typeof systemPrompt !== "string") return;
+    if (!agentId || typeof systemPrompt !== "string") {
+      return;
+    }
     const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : null;
     // Reset token counts to null here -- they'll be filled in by the
     // llm_output hook below when the provider response lands. Stale
@@ -196,19 +204,27 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
     // response (full stream) has landed. Before the usage guards — a
     // response with no usage payload still ends the provider span.
     recordLlmOutput(agentId ?? "unknown", typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "");
-    if (!agentId) return;
+    if (!agentId) {
+      return;
+    }
     const usage = event?.usage;
-    if (!usage) return;
+    if (!usage) {
+      return;
+    }
     const input = typeof usage.input === "number" ? usage.input : 0;
     const cacheRead = typeof usage.cacheRead === "number" ? usage.cacheRead : 0;
     const cacheWrite = typeof usage.cacheWrite === "number" ? usage.cacheWrite : 0;
     const totalInput = input + cacheRead + cacheWrite;
     const output = typeof usage.output === "number" ? usage.output : null;
-    if (totalInput === 0 && output == null) return;
+    if (totalInput === 0 && output == null) {
+      return;
+    }
     const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : null;
     const cacheKey = captureCacheKey(agentId, sessionKey);
     const cached = llmInputCache.get(cacheKey);
-    if (!cached) return;
+    if (!cached) {
+      return;
+    }
     const updated: CapturedLlmInput = {
       ...cached,
       inputTokens: totalInput > 0 ? totalInput : (cached.inputTokens ?? null),

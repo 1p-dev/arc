@@ -162,16 +162,22 @@ export function resolveAcceptanceAgentFixtures(tape: unknown): AcceptanceAgentFi
  * runtime paths and are deliberately omitted here.
  */
 export function resolveAcceptanceRuntimeFixtures(tape: unknown): AcceptanceRuntimeFixture[] {
-  if (!Array.isArray(tape)) return [];
+  if (!Array.isArray(tape)) {
+    return [];
+  }
   const fixtures: AcceptanceRuntimeFixture[] = [];
   const seen = new Set<string>();
   for (let index = 0; index < tape.length; index++) {
     const entry = tape[index];
-    if (!isPlainObject(entry) || typeof entry.for !== "string") continue;
+    if (!isPlainObject(entry) || typeof entry.for !== "string") {
+      continue;
+    }
     const marker = entry.for.trim();
     const isAgentFixture = marker.startsWith("call_agent:");
     const isFlowFixture = marker.startsWith("ask_flow:");
-    if (!isAgentFixture && !isFlowFixture) continue;
+    if (!isAgentFixture && !isFlowFixture) {
+      continue;
+    }
     const match = isAgentFixture ? marker.match(AGENT_FIXTURE_MARKER) : marker.match(ASK_FLOW_FIXTURE_MARKER);
     if (
       !match ||
@@ -224,7 +230,9 @@ export function summariseAcceptanceResult(events: EventLike[], snapshotOutput: u
   // observed during the run.
   for (const raw of savedResults) {
     const summary = summariseResultValue(raw, "event");
-    if (summary.failureReason) return summary;
+    if (summary.failureReason) {
+      return summary;
+    }
   }
   if (savedResults.length > 0) {
     return summariseResultValue(savedResults.at(-1), "event");
@@ -236,8 +244,10 @@ function summariseResultValue(raw: unknown, source: AcceptanceResultSummary["sou
   const result = isPlainObject(raw) ? raw : null;
   const data = result && isPlainObject(result.data) ? result.data : null;
   const layers = [result, data].filter((value): value is Record<string, unknown> => value != null);
-  const flags = layers.map((layer) => layer.ok).filter((value): value is boolean => typeof value === "boolean");
-  const ok = flags.includes(false) ? false : flags.includes(true) ? true : null;
+  const flags = new Set(
+    layers.map((layer) => layer.ok).filter((value): value is boolean => typeof value === "boolean"),
+  );
+  const ok = flags.has(false) ? false : flags.has(true) ? true : null;
   const codes = layers.map((layer) => (typeof layer.code === "string" ? layer.code.trim() : "")).filter(Boolean);
   const failureCode =
     codes.find((candidate) => {
@@ -290,9 +300,9 @@ function buildSmokeCase(params: {
       })
     : null;
   const input = {
-    ...(triggerInput ?? {}),
-    ...(params.legacyInput ?? {}),
-    ...(params.caseInput ?? {}),
+    ...triggerInput,
+    ...params.legacyInput,
+    ...params.caseInput,
   };
   const inputSource: AcceptanceInputSource = params.caseInput
     ? "case-input"
@@ -379,7 +389,9 @@ function matchTriggerSubscription(
   marker: string | null,
   subscriptions: Record<string, unknown>[],
 ): Record<string, unknown> | null {
-  if (subscriptions.length === 0) return null;
+  if (subscriptions.length === 0) {
+    return null;
+  }
   const markerParts = marker?.split(":") ?? [];
   const markerEventType = markerParts.length >= 2 ? markerParts[1] : null;
   const markerQualifier = markerParts.length >= 3 ? markerParts.slice(2).join(":") : null;
@@ -410,13 +422,17 @@ function matchTriggerSubscription(
   if (matches.length > 0 && message) {
     for (const key of ["channel", "accountId", "senderId", "chatId", "messageType"] as const) {
       const actual = message[key];
-      if (typeof actual !== "string" || !actual) continue;
+      if (typeof actual !== "string" || !actual) {
+        continue;
+      }
       const declared = matches.filter(
         (subscription) =>
           typeof subscription[key] === "string" ||
           (isPlainObject(subscription.filter) && typeof subscription.filter[key] === "string"),
       );
-      if (declared.length === 0) continue;
+      if (declared.length === 0) {
+        continue;
+      }
       matches = declared.filter(
         (subscription) =>
           subscription[key] === actual ||
@@ -432,7 +448,7 @@ function matchTriggerSubscription(
         typeof subscription.name === "string" ||
         (isPlainObject(subscription.filter) && typeof subscription.filter.name === "string"),
     );
-    if (declared.length > 0)
+    if (declared.length > 0) {
       matches = declared.filter(
         (subscription) =>
           subscription.name === webhook.name ||
@@ -440,6 +456,7 @@ function matchTriggerSubscription(
           (isPlainObject(subscription.filter) &&
             (subscription.filter.name === webhook.name || subscription.filter.name === "*")),
       );
+    }
   }
   return matches.length === 1 ? matches[0] : !inferredEventType && subscriptions.length === 1 ? subscriptions[0] : null;
 }
@@ -452,7 +469,9 @@ function resolveTriggerSubscriptions(params: Record<string, unknown>): Record<st
 }
 
 function resolveLegacySmokeInput(params: Record<string, unknown>): Record<string, unknown> | null {
-  if (isPlainObject(params.smokeInput)) return params.smokeInput;
+  if (isPlainObject(params.smokeInput)) {
+    return params.smokeInput;
+  }
   const report = isPlainObject(params.compileReport) ? params.compileReport : null;
   const testMode = report && isPlainObject(report.testMode) ? report.testMode : null;
   const candidate = testMode?.acceptanceSmokeInput ?? testMode?.smokeInput;

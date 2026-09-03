@@ -24,7 +24,7 @@ function buildAuthProfileStoreLockPlan(authPaths: readonly string[]): string[] {
     const authPath = path.normalize(candidate);
     identities.add(resolveAuthProfileStorePathIdentity(authPath));
   }
-  return [...identities].sort(compareLockIdentity);
+  return [...identities].toSorted(compareLockIdentity);
 }
 
 async function withResolvedIdentityLocks<T>(params: {

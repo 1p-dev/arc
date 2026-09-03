@@ -106,19 +106,35 @@ const NEVER_ALIASABLE: ReadonlySet<string> = new Set([
  * dynamics, and real platform tools never carry it).
  */
 export function isAliasableTarget(target: string): boolean {
-  if (!target) return false;
-  if (target.startsWith("sandbox_")) return false;
-  if (NEVER_ALIASABLE.has(target)) return false;
-  if (isOwnerOnlyToolName(target)) return false;
+  if (!target) {
+    return false;
+  }
+  if (target.startsWith("sandbox_")) {
+    return false;
+  }
+  if (NEVER_ALIASABLE.has(target)) {
+    return false;
+  }
+  if (isOwnerOnlyToolName(target)) {
+    return false;
+  }
   return ALIAS_TARGET_ALLOWLIST.has(target);
 }
 
 /** Why a target is not aliasable, for author-time error messages. */
 export function aliasTargetRejectionReason(target: string): string | null {
-  if (!target) return "target is empty";
-  if (target.startsWith("sandbox_")) return "dynamic tools cannot alias other dynamic tools (no alias-of-alias)";
-  if (NEVER_ALIASABLE.has(target)) return `'${target}' is never aliasable (exec/vault/admin-class tool)`;
-  if (isOwnerOnlyToolName(target)) return `'${target}' is owner-only and never aliasable`;
+  if (!target) {
+    return "target is empty";
+  }
+  if (target.startsWith("sandbox_")) {
+    return "dynamic tools cannot alias other dynamic tools (no alias-of-alias)";
+  }
+  if (NEVER_ALIASABLE.has(target)) {
+    return `'${target}' is never aliasable (exec/vault/admin-class tool)`;
+  }
+  if (isOwnerOnlyToolName(target)) {
+    return `'${target}' is owner-only and never aliasable`;
+  }
   if (!ALIAS_TARGET_ALLOWLIST.has(target)) {
     // Agent-visible text: no code path. It named one before, and the move
     // rewrote it as a source path, which is a boundary change nobody asked
@@ -140,7 +156,9 @@ function resolveGatewayToken(): string | undefined {
     process.env.EASY_GATEWAY_TOKEN?.trim() ||
     process.env.CLAWDBOT_GATEWAY_TOKEN?.trim() ||
     process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();
-  if (env) return env;
+  if (env) {
+    return env;
+  }
   if (_cachedConfigToken === undefined) {
     try {
       const parsed = JSON.parse(readFileSync(resolveEasyConfigPath(), "utf-8")) as {
@@ -205,7 +223,9 @@ export async function invokeAliasTarget(
     });
   } catch (err) {
     clearTimeout(timer);
-    if (err instanceof Error && err.name === "AbortError") throw new AliasTimeoutError(opts.timeoutMs);
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new AliasTimeoutError(opts.timeoutMs);
+    }
     throw err;
   }
   clearTimeout(timer);

@@ -288,7 +288,7 @@ describe("syncAgentEntryFilesBestEffort", () => {
     const written = syncAgentEntryFilesBestEffort(baseConfig(), { env });
     expect(written).toBe(2);
     const { entries } = listAgentEntryFiles(env);
-    expect(entries.map((entry) => entry.id).sort()).toEqual(["helper", "main", "orphan"]);
+    expect(entries.map((entry) => entry.id).toSorted()).toEqual(["helper", "main", "orphan"]);
   });
 
   it("is a no-op when the gate is off", () => {
@@ -467,7 +467,7 @@ describe("migrateAgentsListToFiles", () => {
     });
     expect(downgrade?.rematerialized).toBe(2);
     const restored = JSON.parse(fs.readFileSync(configPath, "utf-8"));
-    expect(restored.agents.list.map((entry: { id: string }) => entry.id).sort()).toEqual(["helper", "main"]);
+    expect(restored.agents.list.map((entry: { id: string }) => entry.id).toSorted()).toEqual(["helper", "main"]);
   });
 
   it.each([

@@ -43,10 +43,16 @@ describe("Easy config vault migration", () => {
 
   afterEach(() => {
     closeVaultRuntimeForTests();
-    if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-    else process.env.EASY_STATE_DIR = previousStateDir;
-    if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-    else process.env.EASY_CONFIG_PATH = previousConfigPath;
+    if (previousStateDir === undefined) {
+      delete process.env.EASY_STATE_DIR;
+    } else {
+      process.env.EASY_STATE_DIR = previousStateDir;
+    }
+    if (previousConfigPath === undefined) {
+      delete process.env.EASY_CONFIG_PATH;
+    } else {
+      process.env.EASY_CONFIG_PATH = previousConfigPath;
+    }
     fs.rmSync(root, { recursive: true, force: true });
   });
 

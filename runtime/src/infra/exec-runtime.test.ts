@@ -276,7 +276,9 @@ describe("agent exec runtime", () => {
         DROPBOX_CLIENT_SECRET: "dropbox-secret-value",
       });
       expect(result.mode).toBe("isolated");
-      if (result.mode !== "isolated") return;
+      if (result.mode !== "isolated") {
+        return;
+      }
       expect(argv).toContain(result.envFile.path);
     });
 

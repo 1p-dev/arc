@@ -110,7 +110,9 @@ async function deliverStatus(
 }
 
 async function revokeSetupGrant(service: VaultService, intent: ConnectionOAuthIntent): Promise<void> {
-  if (!intent.setupGrantId) return;
+  if (!intent.setupGrantId) {
+    return;
+  }
   await service.revokeGrant(connectionOperatorContext(intent.projectId), intent.setupGrantId).catch(() => undefined);
 }
 

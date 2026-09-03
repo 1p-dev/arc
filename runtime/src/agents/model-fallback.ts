@@ -109,7 +109,9 @@ const STICKY_FALLBACK_REASONS: ReadonlySet<string> = new Set([
  */
 export function shouldPromoteFallback(attempts: ReadonlyArray<{ reason?: string | null }>): boolean {
   const first = attempts[0];
-  if (!first) return false;
+  if (!first) {
+    return false;
+  }
   return STICKY_FALLBACK_REASONS.has(String(first.reason ?? "").trim());
 }
 
@@ -130,7 +132,9 @@ export const DEV_FORCED_RATE_LIMIT_ERROR_CODE = "dev_forced_rate_limit";
  */
 export function maybeForceDevRateLimit(provider: string, model: string): void {
   const raw = process.env.EASY_DEV_RATELIMIT_MODELS?.trim();
-  if (!raw) return;
+  if (!raw) {
+    return;
+  }
   const forced = new Set(
     raw
       .split(",")
@@ -291,7 +295,9 @@ function resolveFallbackCandidateTimeoutMs(): number {
   const raw = process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS?.trim();
   if (raw !== undefined && raw !== "") {
     const parsed = Number(raw);
-    if (Number.isFinite(parsed) && parsed >= 0) return Math.floor(parsed);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return Math.floor(parsed);
+    }
   }
   return 0;
 }
@@ -570,7 +576,9 @@ function candidateFitsFallbackAdmission(params: {
     // boundary belongs to the active runner, not switch/fallback admission.
     // Keep only the physical-fit guard here so a genuinely
     // over-window persisted thread can still enter D17 recovery.
-    if (requiredTokens <= 0) return true;
+    if (requiredTokens <= 0) {
+      return true;
+    }
     const contextWindow = candidateContextWindow ?? 0;
     return contextWindow <= 0 || requiredTokens < contextWindow;
   }
@@ -588,7 +596,9 @@ function candidateFitsFallbackAdmission(params: {
       target: { provider: params.candidate.provider, model: params.candidate.model },
     });
     if (size.kind !== "measured") {
-      if (requiredTokens <= 0) return true;
+      if (requiredTokens <= 0) {
+        return true;
+      }
       const contextWindow = candidateContextWindow ?? 0;
       return contextWindow <= 0 || requiredTokens < contextWindow * MODEL_FIT_ESTIMATE_ERROR_BAND;
     }
@@ -615,7 +625,9 @@ function candidatePhysicallyFits(params: {
   requiredTokens: number;
   candidateContextWindow: number | undefined;
 }): boolean {
-  if (params.requiredTokens <= 0) return true;
+  if (params.requiredTokens <= 0) {
+    return true;
+  }
   const contextWindow = params.candidateContextWindow ?? 0;
   return contextWindow <= 0 || params.requiredTokens < contextWindow;
 }
@@ -1165,7 +1177,7 @@ export async function runWithModelFallback<T>(params: {
    * (skipped, with the measured fit text), in candidate order. */
   const deferredTraceRows = (): TraceStep[] =>
     [...deferredUndersizedCandidates]
-      .sort((a, b) => a.originalIndex - b.originalIndex)
+      .toSorted((a, b) => a.originalIndex - b.originalIndex)
       .map((entry) => ({
         ref: `${entry.candidate.provider}/${entry.candidate.model}`,
         outcome: "skipped" as const,
@@ -1545,7 +1557,7 @@ export async function runWithModelFallback<T>(params: {
         );
         controller.abort(makeAbortReason("candidate_timeout", `${candidateTimeoutMs}ms`));
       }, candidateTimeoutMs);
-      runOptions = { ...(runOptions ?? {}), signal: controller.signal };
+      runOptions = { ...runOptions, signal: controller.signal };
     }
     if (params.includeFallbackTransition && (!isPrimary || lastDispatchedCandidate !== undefined)) {
       fallbackTransitionAttempt += 1;
@@ -1562,7 +1574,7 @@ export async function runWithModelFallback<T>(params: {
         now,
       });
       runOptions = {
-        ...(runOptions ?? {}),
+        ...runOptions,
         fallbackTransition: {
           fromProvider: lastDispatchedCandidate?.provider ?? params.provider,
           fromModel: lastDispatchedCandidate?.model ?? params.model,
@@ -1597,7 +1609,9 @@ export async function runWithModelFallback<T>(params: {
       attempts,
       options: runOptions,
     });
-    if (candidateTimer) clearTimeout(candidateTimer);
+    if (candidateTimer) {
+      clearTimeout(candidateTimer);
+    }
     if (candidateTimedOut) {
       // The abort can settle as either a rejection or a resolved timeout
       // result. Check our timer before treating a resolved value as candidate

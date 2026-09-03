@@ -50,10 +50,14 @@ export function makeWatchIgnoreFilter(root: string): (p: string) => boolean {
   const resolvedRoot = nodePath.resolve(root);
   return (p: string): boolean => {
     const rel = nodePath.relative(resolvedRoot, nodePath.resolve(p));
-    if (!rel) return false;
+    if (!rel) {
+      return false;
+    }
     // path-comparison-allow: the chokidar root against its own event path -- one
     // watcher, one spelling; the remainder is matched against the ignore regexes.
-    if (rel.startsWith("..")) return false; // outside the root — chokidar won't emit these anyway
+    if (rel.startsWith("..")) {
+      return false;
+    } // outside the root — chokidar won't emit these anyway
     return WATCH_IGNORED.some((re) => re.test(rel));
   };
 }
@@ -99,7 +103,9 @@ function matchWorkspace(
   let bestLen = 0;
   for (const entry of entries) {
     const relative = relativeWithin(entry.localPath, changedPath);
-    if (relative === null) continue;
+    if (relative === null) {
+      continue;
+    }
     if (!best || entry.localPath.length > bestLen) {
       best = { entry, relative };
       bestLen = entry.localPath.length;
@@ -129,8 +135,12 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
   let msRefreshing = false;
 
   function refreshMemorySystems(force = false): void {
-    if (msRefreshing) return;
-    if (!force && Date.now() - msLoadedAt < MS_CACHE_TTL_MS) return;
+    if (msRefreshing) {
+      return;
+    }
+    if (!force && Date.now() - msLoadedAt < MS_CACHE_TTL_MS) {
+      return;
+    }
     msRefreshing = true;
     import("../knowledge/memory-systems.js")
       .then((mod) => {
@@ -156,8 +166,12 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
     let best: MemorySystemEntry | null = null;
     for (const entry of msEntries) {
       const relative = relativeWithin(entry.indexedRoot, changedPath);
-      if (relative === null || relative === "") continue;
-      if (!best || entry.indexedRoot.length > best.indexedRoot.length) best = entry;
+      if (relative === null || relative === "") {
+        continue;
+      }
+      if (!best || entry.indexedRoot.length > best.indexedRoot.length) {
+        best = entry;
+      }
     }
     return best;
   }
@@ -167,12 +181,17 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
     const relativePath = matchedRelative.replace(/\\/g, "/");
     if (relativePath && relativePath !== ".") {
       const pending = pendingPaths.get(workspaceId) ?? { paths: new Set<string>(), truncated: false };
-      if (pending.paths.size < MAX_EVENT_PATHS) pending.paths.add(relativePath);
-      else pending.truncated = true;
+      if (pending.paths.size < MAX_EVENT_PATHS) {
+        pending.paths.add(relativePath);
+      } else {
+        pending.truncated = true;
+      }
       pendingPaths.set(workspaceId, pending);
     }
     const existing = debounceTimers.get(workspaceId);
-    if (existing) clearTimeout(existing);
+    if (existing) {
+      clearTimeout(existing);
+    }
     debounceTimers.set(
       workspaceId,
       setTimeout(() => {
@@ -193,8 +212,12 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
   }
 
   function startWatcher(root: string, entries: WorkspaceEntry[]): void {
-    if (watchers.has(root)) return;
-    if (!fs.existsSync(root)) return;
+    if (watchers.has(root)) {
+      return;
+    }
+    if (!fs.existsSync(root)) {
+      return;
+    }
 
     try {
       const watcher = chokidar.watch(root, {
@@ -205,10 +228,14 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
       });
       watcher.on("all", (eventType: string, changedPath: string) => {
         // Synthetic lifecycle events; not real fs changes.
-        if (eventType === "ready" || eventType === "raw" || eventType === "error") return;
+        if (eventType === "ready" || eventType === "raw" || eventType === "error") {
+          return;
+        }
         const changed = nodePath.resolve(changedPath);
         const allEntries = watcherEntries.get(root);
-        if (!allEntries) return;
+        if (!allEntries) {
+          return;
+        }
 
         // Deleted directories aren't stored file paths in fold's index and
         // chokidar emits a per-file `unlink` for the contents, so the dir
@@ -226,7 +253,9 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         const ws = matched?.entry ?? null;
         // The one remainder, measured against the spelling that matched.
         const relFromWs = matched ? matched.relative.replace(/\\/g, "/") : "";
-        if (matched) scheduleDebounce(matched.entry, matched.relative);
+        if (matched) {
+          scheduleDebounce(matched.entry, matched.relative);
+        }
 
         if (ms && !isDirEvent) {
           // Shared legacy bindings (0.2.2 bound engrams to the agent's own
@@ -234,12 +263,17 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
           // project with the same relative paths — skip the duplicate.
           const sharedWithWorkspace = !!ws?.foldProjectId && ms.foldProjectId === ws.foldProjectId;
           if (!sharedWithWorkspace) {
-            if (isFileRemoval) foldNotifier.recordMemorySystemRemoval(ms.slug, ms.indexedRoot, changed);
-            else foldNotifier.recordMemorySystemChange(ms.slug, ms.indexedRoot, changed);
+            if (isFileRemoval) {
+              foldNotifier.recordMemorySystemRemoval(ms.slug, ms.indexedRoot, changed);
+            } else {
+              foldNotifier.recordMemorySystemChange(ms.slug, ms.indexedRoot, changed);
+            }
           }
         }
 
-        if (!ws) return;
+        if (!ws) {
+          return;
+        }
 
         // plan.md detection: any plan.md write under a job's basePath fires
         // the per-job planUpdatedAt update so the UI Plan tab gates open.
@@ -270,18 +304,25 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         // warn-skips the file.
         if (ws.foldProjectId && !isDirEvent) {
           const rel = relFromWs;
-          if (rel.startsWith("jobs/") || rel === "jobs") return;
+          if (rel.startsWith("jobs/") || rel === "jobs") {
+            return;
+          }
           let indexedRoot = ws.localPath;
           if (ws.foldSubdir) {
             const subdir = ws.foldSubdir.replace(/^\/+|\/+$/g, "");
             // path-comparison-allow: two already-relative strings -- the
             // configured foldSubdir against the remainder matchWorkspace
             // returned. No absolute path, no second route.
-            if (rel !== subdir && !rel.startsWith(subdir + "/")) return;
+            if (rel !== subdir && !rel.startsWith(subdir + "/")) {
+              return;
+            }
             indexedRoot = nodePath.join(ws.localPath, subdir);
           }
-          if (isFileRemoval) foldNotifier.recordRemoval(ws.id, indexedRoot, changed);
-          else foldNotifier.recordChange(ws.id, indexedRoot, changed, "change");
+          if (isFileRemoval) {
+            foldNotifier.recordRemoval(ws.id, indexedRoot, changed);
+          } else {
+            foldNotifier.recordChange(ws.id, indexedRoot, changed, "change");
+          }
         }
       });
       watcher.on("error", (err: unknown) => {
@@ -312,14 +353,18 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
   }
 
   function setupWatchers(workspaces: WorkspaceEntry[]): void {
-    for (const root of [...watchers.keys()]) stopWatcher(root);
+    for (const root of [...watchers.keys()]) {
+      stopWatcher(root);
+    }
 
     const baseEntries: WorkspaceEntry[] = [];
     const customPaths: WorkspaceEntry[] = [];
 
     for (const ws of workspaces) {
       const resolved = nodePath.resolve(ws.localPath);
-      if (isSkipped(resolved)) continue;
+      if (isSkipped(resolved)) {
+        continue;
+      }
       const entry = { ...ws, localPath: resolved };
 
       // Through the canon API: the base is resolver-derived and the rows are
@@ -372,14 +417,22 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
     for (const [root, entries] of watcherEntries) {
       let kept = 0;
       for (let i = 0; i < entries.length; i++) {
-        if (entries[i].id !== id) entries[kept++] = entries[i];
+        if (entries[i].id !== id) {
+          entries[kept++] = entries[i];
+        }
       }
-      if (kept === entries.length) continue;
+      if (kept === entries.length) {
+        continue;
+      }
       entries.length = kept;
-      if (kept === 0 && root !== workspaceBase) emptied.push(root);
+      if (kept === 0 && root !== workspaceBase) {
+        emptied.push(root);
+      }
     }
     // stopWatcher() deletes from watcherEntries, so collect before mutating.
-    for (const root of emptied) stopWatcher(root);
+    for (const root of emptied) {
+      stopWatcher(root);
+    }
   }
 
   function addWorkspace(ws: WorkspaceEntry): void {
@@ -395,7 +448,9 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
     // localPath changes -- including a move onto a skipped path, which must
     // drop the old registration rather than leave it pointing at the old tree.
     forgetWorkspace(ws.id);
-    if (isSkipped(resolved)) return;
+    if (isSkipped(resolved)) {
+      return;
+    }
     const entry = { ...ws, localPath: resolved };
 
     // Check if any existing watcher already covers this path
@@ -440,7 +495,9 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
       const valid: WorkspaceEntry[] = [];
       for (const ws of workspaces) {
         // Skip agent config directories -- they don't need watching or indexing
-        if (ws.kind === "files") continue;
+        if (ws.kind === "files") {
+          continue;
+        }
         if (ws.localPath && fs.existsSync(ws.localPath)) {
           valid.push({
             id: ws.id,
@@ -463,14 +520,20 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
     stop() {
       unsubscribe();
       foldNotifier.stop();
-      for (const root of [...watchers.keys()]) stopWatcher(root);
-      for (const timer of debounceTimers.values()) clearTimeout(timer);
+      for (const root of [...watchers.keys()]) {
+        stopWatcher(root);
+      }
+      for (const timer of debounceTimers.values()) {
+        clearTimeout(timer);
+      }
       debounceTimers.clear();
       pendingPaths.clear();
     },
     stats() {
       let workspaceCount = 0;
-      for (const entries of watcherEntries.values()) workspaceCount += entries.length;
+      for (const entries of watcherEntries.values()) {
+        workspaceCount += entries.length;
+      }
       return {
         watcherCount: watchers.size,
         workspaceCount,

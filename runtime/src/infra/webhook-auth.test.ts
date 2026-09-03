@@ -68,12 +68,16 @@ describe("verifyWebhookHmac", () => {
   it("fails closed when the referenced env var is unset", () => {
     const r = verifyWebhookHmac({ auth: auth(), rawBody: body, headers: { "x-webhook-signature": sig }, env: {} });
     expect(r).toMatchObject({ ok: false });
-    if (!r.ok) expect(r.reason).toContain("unset");
+    if (!r.ok) {
+      expect(r.reason).toContain("unset");
+    }
   });
   it("fails when the signature header is missing", () => {
     const r = verifyWebhookHmac({ auth: auth(), rawBody: body, headers: {}, env });
     expect(r).toMatchObject({ ok: false });
-    if (!r.ok) expect(r.reason).toContain("missing signature header");
+    if (!r.ok) {
+      expect(r.reason).toContain("missing signature header");
+    }
   });
   it("accepts a correct signature (default header)", () => {
     const r = verifyWebhookHmac({ auth: auth(), rawBody: body, headers: { "x-webhook-signature": sig }, env });
@@ -118,7 +122,9 @@ describe("verifyWebhookHmac", () => {
       env,
     });
     expect(r).toMatchObject({ ok: false });
-    if (!r.ok) expect(r.reason).toContain("unsupported signing algorithm");
+    if (!r.ok) {
+      expect(r.reason).toContain("unsupported signing algorithm");
+    }
   });
   it("accepts sha512 as an allowlisted algorithm", () => {
     const sig512 = createHmac("sha512", secret).update(body).digest("hex");

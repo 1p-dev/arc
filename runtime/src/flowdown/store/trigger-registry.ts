@@ -27,7 +27,9 @@ export const UNSCHEDULED_CRON_TRIGGER_ERROR =
  * owns, with no external ingress for a readiness report to certify.
  */
 export function isFlowScheduleDeclaration(value: unknown): boolean {
-  if (!isPlainObject(value)) return false;
+  if (!isPlainObject(value)) {
+    return false;
+  }
   const declaration = isPlainObject(value.declaration) ? value.declaration : value;
   const kind = lowerString(declaration.kind) ?? lowerString(value.kind) ?? "";
   const type = lowerString(declaration.type) ?? lowerString(value.type) ?? "";
@@ -48,7 +50,9 @@ export function isFlowScheduleDeclaration(value: unknown): boolean {
  * flow's trigger sentence, not an expression, and is not read here.
  */
 export function flowScheduleFromDeclaration(value: unknown): { expression: string; timezone?: string } | null {
-  if (!isPlainObject(value)) return null;
+  if (!isPlainObject(value)) {
+    return null;
+  }
   const declaration = isPlainObject(value.declaration) ? value.declaration : value;
   const filter = isPlainObject(declaration.filter) ? declaration.filter : {};
   const expression =
@@ -56,7 +60,9 @@ export function flowScheduleFromDeclaration(value: unknown): { expression: strin
     trimmedString(declaration.cron) ??
     trimmedString(filter.cron) ??
     trimmedString(filter.schedule);
-  if (!expression) return null;
+  if (!expression) {
+    return null;
+  }
   const timezone = trimmedString(declaration.timezone) ?? trimmedString(filter.timezone);
   return timezone ? { expression, timezone } : { expression };
 }
@@ -86,16 +92,26 @@ const KNOWN_COMPILED_KINDS = new Set(["event", "webhook", "poller", "manual"]);
  * sentence with no accepted build behind it (compile).
  */
 export function triggerRowDiagnostic(value: unknown, options: { hasAcceptedBuild?: boolean } = {}): string | undefined {
-  if (!isPlainObject(value)) return undefined;
+  if (!isPlainObject(value)) {
+    return undefined;
+  }
   const declaration = isPlainObject(value.declaration) ? value.declaration : value;
   const compiled = declaration.source === "compiled-build";
   if (isFlowScheduleDeclaration(value)) {
-    if (flowScheduleFromDeclaration(value)) return undefined;
+    if (flowScheduleFromDeclaration(value)) {
+      return undefined;
+    }
     return compiled || options.hasAcceptedBuild ? UNSCHEDULED_CRON_TRIGGER_ERROR : NO_BUILD_TRIGGER_ERROR;
   }
-  if (!compiled) return undefined;
-  if (KNOWN_COMPILED_KINDS.has(lowerString(declaration.kind) ?? "")) return undefined;
-  if (trimmedString(declaration.eventType)) return undefined;
+  if (!compiled) {
+    return undefined;
+  }
+  if (KNOWN_COMPILED_KINDS.has(lowerString(declaration.kind) ?? "")) {
+    return undefined;
+  }
+  if (trimmedString(declaration.eventType)) {
+    return undefined;
+  }
   return UNRECOGNISED_TRIGGER_ROW_ERROR;
 }
 
@@ -110,10 +126,14 @@ const CANONICAL_SCHEDULE_ROW =
  * the shape that runs.
  */
 export function assertCompiledTriggerRowsAcceptable(rows: unknown): void {
-  if (!Array.isArray(rows)) return;
+  if (!Array.isArray(rows)) {
+    return;
+  }
   rows.forEach((row, index) => {
     const at = `flow_build: triggerSubscriptions[${index}]`;
-    if (!isPlainObject(row)) throw new Error(`${at} must be an object. ${CANONICAL_SCHEDULE_ROW}`);
+    if (!isPlainObject(row)) {
+      throw new Error(`${at} must be an object. ${CANONICAL_SCHEDULE_ROW}`);
+    }
     if (isFlowScheduleDeclaration(row)) {
       const schedule = flowScheduleFromDeclaration(row);
       if (!schedule) {
@@ -125,12 +145,17 @@ export function assertCompiledTriggerRowsAcceptable(rows: unknown): void {
         const detail = error instanceof Error ? error.message : String(error);
         throw new Error(
           `${at} schedule "${schedule.expression}"${schedule.timezone ? ` (${schedule.timezone})` : ""} is not a valid cron expression: ${detail}. ${CANONICAL_SCHEDULE_ROW}`,
+          { cause: error },
         );
       }
       return;
     }
-    if (KNOWN_COMPILED_KINDS.has(lowerString(row.kind) ?? "")) return;
-    if (trimmedString(row.eventType)) return;
+    if (KNOWN_COMPILED_KINDS.has(lowerString(row.kind) ?? "")) {
+      return;
+    }
+    if (trimmedString(row.eventType)) {
+      return;
+    }
     const named = trimmedString(row.kind) ?? trimmedString(row.type) ?? "none";
     throw new Error(
       `${at} is not a recognised trigger row (kind/type: ${named}). ${CANONICAL_SCHEDULE_ROW} External ingress carries an eventType such as channel.message or webhook.fired, or kind webhook or poller.`,
@@ -139,15 +164,21 @@ export function assertCompiledTriggerRowsAcceptable(rows: unknown): void {
 }
 
 export function flowTriggerRequiresStagedActivation(value: unknown): boolean {
-  if (!isPlainObject(value)) return true;
+  if (!isPlainObject(value)) {
+    return true;
+  }
   const declaration = isPlainObject(value.declaration) ? value.declaration : value;
   const type = lowerString(declaration.type) ?? lowerString(value.type) ?? "";
-  if (type === "manual") return false;
+  if (type === "manual") {
+    return false;
+  }
   return !isFlowScheduleDeclaration(value);
 }
 
 export function defaultFlowTriggerRegistrationState(value: unknown): FlowTriggerRuntimeState {
-  if (flowTriggerRequiresStagedActivation(value)) return "disabled";
+  if (flowTriggerRequiresStagedActivation(value)) {
+    return "disabled";
+  }
   return isFlowScheduleDeclaration(value) && !flowScheduleFromDeclaration(value) ? "disabled" : "active";
 }
 
@@ -197,7 +228,9 @@ export function buildFlowTriggerSubscriptions(params: {
   const triggerText = params.triggerText.trim();
   const registeredAt = Math.trunc(params.modifiedAt || Date.now());
   const compiled = subscriptionsFromLatestAcceptedBuild({ ...params, registeredAt });
-  if (compiled.authoritative) return compiled.subscriptions;
+  if (compiled.authoritative) {
+    return compiled.subscriptions;
+  }
   // Legacy accepted builds predate compiler-owned trigger contracts. Preserve
   // their source-derived runtime state while keeping brand-new, unbuilt
   // external declarations staged disabled.
@@ -220,7 +253,9 @@ export function buildFlowTriggerSubscriptions(params: {
       }),
     );
   }
-  if (!triggerText) return [];
+  if (!triggerText) {
+    return [];
+  }
   return [
     subscriptionFromPlainText({
       ...params,
@@ -286,15 +321,23 @@ function subscriptionsFromAcceptedBuild(params: {
   registeredAt: number;
   build: Pick<FlowBuild, "artifactAvailable" | "compileReport" | "sourceHash">;
 }): FlowTriggerSubscription[] {
-  if (!params.build.artifactAvailable) return [];
+  if (!params.build.artifactAvailable) {
+    return [];
+  }
 
   const currentHash = computeFlowSourceHash(params.flowPath);
-  if (params.build.sourceHash && currentHash && params.build.sourceHash !== currentHash) return [];
-  if (params.build.sourceHash && !currentHash) return [];
+  if (params.build.sourceHash && currentHash && params.build.sourceHash !== currentHash) {
+    return [];
+  }
+  if (params.build.sourceHash && !currentHash) {
+    return [];
+  }
 
   const compileReport = isPlainObject(params.build.compileReport) ? params.build.compileReport : {};
   const rawSubscriptions = Array.isArray(compileReport.triggerSubscriptions) ? compileReport.triggerSubscriptions : [];
-  if (rawSubscriptions.length === 0) return [];
+  if (rawSubscriptions.length === 0) {
+    return [];
+  }
 
   return rawSubscriptions
     .map((raw, index) =>
@@ -445,7 +488,9 @@ export function recordFlowTriggerFire(params: {
 export function disableFlowTriggers(subscriptions: FlowTriggerSubscription[]): number {
   let disabled = 0;
   for (const subscription of subscriptions) {
-    if (subscription.state === "disabled") continue;
+    if (subscription.state === "disabled") {
+      continue;
+    }
     setFlowTriggerState({ subscription, state: "disabled" });
     disabled += 1;
   }
@@ -485,9 +530,15 @@ export function unregisterFlowTriggerStatesForFlow(params: {
     : db.prepare("SELECT id FROM flow_trigger_state WHERE flowName = ?").all(params.flowName);
   const persistedIds = new Set((rows as Array<{ id: string }>).map((row) => row.id));
   for (const subscription of params.subscriptions ?? []) {
-    if (subscription.flowName !== params.flowName) continue;
-    if (params.workspaceId && subscription.workspaceId !== params.workspaceId) continue;
-    if (persistedIds.has(subscription.id)) continue;
+    if (subscription.flowName !== params.flowName) {
+      continue;
+    }
+    if (params.workspaceId && subscription.workspaceId !== params.workspaceId) {
+      continue;
+    }
+    if (persistedIds.has(subscription.id)) {
+      continue;
+    }
     setFlowTriggerState({ subscription, state: "unregistered" });
     persistedIds.add(subscription.id);
     removed += 1;
@@ -509,8 +560,12 @@ function subscriptionFromPlainText(params: {
   const declaration: Record<string, unknown> = {
     description: params.triggerText,
   };
-  if (type === "cron") declaration.scheduleText = params.triggerText;
-  if (type === "event") declaration.eventText = params.triggerText;
+  if (type === "cron") {
+    declaration.scheduleText = params.triggerText;
+  }
+  if (type === "event") {
+    declaration.eventText = params.triggerText;
+  }
   return hydrateSubscription({
     id: makeSubscriptionId(params.workspaceId, params.flowName, params.flowPath, "plain"),
     workspaceId: params.workspaceId,
@@ -570,10 +625,14 @@ function subscriptionFromCompiledContract(params: {
   index: number;
   registeredAt: number;
 }): FlowTriggerSubscription | null {
-  if (!isPlainObject(params.contract)) return null;
+  if (!isPlainObject(params.contract)) {
+    return null;
+  }
   const type = normaliseCompiledSubscriptionType(params.contract);
   const declaration = compiledContractToDeclaration(params.contract);
-  if (!declaration) return null;
+  if (!declaration) {
+    return null;
+  }
   const id = compiledSubscriptionId({ ...params, declaration });
   if (isFlowScheduleDeclaration(params.contract)) {
     // A schedule row that was registered before its shape was recognised
@@ -616,9 +675,13 @@ function compiledSubscriptionId(params: {
 
 /** Move a state row from the id a trigger had to the id it has now, once. */
 function adoptFlowTriggerState(fromId: string, toId: string): void {
-  if (fromId === toId) return;
+  if (fromId === toId) {
+    return;
+  }
   const db = getDb();
-  if (db.prepare("SELECT 1 FROM flow_trigger_state WHERE id = ?").get(toId)) return;
+  if (db.prepare("SELECT 1 FROM flow_trigger_state WHERE id = ?").get(toId)) {
+    return;
+  }
   db.prepare("UPDATE flow_trigger_state SET id = ? WHERE id = ?").run(toId, fromId);
 }
 
@@ -637,13 +700,17 @@ export function legacyCompiledSubscriptionId(params: {
 }
 
 function normaliseCompiledSubscriptionType(contract: Record<string, unknown>): string {
-  if (isFlowScheduleDeclaration(contract)) return "cron";
+  if (isFlowScheduleDeclaration(contract)) {
+    return "cron";
+  }
   return legacyCompiledSubscriptionType(contract);
 }
 
 function legacyCompiledSubscriptionType(contract: Record<string, unknown>): string {
   const kind = lowerString(contract.kind) ?? "";
-  if (kind === "cron" || kind === "webhook" || kind === "poller" || kind === "manual") return kind;
+  if (kind === "cron" || kind === "webhook" || kind === "poller" || kind === "manual") {
+    return kind;
+  }
   return "event";
 }
 
@@ -677,9 +744,13 @@ function legacyCompiledContractDeclaration(contract: Record<string, unknown>): R
     if (eventType === "channel.message") {
       filter.source = "channel";
       filter.messageType = typeof filter.messageType === "string" ? filter.messageType : "text";
-      if (channel) filter.channel = channel;
+      if (channel) {
+        filter.channel = channel;
+      }
     }
-    if (provider && !filter.provider) filter.provider = provider;
+    if (provider && !filter.provider) {
+      filter.provider = provider;
+    }
   }
 
   const declaration: Record<string, unknown> = {
@@ -687,7 +758,9 @@ function legacyCompiledContractDeclaration(contract: Record<string, unknown>): R
     type: legacyCompiledSubscriptionType(contract),
     source: "compiled-build",
   };
-  if (Object.keys(filter).length > 0) declaration.filter = filter;
+  if (Object.keys(filter).length > 0) {
+    declaration.filter = filter;
+  }
   return declaration;
 }
 
@@ -784,9 +857,13 @@ function legacyBuildMatchesCurrentFlow(
   build: Pick<FlowBuild, "artifactAvailable" | "flowPath" | "sourceHash">,
   flowPath: string,
 ): boolean {
-  if (!build.artifactAvailable || !build.sourceHash) return false;
+  if (!build.artifactAvailable || !build.sourceHash) {
+    return false;
+  }
   const currentHash = computeFlowSourceHash(flowPath);
-  if (!currentHash || currentHash !== build.sourceHash) return false;
+  if (!currentHash || currentHash !== build.sourceHash) {
+    return false;
+  }
   const expected = nodePath.resolve(flowPath);
   const actual = nodePath.resolve(build.flowPath);
   return process.platform === "win32" ? expected.toLowerCase() === actual.toLowerCase() : expected === actual;
@@ -805,7 +882,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function trimmedString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const trimmed = value.trim();
   return trimmed ? trimmed : undefined;
 }

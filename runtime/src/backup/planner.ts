@@ -111,8 +111,12 @@ export function proposeProjectMappings(
   defaultProjectId: string,
 ): ProjectMappingProposal[] {
   assertProjectId(defaultProjectId);
-  for (const source of sourceProjects) assertProjectId(source.sourceId);
-  for (const target of targetProjects) assertProjectId(target.id);
+  for (const source of sourceProjects) {
+    assertProjectId(source.sourceId);
+  }
+  for (const target of targetProjects) {
+    assertProjectId(target.id);
+  }
   const targetById = new Map(targetProjects.map((project) => [project.id, project]));
   const targetsByName = new Map<string, TargetProject[]>();
   for (const target of targetProjects) {
@@ -142,7 +146,7 @@ export function proposeProjectMappings(
       return {
         sourceProjectId: source.sourceId,
         status: "suggested",
-        targetProjectId: sameName[0]!.id,
+        targetProjectId: sameName[0].id,
       };
     }
     if (sameName.length > 1) {
@@ -199,7 +203,9 @@ export function buildImportPlan(input: {
   const warnings: ImportWarning[] = [];
 
   const visit = (key: string, requiredBy?: string): void => {
-    if (included.has(key)) return;
+    if (included.has(key)) {
+      return;
+    }
     const entity = entityByKey.get(key);
     if (!entity) {
       if (!input.liveDependencyIdByKey?.[key]) {
@@ -213,11 +219,17 @@ export function buildImportPlan(input: {
       return;
     }
     included.add(key);
-    if (requiredBy && !selected.includes(key)) dependencyReasons.set(key, `required by ${requiredBy}`);
-    for (const dependency of entity.deps) visit(dependency, key);
+    if (requiredBy && !selected.includes(key)) {
+      dependencyReasons.set(key, `required by ${requiredBy}`);
+    }
+    for (const dependency of entity.deps) {
+      visit(dependency, key);
+    }
   };
   for (const key of selected) {
-    if (!entityByKey.has(key)) throw new Error(`selected entity not found in archive: ${key}`);
+    if (!entityByKey.has(key)) {
+      throw new Error(`selected entity not found in archive: ${key}`);
+    }
     visit(key);
   }
 
@@ -238,7 +250,9 @@ export function buildImportPlan(input: {
     }
   }
   for (const project of input.manifest.projects) {
-    if (!touchedProjectIds.has(project.sourceId) || !project.defaultWorkspaceSourceId) continue;
+    if (!touchedProjectIds.has(project.sourceId) || !project.defaultWorkspaceSourceId) {
+      continue;
+    }
     visit(`workspace:${project.defaultWorkspaceSourceId}`, `Project default Workspace for ${project.sourceId}`);
   }
 
@@ -248,12 +262,18 @@ export function buildImportPlan(input: {
   const ordering = new Set<string>();
   const ordered = new Set<string>();
   const appendInDependencyOrder = (key: string): void => {
-    if (ordered.has(key)) return;
-    if (ordering.has(key)) return; // tolerate legacy cyclic metadata deterministically
+    if (ordered.has(key)) {
+      return;
+    }
+    if (ordering.has(key)) {
+      return;
+    } // tolerate legacy cyclic metadata deterministically
     ordering.add(key);
     const entity = entityByKey.get(key);
     for (const dependency of entity?.deps ?? []) {
-      if (included.has(dependency)) appendInDependencyOrder(dependency);
+      if (included.has(dependency)) {
+        appendInDependencyOrder(dependency);
+      }
     }
     ordering.delete(key);
     ordered.add(key);
@@ -261,11 +281,13 @@ export function buildImportPlan(input: {
   };
   for (const entity of input.manifest.entities) {
     const key = entityKey(entity);
-    if (included.has(key)) appendInDependencyOrder(key);
+    if (included.has(key)) {
+      appendInDependencyOrder(key);
+    }
   }
 
   const entities: PlannedEntity[] = [];
-  const entityIdMap: Record<string, string> = { ...(input.liveDependencyIdByKey ?? {}) };
+  const entityIdMap: Record<string, string> = { ...input.liveDependencyIdByKey };
   for (const key of orderedKeys) {
     const entity = entityByKey.get(key)!;
     const existingId = input.existingEntityIdByKey?.[key];
@@ -322,7 +344,9 @@ export function buildImportPlan(input: {
 
   const plannedByKey = new Map(entities.map((entity) => [entity.sourceKey, entity]));
   for (const entity of entities) {
-    if (entity.operation === "skip") continue;
+    if (entity.operation === "skip") {
+      continue;
+    }
     const source = entityByKey.get(entity.sourceKey)!;
     for (const dependency of source.deps) {
       const plannedDependency = plannedByKey.get(dependency);
@@ -341,7 +365,9 @@ export function buildImportPlan(input: {
   for (const membership of input.manifest.memberships) {
     const key = membershipEntityKey(membership);
     const planned = plannedByKey.get(key);
-    if (!planned || planned.operation === "skip") continue;
+    if (!planned || planned.operation === "skip") {
+      continue;
+    }
     const targetProjectId = input.projectIdMap[membership.sourceProjectId];
     if (!targetProjectId) {
       warnings.push({
@@ -354,7 +380,9 @@ export function buildImportPlan(input: {
     }
     const resolution = input.resolutions?.[key];
     const linkToProjects = resolution?.linkToProjects ?? planned.operation === "create";
-    if (!linkToProjects) continue;
+    if (!linkToProjects) {
+      continue;
+    }
     memberships.push({
       sourceProjectId: membership.sourceProjectId,
       targetProjectId,
@@ -371,13 +399,19 @@ export function buildImportPlan(input: {
     // Actual imports reject malformed V5 manifests before planning. Keep this
     // pure planner fail-closed as well because it is also used directly by
     // previews and tests.
-    if (!isManifestGlobalLinkEntityType(link.entityType)) continue;
+    if (!isManifestGlobalLinkEntityType(link.entityType)) {
+      continue;
+    }
     const key = membershipEntityKey(link);
     const planned = plannedByKey.get(key);
-    if (!planned || planned.operation === "skip") continue;
+    if (!planned || planned.operation === "skip") {
+      continue;
+    }
     const resolution = input.resolutions?.[key];
     const linkToProjects = resolution?.linkToProjects ?? planned.operation === "create";
-    if (!linkToProjects) continue;
+    if (!linkToProjects) {
+      continue;
+    }
     const targetKey = `${link.entityType}:${planned.targetId}`;
     const current = plannedGlobalByTarget.get(targetKey);
     if (!current || link.access === "manage") {
@@ -388,7 +422,9 @@ export function buildImportPlan(input: {
   const projectDefaultWorkspaces: PlannedProjectDefaultWorkspace[] = [];
   for (const project of input.manifest.projects) {
     const sourceWorkspaceId = project.defaultWorkspaceSourceId;
-    if (!sourceWorkspaceId) continue;
+    if (!sourceWorkspaceId) {
+      continue;
+    }
     const targetProjectId = input.projectIdMap[project.sourceId];
     const workspace = plannedByKey.get(`workspace:${sourceWorkspaceId}`);
     const membership = memberships.find(
@@ -398,7 +434,9 @@ export function buildImportPlan(input: {
         candidate.sourceEntityId === sourceWorkspaceId &&
         candidate.access === "manage",
     );
-    if (!targetProjectId || !workspace || workspace.operation === "skip" || !membership) continue;
+    if (!targetProjectId || !workspace || workspace.operation === "skip" || !membership) {
+      continue;
+    }
     projectDefaultWorkspaces.push({
       sourceProjectId: project.sourceId,
       targetProjectId,
@@ -416,7 +454,9 @@ export function buildImportPlan(input: {
   }
   const plannedFoldSourceByTarget = new Map<string, PlannedFoldSourceConnection>();
   for (const connection of input.manifest.foldSourceConnections ?? []) {
-    if (!touchedProjectIds.has(connection.sourceProjectId)) continue;
+    if (!touchedProjectIds.has(connection.sourceProjectId)) {
+      continue;
+    }
     const targetProjectId = input.projectIdMap[connection.sourceProjectId];
     if (!targetProjectId) {
       warnings.push({
@@ -456,7 +496,7 @@ export function buildImportPlan(input: {
     const planned = {
       ...connection,
       targetProjectId,
-      targetSourceId: candidates[0]!.sourceId,
+      targetSourceId: candidates[0].sourceId,
     };
     const key = `${targetProjectId}:${planned.targetSourceId}`;
     const current = plannedFoldSourceByTarget.get(key);

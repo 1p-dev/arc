@@ -83,12 +83,18 @@ type ReplacementDecision = { kind: "fresh" } | { kind: "not-curated" } | { kind:
 
 function classify(modelRef: string): ReplacementDecision {
   const slashIdx = modelRef.indexOf("/");
-  if (slashIdx <= 0) return { kind: "not-curated" };
+  if (slashIdx <= 0) {
+    return { kind: "not-curated" };
+  }
   const provider = modelRef.slice(0, slashIdx);
   const id = modelRef.slice(slashIdx + 1);
   const info = PROVIDERS[provider];
-  if (!info) return { kind: "not-curated" };
-  if (info.curated.has(id)) return { kind: "fresh" };
+  if (!info) {
+    return { kind: "not-curated" };
+  }
+  if (info.curated.has(id)) {
+    return { kind: "fresh" };
+  }
   return {
     kind: "stale",
     replacement: info.flagship ? `${provider}/${info.flagship}` : null,
@@ -131,7 +137,9 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
     for (const key of Object.keys(obj)) {
       const v = obj[key];
       const childPath = breadcrumbs ? `${breadcrumbs}.${key}` : key;
-      if (IGNORED_MODEL_PIN_PATHS.has(childPath)) continue;
+      if (IGNORED_MODEL_PIN_PATHS.has(childPath)) {
+        continue;
+      }
       // Never descend into models.providers: those are catalogue DEFINITIONS,
       // not routing pins. A definition's `id`/`name` string fields would
       // otherwise match a withdrawn-model pattern and get deleted, corrupting
@@ -139,7 +147,9 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
       // only rewrites pins -- agents.defaults.model.*, agents.list[*].*,
       // channels.modelByChannel.*, heartbeat.model,
       // fallbacks[] -- none of which live under models.providers.
-      if (childPath === "models.providers") continue;
+      if (childPath === "models.providers") {
+        continue;
+      }
       if (typeof v === "string") {
         if (isRemovedModel(v)) {
           // Withdrawn model on the remove list: delete the slot so the resolver
@@ -150,7 +160,9 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
           continue;
         }
         const decision = classify(v);
-        if (decision.kind !== "stale") continue;
+        if (decision.kind !== "stale") {
+          continue;
+        }
         if (decision.replacement === null) {
           // No flagship available for this provider -- drop the key so
           // the resolver falls back to the system default.
@@ -202,7 +214,9 @@ export async function checkAndFixModelRouting(params: {
     const outcome = await mutateConfigFile(
       (config) => {
         walk(config, "", edits);
-        if (edits.length === 0 || !apply) return SKIP_WRITE;
+        if (edits.length === 0 || !apply) {
+          return SKIP_WRITE;
+        }
         return true;
         // Generous lock budget: boot writers queue on the shared config lock.
       },

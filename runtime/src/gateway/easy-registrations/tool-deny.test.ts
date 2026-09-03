@@ -183,7 +183,7 @@ describe("tool-deny tool guard", () => {
   it("takes the tool name from the context, falling back to the event", () => {
     let handler: ((event: any, ctx: any) => any) | undefined;
     registerToolDenyHook({ on: (_event, fn) => (handler = fn) });
-    const denied = DENIED_TOOLS[0] as string;
+    const denied = DENIED_TOOLS[0];
     expect(handler?.({ toolName: denied, params: {} }, {})?.block).toBe(true);
     expect(handler?.({ params: {} }, { toolName: denied })?.block).toBe(true);
     expect(handler?.({ params: {} }, {})).toBeUndefined();
@@ -215,7 +215,7 @@ describe("ensureToolsDenied", () => {
     const outcome = await runMutator(config);
     expect(outcome).toEqual([...DENIED_TOOLS]);
     expect(config.tools.deny).toEqual([...DENIED_TOOLS]);
-    expect(log.info).toHaveBeenCalledWith(expect.stringContaining(DENIED_TOOLS[0] as string));
+    expect(log.info).toHaveBeenCalledWith(expect.stringContaining(DENIED_TOOLS[0]));
     expect(log.warn).not.toHaveBeenCalled();
   });
 

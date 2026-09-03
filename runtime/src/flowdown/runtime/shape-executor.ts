@@ -120,7 +120,7 @@ export function registerShapeExecutor(executor: FlowShapeExecutor): void {
  * default (state-machine) so legacy rows and un-stamped builds keep running.
  */
 export function getShapeExecutor(shape: FlowShape | null | undefined): FlowShapeExecutor {
-  const resolved = (shape ?? DEFAULT_FLOW_SHAPE) as FlowShape;
+  const resolved = shape ?? DEFAULT_FLOW_SHAPE;
   const executor = executorMap().get(resolved) ?? executorMap().get(DEFAULT_FLOW_SHAPE);
   if (!executor) {
     throw new Error(`no flow shape executor registered (shape="${resolved}")`);

@@ -61,7 +61,9 @@ const SANDBOX_GROUPS = new Set(["support"]);
  * Returns an error response to short-circuit, or null when the name is fine.
  */
 function sandboxPrefixCheck(def: DynamicToolDefinition) {
-  if (def.name.startsWith("sandbox_")) return null;
+  if (def.name.startsWith("sandbox_")) {
+    return null;
+  }
   const jailedAgent = (def.availableToAgents ?? []).find((id) => {
     try {
       return isAgentSandboxed(id);
@@ -71,7 +73,9 @@ function sandboxPrefixCheck(def: DynamicToolDefinition) {
   });
   const jailedGroup = (def.availableToGroups ?? []).find((g) => SANDBOX_GROUPS.has(g));
   const target = jailedAgent ?? jailedGroup;
-  if (!target) return null;
+  if (!target) {
+    return null;
+  }
   return err(
     "sandbox_prefix_required",
     `tool '${def.name}' targets a sandboxed agent/group ('${target}') but is not sandbox_-prefixed. ` +
@@ -85,9 +89,13 @@ function sandboxPrefixCheck(def: DynamicToolDefinition) {
  * disk), same dual-enforcement pattern as the fixed-origin check.
  */
 function aliasTargetCheck(def: DynamicToolDefinition) {
-  if (def.impl.kind !== "alias") return null;
+  if (def.impl.kind !== "alias") {
+    return null;
+  }
   const reason = aliasTargetRejectionReason(def.impl.target);
-  if (!reason) return null;
+  if (!reason) {
+    return null;
+  }
   return err("unaliasable_target", `alias target rejected: ${reason}`);
 }
 
@@ -133,10 +141,14 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const notOwner = ownerCheck(callerAgentId);
-      if (notOwner) return notOwner;
+      if (notOwner) {
+        return notOwner;
+      }
 
       const raw = params.definition;
-      if (!raw || typeof raw !== "object") return err("bad_input", "definition must be an object");
+      if (!raw || typeof raw !== "object") {
+        return err("bad_input", "definition must be an object");
+      }
 
       const candidate = raw as Partial<DynamicToolDefinition>;
       const validation = validateDefinition({
@@ -145,8 +157,9 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
         createdBy: candidate.createdBy ?? callerAgentId,
         version: candidate.version ?? 1,
       });
-      if (!validation.valid)
+      if (!validation.valid) {
         return err("invalid_definition", "definition failed validation", { issues: validation.issues });
+      }
 
       const def: DynamicToolDefinition = {
         name: candidate.name as string,
@@ -166,9 +179,13 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
       };
 
       const badPrefix = sandboxPrefixCheck(def);
-      if (badPrefix) return badPrefix;
+      if (badPrefix) {
+        return badPrefix;
+      }
       const badAlias = aliasTargetCheck(def);
-      if (badAlias) return badAlias;
+      if (badAlias) {
+        return badAlias;
+      }
 
       // Refuse to overwrite an existing tool via create (use tool_update instead).
       // Retired names stay reserved so audit history keeps resolving to a single
@@ -239,13 +256,19 @@ export function createToolUpdateTool(callerAgentId: string, api: ApiHandle) {
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const notOwner = ownerCheck(callerAgentId);
-      if (notOwner) return notOwner;
+      if (notOwner) {
+        return notOwner;
+      }
 
       const { name, definition: rawDef } = params as { name: string; definition: Partial<DynamicToolDefinition> };
-      if (!name) return err("missing_name", "name is required");
+      if (!name) {
+        return err("missing_name", "name is required");
+      }
 
       const existing = await readDefinition(name);
-      if (!existing) return err("not_found", `tool '${name}' does not exist`);
+      if (!existing) {
+        return err("not_found", `tool '${name}' does not exist`);
+      }
 
       const merged: DynamicToolDefinition = {
         ...existing,
@@ -259,13 +282,18 @@ export function createToolUpdateTool(callerAgentId: string, api: ApiHandle) {
         verification: { status: "pending" },
       };
       const validation = validateDefinition(merged);
-      if (!validation.valid)
+      if (!validation.valid) {
         return err("invalid_definition", "definition failed validation", { issues: validation.issues });
+      }
 
       const badPrefix = sandboxPrefixCheck(merged);
-      if (badPrefix) return badPrefix;
+      if (badPrefix) {
+        return badPrefix;
+      }
       const badAlias = aliasTargetCheck(merged);
-      if (badAlias) return badAlias;
+      if (badAlias) {
+        return badAlias;
+      }
 
       await writeDefinition(merged);
       const hotRegistered = registerOne(api, merged);
@@ -305,14 +333,22 @@ export function createToolRetireTool(callerAgentId: string) {
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const notOwner = ownerCheck(callerAgentId);
-      if (notOwner) return notOwner;
+      if (notOwner) {
+        return notOwner;
+      }
 
       const { name } = params as { name: string };
-      if (!name) return err("missing_name", "name is required");
+      if (!name) {
+        return err("missing_name", "name is required");
+      }
 
       const existing = await readDefinition(name);
-      if (!existing) return err("not_found", `tool '${name}' does not exist`);
-      if (existing.retiredAt) return ok({ ok: true, name, alreadyRetired: true });
+      if (!existing) {
+        return err("not_found", `tool '${name}' does not exist`);
+      }
+      if (existing.retiredAt) {
+        return ok({ ok: true, name, alreadyRetired: true });
+      }
 
       await retireDefinition(name);
       unregisterOne(name);
@@ -385,7 +421,9 @@ export function createToolTestTool(callerAgentId: string, api: ApiHandle) {
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const notOwner = ownerCheck(callerAgentId);
-      if (notOwner) return notOwner;
+      if (notOwner) {
+        return notOwner;
+      }
 
       const {
         name,
@@ -398,10 +436,14 @@ export function createToolTestTool(callerAgentId: string, api: ApiHandle) {
         live?: boolean;
         accept_dry_run?: boolean;
       };
-      if (!name) return err("missing_name", "name is required");
+      if (!name) {
+        return err("missing_name", "name is required");
+      }
 
       const def = await readDefinition(name);
-      if (!def) return err("not_found", `tool '${name}' does not exist`);
+      if (!def) {
+        return err("not_found", `tool '${name}' does not exist`);
+      }
 
       // Promote to verified, refresh the registered closure + catalogue (the
       // registered factory captured the pre-stamp definition), then make it
@@ -495,7 +537,9 @@ export function createToolSecretSetTool(callerAgentId: string, projectId?: strin
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const notOwner = ownerCheck(callerAgentId);
-      if (notOwner) return notOwner;
+      if (notOwner) {
+        return notOwner;
+      }
 
       if ("value" in params) {
         return err(
@@ -508,7 +552,9 @@ export function createToolSecretSetTool(callerAgentId: string, projectId?: strin
         ref: unknown;
         description?: string;
       };
-      if (!name || !ref) return err("missing_params", "name and ref required");
+      if (!name || !ref) {
+        return err("missing_params", "name and ref required");
+      }
 
       try {
         await setSecretFromVaultRef({
@@ -536,7 +582,9 @@ export function createToolSecretListTool(callerAgentId: string) {
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>) {
       const notOwner = ownerCheck(callerAgentId);
-      if (notOwner) return notOwner;
+      if (notOwner) {
+        return notOwner;
+      }
       return ok({ secrets: await listSecretNames() });
     },
   };
@@ -555,10 +603,14 @@ export function createToolSecretDeleteTool(callerAgentId: string) {
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const notOwner = ownerCheck(callerAgentId);
-      if (notOwner) return notOwner;
+      if (notOwner) {
+        return notOwner;
+      }
 
       const { name } = params as { name: string };
-      if (!name) return err("missing_name", "name required");
+      if (!name) {
+        return err("missing_name", "name required");
+      }
       const removed = await deleteSecret(name);
       return ok({
         ok: true,
@@ -588,10 +640,14 @@ export function createToolReachableTool(callerAgentId: string) {
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const notOwner = ownerCheck(callerAgentId);
-      if (notOwner) return notOwner;
+      if (notOwner) {
+        return notOwner;
+      }
 
       const { name, agentId: targetAgentId } = params as { name: string; agentId: string };
-      if (!name || !targetAgentId) return err("missing_params", "name and agentId are required");
+      if (!name || !targetAgentId) {
+        return err("missing_params", "name and agentId are required");
+      }
 
       const cfg = loadComposedConfig();
       const reachable = isToolReachableBySandboxAgent(cfg, targetAgentId, name);
@@ -600,7 +656,9 @@ export function createToolReachableTool(callerAgentId: string) {
 
       const hints: string[] = [];
       if (sandboxed && !reachable) {
-        if (!name.startsWith("sandbox_")) hints.push("name is not sandbox_-prefixed");
+        if (!name.startsWith("sandbox_")) {
+          hints.push("name is not sandbox_-prefixed");
+        }
         if (
           def &&
           !(def.availableToAgents ?? []).includes(targetAgentId) &&
@@ -608,10 +666,11 @@ export function createToolReachableTool(callerAgentId: string) {
         ) {
           hints.push("tool does not target this agent (availableToAgents / availableToGroups)");
         }
-        if (!def)
+        if (!def) {
           hints.push(
             "no dynamic-tool definition by this name -- a built-in must be in the agent's persisted sandbox allowlist",
           );
+        }
         hints.push(
           "if just created: hotRegistered lands the schema, but the tool only enters the persisted allowlist when provisioning re-runs",
         );
@@ -655,10 +714,14 @@ export function createToolSandboxMigrateTool(callerAgentId: string, api: ApiHand
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const notOwner = ownerCheck(callerAgentId);
-      if (notOwner) return notOwner;
+      if (notOwner) {
+        return notOwner;
+      }
 
       const { agentId: targetAgentId, dryRun = true } = params as { agentId: string; dryRun?: boolean };
-      if (!targetAgentId) return err("missing_name", "agentId is required");
+      if (!targetAgentId) {
+        return err("missing_name", "agentId is required");
+      }
 
       const targeted = snapshotCatalogue().filter(
         (d) =>

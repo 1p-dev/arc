@@ -120,12 +120,17 @@ export class ZipPartWriter {
     return new Promise<void>((resolve, reject) => {
       let settled = false;
       const finish = (err?: Error): void => {
-        if (settled) return;
+        if (settled) {
+          return;
+        }
         settled = true;
         archive.removeListener("entry", onEntry);
         archive.removeListener("error", onError);
-        if (err) reject(err);
-        else resolve();
+        if (err) {
+          reject(err);
+        } else {
+          resolve();
+        }
       };
       const onEntry = (): void => finish();
       const onError = (err: Error): void => finish(err);
@@ -175,7 +180,9 @@ export class ZipPartWriter {
   // -------------------------------------------------------------------------
 
   private async ensurePartOpen(): Promise<void> {
-    if (this.archive) return;
+    if (this.archive) {
+      return;
+    }
     this.currentPart += 1;
     this.currentFilename = partFilename(this.exportId, this.currentPart);
     this.currentPath = join(this.outDir, this.currentFilename);
@@ -189,14 +196,18 @@ export class ZipPartWriter {
   }
 
   private async rolloverIfNeeded(): Promise<void> {
-    if (!this.archive) return;
+    if (!this.archive) {
+      return;
+    }
     if (this.currentAppendedBytes >= this.threshold) {
       await this.finalizeCurrent();
     }
   }
 
   private async finalizeCurrent(): Promise<void> {
-    if (!this.archive || !this.out) return;
+    if (!this.archive || !this.out) {
+      return;
+    }
     const archive = this.archive;
     const out = this.out;
     const partNumber = this.currentPart;

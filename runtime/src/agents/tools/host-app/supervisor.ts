@@ -84,14 +84,18 @@ interface SupervisorGlobal {
 
 function running(): Map<string, RunningApp> {
   const g = globalThis as unknown as SupervisorGlobal;
-  if (!g.__hostAppRunning) g.__hostAppRunning = new Map();
+  if (!g.__hostAppRunning) {
+    g.__hostAppRunning = new Map();
+  }
   return g.__hostAppRunning;
 }
 
 /** Default spawner: a real child process with the shutdown-signal bridge attached. */
 export function defaultSpawn(argv: string[], opts: { cwd?: string; env?: Record<string, string> }): SpawnedChild {
   const [cmd, ...args] = argv;
-  if (!cmd) throw new Error("app argv is empty");
+  if (!cmd) {
+    throw new Error("app argv is empty");
+  }
   const child = nodeSpawn(cmd, args, {
     cwd: opts.cwd,
     env: opts.env ?? buildCleanAgentChildEnvironment(),
@@ -105,7 +109,9 @@ export function defaultSpawn(argv: string[], opts: { cwd?: string; env?: Record<
 function pushLog(entry: RunningApp, chunk: Buffer | string): void {
   const text = typeof chunk === "string" ? chunk : chunk.toString("utf-8");
   for (const line of text.split(/\r?\n/)) {
-    if (line.length === 0) continue;
+    if (line.length === 0) {
+      continue;
+    }
     entry.logBuffer.push(line);
   }
   if (entry.logBuffer.length > LOG_BUFFER_MAX) {
@@ -123,10 +129,16 @@ export async function launchApp(
   mount: AppMountView,
   deps: SupervisorDeps,
 ): Promise<{ pid?: number } | { error: string }> {
-  if (!mount.app) return { error: "not an app mount" };
+  if (!mount.app) {
+    return { error: "not an app mount" };
+  }
   const cur = running().get(mount.id);
-  if (cur && !cur.exited) return { pid: cur.pid };
-  if (cur?.respawnTimer) return { pid: cur.pid }; // mid-backoff; let it respawn
+  if (cur && !cur.exited) {
+    return { pid: cur.pid };
+  }
+  if (cur?.respawnTimer) {
+    return { pid: cur.pid };
+  } // mid-backoff; let it respawn
   const seedRestarts = mount.appState?.restartsInWindow ?? 0;
   const seedWindow = mount.appState?.windowStartedAtMs ?? deps.now();
   return spawnAndWire(mount, deps, seedRestarts, seedWindow);
@@ -319,15 +331,21 @@ export interface AppRuntimeInfo {
 /** Live runtime view for the `list` action (reconciles persisted status against reality). */
 export function appRuntime(id: string): AppRuntimeInfo {
   const entry = running().get(id);
-  if (!entry) return { running: false, awaitingRespawn: false };
-  if (entry.respawnTimer) return { running: false, awaitingRespawn: true };
+  if (!entry) {
+    return { running: false, awaitingRespawn: false };
+  }
+  if (entry.respawnTimer) {
+    return { running: false, awaitingRespawn: true };
+  }
   return { running: !entry.exited, awaitingRespawn: false, pid: entry.pid };
 }
 
 /** Tail the in-memory log ring buffer for a managed app. */
 export function appLogs(id: string, lines = 100): string[] {
   const entry = running().get(id);
-  if (!entry) return [];
+  if (!entry) {
+    return [];
+  }
   return entry.logBuffer.slice(-lines);
 }
 
@@ -335,7 +353,9 @@ export function appLogs(id: string, lines = 100): string[] {
 export function __resetSupervisorForTests(): void {
   const g = globalThis as unknown as SupervisorGlobal;
   for (const entry of g.__hostAppRunning?.values() ?? []) {
-    if (entry.respawnTimer) clearTimeout(entry.respawnTimer);
+    if (entry.respawnTimer) {
+      clearTimeout(entry.respawnTimer);
+    }
   }
   g.__hostAppRunning = new Map();
 }

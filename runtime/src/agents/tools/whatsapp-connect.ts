@@ -108,12 +108,16 @@ let _waApi: WhatsAppLoginApi | null = null;
 let _waApiChecked = false;
 
 async function getWhatsAppApi(): Promise<WhatsAppLoginApi | null> {
-  if (_waApiChecked) return _waApi;
+  if (_waApiChecked) {
+    return _waApi;
+  }
   _waApiChecked = true;
 
   for (const p of whatsappModulePaths()) {
     try {
-      if (!fsSync.existsSync(p)) continue;
+      if (!fsSync.existsSync(p)) {
+        continue;
+      }
 
       // Try native require() via createRequire (works for CJS and jiti-loaded TS)
       try {
@@ -157,7 +161,9 @@ function extractBase64FromDataUrl(dataUrl: string): string | null {
 
 async function saveQrPng(dataUrl: string): Promise<string> {
   const base64 = extractBase64FromDataUrl(dataUrl);
-  if (!base64) throw new Error("Invalid QR data URL");
+  if (!base64) {
+    throw new Error("Invalid QR data URL");
+  }
 
   if (!fsSync.existsSync(QR_DIR)) {
     fsSync.mkdirSync(QR_DIR, { recursive: true });

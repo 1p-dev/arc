@@ -281,7 +281,9 @@ export function mergeConsecutiveUserTurns(
 
 function isTeamChatGuidanceBoundary(message: AgentMessage): boolean {
   const raw = message as unknown as Record<string, unknown>;
-  if (raw[TEAM_CHAT_GUIDANCE_WIRE_STAMP] === true) return true;
+  if (raw[TEAM_CHAT_GUIDANCE_WIRE_STAMP] === true) {
+    return true;
+  }
   const system = raw.openclawSystem;
   return (
     !!system &&

@@ -29,11 +29,17 @@ function assistantText(message: unknown): string | null {
     return null;
   }
   const content = (message as { content?: unknown }).content;
-  if (typeof content === "string") return content.trim() || null;
-  if (!Array.isArray(content)) return null;
+  if (typeof content === "string") {
+    return content.trim() || null;
+  }
+  if (!Array.isArray(content)) {
+    return null;
+  }
   const text = content
     .flatMap((part) => {
-      if (!part || typeof part !== "object") return [];
+      if (!part || typeof part !== "object") {
+        return [];
+      }
       const record = part as { type?: unknown; text?: unknown };
       return record.type === "text" && typeof record.text === "string" ? [record.text] : [];
     })
@@ -121,7 +127,9 @@ async function waitForRun(dependencies: PreparedAgentTaskDependencies, runId: st
       await new Promise<void>((resolve) => setImmediate(resolve));
       continue;
     }
-    if (result.status === "error") throw new Error(result.error || "prepared_agent_task_failed");
+    if (result.status === "error") {
+      throw new Error(result.error || "prepared_agent_task_failed");
+    }
     return;
   }
 }
@@ -130,7 +138,9 @@ async function latestAssistantText(dependencies: PreparedAgentTaskDependencies, 
   const result = await dependencies.subagent.getSessionMessages({ sessionKey, limit: 12 });
   for (const message of [...result.messages].toReversed()) {
     const text = assistantText(message);
-    if (text) return text;
+    if (text) {
+      return text;
+    }
   }
   throw new Error("prepared_agent_task_result_missing");
 }
@@ -159,7 +169,7 @@ async function deliverPreparedResult(input: {
       text: input.result.text,
       severity: input.result.severity,
       data: {
-        ...(input.result.data ?? {}),
+        ...input.result.data,
         kind: "prepared-agent-result",
         taskId: input.taskId,
         sourceTool: input.params.sourceTool,
@@ -169,7 +179,9 @@ async function deliverPreparedResult(input: {
     },
     ...(input.params.engramAdmission ? { engramAdmission: input.params.engramAdmission } : {}),
   });
-  if (receipt.status === "dropped") throw new Error("prepared_agent_task_delivery_dropped");
+  if (receipt.status === "dropped") {
+    throw new Error("prepared_agent_task_delivery_dropped");
+  }
 }
 
 export function createPreparedAgentTaskRuntime(

@@ -64,7 +64,7 @@ function extractImageUrl(block: ContentBlock): { url: string; mimeType: string }
   }
 
   // Flat data + mimeType
-  if (typeof block.data === "string" && (block.data as string).length > 0) {
+  if (typeof block.data === "string" && block.data.length > 0) {
     const mime = typeof block.mimeType === "string" ? block.mimeType : "image/png";
     return { url: `data:${mime};base64,${block.data}`, mimeType: mime };
   }
@@ -85,9 +85,15 @@ function guessMimeFromDataUrl(url: string): string | null {
 }
 
 function extensionForMime(mime: string): string {
-  if (mime.includes("jpeg") || mime.includes("jpg")) return "jpg";
-  if (mime.includes("webp")) return "webp";
-  if (mime.includes("gif")) return "gif";
+  if (mime.includes("jpeg") || mime.includes("jpg")) {
+    return "jpg";
+  }
+  if (mime.includes("webp")) {
+    return "webp";
+  }
+  if (mime.includes("gif")) {
+    return "gif";
+  }
   return "png";
 }
 
@@ -98,7 +104,9 @@ function extensionForMime(mime: string): string {
 async function resolveImageBuffer(url: string): Promise<Buffer> {
   if (url.startsWith("data:")) {
     const commaIndex = url.indexOf(",");
-    if (commaIndex < 0) throw new Error("Invalid data URL: no comma separator");
+    if (commaIndex < 0) {
+      throw new Error("Invalid data URL: no comma separator");
+    }
     const base64 = url.slice(commaIndex + 1);
     return Buffer.from(base64, "base64");
   }
@@ -120,13 +128,19 @@ async function resolveImageBuffer(url: string): Promise<Buffer> {
  * and extracted URLs. Does not download or save anything.
  */
 export function detectAssistantImages(content: unknown): Array<{ blockIndex: number; url: string; mimeType: string }> {
-  if (!Array.isArray(content)) return [];
+  if (!Array.isArray(content)) {
+    return [];
+  }
   const results: Array<{ blockIndex: number; url: string; mimeType: string }> = [];
 
   for (let i = 0; i < content.length; i++) {
     const block = content[i];
-    if (!block || typeof block !== "object") continue;
-    if ((block as ContentBlock).type !== "image") continue;
+    if (!block || typeof block !== "object") {
+      continue;
+    }
+    if ((block as ContentBlock).type !== "image") {
+      continue;
+    }
     const extracted = extractImageUrl(block as ContentBlock);
     if (extracted) {
       results.push({ blockIndex: i, ...extracted });
@@ -146,7 +160,9 @@ export async function saveAssistantImages(params: {
   logger?: { warn: (msg: string) => void };
 }): Promise<SavedAssistantImage[]> {
   const detected = detectAssistantImages(params.content);
-  if (detected.length === 0) return [];
+  if (detected.length === 0) {
+    return [];
+  }
 
   await fs.mkdir(params.mediaDir, { recursive: true });
   const saved: SavedAssistantImage[] = [];
@@ -178,12 +194,16 @@ export async function saveAssistantImages(params: {
  * (does not mutate the original).
  */
 export function rewriteImageBlocks(content: unknown[], savedImages: SavedAssistantImage[]): unknown[] {
-  if (savedImages.length === 0) return content;
+  if (savedImages.length === 0) {
+    return content;
+  }
 
   const indexMap = new Map(savedImages.map((img) => [img.blockIndex, img]));
   return content.map((block, i) => {
     const saved = indexMap.get(i);
-    if (!saved) return block;
+    if (!saved) {
+      return block;
+    }
     // Replace with a source.url reference to the local file
     return {
       ...(block as Record<string, unknown>),

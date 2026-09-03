@@ -161,8 +161,12 @@ describe("native Engram tools", () => {
     mocks.coordinator.endOperation.mockResolvedValue(undefined);
     mocks.provider.listSpaces.mockResolvedValue([active, cross]);
     mocks.provider.getSnapshot.mockImplementation(async (selector: { id?: string; slug?: string }) => {
-      if (selector.id === active.id || selector.slug === active.slug) return active;
-      if (selector.id === cross.id || selector.slug === cross.slug) return cross;
+      if (selector.id === active.id || selector.slug === active.slug) {
+        return active;
+      }
+      if (selector.id === cross.id || selector.slug === cross.slug) {
+        return cross;
+      }
       return null;
     });
     mocks.provider.searchContext.mockResolvedValue({ text: "cross result", hits: [] });
@@ -205,7 +209,9 @@ describe("native Engram tools", () => {
     });
     mocks.provider.files.write.mockImplementation(
       async (input: { path: string; content: string; beforeCommit?: () => PromiseLike<void> | void }) => {
-        if (input.path.includes("/link/")) throw new Error("invalid_workspace_path");
+        if (input.path.includes("/link/")) {
+          throw new Error("invalid_workspace_path");
+        }
         await commit(input, "write");
         return { path: input.path, size: input.content.length };
       },
@@ -259,7 +265,9 @@ describe("native Engram tools", () => {
       if (selector.slug === cross.slug) {
         throw new Error("engram_sleep_contract_unsafe:WRITE.md");
       }
-      if (selector.id === active.id || selector.slug === active.slug) return active;
+      if (selector.id === active.id || selector.slug === active.slug) {
+        return active;
+      }
       return null;
     });
     const tool = createEngramFoldSearchTool({ agentId: "engram", sessionKey: SESSION_KEY }, dependencies);

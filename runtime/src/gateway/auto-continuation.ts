@@ -41,9 +41,13 @@ export function classifyToolsLoadContinuation(
   }
   // Missing or legacy state must run normally; only an exact mismatch proves
   // that a continuation has been superseded.
-  if (!provenance.continuationId) return "unknown";
+  if (!provenance.continuationId) {
+    return "unknown";
+  }
   const pending = peekAutoContinuationPending(sessionKey);
-  if (!pending?.continuationId) return "unknown";
+  if (!pending?.continuationId) {
+    return "unknown";
+  }
   return pending.continuationId === provenance.continuationId ? "current" : "superseded";
 }
 

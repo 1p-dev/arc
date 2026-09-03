@@ -88,7 +88,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function assertInput(input: unknown): asserts input is SessionInput {
-  if (!isPlainObject(input)) throw new Error("session input must be an object");
+  if (!isPlainObject(input)) {
+    throw new Error("session input must be an object");
+  }
   if (input.kind === "user") {
     cleanRequiredString(input.text, "session input text");
     if (input.sessionOverrides !== undefined && !validateSessionOverrides(input.sessionOverrides)) {
@@ -124,7 +126,9 @@ function assertInput(input: unknown): asserts input is SessionInput {
     }
     return;
   }
-  if (input.kind !== "system") throw new Error("session input kind must be user or system");
+  if (input.kind !== "system") {
+    throw new Error("session input kind must be user or system");
+  }
   cleanRequiredString(input.text, "session input text");
   if (typeof input.type !== "string" || !(SYSTEM_ENTRY_TYPE_VALUES as readonly string[]).includes(input.type)) {
     throw new Error("session system input type is invalid");
@@ -155,8 +159,12 @@ function assertStringField(value: unknown, label: string): void {
 }
 
 function assertOrigin(origin: unknown): void {
-  if (origin === undefined) return;
-  if (!isPlainObject(origin)) throw new Error("session input origin must be an object");
+  if (origin === undefined) {
+    return;
+  }
+  if (!isPlainObject(origin)) {
+    throw new Error("session input origin must be an object");
+  }
   assertStringField(origin.provider, "session input origin provider");
   assertStringField(origin.accountId, "session input origin accountId");
   assertStringField(origin.to, "session input origin to");
@@ -169,7 +177,9 @@ function assertOrigin(origin: unknown): void {
 }
 
 function assertDelivery(delivery: unknown): void {
-  if (delivery === undefined) return;
+  if (delivery === undefined) {
+    return;
+  }
   if (!isPlainObject(delivery) || typeof delivery.deliver !== "boolean") {
     throw new Error("session input delivery must include a boolean deliver value");
   }
@@ -201,7 +211,9 @@ function assertSteerRetry(
   value: SessionInputSteerRetry | undefined,
   steerMode: SessionInputSteerMode | undefined,
 ): void {
-  if (value === undefined) return;
+  if (value === undefined) {
+    return;
+  }
   if (steerMode !== "interrupt") {
     throw new Error("session input steerRetry is only available in interrupt mode");
   }
@@ -273,13 +285,16 @@ function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInp
   } catch (error) {
     throw new Error(
       `session input must be JSON-serializable: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
   return normalized;
 }
 
 function validateStoredPayload(payload: unknown): payload is StoredSessionInputPayload {
-  if (!isPlainObject(payload) || payload.version !== 1) return false;
+  if (!isPlainObject(payload) || payload.version !== 1) {
+    return false;
+  }
   try {
     assertInput(payload.input);
     assertOrigin(payload.origin);
@@ -307,15 +322,23 @@ function errorText(error: unknown): string {
 }
 
 function defaultRetryDelayMs(attempts: number): number {
-  if (attempts <= 1) return 1_000;
-  if (attempts === 2) return 5_000;
+  if (attempts <= 1) {
+    return 1_000;
+  }
+  if (attempts === 2) {
+    return 5_000;
+  }
   return 30_000;
 }
 
 /** Resolves true when the delay elapsed, false when the worker was aborted. */
 function sleepUnlessAborted(delayMs: number, signal: AbortSignal): Promise<boolean> {
-  if (signal.aborted) return Promise.resolve(false);
-  if (delayMs <= 0) return Promise.resolve(true);
+  if (signal.aborted) {
+    return Promise.resolve(false);
+  }
+  if (delayMs <= 0) {
+    return Promise.resolve(true);
+  }
   return new Promise<boolean>((resolve) => {
     const timer = setTimeout(() => {
       signal.removeEventListener("abort", onAbort);
@@ -341,7 +364,9 @@ async function withTimeout(promise: Promise<void>, timeoutMs: number): Promise<v
       }),
     ]);
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -417,8 +442,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         // A repeat delivery of the same identity refreshes the budget rather
         // than stacking a second worker: `kickInterrupt` is a no-op while this
         // delivery is already in flight, and the running loop reads the map.
-        if (params.steerRetry) steerRetries.set(result.deliveryId, params.steerRetry);
-        else steerRetries.delete(result.deliveryId);
+        if (params.steerRetry) {
+          steerRetries.set(result.deliveryId, params.steerRetry);
+        } else {
+          steerRetries.delete(result.deliveryId);
+        }
         kickInterrupt(result.deliveryId);
       }
       kick();
@@ -430,7 +458,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (item.consumedOnClaim) {
       return;
     }
-    if (stopped) return;
+    if (stopped) {
+      return;
+    }
     const finished = deps.store.finish({
       deliveryId: item.deliveryId,
       owner,
@@ -459,7 +489,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   const fail = async (item: QueuedSessionInput, error: unknown): Promise<void> => {
-    if (stopped) return;
+    if (stopped) {
+      return;
+    }
     if (item.consumedOnClaim) {
       deps.logger.warn(
         `consume-on-claim session input failed and will not be retried: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ${errorText(error)}`,
@@ -477,7 +509,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       error: failure,
       terminal,
     });
-    if (recordedAttempts === null) return;
+    if (recordedAttempts === null) {
+      return;
+    }
     if (terminal) {
       deps.logger.warn(
         `session input dropped after ${recordedAttempts} attempts: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} error=${failure}`,
@@ -502,7 +536,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       ? undefined
       : setInterval(
           () => {
-            if (stopped) return;
+            if (stopped) {
+              return;
+            }
             const extended = deps.store.extendLease({
               deliveryId: item.deliveryId,
               owner,
@@ -542,7 +578,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           : await new Promise<"not-active" | "drained" | "ended" | "aborted" | "stopped">((resolve) => {
               let settled = false;
               const settle = (value: "not-active" | "drained" | "ended" | "aborted" | "stopped") => {
-                if (settled) return;
+                if (settled) {
+                  return;
+                }
                 settled = true;
                 resolve(value);
               };
@@ -568,7 +606,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
               }
             });
 
-      if (stopped || steerOutcome === "stopped") return;
+      if (stopped || steerOutcome === "stopped") {
+        return;
+      }
       if (steerOutcome === "drained") {
         finish(item, "processed");
         return;
@@ -612,7 +652,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   const releaseInterrupt = (item: QueuedSessionInput): void => {
-    if (stopped) return;
+    if (stopped) {
+      return;
+    }
     const released = deps.store.releaseClaim({
       deliveryId: item.deliveryId,
       owner,
@@ -624,14 +666,18 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   const processInterrupt = async (deliveryId: string): Promise<void> => {
-    if (!started || stopped) return;
+    if (!started || stopped) {
+      return;
+    }
     const item = deps.store.claimForInterrupt({
       deliveryId,
       owner,
       now: now(),
       leaseMs,
     });
-    if (!item) return;
+    if (!item) {
+      return;
+    }
     if (
       !validateStoredPayload(item.payload) ||
       item.payload.steerMode !== "interrupt" ||
@@ -647,7 +693,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     deliveryControllers.set(item.deliveryId, controller);
     const heartbeat = setInterval(
       () => {
-        if (stopped) return;
+        if (stopped) {
+          return;
+        }
         const extended = deps.store.extendLease({
           deliveryId: item.deliveryId,
           owner,
@@ -667,7 +715,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       new Promise((resolve) => {
         let settled = false;
         const settle = (value: "not-active" | "rejected" | "drained" | "ended" | "aborted" | "stopped"): void => {
-          if (settled) return;
+          if (settled) {
+            return;
+          }
           settled = true;
           resolve(value);
         };
@@ -711,7 +761,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
         const outcome = await attemptSteer();
 
-        if (stopped || outcome === "stopped") return;
+        if (stopped || outcome === "stopped") {
+          return;
+        }
         if (outcome === "drained") {
           finish(item, "processed");
           return;
@@ -721,11 +773,17 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         // an Engram admission that is no longer valid, a session that is gone
         // -- and waiting changes nothing (agency-agent#627: ninety seconds of
         // two-second hammering against a run that had already been aborted).
-        if (outcome !== "not-active" || attemptsLeft <= 0) break;
+        if (outcome !== "not-active" || attemptsLeft <= 0) {
+          break;
+        }
         attemptsLeft -= 1;
         const delayMs = steerRetries.get(item.deliveryId)?.delayMs ?? 0;
-        if (!(await sleepUnlessAborted(delayMs, controller.signal))) return;
-        if (stopped) return;
+        if (!(await sleepUnlessAborted(delayMs, controller.signal))) {
+          return;
+        }
+        if (stopped) {
+          return;
+        }
       }
       releaseInterrupt(item);
       kick();
@@ -739,7 +797,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   const kickInterrupt = (deliveryId: string): void => {
-    if (!started || stopped || inFlightInterrupts.has(deliveryId)) return;
+    if (!started || stopped || inFlightInterrupts.has(deliveryId)) {
+      return;
+    }
     const task = processInterrupt(deliveryId)
       .catch((error) => {
         deps.logger.warn(
@@ -750,7 +810,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           owner,
           now: now(),
         });
-        if (released) kick();
+        if (released) {
+          kick();
+        }
       })
       .finally(() => {
         inFlightInterrupts.delete(deliveryId);
@@ -759,7 +821,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   const kick = (): void => {
-    if (!started || stopped || kickHandle) return;
+    if (!started || stopped || kickHandle) {
+      return;
+    }
     kickHandle = setImmediate(() => {
       kickHandle = undefined;
       void drainNow();
@@ -791,15 +855,21 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     } catch {
       return;
     }
-    if (waiting <= 0) return;
+    if (waiting <= 0) {
+      return;
+    }
     const at = now();
-    if (at - lastWaitLogAt < WAIT_LOG_INTERVAL_MS) return;
+    if (at - lastWaitLogAt < WAIT_LOG_INTERVAL_MS) {
+      return;
+    }
     lastWaitLogAt = at;
     deps.logger.info?.(`session input waiting: ${waiting} ahead, held by [${[...inFlightSessions].join(", ")}]`);
   };
 
   const drainNow = async (): Promise<void> => {
-    if (!started || stopped || draining) return;
+    if (!started || stopped || draining) {
+      return;
+    }
     // Capacity now bounds concurrent DISPATCH, not concurrent run-lifetime: a
     // slot is held only until its turn dispatches (see `capacityHeld`).
     const capacity = maxConcurrent - capacityHeld.size;
@@ -853,7 +923,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         idempotencyKey: cleanRequiredString(params.idempotencyKey, "session input idempotencyKey"),
       };
       const status = deps.store.deliveryStatus(normalized, { now: now() });
-      if (status.status === "missing") return { cancelled: false, reason: "missing" };
+      if (status.status === "missing") {
+        return { cancelled: false, reason: "missing" };
+      }
       if (status.status === "processed" || status.status === "dropped") {
         return {
           cancelled: false,
@@ -896,7 +968,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     },
 
     start(): void {
-      if (started && !stopped) return;
+      if (started && !stopped) {
+        return;
+      }
       started = true;
       stopped = false;
       try {
@@ -919,15 +993,25 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
     stop(): void {
       stopped = true;
-      if (pollTimer) clearInterval(pollTimer);
+      if (pollTimer) {
+        clearInterval(pollTimer);
+      }
       pollTimer = undefined;
-      if (receiptTimer) clearInterval(receiptTimer);
+      if (receiptTimer) {
+        clearInterval(receiptTimer);
+      }
       receiptTimer = undefined;
-      if (kickHandle) clearImmediate(kickHandle);
+      if (kickHandle) {
+        clearImmediate(kickHandle);
+      }
       kickHandle = undefined;
-      for (const timer of heartbeatTimers.values()) clearInterval(timer);
+      for (const timer of heartbeatTimers.values()) {
+        clearInterval(timer);
+      }
       heartbeatTimers.clear();
-      for (const controller of deliveryControllers.values()) controller.abort();
+      for (const controller of deliveryControllers.values()) {
+        controller.abort();
+      }
       deliveryControllers.clear();
       steerRetries.clear();
     },

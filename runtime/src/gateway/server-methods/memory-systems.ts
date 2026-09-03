@@ -46,7 +46,9 @@ import type { GatewayRequestHandlers } from "./types.js";
  */
 
 function trimOrNull(v: unknown): string | null {
-  if (typeof v !== "string") return null;
+  if (typeof v !== "string") {
+    return null;
+  }
   const t = v.trim();
   return t.length > 0 ? t : null;
 }
@@ -110,7 +112,7 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
       });
       const active = [...coordinated.entries()]
         .filter(([, state]) => state.queue?.status === "launching" || state.queue?.status === "running")
-        .sort((left, right) => {
+        .toSorted((left, right) => {
           const leftAt = left[1].queue?.startedAt ?? left[1].queue?.queuedAt ?? 0;
           const rightAt = right[1].queue?.startedAt ?? right[1].queue?.queuedAt ?? 0;
           return leftAt - rightAt;
@@ -326,7 +328,7 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
       const result = setGlobalMemoryAccess({
         memoryId: slug,
         enabled: p.enabled,
-        linkPolicy: p.linkPolicy as "use" | "manage" | undefined,
+        linkPolicy: p.linkPolicy,
         confirmGlobalWrite: p.confirmGlobalWrite === true,
       });
       emitMemorySystemsUpdated(slug, { action: "global_access_set", ...result });
@@ -396,7 +398,9 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
         }
       }
       const ok = deleteMemorySystem(slug);
-      if (ok) emitMemorySystemsUpdated(slug, { action: "delete", trashed_to });
+      if (ok) {
+        emitMemorySystemsUpdated(slug, { action: "delete", trashed_to });
+      }
       respond(true, { ok, trashed_to });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to delete memory system" });
@@ -413,7 +417,9 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     }
     try {
       const report = scanForMemorySystems(paths);
-      if (report.registered.length > 0) emitMemorySystemsUpdated("*", { action: "scan", report });
+      if (report.registered.length > 0) {
+        emitMemorySystemsUpdated("*", { action: "scan", report });
+      }
       respond(true, { ok: true, report });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to scan for memory systems" });
@@ -492,9 +498,15 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
         const source = getSource(`fold:${nextSlug}`);
         if (source) {
           const cfg = source.config as { projectId?: string; url?: string; tokenVar?: string };
-          if (!nextId && cfg.projectId) nextId = cfg.projectId;
-          if (!nextUrl && cfg.url) nextUrl = cfg.url;
-          if (!nextTokenVar && cfg.tokenVar) nextTokenVar = cfg.tokenVar;
+          if (!nextId && cfg.projectId) {
+            nextId = cfg.projectId;
+          }
+          if (!nextUrl && cfg.url) {
+            nextUrl = cfg.url;
+          }
+          if (!nextTokenVar && cfg.tokenVar) {
+            nextTokenVar = cfg.tokenVar;
+          }
         }
       } catch {
         // Best-effort enrichment; missing context_sources is non-fatal here.
@@ -757,7 +769,9 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
       let sourceId: string | null = null;
       if (row.fold_project_id) {
         for (const s of listSources()) {
-          if (s.type !== "fold") continue;
+          if (s.type !== "fold") {
+            continue;
+          }
           const cfg = s.config as { projectId?: string };
           if (cfg.projectId === row.fold_project_id) {
             sourceId = s.id;
@@ -767,7 +781,9 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
       }
       if (!sourceId && row.fold_project) {
         const direct = getSource(`fold:${row.fold_project}`);
-        if (direct) sourceId = direct.id;
+        if (direct) {
+          sourceId = direct.id;
+        }
       }
       if (!sourceId) {
         respond(false, {

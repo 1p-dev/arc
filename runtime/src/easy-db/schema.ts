@@ -27,7 +27,9 @@ const AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION = SESSION_CONTEXT_PROJECTION_SO
 const EASY_DB_SCHEMA_VERSION = AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
-  if (typeof value !== "string" || !value.trim()) return null;
+  if (typeof value !== "string" || !value.trim()) {
+    return null;
+  }
   const trimmed = value.trim();
   try {
     const parsed = new URL(trimmed);
@@ -93,7 +95,9 @@ function reconcileFoldSourceIdentities(db: DatabaseSync): void {
   const index = db
     .prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_fold_sources_endpoint_project'")
     .get();
-  if (index) return;
+  if (index) {
+    return;
+  }
 
   type SourceRow = {
     id: string;
@@ -141,7 +145,9 @@ function reconcileFoldSourceIdentities(db: DatabaseSync): void {
     }
     const groups = new Map<string, SourceRow[]>();
     for (const row of normalizedRows) {
-      if (!row.endpoint_url || !row.fold_project_id) continue;
+      if (!row.endpoint_url || !row.fold_project_id) {
+        continue;
+      }
       const key = `${row.endpoint_url}\u0000${row.fold_project_id}`;
       const group = groups.get(key) ?? [];
       group.push(row);
@@ -171,7 +177,9 @@ function reconcileFoldSourceIdentities(db: DatabaseSync): void {
     const deleteSource = db.prepare("DELETE FROM fold_sources WHERE id = ?");
 
     for (const duplicates of groups.values()) {
-      if (duplicates.length < 2) continue;
+      if (duplicates.length < 2) {
+        continue;
+      }
       duplicates.sort(
         (left, right) =>
           right.is_manual - left.is_manual ||
@@ -179,8 +187,10 @@ function reconcileFoldSourceIdentities(db: DatabaseSync): void {
           right.updated_at.localeCompare(left.updated_at) ||
           left.id.localeCompare(right.id),
       );
-      const survivor = duplicates[0]!;
-      if (duplicates.some((row) => row.is_manual === 1)) markManual.run(survivor.id);
+      const survivor = duplicates[0];
+      if (duplicates.some((row) => row.is_manual === 1)) {
+        markManual.run(survivor.id);
+      }
       for (const duplicate of duplicates.slice(1)) {
         const edges = listEdges.all(duplicate.id) as EdgeRow[];
         for (const edge of edges) {
@@ -1322,7 +1332,9 @@ export function migrateEasyDb(db: DatabaseSync): void {
          (project_id, entity_type, entity_id, created_at, access)
        SELECT id, 'agent', ?, ?, 'use' FROM projects`,
     );
-    for (const agentId of DEFAULT_PROJECT_AGENT_IDS) seedAgent.run(agentId, now);
+    for (const agentId of DEFAULT_PROJECT_AGENT_IDS) {
+      seedAgent.run(agentId, now);
+    }
   }
   db.exec("BEGIN IMMEDIATE");
   try {

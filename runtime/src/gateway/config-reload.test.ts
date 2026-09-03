@@ -530,7 +530,7 @@ describe("startGatewayConfigReloader", () => {
       ).resolves.toBe(true);
 
       expect(onHotReload).toHaveBeenCalledTimes(1);
-      const [plan, appliedConfig] = onHotReload.mock.calls[0]!;
+      const [plan, appliedConfig] = onHotReload.mock.calls[0];
       expect(plan.restartGateway).toBe(false);
       expect(plan.restartChannels).toEqual(new Set(["slack"]));
       expect(appliedConfig).toBe(sourceConfig);

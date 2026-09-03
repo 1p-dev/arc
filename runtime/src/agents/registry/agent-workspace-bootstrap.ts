@@ -36,7 +36,9 @@ async function writeIfMissing(filePath: string, content: string): Promise<boolea
     await fs.writeFile(filePath, content, { encoding: "utf-8", flag: "wx" });
     return true;
   } catch (err: any) {
-    if (err.code === "EEXIST") return false;
+    if (err.code === "EEXIST") {
+      return false;
+    }
     throw err;
   }
 }
@@ -192,7 +194,9 @@ export async function bootstrapAgentWorkspace(params: {
 
   for (const [filename, content] of files) {
     const wrote = await writeIfMissing(path.join(workspace, filename), content);
-    if (wrote) filesWritten.push(filename);
+    if (wrote) {
+      filesWritten.push(filename);
+    }
   }
 
   // Passthrough has no prompt config. Engram has no generic workspace files,
@@ -204,9 +208,13 @@ export async function bootstrapAgentWorkspace(params: {
   if (role === "engram") {
     const engramConfig = await buildSmartDefault(workspace, "engram");
     const wrotePromptConfig = await writePromptConfigIfMissing(workspace, engramConfig);
-    if (wrotePromptConfig) filesWritten.push("prompt-config.json");
+    if (wrotePromptConfig) {
+      filesWritten.push("prompt-config.json");
+    }
     const wroteState = await markSetupCompleted(workspace);
-    if (wroteState) filesWritten.push(".openclaw/workspace-state.json");
+    if (wroteState) {
+      filesWritten.push(".openclaw/workspace-state.json");
+    }
     return { workspace, filesWritten };
   }
 
@@ -222,11 +230,15 @@ export async function bootstrapAgentWorkspace(params: {
   const roleHint: AgentRoleHint = role === "coordinator" ? "coordinator" : "worker";
   const smartConfig = await buildSmartDefault(workspace, roleHint);
   const wrotePromptConfig = await writePromptConfigIfMissing(workspace, smartConfig);
-  if (wrotePromptConfig) filesWritten.push("prompt-config.json");
+  if (wrotePromptConfig) {
+    filesWritten.push("prompt-config.json");
+  }
 
   // Born configured -- see markSetupCompleted.
   const wroteState = await markSetupCompleted(workspace);
-  if (wroteState) filesWritten.push(".openclaw/workspace-state.json");
+  if (wroteState) {
+    filesWritten.push(".openclaw/workspace-state.json");
+  }
 
   return { workspace, filesWritten };
 }
@@ -244,7 +256,9 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
 
   for (const [filename, content] of files) {
     const wrote = await writeIfMissing(path.join(workspace, filename), content);
-    if (wrote) written.push(filename);
+    if (wrote) {
+      written.push(filename);
+    }
   }
 
   // Memory provisioning is no longer wired into the workspace bootstrap.
@@ -257,7 +271,9 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
   // Seed prompt-config.json with main agent defaults, checking which files exist (seed-once)
   const smartMainConfig = await buildSmartDefault(workspace, "main");
   const wrotePromptConfig = await writePromptConfigIfMissing(workspace, smartMainConfig);
-  if (wrotePromptConfig) written.push("prompt-config.json");
+  if (wrotePromptConfig) {
+    written.push("prompt-config.json");
+  }
 
   return written;
 }
@@ -294,9 +310,13 @@ async function workspaceHasUserContent(workspace: string): Promise<boolean> {
   for (const rel of ["USER.md", path.join("engram", "memory.md")]) {
     try {
       const stat = await fs.stat(path.join(workspace, rel));
-      if (stat.isFile() && stat.size > USER_CONTENT_BYTES) return true;
+      if (stat.isFile() && stat.size > USER_CONTENT_BYTES) {
+        return true;
+      }
     } catch (err: any) {
-      if (err.code !== "ENOENT") throw err;
+      if (err.code !== "ENOENT") {
+        throw err;
+      }
     }
   }
   return false;
@@ -325,7 +345,9 @@ export async function cleanPassthroughWorkspace(workspace: string): Promise<stri
       await fs.unlink(filePath);
       removed.push(filename);
     } catch (err: any) {
-      if (err.code !== "ENOENT") throw err;
+      if (err.code !== "ENOENT") {
+        throw err;
+      }
     }
   }
 
@@ -335,7 +357,9 @@ export async function cleanPassthroughWorkspace(workspace: string): Promise<stri
     await fs.rm(engramDir, { recursive: true, force: true });
     removed.push("engram/");
   } catch (err: any) {
-    if (err.code !== "ENOENT") throw err;
+    if (err.code !== "ENOENT") {
+      throw err;
+    }
   }
 
   return removed;

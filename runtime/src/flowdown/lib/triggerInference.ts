@@ -29,7 +29,9 @@ const TRIGGER_PATTERNS: Array<{ type: InferredTriggerType; pattern: RegExp }> = 
 export function analyseTriggerText(text: string): TriggerInferenceResult {
   const matches: InferredTriggerType[] = [];
   for (const entry of TRIGGER_PATTERNS) {
-    if (entry.pattern.test(text)) matches.push(entry.type);
+    if (entry.pattern.test(text)) {
+      matches.push(entry.type);
+    }
   }
   if (matches.includes("poller")) {
     remove(matches, "cron");
@@ -49,5 +51,7 @@ export function inferTriggerType(text: string): InferredTriggerType {
 
 function remove(values: InferredTriggerType[], value: InferredTriggerType): void {
   const index = values.indexOf(value);
-  if (index >= 0) values.splice(index, 1);
+  if (index >= 0) {
+    values.splice(index, 1);
+  }
 }

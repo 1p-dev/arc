@@ -60,8 +60,11 @@ beforeEach(() => {
 afterEach(() => {
   closeSessionsDb();
   setSessionsDbPathForTests(null);
-  if (savedStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = savedStateDir;
+  if (savedStateDir === undefined) {
+    delete process.env.EASY_STATE_DIR;
+  } else {
+    process.env.EASY_STATE_DIR = savedStateDir;
+  }
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
@@ -83,7 +86,7 @@ describe("the session store, per agent", () => {
     await seed("scout", "agent:scout:direct:two", { label: "Two" });
     fs.mkdirSync(path.join(stateDir, "agents", "empty"), { recursive: true });
     const store = await loadSessionStore();
-    expect(Object.keys(store).sort()).toEqual(["agent:main:direct:one", "agent:scout:direct:two"]);
+    expect(Object.keys(store).toSorted()).toEqual(["agent:main:direct:one", "agent:scout:direct:two"]);
     expect((store["agent:main:direct:one"] as { __agentDir?: string }).__agentDir).toBe("main");
     expect((store["agent:scout:direct:two"] as { __agentDir?: string }).__agentDir).toBe("scout");
   });
@@ -194,7 +197,7 @@ describe("deleted transcripts", () => {
     fs.writeFileSync(path.join(agentSessionsDir("scout"), "e.jsonl.deleted.5"), '{"id":"e"}\n');
 
     const index = await indexDeletedSessions("scout");
-    expect(index.map((e) => e.sessionId).sort()).toEqual(["a", "b"]);
+    expect(index.map((e) => e.sessionId).toSorted()).toEqual(["a", "b"]);
     expect(index.find((e) => e.sessionId === "a")).toEqual({
       sessionId: "a",
       filePath: a,

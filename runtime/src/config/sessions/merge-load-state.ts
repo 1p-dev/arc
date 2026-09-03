@@ -57,8 +57,11 @@ export function mergeSessionEntryPreservingLoadState(
   }
   for (const field of LIVE_ROW_OWNS) {
     const live = existing[field];
-    if (live === undefined) delete merged[field];
-    else merged[field] = live as never;
+    if (live === undefined) {
+      delete merged[field];
+    } else {
+      merged[field] = live as never;
+    }
   }
   return merged;
 }

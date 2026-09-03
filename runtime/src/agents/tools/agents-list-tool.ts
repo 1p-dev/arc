@@ -224,11 +224,21 @@ export function createAgentsListTool(
           sandbox: record?.sandbox ?? false,
           dispatchable: !blocked,
         };
-        if (blocked) listed.notDispatchableReason = blocked;
-        if (record?.role) listed.role = record.role;
-        if (record?.domain) listed.domain = record.domain;
-        if (wantDetail && record) listed.detail = buildDetail(record);
-        if (wantTools && record) listed.tools = record.entry.tools ?? null;
+        if (blocked) {
+          listed.notDispatchableReason = blocked;
+        }
+        if (record?.role) {
+          listed.role = record.role;
+        }
+        if (record?.domain) {
+          listed.domain = record.domain;
+        }
+        if (wantDetail && record) {
+          listed.detail = buildDetail(record);
+        }
+        if (wantTools && record) {
+          listed.tools = record.entry.tools ?? null;
+        }
         return listed;
       });
 

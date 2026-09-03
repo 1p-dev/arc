@@ -153,8 +153,8 @@ describe("isModernModelRef coverage ledger", () => {
     const actual = providerContractRegistry
       .filter((entry) => typeof entry.provider.isModernModelRef === "function")
       .map((entry) => entry.provider.id)
-      .sort();
-    expect(actual).toEqual([...PROVIDERS_WITH_MODERN_HOOK].sort());
+      .toSorted();
+    expect(actual).toEqual([...PROVIDERS_WITH_MODERN_HOOK].toSorted());
   });
 
   it("leaves the rest of the registry answering false, not throwing", () => {

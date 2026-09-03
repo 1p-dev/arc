@@ -99,8 +99,12 @@ export function classifyFlowdownIngress(flow: ParsedFlow): FlowdownIngressProfil
   const supportedKinds = new Set<"channel" | "webhook">();
   const channelDeclared = requirements.some((requirement) => requirement.kind === "channel");
   const webhookDeclared = requirements.some((requirement) => requirement.kind === "webhook");
-  if (channelDeclared && externalTypes.has("event")) supportedKinds.add("channel");
-  if (webhookDeclared) supportedKinds.add("webhook");
+  if (channelDeclared && externalTypes.has("event")) {
+    supportedKinds.add("channel");
+  }
+  if (webhookDeclared) {
+    supportedKinds.add("webhook");
+  }
 
   const unsupportedTypes = [...externalTypes].filter(
     (type): type is "event" | "poller" =>
@@ -109,7 +113,7 @@ export function classifyFlowdownIngress(flow: ParsedFlow): FlowdownIngressProfil
   return {
     external: externalTypes.size > 0,
     readinessRequired: supportedKinds.size > 0,
-    supportedKinds: [...supportedKinds].sort(),
+    supportedKinds: [...supportedKinds].toSorted(),
     requirements,
     unsupportedTypes,
   };
@@ -121,11 +125,17 @@ export function flowdownIngressContractCoversProfile(
   profile: FlowdownIngressProfile,
   ingress: FlowdownIngressExpectation[] | undefined,
 ): boolean {
-  if (!profile.readinessRequired) return true;
-  if (!ingress) return false;
+  if (!profile.readinessRequired) {
+    return true;
+  }
+  if (!ingress) {
+    return false;
+  }
   return profile.requirements.every((requirement) =>
     ingress.some((entry) => {
-      if (requirement.kind !== entry.kind) return false;
+      if (requirement.kind !== entry.kind) {
+        return false;
+      }
       if (requirement.kind === "channel" && entry.kind === "channel") {
         // An unresolved transport must return to interactive pre-flight. Letting
         // any concrete account satisfy it can authorise the wrong adapter.
@@ -198,7 +208,9 @@ function sourceIngressRequirements(flow: ParsedFlow, externalTypes: Set<string>)
     !requirements.some((entry) => entry.kind === "channel" || entry.kind === "webhook")
   ) {
     const requirement = proseChannelRequirement(flow.trigger);
-    if (requirement) requirements.push(requirement);
+    if (requirement) {
+      requirements.push(requirement);
+    }
   }
   if (externalTypes.has("webhook") && !requirements.some((entry) => entry.kind === "webhook")) {
     requirements.push({ kind: "webhook" });
@@ -219,7 +231,7 @@ function proseChannelRequirement(trigger: string): FlowdownSourceIngressRequirem
       : null;
   })
     .filter((entry): entry is { channel: string; index: number; distance: number } => entry !== null)
-    .sort((left, right) => left.distance - right.distance || left.index - right.index);
+    .toSorted((left, right) => left.distance - right.distance || left.index - right.index);
   if (channels[0]) {
     return { kind: "channel", channel: channels[0].channel };
   }
@@ -247,14 +259,18 @@ function deduplicateRequirements(requirements: FlowdownSourceIngressRequirement[
   const seen = new Set<string>();
   return requirements.filter((requirement) => {
     const key = JSON.stringify(requirement);
-    if (seen.has(key)) return false;
+    if (seen.has(key)) {
+      return false;
+    }
     seen.add(key);
     return true;
   });
 }
 
 function isChannelEventTrigger(trigger: ParsedFlow["triggers"][number]): boolean {
-  if (trigger.type.toLowerCase() !== "event") return false;
+  if (trigger.type.toLowerCase() !== "event") {
+    return false;
+  }
   const eventType = stringValue(trigger.raw.eventType)?.toLowerCase();
   const filter = plainObject(trigger.raw.filter);
   return (
@@ -266,8 +282,12 @@ function isChannelEventTrigger(trigger: ParsedFlow["triggers"][number]): boolean
 }
 
 function isWebhookEventTrigger(trigger: ParsedFlow["triggers"][number]): boolean {
-  if (trigger.type.toLowerCase() === "webhook") return true;
-  if (trigger.type.toLowerCase() !== "event") return false;
+  if (trigger.type.toLowerCase() === "webhook") {
+    return true;
+  }
+  if (trigger.type.toLowerCase() !== "event") {
+    return false;
+  }
   const eventType = stringValue(trigger.raw.eventType)?.toLowerCase();
   const filter = plainObject(trigger.raw.filter);
   return (
@@ -299,8 +319,12 @@ function stringValues(...values: unknown[]): string[] | undefined {
 }
 
 function matchesOptional(required: string | undefined, actual: string | undefined, caseInsensitive = false): boolean {
-  if (required === undefined) return true;
-  if (actual === undefined) return false;
+  if (required === undefined) {
+    return true;
+  }
+  if (actual === undefined) {
+    return false;
+  }
   return caseInsensitive ? required.toLowerCase() === actual.toLowerCase() : required === actual;
 }
 

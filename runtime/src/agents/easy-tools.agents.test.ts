@@ -23,7 +23,9 @@ vi.mock("./agent-registry.js", async (importOriginal) => {
     loadAgentRegistry: (cfg: { agents?: { list?: Array<{ id?: string; name?: string }> } }) => {
       const map = new Map();
       for (const entry of cfg.agents?.list ?? []) {
-        if (!entry?.id) continue;
+        if (!entry?.id) {
+          continue;
+        }
         map.set(entry.id, {
           agentId: entry.id,
           entry,

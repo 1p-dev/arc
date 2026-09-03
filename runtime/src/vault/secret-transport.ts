@@ -66,7 +66,9 @@ const SWEEP_INTERVAL_MS = 30 * 1000; // sweep every 30s
 // Periodic sweep of expired entries
 
 function ensureSweep() {
-  if (state.sweepTimer) return;
+  if (state.sweepTimer) {
+    return;
+  }
   state.sweepTimer = setInterval(() => {
     const now = Date.now();
     for (const [token, entry] of store) {
@@ -110,15 +112,21 @@ export function vaultStore(value: string, ttlMs: number = DEFAULT_TTL_MS): strin
  * default.
  */
 export function ttlForAgent(agentId: string | null | undefined): number {
-  if (!agentId) return DEFAULT_TTL_MS;
-  if (agentId === "main") return OWNER_TTL_MS;
+  if (!agentId) {
+    return DEFAULT_TTL_MS;
+  }
+  if (agentId === "main") {
+    return OWNER_TTL_MS;
+  }
   try {
     // Any agent recorded as an owner of another agent is trusted with the
     // longer TTL (they'll be setting up channel/tool bindings on the agents
     // they own). The catch is the fail-open path: an owner map that cannot
     // be read means non-owner.
     const owners: Record<string, string> = getAllAgentOwners();
-    if (Object.values(owners).includes(agentId)) return OWNER_TTL_MS;
+    if (Object.values(owners).includes(agentId)) {
+      return OWNER_TTL_MS;
+    }
   } catch {
     // If the ownership module isn't loaded yet, treat as non-owner.
   }
@@ -133,7 +141,9 @@ export function ttlForAgent(agentId: string | null | undefined): number {
  */
 export function vaultResolve(token: string): string | null {
   const entry = store.get(token);
-  if (!entry) return null;
+  if (!entry) {
+    return null;
+  }
   if (Date.now() >= entry.expiresAt) {
     store.delete(token);
     return null;
@@ -157,7 +167,9 @@ export function vaultInvalidate(token: string): boolean {
  */
 export function vaultConsumeOnce(token: string): string | null {
   const entry = store.get(token);
-  if (!entry) return null;
+  if (!entry) {
+    return null;
+  }
   store.delete(token);
   if (Date.now() >= entry.expiresAt) {
     return null;
@@ -170,7 +182,9 @@ export function vaultSize(): number {
   const now = Date.now();
   let count = 0;
   for (const entry of store.values()) {
-    if (now < entry.expiresAt) count++;
+    if (now < entry.expiresAt) {
+      count++;
+    }
   }
   return count;
 }

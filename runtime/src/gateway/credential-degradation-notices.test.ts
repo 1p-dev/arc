@@ -47,12 +47,12 @@ describe("credential degradation notices (#442)", () => {
   });
 
   it("writes the path and the reason into the notice text", () => {
-    const text = formatCredentialDegradationNotice(event.consumers[0]!, "startup");
+    const text = formatCredentialDegradationNotice(event.consumers[0], "startup");
     expect(text).toContain("Telegram (main)");
     expect(text).toContain("channels.telegram.accounts.main.botToken");
     expect(text).toContain("native Easy Vault item is unavailable");
     expect(text).toContain("at start-up");
-    expect(formatCredentialDegradationNotice(event.consumers[0]!, "reload")).toContain("after a configuration reload");
+    expect(formatCredentialDegradationNotice(event.consumers[0], "reload")).toContain("after a configuration reload");
   });
 
   it("names the path once even though the secrets warning begins with it", () => {

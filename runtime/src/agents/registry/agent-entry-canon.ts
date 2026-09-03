@@ -70,7 +70,9 @@ export function agentDir(agentId: string): string {
 
 export function findAgent(config: Record<string, any>, agentId: string): Record<string, any> | undefined {
   const list = config?.agents?.list;
-  if (!Array.isArray(list)) return undefined;
+  if (!Array.isArray(list)) {
+    return undefined;
+  }
   return list.find((a: any) => a.id === agentId);
 }
 
@@ -86,12 +88,16 @@ export function canonicaliseEngramAgentEntry(
 ): boolean {
   let changed = false;
   for (const key of Object.keys(entry)) {
-    if (ENGRAM_AGENT_ENTRY_KEYS.has(key)) continue;
+    if (ENGRAM_AGENT_ENTRY_KEYS.has(key)) {
+      continue;
+    }
     delete entry[key];
     changed = true;
   }
   const set = (key: string, value: unknown) => {
-    if (entry[key] === value) return;
+    if (entry[key] === value) {
+      return;
+    }
     entry[key] = value;
     changed = true;
   };
@@ -182,11 +188,13 @@ export const ALLOWED_AGENT_KEYS = new Set([
  * the pre-lock pass got this right and only the transaction got it wrong.
  */
 export function stableStringify(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(",")}]`;
+  }
   if (value && typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>)
       .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(",")}}`;
   }
   return JSON.stringify(value) ?? "null";
@@ -200,9 +208,13 @@ export function stableStringify(value: unknown): string {
 export function stripUnknownAgentKeys(list: Array<Record<string, any>>, report: (message: string) => void): boolean {
   let changed = false;
   for (const agent of list) {
-    if (!agent || typeof agent !== "object") continue;
+    if (!agent || typeof agent !== "object") {
+      continue;
+    }
     for (const key of Object.keys(agent)) {
-      if (ALLOWED_AGENT_KEYS.has(key)) continue;
+      if (ALLOWED_AGENT_KEYS.has(key)) {
+        continue;
+      }
       delete agent[key];
       changed = true;
       report(`agent-provision: stripped unknown key '${key}' from agent '${agent.id}'`);
@@ -213,6 +225,8 @@ export function stripUnknownAgentKeys(list: Array<Record<string, any>>, report: 
 
 export async function persistCanonicalEngramProfile(): Promise<void> {
   const profile = BUILTIN_PROFILES.find((candidate) => candidate.agentId === ENGRAM_AGENT_ID);
-  if (!profile) throw new Error("Engram builtin profile is missing");
+  if (!profile) {
+    throw new Error("Engram builtin profile is missing");
+  }
   await writeAgentProfile({ ...profile, preloadSkills: [] });
 }

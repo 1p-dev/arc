@@ -66,7 +66,9 @@ export function createTodoTool(
       }
 
       try {
-        if (params.action === "view") return todoResult("view", service.view(sessionKey, agentId));
+        if (params.action === "view") {
+          return todoResult("view", service.view(sessionKey, agentId));
+        }
         if (params.action !== "edit") {
           return {
             status: "error",

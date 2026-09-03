@@ -83,10 +83,14 @@ async function resolveCustomApiKey(
       return auth.apiKey;
     }
   } catch (error) {
-    if (vaultCutover) throw error;
+    if (vaultCutover) {
+      throw error;
+    }
     // fall through to the derived env var
   }
-  if (vaultCutover) return undefined;
+  if (vaultCutover) {
+    return undefined;
+  }
   // "make its own name": a derived <ID>_API_KEY for an unnamed provider.
   const fromEnv = (process.env[deriveEnvVarName(providerId)] ?? "").trim();
   return fromEnv || undefined;

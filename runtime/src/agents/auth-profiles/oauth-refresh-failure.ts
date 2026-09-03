@@ -173,7 +173,7 @@ function resolveRefreshHttpStatus(value: unknown, seen: Set<object>, depth: numb
   }
   if (typeof value === "string") {
     const match = value.match(/\bhttp(?:\s+status)?[:\s-]*(\d{3})\b/i);
-    return match ? Number.parseInt(match[1]!, 10) : undefined;
+    return match ? Number.parseInt(match[1], 10) : undefined;
   }
   if (typeof value !== "object" || seen.has(value)) {
     return undefined;

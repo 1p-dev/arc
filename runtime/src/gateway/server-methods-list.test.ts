@@ -510,7 +510,7 @@ describe("the gateway hello frame", () => {
     // Control: no channel plugin contributes a runtime method in this fixture,
     // so the list above is the whole answer rather than most of it.
     expect(listChannelPlugins().flatMap((plugin) => plugin.gatewayMethods ?? [])).toEqual([]);
-    expect([...listGatewayMethods()].sort()).toEqual([...ADVERTISED].sort());
+    expect([...listGatewayMethods()].toSorted()).toEqual([...ADVERTISED].toSorted());
   });
 
   it("advertises every registered core handler that is not deliberately withheld", () => {
@@ -524,7 +524,7 @@ describe("the gateway hello frame", () => {
   });
 
   it("withholds only the four methods argued for, and really withholds them", () => {
-    expect([...UNADVERTISED_METHODS].sort()).toEqual(["connect", "faults.clear", "faults.list", "faults.set"]);
+    expect([...UNADVERTISED_METHODS].toSorted()).toEqual(["connect", "faults.clear", "faults.list", "faults.set"]);
     const advertised = new Set(listGatewayMethods());
     for (const method of UNADVERTISED_METHODS) {
       // Each is a real, callable handler -- withheld, not absent.

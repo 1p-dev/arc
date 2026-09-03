@@ -37,7 +37,7 @@ describe("scanOrphanedAccountSessions", () => {
     });
     const found = (await scanOrphanedAccountSessions({ channels: renamed, env })).orphaned;
     expect(found).toHaveLength(2);
-    expect(found.map((entry) => entry.agentId).sort()).toEqual(["beta", "main"]);
+    expect(found.map((entry) => entry.agentId).toSorted()).toEqual(["beta", "main"]);
   });
 
   it("says nothing when every session names a configured account", async () => {
@@ -103,8 +103,11 @@ describe("scanOrphanedAccountSessions", () => {
       expect(scan.orphaned.map((entry) => entry.accountId)).toEqual(["frank-mai-test"]);
     } finally {
       setSessionsDbPathForTests(null);
-      if (prevStateDir === undefined) delete process.env.EASY_STATE_DIR;
-      else process.env.EASY_STATE_DIR = prevStateDir;
+      if (prevStateDir === undefined) {
+        delete process.env.EASY_STATE_DIR;
+      } else {
+        process.env.EASY_STATE_DIR = prevStateDir;
+      }
     }
   });
 

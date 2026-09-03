@@ -122,13 +122,17 @@ const EMPTY_IMPORT_RESULT: LegacyFoldSourcesImportResult = {
 
 function serializeConfig(config: Record<string, unknown>): string {
   const serialized = JSON.stringify(config);
-  if (serialized === undefined) throw new Error("fold_source_config_not_serializable");
+  if (serialized === undefined) {
+    throw new Error("fold_source_config_not_serializable");
+  }
   return serialized;
 }
 
 export function normalizeFoldEndpointUrl(value: string): string {
   const trimmed = value.trim();
-  if (!trimmed) throw new Error("fold_source_endpoint_url_required");
+  if (!trimmed) {
+    throw new Error("fold_source_endpoint_url_required");
+  }
   try {
     const parsed = new URL(trimmed);
     parsed.hash = "";
@@ -144,7 +148,9 @@ export function normalizeFoldEndpointUrl(value: string): string {
 
 export function normalizeFoldProjectId(value: string): string {
   const normalized = value.trim().toLowerCase();
-  if (!normalized) throw new Error("fold_source_project_id_required");
+  if (!normalized) {
+    throw new Error("fold_source_project_id_required");
+  }
   return normalized;
 }
 
@@ -211,7 +217,9 @@ function rowToProjectFoldSource(row: ProjectFoldSourceRow): ProjectFoldSource {
 
 function requireProject(db: DatabaseSync, projectId: string): void {
   const row = db.prepare("SELECT 1 FROM projects WHERE id = ?").get(projectId);
-  if (!row) throw new Error("project_not_found");
+  if (!row) {
+    throw new Error("project_not_found");
+  }
 }
 
 export function listFoldSources(): FoldSource[] {
@@ -248,7 +256,9 @@ export function listManualFoldSourcesPage(input: ManualFoldSourcePageInput): Man
   }
   const query = input.query?.trim() ?? "";
   const projectId = input.projectId?.trim() ?? "";
-  if (input.projectId !== undefined && !projectId) throw new Error("project_id_required");
+  if (input.projectId !== undefined && !projectId) {
+    throw new Error("project_id_required");
+  }
   const excludedSourceIds = [
     ...new Set(input.excludeSourceIds?.map((sourceId) => sourceId.trim()).filter(Boolean) ?? []),
   ];
@@ -259,7 +269,9 @@ export function listManualFoldSourcesPage(input: ManualFoldSourcePageInput): Man
     : "";
   const conditions = ["source.is_manual = 1"];
   const parameters: Array<string | number> = [];
-  if (projectId) parameters.push(projectId);
+  if (projectId) {
+    parameters.push(projectId);
+  }
   if (excludedSourceIds.length > 0) {
     conditions.push(`source.id NOT IN (${excludedSourceIds.map(() => "?").join(", ")})`);
     parameters.push(...excludedSourceIds);
@@ -290,7 +302,9 @@ export function listManualFoldSourcesPage(input: ManualFoldSourcePageInput): Man
     .all(...parameters, input.limit, input.offset) as FoldSourceRow[];
   const items = rows.map(rowToFoldSource);
   const projectIdsBySourceId = new Map<string, string[]>();
-  for (const item of items) projectIdsBySourceId.set(item.id, []);
+  for (const item of items) {
+    projectIdsBySourceId.set(item.id, []);
+  }
   if (items.length > 0) {
     const placeholders = items.map(() => "?").join(", ");
     const links = db
@@ -301,7 +315,9 @@ export function listManualFoldSourcesPage(input: ManualFoldSourcePageInput): Man
           ORDER BY source_id, project_id`,
       )
       .all(...items.map((item) => item.id)) as Array<{ source_id: string; project_id: string }>;
-    for (const link of links) projectIdsBySourceId.get(link.source_id)?.push(link.project_id);
+    for (const link of links) {
+      projectIdsBySourceId.get(link.source_id)?.push(link.project_id);
+    }
   }
   return { items, total: Number(totalRow.total), projectIdsBySourceId };
 }
@@ -328,8 +344,12 @@ export function findFoldSourceByIdentity(endpointUrl: string, foldProjectId: str
 export function upsertFoldSource(source: FoldSourceUpsert): void {
   const id = source.id.trim();
   const name = source.name.trim();
-  if (!id) throw new Error("fold_source_id_required");
-  if (!name) throw new Error("fold_source_name_required");
+  if (!id) {
+    throw new Error("fold_source_id_required");
+  }
+  if (!name) {
+    throw new Error("fold_source_name_required");
+  }
   const identity = identityFromUpsert(source);
   const now = new Date().toISOString();
   getEasyDb()
@@ -360,13 +380,17 @@ export function upsertFoldSource(source: FoldSourceUpsert): void {
 
 function requireSource(db: DatabaseSync, sourceId: string): FoldSourceRow {
   const row = db.prepare(selectFoldSourceSql("WHERE id = ?")).get(sourceId) as FoldSourceRow | undefined;
-  if (!row) throw new Error("fold_source_not_found");
+  if (!row) {
+    throw new Error("fold_source_not_found");
+  }
   return row;
 }
 
 function requireManualSource(db: DatabaseSync, sourceId: string): FoldSourceRow {
   const row = requireSource(db, sourceId);
-  if (row.is_manual !== 1) throw new Error("fold_source_not_manual");
+  if (row.is_manual !== 1) {
+    throw new Error("fold_source_not_manual");
+  }
   return row;
 }
 
@@ -378,7 +402,7 @@ function manualConfig(
 ): Record<string, unknown> {
   return {
     ...current,
-    ...(input.config ?? {}),
+    ...input.config,
     url: endpointUrl,
     projectId: foldProjectId,
   };
@@ -393,7 +417,9 @@ function sourceProjectLinkPriority(db: DatabaseSync, projectId: string): number 
 
 function linkManualSource(db: DatabaseSync, sourceId: string, input: ManualFoldSourceProjectLinkInput): void {
   const projectId = input.projectId.trim();
-  if (!projectId) throw new Error("project_id_required");
+  if (!projectId) {
+    throw new Error("project_id_required");
+  }
   requireProject(db, projectId);
   const explicitPriority = input.priority;
   if (explicitPriority !== undefined && !Number.isSafeInteger(explicitPriority)) {
@@ -428,11 +454,15 @@ export function createOrPromoteManualFoldSource(
   link?: ManualFoldSourceProjectLinkInput,
 ): FoldSource {
   const name = input.name.trim();
-  if (!name) throw new Error("fold_source_name_required");
+  if (!name) {
+    throw new Error("fold_source_name_required");
+  }
   const endpointUrl = normalizeFoldEndpointUrl(input.endpointUrl);
   const foldProjectId = requireDurableFoldProjectId(input.foldProjectId);
   const requestedId = input.id?.trim();
-  if (input.id !== undefined && !requestedId) throw new Error("fold_source_id_required");
+  if (input.id !== undefined && !requestedId) {
+    throw new Error("fold_source_id_required");
+  }
   const db = getEasyDb();
   let sourceId = "";
 
@@ -480,7 +510,9 @@ export function createOrPromoteManualFoldSource(
         foldProjectId,
       );
     }
-    if (link) linkManualSource(db, sourceId, link);
+    if (link) {
+      linkManualSource(db, sourceId, link);
+    }
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -497,8 +529,12 @@ export function createManualFoldSource(input: ManualFoldSourceInput): FoldSource
 export function updateManualFoldSource(sourceIdValue: string, input: Omit<ManualFoldSourceInput, "id">): FoldSource {
   const sourceId = sourceIdValue.trim();
   const name = input.name.trim();
-  if (!sourceId) throw new Error("fold_source_id_required");
-  if (!name) throw new Error("fold_source_name_required");
+  if (!sourceId) {
+    throw new Error("fold_source_id_required");
+  }
+  if (!name) {
+    throw new Error("fold_source_name_required");
+  }
   const endpointUrl = normalizeFoldEndpointUrl(input.endpointUrl);
   const foldProjectId = requireDurableFoldProjectId(input.foldProjectId);
   const db = getEasyDb();
@@ -506,7 +542,9 @@ export function updateManualFoldSource(sourceIdValue: string, input: Omit<Manual
   const conflict = db
     .prepare("SELECT id FROM fold_sources WHERE endpoint_url = ? AND fold_project_id = ? AND id <> ?")
     .get(endpointUrl, foldProjectId, sourceId);
-  if (conflict) throw new Error("fold_source_identity_conflict");
+  if (conflict) {
+    throw new Error("fold_source_identity_conflict");
+  }
   const current = rowToFoldSource(currentRow).config as Record<string, unknown>;
   db.prepare(
     `UPDATE fold_sources
@@ -527,7 +565,9 @@ export function updateManualFoldSource(sourceIdValue: string, input: Omit<Manual
 
 export function listFoldSourceProjectLinks(sourceIdValue: string): ProjectFoldSource[] {
   const sourceId = sourceIdValue.trim();
-  if (!sourceId) throw new Error("fold_source_id_required");
+  if (!sourceId) {
+    throw new Error("fold_source_id_required");
+  }
   const rows = getEasyDb()
     .prepare(
       `SELECT project_id, source_id, priority, created_at
@@ -550,7 +590,9 @@ export function countFoldSourceProjectLinks(sourceId: string): number {
  */
 export function demoteManualFoldSource(sourceIdValue: string): boolean {
   const sourceId = sourceIdValue.trim();
-  if (!sourceId) throw new Error("fold_source_id_required");
+  if (!sourceId) {
+    throw new Error("fold_source_id_required");
+  }
   const db = getEasyDb();
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -602,7 +644,9 @@ export function listProjectFoldSources(projectId: string): ProjectFoldSource[] {
 
 /** Add or reprioritize one direct edge without disturbing the project's other sources. */
 export function addProjectFoldSource(projectId: string, sourceId: string, priority: number): void {
-  if (!Number.isSafeInteger(priority)) throw new Error("invalid_project_fold_source_priority");
+  if (!Number.isSafeInteger(priority)) {
+    throw new Error("invalid_project_fold_source_priority");
+  }
   const db = getEasyDb();
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -633,7 +677,9 @@ export function replaceProjectFoldSources(projectId: string, sourceIds: string[]
   db.exec("BEGIN IMMEDIATE");
   try {
     requireProject(db, projectId);
-    for (const sourceId of uniqueSourceIds) requireManualSource(db, sourceId);
+    for (const sourceId of uniqueSourceIds) {
+      requireManualSource(db, sourceId);
+    }
     const existingRows = listExisting.all(projectId) as Array<{
       source_id: string;
       created_at: string;
@@ -695,7 +741,7 @@ export function importLegacyFoldSourcesOnce(snapshot: LegacyFoldSourcesSnapshot)
     const sourceIdByIdentity = new Map<string, string>();
     const orderedSources = snapshot.sources
       .map((source, index) => ({ source, index }))
-      .sort(
+      .toSorted(
         (left, right) =>
           Number(manuallyLinkedSourceIds.has(right.source.id)) - Number(manuallyLinkedSourceIds.has(left.source.id)) ||
           left.index - right.index,
@@ -726,7 +772,9 @@ export function importLegacyFoldSourcesOnce(snapshot: LegacyFoldSourcesSnapshot)
       );
       importedSourceIds.add(source.id);
       importedSourceIdByLegacyId.set(source.id, source.id);
-      if (identity) sourceIdByIdentity.set(identity, source.id);
+      if (identity) {
+        sourceIdByIdentity.set(identity, source.id);
+      }
     }
 
     const projectIds = new Set(
@@ -795,7 +843,9 @@ export function repairLegacyOrphanFoldSourceImports(sourceIds: readonly string[]
   const marker = db.prepare("SELECT value FROM easy_meta WHERE key = ?").get(LEGACY_IMPORT_MARKER) as
     | { value: string }
     | undefined;
-  if (!marker) return empty;
+  if (!marker) {
+    return empty;
+  }
 
   let completedAt = "";
   try {
@@ -805,7 +855,9 @@ export function repairLegacyOrphanFoldSourceImports(sourceIds: readonly string[]
     return empty;
   }
   const completedAtMs = Date.parse(completedAt);
-  if (!Number.isFinite(completedAtMs)) return empty;
+  if (!Number.isFinite(completedAtMs)) {
+    return empty;
+  }
 
   const ids = [...new Set(sourceIds.map((sourceId) => sourceId.trim()).filter(Boolean))];
   let repairedSourceCount = 0;
@@ -823,7 +875,9 @@ export function repairLegacyOrphanFoldSourceImports(sourceIds: readonly string[]
   try {
     for (const sourceId of ids) {
       const row = readSource.get(sourceId) as { is_manual: number; updated_at: string } | undefined;
-      if (!row || row.is_manual !== 1) continue;
+      if (!row || row.is_manual !== 1) {
+        continue;
+      }
       const updatedAtMs = Date.parse(row.updated_at);
       if (!Number.isFinite(updatedAtMs) || updatedAtMs > completedAtMs) {
         skippedModifiedSourceCount += 1;

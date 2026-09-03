@@ -68,7 +68,7 @@ describe("toModelDefinition tool-support projection", () => {
 });
 
 describe("the shipped catalogue", () => {
-  const all = Object.values(CURATED).flat() as CuratedModel[];
+  const all = Object.values(CURATED).flat();
 
   it("keeps the grade and the dispatch flag in step for every row", () => {
     for (const model of all) {

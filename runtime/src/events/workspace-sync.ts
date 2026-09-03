@@ -39,13 +39,17 @@ const IGNORED_ORIGINS = new Set<WorkspaceFileOrigin>(["sync", "system"]);
 
 function readBooleanEnv(name: string, fallback: boolean): boolean {
   const raw = process.env[name]?.trim().toLowerCase();
-  if (!raw) return fallback;
+  if (!raw) {
+    return fallback;
+  }
   return raw === "1" || raw === "true" || raw === "yes" || raw === "on";
 }
 
 function readNumberEnv(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
-  if (!raw) return fallback;
+  if (!raw) {
+    return fallback;
+  }
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
@@ -82,7 +86,9 @@ function getMountedWorkspaceIds(): string[] {
 
 function summarizePayloads(payloads: WorkspaceFileEventPayload[]): string {
   const actions = payloads.map((payload) => payload.action?.trim()).filter((value): value is string => Boolean(value));
-  if (actions.length === 0) return "unknown";
+  if (actions.length === 0) {
+    return "unknown";
+  }
   const unique = Array.from(new Set(actions));
   return unique.join(",");
 }
@@ -102,9 +108,15 @@ function shouldTriggerSync(
 ): payload is WorkspaceFileEventPayload & {
   action: WorkspaceFileAction;
 } {
-  if (event.type !== "workspace.files.updated" || !event.workspaceId) return false;
-  if (!payload.action || !TRIGGER_ACTIONS.has(payload.action as WorkspaceFileAction)) return false;
-  if (payload.origin && IGNORED_ORIGINS.has(payload.origin as WorkspaceFileOrigin)) return false;
+  if (event.type !== "workspace.files.updated" || !event.workspaceId) {
+    return false;
+  }
+  if (!payload.action || !TRIGGER_ACTIONS.has(payload.action as WorkspaceFileAction)) {
+    return false;
+  }
+  if (payload.origin && IGNORED_ORIGINS.has(payload.origin as WorkspaceFileOrigin)) {
+    return false;
+  }
   return true;
 }
 
@@ -114,7 +126,9 @@ export function createWorkspaceSyncSink(logger?: PluginLogger): DomainEventSink 
 
   function getOrCreateEntry(workspaceId: string): WorkspaceSyncEntry {
     const existing = entries.get(workspaceId);
-    if (existing) return existing;
+    if (existing) {
+      return existing;
+    }
     const created: WorkspaceSyncEntry = {
       workspaceId,
       running: false,
@@ -126,14 +140,20 @@ export function createWorkspaceSyncSink(logger?: PluginLogger): DomainEventSink 
   }
 
   function clearTimer(entry: WorkspaceSyncEntry): void {
-    if (!entry.timer) return;
+    if (!entry.timer) {
+      return;
+    }
     clearTimeout(entry.timer);
     entry.timer = undefined;
   }
 
   function cleanupEntryIfIdle(entry: WorkspaceSyncEntry): void {
-    if (entry.running || entry.timer || entry.pendingSince !== undefined) return;
-    if (entry.lastPayloads.length > 0 || entry.rerunRequested) return;
+    if (entry.running || entry.timer || entry.pendingSince !== undefined) {
+      return;
+    }
+    if (entry.lastPayloads.length > 0 || entry.rerunRequested) {
+      return;
+    }
     entries.delete(entry.workspaceId);
   }
 
@@ -162,7 +182,9 @@ export function createWorkspaceSyncSink(logger?: PluginLogger): DomainEventSink 
 
   async function runScheduledSync(workspaceId: string): Promise<void> {
     const entry = entries.get(workspaceId);
-    if (!entry) return;
+    if (!entry) {
+      return;
+    }
     if (entry.running) {
       entry.rerunRequested = true;
       logger?.info?.(`[workspace-sync] sync already running workspace=${workspaceId}; queued follow-up`);
@@ -210,7 +232,9 @@ export function createWorkspaceSyncSink(logger?: PluginLogger): DomainEventSink 
       const workspaceIds = getMountedWorkspaceIds();
       for (const workspaceId of workspaceIds) {
         const entry = getOrCreateEntry(workspaceId);
-        if (entry.running) continue;
+        if (entry.running) {
+          continue;
+        }
         logger?.info?.(`[workspace-sync] poll workspace=${workspaceId}`);
         void runScheduledSync(workspaceId);
       }
@@ -221,10 +245,16 @@ export function createWorkspaceSyncSink(logger?: PluginLogger): DomainEventSink 
     name: "workspace-sync",
     mode: "background",
     handle: async (event) => {
-      if (!config.enabled) return;
+      if (!config.enabled) {
+        return;
+      }
       const payload = normalizePayload(event);
-      if (!shouldTriggerSync(event, payload)) return;
-      if (!event.workspaceId) return;
+      if (!shouldTriggerSync(event, payload)) {
+        return;
+      }
+      if (!event.workspaceId) {
+        return;
+      }
 
       const workspaceId = event.workspaceId;
       if (getMountCount(workspaceId) === 0) {

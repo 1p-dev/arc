@@ -919,7 +919,7 @@ export async function runCronIsolatedAgentTurn(params: {
   const skipHeartbeatDelivery = quietRun && !deliverQuietRun;
   if (deliverQuietRun) {
     synthesizedText = buildQuietCronDeliveryText(payloads, buildCronJobLabel(params.job));
-    deliveryPayloads = [{ ...(deliveryPayload ?? {}), text: synthesizedText }];
+    deliveryPayloads = [{ ...deliveryPayload, text: synthesizedText }];
   }
   const skipMessagingToolDelivery =
     deliveryContract === "shared" &&

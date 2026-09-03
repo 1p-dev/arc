@@ -207,7 +207,9 @@ export function parseFailDirective(text: string): FakeFailMode | "random" | unde
     return "random";
   }
   const match = t.match(/^(?:fail|error)\s+([a-z-]+)$/);
-  if (!match) return undefined;
+  if (!match) {
+    return undefined;
+  }
   return isFakeFailMode(match[1]) ? match[1] : undefined;
 }
 

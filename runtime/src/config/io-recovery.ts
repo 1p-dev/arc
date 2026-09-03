@@ -105,11 +105,15 @@ export function isConfigRecoveryEnabled(env: NodeJS.ProcessEnv): boolean {
 export function isRecoveryEligibleError(err: unknown): boolean {
   if (err && typeof err === "object") {
     const code = (err as { code?: string }).code;
-    if (code === "INVALID_CONFIG") return true;
+    if (code === "INVALID_CONFIG") {
+      return true;
+    }
   }
   if (err instanceof SyntaxError) {
     const msg = err.message ?? "";
-    if (/JSON|json|Unexpected/.test(msg)) return true;
+    if (/JSON|json|Unexpected/.test(msg)) {
+      return true;
+    }
   }
   return false;
 }
@@ -142,7 +146,9 @@ function listBackupCandidates(configPath: string, deps?: ConfigRecoveryDeps): st
 }
 
 function listDatedBackupCandidates(configPath: string, deps?: ConfigRecoveryDeps): string[] {
-  if (!deps) return [];
+  if (!deps) {
+    return [];
+  }
   const dir = path.dirname(configPath);
   const prefix = `${path.basename(configPath)}.good.`;
   let entries: string[];
@@ -154,17 +160,21 @@ function listDatedBackupCandidates(configPath: string, deps?: ConfigRecoveryDeps
   return entries
     .filter((name) => name.startsWith(prefix))
     .toSorted()
-    .reverse()
+    .toReversed()
     .map((name) => path.join(dir, name));
 }
 
 function buildBrokenPath(configPath: string, deps: ConfigRecoveryDeps, now: Date): string {
   const ts = now.toISOString().replace(/[:.]/g, "-");
   const base = `${configPath}.broken.${ts}`;
-  if (!deps.fs.existsSync(base)) return base;
+  if (!deps.fs.existsSync(base)) {
+    return base;
+  }
   for (let suffix = 1; suffix < 1000; suffix += 1) {
     const candidate = `${base}-${suffix}`;
-    if (!deps.fs.existsSync(candidate)) return candidate;
+    if (!deps.fs.existsSync(candidate)) {
+      return candidate;
+    }
   }
   throw new Error(`unable to allocate unique broken path next to ${configPath}`);
 }
@@ -230,15 +240,21 @@ export function recoverConfigFromBackupRing(
   deps: ConfigRecoveryDeps,
   opts: ConfigRecoveryOptions = {},
 ): ConfigRecoveryRecord | null {
-  if (recoveryAttemptedThisProcess) return null;
+  if (recoveryAttemptedThisProcess) {
+    return null;
+  }
   recoveryAttemptedThisProcess = true;
 
   const expectedSource = opts.expectedSource ?? readConfigRecoverySource(configPath, deps);
-  if (!expectedSource.exists) return null;
+  if (!expectedSource.exists) {
+    return null;
+  }
   assertConfigRecoverySourceUnchanged(configPath, expectedSource, deps);
 
   for (const candidate of listBackupCandidates(configPath, deps)) {
-    if (!deps.fs.existsSync(candidate)) continue;
+    if (!deps.fs.existsSync(candidate)) {
+      continue;
+    }
 
     let candidateRaw: string;
     try {

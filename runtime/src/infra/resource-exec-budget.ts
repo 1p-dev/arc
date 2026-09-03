@@ -341,10 +341,18 @@ function normalizeReservationOwner(owner: ExecMemoryReservationOwner | undefined
   const agentId = boundedOwnerValue(owner?.agentId);
   const sessionKey = boundedOwnerValue(owner?.sessionKey);
   const runId = boundedOwnerValue(owner?.runId);
-  if (agentId) normalized.agentId = agentId;
-  if (sessionKey) normalized.sessionKey = sessionKey;
-  if (runId) normalized.runId = runId;
-  if (pid) normalized.pid = pid;
+  if (agentId) {
+    normalized.agentId = agentId;
+  }
+  if (sessionKey) {
+    normalized.sessionKey = sessionKey;
+  }
+  if (runId) {
+    normalized.runId = runId;
+  }
+  if (pid) {
+    normalized.pid = pid;
+  }
   return normalized;
 }
 
@@ -436,7 +444,7 @@ export function getExecMemoryReservationDiagnostics(
       state: reservation.state,
       owner: { ...reservation.owner },
     }))
-    .sort((left, right) => left.createdAtMs - right.createdAtMs);
+    .toSorted((left, right) => left.createdAtMs - right.createdAtMs);
   return {
     reservationCount: reservations.length,
     activeReservedBytes: activeReservedBytes(),

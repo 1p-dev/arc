@@ -156,7 +156,9 @@ export function buildVisualGraph(flow: ParsedFlow): FlowGraph {
   }
 
   const cardById = new Map<string, FlowCard>();
-  for (const c of cards) cardById.set(c.id, c);
+  for (const c of cards) {
+    cardById.set(c.id, c);
+  }
 
   // ---- Pass 2: wire lines ----
   //
@@ -167,7 +169,9 @@ export function buildVisualGraph(flow: ParsedFlow): FlowGraph {
   for (let si = 0; si < flow.steps.length; si++) {
     const step = flow.steps[si];
     const group = stepGroups[si];
-    if (group.cardIds.length === 0) continue;
+    if (group.cardIds.length === 0) {
+      continue;
+    }
 
     wireLinesForStep(step, group, cards, cardById, lines);
 
@@ -229,7 +233,9 @@ function extractCardsForStep(step: FlowStep): FlowCard[] {
     // We don't emit cards for them; they're step-level metadata shown
     // elsewhere (step group label, detail panel).
     if (/^>\s*(?:\*\*)?(?:Hint|Skills|Notes)\b/i.test(trimmed)) {
-      while (i < lines.length && lines[i].text.trim().startsWith(">")) i++;
+      while (i < lines.length && lines[i].text.trim().startsWith(">")) {
+        i++;
+      }
       activeBranch = undefined;
       continue;
     }
@@ -316,11 +322,15 @@ function collapseSimpleIfs(cards: FlowCard[]): FlowCard[] {
   const drop = new Set<string>();
   for (let i = 0; i < cards.length; i++) {
     const ifCard = cards[i];
-    if (ifCard.kind !== "if") continue;
+    if (ifCard.kind !== "if") {
+      continue;
+    }
 
     // Find all branch-items that hang off this IF.
     const children = cards.filter((c) => c.kind === "branch-item" && c.parentId === ifCard.id);
-    if (children.length !== 1) continue;
+    if (children.length !== 1) {
+      continue;
+    }
     const child = children[0];
 
     // If the next non-child card is an ELSE / ELSE IF that pairs with this
@@ -337,14 +347,18 @@ function collapseSimpleIfs(cards: FlowCard[]): FlowCard[] {
       .split("\n")
       .map((s) => s.trim())
       .filter(Boolean);
-    if (bodyLines.length > 2) continue;
+    if (bodyLines.length > 2) {
+      continue;
+    }
 
     // Inline: IF condition \n → body (strip the leading `- ` off the bullet)
     const bodyText = child.text.replace(/^-\s+/, "").trim();
     ifCard.text = `${ifCard.text}\n→ ${bodyText}`;
     drop.add(child.id);
   }
-  if (drop.size === 0) return cards;
+  if (drop.size === 0) {
+    return cards;
+  }
   return cards.filter((c) => !drop.has(c.id));
 }
 
@@ -364,16 +378,26 @@ function collapseElseWithSingleChild(cards: FlowCard[]): FlowCard[] {
   const MAX_COMBINED_CHARS = 400;
   const drop = new Set<string>();
   for (const elseCard of cards) {
-    if (elseCard.kind !== "else") continue;
+    if (elseCard.kind !== "else") {
+      continue;
+    }
     const children = cards.filter((c) => c.kind === "branch-item" && c.parentId === elseCard.id);
-    if (children.length === 0) continue;
+    if (children.length === 0) {
+      continue;
+    }
     const bodies = children.map((c) => c.text.replace(/^-\s+/, "").trim());
     const combined = bodies.join("\n");
-    if (combined.length > MAX_COMBINED_CHARS) continue;
+    if (combined.length > MAX_COMBINED_CHARS) {
+      continue;
+    }
     elseCard.text = `${elseCard.text}\n${bodies.map((b) => `→ ${b}`).join("\n")}`;
-    for (const c of children) drop.add(c.id);
+    for (const c of children) {
+      drop.add(c.id);
+    }
   }
-  if (drop.size === 0) return cards;
+  if (drop.size === 0) {
+    return cards;
+  }
   return cards.filter((c) => !drop.has(c.id));
 }
 
@@ -390,21 +414,32 @@ function collapseElseWithSingleChild(cards: FlowCard[]): FlowCard[] {
  * own card so the line-routing can hang structure off it.
  */
 function mergeSequentialBranchItems(cards: FlowCard[]): FlowCard[] {
-  if (cards.length === 0) return cards;
+  if (cards.length === 0) {
+    return cards;
+  }
   const drop = new Set<string>();
   // Group children by parent id, preserving document order.
   const childrenByParent = new Map<string, FlowCard[]>();
   for (const c of cards) {
-    if (c.kind !== "branch-item" || !c.parentId) continue;
+    if (c.kind !== "branch-item" || !c.parentId) {
+      continue;
+    }
     const arr = childrenByParent.get(c.parentId);
-    if (arr) arr.push(c);
-    else childrenByParent.set(c.parentId, [c]);
+    if (arr) {
+      arr.push(c);
+    } else {
+      childrenByParent.set(c.parentId, [c]);
+    }
   }
   for (const [, children] of childrenByParent) {
-    if (children.length < 2) continue;
+    if (children.length < 2) {
+      continue;
+    }
     // Skip the whole group if any child carries a nested decision.
     const hasNestedDecision = children.some((c) => /\*\*(IF|ELSE\s+IF|ELSE)\*\*/i.test(c.text));
-    if (hasNestedDecision) continue;
+    if (hasNestedDecision) {
+      continue;
+    }
     const head = children[0];
     for (let i = 1; i < children.length; i++) {
       head.text = `${head.text}\n${children[i].text}`;
@@ -428,17 +463,29 @@ function mergeSequentialBranchItems(cards: FlowCard[]): FlowCard[] {
  * never want.
  */
 function foldAskOperatorWait(cards: FlowCard[]): FlowCard[] {
-  if (cards.length === 0) return cards;
+  if (cards.length === 0) {
+    return cards;
+  }
   const drop = new Set<string>();
   for (let i = 0; i < cards.length; i++) {
     const ask = cards[i];
-    if (ask.kind === "branch-item" || ask.kind === "error" || ask.kind === "timeout") continue;
-    if (!/^\*\*ASK\s+OPERATOR\b/i.test(ask.text.trim())) continue;
+    if (ask.kind === "branch-item" || ask.kind === "error" || ask.kind === "timeout") {
+      continue;
+    }
+    if (!/^\*\*ASK\s+OPERATOR\b/i.test(ask.text.trim())) {
+      continue;
+    }
     for (let j = i + 1; j < cards.length; j++) {
       const next = cards[j];
-      if (next.kind === "error" || next.kind === "timeout") continue;
-      if (next.kind === "branch-item") break;
-      if (next.kind === "if" || next.kind === "else") break;
+      if (next.kind === "error" || next.kind === "timeout") {
+        continue;
+      }
+      if (next.kind === "branch-item") {
+        break;
+      }
+      if (next.kind === "if" || next.kind === "else") {
+        break;
+      }
       if (/^\*\*WAIT\b/i.test(next.text.trim())) {
         ask.text = `${ask.text.trim()}\n${next.text.trim()}`;
         drop.add(next.id);
@@ -463,22 +510,30 @@ function foldAskOperatorWait(cards: FlowCard[]): FlowCard[] {
  * handler lines back to the source card once the handler card is gone.
  */
 function inlineHandlers(cards: FlowCard[]): FlowCard[] {
-  if (cards.length === 0) return cards;
+  if (cards.length === 0) {
+    return cards;
+  }
   const drop = new Set<string>();
 
   // Step entry = first non-handler card. Handlers attach to it.
   const entry = cards.find((c) => c.kind !== "error" && c.kind !== "timeout");
-  if (!entry) return cards;
+  if (!entry) {
+    return cards;
+  }
 
   for (const card of cards) {
-    if (card.kind !== "error" && card.kind !== "timeout") continue;
+    if (card.kind !== "error" && card.kind !== "timeout") {
+      continue;
+    }
     // Inline the handler's text onto the entry with a visual separator.
     const body = card.text.replace(/^>\s*/gm, "").trim();
     entry.text = `${entry.text}\n↳ ${body}`;
     drop.add(card.id);
   }
 
-  if (drop.size === 0) return cards;
+  if (drop.size === 0) {
+    return cards;
+  }
   return cards.filter((c) => !drop.has(c.id));
 }
 
@@ -518,13 +573,21 @@ function collectListItem(lines: { text: string; lineNum: number }[], start: numb
   while (i < lines.length) {
     const raw = lines[i].text;
     const trimmed = raw.trim();
-    if (!trimmed) break;
+    if (!trimmed) {
+      break;
+    }
     const indent = raw.search(/\S/);
     // A new top-level bullet (indent 0) ends this item
-    if (indent === 0 && trimmed.startsWith("- ")) break;
+    if (indent === 0 && trimmed.startsWith("- ")) {
+      break;
+    }
     // IF/ELSE/blockquote at any indent ends this item
-    if (/^\*\*(IF|ELSE\s+IF|ELSE)\*\*/i.test(trimmed)) break;
-    if (trimmed.startsWith(">")) break;
+    if (/^\*\*(IF|ELSE\s+IF|ELSE)\*\*/i.test(trimmed)) {
+      break;
+    }
+    if (trimmed.startsWith(">")) {
+      break;
+    }
     // Indented continuations join as a new line
     if (indent >= 2) {
       if (trimmed.startsWith("- ")) {
@@ -580,14 +643,16 @@ function collectProse(lines: { text: string; lineNum: number }[], start: number)
   // Treat fenced code blocks as opaque: once opened, swallow every line
   // (including blanks and list items) until the closing fence. Prevents
   // templates embedded in prose from being chopped into separate cards.
-  let inFence = /^```/.test(first);
+  let inFence = first.startsWith("```");
   while (i < lines.length) {
     const raw = lines[i].text;
     const trimmed = raw.trim();
     if (inFence) {
       parts.push(raw);
       i++;
-      if (/^```\s*$/.test(trimmed)) inFence = false;
+      if (/^```\s*$/.test(trimmed)) {
+        inFence = false;
+      }
       continue;
     }
     if (!trimmed) {
@@ -596,11 +661,15 @@ function collectProse(lines: { text: string; lineNum: number }[], start: number)
       // separated by blank lines should stay in the same card so the
       // visualiser doesn't shred narrative steps into orphan boxes.
       let j = i + 1;
-      while (j < lines.length && !lines[j].text.trim()) j++;
-      if (j >= lines.length) break;
+      while (j < lines.length && !lines[j].text.trim()) {
+        j++;
+      }
+      if (j >= lines.length) {
+        break;
+      }
       const nextLine = lines[j].text.trim();
       // Code fence -- absorb the upcoming fence into this card (legacy).
-      if (/^```/.test(nextLine)) {
+      if (nextLine.startsWith("```")) {
         parts.push("");
         i = j;
         continue;
@@ -608,20 +677,30 @@ function collectProse(lines: { text: string; lineNum: number }[], start: number)
       // Structural breaks: blockquote handlers, IF/ELSE/ELSE IF, and
       // any bolded Flowdown keyword. Bare `- ` bullets at step level
       // are NOT a break -- they read as part of the surrounding prose.
-      if (nextLine.startsWith(">")) break;
-      if (isFlowdownKeywordLine(nextLine)) break;
+      if (nextLine.startsWith(">")) {
+        break;
+      }
+      if (isFlowdownKeywordLine(nextLine)) {
+        break;
+      }
       // Otherwise it's another prose paragraph -- merge it in.
       parts.push("");
       i = j;
       continue;
     }
-    if (trimmed.startsWith(">")) break;
+    if (trimmed.startsWith(">")) {
+      break;
+    }
     // Top-level `- bullet` lines stay in prose -- no break here. (Branch
     // bullets under IF/ELSE never reach collectProse; the caller routes
     // them to the branch-item handler first.)
-    if (/^\*\*(IF|ELSE\s+IF|ELSE)\*\*/i.test(trimmed)) break;
-    if (isFlowdownKeywordLine(trimmed)) break;
-    if (/^```/.test(trimmed)) {
+    if (/^\*\*(IF|ELSE\s+IF|ELSE)\*\*/i.test(trimmed)) {
+      break;
+    }
+    if (isFlowdownKeywordLine(trimmed)) {
+      break;
+    }
+    if (trimmed.startsWith("```")) {
       inFence = true;
       parts.push(raw);
       i++;
@@ -664,7 +743,9 @@ function wireLinesForStep(
       }
       continue;
     }
-    if (card.kind === "branch-item") continue;
+    if (card.kind === "branch-item") {
+      continue;
+    }
 
     if (prev) {
       outLines.push(sequentialLine(prev.id, card.id));
@@ -676,9 +757,13 @@ function wireLinesForStep(
   // Branch children of the same decision are also linked sequentially
   // to each other (multi-action branches).
   for (const card of stepCards) {
-    if (card.kind !== "if" && card.kind !== "else") continue;
+    if (card.kind !== "if" && card.kind !== "else") {
+      continue;
+    }
     const children = stepCards.filter((c) => c.kind === "branch-item" && c.parentId === card.id);
-    if (children.length === 0) continue;
+    if (children.length === 0) {
+      continue;
+    }
     outLines.push({
       id: `${card.id}->${children[0].id}:branch`,
       from: card.id,
@@ -694,11 +779,17 @@ function wireLinesForStep(
   // GOTO edges: scan keywords to find GOTOs + originating card by line
   for (const g of step.keywords.GOTO) {
     const target = (g.target || "").trim();
-    if (!target) continue;
+    if (!target) {
+      continue;
+    }
     const fromCard = findCardForLine(stepCards, g.line);
-    if (!fromCard) continue;
+    if (!fromCard) {
+      continue;
+    }
     const targetGroup = findStepGroupByName(allCards, target);
-    if (!targetGroup?.entryId) continue;
+    if (!targetGroup?.entryId) {
+      continue;
+    }
     const isForward = targetGroup.stepIndex > step.index;
     outLines.push({
       id: `${fromCard.id}->${targetGroup.entryId}:goto:${g.line}`,
@@ -730,7 +821,9 @@ function findCardForLine(stepCards: FlowCard[], line: number): FlowCard | null {
   // Find the card with the largest `line` <= target
   let best: FlowCard | null = null;
   for (const c of stepCards) {
-    if (c.line <= line && (!best || c.line > best.line)) best = c;
+    if (c.line <= line && (!best || c.line > best.line)) {
+      best = c;
+    }
   }
   return best;
 }
@@ -763,9 +856,15 @@ function findMainExit(group: FlowStepGroup, _allCards: FlowCard[], cardById: Map
   // This is the card whose sequential flow (if any) leaves the step.
   for (let i = group.cardIds.length - 1; i >= 0; i--) {
     const c = cardById.get(group.cardIds[i]);
-    if (!c) continue;
-    if (c.kind === "error" || c.kind === "timeout") continue;
-    if (c.kind === "branch-item") continue;
+    if (!c) {
+      continue;
+    }
+    if (c.kind === "error" || c.kind === "timeout") {
+      continue;
+    }
+    if (c.kind === "branch-item") {
+      continue;
+    }
     return c;
   }
   return null;
@@ -800,7 +899,9 @@ function mainExitTerminates(
   const hasTerminatorText = /\*\*(STOP|RETURN)\*\*/.test(t) || /\*\*GOTO\*\*/.test(t);
 
   // Plain prose / list / run-script cards: the text alone tells us.
-  if (exit.kind !== "if" && exit.kind !== "else") return hasTerminatorText;
+  if (exit.kind !== "if" && exit.kind !== "else") {
+    return hasTerminatorText;
+  }
 
   // For IF / ELSE the picture is more complex: the step only terminates
   // if EVERY branch (including the implicit FALSE branch when no ELSE
@@ -812,16 +913,24 @@ function mainExitTerminates(
   if (exit.kind === "if") {
     // IF alone always has an implicit FALSE fall-through, so only a
     // paired ELSE whose branch also terminates closes the step.
-    if (!hasTerminatorText) return false;
+    if (!hasTerminatorText) {
+      return false;
+    }
     const elseCard = findFollowingElse(exit, groupCards);
-    if (!elseCard) return false;
+    if (!elseCard) {
+      return false;
+    }
     return branchCardTerminates(elseCard, groupCards);
   }
 
   // kind === 'else': need the preceding IF's branch to terminate too.
-  if (!hasTerminatorText) return false;
+  if (!hasTerminatorText) {
+    return false;
+  }
   const ifCard = findPrecedingIf(exit, groupCards);
-  if (!ifCard) return false;
+  if (!ifCard) {
+    return false;
+  }
   return branchCardTerminates(ifCard, groupCards);
 }
 
@@ -829,8 +938,12 @@ function findFollowingElse(ifCard: FlowCard, groupCards: FlowCard[]): FlowCard |
   const idx = groupCards.findIndex((c) => c.id === ifCard.id);
   for (let j = idx + 1; j < groupCards.length; j++) {
     const c = groupCards[j];
-    if (c.kind === "else") return c;
-    if (c.kind === "branch-item" || c.kind === "error" || c.kind === "timeout") continue;
+    if (c.kind === "else") {
+      return c;
+    }
+    if (c.kind === "branch-item" || c.kind === "error" || c.kind === "timeout") {
+      continue;
+    }
     return null; // prose / run-script / another if broke the pairing
   }
   return null;
@@ -840,8 +953,12 @@ function findPrecedingIf(elseCard: FlowCard, groupCards: FlowCard[]): FlowCard |
   const idx = groupCards.findIndex((c) => c.id === elseCard.id);
   for (let j = idx - 1; j >= 0; j--) {
     const c = groupCards[j];
-    if (c.kind === "if") return c;
-    if (c.kind === "branch-item" || c.kind === "error" || c.kind === "timeout") continue;
+    if (c.kind === "if") {
+      return c;
+    }
+    if (c.kind === "branch-item" || c.kind === "error" || c.kind === "timeout") {
+      continue;
+    }
     return null;
   }
   return null;
@@ -853,9 +970,13 @@ function branchCardTerminates(card: FlowCard, groupCards: FlowCard[]): boolean {
   // Strip any inlined handler text so a STOP/RETURN inside an error
   // handler doesn't count as a branch terminator.
   const cardText = stripInlinedHandlers(card.text);
-  if (/\*\*(STOP|RETURN)\*\*/.test(cardText) || /\*\*GOTO\*\*/.test(cardText)) return true;
+  if (/\*\*(STOP|RETURN)\*\*/.test(cardText) || /\*\*GOTO\*\*/.test(cardText)) {
+    return true;
+  }
   const children = groupCards.filter((c) => c.kind === "branch-item" && c.parentId === card.id);
-  if (children.length === 0) return false;
+  if (children.length === 0) {
+    return false;
+  }
   return children.every((c) => {
     const t = stripInlinedHandlers(c.text);
     return /\*\*(STOP|RETURN)\*\*/.test(t) || /\*\*GOTO\*\*/.test(t);

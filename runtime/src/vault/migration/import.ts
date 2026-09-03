@@ -44,7 +44,9 @@ function isSameEnvironmentKey(
   candidate: VaultMigrationCandidate,
   projectId: string | undefined,
 ): boolean {
-  if (!ENVIRONMENT_SOURCE_TYPES.has(candidate.sourceType)) return false;
+  if (!ENVIRONMENT_SOURCE_TYPES.has(candidate.sourceType)) {
+    return false;
+  }
   if (
     item.projectId !== projectId ||
     item.accessMode !== "owner-managed" ||

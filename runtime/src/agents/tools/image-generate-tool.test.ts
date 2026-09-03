@@ -285,7 +285,7 @@ describe("createImageGenerateTool", () => {
         },
       } as never,
     });
-    const result = await tool.execute!("call-paths", { prompt: "two cats", count: 2 });
+    const result = await tool.execute("call-paths", { prompt: "two cats", count: 2 });
     const text = (result.content?.[0] as { text: string } | undefined)?.text ?? "";
 
     expect(text).toContain("/tmp/generated-1.png");
@@ -326,7 +326,7 @@ describe("createImageGenerateTool", () => {
         agents: { defaults: { imageGenerationModel: { primary: "openai/gpt-image-1" } } },
       } as never,
     });
-    const result = await tool.execute!("call-594", { prompt: "a red circle" });
+    const result = await tool.execute("call-594", { prompt: "a red circle" });
     const text = (result.content?.[0] as { text: string } | undefined)?.text ?? "";
 
     // The staging path is still named: it is where the file is when the tool

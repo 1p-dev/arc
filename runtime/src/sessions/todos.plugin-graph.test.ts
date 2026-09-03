@@ -90,8 +90,11 @@ afterAll(() => {
   pluginSessionsDb.closeSessionsDb();
   pluginSessionsDb.setSessionsDbPathForTests(null);
   for (const [name, value] of Object.entries(previousEnv)) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
   }
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -114,7 +117,7 @@ describe("conversation TODOs across the plugin loader's second graph", () => {
     ]);
     const read = todoService.view(sessionKey);
     expect(read.revision).toBe(written.revision);
-    expect(read.items).toEqual([{ id: written.items[0]!.id, text: "Written by the tool", status: "in_progress" }]);
+    expect(read.items).toEqual([{ id: written.items[0].id, text: "Written by the tool", status: "in_progress" }]);
   });
 
   it("reads back, in the plugin graph, the list core wrote", async () => {

@@ -114,7 +114,7 @@ function normalizeTurns(turns: readonly CompactableTurnSpan[]): CompactableTurnS
     .map((turn) => ({
       turnId: turn.turnId,
       tokens: nonNegativeInteger(turn.tokens),
-      complete: turn.complete === true,
+      complete: turn.complete,
     }))
     .filter((turn) => turn.turnId.length > 0 && turn.tokens > 0);
 }
@@ -279,7 +279,7 @@ export function resolveCompactionPolicy(params: {
   const protectedSuffixTokens = turns.slice(protectedSuffixStartIndex).reduce((sum, turn) => sum + turn.tokens, 0);
   // Whether the turn being served right now is still mid-tool-loop. Only used
   // to label the clamp; the protected suffix is the newest turn either way.
-  const newestTurnInFlight = turns.length > 0 && turns[turns.length - 1]?.complete !== true;
+  const newestTurnInFlight = turns.length > 0 && !turns[turns.length - 1]?.complete;
   const maximumRetainedTokens = availableAfterBasePrompt - minimumReplyHeadroomTokens; // secret-scan-ok
 
   // Check the mandatory verbatim suffix before history shape. A first turn that

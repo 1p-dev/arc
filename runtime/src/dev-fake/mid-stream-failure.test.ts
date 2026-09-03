@@ -57,7 +57,9 @@ async function streamRequest(fail: string, body?: Record<string, unknown>) {
     try {
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done) {
+          break;
+        }
         text += decoder.decode(value, { stream: true });
       }
     } catch {
@@ -73,7 +75,9 @@ async function streamRequest(fail: string, body?: Record<string, unknown>) {
 
 function contentOf(frames: string[]): string[] {
   return frames.flatMap((f) => {
-    if (f === "[DONE]") return [];
+    if (f === "[DONE]") {
+      return [];
+    }
     try {
       const parsed = JSON.parse(f) as {
         choices?: Array<{ delta?: { content?: string } }>;
@@ -88,7 +92,9 @@ function contentOf(frames: string[]): string[] {
 
 function hasUsageFrame(frames: string[]): boolean {
   return frames.some((f) => {
-    if (f === "[DONE]") return false;
+    if (f === "[DONE]") {
+      return false;
+    }
     try {
       return Boolean((JSON.parse(f) as { usage?: unknown }).usage);
     } catch {
@@ -136,8 +142,11 @@ describe("mid-stream failure modes", () => {
       const { frames } = await streamRequest("stream-error");
       expect(contentOf(frames)).toHaveLength(1);
     } finally {
-      if (previous === undefined) delete process.env.EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER;
-      else process.env.EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER = previous;
+      if (previous === undefined) {
+        delete process.env.EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER;
+      } else {
+        process.env.EASY_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER = previous;
+      }
     }
   });
 

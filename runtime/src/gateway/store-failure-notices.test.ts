@@ -197,7 +197,7 @@ describe("store written by a newer build (#560)", () => {
     });
     await Promise.resolve();
     expect(append).toHaveBeenCalledTimes(1);
-    const entry = append.mock.calls[0]![0] as {
+    const entry = append.mock.calls[0][0] as {
       data?: Record<string, unknown>;
       rollupKey?: string;
     };

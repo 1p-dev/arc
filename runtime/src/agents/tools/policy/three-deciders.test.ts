@@ -106,7 +106,9 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
   afterEach(() => {
     resetPluginRuntimeStateForTest();
     clearAllowlistCache?.();
-    if (directory) fs.rmSync(directory, { recursive: true, force: true });
+    if (directory) {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   function setUpFixture(params: { agentId: string; tools: Record<string, unknown> }): EasyConfig {
@@ -145,9 +147,13 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
     const seen = new Set<string>();
     const accepted: string[] = [];
     for (const name of allow) {
-      if (seen.has(name)) continue;
+      if (seen.has(name)) {
+        continue;
+      }
       seen.add(name);
-      if (available.has(name)) accepted.push(name);
+      if (available.has(name)) {
+        accepted.push(name);
+      }
     }
     return accepted;
   }
@@ -215,7 +221,7 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
       sessionKey,
       mutate: (existing) => ({
         sessionId: "three-deciders-fixture",
-        ...(existing ?? {}),
+        ...existing,
         loadedTools: ["oc_cron"],
         updatedAt: 1,
       }),

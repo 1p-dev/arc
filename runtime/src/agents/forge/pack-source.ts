@@ -118,8 +118,12 @@ async function verifyUntrustedSkills(
  * undefined for a manual/no-pack spec.
  */
 export function specPackSource(spec: AgentSpec): PackSourceHandle | undefined {
-  if (spec.source) return spec.source;
-  if (spec.sourceTemplateId) return { kind: "bundled", id: spec.sourceTemplateId };
+  if (spec.source) {
+    return spec.source;
+  }
+  if (spec.sourceTemplateId) {
+    return { kind: "bundled", id: spec.sourceTemplateId };
+  }
   return undefined;
 }
 
@@ -142,7 +146,9 @@ export async function materialisePack(
   handle: PackSourceHandle | undefined,
   logger?: { warn: (m: string) => void },
 ): Promise<string | undefined> {
-  if (!handle) return undefined;
+  if (!handle) {
+    return undefined;
+  }
   switch (handle.kind) {
     case "bundled": {
       // Resolve via the SAME resolver the template registry uses (env override

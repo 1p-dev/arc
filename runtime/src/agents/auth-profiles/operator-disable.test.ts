@@ -39,8 +39,11 @@ describe("operator disable (rulings 19/21)", () => {
 
   afterEach(() => {
     clearRuntimeAuthProfileStoreSnapshots();
-    if (previousSingleStore === undefined) delete process.env.EASY_AUTH_SINGLE_STORE;
-    else process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
+    if (previousSingleStore === undefined) {
+      delete process.env.EASY_AUTH_SINGLE_STORE;
+    } else {
+      process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
+    }
     fs.rmSync(agentDir, { recursive: true, force: true });
   });
 

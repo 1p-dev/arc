@@ -64,7 +64,9 @@ export async function exchangeGoogleAuthorisationCode(input: {
   const accessToken = optionalText(payload.access_token, 32 * 1_024); // secret-scan-ok: short-lived token response
   const refreshToken = optionalText(payload.refresh_token, 32 * 1_024); // secret-scan-ok: durable token response
   const expiresIn = payload.expires_in;
-  if (!refreshToken) throw new Error("missing_refresh_token");
+  if (!refreshToken) {
+    throw new Error("missing_refresh_token");
+  }
   if (
     !accessToken ||
     typeof expiresIn !== "number" ||
@@ -84,7 +86,7 @@ export async function exchangeGoogleAuthorisationCode(input: {
               .map((scope) => scope.trim())
               .filter(Boolean),
           ),
-        ].sort()
+        ].toSorted()
       : [...input.requestedScopes];
   if (input.requestedScopes.some((scope) => !returnedScopes.includes(scope))) {
     throw new Error("missing_scopes");
@@ -104,9 +106,13 @@ export async function fetchGoogleAccountEmail(input: {
       { method: "GET", headers: { Authorization: `Bearer ${input.accessToken}` } },
       input.timeoutMs,
     );
-    if (!response.ok) return undefined;
+    if (!response.ok) {
+      return undefined;
+    }
     const parsed = JSON.parse(text) as Record<string, unknown>;
-    if (parsed.email_verified === false) return undefined;
+    if (parsed.email_verified === false) {
+      return undefined;
+    }
     return optionalEmail(parsed.email);
   } catch {
     return undefined;

@@ -69,7 +69,9 @@ export function createOperatorAskTool(agentId?: string, sessionKey?: string) {
       const deadline = Date.now() + DEFAULT_POLL_MS;
       while (Date.now() < deadline) {
         const current = getOperatorRequest(requestId);
-        if (!current) break;
+        if (!current) {
+          break;
+        }
         if (current.status === "answered") {
           return ok({
             requestId,

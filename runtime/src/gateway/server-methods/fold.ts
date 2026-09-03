@@ -35,7 +35,9 @@ import type { GatewayRequestHandlers } from "./types.js";
 const log = createSubsystemLogger("fold");
 
 function runtimeIds(value: unknown): string[] | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined) {
+    return undefined;
+  }
   if (!Array.isArray(value)) {
     throw new FoldRuntimeServiceError("invalid_runtime_ids", "runtime_ids must be an array.");
   }

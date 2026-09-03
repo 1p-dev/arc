@@ -129,20 +129,32 @@ export function resolveInboundSessionProjectId(params: {
 }): string {
   const agentId = (params.agentId ?? "").trim().toLowerCase();
   const channel = (params.channel ?? "").trim().toLowerCase();
-  if (!agentId || !channel) return DEFAULT_PROJECT_ID;
+  if (!agentId || !channel) {
+    return DEFAULT_PROJECT_ID;
+  }
   const accountId = (params.accountId ?? "").trim().toLowerCase();
 
   let channelWide: string | undefined;
   for (const binding of listBindings(params.cfg)) {
-    if ((binding as { type?: string }).type === "acp") continue;
+    if ((binding as { type?: string }).type === "acp") {
+      continue;
+    }
     const projectId = ((binding as { projectId?: string }).projectId ?? "").trim();
-    if (!projectId) continue;
-    if ((binding.agentId ?? "").trim().toLowerCase() !== agentId) continue;
+    if (!projectId) {
+      continue;
+    }
+    if ((binding.agentId ?? "").trim().toLowerCase() !== agentId) {
+      continue;
+    }
     const match = binding.match ?? {};
-    if ((match.channel ?? "").trim().toLowerCase() !== channel) continue;
+    if ((match.channel ?? "").trim().toLowerCase() !== channel) {
+      continue;
+    }
     const bindingAccount = (match.accountId ?? "").trim().toLowerCase();
     if (bindingAccount) {
-      if (bindingAccount === accountId) return projectId;
+      if (bindingAccount === accountId) {
+        return projectId;
+      }
       continue;
     }
     channelWide ??= projectId;

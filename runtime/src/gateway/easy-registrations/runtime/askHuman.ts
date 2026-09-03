@@ -159,7 +159,7 @@ async function askHuman(
       schema,
       idleTimeoutMs,
       hardTimeoutMs,
-      metadata: { ...(metadata ?? {}), urgency, delivery: "inject" },
+      metadata: { ...metadata, urgency, delivery: "inject" },
     });
     api.logger?.info?.(
       `[runtime ask_human] injected question into session ${sessionKey} correlationId=${correlationId}`,
@@ -181,7 +181,7 @@ async function askHuman(
 
   // Carry urgency into metadata so the prompt renderer can sort/style.
   const askMetadata = {
-    ...(metadata ?? {}),
+    ...metadata,
     urgency,
   };
 
@@ -360,8 +360,12 @@ async function askHuman(
 function pickDest(
   resolved: { channel?: string; accountId?: string; address?: string; contactId?: string } | undefined | null,
 ): { channel: string; accountId?: string; address: string; contactId?: string } | null {
-  if (!resolved || !resolved.channel || !resolved.address) return null;
-  if (resolved.channel === "session") return null; // pseudo; not sendable
+  if (!resolved || !resolved.channel || !resolved.address) {
+    return null;
+  }
+  if (resolved.channel === "session") {
+    return null;
+  } // pseudo; not sendable
   return {
     channel: resolved.channel,
     accountId: resolved.accountId,
@@ -485,7 +489,7 @@ async function notifyHuman(
 function wrap(handler: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {
   return async ({ params, respond }) => {
     try {
-      const payload = await handler((params ?? {}) as Record<string, unknown>);
+      const payload = await handler(params ?? {});
       // Detect the {error,message} error shape our handlers return so
       // we can surface it as a respond(false, ...) call. Genuine results
       // go through respond(true, ...).
@@ -518,7 +522,9 @@ function requiredString(value: unknown, name: string): string {
 }
 
 function requireObject(value: unknown, name: string): Record<string, unknown> {
-  if (!isPlainObject(value)) throw new Error(`${name} is required (object)`);
+  if (!isPlainObject(value)) {
+    throw new Error(`${name} is required (object)`);
+  }
   return value;
 }
 
@@ -527,20 +533,29 @@ function requireTarget(value: unknown): AskHumanTarget {
     throw new Error("target is required (object with `kind`)");
   }
   const kind = (value as { kind?: unknown }).kind;
-  if (typeof kind !== "string") throw new Error("target.kind is required");
-  if (kind === "operator") return { kind: "operator" };
+  if (typeof kind !== "string") {
+    throw new Error("target.kind is required");
+  }
+  if (kind === "operator") {
+    return { kind: "operator" };
+  }
   if (kind === "contact") {
     const id = (value as { id?: unknown }).id;
-    if (typeof id !== "string" || !id.trim()) throw new Error("target.id is required when kind='contact'");
+    if (typeof id !== "string" || !id.trim()) {
+      throw new Error("target.id is required when kind='contact'");
+    }
     return { kind: "contact", id: id.trim() };
   }
   if (kind === "channel") {
     const channel = (value as { channel?: unknown }).channel;
     const to = (value as { to?: unknown }).to;
     const account = (value as { account?: unknown }).account;
-    if (typeof channel !== "string" || !channel.trim())
+    if (typeof channel !== "string" || !channel.trim()) {
       throw new Error("target.channel is required when kind='channel'");
-    if (typeof to !== "string" || !to.trim()) throw new Error("target.to is required when kind='channel'");
+    }
+    if (typeof to !== "string" || !to.trim()) {
+      throw new Error("target.to is required when kind='channel'");
+    }
     return {
       kind: "channel",
       channel: channel.trim(),
@@ -559,7 +574,9 @@ function requireTarget(value: unknown): AskHumanTarget {
 }
 
 function numberOrDefault(value: unknown, fallback: number): number {
-  if (value == null) return fallback;
+  if (value == null) {
+    return fallback;
+  }
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new Error("timeout must be a finite number");
   }

@@ -69,11 +69,21 @@ export function _resetUnknownRoleWarningsForTests(): void {
 }
 
 function defaultGroupForRole(role: AgentRole, isDefault: boolean, isSandbox: boolean, agentId?: string): ToolGroup {
-  if (isSandbox) return "support";
-  if (isDefault) return "main";
-  if (agentId === "engram") return "engram";
-  if (role === "coordinator") return "coordinator";
-  if (role === "passthrough") return "passthrough";
+  if (isSandbox) {
+    return "support";
+  }
+  if (isDefault) {
+    return "main";
+  }
+  if (agentId === "engram") {
+    return "engram";
+  }
+  if (role === "coordinator") {
+    return "coordinator";
+  }
+  if (role === "passthrough") {
+    return "passthrough";
+  }
   // Anything else lands on worker. A role the type does not admit can still
   // arrive at runtime -- from a stored config written by an older build, or a
   // caller passing a tool-group name where a role belongs -- and it used to
@@ -126,7 +136,7 @@ export function resolveAgentTools(
     // and the invoke gate, so this widens nothing.
     const jailAllow = base.sandbox?.tools?.allow ?? [];
     if (jailAllow.length > 0) {
-      base.allow = Array.from(new Set([...(base.allow ?? []), ...jailAllow])).sort();
+      base.allow = Array.from(new Set([...(base.allow ?? []), ...jailAllow])).toSorted();
     }
     const dynamicNames = listToolsForAgent(agentId, "support");
     return applyDynamicTools(base, dynamicNames);
@@ -202,7 +212,9 @@ export function ensureOrdinaryAgentRuntimeTools(
   const requiredSet = new Set(required);
   const nextDeny = tools.deny?.filter((name) => !requiredSet.has(name));
   const changed = next !== current || nextDeny?.length !== tools.deny?.length;
-  if (!changed) return tools;
+  if (!changed) {
+    return tools;
+  }
 
   return {
     ...tools,

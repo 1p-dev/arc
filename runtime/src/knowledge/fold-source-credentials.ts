@@ -112,8 +112,9 @@ async function ensureGrant(
         grant.actions[0] === "use" &&
         grant.expiresAt === undefined,
     )
-  )
+  ) {
     return false;
+  }
   await service.grantItem(context, {
     itemId,
     principalType: "integration",
@@ -131,7 +132,9 @@ async function saveLegacyCredential(
 ): Promise<VaultStoredItem> {
   const id = validateSourceId(sourceId);
   const value = apiKey.trim();
-  if (!value) throw new Error("fold_source_api_key_required");
+  if (!value) {
+    throw new Error("fold_source_api_key_required");
+  }
   const context = operatorContext("store a Fold source credential");
   const existing = await service.findImportedItem(context, sourceIdentity(id));
   const metadata: VaultItemMetadata = {
@@ -181,11 +184,14 @@ async function migrateLegacyStore(): Promise<void> {
       typeof parsed.credentials !== "object" ||
       Array.isArray(parsed.credentials) ||
       Object.values(parsed.credentials).some((value) => typeof value !== "string")
-    )
+    ) {
       throw new Error("fold_source_credentials_invalid");
+    }
     credentials = parsed.credentials as Record<string, string>; // secret-scan-ok
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return;
+    }
     throw error;
   }
   const service = await getVaultService();
@@ -194,8 +200,9 @@ async function migrateLegacyStore(): Promise<void> {
     const value = await service.resolveForIntegration(integrationContext(sourceId), item.id);
     const expected = Buffer.from(apiKey.trim(), "utf8");
     try {
-      if (value.length !== expected.length || !timingSafeEqual(value, expected))
+      if (value.length !== expected.length || !timingSafeEqual(value, expected)) {
         throw new Error("fold_source_migration_verification_failed");
+      }
     } finally {
       value.fill(0);
       expected.fill(0);
@@ -225,7 +232,9 @@ export async function hasFoldSourceCredential(sourceId: string): Promise<boolean
 
 export async function listFoldSourceCredentialIds(sourceIds: readonly string[]): Promise<ReadonlySet<string>> {
   const ids = sourceIds.map(validateSourceId);
-  if (ids.length === 0) return new Set();
+  if (ids.length === 0) {
+    return new Set();
+  }
   const service = await readyService();
   const context = operatorContext("list Fold source credentials");
   const found = await Promise.all(
@@ -241,7 +250,9 @@ export async function readFoldSourceCredential(sourceId: string): Promise<string
   const id = validateSourceId(sourceId);
   const service = await readyService();
   const item = await service.findImportedItem(operatorContext("locate Fold source credential"), sourceIdentity(id));
-  if (!item || item.status !== "active") return null;
+  if (!item || item.status !== "active") {
+    return null;
+  }
   const value = await service.resolveForIntegration(integrationContext(id), item.id);
   try {
     return value.toString("utf8");
@@ -333,9 +344,13 @@ export async function withFoldSourceCredential<T>(
       operatorContext("locate a legacy Fold source credential", projectId),
       sourceIdentity(id),
     );
-    if (legacyItem?.status === "active") itemId = legacyItem.id;
+    if (legacyItem?.status === "active") {
+      itemId = legacyItem.id;
+    }
   }
-  if (!itemId) return await use("");
+  if (!itemId) {
+    return await use("");
+  }
 
   const value = await service.resolveForIntegration(integrationContext(id, projectId), itemId);
   try {
@@ -351,7 +366,9 @@ export async function deleteFoldSourceCredential(sourceId: string): Promise<bool
   return withMutation(async () => {
     const context = operatorContext("delete Fold source credential");
     const item = await service.findImportedItem(context, sourceIdentity(id));
-    if (!item) return false;
+    if (!item) {
+      return false;
+    }
     await service.deleteItem(context, item.id);
     return true;
   });

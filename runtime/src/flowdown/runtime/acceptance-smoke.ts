@@ -170,7 +170,9 @@ export function validateBuildAcceptanceInputs(params: {
   for (const smokeCase of params.smokeCases) {
     const trigger = isPlainObject(smokeCase.input.trigger) ? smokeCase.input.trigger : null;
     const declaration = trigger && isPlainObject(trigger.declaration) ? trigger.declaration : null;
-    if (declaration?.eventType !== "channel.message") continue;
+    if (declaration?.eventType !== "channel.message") {
+      continue;
+    }
     const payload = isPlainObject(smokeCase.input.payload) ? smokeCase.input.payload : null;
     const message = payload && isPlainObject(payload.message) ? payload.message : null;
     if (!message) {
@@ -258,7 +260,7 @@ export async function runAcceptanceSmokeAttempt(
     artifact: {
       ...params.artifact,
       env: {
-        ...(params.artifact.env ?? {}),
+        ...params.artifact.env,
         FLOWDOWN_TEST_MODE: "1",
         FLOWDOWN_ACCEPTANCE_SMOKE: "1",
         FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
@@ -310,11 +312,15 @@ export async function runAcceptanceSmokeAttempt(
     let guard = 0;
     while (!TERMINAL_STATUSES.has(final.status) && guard++ < 16) {
       const open = listAsks({ ownerRunId: run.id }).filter(isOpenHuman);
-      if (open.length === 0) break; // suspended on a timer/webhook, not a human ask
+      if (open.length === 0) {
+        break;
+      } // suspended on a timer/webhook, not a human ask
       let delivered = 0;
       for (const ask of open) {
         const reply = matchTapeReply(tapeReplies, ask);
-        if (reply == null) continue;
+        if (reply == null) {
+          continue;
+        }
         await completeAskWithReply(
           {
             correlationId: ask.correlationId,
@@ -350,7 +356,7 @@ export async function runAcceptanceSmokeAttempt(
   if (!okStatuses.includes(final.status)) {
     const lastError = events
       .slice()
-      .reverse()
+      .toReversed()
       .find(
         (event) => event.kind === "runtime_log" || event.kind === "artifact_failed" || event.kind === "artifact_stderr",
       );
@@ -435,6 +441,7 @@ export async function runAcceptanceSmokeSuite(params: {
       } catch (error) {
         throw new Error(
           `Flowdown acceptance case ${smokeCase.index + 1} ("${smokeCase.name}") failed: ${(error as Error).message}`,
+          { cause: error },
         );
       }
     }
@@ -458,7 +465,9 @@ export async function runAcceptanceSmokeSuite(params: {
  *  drive the live-resume build check. Entries without a `reply` string are ignored
  *  (a normal trigger-payload tape), so the check is opt-in per flow. */
 export function extractTapeReplies(tape: unknown): { for?: string; reply: string }[] {
-  if (!Array.isArray(tape)) return [];
+  if (!Array.isArray(tape)) {
+    return [];
+  }
   const out: { for?: string; reply: string }[] = [];
   for (const e of tape) {
     if (e && typeof e === "object" && typeof (e as { reply?: unknown }).reply === "string") {
@@ -479,10 +488,13 @@ export function matchTapeReply(
   ask: { ownerStep?: string | null; goal?: string | null; correlationId: string },
 ): string | null {
   for (const r of replies) {
-    if (!r.for) continue;
+    if (!r.for) {
+      continue;
+    }
     const stepMarker = ask.ownerStep ? `ask_human:step=${ask.ownerStep}` : null;
-    if (ask.ownerStep === r.for || stepMarker === r.for || (typeof ask.goal === "string" && ask.goal.includes(r.for)))
+    if (ask.ownerStep === r.for || stepMarker === r.for || (typeof ask.goal === "string" && ask.goal.includes(r.for))) {
       return r.reply;
+    }
   }
   const wildcard = replies.find((r) => !r.for);
   return wildcard ? wildcard.reply : null;
@@ -504,8 +516,12 @@ export async function waitForResumeOrNextAsk(
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     const run = getRun(runId);
-    if (!run) throw new Error(`flow run not found: ${runId}`);
-    if (TERMINAL_STATUSES.has(run.status)) return run;
+    if (!run) {
+      throw new Error(`flow run not found: ${runId}`);
+    }
+    if (TERMINAL_STATUSES.has(run.status)) {
+      return run;
+    }
     if (run.status === "suspended") {
       const openNew = listAsks({ ownerRunId: runId }).some(
         (a) =>
@@ -513,7 +529,9 @@ export async function waitForResumeOrNextAsk(
           !["completed", "timed_out", "cancelled", "failed"].includes(String(a.status)) &&
           !answered.has(a.correlationId),
       );
-      if (openNew) return run;
+      if (openNew) {
+        return run;
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -533,7 +551,9 @@ export async function waitForAcceptanceFixtureProgress(
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     const run = getRun(runId);
-    if (!run) throw new Error(`flow run not found: ${runId}`);
+    if (!run) {
+      throw new Error(`flow run not found: ${runId}`);
+    }
     const flowAsks = listAsks({ ownerRunId: runId }).filter((ask) => ask.kind === "flow");
     const matchedAsks = expectedFixtures.map((fixture) =>
       flowAsks.filter(
@@ -550,7 +570,9 @@ export async function waitForAcceptanceFixtureProgress(
         asks.some((ask) => ["completed", "timed_out", "cancelled", "failed"].includes(ask.status)),
       );
     if (TERMINAL_STATUSES.has(run.status)) {
-      if (everyFixtureSettled) return run;
+      if (everyFixtureSettled) {
+        return run;
+      }
       throw new Error("Flowdown acceptance ended without creating and settling every declared ask_flow fixture.");
     }
     if (run.status === "suspended" && everyFixtureSettled) {
@@ -583,14 +605,22 @@ export function parseAcceptanceFlowFixtureMarker(marker: string): {
   step: string | null;
 } {
   const match = marker.match(/^ask_flow:flowName=([^:]+)(?::step=(.+))?$/u);
-  if (!match?.[1]) throw new Error(`Invalid Flowdown acceptance sub-flow fixture marker: ${marker}`);
+  if (!match?.[1]) {
+    throw new Error(`Invalid Flowdown acceptance sub-flow fixture marker: ${marker}`);
+  }
   return { flowName: match[1], step: match[2] ?? null };
 }
 
 export function matcherContainsCorrelation(matcher: unknown, correlationId: string): boolean {
-  if (!isPlainObject(matcher)) return false;
-  if (matcher.kind === "correlation") return matcher.id === correlationId;
-  if (matcher.kind !== "any_of" || !Array.isArray(matcher.matchers)) return false;
+  if (!isPlainObject(matcher)) {
+    return false;
+  }
+  if (matcher.kind === "correlation") {
+    return matcher.id === correlationId;
+  }
+  if (matcher.kind !== "any_of" || !Array.isArray(matcher.matchers)) {
+    return false;
+  }
   return matcher.matchers.some((child) => matcherContainsCorrelation(child, correlationId));
 }
 
@@ -605,8 +635,12 @@ export async function waitForTerminalRun(
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     const run = getRun(runId);
-    if (!run) throw new Error(`flow run not found: ${runId}`);
-    if (acceptStatuses.has(run.status)) return run;
+    if (!run) {
+      throw new Error(`flow run not found: ${runId}`);
+    }
+    if (acceptStatuses.has(run.status)) {
+      return run;
+    }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error(`Flowdown acceptance smoke timed out after ${timeoutMs}ms for run ${runId}.`);
@@ -617,11 +651,15 @@ export function clampSmokeTimeoutMs(value: number | undefined): number {
 }
 
 export function resolveSmokeTimeoutMs(params: Record<string, unknown>): number | undefined {
-  if (typeof params.smokeTimeoutMs === "number") return params.smokeTimeoutMs;
+  if (typeof params.smokeTimeoutMs === "number") {
+    return params.smokeTimeoutMs;
+  }
   const report = isPlainObject(params.compileReport) ? params.compileReport : null;
   const testMode = report && isPlainObject(report.testMode) ? report.testMode : null;
   const fromTestMode = testMode?.acceptanceSmokeTimeoutMs;
-  if (typeof fromTestMode === "number") return fromTestMode;
+  if (typeof fromTestMode === "number") {
+    return fromTestMode;
+  }
   return undefined;
 }
 
@@ -655,12 +693,16 @@ export function mergeCompileReportFromManifest(params: Record<string, unknown>):
     // stale nested alias that was not supplied at the top level, otherwise a
     // replay could execute a different case set from the one just accepted.
     for (const { key, accepts } of promotedFields) {
-      if (smokeFields.has(key) && !accepts(params[key])) delete merged[key];
+      if (smokeFields.has(key) && !accepts(params[key])) {
+        delete merged[key];
+      }
     }
   }
 
   for (const { key, accepts } of promotedFields) {
-    if (accepts(params[key])) merged[key] = params[key];
+    if (accepts(params[key])) {
+      merged[key] = params[key];
+    }
   }
 
   return Object.keys(merged).length > 0 ? merged : undefined;
@@ -676,7 +718,7 @@ export function resolveEntryPointInputSchema(
   // and stashes it on the parsed flow; the compiler reads it through).
   const ep = params.entryPoint;
   if (isPlainObject(ep) && isPlainObject(ep.inputSchema)) {
-    return ep.inputSchema as Record<string, unknown>;
+    return ep.inputSchema;
   }
   // Fallback: read the on-disk manifest.json in the flow dir. A REVISE that
   // edits business-logic and calls flow_build WITHOUT re-passing entryPoint
@@ -711,9 +753,13 @@ export function resolveFlowVaultBindings(
       : typeof params.flowPath === "string"
         ? dirname(params.flowPath)
         : undefined;
-  if (!directory) return [];
+  if (!directory) {
+    return [];
+  }
   const manifestPath = join(directory, "manifest.json");
-  if (!existsSync(manifestPath)) return [];
+  if (!existsSync(manifestPath)) {
+    return [];
+  }
   let manifest: unknown;
   try {
     manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
@@ -728,8 +774,10 @@ export function attachFlowVaultBindings(
   artifact: FlowArtifactSpec | undefined,
   definitions: FlowVaultBindingDefinition[],
 ): FlowArtifactSpec {
-  if (!artifact) throw new Error("artifact is required");
-  const env = { ...(artifact.env ?? {}) };
+  if (!artifact) {
+    throw new Error("artifact is required");
+  }
+  const env = { ...artifact.env };
   if (definitions.length > 0) {
     env[FLOWDOWN_VAULT_BINDINGS_ENV] = JSON.stringify(definitions);
   } else {

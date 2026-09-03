@@ -78,7 +78,9 @@ let servicesBefore: number;
 let hooksBefore: number;
 
 beforeAll(async () => {
-  for (const key of ENV_KEYS) savedEnv.set(key, process.env[key]);
+  for (const key of ENV_KEYS) {
+    savedEnv.set(key, process.env[key]);
+  }
   root = mkdtempSync(join(tmpdir(), "easy-registrations-"));
   mkdirSync(join(root, "state"), { recursive: true });
   const configPath = join(root, "state", "openclaw.json");
@@ -105,8 +107,11 @@ beforeAll(async () => {
 
 afterAll(() => {
   for (const [key, value] of savedEnv) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
   clearCoreToolFactoriesForTest();
   clearCoreHttpRoutesForTest();

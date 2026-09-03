@@ -176,7 +176,9 @@ function rejectUnregisteredAgentSession(params: {
       );
       return true;
     }
-    if (isAuthorizedAcpSession(params.sessionKey, params.entry)) return false;
+    if (isAuthorizedAcpSession(params.sessionKey, params.entry)) {
+      return false;
+    }
     if (params.action === "patch" && params.allowAcpSessionCreate === true && !params.entry?.sessionId) {
       return false;
     }
@@ -364,7 +366,9 @@ function buildDashboardSessionKey(agentId: string): string {
 }
 
 function readTranscriptEasySessionVersion(transcriptPath: string | undefined): number | undefined {
-  if (!transcriptPath) return undefined;
+  if (!transcriptPath) {
+    return undefined;
+  }
   let fd: number | undefined;
   try {
     fd = fs.openSync(transcriptPath, "r");
@@ -372,14 +376,18 @@ function readTranscriptEasySessionVersion(transcriptPath: string | undefined): n
     const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, 0);
     const text = buffer.toString("utf-8", 0, bytesRead);
     const line = text.slice(0, text.indexOf("\n") >= 0 ? text.indexOf("\n") : text.length).trim();
-    if (!line) return undefined;
+    if (!line) {
+      return undefined;
+    }
     const header = JSON.parse(line) as Record<string, unknown>;
     const version = header.type === "session" ? header.easySessionVersion : undefined;
     return typeof version === "number" && Number.isSafeInteger(version) && version > 0 ? version : undefined;
   } catch {
     return undefined;
   } finally {
-    if (fd !== undefined) fs.closeSync(fd);
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+    }
   }
 }
 
@@ -619,7 +627,9 @@ async function handleSessionSend(params: {
 
 function chatTrashRuntimeIdentity(params: { sessionKey: string; agentId: string; entry?: SessionEntry }) {
   const entry = params.entry;
-  if (!entry) return null;
+  if (!entry) {
+    return null;
+  }
   const parent = entry.spawnedBy
     ? { key: entry.spawnedBy, relation: "spawnedBy" as const }
     : entry.parentSessionKey
@@ -633,9 +643,9 @@ function chatTrashRuntimeIdentity(params: { sessionKey: string; agentId: string;
   };
 }
 
-function listAllChatTrashChildren(parentKey: string): TrashItem<"chat">[] {
+function listAllChatTrashChildren(parentKey: string): TrashItem[] {
   const expectedCount = countTrashItems({ entityType: CHAT_TRASH_TYPE, parentKey });
-  const children: TrashItem<"chat">[] = [];
+  const children: TrashItem[] = [];
   while (children.length < expectedCount) {
     const page = listTrashItems({
       entityType: CHAT_TRASH_TYPE,
@@ -666,13 +676,13 @@ function loadPermanentChatDeletePlan(params: {
   forceTrashGeneration?: boolean;
 }): {
   result: PermanentChatDeletePlanResult;
-  trash: TrashItem<"chat"> | null;
+  trash: TrashItem | null;
   unpurgedChildTrashCount: number;
 } {
   const candidateKeys = [...new Set([params.requestedSessionKey, params.canonicalSessionKey].filter(Boolean))];
   const trashItems = candidateKeys
     .map((sessionKey) => getTrashItem(CHAT_TRASH_TYPE, sessionKey))
-    .filter((item): item is TrashItem<"chat"> => item !== null);
+    .filter((item): item is TrashItem => item !== null);
   if (trashItems.length > 1) {
     throw new Error("Multiple Trash identities resolve to this session key.");
   }
@@ -847,7 +857,9 @@ async function deleteSessionStoreEntry(params: {
       key: params.key,
       store,
     });
-    if (store[primaryKey]) delete store[primaryKey];
+    if (store[primaryKey]) {
+      delete store[primaryKey];
+    }
     return { deleted: hadEntry, identityMismatch: null };
   });
 }
@@ -906,7 +918,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     if (!assertValidParams(params, validateQueuePauseParams, "queue.pause", respond)) {
       return;
     }
-    const p = params as QueuePauseParams;
+    const p = params;
     // In-memory by design (like the abort map): a runtime restart clears an
     // operator pause rather than resurrecting a forgotten one.
     setTurnBackgroundHold("operator", p.paused ? p.reason?.trim() || "paused by the operator" : null);
@@ -931,9 +943,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     respond(true, result, undefined);
   },
   "sessions.title.set": async ({ params, respond }) => {
-    const p = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
+    const p = params && typeof params === "object" ? params : {};
     const sessionKey = requireSessionKey(p.sessionKey, respond);
-    if (!sessionKey) return;
+    if (!sessionKey) {
+      return;
+    }
     if (p.title !== null && typeof p.title !== "string") {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "title must be a string or null"));
       return;
@@ -954,7 +968,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
-      const result = await SessionStore.setTitle(storePath, target.canonicalKey, p.title as string | null, source);
+      const result = await SessionStore.setTitle(storePath, target.canonicalKey, p.title, source);
       if (result.state === "missing") {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "session not found"));
         return;
@@ -1940,7 +1954,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     }
     const sessionId = purgeTranscript ? requestedSessionId : (entry?.sessionId ?? requestedSessionId);
     const verifyStaleAbsence = (stage: string): boolean => {
-      if (internalDeleteKind !== "stale_absent" || !requestedSessionId) return true;
+      if (internalDeleteKind !== "stale_absent" || !requestedSessionId) {
+        return true;
+      }
       try {
         assertStaleChatTranscriptAbsent({
           sessionKey: canonicalKey,
@@ -1964,7 +1980,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return false;
       }
     };
-    if (!verifyStaleAbsence("before runtime cleanup")) return;
+    if (!verifyStaleAbsence("before runtime cleanup")) {
+      return;
+    }
 
     let permanentPlan: PermanentChatDeletePlan | null = null;
     let preserveCurrentGeneration = false;
@@ -2203,7 +2221,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       }
     }
 
-    if (!verifyStaleAbsence("before the session-store delete")) return;
+    if (!verifyStaleAbsence("before the session-store delete")) {
+      return;
+    }
     let storeMutation: SessionStoreDeleteResult = { deleted: false, identityMismatch: null };
     if (permanentPlan?.runtimeState !== "different_generation") {
       try {
@@ -2388,7 +2408,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       permanentPlan = loaded.result.plan;
       preserveCurrentGeneration ||= permanentPlan.preserveCurrentGeneration;
       if (permanentPlan.runtimeState === "present") {
-        if (deleted) emitSessionDeleteChangedBestEffort(context, target.canonicalKey);
+        if (deleted) {
+          emitSessionDeleteChangedBestEffort(context, target.canonicalKey);
+        }
         respond(
           false,
           undefined,
@@ -2400,7 +2422,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
       if (internalDeleteKind === "stale_absent" && permanentPlan.mode !== "legacy") {
-        if (deleted) emitSessionDeleteChangedBestEffort(context, target.canonicalKey);
+        if (deleted) {
+          emitSessionDeleteChangedBestEffort(context, target.canonicalKey);
+        }
         respond(
           false,
           undefined,

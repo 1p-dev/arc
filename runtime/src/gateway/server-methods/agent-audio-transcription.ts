@@ -56,10 +56,16 @@ interface ChatAttachmentLike {
  */
 export function webchatTranscribableAttachments<T extends ChatAttachmentLike>(attachments: readonly T[]): T[] {
   return attachments.filter((attachment) => {
-    if (typeof attachment?.mimeType !== "string") return true;
-    if (!attachment.mimeType.startsWith("audio/")) return true;
+    if (typeof attachment?.mimeType !== "string") {
+      return true;
+    }
+    if (!attachment.mimeType.startsWith("audio/")) {
+      return true;
+    }
     const isReference = typeof attachment.workspaceId === "string" && typeof attachment.path === "string";
-    if (!isReference) return true;
+    if (!isReference) {
+      return true;
+    }
     return attachment.origin === "voice-recorder";
   });
 }

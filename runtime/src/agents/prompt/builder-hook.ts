@@ -95,7 +95,9 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
   // "delay before the response starts" can be attributed. The wrapper is a
   // pass-through when the flag is off. See ../turn-timing.ts.
   api.on("before_prompt_build", async (_event: any, ctx: any) => {
-    if (!turnTimingEnabled()) return buildPromptForTurn(_event, ctx);
+    if (!turnTimingEnabled()) {
+      return buildPromptForTurn(_event, ctx);
+    }
     const t0 = Date.now();
     try {
       return await buildPromptForTurn(_event, ctx);
@@ -103,7 +105,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       recordPromptBuildPhase(
         ctx?.agentId ?? "unknown",
         typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "",
-        (_event as any)?.phase === "tools" ? "tools" : "context",
+        _event?.phase === "tools" ? "tools" : "context",
         Date.now() - t0,
       );
     }

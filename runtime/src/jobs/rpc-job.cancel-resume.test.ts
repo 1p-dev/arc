@@ -44,7 +44,9 @@ function connectedClient(clientId: string) {
 
 async function call(method: string, params: Record<string, unknown>, client?: unknown) {
   const handler = handlers.get(method);
-  if (!handler) throw new Error(`${method} is not registered`);
+  if (!handler) {
+    throw new Error(`${method} is not registered`);
+  }
   let response: { ok: boolean; payload?: any } | undefined;
   await handler({
     params,
@@ -53,7 +55,9 @@ async function call(method: string, params: Record<string, unknown>, client?: un
       response = { ok, payload };
     },
   });
-  if (!response) throw new Error(`${method} did not respond`);
+  if (!response) {
+    throw new Error(`${method} did not respond`);
+  }
   return response;
 }
 
@@ -78,9 +82,11 @@ function seedLiveWorker(jobId: string, workerSessionKey: string) {
 /** The stop text a cancellation delivered to one worker session. */
 function workerStopText(workerSessionKey: string): string {
   const delivery = deliver.mock.calls
-    .map(([params]) => params as any)
+    .map(([params]) => params)
     .find((params) => params?.sessionKey === workerSessionKey);
-  if (!delivery) throw new Error(`no stop was delivered to ${workerSessionKey}`);
+  if (!delivery) {
+    throw new Error(`no stop was delivered to ${workerSessionKey}`);
+  }
   return String(delivery.input?.text ?? "");
 }
 
@@ -217,7 +223,7 @@ describe("job.cancel", () => {
 
     const stop = String(
       toolDeliver.mock.calls
-        .map(([params]) => params as any)
+        .map(([params]) => params)
         .find((params) => params?.sessionKey === "agent:worker:subagent:job-tool-stopped-1")?.input?.text ?? "",
     );
     expect(stop).toContain(`has been cancelled by ${coordinator}.`);

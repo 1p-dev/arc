@@ -37,7 +37,9 @@ export function getCompactionAssetPaths(root = projectRoot): CompactionAssetPath
 export async function copyCompactionAssets(paths: readonly CompactionAssetPath[]): Promise<void> {
   for (const { source, destination } of paths) {
     const prompt = await fs.readFile(source, "utf8");
-    if (!prompt.trim()) throw new Error(`Compaction asset is empty: ${path.basename(source)}`);
+    if (!prompt.trim()) {
+      throw new Error(`Compaction asset is empty: ${path.basename(source)}`);
+    }
     await fs.mkdir(path.dirname(destination), { recursive: true });
     await fs.copyFile(source, destination);
   }

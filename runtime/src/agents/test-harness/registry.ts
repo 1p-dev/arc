@@ -25,9 +25,13 @@ function globalHarnessState(): GlobalHarnessState {
 }
 
 export function ensureTestHarnessServerStarted(): TestHarnessServerHandle | undefined {
-  if (!isTestHarnessProviderEnabled()) return undefined;
+  if (!isTestHarnessProviderEnabled()) {
+    return undefined;
+  }
   const globals = globalHarnessState();
-  if (globals.handle) return globals.handle;
+  if (globals.handle) {
+    return globals.handle;
+  }
 
   const port = resolveTestHarnessPort();
   const handle = createTestHarnessServer({
@@ -51,7 +55,9 @@ export function ensureTestHarnessServerStarted(): TestHarnessServerHandle | unde
 }
 
 export function registerTestHarnessProvider(registry: Pick<ModelRegistry, "registerProvider">): boolean {
-  if (!isTestHarnessProviderEnabled()) return false;
+  if (!isTestHarnessProviderEnabled()) {
+    return false;
+  }
   ensureTestHarnessServerStarted();
   registry.registerProvider(TEST_HARNESS_PROVIDER_ID, buildTestHarnessProviderConfig());
   return true;
@@ -64,7 +70,7 @@ export function buildTestHarnessProviderConfig(port: number = resolveTestHarness
     api: model.api,
     baseUrl: testHarnessBaseUrl(model.api, port),
     reasoning: false,
-    input: (model.input ?? ["text"]) as Array<"text" | "image">,
+    input: model.input ?? ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: model.contextWindow,
     maxTokens: model.maxTokens, // secret-scan-ok: model output-token limit
@@ -84,7 +90,9 @@ export async function stopTestHarnessServer(): Promise<void> {
   const server = globals.handle?.server;
   globals.handle = undefined;
   globals.port = undefined;
-  if (!server?.listening) return;
+  if (!server?.listening) {
+    return;
+  }
   await new Promise<void>((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
   });

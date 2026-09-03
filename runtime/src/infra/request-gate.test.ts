@@ -358,13 +358,19 @@ describe("gateWidthFromEnv", () => {
   const ENV = "EASY_TEST_GATE_WIDTH";
   const withEnv = <T>(value: string | undefined, fn: () => T): T => {
     const previous = process.env[ENV];
-    if (value === undefined) delete process.env[ENV];
-    else process.env[ENV] = value;
+    if (value === undefined) {
+      delete process.env[ENV];
+    } else {
+      process.env[ENV] = value;
+    }
     try {
       return fn();
     } finally {
-      if (previous === undefined) delete process.env[ENV];
-      else process.env[ENV] = previous;
+      if (previous === undefined) {
+        delete process.env[ENV];
+      } else {
+        process.env[ENV] = previous;
+      }
     }
   };
 

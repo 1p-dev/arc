@@ -166,7 +166,7 @@ describe("reconcileProviderUsageCooldowns", () => {
       windows: [{ label: "Week", usedPercent: 100, resetAt: RESET }],
     });
     summary.providers[0] = {
-      ...summary.providers[0]!,
+      ...summary.providers[0],
       provider: "anthropic",
       displayName: "Claude",
       profileId,
@@ -201,7 +201,7 @@ describe("reconcileProviderUsageCooldowns", () => {
       ],
     });
     summary.providers[0] = {
-      ...summary.providers[0]!,
+      ...summary.providers[0],
       provider: "anthropic",
       displayName: "Claude",
       profileId,
@@ -292,7 +292,7 @@ describe("reconcileProviderUsageCooldowns", () => {
       updatedAt: NOW + 60_000,
       lastSuccessAt: NOW - 60_000,
     });
-    summary.providers[0]!.refreshIssue = {
+    summary.providers[0].refreshIssue = {
       message: "Rate limited",
       observedAt: NOW + 60_000,
       retryAt: NOW + 15 * 60_000,

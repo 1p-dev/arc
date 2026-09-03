@@ -41,7 +41,9 @@ const ENV_KEYS = [
 ] as const;
 
 beforeAll(async () => {
-  for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
+  for (const key of ENV_KEYS) {
+    savedEnv[key] = process.env[key];
+  }
   stateDir = await mkdtemp(path.join(os.tmpdir(), "connections-two-graph-"));
   process.env.EASY_STATE_DIR = stateDir;
   process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
@@ -59,8 +61,11 @@ beforeAll(async () => {
 afterAll(async () => {
   clearContextConnectionsServiceForTests();
   for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) delete process.env[key];
-    else process.env[key] = savedEnv[key];
+    if (savedEnv[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = savedEnv[key];
+    }
   }
   await rm(stateDir, { recursive: true, force: true });
 });

@@ -83,15 +83,21 @@ const ORCHESTRATION_PLUGIN_ID = "team-orchestration";
  */
 function resolveOrchestrationPluginRoot(): string {
   const override = process.env.EASY_PLUGIN_ROOT?.trim();
-  if (override) return override;
+  if (override) {
+    return override;
+  }
 
   const roots = resolvePluginSourceRoots({});
   const globalRoot = path.join(roots.global, ORCHESTRATION_PLUGIN_ID);
   const candidates = [globalRoot, roots.stock ? path.join(roots.stock, ORCHESTRATION_PLUGIN_ID) : undefined];
   for (const candidate of candidates) {
-    if (!candidate) continue;
+    if (!candidate) {
+      continue;
+    }
     try {
-      if (fs.existsSync(candidate)) return candidate;
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
     } catch {
       // An unreadable root is not worth failing a best-effort bind over.
     }
@@ -128,10 +134,14 @@ function gcExpired(now: number): void {
   const expired = getDb()
     .prepare(`SELECT bindingId, flowName FROM flow_conversation_locks WHERE expiresAt <= ?`)
     .all(now) as { bindingId: string | null; flowName: string }[];
-  if (expired.length === 0) return;
+  if (expired.length === 0) {
+    return;
+  }
   getDb().prepare("DELETE FROM flow_conversation_locks WHERE expiresAt <= ?").run(now);
   for (const row of expired) {
-    if (!row.bindingId) continue;
+    if (!row.bindingId) {
+      continue;
+    }
     fireUnbind(row.bindingId, `lock_expired:${row.flowName}`);
   }
 }
@@ -339,7 +349,9 @@ export async function releaseConversationLock(key: ConversationLockKey, reason =
       WHERE channel = ? AND accountId = ? AND conversationId = ?
     `)
     .get(k.channel, k.accountId, k.conversationId) as { bindingId: string | null } | undefined;
-  if (!row) return false;
+  if (!row) {
+    return false;
+  }
   if (row.bindingId) {
     try {
       await unbindConversationBindingRecord({ bindingId: row.bindingId, reason });
@@ -360,9 +372,13 @@ export async function releaseConversationLocksByRunId(runId: string, reason = "r
   const rows = getDb().prepare(`SELECT bindingId FROM flow_conversation_locks WHERE runId = ?`).all(runId) as {
     bindingId: string | null;
   }[];
-  if (rows.length === 0) return 0;
+  if (rows.length === 0) {
+    return 0;
+  }
   for (const row of rows) {
-    if (!row.bindingId) continue;
+    if (!row.bindingId) {
+      continue;
+    }
     try {
       await unbindConversationBindingRecord({ bindingId: row.bindingId, reason });
     } catch {
@@ -389,7 +405,9 @@ export function listConversationLocks(): ConversationLock[] {
 export async function clearAllConversationLocks(reason = "cleared_by_operator"): Promise<number> {
   const rows = getDb().prepare(`SELECT bindingId FROM flow_conversation_locks`).all() as { bindingId: string | null }[];
   for (const row of rows) {
-    if (!row.bindingId) continue;
+    if (!row.bindingId) {
+      continue;
+    }
     try {
       await unbindConversationBindingRecord({ bindingId: row.bindingId, reason });
     } catch {

@@ -103,7 +103,9 @@ async function registerAndCapture(): Promise<Map<string, Handler>> {
 
 async function call(handlers: Map<string, Handler>, method: string, params?: unknown) {
   const handler = handlers.get(method);
-  if (!handler) throw new Error(`no handler registered for ${method}`);
+  if (!handler) {
+    throw new Error(`no handler registered for ${method}`);
+  }
   let result: { ok: boolean; data: Record<string, unknown> } | undefined;
   await handler({
     params,
@@ -111,7 +113,9 @@ async function call(handlers: Map<string, Handler>, method: string, params?: unk
       result = { ok, data };
     },
   });
-  if (!result) throw new Error(`${method} never responded`);
+  if (!result) {
+    throw new Error(`${method} never responded`);
+  }
   return result;
 }
 

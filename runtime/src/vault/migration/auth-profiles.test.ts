@@ -56,8 +56,11 @@ describe("provider auth-profile vault cutover", () => {
   afterEach(() => {
     closeVaultRuntimeForTests();
     store.close();
-    if (previousOpenAiKey === undefined) delete process.env.OPENAI_API_KEY;
-    else process.env.OPENAI_API_KEY = previousOpenAiKey; // secret-scan-ok
+    if (previousOpenAiKey === undefined) {
+      delete process.env.OPENAI_API_KEY;
+    } else {
+      process.env.OPENAI_API_KEY = previousOpenAiKey;
+    } // secret-scan-ok
     fs.rmSync(root, { recursive: true, force: true });
   });
 
@@ -70,7 +73,9 @@ describe("provider auth-profile vault cutover", () => {
       authStore: { version: 1, profiles: {} },
     });
     const record = imported.records[0];
-    if (!record?.ref) throw new Error("Expected imported OpenAI ref");
+    if (!record?.ref) {
+      throw new Error("Expected imported OpenAI ref");
+    }
     const candidates = discoverProviderEnvironmentCandidates({ env }).candidates;
     return { env, ref: record.ref, candidates };
   }
@@ -90,20 +95,20 @@ describe("provider auth-profile vault cutover", () => {
     const result = applyVaultProfilesToAuthStore({
       store: authStore,
       candidates: imported.candidates,
-      refs: new Map<string, VaultRef>([[imported.candidates[0]!.sourceId, imported.ref]]),
+      refs: new Map<string, VaultRef>([[imported.candidates[0].sourceId, imported.ref]]),
     });
     const created = result.records[0];
     expect(created).toMatchObject({ provider: "openai", status: "created" });
     expect(authStore.order?.openai).toEqual(["openai:existing", created?.profileId]);
-    expect(authStore.profiles[created!.profileId!]).toMatchObject({
+    expect(authStore.profiles[created.profileId!]).toMatchObject({
       type: "api_key",
       keyRef: imported.ref,
       metadata: { vaultCutover: "easy-vault-v1" },
     });
-    expect(authStore.profiles[created!.profileId!]).not.toHaveProperty("key");
+    expect(authStore.profiles[created.profileId!]).not.toHaveProperty("key");
     expect(
       evaluateStoredCredentialEligibility({
-        credential: /* secret-scan-ok: ref-only fixture */ authStore.profiles[created!.profileId!]!,
+        credential: /* secret-scan-ok: ref-only fixture */ authStore.profiles[created.profileId!],
       }),
     ).toEqual({ eligible: true, reasonCode: "ok" });
   });
@@ -114,9 +119,9 @@ describe("provider auth-profile vault cutover", () => {
     const applied = applyVaultProfilesToAuthStore({
       store: authStore,
       candidates: imported.candidates,
-      refs: new Map([[imported.candidates[0]!.sourceId, imported.ref]]),
+      refs: new Map([[imported.candidates[0].sourceId, imported.ref]]),
     });
-    const credential = authStore.profiles[applied.records[0]!.profileId!]; // secret-scan-ok
+    const credential = authStore.profiles[applied.records[0].profileId!]; // secret-scan-ok
     expect(isVaultCutoverCredential(credential)).toBe(true);
 
     process.env.OPENAI_API_KEY = "legacy-environment-fallback"; // secret-scan-ok
@@ -131,7 +136,7 @@ describe("provider auth-profile vault cutover", () => {
     });
     await expect(resolveApiKeyForProvider({ provider: "openai", cfg: {}, store: authStore })).resolves.toMatchObject({
       apiKey: "vault-backed-openai-key", // secret-scan-ok
-      source: `profile:${applied.records[0]!.profileId}`,
+      source: `profile:${applied.records[0].profileId}`,
       environmentFallbacksDisabled: true,
     });
     await expect(
@@ -244,7 +249,7 @@ describe("provider auth-profile vault cutover", () => {
     });
     expect(discovered.unknown).toEqual([]);
     expect(discovered.candidates).toHaveLength(1);
-    const candidate = discovered.candidates[0]!;
+    const candidate = discovered.candidates[0];
     const ref: VaultRef = { source: "vault", provider: "easy", id: "discord-item" };
     const authStore: AuthProfileStore = { version: 1, profiles: {} };
 
@@ -323,7 +328,7 @@ describe("provider auth-profile vault cutover", () => {
     const applied = applyVaultProfilesToAuthStore({
       store: authStore,
       candidates: discovered.candidates,
-      refs: new Map([[discovered.candidates[0]!.sourceId, ref!]]),
+      refs: new Map([[discovered.candidates[0].sourceId, ref!]]),
     });
     expect(applied.records[0]).toMatchObject({
       profileId: "openai:work",
@@ -380,7 +385,7 @@ describe("provider auth-profile vault cutover", () => {
     const applied = applyVaultProfilesToAuthStore({
       store: authStore,
       candidates: discovered.candidates,
-      refs: new Map([[discovered.candidates[0]!.sourceId, ref!]]),
+      refs: new Map([[discovered.candidates[0].sourceId, ref!]]),
     });
     expect(applied.records[0]).toMatchObject({
       profileId: "openai-codex:work",
@@ -400,12 +405,14 @@ describe("provider auth-profile vault cutover", () => {
     expect(isVaultCutoverCredential(authStore.profiles["openai-codex:work"])).toBe(true);
     expect(
       evaluateStoredCredentialEligibility({
-        credential: /* secret-scan-ok: ref-only fixture */ authStore.profiles["openai-codex:work"]!,
+        credential: /* secret-scan-ok: ref-only fixture */ authStore.profiles["openai-codex:work"],
       }),
     ).toEqual({ eligible: true, reasonCode: "ok" });
 
     const storedOAuth = authStore.profiles["openai-codex:work"];
-    if (storedOAuth?.type !== "oauth") throw new Error("expected OAuth profile");
+    if (storedOAuth?.type !== "oauth") {
+      throw new Error("expected OAuth profile");
+    }
     await expect(
       resolveOAuthCredential({
         profileId: "openai-codex:work",
@@ -446,7 +453,9 @@ describe("provider auth-profile vault cutover", () => {
     });
     const refs = new Map<string, VaultRef>();
     for (const record of imported.records) {
-      if (record.ref) refs.set(record.sourceId, record.ref);
+      if (record.ref) {
+        refs.set(record.sourceId, record.ref);
+      }
     }
     const applied = applyVaultProfilesToAuthStore({
       store: authStore,
@@ -456,7 +465,9 @@ describe("provider auth-profile vault cutover", () => {
     expect(applied.records).toHaveLength(1);
     const stored = authStore.profiles["chutes:work"];
     expect(stored).not.toHaveProperty("clientSecret");
-    if (stored?.type !== "oauth") throw new Error("expected Chutes OAuth profile");
+    if (stored?.type !== "oauth") {
+      throw new Error("expected Chutes OAuth profile");
+    }
     await expect(
       resolveOAuthCredential({
         profileId: "chutes:work",

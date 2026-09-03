@@ -67,10 +67,16 @@ function assertDirectProjectMembershipEntityType(value: unknown) {
 }
 
 function editableAvatar(value: unknown): ProjectAvatar | undefined {
-  if (value === undefined) return undefined;
-  if (!value || typeof value !== "object") throw new Error("invalid_project_avatar");
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!value || typeof value !== "object") {
+    throw new Error("invalid_project_avatar");
+  }
   const avatar = value as ProjectAvatar;
-  if (avatar.kind === "image") throw new Error("project_avatar_image_http_required");
+  if (avatar.kind === "image") {
+    throw new Error("project_avatar_image_http_required");
+  }
   return avatar;
 }
 
@@ -85,7 +91,9 @@ export const projectsHandlers: GatewayRequestHandlers = {
 
   "project.pin.set": ({ params, respond }) => {
     const projectId = text(params.projectId);
-    if (!projectId) return fail(respond, new Error("project_id_required"));
+    if (!projectId) {
+      return fail(respond, new Error("project_id_required"));
+    }
     if (typeof params.pinned !== "boolean") {
       return fail(respond, new Error("project_pinned_required"));
     }
@@ -99,10 +107,14 @@ export const projectsHandlers: GatewayRequestHandlers = {
 
   "project.get": ({ params, respond }) => {
     const projectId = text(params.projectId);
-    if (!projectId) return fail(respond, new Error("project_id_required"));
+    if (!projectId) {
+      return fail(respond, new Error("project_id_required"));
+    }
     try {
       const project = getProject(projectId);
-      if (!project) return fail(respond, new Error("project_not_found"), projectId);
+      if (!project) {
+        return fail(respond, new Error("project_not_found"), projectId);
+      }
       respond(true, { project });
     } catch (error) {
       fail(respond, error, projectId);
@@ -125,7 +137,9 @@ export const projectsHandlers: GatewayRequestHandlers = {
 
   "project.update": ({ params, respond }) => {
     const projectId = text(params.projectId);
-    if (!projectId) return fail(respond, new Error("project_id_required"));
+    if (!projectId) {
+      return fail(respond, new Error("project_id_required"));
+    }
     try {
       respond(true, {
         project: updateProject(projectId, {
@@ -142,7 +156,9 @@ export const projectsHandlers: GatewayRequestHandlers = {
 
   "project.delete": ({ params, respond }) => {
     const projectId = text(params.projectId);
-    if (!projectId) return fail(respond, new Error("project_id_required"));
+    if (!projectId) {
+      return fail(respond, new Error("project_id_required"));
+    }
     try {
       deleteProject(projectId);
       respond(true, { ok: true });
@@ -154,8 +170,12 @@ export const projectsHandlers: GatewayRequestHandlers = {
   "project.link": ({ params, respond }) => {
     const projectId = text(params.projectId);
     const entityId = text(params.entityId);
-    if (!projectId) return fail(respond, new Error("project_id_required"));
-    if (!entityId) return fail(respond, new Error("project_entity_id_required"));
+    if (!projectId) {
+      return fail(respond, new Error("project_id_required"));
+    }
+    if (!entityId) {
+      return fail(respond, new Error("project_entity_id_required"));
+    }
     try {
       const entityType = assertDirectProjectMembershipEntityType(params.entityType);
       linkEntity(entityType, entityId, projectId);
@@ -168,8 +188,12 @@ export const projectsHandlers: GatewayRequestHandlers = {
   "project.unlink": ({ params, respond }) => {
     const projectId = text(params.projectId);
     const entityId = text(params.entityId);
-    if (!projectId) return fail(respond, new Error("project_id_required"));
-    if (!entityId) return fail(respond, new Error("project_entity_id_required"));
+    if (!projectId) {
+      return fail(respond, new Error("project_id_required"));
+    }
+    if (!entityId) {
+      return fail(respond, new Error("project_entity_id_required"));
+    }
     try {
       const entityType = assertDirectProjectMembershipEntityType(params.entityType);
       unlinkEntity(entityType, entityId, projectId);
@@ -181,7 +205,9 @@ export const projectsHandlers: GatewayRequestHandlers = {
 
   "project.links.list": ({ params, respond }) => {
     const projectId = text(params.projectId);
-    if (!projectId) return fail(respond, new Error("project_id_required"));
+    if (!projectId) {
+      return fail(respond, new Error("project_id_required"));
+    }
     try {
       const entityType = params.entityType === undefined ? undefined : assertProjectEntityType(params.entityType);
       respond(true, { links: listLinksForProject(projectId, entityType) });
@@ -192,11 +218,13 @@ export const projectsHandlers: GatewayRequestHandlers = {
 
   "project.members.list": ({ params, respond }) => {
     const projectId = text(params.projectId);
-    if (!projectId) return fail(respond, new Error("project_id_required"));
+    if (!projectId) {
+      return fail(respond, new Error("project_id_required"));
+    }
     try {
       const entityType = assertProjectEntityType(params.entityType);
       respond(true, {
-        entityIds: [...projectMembershipSet(projectId, entityType)].sort(),
+        entityIds: [...projectMembershipSet(projectId, entityType)].toSorted(),
         linkedEntityIds: listLinkedProjectEntityIds(entityType),
       });
     } catch (error) {
@@ -206,7 +234,9 @@ export const projectsHandlers: GatewayRequestHandlers = {
 
   "project.membership.get": ({ params, respond }) => {
     const entityId = text(params.entityId);
-    if (!entityId) return fail(respond, new Error("project_entity_id_required"));
+    if (!entityId) {
+      return fail(respond, new Error("project_entity_id_required"));
+    }
     try {
       respond(true, {
         projectIds: listProjectsForEntity(assertProjectEntityType(params.entityType), entityId).map(
@@ -220,7 +250,9 @@ export const projectsHandlers: GatewayRequestHandlers = {
 
   "project.entity.created": ({ params, respond }) => {
     const entityId = text(params.entityId);
-    if (!entityId) return fail(respond, new Error("project_entity_id_required"));
+    if (!entityId) {
+      return fail(respond, new Error("project_entity_id_required"));
+    }
     try {
       const entityType = assertDirectProjectMembershipEntityType(params.entityType);
       const projectIds = resolveCreationProjectIds({
@@ -237,7 +269,9 @@ export const projectsHandlers: GatewayRequestHandlers = {
 
   "project.entity.deleted": ({ params, respond }) => {
     const entityId = text(params.entityId);
-    if (!entityId) return fail(respond, new Error("project_entity_id_required"));
+    if (!entityId) {
+      return fail(respond, new Error("project_entity_id_required"));
+    }
     try {
       const deleted = deleteLinksForEntity(assertProjectEntityType(params.entityType), entityId);
       respond(true, { ok: true, deleted });

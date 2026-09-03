@@ -19,9 +19,13 @@ export function resolveProjectResourceAccess(input: {
   owner: boolean;
   connection?: EffectiveProjectResourceConnection | null;
 }): EffectiveProjectResourceAccess {
-  if (input.owner) return { use: true, manage: true, scope: "owner" };
+  if (input.owner) {
+    return { use: true, manage: true, scope: "owner" };
+  }
   const connection = input.connection;
-  if (!connection) return { use: false, manage: false, scope: "none" };
+  if (!connection) {
+    return { use: false, manage: false, scope: "none" };
+  }
   return {
     use: true,
     manage: connection.access === "manage",

@@ -807,7 +807,7 @@ describe("gateway chat history locator windows", () => {
         `message ${index + 1}`,
       ),
     );
-    (entries[3]!.message as Record<string, unknown>).openclawTurn = 4;
+    (entries[3].message as Record<string, unknown>).openclawTurn = 4;
     writeTranscript(entries);
 
     const page = readHistoryPage(SESSION, transcriptPath, {
@@ -1193,12 +1193,12 @@ describe("gateway chat history locator windows", () => {
     const headers = getIndexHeadersBySessionIds(["lineage-less"]);
 
     expect(headers).toHaveLength(1);
-    expect(headers[0]!.lineage).toBeNull();
-    expect(headers[0]!.rev).toEqual(expect.any(String));
+    expect(headers[0].lineage).toBeNull();
+    expect(headers[0].rev).toEqual(expect.any(String));
     // The revision must be the real one, not the degraded form the caller would
     // otherwise have computed for itself: that ends in an empty field.
-    expect(headers[0]!.rev.split(":")).toHaveLength(7);
-    expect(headers[0]!.rev.endsWith(":")).toBe(false);
+    expect(headers[0].rev.split(":")).toHaveLength(7);
+    expect(headers[0].rev.endsWith(":")).toBe(false);
   });
 });
 
@@ -1860,7 +1860,9 @@ describe("gateway chat history index switch-marker rendering", () => {
         .map((m) => (m as { content?: { text?: string }[] }).content?.[0]?.text)
         .filter((t): t is string => typeof t === "string" && !t.startsWith("Effort") && !t.startsWith("Switched"));
       seen = [...pageTexts, ...seen];
-      if (!page.hasMore || page.oldestSeq == null) break;
+      if (!page.hasMore || page.oldestSeq == null) {
+        break;
+      }
       before = page.oldestSeq;
     }
     expect(seen).toEqual(["one", "two", "three", "four"]);

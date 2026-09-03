@@ -53,7 +53,7 @@ export function carryNameFromDeadOrigin(
     const terminal = stats?.oauthRefreshFailure?.kind === "terminal";
     if (origin && terminal && typeof name === "string" && name.trim()) {
       credential.metadata = {
-        ...(credential.metadata ?? {}),
+        ...credential.metadata,
         displayName: name.trim(),
       };
       log.info(`[oauth-reconnect] carrying name "${name.trim()}" from dead origin ${originProfileId}`);

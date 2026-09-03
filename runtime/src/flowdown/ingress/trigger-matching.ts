@@ -45,7 +45,9 @@ export function normaliseMessageReceivedEvent(event: unknown, context: unknown):
     metadata.surface,
     metadata.channel,
   );
-  if (!channel) return null;
+  if (!channel) {
+    return null;
+  }
 
   const text = firstString(eventObject.content, eventObject.text, eventObject.body, eventObject.transcript);
   const conversationId = firstString(
@@ -91,7 +93,9 @@ export function assertFlowTriggerActivationReady(params: {
   ingress: unknown;
   now?: number;
 }): void {
-  if (params.state !== "active") return;
+  if (params.state !== "active") {
+    return;
+  }
   // Activating a trigger whose flow has no accepted build arms a schedule
   // that fires into the void on every slot. Refuse up front, on every path,
   // naming the one next step; flow_build re-registers the flow's triggers
@@ -110,7 +114,9 @@ export function assertFlowTriggerActivationReady(params: {
       `artifact_missing: accepted build ${build.id} for flow '${params.subscription.flowName}' no longer has artifact files on disk. Recompile the flow (flow_build).`,
     );
   }
-  if (!flowTriggerRequiresStagedActivation(params.subscription)) return;
+  if (!flowTriggerRequiresStagedActivation(params.subscription)) {
+    return;
+  }
 
   // #655. Staged activation readiness attests EXTERNAL admission: that a
   // channel account will let the sender through, that a webhook route exists
@@ -152,7 +158,7 @@ export function assertFlowTriggerActivationReady(params: {
   try {
     ingress = parseFlowdownIngressContract(params.ingress);
   } catch (error) {
-    throw new Error(`activation_readiness_contract_invalid: ${(error as Error).message}`);
+    throw new Error(`activation_readiness_contract_invalid: ${(error as Error).message}`, { cause: error });
   }
   if (!ingress.some((expectation) => activationIngressMatchesSubscription(expectation, params.subscription))) {
     throw new Error(
@@ -193,7 +199,9 @@ function activationBuildFreshness(
   build: { sourceHash: string | null; flowPath: string },
   subscription: FlowTriggerSubscription,
 ): { ok: true; sourceHash: string } | { ok: false; reason: "no_build_source_hash" | "source_moved" } {
-  if (!build.sourceHash) return { ok: false, reason: "no_build_source_hash" };
+  if (!build.sourceHash) {
+    return { ok: false, reason: "no_build_source_hash" };
+  }
   const currentSourceHash = computeFlowSourceHash(subscription.flowPath);
   if (
     !currentSourceHash ||
@@ -226,12 +234,20 @@ export function flowTriggerDeclaresInternalEventIngress(subscription: FlowTrigge
   const filter = isPlainObject(declaration.filter) ? declaration.filter : {};
   const type = firstString(subscription.type, declaration.type)?.toLowerCase();
   const kind = firstString(declaration.kind)?.toLowerCase();
-  if (type !== "event") return false;
-  if (kind === "webhook" || kind === "poller" || kind === "channel") return false;
+  if (type !== "event") {
+    return false;
+  }
+  if (kind === "webhook" || kind === "poller" || kind === "channel") {
+    return false;
+  }
   const eventType = firstString(declaration.eventType)?.toLowerCase();
-  if (!eventType || eventType === "channel.message" || eventType === "webhook.fired") return false;
+  if (!eventType || eventType === "channel.message" || eventType === "webhook.fired") {
+    return false;
+  }
   const ingressSource = firstString(declaration.source, filter.source)?.toLowerCase();
-  if (ingressSource === "channel" || ingressSource === "webhook") return false;
+  if (ingressSource === "channel" || ingressSource === "webhook") {
+    return false;
+  }
   return !firstString(declaration.channel, filter.channel);
 }
 
@@ -245,8 +261,12 @@ export function flowTriggerSubscriptionCoveredByIngressContract(
     if (eventType !== "channel.message" || firstString(filter.source)?.toLowerCase() !== "channel") {
       return false;
     }
-    if (!exactConstraint(filter.channel, expectation.channel, true)) return false;
-    if (!exactConstraint(filter.accountId, expectation.accountId, false)) return false;
+    if (!exactConstraint(filter.channel, expectation.channel, true)) {
+      return false;
+    }
+    if (!exactConstraint(filter.accountId, expectation.accountId, false)) {
+      return false;
+    }
 
     const allowedSenders = stringValues(filter.from);
     if (isWildcardSenderSet(expectation.senderIds)) {
@@ -254,7 +274,9 @@ export function flowTriggerSubscriptionCoveredByIngressContract(
       // covers `from: ["*"]` and any narrower explicit list. The manifest must
       // still declare its execution allowlist — an omitted `from` stays
       // uncoverable.
-      if (allowedSenders.length === 0) return false;
+      if (allowedSenders.length === 0) {
+        return false;
+      }
     } else if (allowedSenders.length === 0 || allowedSenders.includes("*")) {
       return false;
     } else {
@@ -288,7 +310,9 @@ function stringValues(value: unknown): string[] {
 
 function exactConstraint(value: unknown, expected: string, lowerCase: boolean): boolean {
   const actual = firstString(value);
-  if (!actual || actual === "*") return false;
+  if (!actual || actual === "*") {
+    return false;
+  }
   return lowerCase ? actual.toLowerCase() === expected.toLowerCase() : actual === expected;
 }
 
@@ -297,9 +321,15 @@ function optionalConstraintIsSubset(
   expectedValue: string | undefined,
   normalise: (value: string) => string,
 ): boolean {
-  if (actualValue === "*") return false;
-  if (!expectedValue) return true;
-  if (!actualValue) return false;
+  if (actualValue === "*") {
+    return false;
+  }
+  if (!expectedValue) {
+    return true;
+  }
+  if (!actualValue) {
+    return false;
+  }
   return normalise(actualValue) === normalise(expectedValue);
 }
 
@@ -317,17 +347,29 @@ export function channelEventMatches(subscription: FlowTriggerSubscription, messa
   const filter = isPlainObject(subscription.declaration.filter)
     ? subscription.declaration.filter
     : inferChannelFilterFromTriggerText(subscription.declaration);
-  if (!hasUsableChannelFilter(filter)) return false;
+  if (!hasUsableChannelFilter(filter)) {
+    return false;
+  }
   const source = typeof filter.source === "string" ? filter.source.trim().toLowerCase() : "";
-  if (source && source !== "channel") return false;
+  if (source && source !== "channel") {
+    return false;
+  }
   const expectedChannel = typeof filter.channel === "string" ? filter.channel : null;
   const expectedAccountId = typeof filter.accountId === "string" ? filter.accountId : null;
   const expectedChatId = firstString(filter.chatId, filter.conversationId) ?? null;
   const expectedType = typeof filter.messageType === "string" ? filter.messageType : null;
-  if (expectedChannel && expectedChannel !== "*" && message.channel !== expectedChannel) return false;
-  if (expectedAccountId && expectedAccountId !== "*" && message.accountId !== expectedAccountId) return false;
-  if (expectedChatId && expectedChatId !== "*" && !chatIdMatches(expectedChatId, message)) return false;
-  if (expectedType && expectedType !== "*" && message.messageType !== expectedType) return false;
+  if (expectedChannel && expectedChannel !== "*" && message.channel !== expectedChannel) {
+    return false;
+  }
+  if (expectedAccountId && expectedAccountId !== "*" && message.accountId !== expectedAccountId) {
+    return false;
+  }
+  if (expectedChatId && expectedChatId !== "*" && !chatIdMatches(expectedChatId, message)) {
+    return false;
+  }
+  if (expectedType && expectedType !== "*" && message.messageType !== expectedType) {
+    return false;
+  }
   if (Array.isArray(filter.from) && filter.from.length > 0 && !filter.from.includes("*")) {
     const allowedRaw = filter.from.filter((entry): entry is string => typeof entry === "string");
     const sender = String(message.senderId ?? "");
@@ -339,16 +381,22 @@ export function channelEventMatches(subscription: FlowTriggerSubscription, messa
       // allowlist actually gates the JID on the wire. See #140.
       const senderCanon = canonicalAddressToken(sender);
       const allowedCanon = new Set(allowedRaw.map(canonicalAddressToken));
-      if (!senderCanon || !allowedCanon.has(senderCanon)) return false;
+      if (!senderCanon || !allowedCanon.has(senderCanon)) {
+        return false;
+      }
     }
   }
   const text = typeof message.text === "string" ? message.text : "";
   const exactText = typeof filter.text === "string" ? filter.text : null;
-  if (exactText && !matchesTextFilter(exactText, text)) return false;
+  if (exactText && !matchesTextFilter(exactText, text)) {
+    return false;
+  }
   const regex = typeof filter.textRegex === "string" ? filter.textRegex : null;
   if (regex) {
     try {
-      if (!new RegExp(regex, "i").test(text)) return false;
+      if (!new RegExp(regex, "i").test(text)) {
+        return false;
+      }
     } catch {
       return false;
     }
@@ -382,11 +430,21 @@ function inferChannelFilterFromTriggerText(declaration: Record<string, unknown>)
 }
 
 function inferChannelName(text: string): string | undefined {
-  if (/\btelegram\b/.test(text)) return "telegram";
-  if (/\bslack\b/.test(text)) return "slack";
-  if (/\bwhats\s*app\b|\bwhatsapp\b/.test(text)) return "whatsapp";
-  if (/\bweb\s*chat\b|\bwebchat\b/.test(text)) return "webchat";
-  if (/\bemail\b|\be-mail\b/.test(text)) return "email";
+  if (/\btelegram\b/.test(text)) {
+    return "telegram";
+  }
+  if (/\bslack\b/.test(text)) {
+    return "slack";
+  }
+  if (/\bwhats\s*app\b|\bwhatsapp\b/.test(text)) {
+    return "whatsapp";
+  }
+  if (/\bweb\s*chat\b|\bwebchat\b/.test(text)) {
+    return "webchat";
+  }
+  if (/\bemail\b|\be-mail\b/.test(text)) {
+    return "email";
+  }
   return undefined;
 }
 
@@ -411,7 +469,9 @@ const MESSAGING_ADDRESS_DOMAINS = new Set(["s.whatsapp.net", "g.us", "c.us", "li
  */
 function canonicalAddressToken(address: string): string {
   let addr = address.trim();
-  if (!addr) return addr;
+  if (!addr) {
+    return addr;
+  }
   const colon = addr.indexOf(":");
   if (colon > 0 && /^[a-z0-9_-]+$/i.test(addr.slice(0, colon))) {
     addr = addr.slice(colon + 1);
@@ -420,7 +480,9 @@ function canonicalAddressToken(address: string): string {
   if (at > 0 && MESSAGING_ADDRESS_DOMAINS.has(addr.slice(at + 1).toLowerCase())) {
     addr = addr.slice(0, at);
   }
-  if (addr.startsWith("+")) addr = addr.slice(1);
+  if (addr.startsWith("+")) {
+    addr = addr.slice(1);
+  }
   return addr;
 }
 
@@ -448,9 +510,13 @@ function chatIdMatches(expected: string, message: Record<string, unknown>): bool
   // would quietly widen unrelated filters.
   if (typeof message.channel === "string" && message.channel.toLowerCase() === "email") {
     const accountAddress = typeof message.to === "string" ? message.to.trim() : "";
-    if (accountAddress) candidates.push(accountAddress);
+    if (accountAddress) {
+      candidates.push(accountAddress);
+    }
   }
-  if (candidates.length === 0) return false;
+  if (candidates.length === 0) {
+    return false;
+  }
 
   const channelPrefix = typeof message.channel === "string" && message.channel ? `${message.channel}:` : null;
   const expectedBare = expected.includes(":") ? expected.slice(expected.indexOf(":") + 1) : expected;
@@ -458,28 +524,52 @@ function chatIdMatches(expected: string, message: Record<string, unknown>): bool
   const expectedCanon = canonicalAddressToken(expected);
 
   for (const candidate of candidates) {
-    if (candidate === expected) return true;
-    if (candidate === expectedBare) return true;
-    if (candidate === expectedWithPrefix) return true;
+    if (candidate === expected) {
+      return true;
+    }
+    if (candidate === expectedBare) {
+      return true;
+    }
+    if (candidate === expectedWithPrefix) {
+      return true;
+    }
     const candidateBare = candidate.includes(":") ? candidate.slice(candidate.indexOf(":") + 1) : candidate;
-    if (candidateBare === expectedBare) return true;
-    if (expectedCanon && canonicalAddressToken(candidate) === expectedCanon) return true;
+    if (candidateBare === expectedBare) {
+      return true;
+    }
+    if (expectedCanon && canonicalAddressToken(candidate) === expectedCanon) {
+      return true;
+    }
   }
   return false;
 }
 
 function hasUsableChannelFilter(filter: Record<string, unknown>): boolean {
-  if (typeof filter.channel === "string" && filter.channel.trim()) return true;
-  if (typeof filter.accountId === "string" && filter.accountId.trim()) return true;
-  if (typeof filter.chatId === "string" && filter.chatId.trim()) return true;
-  if (Array.isArray(filter.from) && filter.from.some((entry) => typeof entry === "string" && entry.trim())) return true;
-  if (typeof filter.text === "string" && filter.text.trim()) return true;
-  if (typeof filter.textRegex === "string" && filter.textRegex.trim()) return true;
+  if (typeof filter.channel === "string" && filter.channel.trim()) {
+    return true;
+  }
+  if (typeof filter.accountId === "string" && filter.accountId.trim()) {
+    return true;
+  }
+  if (typeof filter.chatId === "string" && filter.chatId.trim()) {
+    return true;
+  }
+  if (Array.isArray(filter.from) && filter.from.some((entry) => typeof entry === "string" && entry.trim())) {
+    return true;
+  }
+  if (typeof filter.text === "string" && filter.text.trim()) {
+    return true;
+  }
+  if (typeof filter.textRegex === "string" && filter.textRegex.trim()) {
+    return true;
+  }
   return false;
 }
 
 function matchesTextFilter(filterText: string, text: string): boolean {
-  if (!filterText.includes("*") && !filterText.includes("?")) return text === filterText;
+  if (!filterText.includes("*") && !filterText.includes("?")) {
+    return text === filterText;
+  }
   const escaped = filterText
     .replace(/[.+^${}()|[\]\\]/g, "\\$&")
     .replace(/\*/g, ".*")
@@ -489,8 +579,12 @@ function matchesTextFilter(filterText: string, text: string): boolean {
 
 function firstString(...values: unknown[]): string | undefined {
   for (const value of values) {
-    if (typeof value === "string" && value.trim()) return value.trim();
-    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+    if (typeof value === "string" && value.trim()) {
+      return value.trim();
+    }
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return String(value);
+    }
   }
   return undefined;
 }
@@ -506,7 +600,9 @@ function firstString(...values: unknown[]): string | undefined {
  */
 function enrichInboundEnvelope(message: Record<string, unknown>): Record<string, unknown> {
   const text = typeof message.text === "string" ? message.text : null;
-  if (!text) return message;
+  if (!text) {
+    return message;
+  }
 
   // Match leading "Header: value\n" lines until a blank line. Only the
   // three canonical email headers (Subject, From, Auth) are recognised;
@@ -525,15 +621,21 @@ function enrichInboundEnvelope(message: Record<string, unknown>): Record<string,
       break;
     }
     const m = line.match(HEADER_RE);
-    if (!m) break; // First non-blank, non-header line ends parsing — no enrichment for this message.
+    if (!m) {
+      break;
+    } // First non-blank, non-header line ends parsing — no enrichment for this message.
     headers[m[1].toLowerCase()] = m[2].trim();
   }
-  if (Object.keys(headers).length === 0) return message;
+  if (Object.keys(headers).length === 0) {
+    return message;
+  }
 
   const cleanText = lines.slice(bodyStart).join("\n");
   const enriched: Record<string, unknown> = { ...message, text: cleanText, rawText: text };
 
-  if (headers.subject) enriched.subject = headers.subject;
+  if (headers.subject) {
+    enriched.subject = headers.subject;
+  }
   if (headers.from) {
     // "Jane <jane@example.com>" or "jane@example.com"
     const nameAddr = headers.from.match(/^(.+?)\s*<([^>]+)>$/);
@@ -548,9 +650,13 @@ function enrichInboundEnvelope(message: Record<string, unknown>): Record<string,
     const auth: Record<string, string> = {};
     for (const part of headers.auth.split(/\s+/)) {
       const eq = part.indexOf("=");
-      if (eq > 0) auth[part.slice(0, eq).toLowerCase()] = part.slice(eq + 1);
+      if (eq > 0) {
+        auth[part.slice(0, eq).toLowerCase()] = part.slice(eq + 1);
+      }
     }
-    if (Object.keys(auth).length > 0) enriched.auth = auth;
+    if (Object.keys(auth).length > 0) {
+      enriched.auth = auth;
+    }
   }
   return enriched;
 }
@@ -579,7 +685,9 @@ export function buildChannelMessageTriggerInput(rawMessage: Record<string, unkno
 function resolveContactId(message: Record<string, unknown>): string | null {
   const channel = typeof message.channel === "string" ? message.channel : null;
   const senderId = typeof message.senderId === "string" ? message.senderId : null;
-  if (!channel || !senderId) return null;
+  if (!channel || !senderId) {
+    return null;
+  }
   const account = typeof message.accountId === "string" ? message.accountId : undefined;
   try {
     const hit = findChannelByAddress({ channel, address: senderId, account });
@@ -591,13 +699,17 @@ function resolveContactId(message: Record<string, unknown>): string | null {
 
 function firstFiniteNumber(...values: unknown[]): number | undefined {
   for (const value of values) {
-    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return value;
+    }
   }
   return undefined;
 }
 
 function asBoolean(value: unknown): boolean | undefined {
-  if (typeof value === "boolean") return value;
+  if (typeof value === "boolean") {
+    return value;
+  }
   return undefined;
 }
 

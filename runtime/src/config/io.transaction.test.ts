@@ -202,7 +202,7 @@ function createDurabilityTrackingFs(params: {
       const value = Reflect.get(target, property, receiver) as unknown;
       return typeof value === "function" ? value.bind(target) : value;
     },
-  }) as typeof fsSync;
+  });
 }
 
 function expectEventsInOrder(events: readonly string[], expected: readonly string[]): void {

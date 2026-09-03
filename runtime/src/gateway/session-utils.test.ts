@@ -481,7 +481,7 @@ describe("resolveSessionThinkingState", () => {
 });
 
 describe("resolveSessionModelIdentityRef", () => {
-  const resolveLegacyIdentityRef = (cfg: EasyConfig, modelProvider: string | undefined = undefined) =>
+  const resolveLegacyIdentityRef = (cfg: EasyConfig, modelProvider?: string | undefined) =>
     resolveSessionModelIdentityRef(cfg, {
       sessionId: "legacy-session",
       updatedAt: Date.now(),

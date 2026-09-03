@@ -433,9 +433,13 @@ export function wrapToolWorkspaceWriteNotice(
         sessionKey,
         remedy: "use workspace_write_file",
       });
-      if (!notice.text) return result;
+      if (!notice.text) {
+        return result;
+      }
       const content = (result as { content?: unknown }).content;
-      if (!Array.isArray(content)) return result;
+      if (!Array.isArray(content)) {
+        return result;
+      }
       return {
         ...(result as object),
         content: [{ type: "text", text: notice.text }, ...content],
@@ -645,9 +649,13 @@ export function workspaceIdPathHint(filePath: string): string | undefined {
 
 /** Add the advice to a failed read, leaving a successful one untouched. */
 function addWorkspaceIdPathHint<T extends { isError?: boolean; content?: unknown }>(result: T, filePath: string): T {
-  if (!result?.isError) return result;
+  if (!result?.isError) {
+    return result;
+  }
   const hint = workspaceIdPathHint(filePath);
-  if (!hint) return result;
+  if (!hint) {
+    return result;
+  }
   const content = Array.isArray(result.content) ? result.content : [];
   return { ...result, content: [...content, { type: "text" as const, text: hint }] };
 }
@@ -675,7 +683,9 @@ export function createEasyReadTool(base: AnyAgentTool, options?: EasyReadToolOpt
         // A missing file throws rather than returning an error result, so the
         // advice has to be attached on both routes out.
         const hint = workspaceIdPathHint(filePath);
-        if (!hint) throw error;
+        if (!hint) {
+          throw error;
+        }
         throw new Error(`${error instanceof Error ? error.message : String(error)} -- ${hint}`, {
           cause: error,
         });

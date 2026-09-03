@@ -66,7 +66,7 @@ export function createFlowPatchTool() {
       if (ws.length < 2 || flowName.length < 2) {
         return err("missing_field", "workspaceId and flowName are required.");
       }
-      if (!set || typeof set !== "object" || Array.isArray(set) || Object.keys(set as object).length === 0) {
+      if (!set || typeof set !== "object" || Array.isArray(set) || Object.keys(set).length === 0) {
         return err("missing_field", "`set` must be a non-empty object of bindings keys to change.");
       }
       try {

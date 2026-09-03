@@ -186,7 +186,9 @@ export async function retainDatedConfigBackup(params: {
     params.now ?? new Date(),
   );
   for (const name of existing) {
-    if (keep.has(name.slice(prefix.length))) continue;
+    if (keep.has(name.slice(prefix.length))) {
+      continue;
+    }
     await ioFs.unlink(path.join(dir, name)).catch(() => {
       // best-effort
     });

@@ -187,7 +187,9 @@ export class VaultBrokerControlClient {
   }
 
   async start(): Promise<void> {
-    if (this.#platform !== "linux") return;
+    if (this.#platform !== "linux") {
+      return;
+    }
     // Surface a dead vault service at boot, once, through the caller's catch —
     // not at first use hours later. A permission error does not heal by
     // retrying, so it is checked before the connect/retry loop.
@@ -198,7 +200,9 @@ export class VaultBrokerControlClient {
         return;
       } catch (error) {
         const delay = START_RETRY_DELAYS_MS[attempt];
-        if (delay === undefined) throw error;
+        if (delay === undefined) {
+          throw error;
+        }
         await new Promise<void>((resolve) => setTimeout(resolve, delay));
       }
     }
@@ -235,15 +239,21 @@ export class VaultBrokerControlClient {
 
   async revoke(scope: "session" | "binding" | "item", id: string): Promise<number> {
     const result = await this.#request(KIND.revokeSession, { scope, id });
-    if (scope === "session") this.#registered.delete(id);
+    if (scope === "session") {
+      this.#registered.delete(id);
+    }
     if (scope === "binding") {
       for (const [sessionId, registered] of this.#registered) {
-        if (registered.session.bindingId === id) this.#registered.delete(sessionId);
+        if (registered.session.bindingId === id) {
+          this.#registered.delete(sessionId);
+        }
       }
     }
     if (scope === "item") {
       for (const [sessionId, registered] of this.#registered) {
-        if (registered.session.itemId === id) this.#registered.delete(sessionId);
+        if (registered.session.itemId === id) {
+          this.#registered.delete(sessionId);
+        }
       }
     }
     return result.affected ?? 0;
@@ -261,14 +271,20 @@ export class VaultBrokerControlClient {
   }
 
   async #ensureConnected(): Promise<void> {
-    if (this.#socket && !this.#socket.destroyed) return;
-    if (this.#stopped) throw new Error("Vault broker control is stopped");
+    if (this.#socket && !this.#socket.destroyed) {
+      return;
+    }
+    if (this.#stopped) {
+      throw new Error("Vault broker control is stopped");
+    }
     const pending = this.#connecting ?? this.#connectOnce();
     this.#connecting = pending;
     try {
       await pending;
     } finally {
-      if (this.#connecting === pending) this.#connecting = undefined;
+      if (this.#connecting === pending) {
+        this.#connecting = undefined;
+      }
     }
   }
 
@@ -311,7 +327,9 @@ export class VaultBrokerControlClient {
         },
         false,
       );
-      if (!hello.ok) throw new Error("Vault broker rejected the control connection");
+      if (!hello.ok) {
+        throw new Error("Vault broker rejected the control connection");
+      }
       this.#logger?.info?.("[vault] easy-vault broker control connected");
     } catch (error) {
       socket.destroy();
@@ -320,7 +338,9 @@ export class VaultBrokerControlClient {
   }
 
   async #request(kind: number, value: unknown, ensureConnected = true): Promise<BrokerAck> {
-    if (ensureConnected) await this.#ensureConnected();
+    if (ensureConnected) {
+      await this.#ensureConnected();
+    }
     const streamId = this.#nextStreamId++;
     const response = this.#createPendingReply(streamId);
     try {
@@ -348,10 +368,14 @@ export class VaultBrokerControlClient {
   }
 
   #onData(chunk: Buffer): void {
-    if (chunk.byteLength === 0) return;
+    if (chunk.byteLength === 0) {
+      return;
+    }
     this.#readBuffer = Buffer.concat([this.#readBuffer, chunk]);
     while (this.#readBuffer.byteLength >= HEADER_BYTES) {
-      if (!this.#readBuffer.subarray(0, 4).equals(MAGIC)) return this.#protocolFailure();
+      if (!this.#readBuffer.subarray(0, 4).equals(MAGIC)) {
+        return this.#protocolFailure();
+      }
       if (this.#readBuffer[4] !== PROTOCOL_VERSION || this.#readBuffer.readUInt16BE(6) !== 0) {
         return this.#protocolFailure();
       }
@@ -359,9 +383,13 @@ export class VaultBrokerControlClient {
       const streamId = this.#readBuffer.readBigUInt64BE(8);
       const length = this.#readBuffer.readUInt32BE(16);
       const maximum = kind === KIND.capability ? MAX_CAPABILITY_BYTES : MAX_METADATA_BYTES;
-      if (streamId === 0n || length > maximum) return this.#protocolFailure();
+      if (streamId === 0n || length > maximum) {
+        return this.#protocolFailure();
+      }
       const total = HEADER_BYTES + length;
-      if (this.#readBuffer.byteLength < total) return;
+      if (this.#readBuffer.byteLength < total) {
+        return;
+      }
       const payload = Buffer.from(this.#readBuffer.subarray(HEADER_BYTES, total));
       const previous = this.#readBuffer;
       this.#readBuffer = Buffer.from(previous.subarray(total));
@@ -375,7 +403,9 @@ export class VaultBrokerControlClient {
     try {
       if (frame.kind === KIND.ack) {
         const ack = parseJson<BrokerAck>(frame.payload);
-        if (ack.ok !== true) throw new Error("Vault broker request was not acknowledged");
+        if (!ack.ok) {
+          throw new Error("Vault broker request was not acknowledged");
+        }
         this.#resolvePending(frame.streamId, ack);
         return;
       }
@@ -392,7 +422,9 @@ export class VaultBrokerControlClient {
       if (frame.kind === KIND.capability) {
         const request = this.#authorizationMetadata.get(frame.streamId);
         this.#authorizationMetadata.delete(frame.streamId);
-        if (!request) throw new Error("Vault broker authorization capability is unpaired");
+        if (!request) {
+          throw new Error("Vault broker authorization capability is unpaired");
+        }
         const capability = Buffer.from(frame.payload);
         void this.#authorize(frame.streamId, request, capability);
         return;
@@ -463,7 +495,9 @@ export class VaultBrokerControlClient {
   #writeFrames(frames: Buffer[]): Promise<void> {
     const operation = this.#writeQueue.then(async () => {
       const socket = this.#socket;
-      if (!socket || socket.destroyed) throw new Error("Vault broker control is disconnected");
+      if (!socket || socket.destroyed) {
+        throw new Error("Vault broker control is disconnected");
+      }
       for (const frame of frames) {
         await new Promise<void>((resolve, reject) => {
           socket.write(frame, (error?: Error | null) => (error ? reject(error) : resolve()));
@@ -472,7 +506,9 @@ export class VaultBrokerControlClient {
     });
     this.#writeQueue = operation.catch(() => undefined);
     return operation.finally(() => {
-      for (const frame of frames) frame.fill(0);
+      for (const frame of frames) {
+        frame.fill(0);
+      }
     });
   }
 
@@ -493,7 +529,9 @@ export class VaultBrokerControlClient {
 
   #resolvePending(streamId: bigint, value: BrokerAck): void {
     const pending = this.#pending.get(streamId);
-    if (!pending) throw new Error("Vault broker response stream is unknown");
+    if (!pending) {
+      throw new Error("Vault broker response stream is unknown");
+    }
     this.#pending.delete(streamId);
     clearTimeout(pending.timeout);
     pending.resolve(value);
@@ -501,14 +539,18 @@ export class VaultBrokerControlClient {
 
   #rejectPending(streamId: bigint, error: Error): void {
     const pending = this.#pending.get(streamId);
-    if (!pending) return;
+    if (!pending) {
+      return;
+    }
     this.#pending.delete(streamId);
     clearTimeout(pending.timeout);
     pending.reject(error);
   }
 
   #failPending(error: Error): void {
-    for (const streamId of this.#pending.keys()) this.#rejectPending(streamId, error);
+    for (const streamId of this.#pending.keys()) {
+      this.#rejectPending(streamId, error);
+    }
   }
 
   #protocolFailure(): void {
@@ -516,7 +558,9 @@ export class VaultBrokerControlClient {
   }
 
   #onClose(socket: Socket): void {
-    if (this.#socket !== socket) return;
+    if (this.#socket !== socket) {
+      return;
+    }
     this.#socket = undefined;
     this.#failPending(new Error("Vault broker control disconnected"));
     this.#authorizationMetadata.clear();
@@ -537,7 +581,9 @@ export class VaultBrokerControlClient {
         // release — and this chain must not become a second unhandled
         // rejection on top of the one the constructor already observed.
       });
-    if (!this.#stopped) this.#logger?.warn?.("[vault] easy-vault broker control disconnected");
+    if (!this.#stopped) {
+      this.#logger?.warn?.("[vault] easy-vault broker control disconnected");
+    }
   }
 }
 
@@ -581,8 +627,11 @@ export function startVaultBrokerControl(options: VaultBrokerControlOptions = {})
     // on this instance is dead until the named remedy is applied. It must not
     // read like routine noise.
     const message = `[vault] easy-vault broker unavailable; secure use will fail closed (${error instanceof Error ? error.message : String(error)})`;
-    if (options.logger?.error) options.logger.error(message);
-    else options.logger?.warn?.(message);
+    if (options.logger?.error) {
+      options.logger.error(message);
+    } else {
+      options.logger?.warn?.(message);
+    }
   });
 }
 

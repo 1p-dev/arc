@@ -69,8 +69,12 @@ export function registerAskVerbs(api: EasyPluginApi): void {
 
   registerRuntimeMethod(api, "flow.runtime.asks.list", async (params) => {
     const filter: { ownerRunId?: string; status?: PendingAskStatus; limit?: number } = {};
-    if (typeof params.ownerRunId === "string") filter.ownerRunId = params.ownerRunId;
-    if (typeof params.status === "string") filter.status = params.status as PendingAskStatus;
+    if (typeof params.ownerRunId === "string") {
+      filter.ownerRunId = params.ownerRunId;
+    }
+    if (typeof params.status === "string") {
+      filter.status = params.status as PendingAskStatus;
+    }
     filter.limit = typeof params.limit === "number" ? params.limit : ASK_LISTING_LIMIT;
     return { asks: listPendingAsks(filter) };
   });
@@ -256,14 +260,18 @@ export async function askFlow(api: EasyPluginApi, params: Record<string, unknown
 
   const parentRun = await getRunBrief(api, parentRunId);
   const workspaceId = parentRun?.workspaceId;
-  if (!workspaceId) throw new Error(`could not resolve workspace for parent run ${parentRunId}`);
+  if (!workspaceId) {
+    throw new Error(`could not resolve workspace for parent run ${parentRunId}`);
+  }
 
   const acceptanceFixture = resolveAcceptanceAskFlowFixture({
     parentRun,
     flowName,
     callerStep,
   });
-  if (acceptanceFixture.error) throw new Error(acceptanceFixture.error);
+  if (acceptanceFixture.error) {
+    throw new Error(acceptanceFixture.error);
+  }
   let acceptancePayload: Record<string, unknown> | null = null;
   if (acceptanceFixture.enabled) {
     if (!isPlainObject(acceptanceFixture.payload)) {
@@ -285,8 +293,12 @@ export async function askFlow(api: EasyPluginApi, params: Record<string, unknown
   // Only the legacy/live path looks up and validates the executable child.
   const build = acceptancePayload ? null : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
   if (!acceptancePayload) {
-    if (!build) throw new Error(`no accepted build for flow "${flowName}" in workspace ${workspaceId}`);
-    if (!build.artifactAvailable) throw new Error(`accepted build ${build.id} has no artifact files`);
+    if (!build) {
+      throw new Error(`no accepted build for flow "${flowName}" in workspace ${workspaceId}`);
+    }
+    if (!build.artifactAvailable) {
+      throw new Error(`accepted build ${build.id} has no artifact files`);
+    }
     if (!build.entryPointInputSchema) {
       throw new Error(
         `flow "${flowName}" is not direct-callable — its source has no '## Entry Point' section. ` +
@@ -486,7 +498,9 @@ interface RunBrief {
 async function getRunBrief(_api: EasyPluginApi, runId: string): Promise<RunBrief | null> {
   const { getRun } = await import("../../../flowdown/store/runs.js");
   const run = getRun(runId);
-  if (!run) return null;
+  if (!run) {
+    return null;
+  }
   return {
     workspaceId: run.workspaceId,
     triggeredBy: run.triggeredBy,
@@ -501,7 +515,7 @@ async function getRunBrief(_api: EasyPluginApi, runId: string): Promise<RunBrief
 function wrap(handler: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {
   return async ({ params, respond }) => {
     try {
-      const payload = await handler((params ?? {}) as Record<string, unknown>);
+      const payload = await handler(params ?? {});
       respond(true, payload);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -518,12 +532,16 @@ function requiredString(value: unknown, name: string): string {
 }
 
 function requireObject(value: unknown, name: string): Record<string, unknown> {
-  if (!isPlainObject(value)) throw new Error(`${name} is required (object)`);
+  if (!isPlainObject(value)) {
+    throw new Error(`${name} is required (object)`);
+  }
   return value;
 }
 
 function numberOrDefault(value: unknown, fallback: number): number {
-  if (value == null) return fallback;
+  if (value == null) {
+    return fallback;
+  }
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new Error("timeoutMs must be a finite number");
   }
@@ -559,7 +577,9 @@ function resolveAcceptanceAskFlowFixture(params: {
   if (typeof raw === "string" && raw) {
     try {
       const parsed = JSON.parse(raw) as unknown;
-      if (!Array.isArray(parsed)) throw new Error("expected an array");
+      if (!Array.isArray(parsed)) {
+        throw new Error("expected an array");
+      }
       fixtures = parsed.map((value, index) => {
         if (!isPlainObject(value) || typeof value.marker !== "string" || !Object.hasOwn(value, "payload")) {
           throw new Error(`fixture ${index + 1} is invalid`);
@@ -583,7 +603,9 @@ function resolveAcceptanceAskFlowFixture(params: {
   if (fixture) {
     return { enabled: true, marker: fixture.marker, payload: fixture.payload };
   }
-  if (!required) return { enabled: false, marker: stepMarker ?? baseMarker };
+  if (!required) {
+    return { enabled: false, marker: stepMarker ?? baseMarker };
+  }
   const marker = stepMarker ?? baseMarker;
   return {
     enabled: true,
@@ -599,7 +621,9 @@ function acceptanceEnvironmentFromRun(run: RunBrief): Record<string, string> | n
   }
   const artifact = isPlainObject(run.artifactSnapshot) ? run.artifactSnapshot : null;
   const env = artifact && isPlainObject(artifact.env) ? artifact.env : null;
-  if (!env) return null;
+  if (!env) {
+    return null;
+  }
   const inherited: Record<string, string> = {};
   for (const key of [
     "FLOWDOWN_TEST_MODE",
@@ -608,7 +632,9 @@ function acceptanceEnvironmentFromRun(run: RunBrief): Record<string, string> | n
     FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
     FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
   ]) {
-    if (typeof env[key] === "string") inherited[key] = env[key];
+    if (typeof env[key] === "string") {
+      inherited[key] = env[key];
+    }
   }
   return Object.keys(inherited).length > 0 ? inherited : null;
 }
@@ -628,7 +654,9 @@ async function deliverAcceptanceAskFlowFixture(params: {
   const started = Date.now();
   while (Date.now() - started < ACCEPTANCE_FIXTURE_DELIVERY_TIMEOUT_MS) {
     const run = getRun(params.ownerRunId);
-    if (!run) throw new Error(`acceptance owner run not found: ${params.ownerRunId}`);
+    if (!run) {
+      throw new Error(`acceptance owner run not found: ${params.ownerRunId}`);
+    }
     if (["completed", "failed", "stopped", "cancelled"].includes(run.status)) {
       throw new Error(`acceptance owner run ended before awaiting sub-flow fixture ${params.correlationId}`);
     }
@@ -653,9 +681,15 @@ async function deliverAcceptanceAskFlowFixture(params: {
 }
 
 function matcherContainsCorrelation(matcher: unknown, correlationId: string): boolean {
-  if (!isPlainObject(matcher)) return false;
-  if (matcher.kind === "correlation") return matcher.id === correlationId;
-  if (matcher.kind !== "any_of" || !Array.isArray(matcher.matchers)) return false;
+  if (!isPlainObject(matcher)) {
+    return false;
+  }
+  if (matcher.kind === "correlation") {
+    return matcher.id === correlationId;
+  }
+  if (matcher.kind !== "any_of" || !Array.isArray(matcher.matchers)) {
+    return false;
+  }
   return matcher.matchers.some((child) => matcherContainsCorrelation(child, correlationId));
 }
 
@@ -669,22 +703,28 @@ function validateInputAgainstEpSchema(
   schema: Record<string, unknown>,
 ): { ok: true } | { ok: false; errors: string[] } {
   const errors: string[] = [];
-  const properties = isPlainObject(schema.properties) ? (schema.properties as Record<string, unknown>) : {};
+  const properties = isPlainObject(schema.properties) ? schema.properties : {};
   const required = Array.isArray(schema.required)
-    ? ((schema.required as unknown[]).filter((r) => typeof r === "string") as string[])
+    ? (schema.required as unknown[]).filter((r) => typeof r === "string")
     : [];
   const additionalProps = schema.additionalProperties !== false;
 
   for (const name of required) {
-    if (!(name in input)) errors.push(`missing required field "${name}"`);
+    if (!(name in input)) {
+      errors.push(`missing required field "${name}"`);
+    }
   }
   for (const [name, value] of Object.entries(input)) {
     const propSchema = properties[name];
     if (!propSchema) {
-      if (!additionalProps) errors.push(`unknown field "${name}" (additionalProperties: false)`);
+      if (!additionalProps) {
+        errors.push(`unknown field "${name}" (additionalProperties: false)`);
+      }
       continue;
     }
-    if (!isPlainObject(propSchema)) continue;
+    if (!isPlainObject(propSchema)) {
+      continue;
+    }
     const expectedType = typeof propSchema.type === "string" ? propSchema.type : null;
     if (expectedType && !_matchesType(value, expectedType)) {
       errors.push(`field "${name}" expected type ${expectedType}, got ${_actualType(value)}`);
@@ -715,7 +755,11 @@ function _matchesType(value: unknown, type: string): boolean {
 }
 
 function _actualType(value: unknown): string {
-  if (value === null) return "null";
-  if (Array.isArray(value)) return "array";
+  if (value === null) {
+    return "null";
+  }
+  if (Array.isArray(value)) {
+    return "array";
+  }
   return typeof value;
 }

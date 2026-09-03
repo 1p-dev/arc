@@ -24,9 +24,13 @@ import { reindexFoldProject, type FoldReindexActionResult } from "./fold-runtime
 
 // Normalise a subdir param: strip leading/trailing slashes, reject "..", reject empty.
 function normaliseSubdir(subdir: string | undefined): string | undefined {
-  if (subdir == null) return undefined;
+  if (subdir == null) {
+    return undefined;
+  }
   const trimmed = subdir.replace(/^[/\\]+|[/\\]+$/g, "").trim();
-  if (!trimmed) return undefined;
+  if (!trimmed) {
+    return undefined;
+  }
   if (trimmed.split(/[/\\]/).some((seg) => seg === "..")) {
     throw new Error("fold_subdir_invalid: '..' segments not allowed");
   }
@@ -47,7 +51,9 @@ export function foldStatus(): { configured: boolean; url?: string } {
 
 export async function foldHealth(): Promise<FoldHealthResponse> {
   const client = await getFoldClient();
-  if (!client) throw new Error("fold_not_configured");
+  if (!client) {
+    throw new Error("fold_not_configured");
+  }
   return client.health();
 }
 
@@ -112,7 +118,9 @@ export async function foldAttach(params: {
   subdir?: string;
 }): Promise<FoldProject> {
   const client = await getFoldClient();
-  if (!client) throw new Error("fold_not_configured");
+  if (!client) {
+    throw new Error("fold_not_configured");
+  }
 
   const subdir = normaliseSubdir(params.subdir);
 
@@ -120,7 +128,9 @@ export async function foldAttach(params: {
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(params.workspaceId) as
     | Record<string, unknown>
     | undefined;
-  if (!row) throw new Error("workspace_not_found");
+  if (!row) {
+    throw new Error("workspace_not_found");
+  }
 
   // Already attached?
   if (row.foldProjectId) {
@@ -214,13 +224,19 @@ export async function foldAttach(params: {
  * just not yet searchable.
  */
 export async function attachFoldToMemorySystem(slug: string): Promise<FoldProject | null> {
-  if (!isFoldConfigured()) return null;
+  if (!isFoldConfigured()) {
+    return null;
+  }
   const client = await getFoldClient();
-  if (!client) return null;
+  if (!client) {
+    return null;
+  }
 
   const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("./memory-systems.js");
   const row = getMemorySystem(slug);
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
 
   // Multi-endpoint guard: a binding that names a DIFFERENT Fold endpoint
   // cannot be verified (or healed) through this client — getProject would
@@ -257,7 +273,9 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
       // strand the system unbound the moment Fold blips. Rethrow instead;
       // callers log it and the row stays intact.
       const msg = err instanceof Error ? err.message : String(err);
-      if (!/\(404\)|not[_ ]?found/i.test(msg)) throw err;
+      if (!/\(404\)|not[_ ]?found/i.test(msg)) {
+        throw err;
+      }
     }
 
     const expectedRoot = toFoldPath(indexedRoot);
@@ -431,11 +449,15 @@ function foldProjectClaimedBy(projectId: string, projectSlug: string, exceptSlug
   const ws = db.prepare("SELECT id, name FROM workspaces WHERE foldProjectId = ?").get(projectId) as
     | { id: string; name?: string }
     | undefined;
-  if (ws) return `workspace:${ws.name ?? ws.id}`;
+  if (ws) {
+    return `workspace:${ws.name ?? ws.id}`;
+  }
   const ms = db
     .prepare("SELECT slug FROM memory_systems WHERE slug != ? AND (fold_project_id = ? OR fold_project = ?)")
     .get(exceptSlug, projectId, projectSlug) as { slug: string } | undefined;
-  if (ms) return `memory-system:${ms.slug}`;
+  if (ms) {
+    return `memory-system:${ms.slug}`;
+  }
   return null;
 }
 
@@ -455,10 +477,14 @@ async function adoptWorkspaceProjectForRoot(
   for (const w of rows) {
     const subdir = w.foldSubdir ? w.foldSubdir.replace(/^[/\\]+|[/\\]+$/g, "") : "";
     const wsIndexed = subdir ? path.join(w.localPath, subdir) : w.localPath;
-    if (!foldPathEquals(toFoldPath(wsIndexed), expectedRoot)) continue;
+    if (!foldPathEquals(toFoldPath(wsIndexed), expectedRoot)) {
+      continue;
+    }
     try {
       const project = await client.getProject(w.foldProjectId);
-      if (foldPathEquals(project.root_path, expectedRoot)) return project;
+      if (foldPathEquals(project.root_path, expectedRoot)) {
+        return project;
+      }
     } catch {
       /* stale workspace binding — not adoptable */
     }
@@ -493,10 +519,15 @@ export function countFilesUnder(root: string, cap = 500): number {
       continue;
     }
     for (const e of entries) {
-      if (e.name.startsWith(".") || e.name === "node_modules") continue;
+      if (e.name.startsWith(".") || e.name === "node_modules") {
+        continue;
+      }
       const child = path.join(dir, e.name);
-      if (e.isDirectory()) stack.push(child);
-      else if (e.isFile() && ++count >= cap) break;
+      if (e.isDirectory()) {
+        stack.push(child);
+      } else if (e.isFile() && ++count >= cap) {
+        break;
+      }
     }
   }
   return count;
@@ -530,12 +561,16 @@ export async function ensureMemorySystemIndexed(
   opts?: { poll?: boolean; timeoutMs?: number; pollIntervalMs?: number },
 ): Promise<MemorySystemIndexOutcome> {
   const client = await getFoldClient();
-  if (!client || !isFoldConfigured()) return { status: "unbound", memory_count: null, source_files: 0 };
+  if (!client || !isFoldConfigured()) {
+    return { status: "unbound", memory_count: null, source_files: 0 };
+  }
 
   const { getMemorySystem, foldIndexedRoot } = await import("./memory-systems.js");
   const row = getMemorySystem(slug);
   const projectRef = row?.fold_project_id || row?.fold_project;
-  if (!row || !projectRef) return { status: "unbound", memory_count: null, source_files: 0 };
+  if (!row || !projectRef) {
+    return { status: "unbound", memory_count: null, source_files: 0 };
+  }
 
   const indexedRoot = foldIndexedRoot(row.system_root);
   const source_files = countFilesUnder(indexedRoot);
@@ -636,7 +671,9 @@ export interface MemorySystemFoldStatus {
 export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySystemFoldStatus | null> {
   const { getMemorySystem, foldIndexedRoot } = await import("./memory-systems.js");
   const row = getMemorySystem(slug);
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
 
   const indexedRoot = foldIndexedRoot(row.system_root);
   const status: MemorySystemFoldStatus = {
@@ -660,7 +697,9 @@ export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySys
     status.health = "unbound";
     return status;
   }
-  if (!status.configured) return status; // bound but no client to verify with
+  if (!status.configured) {
+    return status;
+  } // bound but no client to verify with
 
   if (row.fold_endpoint_url) {
     const configured = getFoldBaseUrl();
@@ -673,7 +712,9 @@ export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySys
   }
 
   const client = await getFoldClient();
-  if (!client) return status;
+  if (!client) {
+    return status;
+  }
 
   let project: FoldProject | null = null;
   try {
@@ -689,8 +730,12 @@ export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySys
   status.memory_count = project.memory_count ?? null;
   try {
     const stats = await client.getProjectStats(project.id);
-    if (typeof stats.files_skipped === "number") status.files_skipped = stats.files_skipped;
-    if (stats.skipped_by_reason) status.skipped_by_reason = stats.skipped_by_reason;
+    if (typeof stats.files_skipped === "number") {
+      status.files_skipped = stats.files_skipped;
+    }
+    if (stats.skipped_by_reason) {
+      status.skipped_by_reason = stats.skipped_by_reason;
+    }
   } catch {
     // Older fold or a transient stats failure: the binding verdict stands and
     // the skipped counts simply stay null.
@@ -743,13 +788,19 @@ export async function relocateFoldForMemorySystem(params: {
   reindex?: boolean;
 }): Promise<{ project: FoldProject; jobId: string | null; rootPath: string }> {
   const client = await getFoldClient();
-  if (!client) throw new Error("fold_not_configured");
+  if (!client) {
+    throw new Error("fold_not_configured");
+  }
 
   const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("./memory-systems.js");
   const row = getMemorySystem(params.slug);
-  if (!row) throw new Error("memory_system_not_found");
+  if (!row) {
+    throw new Error("memory_system_not_found");
+  }
   const projectId = row.fold_project_id ?? row.fold_project;
-  if (!projectId) throw new Error("fold_not_bound");
+  if (!projectId) {
+    throw new Error("fold_not_bound");
+  }
 
   // The Fold-indexed content is `<system_root>/memory/` (foldIndexedRoot
   // resolves the legacy shapes too). The files were already moved here, so the
@@ -791,7 +842,9 @@ export async function ensureFoldAttachedForAgentWorkspaces(
   logger?: { info?: (msg: string) => void; warn?: (msg: string) => void },
   options: { agentIds?: Iterable<string> } = {},
 ): Promise<{ attached: number; skipped: number; failed: number }> {
-  if (!isFoldConfigured()) return { attached: 0, skipped: 0, failed: 0 };
+  if (!isFoldConfigured()) {
+    return { attached: 0, skipped: 0, failed: 0 };
+  }
 
   const db = getDb();
   const rows = db
@@ -833,14 +886,20 @@ export async function ensureFoldAttachedForAgentWorkspaces(
 
 export async function foldDetach(workspaceId: string): Promise<{ detached: true }> {
   const client = await getFoldClient();
-  if (!client) throw new Error("fold_not_configured");
+  if (!client) {
+    throw new Error("fold_not_configured");
+  }
 
   const db = getDb();
   const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
     | { foldProjectId?: string }
     | undefined;
-  if (!row) throw new Error("workspace_not_found");
-  if (!row.foldProjectId) throw new Error("fold_not_attached");
+  if (!row) {
+    throw new Error("workspace_not_found");
+  }
+  if (!row.foldProjectId) {
+    throw new Error("fold_not_attached");
+  }
 
   try {
     await client.deleteProject(row.foldProjectId);
@@ -863,14 +922,20 @@ export async function foldDetach(workspaceId: string): Promise<{ detached: true 
 
 export async function foldGetProject(workspaceId: string): Promise<FoldProject | null> {
   const client = await getFoldClient();
-  if (!client) throw new Error("fold_not_configured");
+  if (!client) {
+    throw new Error("fold_not_configured");
+  }
 
   const db = getDb();
   const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
     | { foldProjectId?: string }
     | undefined;
-  if (!row) throw new Error("workspace_not_found");
-  if (!row.foldProjectId) return null;
+  if (!row) {
+    throw new Error("workspace_not_found");
+  }
+  if (!row.foldProjectId) {
+    return null;
+  }
 
   try {
     return await client.getProject(row.foldProjectId);
@@ -885,14 +950,20 @@ export async function foldGetProject(workspaceId: string): Promise<FoldProject |
 
 export async function foldGetStats(workspaceId: string): Promise<FoldProjectStats> {
   const client = await getFoldClient();
-  if (!client) throw new Error("fold_not_configured");
+  if (!client) {
+    throw new Error("fold_not_configured");
+  }
 
   const db = getDb();
   const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
     | { foldProjectId?: string }
     | undefined;
-  if (!row) throw new Error("workspace_not_found");
-  if (!row.foldProjectId) throw new Error("fold_not_attached");
+  if (!row) {
+    throw new Error("workspace_not_found");
+  }
+  if (!row.foldProjectId) {
+    throw new Error("fold_not_attached");
+  }
 
   return client.getProjectStats(row.foldProjectId);
 }
@@ -906,14 +977,20 @@ export async function foldReindex(
   opts?: { force?: boolean; confirmFullReindex?: boolean },
 ): Promise<FoldReindexActionResult> {
   const client = await getFoldClient();
-  if (!client) throw new Error("fold_not_configured");
+  if (!client) {
+    throw new Error("fold_not_configured");
+  }
 
   const db = getDb();
   const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
     | { foldProjectId?: string }
     | undefined;
-  if (!row) throw new Error("workspace_not_found");
-  if (!row.foldProjectId) throw new Error("fold_not_attached");
+  if (!row) {
+    throw new Error("workspace_not_found");
+  }
+  if (!row.foldProjectId) {
+    throw new Error("fold_not_attached");
+  }
 
   return reindexFoldProject(client, row.foldProjectId, {
     force: opts?.force === true,
@@ -930,13 +1007,17 @@ export async function foldNotifyChanges(
   params: { changed?: string[]; removed?: string[] },
 ): Promise<FoldNotifyChangesResponse | null> {
   const client = await getFoldClient();
-  if (!client) return null;
+  if (!client) {
+    return null;
+  }
 
   const db = getDb();
   const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
     | { foldProjectId?: string }
     | undefined;
-  if (!row?.foldProjectId) return null;
+  if (!row?.foldProjectId) {
+    return null;
+  }
 
   return client.notifyChanges(row.foldProjectId, params);
 }
@@ -953,12 +1034,16 @@ export async function foldNotifyChangesForMemorySystem(
   params: { changed?: string[]; removed?: string[] },
 ): Promise<FoldNotifyChangesResponse | null> {
   const client = await getFoldClient();
-  if (!client) return null;
+  if (!client) {
+    return null;
+  }
 
   const { getMemorySystem } = await import("./memory-systems.js");
   const row = getMemorySystem(slug);
   const projectRef = row?.fold_project_id || row?.fold_project;
-  if (!projectRef) return null;
+  if (!projectRef) {
+    return null;
+  }
 
   return client.notifyChanges(projectRef, params);
 }
@@ -972,14 +1057,20 @@ export async function foldSearch(
   params: { query: string; limit?: number; min_score?: number; source?: "agent" | "file" | "git" },
 ): Promise<{ query: string; results: FoldSearchResult[] }> {
   const client = await getFoldClient();
-  if (!client) throw new Error("fold_not_configured");
+  if (!client) {
+    throw new Error("fold_not_configured");
+  }
 
   const db = getDb();
   const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
     | { foldProjectId?: string }
     | undefined;
-  if (!row) throw new Error("workspace_not_found");
-  if (!row.foldProjectId) throw new Error("fold_not_attached");
+  if (!row) {
+    throw new Error("workspace_not_found");
+  }
+  if (!row.foldProjectId) {
+    throw new Error("fold_not_attached");
+  }
 
   // Bounded queue wait + execution deadline on the shared per-endpoint gate:
   // this UI/agent-facing path must not park indefinitely behind a
@@ -996,14 +1087,20 @@ export async function foldListMemories(
   params?: { limit?: number; offset?: number },
 ): Promise<{ memories: FoldMemory[]; total: number }> {
   const client = await getFoldClient();
-  if (!client) throw new Error("fold_not_configured");
+  if (!client) {
+    throw new Error("fold_not_configured");
+  }
 
   const db = getDb();
   const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
     | { foldProjectId?: string }
     | undefined;
-  if (!row) throw new Error("workspace_not_found");
-  if (!row.foldProjectId) throw new Error("fold_not_attached");
+  if (!row) {
+    throw new Error("workspace_not_found");
+  }
+  if (!row.foldProjectId) {
+    throw new Error("fold_not_attached");
+  }
 
   return client.listMemories(row.foldProjectId, params);
 }
@@ -1014,6 +1111,8 @@ export async function foldListMemories(
 
 export async function foldListProjects(): Promise<{ projects: FoldProject[]; total: number }> {
   const client = await getFoldClient();
-  if (!client) throw new Error("fold_not_configured");
+  if (!client) {
+    throw new Error("fold_not_configured");
+  }
   return client.listProjects();
 }

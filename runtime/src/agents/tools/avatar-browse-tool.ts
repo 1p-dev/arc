@@ -75,7 +75,9 @@ export function clearAvatarPoolCacheForTests(): void {
 }
 
 async function loadIndex(): Promise<AvatarPoolIndex> {
-  if (cache.index) return cache.index;
+  if (cache.index) {
+    return cache.index;
+  }
   try {
     const raw = await fs.readFile(path.join(resolveAvatarPoolDir(), "index.json"), "utf-8");
     const parsed = JSON.parse(raw) as AvatarPoolIndex;
@@ -90,7 +92,9 @@ async function loadIndex(): Promise<AvatarPoolIndex> {
  *  so hash them once per process. */
 
 async function poolHashes(index: AvatarPoolIndex): Promise<Map<string, string>> {
-  if (cache.hashes) return cache.hashes;
+  if (cache.hashes) {
+    return cache.hashes;
+  }
   const map = new Map<string, string>();
   const dir = resolveAvatarPoolDir();
   for (const a of index.avatars) {
@@ -113,14 +117,18 @@ async function liveAgentAvatarHashes(): Promise<Set<string>> {
   let list: Array<Record<string, any>> = [];
   try {
     const config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(resolveEasyConfigPath(), "utf-8")));
-    if (Array.isArray(config?.agents?.list)) list = config.agents.list;
+    if (Array.isArray(config?.agents?.list)) {
+      list = config.agents.list;
+    }
   } catch {
     return used;
   }
   await Promise.all(
     list.map(async (agent) => {
       const id = typeof agent?.id === "string" ? agent.id : undefined;
-      if (!id) return;
+      if (!id) {
+        return;
+      }
       const workspace =
         typeof agent.workspace === "string" ? agent.workspace : path.join(resolveEasyWorkspacesDir(), id);
       const avatarFile =
@@ -185,7 +193,9 @@ export function createAvatarBrowseTool() {
       const index = await loadIndex();
       let results = index.avatars;
 
-      if (gender) results = results.filter((a) => a.gender === gender);
+      if (gender) {
+        results = results.filter((a) => a.gender === gender);
+      }
       if (category) {
         const c = category.toLowerCase();
         results = results.filter((a) => a.category.toLowerCase().includes(c));
@@ -222,7 +232,7 @@ export function createAvatarBrowseTool() {
       // last (stable partition after the shuffle).
       for (let i = results.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
-        [results[i], results[j]] = [results[j]!, results[i]!];
+        [results[i], results[j]] = [results[j], results[i]];
       }
       if (includeUsed) {
         results = [...results.filter((a) => !isUsed(a)), ...results.filter(isUsed)];

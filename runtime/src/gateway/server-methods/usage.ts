@@ -408,10 +408,10 @@ function summariseApiKeyUsage(range: DateRange) {
       totals: entry?.totals ?? emptyApiKeyUsageTotals(),
       byModel: [...(entry?.byModel ?? [])]
         .map(([model, totals]) => ({ model, ...totals }))
-        .sort((a, b) => b.totalTokens - a.totalTokens),
+        .toSorted((a, b) => b.totalTokens - a.totalTokens),
       byDay: [...(entry?.byDay ?? [])]
         .map(([day, totals]) => ({ day, ...totals }))
-        .sort((a, b) => a.day.localeCompare(b.day)),
+        .toSorted((a, b) => a.day.localeCompare(b.day)),
     };
   });
   keys.sort((a, b) => b.totals.costUsd - a.totals.costUsd || b.totals.calls - a.totals.calls);
@@ -503,13 +503,15 @@ function summariseUsage(range: DateRange) {
     endDate: usageDay(range.endMs),
     totals,
     // Ascending, so the chart reads left to right without sorting client-side.
-    daily: [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, bucket]) => ({ date, ...bucket })),
+    daily: [...byDay.entries()]
+      .toSorted((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, bucket]) => ({ date, ...bucket })),
     byModel: [...byModel.entries()]
       .map(([model, entry]) => ({ model, count: entry.count, totals: entry.totals }))
-      .sort((a, b) => b.totals.totalTokens - a.totals.totalTokens),
+      .toSorted((a, b) => b.totals.totalTokens - a.totals.totalTokens),
     byAgent: [...byAgent.entries()]
       .map(([agentId, agentTotals]) => ({ agentId, totals: agentTotals }))
-      .sort((a, b) => b.totals.totalTokens - a.totals.totalTokens),
+      .toSorted((a, b) => b.totals.totalTokens - a.totals.totalTokens),
     messages: { total: messages, user: 0, assistant: messages, toolCalls, errors: 0 },
     // When this instance's metering changed (system calls became visible), so
     // the chart can mark the boundary instead of showing an unexplained step.
@@ -584,7 +586,7 @@ export const usageHandlers: GatewayRequestHandlers = {
     // aggregates on write, so this is the only surface that can answer what a
     // key actually sent and when. Paging is server-side and hard-capped in the
     // store, so a caller cannot ask for an unbounded read.
-    const p = (params ?? {}) as Record<string, unknown>;
+    const p = params ?? {};
     const asText = (value: unknown): string | undefined =>
       typeof value === "string" && value.trim() ? value.trim() : undefined;
     const asCount = (value: unknown): number | undefined =>

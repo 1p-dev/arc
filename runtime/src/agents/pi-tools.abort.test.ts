@@ -19,10 +19,10 @@ async function callPreAborted(reason?: unknown): Promise<Error> {
     signal?: AbortSignal,
     onUpdate?: unknown,
   ) => Promise<unknown>;
-  return (await execute("id", {}, undefined, undefined).then(
+  return await execute("id", {}, undefined, undefined).then(
     () => new Error("did not throw"),
     (e: Error) => e,
-  )) as Error;
+  );
 }
 
 describe("wrapToolWithAbortSignal pre-aborted message", () => {

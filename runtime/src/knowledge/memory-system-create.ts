@@ -70,7 +70,9 @@ function err(code: string, message: string) {
 
 function log(event: string, fields: Record<string, unknown> = {}): void {
   const parts: string[] = [`[memory-systems] ${event}`];
-  for (const [k, v] of Object.entries(fields)) parts.push(`${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
+  for (const [k, v] of Object.entries(fields)) {
+    parts.push(`${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
+  }
   console.log(parts.join(" "));
 }
 
@@ -460,7 +462,9 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           access = retained.value;
         } else if (params.access && typeof params.access === "object") {
           const validated = parseAccessJson(JSON.stringify(params.access));
-          if (!validated.ok) return err("invalid_access", validated.error);
+          if (!validated.ok) {
+            return err("invalid_access", validated.error);
+          }
           access = validated.value;
           if (access.audience !== audience) {
             return err(

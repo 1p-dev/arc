@@ -106,7 +106,9 @@ function toPendingWork(pending: MemorySpacePendingInputs): EngramPendingWork {
 
 async function requireSnapshot(provider: MemorySpaceProvider, slug: string): Promise<MemorySpaceSnapshot> {
   const snapshot = await provider.getSnapshot({ slug });
-  if (!snapshot) throw new Error(`memory_space_not_found:${slug}`);
+  if (!snapshot) {
+    throw new Error(`memory_space_not_found:${slug}`);
+  }
   assertMemorySpaceSnapshotContract(snapshot);
   return snapshot;
 }
@@ -297,7 +299,9 @@ export function createGatewayEngramRuntimeAdapter(params: {
       let role: EngramOwnerRole | null = null;
       if (admittedLaunchSnapshot.kind === "agent") {
         const ownerAgentId = admittedLaunchSnapshot.ownerAgentId;
-        if (!ownerAgentId) throw new Error(`engram_owner_agent_missing:${request.slug}`);
+        if (!ownerAgentId) {
+          throw new Error(`engram_owner_agent_missing:${request.slug}`);
+        }
         role = await ownerRole(ownerAgentId);
       }
       const cleanupDue = admittedLaunchSnapshot.pending.pendingKeys.some(

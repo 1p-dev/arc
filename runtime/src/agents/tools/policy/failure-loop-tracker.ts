@@ -133,7 +133,9 @@ function pruneAndCap(now: number): void {
   }
   while (store.map.size > MAX_TRACKED_SESSIONS) {
     const oldest = store.map.keys().next().value;
-    if (oldest === undefined) break;
+    if (oldest === undefined) {
+      break;
+    }
     store.map.delete(oldest);
   }
 }
@@ -156,7 +158,9 @@ export function recordToolCallOutcome(params: {
   notFoundCase?: NotFoundCase;
 }): void {
   const { sessionKey } = params;
-  if (!sessionKey) return;
+  if (!sessionKey) {
+    return;
+  }
 
   const now = Date.now();
 
@@ -210,16 +214,22 @@ export function recordToolCallOutcome(params: {
  * stops or the openclaw abort backstop fires.
  */
 export function getInlineLoopStop(sessionKey: string): string | null {
-  if (!sessionKey) return null;
+  if (!sessionKey) {
+    return null;
+  }
   const entry = store.map.get(sessionKey);
-  if (!entry) return null;
+  if (!entry) {
+    return null;
+  }
   if (Date.now() - entry.updatedAt > STALE_AFTER_MS) {
     store.map.delete(sessionKey);
     return null;
   }
 
   if (entry.kind === "not_found") {
-    if (entry.consecutive < NOT_FOUND_THRESHOLD) return null;
+    if (entry.consecutive < NOT_FOUND_THRESHOLD) {
+      return null;
+    }
 
     // UNKNOWN: the tool does not exist anywhere. Retrying or loading both fail.
     if (entry.notFoundCase === "unknown") {
@@ -278,7 +288,9 @@ export function getInlineLoopStop(sessionKey: string): string | null {
     ].join("\n");
   }
 
-  if (entry.consecutive < REPEATED_FAILURE_THRESHOLD) return null;
+  if (entry.consecutive < REPEATED_FAILURE_THRESHOLD) {
+    return null;
+  }
   return [
     `⚠ **STOP. \`${entry.toolName}\` has failed with the same error ${entry.consecutive}x in a row.**`,
     "",
@@ -294,14 +306,20 @@ export function getInlineLoopStop(sessionKey: string): string | null {
  * fires. Returns null unless a not-found streak is over threshold.
  */
 export function consumeNotFoundWarning(sessionKey: string): string | null {
-  if (!sessionKey) return null;
+  if (!sessionKey) {
+    return null;
+  }
   const entry = store.map.get(sessionKey);
-  if (!entry || entry.kind !== "not_found") return null;
+  if (!entry || entry.kind !== "not_found") {
+    return null;
+  }
   if (Date.now() - entry.updatedAt > STALE_AFTER_MS) {
     store.map.delete(sessionKey);
     return null;
   }
-  if (entry.consecutive < NOT_FOUND_THRESHOLD) return null;
+  if (entry.consecutive < NOT_FOUND_THRESHOLD) {
+    return null;
+  }
 
   if (entry.notFoundCase === "unknown") {
     return [
@@ -352,6 +370,8 @@ export function consumeNotFoundWarning(sessionKey: string): string | null {
  * loop state so an old failure can never haunt a fresh request.
  */
 export function resetFailureLoop(sessionKey: string): void {
-  if (!sessionKey) return;
+  if (!sessionKey) {
+    return;
+  }
   store.map.delete(sessionKey);
 }

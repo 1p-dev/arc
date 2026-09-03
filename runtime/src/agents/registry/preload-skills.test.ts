@@ -18,8 +18,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (savedStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = savedStateDir;
+  if (savedStateDir === undefined) {
+    delete process.env.EASY_STATE_DIR;
+  } else {
+    process.env.EASY_STATE_DIR = savedStateDir;
+  }
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 

@@ -27,7 +27,9 @@ function writeUiPref(key: string, value: unknown, updatedAt: string, db: Databas
     return;
   }
   const valueJson = JSON.stringify(value);
-  if (valueJson === undefined) throw new Error(`ui prefs value for ${key} is not JSON serializable`);
+  if (valueJson === undefined) {
+    throw new Error(`ui prefs value for ${key} is not JSON serializable`);
+  }
   db.prepare(
     `INSERT INTO ui_preferences (key, value_json, updated_at)
      VALUES (?, ?, ?)
@@ -56,9 +58,14 @@ export function patchUiPrefs(
   try {
     next = { ...readUiPrefs(db) };
     for (const [key, value] of Object.entries(patch)) {
-      if (!key.trim()) throw new Error("ui prefs key must not be empty");
-      if (value === null) delete next[key];
-      else next[key] = value;
+      if (!key.trim()) {
+        throw new Error("ui prefs key must not be empty");
+      }
+      if (value === null) {
+        delete next[key];
+      } else {
+        next[key] = value;
+      }
     }
 
     assertPrefsSize(next);
@@ -82,7 +89,9 @@ export function patchUiPrefs(
 
 export function updateUiPref<T>(keyValue: string, update: (current: unknown) => T, db: DatabaseSync = getEasyDb()): T {
   const key = keyValue.trim();
-  if (!key) throw new Error("ui prefs key must not be empty");
+  if (!key) {
+    throw new Error("ui prefs key must not be empty");
+  }
 
   let value: T;
   db.exec("BEGIN IMMEDIATE");

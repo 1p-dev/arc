@@ -74,7 +74,9 @@ function preferredEnvironmentCandidate(
 function planTargetForPath(path: string, ref: VaultRef): SecretsPlanTarget | undefined {
   const pathSegments = path.split(".");
   const resolved = resolveConfigSecretTargetByPath(pathSegments);
-  if (!resolved) return undefined;
+  if (!resolved) {
+    return undefined;
+  }
   return {
     type: resolved.entry.targetType,
     path,
@@ -87,14 +89,18 @@ function configValueAtPath(config: EasyConfig | undefined, path: string): unknow
   let current: unknown = config;
   for (const part of path.split(".")) {
     const currentRecord = record(current);
-    if (!currentRecord || !Object.hasOwn(currentRecord, part)) return undefined;
+    if (!currentRecord || !Object.hasOwn(currentRecord, part)) {
+      return undefined;
+    }
     current = currentRecord[part];
   }
   return current;
 }
 
 function hasConfiguredSecretValue(value: unknown): boolean {
-  if (typeof value === "string") return value.trim().length > 0;
+  if (typeof value === "string") {
+    return value.trim().length > 0;
+  }
   return Boolean(value) && typeof value === "object";
 }
 
@@ -107,7 +113,9 @@ export function buildIntegrationEnvironmentVaultTargets(params: {
   const targets: SecretsPlanTarget[] = [];
   const candidatesByPath = new Map<string, VaultMigrationCandidate[]>();
   for (const candidate of params.candidates) {
-    if (!params.refs.has(candidate.sourceId) || !candidate.configTargets?.length) continue;
+    if (!params.refs.has(candidate.sourceId) || !candidate.configTargets?.length) {
+      continue;
+    }
     for (const path of candidate.configTargets) {
       const pathCandidates = candidatesByPath.get(path) ?? [];
       pathCandidates.push(candidate);
@@ -115,7 +123,9 @@ export function buildIntegrationEnvironmentVaultTargets(params: {
     }
   }
   for (const [path, pathCandidates] of candidatesByPath) {
-    if (hasConfiguredSecretValue(configValueAtPath(params.config, path))) continue;
+    if (hasConfiguredSecretValue(configValueAtPath(params.config, path))) {
+      continue;
+    }
     const candidate = pathCandidates.toSorted(
       (left, right) =>
         left.precedence - right.precedence ||
@@ -123,7 +133,9 @@ export function buildIntegrationEnvironmentVaultTargets(params: {
         left.sourceId.localeCompare(right.sourceId),
     )[0];
     const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
-    if (!ref) continue;
+    if (!ref) {
+      continue;
+    }
     const target = planTargetForPath(path, ref);
     if (!target) {
       throw new Error(`No registered secret target for integration migration path ${path}.`);
@@ -150,18 +162,26 @@ export function buildProviderWebVaultTargets(params: {
     ? WEB_SEARCH_BINDINGS.filter((binding) => binding.searchIds.includes(configuredSearchId as never))
     : WEB_SEARCH_BINDINGS;
   for (const binding of bindings) {
-    if (!bundledPluginIds.has(binding.pluginId)) continue;
+    if (!bundledPluginIds.has(binding.pluginId)) {
+      continue;
+    }
     const candidate = preferredEnvironmentCandidate(params.candidates, binding.provider);
     const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
-    if (!ref) continue;
+    if (!ref) {
+      continue;
+    }
     const target = planTargetForPath(`plugins.entries.${binding.pluginId}.config.webSearch.apiKey`, ref);
-    if (target) targets.push(target);
+    if (target) {
+      targets.push(target);
+    }
   }
 
   const candidate = preferredEnvironmentCandidate(params.candidates, "firecrawl");
   const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
   const target = ref ? planTargetForPath("tools.web.fetch.firecrawl.apiKey", ref) : undefined;
-  if (target) targets.push(target);
+  if (target) {
+    targets.push(target);
+  }
 
   return targets;
 }
@@ -182,7 +202,9 @@ export function buildProviderTtsVaultTargets(params: {
   const entries = record(plugins?.entries);
   const voiceCallEntry = record(entries?.["voice-call"]);
   const voiceCall = voiceCallEntry?.enabled === false ? undefined : record(voiceCallEntry?.config);
-  if (!voiceCall) return targets;
+  if (!voiceCall) {
+    return targets;
+  }
   const streaming = record(voiceCall.streaming);
   const tts = record(voiceCall.tts);
   const voiceBindings = [
@@ -202,11 +224,15 @@ export function buildProviderTtsVaultTargets(params: {
       : []),
   ];
   for (const binding of voiceBindings) {
-    if (hasConfiguredSecretValue(configValueAtPath(params.config, binding.path))) continue;
+    if (hasConfiguredSecretValue(configValueAtPath(params.config, binding.path))) {
+      continue;
+    }
     const candidate = preferredEnvironmentCandidate(params.candidates, binding.provider);
     const ref = candidate ? params.refs.get(candidate.sourceId) : undefined;
     const target = ref ? planTargetForPath(binding.path, ref) : undefined;
-    if (target) targets.push(target);
+    if (target) {
+      targets.push(target);
+    }
   }
   return targets;
 }
@@ -239,7 +265,9 @@ async function validateImportedRefs(params: {
 }): Promise<void> {
   for (const candidate of params.candidates) {
     const ref = params.refs.get(candidate.sourceId);
-    if (!ref) continue;
+    if (!ref) {
+      continue;
+    }
     for (const consumer of candidate.consumers) {
       const material = await params.service.resolveForIntegration(
         {
@@ -264,7 +292,9 @@ function authProfileProviders(candidate: VaultMigrationCandidate): string[] {
 function credentialMetadata(
   credential: AuthProfileCredential | undefined, // secret-scan-ok
 ): Record<string, string> | undefined {
-  if (!credential) return undefined;
+  if (!credential) {
+    return undefined;
+  }
   return credential.metadata;
 }
 
@@ -288,9 +318,13 @@ function profileSlug(candidate: VaultMigrationCandidate): string {
 
 function availableProfileId(store: AuthProfileStore, provider: string, candidate: VaultMigrationCandidate): string {
   const base = `${provider}:vault-${profileSlug(candidate)}`;
-  if (!store.profiles[base]) return base;
+  if (!store.profiles[base]) {
+    return base;
+  }
   let suffix = 2;
-  while (store.profiles[`${base}-${suffix}`]) suffix += 1;
+  while (store.profiles[`${base}-${suffix}`]) {
+    suffix += 1;
+  }
   return `${base}-${suffix}`;
 }
 
@@ -424,7 +458,9 @@ export function applyVaultProfilesToAuthStore(params: {
     const imported = records
       .filter((record) => record.provider === provider && record.profileId)
       .map((record) => record.profileId!);
-    if (imported.length === 0) continue;
+    if (imported.length === 0) {
+      continue;
+    }
     const current = previousOrder.get(provider) ?? listProfilesForProvider(params.store, provider);
     const next = [...new Set([...current, ...imported])];
     if (JSON.stringify(params.store.order[provider]) !== JSON.stringify(next)) {
@@ -447,7 +483,9 @@ export async function cutoverProviderEnvironmentMigration(
   const refs = new Map<string, VaultRef>();
   for (const candidate of candidates) {
     const item = await input.service.findImportedItem(input.context, candidate.sourceId);
-    if (item) refs.set(candidate.sourceId, { source: "vault", provider: "easy", id: item.id });
+    if (item) {
+      refs.set(candidate.sourceId, { source: "vault", provider: "easy", id: item.id });
+    }
   }
 
   await validateImportedRefs({ service: input.service, candidates, refs });

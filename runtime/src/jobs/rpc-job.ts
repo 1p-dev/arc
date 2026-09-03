@@ -123,7 +123,9 @@ function toMailboxAlert(msg: MailboxMessage, includeBody: boolean, projectId?: s
 }
 
 export function filterOperatorInboxJobsByProject<T extends { id: string }>(jobs: T[], projectId?: string): T[] {
-  if (!projectId) return jobs;
+  if (!projectId) {
+    return jobs;
+  }
   const allowedJobIds = projectMembershipSet(projectId, "job");
   return jobs.filter((job) => allowedJobIds.has(job.id));
 }
@@ -424,7 +426,9 @@ export function registerJobRpcs(api: EasyPluginApi): void {
           // the resume cap, load governor and provider-capacity holds all still
           // apply to an operator-initiated resume.
           const job = await getJob(id);
-          if (!job) return false;
+          if (!job) {
+            return false;
+          }
           return await resumeJob(job, (p) => api.runtime.subagent.run(p), createTaggedLogger(api.logger, "job-resume"));
         },
       });
@@ -753,7 +757,9 @@ export function registerJobRpcs(api: EasyPluginApi): void {
   api.registerGatewayMethod("job.activities", async ({ params, respond }: any) => {
     const { jobId, taskId, limit } = params as { jobId: string; taskId?: string; limit?: number };
     let activities = await listActivities(jobId);
-    if (taskId) activities = activities.filter((activity) => activity.taskId === taskId);
+    if (taskId) {
+      activities = activities.filter((activity) => activity.taskId === taskId);
+    }
     respond(true, activities.slice(-(limit ?? 100)));
   });
 
@@ -910,7 +916,9 @@ export function registerJobRpcs(api: EasyPluginApi): void {
     }
 
     const pendingTasks = tasks.filter((candidate) => ["pending", "approved"].includes(candidate.status));
-    if (job) await ensureJobWorkspace(job);
+    if (job) {
+      await ensureJobWorkspace(job);
+    }
     const resumePrompt = job ? await buildJobResumePrompt(job, pendingTasks) : undefined;
 
     let sessionKey: string | undefined;
@@ -955,13 +963,23 @@ export function registerJobRpcs(api: EasyPluginApi): void {
     for (const job of jobs) {
       const msgs = await listMessages(job.id);
       const operatorMsgs = msgs.filter((msg) => {
-        if (toOperatorOnly && msg.toAgentId !== "operator") return false;
-        if (!includeRead) {
-          if (msg.toAgentId !== "operator") return false;
-          if (msg.readBy.includes("operator")) return false;
+        if (toOperatorOnly && msg.toAgentId !== "operator") {
+          return false;
         }
-        if (onlyInputNeeded && msg.toAgentId === "operator" && msg.inputNeeded !== true) return false;
-        if (onlyTaskFailureAlerts && msg.alertKind !== "task_failure") return false;
+        if (!includeRead) {
+          if (msg.toAgentId !== "operator") {
+            return false;
+          }
+          if (msg.readBy.includes("operator")) {
+            return false;
+          }
+        }
+        if (onlyInputNeeded && msg.toAgentId === "operator" && msg.inputNeeded !== true) {
+          return false;
+        }
+        if (onlyTaskFailureAlerts && msg.alertKind !== "task_failure") {
+          return false;
+        }
         return true;
       });
       allOperatorMessages.push(...operatorMsgs);
@@ -1190,31 +1208,41 @@ export function registerJobRpcs(api: EasyPluginApi): void {
 
       const dayKey = (ts: string): string | null => {
         const d = new Date(ts);
-        if (Number.isNaN(d.getTime())) return null;
+        if (Number.isNaN(d.getTime())) {
+          return null;
+        }
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       };
 
       const ensureDay = (key: string) => {
-        if (!dayMap.has(key)) dayMap.set(key, { jobs: 0, tasks: 0, activity: 0 });
+        if (!dayMap.has(key)) {
+          dayMap.set(key, { jobs: 0, tasks: 0, activity: 0 });
+        }
         return dayMap.get(key)!;
       };
 
       for (const row of jobRows) {
         const key = dayKey(row.createdAt as string);
-        if (key) ensureDay(key).jobs++;
+        if (key) {
+          ensureDay(key).jobs++;
+        }
       }
       for (const row of taskRows) {
         const ts = (row.completedAt as string) || (row.createdAt as string);
         const key = dayKey(ts);
-        if (key) ensureDay(key).tasks++;
+        if (key) {
+          ensureDay(key).tasks++;
+        }
       }
       for (const row of activityRows) {
         const key = dayKey(row.timestamp as string);
-        if (key) ensureDay(key).activity++;
+        if (key) {
+          ensureDay(key).activity++;
+        }
       }
 
       const chartData = Array.from(dayMap.entries())
-        .sort(([a], [b]) => a.localeCompare(b))
+        .toSorted(([a], [b]) => a.localeCompare(b))
         .map(([date, counts]) => ({ date, ...counts }));
 
       // --- By-agent breakdown ---
@@ -1240,7 +1268,7 @@ export function registerJobRpcs(api: EasyPluginApi): void {
           jobs: agentJobMap.get(agent) ?? 0,
           pct: Math.round(((agentTaskMap.get(agent) ?? 0) / totalTasks) * 1000) / 10,
         }))
-        .sort((a, b) => b.tasks - a.tasks);
+        .toSorted((a, b) => b.tasks - a.tasks);
 
       // --- Totals ---
       const totals = {
@@ -1264,12 +1292,18 @@ export function registerJobRpcs(api: EasyPluginApi): void {
   const MAX_RESUME_ATTEMPTS = 3;
   const canResumeNow = (job: any): boolean => {
     const o = job.orchestrator;
-    if (!o) return true;
+    if (!o) {
+      return true;
+    }
     // Honour the per-job cap (#29), including maxResumeAttempts=0. resumeJob
     // re-checks this authoritatively, but gating here avoids a pointless
     // dispatch + bail on the UI-poll path.
-    if (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS)) return false;
-    if (!o.lastResumedAt) return true;
+    if (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS)) {
+      return false;
+    }
+    if (!o.lastResumedAt) {
+      return true;
+    }
     return Date.now() - new Date(o.lastResumedAt).getTime() > RESUME_COOLDOWN_MS;
   };
 

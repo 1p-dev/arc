@@ -133,11 +133,11 @@ describe("apikeys.list", () => {
     const { respond, run } = call("apikeys.list", {});
     await run();
     const { keys } = ok(respond)?.[1] as { keys: Array<Record<string, unknown>> };
-    expect(keys.map((key) => key["name"]).sort()).toEqual(["first", "second", "third"]);
-    expect(Number(keys[0]!["createdAt"])).toBeGreaterThanOrEqual(Number(keys[1]!["createdAt"]));
-    expect(Number(keys[1]!["createdAt"])).toBeGreaterThanOrEqual(Number(keys[2]!["createdAt"]));
+    expect(keys.map((key) => key["name"]).toSorted()).toEqual(["first", "second", "third"]);
+    expect(Number(keys[0]["createdAt"])).toBeGreaterThanOrEqual(Number(keys[1]["createdAt"]));
+    expect(Number(keys[1]["createdAt"])).toBeGreaterThanOrEqual(Number(keys[2]["createdAt"]));
     for (const key of keys) {
-      expect(Object.keys(key).sort()).toEqual([
+      expect(Object.keys(key).toSorted()).toEqual([
         "createdAt",
         "expiresAt",
         "id",
@@ -196,7 +196,7 @@ describe("endpoints.list", () => {
     const { endpoints } = ok(respond)?.[1] as { endpoints: Array<Record<string, unknown>> };
     expect(endpoints).toHaveLength(PROTOCOL_PROXY_ENDPOINTS.length);
     for (const [index, endpoint] of PROTOCOL_PROXY_ENDPOINTS.entries()) {
-      const descriptor = endpoints[index]!;
+      const descriptor = endpoints[index];
       expect(descriptor).toMatchObject({
         id: endpoint.id,
         label: endpoint.label,

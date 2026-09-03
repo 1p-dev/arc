@@ -49,7 +49,9 @@ const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 const api = { logger } as never;
 
 beforeAll(async () => {
-  for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
+  for (const key of ENV_KEYS) {
+    savedEnv[key] = process.env[key];
+  }
   stateDir = await mkdtemp(path.join(os.tmpdir(), "events-two-graph-"));
   // No skills roots and no config file on disk: this proof is about the record,
   // not about the watchers, and neither watcher can be cleaned up from here.
@@ -78,8 +80,11 @@ beforeAll(async () => {
 afterAll(async () => {
   resetPluginEventsForTests();
   for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) delete process.env[key];
-    else process.env[key] = savedEnv[key];
+    if (savedEnv[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = savedEnv[key];
+    }
   }
   await rm(stateDir, { recursive: true, force: true });
 });

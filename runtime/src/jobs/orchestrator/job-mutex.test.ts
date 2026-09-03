@@ -47,7 +47,7 @@ describe("withJobLock", () => {
     // Both entered before either exited: the two jobs did not queue behind
     // each other. (The control for the previous case: if the lock were global
     // this would read a:enter, a:exit, b:enter, b:exit.)
-    expect(trail.slice(0, 2).sort()).toEqual(["a:enter", "b:enter"]);
+    expect(trail.slice(0, 2).toSorted()).toEqual(["a:enter", "b:enter"]);
   });
 
   it("returns the body's value", async () => {

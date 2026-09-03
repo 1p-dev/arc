@@ -7,7 +7,9 @@ import { buildWorkspaceSkillCommandSpecs, buildWorkspaceSkillSnapshot, loadWorks
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+  for (const root of roots.splice(0)) {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function writeSkill(root: string, name: string, marker: string): void {

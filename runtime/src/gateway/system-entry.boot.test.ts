@@ -45,8 +45,11 @@ describe("appendBootSystemEntry", () => {
   });
 
   afterEach(() => {
-    if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
-    else process.env.EASY_CONFIG_PATH = previousConfigPath;
+    if (previousConfigPath === undefined) {
+      delete process.env.EASY_CONFIG_PATH;
+    } else {
+      process.env.EASY_CONFIG_PATH = previousConfigPath;
+    }
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
@@ -95,7 +98,7 @@ describe("appendBootSystemEntry", () => {
     // the idempotency key each was given.
     const bootRow = JSON.parse(lines[lines.length - 2] ?? "{}");
     const directRow = JSON.parse(lines[lines.length - 1] ?? "{}");
-    expect(Object.keys(bootRow).sort()).toEqual(Object.keys(directRow).sort());
+    expect(Object.keys(bootRow).toSorted()).toEqual(Object.keys(directRow).toSorted());
     expect(viaBoot.length).toBeLessThan(both.length);
   });
 

@@ -50,7 +50,9 @@ function resetConfigRuntime(): void {
 beforeEach(() => {
   resetConfigRuntime();
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "config-write-compose-"));
-  for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
+  for (const key of ENV_KEYS) {
+    savedEnv[key] = process.env[key];
+  }
   process.env.EASY_STATE_DIR = dir;
   delete process.env.EASY_CONFIG_PATH;
   process.env.EASY_AGENT_FILES = "only";
@@ -61,8 +63,11 @@ afterEach(async () => {
   await resetFileLockStateForTest();
   resetConfigRuntime();
   for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) delete process.env[key];
-    else process.env[key] = savedEnv[key];
+    if (savedEnv[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = savedEnv[key];
+    }
   }
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -89,8 +94,11 @@ describe("agentFilesMode", () => {
       delete process.env.VITEST;
       expect(agentFilesMode()).toBe("only");
     } finally {
-      if (savedVitest === undefined) delete process.env.VITEST;
-      else process.env.VITEST = savedVitest;
+      if (savedVitest === undefined) {
+        delete process.env.VITEST;
+      } else {
+        process.env.VITEST = savedVitest;
+      }
     }
   });
 });
@@ -224,14 +232,16 @@ describe("mutateConfigFile", () => {
 
     await mutateConfigFile((config) => {
       for (const entry of config.agents.list as Record<string, unknown>[]) {
-        if (entry.id === "scout") delete entry.model;
+        if (entry.id === "scout") {
+          delete entry.model;
+        }
       }
       return "stripped";
     });
 
     const scout = JSON.parse(fs.readFileSync(path.join(dir, "agents", "scout", "agent.json"), "utf-8")).agent;
     expect(scout.model).toBeUndefined();
-    expect(Object.keys(scout).sort()).toEqual(["id", "name"]);
+    expect(Object.keys(scout).toSorted()).toEqual(["id", "name"]);
     // The agent the mutator never touched is untouched -- the control that the
     // authoritative path is not simply rewriting everything.
     expect(fs.readFileSync(bystanderPath, "utf-8")).toBe(bystanderBefore);

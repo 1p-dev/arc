@@ -71,7 +71,7 @@ export async function buildToolsPhaseResult(params: {
         allow?: string[];
         deny?: string[];
       };
-      let globalAllow: string[] | undefined = ((runtimeConfig as any)?.tools?.sandbox?.tools ?? {}).allow;
+      let globalAllow: string[] | undefined = (runtimeConfig?.tools?.sandbox?.tools ?? {}).allow;
       if (!globalAllow && !sb.allow?.length) {
         try {
           const diskConfig = JSON.parse(nodeFs.readFileSync(getConfigPath(), "utf-8"));

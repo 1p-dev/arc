@@ -74,8 +74,12 @@ export function resolveAvatarCacheHeaders(params: {
 
 function readHeader(headers: unknown, name: string): string | undefined {
   const raw = (headers as Record<string, unknown> | undefined | null)?.[name];
-  if (typeof raw === "string") return raw;
-  if (Array.isArray(raw) && typeof raw[0] === "string") return raw[0];
+  if (typeof raw === "string") {
+    return raw;
+  }
+  if (Array.isArray(raw) && typeof raw[0] === "string") {
+    return raw[0];
+  }
   return undefined;
 }
 
@@ -88,7 +92,9 @@ function ifNoneMatchMatches(header: string, etag: string): boolean {
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
-  if (candidates.includes("*")) return true;
+  if (candidates.includes("*")) {
+    return true;
+  }
   const target = stripWeak(etag);
   return candidates.some((candidate) => stripWeak(candidate) === target);
 }

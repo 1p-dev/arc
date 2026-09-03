@@ -20,7 +20,9 @@ const log = createSubsystemLogger("agents/auth");
 
 function providerLabel(provider: string): string {
   const label = (PROVIDER_LABELS as Record<string, string>)[provider];
-  if (label) return label;
+  if (label) {
+    return label;
+  }
   return provider.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 

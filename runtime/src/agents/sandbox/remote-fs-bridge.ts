@@ -254,7 +254,9 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
   async listFiles(params: { dir?: string; cwd?: string; maxFiles: number; signal?: AbortSignal }): Promise<string[]> {
     const target = this.resolveTarget({ filePath: params.dir ?? ".", cwd: params.cwd });
     const exists = await this.remotePathExists(target.containerPath, params.signal);
-    if (!exists) return [];
+    if (!exists) {
+      return [];
+    }
     // Canonicalize + mount-check the walk root; each hit is re-validated by readFile.
     const canonical = await this.resolveCanonicalPath({
       containerPath: target.containerPath,

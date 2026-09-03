@@ -80,7 +80,9 @@ describe("the PowerPoint preview service across plugin loader module graphs", ()
   });
 
   afterAll(() => {
-    for (const pdf of produced) rmSync(pdf, { force: true });
+    for (const pdf of produced) {
+      rmSync(pdf, { force: true });
+    }
     rmSync(fixture.root, { recursive: true, force: true });
     delete process.env.EASY_SOFFICE_PATH;
     delete process.env.PPTX_TWO_GRAPH_COUNTER;

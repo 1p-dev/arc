@@ -635,8 +635,8 @@ describe("container config bootstrap", () => {
 
     expect(discoverySnapshot?.valid).toBe(true);
     expect(
-      [...(discoverySnapshot?.config.agents?.list ?? [])].sort((left, right) => left.id.localeCompare(right.id)),
-    ).toEqual([...originalAgents].sort((left, right) => left.id.localeCompare(right.id)));
+      [...(discoverySnapshot?.config.agents?.list ?? [])].toSorted((left, right) => left.id.localeCompare(right.id)),
+    ).toEqual([...originalAgents].toSorted((left, right) => left.id.localeCompare(right.id)));
     expect(discoverySnapshot?.config.plugins?.load?.paths).toEqual([userPluginRoot]);
     const diskConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     expect(diskConfig.agents.list).toBeUndefined();

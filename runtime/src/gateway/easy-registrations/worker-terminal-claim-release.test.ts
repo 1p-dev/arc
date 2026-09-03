@@ -425,12 +425,12 @@ describe("#502 the coordinator wake on release", () => {
 
     expect(released).toEqual([{ jobId: JOB, taskId: TASK }]);
     expect(deliver).toHaveBeenCalledTimes(1);
-    expect(sent[0]!.sessionKey).toBe(COORDINATOR);
-    expect(sent[0]!.input.text).toContain("[[oc:task-event]]");
-    expect(sent[0]!.input.text).toContain("ModelFallbackFailureError");
+    expect(sent[0].sessionKey).toBe(COORDINATOR);
+    expect(sent[0].input.text).toContain("[[oc:task-event]]");
+    expect(sent[0].input.text).toContain("ModelFallbackFailureError");
     // The failed-event guidance, so the coordinator walks the recovery ladder
     // rather than retrying straight back into the exhausted provider.
-    expect(sent[0]!.input.text).toContain("Follow the recovery ladder");
+    expect(sent[0].input.text).toContain("Follow the recovery ladder");
   });
 
   it("suppresses the worker's run-end announce, so the coordinator is told once", async () => {

@@ -214,21 +214,29 @@ export function resolveTools(
 
   exclusiveAllow?.sort();
   alsoAllow.sort();
-  const deny = Array.from(denySet).sort();
+  const deny = Array.from(denySet).toSorted();
 
   const result: ResolvedToolConfig = {};
-  if (def.profile) result.profile = def.profile;
-  if (exclusiveAllow && exclusiveAllow.length > 0) result.allow = exclusiveAllow;
-  if (alsoAllow.length > 0) result.alsoAllow = alsoAllow;
-  if (deny.length > 0) result.deny = deny;
+  if (def.profile) {
+    result.profile = def.profile;
+  }
+  if (exclusiveAllow && exclusiveAllow.length > 0) {
+    result.allow = exclusiveAllow;
+  }
+  if (alsoAllow.length > 0) {
+    result.alsoAllow = alsoAllow;
+  }
+  if (deny.length > 0) {
+    result.deny = deny;
+  }
   if (def.sandbox?.tools) {
     const sandboxAllow = def.sandbox.tools.allow
       ? Array.from(new Set([...def.sandbox.tools.allow, ...operatorAllow]))
           .filter((t) => !denySet.has(t))
-          .sort()
+          .toSorted()
       : undefined;
     const sandboxDeny = def.sandbox.tools.deny
-      ? Array.from(new Set([...def.sandbox.tools.deny, ...operatorDeny])).sort()
+      ? Array.from(new Set([...def.sandbox.tools.deny, ...operatorDeny])).toSorted()
       : undefined;
     result.sandbox = {
       tools: {
@@ -253,13 +261,17 @@ export function getGroupTemplate(group: ToolGroup): ResolvedToolConfig {
  * into the dynamic-tools module); the caller passes the names to union in.
  */
 export function applyDynamicTools(resolved: ResolvedToolConfig, dynamicToolNames: string[]): ResolvedToolConfig {
-  if (dynamicToolNames.length === 0) return resolved;
+  if (dynamicToolNames.length === 0) {
+    return resolved;
+  }
   const denySet = new Set(resolved.deny ?? []);
   const exclusiveAllow = resolved.allow ? new Set(resolved.allow) : undefined;
   const alsoAllow = new Set(resolved.alsoAllow ?? []);
   const sandboxAllow = resolved.sandbox?.tools?.allow ? new Set(resolved.sandbox.tools.allow) : undefined;
   for (const name of dynamicToolNames) {
-    if (denySet.has(name)) continue;
+    if (denySet.has(name)) {
+      continue;
+    }
     if (exclusiveAllow) {
       exclusiveAllow.add(name);
     } else {
@@ -269,15 +281,15 @@ export function applyDynamicTools(resolved: ResolvedToolConfig, dynamicToolNames
   }
   return {
     ...resolved,
-    ...(exclusiveAllow ? { allow: Array.from(exclusiveAllow).sort() } : {}),
-    ...(!exclusiveAllow && alsoAllow.size > 0 ? { alsoAllow: Array.from(alsoAllow).sort() } : {}),
+    ...(exclusiveAllow ? { allow: Array.from(exclusiveAllow).toSorted() } : {}),
+    ...(!exclusiveAllow && alsoAllow.size > 0 ? { alsoAllow: Array.from(alsoAllow).toSorted() } : {}),
     ...(sandboxAllow
       ? {
           sandbox: {
             ...resolved.sandbox,
             tools: {
               ...resolved.sandbox?.tools,
-              allow: Array.from(sandboxAllow).sort(),
+              allow: Array.from(sandboxAllow).toSorted(),
             },
           },
         }
@@ -290,8 +302,10 @@ export function applyDynamicTools(resolved: ResolvedToolConfig, dynamicToolNames
  * Used by the provisioning sweep to skip unnecessary writes.
  */
 export function sameResolvedConfig(a: ResolvedToolConfig, b: ResolvedToolConfig): boolean {
-  if ((a.profile ?? "") !== (b.profile ?? "")) return false;
-  const key = (xs?: string[]) => JSON.stringify((xs ?? []).slice().sort());
+  if ((a.profile ?? "") !== (b.profile ?? "")) {
+    return false;
+  }
+  const key = (xs?: string[]) => JSON.stringify((xs ?? []).slice().toSorted());
   return (
     key(a.allow) === key(b.allow) &&
     key(a.alsoAllow) === key(b.alsoAllow) &&

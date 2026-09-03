@@ -48,7 +48,9 @@ export async function releaseClaimsForTerminalWorker(params: {
   deliver?: SessionInputDeliverFn;
 }): Promise<Array<{ jobId: string; taskId: string }>> {
   const sessionKey = params.workerSessionKey?.trim();
-  if (!sessionKey) return [];
+  if (!sessionKey) {
+    return [];
+  }
 
   // The ledger is the authority on HOW the worker ended -- consult it rather
   // than trusting the event alone, so this stays correct if a later consumer
@@ -56,7 +58,9 @@ export async function releaseClaimsForTerminalWorker(params: {
   const run = getWorkerRunBySession(sessionKey);
 
   const claimed = findClaimedTasksForSession(sessionKey);
-  if (claimed.length === 0) return [];
+  if (claimed.length === 0) {
+    return [];
+  }
 
   // Zendesk 2666: `workerSessionKey` is UNIQUE, so a reused worker keeps ONE
   // row, pinned to the first task it ran, and a self-claim never re-points it.
@@ -74,7 +78,9 @@ export async function releaseClaimsForTerminalWorker(params: {
     // unchanged: only a ledger status of `failed` releases it.
     const rowDescribesThisClaim = run?.taskId === task.id;
     const endedInFailure = rowDescribesThisClaim ? run?.status === "failed" : hookSaysFailed;
-    if (!endedInFailure) continue;
+    if (!endedInFailure) {
+      continue;
+    }
     const reason = failureReason(rowDescribesThisClaim ? run?.error : params.hookError);
     const completedAt = new Date().toISOString();
     await updateTaskFields(task.jobId, task.id, { status: "failed", completedAt, result: reason });
@@ -97,7 +103,9 @@ export async function releaseClaimsForTerminalWorker(params: {
     );
   }
 
-  if (released.length === 0) return [];
+  if (released.length === 0) {
+    return [];
+  }
 
   clearWorkerInFlight(sessionKey);
 

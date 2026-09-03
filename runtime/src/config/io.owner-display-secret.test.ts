@@ -49,7 +49,7 @@ async function listStateDir(stateDir: string, prefix = ""): Promise<string[]> {
       found.push(...(await listStateDir(stateDir, rel)));
     }
   }
-  return found.sort();
+  return found.toSorted();
 }
 
 async function readPersistedSecret(configPath: string): Promise<string | undefined> {

@@ -61,12 +61,16 @@ export type ChatHistoryPageReadResult =
   | { ok: false; error: ErrorShape };
 
 function hasInvalidLocatorWindow(params: unknown): boolean {
-  if (!params || typeof params !== "object" || Array.isArray(params)) return false;
+  if (!params || typeof params !== "object" || Array.isArray(params)) {
+    return false;
+  }
   const record = params as Record<string, unknown>;
   if (record.aroundTs !== undefined && (!Number.isSafeInteger(record.aroundTs) || (record.aroundTs as number) < 0)) {
     return true;
   }
-  if (record.turnRange === undefined) return false;
+  if (record.turnRange === undefined) {
+    return false;
+  }
   if (!record.turnRange || typeof record.turnRange !== "object" || Array.isArray(record.turnRange)) {
     return true;
   }

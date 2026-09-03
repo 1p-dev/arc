@@ -59,7 +59,9 @@ export function flowExistsLive(workspaceId: string, flowName: string): boolean {
 }
 
 export function parsePortableFlowTriggerStates(value: unknown): PortableFlowTriggerState[] | null {
-  if (value === undefined) return null;
+  if (value === undefined) {
+    return null;
+  }
   if (!Array.isArray(value)) {
     throw new Error("flow trigger state payload must be an array");
   }
@@ -121,7 +123,9 @@ export async function restoreFlowTriggerStates(params: {
   // The field is additive. Backups created before it existed keep their
   // previous behaviour and do not mutate live trigger-state rows.
   const rows = parsePortableFlowTriggerStates(params.payload);
-  if (rows === null) return;
+  if (rows === null) {
+    return;
+  }
 
   const flow = (
     await listFlows({
@@ -174,7 +178,9 @@ export const flowApplier: EntityApplier = {
   },
   async apply(entity, ctx) {
     const targetId = ctx.targetId ?? entity.id;
-    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    if (ctx.resolution === "skip" && this.exists(targetId)) {
+      return false;
+    }
     const { workspaceId, flowName } = splitFlowId(targetId);
     const seg = flowArchiveSegment(entity.id);
     const meta = readJsonFromStaging<{
@@ -246,7 +252,9 @@ export const flowApplier: EntityApplier = {
       }
       build.flowPath = newFlowPath;
       if (typeof build.artifact !== "string") {
-        if (restoredArtifactDir) removeFlowBuildArtifactDirectory(restoredArtifactDir);
+        if (restoredArtifactDir) {
+          removeFlowBuildArtifactDirectory(restoredArtifactDir);
+        }
         throw new Error("imported Flowdown build artifact metadata is missing");
       }
 
@@ -254,11 +262,15 @@ export const flowApplier: EntityApplier = {
       try {
         parsedArtifact = JSON.parse(build.artifact) as unknown;
       } catch (cause) {
-        if (restoredArtifactDir) removeFlowBuildArtifactDirectory(restoredArtifactDir);
+        if (restoredArtifactDir) {
+          removeFlowBuildArtifactDirectory(restoredArtifactDir);
+        }
         throw new Error("imported Flowdown build artifact metadata is invalid JSON", { cause });
       }
       if (!parsedArtifact || typeof parsedArtifact !== "object" || Array.isArray(parsedArtifact)) {
-        if (restoredArtifactDir) removeFlowBuildArtifactDirectory(restoredArtifactDir);
+        if (restoredArtifactDir) {
+          removeFlowBuildArtifactDirectory(restoredArtifactDir);
+        }
         throw new Error("imported Flowdown build artifact metadata must be an object");
       }
       const art = parsedArtifact as Record<string, unknown>;
@@ -268,7 +280,9 @@ export const flowApplier: EntityApplier = {
         const oldArtifactCwdPosix = typeof art.cwd === "string" ? toPosix(art.cwd) : "";
         const restoredArtifactDirPosix = restoredArtifactDir ? toPosix(restoredArtifactDir) : "";
         const rePath = (s: unknown): unknown => {
-          if (typeof s !== "string") return s;
+          if (typeof s !== "string") {
+            return s;
+          }
           const sp = toPosix(s);
           if (
             oldArtifactCwdPosix &&
@@ -282,8 +296,12 @@ export const flowApplier: EntityApplier = {
             : s;
         };
         art.cwd = restoredArtifactDir ?? destFlowDir;
-        if (typeof art.command === "string") art.command = rePath(art.command);
-        if (Array.isArray(art.args)) art.args = art.args.map(rePath);
+        if (typeof art.command === "string") {
+          art.command = rePath(art.command);
+        }
+        if (Array.isArray(art.args)) {
+          art.args = art.args.map(rePath);
+        }
         if (typeof art.acceptanceConfigPath === "string") {
           art.acceptanceConfigPath = rePath(art.acceptanceConfigPath);
         }
@@ -319,7 +337,9 @@ export const flowApplier: EntityApplier = {
           if (live?.artifact) {
             try {
               const liveArt = JSON.parse(live.artifact) as Record<string, unknown>;
-              if (liveArt.env !== undefined) art.env = liveArt.env;
+              if (liveArt.env !== undefined) {
+                art.env = liveArt.env;
+              }
             } catch {
               // leave env absent
             }
@@ -327,7 +347,9 @@ export const flowApplier: EntityApplier = {
         }
         build.artifact = JSON.stringify(art);
       } catch (cause) {
-        if (restoredArtifactDir) removeFlowBuildArtifactDirectory(restoredArtifactDir);
+        if (restoredArtifactDir) {
+          removeFlowBuildArtifactDirectory(restoredArtifactDir);
+        }
         throw cause;
       }
       if (build.status === "built") {
@@ -371,7 +393,9 @@ export const flowProviderApplier: EntityApplier = {
   },
   async apply(entity, ctx) {
     const targetId = ctx.targetId ?? entity.id;
-    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    if (ctx.resolution === "skip" && this.exists(targetId)) {
+      return false;
+    }
     const rawRow = readJsonFromStaging<Record<string, unknown>>(ctx.stagingDir, `flowProviders/${entity.id}.json`);
     const row: Record<string, unknown> = {
       ...rawRow,
@@ -383,9 +407,11 @@ export const flowProviderApplier: EntityApplier = {
         .prepare(`SELECT * FROM flow_providers WHERE id = ?`)
         .get(...sqlParams(targetId)) as Record<string, unknown> | undefined;
       for (const col of ["manifestJson", "artifactJson"]) {
-        if (typeof row[col] !== "string") continue;
-        const incoming = safeParse(row[col] as string);
-        const live = existing && typeof existing[col] === "string" ? safeParse(existing[col] as string) : null;
+        if (typeof row[col] !== "string") {
+          continue;
+        }
+        const incoming = safeParse(row[col]);
+        const live = existing && typeof existing[col] === "string" ? safeParse(existing[col]) : null;
         row[col] = JSON.stringify(restoreRedacted(incoming, live));
       }
     }

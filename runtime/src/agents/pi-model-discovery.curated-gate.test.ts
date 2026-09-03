@@ -58,9 +58,15 @@ afterEach(async () => {
   }
   process.env.EASY_STATE_DIR = savedEnv.state;
   process.env.EASY_VAULT_INSTALLATION_PROFILE = savedEnv.profile;
-  if (savedEnv.state === undefined) delete process.env.EASY_STATE_DIR;
-  if (savedEnv.profile === undefined) delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
-  for (const dir of created.splice(0)) await fsp.rm(dir, { recursive: true, force: true });
+  if (savedEnv.state === undefined) {
+    delete process.env.EASY_STATE_DIR;
+  }
+  if (savedEnv.profile === undefined) {
+    delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
+  }
+  for (const dir of created.splice(0)) {
+    await fsp.rm(dir, { recursive: true, force: true });
+  }
 });
 
 describe("curated gate: the cloud-ollama key source order", () => {

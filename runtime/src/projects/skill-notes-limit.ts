@@ -15,7 +15,9 @@ export type CheckSkillNotesLimitOptions = {
 };
 
 function contentByteLength(content: SkillNotesContent | null | undefined): number {
-  if (content == null) return 0;
+  if (content == null) {
+    return 0;
+  }
   return typeof content === "string" ? Buffer.byteLength(content, "utf8") : content.byteLength;
 }
 

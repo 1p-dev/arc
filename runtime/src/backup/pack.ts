@@ -90,6 +90,8 @@ export function hasPacker(type: EntityType): boolean {
 
 /** Enumerate the selectable items of a type for the export UI's pickers. */
 export async function listEntityCandidates(type: EntityType, context?: ListContext): Promise<ListedEntity[]> {
-  if (!hasPacker(type)) return [];
+  if (!hasPacker(type)) {
+    return [];
+  }
   return await getPacker(type).list("all", context);
 }

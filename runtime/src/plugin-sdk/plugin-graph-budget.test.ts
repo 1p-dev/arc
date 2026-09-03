@@ -110,7 +110,7 @@ async function buildGraph(entry: string = ENTRY): Promise<Graph> {
         chain.push(cursor);
         cursor = parent.get(cursor) ?? null;
       }
-      return chain.reverse().join("\n  -> ");
+      return chain.toReversed().join("\n  -> ");
     },
   };
 }
@@ -193,7 +193,7 @@ const BUDGET_DIR = resolve(HERE, "budgets");
  */
 const SEAM_BUDGETS: SeamBudget[] = readdirSync(BUDGET_DIR)
   .filter((file) => file.endsWith(".json"))
-  .sort()
+  .toSorted()
   .map((file) => {
     const budget = JSON.parse(readFileSync(resolve(BUDGET_DIR, file), "utf8")) as SeamBudget;
     const expected = file.slice(0, -".json".length);

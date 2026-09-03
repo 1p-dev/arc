@@ -21,8 +21,12 @@ export interface AutostartCandidate {
  * clears the failure), so a broken site can't crash-loop the box on every boot.
  */
 export function shouldAutostart(m: AutostartCandidate): boolean {
-  if (m.kind !== "app" || m.permanent !== true) return false;
-  if (m.app?.autostart !== true) return false;
+  if (m.kind !== "app" || m.permanent !== true) {
+    return false;
+  }
+  if (m.app?.autostart !== true) {
+    return false;
+  }
   const status = m.appState?.status;
   return status !== "stopped" && status !== "failed";
 }

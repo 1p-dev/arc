@@ -26,10 +26,14 @@ export function createConversationMessageSender(deps: ConversationMessageDepende
   return async function sendConversationMessage(params: MessageSendParams): Promise<MessageSendResult> {
     const cfg = params.cfg ?? deps.loadConfig();
     const channel = deps.normalizeChannelId(params.channel);
-    if (!channel) throw new Error(`Unknown channel: ${params.channel}`);
+    if (!channel) {
+      throw new Error(`Unknown channel: ${params.channel}`);
+    }
 
     const plugin = deps.resolveOutboundChannelPlugin({ channel, cfg });
-    if (!plugin) throw new Error(`Channel ${channel} is not available`);
+    if (!plugin) {
+      throw new Error(`Channel ${channel} is not available`);
+    }
     let defaultAccountId: string | undefined;
     try {
       defaultAccountId = plugin.config.defaultAccountId?.(cfg);
@@ -44,7 +48,9 @@ export function createConversationMessageSender(deps: ConversationMessageDepende
       accountId,
       mode: "explicit",
     });
-    if (!target.ok) throw target.error;
+    if (!target.ok) {
+      throw target.error;
+    }
 
     const requestedAgentId = params.agentId?.trim() || deps.resolveSessionAgentId({ config: cfg });
     const route = await deps.resolveOutboundSessionRoute({

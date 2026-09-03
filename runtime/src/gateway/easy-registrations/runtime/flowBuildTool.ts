@@ -316,11 +316,11 @@ async function verifyFlowdownBuildSeal(input: {
       "flow_build is reserved for this job's single coding-worker session. A coordinator or reasoning-planner session cannot accept a build, and no build row or trigger change was written.",
     );
   }
-  const [tasks, runs] = await Promise.all([listTasks(jobId!), listRuns(jobId!)]);
+  const [tasks, runs] = await Promise.all([listTasks(jobId), listRuns(jobId)]);
   const task = tasks.find((candidate) => candidate.id === compilerDispatch.taskId);
   const run = runs.find((candidate) => candidate.id === worker.runId);
   const inactiveLane = describeInactiveCompilerLane({
-    jobStatus: job!.status,
+    jobStatus: job.status,
     workerStatus: worker.status,
     workerRunId: worker.runId,
     task,
@@ -370,7 +370,7 @@ async function verifyFlowdownBuildSeal(input: {
       return err(`flowdown_${revisionBase.reason}`, revisionBase.message);
     }
   } else {
-    const context = verifyFlowdownCompileContext(job!, snapshot.sourceHash);
+    const context = verifyFlowdownCompileContext(job, snapshot.sourceHash);
     if (!context.ok) {
       return err(
         "flowdown_compile_context_stale",
@@ -380,7 +380,7 @@ async function verifyFlowdownBuildSeal(input: {
     const boundDispatch = compilerDispatch.planHash
       ? compilerDispatch
       : bindFlowdownCompilePlan({
-          jobId: jobId!,
+          jobId: jobId,
           taskId: compilerDispatch.taskId,
           planHash: context.planHash,
         });
@@ -563,7 +563,9 @@ export function createFlowBuildTool(sessionKey?: string, agentId?: string, runBu
         // entering the accepted-build mutation boundary. runFlowBuild also
         // checks that FLOW.md stays unchanged across smoke and commit.
         const sealError = await verifyFlowdownBuildSeal({ sessionKey, agentId, params });
-        if (sealError) return sealError;
+        if (sealError) {
+          return sealError;
+        }
         const projectIds = resolveCreationProjectIds({
           projectId: params.project_id,
           sessionKey,

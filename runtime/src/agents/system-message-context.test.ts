@@ -79,11 +79,11 @@ describe("system message model context", () => {
     expect(result).toHaveLength(3);
     expect(result[0]?.role).toBe("user");
     expect(result[0]).not.toHaveProperty("openclawSystem");
-    expect(messageText(result[0]!)).toBe(
+    expect(messageText(result[0])).toBe(
       `${SYSTEM_MESSAGE_MODEL_PREFIX}\n${SYSTEM_MESSAGE_MODEL_EXPLANATION}\n\nFirst notice`,
     );
     expect(result[1]).toBe(ordinary);
-    expect(messageText(result[2]!)).toBe(`${SYSTEM_MESSAGE_MODEL_PREFIX}\n\nSecond notice`);
+    expect(messageText(result[2])).toBe(`${SYSTEM_MESSAGE_MODEL_PREFIX}\n\nSecond notice`);
   });
 
   it("presents team-chat guidance as plain user-role prose", () => {
@@ -95,9 +95,9 @@ describe("system message model context", () => {
     ]);
 
     expect(result?.role).toBe("user");
-    expect(messageText(result!)).toBe("Use teammate to reply to me. I and anyone watching this chat will see it.");
-    expect(messageText(result!)).not.toContain("[System message]");
-    expect(messageText(result!)).not.toContain("[system]");
+    expect(messageText(result)).toBe("Use teammate to reply to me. I and anyone watching this chat will see it.");
+    expect(messageText(result)).not.toContain("[System message]");
+    expect(messageText(result)).not.toContain("[system]");
     expect(result).toHaveProperty(SYSTEM_ENTRY_WIRE_STAMP, true);
     expect(result).toHaveProperty(TEAM_CHAT_GUIDANCE_WIRE_STAMP, true);
   });
@@ -118,8 +118,8 @@ describe("system message model context", () => {
 
     expect(result).toHaveLength(1);
     expect(result[0]).toBe(callerTurn);
-    expect(messageText(result[0]!)).toContain("[[e:voice-interrupt]]");
-    expect(messageText(result[0]!)).not.toContain(SYSTEM_MESSAGE_MODEL_PREFIX);
+    expect(messageText(result[0])).toContain("[[e:voice-interrupt]]");
+    expect(messageText(result[0])).not.toContain(SYSTEM_MESSAGE_MODEL_PREFIX);
   });
 
   it("converts legacy assistant-role system entries into user context", () => {
@@ -129,7 +129,7 @@ describe("system message model context", () => {
 
     expect(result?.role).toBe("user");
     expect(result).not.toHaveProperty("api");
-    expect(messageText(result!)).toContain("[Response interrupted by user]");
+    expect(messageText(result)).toContain("[Response interrupted by user]");
   });
 
   // The request's history IS the transcript: it changes only by delete, rewind
@@ -207,9 +207,9 @@ describe("system message model context", () => {
     // Removing a superseded entry used to take its paired hidden assistant with
     // it, widening the divergence to a pair. Both now survive.
     expect(result).toHaveLength(3);
-    expect(messageText(result[0]!)).toContain("Earlier voice start");
-    expect(messageText(result[1]!)).toBe("Earlier hidden prime reply");
-    expect(messageText(result[2]!)).toContain("Current voice end");
+    expect(messageText(result[0])).toContain("Earlier voice start");
+    expect(messageText(result[1])).toBe("Earlier hidden prime reply");
+    expect(messageText(result[2])).toContain("Current voice end");
   });
 
   it("keeps both hidden assistants when two voice starts are in history", () => {
@@ -229,8 +229,8 @@ describe("system message model context", () => {
     ]);
 
     expect(result).toHaveLength(4);
-    expect(messageText(result[2]!)).toContain("Current voice start");
-    expect(messageText(result[3]!)).toBe("Current hidden prime reply");
+    expect(messageText(result[2])).toContain("Current voice start");
+    expect(messageText(result[3])).toBe("Current hidden prime reply");
     expect(result[3]).not.toHaveProperty("openclawDisplay");
   });
 
@@ -270,7 +270,7 @@ describe("system message model context", () => {
     // still at the same index, so the cached prefix survives the arrival.
     expect(afterArrival.length).toBeGreaterThan(beforeArrival.length);
     for (let index = 0; index < beforeArrival.length; index += 1) {
-      expect(messageText(afterArrival[index]!)).toBe(messageText(beforeArrival[index]!));
+      expect(messageText(afterArrival[index])).toBe(messageText(beforeArrival[index]));
     }
     const texts = afterArrival.map(messageText);
     expect(texts.some((text) => text.includes("Reminder 1"))).toBe(true);
@@ -317,7 +317,7 @@ describe("system message model context", () => {
     ]);
     const result = finalizeSystemMessagesForModel(prepared.slice(1));
 
-    expect(messageText(result[0]!)).toBe(
+    expect(messageText(result[0])).toBe(
       `${SYSTEM_MESSAGE_MODEL_PREFIX}\n${SYSTEM_MESSAGE_MODEL_EXPLANATION}\n\nSurviving notice`,
     );
   });

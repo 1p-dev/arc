@@ -174,15 +174,23 @@ function sanitizeEpochMilliseconds(value: unknown): number | undefined {
 
 function sanitizeDiagnosticFields(data: OAuthDiagnosticFields): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
-  if (typeof data.source === "string" && SOURCES.has(data.source)) fields.source = data.source;
+  if (typeof data.source === "string" && SOURCES.has(data.source)) {
+    fields.source = data.source;
+  }
 
   const profileId = sanitizeIdentifier(data.profileId, 160);
-  if (profileId) fields.profileId = profileId;
+  if (profileId) {
+    fields.profileId = profileId;
+  }
   const provider = sanitizeIdentifier(data.provider, 64);
-  if (provider) fields.provider = provider;
+  if (provider) {
+    fields.provider = provider;
+  }
 
   const expiresAt = sanitizeTimestamp(data.expiresAt);
-  if (expiresAt) fields.expiresAt = expiresAt;
+  if (expiresAt) {
+    fields.expiresAt = expiresAt;
+  }
   if (
     typeof data.expiresInMinutes === "number" &&
     Number.isFinite(data.expiresInMinutes) &&
@@ -193,20 +201,36 @@ function sanitizeDiagnosticFields(data: OAuthDiagnosticFields): Record<string, u
 
   for (const key of ["refreshFingerprint", "oldRefreshFingerprint", "newRefreshFingerprint"] as const) {
     const fingerprint = sanitizeFingerprint(data[key]);
-    if (fingerprint) fields[key] = fingerprint;
+    if (fingerprint) {
+      fields[key] = fingerprint;
+    }
   }
 
   const status = sanitizeStatus(data.status);
-  if (status !== undefined) fields.status = status;
-  if (typeof data.code === "string" && FAILURE_CODES.has(data.code)) fields.code = data.code;
-  if (typeof data.kind === "string" && FAILURE_KINDS.has(data.kind)) fields.kind = data.kind;
+  if (status !== undefined) {
+    fields.status = status;
+  }
+  if (typeof data.code === "string" && FAILURE_CODES.has(data.code)) {
+    fields.code = data.code;
+  }
+  if (typeof data.kind === "string" && FAILURE_KINDS.has(data.kind)) {
+    fields.kind = data.kind;
+  }
   const attemptCount = sanitizePositiveInteger(data.attemptCount);
-  if (attemptCount !== undefined) fields.attemptCount = attemptCount;
+  if (attemptCount !== undefined) {
+    fields.attemptCount = attemptCount;
+  }
   const retryAt = sanitizeEpochMilliseconds(data.retryAt);
-  if (retryAt !== undefined) fields.retryAt = retryAt;
+  if (retryAt !== undefined) {
+    fields.retryAt = retryAt;
+  }
   const httpStatus = sanitizeHttpStatus(data.httpStatus);
-  if (httpStatus !== undefined) fields.httpStatus = httpStatus;
-  if (typeof data.stage === "string" && FAILURE_STAGES.has(data.stage)) fields.stage = data.stage;
+  if (httpStatus !== undefined) {
+    fields.httpStatus = httpStatus;
+  }
+  if (typeof data.stage === "string" && FAILURE_STAGES.has(data.stage)) {
+    fields.stage = data.stage;
+  }
   if (typeof data.persistStatus === "string" && STATUS_CODES.has(data.persistStatus)) {
     fields.persistStatus = data.persistStatus;
   }

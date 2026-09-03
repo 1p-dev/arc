@@ -68,7 +68,9 @@ describe("approved-exec cwd hardening through a symlinked state directory", () =
     });
 
     expect(hardened.ok).toBe(true);
-    if (!hardened.ok) throw new Error("unreachable");
+    if (!hardened.ok) {
+      throw new Error("unreachable");
+    }
     // The hardened cwd is the canonical one, so the exec never depends on the link.
     expect(hardened.cwd).toBe(fs.realpathSync(fixture.spelledWorkspace));
     expect(hardened.cwd).toBe(fs.realpathSync(fixture.realWorkspace));
@@ -106,7 +108,9 @@ describe("approved-exec cwd hardening through a symlinked state directory", () =
     });
 
     expect(hardened.ok).toBe(false);
-    if (hardened.ok) throw new Error("unreachable");
+    if (hardened.ok) {
+      throw new Error("unreachable");
+    }
     expect(hardened.message).toBe("SYSTEM_RUN_DENIED: approval requires canonical cwd (no symlink path components)");
   });
 
@@ -123,7 +127,9 @@ describe("approved-exec cwd hardening through a symlinked state directory", () =
     });
 
     expect(hardened.ok).toBe(false);
-    if (hardened.ok) throw new Error("unreachable");
+    if (hardened.ok) {
+      throw new Error("unreachable");
+    }
     expect(hardened.message).toBe("SYSTEM_RUN_DENIED: approval requires canonical cwd (no symlink cwd)");
   });
 
@@ -138,7 +144,9 @@ describe("approved-exec cwd hardening through a symlinked state directory", () =
     });
 
     expect(hardened.ok).toBe(false);
-    if (hardened.ok) throw new Error("unreachable");
+    if (hardened.ok) {
+      throw new Error("unreachable");
+    }
     expect(hardened.message).toBe("SYSTEM_RUN_DENIED: approval requires an existing canonical cwd");
   });
 
@@ -153,7 +161,9 @@ describe("approved-exec cwd hardening through a symlinked state directory", () =
     });
 
     expect(hardened.ok).toBe(true);
-    if (!hardened.ok) throw new Error("unreachable");
+    if (!hardened.ok) {
+      throw new Error("unreachable");
+    }
     expect(hardened.cwd).toBe(fs.realpathSync(fixture.realWorkspace));
   });
 
@@ -168,7 +178,9 @@ describe("approved-exec cwd hardening through a symlinked state directory", () =
     });
 
     expect(hardened.ok).toBe(true);
-    if (!hardened.ok) throw new Error("unreachable");
+    if (!hardened.ok) {
+      throw new Error("unreachable");
+    }
     expect(hardened.cwd).toBe(fixture.spelledWorkspace);
     expect(hardened.approvedCwdSnapshot).toBeUndefined();
   });

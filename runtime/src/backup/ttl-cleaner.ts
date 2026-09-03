@@ -37,7 +37,9 @@ function cleanerState(): TtlCleanerSlot {
 /** Start the background TTL cleaner. Idempotent, process-wide. */
 export function startBackupTtlCleaner(): void {
   const state = cleanerState();
-  if (state.timer) return;
+  if (state.timer) {
+    return;
+  }
   runOnce().catch(() => {
     // best-effort
   });

@@ -74,7 +74,9 @@ export async function agentsDeleteCommand(opts: AgentsDeleteOptions, runtime: Ru
     // A runtime-refresh/finalization error with persisted=true means the root
     // config, tombstone, and agent-file removal are already durable. Continue
     // the one-shot post-commit cleanup; retrying cannot find the deleted agent.
-    if ((error as { persisted?: unknown } | null)?.persisted !== true) throw error;
+    if ((error as { persisted?: unknown } | null)?.persisted !== true) {
+      throw error;
+    }
   }
   if (!opts.json) {
     logConfigUpdated(runtime);

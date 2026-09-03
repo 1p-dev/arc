@@ -199,6 +199,7 @@ async function adoptSession(
   } catch (error) {
     throw new Error(
       `session was adopted but easy.db chat-catalogue import failed: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
 }
@@ -237,8 +238,12 @@ export function createSessionsRepointTool() {
       const key = typeof params.key === "string" ? params.key.trim() : "";
       const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
       const skipExistenceCheck = params.skipExistenceCheck === true;
-      if (!key) return err("missing_argument", "Pass `key` (the sessionKey to repoint).");
-      if (!sessionId) return err("missing_argument", "Pass `sessionId` (the target JSONL filename UUID).");
+      if (!key) {
+        return err("missing_argument", "Pass `key` (the sessionKey to repoint).");
+      }
+      if (!sessionId) {
+        return err("missing_argument", "Pass `sessionId` (the target JSONL filename UUID).");
+      }
       try {
         const payload = await withGateway((c) =>
           c.request<SessionsRepointPayload>("sessions.repoint", {
@@ -335,15 +340,19 @@ function orderTrashTree(items: TrashTreeItem[], childrenFirst: boolean): TrashTr
   const depthMemo = new Map<string, number>();
   const depth = (item: TrashTreeItem, visiting = new Set<string>()): number => {
     const cached = depthMemo.get(item.key);
-    if (cached !== undefined) return cached;
-    if (visiting.has(item.key)) return 0;
+    if (cached !== undefined) {
+      return cached;
+    }
+    if (visiting.has(item.key)) {
+      return 0;
+    }
     const nextVisiting = new Set(visiting).add(item.key);
     const parent = item.parentKey ? byKey.get(item.parentKey) : undefined;
     const value = parent ? depth(parent, nextVisiting) + 1 : 0;
     depthMemo.set(item.key, value);
     return value;
   };
-  return [...items].sort((left, right) => {
+  return [...items].toSorted((left, right) => {
     const difference = depth(left) - depth(right);
     return (childrenFirst ? -difference : difference) || left.key.localeCompare(right.key);
   });
@@ -363,7 +372,9 @@ async function resolveTrashTree(
   ];
   let previousKeys = new Set(items.map((item) => item.key));
   for (let round = 0; round < 8; round++) {
-    for (const item of items) await c.request("chat.abort", { sessionKey: item.key });
+    for (const item of items) {
+      await c.request("chat.abort", { sessionKey: item.key });
+    }
     const group = await c.request<{
       activeKey?: string;
       members?: Array<{
@@ -388,7 +399,9 @@ async function resolveTrashTree(
     const queue = [rootKey];
     while (queue.length > 0) {
       const key = queue.shift()!;
-      if (seen.has(key)) continue;
+      if (seen.has(key)) {
+        continue;
+      }
       seen.add(key);
       const member = byKey.get(key);
       items.push({
@@ -400,11 +413,15 @@ async function resolveTrashTree(
         title: member?.displayName ?? member?.label ?? null,
       });
       for (const childKey of member?.childKeys ?? []) {
-        if (typeof childKey === "string" && childKey.trim()) queue.push(childKey.trim());
+        if (typeof childKey === "string" && childKey.trim()) {
+          queue.push(childKey.trim());
+        }
       }
     }
     for (const item of items) {
-      if (item.sessionId) continue;
+      if (item.sessionId) {
+        continue;
+      }
       const indexed = await c.request<{
         session?: {
           sessionId?: string;
@@ -414,14 +431,22 @@ async function resolveTrashTree(
       }>("session_index.get", { sessionKey: item.key });
       const row = indexed?.session;
       const sessionId = row?.sessionId?.trim();
-      if (sessionId) item.sessionId = sessionId;
-      if (!item.agentId && row?.agentId?.trim()) item.agentId = row.agentId.trim();
-      if (!item.title && row?.title) item.title = row.title;
+      if (sessionId) {
+        item.sessionId = sessionId;
+      }
+      if (!item.agentId && row?.agentId?.trim()) {
+        item.agentId = row.agentId.trim();
+      }
+      if (!item.title && row?.title) {
+        item.title = row.title;
+      }
     }
     const currentKeys = new Set(items.map((item) => item.key));
     const stable =
       previousKeys.size === currentKeys.size && [...currentKeys].every((itemKey) => previousKeys.has(itemKey));
-    if (stable) return { rootKey, items };
+    if (stable) {
+      return { rootKey, items };
+    }
     previousKeys = currentKeys;
   }
   throw new Error("chat_tree_did_not_quiesce");
@@ -485,7 +510,9 @@ async function readExistingTrashTree(c: LoopbackGatewayClient, key: string) {
     key,
   });
   const items = Array.isArray(payload?.items) ? payload.items : [];
-  if (items.length === 0) throw new Error(`trash_snapshot_missing:${key}`);
+  if (items.length === 0) {
+    throw new Error(`trash_snapshot_missing:${key}`);
+  }
   return {
     rootKey: key,
     moved: false,
@@ -497,7 +524,9 @@ async function readExistingTrashTree(c: LoopbackGatewayClient, key: string) {
 
 async function verifyAlreadyAbsentTree(c: LoopbackGatewayClient, items: TrashTreeItem[]): Promise<void> {
   for (const item of orderTrashTree(items, true)) {
-    if (!item.sessionId) throw new Error(`missing_session_id:${item.key}`);
+    if (!item.sessionId) {
+      throw new Error(`missing_session_id:${item.key}`);
+    }
     const deleted = await c.request<{
       storeVerified?: boolean;
       purgeVerified?: boolean;
@@ -535,7 +564,9 @@ async function runRestoreFromTrashOp(
   }
 
   for (const item of orderTrashTree(tree.items, false)) {
-    if (!item.sessionId) throw new Error(`trash_proof_missing_session_id:${item.key}`);
+    if (!item.sessionId) {
+      throw new Error(`trash_proof_missing_session_id:${item.key}`);
+    }
     if (!item.generationIds?.includes(item.sessionId)) {
       throw new Error(`trash_proof_missing_current_generation:${item.key}`);
     }
@@ -636,7 +667,9 @@ async function runDeleteOp(
       true,
     );
     for (const item of pending) {
-      if (!item.sessionId) throw new Error(`missing_session_id:${item.key}`);
+      if (!item.sessionId) {
+        throw new Error(`missing_session_id:${item.key}`);
+      }
       if (!item.generationIds?.includes(item.sessionId)) {
         throw new Error(`trash_proof_missing_current_generation:${item.key}`);
       }
@@ -665,9 +698,13 @@ async function runDeleteOp(
     }
     tree = forceTrashGeneration ? await readExistingTrashTree(c, tree.rootKey) : await syncTrashTree(c, tree.rootKey);
     stable = tree.items.every((item) => verifiedSessionKeys.has(item.key));
-    if (stable) break;
+    if (stable) {
+      break;
+    }
   }
-  if (!stable) throw new Error("permanent_delete_tree_did_not_quiesce");
+  if (!stable) {
+    throw new Error("permanent_delete_tree_did_not_quiesce");
+  }
   const purged = await c.request<{ purged?: boolean; sessionKeys?: string[] }>("trash.purge", {
     type: "chat",
     key: tree.rootKey,
@@ -905,9 +942,15 @@ export function createSessionsRecoverAllTool() {
       }
 
       const allow = (op: RecoverableAction): boolean => {
-        if (op.do === "restore_from_archive") return false;
-        if (phase === "auto") return op.do === "repoint" || op.do === "adopt";
-        if (phase === "delete") return op.do === "delete";
+        if (op.do === "restore_from_archive") {
+          return false;
+        }
+        if (phase === "auto") {
+          return op.do === "repoint" || op.do === "adopt";
+        }
+        if (phase === "delete") {
+          return op.do === "delete";
+        }
         return op.do === "repoint" || op.do === "adopt" || op.do === "delete";
       };
 
@@ -1059,8 +1102,12 @@ export function createSessionsAdoptTool() {
       const key = typeof params.key === "string" ? params.key.trim() : "";
       const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
       const skipExistenceCheck = params.skipExistenceCheck === true;
-      if (!key) return err("missing_argument", "Pass `key` (the sessionKey to adopt).");
-      if (!sessionId) return err("missing_argument", "Pass `sessionId` (the target JSONL filename UUID).");
+      if (!key) {
+        return err("missing_argument", "Pass `key` (the sessionKey to adopt).");
+      }
+      if (!sessionId) {
+        return err("missing_argument", "Pass `sessionId` (the target JSONL filename UUID).");
+      }
       try {
         const { payload, indexed } = await withGateway((c) =>
           adoptSession(c, {
@@ -1119,9 +1166,15 @@ export function createSessionsRestoreFromArchiveTool() {
       const key = typeof params.key === "string" ? params.key.trim() : "";
       const archive = typeof params.archive === "string" ? params.archive.trim() : "";
       const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
-      if (!key) return err("missing_argument", "Pass `key` (the sessionKey to reconnect).");
-      if (!archive) return err("missing_argument", "Pass `archive` (path to the .reset/.deleted file).");
-      if (!sessionId) return err("missing_argument", "Pass `sessionId` (the JSONL filename UUID).");
+      if (!key) {
+        return err("missing_argument", "Pass `key` (the sessionKey to reconnect).");
+      }
+      if (!archive) {
+        return err("missing_argument", "Pass `archive` (path to the .reset/.deleted file).");
+      }
+      if (!sessionId) {
+        return err("missing_argument", "Pass `sessionId` (the JSONL filename UUID).");
+      }
       if (getTrashItem("chat", key)) {
         return err(
           "trash_restore_required",
@@ -1282,7 +1335,9 @@ export function createSessionsDeleteTool() {
       ) {
         return err("invalid_argument", "`mode` must be `trash`, `permanent` or `force_permanent`.");
       }
-      if (!key) return err("missing_argument", "Pass `key` (the sessionKey to delete).");
+      if (!key) {
+        return err("missing_argument", "Pass `key` (the sessionKey to delete).");
+      }
       try {
         // A Trash move only changes the shared Trash and chat indexes. A
         // permanent delete also removes the runtime store/transcript first.
@@ -1338,7 +1393,9 @@ export function createSessionsRestoreFromTrashTool() {
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const key = typeof params.key === "string" ? params.key.trim() : "";
-      if (!key) return err("missing_argument", "Pass `key` (the trashed chat's sessionKey).");
+      if (!key) {
+        return err("missing_argument", "Pass `key` (the trashed chat's sessionKey).");
+      }
       try {
         const result = await withGateway((c) => runRestoreFromTrashOp(c, key));
         if (result.restoredSessionKeys.length === 0) {
@@ -1490,7 +1547,9 @@ export function createSessionsFindResetStubsTool() {
       }
       for (const name of dirEntries) {
         const m = archiveRe.exec(name);
-        if (!m) continue;
+        if (!m) {
+          continue;
+        }
         const full = path.join(sessionsDir, name);
         let bytes = 0;
         try {
@@ -1508,7 +1567,9 @@ export function createSessionsFindResetStubsTool() {
         const a: Arch = { path: full, sid: m[1], tsMs: parseArchiveTs(m[3]), bytes };
         archives.push(a);
         const prev = archiveBySid.get(a.sid);
-        if (!prev || a.bytes > prev.bytes) archiveBySid.set(a.sid, a);
+        if (!prev || a.bytes > prev.bytes) {
+          archiveBySid.set(a.sid, a);
+        }
       }
 
       const proposals: ResetStubProposal[] = [];
@@ -1517,9 +1578,13 @@ export function createSessionsFindResetStubsTool() {
       let capHit = false;
 
       for (const [key, entry] of Object.entries(index)) {
-        if (keyPrefix && !key.startsWith(keyPrefix)) continue;
+        if (keyPrefix && !key.startsWith(keyPrefix)) {
+          continue;
+        }
         const sessionId = typeof entry?.sessionId === "string" ? entry.sessionId : "";
-        if (!sessionId) continue; // empty sessionId is Class 3 -- oc_session_index_repair's job
+        if (!sessionId) {
+          continue;
+        } // empty sessionId is Class 3 -- oc_session_index_repair's job
         scanned++;
         if (scanned > FIND_HARD_CAP) {
           capHit = true;
@@ -1565,7 +1630,9 @@ export function createSessionsFindResetStubsTool() {
 
         // --- Class 5: live JSONL exists but is a content-empty reset stub ---
         const bytes = liveBytes;
-        if (bytes > STUB_MAX_BYTES) continue; // real content -- not a stub
+        if (bytes > STUB_MAX_BYTES) {
+          continue;
+        } // real content -- not a stub
 
         // Parse the small file: is it directives-only?
         let realTurns = 0;
@@ -1576,7 +1643,9 @@ export function createSessionsFindResetStubsTool() {
           const lines = fs.readFileSync(livePath, "utf8").split("\n");
           for (const line of lines) {
             const t = line.trim();
-            if (!t) continue;
+            if (!t) {
+              continue;
+            }
             let o: any;
             try {
               o = JSON.parse(t);
@@ -1590,14 +1659,20 @@ export function createSessionsFindResetStubsTool() {
               continue;
             }
             const msg = o?.message;
-            if (!msg || typeof msg !== "object") continue;
+            if (!msg || typeof msg !== "object") {
+              continue;
+            }
             if (msg.role === "user") {
               const c = msg.content;
               const txt = typeof c === "string" ? c : Array.isArray(c) && c[0]?.text ? String(c[0].text) : "";
-              if (!txt.startsWith("/model") && !txt.includes("[[oc:")) realTurns++;
+              if (!txt.startsWith("/model") && !txt.includes("[[oc:")) {
+                realTurns++;
+              }
             } else if (msg.role === "assistant") {
               // A directive ack is gateway-injected; a real reply has a real model.
-              if (msg.model && msg.model !== "gateway-injected") realTurns++;
+              if (msg.model && msg.model !== "gateway-injected") {
+                realTurns++;
+              }
             }
           }
         } catch (e) {
@@ -1606,21 +1681,35 @@ export function createSessionsFindResetStubsTool() {
             `Could not read transcript ${livePath}: ${e instanceof Error ? e.message : String(e)}`,
           );
         }
-        if (!sawHeader || realTurns > 0) continue; // has real conversation -- not a blank stub
+        if (!sawHeader || realTurns > 0) {
+          continue;
+        } // has real conversation -- not a blank stub
         stubsSeen++;
 
         // Pair with the archive written at the reset instant (just before the
         // stub's creation). Prefer the largest such archive (the real chat).
-        if (headerTs == null) continue;
+        if (headerTs == null) {
+          continue;
+        }
         let best: Arch | null = null;
         for (const a of archives) {
-          if (a.tsMs == null) continue;
+          if (a.tsMs == null) {
+            continue;
+          }
           const delta = headerTs - a.tsMs; // stub created just after the reset archive
-          if (delta < -2_000 || delta > RESET_MATCH_WINDOW_MS) continue;
-          if (a.bytes <= bytes) continue; // archive must hold more than the stub
-          if (!best || a.bytes > best.bytes) best = a;
+          if (delta < -2_000 || delta > RESET_MATCH_WINDOW_MS) {
+            continue;
+          }
+          if (a.bytes <= bytes) {
+            continue;
+          } // archive must hold more than the stub
+          if (!best || a.bytes > best.bytes) {
+            best = a;
+          }
         }
-        if (!best) continue;
+        if (!best) {
+          continue;
+        }
 
         proposals.push({
           do: "restore_from_archive",

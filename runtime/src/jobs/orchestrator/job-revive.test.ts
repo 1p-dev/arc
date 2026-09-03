@@ -108,7 +108,7 @@ describe("reviveCancelledJobWork", () => {
     });
     await reviveCancelledJobWork({ jobId: JOB, reason: "resume" });
 
-    expect((await listRuns(JOB))[0]!.summary).toBeUndefined();
+    expect((await listRuns(JOB))[0].summary).toBeUndefined();
   });
 
   it("keeps a summary that is not a cancellation epitaph", async () => {
@@ -118,7 +118,7 @@ describe("reviveCancelledJobWork", () => {
     });
     await reviveCancelledJobWork({ jobId: JOB, reason: "resume" });
 
-    expect((await listRuns(JOB))[0]!.summary).toBe("Shipped three of five stages");
+    expect((await listRuns(JOB))[0].summary).toBe("Shipped three of five stages");
   });
 
   it("returns cancelled tasks to pending, clearing the completion stamp and result", async () => {
@@ -131,7 +131,7 @@ describe("reviveCancelledJobWork", () => {
     const summary = await reviveCancelledJobWork({ jobId: JOB, reason: "resume" });
 
     expect(summary.tasksRevived).toBe(1);
-    const task = (await listTasks(JOB))[0]!;
+    const task = (await listTasks(JOB))[0];
     expect(task.status).toBe("pending");
     expect(task.completedAt).toBeUndefined();
     expect(task.result).toBeUndefined();
@@ -144,7 +144,7 @@ describe("reviveCancelledJobWork", () => {
     seedTask("task-approved", "run-1", "cancelled");
     await reviveCancelledJobWork({ jobId: JOB, reason: "resume" });
 
-    expect((await listTasks(JOB))[0]!.status).toBe("pending");
+    expect((await listTasks(JOB))[0].status).toBe("pending");
   });
 
   it("leaves work that ended on its own outcome completely alone", async () => {

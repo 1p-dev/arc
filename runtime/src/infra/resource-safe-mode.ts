@@ -307,16 +307,27 @@ export function evaluateBootSafeMode(opts?: { cfg?: EasyConfig; nowMs?: number; 
     // silence this whole issue is about; naming the counter that was missing is
     // a diagnosis someone can act on.
     const unknownReason = ((): string | null => {
-      if (sentinel || probableOom) return null;
-      if (!marker) return "no pressure marker from the previous run";
-      if (!inCgroup)
+      if (sentinel || probableOom) {
+        return null;
+      }
+      if (!marker) {
+        return "no pressure marker from the previous run";
+      }
+      if (!inCgroup) {
         return `no cgroup (cgroupMode=${marker.cgroupMode ?? "unknown"}), so container memory is not measurable`;
+      }
       if (typeof oomKills !== "number" && !canMeasurePressure) {
         return "memory.events oom_kill unreadable and memory.max reported no limit, so neither a kill count nor a usable fraction was available";
       }
-      if (typeof oomKills !== "number") return "memory.events oom_kill unreadable";
-      if (!canMeasurePressure) return "memory.max reported no limit, so a pressure fraction has no denominator";
-      if (!markerFresh) return "the pressure marker was too old to attribute to this boot";
+      if (typeof oomKills !== "number") {
+        return "memory.events oom_kill unreadable";
+      }
+      if (!canMeasurePressure) {
+        return "memory.max reported no limit, so a pressure fraction has no denominator";
+      }
+      if (!markerFresh) {
+        return "the pressure marker was too old to attribute to this boot";
+      }
       // A calm-looking fraction from a sampler that had stopped sampling is not
       // evidence of calm (#570). The marker carries both halves; say which one
       // this is rather than reporting the fraction as though it were watched.
@@ -476,11 +487,19 @@ export function evaluateBootSafeMode(opts?: { cfg?: EasyConfig; nowMs?: number; 
  * and calm. Persisted like an operator clear so the next boot stays unlocked.
  */
 function maybeAmnestyLockedSafeMode(nowMs: number): void {
-  if (!sharedState.status.locked) return;
-  if (processUptimeMs() < AMNESTY_LOCK_UPTIME_MS) return;
-  if (nowMs - sharedState.lastAmnestyCheckMs < AMNESTY_CHECK_INTERVAL_MS) return;
+  if (!sharedState.status.locked) {
+    return;
+  }
+  if (processUptimeMs() < AMNESTY_LOCK_UPTIME_MS) {
+    return;
+  }
+  if (nowMs - sharedState.lastAmnestyCheckMs < AMNESTY_CHECK_INTERVAL_MS) {
+    return;
+  }
   sharedState.lastAmnestyCheckMs = nowMs;
-  if (!sharedState.historyPath) return;
+  if (!sharedState.historyPath) {
+    return;
+  }
 
   try {
     const dir = path.dirname(sharedState.historyPath);
@@ -491,7 +510,9 @@ function maybeAmnestyLockedSafeMode(nowMs: number): void {
     const peak = marker?.recentPressurePeak;
     const recentPeakPressured =
       (peak?.state === "high" || peak?.state === "critical") && nowMs - peak.atMs <= AMNESTY_LOCK_UPTIME_MS;
-    if (!markerFresh || !calm || recentPeakPressured) return;
+    if (!markerFresh || !calm || recentPeakPressured) {
+      return;
+    }
 
     const history =
       readJsonFile<BootHistoryFile>(sharedState.historyPath) ?? ({ v: 1, boots: [], lock: null } as BootHistoryFile);

@@ -186,7 +186,9 @@ function emptyAssociations(): Candidate["associations"] {
 
 function normaliseEndpoint(endpoint: string | null | undefined): string {
   const value = endpoint?.trim();
-  if (!value) return "default";
+  if (!value) {
+    return "default";
+  }
   try {
     const parsed = new URL(value);
     parsed.hash = "";
@@ -241,7 +243,9 @@ export function emptyFoldUsageTotals(): FoldProjectTokenUsageTotals {
 }
 
 function addUsageTotals(target: FoldProjectTokenUsageTotals, source: FoldProjectTokenUsageTotals): void {
-  for (const field of USAGE_COUNTERS) target[field] += source[field];
+  for (const field of USAGE_COUNTERS) {
+    target[field] += source[field];
+  }
 }
 
 export function aggregateFoldRuntimeUsage(items: readonly FoldRuntimeUsageItem[]): FoldRuntimeUsageAggregate {
@@ -260,8 +264,12 @@ export function aggregateFoldRuntimeUsage(items: readonly FoldRuntimeUsageItem[]
     included += 1;
     from ??= item.usage.from;
     until ??= item.usage.until;
-    if (item.usage.from.localeCompare(from) < 0) from = item.usage.from;
-    if (item.usage.until.localeCompare(until) > 0) until = item.usage.until;
+    if (item.usage.from.localeCompare(from) < 0) {
+      from = item.usage.from;
+    }
+    if (item.usage.until.localeCompare(until) > 0) {
+      until = item.usage.until;
+    }
     addUsageTotals(totals, item.usage.totals);
     for (const day of item.usage.daily) {
       const aggregate = daily.get(day.date) ?? { date: day.date, ...emptyFoldUsageTotals() };
@@ -274,7 +282,7 @@ export function aggregateFoldRuntimeUsage(items: readonly FoldRuntimeUsageItem[]
     from,
     until,
     totals,
-    daily: [...daily.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    daily: [...daily.values()].toSorted((a, b) => a.date.localeCompare(b.date)),
     included,
     unavailable,
   };
@@ -323,7 +331,9 @@ export async function mapFoldRuntimeWithConcurrency<T, R>(
   const workers = Array.from({ length: Math.min(Math.max(1, concurrency), Math.max(1, values.length)) }, async () => {
     while (true) {
       const index = next++;
-      if (index >= values.length) return;
+      if (index >= values.length) {
+        return;
+      }
       output[index] = await fn(values[index], index);
     }
   });
@@ -359,7 +369,7 @@ function candidateKey(endpointKey: string, projectRef: string): string {
 
 function publicAssociations(associations: Candidate["associations"]): FoldRuntimeAssociations {
   const sortByName = <T extends { name: string }>(values: Iterable<T>) =>
-    [...values].sort((a, b) => a.name.localeCompare(b.name) || JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    [...values].toSorted((a, b) => a.name.localeCompare(b.name) || JSON.stringify(a).localeCompare(JSON.stringify(b)));
   return {
     projects: sortByName(associations.projects.values()),
     memories: sortByName(associations.memories.values()),
@@ -369,10 +379,18 @@ function publicAssociations(associations: Candidate["associations"]): FoldRuntim
 }
 
 function mergeAssociations(target: Candidate["associations"], source: Candidate["associations"]): void {
-  for (const [key, value] of source.projects) target.projects.set(key, value);
-  for (const [key, value] of source.memories) target.memories.set(key, value);
-  for (const [key, value] of source.workspaces) target.workspaces.set(key, value);
-  for (const [key, value] of source.sources) target.sources.set(key, value);
+  for (const [key, value] of source.projects) {
+    target.projects.set(key, value);
+  }
+  for (const [key, value] of source.memories) {
+    target.memories.set(key, value);
+  }
+  for (const [key, value] of source.workspaces) {
+    target.workspaces.set(key, value);
+  }
+  for (const [key, value] of source.sources) {
+    target.sources.set(key, value);
+  }
 }
 
 function memoryDisplayName(memory: MemorySystemRow): string {
@@ -412,7 +430,9 @@ export class FoldRuntimeService {
       return this.inventoryCache.items;
     }
 
-    if (refresh) await syncSources().catch(() => undefined);
+    if (refresh) {
+      await syncSources().catch(() => undefined);
+    }
     const candidates = new Map<string, Candidate>();
     const sources = listSources();
     const sourcesByProject = new Map<string, ContextSource[]>();
@@ -428,11 +448,19 @@ export class FoldRuntimeService {
       const key = candidateKey(input.endpointKey, input.projectRef);
       const existing = candidates.get(key);
       if (existing) {
-        if (!existing.project && input.project) existing.project = input.project;
-        if (!existing.client && input.client) existing.client = input.client;
-        if (!existing.fallbackSlug && input.fallbackSlug) existing.fallbackSlug = input.fallbackSlug;
+        if (!existing.project && input.project) {
+          existing.project = input.project;
+        }
+        if (!existing.client && input.client) {
+          existing.client = input.client;
+        }
+        if (!existing.fallbackSlug && input.fallbackSlug) {
+          existing.fallbackSlug = input.fallbackSlug;
+        }
         existing.available ||= input.available === true;
-        if (existing.available) existing.reason = null;
+        if (existing.available) {
+          existing.reason = null;
+        }
         return existing;
       }
       const value: Candidate = {
@@ -453,7 +481,9 @@ export class FoldRuntimeService {
     for (const source of sources) {
       const sourceSlug = (source.config as { slug?: string }).slug?.trim() || null;
       const projectRef = sourceFoldProjectId(source) || sourceSlug;
-      if (!projectRef) continue;
+      if (!projectRef) {
+        continue;
+      }
       const endpointKey = sourceEndpoint(source);
       const client = await getClientForSource(source).catch(() => null);
       const candidate = addCandidate({
@@ -472,7 +502,9 @@ export class FoldRuntimeService {
     await mapFoldRuntimeWithConcurrency(endpoints, FAN_OUT_CONCURRENCY, async (endpoint, index) => {
       const source = syntheticSource(`fold-runtime-catalogue-${index}`, endpoint.url, endpoint.tokenVar);
       const client = await getClientForSource(source).catch(() => null);
-      if (!client) return;
+      if (!client) {
+        return;
+      }
       try {
         const catalogue = await client.listProjects();
         for (const project of catalogue.projects) {
@@ -496,9 +528,13 @@ export class FoldRuntimeService {
       memories = [];
     }
     for (const memory of memories) {
-      if (!memory.fold_project_id) continue;
+      if (!memory.fold_project_id) {
+        continue;
+      }
       const matchingSource = (sourcesByProject.get(memory.fold_project_id) ?? []).find((source) => {
-        if (!memory.fold_endpoint_url) return true;
+        if (!memory.fold_endpoint_url) {
+          return true;
+        }
         return sourceEndpoint(source) === normaliseEndpoint(memory.fold_endpoint_url);
       });
       const endpointKey = normaliseEndpoint(
@@ -568,9 +604,13 @@ export class FoldRuntimeService {
       }
       for (const sourceId of sourceIds) {
         const source = sources.find((value) => value.id === sourceId);
-        if (!source) continue;
+        if (!source) {
+          continue;
+        }
         const projectRef = sourceFoldProjectId(source) || (source.config as { slug?: string }).slug?.trim();
-        if (!projectRef) continue;
+        if (!projectRef) {
+          continue;
+        }
         const candidate = candidates.get(candidateKey(sourceEndpoint(source), projectRef));
         candidate?.associations.projects.set(easyProject.id, {
           id: easyProject.id,
@@ -604,8 +644,12 @@ export class FoldRuntimeService {
         });
         continue;
       }
-      if (!existing.project && candidate.project) existing.project = candidate.project;
-      if (!existing.client && candidate.client) existing.client = candidate.client;
+      if (!existing.project && candidate.project) {
+        existing.project = candidate.project;
+      }
+      if (!existing.client && candidate.client) {
+        existing.client = candidate.client;
+      }
       if (!existing.fallbackSlug && candidate.fallbackSlug) {
         existing.fallbackSlug = candidate.fallbackSlug;
       }
@@ -649,7 +693,7 @@ export class FoldRuntimeService {
           associations: publicAssociations(candidate.associations),
         };
       })
-      .sort((a, b) => a.project.name.localeCompare(b.project.name) || a.runtime_id.localeCompare(b.runtime_id));
+      .toSorted((a, b) => a.project.name.localeCompare(b.project.name) || a.runtime_id.localeCompare(b.runtime_id));
 
     this.inventoryCache = {
       expiresAt: Date.now() + INVENTORY_CACHE_MS,
@@ -673,7 +717,9 @@ export class FoldRuntimeService {
 
   private async select(runtimeIds?: readonly string[], all = runtimeIds === undefined): Promise<FoldRuntimeInternal[]> {
     const items = await this.buildInventory(false);
-    if (all) return items;
+    if (all) {
+      return items;
+    }
     const requested = [...new Set((runtimeIds ?? []).map((id) => id.trim()).filter(Boolean))];
     if (requested.length === 0) {
       throw new FoldRuntimeServiceError("runtime_id_required", "Choose at least one Fold search index.");
@@ -865,7 +911,9 @@ export class FoldRuntimeService {
           }
         } catch (error) {
           const safeError = sanitiseFoldRuntimeError(error);
-          if (safeError.code === "read_only") this.readOnlyRuntimeIds.add(target.runtime_id);
+          if (safeError.code === "read_only") {
+            this.readOnlyRuntimeIds.add(target.runtime_id);
+          }
           item = {
             runtime_id: target.runtime_id,
             ok: false,

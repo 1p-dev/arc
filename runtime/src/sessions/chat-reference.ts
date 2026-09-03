@@ -27,7 +27,9 @@
 /** Render a canonical session key as a non-routable chat reference. */
 export function toChatReference(sessionKey: string, entryId?: string): string {
   const trimmed = sessionKey.trim();
-  if (!trimmed) return "chat";
+  if (!trimmed) {
+    return "chat";
+  }
   const body = trimmed.startsWith("agent:") ? trimmed.slice("agent:".length) : trimmed;
   const ref = `chat:${body.split(":").join("/")}`;
   const marker = entryId?.trim();

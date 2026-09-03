@@ -53,7 +53,9 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
-  for (const entry of listServedFiles()) removeServedFile(entry.token);
+  for (const entry of listServedFiles()) {
+    removeServedFile(entry.token);
+  }
 });
 
 afterAll(() => {

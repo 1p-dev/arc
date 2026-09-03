@@ -77,14 +77,18 @@ async function handleSubagentEnded(
   deps: ReminderDeps,
 ): Promise<void> {
   const sessionKey = typeof event.targetSessionKey === "string" ? event.targetSessionKey : "";
-  if (!sessionKey) return;
+  if (!sessionKey) {
+    return;
+  }
 
   // Skip auto-bump preamble run-ends. tools_load already scheduled a
   // follow-up; the worker will get a fresh turn with the loaded tools.
   // Using peek (non-consuming) so the announce-suppression check that
   // fires moments later still sees the marker. If we consumed it here,
   // the false "tools_load completed" announce would fire to the parent.
-  if (peekAutoBumpPending(sessionKey)) return;
+  if (peekAutoBumpPending(sessionKey)) {
+    return;
+  }
 
   // Skip when the operator is driving the worker directly. A real user
   // message in the session's transcript means the worker's run-end is

@@ -148,7 +148,9 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         params.sessionKey,
         params.idempotencyKey,
       ) as DeliveryStatusRow | undefined;
-      if (!row) return { status: "missing" };
+      if (!row) {
+        return { status: "missing" };
+      }
       if (row.outcome) {
         return { deliveryId: row.delivery_id, status: row.outcome };
       }
@@ -281,7 +283,9 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       limit: number;
       excludeSessionKeys?: readonly string[];
     }): QueuedSessionInput[] {
-      if (params.limit <= 0) return [];
+      if (params.limit <= 0) {
+        return [];
+      }
       db.exec("BEGIN IMMEDIATE");
       try {
         const excluded = [...new Set(params.excludeSessionKeys ?? [])];
@@ -322,7 +326,9 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
             candidate.delivery_id,
             params.now,
           );
-          if (Number(result.changes ?? 0) !== 1) continue;
+          if (Number(result.changes ?? 0) !== 1) {
+            continue;
+          }
           const row = read.get(candidate.delivery_id) as QueueRow | undefined;
           if (!row) {
             throw new Error(`Claimed session input disappeared: ${candidate.delivery_id}`);
@@ -469,7 +475,9 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           params.deliveryId,
           params.owner,
         );
-      if (Number(result.changes ?? 0) !== 1) return null;
+      if (Number(result.changes ?? 0) !== 1) {
+        return null;
+      }
       const row = db.prepare("SELECT attempts FROM session_input_queue WHERE delivery_id = ?").get(params.deliveryId) as
         | { attempts: number }
         | undefined;

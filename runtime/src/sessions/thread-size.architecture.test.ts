@@ -47,11 +47,15 @@ function listSourceFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const full = join(dir, name);
     if (statSync(full).isDirectory()) {
-      if (name === "node_modules" || name === "test-helpers") continue;
+      if (name === "node_modules" || name === "test-helpers") {
+        continue;
+      }
       listSourceFiles(full, out);
       continue;
     }
-    if (!name.endsWith(".ts") || name.includes(".test.")) continue;
+    if (!name.endsWith(".ts") || name.includes(".test.")) {
+      continue;
+    }
     out.push(full);
   }
   return out;
@@ -72,7 +76,9 @@ describe("thread-size accounting stays centralized", () => {
     const offenders: string[] = [];
     for (const file of files) {
       const rel = repoRelative(file);
-      if (RAW_PROJECTION_ALLOWLIST.has(rel)) continue;
+      if (RAW_PROJECTION_ALLOWLIST.has(rel)) {
+        continue;
+      }
       if (readFileSync(file, "utf8").includes("resolveSessionProjectedInputTokens")) {
         offenders.push(rel);
       }

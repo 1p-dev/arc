@@ -40,7 +40,9 @@ async function backfillIdentitiesForConnect(
   store: AuthProfileStore,
   log: Logger,
 ): Promise<boolean> {
-  if (!ACCOUNT_PROVIDERS.has(provider)) return false;
+  if (!ACCOUNT_PROVIDERS.has(provider)) {
+    return false;
+  }
   if (!incoming?.email && !incoming?.accountId && !incoming?.userId && !incoming?.accountUserId) {
     return false;
   }
@@ -49,7 +51,9 @@ async function backfillIdentitiesForConnect(
     const credProvider = (store.profiles[pid] as { provider?: string } | undefined)?.provider ?? pid.split(":")[0];
     return credProvider === provider && !accounts[pid];
   });
-  if (targets.length === 0) return false;
+  if (targets.length === 0) {
+    return false;
+  }
 
   const attempts = accountBackfillAttempts();
   let wrote = false;
@@ -59,7 +63,9 @@ async function backfillIdentitiesForConnect(
     // credential survives, so it always deserves a fresh attempt.
     attempts.set(pid, Date.now());
     const cred = asStoredOAuthProfile(store.profiles[pid]);
-    if (!cred) continue;
+    if (!cred) {
+      continue;
+    }
     try {
       const resolved = await resolveOAuthProfileCredential({
         profileId: pid,

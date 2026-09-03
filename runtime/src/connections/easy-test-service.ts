@@ -132,16 +132,22 @@ export const EASY_TEST_SERVICE_CONNECTION_MANIFEST: ConnectionManifest = {
 
 function receiverUrl(env: NodeJS.ProcessEnv): URL {
   const receiver = resolveEasyTestServiceReceiverUrl(env);
-  if (!receiver) throw new Error("the isolated OAuth test service is disabled");
+  if (!receiver) {
+    throw new Error("the isolated OAuth test service is disabled");
+  }
   return receiver;
 }
 
 function callbackUrl(deps: EasyTestServiceConnectionAdapterDependencies): string {
-  if (deps.testCallbackUrl) return validateCallbackUrl(deps.testCallbackUrl);
+  if (deps.testCallbackUrl) {
+    return validateCallbackUrl(deps.testCallbackUrl);
+  }
   const env = deps.env ?? process.env;
   const raw =
     env.EASY_GATEWAY_PUBLIC_URL?.trim() || env.EASY_PUBLIC_URL?.trim() || readEasyEnv(env, EASY_GATEWAY_LISTEN_URL_ENV);
-  if (!raw) throw new Error("This Easy instance has no public gateway URL for OAuth callbacks");
+  if (!raw) {
+    throw new Error("This Easy instance has no public gateway URL for OAuth callbacks");
+  }
   return validateCallbackUrl(new URL(CALLBACK_PATH, `${raw.replace(/\/+$/u, "")}/`).toString());
 }
 
@@ -228,13 +234,17 @@ function serializeClientMaterial(input: { clientId: string; clientSecret: string
 
 function callerSession(caller: ConnectionCallerContext): string {
   const sessionKey = optionalText(caller.sessionKey, 2_048);
-  if (!sessionKey) throw new Error("a current chat session is required to start OAuth");
+  if (!sessionKey) {
+    throw new Error("a current chat session is required to start OAuth");
+  }
   return sessionKey;
 }
 
 function callerVaultContext(caller: ConnectionCallerContext): VaultAuthorizationContext {
   const agentId = optionalText(caller.agentId, 200);
-  if (!agentId) throw new Error("a current agent is required to manage connections");
+  if (!agentId) {
+    throw new Error("a current agent is required to manage connections");
+  }
   return {
     principalType: "agent",
     principalId: agentId,
@@ -278,7 +288,9 @@ async function requireVaultUse(
     itemId,
     mode: "use",
   });
-  if (!access.allowed) throw new VaultAccessDeniedError();
+  if (!access.allowed) {
+    throw new VaultAccessDeniedError();
+  }
   return access.item;
 }
 
@@ -587,7 +599,9 @@ async function exchangeCode(input: {
   let payload: Record<string, unknown>;
   try {
     const parsed = JSON.parse(text) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error();
+    }
     payload = parsed as Record<string, unknown>;
   } catch {
     throw new Error("test service token exchange failed");
@@ -608,7 +622,9 @@ async function exchangeCode(input: {
           .map((scope) => scope.trim())
           .filter(Boolean)
       : [];
-  if (scopes.length === 0) throw new Error("missing_scopes");
+  if (scopes.length === 0) {
+    throw new Error("missing_scopes");
+  }
   return { refreshToken, scopes };
 }
 
@@ -774,7 +790,9 @@ async function connectionStatus(
       return { status: "not_found" };
     }
     const intent = deps.store.get(EASY_TEST_SERVICE_ADAPTER_ID, id);
-    if (!intent || !connectionVisibleToProject(intent.projectId, projectId)) return { status: "not_found" };
+    if (!intent || !connectionVisibleToProject(intent.projectId, projectId)) {
+      return { status: "not_found" };
+    }
     return {
       status: intent.status,
       connectionId: intent.id,
@@ -782,7 +800,9 @@ async function connectionStatus(
       ...(intent.errorCode ? { errorCode: intent.errorCode } : {}),
     };
   }
-  if (!input.credentialRef) throw new Error("connectionId or credentialRef is required");
+  if (!input.credentialRef) {
+    throw new Error("connectionId or credentialRef is required");
+  }
   const ref = parseVaultRef(input.credentialRef);
   const service = deps.service ?? (await getVaultService());
   const item = await requireVaultUse(service, input.caller, ref.id);
@@ -800,7 +820,9 @@ async function disconnect(
   const ref = parseVaultRef(input.credentialRef);
   const service = deps.service ?? (await getVaultService());
   const item = await service.getManagedItem(callerVaultContext(input.caller), ref.id);
-  if (!isConnectedItem(item)) return { status: "not_connected", credentialRef: ref };
+  if (!isConnectedItem(item)) {
+    return { status: "not_connected", credentialRef: ref };
+  }
   const management = connectionOperatorContext(item.projectId);
   let material: Buffer | undefined;
   let clientMaterial: Buffer | undefined;

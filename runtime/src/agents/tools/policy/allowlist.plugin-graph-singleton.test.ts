@@ -31,13 +31,17 @@ const previous: Record<string, string | undefined> = {};
 
 function writeConfig(alsoAllow: string[], mtime?: Date): void {
   fs.writeFileSync(configPath, JSON.stringify({ agents: { list: [{ id: AGENT, tools: { alsoAllow } }] } }));
-  if (mtime) fs.utimesSync(configPath, mtime, mtime);
+  if (mtime) {
+    fs.utimesSync(configPath, mtime, mtime);
+  }
 }
 
 beforeAll(async () => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "allowlist-graph-"));
   configPath = path.join(directory, "openclaw.json");
-  for (const key of ["EASY_CONFIG_PATH", "EASY_AGENT_FILES"]) previous[key] = process.env[key];
+  for (const key of ["EASY_CONFIG_PATH", "EASY_AGENT_FILES"]) {
+    previous[key] = process.env[key];
+  }
   process.env.EASY_CONFIG_PATH = configPath;
   // No agent files: the roster is the one in the config above.
   process.env.EASY_AGENT_FILES = "off";
@@ -58,8 +62,11 @@ beforeAll(async () => {
 
 afterAll(() => {
   for (const [key, value] of Object.entries(previous)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
   fs.rmSync(directory, { recursive: true, force: true });
 });

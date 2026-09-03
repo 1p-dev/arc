@@ -102,7 +102,7 @@ function grantMap(): Map<string, FlowRuntimeGrant> {
 
 export function createFlowRuntimeGrant(run: FlowRun, options: CreateFlowRuntimeGrantOptions = {}): FlowRuntimeGrant {
   cleanupExpiredFlowRuntimeGrants();
-  const limits = { ...DEFAULT_LIMITS, ...(options.limits ?? {}) };
+  const limits = { ...DEFAULT_LIMITS, ...options.limits };
   const defaultAgents = Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID]));
   const grant: FlowRuntimeGrant = {
     id: `grant_${randomUUID().replace(/-/g, "")}`,
@@ -177,6 +177,8 @@ export function validateFlowRuntimeGrant(params: {
 function cleanupExpiredFlowRuntimeGrants(): void {
   const now = Date.now();
   for (const [id, grant] of grantMap()) {
-    if (grant.expiresAt <= now) grantMap().delete(id);
+    if (grant.expiresAt <= now) {
+      grantMap().delete(id);
+    }
   }
 }

@@ -44,7 +44,9 @@ import { getAgentWorkspacePathSync, workspaceFindByLocalPath, workspaceUpdate } 
 import { resolveAgentConfig, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.js";
 
 function titleCase(s: string): string {
-  if (!s) return s;
+  if (!s) {
+    return s;
+  }
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
@@ -100,7 +102,9 @@ async function pathExists(p: string): Promise<boolean> {
 }
 
 async function writeIfMissing(p: string, body: string): Promise<boolean> {
-  if (await pathExists(p)) return false;
+  if (await pathExists(p)) {
+    return false;
+  }
   await fs.writeFile(p, body, "utf-8");
   return true;
 }
@@ -111,7 +115,9 @@ async function fixupNamedWorkspace(spec: CoreMemorySpec, log: Logger): Promise<v
   const wsDescription = `Memory system workspace for the ${titleCase(spec.ownerAgent)} agent.`;
   try {
     const existing = await workspaceFindByLocalPath(workspace);
-    if (!existing) return;
+    if (!existing) {
+      return;
+    }
     if (existing.name !== wsName || existing.description !== wsDescription) {
       await workspaceUpdate(existing.id, { name: wsName, description: wsDescription });
       log.info(`[memory-systems] core-memory: renamed named workspace ${existing.id} → "${wsName}"`);
@@ -128,7 +134,9 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   await fixupNamedWorkspace(spec, log);
 
   // Skip when already registered under the canonical slug.
-  if (getMemorySystem(spec.slug)) return;
+  if (getMemorySystem(spec.slug)) {
+    return;
+  }
   // Skip when an upgrade-path slug for this owner is already registered
   // (e.g. main has the legacy `engram` slug from a v0.2.2-upgraded install,
   // or `main` from the earlier `<agent>` core-memory naming).
@@ -171,6 +179,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
       } catch (err) {
         throw new Error(
           `core_memory_workspace_unresolved:${spec.ownerAgent}: no registered workspace and the config does not name one (${String(err)}); retried after provisioning registers it`,
+          { cause: err },
         );
       }
       log.info(
@@ -187,17 +196,24 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   // Contract files — never overwrite existing.
   const wrote: string[] = [];
   const purpose = purposeFromReadme(spec.readme);
-  if (!purpose) throw new Error(`core_memory_readme_purpose_missing:${spec.slug}`);
-  if (await writeIfMissing(path.join(systemRoot, "README.md"), spec.readme)) wrote.push("README.md");
+  if (!purpose) {
+    throw new Error(`core_memory_readme_purpose_missing:${spec.slug}`);
+  }
+  if (await writeIfMissing(path.join(systemRoot, "README.md"), spec.readme)) {
+    wrote.push("README.md");
+  }
   if (await writeIfMissing(path.join(systemRoot, "SUMMARY.md"), newMemorySpaceSummary(purpose))) {
     wrote.push("SUMMARY.md");
   }
   if (await writeIfMissing(path.join(systemRoot, "RECALL.md"), newMemorySpaceRecallIndex())) {
     wrote.push("RECALL.md");
   }
-  if (await writeIfMissing(path.join(systemRoot, "READ.md"), newMemorySpaceReadContract(purpose)))
+  if (await writeIfMissing(path.join(systemRoot, "READ.md"), newMemorySpaceReadContract(purpose))) {
     wrote.push("READ.md");
-  if (await writeIfMissing(path.join(systemRoot, "WRITE.md"), newMemorySpaceWriteContract())) wrote.push("WRITE.md");
+  }
+  if (await writeIfMissing(path.join(systemRoot, "WRITE.md"), newMemorySpaceWriteContract())) {
+    wrote.push("WRITE.md");
+  }
 
   // access.json — owner-only by default. Operator can grant other agents
   // read or search-default later via the Memories UI.
@@ -250,10 +266,11 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   try {
     const { attachFoldToMemorySystem } = await import("../../knowledge/fold-manager.js");
     const project = await attachFoldToMemorySystem(spec.slug);
-    if (project)
+    if (project) {
       log.info(
         `[memory-systems] core-memory: attached Fold project '${project.slug}' (${project.id}) to '${spec.slug}'`,
       );
+    }
   } catch (err) {
     log.warn(`[memory-systems] core-memory: Fold attach failed for '${spec.slug}' (non-fatal): ${String(err)}`);
   }

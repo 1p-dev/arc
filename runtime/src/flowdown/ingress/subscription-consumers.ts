@@ -70,12 +70,18 @@ function callbackRegistry(): Map<string, ConsumerCallback> {
  * the prior handler (last-writer-wins) — keep ids stable + unique.
  */
 export function registerSubscriptionCallback(id: string, fn: ConsumerCallback): () => void {
-  if (!id || typeof id !== "string") throw new Error("registerSubscriptionCallback: id is required");
-  if (typeof fn !== "function") throw new Error("registerSubscriptionCallback: fn must be a function");
+  if (!id || typeof id !== "string") {
+    throw new Error("registerSubscriptionCallback: id is required");
+  }
+  if (typeof fn !== "function") {
+    throw new Error("registerSubscriptionCallback: fn must be a function");
+  }
   callbackRegistry().set(id, fn);
   return () => {
     const registry = callbackRegistry();
-    if (registry.get(id) === fn) registry.delete(id);
+    if (registry.get(id) === fn) {
+      registry.delete(id);
+    }
   };
 }
 
@@ -96,7 +102,9 @@ export async function fireConsumer(
   switch (consumer.kind) {
     case "callback": {
       const fn = callbackRegistry().get(consumer.id);
-      if (!fn) return { ok: false, reason: `no callback registered for id: ${consumer.id}` };
+      if (!fn) {
+        return { ok: false, reason: `no callback registered for id: ${consumer.id}` };
+      }
       try {
         await fn(args);
         return { ok: true };

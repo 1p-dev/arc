@@ -84,12 +84,15 @@ async function resolveWorkspace(
     const accessible = (await listAccessibleWorkspaces(context)).filter((entry) =>
       requirement === "manage" ? entry.access.manage : entry.access.use,
     );
-    if (accessible.length === 1) return accessible[0]!.workspace;
+    if (accessible.length === 1) {
+      return accessible[0].workspace;
+    }
     if (accessible.length > 1) {
       throw new Error(
         `workspace_required: name the workspace -- you can use ${accessible
           .map((entry) => entry.workspace.slug)
           .join(", ")}`,
+        { cause: error },
       );
     }
     throw error;
@@ -120,11 +123,17 @@ export async function localFolderHasFiles(localPath: string): Promise<boolean> {
     return false;
   }
   for (const entry of entries) {
-    if (entry.isFile() || entry.isSymbolicLink()) return true;
+    if (entry.isFile() || entry.isSymbolicLink()) {
+      return true;
+    }
   }
   for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    if (await localFolderHasFiles(nodePath.join(localPath, entry.name))) return true;
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    if (await localFolderHasFiles(nodePath.join(localPath, entry.name))) {
+      return true;
+    }
   }
   return false;
 }
@@ -141,8 +150,12 @@ export function emptySourceNote(params: {
   hasFiles: boolean;
   shadowCopy?: { path: string; files: number };
 }): string | undefined {
-  if (params.hasFiles) return undefined;
-  if (params.direction !== "push" && params.direction !== "bisync") return undefined;
+  if (params.hasFiles) {
+    return undefined;
+  }
+  if (params.direction !== "push" && params.direction !== "bisync") {
+    return undefined;
+  }
   const opening = `Nothing was uploaded: ${params.localFullPath} is empty.`;
   if (params.shadowCopy) {
     const count = params.shadowCopy.files === 1 ? "1 file" : `${params.shadowCopy.files} files`;
@@ -168,9 +181,14 @@ async function countFilesBounded(dir: string, cap: number): Promise<number> {
       continue;
     }
     for (const entry of entries) {
-      if (entry.isDirectory()) queue.push(nodePath.join(current, entry.name));
-      else total += 1;
-      if (total >= cap) break;
+      if (entry.isDirectory()) {
+        queue.push(nodePath.join(current, entry.name));
+      } else {
+        total += 1;
+      }
+      if (total >= cap) {
+        break;
+      }
     }
   }
   return total;
@@ -197,7 +215,9 @@ export async function findShadowedCopy(params: {
     .replaceAll("\\", "/")
     .split("/")
     .filter((segment) => segment.length > 0);
-  if (wanted.length === 0) return undefined;
+  if (wanted.length === 0) {
+    return undefined;
+  }
 
   const mountPath = nodePath.join(params.workspaceRoot, ...wanted);
   const maxDirs = params.maxDirs ?? 400;
@@ -215,17 +235,25 @@ export async function findShadowedCopy(params: {
       continue;
     }
     for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
+      if (!entry.isDirectory()) {
+        continue;
+      }
       const child = nodePath.join(dir, entry.name);
-      if (child === mountPath) continue;
+      if (child === mountPath) {
+        continue;
+      }
       const segments = child.slice(params.workspaceRoot.length + 1).split(nodePath.sep);
       const tail = segments.slice(-wanted.length);
       if (tail.length === wanted.length && tail.every((segment, i) => segment === wanted[i])) {
         const files = await countFilesBounded(child, 500);
-        if (files > 0) return { path: child, files };
+        if (files > 0) {
+          return { path: child, files };
+        }
         continue;
       }
-      if (depth + 1 <= maxDepth) queue.push({ dir: child, depth: depth + 1 });
+      if (depth + 1 <= maxDepth) {
+        queue.push({ dir: child, depth: depth + 1 });
+      }
     }
   }
   return undefined;
@@ -233,14 +261,24 @@ export async function findShadowedCopy(params: {
 
 /** Friendly per-mount sync line for lastSync / sync summaries. */
 function friendlySyncStatus(status: string, rawError?: string): string | undefined {
-  if (status === "running") return "Sync in progress.";
-  if (status === "done") return "Synced OK.";
+  if (status === "running") {
+    return "Sync in progress.";
+  }
+  if (status === "done") {
+    return "Synced OK.";
+  }
   const classified = classifySyncError(rawError);
-  if (classified?.message) return classified.message;
-  if (status === "failed") return "Failed.";
+  if (classified?.message) {
+    return classified.message;
+  }
+  if (status === "failed") {
+    return "Failed.";
+  }
   // The rclone job finished but was reaped before its outcome was read; the
   // transfer very likely succeeded and the next sync confirms it either way.
-  if (status === "unknown") return "Finished, result unconfirmed.";
+  if (status === "unknown") {
+    return "Finished, result unconfirmed.";
+  }
   return undefined;
 }
 
@@ -386,7 +424,7 @@ export function createWorkspaceCloudConnectTool() {
             `${entry?.displayName ?? provider} has no OAuth app configured on this server, so accounts cannot be connected. An operator must register the app (client id/secret) first.`,
           );
         }
-        const { authUrl, stateToken } = await workspaceOAuthStart({ provider: provider as OAuthProvider });
+        const { authUrl, stateToken } = await workspaceOAuthStart({ provider: provider });
         return ok({
           provider,
           authUrl,

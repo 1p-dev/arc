@@ -148,7 +148,7 @@ describe("refusedContent", () => {
     const payload = refusedContent({ ok: false, reason: "because" });
     expect(payload.content).toHaveLength(1);
     expect(payload.content[0]?.type).toBe("text");
-    expect(JSON.parse(payload.content[0]!.text)).toEqual({
+    expect(JSON.parse(payload.content[0].text)).toEqual({
       error: "not_authorised",
       message: "because",
     });

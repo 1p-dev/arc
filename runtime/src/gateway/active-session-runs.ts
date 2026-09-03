@@ -45,5 +45,5 @@ export function listActiveSessionRuns(
         origin: entry.origin ?? "chat",
       };
     })
-    .sort((a, b) => b.startedAt - a.startedAt);
+    .toSorted((a, b) => b.startedAt - a.startedAt);
 }

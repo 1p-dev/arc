@@ -52,7 +52,9 @@ function warmupGlobals(): Record<string, unknown> {
 }
 
 function clearReadinessFiles() {
-  for (const file of [MARKER, STATUS]) fs.rmSync(file, { force: true });
+  for (const file of [MARKER, STATUS]) {
+    fs.rmSync(file, { force: true });
+  }
 }
 
 beforeAll(async () => {
@@ -88,8 +90,11 @@ afterEach(() => {
 
 afterAll(() => {
   for (const [file, content] of saved) {
-    if (content === null) fs.rmSync(file, { force: true });
-    else fs.writeFileSync(file, content);
+    if (content === null) {
+      fs.rmSync(file, { force: true });
+    } else {
+      fs.writeFileSync(file, content);
+    }
   }
 });
 

@@ -50,7 +50,9 @@ async function persistedContextTokens(params: {
 }): Promise<number> {
   const model = params.model ?? "test-model";
   const provider = params.provider ?? "openai";
-  if (params.modelWindow) MODEL_CONTEXT_TOKEN_CACHE.set(model, params.modelWindow);
+  if (params.modelWindow) {
+    MODEL_CONTEXT_TOKEN_CACHE.set(model, params.modelWindow);
+  }
   if (params.primed) {
     _routerInternals.primedCatalogForTests = {
       contextWindows: new Map(params.primed.map((r) => [`${r.provider}/${r.model}`, r.window])),

@@ -31,7 +31,9 @@ export function loadJobBundle(jobId: string): JobBundle | null {
   const job = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(...sqlParams(jobId)) as
     | Record<string, unknown>
     | undefined;
-  if (!job) return null;
+  if (!job) {
+    return null;
+  }
   const runs = db.prepare(`SELECT * FROM runs WHERE jobId = ? ORDER BY "order" ASC`).all(...sqlParams(jobId)) as Record<
     string,
     unknown
@@ -58,7 +60,9 @@ export function listAllJobs(): ListedEntity[] {
 export const jobPacker: EntityPacker = {
   type: "job",
   list(selection) {
-    if (selection === "all") return listAllJobs();
+    if (selection === "all") {
+      return listAllJobs();
+    }
     const db = getDb();
     return selection.map((id) => {
       const row = db.prepare(`SELECT title FROM jobs WHERE id = ?`).get(...sqlParams(id)) as
@@ -69,22 +73,30 @@ export const jobPacker: EntityPacker = {
   },
   deps(id) {
     const bundle = loadJobBundle(id);
-    if (!bundle) return [];
+    if (!bundle) {
+      return [];
+    }
     const deps = new Set<string>();
     // Workspaces referenced by the job (stored as JSON array of ids).
     try {
       const ws = JSON.parse(String(bundle.job.workspaces ?? "[]")) as string[];
-      for (const wid of ws) if (wid) deps.add(depId("workspace", wid));
+      for (const wid of ws) {
+        if (wid) deps.add(depId("workspace", wid));
+      }
     } catch {
       // ignore
     }
     // Agent that created the job.
     const createdByAgent = bundle.job.createdByAgent as string | null;
-    if (createdByAgent) deps.add(depId("agent", createdByAgent));
+    if (createdByAgent) {
+      deps.add(depId("agent", createdByAgent));
+    }
     // Agents assigned to tasks.
     for (const t of bundle.tasks) {
       const assignedTo = t.assignedTo as string | null;
-      if (assignedTo) deps.add(depId("agent", assignedTo));
+      if (assignedTo) {
+        deps.add(depId("agent", assignedTo));
+      }
     }
     return [...deps];
   },
@@ -153,7 +165,9 @@ export const workspacePacker: EntityPacker = {
   },
   deps(id) {
     const ws = loadWorkspace(id);
-    if (!ws) return [];
+    if (!ws) {
+      return [];
+    }
     return ws.agentId ? [depId("agent", ws.agentId)] : [];
   },
   async pack(id, ctx) {
@@ -175,7 +189,9 @@ export const workspacePacker: EntityPacker = {
       const base = `workspaces/${id}/files`;
       try {
         for await (const f of walkFilesAsync(ws.localPath)) {
-          if (!ctx.includeSecrets && isSecretPath(f.relPath)) continue;
+          if (!ctx.includeSecrets && isSecretPath(f.relPath)) {
+            continue;
+          }
           await ctx.writer.appendFile(f.absPath, `${base}/${f.relPath}`);
         }
       } catch {
@@ -220,7 +236,7 @@ export interface EasyAgentEntry {
 export function readEasyAgents(): EasyAgentEntry[] {
   try {
     const raw = readFileSync(getConfigPath(), "utf-8");
-    const config = composeAgentsIntoConfig(JSON.parse(raw) as Record<string, unknown>) as Record<string, unknown>;
+    const config = composeAgentsIntoConfig(JSON.parse(raw) as Record<string, unknown>);
     const agents = (config.agents as Record<string, unknown> | undefined) ?? {};
     const list = (agents.list as EasyAgentEntry[] | undefined) ?? [];
     return Array.isArray(list) ? list : [];
@@ -280,8 +296,12 @@ export const agentPacker: EntityPacker = {
     if (agent.workspace && ctx.includeWorkspaceFiles) {
       try {
         for await (const f of walkFilesAsync(agent.workspace)) {
-          if (f.relPath === "skills" || f.relPath.startsWith("skills/")) continue;
-          if (!ctx.includeSecrets && isSecretPath(f.relPath)) continue;
+          if (f.relPath === "skills" || f.relPath.startsWith("skills/")) {
+            continue;
+          }
+          if (!ctx.includeSecrets && isSecretPath(f.relPath)) {
+            continue;
+          }
           await ctx.writer.appendFile(f.absPath, `${base}/workspace/${f.relPath}`);
         }
       } catch {
@@ -294,7 +314,9 @@ export const agentPacker: EntityPacker = {
     if (agent.workspace && ctx.includeAgentSkills) {
       try {
         for await (const f of walkFilesAsync(join(agent.workspace, "skills"))) {
-          if (!ctx.includeSecrets && isSecretPath(f.relPath)) continue;
+          if (!ctx.includeSecrets && isSecretPath(f.relPath)) {
+            continue;
+          }
           await ctx.writer.appendFile(f.absPath, `${base}/skills/${f.relPath}`);
         }
       } catch {

@@ -56,7 +56,9 @@ export async function readFileCached(filePath: string): Promise<string | null> {
     const content = await fs.readFile(filePath, "utf-8");
     if (!cache.has(filePath) && cache.size >= MAX_ENTRIES) {
       const oldest = cache.keys().next().value;
-      if (oldest !== undefined) cache.delete(oldest);
+      if (oldest !== undefined) {
+        cache.delete(oldest);
+      }
     }
     cache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, content });
     return content;

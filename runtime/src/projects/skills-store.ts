@@ -256,7 +256,7 @@ export function parseProjectSkillEntityId(value: string): ProjectSkillRef {
     throw new Error("invalid_project_skill_entity_id");
   }
   return normalizeProjectSkillRef(
-    { projectId: match[1]!, library: match[2] as ProjectSkillLibrary, name: match[3]! },
+    { projectId: match[1], library: match[2] as ProjectSkillLibrary, name: match[3] },
     false,
   );
 }
@@ -403,15 +403,23 @@ function replaceDeclaredSkillName(content: string, previousName: string, nextNam
   }
   const lineEnding = content.includes("\r\n") ? "\r\n" : "\n";
   const lines = content.split(/\r\n|\n|\r/);
-  if (lines[0] !== "---") throw new Error("project_skill_name_mismatch");
+  if (lines[0] !== "---") {
+    throw new Error("project_skill_name_mismatch");
+  }
   const frontmatterEnd = lines.indexOf("---", 1);
-  if (frontmatterEnd < 0) throw new Error("project_skill_name_mismatch");
+  if (frontmatterEnd < 0) {
+    throw new Error("project_skill_name_mismatch");
+  }
   const nameLines: number[] = [];
   for (let index = 1; index < frontmatterEnd; index += 1) {
-    if (/^name\s*:/.test(lines[index] ?? "")) nameLines.push(index);
+    if (/^name\s*:/.test(lines[index] ?? "")) {
+      nameLines.push(index);
+    }
   }
-  if (nameLines.length !== 1) throw new Error("project_skill_name_mismatch");
-  lines[nameLines[0]!] = `name: ${nextName}`;
+  if (nameLines.length !== 1) {
+    throw new Error("project_skill_name_mismatch");
+  }
+  lines[nameLines[0]] = `name: ${nextName}`;
   const updated = lines.join(lineEnding);
   if (readDeclaredSkillName(updated) !== nextName) {
     throw new Error("project_skill_name_mismatch");
@@ -436,7 +444,9 @@ async function renameProjectSkillBundle(
 
 function extractProjectSkillLessonBody(line: string): string | null {
   const trimmed = line.trim();
-  if (!trimmed.startsWith("-")) return null;
+  if (!trimmed.startsWith("-")) {
+    return null;
+  }
   return trimmed
     .replace(/^-\s*/, "")
     .replace(/^[A-Za-z]+\s+\d+(?:st|nd|rd|th)?\s+\d{4}\s*/, "")
@@ -451,10 +461,14 @@ function projectSkillLessonOverlap(left: string, right: string): number {
   const collectTerms = (value: string) => new Set(value.split(/[^a-z0-9_]+/i).filter((term) => term.length >= 3));
   const leftTerms = collectTerms(left);
   const rightTerms = collectTerms(right);
-  if (leftTerms.size === 0 || rightTerms.size === 0) return 0;
+  if (leftTerms.size === 0 || rightTerms.size === 0) {
+    return 0;
+  }
   let intersection = 0;
   for (const term of leftTerms) {
-    if (rightTerms.has(term)) intersection += 1;
+    if (rightTerms.has(term)) {
+      intersection += 1;
+    }
   }
   const union = leftTerms.size + rightTerms.size - intersection;
   return union === 0 ? 0 : intersection / union;
@@ -462,7 +476,9 @@ function projectSkillLessonOverlap(left: string, right: string): number {
 
 function isDuplicateProjectSkillLesson(entry: string, existing: string | null): boolean {
   const lesson = extractProjectSkillLessonBody(entry);
-  if (!lesson || !existing) return false;
+  if (!lesson || !existing) {
+    return false;
+  }
   return existing.split("\n").some((line) => {
     const candidate = extractProjectSkillLessonBody(line);
     return candidate ? projectSkillLessonOverlap(lesson, candidate) >= 0.6 : false;
@@ -488,7 +504,7 @@ function normalizeNameSet(value: unknown): string[] {
   if (!Array.isArray(value)) {
     throw new Error("invalid_project_skills_config");
   }
-  return [...new Set(value.map((name) => assertProjectSkillName(name)))].sort();
+  return [...new Set(value.map((name) => assertProjectSkillName(name)))].toSorted();
 }
 
 function normalizeProjectSkillsConfig(value: unknown): ProjectSkillsConfig {
@@ -528,7 +544,7 @@ async function readProjectSkillsConfigInternal(projectId: string): Promise<Proje
     return normalizeProjectSkillsConfig(JSON.parse(await fs.readFile(configPath, "utf8")));
   } catch (error) {
     if (error instanceof SyntaxError) {
-      throw new Error("invalid_project_skills_config");
+      throw new Error("invalid_project_skills_config", { cause: error });
     }
     throw error;
   }
@@ -560,9 +576,15 @@ function visibilityFor(
   name: string,
   config: ProjectSkillsConfig,
 ): ProjectSkillVisibility {
-  if (library === "skill-data") return "routed";
-  if (config.forceLoaded.includes(name)) return "force";
-  if (config.hinted.includes(name)) return "hint";
+  if (library === "skill-data") {
+    return "routed";
+  }
+  if (config.forceLoaded.includes(name)) {
+    return "force";
+  }
+  if (config.hinted.includes(name)) {
+    return "hint";
+  }
   return "search";
 }
 
@@ -572,7 +594,9 @@ async function metadataForExistingRef(
 ): Promise<ProjectSkillMetadata | null> {
   const directoryPath = resolveProjectSkillDirectory(ref);
   const stat = await lstatOrNull(directoryPath);
-  if (!stat) return null;
+  if (!stat) {
+    return null;
+  }
   if (!stat.isDirectory() || stat.isSymbolicLink()) {
     throw new Error("invalid_project_skill_bundle");
   }
@@ -610,7 +634,9 @@ export async function listProjectSkills(projectIdValue: string): Promise<Project
   for (const library of PROJECT_SKILL_LIBRARIES) {
     const libraryRoot = resolveProjectSkillLibraryRoot(projectId, library);
     const libraryStat = await lstatOrNull(libraryRoot);
-    if (!libraryStat) continue;
+    if (!libraryStat) {
+      continue;
+    }
     if (!libraryStat.isDirectory() || libraryStat.isSymbolicLink()) {
       throw new Error("invalid_project_skill_library");
     }
@@ -621,7 +647,9 @@ export async function listProjectSkills(projectIdValue: string): Promise<Project
       }
       const name = assertProjectSkillName(entry.name);
       const metadata = await metadataForExistingRef({ projectId, library, name }, config);
-      if (metadata) result.push(metadata);
+      if (metadata) {
+        result.push(metadata);
+      }
     }
   }
   result.sort((left, right) => left.name.localeCompare(right.name) || left.library.localeCompare(right.library));
@@ -648,13 +676,17 @@ export async function resolveProjectSkill(
   const matches: ProjectSkillMetadata[] = [];
   for (const library of PROJECT_SKILL_LIBRARIES) {
     const metadata = await getProjectSkill({ projectId, library, name });
-    if (metadata) matches.push(metadata);
+    if (metadata) {
+      matches.push(metadata);
+    }
   }
   if (matches.length > 1) {
     throw new Error("project_skill_name_collision");
   }
   const metadata = matches[0];
-  if (!metadata) return null;
+  if (!metadata) {
+    return null;
+  }
   const directoryPath = resolveProjectSkillDirectory(metadata);
   return { ...metadata, directoryPath, skillFilePath: path.join(directoryPath, "SKILL.md") };
 }
@@ -668,7 +700,9 @@ export async function readProjectSkillFile(input: ProjectSkillRef & { filePath: 
     throw new Error("project_skill_path_escape");
   }
   const stat = await lstatOrNull(filePath);
-  if (!stat) throw new Error("project_skill_file_not_found");
+  if (!stat) {
+    throw new Error("project_skill_file_not_found");
+  }
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink > 1) {
     throw new Error("project_skill_file_not_regular");
   }
@@ -683,7 +717,9 @@ export async function readProjectSkillFile(input: ProjectSkillRef & { filePath: 
 export function assertProjectSkillRootEmpty(projectIdValue: string): void {
   const projectRoot = resolveProjectContentRoot(projectIdValue);
   const stat = lstatSyncOrNull(projectRoot);
-  if (!stat) return;
+  if (!stat) {
+    return;
+  }
   if (!stat.isDirectory() || stat.isSymbolicLink()) {
     throw new Error("project_skill_content_remaining");
   }
@@ -707,7 +743,7 @@ function emitProjectSkillsChanged(refs: ProjectSkillRef[]): void {
     action: "skills_changed",
     ...(projectIds.length === 1 ? { projectId: projectIds[0] } : {}),
     projectIds,
-    ...(refs.length === 1 ? { skillName: refs[0]!.name, skillLibrary: refs[0]!.library } : {}),
+    ...(refs.length === 1 ? { skillName: refs[0].name, skillLibrary: refs[0].library } : {}),
   });
 }
 
@@ -740,7 +776,9 @@ async function writeInputFiles(directoryPath: string, files: readonly ProjectSki
   for (const file of files) {
     const relativePath = normalizeRelativeFilePath(file.filePath);
     const key = relativePath.toLocaleLowerCase("en-US");
-    if (seen.has(key)) throw new Error("duplicate_project_skill_file");
+    if (seen.has(key)) {
+      throw new Error("duplicate_project_skill_file");
+    }
     seen.add(key);
     const content =
       typeof file.content === "string"
@@ -748,7 +786,9 @@ async function writeInputFiles(directoryPath: string, files: readonly ProjectSki
         : file.content instanceof Uint8Array
           ? Buffer.from(file.content)
           : null;
-    if (!content) throw new Error("invalid_project_skill_file_content");
+    if (!content) {
+      throw new Error("invalid_project_skill_file_content");
+    }
     if (content.byteLength > PROJECT_SKILL_BUNDLE_LIMITS.maxFileBytes) {
       throw new Error("project_skill_file_too_large");
     }
@@ -757,7 +797,9 @@ async function writeInputFiles(directoryPath: string, files: readonly ProjectSki
       throw new Error("project_skill_bundle_too_large");
     }
     const targetPath = path.resolve(directoryPath, relativePath);
-    if (!isPathInside(directoryPath, targetPath)) throw new Error("project_skill_path_escape");
+    if (!isPathInside(directoryPath, targetPath)) {
+      throw new Error("project_skill_path_escape");
+    }
     await fs.mkdir(path.dirname(targetPath), { recursive: true, mode: 0o700 });
     await fs.writeFile(targetPath, content, { mode: 0o600, flag: "wx" });
   }
@@ -786,7 +828,9 @@ async function stageWriteInput(input: ProjectSkillWriteInput): Promise<{
 
 async function readRootSkillNotes(directoryPath: string): Promise<Buffer | null> {
   return await fs.readFile(path.join(directoryPath, "NOTES.md")).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null;
+    if (error.code === "ENOENT") {
+      return null;
+    }
     throw error;
   });
 }
@@ -796,11 +840,15 @@ async function assertStagedSkillNotesLimit(bundlePath: string, currentBundlePath
     currentBundlePath ? readRootSkillNotes(currentBundlePath) : Promise.resolve(null),
     readRootSkillNotes(bundlePath),
   ]);
-  if (!proposedContent) return;
+  if (!proposedContent) {
+    return;
+  }
   const limitExceeded = checkSkillNotesLimit(currentContent, proposedContent, {
     allowOversizedShrink: currentBundlePath !== undefined,
   });
-  if (limitExceeded) throw new ProjectSkillNotesLimitError(limitExceeded);
+  if (limitExceeded) {
+    throw new ProjectSkillNotesLimitError(limitExceeded);
+  }
 }
 
 async function refExists(ref: ProjectSkillRef): Promise<boolean> {
@@ -893,7 +941,9 @@ export async function createProjectSkill(inputValue: ProjectSkillWriteInput): Pr
       await commitStagedBundle(staged.bundlePath, ref, false);
       committed = true;
       const metadata = await getProjectSkill(ref);
-      if (!metadata) throw new Error("project_skill_create_failed");
+      if (!metadata) {
+        throw new Error("project_skill_create_failed");
+      }
       await appendAudit({
         action: "create",
         projectIds: [ref.projectId],
@@ -924,7 +974,9 @@ export async function updateProjectSkill(inputValue: ProjectSkillWriteInput): Pr
       await assertStagedSkillNotesLimit(staged.bundlePath, resolveProjectSkillDirectory(ref));
       rollbackPath = await commitStagedBundle(staged.bundlePath, ref, true);
       const metadata = await getProjectSkill(ref);
-      if (!metadata) throw new Error("project_skill_update_failed");
+      if (!metadata) {
+        throw new Error("project_skill_update_failed");
+      }
       await appendAudit({
         action: "update",
         projectIds: [ref.projectId],
@@ -964,7 +1016,9 @@ export async function appendProjectSkillNote(
     try {
       const notesPath = path.join(staged.bundlePath, "NOTES.md");
       const existingContent = await fs.readFile(notesPath).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") return null;
+        if (error.code === "ENOENT") {
+          return null;
+        }
         throw error;
       });
       const existing = existingContent?.toString("utf8") ?? null;
@@ -988,7 +1042,9 @@ export async function appendProjectSkillNote(
       const scan = await scanProjectSkillBundle(staged.bundlePath);
       rollbackPath = await commitStagedBundle(staged.bundlePath, ref, true);
       const metadata = await getProjectSkill(ref);
-      if (!metadata) throw new Error("project_skill_note_write_failed");
+      if (!metadata) {
+        throw new Error("project_skill_note_write_failed");
+      }
       await appendAudit({
         action: "note",
         projectIds: [ref.projectId],
@@ -1057,7 +1113,9 @@ export async function appendProjectSkillOverlayNote(
     }
     const notesPath = path.join(bundleDir, "NOTES.md");
     const existingContent = await fs.readFile(notesPath).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return null;
+      if (error.code === "ENOENT") {
+        return null;
+      }
       throw error;
     });
     const existing = existingContent?.toString("utf8") ?? null;
@@ -1126,7 +1184,9 @@ export async function replaceProjectSkillNotes(
     try {
       const notesPath = path.join(staged.bundlePath, "NOTES.md");
       const currentContent = await fs.readFile(notesPath).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") return null;
+        if (error.code === "ENOENT") {
+          return null;
+        }
         throw error;
       });
       const text = content.trim();
@@ -1151,7 +1211,9 @@ export async function replaceProjectSkillNotes(
       const scan = await scanProjectSkillBundle(staged.bundlePath);
       rollbackPath = await commitStagedBundle(staged.bundlePath, ref, true);
       const metadata = await getProjectSkill(ref);
-      if (!metadata) throw new Error("project_skill_note_write_failed");
+      if (!metadata) {
+        throw new Error("project_skill_note_write_failed");
+      }
       await appendAudit({
         action: "note",
         projectIds: [ref.projectId],
@@ -1212,7 +1274,9 @@ export async function setProjectSkillVisibility(input: {
       throw new Error("invalid_project_skill_visibility");
     }
     const resolved = await resolveProjectSkill(projectId, name);
-    if (!resolved) throw new Error("project_skill_not_found");
+    if (!resolved) {
+      throw new Error("project_skill_not_found");
+    }
     if (
       (resolved.library === "skill-data" && input.visibility !== "routed") ||
       (resolved.library === "skills" && input.visibility === "routed")
@@ -1222,8 +1286,12 @@ export async function setProjectSkillVisibility(input: {
     const current = await readProjectSkillsConfigInternal(projectId);
     const forceLoaded = current.forceLoaded.filter((item) => item !== name);
     const hinted = current.hinted.filter((item) => item !== name);
-    if (input.visibility === "force") forceLoaded.push(name);
-    if (input.visibility === "hint") hinted.push(name);
+    if (input.visibility === "force") {
+      forceLoaded.push(name);
+    }
+    if (input.visibility === "hint") {
+      hinted.push(name);
+    }
     const next = normalizeProjectSkillsConfig({
       version: PROJECT_SKILLS_CONFIG_VERSION,
       forceLoaded,
@@ -1253,7 +1321,9 @@ async function stageExistingBundle(
   scan: SkillScanSummary;
 }> {
   const sourcePath = resolveProjectSkillDirectory(ref);
-  if (!(await lstatOrNull(sourcePath))) throw new Error("project_skill_not_found");
+  if (!(await lstatOrNull(sourcePath))) {
+    throw new Error("project_skill_not_found");
+  }
   await inspectProjectSkillBundle(sourcePath);
   await assertProjectSkillBundleName(sourcePath, ref.name);
   const operationRoot = await makeStageDirectory(label);
@@ -1280,7 +1350,9 @@ export async function copyProjectSkill(inputValue: ProjectSkillCopyInput): Promi
       await commitStagedBundle(staged.bundlePath, destination, false);
       committed = true;
       const metadata = await getProjectSkill(destination);
-      if (!metadata) throw new Error("project_skill_copy_failed");
+      if (!metadata) {
+        throw new Error("project_skill_copy_failed");
+      }
       await appendAudit({
         action: "copy",
         projectIds: [...new Set([source.projectId, destination.projectId])],
@@ -1309,12 +1381,18 @@ export async function moveProjectSkill(inputValue: ProjectSkillMoveInput): Promi
     const destination = normalizeProjectSkillRef(inputValue.destination);
     if (projectSkillEntityId(source) === projectSkillEntityId(destination)) {
       const existing = await getProjectSkill(source);
-      if (!existing) throw new Error("project_skill_not_found");
+      if (!existing) {
+        throw new Error("project_skill_not_found");
+      }
       return existing;
     }
     const sourceMetadata = await getProjectSkill(source);
-    if (!sourceMetadata) throw new Error("project_skill_not_found");
-    if (await refExists(destination)) throw new Error("project_skill_exists");
+    if (!sourceMetadata) {
+      throw new Error("project_skill_not_found");
+    }
+    if (await refExists(destination)) {
+      throw new Error("project_skill_exists");
+    }
     await assertNoCrossLibraryCollision(destination);
     const sourcePath = resolveProjectSkillDirectory(source);
     const destinationPath = resolveProjectSkillDirectory(destination);
@@ -1346,8 +1424,12 @@ export async function moveProjectSkill(inputValue: ProjectSkillMoveInput): Promi
               hinted: [...destinationConfig.hinted],
             } satisfies ProjectSkillsConfig);
       if (destination.library === "skills") {
-        if (sourceMetadata.visibility === "force") destinationNext.forceLoaded.push(destination.name);
-        if (sourceMetadata.visibility === "hint") destinationNext.hinted.push(destination.name);
+        if (sourceMetadata.visibility === "force") {
+          destinationNext.forceLoaded.push(destination.name);
+        }
+        if (sourceMetadata.visibility === "hint") {
+          destinationNext.hinted.push(destination.name);
+        }
       }
       await writeProjectSkillsConfigInternal(source.projectId, normalizeProjectSkillsConfig(sourceNext));
       if (destination.projectId !== source.projectId) {
@@ -1357,7 +1439,9 @@ export async function moveProjectSkill(inputValue: ProjectSkillMoveInput): Promi
       }
       await pruneEmptyProjectContentRoot(source.projectId);
       const metadata = await getProjectSkill(destination);
-      if (!metadata) throw new Error("project_skill_move_failed");
+      if (!metadata) {
+        throw new Error("project_skill_move_failed");
+      }
       await appendAudit({
         action: "move",
         projectIds: [...new Set([source.projectId, destination.projectId])],
@@ -1384,10 +1468,14 @@ export async function moveProjectSkill(inputValue: ProjectSkillMoveInput): Promi
 }
 
 function resolveTrashDirectory(trashId: string): string {
-  if (!TRASH_ID_PATTERN.test(trashId)) throw new Error("invalid_project_skill_trash_id");
+  if (!TRASH_ID_PATTERN.test(trashId)) {
+    throw new Error("invalid_project_skill_trash_id");
+  }
   const trashRoot = path.join(resolveProjectSkillsSystemRoot(), "trash");
   const trashDirectory = path.resolve(trashRoot, trashId);
-  if (!isPathInside(trashRoot, trashDirectory)) throw new Error("project_skill_path_escape");
+  if (!isPathInside(trashRoot, trashDirectory)) {
+    throw new Error("project_skill_path_escape");
+  }
   return trashDirectory;
 }
 
@@ -1395,7 +1483,9 @@ export async function trashProjectSkill(refValue: ProjectSkillRef): Promise<Proj
   return await withMutation(async () => {
     const ref = normalizeProjectSkillRef(refValue);
     const metadata = await getProjectSkill(ref);
-    if (!metadata) throw new Error("project_skill_not_found");
+    if (!metadata) {
+      throw new Error("project_skill_not_found");
+    }
     const sourcePath = resolveProjectSkillDirectory(ref);
     const inspection = await inspectProjectSkillBundle(sourcePath);
     await assertProjectSkillBundleName(sourcePath, ref.name);
@@ -1476,7 +1566,9 @@ export async function restoreTrashedProjectSkill(
   return await withMutation(async () => {
     const record = await readTrashRecord(input.trashId);
     const destination = normalizeProjectSkillRef(input.destination ?? record.source);
-    if (await refExists(destination)) throw new Error("project_skill_exists");
+    if (await refExists(destination)) {
+      throw new Error("project_skill_exists");
+    }
     await assertNoCrossLibraryCollision(destination);
     const trashDirectory = resolveTrashDirectory(record.trashId);
     const bundlePath = path.join(trashDirectory, "bundle");
@@ -1500,7 +1592,9 @@ export async function restoreTrashedProjectSkill(
         await writeProjectSkillsConfigInternal(destination.projectId, normalizeProjectSkillsConfig(next));
       }
       const metadata = await getProjectSkill(destination);
-      if (!metadata) throw new Error("project_skill_restore_failed");
+      if (!metadata) {
+        throw new Error("project_skill_restore_failed");
+      }
       await appendAudit({
         action: "restore",
         projectIds: [destination.projectId],

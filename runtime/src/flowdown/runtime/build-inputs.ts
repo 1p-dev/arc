@@ -163,11 +163,14 @@ export function resolvePersistedAcceptanceSmokeCases(params: {
     let info: Record<string, unknown>;
     try {
       const parsed = JSON.parse(readFileSync(infoPath, "utf8")) as unknown;
-      if (!isPlainObject(parsed)) throw new Error("expected a JSON object");
+      if (!isPlainObject(parsed)) {
+        throw new Error("expected a JSON object");
+      }
       info = parsed;
     } catch (error) {
       throw new Error(
         `${params.operation}: cannot repeat the source build's acceptance contract because ${infoPath} is unreadable (${(error as Error).message}). Recompile the source flow first.`,
+        { cause: error },
       );
     }
 
@@ -234,7 +237,9 @@ export function writeFlowBuildInfo(
   generatedBy: string,
   smokeCases: AcceptanceSmokeCase[] = [],
 ): void {
-  if (!flowDir) return;
+  if (!flowDir) {
+    return;
+  }
   const info: Record<string, unknown> = {
     buildId: build.id,
     flowName: build.flowName,
@@ -264,7 +269,9 @@ export function writeFlowBuildInfo(
     }));
     if (smokeCases.length === 1) {
       info.smokeInput = smokeCases[0].input;
-      if (Array.isArray(smokeCases[0].tape)) info.smokeTape = smokeCases[0].tape;
+      if (Array.isArray(smokeCases[0].tape)) {
+        info.smokeTape = smokeCases[0].tape;
+      }
     }
   }
   try {
@@ -397,7 +404,9 @@ export function validateCoverageContract(params: { flowPath: string; artifactCwd
 }
 
 export function resolveCompilationNotesPath(params: { flowPath: string; artifactCwd?: string }): string | null {
-  if (!params.flowPath) return null;
+  if (!params.flowPath) {
+    return null;
+  }
   return resolveSnapshotFile(params.flowPath, params.artifactCwd, "compilation-notes.md");
 }
 
@@ -422,7 +431,9 @@ export function extractCoverageBlock(content: string): string | null {
       break;
     }
   }
-  if (startIdx < 0) return null;
+  if (startIdx < 0) {
+    return null;
+  }
   let endIdx = lines.length;
   for (let i = startIdx + 1; i < lines.length; i++) {
     const m = lines[i].match(/^(#{1,6})\s/);
@@ -447,18 +458,26 @@ export function parseCoverageRows(block: string): CoverageRow[] {
   const rows: CoverageRow[] = [];
   for (const line of block.split(/\r?\n/)) {
     const trimmed = line.trim();
-    if (!trimmed.startsWith("|")) continue;
+    if (!trimmed.startsWith("|")) {
+      continue;
+    }
     // Skip header row and the separator row (---|---|...).
-    if (/^\|[\s\-:|]+\|$/.test(trimmed)) continue;
+    if (/^\|[\s\-:|]+\|$/.test(trimmed)) {
+      continue;
+    }
     const cells = trimmed
       .split("|")
       .slice(1, -1)
       .map((c) => c.trim());
-    if (cells.length < 6) continue;
+    if (cells.length < 6) {
+      continue;
+    }
     // First cell is a row number ("1", "2", "#"). Skip the header row
     // which has a non-numeric first cell that's also a label.
     const firstCell = cells[0];
-    if (!/^\d+$/.test(firstCell)) continue;
+    if (!/^\d+$/.test(firstCell)) {
+      continue;
+    }
     rows.push({
       verb: cells[1],
       requiredCall: cells[2],
@@ -493,7 +512,9 @@ export function parseCoverageRows(block: string): CoverageRow[] {
  */
 export function validateCoverageReachability(params: { flowPath: string; artifactCwd?: string }): void {
   const notesPath = resolveCompilationNotesPath(params);
-  if (!notesPath || !existsSync(notesPath)) return; // coverage check above already errored
+  if (!notesPath || !existsSync(notesPath)) {
+    return;
+  } // coverage check above already errored
   const artifactPath = resolveArtifactPath(params);
   if (!artifactPath || !existsSync(artifactPath)) {
     throw new Error(
@@ -502,9 +523,13 @@ export function validateCoverageReachability(params: { flowPath: string; artifac
   }
   const notes = readFileSync(notesPath, "utf8");
   const coverage = extractCoverageBlock(notes);
-  if (!coverage) return;
+  if (!coverage) {
+    return;
+  }
   const rows = parseCoverageRows(coverage);
-  if (rows.length === 0) return;
+  if (rows.length === 0) {
+    return;
+  }
 
   const source = readFileSync(artifactPath, "utf8");
   const reachable = computeReachableFunctions(source, "main");
@@ -519,7 +544,9 @@ export function validateCoverageReachability(params: { flowPath: string; artifac
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     const fnName = extractPrimaryFunctionName(row.functionName);
-    if (!fnName) continue; // empty / placeholder cells handled by validateCoverageContract
+    if (!fnName) {
+      continue;
+    } // empty / placeholder cells handled by validateCoverageContract
     if (!reachable.has(fnName)) {
       unreachable.push(
         `row ${i + 1} (${row.verb || "verb missing"}): \`${fnName}\` is not a named function in artifact.mjs reachable from \`main()\`. The analyser does not traverse imported modules. Cite the reachable artifact.mjs caller in 'Function name'; 'Implementation reference' may still point to the imported helper.`,
@@ -530,13 +557,15 @@ export function validateCoverageReachability(params: { flowPath: string; artifac
   if (unreachable.length > 0) {
     throw new Error(
       `Flowdown build acceptance failed: coverage evidence has ${unreachable.length} unreachable function(s):\n- ${unreachable.join("\n- ")}\n` +
-        `Reachable from main(): ${[...reachable].sort().join(", ")}`,
+        `Reachable from main(): ${[...reachable].toSorted().join(", ")}`,
     );
   }
 }
 
 export function resolveArtifactPath(params: { flowPath: string; artifactCwd?: string }): string | null {
-  if (!params.flowPath) return null;
+  if (!params.flowPath) {
+    return null;
+  }
   return resolveSnapshotFile(params.flowPath, params.artifactCwd, "artifact.mjs");
 }
 
@@ -588,7 +617,9 @@ export function resolveSnapshotFile(flowPath: string, artifactCwd: string | unde
  */
 export function validateEntryInvocation(params: { flowPath: string; artifactCwd?: string }): void {
   const artifactPath = resolveArtifactPath(params);
-  if (!artifactPath || !existsSync(artifactPath)) return; // other gates handle a missing artifact
+  if (!artifactPath || !existsSync(artifactPath)) {
+    return;
+  } // other gates handle a missing artifact
   const source = readFileSync(artifactPath, "utf8");
   const invokesMain =
     /runArtifact\s*\(\s*main\b/.test(source) || (/import\.meta\.url/.test(source) && /\bmain\s*\(/.test(source));

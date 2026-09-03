@@ -31,12 +31,16 @@ export async function buildJobContext(params: {
 }): Promise<{ appendSystemContext: string } | undefined> {
   const { agentId, sessionKey, isFirstTurn, event } = params;
   const jobs = (await listJobs()).filter(isActiveJob);
-  if (jobs.length === 0) return undefined;
+  if (jobs.length === 0) {
+    return undefined;
+  }
 
   // --- Coordinator agent: always gets full job context for any session ---
   if (isCoordinatorAgent(agentId)) {
     const coordinatorJobs = jobs.filter((job) => job.team.coordinator.agentId === agentId);
-    if (coordinatorJobs.length === 0) return undefined;
+    if (coordinatorJobs.length === 0) {
+      return undefined;
+    }
 
     // Match coordinator session → job by session key.
     // The key always contains the job ID: agent:coordinator:subagent:job-<jobId>-<runId>.
@@ -44,14 +48,18 @@ export async function buildJobContext(params: {
     // and by the direct agent RPC from the UI. Once matched on first turn, the key
     // is persisted on the job so subsequent turns match by exact equality.
     const matchedJob = coordinatorJobs.find((job) => {
-      if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey) return true;
+      if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey) {
+        return true;
+      }
       const pattern = new RegExp(`^agent:${escapeRegex(agentId)}:subagent:job-${escapeRegex(job.id)}-`);
       return pattern.test(sessionKey);
     });
 
     // No match → don't inject job context. Avoids cross-job pollution when
     // the coordinator chats in a session for a different job.
-    if (!matchedJob) return undefined;
+    if (!matchedJob) {
+      return undefined;
+    }
 
     const job = matchedJob;
     await ensureJobWorkspace(job);
@@ -146,7 +154,9 @@ export async function buildJobContext(params: {
           task.sessionKey === sessionKey &&
           ["planning", "approved", "claimed"].includes(task.status),
       );
-      if (!match) continue;
+      if (!match) {
+        continue;
+      }
       const workerFirstTurn = !event.messages || event.messages.length === 0;
       if (workerFirstTurn) {
         const { workspaces } = await ensureJobWorkspaceSelection(job);

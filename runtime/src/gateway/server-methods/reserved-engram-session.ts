@@ -33,18 +33,26 @@ const RESERVED_ENGRAM_MUTATION_SESSION_KEY_PARAMS: Readonly<Record<string, strin
 };
 
 function reservedMutationSessionKeys(method: string, requestParams: Record<string, unknown>): string[] {
-  if (method === "chat.mode" && requestParams.action !== "set") return [];
-  if (method.startsWith("trash.") && requestParams.type !== "chat") return [];
+  if (method === "chat.mode" && requestParams.action !== "set") {
+    return [];
+  }
+  if (method.startsWith("trash.") && requestParams.type !== "chat") {
+    return [];
+  }
   if (method === "session_index.archiveMany" || method === "session_index.setProjects") {
     const values = requestParams.sessionKeys;
-    if (!Array.isArray(values)) return [];
+    if (!Array.isArray(values)) {
+      return [];
+    }
     return values
       .filter((value): value is string => typeof value === "string")
       .map((value) => value.trim())
       .filter(Boolean);
   }
   const paramName = RESERVED_ENGRAM_MUTATION_SESSION_KEY_PARAMS[method];
-  if (!paramName) return [];
+  if (!paramName) {
+    return [];
+  }
   const value = requestParams[paramName];
   return typeof value === "string" && value.trim() ? [value.trim()] : [];
 }
@@ -85,7 +93,9 @@ export function rejectReservedEngramGatewayMutation(params: {
   respond: RespondFn;
 }): boolean {
   const sessionKeys = reservedMutationSessionKeys(params.method, params.requestParams);
-  if (sessionKeys.length === 0) return false;
+  if (sessionKeys.length === 0) {
+    return false;
+  }
   const config = params.loadConfig();
   for (const sessionKey of sessionKeys) {
     if (
@@ -110,9 +120,13 @@ export function rejectUnregisteredPluginChatAppend(params: {
   loadConfig: () => EasyConfig;
   respond: RespondFn;
 }): boolean {
-  if (params.method !== "chat.appendMessage") return false;
+  if (params.method !== "chat.appendMessage") {
+    return false;
+  }
   const rawSessionKey = params.requestParams.sessionKey;
-  if (typeof rawSessionKey !== "string" || !rawSessionKey.trim()) return false;
+  if (typeof rawSessionKey !== "string" || !rawSessionKey.trim()) {
+    return false;
+  }
   const sessionKey = rawSessionKey.trim();
   if (sessionKey.toLowerCase().startsWith("agent:")) {
     const parsed = parseAgentSessionKey(sessionKey);
@@ -165,7 +179,9 @@ export function rejectUnregisteredPluginChatAppend(params: {
   // target an already-created ACP session. It must never manufacture one.
   if (isAcpSessionKey(sessionKey)) {
     const loaded = loadSessionEntry(sessionKey);
-    if (isAuthorizedAcpSession(loaded.canonicalKey, loaded.entry)) return false;
+    if (isAuthorizedAcpSession(loaded.canonicalKey, loaded.entry)) {
+      return false;
+    }
     params.respond(
       false,
       undefined,
@@ -173,7 +189,9 @@ export function rejectUnregisteredPluginChatAppend(params: {
     );
     return true;
   }
-  if (isRegisteredAgentId(config, agentId)) return false;
+  if (isRegisteredAgentId(config, agentId)) {
+    return false;
+  }
   params.respond(
     false,
     undefined,

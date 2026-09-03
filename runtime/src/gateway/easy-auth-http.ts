@@ -346,7 +346,9 @@ async function handleAuthRoute(params: {
   const { route, req, res, service } = params;
   if (route.kind === "login") {
     const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
-    if (body === READ_JSON_FAILED) return;
+    if (body === READ_JSON_FAILED) {
+      return;
+    }
     const username = getJsonValue(body, "username");
     const password = getJsonValue(body, "password"); // secret-scan-ok: authenticated request input
     const deviceId = getJsonValue(body, "deviceId");
@@ -358,7 +360,7 @@ async function handleAuthRoute(params: {
       sendJson(res, 400, { error: "Invalid request" });
       return;
     }
-    const session = await service.login(username, password, deviceId as string | null | undefined);
+    const session = await service.login(username, password, deviceId);
     if (!session) {
       sendEmpty(res, 401);
       return;
@@ -390,7 +392,9 @@ async function handleAuthRoute(params: {
 
   if (route.kind === "logout") {
     const token = getBearerToken(req); // secret-scan-ok: runtime request credential
-    if (token) service.revokeToken(token);
+    if (token) {
+      service.revokeToken(token);
+    }
     sendJson(res, 200, { message: "Logged out" });
     return;
   }
@@ -445,7 +449,9 @@ async function handleUsersRoute(params: {
   }
   if (route.kind === "users") {
     const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
-    if (body === READ_JSON_FAILED) return;
+    if (body === READ_JSON_FAILED) {
+      return;
+    }
     const username = getJsonValue(body, "username");
     const password = getJsonValue(body, "password"); // secret-scan-ok: authenticated request input
     const roleValue = getJsonValue(body, "role");
@@ -478,7 +484,9 @@ async function handleUsersRoute(params: {
   }
   if (req.method === "PUT") {
     const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
-    if (body === READ_JSON_FAILED) return;
+    if (body === READ_JSON_FAILED) {
+      return;
+    }
     const password = getJsonValue(body, "password"); // secret-scan-ok: authenticated request input
     const role = getJsonValue(body, "role");
     if (
@@ -489,8 +497,8 @@ async function handleUsersRoute(params: {
       return;
     }
     const user = await service.updateUser(route.id, {
-      password: password as string | null | undefined, // secret-scan-ok: authenticated request input
-      role: role as string | null | undefined,
+      password: password, // secret-scan-ok: authenticated request input
+      role: role,
     });
     if (!user) {
       sendEmpty(res, 404);
@@ -517,7 +525,9 @@ async function handleInternalRoute(params: {
   const { route, req, res, service } = params;
   if (route.kind === "internal-validate-token") {
     const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
-    if (body === READ_JSON_FAILED) return;
+    if (body === READ_JSON_FAILED) {
+      return;
+    }
     const token = getJsonValue(body, "token"); // secret-scan-ok: authenticated request input
     const user = typeof token === "string" ? service.validateToken(token) : null;
     if (!user) {
@@ -578,10 +588,16 @@ export function createEasyAuthHttpHandler(options: EasyAuthHttpHandlerOptions): 
 
   return async (req, res) => {
     const pathname = parsePath(req);
-    if (!pathname) return false;
-    if (!allowInternal && /^\/internal(?:\/|$)/i.test(pathname)) return false;
+    if (!pathname) {
+      return false;
+    }
+    if (!allowInternal && /^\/internal(?:\/|$)/i.test(pathname)) {
+      return false;
+    }
     const route = matchRoute(pathname);
-    if (!route || (isInternalRoute(route) && !allowInternal)) return false;
+    if (!route || (isInternalRoute(route) && !allowInternal)) {
+      return false;
+    }
 
     const allow = routeAllows(route);
     applyCors(req, res);

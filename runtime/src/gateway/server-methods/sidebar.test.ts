@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 async function call(params: Record<string, unknown>) {
-  await sidebarHandlers["sidebar.chats.list"]!({
+  await sidebarHandlers["sidebar.chats.list"]({
     params,
     respond: (ok: boolean, payload?: unknown, error?: { message?: string }) => {
       result = { ok, payload, error };

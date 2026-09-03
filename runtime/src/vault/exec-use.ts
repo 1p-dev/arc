@@ -183,7 +183,9 @@ export async function prepareVaultExecConnection(
     purpose: GOOGLE_WORKSPACE_PURPOSE,
   });
   const access = await service.checkItemAccess(authorization, { itemId: ref.id.trim(), mode: "use" }).catch((error) => {
-    if (error instanceof VaultAccessDeniedError) return undefined;
+    if (error instanceof VaultAccessDeniedError) {
+      return undefined;
+    }
     throw error;
   });
   if (!access?.allowed) {
@@ -273,7 +275,9 @@ export async function prepareVaultExecReferenceUse(
   const denied: DeniedVaultCommandRef[] = [];
   for (const itemId of itemIds) {
     const access = await service.checkItemAccess(requestContext, { itemId, mode: "use" }).catch((error) => {
-      if (error instanceof VaultAccessDeniedError) return undefined;
+      if (error instanceof VaultAccessDeniedError) {
+        return undefined;
+      }
       throw error;
     });
     if (!access?.allowed) {
@@ -325,7 +329,9 @@ export async function prepareVaultExecReferenceUse(
     throw error;
   }
   const first = openedUses[0];
-  if (!first) throw new Error("easy-vault command references could not be prepared");
+  if (!first) {
+    throw new Error("easy-vault command references could not be prepared");
+  }
   const capabilities = Object.fromEntries(openedUses.map((opened) => [opened.itemId, opened.capability]));
   return {
     bindingId: first.bindingId,
@@ -343,7 +349,9 @@ export async function releaseVaultExecUse(
   dependencies: VaultExecUseDependencies = {},
 ): Promise<void> {
   const sessionIds = [...new Set(input.sessionIds.map((value) => value.trim()).filter(Boolean))];
-  if (sessionIds.length === 0) return;
+  if (sessionIds.length === 0) {
+    return;
+  }
   const authorization = createVaultAgentContext(
     {
       agentId: input.agentId,

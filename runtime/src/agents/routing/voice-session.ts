@@ -52,7 +52,7 @@ function touch(sessionKey: string, state: VoiceRoutingSession, now: number): voi
 function makeRoom(now: number): void {
   pruneExpired(now);
   while (sessions.size >= MAX_VOICE_ROUTING_SESSIONS) {
-    const oldest = sessions.keys().next().value as string | undefined;
+    const oldest = sessions.keys().next().value;
     if (!oldest) {
       break;
     }

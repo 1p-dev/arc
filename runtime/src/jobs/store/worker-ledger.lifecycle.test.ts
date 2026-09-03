@@ -293,7 +293,7 @@ describe("workerStatusFromHookOutcome", () => {
   });
 
   it.each([["error"], ["anything-else"], [undefined]])("maps %s to failed", (outcome) => {
-    expect(workerStatusFromHookOutcome(outcome as string | undefined)).toBe("failed");
+    expect(workerStatusFromHookOutcome(outcome)).toBe("failed");
   });
 });
 

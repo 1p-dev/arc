@@ -64,13 +64,17 @@ function shouldSkipPinnedMainDmRouteUpdate(pin: InboundLastRouteUpdate["mainDmOw
 function stampInboundSessionProject(sessionKey: string, ctx: MsgContext): void {
   try {
     const cfg = getRuntimeConfigSnapshot();
-    if (!cfg) return;
-    if (hasSessionProjectAssignment(sessionKey)) return;
+    if (!cfg) {
+      return;
+    }
+    if (hasSessionProjectAssignment(sessionKey)) {
+      return;
+    }
     const projectId = resolveInboundSessionProjectId({
       cfg,
       agentId: resolveAgentIdFromSessionKey(sessionKey),
       channel: ctx.OriginatingChannel as string | undefined,
-      accountId: ctx.AccountId as string | undefined,
+      accountId: ctx.AccountId,
     });
     if (projectId !== DEFAULT_PROJECT_ID) {
       setSessionProjectId(sessionKey, projectId);

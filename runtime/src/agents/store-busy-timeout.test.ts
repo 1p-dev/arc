@@ -55,8 +55,12 @@ async function whileWriteLockHeld(file: string, open: () => void): Promise<void>
   try {
     const deadline = Date.now() + 10_000;
     while (!fs.existsSync(marker)) {
-      if (Date.now() > deadline) throw new Error("the lock holder never took its lock");
-      if (child.exitCode !== null) throw new Error(`the lock holder exited early (${child.exitCode})`);
+      if (Date.now() > deadline) {
+        throw new Error("the lock holder never took its lock");
+      }
+      if (child.exitCode !== null) {
+        throw new Error(`the lock holder exited early (${child.exitCode})`);
+      }
       await sleep(20);
     }
     open();

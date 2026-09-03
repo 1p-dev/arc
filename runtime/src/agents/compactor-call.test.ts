@@ -195,7 +195,9 @@ describe("resolveCompactorReasoningLevel", () => {
       ["openai", "gpt-5.5"],
     ] as const) {
       const spec = curatedEffortSpec(provider, id);
-      if (!spec) continue;
+      if (!spec) {
+        continue;
+      }
       expect(spec.levels).toContain(resolveCompactorReasoningLevel(modelFor(provider, id)));
     }
   });

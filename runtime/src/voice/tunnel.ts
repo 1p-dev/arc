@@ -78,7 +78,9 @@ export class VoiceTunnelClient {
   }
 
   connect(): void {
-    if (this.destroyed) return;
+    if (this.destroyed) {
+      return;
+    }
     this.authenticated = false;
     this.capabilities.clear();
 
@@ -211,7 +213,9 @@ export class VoiceTunnelClient {
   // ---------- Internal ----------
 
   private scheduleReconnect(): void {
-    if (this.destroyed) return;
+    if (this.destroyed) {
+      return;
+    }
     this.logger.info(`[voice-tunnel] reconnecting in ${this.reconnectDelay}ms`);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
@@ -229,7 +233,9 @@ export class VoiceTunnelClient {
     }
 
     if (msg.type === "auth_ok") {
-      if (msg.version) this.voiceBotVersion = msg.version;
+      if (msg.version) {
+        this.voiceBotVersion = msg.version;
+      }
       this.capabilities.clear();
       if (Array.isArray(msg.capabilities)) {
         for (const capability of msg.capabilities) {
@@ -325,7 +331,9 @@ export class VoiceTunnelClient {
     try {
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done) {
+          break;
+        }
         const chunk = decoder.decode(value, { stream: true });
         this.send({ type: "stream_chunk", id: correlationId, data: chunk });
       }
@@ -360,7 +368,7 @@ export class VoiceTunnelClient {
       });
       const supportsPreparationAck = this.supportsCapability(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK);
       const session = startVoiceSession({
-        ...(body ?? {}),
+        ...body,
         instanceIdRequired: supportsPreparationAck,
         sttCredentialId: runtime.sttCredentialId,
         ttsCredentialId: runtime.ttsCredentialId,

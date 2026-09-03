@@ -62,7 +62,9 @@ export interface ProviderApprovalSummary {
 
 export async function buildProviderApprovalSummary(providerId: string): Promise<ProviderApprovalSummary> {
   const provider = getFlowProvider(providerId);
-  if (!provider) throw new Error(`provider not found: ${providerId}`);
+  if (!provider) {
+    throw new Error(`provider not found: ${providerId}`);
+  }
 
   // Channel-adapter providers are operator-approved by virtue of being
   // present in `openclaw.json`. Short-circuit the approval
@@ -226,11 +228,15 @@ async function providerMatchingFlows(
   const subscriptions = await getAllFlowTriggerSubscriptions({ workspaceId: provider.workspaceId });
   const out: ProviderApprovalMatchingFlow[] = [];
   for (const subscription of subscriptions) {
-    if (subscription.state !== "active") continue;
+    if (subscription.state !== "active") {
+      continue;
+    }
     const matchedEventTypes = eventTypes.filter((eventType) =>
       subscriptionMatchesProviderEvent(subscription, provider, eventType, {}),
     );
-    if (matchedEventTypes.length === 0) continue;
+    if (matchedEventTypes.length === 0) {
+      continue;
+    }
     out.push({
       id: subscription.id,
       flowName: subscription.flowName,
@@ -244,7 +250,9 @@ async function providerMatchingFlows(
 }
 
 export function rejectChannelAdapterLifecycle(provider: FlowProvider, op: string): void {
-  if (provider.managedBy !== "channel-adapter") return;
+  if (provider.managedBy !== "channel-adapter") {
+    return;
+  }
   throw new Error(
     `flow.providers.${op} is not supported for channel-adapter providers. ${provider.name} is supervised by the Easy channel adapter; manage it via openclaw.json (or the operator-channel-config tool).`,
   );
@@ -259,11 +267,17 @@ function hasRunnableArtifact(provider: FlowProvider): boolean {
 
 function credentialNames(provider: FlowProvider): string[] {
   const value = provider.manifest.credentialBindings ?? provider.manifest.requiredCredentials;
-  if (!Array.isArray(value)) return [];
+  if (!Array.isArray(value)) {
+    return [];
+  }
   return value
     .map((item) => {
-      if (typeof item === "string") return item.trim();
-      if (isPlainObject(item) && typeof item.name === "string") return item.name.trim();
+      if (typeof item === "string") {
+        return item.trim();
+      }
+      if (isPlainObject(item) && typeof item.name === "string") {
+        return item.name.trim();
+      }
       return "";
     })
     .filter(Boolean);
@@ -275,10 +289,16 @@ export function subscriptionMatchesProviderEvent(
   eventType: string,
   payload: unknown,
 ): boolean {
-  if (subscription.type !== "event" && subscription.type !== "webhook" && subscription.type !== "poller") return false;
+  if (subscription.type !== "event" && subscription.type !== "webhook" && subscription.type !== "poller") {
+    return false;
+  }
   const declaration = subscription.declaration;
-  if (typeof declaration.providerId === "string" && declaration.providerId !== provider.id) return false;
-  if (typeof declaration.provider === "string" && declaration.provider !== provider.name) return false;
+  if (typeof declaration.providerId === "string" && declaration.providerId !== provider.id) {
+    return false;
+  }
+  if (typeof declaration.provider === "string" && declaration.provider !== provider.name) {
+    return false;
+  }
   if (typeof declaration.eventType === "string") {
     return declaration.eventType === eventType || declaration.eventType === "*";
   }
@@ -289,7 +309,9 @@ export function subscriptionMatchesProviderEvent(
     return declaration.eventTypes.includes(eventType) || declaration.eventTypes.includes("*");
   }
 
-  if (declaration.source === "compiled-build") return false;
+  if (declaration.source === "compiled-build") {
+    return false;
+  }
 
   const description =
     typeof declaration.description === "string"
@@ -299,16 +321,28 @@ export function subscriptionMatchesProviderEvent(
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
-  if (typeTokens.some((token) => token.length > 2 && description.includes(token))) return true;
+  if (typeTokens.some((token) => token.length > 2 && description.includes(token))) {
+    return true;
+  }
 
-  if (eventType.startsWith("email.") && /\b(email|mail|inbox|message)\b/.test(description)) return true;
-  if (eventType.startsWith("file.") && /\b(file|folder|document|upload)\b/.test(description)) return true;
-  if (eventType.startsWith("calendar.") && /\b(calendar|meeting|event)\b/.test(description)) return true;
-  if (eventType.startsWith("webhook.") && /\b(webhook|callback|notification)\b/.test(description)) return true;
+  if (eventType.startsWith("email.") && /\b(email|mail|inbox|message)\b/.test(description)) {
+    return true;
+  }
+  if (eventType.startsWith("file.") && /\b(file|folder|document|upload)\b/.test(description)) {
+    return true;
+  }
+  if (eventType.startsWith("calendar.") && /\b(calendar|meeting|event)\b/.test(description)) {
+    return true;
+  }
+  if (eventType.startsWith("webhook.") && /\b(webhook|callback|notification)\b/.test(description)) {
+    return true;
+  }
 
   const payloadRecord = isPlainObject(payload) ? payload : {};
   const mailbox = typeof payloadRecord.mailbox === "string" ? payloadRecord.mailbox.toLowerCase() : "";
-  if (mailbox && description.includes(mailbox)) return true;
+  if (mailbox && description.includes(mailbox)) {
+    return true;
+  }
 
   return false;
 }

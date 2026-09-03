@@ -111,7 +111,9 @@ export function providerImmutablePrefixTokens(
   messages: readonly { role?: string; usage?: { cacheRead?: number; cacheWrite?: number } }[],
 ): number | undefined {
   const first = messages.find((message) => message?.role === "assistant" && message.usage !== undefined);
-  if (!first?.usage) return undefined;
+  if (!first?.usage) {
+    return undefined;
+  }
   const read = normalizeNonNegativeInteger(first.usage.cacheRead) ?? 0;
   const written = normalizeNonNegativeInteger(first.usage.cacheWrite) ?? 0;
   const total = read + written;
@@ -173,12 +175,12 @@ export function resolveCompactionBoundaries(params: ResolveCompactionBoundariesP
   const requestedMinimumViableTriggerTokens =
     /* secret-scan-ok -- token count */ !managedViabilityInputsAvailable
       ? undefined
-      : estimatedImmutablePromptTokens! +
-        compactionKeepRecentTokens! +
+      : estimatedImmutablePromptTokens +
+        compactionKeepRecentTokens +
         checkpointOutputAllowanceTokens +
         MINIMUM_COMPACTION_SAVINGS_TOKENS;
   const impossibleFitReason =
-    managedViabilityInputsAvailable && estimatedImmutablePromptTokens! >= effectiveContextWindowTokens
+    managedViabilityInputsAvailable && estimatedImmutablePromptTokens >= effectiveContextWindowTokens
       ? ("base_prompt_exceeds_model_window" as const)
       : undefined;
   const minimumViableTriggerTokens = Math.min(latestSafeTriggerTokens, requestedMinimumViableTriggerTokens ?? 0);

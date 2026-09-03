@@ -74,7 +74,9 @@ export function recordCallerInputRefusalForTests(runId: string, refusal: { error
 /** Read and clear the refusal recorded for a run, if any. */
 export function takeCallerInputRefusal(runId: string): { error: string; message: string } | null {
   const found = callerInputRefusalMap().get(runId) ?? null;
-  if (found) callerInputRefusalMap().delete(runId);
+  if (found) {
+    callerInputRefusalMap().delete(runId);
+  }
   return found;
 }
 
@@ -83,7 +85,9 @@ export function registerFlowRuntimeLocalBridgeHandlers(handlers: Map<string, Flo
   for (const [method, handler] of handlers) {
     state.registeredHandlers.set(method, handler);
   }
-  if (state.bridge) state.bridge.handlers = state.registeredHandlers;
+  if (state.bridge) {
+    state.bridge.handlers = state.registeredHandlers;
+  }
 }
 
 export function startFlowRuntimeLocalBridge(
@@ -117,7 +121,7 @@ export function startFlowRuntimeLocalBridge(
         const body = await readRequestBody(req);
         const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
         const method = typeof parsed.method === "string" ? parsed.method : "";
-        const params = isPlainObject(parsed.params) ? (parsed.params as Record<string, unknown>) : {};
+        const params = isPlainObject(parsed.params) ? parsed.params : {};
         requestRunId = typeof params.runId === "string" ? params.runId : null;
         const grantId =
           typeof req.headers["x-flowdown-grant"] === "string"
@@ -240,7 +244,7 @@ function isErrorEnvelope(value: unknown): value is { error: string; message: str
     !Array.isArray(value) &&
     typeof (value as { error?: unknown }).error === "string" &&
     typeof (value as { message?: unknown }).message === "string" &&
-    !("correlationId" in (value as object))
+    !("correlationId" in value)
   );
 }
 
@@ -250,9 +254,13 @@ function validateBridgeGrant(params: {
   payload: Record<string, unknown>;
 }): { ok: true } | { ok: false; status: number; message: string } {
   const runtime = validateFlowRuntimeGrant(params);
-  if (runtime.ok) return { ok: true };
+  if (runtime.ok) {
+    return { ok: true };
+  }
   const provider = validateFlowProviderGrant(params);
-  if (provider.ok) return { ok: true };
+  if (provider.ok) {
+    return { ok: true };
+  }
   return runtime.status === 401 && provider.status !== 401 ? provider : runtime;
 }
 
@@ -262,14 +270,20 @@ export function getFlowRuntimeLocalBridgeHandlerForTests(method: string): FlowRu
 
 export async function getFlowRuntimeLocalBridgeEndpoint(): Promise<string> {
   const state = bridgeState();
-  if (state.bridge) return state.bridge.endpoint;
-  if (state.starting) return (await state.starting).endpoint;
+  if (state.bridge) {
+    return state.bridge.endpoint;
+  }
+  if (state.starting) {
+    return (await state.starting).endpoint;
+  }
   throw new Error("flow runtime local bridge has not been started");
 }
 
 async function readRequestBody(req: http.IncomingMessage): Promise<string> {
   let body = "";
-  for await (const chunk of req) body += chunk.toString("utf8");
+  for await (const chunk of req) {
+    body += chunk.toString("utf8");
+  }
   return body;
 }
 

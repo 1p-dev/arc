@@ -48,7 +48,9 @@ function getServeDir(): string {
 // Periodic cleanup (every 60s, guarded by globalThis)
 function ensureCleanupTimer() {
   const g = globalThis as any;
-  if (g.__serveFileCleanup) return;
+  if (g.__serveFileCleanup) {
+    return;
+  }
   g.__serveFileCleanup = true;
   const timer = setInterval(() => {
     const store = getStore();
@@ -111,7 +113,9 @@ export function serveBase64(
 export function getServedFile(token: string): ServedFile | undefined {
   const store = getStore();
   const entry = store.get(token);
-  if (!entry) return undefined;
+  if (!entry) {
+    return undefined;
+  }
   if (entry.expiresAt < Date.now()) {
     store.delete(token);
     fs.unlink(entry.filePath).catch(() => {});
@@ -138,7 +142,9 @@ export function listServedFiles(): ServedFile[] {
 export function removeServedFile(token: string): boolean {
   const store = getStore();
   const entry = store.get(token);
-  if (!entry) return false;
+  if (!entry) {
+    return false;
+  }
   store.delete(token);
   fs.unlink(entry.filePath).catch(() => {});
   return true;
@@ -166,12 +172,16 @@ export async function serveFileHttpHandler(req: any, res: any) {
   // -- only site mounts accept POST (at /__post__); ephemeral files are GET only.
   const method = (req.method || "GET").toUpperCase();
   if (method === "POST") {
-    if (await tryServeMountedSitePost(token, rest, req, res)) return;
+    if (await tryServeMountedSitePost(token, rest, req, res)) {
+      return;
+    }
     res.writeHead(405, { "Content-Type": "text/plain", Allow: "GET" });
     res.end("POST not supported for this path");
     return;
   }
-  if (await tryServeMountedSite(token, rest, url.pathname, res)) return;
+  if (await tryServeMountedSite(token, rest, url.pathname, res)) {
+    return;
+  }
 
   const entry = getServedFile(token);
   if (!entry) {
@@ -270,7 +280,9 @@ export function createServeFileTool() {
         switch (action) {
           case "serve": {
             const filePath = params.path as string;
-            if (!filePath) return fail("missing_params", "path is required for serve action");
+            if (!filePath) {
+              return fail("missing_params", "path is required for serve action");
+            }
             try {
               await fs.access(filePath);
             } catch {
@@ -295,7 +307,9 @@ export function createServeFileTool() {
             const base64 = params.base64 as string;
             const filename = params.filename as string;
             const contentType = params.contentType as string;
-            if (!base64 || !filename) return fail("missing_params", "base64 and filename required");
+            if (!base64 || !filename) {
+              return fail("missing_params", "base64 and filename required");
+            }
             const entry = serveBase64(base64, {
               contentType: contentType || guessMime(filename),
               filename,
@@ -325,7 +339,9 @@ export function createServeFileTool() {
 
           case "remove": {
             const token = params.token as string;
-            if (!token) return fail("missing_params", "token is required for remove action");
+            if (!token) {
+              return fail("missing_params", "token is required for remove action");
+            }
             const removed = removeServedFile(token);
             return ok({ removed });
           }

@@ -49,13 +49,17 @@ export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConf
         }
       }
 
-      if (!content.trim()) return { matched: false };
+      if (!content.trim()) {
+        return { matched: false };
+      }
       const request = findSolePendingForChannelTarget({
         channel,
         accountId: event.accountId,
         conversationId,
       });
-      if (!request) return { matched: false };
+      if (!request) {
+        return { matched: false };
+      }
 
       cfg.log?.info(`sole-pending match request=${request.id} conversation=${conversationId}`);
       return {

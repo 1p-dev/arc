@@ -72,7 +72,9 @@ function insertByPriority(item: QueueItem): void {
 function drain(): void {
   while (state.runningCount < syncConcurrency()) {
     const index = state.pending.findIndex((entry) => !state.runningKeys.has(entry.key));
-    if (index < 0) return;
+    if (index < 0) {
+      return;
+    }
     const item = state.pending.splice(index, 1)[0];
     state.pendingByKey.delete(item.key);
     state.runningKeys.add(item.key);

@@ -108,13 +108,17 @@ async function handleIngress(api: EasyPluginApi, req: IncomingMessage, res: Serv
     // into flow_trigger_state and the v3 trigger lifecycle owns the row.
     // The ingress just looks them up and fires.
     const triggerHandled = await tryFireTriggerSubscription(api, name, req, res);
-    if (triggerHandled) return true;
+    if (triggerHandled) {
+      return true;
+    }
     // Third branch — generic (non-flow) consumer subscriptions in
     // subscription_registrations. Lets other plugins/agent tools/
     // subsystems register their own webhook handlers without the flow
     // build lifecycle. Same lookup mechanics; different fire path.
     const consumerHandled = await tryFireConsumerSubscriptions(api, name, req, res);
-    if (consumerHandled) return true;
+    if (consumerHandled) {
+      return true;
+    }
     sendJson(res, 404, { ok: false, error: "unknown_or_expired", name });
     return true;
   }
@@ -171,8 +175,11 @@ async function deliverFiredEvent(
   const url = new URL(req.url ?? "/", "http://localhost");
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(req.headers)) {
-    if (typeof v === "string") headers[k] = v;
-    else if (Array.isArray(v)) headers[k] = v.join(", ");
+    if (typeof v === "string") {
+      headers[k] = v;
+    } else if (Array.isArray(v)) {
+      headers[k] = v.join(", ");
+    }
   }
 
   // Try to parse JSON bodies for the artifact's convenience; otherwise
@@ -253,7 +260,9 @@ export async function tryFireTriggerSubscription(
     api.logger?.warn?.(`[runtime webhook] trigger subscription lookup failed: ${(err as Error).message}`);
     return false;
   }
-  if (subscriptions.length === 0) return false;
+  if (subscriptions.length === 0) {
+    return false;
+  }
 
   // Read the body now (each subscription may set a different maxBytes
   // but for trigger-mode we honour the smallest configured cap; default
@@ -266,9 +275,13 @@ export async function tryFireTriggerSubscription(
     body = await readBodyWithLimit(req, maxBytes, MAX_BODY_TIMEOUT_MS);
   } catch (err) {
     const e = err as { code?: string };
-    if (e.code === "BODY_TOO_LARGE") sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
-    else if (e.code === "BODY_TIMEOUT") sendJson(res, 408, { ok: false, error: "body_read_timeout" });
-    else sendJson(res, 400, { ok: false, error: "body_read_failed" });
+    if (e.code === "BODY_TOO_LARGE") {
+      sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
+    } else if (e.code === "BODY_TIMEOUT") {
+      sendJson(res, 408, { ok: false, error: "body_read_timeout" });
+    } else {
+      sendJson(res, 400, { ok: false, error: "body_read_failed" });
+    }
     return true;
   }
 
@@ -284,7 +297,9 @@ export async function tryFireTriggerSubscription(
   for (const sub of subscriptions) {
     const verify = await (dependencies.verifyHmac ?? verifyHmacIfConfigured)(sub, body, headers);
     if (!verify.ok) {
-      if (!firstAuthFailure) firstAuthFailure = { reason: verify.reason, subscriptionId: sub.id };
+      if (!firstAuthFailure) {
+        firstAuthFailure = { reason: verify.reason, subscriptionId: sub.id };
+      }
       continue;
     }
     const outcome = await (dependencies.fireTrigger ?? fireCompiledTrigger)(sub, {
@@ -306,7 +321,9 @@ export async function tryFireTriggerSubscription(
       api.logger?.info?.(
         `[flowdown] natural_ingress reason=webhook_received webhook=${encodeURIComponent(name)} subscription=${encodeURIComponent(sub.id)} run=${encodeURIComponent(outcome.runId ?? "?")}`,
       );
-    } else api.logger?.warn?.(`[runtime webhook] fire failed for ${sub.flowName}: ${outcome.error}`);
+    } else {
+      api.logger?.warn?.(`[runtime webhook] fire failed for ${sub.flowName}: ${outcome.error}`);
+    }
   }
 
   if (firedCount === 0 && firstAuthFailure) {
@@ -324,9 +341,13 @@ export async function tryFireTriggerSubscription(
 type ResolveWebhookSigningSecret = (subscription: FlowTriggerSubscription, ref: VaultRef) => Promise<Buffer>;
 
 function parseWebhookVaultRef(value: unknown): VaultRef | null {
-  if (!isPlainObject(value)) return null;
+  if (!isPlainObject(value)) {
+    return null;
+  }
   const keys = Object.keys(value);
-  if (keys.some((key) => !["source", "provider", "id"].includes(key))) return null;
+  if (keys.some((key) => !["source", "provider", "id"].includes(key))) {
+    return null;
+  }
   return value.source === "vault" && value.provider === "easy" && typeof value.id === "string" && value.id.trim()
     ? { source: "vault", provider: "easy", id: value.id.trim() }
     : null;
@@ -338,7 +359,9 @@ function webhookIntegrationPrincipal(sub: FlowTriggerSubscription): string {
 
 async function resolveWebhookSigningSecret(sub: FlowTriggerSubscription, ref: VaultRef): Promise<Buffer> {
   const projects = listProjectsForEntity("workspace", sub.workspaceId);
-  if (projects.length > 1) throw new Error("webhook_project_required");
+  if (projects.length > 1) {
+    throw new Error("webhook_project_required");
+  }
   const principalId = webhookIntegrationPrincipal(sub);
   const service = await getVaultService();
   return await service.resolveForIntegration(
@@ -408,15 +431,20 @@ export async function verifyHmacIfConfigured(
 function collectHeaders(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(req.headers)) {
-    if (typeof v === "string") out[k] = v;
-    else if (Array.isArray(v)) out[k] = v.join(", ");
+    if (typeof v === "string") {
+      out[k] = v;
+    } else if (Array.isArray(v)) {
+      out[k] = v.join(", ");
+    }
   }
   return out;
 }
 
 function tryParseJson(contentTypeHeader: string | undefined, body: Buffer): unknown {
   const ct = (contentTypeHeader ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
-  if (ct !== "application/json") return null;
+  if (ct !== "application/json") {
+    return null;
+  }
   try {
     return JSON.parse(body.toString("utf8"));
   } catch {
@@ -456,7 +484,9 @@ async function tryFireConsumerSubscriptions(
     api.logger?.warn?.(`[runtime webhook] subscription lookup failed: ${(err as Error).message}`);
     return false;
   }
-  if (rows.length === 0) return false;
+  if (rows.length === 0) {
+    return false;
+  }
 
   const maxBytes = rows
     .map((r) => positiveInt((r.filter as { maxBytes?: unknown }).maxBytes, 1_000_000))
@@ -467,9 +497,13 @@ async function tryFireConsumerSubscriptions(
     body = await readBodyWithLimit(req, maxBytes, MAX_BODY_TIMEOUT_MS);
   } catch (err) {
     const e = err as { code?: string };
-    if (e.code === "BODY_TOO_LARGE") sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
-    else if (e.code === "BODY_TIMEOUT") sendJson(res, 408, { ok: false, error: "body_read_timeout" });
-    else sendJson(res, 400, { ok: false, error: "body_read_failed" });
+    if (e.code === "BODY_TOO_LARGE") {
+      sendJson(res, 413, { ok: false, error: "body_too_large", maxBytes });
+    } else if (e.code === "BODY_TIMEOUT") {
+      sendJson(res, 408, { ok: false, error: "body_read_timeout" });
+    } else {
+      sendJson(res, 400, { ok: false, error: "body_read_failed" });
+    }
     return true;
   }
 
@@ -517,13 +551,19 @@ function consumerSubscriptionName(row: SubscriptionRow): string | null {
 // ---------------------------------------------------------------------------
 
 function extractName(url: string | undefined): string | null {
-  if (!url) return null;
+  if (!url) {
+    return null;
+  }
   const parsed = new URL(url, "http://localhost");
-  if (!parsed.pathname.startsWith(ROUTE_PREFIX)) return null;
+  if (!parsed.pathname.startsWith(ROUTE_PREFIX)) {
+    return null;
+  }
   const remainder = parsed.pathname.slice(ROUTE_PREFIX.length);
   // Reject empty / nested paths — the registration is keyed on a single
   // segment.
-  if (!remainder || remainder.includes("/")) return null;
+  if (!remainder || remainder.includes("/")) {
+    return null;
+  }
   // URL-decode in case the proxy left percent-escapes in.
   try {
     return decodeURIComponent(remainder);
@@ -543,7 +583,7 @@ function clientIp(req: IncomingMessage): string {
   // to the socket's remote address.
   const xff = req.headers["x-forwarded-for"];
   if (typeof xff === "string" && xff.length > 0) {
-    return xff.split(",")[0]!.trim();
+    return xff.split(",")[0].trim();
   }
   return req.socket?.remoteAddress ?? "unknown";
 }
@@ -563,7 +603,9 @@ function readBodyWithLimit(req: IncomingMessage, maxBytes: number, timeoutMs: nu
     let done = false;
 
     const timer = setTimeout(() => {
-      if (done) return;
+      if (done) {
+        return;
+      }
       done = true;
       const e = new Error("body read timeout");
       (e as { code?: string }).code = "BODY_TIMEOUT";
@@ -576,7 +618,9 @@ function readBodyWithLimit(req: IncomingMessage, maxBytes: number, timeoutMs: nu
     }, timeoutMs);
 
     req.on("data", (chunk: Buffer) => {
-      if (done) return;
+      if (done) {
+        return;
+      }
       total += chunk.length;
       if (total > maxBytes) {
         done = true;
@@ -594,13 +638,17 @@ function readBodyWithLimit(req: IncomingMessage, maxBytes: number, timeoutMs: nu
       chunks.push(chunk);
     });
     req.on("end", () => {
-      if (done) return;
+      if (done) {
+        return;
+      }
       done = true;
       clearTimeout(timer);
       resolve(Buffer.concat(chunks));
     });
     req.on("error", (err) => {
-      if (done) return;
+      if (done) {
+        return;
+      }
       done = true;
       clearTimeout(timer);
       reject(err);

@@ -79,7 +79,9 @@ export function createAgentProfileUpdateTool() {
     },
     async execute(_id: string, params: Record<string, unknown> = {}) {
       const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
-      if (!agentId) return err("invalid_agentId", "agentId is required");
+      if (!agentId) {
+        return err("invalid_agentId", "agentId is required");
+      }
       if (agentId === ENGRAM_AGENT_ID) {
         return err("protected_system_agent", "Engram's system profile is fixed.");
       }
@@ -89,7 +91,9 @@ export function createAgentProfileUpdateTool() {
       // `persistAgentProfile` was the seam's name for this.
       const { writeAgentProfile } = await import("../agent-registry.js");
       const existing = getAgentProfile(agentId);
-      if (!existing) return err("not_found", `no agent profile registered for '${agentId}'`);
+      if (!existing) {
+        return err("not_found", `no agent profile registered for '${agentId}'`);
+      }
 
       const strengths = typeof params.strengths === "string" ? params.strengths.trim() : undefined;
       const description = typeof params.description === "string" ? params.description.trim() : undefined;
@@ -107,7 +111,9 @@ export function createAgentProfileUpdateTool() {
         const { listTemplatesLite } = await import("../template-registry.js");
         const templates = await listTemplatesLite();
         const t = templates.find((x) => x.id === fromTemplate);
-        if (!t) return err("template_not_found", `no gallery pack with id '${fromTemplate}'`);
+        if (!t) {
+          return err("template_not_found", `no gallery pack with id '${fromTemplate}'`);
+        }
         if (!t.searchKeywords || t.searchKeywords.length === 0) {
           return err("template_has_no_keywords", `pack '${fromTemplate}' carries no searchKeywords`);
         }
@@ -125,17 +131,27 @@ export function createAgentProfileUpdateTool() {
         previous[key] = (existing as any)[key];
         merged[key] = value;
       };
-      if (strengths !== undefined) setField("strengths", strengths);
-      if (description !== undefined) setField("description", description);
-      if (capabilities) setField("capabilities", capabilities);
-      if (antiPatterns) setField("antiPatterns", antiPatterns);
-      if (searchKeywords) setField("searchKeywords", searchKeywords);
+      if (strengths !== undefined) {
+        setField("strengths", strengths);
+      }
+      if (description !== undefined) {
+        setField("description", description);
+      }
+      if (capabilities) {
+        setField("capabilities", capabilities);
+      }
+      if (antiPatterns) {
+        setField("antiPatterns", antiPatterns);
+      }
+      if (searchKeywords) {
+        setField("searchKeywords", searchKeywords);
+      }
 
       // Persist WITHOUT `model`: boot applies the openclaw.json model.primary
       // override in-memory only ("runtime only, not persisted"); writing it
       // here would leave a stale pin in profile.json. Same rule as the
       // agent.profile.update RPC.
-      const { model: _runtimeOnlyModel, ...persistable } = merged as Record<string, unknown>;
+      const { model: _runtimeOnlyModel, ...persistable } = merged;
       try {
         await writeAgentProfile(persistable as any);
       } catch (e) {

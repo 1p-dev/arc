@@ -58,7 +58,9 @@ const learnedOwnerOnlyToolNames = resolveGlobalSingleton(
  */
 export function teachOwnerOnlyToolName(name: string): void {
   const normalized = normalizeToolName(name);
-  if (normalized) learnedOwnerOnlyToolNames.add(normalized);
+  if (normalized) {
+    learnedOwnerOnlyToolNames.add(normalized);
+  }
 }
 
 export function isOwnerOnlyToolName(name: string): boolean {

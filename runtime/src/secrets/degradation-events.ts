@@ -114,7 +114,9 @@ export function collectCredentialDegradation(params: {
   const seen = new Set<string>();
   const consumers: DegradedCredentialConsumer[] = [];
   for (const warning of fresh) {
-    if (seen.has(warning.path)) continue;
+    if (seen.has(warning.path)) {
+      continue;
+    }
     seen.add(warning.path);
     consumers.push({ path: warning.path, code: warning.code, message: warning.message });
   }

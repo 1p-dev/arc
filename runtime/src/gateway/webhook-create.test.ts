@@ -128,7 +128,9 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
   it("mints a path-as-secret name when none is supplied", async () => {
     const r = await createWebhookEndpoint({ kind: "notify", target: { channel: "telegram", to: "1" } }, deps());
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.name.length).toBeGreaterThanOrEqual(20);
+    if (r.ok) {
+      expect(r.name.length).toBeGreaterThanOrEqual(20);
+    }
   });
 
   it("agent_turn with deliver:false does not require a delivery target", async () => {

@@ -49,7 +49,9 @@ function profilePath(options: VaultInstallationProfileOptions): string {
 }
 
 function parseProfile(value: unknown): VaultInstallationProfileRecord | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
   const record = value as Record<string, unknown>;
   if (
     record.version !== 1 ||
@@ -66,10 +68,14 @@ function parseProfile(value: unknown): VaultInstallationProfileRecord | undefine
 }
 
 function readPersistedProfile(filePath: string): VaultInstallationProfileState | undefined {
-  if (cached?.path === filePath) return cached;
+  if (cached?.path === filePath) {
+    return cached;
+  }
   try {
     const parsed = parseProfile(JSON.parse(fs.readFileSync(filePath, "utf8")));
-    if (!parsed) return undefined;
+    if (!parsed) {
+      return undefined;
+    }
     cached = { ...parsed, path: filePath, persisted: true, valid: true };
     return cached;
   } catch {
@@ -104,7 +110,9 @@ function directoryIsEmpty(directory: string): boolean {
 function isDemonstrablyEmpty(options: VaultInstallationProfileOptions): boolean {
   const env = options.env ?? process.env;
   const stateDir = options.stateDir ?? resolveStateDir(env);
-  if (!directoryIsEmpty(stateDir)) return false;
+  if (!directoryIsEmpty(stateDir)) {
+    return false;
+  }
 
   const homeDir = options.homeDir ?? env.HOME?.trim() ?? os.homedir();
   const homeStateDir = path.join(homeDir, ".openclaw");
@@ -120,7 +128,9 @@ function persistProfile(filePath: string, record: VaultInstallationProfileRecord
       mode: 0o600,
     });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      throw error;
+    }
   }
   const persisted = readPersistedProfile(filePath);
   return persisted ?? fallbackState(filePath, false);
@@ -132,7 +142,9 @@ export function getVaultInstallationProfile(
 ): VaultInstallationProfileState {
   const filePath = profilePath(options);
   const persisted = readPersistedProfile(filePath);
-  if (persisted) return persisted;
+  if (persisted) {
+    return persisted;
+  }
 
   const exists = fs.existsSync(filePath);
   if (!exists) {
@@ -159,7 +171,9 @@ export function initializeVaultInstallationProfile(
   options: VaultInstallationProfileOptions = {},
 ): VaultInstallationProfileState {
   const current = getVaultInstallationProfile(options);
-  if (current.persisted || !current.valid) return current;
+  if (current.persisted || !current.valid) {
+    return current;
+  }
 
   const env = options.env ?? process.env;
   const selected = explicitProfile(env);

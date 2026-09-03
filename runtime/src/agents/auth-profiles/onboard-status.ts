@@ -151,7 +151,9 @@ export function findConfigFiles(stateDir: string): string[] {
     // fresh-easy install (census finding, rename chunk 1.1).
     for (const name of [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, EASY_CONFIG_FILENAME]) {
       const p = path.join(dir, name);
-      if (fs.existsSync(p)) found.push(p);
+      if (fs.existsSync(p)) {
+        found.push(p);
+      }
     }
   }
   return found;
@@ -187,7 +189,9 @@ export function listAgentDirs(stateDir: string): string[] {
           : agent.id
             ? path.join(stateDir, "agents", agent.id, "agent")
             : null;
-        if (piDir) dirs.add(piDir);
+        if (piDir) {
+          dirs.add(piDir);
+        }
       }
     } catch {
       // Config unreadable -- fall back to filesystem scan
@@ -199,7 +203,9 @@ export function listAgentDirs(stateDir: string): string[] {
   try {
     const entries = fs.readdirSync(agentsRoot, { withFileTypes: true });
     for (const e of entries) {
-      if (!e.isDirectory() && !e.isSymbolicLink()) continue;
+      if (!e.isDirectory() && !e.isSymbolicLink()) {
+        continue;
+      }
       dirs.add(path.join(agentsRoot, e.name, "agent"));
     }
   } catch {
@@ -300,7 +306,9 @@ export type OnboardStatus = {
 
 /** Mask a key/token for display: show first 6 + last 4 chars. */
 function formatKeyPreview(value: string): string {
-  if (value.length <= 12) return "***";
+  if (value.length <= 12) {
+    return "***";
+  }
   return `${value.slice(0, 6)}...${value.slice(-4)}`;
 }
 
@@ -434,12 +442,20 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       mode: "canonical-no-external-sync",
     }) as AuthProfileStore;
     for (const [prov, ids] of Object.entries(store.order ?? {})) {
-      if (accountOrder[prov] || !Array.isArray(ids)) continue;
+      if (accountOrder[prov] || !Array.isArray(ids)) {
+        continue;
+      }
       const seen = new Set<string>();
       const liveIds = ids.filter((profileId) => {
-        if (typeof profileId !== "string" || !profileId) return false;
-        if (seen.has(profileId)) return false;
-        if (!store.profiles[profileId]) return false;
+        if (typeof profileId !== "string" || !profileId) {
+          return false;
+        }
+        if (seen.has(profileId)) {
+          return false;
+        }
+        if (!store.profiles[profileId]) {
+          return false;
+        }
         seen.add(profileId);
         return true;
       });
@@ -448,18 +464,28 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       }
     }
     for (const [prov, profileId] of Object.entries(store.lastGood ?? {})) {
-      if (lastGood[prov] || typeof profileId !== "string" || !profileId) continue;
+      if (lastGood[prov] || typeof profileId !== "string" || !profileId) {
+        continue;
+      }
       if (store.profiles[profileId]) {
         lastGood[prov] = profileId;
       }
     }
     for (const [profileId, cred] of Object.entries(store.profiles)) {
-      if (seenProfileIds.has(profileId)) continue;
+      if (seenProfileIds.has(profileId)) {
+        continue;
+      }
       const c = cred as Record<string, unknown>;
-      if (!c || typeof c !== "object") continue;
+      if (!c || typeof c !== "object") {
+        continue;
+      }
       const provider = typeof c.provider === "string" ? c.provider.trim().toLowerCase() : "";
-      if (!provider) continue;
-      if (c.type !== "api_key" && c.type !== "token" && c.type !== "oauth") continue;
+      if (!provider) {
+        continue;
+      }
+      if (c.type !== "api_key" && c.type !== "token" && c.type !== "oauth") {
+        continue;
+      }
 
       // Auth profiles may hold plaintext legacy material or a native vault
       // reference. Use the runtime's same eligibility rule as dispatch so a
@@ -467,7 +493,9 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       const eligibility = evaluateStoredCredentialEligibility({
         credential: c as CoreAuthProfileCredential,
       });
-      if (!eligibility.eligible) continue;
+      if (!eligibility.eligible) {
+        continue;
+      }
 
       // Infrastructure-managed profiles authenticate dedicated runtime
       // services such as Groq transcription. They are not operator-connected
@@ -543,7 +571,9 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   //    looks like a migratable env credential.
   for (const envVar of LLM_ENV_VARS) {
     const value = process.env[envVar]?.trim();
-    if (!value) continue;
+    if (!value) {
+      continue;
+    }
     const canonical = ENV_VAR_CANONICAL_PROVIDER[envVar] ?? envVar.toLowerCase();
     sources.push(`env:${envVar}`);
     providers.push({
@@ -598,11 +628,15 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   // runnable without auth) still count, so we never hide a working setup.
   const curatedProviderIds = new Set(["anthropic", "openai", "openai-codex"]);
   for (const [id, entry] of Object.entries(configProviders)) {
-    if (!entry || typeof entry !== "object" || seenProviders.has(id)) continue;
+    if (!entry || typeof entry !== "object" || seenProviders.has(id)) {
+      continue;
+    }
     const e = entry as { apiKey?: unknown; apiKeyRef?: unknown; secretRef?: unknown };
     const hasInlineKey = typeof e.apiKey === "string" && e.apiKey.trim().length > 0;
     const hasKeyRef = (e.apiKey !== null && typeof e.apiKey === "object") || !!e.apiKeyRef || !!e.secretRef;
-    if (!hasInlineKey && !hasKeyRef && curatedProviderIds.has(id)) continue;
+    if (!hasInlineKey && !hasKeyRef && curatedProviderIds.has(id)) {
+      continue;
+    }
     const preview = hasInlineKey ? formatKeyPreview(e.apiKey as string) : "configured";
     sources.push(`config:${id}`);
     providers.push({

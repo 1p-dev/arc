@@ -37,7 +37,7 @@ async function run(
   context: Record<string, unknown> = { agentId: "main" },
 ): Promise<Record<string, unknown>> {
   const result = (await createAudioSayTool(context).execute("audio-test", params)) as Result;
-  return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+  return JSON.parse(result.content[0].text) as Record<string, unknown>;
 }
 
 function stubFetch(body = Buffer.alloc(2048, 7), init: ResponseInit = { status: 200 }) {
@@ -215,7 +215,7 @@ describe("the provider requests", () => {
   it("calls ElevenLabs with the voice in the path and the key in its own header", async () => {
     const fetchMock = stubFetch();
     await run({ text: "hello there", provider: "elevenlabs", voiceId: "v-1" });
-    const [url, init] = fetchMock.mock.calls[0]!;
+    const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://api.elevenlabs.io/v1/text-to-speech/v-1?output_format=mp3_44100_128");
     const headers = init!.headers as Record<string, string>;
     expect(headers["xi-api-key"]).toBe("provider-key");
@@ -230,7 +230,7 @@ describe("the provider requests", () => {
     const fetchMock = stubFetch();
     credentials.listVoiceCredentials.mockReturnValue([{ provider: "openai" }]);
     await run({ text: "hello there", voiceId: "nova" });
-    const [url, init] = fetchMock.mock.calls[0]!;
+    const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://api.openai.com/v1/audio/speech");
     const headers = init!.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer provider-key");
@@ -249,7 +249,7 @@ describe("the provider requests", () => {
       ttsBaseUrl: "https://proxy.internal/",
     });
     await run({ text: "hi", provider: "elevenlabs", voiceId: "v" });
-    expect(String(fetchMock.mock.calls[0]![0])).toMatch(/^https:\/\/proxy\.internal\/v1\//);
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/^https:\/\/proxy\.internal\/v1\//);
   });
 
   it("surfaces the provider's own message on a failure", async () => {
@@ -280,14 +280,14 @@ describe("what it writes and what the UI is told", () => {
   it("names the clip by timestamp and slug, under audio/", async () => {
     stubFetch();
     await run({ text: "Hello, World! -- testing" });
-    const relPath = files.writeWorkspaceFileFromBuffer.mock.calls[0]![1] as string;
+    const relPath = files.writeWorkspaceFileFromBuffer.mock.calls[0][1] as string;
     expect(relPath).toMatch(/^audio\/\d{8}\d{6}-hello-world-testing\.mp3$/);
   });
 
   it("takes an explicit filename and does not double the extension", async () => {
     stubFetch();
     await run({ text: "hi", filename: "greeting.MP3" });
-    expect(files.writeWorkspaceFileFromBuffer.mock.calls[0]![1]).toBe("audio/greeting.mp3");
+    expect(files.writeWorkspaceFileFromBuffer.mock.calls[0][1]).toBe("audio/greeting.mp3");
   });
 
   it("announces the write on the domain-event bus", async () => {

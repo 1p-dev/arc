@@ -109,7 +109,7 @@ export class DiscoveredModelRegistry extends ModelRegistry {
 export type DiscoverModelsOptions = {
   deferInitialRefresh?: boolean;
   /** Override API lookup for callers that need an immutable transport surface. */
-  apiProviderResolver?: (api: Api) => Pick<Provider<Api>, "stream" | "streamSimple"> | undefined;
+  apiProviderResolver?: (api: Api) => Pick<Provider, "stream" | "streamSimple"> | undefined;
   /** Disable extension/custom-provider background refresh at hard trust boundaries. */
   refreshProviderDiscovery?: boolean;
 };
@@ -201,13 +201,17 @@ function readCloudOllamaApiKey(): string | undefined {
 // or any throw means "no config source", not "no cloud-ollama".
 function readCloudOllamaConfigApiKey(agentDir: string): string | undefined {
   try {
-    if (isVaultNativeInstallation()) return undefined;
+    if (isVaultNativeInstallation()) {
+      return undefined;
+    }
     const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
     const cutover = Object.values(store.profiles).some(
       (credential /* secret-scan-ok: credential object, not a literal */) =>
         credential?.provider === "cloud-ollama" && isVaultCutoverCredential(credential),
     );
-    if (cutover) return undefined;
+    if (cutover) {
+      return undefined;
+    }
     const providers = getRuntimeConfigSnapshot()?.models?.providers as
       | Record<string, { apiKey?: unknown } | undefined>
       | undefined;

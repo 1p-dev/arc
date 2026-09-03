@@ -71,7 +71,9 @@ function stem(word: string): string {
 }
 
 function tokenise(text: string): string[] {
-  if (!text) return [];
+  if (!text) {
+    return [];
+  }
   return text
     .toLowerCase()
     .replace(/[^a-z0-9\s-_./:]/g, " ")
@@ -95,12 +97,24 @@ function summariseBinding(sub: FlowTriggerSubscription): string {
   const path = typeof d.path === "string" ? d.path : null;
   const provider = typeof d.provider === "string" ? d.provider : null;
   const parts: string[] = [];
-  if (eventType) parts.push(eventType);
-  if (route) parts.push(route);
-  if (cron) parts.push(`cron:${cron}`);
-  if (channel) parts.push(`channel:${channel}`);
-  if (path) parts.push(path);
-  if (provider && !parts.length) parts.push(`provider:${provider}`);
+  if (eventType) {
+    parts.push(eventType);
+  }
+  if (route) {
+    parts.push(route);
+  }
+  if (cron) {
+    parts.push(`cron:${cron}`);
+  }
+  if (channel) {
+    parts.push(`channel:${channel}`);
+  }
+  if (path) {
+    parts.push(path);
+  }
+  if (provider && !parts.length) {
+    parts.push(`provider:${provider}`);
+  }
   return parts.length ? parts.join(" ") : sub.type;
 }
 
@@ -164,39 +178,53 @@ function indexTrigger(s: FlowTriggerSubscription): IndexedTrigger {
  *   - normalise by query length
  */
 function scoreProvider(entry: IndexedProvider, queryStems: string[]): number {
-  if (queryStems.length === 0) return 0;
+  if (queryStems.length === 0) {
+    return 0;
+  }
   let score = 0;
   for (const q of queryStems) {
     const inAll = entry.allStems.includes(q);
     const prefix =
       !inAll && entry.allStems.some((s) => (s.startsWith(q) && q.length >= 3) || (q.startsWith(s) && s.length >= 3));
-    if (!inAll && !prefix) continue;
+    if (!inAll && !prefix) {
+      continue;
+    }
     score += inAll ? 1 : 0.5;
     if (
       entry.nameStems.includes(q) ||
       entry.nameStems.some((s) => (s.startsWith(q) && q.length >= 3) || (q.startsWith(s) && s.length >= 3))
-    )
+    ) {
       score += 2;
-    if (entry.descStems.includes(q)) score += 1;
+    }
+    if (entry.descStems.includes(q)) {
+      score += 1;
+    }
   }
   return score / queryStems.length;
 }
 
 function scoreTrigger(entry: IndexedTrigger, queryStems: string[]): number {
-  if (queryStems.length === 0) return 0;
+  if (queryStems.length === 0) {
+    return 0;
+  }
   let score = 0;
   for (const q of queryStems) {
     const inAll = entry.allStems.includes(q);
     const prefix =
       !inAll && entry.allStems.some((s) => (s.startsWith(q) && q.length >= 3) || (q.startsWith(s) && s.length >= 3));
-    if (!inAll && !prefix) continue;
+    if (!inAll && !prefix) {
+      continue;
+    }
     score += inAll ? 1 : 0.5;
     if (
       entry.flowStems.includes(q) ||
       entry.flowStems.some((s) => (s.startsWith(q) && q.length >= 3) || (q.startsWith(s) && s.length >= 3))
-    )
+    ) {
       score += 2;
-    if (entry.bindingStems.includes(q)) score += 1;
+    }
+    if (entry.bindingStems.includes(q)) {
+      score += 1;
+    }
   }
   return score / queryStems.length;
 }
@@ -219,9 +247,13 @@ export async function searchFlowRuntime(
   opts: FlowRuntimeSearchOptions = {},
   limit: number = 5,
 ): Promise<FlowRuntimeHit[]> {
-  if (!query) return [];
+  if (!query) {
+    return [];
+  }
   const queryStems = tokenise(query);
-  if (queryStems.length === 0) return [];
+  if (queryStems.length === 0) {
+    return [];
+  }
 
   const providers = listFlowProviders(opts.workspaceId ? { workspaceId: opts.workspaceId } : {});
   const subscriptions = await getAllFlowTriggerSubscriptions(opts.workspaceId ? { workspaceId: opts.workspaceId } : {});
@@ -259,5 +291,5 @@ export async function searchFlowRuntime(
       score: r.score,
     }));
 
-  return [...providerHits, ...triggerHits].sort((a, b) => b.score - a.score).slice(0, limit);
+  return [...providerHits, ...triggerHits].toSorted((a, b) => b.score - a.score).slice(0, limit);
 }

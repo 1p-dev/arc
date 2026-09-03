@@ -54,7 +54,9 @@ export const SYNTHETIC_USER_MESSAGE_PREFIXES: readonly string[] = [
 export function isSyntheticUserMessage(text: string): boolean {
   const trimmed = text.trim();
   for (const prefix of SYNTHETIC_USER_MESSAGE_PREFIXES) {
-    if (trimmed.startsWith(prefix)) return true;
+    if (trimmed.startsWith(prefix)) {
+      return true;
+    }
   }
   return false;
 }
@@ -83,15 +85,21 @@ function resolveTranscriptPathForSession(sessionKey: string): string | null {
   // sessionKey shape: "agent:<agentId>:..." or bare "<agentId>"
   const m = sessionKey.match(/^agent:([^:]+)/);
   const agentId = m ? m[1] : sessionKey.includes(":") ? null : sessionKey;
-  if (!agentId) return null;
+  if (!agentId) {
+    return null;
+  }
   const sessionsDir = statePath("agents", agentId, "sessions");
   const storePath = join(sessionsDir, "sessions.json");
   try {
     const entry = SessionStore.get(storePath, sessionKey) as { sessionFile?: string; sessionId?: string } | undefined;
-    if (!entry) return null;
+    if (!entry) {
+      return null;
+    }
     const sessionFile =
       entry.sessionFile ?? (entry.sessionId ? join(sessionsDir, `${entry.sessionId}.jsonl`) : undefined);
-    if (!sessionFile) return null;
+    if (!sessionFile) {
+      return null;
+    }
     return isAbsolute(sessionFile) ? sessionFile : join(getStateDir(), sessionFile);
   } catch {
     return null;
@@ -101,7 +109,9 @@ function resolveTranscriptPathForSession(sessionKey: string): string | null {
 function messageFromTranscriptLine(
   parsed: unknown,
 ): { role?: unknown; content?: unknown; timestamp?: unknown; createdAt?: unknown } | null {
-  if (!parsed || typeof parsed !== "object") return null;
+  if (!parsed || typeof parsed !== "object") {
+    return null;
+  }
   const record = parsed as Record<string, unknown>;
   const nested = record.message;
   if (nested && typeof nested === "object") {
@@ -121,13 +131,19 @@ function timestampMsFromTranscriptLine(
 }
 
 function isAbortTranscriptLine(parsed: unknown): boolean {
-  if (!parsed || typeof parsed !== "object") return false;
+  if (!parsed || typeof parsed !== "object") {
+    return false;
+  }
   const record = parsed as Record<string, unknown>;
   if (record.type === "custom" && record.customType === "openclaw:prompt-error") {
     const data = record.data;
-    if (!data || typeof data !== "object") return false;
+    if (!data || typeof data !== "object") {
+      return false;
+    }
     const fields = data as Record<string, unknown>;
-    if (fields.error !== "aborted") return false;
+    if (fields.error !== "aborted") {
+      return false;
+    }
     // "aborted" alone does not say who. A runtime takedown writes the same
     // word as the operator pressing stop, and reading it as the operator made
     // a deploy restart pause an orchestrated job with "Operator interrupted
@@ -146,9 +162,13 @@ function isAbortTranscriptLine(parsed: unknown): boolean {
     return true;
   }
   const msg = messageFromTranscriptLine(parsed);
-  if (!msg || msg.role !== "toolResult") return false;
+  if (!msg || msg.role !== "toolResult") {
+    return false;
+  }
   const content = msg.content;
-  if (!Array.isArray(content)) return false;
+  if (!Array.isArray(content)) {
+    return false;
+  }
   return content.some(
     (part) =>
       part &&
@@ -177,9 +197,13 @@ const SCAN_CACHE: Map<string, CachedScan> = ((globalThis as Record<string, unkno
  * field through the normal message-index write.
  */
 export function lastOperatorMessageMs(sessionKey: string): number | null {
-  if (!sessionKey) return null;
+  if (!sessionKey) {
+    return null;
+  }
   const value = sessionIndexGetLastExternalUserAt(sessionKey);
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) ? timestamp : null;
 }
@@ -192,7 +216,9 @@ const ABORT_SCAN_TAIL_BYTES = 1024 * 1024;
 
 function readTranscriptTail(transcriptPath: string, size: number): string {
   const length = Math.min(size, ABORT_SCAN_TAIL_BYTES);
-  if (length <= 0) return "";
+  if (length <= 0) {
+    return "";
+  }
   const offset = Math.max(0, size - length);
   const buffer = Buffer.allocUnsafe(length);
   const fd = openSync(transcriptPath, "r");
@@ -211,9 +237,13 @@ function readTranscriptTail(transcriptPath: string, size: number): string {
 
 /** Bounded legacy interruption lookup; never reads more than the final 1 MiB. */
 function scanLastAbort(sessionKey: string): number | null {
-  if (!sessionKey) return null;
+  if (!sessionKey) {
+    return null;
+  }
   const transcriptPath = resolveTranscriptPathForSession(sessionKey);
-  if (!transcriptPath) return null;
+  if (!transcriptPath) {
+    return null;
+  }
 
   let stats;
   try {
@@ -238,7 +268,9 @@ function scanLastAbort(sessionKey: string): number | null {
   let latestAbort: number | null = null;
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i];
-    if (!line) continue;
+    if (!line) {
+      continue;
+    }
     let parsed: unknown;
     try {
       parsed = JSON.parse(line);
@@ -267,13 +299,17 @@ function scanLastAbort(sessionKey: string): number | null {
  */
 export function isOperatorEngaged(sessionKey: string, windowMs: number = ENGAGEMENT_WINDOW_MS): boolean {
   const latest = lastOperatorMessageMs(sessionKey);
-  if (latest === null) return false;
+  if (latest === null) {
+    return false;
+  }
   return Date.now() - latest < windowMs;
 }
 
 export function wasSessionInterruptedByOperator(sessionKey: string): boolean {
   const latestAbort = lastAbortMs(sessionKey);
-  if (latestAbort === null) return false;
+  if (latestAbort === null) {
+    return false;
+  }
   const latestOperator = lastOperatorMessageMs(sessionKey);
   return latestOperator === null || latestAbort >= latestOperator;
 }

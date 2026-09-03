@@ -31,7 +31,9 @@ const cache = resolveGlobalSingleton(
 
 /** Make the next tool call observe a completed turn/session/compaction write. */
 export function invalidateContextUsageCache(sessionKey: string): void {
-  if (sessionKey) cache.delete(sessionKey);
+  if (sessionKey) {
+    cache.delete(sessionKey);
+  }
 }
 
 function ok(data: Record<string, unknown>) {
@@ -60,7 +62,9 @@ export function createContextUsageTool(registrationCtx?: { sessionKey?: string }
     },
     async execute(_id: string, _params: Record<string, unknown>, ctx?: any) {
       const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
-      if (!sessionKey) return err("no_session", "no session key available");
+      if (!sessionKey) {
+        return err("no_session", "no session key available");
+      }
 
       // 60s throttle: return cached value when fresh.
       const now = Date.now();

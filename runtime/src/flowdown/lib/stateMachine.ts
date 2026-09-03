@@ -29,7 +29,9 @@ export function buildBranchMap(step: FlowStep): FlowBranchInfo[] | null {
   for (const elseKw of step.keywords.ELSE) {
     openers.push({ kind: "ELSE", line: elseKw.line });
   }
-  if (openers.length === 0) return null;
+  if (openers.length === 0) {
+    return null;
+  }
 
   // Sort by line number so the branch ids reflect document order.
   openers.sort((a, b) => a.line - b.line);

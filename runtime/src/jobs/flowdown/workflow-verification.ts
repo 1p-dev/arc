@@ -51,7 +51,9 @@ export async function verifyFlowdownWorkflowRequest(input: {
     catalogueAdapters: Object.keys(catalogueCapabilities),
     catalogueCapabilities,
   });
-  if (!credentialCheck.ok) return failure(credentialCheck.error, credentialCheck.message);
+  if (!credentialCheck.ok) {
+    return failure(credentialCheck.error, credentialCheck.message);
+  }
 
   const baseBuildId = input.workflow.baseBuildId?.trim() || null;
   if (operation === "revise" && !baseBuildId) {

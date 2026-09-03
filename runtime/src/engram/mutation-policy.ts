@@ -16,7 +16,9 @@ type ResolvedPathPolicy = {
 };
 
 function normaliseTargetPath(raw: unknown): string {
-  if (typeof raw !== "string") throw new Error("engram_mutation_path_required");
+  if (typeof raw !== "string") {
+    throw new Error("engram_mutation_path_required");
+  }
   const value = raw.trim().replaceAll("\\", "/").replace(/^\.\//, "");
   if (
     !value ||
@@ -31,8 +33,12 @@ function normaliseTargetPath(raw: unknown): string {
 }
 
 function indexedRelativePath(binding: EngramTargetBinding, targetPath: string): string | null {
-  if (binding.indexedRoot === ".") return targetPath;
-  if (!targetPath.startsWith(`${binding.indexedRoot}/`)) return null;
+  if (binding.indexedRoot === ".") {
+    return targetPath;
+  }
+  if (!targetPath.startsWith(`${binding.indexedRoot}/`)) {
+    return null;
+  }
   return targetPath.slice(binding.indexedRoot.length + 1);
 }
 
@@ -85,7 +91,7 @@ function resolvePathPolicy(
           relativeToIndex === candidate.path ||
           relativeToIndex.startsWith(`${candidate.path}/`),
       )
-      .sort(
+      .toSorted(
         (left, right) => (right.path === "*" ? -1 : right.path.length) - (left.path === "*" ? -1 : left.path.length),
       )[0] ?? null;
   return { targetPath, relativeToIndex, zone, contract: null };
@@ -109,7 +115,9 @@ function cleanupWasAdmitted(target: NativeEngramActiveTarget): boolean {
 }
 
 function isRetirableLegacyEngramPath(binding: EngramTargetBinding, targetPath: string): boolean {
-  if (binding.layout !== "two-zone" || targetPathIsExcluded(binding, targetPath)) return false;
+  if (binding.layout !== "two-zone" || targetPathIsExcluded(binding, targetPath)) {
+    return false;
+  }
   const insideIndexedRoot =
     binding.indexedRoot === "." ||
     targetPath === binding.indexedRoot ||
@@ -131,16 +139,24 @@ function assertSingleMutation(
     return;
   }
   if (policy.contract) {
-    if (kind === "write" || kind === "edit") return;
+    if (kind === "write" || kind === "edit") {
+      return;
+    }
     if (policy.contract === "legacy-index" && kind === "delete" && cleanupWasAdmitted(target)) {
       return;
     }
     deny(policy.targetPath);
   }
-  if (!policy.zone || policy.zone.policy === "untouched") deny(policy.targetPath);
-  if (policy.zone.policy === "curated" || policy.zone.policy === "sharded") return;
+  if (!policy.zone || policy.zone.policy === "untouched") {
+    deny(policy.targetPath);
+  }
+  if (policy.zone.policy === "curated" || policy.zone.policy === "sharded") {
+    return;
+  }
   if (isManifestPath(policy)) {
-    if (kind === "write") return;
+    if (kind === "write") {
+      return;
+    }
     deny(policy.targetPath);
   }
   deny(policy.targetPath);
@@ -164,7 +180,9 @@ function assertMoveMutation(target: NativeEngramActiveTarget, rawSource: unknown
   const sourceOrganizeOnce = source.zone.policy === "organize-once";
   if (sourceOrganizeOnce) {
     const pending = organizeOncePending(target, source.zone.path);
-    if (!source.relativeToIndex || !pending.has(source.relativeToIndex)) deny(source.targetPath);
+    if (!source.relativeToIndex || !pending.has(source.relativeToIndex)) {
+      deny(source.targetPath);
+    }
     if (destination.zone.policy !== "organize-once" || source.zone.path !== destination.zone.path) {
       deny(destination.targetPath);
     }
@@ -177,7 +195,9 @@ function assertMoveMutation(target: NativeEngramActiveTarget, rawSource: unknown
 }
 
 function isProtectedDirectoryRoot(binding: EngramTargetBinding, policy: ResolvedPathPolicy): boolean {
-  if (!policy.relativeToIndex) return true;
+  if (!policy.relativeToIndex) {
+    return true;
+  }
   if (
     binding.zoneRootsExplicit !== false &&
     policy.zone?.path !== "*" &&
@@ -215,7 +235,9 @@ function assertDirectoryMutation(
     deny(policy.targetPath);
   }
   if (kind === "create-directory") {
-    if (policy.zone.policy === "curated" || policy.zone.policy === "sharded") return;
+    if (policy.zone.policy === "curated" || policy.zone.policy === "sharded") {
+      return;
+    }
     deny(policy.targetPath);
   }
   if (policy.zone.policy === "curated" || policy.zone.policy === "sharded" || policy.zone.policy === "organize-once") {
@@ -242,7 +264,9 @@ function pathIsWithin(rootValue: string, targetValue: string): boolean {
 }
 
 function parseJson(raw: unknown, errorCode: string): unknown {
-  if (typeof raw !== "string") throw new Error(errorCode);
+  if (typeof raw !== "string") {
+    throw new Error(errorCode);
+  }
   try {
     return JSON.parse(raw) as unknown;
   } catch {
@@ -252,15 +276,19 @@ function parseJson(raw: unknown, errorCode: string): unknown {
 
 function parseProposedManifest(raw: unknown): unknown[] {
   const parsed = parseJson(raw, "engram_manifest_json_invalid");
-  if (!Array.isArray(parsed)) throw new Error("engram_manifest_json_invalid");
+  if (!Array.isArray(parsed)) {
+    throw new Error("engram_manifest_json_invalid");
+  }
   return parsed;
 }
 
 function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(",")}]`;
+  }
   if (value && typeof value === "object") {
     return `{${Object.keys(value)
-      .sort()
+      .toSorted()
       .map((key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`)
       .join(",")}}`;
   }
@@ -268,7 +296,9 @@ function canonicalJson(value: unknown): string {
 }
 
 function normaliseManifestPath(raw: unknown): string {
-  if (typeof raw !== "string") throw new Error("engram_manifest_entry_invalid");
+  if (typeof raw !== "string") {
+    throw new Error("engram_manifest_entry_invalid");
+  }
   const value = raw.trim().replaceAll("\\", "/");
   if (
     !value ||
@@ -306,14 +336,18 @@ function assertContainedRegularFile(systemRoot: string, targetPath: string): voi
       throw new Error("engram_manifest_destination_invalid");
     }
   } catch (error) {
-    if ((error as Error).message === "engram_manifest_destination_invalid") throw error;
-    throw new Error("engram_manifest_destination_missing");
+    if ((error as Error).message === "engram_manifest_destination_invalid") {
+      throw error;
+    }
+    throw new Error("engram_manifest_destination_missing", { cause: error });
   }
 }
 
 function appendedManifestEntries(existing: unknown, proposed: unknown[]): unknown[] {
   const prefix = Array.isArray(existing) ? existing : [existing];
-  if (proposed.length < prefix.length) throw new Error("engram_manifest_history_removal");
+  if (proposed.length < prefix.length) {
+    throw new Error("engram_manifest_history_removal");
+  }
   for (let index = 0; index < prefix.length; index += 1) {
     if (canonicalJson(prefix[index]) !== canonicalJson(proposed[index])) {
       throw new Error("engram_manifest_history_removal");
@@ -331,7 +365,9 @@ export function assertEngramManifestWriteIsMonotonic(
   rawContent: unknown,
 ): void {
   const policy = resolvePathPolicy(target.targetBinding, rawPath);
-  if (!isManifestPath(policy)) return;
+  if (!isManifestPath(policy)) {
+    return;
+  }
 
   const proposed = parseProposedManifest(rawContent);
   const lexicalRoot = resolve(systemRoot);
@@ -362,7 +398,9 @@ export function assertEngramManifestWriteIsMonotonic(
   const addedDestinations = new Set<string>();
   for (const entry of additions) {
     const filed = normaliseManifestPath(entry);
-    if (addedDestinations.has(filed)) throw new Error("engram_manifest_duplicate_destination");
+    if (addedDestinations.has(filed)) {
+      throw new Error("engram_manifest_duplicate_destination");
+    }
     addedDestinations.add(filed);
     const filedTargetPath = targetPathForIndexedRelative(target.targetBinding, filed);
     const filedPolicy = resolvePathPolicy(target.targetBinding, filedTargetPath);
@@ -374,7 +412,9 @@ export function assertEngramManifestWriteIsMonotonic(
       throw new Error("engram_manifest_destination_outside_zone");
     }
     assertContainedRegularFile(systemRoot, filedTargetPath);
-    if (unconsumedSources.delete(filed)) continue;
+    if (unconsumedSources.delete(filed)) {
+      continue;
+    }
     movedDestinations.push(filed);
   }
 
@@ -384,7 +424,9 @@ export function assertEngramManifestWriteIsMonotonic(
       assertContainedRegularFile(systemRoot, sourceTargetPath);
       return false;
     } catch (error) {
-      if ((error as Error).message === "engram_manifest_destination_missing") return true;
+      if ((error as Error).message === "engram_manifest_destination_missing") {
+        return true;
+      }
       throw error;
     }
   });

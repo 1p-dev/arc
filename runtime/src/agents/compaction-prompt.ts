@@ -290,10 +290,16 @@ export function prefixCompactionMarkerToMessage(message: AgentMessage, marker: s
 function decodeTaggedArtifact(source: string, tag: "easy-checkpoint"): DecodedCompactionArtifact {
   const pattern = new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`, "g");
   const matches = [...source.matchAll(pattern)];
-  if (matches.length === 0) return { ok: false, reason: "missing" };
-  if (matches.length > 1) return { ok: false, reason: "duplicate" };
+  if (matches.length === 0) {
+    return { ok: false, reason: "missing" };
+  }
+  if (matches.length > 1) {
+    return { ok: false, reason: "duplicate" };
+  }
   const text = matches[0]?.[1]?.trim() ?? "";
-  if (!text) return { ok: false, reason: "empty" };
+  if (!text) {
+    return { ok: false, reason: "empty" };
+  }
   return { ok: true, text };
 }
 
@@ -327,7 +333,9 @@ function checkpointSections(
   for (let index = 0; index < EASY_COMPACTION_CHECKPOINT_HEADINGS.length; index += 1) {
     const heading = EASY_COMPACTION_CHECKPOINT_HEADINGS[index];
     const start = lines.findIndex((line) => line.trim() === heading);
-    if (start < 0) continue;
+    if (start < 0) {
+      continue;
+    }
     const nextHeading = EASY_COMPACTION_CHECKPOINT_HEADINGS[index + 1];
     const end = nextHeading
       ? lines.findIndex((line, lineIndex) => lineIndex > start && line.trim() === nextHeading)
@@ -382,7 +390,9 @@ export function validateCheckpointStructure(
   options?: { expectedNonce?: string },
 ): CheckpointStructureValidation {
   const reasons: string[] = [];
-  if (!checkpoint.trim()) reasons.push("empty_checkpoint");
+  if (!checkpoint.trim()) {
+    reasons.push("empty_checkpoint");
+  }
   const lines = checkpoint.split(/\r?\n/u).map((line) => line.trim());
   if (lines.find((line) => line) !== EASY_COMPACTION_CHECKPOINT_HEADINGS[0]) {
     reasons.push("checkpoint_must_start_with_goal");
@@ -391,7 +401,9 @@ export function validateCheckpointStructure(
   if (lines.some((line) => /^##\s+/u.test(line) && !canonicalHeadings.has(line))) {
     reasons.push("noncanonical_level_two_heading");
   }
-  if (checkpoint.includes("<easy-entry")) reasons.push("contains_locator_marker");
+  if (checkpoint.includes("<easy-entry")) {
+    reasons.push("contains_locator_marker");
+  }
   if (options?.expectedNonce && checkpoint.includes(options.expectedNonce)) {
     reasons.push("contains_operation_nonce");
   }
@@ -440,7 +452,9 @@ function parseCompactionReportCitationObjects(report: string): {
   for (const match of report.matchAll(/\{[^{}\r\n]{1,1000}\}/gu)) {
     const candidate = match[0];
     const resemblesCitation = candidate.includes("fromEntryId") || candidate.includes("toEntryId");
-    if (!resemblesCitation) continue;
+    if (!resemblesCitation) {
+      continue;
+    }
     const start = match.index;
     if (start !== undefined) {
       unmatched.fill(" ", start, start + candidate.length);
@@ -485,8 +499,12 @@ function extractCompactionReportItems(report: string): {
   let invalidLineCount = 0;
   for (const line of report.split(/\r?\n/u)) {
     const trimmed = line.trim();
-    if (!trimmed) continue;
-    if ((EASY_COMPACTION_CHECKPOINT_HEADINGS as readonly string[]).includes(trimmed)) continue;
+    if (!trimmed) {
+      continue;
+    }
+    if ((EASY_COMPACTION_CHECKPOINT_HEADINGS as readonly string[]).includes(trimmed)) {
+      continue;
+    }
     if (/^(?:[-*+]|\d+[.)])\s+/u.test(trimmed)) {
       items.push(trimmed);
       continue;
@@ -526,7 +544,9 @@ function collectCompactionCitationRangeReasons(params: {
     reasons.push(`unknown_citation:${params.citation.fromEntryId}:${params.citation.toEntryId}`);
     return reasons;
   }
-  if (fromIndex > toIndex) reasons.push("citation_range_reversed");
+  if (fromIndex > toIndex) {
+    reasons.push("citation_range_reversed");
+  }
   if (
     params.coveredStart !== undefined &&
     params.coveredEnd !== undefined &&
@@ -550,7 +570,9 @@ export function validateCompactionReport(params: {
   requireCurrentCitation?: boolean;
 }): CompactionReportValidation {
   const reasons: string[] = [];
-  if (!params.report.trim()) reasons.push("empty_report");
+  if (!params.report.trim()) {
+    reasons.push("empty_report");
+  }
   const markers = parseProvisionalCompactionEntryMarkers(params.serializedConversation, {
     expectedNonce: params.expectedNonce,
   });
@@ -572,7 +594,9 @@ export function validateCompactionReport(params: {
   //
   // Shape problems are recorded as diagnostics so drift stays visible, but they
   // no longer cancel a compaction and strand the session.
-  if (citations.length === 0) reasons.push("missing_citations");
+  if (citations.length === 0) {
+    reasons.push("missing_citations");
+  }
   const reportItems = extractCompactionReportItems(params.report);
   if (reportItems.items.length === 0 && citations.length === 0) {
     reasons.push("missing_report_items");
@@ -632,15 +656,23 @@ export function salvageCompactionReport(params: {
   const acceptedItems: string[] = [];
   const acceptedCitations: CompactionReportCitation[] = [];
   const reasons: string[] = [];
-  if (!params.report.trim()) reasons.push("empty_report");
-  if (reportItems.invalidLineCount > 0) reasons.push("invalid_report_item_format");
+  if (!params.report.trim()) {
+    reasons.push("empty_report");
+  }
+  if (reportItems.invalidLineCount > 0) {
+    reasons.push("invalid_report_item_format");
+  }
   const coveredRangeIsValid = coveredStart !== undefined && coveredEnd !== undefined && coveredStart <= coveredEnd;
-  if (!coveredRangeIsValid) reasons.push("covered_range_not_serialized");
+  if (!coveredRangeIsValid) {
+    reasons.push("covered_range_not_serialized");
+  }
 
   for (const item of reportItems.items) {
     const parsed = parseCompactionReportCitationObjects(item);
     const itemReasons = [...parsed.reasons];
-    if (parsed.citations.length === 0) itemReasons.push("uncited_report_item");
+    if (parsed.citations.length === 0) {
+      itemReasons.push("uncited_report_item");
+    }
     if (!coveredRangeIsValid) {
       itemReasons.push("covered_range_not_serialized");
     } else {

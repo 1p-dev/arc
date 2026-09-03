@@ -55,12 +55,18 @@ function collectCallSites(dir: string, out: string[] = []): string[] {
       collectCallSites(full, out);
       continue;
     }
-    if (!entry.name.endsWith(".ts")) continue;
+    if (!entry.name.endsWith(".ts")) {
+      continue;
+    }
     // Skip tests, harnesses and the deliberate test double, plus the module
     // that DEFINES the function -- none of them is a production caller.
-    if (/\.test\.ts$|test-harness|test-utils|\.mock\.ts$/.test(full)) continue;
+    if (/\.test\.ts$|test-harness|test-utils|\.mock\.ts$/.test(full)) {
+      continue;
+    }
     const rel = path.relative(srcRoot, full).split(path.sep).join("/");
-    if (rel === "agents/model-fallback.ts") continue;
+    if (rel === "agents/model-fallback.ts") {
+      continue;
+    }
     if (/\brunWithModelFallback\s*\(/.test(fs.readFileSync(full, "utf8"))) {
       out.push(rel);
     }
@@ -82,7 +88,9 @@ describe("model fallback image-input wiring", () => {
 
   it("makes every image-carrying call site tell the chain", () => {
     for (const [rel, site] of Object.entries(KNOWN_CALL_SITES)) {
-      if (!site.carriesImages) continue;
+      if (!site.carriesImages) {
+        continue;
+      }
       const source = readCallSite(rel);
       expect({ rel, wired: /requiresImageInput\s*:/.test(source) }).toEqual({ rel, wired: true });
       // From the shared resolver, not a hand-rolled condition: `opts.images` is
@@ -99,7 +107,9 @@ describe("model fallback image-input wiring", () => {
     // If one of these ever starts passing images, its `carriesImages: false`
     // becomes a silent lie and the gate never applies to it.
     for (const [rel, site] of Object.entries(KNOWN_CALL_SITES)) {
-      if (site.carriesImages) continue;
+      if (site.carriesImages) {
+        continue;
+      }
       expect({ rel, mentionsImages: /\bimages\b/.test(readCallSite(rel)) }).toEqual({
         rel,
         mentionsImages: false,

@@ -74,7 +74,7 @@ describe("provider environment migration import", () => {
           consumer: "provider:openai",
           purpose: "provider authentication",
         },
-        openai!.ref!.id,
+        openai.ref!.id,
       ),
     ).resolves.toEqual(Buffer.from("first-openai-value"));
 
@@ -91,8 +91,8 @@ describe("provider environment migration import", () => {
       },
       { query: "OPENAI_API_KEY" },
     );
-    expect(workerSearch).toEqual([expect.objectContaining({ id: openai!.ref!.id })]);
-    const grants = await service.listItemGrants(mainContext, openai!.ref!.id);
+    expect(workerSearch).toEqual([expect.objectContaining({ id: openai.ref!.id })]);
+    const grants = await service.listItemGrants(mainContext, openai.ref!.id);
     expect(grants).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -122,8 +122,8 @@ describe("provider environment migration import", () => {
     });
     expect(rotated.records.find((record) => record.sourceName === "OPENAI_API_KEY")?.status).toBe("rotated");
     expect(store.countItems()).toBe(3);
-    await expect(store.getMaterial(openai!.ref!.id, 1)).resolves.toEqual(Buffer.from("first-openai-value"));
-    await expect(store.getMaterial(openai!.ref!.id)).resolves.toEqual(Buffer.from("rotated-openai-value"));
+    await expect(store.getMaterial(openai.ref!.id, 1)).resolves.toEqual(Buffer.from("first-openai-value"));
+    await expect(store.getMaterial(openai.ref!.id)).resolves.toEqual(Buffer.from("rotated-openai-value"));
   });
 
   it("imports every key from list and numbered rotation variables", async () => {
@@ -156,7 +156,7 @@ describe("provider environment migration import", () => {
           },
           record.ref!.id,
         ),
-      ).resolves.toEqual(Buffer.from(values[index]!));
+      ).resolves.toEqual(Buffer.from(values[index]));
     }
     expect(JSON.stringify(result)).not.toContain(values[0]);
     expect(JSON.stringify(result)).not.toContain(values[1]);

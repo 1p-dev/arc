@@ -82,20 +82,26 @@ export function configureProjectAvatarStorage(stateDir: string): void {
 }
 
 function requireStateDir(): string {
-  if (!storage.stateDir) throw new Error("project_avatar_storage_not_configured");
+  if (!storage.stateDir) {
+    throw new Error("project_avatar_storage_not_configured");
+  }
   return storage.stateDir;
 }
 
 function validateProjectId(projectId: string): string {
   const value = projectId.trim();
-  if (!PROJECT_ID_PATTERN.test(value)) throw new Error("invalid_project_id");
+  if (!PROJECT_ID_PATTERN.test(value)) {
+    throw new Error("invalid_project_id");
+  }
   return value;
 }
 
 function parseIconRef(value: string): { prefix: string; name: string } {
   const match = ICON_REF_PATTERN.exec(value.trim());
-  if (!match) throw new Error("invalid_project_avatar_icon");
-  return { prefix: match[1]!, name: match[2]! };
+  if (!match) {
+    throw new Error("invalid_project_avatar_icon");
+  }
+  return { prefix: match[1], name: match[2] };
 }
 
 function projectAvatarDir(): string {
@@ -127,8 +133,12 @@ function avatarRevision(): string {
 }
 
 function validateAvatarImage(buffer: Buffer): void {
-  if (buffer.length === 0 || !isWebp(buffer)) throw new Error("invalid_project_avatar_image");
-  if (buffer.length > PROJECT_AVATAR_MAX_BYTES) throw new Error("project_avatar_too_large");
+  if (buffer.length === 0 || !isWebp(buffer)) {
+    throw new Error("invalid_project_avatar_image");
+  }
+  if (buffer.length > PROJECT_AVATAR_MAX_BYTES) {
+    throw new Error("project_avatar_too_large");
+  }
 }
 
 async function readFileOrNull(file: string): Promise<Buffer | null> {
@@ -150,7 +160,9 @@ export async function removeProjectAvatarImage(projectId: string): Promise<void>
 export async function installProjectAvatarImage(projectIdValue: string, data: Buffer): Promise<Project> {
   const projectId = validateProjectId(projectIdValue);
   const existing = getProject(projectId);
-  if (!existing) throw new Error("project_not_found");
+  if (!existing) {
+    throw new Error("project_not_found");
+  }
   validateAvatarImage(data);
   const file = projectAvatarImagePath(projectId);
   const previous = await readFileOrNull(file);
@@ -161,8 +173,11 @@ export async function installProjectAvatarImage(projectIdValue: string, data: Bu
     });
     return project;
   } catch (error) {
-    if (previous) await writeAtomic(file, previous);
-    else await fs.rm(file, { force: true });
+    if (previous) {
+      await writeAtomic(file, previous);
+    } else {
+      await fs.rm(file, { force: true });
+    }
     throw error;
   }
 }
@@ -173,12 +188,16 @@ export async function setProjectAvatar(
 ): Promise<Project> {
   const projectId = validateProjectId(projectIdValue);
   const existing = getProject(projectId);
-  if (!existing) throw new Error("project_not_found");
+  if (!existing) {
+    throw new Error("project_not_found");
+  }
   if (avatar.kind === "icon" && !avatar.value.startsWith("lucide:")) {
     await ensureProjectIconAssets([avatar.value]);
   }
   const project = updateProject(projectId, { avatar });
-  if (existing.avatar.kind === "image") await removeProjectAvatarImage(projectId);
+  if (existing.avatar.kind === "image") {
+    await removeProjectAvatarImage(projectId);
+  }
   return project;
 }
 
@@ -194,10 +213,14 @@ function iconLabel(iconRef: string): string {
 
 function safeSvg(collection: IconifyCollection, icon: IconifyIcon): string | null {
   const body = icon.body?.trim();
-  if (!body || /<script|<foreignObject|\bon\w+\s*=|javascript:/i.test(body)) return null;
+  if (!body || /<script|<foreignObject|\bon\w+\s*=|javascript:/i.test(body)) {
+    return null;
+  }
   const width = Number(icon.width ?? collection.width ?? 24);
   const height = Number(icon.height ?? collection.height ?? 24);
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return null;
+  }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" aria-hidden="true">${body}</svg>`;
 }
 
@@ -205,14 +228,20 @@ async function fetchIconCollection(prefix: string, names: string[]): Promise<Map
   const url = new URL(`${ICONIFY_API}/${prefix}.json`);
   url.searchParams.set("icons", names.join(","));
   const response = await fetch(url, { signal: AbortSignal.timeout(8_000) });
-  if (!response.ok) throw new Error(`project_icon_download_failed:${response.status}`);
+  if (!response.ok) {
+    throw new Error(`project_icon_download_failed:${response.status}`);
+  }
   const collection = (await response.json()) as IconifyCollection;
   const result = new Map<string, string>();
   for (const name of names) {
     const icon = collection.icons?.[name];
-    if (!icon) continue;
+    if (!icon) {
+      continue;
+    }
     const svg = safeSvg(collection, icon);
-    if (svg) result.set(`${prefix}:${name}`, svg);
+    if (svg) {
+      result.set(`${prefix}:${name}`, svg);
+    }
   }
   return result;
 }
@@ -266,7 +295,9 @@ export async function searchProjectIcons(queryValue: string): Promise<ProjectIco
     url.searchParams.set("prefixes", "mdi,ph,tabler");
     url.searchParams.set("limit", String(ICON_SEARCH_LIMIT));
     const response = await fetch(url, { signal: AbortSignal.timeout(8_000) });
-    if (!response.ok) throw new Error(`project_icon_search_failed:${response.status}`);
+    if (!response.ok) {
+      throw new Error(`project_icon_search_failed:${response.status}`);
+    }
     const payload = (await response.json()) as { icons?: unknown };
     iconRefs = Array.isArray(payload.icons)
       ? payload.icons.filter((value): value is string => typeof value === "string" && ICON_REF_PATTERN.test(value))
@@ -277,7 +308,9 @@ export async function searchProjectIcons(queryValue: string): Promise<ProjectIco
     available = await ensureProjectIconAssets(iconRefs);
   } catch (error) {
     available = await cachedIconRefs(iconRefs);
-    if (available.length === 0) throw error;
+    if (available.length === 0) {
+      throw error;
+    }
   }
   return available.map((name) => ({ name, label: iconLabel(name) }));
 }
@@ -292,8 +325,11 @@ export async function installImportedProjectAvatar(
   const previous = await readFileOrNull(destination);
   await writeAtomic(destination, data);
   return async () => {
-    if (previous) await writeAtomic(destination, previous);
-    else await fs.rm(destination, { force: true });
+    if (previous) {
+      await writeAtomic(destination, previous);
+    } else {
+      await fs.rm(destination, { force: true });
+    }
   };
 }
 
@@ -317,7 +353,9 @@ async function readAvatarBody(req: IncomingMessage): Promise<Buffer> {
   for await (const chunk of req) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buffer.length;
-    if (total > PROJECT_AVATAR_MAX_BYTES) throw new Error("project_avatar_too_large");
+    if (total > PROJECT_AVATAR_MAX_BYTES) {
+      throw new Error("project_avatar_too_large");
+    }
     chunks.push(buffer);
   }
   return Buffer.concat(chunks, total);
@@ -348,7 +386,7 @@ export async function handleProjectAvatarHttpRequest(
   const url = new URL(req.url ?? "/", "http://localhost");
   const avatarMatch = /^\/__avatars__\/projects\/([a-zA-Z0-9-]{1,128})\.webp\/?$/.exec(url.pathname);
   if (avatarMatch) {
-    const projectId = avatarMatch[1]!;
+    const projectId = avatarMatch[1];
     if (req.method === "OPTIONS") {
       res.writeHead(204, PROJECT_ASSET_CORS_HEADERS);
       res.end();
@@ -398,7 +436,9 @@ export async function handleProjectAvatarHttpRequest(
   const iconMatch = /^\/__avatars__\/project-icons\/(mdi|ph|tabler)\/([a-z0-9]+(?:-[a-z0-9]+)*)\.svg\/?$/.exec(
     url.pathname,
   );
-  if (!iconMatch) return false;
+  if (!iconMatch) {
+    return false;
+  }
   if (req.method === "OPTIONS") {
     res.writeHead(204, PROJECT_ASSET_CORS_HEADERS);
     res.end();

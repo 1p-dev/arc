@@ -9,7 +9,9 @@ import { changeSessionProject } from "../../sessions/session-project-change.js";
 
 function assertJobProjectSwitchAllowed(sessionKey: string, targetProjectId: string): void {
   const jobId = getJobIdForSession(sessionKey);
-  if (!jobId) return;
+  if (!jobId) {
+    return;
+  }
   const projects = listProjectsForEntity("job", jobId);
   if (projects.length !== 1) {
     throw new Error(
@@ -17,7 +19,9 @@ function assertJobProjectSwitchAllowed(sessionKey: string, targetProjectId: stri
     );
   }
   const jobProject = projects[0];
-  if (jobProject.id === targetProjectId) return;
+  if (jobProject.id === targetProjectId) {
+    return;
+  }
   const targetProject = getProject(targetProjectId);
   throw new Error(
     `job_session_project_immutable: this session belongs to job ${jobId} in Project "${jobProject.name}" and cannot move to Project "${targetProject?.name ?? targetProjectId}". Repair or report Workspace access without changing the job session's Project.`,
@@ -41,7 +45,9 @@ export function createProjectCurrentTool(sessionKey?: string) {
     },
     async execute(_id: string, raw: Record<string, unknown>) {
       try {
-        if (!sessionKey) throw new Error("session_key_required");
+        if (!sessionKey) {
+          throw new Error("session_key_required");
+        }
         if (typeof raw.project === "string" && raw.project.trim()) {
           const targetProjectId = resolveProjectIdByIdOrName(raw.project.trim());
           assertJobProjectSwitchAllowed(sessionKey, targetProjectId);

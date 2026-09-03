@@ -230,7 +230,7 @@ describe("progressive tool auto-load rewrite", () => {
           allToolNames: ["tools_load", "exec", "web_search", "web_fetch"],
           allowedToolNames: new Set(["tools_load", "exec"]),
         }),
-      ).sort(),
+      ).toSorted(),
     ).toEqual(["web_fetch", "web_search"]);
   });
 });

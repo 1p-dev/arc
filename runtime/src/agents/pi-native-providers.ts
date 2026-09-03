@@ -107,7 +107,7 @@ function hasUsablePiOAuthRefreshResult(
   return provider === "openrouter" || (typeof credential.refresh === "string" && credential.refresh.trim().length > 0);
 }
 
-type NativeProviderLoader = () => Promise<Provider<Api>>;
+type NativeProviderLoader = () => Promise<Provider>;
 
 const nativeProviderLoaders: Record<PiOAuthProviderId, NativeProviderLoader> = {
   anthropic: async () => (await import("@earendil-works/pi-ai/providers/anthropic")).anthropicProvider(),
@@ -120,15 +120,15 @@ const nativeProviderLoaders: Record<PiOAuthProviderId, NativeProviderLoader> = {
   xai: async () => (await import("@earendil-works/pi-ai/providers/xai")).xaiProvider(),
 };
 
-const providerPromises = new Map<PiOAuthProviderId, Promise<Provider<Api>>>();
+const providerPromises = new Map<PiOAuthProviderId, Promise<Provider>>();
 
-let runtimeProvidersPromise: Promise<readonly Provider<Api>[]> | undefined;
+let runtimeProvidersPromise: Promise<readonly Provider[]> | undefined;
 
 function withoutNativeModelRows<TApi extends Api>(provider: Provider<TApi>): Provider<TApi> {
   return { ...provider, getModels: () => [] };
 }
 
-export function loadPiNativeRuntimeProviders(): Promise<readonly Provider<Api>[]> {
+export function loadPiNativeRuntimeProviders(): Promise<readonly Provider[]> {
   runtimeProvidersPromise ??= Promise.all([
     import("@earendil-works/pi-ai/providers/anthropic").then(({ anthropicProvider }) =>
       withoutNativeModelRows(anthropicProvider()),
@@ -151,7 +151,7 @@ export function isPiOAuthProviderId(provider: string): provider is PiOAuthProvid
   return oauthProviderIds.has(provider);
 }
 
-export async function loadPiNativeOAuthProvider(provider: string): Promise<Provider<Api> | undefined> {
+export async function loadPiNativeOAuthProvider(provider: string): Promise<Provider | undefined> {
   if (!isPiOAuthProviderId(provider)) {
     return undefined;
   }

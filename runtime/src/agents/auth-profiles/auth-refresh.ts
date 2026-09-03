@@ -35,7 +35,9 @@ export async function handleOnboardOAuthRefresh(params: {
   const { log } = params;
 
   const provider = typeof params.provider === "string" ? params.provider.trim() : "";
-  if (!provider) return { ok: false, error: "Missing provider" };
+  if (!provider) {
+    return { ok: false, error: "Missing provider" };
+  }
 
   // This no-sync canonical read is only for choosing an unambiguous profile ID.
   // The locked helper below re-reads and validates the credential before exchange.

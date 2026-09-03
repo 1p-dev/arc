@@ -52,7 +52,9 @@ describe("resolveEasyDistDir", () => {
     const asked: string[] = [];
     const dir = resolveEasyDistDir((name) => {
       asked.push(name);
-      if (name === "easy") throw new Error("not found");
+      if (name === "easy") {
+        throw new Error("not found");
+      }
       return "/srv/app/node_modules/openclaw/dist/index.js";
     });
     expect(asked).toEqual(["easy", "openclaw"]);
@@ -194,8 +196,11 @@ describe("the readiness ownership guard", () => {
   afterEach(() => {
     const g = globalThis as Record<string, unknown>;
     for (const [key, value] of saved) {
-      if (value === undefined) delete g[key];
-      else g[key] = value;
+      if (value === undefined) {
+        delete g[key];
+      } else {
+        g[key] = value;
+      }
     }
     saved.clear();
   });
@@ -215,10 +220,7 @@ describe("the readiness ownership guard", () => {
     // Readiness belongs to the runtime process. This guard is the only thing
     // standing between an accidental utility-process call and BOTH the global
     // and the two /tmp contract files.
-    persistGatewayWarmupState(
-      { status: "ready", finishedAt: "2026-01-01T00:00:00.000Z" },
-      fakeApi(isGateway as boolean | undefined),
-    );
+    persistGatewayWarmupState({ status: "ready", finishedAt: "2026-01-01T00:00:00.000Z" }, fakeApi(isGateway));
     expect((globalThis as Record<string, unknown>).__gatewayWarmupState).toBeUndefined();
     expect(getGatewayWarmupState()).toEqual({ status: "idle" });
   });
@@ -232,7 +234,7 @@ describe("the readiness ownership guard", () => {
     ["a utility process", false],
     ["a process with no runtime role at all", undefined],
   ])("ensureGatewayWarmup resolves immediately for %s and touches nothing", async (_l, isGateway) => {
-    const api = fakeApi(isGateway as boolean | undefined);
+    const api = fakeApi(isGateway);
     await expect(ensureGatewayWarmup(api)).resolves.toBeUndefined();
     const g = globalThis as Record<string, unknown>;
     expect(g.__gatewayWarmupPromise).toBeUndefined();

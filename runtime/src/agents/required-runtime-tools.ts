@@ -41,15 +41,21 @@ export function requiredRuntimeToolNames(
   // the progressive-disclosure entry point, so ordinary agents must retain it
   // even when a hand-written policy omits it. Sandboxed and system-only agents
   // intentionally keep their dedicated, fixed tool surfaces.
-  if (requiresToolLoader(id, sandboxed, policy)) required.push(TOOLS_LOAD_NAME);
+  if (requiresToolLoader(id, sandboxed, policy)) {
+    required.push(TOOLS_LOAD_NAME);
+  }
   // operator_notify is the guaranteed verification route to the operator: a
   // one-way alert with no external reach. An exclusive `allow` must NOT remove
   // it — an agent restricted to a public/support surface is exactly the agent
   // that needs an auditable path to the operator (#339). Sandboxed agents
   // carry it via the jail floor instead.
-  if (requiresOperatorNotifyTool(id, sandboxed, policy)) required.push(OPERATOR_NOTIFY_TOOL_NAME);
+  if (requiresOperatorNotifyTool(id, sandboxed, policy)) {
+    required.push(OPERATOR_NOTIFY_TOOL_NAME);
+  }
   // A top-level `allow` is an exclusive public/support policy. Do not widen it
   // into internal team chat unless the operator explicitly included teammate.
-  if (requiresTeammateTool(id, sandboxed, policy)) required.push(TEAMMATE_TOOL_NAME);
+  if (requiresTeammateTool(id, sandboxed, policy)) {
+    required.push(TEAMMATE_TOOL_NAME);
+  }
   return required;
 }

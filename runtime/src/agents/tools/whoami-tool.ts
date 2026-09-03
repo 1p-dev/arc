@@ -51,7 +51,9 @@ async function loadProviderStatus(): Promise<OnboardStatus> {
 }
 
 function findProvider(status: OnboardStatus, provider: string | null): ProviderInfo | undefined {
-  if (!provider) return undefined;
+  if (!provider) {
+    return undefined;
+  }
   const p = provider.toLowerCase();
   // Prefer the OAuth/profile entry (it carries the account); fall back to any.
   return (
@@ -62,7 +64,9 @@ function findProvider(status: OnboardStatus, provider: string | null): ProviderI
 
 /** The exact account (auth profile) by its id, e.g. "anthropic:default". */
 function findProviderById(status: OnboardStatus, profileId: string | null): ProviderInfo | undefined {
-  if (!profileId) return undefined;
+  if (!profileId) {
+    return undefined;
+  }
   return status.providers.find((x) => x.id === profileId);
 }
 

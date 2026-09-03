@@ -261,7 +261,9 @@ export function createContactListsManageTool(_workspaceId: string | undefined, s
         switch (action) {
           case "create": {
             const name = optString(params.name);
-            if (!name) return err("missing_field", "name is required");
+            if (!name) {
+              return err("missing_field", "name is required");
+            }
             // The list belongs to this chat's Project and there is no
             // parameter to place it elsewhere (#629). The UI creates lists
             // through the `contacts.lists.create` RPC instead, which still
@@ -277,31 +279,43 @@ export function createContactListsManageTool(_workspaceId: string | undefined, s
           }
           case "update": {
             const id = optString(params.id);
-            if (!id) return err("missing_field", "id is required");
+            if (!id) {
+              return err("missing_field", "id is required");
+            }
             const patch: Parameters<typeof updateContactList>[1] = {};
-            if (typeof params.name === "string") patch.name = params.name;
+            if (typeof params.name === "string") {
+              patch.name = params.name;
+            }
             if (params.description !== undefined) {
               patch.description = typeof params.description === "string" ? params.description : null;
             }
             const updated = updateContactList(id, patch);
-            if (!updated) return err("not_found", `Contact list '${id}' not found`);
+            if (!updated) {
+              return err("not_found", `Contact list '${id}' not found`);
+            }
             return ok({ list: updated });
           }
           case "delete": {
             const id = optString(params.id);
-            if (!id) return err("missing_field", "id is required");
+            if (!id) {
+              return err("missing_field", "id is required");
+            }
             const removed = deleteContactList(id);
             return removed ? ok({ deletedId: id }) : err("not_found", `Contact list '${id}' not found`);
           }
           case "get": {
             const id = optString(params.id);
-            if (!id) return err("missing_field", "id is required");
+            if (!id) {
+              return err("missing_field", "id is required");
+            }
             const list = getContactList(id);
             return list ? ok({ list }) : err("not_found", `Contact list '${id}' not found`);
           }
           case "getByName": {
             const name = optString(params.name);
-            if (!name) return err("missing_field", "name is required");
+            if (!name) {
+              return err("missing_field", "name is required");
+            }
             const list = getContactListByName(name);
             return list ? ok({ list }) : err("not_found", `No list named '${name}'`);
           }
@@ -325,7 +339,9 @@ export function createContactListsManageTool(_workspaceId: string | undefined, s
 function doContactCreate(workspaceId: string, listId: string, params: Record<string, unknown>): ToolResult {
   const displayName = optString(params.displayName);
   const kind = optString(params.kind) as ContactKind | "";
-  if (!displayName) return err("missing_field", "displayName is required");
+  if (!displayName) {
+    return err("missing_field", "displayName is required");
+  }
   if (!kind || !["operator", "team", "customer", "external"].includes(kind)) {
     return err("invalid_kind", "kind must be one of operator|team|customer|external");
   }
@@ -344,7 +360,7 @@ function doContactCreate(workspaceId: string, listId: string, params: Record<str
       listId,
       workspaceId,
       displayName,
-      kind: kind as ContactKind,
+      kind: kind,
       isPrimary: params.isPrimary === true,
       metadata: isPlainObject(params.metadata) ? params.metadata : null,
       tags,
@@ -357,12 +373,22 @@ function doContactCreate(workspaceId: string, listId: string, params: Record<str
 
 function doContactUpdate(params: Record<string, unknown>): ToolResult {
   const id = optString(params.id);
-  if (!id) return err("missing_field", "id is required");
+  if (!id) {
+    return err("missing_field", "id is required");
+  }
   const patch: Parameters<typeof updateContact>[1] = {};
-  if (typeof params.displayName === "string") patch.displayName = params.displayName;
-  if (typeof params.kind === "string") patch.kind = params.kind as ContactKind;
-  if (typeof params.isPrimary === "boolean") patch.isPrimary = params.isPrimary;
-  if (typeof params.listId === "string") patch.listId = params.listId;
+  if (typeof params.displayName === "string") {
+    patch.displayName = params.displayName;
+  }
+  if (typeof params.kind === "string") {
+    patch.kind = params.kind as ContactKind;
+  }
+  if (typeof params.isPrimary === "boolean") {
+    patch.isPrimary = params.isPrimary;
+  }
+  if (typeof params.listId === "string") {
+    patch.listId = params.listId;
+  }
   if (Array.isArray(params.tags)) {
     patch.tags = (params.tags as unknown[]).filter((t): t is string => typeof t === "string");
   }
@@ -371,7 +397,9 @@ function doContactUpdate(params: Record<string, unknown>): ToolResult {
   }
   try {
     const updated = updateContact(id, patch);
-    if (!updated) return err("not_found", `Contact ${id} not found`);
+    if (!updated) {
+      return err("not_found", `Contact ${id} not found`);
+    }
     return ok({ contact: updated });
   } catch (e) {
     return err("db_error", (e as Error).message);
@@ -380,7 +408,9 @@ function doContactUpdate(params: Record<string, unknown>): ToolResult {
 
 function doContactDelete(params: Record<string, unknown>): ToolResult {
   const id = optString(params.id);
-  if (!id) return err("missing_field", "id is required");
+  if (!id) {
+    return err("missing_field", "id is required");
+  }
   const removed = deleteContact(id);
   return removed ? ok({ deletedId: id }) : err("not_found", `Contact ${id} not found`);
 }
@@ -393,12 +423,20 @@ function doChannelAdd(params: Record<string, unknown>): ToolResult {
   const contactId = optString(params.contactId);
   const channel = optString(params.channel);
   const address = optString(params.address);
-  if (!contactId) return err("missing_field", "contactId is required");
-  if (!channel) return err("missing_field", "channel is required");
-  if (!address) return err("missing_field", "address is required");
+  if (!contactId) {
+    return err("missing_field", "contactId is required");
+  }
+  if (!channel) {
+    return err("missing_field", "channel is required");
+  }
+  if (!address) {
+    return err("missing_field", "address is required");
+  }
 
   const grammarErr = validateAddressForChannel(channel, address);
-  if (grammarErr) return err("invalid_address", grammarErr);
+  if (grammarErr) {
+    return err("invalid_address", grammarErr);
+  }
 
   const notifyVia = optString(params.notifyVia) || null;
   if (address === "new" && !notifyVia) {
@@ -447,28 +485,50 @@ function doChannelAdd(params: Record<string, unknown>): ToolResult {
 
 function doChannelUpdate(params: Record<string, unknown>): ToolResult {
   const id = optString(params.id);
-  if (!id) return err("missing_field", "id is required");
+  if (!id) {
+    return err("missing_field", "id is required");
+  }
   const current = getChannel(id);
-  if (!current) return err("not_found", `Channel row ${id} not found`);
+  if (!current) {
+    return err("not_found", `Channel row ${id} not found`);
+  }
 
   const newAddress = typeof params.address === "string" ? params.address : current.address;
   const grammarErr = validateAddressForChannel(current.channel, newAddress);
-  if (grammarErr) return err("invalid_address", grammarErr);
+  if (grammarErr) {
+    return err("invalid_address", grammarErr);
+  }
 
   const patch: Parameters<typeof updateChannel>[1] = {};
-  if (typeof params.account === "string") patch.account = params.account;
-  if (params.account === null) patch.account = null;
-  if (typeof params.address === "string") patch.address = params.address;
+  if (typeof params.account === "string") {
+    patch.account = params.account;
+  }
+  if (params.account === null) {
+    patch.account = null;
+  }
+  if (typeof params.address === "string") {
+    patch.address = params.address;
+  }
   if (Array.isArray(params.urgencies)) {
     patch.urgencies = (params.urgencies as unknown[]).filter((v): v is string => typeof v === "string");
   }
-  if (typeof params.priority === "number") patch.priority = params.priority;
-  if (typeof params.verified === "boolean") patch.verified = params.verified;
-  if (params.notifyVia === null) patch.notifyVia = null;
-  if (typeof params.notifyVia === "string") patch.notifyVia = params.notifyVia;
+  if (typeof params.priority === "number") {
+    patch.priority = params.priority;
+  }
+  if (typeof params.verified === "boolean") {
+    patch.verified = params.verified;
+  }
+  if (params.notifyVia === null) {
+    patch.notifyVia = null;
+  }
+  if (typeof params.notifyVia === "string") {
+    patch.notifyVia = params.notifyVia;
+  }
   try {
     const updated = updateChannel(id, patch);
-    if (!updated) return err("not_found", `Channel row ${id} not found`);
+    if (!updated) {
+      return err("not_found", `Channel row ${id} not found`);
+    }
     return ok({ channel: updated });
   } catch (e) {
     if (e instanceof ContactChannelAddressInUseError) {
@@ -483,7 +543,9 @@ function doChannelUpdate(params: Record<string, unknown>): ToolResult {
 
 function doChannelDelete(params: Record<string, unknown>): ToolResult {
   const id = optString(params.id);
-  if (!id) return err("missing_field", "id is required");
+  if (!id) {
+    return err("missing_field", "id is required");
+  }
   const removed = deleteChannel(id);
   return removed ? ok({ deletedId: id }) : err("not_found", `Channel row ${id} not found`);
 }

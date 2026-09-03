@@ -50,7 +50,9 @@ export async function resolveSelection(
   // newly added entity type is picked up automatically.
   const queue: Array<{ type: EntityType; id: string }> = [];
   for (const [type, key] of Object.entries(SELECTION_KEY_BY_TYPE) as Array<[EntityType, keyof Selection]>) {
-    if (!hasPacker(type)) continue;
+    if (!hasPacker(type)) {
+      continue;
+    }
     const ids = selection[key];
     if (ids === "all") {
       const packer = getPacker(type);
@@ -64,8 +66,12 @@ export async function resolveSelection(
     } else if (Array.isArray(ids) && ids.length > 0) {
       const scopedIds = options.eligibleIds?.[type];
       const invalid = scopedIds ? ids.find((id) => !scopedIds.has(id)) : undefined;
-      if (invalid) throw new Error(`backup: ${type} '${invalid}' is outside the selected project scope`);
-      for (const id of ids) queue.push({ type, id });
+      if (invalid) {
+        throw new Error(`backup: ${type} '${invalid}' is outside the selected project scope`);
+      }
+      for (const id of ids) {
+        queue.push({ type, id });
+      }
     }
   }
   const selectedKeys = new Set(queue.map(({ type, id }) => `${type}:${id}`));
@@ -83,9 +89,15 @@ export async function resolveSelection(
 
   async function visit(type: EntityType, id: string, requiredBy?: string): Promise<void> {
     const key = `${type}:${id}`;
-    if (seen.has(key)) return;
-    if (visiting.has(key)) return; // cycle guard
-    if (!hasPacker(type)) return;
+    if (seen.has(key)) {
+      return;
+    }
+    if (visiting.has(key)) {
+      return;
+    } // cycle guard
+    if (!hasPacker(type)) {
+      return;
+    }
     visiting.add(key);
     if (requiredBy && !selectedKeys.has(key) && !dependencyReasons.has(key)) {
       dependencyReasons.set(key, `required by ${requiredBy}`);
@@ -95,7 +107,9 @@ export async function resolveSelection(
       const deps = await getPacker(type).deps(id, { projectIds: options.projectIds });
       for (const dep of deps) {
         const parsed = parseDepId(dep);
-        if (!parsed) continue;
+        if (!parsed) {
+          continue;
+        }
         await visit(parsed.type, parsed.id, key);
       }
     }

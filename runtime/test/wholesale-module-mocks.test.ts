@@ -161,7 +161,7 @@ function findWholesaleMocks(): string[] {
       }
     }
   }
-  return [...new Set(found)].sort();
+  return [...new Set(found)].toSorted();
 }
 
 describe("wholesale module mocks in the shared unit lane", () => {
@@ -175,7 +175,7 @@ describe("wholesale module mocks in the shared unit lane", () => {
   it("keeps the baseline honest as sites are converted", () => {
     // A stale allowlist hides progress and lets a converted site silently
     // regress, so entries must be removed once they are fixed.
-    const stale = [...ALLOWED_WHOLESALE_MOCKS].filter((entry) => !found.includes(entry)).sort();
+    const stale = [...ALLOWED_WHOLESALE_MOCKS].filter((entry) => !found.includes(entry)).toSorted();
     expect(stale).toEqual([]);
   });
 

@@ -266,7 +266,9 @@ describe("easy.db Fold-source store", () => {
         endpointUrl: `https://fold-${index}.example.test`,
         foldProjectId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
       });
-      if (index % 2 === 0) addProjectFoldSource(project.id, source.id, index);
+      if (index % 2 === 0) {
+        addProjectFoldSource(project.id, source.id, index);
+      }
     }
 
     const first = listManualFoldSourcesPage({ query: "HANDBOOK", limit: 2, offset: 0 });

@@ -308,7 +308,9 @@ export async function rollbackClaim(input: {
   const { jobId, taskId, callerAgentId, callerSessionKey, reason } = input;
   const tasks = await listTasks(jobId);
   const task = tasks.find((t) => t.id === taskId);
-  if (!task || task.status !== "claimed") return;
+  if (!task || task.status !== "claimed") {
+    return;
+  }
 
   const hadApprovedPlan = task.plan && task.planApprovedBy;
   // Atomic single-row clear -- no full-array overwrite that could revert a

@@ -64,7 +64,7 @@ function newestFirst(a: Run, b: Run): number {
 export async function reviveCancelledJobWork(params: { jobId: string; reason: string }): Promise<JobReviveSummary> {
   const [runs, tasks] = await Promise.all([listRuns(params.jobId), listTasks(params.jobId)]);
 
-  const cancelledRuns = runs.filter(isCancelled).sort(newestFirst);
+  const cancelledRuns = runs.filter(isCancelled).toSorted(newestFirst);
   // Never introduce a second active run: if one somehow survived the
   // cancellation, the revived runs all queue as pending behind it.
   const hasLiveRun = runs.some((run) => run.status === "active");
@@ -72,21 +72,31 @@ export async function reviveCancelledJobWork(params: { jobId: string; reason: st
   cancelledRuns.forEach((run, index) => {
     const takesOver = index === 0 && !hasLiveRun;
     run.status = takesOver ? "active" : "pending";
-    if (takesOver) activeRunId = run.id;
+    if (takesOver) {
+      activeRunId = run.id;
+    }
     // Drop the cancellation epitaph; leaving it would report a live run as
     // "Cancelled: ..." in job_status and every run listing.
-    if (run.summary?.startsWith("Cancelled:")) run.summary = undefined;
+    if (run.summary?.startsWith("Cancelled:")) {
+      run.summary = undefined;
+    }
   });
 
   const revivedTasks: Task[] = tasks.filter(isCancelled);
   for (const task of revivedTasks) {
     task.status = "pending";
     task.completedAt = undefined;
-    if (task.result?.startsWith("Cancelled:")) task.result = undefined;
+    if (task.result?.startsWith("Cancelled:")) {
+      task.result = undefined;
+    }
   }
 
-  if (cancelledRuns.length > 0) await saveRuns(params.jobId, runs);
-  if (revivedTasks.length > 0) await saveTasks(params.jobId, tasks);
+  if (cancelledRuns.length > 0) {
+    await saveRuns(params.jobId, runs);
+  }
+  if (revivedTasks.length > 0) {
+    await saveTasks(params.jobId, tasks);
+  }
 
   const workers = reviveCancelledWorkerRuns({ jobId: params.jobId });
 

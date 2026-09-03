@@ -104,9 +104,13 @@ export function candidateModelFitsThread(params: {
   lenientOnUnknownCurrentWindow?: boolean;
 }): boolean {
   const required = params.requiredTokens;
-  if (required <= 0) return true;
+  if (required <= 0) {
+    return true;
+  }
   const ctx = params.candidateContextWindow ?? 0;
-  if (ctx <= 0) return true;
+  if (ctx <= 0) {
+    return true;
+  }
   const currentContextWindow = params.currentContextWindow ?? 0;
   if (currentContextWindow <= 0) {
     // Unknown current window: we cannot tell whether this is a downsize.
@@ -204,7 +208,9 @@ export function assertSessionFitsCandidateModel(params: {
 
 /** Compact token count for refusal messages: "180k", "1.2M", or "~0". */
 function formatTokenCount(n: number): string {
-  if (n <= 0) return "~0";
+  if (n <= 0) {
+    return "~0";
+  }
   if (n >= 1_000_000) {
     const m = n / 1_000_000;
     return Number.isInteger(m) ? `${m}M` : `${m.toFixed(1).replace(/\.0$/, "")}M`;

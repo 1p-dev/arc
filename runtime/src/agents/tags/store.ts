@@ -108,7 +108,9 @@ export function setAgentTags(agentId: string, tags: string[]): string[] {
     const insert = db.prepare("INSERT INTO agent_tags (agentId, tag) VALUES (?, ?)");
     for (const tag of canonicalTags) {
       const trimmed = tag.trim();
-      if (trimmed) insert.run(agentId, trimmed);
+      if (trimmed) {
+        insert.run(agentId, trimmed);
+      }
     }
     // Ensure new tags get a position entry
     const maxRow = db.prepare("SELECT MAX(position) AS maxPos FROM tag_order").get() as
@@ -118,7 +120,9 @@ export function setAgentTags(agentId: string, tags: string[]): string[] {
     const insertOrder = db.prepare("INSERT OR IGNORE INTO tag_order (tag, position) VALUES (?, ?)");
     for (const tag of canonicalTags) {
       const trimmed = tag.trim();
-      if (trimmed) insertOrder.run(trimmed, nextPos++);
+      if (trimmed) {
+        insertOrder.run(trimmed, nextPos++);
+      }
     }
     db.exec("COMMIT");
   } catch (err) {
@@ -157,8 +161,11 @@ export function getAllAgentTags(): Map<string, string[]> {
   const map = new Map<string, string[]>();
   for (const row of rows) {
     const existing = map.get(row.agentId);
-    if (existing) existing.push(row.tag);
-    else map.set(row.agentId, [row.tag]);
+    if (existing) {
+      existing.push(row.tag);
+    } else {
+      map.set(row.agentId, [row.tag]);
+    }
   }
   return map;
 }

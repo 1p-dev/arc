@@ -7,7 +7,9 @@ function storePathForAgent(agentId: string): string {
 }
 
 export function getLoadedSkills(agentId: string, sessionKey: string): string[] {
-  if (!agentId || !sessionKey) return [];
+  if (!agentId || !sessionKey) {
+    return [];
+  }
   try {
     const entry = SessionStore.get(storePathForAgent(agentId), sessionKey);
     return [...(entry?.loadedSkills ?? [])];
@@ -21,7 +23,9 @@ export async function loadSkill(
   sessionKey: string,
   skillName: string,
 ): Promise<"added" | "present" | "no-entry"> {
-  if (!agentId || !sessionKey || !skillName) return "no-entry";
+  if (!agentId || !sessionKey || !skillName) {
+    return "no-entry";
+  }
   let result: "added" | "present" | "no-entry" = "no-entry";
   await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
     const current = new Set(existing.loadedSkills ?? []);
@@ -36,7 +40,9 @@ export async function loadSkill(
 }
 
 export async function unloadSkill(agentId: string, sessionKey: string, skillName: string): Promise<boolean> {
-  if (!agentId || !sessionKey || !skillName) return false;
+  if (!agentId || !sessionKey || !skillName) {
+    return false;
+  }
   let removed = false;
   await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
     if (!existing.loadedSkills?.length || !existing.loadedSkills.includes(skillName)) {
@@ -67,7 +73,9 @@ export async function clearSessionSkillStateForProjectChange(
     loadedSkills: [],
     hadSkillsSnapshot: false,
   };
-  if (!agentId || !sessionKey) return result;
+  if (!agentId || !sessionKey) {
+    return result;
+  }
 
   // The partial-update path is the store's intentional-shrink path: it
   // persists with allowLoadStateShrink, so the clobber guard does not merge
@@ -80,7 +88,9 @@ export async function clearSessionSkillStateForProjectChange(
       ? record.loadedSkills.filter((value): value is string => typeof value === "string")
       : [];
     const hadSkillsSnapshot = "skillsSnapshot" in record;
-    if (loadedSkills.length === 0 && !hadSkillsSnapshot) return null;
+    if (loadedSkills.length === 0 && !hadSkillsSnapshot) {
+      return null;
+    }
 
     result.changed = true;
     result.loadedSkills = loadedSkills;

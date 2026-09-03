@@ -128,7 +128,9 @@ describe("ensureHistoryReadServiceApiKey", () => {
   it("returns a caller-owned token only when it proves the existing row", () => {
     const first = ensureHistoryReadServiceApiKey();
     expect(first.created).toBe(true);
-    if (!first.created) throw new Error("service key was not created");
+    if (!first.created) {
+      throw new Error("service key was not created");
+    }
     const proven = ensureHistoryReadServiceApiKey({ knownToken: first.token });
     expect(proven).toMatchObject({ created: false, token: first.token });
     expect(ensureHistoryReadServiceApiKey({ knownToken: "ek_wrong" }).token).toBeUndefined();
@@ -144,7 +146,9 @@ describe("ensureHistoryReadServiceApiKey", () => {
     });
 
     expect(repaired.created).toBe(true);
-    if (!repaired.created) throw new Error("service key was not repaired");
+    if (!repaired.created) {
+      throw new Error("service key was not repaired");
+    }
     expect(repaired.record.id).not.toBe(first.record.id);
     expect(repaired.token).toMatch(/^ek_/);
     expect(storedRecord(first.record.id)?.revokedAt).not.toBeNull();
@@ -154,7 +158,9 @@ describe("ensureHistoryReadServiceApiKey", () => {
   it("keeps the proven row and retires duplicate dedicated rows in repair mode", () => {
     const first = ensureHistoryReadServiceApiKey();
     expect(first.created).toBe(true);
-    if (!first.created) throw new Error("service key was not created");
+    if (!first.created) {
+      throw new Error("service key was not created");
+    }
     const duplicate = createApiKey({
       name: HISTORY_READ_SERVICE_KEY_NAME,
       scopes: ["history.read"],
@@ -200,9 +206,9 @@ describe("listApiKeys", () => {
     revokeApiKey(first.record.id); // Revoked rows stay listed.
 
     const records = listApiKeys();
-    expect(records.map((record) => record.name).sort()).toEqual(["first", "second", "third"]);
-    expect(records[0]!.createdAt).toBeGreaterThanOrEqual(records[1]!.createdAt);
-    expect(records[1]!.createdAt).toBeGreaterThanOrEqual(records[2]!.createdAt);
+    expect(records.map((record) => record.name).toSorted()).toEqual(["first", "second", "third"]);
+    expect(records[0].createdAt).toBeGreaterThanOrEqual(records[1].createdAt);
+    expect(records[1].createdAt).toBeGreaterThanOrEqual(records[2].createdAt);
     for (const record of records) {
       expect("keyHash" in record).toBe(false);
       expect("key_hash" in record).toBe(false);

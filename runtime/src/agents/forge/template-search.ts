@@ -131,7 +131,9 @@ export async function searchForgeTemplates(
   }
 
   const tokens = tokenise(query);
-  if (tokens.length === 0) return [];
+  if (tokens.length === 0) {
+    return [];
+  }
 
   // Corpus-frequency pass: common tokens get downweighted (idf), so the very
   // words that generate weak cross-pack brushes suppress themselves.
@@ -140,11 +142,15 @@ export async function searchForgeTemplates(
   const scored: ForgeTemplateSearchResult[] = [];
   for (const t of templates) {
     const score = scoreTemplate(t, tokens, options.relaxed === true, idf);
-    if (score > 0) scored.push({ template: t, score });
+    if (score > 0) {
+      scored.push({ template: t, score });
+    }
   }
 
   scored.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
+    if (b.score !== a.score) {
+      return b.score - a.score;
+    }
     return a.template.id.localeCompare(b.template.id);
   });
 
@@ -224,15 +230,21 @@ export function scoreTemplate(
       // their (already tier-discounted) weight.
       rawTotal += hit * (idf ? idf(tok) : 1);
       matchedOriginal++;
-      if (hit >= 3) hasPrimaryHit = true;
+      if (hit >= 3) {
+        hasPrimaryHit = true;
+      }
     }
   }
 
-  if (matchedOriginal === 0) return 0;
+  if (matchedOriginal === 0) {
+    return 0;
+  }
   // Strict (default): require at least one primary-field hit so junk
   // secondary-only matches don't surface. Relaxed waives the gate -- any
   // hit qualifies (the Forge matching flow wants the wider net).
-  if (!hasPrimaryHit && !relaxed) return 0;
+  if (!hasPrimaryHit && !relaxed) {
+    return 0;
+  }
   const coverage = matchedOriginal / tokens.length;
   return rawTotal * coverage;
 }
@@ -248,17 +260,23 @@ export function scoreTemplate(
  */
 export function buildIdf(templates: ForgeTemplateLite[], tokens: string[]): (tok: string) => number {
   const n = templates.length;
-  if (n === 0) return () => 1;
+  if (n === 0) {
+    return () => 1;
+  }
   const df = new Map<string, number>();
   for (const tok of tokens) {
     let count = 0;
-    for (const t of templates) if (bestFieldHit(t, tok) > 0) count++;
+    for (const t of templates) {
+      if (bestFieldHit(t, tok) > 0) count++;
+    }
     df.set(tok, count);
   }
   const idfMax = Math.log(1 + (n - 0.5) / 1.5); // df=1 reference
   return (tok: string) => {
     const d = df.get(tok) ?? 0;
-    if (d <= 1 || idfMax <= 0) return 1;
+    if (d <= 1 || idfMax <= 0) {
+      return 1;
+    }
     const raw = Math.log(1 + (n - d + 0.5) / (d + 0.5));
     return Math.min(1, raw / idfMax);
   };
@@ -266,14 +284,18 @@ export function buildIdf(templates: ForgeTemplateLite[], tokens: string[]): (tok
 
 function bestFieldHit(t: ForgeTemplateLite, tok: string): number {
   // Weight 5: title, name, or id
-  if (contains(t.title, tok) || contains(t.name, tok) || contains(t.id, tok)) return 5;
+  if (contains(t.title, tok) || contains(t.name, tok) || contains(t.id, tok)) {
+    return 5;
+  }
 
   // Weight 4: index-time search aliases (searchKeywords in template.yaml) --
   // operator-language synonyms written once at authoring/forge time
   // ("vacation", "airfare" on a travel pack). High weight on purpose: an
   // alias hit alone should qualify the template (it clears the primary gate).
   if (t.searchKeywords) {
-    for (const k of t.searchKeywords) if (contains(k, tok)) return 4;
+    for (const k of t.searchKeywords) {
+      if (contains(k, tok)) return 4;
+    }
   }
 
   // Weight 3: description, strengths, category, domain
@@ -288,32 +310,48 @@ function bestFieldHit(t: ForgeTemplateLite, tok: string): number {
 
   // Weight 2: capabilities, skill slugs, skill friendly names
   if (t.capabilities) {
-    for (const c of t.capabilities) if (contains(c, tok)) return 2;
+    for (const c of t.capabilities) {
+      if (contains(c, tok)) return 2;
+    }
   }
   const meta = t.skills?.meta;
   if (t.skills?.forceLoaded) {
     for (const slug of t.skills.forceLoaded) {
-      if (contains(slug, tok)) return 2;
-      if (meta?.[slug]?.name && contains(meta[slug].name!, tok)) return 2;
+      if (contains(slug, tok)) {
+        return 2;
+      }
+      if (meta?.[slug]?.name && contains(meta[slug].name, tok)) {
+        return 2;
+      }
     }
   }
   if (t.skills?.hinted) {
     for (const slug of t.skills.hinted) {
-      if (contains(slug, tok)) return 2;
-      if (meta?.[slug]?.name && contains(meta[slug].name!, tok)) return 2;
+      if (contains(slug, tok)) {
+        return 2;
+      }
+      if (meta?.[slug]?.name && contains(meta[slug].name, tok)) {
+        return 2;
+      }
     }
   }
 
   // Weight 1: skill descriptions, anti-patterns, channel
   if (meta) {
     for (const m of Object.values(meta)) {
-      if (m.description && contains(m.description, tok)) return 1;
+      if (m.description && contains(m.description, tok)) {
+        return 1;
+      }
     }
   }
   if (t.antiPatterns) {
-    for (const a of t.antiPatterns) if (contains(a, tok)) return 1;
+    for (const a of t.antiPatterns) {
+      if (contains(a, tok)) return 1;
+    }
   }
-  if (contains(t.channel, tok)) return 1;
+  if (contains(t.channel, tok)) {
+    return 1;
+  }
 
   return 0;
 }
@@ -329,11 +367,15 @@ function bestFieldHit(t: ForgeTemplateLite, tok: string): number {
  * two surfaces gate identically.
  */
 export function matchesToken(haystack: string | undefined, token: string): boolean {
-  if (!haystack || !token) return false;
+  if (!haystack || !token) {
+    return false;
+  }
   const h = haystack.toLowerCase();
   let i = h.indexOf(token);
   while (i !== -1) {
-    if (i === 0 || !isWordChar(h.charCodeAt(i - 1))) return true;
+    if (i === 0 || !isWordChar(h.charCodeAt(i - 1))) {
+      return true;
+    }
     i = h.indexOf(token, i + 1);
   }
   return false;
@@ -371,10 +413,14 @@ export function scoreAgent(p: AgentProfileLike, tokens: string[], synonyms: Reco
     if (hit > 0) {
       rawTotal += hit;
       matched++;
-      if (hit >= 3) hasPrimaryHit = true;
+      if (hit >= 3) {
+        hasPrimaryHit = true;
+      }
     }
   }
-  if (matched === 0 || !hasPrimaryHit) return 0;
+  if (matched === 0 || !hasPrimaryHit) {
+    return 0;
+  }
   const coverage = matched / tokens.length;
   // Live agents get a 1.5x boost over forge templates so they rank first
   return rawTotal * coverage * 1.5;
@@ -396,16 +442,24 @@ function agentFieldHit(p: AgentProfileLike, tok: string): number {
   // Word-start matching (shared with the template scorer) so short tokens
   // like "nda" don't leak into standard/boundary/agenda and un-gate noise.
   const c = (h: string | undefined) => contains(h, tok);
-  if (c(p.name) || c(p.agentId)) return 5;
+  if (c(p.name) || c(p.agentId)) {
+    return 5;
+  }
   // Index-time search aliases carried from the source pack's template.yaml
   // at forge time -- same tier + semantics as the template scorer (an alias
   // hit alone clears the primary gate, so a forged Travel Agent is findable
   // by "vacation" just like its template).
   if (p.searchKeywords) {
-    for (const k of p.searchKeywords) if (c(k)) return 4;
+    for (const k of p.searchKeywords) {
+      if (c(k)) return 4;
+    }
   }
-  if (c(p.description) || c(p.strengths) || c(p.domain)) return 3;
-  if (p.capabilities) for (const cap of p.capabilities) if (c(cap)) return 2;
+  if (c(p.description) || c(p.strengths) || c(p.domain)) {
+    return 3;
+  }
+  if (p.capabilities) {
+    for (const cap of p.capabilities) if (c(cap)) return 2;
+  }
   return 0;
 }
 
@@ -437,7 +491,9 @@ export function renderTemplateSection(t: ForgeTemplateLite): string {
   }
   if (t.capabilities && t.capabilities.length > 0) {
     lines.push("**Capabilities:**");
-    for (const c of t.capabilities) lines.push(`- ${c.trim()}`);
+    for (const c of t.capabilities) {
+      lines.push(`- ${c.trim()}`);
+    }
     lines.push("");
   }
   if (t.antiPatterns && t.antiPatterns.length > 0) {
@@ -471,7 +527,9 @@ export function renderTemplateSection(t: ForgeTemplateLite): string {
 }
 
 function renderSkillEntry(slug: string, meta?: { name?: string; description?: string; emoji?: string }): string {
-  if (!meta) return `\`${slug}\``;
+  if (!meta) {
+    return `\`${slug}\``;
+  }
   const name = meta.name ? ` (${meta.name}${meta.description ? `: ${oneLine(meta.description)}` : ""})` : "";
   return `\`${slug}\`${name}`;
 }

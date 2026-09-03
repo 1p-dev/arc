@@ -57,7 +57,7 @@ describe("pickExamplePrompts", () => {
     const order = pickExamplePrompts(prompts, 4, () => 0);
     expect(order).toEqual(["b", "c", "d", "a"]);
     // Every input prompt survives the shuffle.
-    expect([...order].sort()).toEqual(["a", "b", "c", "d"]);
+    expect([...order].toSorted()).toEqual(["a", "b", "c", "d"]);
   });
 });
 

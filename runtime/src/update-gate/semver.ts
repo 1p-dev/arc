@@ -17,14 +17,20 @@ export function compareSemver(a: string, b: string): number {
         const n = parseInt(p, 10);
         return Number.isFinite(n) ? n : 0;
       });
-    while (parts.length < 3) parts.push(0);
+    while (parts.length < 3) {
+      parts.push(0);
+    }
     return parts;
   };
   const pa = parse(a);
   const pb = parse(b);
   for (let i = 0; i < 3; i++) {
-    if (pa[i] > pb[i]) return 1;
-    if (pa[i] < pb[i]) return -1;
+    if (pa[i] > pb[i]) {
+      return 1;
+    }
+    if (pa[i] < pb[i]) {
+      return -1;
+    }
   }
   return 0;
 }

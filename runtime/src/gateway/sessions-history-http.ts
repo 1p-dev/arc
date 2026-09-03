@@ -72,7 +72,9 @@ function resolveSessionReaderRoute(req: IncomingMessage): SessionReaderRoute | n
     return { kind: "catalog" };
   }
   const match = url.pathname.match(/^\/sessions\/([^/]+)\/(history|reports)$/);
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
   return {
     kind: match[2] === "reports" ? "reports" : "history",
     sessionKey: decodePathSegment(match[1] ?? ""),
@@ -81,7 +83,9 @@ function resolveSessionReaderRoute(req: IncomingMessage): SessionReaderRoute | n
 
 function canonicalSessionKey(agentId: string, storeKey: string, mainKey?: string): string {
   const normalized = storeKey.trim().toLowerCase();
-  if (normalized === "global" || normalized === "unknown") return normalized;
+  if (normalized === "global" || normalized === "unknown") {
+    return normalized;
+  }
   return toAgentStoreSessionKey({ agentId, requestKey: normalized, mainKey });
 }
 
@@ -90,7 +94,9 @@ function encodeSessionCatalogCursor(cursor: SessionCatalogCursor): string {
 }
 
 function decodeSessionCatalogCursor(value: string | undefined): SessionCatalogCursor | null {
-  if (value === undefined) return { version: 1, agentId: "", offset: 0 };
+  if (value === undefined) {
+    return { version: 1, agentId: "", offset: 0 };
+  }
   try {
     const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Partial<SessionCatalogCursor>;
     if (
@@ -209,7 +215,9 @@ function canonicalizePath(value: string | undefined): string | undefined {
 
 function resolveAfter(req: IncomingMessage): number | undefined | null {
   const raw = getRequestUrl(req).searchParams.get("after");
-  if (raw == null || raw.trim() === "") return undefined;
+  if (raw == null || raw.trim() === "") {
+    return undefined;
+  }
   const value = Number(raw);
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
@@ -226,10 +234,14 @@ function statDerivedHistoryRev(params: {
     params.sessionFile,
     params.agentId,
   ).find((candidate) => fs.existsSync(candidate));
-  if (!transcriptPath) return missingHistoryRev(params.sessionId);
+  if (!transcriptPath) {
+    return missingHistoryRev(params.sessionId);
+  }
   try {
     const stat = fs.statSync(transcriptPath, { bigint: true });
-    if (stat.size > BigInt(Number.MAX_SAFE_INTEGER)) return `oversized:${params.sessionId}`;
+    if (stat.size > BigInt(Number.MAX_SAFE_INTEGER)) {
+      return `oversized:${params.sessionId}`;
+    }
     return [
       Number(stat.size),
       stat.mtimeNs.toString(),
@@ -294,7 +306,9 @@ function readExactSessionCatalog(sessionKey: string): { sessions: unknown[] } {
   });
   const entry = target.storeKeys.map((key) => SessionStore.get(target.storePath, key)).find(Boolean);
   const sessionId = entry?.sessionId?.trim();
-  if (!entry || !sessionId) return { sessions: [] };
+  if (!entry || !sessionId) {
+    return { sessions: [] };
+  }
   const candidate: SessionCatalogCandidate = {
     sessionKey: target.canonicalKey,
     sessionId,
@@ -315,16 +329,22 @@ function readSessionCatalog(
   const exactSessionKey = requestUrl.searchParams.get("sessionKey");
   if (exactSessionKey !== null) {
     const sessionKey = exactSessionKey.trim();
-    if (!sessionKey) return { ok: false, message: "sessionKey must be a non-empty string" };
+    if (!sessionKey) {
+      return { ok: false, message: "sessionKey must be a non-empty string" };
+    }
     return { ok: true, payload: readExactSessionCatalog(sessionKey) };
   }
   const cfg = loadConfig();
   const agentIds = listAgentIds(cfg);
   const requestedCursor = resolveCursor(req);
   const cursor = decodeSessionCatalogCursor(requestedCursor);
-  if (!cursor) return { ok: false, message: "invalid catalog cursor" };
+  if (!cursor) {
+    return { ok: false, message: "invalid catalog cursor" };
+  }
   let agentIndex = cursor.agentId ? agentIds.indexOf(cursor.agentId) : 0;
-  if (agentIndex < 0) return { ok: false, message: "catalog cursor no longer matches an agent" };
+  if (agentIndex < 0) {
+    return { ok: false, message: "catalog cursor no longer matches an agent" };
+  }
   let offset = cursor.offset;
   const limit = resolveLimit(req, MAX_SESSION_CATALOG_LIMIT) ?? DEFAULT_SESSION_CATALOG_LIMIT;
   const maxRowsScanned = limit * MAX_SESSION_CATALOG_SCAN_MULTIPLIER;
@@ -338,7 +358,7 @@ function readSessionCatalog(
     rowsScanned < maxRowsScanned &&
     agentsScanned < MAX_SESSION_CATALOG_AGENT_SCANS
   ) {
-    const agentId = agentIds[agentIndex]!;
+    const agentId = agentIds[agentIndex];
     const storePath = resolveStorePath(cfg.session?.store, { agentId });
     const batchLimit = Math.min(limit - candidates.length + 1, maxRowsScanned - rowsScanned);
     const rows = SessionStore.list(storePath, { limit: batchLimit, offset });
@@ -352,7 +372,9 @@ function readSessionCatalog(
       offset += 1;
       rowsScanned += 1;
       const sessionId = row.entry.sessionId?.trim();
-      if (!sessionId) continue;
+      if (!sessionId) {
+        continue;
+      }
       const sessionKey = canonicalSessionKey(agentId, row.sessionKey, cfg.session?.mainKey);
       candidates.push({
         sessionKey,
@@ -364,7 +386,9 @@ function readSessionCatalog(
         agentId,
         ...(row.entry.sessionFile ? { sessionFile: row.entry.sessionFile } : {}),
       });
-      if (candidates.length >= limit) break;
+      if (candidates.length >= limit) {
+        break;
+      }
     }
     if (rows.length < batchLimit) {
       agentIndex += 1;
@@ -374,7 +398,7 @@ function readSessionCatalog(
 
   const nextCursor =
     agentIndex < agentIds.length
-      ? encodeSessionCatalogCursor({ version: 1, agentId: agentIds[agentIndex]!, offset })
+      ? encodeSessionCatalogCursor({ version: 1, agentId: agentIds[agentIndex], offset })
       : undefined;
   const sessions = buildSessionCatalogRows(candidates);
   return {
@@ -406,7 +430,9 @@ async function authorizeSessionReaderRequest(params: {
     requiredApiKeyScope: "history.read",
     allowGatewayAuth: params.allowGatewayAuth,
   });
-  if (authResult.ok) return true;
+  if (authResult.ok) {
+    return true;
+  }
   sendGatewayAuthFailure(params.res, authResult);
   return false;
 }

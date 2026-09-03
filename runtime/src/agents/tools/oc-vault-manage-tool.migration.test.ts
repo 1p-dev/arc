@@ -54,8 +54,11 @@ afterEach(() => {
     ["EASY_STATE_DIR", previousStateDir],
     ["EASY_HOME", previousHome],
   ] as const) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -68,7 +71,9 @@ function operatorTool() {
     operatorUi: true,
     config: config as never,
   });
-  if (!tool) throw new Error("expected the operator surface to be available");
+  if (!tool) {
+    throw new Error("expected the operator surface to be available");
+  }
   return tool;
 }
 
@@ -102,7 +107,7 @@ describe("oc_vault_manage reaches the migrations through the registry", () => {
     expect(scanEasyConfig).toHaveBeenCalledTimes(1);
     // The runtime it hands over is the live vault service and the operator's own
     // authorization, not a fabricated one.
-    const handedOver = scanProviderEnvironment.mock.calls[0]?.[0] as unknown as {
+    const handedOver = scanProviderEnvironment.mock.calls[0]?.[0] as {
       service?: unknown;
       context?: { principalType?: string; operator?: boolean };
     };

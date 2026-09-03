@@ -35,7 +35,9 @@ function validateRole(params: {
   rule?: RoutingRule;
   ruleIndex?: number;
 }): RoutingDiagnostic[] {
-  if (isKnownRole(params.role)) return [];
+  if (isKnownRole(params.role)) {
+    return [];
+  }
   return [
     {
       severity: "error",
@@ -243,8 +245,8 @@ function predicateEquivalent(a: RoutingPredicate, b: RoutingPredicate): boolean 
   if (aOp === "matches") {
     return valuesOf(a)[0] === valuesOf(b)[0];
   }
-  const aValues = valuesOf(a).map(normalizeValue).sort();
-  const bValues = valuesOf(b).map(normalizeValue).sort();
+  const aValues = valuesOf(a).map(normalizeValue).toSorted();
+  const bValues = valuesOf(b).map(normalizeValue).toSorted();
   return aValues.length === bValues.length && aValues.every((value, index) => value === bValues[index]);
 }
 
@@ -327,7 +329,9 @@ export function diagnoseRoutingTable(table: ModelRoutingConfig): RoutingDiagnost
   const seenRuleIds = new Map<string, number>();
 
   for (const [listId, list] of Object.entries(table.lists ?? {})) {
-    if (list.models.length > 0) continue;
+    if (list.models.length > 0) {
+      continue;
+    }
     diagnostics.push({
       severity: "warning",
       code: "empty_model_chain",
@@ -452,7 +456,9 @@ export function diagnoseRoutingTable(table: ModelRoutingConfig): RoutingDiagnost
   ];
   const stagesByRule = new Map<number, { rule: RoutingRule; labels: string[] }>();
   for (const { label, match } of flowdownMatches) {
-    if (!match) continue;
+    if (!match) {
+      continue;
+    }
     const existing = stagesByRule.get(match.index);
     if (existing) {
       existing.labels.push(label);
@@ -465,7 +471,9 @@ export function diagnoseRoutingTable(table: ModelRoutingConfig): RoutingDiagnost
     // is what keeps these two expensive stages independently routable. The
     // coordinator is a separate `coordinator` agent context and is not part of
     // this stage-collapse check.
-    if (!labels.includes("planning") || !labels.includes("compilation")) continue;
+    if (!labels.includes("planning") || !labels.includes("compilation")) {
+      continue;
+    }
     const contextList = `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
     diagnostics.push({
       severity: "warning",

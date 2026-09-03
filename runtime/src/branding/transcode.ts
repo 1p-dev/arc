@@ -33,7 +33,9 @@ function pickDefault(mod: unknown): SharpFactory {
 let sharpPromise: Promise<SharpFactory> | null = null;
 
 function loadSharp(): Promise<SharpFactory> {
-  if (sharpPromise) return sharpPromise;
+  if (sharpPromise) {
+    return sharpPromise;
+  }
   sharpPromise = (async () => pickDefault(await import("sharp")))().catch((err) => {
     // Don't cache the failure — allow a later retry without a restart.
     sharpPromise = null;

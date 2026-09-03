@@ -107,18 +107,39 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
             message: `No PEK pack '${spec.sourceTemplateId}'.`,
           });
         }
-        if (!spec.title) spec.title = tmpl.title;
-        if (!spec.domain) spec.domain = tmpl.domain;
-        if (!spec.description) spec.description = tmpl.description || tmpl.strengths;
-        if (!spec.roleBody) spec.roleBody = tmpl.body;
-        if (!spec.emoji) spec.emoji = tmpl.emoji;
-        if (!spec.owner) spec.owner = tmpl.owner;
-        if (p.sandbox === undefined && tmpl.sandbox !== undefined) spec.sandbox = tmpl.sandbox;
-        if (!spec.skills && tmpl.skills)
+        if (!spec.title) {
+          spec.title = tmpl.title;
+        }
+        if (!spec.domain) {
+          spec.domain = tmpl.domain;
+        }
+        if (!spec.description) {
+          spec.description = tmpl.description || tmpl.strengths;
+        }
+        if (!spec.roleBody) {
+          spec.roleBody = tmpl.body;
+        }
+        if (!spec.emoji) {
+          spec.emoji = tmpl.emoji;
+        }
+        if (!spec.owner) {
+          spec.owner = tmpl.owner;
+        }
+        if (p.sandbox === undefined && tmpl.sandbox !== undefined) {
+          spec.sandbox = tmpl.sandbox;
+        }
+        if (!spec.skills && tmpl.skills) {
           spec.skills = { forceLoaded: tmpl.skills.forceLoaded, hinted: tmpl.skills.hinted };
-        if (!spec.knowledge && Array.isArray(tmpl.knowledge)) spec.knowledge = tmpl.knowledge;
-        if (tmpl.avatarDataUrl) spec.avatarDataUrl = tmpl.avatarDataUrl;
-        if (Array.isArray(tmpl.tools)) spec.tools = tmpl.tools;
+        }
+        if (!spec.knowledge && Array.isArray(tmpl.knowledge)) {
+          spec.knowledge = tmpl.knowledge;
+        }
+        if (tmpl.avatarDataUrl) {
+          spec.avatarDataUrl = tmpl.avatarDataUrl;
+        }
+        if (Array.isArray(tmpl.tools)) {
+          spec.tools = tmpl.tools;
+        }
       }
 
       // SYNTHESISE journey: a freshly synthesised pack DIR (from `synthesise-peks`)
@@ -136,18 +157,39 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
             message: `No valid pack (template.yaml + skills/) at '${dir}'.`,
           });
         }
-        if (!spec.title) spec.title = tmpl.title;
-        if (!spec.domain) spec.domain = tmpl.domain;
-        if (!spec.description) spec.description = tmpl.description || tmpl.strengths;
-        if (!spec.roleBody) spec.roleBody = tmpl.body;
-        if (!spec.emoji) spec.emoji = tmpl.emoji;
-        if (!spec.owner) spec.owner = tmpl.owner;
-        if (p.sandbox === undefined && tmpl.sandbox !== undefined) spec.sandbox = tmpl.sandbox;
-        if (!spec.skills && tmpl.skills)
+        if (!spec.title) {
+          spec.title = tmpl.title;
+        }
+        if (!spec.domain) {
+          spec.domain = tmpl.domain;
+        }
+        if (!spec.description) {
+          spec.description = tmpl.description || tmpl.strengths;
+        }
+        if (!spec.roleBody) {
+          spec.roleBody = tmpl.body;
+        }
+        if (!spec.emoji) {
+          spec.emoji = tmpl.emoji;
+        }
+        if (!spec.owner) {
+          spec.owner = tmpl.owner;
+        }
+        if (p.sandbox === undefined && tmpl.sandbox !== undefined) {
+          spec.sandbox = tmpl.sandbox;
+        }
+        if (!spec.skills && tmpl.skills) {
           spec.skills = { forceLoaded: tmpl.skills.forceLoaded, hinted: tmpl.skills.hinted };
-        if (!spec.knowledge && Array.isArray(tmpl.knowledge)) spec.knowledge = tmpl.knowledge;
-        if (tmpl.avatarDataUrl) spec.avatarDataUrl = tmpl.avatarDataUrl;
-        if (Array.isArray(tmpl.tools)) spec.tools = tmpl.tools;
+        }
+        if (!spec.knowledge && Array.isArray(tmpl.knowledge)) {
+          spec.knowledge = tmpl.knowledge;
+        }
+        if (tmpl.avatarDataUrl) {
+          spec.avatarDataUrl = tmpl.avatarDataUrl;
+        }
+        if (Array.isArray(tmpl.tools)) {
+          spec.tools = tmpl.tools;
+        }
         spec.source = { kind: "synthesised", dir };
       }
 

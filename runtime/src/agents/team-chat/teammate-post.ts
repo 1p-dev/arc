@@ -36,19 +36,25 @@ export type TeamChatSendFn = (params: {
 
 export async function resolveJobAgentSession(jobId: string, agentId: string): Promise<string | undefined> {
   const job = await getJob(jobId);
-  if (!job) return undefined;
+  if (!job) {
+    return undefined;
+  }
   if (job.team.coordinator.agentId === agentId) {
-    if (job.team.coordinator.sessionKey) return job.team.coordinator.sessionKey;
+    if (job.team.coordinator.sessionKey) {
+      return job.team.coordinator.sessionKey;
+    }
     const runs = await listRuns(jobId);
-    return [...runs].reverse().find((run) => run.coordinatorSessionKey)?.coordinatorSessionKey;
+    return [...runs].toReversed().find((run) => run.coordinatorSessionKey)?.coordinatorSessionKey;
   }
 
   const tasks = (await listTasks(jobId))
     .filter((task) => task.assignedTo === agentId && task.sessionKey)
-    .sort((left, right) => {
+    .toSorted((left, right) => {
       const leftActive = left.status === "claimed" ? 1 : 0;
       const rightActive = right.status === "claimed" ? 1 : 0;
-      if (leftActive !== rightActive) return rightActive - leftActive;
+      if (leftActive !== rightActive) {
+        return rightActive - leftActive;
+      }
       return (right.claimedAt ?? right.createdAt).localeCompare(left.claimedAt ?? left.createdAt);
     });
   return tasks[0]?.sessionKey;

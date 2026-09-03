@@ -368,7 +368,9 @@ export class ProviderUsageOrchestrator {
       if (!policy.scheduled) {
         if (!state.lastObserved) {
           const pending = this.startRefresh(state, policy, options.now, options.read);
-          if (pending) firstLoads.push(pending);
+          if (pending) {
+            firstLoads.push(pending);
+          }
         }
         continue;
       }

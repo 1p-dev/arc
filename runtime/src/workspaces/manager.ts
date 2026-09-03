@@ -48,7 +48,9 @@ function assertMutableWorkspace(row: Record<string, unknown>): void {
 
 /** Fire-and-forget: detach Fold from a workspace if it has a Fold project. */
 function autoDetachFold(workspaceId: string, foldProjectId: string | undefined): void {
-  if (!isFoldConfigured() || !foldProjectId) return;
+  if (!isFoldConfigured() || !foldProjectId) {
+    return;
+  }
   foldDetach(workspaceId).catch(() => {
     // Non-critical -- workspace deletion should not fail if Fold is down
   });
@@ -222,7 +224,9 @@ export async function ensureAgentWorkspaces(
       const keeper = dupes[0];
       const rest = dupes.slice(1).map((r) => r.id);
       const placeholders = rest.map(() => "?").join(",");
-      for (const id of rest) deleteLinksForEntity("workspace", id);
+      for (const id of rest) {
+        deleteLinksForEntity("workspace", id);
+      }
       db.prepare(`DELETE FROM workspaces WHERE id IN (${placeholders})`).run(...rest);
       cleanedUp += rest.length;
       skipped++;
@@ -327,7 +331,9 @@ export async function workspaceCreate(params: {
   projectLinkMode?: "standalone" | "owner-managed";
 }): Promise<Workspace> {
   const name = params.name.trim();
-  if (!name) throw new Error("workspace_name_required");
+  if (!name) {
+    throw new Error("workspace_name_required");
+  }
   const projectIds = params.projectIds?.map((projectId) => resolveProjectIdByIdOrName(projectId));
 
   const db = getDb();
@@ -366,8 +372,11 @@ export async function workspaceCreate(params: {
     now,
     now,
   );
-  if (projectLinkMode === "owner-managed") deleteLinksForEntity("workspace", id);
-  else ensureProjectEntityLinked("workspace", id, projectIds);
+  if (projectLinkMode === "owner-managed") {
+    deleteLinksForEntity("workspace", id);
+  } else {
+    ensureProjectEntityLinked("workspace", id, projectIds);
+  }
 
   emitWorkspaceUpdated(id);
   emitWorkspaceFilesUpdated(id);
@@ -391,7 +400,9 @@ export async function workspaceFindByLocalPath(localPath: string): Promise<Works
   const target = normaliseLocalPath(localPath);
   const workspaces = await workspaceList();
   for (const workspace of workspaces) {
-    if (!workspace.localPath) continue;
+    if (!workspace.localPath) {
+      continue;
+    }
     if (sameLocalPath(workspace.localPath, target)) {
       return workspace;
     }
@@ -485,7 +496,9 @@ export async function workspaceGetDefault(): Promise<Workspace | null> {
  * Sync because callers (tool factories) run outside an async context.
  */
 export function getAgentWorkspaceIdSync(agentId: string): string | null {
-  if (!agentId) return null;
+  if (!agentId) {
+    return null;
+  }
   try {
     const db = getDb();
     const row = db.prepare("SELECT id FROM workspaces WHERE agentId = ? AND kind = 'agent' LIMIT 1").get(agentId) as
@@ -505,7 +518,9 @@ export function getAgentWorkspaceIdSync(agentId: string): string | null {
  * the agent has no registered workspace yet (early bootstrap / unknown agent).
  */
 export function getAgentWorkspacePathSync(agentId: string): string | null {
-  if (!agentId) return null;
+  if (!agentId) {
+    return null;
+  }
   try {
     const db = getDb();
     const row = db
@@ -520,7 +535,9 @@ export function getAgentWorkspacePathSync(agentId: string): string | null {
 export async function workspaceSetDefault(id: string): Promise<Workspace> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
-  if (!row) throw new Error("workspace_not_found");
+  if (!row) {
+    throw new Error("workspace_not_found");
+  }
   assertMutableWorkspace(row);
 
   const now = toIsoNow();
@@ -534,7 +551,9 @@ export async function workspaceSetDefault(id: string): Promise<Workspace> {
 export async function workspaceUpdate(id: string, params: { name?: string; description?: string }): Promise<Workspace> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
-  if (!row) throw new Error("workspace_not_found");
+  if (!row) {
+    throw new Error("workspace_not_found");
+  }
   assertMutableWorkspace(row);
 
   const now = toIsoNow();
@@ -550,7 +569,9 @@ export async function workspaceUpdate(id: string, params: { name?: string; descr
     values.push(params.description.trim() || null);
   }
 
-  if (updates.length === 0) return rowToWorkspace(row);
+  if (updates.length === 0) {
+    return rowToWorkspace(row);
+  }
 
   updates.push("updatedAt = ?");
   values.push(now);
@@ -566,7 +587,9 @@ export async function workspaceUpdate(id: string, params: { name?: string; descr
 export async function workspaceSetPinned(id: string, pinned: boolean): Promise<Workspace> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
-  if (!row) throw new Error("workspace_not_found");
+  if (!row) {
+    throw new Error("workspace_not_found");
+  }
   assertMutableWorkspace(row);
 
   const now = toIsoNow();
@@ -585,9 +608,13 @@ export async function workspaceTouch(id: string): Promise<void> {
 export async function workspaceDelete(id: string): Promise<{ deleted: true; id: string }> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
-  if (!row) throw new Error("workspace_not_found");
+  if (!row) {
+    throw new Error("workspace_not_found");
+  }
   assertMutableWorkspace(row);
-  if (row.isDefault) throw new Error("cannot_delete_default_workspace");
+  if (row.isDefault) {
+    throw new Error("cannot_delete_default_workspace");
+  }
   const projectDefaults = listProjects().filter((project) => project.defaultWorkspaceId === id);
   if (projectDefaults.length > 0) {
     throw new Error(
@@ -669,15 +696,21 @@ export async function workspaceMountCapacityPreflight(params: {
   const workspace = db.prepare("SELECT localPath FROM workspaces WHERE id = ?").get(params.workspaceId) as
     | { localPath?: string }
     | undefined;
-  if (!workspace) throw new Error("workspace_not_found");
+  if (!workspace) {
+    throw new Error("workspace_not_found");
+  }
   if (!workspace.localPath) {
     throw new Error("Workspace storage could not be measured. No sync was started.");
   }
   workspaceRemoteGetForProject(params.remoteId, params.projectId);
 
-  if (!Array.isArray(params.remotePaths)) throw new Error("Choose at least one cloud folder to sync.");
+  if (!Array.isArray(params.remotePaths)) {
+    throw new Error("Choose at least one cloud folder to sync.");
+  }
   const remotePaths = [...new Set(params.remotePaths.map((path) => cleanMountPath(path)))];
-  if (remotePaths.length === 0) throw new Error("Choose at least one cloud folder to sync.");
+  if (remotePaths.length === 0) {
+    throw new Error("Choose at least one cloud folder to sync.");
+  }
 
   let remoteBytes = 0;
   let files = 0;
@@ -739,7 +772,9 @@ export async function workspaceMountAdd(params: {
   const workspaceRow = db.prepare("SELECT id, agentId FROM workspaces WHERE id = ?").get(params.workspaceId) as
     | Record<string, unknown>
     | undefined;
-  if (!workspaceRow) throw new Error("workspace_not_found");
+  if (!workspaceRow) {
+    throw new Error("workspace_not_found");
+  }
   assertMutableWorkspace(workspaceRow);
 
   workspaceRemoteGetForProject(params.remoteId, params.projectId);
@@ -862,12 +897,16 @@ export async function workspaceMountRemove(params: {
   const workspaceRow = db.prepare("SELECT id, agentId FROM workspaces WHERE id = ?").get(params.workspaceId) as
     | Record<string, unknown>
     | undefined;
-  if (!workspaceRow) throw new Error("workspace_not_found");
+  if (!workspaceRow) {
+    throw new Error("workspace_not_found");
+  }
   assertMutableWorkspace(workspaceRow);
   const row = db
     .prepare("SELECT * FROM workspace_mount_points WHERE id = ? AND workspaceId = ?")
     .get(params.mountId, params.workspaceId) as Record<string, unknown> | undefined;
-  if (!row) throw new Error("mount_point_not_found");
+  if (!row) {
+    throw new Error("mount_point_not_found");
+  }
 
   db.prepare("DELETE FROM workspace_mount_points WHERE id = ?").run(params.mountId);
   // #467: forget this mount's baseline and sync history together. Leaving
@@ -914,7 +953,9 @@ export async function workspaceMountList(workspaceId: string): Promise<Workspace
       resync: pass.resync === 1 || pass.resync === true,
     }));
     const mirrorWarning = assessMountMirror({ direction: mount.direction, recentPasses });
-    if (mirrorWarning) mount.mirrorWarning = mirrorWarning;
+    if (mirrorWarning) {
+      mount.mirrorWarning = mirrorWarning;
+    }
     return mount;
   });
 }
@@ -989,8 +1030,12 @@ function mountRecentSyncSignals(
     // success either). Legacy rows recorded the same event as a "failed" row
     // with the old error string, and on upgraded tenants six of those were
     // enough to pause a perfectly healthy mount (#417).
-    if (isLostOutcomeRow(row)) continue;
-    if (row.status !== "failed") break;
+    if (isLostOutcomeRow(row)) {
+      continue;
+    }
+    if (row.status !== "failed") {
+      break;
+    }
     failures += 1;
   }
   const lastAttemptAt = rows[0]?.startedAt ? Date.parse(rows[0].startedAt) : NaN;
@@ -1031,7 +1076,9 @@ export async function workspaceSyncAll(params: {
   const workspaceRow = db
     .prepare("SELECT id, localPath, agentId FROM workspaces WHERE id = ?")
     .get(params.workspaceId) as Record<string, unknown> | undefined;
-  if (!workspaceRow) throw new Error("workspace_not_found");
+  if (!workspaceRow) {
+    throw new Error("workspace_not_found");
+  }
   assertMutableWorkspace(workspaceRow);
   const localBasePath = workspaceRow.localPath as string;
 
@@ -1043,7 +1090,9 @@ export async function workspaceSyncAll(params: {
         .prepare("SELECT * FROM workspace_mount_points WHERE workspaceId = ? ORDER BY createdAt ASC")
         .all(params.workspaceId) as Record<string, unknown>[]);
 
-  if (mountRows.length === 0) return [];
+  if (mountRows.length === 0) {
+    return [];
+  }
 
   const runMount = async (mount: WorkspaceMountPoint): Promise<WorkspaceSyncSummary> => {
     try {

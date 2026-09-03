@@ -73,24 +73,34 @@ export function flowProviderRuntimePrincipalId(provider: FlowProvider): string {
 export function resolveFlowProviderProjectId(provider: FlowProvider): string {
   const declared = typeof provider.manifest.projectId === "string" ? provider.manifest.projectId.trim() : "";
   if (declared) {
-    if (!getProject(declared)) throw new Error("provider_project_not_found");
+    if (!getProject(declared)) {
+      throw new Error("provider_project_not_found");
+    }
     return declared;
   }
   const memberships = listProjectsForEntity("workspace", provider.workspaceId);
-  if (memberships.length === 1) return memberships[0]!.id;
-  if (memberships.length > 1) throw new Error("provider_project_required");
+  if (memberships.length === 1) {
+    return memberships[0].id;
+  }
+  if (memberships.length > 1) {
+    throw new Error("provider_project_required");
+  }
   return DEFAULT_PROJECT_ID;
 }
 
 export function getFlowProviderVaultBinding(runId: string, name: string): FlowVaultInvocationBinding | undefined {
   const binding = invocationMap().get(runId)?.bindings.get(name);
-  if (!binding || binding.expiresAt <= Date.now()) return undefined;
+  if (!binding || binding.expiresAt <= Date.now()) {
+    return undefined;
+  }
   return binding;
 }
 
 export async function releaseFlowProviderVaultBinding(runId: string, name: string): Promise<boolean> {
   const invocation = invocationMap().get(runId);
-  if (!invocation?.bindings.has(name)) return false;
+  if (!invocation?.bindings.has(name)) {
+    return false;
+  }
   await invocation.release(name);
   return true;
 }
@@ -129,7 +139,9 @@ export async function openFlowProviderVaultInvocation(params: {
   const descriptors: Record<string, { expiresAt: number }> = {};
   const release = async (name: string) => {
     const entry = bindings.get(name);
-    if (!entry) return;
+    if (!entry) {
+      return;
+    }
     bindings.delete(name);
     delete descriptors[name];
     await releaseSessions(service, broker, [entry]);
@@ -138,7 +150,9 @@ export async function openFlowProviderVaultInvocation(params: {
   const cleanup = () =>
     (cleanupPromise ??= (async () => {
       invocationMap().delete(params.run.id);
-      for (const name of [...bindings.keys()]) await release(name);
+      for (const name of [...bindings.keys()]) {
+        await release(name);
+      }
     })());
 
   try {
@@ -232,6 +246,8 @@ export function registerFlowProviderVaultInvocationForTests(params: {
 }
 
 export async function clearFlowProviderVaultInvocationsForTests(): Promise<void> {
-  for (const invocation of [...invocationMap().values()]) await invocation.cleanup();
+  for (const invocation of [...invocationMap().values()]) {
+    await invocation.cleanup();
+  }
   invocationMap().clear();
 }

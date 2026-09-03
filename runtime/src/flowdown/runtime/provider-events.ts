@@ -40,7 +40,9 @@ export async function emitProviderEvent(params: {
 }) {
   await discoverFlowProviders();
   const provider = getFlowProvider(params.providerId);
-  if (!provider) throw new Error(`provider not found: ${params.providerId}`);
+  if (!provider) {
+    throw new Error(`provider not found: ${params.providerId}`);
+  }
   validateEventType(provider, params.type);
 
   const payload = sanitisePayload(params.payload ?? {});
@@ -66,7 +68,9 @@ export async function emitProviderEvent(params: {
     droppedReason: provider.state === "draft" ? "provider_draft" : null,
   });
 
-  if (provider.state !== "active") return event;
+  if (provider.state !== "active") {
+    return event;
+  }
 
   const rateBlock = enforceRateLimits(provider);
   if (rateBlock) {
@@ -121,7 +125,9 @@ function enforceRateLimits(provider: FlowProvider): string | null {
   const rateLimit = isPlainObject(provider.manifest.rateLimit) ? provider.manifest.rateLimit : {};
   const maxEventsPerMinute = positiveInteger(rateLimit.maxEventsPerMinute);
   const maxRunsPerMinute = positiveInteger(rateLimit.maxRunsPerMinute);
-  if (!maxEventsPerMinute && !maxRunsPerMinute) return null;
+  if (!maxEventsPerMinute && !maxRunsPerMinute) {
+    return null;
+  }
 
   const sinceIso = new Date(Date.now() - 60_000).toISOString();
   if (maxEventsPerMinute) {
@@ -168,8 +174,12 @@ function validateEventType(provider: FlowProvider, type: string): void {
 }
 
 function sanitisePayload(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sanitisePayload);
-  if (!isPlainObject(value)) return value;
+  if (Array.isArray(value)) {
+    return value.map(sanitisePayload);
+  }
+  if (!isPlainObject(value)) {
+    return value;
+  }
   const out: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value)) {
     if (/(secret|password|token|api[_-]?key|authorization)/i.test(key)) {
@@ -182,6 +192,8 @@ function sanitisePayload(value: unknown): unknown {
 }
 
 function positiveInteger(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) return null;
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+    return null;
+  }
   return value;
 }

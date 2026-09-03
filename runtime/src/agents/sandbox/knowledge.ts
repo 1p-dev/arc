@@ -31,8 +31,10 @@ export async function loadSandboxKnowledge(workspaceDir: string): Promise<Knowle
     return null;
   }
 
-  const mdFiles = entries.filter((f) => f.endsWith(".md")).sort();
-  if (mdFiles.length === 0) return null;
+  const mdFiles = entries.filter((f) => f.endsWith(".md")).toSorted();
+  if (mdFiles.length === 0) {
+    return null;
+  }
 
   const sections: string[] = [];
   const included: string[] = [];
@@ -55,7 +57,9 @@ export async function loadSandboxKnowledge(workspaceDir: string): Promise<Knowle
     totalBytes += content.length;
   }
 
-  if (sections.length === 0) return null;
+  if (sections.length === 0) {
+    return null;
+  }
 
   const body = [
     "## Knowledge",

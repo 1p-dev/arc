@@ -16,7 +16,9 @@ describe("vault runtime", () => {
 
   afterEach(() => {
     closeVaultRuntimeForTests();
-    if (root) fs.rmSync(root, { recursive: true, force: true });
+    if (root) {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
     root = undefined;
   });
 

@@ -479,7 +479,9 @@ describe("combination: the success record explains the displacement (#497)", () 
         return { compacted: true, projectedInputTokens: projected };
       },
       run: async (_provider, model) => {
-        if (model === "other") throw new Error("529 overloaded");
+        if (model === "other") {
+          throw new Error("529 overloaded");
+        }
         return "served";
       },
     });

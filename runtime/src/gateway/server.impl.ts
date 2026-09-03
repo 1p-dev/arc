@@ -919,7 +919,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         },
         logger: logConnections,
       });
-  if (connectionService) setGatewayConnectionsRuntime(connectionService.runtime);
+  if (connectionService) {
+    setGatewayConnectionsRuntime(connectionService.runtime);
+  }
   const handleConnectionRequest = connectionService
     ? createConnectionOAuthHttpHandler({ service: connectionService, logger: logConnections })
     : undefined;
@@ -2113,8 +2115,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
             nodeSendToSession,
           };
           for (const run of listActiveSessionRuns(chatAbortControllers)) {
-            if (run.agentId !== "engram") continue;
-            if (sessionKeys && !sessionKeys.has(run.sessionKey)) continue;
+            if (run.agentId !== "engram") {
+              continue;
+            }
+            if (sessionKeys && !sessionKeys.has(run.sessionKey)) {
+              continue;
+            }
             abortChatRunById(abortOps, {
               runId: run.runId,
               sessionKey: run.sessionKey,

@@ -25,14 +25,18 @@ class HttpInputError extends Error {
 function firstNonEmpty(...values: Array<string | undefined>): string | undefined {
   for (const value of values) {
     const trimmed = value?.trim();
-    if (trimmed) return trimmed;
+    if (trimmed) {
+      return trimmed;
+    }
   }
   return undefined;
 }
 
 export function getCompatInternalPort(env: NodeJS.ProcessEnv = process.env): number {
   const raw = firstNonEmpty(env.EASY_COMPAT_INTERNAL_PORT, env.Sidecar__InternalPort);
-  if (!raw) return DEFAULT_INTERNAL_PORT;
+  if (!raw) {
+    return DEFAULT_INTERNAL_PORT;
+  }
   const value = Number(raw);
   return Number.isInteger(value) && value >= 1 && value <= 65_535 ? value : DEFAULT_INTERNAL_PORT;
 }
@@ -110,13 +114,17 @@ async function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer>
     let settled = false;
 
     const finish = (callback: () => void): void => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       callback();
     };
 
     req.on("data", (chunk: Buffer | string) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       total += buffer.length;
       if (total > maxBytes) {
@@ -133,7 +141,9 @@ async function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer>
 
 async function readJsonObject(req: IncomingMessage): Promise<Record<string, unknown>> {
   const raw = await readBody(req, MAX_JSON_BYTES);
-  if (raw.length === 0) throw new HttpInputError(400, "A JSON request body is required.");
+  if (raw.length === 0) {
+    throw new HttpInputError(400, "A JSON request body is required.");
+  }
   let value: unknown;
   try {
     value = JSON.parse(raw.toString("utf8"));
@@ -148,7 +158,9 @@ async function readJsonObject(req: IncomingMessage): Promise<Record<string, unkn
 
 function property(object: Record<string, unknown>, name: string): unknown {
   const direct = object[name];
-  if (direct !== undefined) return direct;
+  if (direct !== undefined) {
+    return direct;
+  }
   const key = Object.keys(object).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
   return key === undefined ? undefined : object[key];
 }
@@ -179,7 +191,9 @@ function booleanProperty(object: Record<string, unknown>, name: string): boolean
 
 function eventsProperty(object: Record<string, unknown>): SiteEvent[] {
   const value = property(object, "events");
-  if (!Array.isArray(value)) throw new HttpInputError(400, "events must be an array.");
+  if (!Array.isArray(value)) {
+    throw new HttpInputError(400, "events must be an array.");
+  }
   return value.map((item, index) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw new HttpInputError(400, `events[${index}] must be an object.`);
@@ -194,7 +208,7 @@ function eventsProperty(object: Record<string, unknown>): SiteEvent[] {
     return {
       type,
       message,
-      ...(timestamp === undefined ? {} : { timestamp: timestamp as string | null }),
+      ...(timestamp === undefined ? {} : { timestamp: timestamp }),
     };
   });
 }
@@ -213,7 +227,9 @@ function safeDecodePathSegment(value: string): string {
 }
 
 function parsePathPort(raw: string): number | undefined {
-  if (!/^-?\d+$/.test(raw)) return undefined;
+  if (!/^-?\d+$/.test(raw)) {
+    return undefined;
+  }
   const value = Number(raw);
   return Number.isInteger(value) && value >= -2_147_483_648 && value <= 2_147_483_647 ? value : undefined;
 }
@@ -264,7 +280,9 @@ export function createEasyAdminCompatibilityHandler(
   const client = createEasyAdminClientFromEnv(env, options.fetchImpl);
 
   const requireClient = (): EasyAdminClient => {
-    if (!client) throw new Error("Easy Admin API is not configured.");
+    if (!client) {
+      throw new Error("Easy Admin API is not configured.");
+    }
     return client;
   };
 
@@ -292,19 +310,25 @@ export function createEasyAdminCompatibilityHandler(
 
     try {
       if (pathname === "/internal/sites/config") {
-        if (method !== "GET") return methodNotAllowed(res, "GET");
+        if (method !== "GET") {
+          return methodNotAllowed(res, "GET");
+        }
         await sendReadResult(res, () => requireClient().getConfig());
         return;
       }
 
       if (pathname === "/internal/sites/bindings") {
-        if (method !== "GET") return methodNotAllowed(res, "GET");
+        if (method !== "GET") {
+          return methodNotAllowed(res, "GET");
+        }
         await sendReadResult(res, () => requireClient().getBindings());
         return;
       }
 
       if (pathname === "/internal/sites") {
-        if (method !== "POST") return methodNotAllowed(res, "POST");
+        if (method !== "POST") {
+          return methodNotAllowed(res, "POST");
+        }
         const port = integerProperty(await readJsonObject(req), "port");
         await sendMutationResult(res, () => requireClient().createSite(port));
         return;
@@ -312,7 +336,9 @@ export function createEasyAdminCompatibilityHandler(
 
       const stopMatch = pathname.match(/^\/internal\/sites\/([^/]+)\/stop$/);
       if (stopMatch) {
-        if (method !== "POST") return methodNotAllowed(res, "POST");
+        if (method !== "POST") {
+          return methodNotAllowed(res, "POST");
+        }
         const port = parsePathPort(stopMatch[1] ?? "");
         if (port === undefined) {
           sendEmpty(res, 404);
@@ -327,12 +353,16 @@ export function createEasyAdminCompatibilityHandler(
       }
 
       if (pathname === "/internal/sites/events") {
-        if (method !== "POST") return methodNotAllowed(res, "POST");
+        if (method !== "POST") {
+          return methodNotAllowed(res, "POST");
+        }
         const events = eventsProperty(await readJsonObject(req));
         try {
           await requireClient().postEvents(events);
         } catch (error) {
-          if (!(error instanceof EasyAdminApiError)) throw error;
+          if (!(error instanceof EasyAdminApiError)) {
+            throw error;
+          }
         }
         sendJson(res, 200, { received: events.length });
         return;
@@ -353,7 +383,9 @@ export function createEasyAdminCompatibilityHandler(
 
       const verifyDomainMatch = pathname.match(/^\/internal\/domains\/([^/]+)\/verify$/);
       if (verifyDomainMatch) {
-        if (method !== "POST") return methodNotAllowed(res, "POST");
+        if (method !== "POST") {
+          return methodNotAllowed(res, "POST");
+        }
         const domain = safeDecodePathSegment(verifyDomainMatch[1] ?? "");
         await sendMutationResult(res, () => requireClient().verifyDomain(domain));
         return;
@@ -361,7 +393,9 @@ export function createEasyAdminCompatibilityHandler(
 
       const deleteDomainMatch = pathname.match(/^\/internal\/domains\/([^/]+)$/);
       if (deleteDomainMatch) {
-        if (method !== "DELETE") return methodNotAllowed(res, "DELETE");
+        if (method !== "DELETE") {
+          return methodNotAllowed(res, "DELETE");
+        }
         const domain = safeDecodePathSegment(deleteDomainMatch[1] ?? "");
         await sendMutationResult(
           res,
@@ -372,7 +406,9 @@ export function createEasyAdminCompatibilityHandler(
       }
 
       if (pathname === "/internal/bindings") {
-        if (method !== "POST") return methodNotAllowed(res, "POST");
+        if (method !== "POST") {
+          return methodNotAllowed(res, "POST");
+        }
         const body = await readJsonObject(req);
         const port = integerProperty(body, "port");
         const domain = stringProperty(body, "domain");

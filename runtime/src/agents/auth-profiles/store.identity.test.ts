@@ -107,7 +107,7 @@ describe("auth profile store identity", () => {
 
     await expect(
       __testing.withAuthProfileStoreIdentityLock({
-        resolveIdentity: () => identities[identityReads++ % identities.length]!,
+        resolveIdentity: () => identities[identityReads++ % identities.length],
         task: async () => {
           taskCalls += 1;
         },

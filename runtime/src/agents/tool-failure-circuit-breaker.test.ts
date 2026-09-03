@@ -19,7 +19,9 @@ describe("tool-failure circuit breaker", () => {
       decision = fail(state, "process", "Tool process not found");
     }
     expect(decision.abort).toBe(true);
-    if (decision.abort) expect(decision.kind).toBe("unknown_tool");
+    if (decision.abort) {
+      expect(decision.kind).toBe("unknown_tool");
+    }
   });
 
   it("does not abort one short of the not-found threshold", () => {
@@ -58,7 +60,9 @@ describe("tool-failure circuit breaker", () => {
     let trips = 0;
     for (let i = 0; i < NOT_FOUND_ABORT_THRESHOLD + 5; i += 1) {
       const d = fail(state, "process", "Tool process not found");
-      if (d.abort) trips += 1;
+      if (d.abort) {
+        trips += 1;
+      }
     }
     expect(trips).toBe(1);
   });
@@ -70,7 +74,9 @@ describe("tool-failure circuit breaker", () => {
       decision = fail(state, "exec", "ECONNREFUSED 127.0.0.1:5432");
     }
     expect(decision.abort).toBe(true);
-    if (decision.abort) expect(decision.kind).toBe("repeated_failure");
+    if (decision.abort) {
+      expect(decision.kind).toBe("repeated_failure");
+    }
   });
 
   it("a different error fingerprint resets the same-streak (no identical-abort)", () => {
@@ -80,7 +86,9 @@ describe("tool-failure circuit breaker", () => {
     // identical threshold before the any-streak catch-all does
     for (let i = 0; i < SAME_FAILURE_ABORT_THRESHOLD - 1; i += 1) {
       decision = fail(state, "exec", i % 2 === 0 ? "error A" : "error B");
-      if (decision.abort) break;
+      if (decision.abort) {
+        break;
+      }
     }
     expect(decision.abort).toBe(false);
     expect(state.sameStreak).toBeLessThan(SAME_FAILURE_ABORT_THRESHOLD);
@@ -93,10 +101,14 @@ describe("tool-failure circuit breaker", () => {
     // no not-found streak, but the any-streak climbs to the ceiling
     for (let i = 0; i < ANY_FAILURE_ABORT_THRESHOLD; i += 1) {
       decision = fail(state, `tool${i}`, `unique error ${i}`);
-      if (decision.abort) break;
+      if (decision.abort) {
+        break;
+      }
     }
     expect(decision.abort).toBe(true);
-    if (decision.abort) expect(decision.kind).toBe("thrash");
+    if (decision.abort) {
+      expect(decision.kind).toBe("thrash");
+    }
   });
 
   // Phase 2: the fast not-found path requires the genuine "Tool X not found"
@@ -133,7 +145,9 @@ describe("tool-failure circuit breaker", () => {
       });
     }
     expect(decision.abort).toBe(true);
-    if (decision.abort) expect(decision.kind).toBe("unknown_tool");
+    if (decision.abort) {
+      expect(decision.kind).toBe("unknown_tool");
+    }
   });
 
   it("a non-'missing' errorContext kind suppresses the not-found path even when the message shape matches", () => {

@@ -335,7 +335,9 @@ export function hasVaultCutoverForProvider(
   const vaultNative = options.vaultNative ?? isVaultNativeInstallation();
   return listProfilesForProvider(store, provider).some((profileId) => {
     const credential = store.profiles[profileId]; // secret-scan-ok
-    if (!isVaultCutoverCredential(credential)) return false;
+    if (!isVaultCutoverCredential(credential)) {
+      return false;
+    }
     return (
       vaultNative ||
       credential?.metadata?.vaultCutoverMode === "secure" ||

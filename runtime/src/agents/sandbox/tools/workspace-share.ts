@@ -32,7 +32,9 @@ async function readAgentEntry(agentId: string): Promise<AgentEntry | null> {
     const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
     const config = composeAgentsIntoConfig(JSON.parse(raw));
     const list = config?.agents?.list;
-    if (!Array.isArray(list)) return null;
+    if (!Array.isArray(list)) {
+      return null;
+    }
     return list.find((a: AgentEntry) => a.id === agentId) ?? null;
   } catch {
     return null;
@@ -40,7 +42,9 @@ async function readAgentEntry(agentId: string): Promise<AgentEntry | null> {
 }
 
 async function dirExists(p: string | undefined | null): Promise<boolean> {
-  if (!p) return false;
+  if (!p) {
+    return false;
+  }
   try {
     return (await fs.stat(p)).isDirectory();
   } catch {
@@ -85,7 +89,9 @@ export function createSandboxWorkspaceShareTool(callerAgentId: string) {
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const { agentId, workspaceId } = params as { agentId: string; workspaceId: string };
-      if (!agentId || !workspaceId) return err("missing_params", "agentId and workspaceId required");
+      if (!agentId || !workspaceId) {
+        return err("missing_params", "agentId and workspaceId required");
+      }
 
       // Owner check -- only main (or whoever owns this sandboxed agent) may share.
       try {
@@ -95,17 +101,25 @@ export function createSandboxWorkspaceShareTool(callerAgentId: string) {
       }
 
       const entry = await readAgentEntry(agentId);
-      if (!entry) return err("agent_not_found", `agent '${agentId}' not found in openclaw.json`);
+      if (!entry) {
+        return err("agent_not_found", `agent '${agentId}' not found in openclaw.json`);
+      }
       // The block's value, not its presence. An agent that opted out with
       // `{mode: "off"}` is not sandboxed, so it is refused here exactly as an
       // agent with no sandbox key is: a share is only ever read back through
       // the jail's proxy tool, so granting one to a non-jailed agent serves
       // nothing (#649, the permissive face of the same confusion).
-      if (!isActiveSandboxMode(entry.sandbox)) return err("not_sandboxed", `agent '${agentId}' is not sandboxed`);
+      if (!isActiveSandboxMode(entry.sandbox)) {
+        return err("not_sandboxed", `agent '${agentId}' is not sandboxed`);
+      }
 
       const workspace = await workspaceGet(workspaceId);
-      if (!workspace) return err("workspace_not_found", `workspace '${workspaceId}' not found`);
-      if (!workspace.localPath) return err("workspace_no_path", `workspace '${workspaceId}' has no localPath`);
+      if (!workspace) {
+        return err("workspace_not_found", `workspace '${workspaceId}' not found`);
+      }
+      if (!workspace.localPath) {
+        return err("workspace_no_path", `workspace '${workspaceId}' has no localPath`);
+      }
 
       // Canonical share key = the workspace UUID. `workspaceId` may arrive as a
       // slug OR an id; the consumer (sandbox_search_get_file) resolves the
@@ -165,7 +179,9 @@ export function createSandboxWorkspaceUnshareTool(callerAgentId: string) {
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const { agentId, workspaceId } = params as { agentId: string; workspaceId: string };
-      if (!agentId || !workspaceId) return err("missing_params", "agentId and workspaceId required");
+      if (!agentId || !workspaceId) {
+        return err("missing_params", "agentId and workspaceId required");
+      }
 
       try {
         assertOwnerOrThrow(callerAgentId, agentId);
@@ -183,7 +199,9 @@ export function createSandboxWorkspaceUnshareTool(callerAgentId: string) {
       }
 
       deleteShare(agentId, wsKey);
-      if (wsKey !== workspaceId) deleteShare(agentId, workspaceId);
+      if (wsKey !== workspaceId) {
+        deleteShare(agentId, workspaceId);
+      }
 
       return ok({
         removed: true,
@@ -210,7 +228,9 @@ export function createSandboxWorkspaceListTool() {
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const { agentId } = params as { agentId: string };
-      if (!agentId) return err("missing_params", "agentId required");
+      if (!agentId) {
+        return err("missing_params", "agentId required");
+      }
       const rows = listSharesForAgent(agentId);
       const shares: Array<Record<string, unknown>> = [];
       for (const row of rows) {

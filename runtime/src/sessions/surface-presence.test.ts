@@ -167,7 +167,7 @@ describe("the active set", () => {
     expect(
       getActiveSurfaces(k)
         .map((s) => s.surface)
-        .sort(),
+        .toSorted(),
     ).toEqual(["site-assist", "telegram"]);
   });
 
@@ -283,7 +283,7 @@ describe("recordSurfaceChange", () => {
       event: "attached",
       instanceId: "ext-1",
     });
-    const entry = appendSystemEntry.mock.calls[0]![0];
+    const entry = appendSystemEntry.mock.calls[0][0];
     expect(entry.text).toContain("Surface attached:");
     expect(entry.text).toContain("easy-rider browser extension");
     expect(entry.type).toBe("system-notice");
@@ -298,7 +298,7 @@ describe("recordSurfaceChange", () => {
       event: "detached",
       instanceId: "ext-1",
     });
-    const entry = appendSystemEntry.mock.calls[0]![0];
+    const entry = appendSystemEntry.mock.calls[0][0];
     expect(entry.text).toContain("Surface detached:");
     expect(entry.text).toContain("no longer apply");
   });
@@ -313,7 +313,7 @@ describe("recordSurfaceChange", () => {
       instanceId: "ext-1",
       skill: "channel-easy-rider",
     });
-    const entry = appendSystemEntry.mock.calls[0]![0];
+    const entry = appendSystemEntry.mock.calls[0][0];
     expect(entry.text).toContain("[e:INSTRUCTIONS]");
     expect(entry.text).toContain('skills_load(skill: "channel-easy-rider")');
     expect(entry.text).toContain("[/e:INSTRUCTIONS]");
@@ -329,7 +329,7 @@ describe("recordSurfaceChange", () => {
       idempotencyKey: "voice-start:call-1",
       rollupKey: "voice:call-1",
     });
-    const entry = appendSystemEntry.mock.calls[0]![0];
+    const entry = appendSystemEntry.mock.calls[0][0];
     expect(entry.text).toBe("Call started.");
     expect(entry.idempotencyKey).toBe("voice-start:call-1");
     expect(entry.rollupKey).toBe("voice:call-1");
@@ -338,7 +338,7 @@ describe("recordSurfaceChange", () => {
 
 describe("the RPC-attachable set", () => {
   it("excludes voice, which attaches through its own session lifecycle", () => {
-    expect([...RPC_ATTACHABLE_SURFACES].sort()).toEqual(["easy-rider", "forge", "site-assist", "webchat"]);
+    expect([...RPC_ATTACHABLE_SURFACES].toSorted()).toEqual(["easy-rider", "forge", "site-assist", "webchat"]);
     expect(RPC_ATTACHABLE_SURFACES.has("voice")).toBe(false);
   });
 });

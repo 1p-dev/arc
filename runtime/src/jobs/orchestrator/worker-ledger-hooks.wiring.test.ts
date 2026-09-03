@@ -114,10 +114,10 @@ describe("a worker that ends terminally, driven through the hook the gateway ins
 
     // The half that did not. This is the assertion verify-66 would have failed.
     expect(delivered).toHaveLength(1);
-    expect(delivered[0]!.sessionKey).toBe(COORDINATOR);
-    expect(delivered[0]!.input.text).toContain("[[oc:task-event]]");
-    expect(delivered[0]!.input.text).toContain("ModelFallbackFailureError");
-    expect(delivered[0]!.input.text).toContain("Follow the recovery ladder");
+    expect(delivered[0].sessionKey).toBe(COORDINATOR);
+    expect(delivered[0].input.text).toContain("[[oc:task-event]]");
+    expect(delivered[0].input.text).toContain("ModelFallbackFailureError");
+    expect(delivered[0].input.text).toContain("Follow the recovery ladder");
   });
 
   it("suppresses the worker's own run-end announce, so the coordinator hears once", async () => {

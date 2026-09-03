@@ -65,7 +65,9 @@ function coreBridge(overrides: Partial<EngramCoreBridge> = {}): EngramCoreBridge
 const cleanups: Array<() => void> = [];
 
 afterEach(() => {
-  while (cleanups.length > 0) cleanups.pop()?.();
+  while (cleanups.length > 0) {
+    cleanups.pop()?.();
+  }
   setTrustedEngramPluginInstance(undefined);
 });
 
@@ -131,7 +133,7 @@ describe("Engram core bridge", () => {
     await expect(runtime.deleteMemory("legal-memory")).resolves.toMatchObject({
       memorySettingsDeleted: true,
     });
-    expect(Object.keys(runtime).sort()).toEqual([
+    expect(Object.keys(runtime).toSorted()).toEqual([
       "deleteMemory",
       "getMemoryStates",
       "triggerSleep",

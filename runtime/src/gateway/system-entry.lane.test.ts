@@ -109,7 +109,7 @@ describe("appendSystemEntryInSessionLane", () => {
       throw new Error("persisted SessionManager did not create a session file");
     }
     const transcriptPath = path.resolve(sessionFile);
-    const header = JSON.parse(fs.readFileSync(transcriptPath, "utf-8").split(/\r?\n/, 1)[0]!) as {
+    const header = JSON.parse(fs.readFileSync(transcriptPath, "utf-8").split(/\r?\n/, 1)[0]) as {
       id?: string;
     };
     const sessionId = header.id;

@@ -35,7 +35,9 @@ const NOOP_TASKS: ReadonlySet<string> = new Set([
 ]);
 
 function isNoopTask(task: unknown): boolean {
-  if (typeof task !== "string") return false;
+  if (typeof task !== "string") {
+    return false;
+  }
   const norm = task.trim().toLowerCase();
   return NOOP_TASKS.has(norm);
 }
@@ -46,12 +48,18 @@ export function registerSpawnNoopGuard(api: {
 }): void {
   api.on("before_tool_call", (event: any, ctx: any) => {
     const toolName: string = ctx?.toolName ?? event?.toolName ?? "";
-    if (!SPAWN_TOOLS.has(toolName)) return;
+    if (!SPAWN_TOOLS.has(toolName)) {
+      return;
+    }
 
     const params = event?.params;
-    if (!params || typeof params !== "object") return;
+    if (!params || typeof params !== "object") {
+      return;
+    }
 
-    if (!isNoopTask((params as Record<string, unknown>).task)) return;
+    if (!isNoopTask((params as Record<string, unknown>).task)) {
+      return;
+    }
 
     const agentId: string = ctx?.agentId ?? "unknown";
     api.logger?.info?.(

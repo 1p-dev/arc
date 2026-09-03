@@ -50,8 +50,12 @@ function truncate(value: unknown): unknown {
   } catch {
     return "[unserialisable]";
   }
-  if (s === undefined) return undefined;
-  if (s.length <= 200) return value;
+  if (s === undefined) {
+    return undefined;
+  }
+  if (s.length <= 200) {
+    return value;
+  }
   return `${s.slice(0, 200)}… (${s.length} chars)`;
 }
 
@@ -90,7 +94,9 @@ export function diffConfig(before: unknown, after: unknown): ConfigDiff {
 
   const record = (c: ConfigChange) => {
     changeCount++;
-    if (changes.length < MAX_CHANGES) changes.push(c);
+    if (changes.length < MAX_CHANGES) {
+      changes.push(c);
+    }
   };
 
   walk(before, after, "");
@@ -118,10 +124,15 @@ function byteLen(value: unknown): number {
 
 function configWithoutAgentList(config: Record<string, unknown>): Record<string, unknown> {
   const projected = { ...config };
-  if (!isPlainObject(config.agents)) return projected;
+  if (!isPlainObject(config.agents)) {
+    return projected;
+  }
   const { list: _list, ...agents } = config.agents;
-  if (Object.keys(agents).length > 0) projected.agents = agents;
-  else delete projected.agents;
+  if (Object.keys(agents).length > 0) {
+    projected.agents = agents;
+  } else {
+    delete projected.agents;
+  }
   return projected;
 }
 
@@ -133,7 +144,7 @@ export function persistedAgentsById(config: Record<string, unknown>): Record<str
         isPlainObject(entry) && typeof entry.id === "string" && entry.id.length > 0,
     )
     .map((entry) => [entry.id as string, entry] as const)
-    .sort(([a], [b]) => a.localeCompare(b));
+    .toSorted(([a], [b]) => a.localeCompare(b));
   return Object.fromEntries(entries);
 }
 
@@ -187,16 +198,21 @@ export function unpersistedAgentIds(params: {
   return [...ids]
     .filter((id) => diffConfig(before[id], expected[id]).changeCount > 0)
     .filter((id) => diffConfig(actual[id], expected[id]).changeCount > 0)
-    .sort();
+    .toSorted();
 }
 
 /** Remove gateway-maintained write metadata from a root config comparison. */
 export function withoutGeneratedConfigMeta(config: Record<string, unknown>): Record<string, unknown> {
   const projected = { ...config };
-  if (!isPlainObject(config.meta)) return projected;
+  if (!isPlainObject(config.meta)) {
+    return projected;
+  }
   const { lastTouchedAt: _lastTouchedAt, lastTouchedVersion: _lastTouchedVersion, ...meta } = config.meta;
-  if (Object.keys(meta).length > 0) projected.meta = meta;
-  else delete projected.meta;
+  if (Object.keys(meta).length > 0) {
+    projected.meta = meta;
+  } else {
+    delete projected.meta;
+  }
   return projected;
 }
 
@@ -226,7 +242,9 @@ export function diffUnretainedRequest(params: {
 }): ConfigDiff {
   const full = diffConfig(params.expected, params.actual);
   const genuine = full.changes.filter((change) => {
-    if (change.kind !== "added") return true;
+    if (change.kind !== "added") {
+      return true;
+    }
     // Present in `before` means the caller dropped it and the file kept it:
     // a failed deletion. Absent means the write introduced it: decoration.
     return valueAtPath(params.before, change.path) !== undefined;
@@ -237,7 +255,9 @@ export function diffUnretainedRequest(params: {
 function valueAtPath(root: unknown, path: string): unknown {
   let cursor: unknown = root;
   for (const segment of path.split(".")) {
-    if (!isPlainObject(cursor)) return undefined;
+    if (!isPlainObject(cursor)) {
+      return undefined;
+    }
     cursor = cursor[segment];
   }
   return cursor;
@@ -245,7 +265,9 @@ function valueAtPath(root: unknown, path: string): unknown {
 
 /** One-line human summary for logs / tool result messages. */
 export function summariseConfigDiff(diff: ConfigDiff): string {
-  if (diff.changeCount === 0) return "no changes";
+  if (diff.changeCount === 0) {
+    return "no changes";
+  }
   const head = diff.changes
     .slice(0, 8)
     .map((c) => (c.kind === "changed" ? `~${c.path}` : c.kind === "added" ? `+${c.path}` : `-${c.path}`))

@@ -35,7 +35,9 @@ describe("resolveGatewayWsPerMessageDeflate", () => {
   it("bounds memory by default (no context takeover, capped concurrency)", () => {
     const opts = resolveGatewayWsPerMessageDeflate({});
     expect(opts).not.toBe(false);
-    if (opts === false) return;
+    if (opts === false) {
+      return;
+    }
     expect(opts.serverNoContextTakeover).toBe(true);
     expect(opts.clientNoContextTakeover).toBe(true);
     expect(opts.concurrencyLimit).toBe(10);
@@ -47,7 +49,9 @@ describe("resolveGatewayWsPerMessageDeflate", () => {
       EASY_GATEWAY_WS_COMPRESSION: "max",
     });
     expect(opts).not.toBe(false);
-    if (opts === false) return;
+    if (opts === false) {
+      return;
+    }
     expect(opts.serverNoContextTakeover).toBeUndefined();
     expect(opts.clientNoContextTakeover).toBeUndefined();
     expect(opts.concurrencyLimit).toBe(10);

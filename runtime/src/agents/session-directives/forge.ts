@@ -29,7 +29,9 @@ export const forgeActiveSessions = resolveGlobalSingleton(
 );
 
 export function isForgeSession(sessionKey: string): boolean {
-  if (!sessionKey) return false;
+  if (!sessionKey) {
+    return false;
+  }
   return forgeActiveSessions.has(sessionKey);
 }
 

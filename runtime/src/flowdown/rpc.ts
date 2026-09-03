@@ -66,7 +66,9 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
   });
   api.registerGatewayMethod("flowdown.getRun", async ({ params, respond }: any) => {
     const run = flowGetRun(params?.runId);
-    if (!run) return respond(false, { error: "not_found" });
+    if (!run) {
+      return respond(false, { error: "not_found" });
+    }
     respond(true, { run });
   });
   api.registerGatewayMethod("flowdown.getRunEvents", async ({ params, respond }: any) => {
@@ -134,8 +136,12 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
   api.registerGatewayMethod("flowdown.resolveFlow", async ({ params, respond }: any) => {
     const workspaceId = params?.workspaceId as string | undefined;
     const name = params?.name as string | undefined;
-    if (!workspaceId) return respond(false, { error: "missing_workspace_id" });
-    if (!name) return respond(false, { error: "missing_name" });
+    if (!workspaceId) {
+      return respond(false, { error: "missing_workspace_id" });
+    }
+    if (!name) {
+      return respond(false, { error: "missing_name" });
+    }
     try {
       const ws = await workspaceGet(workspaceId);
       if (!ws?.localPath) {
@@ -180,7 +186,9 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
   // Proxy a keyless provider connection test from the UI (avoids CORS).
   api.registerGatewayMethod("provider.test", async ({ params, respond }: any) => {
     const { url, body, method: httpMethod } = params ?? {};
-    if (!url) return respond(false, { error: "missing_params", message: "url required" });
+    if (!url) {
+      return respond(false, { error: "missing_params", message: "url required" });
+    }
     if (params?.authKey !== undefined || params?.apiKey !== undefined || params?.token !== undefined) {
       return respond(false, {
         error: "raw_credential_rejected",
@@ -190,7 +198,9 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
     try {
       const headers: Record<string, string> = {};
       const isPost = body !== undefined && body !== null;
-      if (isPost) headers["Content-Type"] = "application/json";
+      if (isPost) {
+        headers["Content-Type"] = "application/json";
+      }
       const res = await fetch(url, {
         method: httpMethod ?? (isPost ? "POST" : "GET"),
         headers,
@@ -217,7 +227,9 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
   // is only needed for immediate visibility.
   api.registerGatewayMethod("flowdown.invalidateFlowIndex", async ({ params, respond }: any) => {
     const workspaceId = params?.workspaceId as string | undefined;
-    if (!workspaceId) return respond(false, { error: "missing_workspace_id" });
+    if (!workspaceId) {
+      return respond(false, { error: "missing_workspace_id" });
+    }
     flowResolverInvalidate(workspaceId);
     respond(true, { ok: true });
   });

@@ -520,14 +520,18 @@ const BROWSER_HUMAN_CONTROL_INSPECTION_ACTIONS = new Set([
 ]);
 
 function requireProfileName(profile: string | undefined): string {
-  if (!profile) throw new Error("profile required");
+  if (!profile) {
+    throw new Error("profile required");
+  }
   return profile.toLowerCase();
 }
 
 async function assertHostBrowserProfile(profile: string): Promise<void> {
   const cfg = browserToolDeps.loadConfig();
   const resolved = resolveBrowserConfig(cfg.browser, cfg);
-  if (resolveProfile(resolved, profile)) return;
+  if (resolveProfile(resolved, profile)) {
+    return;
+  }
   const profiles = await browserToolDeps.browserProfiles(undefined);
   if (!profiles.some((entry) => entry.name === profile)) {
     throw new Error(`browser profile "${profile}" was not found`);
@@ -616,7 +620,9 @@ export function createBrowserTool(opts?: {
       let profile = explicitProfile;
       if (!profile && !requestedNode && target !== "sandbox" && target !== "node") {
         profile = projectDefaultProfile;
-        if (profile && !target) target = "host";
+        if (profile && !target) {
+          target = "host";
+        }
       }
 
       if (requestedNode && target && target !== "node") {

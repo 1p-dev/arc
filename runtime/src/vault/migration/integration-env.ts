@@ -224,7 +224,9 @@ function configuredPlugin(config: EasyConfig | undefined, pluginId: string): Rec
   const plugins = config?.plugins as Record<string, unknown> | undefined;
   const entries = isRecord(plugins?.entries) ? plugins.entries : undefined;
   const entry = isRecord(entries?.[pluginId]) ? entries[pluginId] : undefined;
-  if (!entry || entry.enabled === false || !isRecord(entry.config)) return undefined;
+  if (!entry || entry.enabled === false || !isRecord(entry.config)) {
+    return undefined;
+  }
   return entry.config;
 }
 
@@ -246,13 +248,17 @@ function decodeMatrixAccountToken(token: string): string | undefined {
     const escaped = /^_X([0-9A-F]+)_/u.exec(token.slice(index));
     if (escaped) {
       const codePoint = Number.parseInt(escaped[1] ?? "", 16);
-      if (!Number.isFinite(codePoint)) return undefined;
+      if (!Number.isFinite(codePoint)) {
+        return undefined;
+      }
       decoded += String.fromCodePoint(codePoint);
       index += escaped[0].length;
       continue;
     }
     const char = token[index];
-    if (!char || !/[A-Z0-9]/u.test(char)) return undefined;
+    if (!char || !/[A-Z0-9]/u.test(char)) {
+      return undefined;
+    }
     decoded += char.toLowerCase();
     index += 1;
   }
@@ -262,9 +268,13 @@ function decodeMatrixAccountToken(token: string): string | undefined {
 
 function matrixScopedBindingForEnvironmentName(name: string): IntegrationEnvironmentBinding | undefined {
   const match = /^MATRIX_(.+)_(ACCESS_TOKEN|PASSWORD)$/u.exec(name);
-  if (!match) return undefined;
+  if (!match) {
+    return undefined;
+  }
   const accountId = decodeMatrixAccountToken(match[1] ?? "");
-  if (!accountId) return undefined;
+  if (!accountId) {
+    return undefined;
+  }
   const password = match[2] === "PASSWORD";
   const prefix = `MATRIX_${match[1]}`;
   return {
@@ -433,7 +443,9 @@ export function discoverIntegrationEnvironmentCandidates(
   for (const source of sourceValues(input)) {
     for (const binding of INTEGRATION_ENVIRONMENT_BINDINGS) {
       const value = source.values[binding.envName]?.trim();
-      if (!value) continue;
+      if (!value) {
+        continue;
+      }
       if (!bindingIsActive({ binding, config: input.config, env: source.values })) {
         unknown.push({
           sourceId: `${source.sourceType}:${binding.envName}`,
@@ -453,9 +465,13 @@ export function discoverIntegrationEnvironmentCandidates(
     }
     for (const name of Object.keys(source.values).toSorted()) {
       const binding = matrixScopedBindingForEnvironmentName(name.toUpperCase());
-      if (!binding) continue;
+      if (!binding) {
+        continue;
+      }
       const value = source.values[name]?.trim();
-      if (!value) continue;
+      if (!value) {
+        continue;
+      }
       if (!bindingIsActive({ binding, config: input.config, env: source.values })) {
         unknown.push({
           sourceId: `${source.sourceType}:${binding.envName}`,
@@ -475,7 +491,9 @@ export function discoverIntegrationEnvironmentCandidates(
     }
     for (const binding of PLUGIN_ENVIRONMENT_BINDINGS) {
       const value = source.values[binding.envName]?.trim();
-      if (!value) continue;
+      if (!value) {
+        continue;
+      }
       const pluginConfig = configuredPlugin(input.config, binding.pluginId);
       if (!pluginConfig || !binding.isActive(pluginConfig)) {
         unknown.push({
@@ -496,7 +514,9 @@ export function discoverIntegrationEnvironmentCandidates(
     }
     for (const binding of RUNTIME_ENVIRONMENT_BINDINGS) {
       const value = source.values[binding.envName]?.trim();
-      if (!value) continue;
+      if (!value) {
+        continue;
+      }
       candidates.push(
         candidateForRuntimeBinding({
           binding,

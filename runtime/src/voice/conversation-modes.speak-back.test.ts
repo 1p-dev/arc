@@ -15,9 +15,13 @@ const { appendSystemEntry, entries, hasActiveVoiceCall, SessionStore } = vi.hois
           update: (entry: Record<string, unknown>) => Promise<Record<string, unknown> | null>,
         ) => {
           const existing = entries.get(sessionKey);
-          if (!existing) return null;
+          if (!existing) {
+            return null;
+          }
           const patch = await update(existing);
-          if (!patch) return existing;
+          if (!patch) {
+            return existing;
+          }
           const next = { ...existing, ...patch };
           entries.set(sessionKey, next);
           return next;

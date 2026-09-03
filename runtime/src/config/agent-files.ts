@@ -61,7 +61,9 @@ export type AgentFilesMode = "off" | "dual" | "only";
  */
 const AGENT_FILES_ENV = (() => {
   const found = findEasyEnvAlias("EASY_AGENT_FILES");
-  if (!found) throw new Error("canon: EASY_AGENT_FILES is not a registered env pair");
+  if (!found) {
+    throw new Error("canon: EASY_AGENT_FILES is not a registered env pair");
+  }
   return found;
 })();
 
@@ -70,9 +72,15 @@ export function agentFilesMode(env: NodeJS.ProcessEnv = process.env): AgentFiles
   // boot mapping has run (a caller-supplied env, a test fixture, a tool that
   // runs ahead of the gateway); the pair is one owner in canon/env-names.ts.
   const raw = (readEasyEnv(env, AGENT_FILES_ENV) ?? "").trim().toLowerCase();
-  if (raw === "only" || raw === "files-only") return "only";
-  if (raw === "1" || raw === "true" || raw === "yes" || raw === "on") return "dual";
-  if (raw === "0" || raw === "false" || raw === "no" || raw === "off") return "off";
+  if (raw === "only" || raw === "files-only") {
+    return "only";
+  }
+  if (raw === "1" || raw === "true" || raw === "yes" || raw === "on") {
+    return "dual";
+  }
+  if (raw === "0" || raw === "false" || raw === "no" || raw === "off") {
+    return "off";
+  }
   return env.VITEST ? "off" : "only";
 }
 
@@ -186,7 +194,7 @@ function hashAgentFilesSourceSnapshot(params: {
         return path.basename(path.dirname(sourcePath));
       }),
     ),
-  ].sort((left, right) => left.localeCompare(right));
+  ].toSorted((left, right) => left.localeCompare(right));
   for (const name of agentNames) {
     updateFramedHash(hash, "agent-dir", name);
     for (const basename of [AGENT_FILE_BASENAME, ".deleted"] as const) {
@@ -261,7 +269,7 @@ function readAgentFilesSourceSnapshot(
   const names = dirs
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
-    .sort((left, right) => left.localeCompare(right));
+    .toSorted((left, right) => left.localeCompare(right));
   const sources = new Map<string, Buffer | null>();
   for (const name of names) {
     for (const basename of [AGENT_FILE_BASENAME, ".deleted"] as const) {
@@ -428,14 +436,20 @@ export function listAgentEntryFiles(
  * file-backed agent. A bad file is the caller's non-answer, not an error.
  */
 export function readAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = process.env): AgentEntry | undefined {
-  if (!isValidAgentId(agentId) || agentId !== normalizeAgentId(agentId)) return undefined;
+  if (!isValidAgentId(agentId) || agentId !== normalizeAgentId(agentId)) {
+    return undefined;
+  }
   try {
     const raw = fs.readFileSync(agentFilePath(agentId, env), "utf-8");
     const agent = (JSON.parse(raw) as { agent?: unknown })?.agent;
     const validated = AgentEntrySchema.safeParse(agent);
-    if (!validated.success) return undefined;
+    if (!validated.success) {
+      return undefined;
+    }
     const entry = validated.data as AgentEntry;
-    if (!isValidAgentId(entry.id) || entry.id !== normalizeAgentId(entry.id)) return undefined;
+    if (!isValidAgentId(entry.id) || entry.id !== normalizeAgentId(entry.id)) {
+      return undefined;
+    }
     return entry.id === agentId ? entry : undefined;
   } catch {
     return undefined;
@@ -489,9 +503,11 @@ export function composeAgentsListFromFiles(
   // collide across distinct ids.
   const explicitAgentDirs = new Set<string>();
   for (const entry of merged) {
-    if (typeof entry?.agentDir === "string") explicitAgentDirs.add(entry.agentDir);
+    if (typeof entry?.agentDir === "string") {
+      explicitAgentDirs.add(entry.agentDir);
+    }
   }
-  const fileOnly = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const fileOnly = [...byId.values()].toSorted((a, b) => a.id.localeCompare(b.id));
   for (const entry of fileOnly) {
     if (typeof entry.agentDir === "string" && explicitAgentDirs.has(entry.agentDir)) {
       opts.logger?.warn(
@@ -499,7 +515,9 @@ export function composeAgentsListFromFiles(
       );
       continue;
     }
-    if (typeof entry.agentDir === "string") explicitAgentDirs.add(entry.agentDir);
+    if (typeof entry.agentDir === "string") {
+      explicitAgentDirs.add(entry.agentDir);
+    }
     merged.push(structuredClone(entry));
   }
 
@@ -633,7 +651,7 @@ function unmentionedKeys(existing: Record<string, unknown> | null, candidate: Ag
   );
   return Object.keys(existing)
     .filter((key) => !mentioned.has(key))
-    .sort();
+    .toSorted();
 }
 
 /**
@@ -953,7 +971,7 @@ export function stageAgentEntryFileChanges(params: {
     // Nothing landed, so nothing may be reported as landed.
     records.length = 0;
     const failures: unknown[] = [];
-    for (const filePath of [...mutationOrder].reverse()) {
+    for (const filePath of [...mutationOrder].toReversed()) {
       const mutation = mutations.get(filePath);
       if (!mutation) {
         continue;
@@ -985,7 +1003,7 @@ export function stageAgentEntryFileChanges(params: {
         failures.push(error);
       }
     }
-    for (const agentDir of [...createdAgentDirs].reverse()) {
+    for (const agentDir of [...createdAgentDirs].toReversed()) {
       try {
         fsModule.rmdirSync(agentDir);
       } catch (error) {
@@ -1093,7 +1111,9 @@ export function stageAgentEntryFileChanges(params: {
     try {
       rollback();
     } catch (rollbackError) {
-      throw new AggregateError([error, rollbackError], "failed to stage agent files and restore their prior state");
+      throw new AggregateError([error, rollbackError], "failed to stage agent files and restore their prior state", {
+        cause: rollbackError,
+      });
     }
     throw error;
   }

@@ -50,8 +50,12 @@ class MockWebSocket {
   }
 
   on(event: string, handler: (...args: never[]) => void): void {
-    if (event === "open") this.openHandlers.push(handler as () => void);
-    if (event === "message") this.messageHandlers.push(handler as (data: string) => void);
+    if (event === "open") {
+      this.openHandlers.push(handler as () => void);
+    }
+    if (event === "message") {
+      this.messageHandlers.push(handler as (data: string) => void);
+    }
   }
 
   send(data: string): void {
@@ -62,11 +66,15 @@ class MockWebSocket {
   terminate(): void {}
 
   emitOpen(): void {
-    for (const handler of this.openHandlers) handler();
+    for (const handler of this.openHandlers) {
+      handler();
+    }
   }
 
   emitMessage(data: string): void {
-    for (const handler of this.messageHandlers) handler(data);
+    for (const handler of this.messageHandlers) {
+      handler(data);
+    }
   }
 }
 
@@ -87,7 +95,7 @@ let GatewayClient: GatewayClientModule["GatewayClient"];
 /** What the real `workspace.mount.resync` passes to `respond` for a mount that is not there. */
 async function resyncRefusalPayload(): Promise<unknown> {
   let captured: unknown;
-  await workspaceMountActionHandlers["workspace.mount.resync"]!({
+  await workspaceMountActionHandlers["workspace.mount.resync"]({
     params: { workspaceId: "ws-1", mountId: "not-a-mount" },
     respond: (ok: boolean, payload?: unknown) => {
       expect(ok).toBe(false);

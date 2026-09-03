@@ -1590,7 +1590,7 @@ export function loadEasyPlugins(options: PluginLoadOptions = {}): PluginRegistry
   const onlyPluginIds = normalizeScopedPluginIds(options.onlyPluginIds);
   const shouldActivate = options.activate !== false;
   const { discovery, manifestRegistry, generationKey } = discoverForGeneration(options, cfg, env);
-  const coreGatewayHandlers = options.coreGatewayHandlers as Record<string, GatewayRequestHandler> | undefined;
+  const coreGatewayHandlers = options.coreGatewayHandlers;
 
   // A validation pass registers nothing, and an explicit runtime (tests hand
   // one in) is a different api surface: both register into a private,

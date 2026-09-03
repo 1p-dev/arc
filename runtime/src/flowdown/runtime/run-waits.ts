@@ -117,7 +117,9 @@ export function listWaitsForRun(runId: string, limit = 500): FlowRunWait[] {
 
 export function markMatched(waitId: string, matchedEventId: string): FlowRunWait | null {
   const wait = getWait(waitId);
-  if (!wait || wait.status !== "open") return wait;
+  if (!wait || wait.status !== "open") {
+    return wait;
+  }
   const now = nowIso();
   getDb()
     .prepare(
@@ -131,7 +133,9 @@ export function markMatched(waitId: string, matchedEventId: string): FlowRunWait
 
 export function markTimedOut(waitId: string): FlowRunWait | null {
   const wait = getWait(waitId);
-  if (!wait || wait.status !== "open") return wait;
+  if (!wait || wait.status !== "open") {
+    return wait;
+  }
   const now = nowIso();
   getDb()
     .prepare(
@@ -192,12 +196,16 @@ function computeAwakeAt(matcher: EventMatcher, timeoutMs?: number | null): strin
   const ownTimeout = timeoutMs ? Date.now() + timeoutMs : null;
 
   const candidates = [ownTimer, ownTimeout].filter((x): x is number => typeof x === "number");
-  if (candidates.length === 0) return null;
+  if (candidates.length === 0) {
+    return null;
+  }
   return new Date(Math.min(...candidates)).toISOString();
 }
 
 function earliestTimer(matcher: EventMatcher): number | null {
-  if (matcher.kind === "timer") return Date.parse(matcher.at);
+  if (matcher.kind === "timer") {
+    return Date.parse(matcher.at);
+  }
   if (matcher.kind === "any_of") {
     const timers = matcher.matchers.map((m) => earliestTimer(m)).filter((x): x is number => typeof x === "number");
     return timers.length === 0 ? null : Math.min(...timers);

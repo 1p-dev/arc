@@ -12,10 +12,16 @@ export function isAuthorizedSessionAgent(params: {
   entry?: SessionEntry;
 }): boolean {
   const parsed = parseAgentSessionKey(params.sessionKey);
-  if (params.sessionKey.trim().toLowerCase().startsWith("agent:") && !parsed) return false;
-  if (parsed && !isValidAgentId(parsed.agentId)) return false;
+  if (params.sessionKey.trim().toLowerCase().startsWith("agent:") && !parsed) {
+    return false;
+  }
+  if (parsed && !isValidAgentId(parsed.agentId)) {
+    return false;
+  }
   const agentId = resolveSessionAgentId({ sessionKey: params.sessionKey, config: params.cfg });
-  if (isEngramAgentId(agentId) || agentId === "passthrough") return false;
+  if (isEngramAgentId(agentId) || agentId === "passthrough") {
+    return false;
+  }
   if (isAcpSessionKey(params.sessionKey)) {
     return isAuthorizedAcpSession(params.sessionKey, params.entry);
   }

@@ -150,7 +150,7 @@ export class ExecApprovalManager {
     return [...this.pending.values()]
       .map((entry) => entry.record)
       .filter((record) => record.resolvedAtMs === undefined && record.expiresAtMs > now)
-      .sort((left, right) => left.createdAtMs - right.createdAtMs)
+      .toSorted((left, right) => left.createdAtMs - right.createdAtMs)
       .map((record) => ({
         ...record,
         request: structuredClone(record.request),

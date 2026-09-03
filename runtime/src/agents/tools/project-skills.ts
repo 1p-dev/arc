@@ -5,7 +5,9 @@ function projectIdFor(raw: Record<string, unknown>, sessionKey?: string): string
   if (typeof raw.project === "string" && raw.project.trim()) {
     return resolveProjectIdByIdOrName(raw.project.trim());
   }
-  if (!sessionKey) throw new Error("project_or_session_required");
+  if (!sessionKey) {
+    throw new Error("project_or_session_required");
+  }
   return getSessionProjectId(sessionKey);
 }
 
@@ -35,12 +37,16 @@ export function createProjectSkillsTool(sessionKey?: string) {
         if (action === "list") {
           return result({ projectId, skills: await listProjectSkills(projectId) });
         }
-        if (action !== "get") throw new Error("invalid_project_skills_action");
+        if (action !== "get") {
+          throw new Error("invalid_project_skills_action");
+        }
         if (typeof raw.skill !== "string" || !raw.skill.trim()) {
           throw new Error("project_skill_name_required");
         }
         const skill = await resolveProjectSkill(projectId, raw.skill.trim());
-        if (!skill) throw new Error("project_skill_not_found");
+        if (!skill) {
+          throw new Error("project_skill_not_found");
+        }
         return result({
           skill: {
             projectId: skill.projectId,

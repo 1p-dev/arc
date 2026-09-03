@@ -84,12 +84,16 @@ const FOLDER_PREFS_PREFIX = "chatFolders:";
 
 function requiredText(value: string, code: string): string {
   const clean = value.trim();
-  if (!clean) throw new Error(code);
+  if (!clean) {
+    throw new Error(code);
+  }
   return clean;
 }
 
 function cleanTextList(values: readonly string[] | undefined): string[] {
-  if (!values) return [];
+  if (!values) {
+    return [];
+  }
   return [...new Set(values.map((value) => value.trim()).filter(Boolean))].slice(0, 32);
 }
 
@@ -101,16 +105,22 @@ function normalizeLimit(value: number | undefined): number {
 }
 
 function cleanFolderRefs(values: readonly SidebarFolderRef[] | undefined): SidebarFolderRef[] {
-  if (!values) return [];
+  if (!values) {
+    return [];
+  }
   const refs: SidebarFolderRef[] = [];
   const seen = new Set<string>();
   for (const value of values) {
     const ref = normalizeFolderRef(value);
     const key = JSON.stringify([ref.projectId, ref.folderId]);
-    if (seen.has(key)) continue;
+    if (seen.has(key)) {
+      continue;
+    }
     seen.add(key);
     refs.push(ref);
-    if (refs.length === SIDEBAR_FOLDER_PREFETCH_MAX) break;
+    if (refs.length === SIDEBAR_FOLDER_PREFETCH_MAX) {
+      break;
+    }
   }
   return refs;
 }
@@ -295,7 +305,9 @@ function readPrefetchedFolderPages(
   db: DatabaseSync,
 ): NonNullable<SidebarChatPage["folderPages"]> {
   const requestedFolders = cleanFolderRefs(folderRefs);
-  if (requestedFolders.length === 0) return [];
+  if (requestedFolders.length === 0) {
+    return [];
+  }
 
   const query = commonQueryParts(options, true);
   const rows = db

@@ -125,7 +125,7 @@ function markLastImmediateAnthropicTool(arr: unknown[], cacheControl: AnthropicC
       delete entry.cache_control;
     }
   }
-  const target = [...entries].reverse().find((entry) => entry.defer_loading !== true);
+  const target = [...entries].toReversed().find((entry) => entry.defer_loading !== true);
   if (target) {
     target.cache_control = { ...cacheControl };
   }

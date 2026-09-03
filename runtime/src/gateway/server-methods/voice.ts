@@ -81,11 +81,15 @@ function inferConfiguredVoiceProvider(
   credentials: VoiceCredentialRecord[], // secret-scan-ok: credential metadata type, not a secret
 ): string | undefined {
   const configured = config?.ttsProvider?.trim().toLowerCase();
-  if (configured) return configured;
+  if (configured) {
+    return configured;
+  }
 
   const model = config?.ttsModel?.trim().toLowerCase() ?? "";
   const voiceId = config?.ttsVoiceId?.trim().toLowerCase() ?? "";
-  if (model.startsWith("gpt-") || OPENAI_VOICE_IDS.has(voiceId)) return "openai";
+  if (model.startsWith("gpt-") || OPENAI_VOICE_IDS.has(voiceId)) {
+    return "openai";
+  }
   if (model.startsWith("eleven_") || (voiceId && !OPENAI_VOICE_IDS.has(voiceId))) {
     return "elevenlabs";
   }
@@ -313,7 +317,9 @@ export const voiceHandlers: GatewayRequestHandlers = {
         ),
         ttsSpeed: (() => {
           const v = readVoiceParam(params, "ttsSpeed", "tts_speed");
-          if (v != null) return Number(v);
+          if (v != null) {
+            return Number(v);
+          }
           return ttsProviderMatchesStored ? (agentVoice?.ttsSpeed ?? undefined) : undefined;
         })(),
         ttsCredentialId: runtime.ttsCredentialId,

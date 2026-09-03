@@ -49,9 +49,13 @@ const KNOWN_GATEWAY_CHANNELS = new Set<string>([
 
 export function extractGatewayChannelFromSessionKey(sessionKey: string): string | undefined {
   const parts = sessionKey.split(":");
-  if (parts.length < 4 || parts[0] !== "agent") return undefined;
+  if (parts.length < 4 || parts[0] !== "agent") {
+    return undefined;
+  }
   const raw = parts[2]?.trim().toLowerCase();
-  if (!raw) return undefined;
+  if (!raw) {
+    return undefined;
+  }
   return KNOWN_GATEWAY_CHANNELS.has(raw) ? raw : undefined;
 }
 
@@ -68,9 +72,13 @@ export function resolveGatewayChannelForPrompt(params: {
   messageProvider?: unknown;
 }): string | undefined {
   for (const candidate of [params.channelId, params.messageProvider]) {
-    if (typeof candidate !== "string") continue;
+    if (typeof candidate !== "string") {
+      continue;
+    }
     const channel = candidate.trim().toLowerCase();
-    if (KNOWN_GATEWAY_CHANNELS.has(channel)) return channel;
+    if (KNOWN_GATEWAY_CHANNELS.has(channel)) {
+      return channel;
+    }
   }
   return extractGatewayChannelFromSessionKey(params.sessionKey);
 }

@@ -86,7 +86,9 @@ function copyHookTransformsMissingOnly(params: {
   const expanded = params.configured.startsWith("~/")
     ? path.join(params.home, params.configured.slice(2))
     : params.configured;
-  if (!path.isAbsolute(expanded)) return undefined;
+  if (!path.isAbsolute(expanded)) {
+    return undefined;
+  }
   const sourceDir = path.resolve(expanded);
   const targetDir = path.resolve(params.stateDir, "hooks", "transforms");
   // Spelling-aware: the target is derived from the state dir and the source is
@@ -104,7 +106,9 @@ function copyHookTransformsMissingOnly(params: {
       const source = path.join(sourceDir, name);
       const target = path.join(targetDir, name);
       try {
-        if (!fs.statSync(source).isFile()) continue;
+        if (!fs.statSync(source).isFile()) {
+          continue;
+        }
         fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
@@ -122,7 +126,9 @@ function copyHookTransformsMissingOnly(params: {
 }
 
 function appendUnique(values: string[], value: string): boolean {
-  if (values.includes(value)) return false;
+  if (values.includes(value)) {
+    return false;
+  }
   values.push(value);
   return true;
 }
@@ -160,21 +166,37 @@ const EASYCLAW_SEGMENT_ALL = /(^|[\\/])easyclaw(?=[\\/])/g;
 type LoadPathRewrite = { from: string; to: string };
 
 function planEasyclawLoadPathRewrites(plugins: unknown): LoadPathRewrite[] {
-  if (!plugins || typeof plugins !== "object" || Array.isArray(plugins)) return [];
+  if (!plugins || typeof plugins !== "object" || Array.isArray(plugins)) {
+    return [];
+  }
   const load = (plugins as MutableConfig).load;
-  if (!load || typeof load !== "object" || Array.isArray(load)) return [];
+  if (!load || typeof load !== "object" || Array.isArray(load)) {
+    return [];
+  }
   const paths = (load as MutableConfig).paths;
-  if (!Array.isArray(paths)) return [];
+  if (!Array.isArray(paths)) {
+    return [];
+  }
 
   const rewrites: LoadPathRewrite[] = [];
   for (const entry of paths) {
-    if (typeof entry !== "string") continue;
+    if (typeof entry !== "string") {
+      continue;
+    }
     const from = entry.trim();
-    if (!from) continue;
-    if (!EASYCLAW_SEGMENT.test(from)) continue;
-    if (existsQuietly(from)) continue;
+    if (!from) {
+      continue;
+    }
+    if (!EASYCLAW_SEGMENT.test(from)) {
+      continue;
+    }
+    if (existsQuietly(from)) {
+      continue;
+    }
     const to = from.replace(EASYCLAW_SEGMENT_ALL, "$1runtime");
-    if (to === from || !isDirectoryQuietly(to)) continue;
+    if (to === from || !isDirectoryQuietly(to)) {
+      continue;
+    }
     rewrites.push({ from, to });
   }
   return rewrites;
@@ -225,23 +247,31 @@ export function setEasyclawLoadPathNoticeEmitterForTests(emitter: ((line: string
 function noteEasyclawLoadPathRewrite(rewrite: LoadPathRewrite): void {
   const state = easyclawLoadPathNoticeState();
   const key = `${rewrite.from} -> ${rewrite.to}`;
-  if (state.seen.has(key)) return;
+  if (state.seen.has(key)) {
+    return;
+  }
   state.seen.add(key);
   const line = `[easyclaw-load-path] ${rewrite.from} no longer exists; the directory rename moved it to ${rewrite.to}, and plugins.load.paths has been repointed there.`;
   if (state.emitter) {
     state.emitter(line);
     return;
   }
-  if (process.env.VITEST) return;
+  if (process.env.VITEST) {
+    return;
+  }
   console.warn(line);
 }
 
 function applyEasyclawLoadPathRewrites(load: MutableConfig, rewrites: LoadPathRewrite[], changes: string[]): void {
-  if (rewrites.length === 0) return;
+  if (rewrites.length === 0) {
+    return;
+  }
   const byFrom = new Map(rewrites.map((rewrite) => [rewrite.from, rewrite]));
   const paths = Array.isArray(load.paths) ? (load.paths as unknown[]) : [];
   const next = paths.map((entry) => {
-    if (typeof entry !== "string") return entry;
+    if (typeof entry !== "string") {
+      return entry;
+    }
     const rewrite = byFrom.get(entry.trim());
     return rewrite ? rewrite.to : entry;
   });
@@ -260,7 +290,9 @@ export function applyContainerConfigBootstrap(
   const bundled = new Map<string, string>();
   for (const id of IMAGE_OWNED_PLUGIN_IDS) {
     const root = path.join(bundledRoot, id);
-    if (manifestId(root) === id) bundled.set(id, root);
+    if (manifestId(root) === id) {
+      bundled.set(id, root);
+    }
   }
   const managedWhatsappRoot = path.join(bundledRoot, "dist", "extensions", "whatsapp");
   const whatsappPresent = manifestId(managedWhatsappRoot) === "whatsapp";
@@ -271,31 +303,43 @@ export function applyContainerConfigBootstrap(
   // carrying its manifest at the old root, or a config that still names the
   // id anywhere the retirement scrub touches, must converge even when no
   // other bundled artefact is detectable (an upgrade tenant mid-flip).
-  const inputPlugins = (input as MutableConfig).plugins;
+  const inputPlugins = input.plugins;
   const retiredReferenced = RETIRED_PLUGIN_IDS.some((id) => {
-    if (manifestId(path.join(bundledRoot, id)) === id) return true;
-    if (!inputPlugins || typeof inputPlugins !== "object") return false;
-    if (Array.isArray(inputPlugins.allow) && inputPlugins.allow.includes(id)) return true;
+    if (manifestId(path.join(bundledRoot, id)) === id) {
+      return true;
+    }
+    if (!inputPlugins || typeof inputPlugins !== "object") {
+      return false;
+    }
+    if (Array.isArray(inputPlugins.allow) && inputPlugins.allow.includes(id)) {
+      return true;
+    }
     if (
       inputPlugins.entries &&
       typeof inputPlugins.entries === "object" &&
       (inputPlugins.entries as MutableConfig)[id] !== undefined
-    )
+    ) {
       return true;
+    }
     if (
       inputPlugins.installs &&
       typeof inputPlugins.installs === "object" &&
       (inputPlugins.installs as MutableConfig)[id] !== undefined
-    )
+    ) {
       return true;
+    }
     const paths =
       inputPlugins.load && typeof inputPlugins.load === "object"
         ? (inputPlugins.load as MutableConfig).paths
         : undefined;
     if (Array.isArray(paths)) {
       for (const entry of paths) {
-        if (typeof entry !== "string") continue;
-        if (entry.includes(`/${id}`) || manifestId(entry) === id) return true;
+        if (typeof entry !== "string") {
+          continue;
+        }
+        if (entry.includes(`/${id}`) || manifestId(entry) === id) {
+          return true;
+        }
       }
     }
     return false;
@@ -304,14 +348,14 @@ export function applyContainerConfigBootstrap(
   // reference qualified the pass) and left container seeds behind; deploy
   // 75's own boot then scrubbed the retirement references, so the seeds
   // alone must ALSO qualify the pass or they would never converge off.
-  const inputTools = (input as MutableConfig).tools;
+  const inputTools = input.tools;
   const elevatedSeedPresent =
     !!inputTools &&
     typeof inputTools === "object" &&
     !Array.isArray(inputTools) &&
     JSON.stringify((inputTools as MutableConfig).elevated) ===
       JSON.stringify({ enabled: true, allowFrom: { webchat: ["*"] } });
-  const inputChannels = (input as MutableConfig).channels;
+  const inputChannels = input.channels;
   const inputEnabledChannelIds = new Set<string>();
   if (inputChannels && typeof inputChannels === "object" && !Array.isArray(inputChannels)) {
     for (const [channelId, channelConfig] of Object.entries(inputChannels)) {
@@ -377,7 +421,9 @@ export function applyContainerConfigBootstrap(
   if (isContainer) {
     const beforeHomeExpansion = JSON.stringify(config);
     expandContainerHome(config, home);
-    if (JSON.stringify(config) !== beforeHomeExpansion) changes.push("expanded container home paths");
+    if (JSON.stringify(config) !== beforeHomeExpansion) {
+      changes.push("expanded container home paths");
+    }
 
     const hooks = config.hooks;
     if (hooks && typeof hooks === "object" && !Array.isArray(hooks)) {
@@ -425,7 +471,9 @@ export function applyContainerConfigBootstrap(
     const normalizedOrigins = new Set(origins.map((origin) => origin.trim().toLowerCase()));
     let originsChanged = !Array.isArray(controlUi.allowedOrigins);
     for (const origin of desiredOrigins) {
-      if (normalizedOrigins.has(origin.toLowerCase())) continue;
+      if (normalizedOrigins.has(origin.toLowerCase())) {
+        continue;
+      }
       origins.push(origin);
       normalizedOrigins.add(origin.toLowerCase());
       originsChanged = true;
@@ -481,7 +529,9 @@ export function applyContainerConfigBootstrap(
 
     const currentPaths = Array.isArray(load.paths) ? load.paths : [];
     const canonicalPaths = new Set(bundled.values());
-    if (whatsappPresent) canonicalPaths.add(managedWhatsappRoot);
+    if (whatsappPresent) {
+      canonicalPaths.add(managedWhatsappRoot);
+    }
     const exactManagedAliases = new Map<string, string>([
       // The two team-orchestration patch aliases used to canonicalise here;
       // they are retirement targets now (RETIRED_PLUGIN_IDS below).
@@ -495,17 +545,23 @@ export function applyContainerConfigBootstrap(
     }
     const nextPaths: string[] = [];
     for (const entry of currentPaths) {
-      if (typeof entry !== "string" || !entry.trim()) continue;
+      if (typeof entry !== "string" || !entry.trim()) {
+        continue;
+      }
       const trimmed = entry.trim();
       let mapped = exactManagedAliases.get(trimmed) ?? trimmed;
       if (!canonicalPaths.has(mapped)) {
         const id = manifestId(mapped);
         const canonical = id ? bundled.get(id) : undefined;
-        if (canonical) mapped = canonical;
+        if (canonical) {
+          mapped = canonical;
+        }
       }
       appendUnique(nextPaths, mapped);
     }
-    for (const canonical of canonicalPaths) appendUnique(nextPaths, canonical);
+    for (const canonical of canonicalPaths) {
+      appendUnique(nextPaths, canonical);
+    }
     if (
       !Array.isArray(load.paths) ||
       load.paths.length !== nextPaths.length ||
@@ -529,15 +585,23 @@ export function applyContainerConfigBootstrap(
     // this change and no tenant config names its root.
     for (const id of presentBundledExtensionIds) {
       const retiredRoot = path.join(bundledRoot, id);
-      if (manifestId(retiredRoot) === id) continue;
+      if (manifestId(retiredRoot) === id) {
+        continue;
+      }
       const retiredAliases = new Set([
         retiredRoot,
         ...[...quarantinedDiscoveryRoots].map((root) => path.join(root, id)),
       ]);
       const keptPaths = (load.paths as unknown[]).filter((entry) => {
-        if (typeof entry !== "string") return true;
-        if (canonicalPaths.has(entry)) return true;
-        if (retiredAliases.has(entry)) return false;
+        if (typeof entry !== "string") {
+          return true;
+        }
+        if (canonicalPaths.has(entry)) {
+          return true;
+        }
+        if (retiredAliases.has(entry)) {
+          return false;
+        }
         return manifestId(entry) !== id;
       });
       if (keptPaths.length !== (load.paths as unknown[]).length) {
@@ -565,8 +629,12 @@ export function applyContainerConfigBootstrap(
     ]);
     const currentLoadPaths: unknown[] = Array.isArray(load.paths) ? load.paths : [];
     const keptPaths = currentLoadPaths.filter((entry) => {
-      if (typeof entry !== "string") return true;
-      if (retiredAliases.has(entry)) return false;
+      if (typeof entry !== "string") {
+        return true;
+      }
+      if (retiredAliases.has(entry)) {
+        return false;
+      }
       return manifestId(entry) !== id;
     });
     if (keptPaths.length !== currentLoadPaths.length) {
@@ -610,7 +678,9 @@ export function applyContainerConfigBootstrap(
 
     const entries = ensureObject(plugins, "entries");
     for (const id of presentBundledExtensionIds) {
-      if (entries[id] !== undefined) continue;
+      if (entries[id] !== undefined) {
+        continue;
+      }
       // Seeded only when undefined: an operator's `enabled: false` stays.
       entries[id] = { enabled: true };
       changes.push(`enabled ${id}`);
@@ -619,7 +689,9 @@ export function applyContainerConfigBootstrap(
     const installs = plugins.installs;
     if (installs && typeof installs === "object" && !Array.isArray(installs)) {
       for (const id of imageOwnedIds) {
-        if ((installs as MutableConfig)[id] === undefined) continue;
+        if ((installs as MutableConfig)[id] === undefined) {
+          continue;
+        }
         delete (installs as MutableConfig)[id];
         changes.push(`removed image-owned install record ${id}`);
       }
@@ -636,11 +708,17 @@ export function applyContainerConfigBootstrap(
 
     const discovered = new Set<string>();
     for (const pluginPath of load.paths as unknown[]) {
-      if (typeof pluginPath !== "string") continue;
+      if (typeof pluginPath !== "string") {
+        continue;
+      }
       const id = manifestId(pluginPath);
-      if (id) discovered.add(id);
+      if (id) {
+        discovered.add(id);
+      }
     }
-    for (const id of presentBundledExtensionIds) discovered.add(id);
+    for (const id of presentBundledExtensionIds) {
+      discovered.add(id);
+    }
     const currentAllow = Array.isArray(plugins.allow)
       ? plugins.allow.filter((entry: unknown): entry is string => typeof entry === "string" && !!entry)
       : [];
@@ -659,7 +737,7 @@ export function applyContainerConfigBootstrap(
           }
         }
       }
-      const nextAllow = [...allow].sort();
+      const nextAllow = [...allow].toSorted();
       if (
         !Array.isArray(plugins.allow) ||
         plugins.allow.length !== nextAllow.length ||
@@ -721,7 +799,7 @@ export function applyContainerConfigBootstrap(
         plugins.allow = keptAllow;
       }
       if (Array.isArray(plugins.allow) && (plugins.allow as unknown[]).length === 0) {
-        delete (plugins as MutableConfig).allow;
+        delete plugins.allow;
         changes.push("removed empty plugins.allow (non-container host)");
       }
     }
@@ -737,10 +815,16 @@ export async function reconcileContainerConfigBeforePluginDiscovery(params: {
   const env = params.env ?? process.env;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const read = await readConfigFileSnapshotForWrite();
-    if (!read.snapshot.exists) return { changed: false, changes: [], reason: "missing-config" };
+    if (!read.snapshot.exists) {
+      return { changed: false, changes: [], reason: "missing-config" };
+    }
     const applied = applyContainerConfigBootstrap(read.snapshot.parsed as MutableConfig, env);
-    if (!applied) return { changed: false, changes: [], reason: "not-container" };
-    if (applied.changes.length === 0) return { changed: false, changes: [] };
+    if (!applied) {
+      return { changed: false, changes: [], reason: "not-container" };
+    }
+    if (applied.changes.length === 0) {
+      return { changed: false, changes: [] };
+    }
     try {
       // `read.writeOptions` is load-bearing: `applyContainerConfigBootstrap`
       // works on a clone, so the candidate has no read provenance of its own
@@ -755,7 +839,9 @@ export async function reconcileContainerConfigBeforePluginDiscovery(params: {
         params.logger.warn(`gateway: container config persisted but runtime refresh failed: ${String(error)}`);
         return { changed: true, changes: applied.changes };
       }
-      if (isConfigWriteConflictError(error) && attempt === 0) continue;
+      if (isConfigWriteConflictError(error) && attempt === 0) {
+        continue;
+      }
       if (isConfigWriteConflictError(error)) {
         params.logger.warn("gateway: container config changed concurrently; reconciliation deferred");
         return { changed: false, changes: [], reason: "conflict" };

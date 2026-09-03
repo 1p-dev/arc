@@ -14,14 +14,20 @@ import {
 import { repairRequiredSystemAgentTags } from "../tags/store.js";
 
 function required(value: unknown, error: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(error);
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(error);
+  }
   return value.trim();
 }
 
 function avatarInput(raw: Record<string, unknown>): ProjectAvatar | undefined {
-  if (!("avatar_kind" in raw) && !("avatar_value" in raw)) return undefined;
+  if (!("avatar_kind" in raw) && !("avatar_value" in raw)) {
+    return undefined;
+  }
   const kind = required(raw.avatar_kind, "project_avatar_kind_required");
-  if (kind === "default" || kind === "initials") return { kind };
+  if (kind === "default" || kind === "initials") {
+    return { kind };
+  }
   if (kind === "icon") {
     return { kind, value: required(raw.avatar_value, "project_avatar_value_required") };
   }
@@ -129,13 +135,15 @@ export function createProjectAdminTool(
           const project = updateProject(projectId, {
             ...(typeof raw.name === "string" ? { name: raw.name } : {}),
             ...(raw.description === null || typeof raw.description === "string"
-              ? { description: raw.description as string | null }
+              ? { description: raw.description }
               : {}),
             ...(avatar ? { avatar } : {}),
           });
           return { content: [{ type: "text" as const, text: JSON.stringify({ project }, null, 2) }] };
         }
-        if (action !== "delete") throw new Error("invalid_project_action");
+        if (action !== "delete") {
+          throw new Error("invalid_project_action");
+        }
         deleteProject(projectId);
         return {
           content: [

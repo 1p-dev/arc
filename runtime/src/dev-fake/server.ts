@@ -177,12 +177,12 @@ export function estimatePromptTokens(messages: unknown, tools?: unknown): number
 }
 
 function extractText(content: unknown): string {
-  if (typeof content === "string") return content;
+  if (typeof content === "string") {
+    return content;
+  }
   if (Array.isArray(content)) {
     return content
-      .map((part) =>
-        typeof part === "string" ? part : typeof (part as any)?.text === "string" ? (part as any).text : "",
-      )
+      .map((part) => (typeof part === "string" ? part : typeof part?.text === "string" ? part.text : ""))
       .join(" ");
   }
   return "";
@@ -190,9 +190,13 @@ function extractText(content: unknown): string {
 
 /** Text of the last message with role "user" (empty string if none). */
 export function lastUserText(messages: ChatMessage[] | undefined): string {
-  if (!Array.isArray(messages)) return "";
+  if (!Array.isArray(messages)) {
+    return "";
+  }
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i]?.role === "user") return extractText(messages[i]?.content);
+    if (messages[i]?.role === "user") {
+      return extractText(messages[i]?.content);
+    }
   }
   return "";
 }
@@ -205,7 +209,9 @@ function hasSystemText(messages: ChatMessage[] | undefined, signature: string): 
 }
 
 function countOccurrences(source: string, value: string): number {
-  if (!value) return 0;
+  if (!value) {
+    return 0;
+  }
   let count = 0;
   let offset = 0;
   while ((offset = source.indexOf(value, offset)) >= 0) {
@@ -219,7 +225,9 @@ function containsInOrder(source: string, values: readonly string[]): boolean {
   let offset = 0;
   for (const value of values) {
     const index = source.indexOf(value, offset);
-    if (index < 0) return false;
+    if (index < 0) {
+      return false;
+    }
     offset = index + value.length;
   }
   return true;
@@ -269,7 +277,7 @@ function hasCanonicalSystemInstruction(
   }
   const matches = CANONICAL_COMPACTION_VARIANTS.filter(({ instruction }) => systemText.includes(instruction));
   return matches.length === 1
-    ? { ok: true, reportOnly: false, variant: matches[0]!.variant }
+    ? { ok: true, reportOnly: false, variant: matches[0].variant }
     : { ok: false, reportOnly: false };
 }
 
@@ -541,7 +549,7 @@ export function parseToolLoopCommand(text: string): ParsedToolChainCommand | und
   if (!match) {
     return undefined;
   }
-  const count = Math.min(Math.max(Number.parseInt(match[1] as string, 10), 1), MAX_TOOL_LOOP_CALLS);
+  const count = Math.min(Math.max(Number.parseInt(match[1], 10), 1), MAX_TOOL_LOOP_CALLS);
   const padChars = Math.min(
     Math.max(match[2] ? Number.parseInt(match[2], 10) : DEFAULT_TOOL_LOOP_PAD_CHARS, 0),
     MAX_TOOL_LOOP_PAD_CHARS,
@@ -557,11 +565,17 @@ export function parseToolLoopCommand(text: string): ParsedToolChainCommand | und
 
 function parseToolSequenceCommand(text: string): ParsedToolSequenceCommand | undefined {
   const loop = parseToolLoopCommand(text);
-  if (loop) return loop.ok ? { ...loop, chained: true } : loop;
+  if (loop) {
+    return loop.ok ? { ...loop, chained: true } : loop;
+  }
   const chain = parseToolChainCommand(text);
-  if (chain) return chain.ok ? { ...chain, chained: true } : chain;
+  if (chain) {
+    return chain.ok ? { ...chain, chained: true } : chain;
+  }
   const single = parseToolCallCommand(text);
-  if (!single) return undefined;
+  if (!single) {
+    return undefined;
+  }
   return single.ok
     ? {
         ok: true,
@@ -616,7 +630,9 @@ function toolResultText(message: ChatMessage): string {
 
 function boundedToolResultText(message: ChatMessage): string {
   const text = toolResultText(message);
-  if (text.length <= 800) return text;
+  if (text.length <= 800) {
+    return text;
+  }
   return `${text.slice(0, 350)}\n...[${text.length} characters]...\n${text.slice(-350)}`;
 }
 
@@ -636,15 +652,15 @@ function resolveToolSimulation(
   if (toolResults.length >= latest.command.calls.length) {
     if (latest.command.chained) {
       const reply = latest.command.calls
-        .map(
-          (call, index) => `${index + 1}. Tool ${call.name} returned:\n${boundedToolResultText(toolResults[index]!)}`,
-        )
+        .map((call, index) => `${index + 1}. Tool ${call.name} returned:\n${boundedToolResultText(toolResults[index])}`)
         .join("\n\n");
       return { kind: "reply", reply: `Tool chain completed:\n${reply}` };
     }
     const onlyCall = latest.command.calls[0];
     const onlyResult = toolResults[0];
-    if (!onlyCall || !onlyResult) return undefined;
+    if (!onlyCall || !onlyResult) {
+      return undefined;
+    }
     return {
       kind: "reply",
       reply: `Tool ${onlyCall.name} returned:\n${toolResultText(onlyResult)}`,
@@ -652,7 +668,9 @@ function resolveToolSimulation(
   }
 
   const nextCall = latest.command.calls[toolResults.length];
-  if (!nextCall) return undefined;
+  if (!nextCall) {
+    return undefined;
+  }
 
   const offered = new Set(
     (tools ?? [])
@@ -688,7 +706,9 @@ export function buildReply(messages: ChatMessage[] | undefined, nowIso: string):
   const text = cleanUserText(lastUserText(messages));
   const command = text.trim().toLowerCase();
 
-  if (command === "time") return `The current server time is ${nowIso}`;
+  if (command === "time") {
+    return `The current server time is ${nowIso}`;
+  }
 
   const lorem = command.match(/^lorem\s+(\d+)$/);
   if (lorem) {
@@ -803,7 +823,9 @@ function streamToolCall(res: http.ServerResponse, modelId: string, call: ChatToo
       model: modelId,
       choices,
     };
-    if (usage) chunk.usage = usage;
+    if (usage) {
+      chunk.usage = usage;
+    }
     res.write(`data: ${JSON.stringify(chunk)}\n\n`);
   };
 
@@ -848,7 +870,9 @@ async function streamChat(
       model: modelId,
       choices,
     };
-    if (usage) chunk.usage = usage;
+    if (usage) {
+      chunk.usage = usage;
+    }
     res.write(`data: ${JSON.stringify(chunk)}\n\n`);
   };
 
@@ -865,9 +889,13 @@ async function streamChat(
   const failAfterChunks = midStreamFail ? resolveStreamFailAfterChunks() : 0;
   let contentFrames = 0;
   for (const word of words) {
-    if (word.length === 0) continue;
+    if (word.length === 0) {
+      continue;
+    }
     if (delayMs > 0) {
-      if (res.writableEnded || res.destroyed) return;
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
       await new Promise((r) => setTimeout(r, delayMs));
     }
     frame([{ index: 0, delta: { content: word }, finish_reason: null }]);
@@ -1056,7 +1084,9 @@ export function parseSlowCommand(text: string): number | null {
     .trim()
     .toLowerCase()
     .match(/^slow(?:\s+(\d+))?$/);
-  if (!m) return null;
+  if (!m) {
+    return null;
+  }
   const n = m[1] ? Number.parseInt(m[1], 10) : 10;
   return Math.min(Math.max(n, 1), 60);
 }

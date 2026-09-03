@@ -64,8 +64,11 @@ afterEach(() => {
     ["EASY_STATE_DIR", previousStateDir],
     ["EASY_AGENT_FILES", previousAgentFiles],
   ] as const) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
   }
   fs.rmSync(directory, { recursive: true, force: true });
 });

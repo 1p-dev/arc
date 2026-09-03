@@ -339,7 +339,9 @@ function registerScratch(deliveryId: string, directory: string, remove: (directo
 async function removeRegisteredScratch(deliveryId: string): Promise<void> {
   const registrations = scratchByDelivery.get(deliveryId);
   scratchByDelivery.delete(deliveryId);
-  if (!registrations) return;
+  if (!registrations) {
+    return;
+  }
   await Promise.all([...registrations].map((entry) => entry.remove(entry.directory)));
 }
 
@@ -364,7 +366,9 @@ async function probeAudioOrThrow(
   try {
     return await probeAudio(params);
   } catch (error) {
-    if (isAbortError(error)) throw error;
+    if (isAbortError(error)) {
+      throw error;
+    }
     throw new WorkspaceAttachmentPreparationError("malformed_audio", "Workspace attachment is not valid audio", {
       cause: error,
     });
@@ -619,7 +623,9 @@ export async function prepareWorkspaceAttachmentInput(params: {
       const mime = normalizeMime(reference.mimeType);
       if (mime.startsWith("image/")) {
         const prepared = await loadImageAttachment(source);
-        if (prepared) imageAttachments.push(prepared);
+        if (prepared) {
+          imageAttachments.push(prepared);
+        }
         continue;
       }
       if (!mime.startsWith("audio/")) {
@@ -724,7 +730,9 @@ async function finalizeWorkspaceAttachmentPreparation(params: {
   } catch (error) {
     cleanupError ??= error;
   }
-  if (cleanupError) throw cleanupError;
+  if (cleanupError) {
+    throw cleanupError;
+  }
 }
 
 /** Call after the prepared agent turn has been accepted. */

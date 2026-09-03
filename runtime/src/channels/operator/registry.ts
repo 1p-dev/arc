@@ -125,7 +125,9 @@ export type OperatorConfig = {
  * per channel, or new array) into the canonical array-per-channel form.
  */
 export function normaliseChannelTargets(raw: unknown): OperatorChannelTargets {
-  if (!raw || typeof raw !== "object") return {};
+  if (!raw || typeof raw !== "object") {
+    return {};
+  }
   const out: OperatorChannelTargets = {};
   for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
     if (Array.isArray(value)) {
@@ -142,8 +144,11 @@ export function normaliseChannelTargets(raw: unknown): OperatorChannelTargets {
 function stringify(obj: Record<string, unknown>): OperatorChannelTarget {
   const out: OperatorChannelTarget = {};
   for (const [k, v] of Object.entries(obj)) {
-    if (typeof v === "string") out[k] = v;
-    else if (v != null) out[k] = String(v);
+    if (typeof v === "string") {
+      out[k] = v;
+    } else if (v != null) {
+      out[k] = String(v);
+    }
   }
   return out;
 }
@@ -259,7 +264,9 @@ async function runCancelAdapters(
 ): Promise<void> {
   for (const channelId of request.channels) {
     const adapter = state.channelAdapters.get(channelId);
-    if (!adapter?.onCancel || !adapter.enabled()) continue;
+    if (!adapter?.onCancel || !adapter.enabled()) {
+      continue;
+    }
     try {
       await adapter.onCancel({ request, reason });
     } catch {
@@ -271,7 +278,9 @@ async function runCancelAdapters(
 
 function readConfig(): OperatorConfig {
   const reader = state.configReader;
-  if (reader) return reader();
+  if (reader) {
+    return reader();
+  }
   return { channels: {}, routing: {} };
 }
 
@@ -409,7 +418,9 @@ function resolveChannelList(urgency: Urgency, override?: string[]): string[] {
 
 /** In-app is always included (audit + fallback). */
 function withInAppMirror(list: string[]): string[] {
-  if (list.includes("in-app")) return list;
+  if (list.includes("in-app")) {
+    return list;
+  }
   return [...list, "in-app"];
 }
 
@@ -478,7 +489,9 @@ export function recordOperatorRequestDelivery(delivery: OperatorRequestDelivery)
   const channel = delivery.channel.trim().toLowerCase();
   const conversationId = delivery.conversationId.trim();
   const messageId = delivery.messageId.trim();
-  if (!delivery.requestId || !channel || !conversationId || !messageId) return;
+  if (!delivery.requestId || !channel || !conversationId || !messageId) {
+    return;
+  }
   getDb()
     .prepare(
       `INSERT OR REPLACE INTO operator_request_deliveries
@@ -646,7 +659,9 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         const result = await sender({ channel: channelId, target, text: channelText, request });
         if (result.ok) {
           channelOk = true;
-          if (!successfulTarget) successfulTarget = target;
+          if (!successfulTarget) {
+            successfulTarget = target;
+          }
           if (expectReply && result.messageId) {
             const conversationId =
               result.conversationId ??
@@ -666,7 +681,9 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
               });
             }
           }
-        } else failed.push({ channel: tag, error: result.error ?? "send_failed" });
+        } else {
+          failed.push({ channel: tag, error: result.error ?? "send_failed" });
+        }
       } catch (err) {
         failed.push({ channel: tag, error: err instanceof Error ? err.message : String(err) });
       }
@@ -783,7 +800,9 @@ export function setOpenChatAgentExistsReaderForTests(reader: ((agentId: string) 
 
 function openChatAgentExists(agentId: string): boolean {
   const reader = state.openChatAgentExists;
-  if (reader) return reader(agentId);
+  if (reader) {
+    return reader(agentId);
+  }
   return getAgentProfile(agentId) !== undefined;
 }
 
@@ -860,7 +879,9 @@ function generateActionClaimToken(): string {
  */
 export function claimOperatorRequestAction(params: { requestId: string }): OperatorActionClaimResult {
   const requestId = params.requestId.trim();
-  if (!requestId) return { ok: false, error: "not_found" };
+  if (!requestId) {
+    return { ok: false, error: "not_found" };
+  }
 
   const now = new Date();
   const claimedAt = now.toISOString();
@@ -896,9 +917,15 @@ export function claimOperatorRequestAction(params: { requestId: string }): Opera
      FROM operator_requests WHERE id = ?`,
     )
     .get(...sqlParams(requestId)) as ActionClaimStateRow | undefined;
-  if (!existing) return { ok: false, error: "not_found" };
-  if (existing.status !== "pending") return { ok: false, error: "not_pending" };
-  if (!existing.action) return { ok: false, error: "not_actionable" };
+  if (!existing) {
+    return { ok: false, error: "not_found" };
+  }
+  if (existing.status !== "pending") {
+    return { ok: false, error: "not_pending" };
+  }
+  if (!existing.action) {
+    return { ok: false, error: "not_actionable" };
+  }
   return {
     ok: false,
     error: "action_already_claimed",
@@ -920,18 +947,26 @@ export async function finaliseOperatorRequestAction(params: {
 }): Promise<OperatorActionClaimMutationResult> {
   const requestId = params.requestId.trim();
   const claimToken = params.claimToken.trim(); // secret-scan-ok -- short-lived action lease
-  if (!requestId) return { ok: false, error: "not_found" };
-  if (!claimToken) return { ok: false, error: "claim_lost" };
+  if (!requestId) {
+    return { ok: false, error: "not_found" };
+  }
+  if (!claimToken) {
+    return { ok: false, error: "claim_lost" };
+  }
 
   const db = getDb();
   const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(requestId)) as
     | Row
     | undefined;
-  if (!row) return { ok: false, error: "not_found" };
+  if (!row) {
+    return { ok: false, error: "not_found" };
+  }
   if (row.status === "cancelled" && row.cancelReason === "action_opened" && row.actionClaimToken === claimToken) {
     return { ok: true, idempotent: true };
   }
-  if (row.status !== "pending") return { ok: false, error: "not_pending" };
+  if (row.status !== "pending") {
+    return { ok: false, error: "not_pending" };
+  }
   if (row.actionClaimToken !== claimToken) {
     return { ok: false, error: "claim_lost" };
   }
@@ -950,7 +985,9 @@ export async function finaliseOperatorRequestAction(params: {
        AND actionClaimExpiresAt > ?`,
     )
     .run(...sqlParams(now, requestId, claimToken, now)).changes;
-  if (changed === 0) return { ok: false, error: "claim_lost" };
+  if (changed === 0) {
+    return { ok: false, error: "claim_lost" };
+  }
 
   await runCancelAdapters(rowToRequest(row), "cancelled");
   return { ok: true };
@@ -963,8 +1000,12 @@ export function releaseOperatorRequestAction(params: {
 }): OperatorActionClaimMutationResult {
   const requestId = params.requestId.trim();
   const claimToken = params.claimToken.trim(); // secret-scan-ok -- short-lived action lease
-  if (!requestId) return { ok: false, error: "not_found" };
-  if (!claimToken) return { ok: false, error: "claim_lost" };
+  if (!requestId) {
+    return { ok: false, error: "not_found" };
+  }
+  if (!claimToken) {
+    return { ok: false, error: "claim_lost" };
+  }
 
   const db = getDb();
   const changed = db
@@ -976,7 +1017,9 @@ export function releaseOperatorRequestAction(params: {
      WHERE id = ? AND status = 'pending' AND actionClaimToken = ?`,
     )
     .run(...sqlParams(requestId, claimToken)).changes;
-  if (changed > 0) return { ok: true };
+  if (changed > 0) {
+    return { ok: true };
+  }
 
   const existing = db
     .prepare(
@@ -985,9 +1028,15 @@ export function releaseOperatorRequestAction(params: {
      FROM operator_requests WHERE id = ?`,
     )
     .get(...sqlParams(requestId)) as ActionClaimStateRow | undefined;
-  if (!existing) return { ok: false, error: "not_found" };
-  if (existing.status !== "pending") return { ok: false, error: "not_pending" };
-  if (existing.actionClaimToken === null) return { ok: true, idempotent: true };
+  if (!existing) {
+    return { ok: false, error: "not_found" };
+  }
+  if (existing.status !== "pending") {
+    return { ok: false, error: "not_pending" };
+  }
+  if (existing.actionClaimToken === null) {
+    return { ok: true, idempotent: true };
+  }
   return { ok: false, error: "claim_lost" };
 }
 
@@ -1024,7 +1073,9 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
         | Row
         | undefined);
 
-  if (!row) return { ok: false, sourceHandled: false, error: "not_found" };
+  if (!row) {
+    return { ok: false, sourceHandled: false, error: "not_found" };
+  }
 
   const existing = rowToRequest(row);
   if (existing.status !== "pending") {
@@ -1085,8 +1136,12 @@ export async function cancelOperatorRequest(params: {
   const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(params.requestId)) as
     | Row
     | undefined;
-  if (!row) return { ok: false, error: "not_found" };
-  if (row.status !== "pending") return { ok: false, error: `already_${row.status}` };
+  if (!row) {
+    return { ok: false, error: "not_found" };
+  }
+  if (row.status !== "pending") {
+    return { ok: false, error: `already_${row.status}` };
+  }
 
   db.prepare(
     `UPDATE operator_requests
@@ -1121,7 +1176,9 @@ export async function cancelOperatorRequestByDedupeKey(params: {
        LIMIT 1`,
     )
     .get(...sqlParams(params.dedupeKey)) as { id: string } | undefined;
-  if (!existing) return { ok: false, error: "not_found" };
+  if (!existing) {
+    return { ok: false, error: "not_found" };
+  }
   return await cancelOperatorRequest({ requestId: existing.id, reason: params.reason });
 }
 
@@ -1144,7 +1201,9 @@ export async function cancelPromptsForFlowRun(runId: string, reason: string): Pr
     } catch {
       continue;
     }
-    if (source.kind !== "flow" || source.runId !== runId) continue;
+    if (source.kind !== "flow" || source.runId !== runId) {
+      continue;
+    }
     db.prepare(
       `UPDATE operator_requests
        SET status = 'cancelled', cancelledAt = ?, cancelReason = ?
@@ -1230,13 +1289,17 @@ export function isConfiguredOperatorChannelTarget(params: {
   conversationId: string;
 }): boolean {
   const configuredTargets = readConfig().channels[params.channel];
-  if (!configuredTargets || configuredTargets.length === 0) return false;
+  if (!configuredTargets || configuredTargets.length === 0) {
+    return false;
+  }
   const inboundAccount = params.accountId?.trim().toLowerCase();
   return configuredTargets.some((target) => {
     const candidates = [target.chat_id, target.user_id, target.address, target.jid, target.phone, target.to].filter(
       (value): value is string => typeof value === "string",
     );
-    if (!candidates.includes(params.conversationId)) return false;
+    if (!candidates.includes(params.conversationId)) {
+      return false;
+    }
     const configuredAccount = (target.account ?? target.accountId)?.trim().toLowerCase();
     return !configuredAccount || !inboundAccount || configuredAccount === inboundAccount;
   });
@@ -1254,8 +1317,12 @@ export function findSolePendingForChannelTarget(params: {
 }): OperatorRequest | null {
   const channel = params.channel.trim().toLowerCase();
   const conversationId = params.conversationId.trim();
-  if (!channel || !conversationId) return null;
-  if (!isConfiguredOperatorChannelTarget({ ...params, channel, conversationId })) return null;
+  if (!channel || !conversationId) {
+    return null;
+  }
+  if (!isConfiguredOperatorChannelTarget({ ...params, channel, conversationId })) {
+    return null;
+  }
 
   const ageCutoff = Date.now() - (params.maxAgeMs ?? 60 * 60 * 1000);
   const accountId = params.accountId?.trim().toLowerCase() ?? "";
@@ -1301,9 +1368,13 @@ export function findLatestPendingForChannelTarget(params: {
   conversationId: string;
   maxAgeMs?: number;
 }): OperatorRequest | null {
-  if (!params.channel || !params.conversationId) return null;
+  if (!params.channel || !params.conversationId) {
+    return null;
+  }
 
-  if (!isConfiguredOperatorChannelTarget(params)) return null;
+  if (!isConfiguredOperatorChannelTarget(params)) {
+    return null;
+  }
 
   const db = getDb();
   const ageCutoff = Date.now() - (params.maxAgeMs ?? 24 * 60 * 60 * 1000);
@@ -1314,8 +1385,12 @@ export function findLatestPendingForChannelTarget(params: {
   for (const row of rows) {
     const req = rowToRequest(row);
     const createdMs = Date.parse(req.createdAt);
-    if (Number.isFinite(createdMs) && createdMs < ageCutoff) continue;
-    if (!req.channels.includes(params.channel)) continue;
+    if (Number.isFinite(createdMs) && createdMs < ageCutoff) {
+      continue;
+    }
+    if (!req.channels.includes(params.channel)) {
+      continue;
+    }
     return req; // first match is the most recent (rows are ORDER BY createdAt DESC)
   }
 

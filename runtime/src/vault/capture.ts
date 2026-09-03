@@ -115,8 +115,12 @@ function optional(value: string | undefined, label: string, maxLength = 500): st
 }
 
 function optionalList(values: string[] | undefined, label: string, maxItems = 64): string[] | undefined {
-  if (values === undefined) return undefined;
-  if (values.length > maxItems) throw new Error(`Vault capture ${label} is invalid`);
+  if (values === undefined) {
+    return undefined;
+  }
+  if (values.length > maxItems) {
+    throw new Error(`Vault capture ${label} is invalid`);
+  }
   return [...new Set(values.map((value) => required(value, label, 200)))];
 }
 
@@ -238,7 +242,9 @@ export class VaultCaptureStore {
   consume(nonce: string, binding: VaultCaptureBinding): ConsumedVaultCapture {
     const nonceHash = hashNonce(required(nonce, "nonce", 256));
     const record = this.#records.get(nonceHash);
-    if (!record) throw new Error("Vault capture is invalid or already used");
+    if (!record) {
+      throw new Error("Vault capture is invalid or already used");
+    }
     this.#records.delete(nonceHash);
     if (record.expiresAt <= this.#now()) {
       throw new Error("Vault capture has expired");
@@ -257,7 +263,9 @@ export class VaultCaptureStore {
     const now = this.#now();
     let removed = 0;
     for (const [nonceHash, record] of this.#records) {
-      if (record.expiresAt > now) continue;
+      if (record.expiresAt > now) {
+        continue;
+      }
       this.#records.delete(nonceHash);
       removed += 1;
     }
@@ -308,9 +316,13 @@ export class VaultAgentImportStore {
   consume(capability: string, runtimeIdentity: string): ConsumedVaultAgentImport {
     const capabilityHash = hashNonce(required(capability, "import capability", 256));
     const record = this.#records.get(capabilityHash);
-    if (!record) throw new Error("Vault import is invalid or already used");
+    if (!record) {
+      throw new Error("Vault import is invalid or already used");
+    }
     this.#records.delete(capabilityHash);
-    if (record.expiresAt <= this.#now()) throw new Error("Vault import has expired");
+    if (record.expiresAt <= this.#now()) {
+      throw new Error("Vault import has expired");
+    }
     if (record.intent.runtimeIdentity !== required(runtimeIdentity, "runtime identity", 128)) {
       throw new Error("Vault import runtime identity does not match");
     }
@@ -321,7 +333,9 @@ export class VaultAgentImportStore {
     const now = this.#now();
     let removed = 0;
     for (const [capabilityHash, record] of this.#records) {
-      if (record.expiresAt > now) continue;
+      if (record.expiresAt > now) {
+        continue;
+      }
       this.#records.delete(capabilityHash);
       removed += 1;
     }

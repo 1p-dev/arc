@@ -105,7 +105,9 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
 
   function flush(key: string): void {
     const batch = batches.get(key);
-    if (!batch) return;
+    if (!batch) {
+      return;
+    }
 
     clearTimeout(batch.debounceTimer);
     clearTimeout(batch.maxWaitTimer);
@@ -113,11 +115,15 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
 
     const changed = [...batch.changed];
     const removed = [...batch.removed];
-    if (changed.length + removed.length === 0) return;
+    if (changed.length + removed.length === 0) {
+      return;
+    }
 
     send(batch.target, { changed, removed })
       .then((result) => {
-        if (!result) return;
+        if (!result) {
+          return;
+        }
         // Fold dedups index jobs: if one is already queued/running for this
         // project, our file list was DROPPED (the pre-existing job may not
         // cover it). Re-queue the batch so the changes land once the running
@@ -135,9 +141,15 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
           );
           const timer = setTimeout(() => {
             retryTimers.delete(timer);
-            if (stopped) return;
-            for (const rel of changed) enqueue(batch.target, batch.indexedRoot, rel, "changed", batch.retryCount + 1);
-            for (const rel of removed) enqueue(batch.target, batch.indexedRoot, rel, "removed", batch.retryCount + 1);
+            if (stopped) {
+              return;
+            }
+            for (const rel of changed) {
+              enqueue(batch.target, batch.indexedRoot, rel, "changed", batch.retryCount + 1);
+            }
+            for (const rel of removed) {
+              enqueue(batch.target, batch.indexedRoot, rel, "removed", batch.retryCount + 1);
+            }
           }, RETRY_DELAY_MS);
           timer.unref?.();
           retryTimers.add(timer);
@@ -221,9 +233,13 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
     const rel = toRelativePath(absolutePath, indexedRoot);
     // path-comparison-allow: `rel` is the remainder `toRelativePath` already
     // measured through the canon API; `".."` is its "outside" sentinel.
-    if (!rel || rel.startsWith("..")) return;
+    if (!rel || rel.startsWith("..")) {
+      return;
+    }
     // Never send job data to Fold -- it should not be indexed
-    if (rel.startsWith("jobs/") || rel === "jobs") return;
+    if (rel.startsWith("jobs/") || rel === "jobs") {
+      return;
+    }
     enqueue(target, indexedRoot, rel, kind);
   }
 
@@ -265,7 +281,9 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
 
     /** Flush every pending batch immediately (test hook). */
     flushAll(): void {
-      for (const key of [...batches.keys()]) flush(key);
+      for (const key of [...batches.keys()]) {
+        flush(key);
+      }
     },
 
     stats(): FoldChangeNotifierStats {
@@ -287,7 +305,9 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
         clearTimeout(batch.maxWaitTimer);
       }
       batches.clear();
-      for (const timer of retryTimers) clearTimeout(timer);
+      for (const timer of retryTimers) {
+        clearTimeout(timer);
+      }
       retryTimers.clear();
     },
   };

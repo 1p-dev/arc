@@ -31,7 +31,9 @@ function normaliseDeclaredPath(raw: string, workspaceId: string): string {
   let rel = raw.trim();
   const link = /^workspace:\/\/([^/\s]+)\/(.+)$/.exec(rel);
   if (link) {
-    if (link[1] !== workspaceId) return "";
+    if (link[1] !== workspaceId) {
+      return "";
+    }
     rel = link[2];
   }
   return rel
@@ -66,7 +68,9 @@ export async function findMissingDeclaredOutputs(
   deletedOutputs?: string[],
 ): Promise<string[]> {
   const ws = job?.workspaces?.[0];
-  if (!ws || ws.provider !== "local" || !ws.uri || !ws.workspaceId) return [];
+  if (!ws || ws.provider !== "local" || !ws.uri || !ws.workspaceId) {
+    return [];
+  }
   const workspaceId = ws.workspaceId;
   const acknowledged = new Set(
     (deletedOutputs ?? []).map((raw) => normaliseDeclaredPath(raw, workspaceId)).filter((rel) => rel.length > 0),
@@ -80,17 +84,25 @@ export async function findMissingDeclaredOutputs(
   let m: RegExpExecArray | null;
   while ((m = re.exec(result)) !== null) {
     const wsId = m[1];
-    if (wsId !== workspaceId) continue; // only the job's own workspace
+    if (wsId !== workspaceId) {
+      continue;
+    } // only the job's own workspace
     const rel = m[2].replace(/[.,;]+$/, "");
-    if (!rel || seen.has(rel)) continue;
+    if (!rel || seen.has(rel)) {
+      continue;
+    }
     seen.add(rel);
-    if (acknowledged.has(rel)) continue; // deliberately deleted, not a phantom write
+    if (acknowledged.has(rel)) {
+      continue;
+    } // deliberately deleted, not a phantom write
     try {
       await fs.stat(nodePath.join(ws.uri, rel));
     } catch (e) {
       // Only a genuine "file not there" blocks; other stat errors must not
       // falsely fail a legitimate completion.
-      if ((e as { code?: string }).code === "ENOENT") missing.push(rel);
+      if ((e as { code?: string }).code === "ENOENT") {
+        missing.push(rel);
+      }
     }
   }
   return missing;
@@ -273,7 +285,9 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
           // job with a stale snapshot while a question is being raised.
           const [runs, currentTasks, job] = await Promise.all([listRuns(jobId), listTasks(jobId), getJob(jobId)]);
           const term = classifyTerminal(runs, currentTasks);
-          if (!term.allTerminal || !job || job.status !== "active") return;
+          if (!term.allTerminal || !job || job.status !== "active") {
+            return;
+          }
 
           if (term.allClean && !hasPendingOperatorWork(job)) {
             job.status = "completed";

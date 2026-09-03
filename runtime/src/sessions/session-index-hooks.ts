@@ -27,9 +27,13 @@ const unsupportedUsageSessions = new Map<string, string>();
 function rememberUnsupportedUsage(sessionKey: string, sessionId: string): void {
   unsupportedUsageSessions.delete(sessionKey);
   unsupportedUsageSessions.set(sessionKey, sessionId);
-  if (unsupportedUsageSessions.size <= MAX_UNSUPPORTED_USAGE_MEMO) return;
+  if (unsupportedUsageSessions.size <= MAX_UNSUPPORTED_USAGE_MEMO) {
+    return;
+  }
   const oldest = unsupportedUsageSessions.keys().next().value;
-  if (typeof oldest === "string") unsupportedUsageSessions.delete(oldest);
+  if (typeof oldest === "string") {
+    unsupportedUsageSessions.delete(oldest);
+  }
 }
 
 async function selfHealUsageTracking(params: {
@@ -41,11 +45,15 @@ async function selfHealUsageTracking(params: {
   if (indexed?.sessionId === params.sessionId && indexed.usageSchemaVersion === SESSION_USAGE_SCHEMA_VERSION) {
     return;
   }
-  if (unsupportedUsageSessions.get(params.sessionKey) === params.sessionId) return;
+  if (unsupportedUsageSessions.get(params.sessionKey) === params.sessionId) {
+    return;
+  }
 
   const meta = await loadSessionMeta(params.sessionKey);
   const authoritativeSessionId = typeof meta?.sessionId === "string" ? meta.sessionId : "";
-  if (authoritativeSessionId !== params.sessionId) return;
+  if (authoritativeSessionId !== params.sessionId) {
+    return;
+  }
   if (meta?.easySessionVersion !== SESSION_USAGE_SCHEMA_VERSION) {
     rememberUnsupportedUsage(params.sessionKey, params.sessionId);
     return;
@@ -85,9 +93,13 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
   api.on("session_start", async (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     const sessionId = typeof _event.sessionId === "string" ? _event.sessionId : "";
-    if (!sessionKey) return;
+    if (!sessionKey) {
+      return;
+    }
     try {
-      if (loadSessionMetaPoint(sessionKey, ctx.agentId)?.sessionId !== sessionId) return;
+      if (loadSessionMetaPoint(sessionKey, ctx.agentId)?.sessionId !== sessionId) {
+        return;
+      }
       unsupportedUsageSessions.delete(sessionKey);
       const titleCandidate = sessionIndexOnStart({
         sessionKey,
@@ -113,7 +125,9 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
 
   api.on("session_end", (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-    if (!sessionKey) return;
+    if (!sessionKey) {
+      return;
+    }
     try {
       sessionIndexOnEnd({
         sessionKey,
@@ -129,7 +143,9 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
   api.on("subagent_spawned", async (_event: any) => {
     const sessionKey = typeof _event.childSessionKey === "string" ? _event.childSessionKey : "";
     const label = typeof _event.label === "string" ? _event.label.trim() : "";
-    if (!sessionKey || !label) return;
+    if (!sessionKey || !label) {
+      return;
+    }
     try {
       await setAuthoritativeSessionTitle({
         sessionKey,
@@ -144,9 +160,13 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
 
   api.on("before_message_write", (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-    if (!sessionKey) return;
+    if (!sessionKey) {
+      return;
+    }
     const msg = _event.message;
-    if (!msg) return;
+    if (!msg) {
+      return;
+    }
     // Extract text content from the message
     const role = typeof msg.role === "string" ? msg.role : undefined;
     let text = "";
@@ -158,7 +178,9 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
         .map((p: any) => p.text)
         .join("\n");
     }
-    if (!text.trim()) return;
+    if (!text.trim()) {
+      return;
+    }
     // Runtime system entries (call started/ended, errors, notices) are stored
     // as user-role messages with internal_system provenance -- bookkeeping,
     // not conversation, so they must not drive titles or previews.
@@ -200,10 +222,14 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
   // indexed SQL query instead of parsing every sessions.json on each poll.
   api.on("llm_input", (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-    if (!sessionKey) return;
+    if (!sessionKey) {
+      return;
+    }
     const model = typeof _event.model === "string" ? _event.model : undefined;
     const provider = typeof _event.provider === "string" ? _event.provider : undefined;
-    if (!model && !provider) return;
+    if (!model && !provider) {
+      return;
+    }
     try {
       sessionIndexSetModelProvider(sessionKey, model, provider);
     } catch (err) {
@@ -213,14 +239,22 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
 
   api.on("llm_output", async (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-    if (!sessionKey) return;
+    if (!sessionKey) {
+      return;
+    }
     const usage = _event.usage;
-    if (!usage) return;
+    if (!usage) {
+      return;
+    }
     const contextSessionId = typeof ctx.sessionId === "string" ? ctx.sessionId : "";
     const eventSessionId = typeof _event.sessionId === "string" ? _event.sessionId : "";
-    if (contextSessionId && eventSessionId && contextSessionId !== eventSessionId) return;
+    if (contextSessionId && eventSessionId && contextSessionId !== eventSessionId) {
+      return;
+    }
     const sessionId = contextSessionId || eventSessionId;
-    if (!sessionId) return;
+    if (!sessionId) {
+      return;
+    }
     // `usage` is the per-turn TOTAL accumulated across every model sub-call of
     // the agentic tool loop (`getUsageTotals()`). Its `input`/`output` are the
     // right thing to ADD to the CUMULATIVE columns -- those are meant to grow.
@@ -265,7 +299,9 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
     const lastTurnOutput = typeof lastCall?.output === "number" ? lastCall.output : undefined;
     const lastTurnCacheRead = typeof lastCall?.cacheRead === "number" ? lastCall.cacheRead : undefined;
     const lastTurnCacheWrite = typeof lastCall?.cacheWrite === "number" ? lastCall.cacheWrite : undefined;
-    if (input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0 && lastTurnPromptTokens === 0) return;
+    if (input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0 && lastTurnPromptTokens === 0) {
+      return;
+    }
     try {
       await selfHealUsageTracking({ sessionKey, sessionId, agentId: ctx.agentId });
     } catch (err) {
@@ -317,7 +353,9 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
   // typed status row promptly; the broadcast itself is not display state.
   api.on("before_compaction", (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-    if (!sessionKey) return;
+    if (!sessionKey) {
+      return;
+    }
     try {
       emitChatCompactionStart(sessionKey, {
         agentId: ctx.agentId,
@@ -335,7 +373,9 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
 
   api.on("after_compaction", (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-    if (!sessionKey) return;
+    if (!sessionKey) {
+      return;
+    }
     const tokenCount = typeof _event.tokenCount === "number" ? _event.tokenCount : null;
     const tokenCountValid = tokenCount != null && Number.isFinite(tokenCount) && tokenCount >= 0;
     try {

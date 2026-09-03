@@ -131,7 +131,7 @@ describe("vault service", () => {
     await expect(service.search(workerContext(), { query: "Private operator note" })).resolves.toEqual([]);
     await expect(
       service.checkItemAccess(workerContext(), {
-        itemId: (await service.search(main, { query: "Private operator note" }))[0]!.id,
+        itemId: (await service.search(main, { query: "Private operator note" }))[0].id,
         mode: "use",
       }),
     ).rejects.toBeInstanceOf(VaultAccessDeniedError);
@@ -528,7 +528,9 @@ describe("vault service", () => {
       itemId: item.id,
       policy: httpUsePolicy,
     });
-    if (first.status !== "already-granted") throw new Error("Expected an automatic binding");
+    if (first.status !== "already-granted") {
+      throw new Error("Expected an automatic binding");
+    }
     const duplicate = await service.requestUse(context, {
       itemId: item.id,
       policy: httpUsePolicy,
@@ -600,7 +602,9 @@ describe("vault service", () => {
       actions: ["discover", "use"],
       reason: "Needed for billing",
     });
-    if (requested.status !== "pending") throw new Error("Expected a durable access request");
+    if (requested.status !== "pending") {
+      throw new Error("Expected a durable access request");
+    }
     await expect(service.listAccessRequests(operatorContext(), { status: "pending" })).resolves.toEqual([
       expect.objectContaining({ id: requested.request.id }),
     ]);
@@ -790,7 +794,9 @@ describe("vault service", () => {
       actions: ["discover", "use"],
       reason: "Share with the customer project",
     });
-    if (requested.status !== "pending") throw new Error("Expected operator review");
+    if (requested.status !== "pending") {
+      throw new Error("Expected operator review");
+    }
     await service.decideAccessRequest(operatorContext(), requested.request.id, {
       decision: "approve",
     });
@@ -818,7 +824,9 @@ describe("vault service", () => {
       actions: ["discover", "use"],
       reason: "Delete account",
     });
-    if (requested.status !== "pending") throw new Error("Expected a pending request");
+    if (requested.status !== "pending") {
+      throw new Error("Expected a pending request");
+    }
     await expect(
       service.decideAccessRequest(operatorContext(), requested.request.id, {
         decision: "deny",
@@ -846,7 +854,9 @@ describe("vault service", () => {
       itemId: item.id,
       mode: "use",
     });
-    if (beforeRotation.mode !== "use") throw new Error("Expected lease");
+    if (beforeRotation.mode !== "use") {
+      throw new Error("Expected lease");
+    }
 
     await service.replaceItem(main, item.id, {
       metadata: item.metadata,
@@ -855,7 +865,9 @@ describe("vault service", () => {
     await expect(service.consumeLease(beforeRotation.lease, workerContext())).rejects.toThrow(/invalid/i);
 
     const beforeRevoke = await service.getItem(workerContext(), { itemId: item.id, mode: "use" });
-    if (beforeRevoke.mode !== "use") throw new Error("Expected lease");
+    if (beforeRevoke.mode !== "use") {
+      throw new Error("Expected lease");
+    }
     await service.revokeGrant(main, grant.id);
     await expect(service.consumeLease(beforeRevoke.lease, workerContext())).rejects.toThrow(/invalid/i);
   });

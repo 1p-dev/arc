@@ -38,8 +38,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  if (previousFlag === undefined) delete process.env[FLAG];
-  else process.env[FLAG] = previousFlag;
+  if (previousFlag === undefined) {
+    delete process.env[FLAG];
+  } else {
+    process.env[FLAG] = previousFlag;
+  }
 });
 
 describe("turnTimingEnabled", () => {

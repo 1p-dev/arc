@@ -63,7 +63,9 @@ export async function buildSkillSections(params: {
     const forgeSkillNames = ["agent-router", "forge"];
     const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map((s) => s.name));
     for (const name of forgeSkillNames) {
-      if (alreadyLoaded.has(name)) continue;
+      if (alreadyLoaded.has(name)) {
+        continue;
+      }
       const resolved = await resolveAutoSkill(name);
       if (resolved) {
         skillsVisibility.forceLoaded.push({
@@ -84,7 +86,9 @@ export async function buildSkillSections(params: {
     const flowEditorSkillNames = ["flow-router", "flowdown"];
     const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map((s) => s.name));
     for (const name of flowEditorSkillNames) {
-      if (alreadyLoaded.has(name)) continue;
+      if (alreadyLoaded.has(name)) {
+        continue;
+      }
       const resolved = await resolveAutoSkill(name);
       if (resolved) {
         skillsVisibility.forceLoaded.push({
@@ -121,7 +125,9 @@ export async function buildSkillSections(params: {
           : [];
     const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map((s) => s.name));
     for (const channelSkillName of channelSkillNames) {
-      if (alreadyLoaded.has(channelSkillName)) continue;
+      if (alreadyLoaded.has(channelSkillName)) {
+        continue;
+      }
       const resolved = await resolveAutoSkill(channelSkillName);
       if (resolved) {
         skillsVisibility.forceLoaded.push({

@@ -150,11 +150,15 @@ export function createEndpoint(input: CreateEndpointInput): WebhookEndpoint {
         ),
       );
   } catch (err) {
-    if (isUniqueNameViolation(err)) throw new WebhookEndpointNameInUseError(name);
+    if (isUniqueNameViolation(err)) {
+      throw new WebhookEndpointNameInUseError(name);
+    }
     throw err;
   }
   const row = getEndpointById(id);
-  if (!row) throw new Error(`webhook endpoint ${id} vanished immediately after insert`);
+  if (!row) {
+    throw new Error(`webhook endpoint ${id} vanished immediately after insert`);
+  }
   return row;
 }
 
@@ -210,11 +214,15 @@ export function upsertEndpoint(input: CreateEndpointInput & { id: string }): Web
         ),
       );
   } catch (err) {
-    if (isUniqueNameViolation(err)) throw new WebhookEndpointNameInUseError(name);
+    if (isUniqueNameViolation(err)) {
+      throw new WebhookEndpointNameInUseError(name);
+    }
     throw err;
   }
   const row = getEndpointById(input.id);
-  if (!row) throw new Error(`webhook endpoint ${input.id} vanished immediately after upsert`);
+  if (!row) {
+    throw new Error(`webhook endpoint ${input.id} vanished immediately after upsert`);
+  }
   return row;
 }
 
@@ -269,7 +277,9 @@ export function recordEndpointFireByName(
 ): void {
   try {
     const row = getEndpointByName(name);
-    if (row) recordEndpointFire(row.id, outcome, nowMs);
+    if (row) {
+      recordEndpointFire(row.id, outcome, nowMs);
+    }
   } catch (err) {
     console.warn(`[webhook-endpoints] recordEndpointFireByName failed for ${name}: ${(err as Error).message}`);
   }
@@ -299,7 +309,9 @@ export type ListEndpointsOptions = {
 export function listEndpoints(opts: ListEndpointsOptions = {}): WebhookEndpoint[] {
   const where: string[] = [];
   const params: unknown[] = [];
-  if (!opts.includeRevoked) where.push("revokedAt IS NULL");
+  if (!opts.includeRevoked) {
+    where.push("revokedAt IS NULL");
+  }
   if (opts.kinds && opts.kinds.length > 0) {
     where.push(`kind IN (${opts.kinds.map(() => "?").join(", ")})`);
     params.push(...opts.kinds);
@@ -380,7 +392,9 @@ export function reconcileEndpoints(
   let revoked = 0;
   if (revokeMissing) {
     for (const row of listActiveEndpointsBySource(source)) {
-      if (!keptIds.has(row.id) && revokeEndpoint(row.id, revokeReason)) revoked += 1;
+      if (!keptIds.has(row.id) && revokeEndpoint(row.id, revokeReason)) {
+        revoked += 1;
+      }
     }
   }
   return { upserted: keptIds.size, revoked, errors };
@@ -461,7 +475,9 @@ function safeJsonObject(s: string): Record<string, unknown> {
 function safeJsonArray(s: string): string[] {
   try {
     const parsed = JSON.parse(s);
-    if (Array.isArray(parsed)) return parsed.filter((v) => typeof v === "string");
+    if (Array.isArray(parsed)) {
+      return parsed.filter((v) => typeof v === "string");
+    }
   } catch {
     /* fall through */
   }

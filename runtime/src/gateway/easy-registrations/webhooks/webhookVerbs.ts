@@ -129,7 +129,7 @@ export function registerWebhookVerbs(api: EasyPluginApi): void {
           (s.declaration as { eventType?: unknown }).eventType === "webhook.fired",
       )
       .map((s) => {
-        const decl = s.declaration as Record<string, unknown>;
+        const decl = s.declaration;
         const filter = (decl.filter && typeof decl.filter === "object" ? decl.filter : {}) as Record<string, unknown>;
         const name =
           typeof filter.name === "string" ? filter.name : typeof decl.name === "string" ? decl.name : "(unnamed)";
@@ -237,12 +237,16 @@ function requiredNumber(v: unknown, name: string): number {
 }
 
 function optionalNumber(v: unknown): number | undefined {
-  if (typeof v !== "number" || !Number.isFinite(v)) return undefined;
+  if (typeof v !== "number" || !Number.isFinite(v)) {
+    return undefined;
+  }
   return v;
 }
 
 function optionalStringArray(v: unknown): string[] | undefined {
-  if (!Array.isArray(v)) return undefined;
+  if (!Array.isArray(v)) {
+    return undefined;
+  }
   const out = v.filter((s): s is string => typeof s === "string" && s.length > 0);
   return out.length > 0 ? out : undefined;
 }

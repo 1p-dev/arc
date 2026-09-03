@@ -77,7 +77,9 @@ afterEach(() => {
   setEasyDbPathForTests(null);
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    if (dir) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   }
 });
 
@@ -328,7 +330,7 @@ describe("the 171 jump, tenant-shaped (env-pinned split layout)", () => {
         // Every registered migration ran in id order, the Easy step last, and
         // the Easy step was ADOPTED: a structural no-op behind the hard guard.
         const ids = first.migrations.results.map((result) => result.id);
-        expect(ids).toEqual([...ids].sort());
+        expect(ids).toEqual([...ids].toSorted());
         expect(ids.at(-1)).toBe("2026-09-01-easy-name-aliases");
         const aliasResult = first.migrations.results.at(-1);
         expect(aliasResult?.outcome).toBe("adopted");

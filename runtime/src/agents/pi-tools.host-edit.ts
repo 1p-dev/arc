@@ -93,7 +93,7 @@ function expectedExactEditContent(content: string, replacements: EditReplacement
   }
   const ordered = matches
     .filter((match): match is NonNullable<typeof match> => match !== undefined)
-    .sort((left, right) => left.index - right.index);
+    .toSorted((left, right) => left.index - right.index);
   for (let index = 1; index < ordered.length; index += 1) {
     const previous = ordered[index - 1];
     const current = ordered[index];

@@ -43,10 +43,14 @@ export function createMemorySystemRebuildFoldTool() {
     } as const,
     async execute(_id: string, params: Record<string, unknown>) {
       const slug = typeof params.slug === "string" ? params.slug.trim() : "";
-      if (!slug) return err("invalid_slug", "slug is required");
+      if (!slug) {
+        return err("invalid_slug", "slug is required");
+      }
 
       const row = getMemorySystem(slug);
-      if (!row) return err("not_found", `memory system not found: ${slug}`);
+      if (!row) {
+        return err("not_found", `memory system not found: ${slug}`);
+      }
       if (!row.fold_project_id) {
         return err(
           "fold_project_id_missing",
@@ -55,7 +59,9 @@ export function createMemorySystemRebuildFoldTool() {
       }
 
       const client = await getFoldClient();
-      if (!client) return err("fold_not_configured", "Fold is not configured or its credential is unavailable.");
+      if (!client) {
+        return err("fold_not_configured", "Fold is not configured or its credential is unavailable.");
+      }
 
       try {
         const rebuild = await reindexFoldProject(client, row.fold_project_id, {

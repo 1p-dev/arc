@@ -100,7 +100,7 @@ describe("usage.summary", () => {
 
     // Two days, ascending, so the chart reads left to right unsorted.
     expect(result.daily).toHaveLength(2);
-    expect(result.daily[0]!.date < result.daily[1]!.date).toBe(true);
+    expect(result.daily[0].date < result.daily[1].date).toBe(true);
     expect(result.daily.reduce((sum, day) => sum + day.messages, 0)).toBe(3);
 
     // Heaviest first, so the reader sees the driver of the bill.
@@ -120,7 +120,7 @@ describe("usage.summary", () => {
     const result = await invoke({ days: 7 });
 
     expect(result.totals.totalTokens).toBe(150 + 250);
-    expect(result.byAgent.map((row) => row.agentId).sort()).toEqual(["compaction", "main"]);
+    expect(result.byAgent.map((row) => row.agentId).toSorted()).toEqual(["compaction", "main"]);
     expect(typeof (result as { meteringChangedAt?: unknown }).meteringChangedAt).toBe("number");
   });
 

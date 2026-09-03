@@ -17,9 +17,15 @@ import type { UpdateDb, UpdateWalkthroughSession } from "./types.js";
 /** Defensive extraction: anything malformed is treated as unset (re-minted). */
 export function readWalkthroughSession(db: UpdateDb | null): UpdateWalkthroughSession | null {
   const s = db?.walkthroughSession;
-  if (!s || typeof s !== "object") return null;
-  if (typeof s.sessionKey !== "string" || s.sessionKey.length === 0) return null;
-  if (typeof s.targetVersion !== "string" || s.targetVersion.length === 0) return null;
+  if (!s || typeof s !== "object") {
+    return null;
+  }
+  if (typeof s.sessionKey !== "string" || s.sessionKey.length === 0) {
+    return null;
+  }
+  if (typeof s.targetVersion !== "string" || s.targetVersion.length === 0) {
+    return null;
+  }
   return s;
 }
 
@@ -49,7 +55,9 @@ export async function ensureWalkthroughSessionKey(params: {
     const db = await readUpdateDb(dbPath).catch(() => null);
     // No state file to anchor the session to: do not invent a db here, that is
     // the seeding path's job and a wrong write corrupts gate state.
-    if (!db) return null;
+    if (!db) {
+      return null;
+    }
 
     const existing = readWalkthroughSession(db);
     if (existing && isWalkthroughSessionForVersion(existing, params.targetVersion)) {

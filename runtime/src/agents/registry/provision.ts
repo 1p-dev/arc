@@ -129,14 +129,18 @@ async function ensureFlowdownCompilerPromptConfig(
   };
   // Drop any tools field that was written by a prior version of this function;
   // the role kernel now carries flow_build via ROLE_TOOL_FORCE_DEFAULTS.
-  if (next.tools) delete next.tools;
+  if (next.tools) {
+    delete next.tools;
+  }
 
   const changed =
     !existing ||
     JSON.stringify(base.plugin) !== JSON.stringify(next.plugin) ||
     JSON.stringify(base.skills ?? { forceLoaded: [], hinted: [] }) !== JSON.stringify(next.skills) ||
     base.tools !== undefined;
-  if (!changed) return;
+  if (!changed) {
+    return;
+  }
 
   await writePromptConfig(workspace, next);
   log.info("agent-provision: enforced Flowdown compiler force-loaded skills (tools handled by role kernel)");
@@ -200,7 +204,9 @@ async function copyAvatarToWorkspaceOverwrite(
     // is fixing.
     try {
       const current = await fs.readFile(dest);
-      if (current.equals(source)) return false;
+      if (current.equals(source)) {
+        return false;
+      }
     } catch {
       // Missing or unreadable: fall through and write it.
     }
@@ -218,9 +224,13 @@ async function copyAvatarToWorkspaceOverwrite(
  * Uses the default voice from the agent definition.
  */
 function seedVoiceConfig(def: AgentDef, log: { info: (msg: string) => void; warn: (msg: string) => void }): void {
-  if (!def.voice) return;
+  if (!def.voice) {
+    return;
+  }
   const existing = getAgentVoiceConfig(def.id);
-  if (existing) return; // already configured -- don't overwrite
+  if (existing) {
+    return;
+  } // already configured -- don't overwrite
   try {
     setAgentVoiceConfig(def.id, {
       ttsVoiceId: def.voice.ttsVoiceId,
@@ -311,9 +321,15 @@ export async function ensureDebuggerAgent(log: ProvisionLogger, deps: ProvisionD
   try {
     const outcome = await mutateConfigFile(
       (fresh) => {
-        if (findAgent(fresh, "debugger")) return SKIP_WRITE;
-        if (!fresh.agents) fresh.agents = {};
-        if (!Array.isArray(fresh.agents.list)) fresh.agents.list = [];
+        if (findAgent(fresh, "debugger")) {
+          return SKIP_WRITE;
+        }
+        if (!fresh.agents) {
+          fresh.agents = {};
+        }
+        if (!Array.isArray(fresh.agents.list)) {
+          fresh.agents.list = [];
+        }
         fresh.agents.list.push(debuggerEntry);
         return true;
       },
@@ -328,7 +344,7 @@ export async function ensureDebuggerAgent(log: ProvisionLogger, deps: ProvisionD
       log.info("agent-provision: wrote debugger agent to openclaw.json");
     }
   } catch (err) {
-    throw new Error(`Failed to write openclaw.json: ${err}`);
+    throw new Error(`Failed to write openclaw.json: ${err}`, { cause: err });
   }
 }
 
@@ -351,8 +367,12 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
     return;
   }
 
-  if (!config.agents) config.agents = {};
-  if (!Array.isArray(config.agents.list)) config.agents.list = [];
+  if (!config.agents) {
+    config.agents = {};
+  }
+  if (!Array.isArray(config.agents.list)) {
+    config.agents.list = [];
+  }
 
   let configChanged = false;
   const createdCoreAgentIds: string[] = [];
@@ -390,7 +410,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         } catch {
           /* non-fatal */
         }
-        if (!existing.identity || typeof existing.identity !== "object") existing.identity = {};
+        if (!existing.identity || typeof existing.identity !== "object") {
+          existing.identity = {};
+        }
         if (existing.identity.avatar !== AVATAR_FILENAME) {
           existing.identity.avatar = AVATAR_FILENAME;
           configChanged = true;
@@ -432,7 +454,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
           log,
           avatarAssetsDir,
         );
-        if (refreshed) log.info("agent-provision: refreshed 'engram' avatar");
+        if (refreshed) {
+          log.info("agent-provision: refreshed 'engram' avatar");
+        }
         try {
           await persistCanonicalEngramProfile();
         } catch (err) {
@@ -469,7 +493,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
       } catch (err) {
         log.warn(`agent-provision: failed to ensure workspace files for '${def.id}': ${err}`);
       }
-      if (!existing.identity || typeof existing.identity !== "object") existing.identity = {};
+      if (!existing.identity || typeof existing.identity !== "object") {
+        existing.identity = {};
+      }
       if (existing.identity.avatar !== AVATAR_FILENAME) {
         existing.identity.avatar = AVATAR_FILENAME;
         configChanged = true;
@@ -487,7 +513,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
           log,
           avatarAssetsDir,
         );
-        if (refreshed) log.info(`agent-provision: refreshed '${def.id}' avatar`);
+        if (refreshed) {
+          log.info(`agent-provision: refreshed '${def.id}' avatar`);
+        }
         try {
           await ensureFlowdownCompilerPromptConfig(existingWorkspace, log);
         } catch (err) {
@@ -504,7 +532,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
           log,
           avatarAssetsDir,
         );
-        if (refreshed) log.info(`agent-provision: refreshed '${def.id}' avatar`);
+        if (refreshed) {
+          log.info(`agent-provision: refreshed '${def.id}' avatar`);
+        }
       } else {
         await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log, avatarAssetsDir);
       }
@@ -608,7 +638,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
   // -- the `main` group is explicit and no longer special-cased.
   const coreIds = new Set(CORE_AGENTS.map((d) => d.id));
   for (const agent of config.agents.list) {
-    if (!agent.id || coreIds.has(agent.id)) continue;
+    if (!agent.id || coreIds.has(agent.id)) {
+      continue;
+    }
     // Infer role from current tools when no override is stored. This lets
     // the sweep respect pre-existing coordinator configs on agents that
     // were never touched through the new UI. Sandbox flag takes priority
@@ -650,7 +682,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
       // by "main" by convention, which is what this would have written -- but
       // it put rows in plugin-state.json for agents the rest of the platform
       // does not consider jailed.
-      if (!agent.id || !isActiveSandboxMode(agent.sandbox)) continue;
+      if (!agent.id || !isActiveSandboxMode(agent.sandbox)) {
+        continue;
+      }
       // Record owner.
       try {
         if (!getAgentOwner(agent.id)) {
@@ -675,7 +709,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
   // name actually matches -- boot-only, nothing added to the per-turn path.
   const RESERVED_HINT_AGENTS = new Set(["main", "coordinator", FLOWDOWN_COMPILER_AGENT_ID, "passthrough"]);
   for (const agent of config.agents.list) {
-    if (!agent.id) continue;
+    if (!agent.id) {
+      continue;
+    }
     const ws = typeof agent.workspace === "string" ? agent.workspace : agentWorkspaceDir(agent.id);
     try {
       const { changed, removed } = await stripDeprecatedForceLoadedFromConfig(ws);
@@ -721,7 +757,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
           if (Array.isArray(fresh.agents?.list)) {
             for (const agent of fresh.agents.list) {
               const ours = config.agents.list.find((a: any) => a.id === agent.id);
-              if (!ours) continue;
+              if (!ours) {
+                continue;
+              }
               // Only where it DIFFERS. Assigning unconditionally replaced a
               // stored object with a freshly built one of equal content but
               // different key and array order, which is a change to any
@@ -785,7 +823,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
           // moves the file's bytes and mtime on every boot. That is what
           // `platform-tests/unit/boot-config-not-rewritten.test.ts` exists to forbid for
           // the other boot writers, and this one is now held to it too.
-          if (stableStringify(fresh) === before) return SKIP_WRITE;
+          if (stableStringify(fresh) === before) {
+            return SKIP_WRITE;
+          }
           return true;
           // Generous lock budget: boot writers queue on the shared config lock.
         },

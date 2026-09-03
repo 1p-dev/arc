@@ -259,7 +259,7 @@ export async function primeRouterCatalog(cfg?: EasyConfig): Promise<void> {
         pickTier.set(entry.provider, tier);
       }
     }
-    const signature = Array.from(known).sort().join(",");
+    const signature = Array.from(known).toSorted().join(",");
     const changed = primedCatalog?.signature !== signature;
     primedCatalog = {
       known,
@@ -562,9 +562,13 @@ function inferRuleRole(rule: RoutingRule, predicates: CompiledPredicate[]): stri
 }
 
 function explicitlyTargetsVoice(predicates: CompiledPredicate[], context: RoutingContext): boolean {
-  if (context.voiceMode !== true && context.surface !== "voice") return false;
+  if (context.voiceMode !== true && context.surface !== "voice") {
+    return false;
+  }
   return predicates.some((predicate) => {
-    if (predicate.provider === "surface" || predicate.provider === "voice") return true;
+    if (predicate.provider === "surface" || predicate.provider === "voice") {
+      return true;
+    }
     return predicate.provider === "scope" && context.scope === "voice";
   });
 }

@@ -99,8 +99,11 @@ describe("the boot-window wait (#669)", () => {
       });
       expect(capped.reason).toBe("ready-cap");
     } finally {
-      if (before === undefined) delete g.__gatewayReady;
-      else g.__gatewayReady = before;
+      if (before === undefined) {
+        delete g.__gatewayReady;
+      } else {
+        g.__gatewayReady = before;
+      }
     }
   });
 });

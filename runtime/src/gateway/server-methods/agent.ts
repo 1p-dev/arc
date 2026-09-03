@@ -483,7 +483,9 @@ export const agentHandlers: GatewayRequestHandlers = {
         }
         const patch: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(raw)) {
-          if (value === undefined) continue;
+          if (value === undefined) {
+            continue;
+          }
           patch[key] = value;
         }
         if (Object.keys(patch).length > 0) {
@@ -1167,7 +1169,9 @@ export const agentHandlers: GatewayRequestHandlers = {
           resolvedAccountId,
         };
       } catch (err) {
-        if (resolvedSessionKey) clearAcceptPending({ sessionKey: resolvedSessionKey, runId: idem });
+        if (resolvedSessionKey) {
+          clearAcceptPending({ sessionKey: resolvedSessionKey, runId: idem });
+        }
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
         return;
       }
@@ -1187,7 +1191,9 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
 
     if (wantsDelivery && resolvedChannel === INTERNAL_MESSAGE_CHANNEL) {
-      if (resolvedSessionKey) clearAcceptPending({ sessionKey: resolvedSessionKey, runId: idem });
+      if (resolvedSessionKey) {
+        clearAcceptPending({ sessionKey: resolvedSessionKey, runId: idem });
+      }
       respond(
         false,
         undefined,

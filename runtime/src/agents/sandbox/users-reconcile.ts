@@ -107,7 +107,9 @@ export async function scheduleSandboxUsersReconcileAfterBoot(
   logger: { info: (m: string) => void; warn: (m: string) => void },
   deps: SandboxUsersReconcileDeps = {},
 ): Promise<void> {
-  if (gate.scheduled || gate.done) return;
+  if (gate.scheduled || gate.done) {
+    return;
+  }
   gate.scheduled = true;
   const waited = await (deps.waitForBootWindow ?? (() => waitForBootWindowToClear()))();
   await reconcileSandboxUsersOnStartup(logger, deps, waited);
@@ -132,7 +134,9 @@ export async function reconcileSandboxUsersOnStartup(
   deps: SandboxUsersReconcileDeps = {},
   waited?: BootWindowWait,
 ): Promise<void> {
-  if (gate.done) return;
+  if (gate.done) {
+    return;
+  }
   gate.done = true;
 
   let agentIds: string[];
@@ -142,7 +146,9 @@ export async function reconcileSandboxUsersOnStartup(
     logger.warn(`sandbox-users: could not read agents.list: ${String(err)}`);
     return;
   }
-  if (agentIds.length === 0) return;
+  if (agentIds.length === 0) {
+    return;
+  }
 
   try {
     await fs.access(SANDBOX_AGENT_CLI);

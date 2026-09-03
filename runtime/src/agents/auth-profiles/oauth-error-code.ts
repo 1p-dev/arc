@@ -23,16 +23,22 @@ const ALLOWED_PROVIDER_OAUTH_ERROR_CODES = new Set([
 ]);
 
 function allowlistedOAuthErrorCode(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const code = value.trim().toLowerCase();
-  if (code === "invalid_grant_error") return "invalid_grant";
+  if (code === "invalid_grant_error") {
+    return "invalid_grant";
+  }
   return ALLOWED_PROVIDER_OAUTH_ERROR_CODES.has(code) ? code : undefined;
 }
 
 /** Read only an exact structured OAuth code; never infer one from provider prose. */
 export async function readOAuthErrorCode(response: Response): Promise<string | undefined> {
   const text = await response.text().catch(() => "");
-  if (!text) return undefined;
+  if (!text) {
+    return undefined;
+  }
   try {
     const parsed = JSON.parse(text) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -49,7 +55,9 @@ export async function readOAuthErrorCode(response: Response): Promise<string | u
       payload.type,
     ]) {
       const code = allowlistedOAuthErrorCode(candidate);
-      if (code) return code;
+      if (code) {
+        return code;
+      }
     }
     return undefined;
   } catch {

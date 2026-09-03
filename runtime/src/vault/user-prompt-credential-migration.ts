@@ -61,7 +61,9 @@ async function discoverArtifacts(root = credentialsRoot()): Promise<{
   try {
     entries = await readdir(root, { withFileTypes: true });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ready: [], records: [] };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { ready: [], records: [] };
+    }
     throw error;
   }
 
@@ -155,7 +157,9 @@ async function ensureTrustedAgentsGrant(
       grant.principalType === "trusted-agents" &&
       REQUIRED_TRUSTED_ACTIONS.every((action) => grant.actions.includes(action)),
   );
-  if (exists) return;
+  if (exists) {
+    return;
+  }
   await service.grantItem(context, {
     itemId,
     principalType: "trusted-agents",
@@ -201,13 +205,13 @@ export async function importLegacyUserPromptCredentials(input: {
       );
       const matchingItems = existing ? await input.service.findItemsWithMaterial(input.context, legacyMaterial) : [];
       if (existing && matchingItems.some((item) => item.id === existing.id)) {
-        await ensureTrustedAgentsGrant(input.service, input.context, existing!.id);
+        await ensureTrustedAgentsGrant(input.service, input.context, existing.id);
         records.push({
           name: artifact.name,
           artifact: artifact.artifact,
           size: artifact.size,
           status: "already-imported",
-          ref: { source: "vault", provider: "easy", id: existing!.id },
+          ref: { source: "vault", provider: "easy", id: existing.id },
         });
         continue;
       }

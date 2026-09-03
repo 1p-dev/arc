@@ -19,9 +19,13 @@ export function resolveSessionProjectSkillsContext(params: {
   agentId?: string;
 }): SessionProjectSkillsContext | null {
   const sessionKey = params.sessionKey?.trim();
-  if (!sessionKey || params.agentId === PASSTHROUGH_AGENT_ID) return null;
+  if (!sessionKey || params.agentId === PASSTHROUGH_AGENT_ID) {
+    return null;
+  }
   const sandbox = resolveSandboxRuntimeStatus({ cfg: params.cfg, sessionKey });
-  if (sandbox.sandboxed || sandbox.agentId === PASSTHROUGH_AGENT_ID) return null;
+  if (sandbox.sandboxed || sandbox.agentId === PASSTHROUGH_AGENT_ID) {
+    return null;
+  }
   try {
     const projectId = getSessionProjectId(sessionKey);
     return {

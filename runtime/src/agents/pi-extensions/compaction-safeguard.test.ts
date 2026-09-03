@@ -80,8 +80,12 @@ beforeEach(() => {
     const serializedMarkers = params.messages
       .flatMap((message) => {
         const content = (message as { content?: unknown }).content;
-        if (typeof content === "string") return [content];
-        if (!Array.isArray(content)) return [];
+        if (typeof content === "string") {
+          return [content];
+        }
+        if (!Array.isArray(content)) {
+          return [];
+        }
         return content.flatMap((part) => {
           const text = part && typeof part === "object" ? (part as { text?: unknown }).text : null;
           return typeof text === "string" ? [text] : [];
@@ -193,8 +197,12 @@ function markerIdsFromMessages(messages: AgentMessage[], expectedNonce: string):
   const source = messages
     .flatMap((message) => {
       const content = (message as { content?: unknown }).content;
-      if (typeof content === "string") return [content];
-      if (!Array.isArray(content)) return [];
+      if (typeof content === "string") {
+        return [content];
+      }
+      if (!Array.isArray(content)) {
+        return [];
+      }
       return content.flatMap((part) => {
         const text = part && typeof part === "object" ? (part as { text?: unknown }).text : null;
         return typeof text === "string" ? [text] : [];
@@ -724,7 +732,9 @@ describe("compaction envelope invariant", () => {
     });
 
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
     const serialized = JSON.stringify(result.source.preparation.messagesToSummarize);
     const markerCount = serialized.split("<easy-entry").length - 1;
     // Two boundaries per turn (user takes over, agent takes over) -- never one
@@ -1108,7 +1118,9 @@ describe("compaction-safeguard recent-turn preservation", () => {
     });
 
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
     // Everything before the cut is marked source, across the turn boundary.
     expect(result.source.orderedEntryIds).toEqual(["e0", "e1", "e2", "e3", "e4"]);
     expect(result.source.coveredRange).toMatchObject({ firstEntryId: "e0", lastEntryId: "e4" });
@@ -1180,7 +1192,9 @@ describe("compaction-safeguard recent-turn preservation", () => {
     });
 
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
     expect(result.source.coveredRange).toMatchObject({
       firstEntryId: "entry-user",
       lastEntryId: "entry-legacy",
@@ -1191,7 +1205,7 @@ describe("compaction-safeguard recent-turn preservation", () => {
     expect(JSON.stringify(userMessage)).not.toContain("easy-entry");
     expect(result.source.retainedTrailMessages).toHaveLength(1);
     expect(JSON.stringify(result.source.retainedTrailMessages)).toContain("retained");
-    expect(result.source.originalMessageByMarkedMessage.get(result.source.preparation.messagesToSummarize[0]!)).toBe(
+    expect(result.source.originalMessageByMarkedMessage.get(result.source.preparation.messagesToSummarize[0])).toBe(
       userMessage,
     );
   });
@@ -2297,7 +2311,9 @@ describe("compaction-safeguard native summary coverage", () => {
     expect(mockSummarizeInStagesV2).toHaveBeenCalledTimes(1);
     const params = mockSummarizeInStagesV2.mock.calls[0]?.[0];
     expect(params).toBeDefined();
-    if (!params) return;
+    if (!params) {
+      return;
+    }
     const summarizedIds = markerIdsFromMessages(params.messages, params.expectedNonce);
     // Citation seams sit at USER<->AGENT boundaries, not on every message:
     // the toolResult (2) and the same-lane assistant (7) carry no marker.

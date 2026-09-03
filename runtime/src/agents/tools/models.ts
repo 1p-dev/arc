@@ -115,8 +115,12 @@ interface SessionsPatchPayload {
 
 /** One flag per availability verdict, rendered in the compact row (#488). */
 function availabilityFlag(availability: CatalogModel["availability"]): string | null {
-  if (!availability || availability.state === "available") return null;
-  if (availability.state === "cooled") return "cooled";
+  if (!availability || availability.state === "available") {
+    return null;
+  }
+  if (availability.state === "cooled") {
+    return "cooled";
+  }
   switch (availability.level) {
     case "provider":
       return "off:provider";
@@ -187,44 +191,83 @@ function readPositiveInt(value: unknown): number | undefined {
 }
 
 function formatContextWindow(n: number | undefined): string | null {
-  if (!n || n <= 0) return null;
+  if (!n || n <= 0) {
+    return null;
+  }
   if (n >= 1_000_000) {
     const m = n / 1_000_000;
     return `${Number.isInteger(m) ? m : m.toFixed(1)}m`;
   }
-  if (n < 1000) return String(n);
+  if (n < 1000) {
+    return String(n);
+  }
   return `${Math.round(n / 1000)}k`;
 }
 
 // One line per model; the legend in the list response explains the segments.
 function compactModelRow(m: CatalogModel, pid: string, routingReason?: RoutingUnavailableReason): string {
   const flags: string[] = [];
-  if (isSubscriptionServed(pid)) flags.push("sub");
-  if (m.recommended) flags.push("rec");
-  if (m.reasoning) flags.push("think");
+  if (isSubscriptionServed(pid)) {
+    flags.push("sub");
+  }
+  if (m.recommended) {
+    flags.push("rec");
+  }
+  if (m.reasoning) {
+    flags.push("think");
+  }
   const agentic = m.capabilities?.agentic;
-  if (agentic === "native") flags.push("agentic");
-  else if (agentic === "limited") flags.push("agentic:ltd");
-  else if (agentic === "unsupported") flags.push("agentic:no");
-  if (m.capabilities?.["tool-use"] === "native") flags.push("tools");
-  if (m.capabilities?.coding === "native") flags.push("code");
-  if (m.capabilities?.vision === "native" || (m.input ?? []).includes("image")) flags.push("vision");
-  if ((m.input ?? []).includes("audio")) flags.push("audio");
-  if ((m.input ?? []).includes("video")) flags.push("video");
-  if (m.capabilities?.image === "native") flags.push("image");
-  if (routingReason === "operator_ignored") flags.push("route:ignored");
-  else if (routingReason) flags.push("route:quarantined");
+  if (agentic === "native") {
+    flags.push("agentic");
+  } else if (agentic === "limited") {
+    flags.push("agentic:ltd");
+  } else if (agentic === "unsupported") {
+    flags.push("agentic:no");
+  }
+  if (m.capabilities?.["tool-use"] === "native") {
+    flags.push("tools");
+  }
+  if (m.capabilities?.coding === "native") {
+    flags.push("code");
+  }
+  if (m.capabilities?.vision === "native" || (m.input ?? []).includes("image")) {
+    flags.push("vision");
+  }
+  if ((m.input ?? []).includes("audio")) {
+    flags.push("audio");
+  }
+  if ((m.input ?? []).includes("video")) {
+    flags.push("video");
+  }
+  if (m.capabilities?.image === "native") {
+    flags.push("image");
+  }
+  if (routingReason === "operator_ignored") {
+    flags.push("route:ignored");
+  } else if (routingReason) {
+    flags.push("route:quarantined");
+  }
   const offFlag = availabilityFlag(m.availability);
-  if (offFlag) flags.push(offFlag);
+  if (offFlag) {
+    flags.push(offFlag);
+  }
 
   const name = m.name ?? m.id;
   const parts = [name && name !== m.id ? `${m.id} (${name})` : m.id];
   const ctx = formatContextWindow(m.contextWindow);
-  if (ctx) parts.push(ctx);
-  if (flags.length > 0) parts.push(flags.join(" "));
-  if (m.tokenUsage) parts.push(`cost:${m.tokenUsage === "average" ? "avg" : m.tokenUsage}`);
+  if (ctx) {
+    parts.push(ctx);
+  }
+  if (flags.length > 0) {
+    parts.push(flags.join(" "));
+  }
+  if (m.tokenUsage) {
+    parts.push(`cost:${m.tokenUsage === "average" ? "avg" : m.tokenUsage}`);
+  }
   const effort = m.configuredEffort ?? m.effort?.default;
-  if (effort) parts.push(`eff:${effort}`);
+  if (effort) {
+    parts.push(`eff:${effort}`);
+  }
   return parts.join(" · ");
 }
 
@@ -494,9 +537,13 @@ async function executeRoutingAvailability(params: Record<string, unknown>, ignor
     let modelRef: string;
     let inCatalogue = true;
     if ("error" in resolved) {
-      if (ignored) return resolved.error;
+      if (ignored) {
+        return resolved.error;
+      }
       const unavailableMatch = resolveUnavailableModel(unavailable, requested);
-      if ("error" in unavailableMatch) return unavailableMatch.error;
+      if ("error" in unavailableMatch) {
+        return unavailableMatch.error;
+      }
       modelRef = unavailableMatch.ref;
       inCatalogue = false;
     } else {
@@ -536,7 +583,9 @@ function readEffortOverrides(snapshot: ConfigSnapshot, catalog: CatalogModel[]) 
   return Object.entries(configured)
     .flatMap(([ref, value]) => {
       const thinkingLevel = value?.params?.thinking;
-      if (typeof thinkingLevel !== "string" || !thinkingLevel) return [];
+      if (typeof thinkingLevel !== "string" || !thinkingLevel) {
+        return [];
+      }
       const model = byRef.get(ref.toLowerCase());
       return [
         {
@@ -554,7 +603,7 @@ function readEffortOverrides(snapshot: ConfigSnapshot, catalog: CatalogModel[]) 
         },
       ];
     })
-    .sort((a, b) => a.model.localeCompare(b.model));
+    .toSorted((a, b) => a.model.localeCompare(b.model));
 }
 
 function resolveConfiguredOverrideRef(
@@ -634,10 +683,14 @@ async function executeSetEffortDefault(params: Record<string, unknown>) {
       const catalog = Array.isArray(list?.models) ? list.models : [];
       const resolved = resolveCatalogModel(catalog, requestedModel);
       if ("error" in resolved) {
-        if (!clear || resolved.error.error !== "unknown_model") return resolved.error;
+        if (!clear || resolved.error.error !== "unknown_model") {
+          return resolved.error;
+        }
         snapshot = await client.request<ConfigSnapshot>("config.get", {});
         const configured = resolveConfiguredOverrideRef(snapshot, requestedModel);
-        if ("error" in configured) return configured.error;
+        if ("error" in configured) {
+          return configured.error;
+        }
         modelRef = configured.ref;
       } else {
         modelRef = resolved.ref;
@@ -725,11 +778,19 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
   const countedCatalogueProviders = new Set<string>();
   for (const m of catalog) {
     const pid = m.provider.toLowerCase();
-    if (providerFilter && pid !== providerFilter) continue;
+    if (providerFilter && pid !== providerFilter) {
+      continue;
+    }
     const display = resolveProviderDisplay(m.provider);
-    if (needle && !matchesSearch(m, display.name, needle)) continue;
-    if (capabilityFilters.length > 0 && !capabilityFilters.every((k) => matchesCapability(m, pid, k))) continue;
-    if (usageFilters.length > 0 && !(m.tokenUsage && usageFilters.includes(m.tokenUsage))) continue;
+    if (needle && !matchesSearch(m, display.name, needle)) {
+      continue;
+    }
+    if (capabilityFilters.length > 0 && !capabilityFilters.every((k) => matchesCapability(m, pid, k))) {
+      continue;
+    }
+    if (usageFilters.length > 0 && !(m.tokenUsage && usageFilters.includes(m.tokenUsage))) {
+      continue;
+    }
     if (!hasFilters && !connected.has(pid)) {
       catalogueOnlyModels += 1;
       if (!countedCatalogueProviders.has(pid)) {
@@ -816,7 +877,7 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
     );
   }
   if (totalModels === 0) {
-    const available = [...new Set(catalog.map((m) => m.provider))].sort();
+    const available = [...new Set(catalog.map((m) => m.provider))].toSorted();
     notes.push(
       hasFilters
         ? `No models matched. Providers in the catalogue: ${available.join(", ") || "none"}.`

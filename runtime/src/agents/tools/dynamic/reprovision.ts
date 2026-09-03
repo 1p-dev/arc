@@ -35,23 +35,31 @@ type Logger = { info: (m: string) => void; warn: (m: string) => void };
  * a soft snapshot-refresh failure (still corrected on the next boot).
  */
 export async function reprovisionSandboxAgentTools(agentId: string, log?: Logger): Promise<boolean> {
-  if (!isAgentSandboxed(agentId)) return false;
+  if (!isAgentSandboxed(agentId)) {
+    return false;
+  }
   try {
     const result = await mutateConfigFile(
       (cfg) => {
         const list = (cfg.agents?.list ?? []) as Array<Record<string, any>>;
         const entry = list.find((a) => a?.id === agentId);
-        if (!entry || !isActiveSandboxMode(entry.sandbox)) return SKIP_WRITE;
+        if (!entry || !isActiveSandboxMode(entry.sandbox)) {
+          return SKIP_WRITE;
+        }
         // Non-negotiable: the `support` group ceiling + this agent's targeted
         // dynamic `sandbox_` tools. No stored overrides can widen a jailed agent.
         const target = applyDynamicTools(resolveTools("support"), listToolsForAgent(agentId, "support"));
-        if (sameResolvedConfig(entry.tools ?? {}, target)) return SKIP_WRITE;
+        if (sameResolvedConfig(entry.tools ?? {}, target)) {
+          return SKIP_WRITE;
+        }
         entry.tools = target;
         return true;
       },
       { label: "sandbox-tools-reprovision" },
     );
-    if (result === SKIP_WRITE) return false;
+    if (result === SKIP_WRITE) {
+      return false;
+    }
     log?.info(`agent-reprovision: made dynamic tools live for sandboxed '${agentId}' (no restart)`);
     return true;
   } catch (err) {
@@ -76,7 +84,9 @@ export async function reprovisionSandboxTargets(
 ): Promise<string[]> {
   const changed: string[] = [];
   for (const id of def.availableToAgents ?? []) {
-    if (await reprovisionSandboxAgentTools(id, log)) changed.push(id);
+    if (await reprovisionSandboxAgentTools(id, log)) {
+      changed.push(id);
+    }
   }
   return changed;
 }

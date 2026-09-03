@@ -32,7 +32,9 @@ crc32.table = (() => {
   const t = new Uint32Array(256);
   for (let i = 0; i < 256; i += 1) {
     let c = i;
-    for (let j = 0; j < 8; j += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    for (let j = 0; j < 8; j += 1) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
     t[i] = c;
   }
   return t;
@@ -97,10 +99,14 @@ export async function summarizeDirForZip(dirPath: string): Promise<DirZipSummary
   let truncated = false;
 
   const walk = async (dir: string, base: string): Promise<void> => {
-    if (truncated) return;
+    if (truncated) {
+      return;
+    }
     const items = await fs.readdir(dir, { withFileTypes: true });
     for (const item of items) {
-      if (truncated) return;
+      if (truncated) {
+        return;
+      }
       const absPath = nodePath.join(dir, item.name);
       const relPath = base ? `${base}/${item.name}` : item.name;
       if (item.isDirectory()) {
@@ -144,7 +150,9 @@ export async function buildZipFromDir(dirPath: string, _root: string): Promise<B
 
   for (const { absPath, relPath, mtime } of fileList) {
     const raw = await fs.readFile(absPath);
-    if (offset + raw.length > MAX_ZIP_SIZE) throw new Error("workspace_zip_too_large");
+    if (offset + raw.length > MAX_ZIP_SIZE) {
+      throw new Error("workspace_zip_too_large");
+    }
 
     const compressed = zlib.deflateRawSync(raw, { level: 6 });
     // Use stored if compression doesn't help

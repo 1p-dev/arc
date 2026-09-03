@@ -12,21 +12,27 @@ import { createWebhookEndpoint, type WebhookCreateKind } from "../webhook-create
 import type { GatewayRequestHandlers } from "./types.js";
 
 function asStringArray(v: unknown): string[] | undefined {
-  if (!Array.isArray(v)) return undefined;
+  if (!Array.isArray(v)) {
+    return undefined;
+  }
   const out = v.filter((s): s is string => typeof s === "string" && s.length > 0);
   return out.length > 0 ? out : undefined;
 }
 
 function asAuth(v: unknown): WebhookAuth | undefined {
-  if (!v || typeof v !== "object") return undefined;
+  if (!v || typeof v !== "object") {
+    return undefined;
+  }
   const mode = (v as { mode?: unknown }).mode;
-  if (mode !== "path" && mode !== "bearer" && mode !== "hmac") return undefined;
+  if (mode !== "path" && mode !== "bearer" && mode !== "hmac") {
+    return undefined;
+  }
   return v as WebhookAuth;
 }
 
 export const webhookHandlers: GatewayRequestHandlers = {
   "webhook.create": async ({ params, respond }) => {
-    const p = (params ?? {}) as Record<string, unknown>;
+    const p = params ?? {};
     const kind = p.kind;
     if (kind !== "notify" && kind !== "agent_turn") {
       respond(

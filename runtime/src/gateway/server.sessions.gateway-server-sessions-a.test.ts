@@ -1699,7 +1699,9 @@ describe("gateway server sessions", () => {
     expect(created.ok).toBe(true);
     expect(created.payload?.key).toBe(key);
     const sessionId = created.payload?.sessionId;
-    if (!sessionId) throw new Error("sessions.create did not return a session id");
+    if (!sessionId) {
+      throw new Error("sessions.create did not return a session id");
+    }
 
     const forged = await rpcReq(untrusted.ws, "sessions.delete", {
       key,
@@ -2754,7 +2756,9 @@ describe("gateway server sessions", () => {
     });
 
     expect(reset.ok).toBe(true);
-    if (!reset.ok) return;
+    if (!reset.ok) {
+      return;
+    }
     expect(reset.entry.sessionId).not.toBe(oldSessionId);
     expect(getChat(sessionKey)).toMatchObject({
       sessionId: reset.entry.sessionId,
@@ -2784,7 +2788,9 @@ describe("gateway server sessions", () => {
     });
 
     expect(reset.ok).toBe(true);
-    if (!reset.ok) return;
+    if (!reset.ok) {
+      return;
+    }
     expect(reset.entry.sessionId).not.toBe(oldSessionId);
     expect(loadSessionStore(storePath)[sessionKey]?.sessionId).toBe(reset.entry.sessionId);
     expect(getChat(sessionKey)).toBeNull();
@@ -2904,7 +2910,9 @@ describe("gateway server sessions", () => {
     });
 
     expect(reset.ok).toBe(false);
-    if (reset.ok) return;
+    if (reset.ok) {
+      return;
+    }
     expect(reset.error.code).toBe("UNAVAILABLE");
     expect(loadSessionStore(storePath)[sessionKey]).toMatchObject({
       sessionId,
@@ -2962,7 +2970,9 @@ describe("gateway server sessions", () => {
     });
 
     expect(reset.ok).toBe(false);
-    if (reset.ok) return;
+    if (reset.ok) {
+      return;
+    }
     expect(reset.error.code).toBe("UNAVAILABLE");
     expect(loadSessionStore(storePath)[sessionKey]).toMatchObject({
       sessionId: replacementSessionId,

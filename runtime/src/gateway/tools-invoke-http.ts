@@ -104,12 +104,18 @@ function resolveMemoryToolDisableReasons(cfg: ReturnType<typeof loadConfig>): st
 }
 
 function isHardExcludedVaultCaller(cfg: ReturnType<typeof loadConfig>, agentId: string): boolean {
-  if (agentId === "passthrough") return true;
+  if (agentId === "passthrough") {
+    return true;
+  }
   const defaultAgentId = resolveDefaultAgentId(cfg);
   const agentConfig = resolveAgentConfig(cfg, agentId);
   const mode = agentConfig?.sandbox?.mode ?? cfg.agents?.defaults?.sandbox?.mode ?? "off";
-  if (mode === "off") return false;
-  if (mode === "non-main") return agentId !== defaultAgentId;
+  if (mode === "off") {
+    return false;
+  }
+  if (mode === "non-main") {
+    return agentId !== defaultAgentId;
+  }
   return true;
 }
 
@@ -497,7 +503,7 @@ export async function handleToolsInvokeHttpRequest(
     const missingRequired = missingRequiredToolArgs(
       // oxlint-disable-next-line typescript/no-explicit-any
       (tool as any).parameters,
-      toolArgs as Record<string, unknown>,
+      toolArgs,
     );
     if (missingRequired.length > 0) {
       sendJson(res, 400, {

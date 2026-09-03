@@ -126,8 +126,12 @@ function normalizeTranscriptWord(word: string): string {
 function mergeTranscriptPair(left: string, right: string, maxOverlapWords: number): string {
   const leftTrimmed = left.trim();
   const rightTrimmed = right.trim();
-  if (!leftTrimmed) return rightTrimmed;
-  if (!rightTrimmed) return leftTrimmed;
+  if (!leftTrimmed) {
+    return rightTrimmed;
+  }
+  if (!rightTrimmed) {
+    return leftTrimmed;
+  }
 
   const leftWords = leftTrimmed.split(/\s+/);
   const rightWords = rightTrimmed.split(/\s+/);

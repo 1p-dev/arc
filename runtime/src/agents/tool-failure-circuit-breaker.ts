@@ -123,7 +123,9 @@ export function recordToolFailureForAbort(
   }
 
   // Already fired for this loop — stay latched until a success resets us.
-  if (state.aborted) return { abort: false };
+  if (state.aborted) {
+    return { abort: false };
+  }
 
   if (state.notFoundStreak >= NOT_FOUND_ABORT_THRESHOLD) {
     state.aborted = true;

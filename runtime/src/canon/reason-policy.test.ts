@@ -13,7 +13,7 @@ import {
 const ALL_REASONS = Object.keys(REASON_POLICY) as FailoverReason[];
 
 function reasonsPassing(predicate: (reason: FailoverReason) => boolean): string[] {
-  return ALL_REASONS.filter(predicate).sort();
+  return ALL_REASONS.filter(predicate).toSorted();
 }
 
 // Each pin restates the exact literal set the derived view replaced, so a
@@ -24,7 +24,7 @@ function reasonsPassing(predicate: (reason: FailoverReason) => boolean): string[
 // sets from failover-policy.ts (all pre-canon, at d0ce74166).
 describe("canon reason policy derived views", () => {
   it("rotates on exactly the account-specific reasons", () => {
-    expect([...ROTATE_WORTHY_REASONS].sort()).toEqual(["auth", "auth_permanent", "billing", "rate_limit"]);
+    expect([...ROTATE_WORTHY_REASONS].toSorted()).toEqual(["auth", "auth_permanent", "billing", "rate_limit"]);
   });
 
   it("never benches a profile for provider-side or pre-flight reasons", () => {

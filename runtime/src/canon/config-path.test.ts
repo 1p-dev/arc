@@ -144,15 +144,15 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
     ];
     expect(resolveDefaultConfigCandidates(env)).toEqual(expected);
     // Membership, stated separately from order: the guard depends on it.
-    expect([...resolveDefaultConfigCandidates(env)].sort()).toEqual(
+    expect([...resolveDefaultConfigCandidates(env)].toSorted()).toEqual(
       [
-        ...[
-          resolvedState,
-          ...[EASY_STATE_DIRNAME, NEW_STATE_DIRNAME, ...LEGACY_STATE_DIRNAMES].map((dir) => path.join(home, dir)),
-        ].flatMap((dir) =>
+        resolvedState,
+        ...[EASY_STATE_DIRNAME, NEW_STATE_DIRNAME, ...LEGACY_STATE_DIRNAMES].map((dir) => path.join(home, dir)),
+      ]
+        .flatMap((dir) =>
           [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, EASY_CONFIG_FILENAME].map((name) => path.join(dir, name)),
-        ),
-      ].sort(),
+        )
+        .toSorted(),
     );
   });
 });

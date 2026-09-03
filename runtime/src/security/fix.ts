@@ -325,7 +325,9 @@ async function chmodCredentialsAndAgentState(params: {
     // eslint-disable-next-line no-await-in-loop
     const credsEntries = await fs.readdir(credsDir, { withFileTypes: true }).catch(() => []);
     for (const entry of credsEntries) {
-      if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+      if (!entry.isFile() || !entry.name.endsWith(".json")) {
+        continue;
+      }
       const p = path.join(credsDir, entry.name);
       // eslint-disable-next-line no-await-in-loop
       params.actions.push(await safeChmod({ path: p, mode: fileMode, require: "file" }));

@@ -59,7 +59,7 @@ export function resolvePluginProviders(params: {
     // Provider enumeration is read-only and runs on the per-turn model-resolution hot
     // path (built-in-model suppression + discovery). Serve non-activating loads from the
     // provider-snapshot cache so they stop re-running the full per-plugin register() loop.
-    cacheProviderSnapshot: activate === false,
+    cacheProviderSnapshot: !activate,
     logger: createPluginLoaderLogger(log),
   });
 

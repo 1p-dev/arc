@@ -29,8 +29,11 @@ describe("upsertAuthProfileWithLock", () => {
   afterEach(() => {
     runtimeCredentialUpdateTesting.reset();
     clearRuntimeAuthProfileStoreSnapshots();
-    if (previousSingleStore === undefined) delete process.env.EASY_AUTH_SINGLE_STORE;
-    else process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
+    if (previousSingleStore === undefined) {
+      delete process.env.EASY_AUTH_SINGLE_STORE;
+    } else {
+      process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
+    }
     fs.rmSync(agentDir, { recursive: true, force: true });
   });
 

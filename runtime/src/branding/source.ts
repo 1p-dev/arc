@@ -39,9 +39,13 @@ export interface BrandSettingsLike {
 }
 
 export function decodeDataUrl(dataUrl: string | undefined): Buffer | null {
-  if (!dataUrl) return null;
+  if (!dataUrl) {
+    return null;
+  }
   const match = /^data:[^;,]+;base64,(.*)$/i.exec(dataUrl);
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
   try {
     const buf = Buffer.from(match[1] || "", "base64");
     return buf.length > 0 ? buf : null;

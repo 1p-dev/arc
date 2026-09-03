@@ -59,7 +59,9 @@ const healingRequests = new Set<string>();
  */
 export async function requestFlowRunHealing(params: RequestFlowRunHealingParams): Promise<void> {
   const run = getRun(params.runId);
-  if (!run) return;
+  if (!run) {
+    return;
+  }
 
   // Nothing registered the host, so there is no subagent to run a pass on and
   // no way to tell the operator. Say so on the run's own trail rather than
@@ -119,12 +121,14 @@ export async function requestFlowRunHealing(params: RequestFlowRunHealingParams)
     return;
   }
 
-  if (healingRequests.has(run.id)) return;
+  if (healingRequests.has(run.id)) {
+    return;
+  }
   healingRequests.add(run.id);
 
   try {
     const events = listEvents({ runId: run.id, limit: 300 });
-    const artifactStarted = [...events].reverse().find((event) => event.kind === "artifact_started");
+    const artifactStarted = [...events].toReversed().find((event) => event.kind === "artifact_started");
     const artifactPayload = isPlainObject(artifactStarted?.payload) ? artifactStarted.payload : {};
     const buildId = typeof artifactPayload.buildId === "string" ? artifactPayload.buildId : null;
     const build = buildId ? getFlowBuild(buildId) : null;
@@ -321,7 +325,9 @@ async function observeHealingOutcome(
 export function parseHealingDecision(text: string): HealingDecision | null {
   const match =
     /\bdecision\b[^a-z_]{0,12}(no_change|fix_artifact|fix_flow_source|notify_operator|unsafe_to_fix)\b/i.exec(text);
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
   const value = match[1].toLowerCase();
   return (HEALING_DECISIONS as readonly string[]).includes(value) ? (value as HealingDecision) : null;
 }
@@ -329,7 +335,9 @@ export function parseHealingDecision(text: string): HealingDecision | null {
 /** The head of the subagent's conclusion, whitespace-collapsed, or null for an empty reply. */
 export function summariseHealingText(text: string): string | null {
   const collapsed = text.replace(/\s+/g, " ").trim();
-  if (!collapsed) return null;
+  if (!collapsed) {
+    return null;
+  }
   return collapsed.length > HEALING_SUMMARY_MAX_CHARS
     ? `${collapsed.slice(0, HEALING_SUMMARY_MAX_CHARS - 1)}…`
     : collapsed;

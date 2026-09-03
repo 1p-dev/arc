@@ -106,7 +106,9 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
     parameters: PanelCommandInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const command = params.command as string | undefined;
-      if (!command) return err("missing_command", "command is required.");
+      if (!command) {
+        return err("missing_command", "command is required.");
+      }
       if (!PANEL_COMMANDS.has(command)) {
         return err("unknown_command", `Unknown panel command: ${command}`);
       }
@@ -114,7 +116,9 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
       // Per-command validation
       if (command === "flowdown.focus_step") {
         const stepName = params.stepName as string | undefined;
-        if (!stepName) return err("missing_step_name", "stepName is required for flowdown.focus_step.");
+        if (!stepName) {
+          return err("missing_step_name", "stepName is required for flowdown.focus_step.");
+        }
       }
       if (command === "flowdown.open" || command === "flowdown.push_subflow") {
         const workspaceId = params.workspaceId as string | undefined;
@@ -135,11 +139,15 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
       }
       if (command === "provider.approval") {
         const providerId = params.providerId as string | undefined;
-        if (!providerId) return err("missing_provider_id", "provider.approval requires providerId.");
+        if (!providerId) {
+          return err("missing_provider_id", "provider.approval requires providerId.");
+        }
       }
       if (command === "page.navigate") {
         const path = params.path as string | undefined;
-        if (!path) return err("missing_path", "page.navigate requires path.");
+        if (!path) {
+          return err("missing_path", "page.navigate requires path.");
+        }
         // Root-relative UI routes only: no scheme, no host, no
         // protocol-relative `//`, no control characters. The UI applies the
         // same check before navigating.
@@ -152,7 +160,9 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
       }
       if (command === "forge.select_template") {
         const templateId = params.templateId as string | undefined;
-        if (!templateId) return err("missing_template_id", "forge.select_template requires a templateId.");
+        if (!templateId) {
+          return err("missing_template_id", "forge.select_template requires a templateId.");
+        }
         // Validate the id against the template registry so hallucinated
         // ids (e.g. "website-builder" when no such pack exists) get caught
         // with a useful error instead of silently opening a blank preview.
@@ -176,7 +186,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
         // relaxed, reason over the returned sections, and pass templateIds.
         // query is a deprecated legacy param kept only for a potential
         // future human-typed search input.
-        const hasQuery = typeof params.query === "string" && (params.query as string).trim().length > 0;
+        const hasQuery = typeof params.query === "string" && params.query.trim().length > 0;
         const hasDomains = Array.isArray(params.domains) && (params.domains as unknown[]).length > 0;
         const hasTemplateIds = Array.isArray(params.templateIds) && (params.templateIds as unknown[]).length > 0;
         if (hasQuery && !hasTemplateIds && !hasDomains) {
@@ -201,7 +211,9 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
             const invalid: string[] = [];
             for (const id of ids) {
               const tmpl = await getTemplate(id);
-              if (!tmpl) invalid.push(id);
+              if (!tmpl) {
+                invalid.push(id);
+              }
             }
             if (invalid.length > 0 && invalid.length === ids.length) {
               return err(
@@ -212,7 +224,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
             if (invalid.length > 0) {
               // Strip invalid ids so the filter still works on the valid ones.
               // Return a warning in the message so main knows which ones failed.
-              (params as Record<string, unknown>).templateIds = ids.filter((id) => !invalid.includes(id));
+              params.templateIds = ids.filter((id) => !invalid.includes(id));
             }
           } catch {
             // Registry unavailable -- pass through.

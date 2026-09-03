@@ -28,11 +28,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-function item(
-  entityKey: string,
-  sessionId: string,
-  overrides: Partial<TrashItemInput<"chat">> = {},
-): TrashItemInput<"chat"> {
+function item(entityKey: string, sessionId: string, overrides: Partial<TrashItemInput> = {}): TrashItemInput {
   const parentKey = overrides.parentKey ?? null;
   return {
     entityType: CHAT_TRASH_TYPE,

@@ -25,7 +25,9 @@ export function publicItem(item: VaultSearchResult) {
 }
 
 export function parseRef(value: unknown): VaultRef | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
   const candidate = value as Record<string, unknown>;
   if (
     candidate.source !== "vault" ||
@@ -39,7 +41,9 @@ export function parseRef(value: unknown): VaultRef | undefined {
 }
 
 export function stringArray(value: unknown): string[] | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined) {
+    return undefined;
+  }
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
     return undefined;
   }
@@ -47,7 +51,9 @@ export function stringArray(value: unknown): string[] | undefined {
 }
 
 export function text(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const normalized = value.trim();
   return normalized || undefined;
 }
@@ -62,8 +68,12 @@ export function requestedAccess(value: unknown):
       actions: VaultAction[];
     }
   | undefined {
-  if (value === "use") return { effect: "allow", actions: ["discover", "use"] };
-  if (value === "read") return { effect: "allow", actions: ["discover", "read"] };
+  if (value === "use") {
+    return { effect: "allow", actions: ["discover", "use"] };
+  }
+  if (value === "read") {
+    return { effect: "allow", actions: ["discover", "read"] };
+  }
   if (value === "owner") {
     return {
       effect: "allow",
@@ -84,9 +94,13 @@ export function positiveInteger(value: unknown, fallback: number): number {
 }
 
 export function parseUsePolicy(value: unknown): VaultUsePolicy | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
   const policy = value as Record<string, unknown>;
-  if (policy.protocol === "command") return { protocol: "command" };
+  if (policy.protocol === "command") {
+    return { protocol: "command" };
+  }
   if (policy.protocol === "http") {
     const host = text(policy.host);
     const methods = stringArray(policy.methods);
@@ -123,7 +137,9 @@ export function parseUsePolicy(value: unknown): VaultUsePolicy | undefined {
   if (policy.protocol === "ssh-sign") {
     const hosts = stringArray(policy.hosts);
     const users = stringArray(policy.users);
-    if (!hosts?.length || !users?.length) return undefined;
+    if (!hosts?.length || !users?.length) {
+      return undefined;
+    }
     return {
       protocol: "ssh-sign",
       hosts,

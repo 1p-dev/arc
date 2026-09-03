@@ -265,7 +265,9 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
 
   handlers.set("flow.builds.get", async (params) => {
     const build = getFlowBuild(requiredString(params.buildId, "buildId"));
-    if (!build) throw new Error(`flow build not found: ${params.buildId}`);
+    if (!build) {
+      throw new Error(`flow build not found: ${params.buildId}`);
+    }
     return { build };
   });
 
@@ -290,7 +292,9 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
 
   handlers.set("flow.builds.cleanup", async (params) => {
     const stateDir = api.runtime?.state?.resolveStateDir?.();
-    if (!stateDir) throw new Error("runtime state directory is unavailable");
+    if (!stateDir) {
+      throw new Error("runtime state directory is unavailable");
+    }
     return {
       cleanup: cleanupFlowBuildArtifacts({
         buildsRoot: `${stateDir}/flowdown-builds`,
@@ -316,7 +320,9 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
       : params.artifact
         ? null
         : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
-    if (explicitBuildId && !build) throw new Error(`flow build not found: ${explicitBuildId}`);
+    if (explicitBuildId && !build) {
+      throw new Error(`flow build not found: ${explicitBuildId}`);
+    }
     if (build && !build.artifactAvailable) {
       throw new Error(`flow build ${build.id} artifact files are no longer available`);
     }
@@ -338,7 +344,9 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
       input,
       explicitReason: params.invocationReason,
     });
-    if (!invocation.ok) throw new Error(`${invocation.code}: ${invocation.message}`);
+    if (!invocation.ok) {
+      throw new Error(`${invocation.code}: ${invocation.message}`);
+    }
     const run = await startArtifactRun({
       workspaceId,
       flowName,
@@ -589,7 +597,9 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
             ? input.idempotencyKey.trim()
             : `flow_probe_${run.id}_${randomUUID()}`,
       });
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) {
+        throw new Error(result.error);
+      }
       return {
         ok: true,
         status: "live_probe_sent",
@@ -710,7 +720,9 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
             ? input.idempotencyKey.trim()
             : `flow_${run.id}_channel_send_${randomUUID()}`,
       });
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) {
+        throw new Error(result.error);
+      }
       // Lock + bind only when the artifact opts in via opts.awaitReply
       // (or opts.lock). Most channel_send calls — hash-echo replies,
       // notification fan-outs, transient progress updates — don't want
@@ -772,7 +784,7 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
         runId: run.id,
         reason: "runtime_error_log",
         error: message,
-        payload: isPlainObject(params.data) ? (params.data as Record<string, unknown>) : { data: params.data ?? null },
+        payload: isPlainObject(params.data) ? params.data : { data: params.data ?? null },
       });
     }
     return { event };
@@ -794,8 +806,12 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
     const run = requireRun(params);
     const completed = numberParam(params.completed, "completed");
     const total = params.total == null ? null : numberParam(params.total, "total");
-    if (completed < 0) throw new Error("completed must be >= 0");
-    if (total != null && total < 0) throw new Error("total must be >= 0");
+    if (completed < 0) {
+      throw new Error("completed must be >= 0");
+    }
+    if (total != null && total < 0) {
+      throw new Error("total must be >= 0");
+    }
     const event = appendRuntimeEvent(run.id, "runtime_progress_updated", {
       completed,
       total,
@@ -863,9 +879,13 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
     const run = requireRun(params);
     const bindingName = requiredString(params.binding, "binding");
     const request = isPlainObject(params.request) ? params.request : null;
-    if (!request) throw new Error("credential request must be an object");
+    if (!request) {
+      throw new Error("credential request must be an object");
+    }
     const binding = getFlowVaultInvocationBinding(run.id, bindingName);
-    if (!binding) throw new Error("credential binding is missing, expired, or released");
+    if (!binding) {
+      throw new Error("credential binding is missing, expired, or released");
+    }
     return executeInstalledFlowRuntimeCredentialRequest({
       run,
       bindingName,
@@ -888,7 +908,9 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
     const run = requireRun(params);
     const bindingName = requiredString(params.binding, "binding");
     const released = await releaseFlowVaultInvocationBinding(run.id, bindingName);
-    if (!released) throw new Error("credential binding is missing, expired, or released");
+    if (!released) {
+      throw new Error("credential binding is missing, expired, or released");
+    }
     return { ok: true, binding: bindingName, released: true };
   });
 
@@ -961,7 +983,9 @@ export async function injectMessageIntoSession(
 }
 function getRuntimeTool(name: string): (typeof RUNTIME_TOOL_DESCRIPTORS)[RuntimeToolName] {
   const tool = RUNTIME_TOOL_DESCRIPTORS[name as RuntimeToolName];
-  if (!tool) throw new Error(`runtime tool not available: ${name}`);
+  if (!tool) {
+    throw new Error(`runtime tool not available: ${name}`);
+  }
   return tool;
 }
 function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unknown> {
@@ -999,7 +1023,7 @@ function parseUrgency(value: unknown): Urgency {
 function register(api: EasyPluginApi, method: string, handler: FlowRuntimeMethodHandler): void {
   api.registerGatewayMethod(method, (async ({ params, respond }) => {
     try {
-      const payload = await handler((params ?? {}) as Record<string, unknown>);
+      const payload = await handler(params ?? {});
       respond(true, payload);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -1008,12 +1032,18 @@ function register(api: EasyPluginApi, method: string, handler: FlowRuntimeMethod
   }) as GatewayHandler);
 }
 function validateRuntimeGrantIfPresent(method: string, params: Record<string, unknown>): void {
-  if (params.__grantValidated === true) return;
+  if (params.__grantValidated === true) {
+    return;
+  }
   const grantId =
     typeof params.capabilityGrant === "string" && params.capabilityGrant.trim() ? params.capabilityGrant.trim() : null;
-  if (!grantId) return;
+  if (!grantId) {
+    return;
+  }
   const result = validateFlowRuntimeGrant({ grantId, method, payload: params });
-  if (!result.ok) throw new Error(result.message);
+  if (!result.ok) {
+    throw new Error(result.message);
+  }
 }
 export async function callAgent(api: EasyPluginApi, params: Record<string, unknown>) {
   const run = requireRun(params);
@@ -1164,7 +1194,9 @@ export async function callAgent(api: EasyPluginApi, params: Record<string, unkno
       try {
         started = await backend.run(runRequest);
       } catch (err) {
-        if (!shouldFallbackToLoopbackSubagent(err)) throw err;
+        if (!shouldFallbackToLoopbackSubagent(err)) {
+          throw err;
+        }
         backend = await createLoopbackGatewaySubagentBackend({
           requestTimeoutMs: Math.min(timeoutMs + 5_000, 2_147_483_647),
         });
@@ -1304,7 +1336,9 @@ export async function callAgent(api: EasyPluginApi, params: Record<string, unkno
 function requireRun(params: Record<string, unknown>): FlowRun {
   const runId = requiredString(params.runId, "runId");
   const run = getRun(runId);
-  if (!run) throw new Error(`run not found: ${runId}`);
+  if (!run) {
+    throw new Error(`run not found: ${runId}`);
+  }
   return run;
 }
 function isAcceptanceSmokeRun(run: FlowRun): boolean {
@@ -1318,7 +1352,9 @@ type AcceptanceAgentFixtureLookup = {
   error?: string;
 };
 function resolveAcceptanceAgentFixture(run: FlowRun, metadataValue: unknown): AcceptanceAgentFixtureLookup {
-  if (!isAcceptanceSmokeRun(run)) return { enabled: false, marker: null };
+  if (!isAcceptanceSmokeRun(run)) {
+    return { enabled: false, marker: null };
+  }
   const artifact = isPlainObject(run.artifactSnapshot) ? run.artifactSnapshot : null;
   const env = artifact && isPlainObject(artifact.env) ? artifact.env : null;
   const required = env?.[FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV] === "1";
@@ -1327,7 +1363,9 @@ function resolveAcceptanceAgentFixture(run: FlowRun, metadataValue: unknown): Ac
   if (typeof raw === "string" && raw) {
     try {
       const parsed = JSON.parse(raw) as unknown;
-      if (!Array.isArray(parsed)) throw new Error("expected an array");
+      if (!Array.isArray(parsed)) {
+        throw new Error("expected an array");
+      }
       fixtures = parsed
         .map((value, index) => {
           if (!isPlainObject(value) || typeof value.marker !== "string" || !Object.hasOwn(value, "payload")) {
@@ -1344,7 +1382,9 @@ function resolveAcceptanceAgentFixture(run: FlowRun, metadataValue: unknown): Ac
       };
     }
   }
-  if (!required && fixtures.length === 0) return { enabled: false, marker: null };
+  if (!required && fixtures.length === 0) {
+    return { enabled: false, marker: null };
+  }
 
   const metadata = isPlainObject(metadataValue) ? metadataValue : null;
   const internal = metadata && isPlainObject(metadata.__rt) ? metadata.__rt : null;
@@ -1385,7 +1425,9 @@ function rejectUnknownParams(
   options: { hint?: string } = {},
 ): void {
   const unknown = Object.keys(params).filter((key) => !accepted.includes(key));
-  if (unknown.length === 0) return;
+  if (unknown.length === 0) {
+    return;
+  }
   throw new Error(
     `${method}: unrecognised argument${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")}. ` +
       `Accepted: ${accepted.join(", ")}.${options.hint ? ` ${options.hint}` : ""}`,
@@ -1401,15 +1443,25 @@ function numberParam(value: unknown, name: string): number {
   return value;
 }
 function parseRunStatusFilter(value: unknown): any {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value) && value.every((item) => typeof item === "string")) return value;
-  if (value == null) return undefined;
+  if (typeof value === "string") {
+    return value;
+  }
+  if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
+    return value;
+  }
+  if (value == null) {
+    return undefined;
+  }
   throw new Error("status must be a string or array of strings");
 }
 type ResponseFormat = { kind: "text" } | { kind: "json_schema"; name?: string; schema: JsonSchema };
 function parseResponseFormat(value: unknown): ResponseFormat {
-  if (value == null || value === "text") return { kind: "text" };
-  if (typeof value !== "object") throw new Error("responseFormat must be text or json_schema");
+  if (value == null || value === "text") {
+    return { kind: "text" };
+  }
+  if (typeof value !== "object") {
+    throw new Error("responseFormat must be text or json_schema");
+  }
   const obj = value as Record<string, unknown>;
   if (obj.type !== "json_schema") {
     throw new Error("responseFormat.type must be json_schema");
@@ -1429,7 +1481,9 @@ function buildAgentPrompt(params: {
   validationErrors: string[];
   attempt: number;
 }): string {
-  if (params.responseFormat.kind === "text") return params.prompt;
+  if (params.responseFormat.kind === "text") {
+    return params.prompt;
+  }
 
   const retry =
     params.validationErrors.length > 0
@@ -1444,7 +1498,9 @@ ${JSON.stringify(params.responseFormat.schema, null, 2)}${retry}`;
 }
 function parseJsonFromText(text: string): { ok: true; value: unknown } | { ok: false; error: string } {
   const trimmed = text.trim();
-  if (!trimmed) return { ok: false, error: "empty response" };
+  if (!trimmed) {
+    return { ok: false, error: "empty response" };
+  }
   try {
     return { ok: true, value: JSON.parse(trimmed) };
   } catch {
@@ -1467,26 +1523,36 @@ export function validateJsonSchema(value: unknown, schema: JsonSchema): Validati
 function validateValue(value: unknown, schema: JsonSchema, path: string, errors: string[]): void {
   if (Array.isArray(schema.allOf)) {
     for (const branch of schema.allOf) {
-      if (isPlainObject(branch)) validateValue(value, branch, path, errors);
+      if (isPlainObject(branch)) {
+        validateValue(value, branch, path, errors);
+      }
     }
   }
   if (Array.isArray(schema.anyOf)) {
     const valid = schema.anyOf.some((branch) => {
-      if (!isPlainObject(branch)) return false;
+      if (!isPlainObject(branch)) {
+        return false;
+      }
       const branchErrors: string[] = [];
       validateValue(value, branch, path, branchErrors);
       return branchErrors.length === 0;
     });
-    if (!valid) errors.push(`${path} must match at least one anyOf schema`);
+    if (!valid) {
+      errors.push(`${path} must match at least one anyOf schema`);
+    }
   }
   if (Array.isArray(schema.oneOf)) {
     const matches = schema.oneOf.filter((branch) => {
-      if (!isPlainObject(branch)) return false;
+      if (!isPlainObject(branch)) {
+        return false;
+      }
       const branchErrors: string[] = [];
       validateValue(value, branch, path, branchErrors);
       return branchErrors.length === 0;
     }).length;
-    if (matches !== 1) errors.push(`${path} must match exactly one oneOf schema`);
+    if (matches !== 1) {
+      errors.push(`${path} must match exactly one oneOf schema`);
+    }
   }
 
   if (typeof schema.const !== "undefined" && !jsonSchemaEqual(value, schema.const)) {
@@ -1514,14 +1580,16 @@ function validateValue(value: unknown, schema: JsonSchema, path: string, errors:
       errors.push(`${path} must be object`);
       return;
     }
-    const obj = value as Record<string, unknown>;
+    const obj = value;
     const required = Array.isArray(schema.required)
       ? schema.required.filter((v): v is string => typeof v === "string")
       : [];
     for (const key of required) {
-      if (!(key in obj)) errors.push(`${path}.${key} is required`);
+      if (!(key in obj)) {
+        errors.push(`${path}.${key} is required`);
+      }
     }
-    const properties = isPlainObject(schema.properties) ? (schema.properties as Record<string, unknown>) : {};
+    const properties = isPlainObject(schema.properties) ? schema.properties : {};
     for (const [key, childSchema] of Object.entries(properties)) {
       if (key in obj && isPlainObject(childSchema)) {
         validateValue(obj[key], childSchema as JsonSchema, `${path}.${key}`, errors);
@@ -1529,9 +1597,12 @@ function validateValue(value: unknown, schema: JsonSchema, path: string, errors:
     }
     const allowed = new Set(Object.keys(properties));
     for (const key of Object.keys(obj)) {
-      if (allowed.has(key)) continue;
-      if (schema.additionalProperties === false) errors.push(`${path}.${key} is not allowed`);
-      else if (isPlainObject(schema.additionalProperties)) {
+      if (allowed.has(key)) {
+        continue;
+      }
+      if (schema.additionalProperties === false) {
+        errors.push(`${path}.${key} is not allowed`);
+      } else if (isPlainObject(schema.additionalProperties)) {
         validateValue(obj[key], schema.additionalProperties, `${path}.${key}`, errors);
       }
     }
@@ -1622,13 +1693,15 @@ function matchesType(value: unknown, type: string): boolean {
   }
 }
 function jsonSchemaEqual(left: unknown, right: unknown): boolean {
-  if (Object.is(left, right)) return true;
+  if (Object.is(left, right)) {
+    return true;
+  }
   if (Array.isArray(left) && Array.isArray(right)) {
     return left.length === right.length && left.every((value, index) => jsonSchemaEqual(value, right[index]));
   }
   if (isPlainObject(left) && isPlainObject(right)) {
-    const leftKeys = Object.keys(left).sort();
-    const rightKeys = Object.keys(right).sort();
+    const leftKeys = Object.keys(left).toSorted();
+    const rightKeys = Object.keys(right).toSorted();
     return (
       leftKeys.length === rightKeys.length &&
       leftKeys.every((key, index) => key === rightKeys[index] && jsonSchemaEqual(left[key], right[key]))

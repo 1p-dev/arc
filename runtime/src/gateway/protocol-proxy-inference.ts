@@ -120,7 +120,7 @@ export async function listProtocolProxyModels(cfg?: EasyConfig): Promise<Protoco
       stream: provider.stream,
     });
   }
-  return eligible.sort((a, b) => a.id.localeCompare(b.id));
+  return eligible.toSorted((a, b) => a.id.localeCompare(b.id));
 }
 
 export async function resolveProtocolProxyModel(params: {

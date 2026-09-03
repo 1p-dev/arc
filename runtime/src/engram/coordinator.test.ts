@@ -81,7 +81,9 @@ function deferred<T>() {
 }
 
 async function flushMicrotasks(): Promise<void> {
-  for (let index = 0; index < 10; index += 1) await Promise.resolve();
+  for (let index = 0; index < 10; index += 1) {
+    await Promise.resolve();
+  }
 }
 
 function createDb(): DatabaseSync {
@@ -104,7 +106,9 @@ function seedSpaces(db: DatabaseSync, slugs: readonly string[]): void {
     db,
   );
   const markEstablished = db.prepare("UPDATE engram_memory_settings SET initial_cleanup_pending = 0 WHERE slug = ?");
-  for (const slug of slugs) markEstablished.run(slug);
+  for (const slug of slugs) {
+    markEstablished.run(slug);
+  }
 }
 
 function targetBinding(slug: string): EngramTargetBinding {
@@ -188,7 +192,9 @@ function startStoredRun(params: {
     params.db,
   );
   const claimed = claimNextEngram(8, params.coordinator.ownerId, 5 * 60_000, Date.now(), params.db);
-  if (!claimed || claimed.id !== queued.id) throw new Error("test claim failed");
+  if (!claimed || claimed.id !== queued.id) {
+    throw new Error("test claim failed");
+  }
   prepareEngramLaunch(
     {
       queueId: claimed.id,
@@ -230,7 +236,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const db of openDatabases.splice(0)) db.close();
+  for (const db of openDatabases.splice(0)) {
+    db.close();
+  }
   releaseLeakedCoreBridge();
   vi.useRealTimers();
 });
@@ -440,7 +448,9 @@ describe("Engram coordinator safety loop", () => {
       db,
     );
     const claimed = claimNextEngram(1, coordinator.ownerId, 5 * 60_000, Date.now(), db);
-    if (!claimed || claimed.id !== queued.id) throw new Error("test claim failed");
+    if (!claimed || claimed.id !== queued.id) {
+      throw new Error("test claim failed");
+    }
     const sessionKey = `agent:engram:sleep:legal-memory:${claimed.id}`;
     prepareEngramLaunch(
       {
@@ -509,7 +519,9 @@ describe("Engram coordinator safety loop", () => {
     adapter.waitForRun = vi.fn(() => settlement.promise);
     const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
-    if (!run.sessionKey || !run.agentRunId) throw new Error("test run was not launched");
+    if (!run.sessionKey || !run.agentRunId) {
+      throw new Error("test run was not launched");
+    }
     const kick = vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
@@ -581,7 +593,9 @@ describe("Engram coordinator safety loop", () => {
       abortAllEngramSessions: abortAll,
     });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
-    if (!run.sessionKey || !run.agentRunId) throw new Error("test run was not launched");
+    if (!run.sessionKey || !run.agentRunId) {
+      throw new Error("test run was not launched");
+    }
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
@@ -757,7 +771,9 @@ describe("Engram coordinator safety loop", () => {
       slug,
       snapshot: [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY, "inbox:a.md"],
     });
-    if (!run.sessionKey || !run.agentRunId) throw new Error("test run was not launched");
+    if (!run.sessionKey || !run.agentRunId) {
+      throw new Error("test run was not launched");
+    }
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
@@ -831,7 +847,9 @@ describe("Engram coordinator safety loop", () => {
     });
     const first = startStoredRun({ coordinator, db, slug: "legal-memory" }).run;
     const sibling = startStoredRun({ coordinator, db, slug: "travel-memory" }).run;
-    if (!first.sessionKey || !first.agentRunId) throw new Error("test run was not launched");
+    if (!first.sessionKey || !first.agentRunId) {
+      throw new Error("test run was not launched");
+    }
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
@@ -902,7 +920,9 @@ describe("Engram coordinator safety loop", () => {
     });
     const first = startStoredRun({ coordinator, db, slug: "legal-memory" }).run;
     const sibling = startStoredRun({ coordinator, db, slug: "travel-memory" }).run;
-    if (!first.sessionKey || !first.agentRunId) throw new Error("test run was not launched");
+    if (!first.sessionKey || !first.agentRunId) {
+      throw new Error("test run was not launched");
+    }
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
@@ -982,7 +1002,9 @@ describe("Engram coordinator safety loop", () => {
       },
       db,
     );
-    if (!first.sessionKey || !first.agentRunId) throw new Error("test run was not launched");
+    if (!first.sessionKey || !first.agentRunId) {
+      throw new Error("test run was not launched");
+    }
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
@@ -1019,7 +1041,9 @@ describe("Engram coordinator safety loop", () => {
       maxConcurrent: 2,
     });
     const siblingClaim = claimNextEngram(2, coordinator.ownerId, 5 * 60_000, BASE_TIME, db);
-    if (!siblingClaim) throw new Error("sibling was not dispatchable");
+    if (!siblingClaim) {
+      throw new Error("sibling was not dispatchable");
+    }
     prepareEngramLaunch(
       {
         queueId: siblingClaim.id,
@@ -1304,7 +1328,9 @@ describe("Engram coordinator safety loop", () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory", "travel-memory"]);
     const abortAll = vi.fn(async (_reason: string, sessionKeys?: ReadonlySet<string>) => {
-      if (sessionKeys) throw new Error("target abort failed");
+      if (sessionKeys) {
+        throw new Error("target abort failed");
+      }
     });
     const notifyOperator = vi.fn();
     const coordinator = new EngramCoordinator({
@@ -1464,7 +1490,9 @@ describe("Engram coordinator safety loop", () => {
       },
       db,
     );
-    if (!active.sessionKey || !active.agentRunId) throw new Error("test run was not launched");
+    if (!active.sessionKey || !active.agentRunId) {
+      throw new Error("test run was not launched");
+    }
     const internal = coordinator as unknown as {
       started: boolean;
       watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
@@ -1705,7 +1733,9 @@ describe("Engram coordinator safety loop", () => {
     adapter.waitForRun = vi.fn(() => settlement.promise);
     const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
-    if (!run.sessionKey || !run.agentRunId) throw new Error("test run was not launched");
+    if (!run.sessionKey || !run.agentRunId) {
+      throw new Error("test run was not launched");
+    }
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
@@ -1768,7 +1798,9 @@ describe("Engram coordinator safety loop", () => {
     adapter.waitForRun = vi.fn(() => settlement.promise);
     const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
-    if (!run.sessionKey || !run.agentRunId) throw new Error("test run was not launched");
+    if (!run.sessionKey || !run.agentRunId) {
+      throw new Error("test run was not launched");
+    }
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
@@ -1814,7 +1846,9 @@ describe("Engram coordinator safety loop", () => {
     adapter.waitForRun = vi.fn(() => settlement.promise);
     const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
-    if (!run.sessionKey || !run.agentRunId) throw new Error("test run was not launched");
+    if (!run.sessionKey || !run.agentRunId) {
+      throw new Error("test run was not launched");
+    }
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
@@ -1871,7 +1905,9 @@ describe("Engram coordinator safety loop", () => {
       abortAllEngramSessions: abortAll,
     });
     const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
-    if (!run.sessionKey || !run.agentRunId) throw new Error("test run was not launched");
+    if (!run.sessionKey || !run.agentRunId) {
+      throw new Error("test run was not launched");
+    }
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
     const internal = coordinator as unknown as {
       started: boolean;
@@ -2246,7 +2282,9 @@ describe("Engram coordinator safety loop", () => {
     const coordinator = new EngramCoordinator({
       db,
       getRuntimeAdapter: () => {
-        if (!runtimeAvailable) throw new Error("runtime adapter unavailable");
+        if (!runtimeAvailable) {
+          throw new Error("runtime adapter unavailable");
+        }
         return adapter;
       },
       abortAllEngramSessions: abortAll,
@@ -2749,7 +2787,9 @@ describe("Engram coordinator safety loop", () => {
     const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
     enqueueEngram({ slug, triggerKind: "automatic", reason: "zone", priority: 10 }, db);
     const claimed = claimNextEngram(1, coordinator.ownerId, 5 * 60_000, BASE_TIME, db);
-    if (!claimed) throw new Error("test claim failed");
+    if (!claimed) {
+      throw new Error("test claim failed");
+    }
     const internal = coordinator as unknown as {
       started: boolean;
       launchClaim(item: typeof claimed): Promise<void>;
@@ -2788,7 +2828,9 @@ describe("Engram coordinator safety loop", () => {
     const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
     enqueueEngram({ slug, triggerKind: "automatic", reason: "files", priority: 30 }, db);
     const claimed = claimNextEngram(1, coordinator.ownerId, 5 * 60_000, BASE_TIME, db);
-    if (!claimed) throw new Error("test claim failed");
+    if (!claimed) {
+      throw new Error("test claim failed");
+    }
     const internal = coordinator as unknown as {
       started: boolean;
       launchClaim(item: typeof claimed): Promise<void>;
@@ -3091,7 +3133,9 @@ describe("Engram coordinator safety loop", () => {
     });
     const queued = enqueueEngram({ slug: "legal-memory", triggerKind: "manual", reason: "manual", priority: 100 }, db);
     const claimed = claimNextEngram(1, coordinator.ownerId, 5 * 60_000, BASE_TIME, db);
-    if (!claimed || claimed.id !== queued.id) throw new Error("test claim failed");
+    if (!claimed || claimed.id !== queued.id) {
+      throw new Error("test claim failed");
+    }
     const internal = coordinator as unknown as {
       launchClaim(item: typeof claimed): Promise<void>;
     };
@@ -3121,7 +3165,9 @@ describe("Engram coordinator safety loop", () => {
     const db = createDb();
     seedSpaces(db, ["legal-memory", "travel-memory"]);
     const abortAll = vi.fn(async (_reason: string, sessionKeys?: ReadonlySet<string>) => {
-      if (sessionKeys) throw new Error("target abort failed");
+      if (sessionKeys) {
+        throw new Error("target abort failed");
+      }
     });
     const notifyOperator = vi.fn();
     const adapter = createAdapter(
@@ -3333,7 +3379,7 @@ describe("Engram coordinator safety loop", () => {
     expect(adapter.launch).toHaveBeenCalledWith(
       expect.objectContaining({ slug: "legal-memory", targetBinding: original }),
     );
-    const launchRequest = vi.mocked(adapter.launch).mock.calls[0]![0];
+    const launchRequest = vi.mocked(adapter.launch).mock.calls[0][0];
     const queueId = launchRequest.sessionKey.split(":").at(-1)!;
     expect(abortAll).toHaveBeenCalledWith(
       "The target Memory Space binding changed while its Engram run was launching.",
@@ -3381,7 +3427,7 @@ describe("Engram coordinator safety loop", () => {
     await coordinator.start();
     await launchStarted.promise;
     expect(adapter.launch).toHaveBeenCalledTimes(1);
-    const launching = listEngramQueue({}, db).items[0]!;
+    const launching = listEngramQueue({}, db).items[0];
     expect(launching.status).toBe("launching");
 
     coordinator.updateSettings({ enabled: false });
@@ -3427,7 +3473,7 @@ describe("Engram coordinator safety loop", () => {
 
     await coordinator.start();
     await launchStarted.promise;
-    const launching = listEngramQueue({}, db).items[0]!;
+    const launching = listEngramQueue({}, db).items[0];
     expect(launching.sessionKey).not.toBeNull();
 
     await vi.advanceTimersByTimeAsync(5 * 60_000);
@@ -3475,7 +3521,7 @@ describe("Engram coordinator safety loop", () => {
     await coordinator.start();
     await launchStarted.promise;
     expect(adapter.launch).toHaveBeenCalledTimes(1);
-    const launching = listEngramQueue({}, db).items[0]!;
+    const launching = listEngramQueue({}, db).items[0];
 
     await coordinator.stop();
     expect(
@@ -3555,7 +3601,9 @@ describe("Engram coordinator safety loop", () => {
     let lowestPriorityId = "";
     for (const [priority, slug] of slugs.entries()) {
       const item = enqueueEngram({ slug, triggerKind: "automatic", reason: "files", priority }, db);
-      if (priority === 0) lowestPriorityId = item.id;
+      if (priority === 0) {
+        lowestPriorityId = item.id;
+      }
     }
     const adapter = createAdapter(() => ({
       hasWork: true,

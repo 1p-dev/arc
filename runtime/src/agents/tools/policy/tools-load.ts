@@ -75,7 +75,9 @@ function asStringArray(value: unknown): string[] {
     const t = value.trim();
     return t ? [t] : [];
   }
-  if (!Array.isArray(value)) return [];
+  if (!Array.isArray(value)) {
+    return [];
+  }
   return value
     .filter((x): x is string => typeof x === "string")
     .map((s) => s.trim())
@@ -161,7 +163,9 @@ export function createToolsLoadTool(
             continue;
           }
           acceptedToolsets.push(set.id);
-          for (const t of set.tools) expandedFromToolsets.add(t);
+          for (const t of set.tools) {
+            expandedFromToolsets.add(t);
+          }
         }
         if (unknownToolsets.length > 0 && acceptedToolsets.length === 0 && requestedTools.length === 0) {
           const available = listToolsets().map((t) => t.id);

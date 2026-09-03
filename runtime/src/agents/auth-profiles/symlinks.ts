@@ -99,9 +99,13 @@ export function discoverAuthProfileStorePaths(
     throw new Error("configured agents list is not readable");
   }
   for (const entry of configuredAgents ?? []) {
-    if (!entry || typeof entry !== "object") continue;
+    if (!entry || typeof entry !== "object") {
+      continue;
+    }
     const configuredAgentDir = entry.agentDir;
-    if (typeof configuredAgentDir !== "string" || !configuredAgentDir.trim()) continue;
+    if (typeof configuredAgentDir !== "string" || !configuredAgentDir.trim()) {
+      continue;
+    }
     if (typeof entry.id !== "string" || !entry.id.trim()) {
       throw new Error("configured agentDir entry has no agent id");
     }
@@ -126,13 +130,17 @@ export function discoverAuthProfileStorePaths(
     try {
       const agents = fs.readdirSync(agentsRoot, { withFileTypes: true });
       for (const entry of agents) {
-        if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+        if (!entry.isDirectory() && !entry.isSymbolicLink()) {
+          continue;
+        }
         for (const sub of subdirs) {
           const dir = sub ? path.join(agentsRoot, entry.name, sub) : path.join(agentsRoot, entry.name);
           try {
             fs.lstatSync(dir);
           } catch (error) {
-            if (isMissingPathError(error)) continue;
+            if (isMissingPathError(error)) {
+              continue;
+            }
             // Keep unreadable candidates in the snapshot. The locked migration
             // must fail closed on them instead of writing its completion marker
             // after silently omitting a possible credential store.
@@ -141,12 +149,14 @@ export function discoverAuthProfileStorePaths(
         }
       }
     } catch (error) {
-      if (!isMissingPathError(error)) throw error;
+      if (!isMissingPathError(error)) {
+        throw error;
+      }
       // A missing tree has no source stores. The canonical target remains in
       // the snapshot, and the other root is still inspected independently.
     }
   }
-  return [...paths].sort();
+  return [...paths].toSorted();
 }
 
 export type AuthProfileFilesystemPreparationResult =
@@ -193,7 +203,9 @@ export function ensureAuthProfileSymlinks(
   const targetPath = path.resolve(target);
   for (const candidate of authPaths) {
     const filePath = path.resolve(candidate);
-    if (filePath === targetPath) continue;
+    if (filePath === targetPath) {
+      continue;
+    }
     const dir = path.dirname(filePath);
 
     // Skip if it's already a correct symlink.
@@ -208,7 +220,9 @@ export function ensureAuthProfileSymlinks(
       }
     } catch {
       // File doesn't exist -- only create a symlink if the directory exists.
-      if (!fs.existsSync(dir)) continue;
+      if (!fs.existsSync(dir)) {
+        continue;
+      }
     }
 
     try {
@@ -266,11 +280,15 @@ export function migrateAuthProfilesToSingleStore(
   let collisions = 0;
   for (const candidate of authPaths) {
     const filePath = path.resolve(candidate);
-    if (filePath === path.resolve(target)) continue;
+    if (filePath === path.resolve(target)) {
+      continue;
+    }
     try {
       fs.lstatSync(filePath);
       const result = centraliseAuthProfileFile(filePath, target);
-      if (result.status === "merged-and-linked") mergedStores++;
+      if (result.status === "merged-and-linked") {
+        mergedStores++;
+      }
       collisions += result.collisions.length;
       // Say which store held a removal we declined to import, and for what.
       // Dropping it silently is how a credential goes missing without a trace
@@ -282,7 +300,9 @@ export function migrateAuthProfilesToSingleStore(
         );
       }
     } catch (err: unknown) {
-      if (isMissingPathError(err)) continue;
+      if (isMissingPathError(err)) {
+        continue;
+      }
       failedStores++;
       log?.warn(`[auth-single-store] kept ${filePath} untouched; migration will retry: ${err}`);
     }

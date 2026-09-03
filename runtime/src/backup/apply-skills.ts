@@ -91,7 +91,9 @@ export const skillApplier: EntityApplier = {
   },
   async apply(entity, ctx) {
     const skillApplyRoot = effectiveSkillApplyRoot();
-    if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
+    if (ctx.resolution === "skip" && this.exists(entity.id)) {
+      return false;
+    }
     // entity.id comes from a (possibly hostile) manifest and is used as a path
     // segment — guard against traversal out of staging or the skills root.
     const srcDir = assertUnder(join(ctx.stagingDir, "skills"), entity.id);
@@ -148,7 +150,9 @@ export const projectSkillApplier: EntityApplier = {
     }
 
     const existed = this.exists(projectSkillEntityId(target));
-    if (ctx.resolution === "skip" && existed) return false;
+    if (ctx.resolution === "skip" && existed) {
+      return false;
+    }
     const targetDirectory = resolveProjectSkillDirectory(target);
     const priorFiles = existed ? projectSkillFilesFromDirectory(targetDirectory) : null;
     const priorMetadata = existed ? await getProjectSkill(target) : null;
@@ -171,12 +175,15 @@ export const projectSkillApplier: EntityApplier = {
       }
     });
 
-    if (existed) await updateProjectSkill({ ...target, files: incomingFiles });
-    else await createProjectSkill({ ...target, files: incomingFiles });
+    if (existed) {
+      await updateProjectSkill({ ...target, files: incomingFiles });
+    } else {
+      await createProjectSkill({ ...target, files: incomingFiles });
+    }
     await setProjectSkillVisibility({
       projectId: target.projectId,
       name: target.name,
-      visibility: entity.projectSkill!.visibility as ProjectSkillVisibility,
+      visibility: entity.projectSkill!.visibility,
     });
     return true;
   },
@@ -209,7 +216,9 @@ export function findSystemSkillDirForApply(id: string): string | null {
   for (const root of effectiveSystemNoteApplyRoots()) {
     const dir = join(root, id);
     try {
-      if (statSync(dir).isDirectory()) return dir;
+      if (statSync(dir).isDirectory()) {
+        return dir;
+      }
     } catch {
       // try next root
     }
@@ -229,20 +238,29 @@ export const systemNoteApplier: EntityApplier = {
     }
   },
   async apply(entity, ctx) {
-    if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
+    if (ctx.resolution === "skip" && this.exists(entity.id)) {
+      return false;
+    }
     // assertUnder validates the (untrusted) id can't escape the staging dir.
     const srcFile = join(assertUnder(join(ctx.stagingDir, "system-notes"), entity.id), "NOTES.md");
-    if (!existsSync(srcFile)) return false;
+    if (!existsSync(srcFile)) {
+      return false;
+    }
     // Only attach notes for a bundled system skill that exists on this instance.
-    if (!findSystemSkillDirForApply(entity.id)) return false;
+    if (!findSystemSkillDirForApply(entity.id)) {
+      return false;
+    }
     const skillApplyRoot = effectiveSkillApplyRoot();
     const destDir = assertUnder(skillApplyRoot, entity.id);
     const destFile = join(destDir, "NOTES.md");
     const prior = existsSync(destFile) ? readFileSync(destFile) : null;
     ctx.fsUndo?.push(() => {
       try {
-        if (prior == null) rmSync(destFile, { force: true });
-        else writeFileSync(destFile, prior);
+        if (prior == null) {
+          rmSync(destFile, { force: true });
+        } else {
+          writeFileSync(destFile, prior);
+        }
       } catch {
         // best effort
       }

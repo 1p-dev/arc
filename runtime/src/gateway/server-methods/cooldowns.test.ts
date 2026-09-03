@@ -47,7 +47,9 @@ async function invoke(method: "cooldowns.list" | "cooldowns.clear", params: Reco
   };
   const handler = cooldownsHandlers[method];
   await handler({ params, respond } as unknown as Parameters<typeof handler>[0]);
-  if (!result) throw new Error("handler did not respond");
+  if (!result) {
+    throw new Error("handler did not respond");
+  }
   return result;
 }
 
@@ -127,7 +129,7 @@ describe("cooldowns RPC handlers (per-account)", () => {
     const res = await invoke("cooldowns.clear", { provider: "anthropic" });
     expect(res.ok).toBe(true);
     const cleared = (res.payload as { cleared: string[] }).cleared;
-    expect(cleared.sort()).toEqual(["anthropic:default", "anthropic:work"]);
+    expect(cleared.toSorted()).toEqual(["anthropic:default", "anthropic:work"]);
     expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledTimes(2);
   });
 

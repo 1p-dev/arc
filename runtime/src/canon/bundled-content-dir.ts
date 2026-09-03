@@ -57,7 +57,9 @@ export function easyBundledContentDirCandidates(
   dirname: string,
   _env: Env = process.env,
 ): string[] {
-  if (!packageRoot) return [];
+  if (!packageRoot) {
+    return [];
+  }
   return [path.resolve(path.join(packageRoot, BUNDLED_CONTENT_ROOT_DIRNAME, dirname))];
 }
 
@@ -74,9 +76,13 @@ export function resolveEasyBundledContentDir(dirname: string, env: Env = process
     resolveEasyPackageRootSync({ moduleUrl: import.meta.url }) ?? resolveEasyPackageRootSync({ cwd: process.cwd() });
   const candidates = easyBundledContentDirCandidates(packageRoot, dirname, env);
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) return candidate;
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
   }
-  if (candidates.length > 0) return candidates[candidates.length - 1]!;
+  if (candidates.length > 0) {
+    return candidates[candidates.length - 1];
+  }
   // No package root at all: answer the shape the caller expects relative to
   // the working directory, which is what a bare `node` in a scratch dir gets.
   return path.resolve(path.join(process.cwd(), BUNDLED_CONTENT_ROOT_DIRNAME, dirname));

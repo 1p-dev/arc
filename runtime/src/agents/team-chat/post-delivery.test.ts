@@ -64,7 +64,7 @@ describe("next-turn team chat delivery", () => {
     const messages = sessionManager
       .getEntries()
       .filter((entry) => entry.type === "message")
-      .map((entry) => entry.message as AgentMessage);
+      .map((entry) => entry.message);
     // Every incoming post gets a `:context` guidance entry: the reply route is
     // attached on each delivery, while the etiquette rules are rationed by
     // replyGuidance (full text on post-1, route-only on post-2).

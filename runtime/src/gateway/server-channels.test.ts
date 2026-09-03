@@ -455,7 +455,9 @@ describe("server-channels auto restart", () => {
         startAccount,
         stopAccount,
         resolveAccount: () => {
-          if (removed) throw new Error("account removed from config");
+          if (removed) {
+            throw new Error("account removed from config");
+          }
           return { enabled: true, configured: true };
         },
       }),

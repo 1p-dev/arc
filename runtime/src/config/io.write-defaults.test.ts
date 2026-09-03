@@ -53,7 +53,7 @@ describe("config writes persist only what the caller set", () => {
       const disk = JSON.parse(await fs.readFile(configPath, "utf-8")) as Record<string, any>;
       expect(disk.logging).toEqual({ level: "info" });
       // The telegram account keeps exactly the two fields it was given.
-      expect(Object.keys(disk.channels.telegram.accounts.main).sort()).toEqual(["botToken", "enabled"]);
+      expect(Object.keys(disk.channels.telegram.accounts.main).toSorted()).toEqual(["botToken", "enabled"]);
       // And no default-only sections appear from nowhere.
       expect(disk.channels.telegram.dmPolicy).toBeUndefined();
       expect(disk.channels.telegram.groupPolicy).toBeUndefined();

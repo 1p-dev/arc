@@ -15,7 +15,9 @@ export async function listRegularFilesUnderHostPath(rootHostPath: string, max: n
   const out: string[] = [];
   const limit = Math.max(0, Math.floor(max));
   const walk = async (absDir: string, relDir: string): Promise<void> => {
-    if (out.length >= limit) return;
+    if (out.length >= limit) {
+      return;
+    }
     let entries;
     try {
       entries = await fsPromises.readdir(absDir, { withFileTypes: true });
@@ -23,9 +25,15 @@ export async function listRegularFilesUnderHostPath(rootHostPath: string, max: n
       return;
     }
     for (const entry of entries) {
-      if (out.length >= limit) return;
-      if (entry.isSymbolicLink()) continue;
-      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      if (out.length >= limit) {
+        return;
+      }
+      if (entry.isSymbolicLink()) {
+        continue;
+      }
+      if (entry.name === ".git" || entry.name === "node_modules") {
+        continue;
+      }
       const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         await walk(path.join(absDir, entry.name), rel);

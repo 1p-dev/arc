@@ -64,6 +64,8 @@ function prettifyProviderId(id: string): string {
  *  never shown as a raw slug. */
 export function resolveProviderDisplay(provider: string): ProviderDisplay {
   const known = DISPLAY[provider];
-  if (known) return { provider, ...known };
+  if (known) {
+    return { provider, ...known };
+  }
   return { provider, name: prettifyProviderId(provider) };
 }

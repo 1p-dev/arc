@@ -35,7 +35,9 @@ export function installAgentBootstrapHook(api: EasyPluginApi): void {
     "agent:bootstrap",
     async (event: any) => {
       const ctx = event.context;
-      if (!ctx?.workspaceDir || !ctx?.agentId) return;
+      if (!ctx?.workspaceDir || !ctx?.agentId) {
+        return;
+      }
 
       const config = await getPromptConfigCached(ctx.workspaceDir, resolveRoleHint(ctx.agentId));
       // Agents that get the site -> project -> agent instruction hierarchy have
@@ -51,14 +53,20 @@ export function installAgentBootstrapHook(api: EasyPluginApi): void {
       // Filter bootstrap files: remove missing files and apply config toggles
       ctx.bootstrapFiles = (ctx.bootstrapFiles ?? []).filter((f: any) => {
         // Never include files that don't exist on disk
-        if (f.missing) return false;
+        if (f.missing) {
+          return false;
+        }
         const name = typeof f.name === "string" ? f.name : "";
         // The prompt builder renders AGENTS.md alongside ALL-AGENTS.md and
         // PROJECT-AGENTS.md so the three keep their locked order. Leaving it
         // here would inject it a second time under the native renderer.
-        if (name === "AGENTS.md" && rendersHierarchy) return false;
+        if (name === "AGENTS.md" && rendersHierarchy) {
+          return false;
+        }
         // Force-disabled files are always stripped, regardless of config
-        if ((FORCE_DISABLED_FILES as readonly string[]).includes(name)) return false;
+        if (FORCE_DISABLED_FILES.includes(name)) {
+          return false;
+        }
         if ((STANDARD_BOOTSTRAP_FILES as readonly string[]).includes(name)) {
           return isBootstrapFileEnabled(config, name);
         }
@@ -84,7 +92,9 @@ export function installAgentBootstrapHook(api: EasyPluginApi): void {
       for (const customPath of customPaths) {
         try {
           const absPath = nodePath.join(ctx.workspaceDir, customPath);
-          if (existingPaths.has(absPath)) continue; // Already present
+          if (existingPaths.has(absPath)) {
+            continue;
+          } // Already present
           const content = await fs.readFile(absPath, "utf-8");
           ctx.bootstrapFiles.push({
             name: nodePath.basename(customPath),

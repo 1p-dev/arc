@@ -51,7 +51,9 @@ async function resolveShippedCli(dir: string): Promise<{ path: string | null }> 
   for (let depth = 0; depth < 8; depth += 1) {
     candidates.push(path.join(cursor, "plugin", "scripts", CLI_NAME));
     const parent = path.dirname(cursor);
-    if (parent === cursor) break;
+    if (parent === cursor) {
+      break;
+    }
     cursor = parent;
   }
   for (const candidate of candidates) {

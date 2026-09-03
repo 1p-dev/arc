@@ -55,7 +55,9 @@ export const projectSkillPacker: EntityPacker = {
   async pack(id, ctx) {
     const ref = parseProjectSkillEntityId(id);
     const metadata = await getProjectSkill(ref);
-    if (!metadata) throw new Error(`project skill not found: ${id}`);
+    if (!metadata) {
+      throw new Error(`project skill not found: ${id}`);
+    }
     const directory = resolveProjectSkillDirectory(ref);
     const basePath = projectSkillArchiveBase(ref);
     const primaryPath = `${basePath}/SKILL.md`;
@@ -63,7 +65,9 @@ export const projectSkillPacker: EntityPacker = {
     let primaryBytes = 0;
     let anyFile = false;
     for await (const file of walkFilesAsync(directory)) {
-      if (!ctx.includeSecrets && isSecretPath(file.relPath)) continue;
+      if (!ctx.includeSecrets && isSecretPath(file.relPath)) {
+        continue;
+      }
       const entryName = `${basePath}/${file.relPath}`;
       await ctx.writer.appendFile(file.absPath, entryName);
       anyFile = true;
@@ -185,7 +189,9 @@ export function findSkillDir(id: string): string | null {
   for (const root of effectiveSkillRoots()) {
     const candidate = join(root, id);
     try {
-      if (statSync(candidate).isDirectory()) return candidate;
+      if (statSync(candidate).isDirectory()) {
+        return candidate;
+      }
     } catch {
       // not here, try next
     }
@@ -204,10 +210,14 @@ export function listAllSkills(): ListedEntity[] {
       continue;
     }
     for (const name of entries) {
-      if (seen.has(name)) continue;
+      if (seen.has(name)) {
+        continue;
+      }
       const abs = join(root, name);
       try {
-        if (!statSync(abs).isDirectory()) continue;
+        if (!statSync(abs).isDirectory()) {
+          continue;
+        }
       } catch {
         continue;
       }
@@ -215,7 +225,7 @@ export function listAllSkills(): ListedEntity[] {
       out.push({ id: name, name });
     }
   }
-  return out.sort((a, b) => a.id.localeCompare(b.id));
+  return out.toSorted((a, b) => a.id.localeCompare(b.id));
 }
 
 /** Locate a bundled system skill's NOTES.md across the system roots. */
@@ -223,7 +233,9 @@ export function findSystemNoteFile(id: string): string | null {
   for (const root of effectiveSystemSkillRoots()) {
     const candidate = join(root, id, "NOTES.md");
     try {
-      if (statSync(candidate).isFile()) return candidate;
+      if (statSync(candidate).isFile()) {
+        return candidate;
+      }
     } catch {
       // not here, try next
     }
@@ -243,9 +255,13 @@ export function listSkillsWithNotes(): ListedEntity[] {
       continue;
     }
     for (const name of entries) {
-      if (seen.has(name)) continue;
+      if (seen.has(name)) {
+        continue;
+      }
       try {
-        if (!statSync(join(root, name, "NOTES.md")).isFile()) continue;
+        if (!statSync(join(root, name, "NOTES.md")).isFile()) {
+          continue;
+        }
       } catch {
         continue;
       }
@@ -253,13 +269,15 @@ export function listSkillsWithNotes(): ListedEntity[] {
       out.push({ id: name, name });
     }
   }
-  return out.sort((a, b) => a.id.localeCompare(b.id));
+  return out.toSorted((a, b) => a.id.localeCompare(b.id));
 }
 
 export const skillPacker: EntityPacker = {
   type: "skill",
   list(selection) {
-    if (selection === "all") return listAllSkills();
+    if (selection === "all") {
+      return listAllSkills();
+    }
     return selection.map((id) => ({ id, name: id }));
   },
   deps() {
@@ -278,7 +296,9 @@ export const skillPacker: EntityPacker = {
     for await (const f of walkFilesAsync(dir)) {
       // Same redaction gate every other file-tree packer applies: never ship a
       // secret-named file (.env, *.pem, credentials, ...) without includeSecrets.
-      if (!ctx.includeSecrets && isSecretPath(f.relPath)) continue;
+      if (!ctx.includeSecrets && isSecretPath(f.relPath)) {
+        continue;
+      }
       const entryName = `${basePath}/${f.relPath}`;
       await ctx.writer.appendFile(f.absPath, entryName);
       anyFile = true;
@@ -321,7 +341,9 @@ export const skillPacker: EntityPacker = {
 export const systemNotePacker: EntityPacker = {
   type: "systemNote",
   list(selection) {
-    if (selection === "all") return listSkillsWithNotes();
+    if (selection === "all") {
+      return listSkillsWithNotes();
+    }
     return selection.map((id) => ({ id, name: id }));
   },
   deps() {

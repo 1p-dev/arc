@@ -206,7 +206,9 @@ describe("easy.db Projects store", () => {
 
   it("counts and accepts every durable project entity type", () => {
     const project = createProject({ name: "Everything" });
-    for (const entityType of PROJECT_ENTITY_TYPES) linkEntity(entityType, `${entityType}-1`, project.id);
+    for (const entityType of PROJECT_ENTITY_TYPES) {
+      linkEntity(entityType, `${entityType}-1`, project.id);
+    }
     expect(getProject(project.id)?.counts).toEqual({
       agent: 4,
       workspace: 1,
@@ -223,12 +225,12 @@ describe("easy.db Projects store", () => {
     const one = createProject({ name: "One" });
     const two = createProject({ name: "Two" });
     linkEntity("agent", "agent-1", [one.id, two.id]);
-    expect(bulkMembership("agent")["agent-1"]?.sort()).toEqual([one.id, two.id].sort());
+    expect(bulkMembership("agent")["agent-1"]?.toSorted()).toEqual([one.id, two.id].toSorted());
     expect(
       listProjectsForEntity("agent", "agent-1")
         .map((project) => project.id)
-        .sort(),
-    ).toEqual([one.id, two.id].sort());
+        .toSorted(),
+    ).toEqual([one.id, two.id].toSorted());
     expect(projectMembershipSet(one.id, "agent")).toEqual(new Set(["agent-1", "general", "main", "passthrough"]));
     const oneAgentLinks = listLinksForProject(one.id, "agent");
     expect(oneAgentLinks).toHaveLength(4);
@@ -259,7 +261,7 @@ describe("easy.db Projects store", () => {
     expect(() =>
       setEntityProjects("workspace", "workspace-1", [one.id, "11111111-1111-4111-8111-111111111111"]),
     ).toThrow("project_not_found");
-    expect(bulkMembership("workspace")["workspace-1"]?.sort()).toEqual([one.id, two.id].sort());
+    expect(bulkMembership("workspace")["workspace-1"]?.toSorted()).toEqual([one.id, two.id].toSorted());
   });
 
   it("protects the direct manage link of a Project default Workspace", () => {
@@ -518,7 +520,7 @@ describe("easy.db Projects store", () => {
     registerAgentProjectEntityPresenceCheck();
 
     expect(purgeAbsentProjectEntityLinks()).toBe(0);
-    expect(Object.keys(bulkMembership("agent")).sort()).toEqual([
+    expect(Object.keys(bulkMembership("agent")).toSorted()).toEqual([
       "coordinator",
       "engram",
       "general",
@@ -1161,7 +1163,7 @@ describe("easy.db Projects store", () => {
     replaceProjectFoldSources(project.id, ["fold-keep"]);
     const before = exportProjectsBackupState();
     const broken = structuredClone(before);
-    broken.projectFoldSources!.push({ ...broken.projectFoldSources![0]! });
+    broken.projectFoldSources!.push({ ...broken.projectFoldSources![0] });
 
     expect(() => restoreProjectsBackupState(broken)).toThrow();
     expect(exportProjectsBackupState()).toEqual(before);
@@ -1169,14 +1171,14 @@ describe("easy.db Projects store", () => {
 
   it("rejects malformed pin state in a Projects backup", () => {
     const snapshot = exportProjectsBackupState();
-    snapshot.projects[0]!.pinned = "yes" as never;
+    snapshot.projects[0].pinned = "yes" as never;
 
     expect(() => restoreProjectsBackupState(snapshot)).toThrow("invalid_project_pinned");
   });
 
   it("rejects malformed default Workspace state in a Projects backup", () => {
     const snapshot = exportProjectsBackupState();
-    snapshot.projects[0]!.defaultWorkspaceId = " " as never;
+    snapshot.projects[0].defaultWorkspaceId = " " as never;
 
     expect(() => restoreProjectsBackupState(snapshot)).toThrow("project_default_workspace_id_required");
   });
@@ -1206,7 +1208,7 @@ describe("easy.db Projects store", () => {
     ).toThrow("invalid_project_id");
 
     const snapshot = exportProjectsBackupState();
-    snapshot.projects[0]!.id = "../../outside";
+    snapshot.projects[0].id = "../../outside";
     expect(() => restoreProjectsBackupState(snapshot)).toThrow("invalid_project_id");
   });
 });

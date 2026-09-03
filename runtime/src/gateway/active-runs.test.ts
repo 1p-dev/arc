@@ -660,7 +660,7 @@ describe("gateway restart notices", () => {
           startedAt: number;
           runAuthority?: unknown;
         }>
-      )[0]!;
+      )[0];
       expect(marker).not.toHaveProperty("runAuthority");
       if (publicRunId === idempotencyKey) {
         ordinaryMarker = marker;
@@ -730,7 +730,7 @@ describe("gateway restart notices", () => {
         startedAt: number;
         runAuthority?: unknown;
       }>
-    )[0]!;
+    )[0];
     expect(marker).not.toHaveProperty("runAuthority");
     finishRegistration?.();
     markRunEnded({ runId: runDispatchId });

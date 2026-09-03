@@ -96,7 +96,9 @@ function key(provider: string, model: string): string {
 
 function splitCandidate(candidate: string): { provider: string; model: string } {
   const at = candidate.indexOf("/");
-  if (at < 0) throw new Error(`whole-flow: candidate "${candidate}" must be provider/model`);
+  if (at < 0) {
+    throw new Error(`whole-flow: candidate "${candidate}" must be provider/model`);
+  }
   return { provider: candidate.slice(0, at), model: candidate.slice(at + 1) };
 }
 
@@ -107,7 +109,9 @@ function splitCandidate(candidate: string): { provider: string; model: string } 
  * reason-policy table lands, several of these become derived and this narrows.
  */
 function buildAuthStore(scenario: WholeFlowScenario): AuthProfileStore | null {
-  if (!scenario.profiles?.length) return null;
+  if (!scenario.profiles?.length) {
+    return null;
+  }
 
   const profiles: Record<string, unknown> = {};
   const order: Record<string, string[]> = {};
@@ -140,7 +144,9 @@ function buildAuthStore(scenario: WholeFlowScenario): AuthProfileStore | null {
  * testing an immediate error is worse than one that will not run.
  */
 function outcomeForCandidate(steps: TestHarnessStep[] | undefined): { ok: true } | { ok: false; error: Error } {
-  if (!steps?.length) return { ok: true };
+  if (!steps?.length) {
+    return { ok: true };
+  }
 
   for (const step of steps) {
     if (step.type === "fail") {
@@ -251,7 +257,7 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
   const storeBytesBefore = readStoreBytes(agentDir);
 
   const cfg: EasyConfig = makeModelFallbackCfg();
-  const primary = splitCandidate(scenario.route[0]!);
+  const primary = splitCandidate(scenario.route[0]);
   const fallbacks = scenario.route.slice(1);
 
   const attempted: string[] = [];
@@ -303,7 +309,9 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
           });
         }
         const outcome = outcomeForCandidate(scenario.wire?.[candidate]);
-        if (!outcome.ok) throw outcome.error;
+        if (!outcome.ok) {
+          throw outcome.error;
+        }
         servedBy = candidate;
         return "served";
       },
@@ -314,7 +322,9 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
   } finally {
     capture.stop();
     // TTL would clear them eventually; scenarios must not share faults at all.
-    if (outcomeInjections.length > 0) clearAllFaults();
+    if (outcomeInjections.length > 0) {
+      clearAllFaults();
+    }
   }
 
   // Standing guard against the vacuous pass.

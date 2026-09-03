@@ -63,7 +63,9 @@ function publicResult(payload: Record<string, unknown>, teamChatMessages?: TeamC
 }
 
 function normalizeReplyTo(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
   const replyTo = [
     ...new Set(
       value

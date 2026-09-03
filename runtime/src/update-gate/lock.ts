@@ -30,9 +30,15 @@ const UPDATE_LOCK_REFRESH_THROTTLE_MS = 60_000;
 /** Defensive lock extraction: anything malformed is treated as no lock. */
 export function readLock(db: UpdateDb | null): UpdateWalkthroughLock | null {
   const l = db?.inProgress;
-  if (!l || typeof l !== "object") return null;
-  if (typeof l.sessionKey !== "string" || l.sessionKey.length === 0) return null;
-  if (typeof l.startedAt !== "string" || typeof l.lastSeenAt !== "string") return null;
+  if (!l || typeof l !== "object") {
+    return null;
+  }
+  if (typeof l.sessionKey !== "string" || l.sessionKey.length === 0) {
+    return null;
+  }
+  if (typeof l.startedAt !== "string" || typeof l.lastSeenAt !== "string") {
+    return null;
+  }
   return l;
 }
 
@@ -41,8 +47,12 @@ export function readLock(db: UpdateDb | null): UpdateWalkthroughLock | null {
  *  that is the whole "can't get stuck" guarantee. */
 export function isUpdateLockFresh(lock: UpdateWalkthroughLock, nowMs: number): boolean {
   const seen = Date.parse(lock.lastSeenAt);
-  if (!Number.isFinite(seen)) return false;
-  if (seen > nowMs + UPDATE_LOCK_SKEW_TOLERANCE_MS) return false;
+  if (!Number.isFinite(seen)) {
+    return false;
+  }
+  if (seen > nowMs + UPDATE_LOCK_SKEW_TOLERANCE_MS) {
+    return false;
+  }
   return nowMs - seen < UPDATE_LOCK_STALE_MS;
 }
 
@@ -60,7 +70,9 @@ export function isUpdateLockForVersion(
 
 export function minutesSince(iso: string, nowMs: number): number {
   const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return -1;
+  if (!Number.isFinite(t)) {
+    return -1;
+  }
   return Math.max(0, Math.round((nowMs - t) / 60_000));
 }
 
@@ -169,7 +181,9 @@ export async function refreshUpdateLockIfMine(params: {
     }
     const now = Date.now();
     const seen = Date.parse(lock.lastSeenAt);
-    if (Number.isFinite(seen) && now - seen < UPDATE_LOCK_REFRESH_THROTTLE_MS && seen <= now) return;
+    if (Number.isFinite(seen) && now - seen < UPDATE_LOCK_REFRESH_THROTTLE_MS && seen <= now) {
+      return;
+    }
     await writeUpdateDb(dbPath, {
       ...db,
       inProgress: { ...lock, lastSeenAt: new Date(now).toISOString() },

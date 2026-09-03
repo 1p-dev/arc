@@ -108,7 +108,9 @@ function isReleaseTag(v: unknown): v is string {
  */
 function devDateFromStamp(v: string): string | undefined {
   const m = v.match(/-dev\.(\d{12})/);
-  if (!m) return undefined;
+  if (!m) {
+    return undefined;
+  }
   const ts = m[1]; // YYYYMMDDHHMM (UTC)
   const mo = Number(ts.slice(4, 6));
   const dd = Number(ts.slice(6, 8));
@@ -139,14 +141,18 @@ function readEasyPackageVersion(): string | undefined {
             }
           }
           const parent = nodePath.dirname(dir);
-          if (parent === dir) break;
+          if (parent === dir) {
+            break;
+          }
           dir = parent;
         }
       } catch {
         /* fall through to undefined */
       }
     }
-    if (!pkgPath) return undefined;
+    if (!pkgPath) {
+      return undefined;
+    }
     const raw = fs.readFileSync(pkgPath, "utf-8");
     const v = JSON.parse(raw)?.version;
     return typeof v === "string" && v.length > 0 ? v : undefined;
@@ -175,18 +181,24 @@ function readEasyPackageVersion(): string | undefined {
  * every context turn of every agent (F4).
  */
 function resolvePlatformVersion(): string {
-  if (state.platformVersion === undefined) state.platformVersion = computePlatformVersion();
+  if (state.platformVersion === undefined) {
+    state.platformVersion = computePlatformVersion();
+  }
   return state.platformVersion;
 }
 
 function computePlatformVersion(): string {
   const candidates = [readEasyPackageVersion(), getBuildInfo().version];
   for (const v of candidates) {
-    if (isReleaseTag(v)) return v;
+    if (isReleaseTag(v)) {
+      return v;
+    }
   }
   for (const v of candidates) {
     const date = v ? devDateFromStamp(v) : undefined;
-    if (date) return date;
+    if (date) {
+      return date;
+    }
   }
   return getBuildInfo().version;
 }
@@ -246,7 +258,9 @@ async function refreshAllAsync(): Promise<void> {
  * from runtime boot (`src/gateway/easy-boot.ts`, chunk 23).
  */
 export function startComponentVersionRefresh(): void {
-  if (state.refreshTimer) return;
+  if (state.refreshTimer) {
+    return;
+  }
   void refreshAllAsync();
   state.refreshTimer = setInterval(() => {
     void refreshAllAsync();
@@ -298,10 +312,20 @@ export function registerComponentVersionsRpc(api: EasyPluginApi): void {
 export function buildComponentVersionsSection(): string {
   const v = getComponentVersions();
   const lines: string[] = [];
-  if (v.gateway) lines.push(`- Gateway: v${v.gateway}`);
-  if (v.fold) lines.push(`- Fold: v${v.fold}`);
-  if (v.voice) lines.push(`- Voice: v${v.voice}`);
-  if (v.search) lines.push(`- Search: v${v.search}`);
-  if (lines.length === 0) return "";
+  if (v.gateway) {
+    lines.push(`- Gateway: v${v.gateway}`);
+  }
+  if (v.fold) {
+    lines.push(`- Fold: v${v.fold}`);
+  }
+  if (v.voice) {
+    lines.push(`- Voice: v${v.voice}`);
+  }
+  if (v.search) {
+    lines.push(`- Search: v${v.search}`);
+  }
+  if (lines.length === 0) {
+    return "";
+  }
   return ["## Component versions", ...lines].join("\n");
 }

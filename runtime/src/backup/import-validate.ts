@@ -51,7 +51,9 @@ import { sha256Buffer } from "./zip-stream.js";
 export function discoverTargetFoldSources(): TargetFoldSource[] {
   const resourceDerivedSourceIds = getContextSourceResourceSourceIds();
   return listManualFoldSources().flatMap((source) => {
-    if (resourceDerivedSourceIds.has(source.id)) return [];
+    if (resourceDerivedSourceIds.has(source.id)) {
+      return [];
+    }
     const foldProjectId = durableFoldProjectId(source);
     return foldProjectId ? [{ sourceId: source.id, foldProjectId }] : [];
   });
@@ -72,7 +74,9 @@ export function validateStagedExport(master: MasterManifest, stagingDir: string,
     throw new Error(`incomplete import: ${partsPresent} of ${master.partCount} parts present`);
   }
   for (const entity of master.entities) {
-    if (!hasApplier(entity.type)) continue;
+    if (!hasApplier(entity.type)) {
+      continue;
+    }
     const abs = safeStagingPath(stagingDir, entity.path);
     if (!existsSync(abs)) {
       throw new Error(`missing entity file in archive: ${entity.type}:${entity.id} (${entity.path})`);
@@ -126,7 +130,9 @@ export function validatePlannedProjectDefaultWorkspaceTargets(plan: ImportPlan):
  */
 export function validateExistingProjectDefaultWorkspaceTargets(plan: ImportPlan): void {
   for (const projectDefault of plan.projectDefaultWorkspaces) {
-    if (!getApplier("workspace").exists(projectDefault.targetWorkspaceId)) continue;
+    if (!getApplier("workspace").exists(projectDefault.targetWorkspaceId)) {
+      continue;
+    }
     if (!isStandaloneProjectWorkspaceId(projectDefault.targetWorkspaceId)) {
       throw new Error(`invalid existing Project default Workspace target: ${projectDefault.targetWorkspaceId}`);
     }
@@ -147,12 +153,16 @@ export function validateResolutionProjectIds(resolution: ImportResolution): void
 }
 
 export function validateProjectAvatarAssets(master: MasterManifest, stagingDir: string): void {
-  if (!isMasterManifestV2(master)) return;
+  if (!isMasterManifestV2(master)) {
+    return;
+  }
   for (const project of master.projects) {
     if (project.avatar?.kind === "image" && !project.avatarAsset) {
       throw new Error(`missing project avatar asset: ${project.sourceId}`);
     }
-    if (!project.avatarAsset) continue;
+    if (!project.avatarAsset) {
+      continue;
+    }
     if (
       typeof project.avatarAsset.path !== "string" ||
       !Number.isSafeInteger(project.avatarAsset.bytes) ||

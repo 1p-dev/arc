@@ -43,22 +43,34 @@ function normalizeProviderKey(value: unknown): string {
  */
 function hasOAuthProfile(provider: string): boolean {
   const target = normalizeProviderKey(provider);
-  if (!target) return false;
+  if (!target) {
+    return false;
+  }
   try {
     const parsed = JSON.parse(fs.readFileSync(resolveAuthStorePathForDisplay(), "utf-8")) as {
       profiles?: Record<string, StoredCredentialShape>;
     };
     const profiles = parsed.profiles;
-    if (!profiles || typeof profiles !== "object") return false;
+    if (!profiles || typeof profiles !== "object") {
+      return false;
+    }
     for (const [profileId, credential] of Object.entries(profiles)) {
-      if (!credential || typeof credential !== "object") continue;
-      if (normalizeProviderKey(credential.type) !== "oauth") continue;
-      const credentialProvider = normalizeProviderKey(credential.provider);
-      if (credentialProvider) {
-        if (credentialProvider === target) return true;
+      if (!credential || typeof credential !== "object") {
         continue;
       }
-      if (normalizeProviderKey(profileId.split(":")[0]) === target) return true;
+      if (normalizeProviderKey(credential.type) !== "oauth") {
+        continue;
+      }
+      const credentialProvider = normalizeProviderKey(credential.provider);
+      if (credentialProvider) {
+        if (credentialProvider === target) {
+          return true;
+        }
+        continue;
+      }
+      if (normalizeProviderKey(profileId.split(":")[0]) === target) {
+        return true;
+      }
     }
   } catch {
     // Missing or unreadable auth state leaves the provider unclassified.
@@ -69,7 +81,11 @@ function hasOAuthProfile(provider: string): boolean {
 /** True when models of this provider are plan-billed on this instance. */
 export function isSubscriptionServed(provider: string): boolean {
   const normalized = normalizeProviderKey(provider);
-  if (ALWAYS_SUBSCRIPTION.has(normalized)) return true;
-  if (!OAUTH_SUBSCRIPTION.has(normalized)) return false;
+  if (ALWAYS_SUBSCRIPTION.has(normalized)) {
+    return true;
+  }
+  if (!OAUTH_SUBSCRIPTION.has(normalized)) {
+    return false;
+  }
   return hasOAuthProfile(normalized);
 }

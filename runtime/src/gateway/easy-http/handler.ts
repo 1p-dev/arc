@@ -109,7 +109,9 @@ const WORKSPACE_MIME: Record<string, string> = {
 let cachedConfigToken: string | null | undefined;
 
 function readGatewayTokenFromConfig(): string | undefined {
-  if (cachedConfigToken !== undefined) return cachedConfigToken ?? undefined;
+  if (cachedConfigToken !== undefined) {
+    return cachedConfigToken ?? undefined;
+  }
   try {
     const configPath = getConfigPath();
     const parsed = JSON.parse(readFileSync(configPath, "utf-8")) as {
@@ -140,7 +142,9 @@ function getVoiceGatewayId(): string | undefined {
   // Mirror getGatewayToken() — env wins, but fall back to the same
   // openclaw.json config the voice tunnel now reads.
   const token = getGatewayToken();
-  if (!token || !hasVoiceBotUrl()) return undefined;
+  if (!token || !hasVoiceBotUrl()) {
+    return undefined;
+  }
   const { createHash } = require("crypto");
   return createHash("sha256").update(token).digest("hex").slice(0, 16);
 }
@@ -149,7 +153,9 @@ function timingSafeCompare(a: string, b: string): boolean {
   try {
     const ba = Buffer.from(a);
     const bb = Buffer.from(b);
-    if (ba.length !== bb.length) return false;
+    if (ba.length !== bb.length) {
+      return false;
+    }
     return timingSafeEqual(ba, bb);
   } catch {
     return false;
@@ -192,7 +198,9 @@ function loadDeviceTokenMap(): Record<string, string> {
 }
 
 function getDeviceToken(deviceId: string): string | undefined {
-  if (!deviceId) return undefined;
+  if (!deviceId) {
+    return undefined;
+  }
   return loadDeviceTokenMap()[deviceId];
 }
 
@@ -203,9 +211,13 @@ function getDeviceToken(deviceId: string): string | undefined {
 // carries no deviceId, so we compare against every known device token
 // (timing-safe). A revoked token is dropped from the map, so it stops working.
 function bearerIsValidDeviceToken(bearer: string): boolean {
-  if (!bearer) return false;
+  if (!bearer) {
+    return false;
+  }
   for (const tok of Object.values(loadDeviceTokenMap())) {
-    if (timingSafeCompare(tok, bearer)) return true;
+    if (timingSafeCompare(tok, bearer)) {
+      return true;
+    }
   }
   return false;
 }
@@ -222,7 +234,9 @@ function bearerIsValidDeviceToken(bearer: string): boolean {
  */
 function checkAuth(req: any, url: URL, opts?: { allowDeviceToken?: boolean }): boolean {
   const secret = getGatewayToken();
-  if (!secret) return false;
+  if (!secret) {
+    return false;
+  }
 
   // 1. Bearer header: the shared master token (trusted server-side callers).
   //    When `allowDeviceToken` is set (browser file/upload endpoints), also
@@ -232,8 +246,12 @@ function checkAuth(req: any, url: URL, opts?: { allowDeviceToken?: boolean }): b
   const authHeader: string | undefined = req.headers?.["authorization"];
   const bearer = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : undefined;
   if (bearer) {
-    if (timingSafeCompare(secret, bearer)) return true;
-    if (opts?.allowDeviceToken && bearerIsValidDeviceToken(bearer)) return true;
+    if (timingSafeCompare(secret, bearer)) {
+      return true;
+    }
+    if (opts?.allowDeviceToken && bearerIsValidDeviceToken(bearer)) {
+      return true;
+    }
   }
 
   // 2. Stable HMAC query params
@@ -254,16 +272,22 @@ function checkAuth(req: any, url: URL, opts?: { allowDeviceToken?: boolean }): b
         // master token is no longer in the browser).
         const deviceId = url.searchParams.get("deviceId");
         const deviceToken = deviceId ? getDeviceToken(deviceId) : undefined;
-        if (deviceToken && timingSafeCompare(hmacHex(deviceToken, message), sig)) return true;
+        if (deviceToken && timingSafeCompare(hmacHex(deviceToken, message), sig)) {
+          return true;
+        }
         // Shared-token signature: server-side callers + backward compatibility.
-        if (timingSafeCompare(hmacHex(secret, message), sig)) return true;
+        if (timingSafeCompare(hmacHex(secret, message), sig)) {
+          return true;
+        }
       }
     }
   }
 
   // 3. Legacy HMAC query-param token
   const token = url.searchParams.get("token");
-  if (!token) return false;
+  if (!token) {
+    return false;
+  }
 
   const workspaceId = url.searchParams.get("workspaceId") ?? "";
   const filePath = url.searchParams.get("path") ?? "";
@@ -273,7 +297,9 @@ function checkAuth(req: any, url: URL, opts?: { allowDeviceToken?: boolean }): b
   // Accept current and previous window
   for (const w of [window, window - 1]) {
     const expected = hmacHex(secret, `${w}:${workspaceId}:${filePath}`);
-    if (timingSafeCompare(expected, token)) return true;
+    if (timingSafeCompare(expected, token)) {
+      return true;
+    }
   }
 
   return false;
@@ -333,7 +359,7 @@ function json(res: ServerResponse, status: number, payload: unknown, headers?: R
   res.writeHead(status, {
     ...UPLOAD_CORS_HEADERS,
     "Content-Type": "application/json",
-    ...(headers ?? {}),
+    ...headers,
   });
   res.end(JSON.stringify(payload));
 }
@@ -343,7 +369,9 @@ function isValidUploadId(uploadId: string): boolean {
 }
 
 function uploadSessionPath(uploadId: string, extension: ".json" | ".part"): string {
-  if (!isValidUploadId(uploadId)) throw new Error("invalid_upload_id");
+  if (!isValidUploadId(uploadId)) {
+    throw new Error("invalid_upload_id");
+  }
   const candidate = resolve(UPLOAD_TMP_DIR, `${uploadId}${extension}`);
   const relative = path.relative(UPLOAD_TMP_DIR, candidate);
   if (!relative || path.isAbsolute(relative) || relative.startsWith(`..${sep}`)) {
@@ -366,9 +394,13 @@ async function cleanupStaleUploadSessions(): Promise<void> {
   const entries = await readdir(UPLOAD_TMP_DIR).catch(() => []);
   await Promise.all(
     entries.map(async (entry) => {
-      if (!entry.endsWith(".json")) return;
+      if (!entry.endsWith(".json")) {
+        return;
+      }
       const uploadId = entry.slice(0, -5);
-      if (!isValidUploadId(uploadId)) return;
+      if (!isValidUploadId(uploadId)) {
+        return;
+      }
       await withUploadSessionLock(uploadId, async () => {
         const meta = await readUploadMeta(uploadId);
         if (!meta) {
@@ -427,7 +459,9 @@ async function withUploadSessionLock<T>(uploadId: string, operation: () => Promi
     return await operation();
   } finally {
     release();
-    if (uploadSessionLocks.get(uploadId) === current) uploadSessionLocks.delete(uploadId);
+    if (uploadSessionLocks.get(uploadId) === current) {
+      uploadSessionLocks.delete(uploadId);
+    }
   }
 }
 
@@ -661,10 +695,18 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         return;
       }
       const patch: Record<string, unknown> = {};
-      if (payload?.ttsSpeed != null) patch.ttsSpeed = Number(payload.ttsSpeed);
-      if (payload?.ttsVoiceId != null) patch.ttsVoiceId = String(payload.ttsVoiceId);
-      if (payload?.ttsModel != null) patch.ttsModel = String(payload.ttsModel);
-      if (payload?.ttsInstructions != null) patch.ttsInstructions = String(payload.ttsInstructions);
+      if (payload?.ttsSpeed != null) {
+        patch.ttsSpeed = Number(payload.ttsSpeed);
+      }
+      if (payload?.ttsVoiceId != null) {
+        patch.ttsVoiceId = String(payload.ttsVoiceId);
+      }
+      if (payload?.ttsModel != null) {
+        patch.ttsModel = String(payload.ttsModel);
+      }
+      if (payload?.ttsInstructions != null) {
+        patch.ttsInstructions = String(payload.ttsInstructions);
+      }
       const updated = setAgentVoiceConfig(agentId, patch as any);
       json(res, 200, { ok: true, config: updated });
       return;
@@ -780,7 +822,9 @@ async function handleVoiceCredential(req: IncomingMessage, res: ServerResponse, 
 
 async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024): Promise<Record<string, unknown>> {
   const body = await readRequestBody(req, maxBytes);
-  if (body.length === 0) return {};
+  if (body.length === 0) {
+    return {};
+  }
   return JSON.parse(body.toString("utf8")) as Record<string, unknown>;
 }
 
@@ -807,7 +851,9 @@ async function ensureWorkspaceUploadTarget(
       await stat(abs);
       throw new Error("workspace_file_exists");
     } catch (error) {
-      if (error instanceof Error && error.message === "workspace_file_exists") throw error;
+      if (error instanceof Error && error.message === "workspace_file_exists") {
+        throw error;
+      }
     }
   }
 }
@@ -1177,7 +1223,9 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
         };
         if (meta.kind !== "backup-import") {
           status.completed = Boolean(meta.completed);
-          if (meta.completed) status.size = meta.completed.result.size;
+          if (meta.completed) {
+            status.size = meta.completed.result.size;
+          }
         }
         json(res, 200, status);
       });
@@ -1387,7 +1435,9 @@ function vaultCaptureBinding(req: IncomingMessage): VaultCaptureBinding | undefi
   const authHeader = req.headers.authorization;
   const bearer = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : undefined;
   const origin = vaultRequestOrigin(req.headers);
-  if (!bearer || !origin) return undefined;
+  if (!bearer || !origin) {
+    return undefined;
+  }
   return {
     authFingerprint: createHash("sha256").update(bearer, "utf8").digest("base64url"),
     origin,
@@ -1516,7 +1566,9 @@ async function handleAgentVaultImport(req: IncomingMessage, res: ServerResponse)
   try {
     const capture = vaultAgentImportStore.consume(capability, runtimeIdentity);
     material = await readRequestBody(req, VAULT_CAPTURE_MAX_BYTES);
-    if (material.length === 0) throw new Error("Vault import material is empty");
+    if (material.length === 0) {
+      throw new Error("Vault import material is empty");
+    }
     const saved = await saveAgentImportedVaultCredential({
       ...capture.intent.metadata,
       value: material,
@@ -1547,7 +1599,9 @@ async function ensureCapturedItemProjectAccess(
   itemId: string,
 ): Promise<void> {
   const item = await service.getManagedItem(context, itemId);
-  if (!item.projectId) return;
+  if (!item.projectId) {
+    return;
+  }
   const grants = await service.listItemGrants(context, itemId);
   if (
     grants.some(
@@ -1558,8 +1612,9 @@ async function ensureCapturedItemProjectAccess(
         grant.actions.includes("discover") &&
         grant.actions.includes("use"),
     )
-  )
+  ) {
     return;
+  }
   await service.grantItem(context, {
     itemId,
     principalType: "project",
@@ -1640,7 +1695,9 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
       const nonce = decodeURIComponent(action.slice("capture/".length));
       const capture = vaultCaptureStore.consume(nonce, binding);
       material = await readRequestBody(req, VAULT_CAPTURE_MAX_BYTES);
-      if (material.length === 0) throw new Error("Vault capture material is empty");
+      if (material.length === 0) {
+        throw new Error("Vault capture material is empty");
+      }
       const service = await getVaultService();
       const context = captureOperatorContext(capture.intent.projectId);
       let item: VaultStoredItem;
@@ -1901,7 +1958,9 @@ async function handleDeviceBootstrap(req: IncomingMessage, res: ServerResponse, 
 
 export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
-  if (!url.pathname.startsWith(PREFIX)) return false;
+  if (!url.pathname.startsWith(PREFIX)) {
+    return false;
+  }
 
   // Workspace binary file streaming endpoint.
   if (url.pathname === WORKSPACE_FILE_PATH) {

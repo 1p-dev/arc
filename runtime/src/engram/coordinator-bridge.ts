@@ -45,7 +45,9 @@ export function configureEngramCoordinatorClient(client: EngramCoordinatorClient
   return () => {
     // Identity-guarded: a disposer that fires after a replacement took over
     // must not unbind the live client. Restart orderings really do that.
-    if (binding.client === client) binding.client = null;
+    if (binding.client === client) {
+      binding.client = null;
+    }
   };
 }
 
@@ -65,13 +67,17 @@ export function createEngramCoordinatorClientService(api: { runtime: { engram: E
 }
 
 function requireCoordinatorClient(): EngramCoordinatorClient {
-  if (!binding.client) throw new Error("engram_coordinator_client_unavailable");
+  if (!binding.client) {
+    throw new Error("engram_coordinator_client_unavailable");
+  }
   return binding.client;
 }
 
 function requireMemorySystem(slug: string) {
   const row = getMemorySystem(slug);
-  if (!row) throw new Error(`memory system not found: ${slug}`);
+  if (!row) {
+    throw new Error(`memory system not found: ${slug}`);
+  }
   return row;
 }
 
@@ -101,7 +107,9 @@ export async function readCoordinatedMemoryStates(
   for (const slug of [...new Set(slugs.map((value) => value.trim()).filter(Boolean))]) {
     const row = requireMemorySystem(slug);
     const coordinated = coordinatorBySlug.get(row.slug);
-    if (!coordinated) throw new Error(`engram memory settings not found: ${row.slug}`);
+    if (!coordinated) {
+      throw new Error(`engram memory settings not found: ${row.slug}`);
+    }
     const local = readSettings(row.system_root);
     result.set(row.slug, {
       settings: {

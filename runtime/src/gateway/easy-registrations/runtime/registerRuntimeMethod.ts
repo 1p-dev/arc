@@ -53,6 +53,6 @@ function isErrorEnvelope(value: unknown): value is { error: string; message: str
     !Array.isArray(value) &&
     typeof (value as { error?: unknown }).error === "string" &&
     typeof (value as { message?: unknown }).message === "string" &&
-    !("correlationId" in (value as object))
+    !("correlationId" in value)
   );
 }

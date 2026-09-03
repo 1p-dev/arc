@@ -1192,14 +1192,18 @@ export function dbDeleteCorruptEntryExact(params: {
   identity: string;
 }): DeleteCorruptSessionDbEntryResult {
   const s = open();
-  if (!s) return "unavailable";
+  if (!s) {
+    return "unavailable";
+  }
   try {
     const ns = sessionStoreNamespace(params.storePath);
     const row = stmt(s, `SELECT updated_at, data_json FROM sessions WHERE agent_id = ? AND session_key = ?`).get(
       ns,
       params.sessionKey,
     ) as { updated_at: number; data_json: string } | undefined;
-    if (!row) return "missing";
+    if (!row) {
+      return "missing";
+    }
     if (
       Number(row.updated_at) !== params.updatedAt ||
       corruptEntryIdentity(row.data_json) !== params.identity ||

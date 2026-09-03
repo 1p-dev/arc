@@ -93,7 +93,9 @@ export async function resolveStoredProviderApiKey(params: {
         agentDir: params.agentDir,
         profileId,
       });
-      if (resolved.apiKey) return resolved.apiKey;
+      if (resolved.apiKey) {
+        return resolved.apiKey;
+      }
     } catch (error) {
       lastError = error;
     }
@@ -116,7 +118,9 @@ async function realResolveApiKeys(providers: ProviderRecord[]): Promise<Record<s
     for (const provider of new Set(providers.map((entry) => normalizeProviderId(entry.id)))) {
       try {
         const key = await resolveStoredProviderApiKey({ provider, cfg, store, agentDir });
-        if (key) keys[provider] = key;
+        if (key) {
+          keys[provider] = key;
+        }
       } catch (error) {
         log.warn(`credential resolution failed for ${provider}: ${String(error)}`);
       }
@@ -138,7 +142,9 @@ export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[]
  * OAuth and native vault refs all use the normal async profile resolver.
  */
 export async function resolveProviderApiKeyFromAuthStore(providerId: string): Promise<string | undefined> {
-  if (process.env.VITEST || process.env.NODE_ENV === "test") return undefined;
+  if (process.env.VITEST || process.env.NODE_ENV === "test") {
+    return undefined;
+  }
   const agentDir = resolveEasyCodingAgentDir();
   const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
   return await resolveStoredProviderApiKey({

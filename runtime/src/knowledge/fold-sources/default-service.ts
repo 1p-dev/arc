@@ -118,8 +118,11 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
 
     async setSourceLinkedToProject(sourceId, projectId, linked) {
       const { addProjectSources, removeProjectSources } = await import("../../context-sources/service.js");
-      if (linked) addProjectSources(projectId, [sourceId]);
-      else removeProjectSources(projectId, [sourceId]);
+      if (linked) {
+        addProjectSources(projectId, [sourceId]);
+      } else {
+        removeProjectSources(projectId, [sourceId]);
+      }
     },
 
     async listSourceProjectIds(sourceId) {

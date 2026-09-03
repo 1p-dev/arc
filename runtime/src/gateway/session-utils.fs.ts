@@ -714,7 +714,7 @@ export function restoreExactDeletedSessionTranscript(opts: {
   if (uniqueLivePaths.length !== 1) {
     throw new Error("deleted_archive_does_not_match_exact_session_candidate");
   }
-  const livePath = uniqueLivePaths[0]!;
+  const livePath = uniqueLivePaths[0];
 
   // linkSync is deliberately used instead of renameSync. It fails with EEXIST
   // rather than replacing a live transcript created by another process after

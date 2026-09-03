@@ -104,7 +104,9 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
   api.registerGatewayMethod("agents.profiles", async ({ params, respond }: any) => {
     // Wait for startup profile hydration to complete before responding
     const profilesReady = profilesReadyGate();
-    if (profilesReady) await profilesReady;
+    if (profilesReady) {
+      await profilesReady;
+    }
     const detail = readAgentsProfilesDetailFlag(params);
     const { getAllAgentProfiles } = await import("./profiles.js");
     let profiles = getAllAgentProfiles();
@@ -137,7 +139,9 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
         const agents = config?.agents?.list;
         if (Array.isArray(agents)) {
           for (const a of agents) {
-            if (!a.id) continue;
+            if (!a.id) {
+              continue;
+            }
             if (Array.isArray(a.skills)) {
               provisionSkills.set(a.id, a.skills);
             }
@@ -292,9 +296,15 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       await mutateConfigFile(
         (fresh) => {
           const entry = (fresh?.agents?.list ?? []).find((a: any) => a?.id === agentId);
-          if (!entry) return SKIP_WRITE;
-          if (!entry.identity) entry.identity = {};
-          if (entry.identity.avatar === "avatar.webp") return SKIP_WRITE;
+          if (!entry) {
+            return SKIP_WRITE;
+          }
+          if (!entry.identity) {
+            entry.identity = {};
+          }
+          if (entry.identity.avatar === "avatar.webp") {
+            return SKIP_WRITE;
+          }
           entry.identity.avatar = "avatar.webp";
           return true;
         },
@@ -394,9 +404,15 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
         respond(false, { error: "template_not_found" });
         return;
       }
-      if (!domainOverride) spec.domain = template.domain;
-      if (!spec.description) spec.description = template.strengths;
-      if (!spec.roleBody) spec.roleBody = template.body;
+      if (!domainOverride) {
+        spec.domain = template.domain;
+      }
+      if (!spec.description) {
+        spec.description = template.strengths;
+      }
+      if (!spec.roleBody) {
+        spec.roleBody = template.body;
+      }
       if (template.skills) {
         spec.skills = { forceLoaded: template.skills.forceLoaded, hinted: template.skills.hinted };
       }
@@ -465,13 +481,17 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     // Failsafe: clean entries older than 1 hour
     const cutoff = Date.now() - 3600_000;
     for (const [k, ts] of forgeActiveSessions) {
-      if (ts < cutoff) forgeActiveSessions.delete(k);
+      if (ts < cutoff) {
+        forgeActiveSessions.delete(k);
+      }
     }
     respond(true, { ok: true });
   });
   api.registerGatewayMethod("forge.session.deactivate", ({ params, respond }: any) => {
     const sessionKey = params?.sessionKey as string | undefined;
-    if (sessionKey) forgeActiveSessions.delete(sessionKey);
+    if (sessionKey) {
+      forgeActiveSessions.delete(sessionKey);
+    }
     respond(true, { ok: true });
   });
 
@@ -519,7 +539,9 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
 
     const cutoff = Date.now() - 3600_000;
     for (const [k, v] of flowEditorSessions) {
-      if (v.ts < cutoff) flowEditorSessions.delete(k);
+      if (v.ts < cutoff) {
+        flowEditorSessions.delete(k);
+      }
     }
     respond(true, { ok: true, kindApplied: pristine });
   });
@@ -553,9 +575,15 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     const fDescription = (draft.description ?? "").trim();
     const fRoleBody = (draft.roleBody ?? "").trim();
     const missing: string[] = [];
-    if (!fTitle) missing.push("title");
-    if (!fDescription) missing.push("description");
-    if (!draft.sandbox && !fRoleBody) missing.push("roleBody");
+    if (!fTitle) {
+      missing.push("title");
+    }
+    if (!fDescription) {
+      missing.push("description");
+    }
+    if (!draft.sandbox && !fRoleBody) {
+      missing.push("roleBody");
+    }
     if (missing.length > 0) {
       api.logger.warn(
         `[forge.commit] missing fields: ${missing.join(", ")} for draft id=${(draft.id ?? "").trim()} title="${fTitle}" sandbox=${!!draft.sandbox}`,

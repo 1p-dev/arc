@@ -72,7 +72,7 @@ function declaredSources(): string[] {
   if (!match) {
     throw new Error("could not read the ResolvedRoute source union; the guard cannot pass vacuously");
   }
-  return [...match[1].matchAll(/"([a-z]+)"/g)].map((entry) => entry[1]).sort();
+  return [...match[1].matchAll(/"([a-z]+)"/g)].map((entry) => entry[1]).toSorted();
 }
 
 /** Every `source: "x"` the resolver actually emits, in file order. */
@@ -93,13 +93,13 @@ describe("route tier credential-filter policy (#345)", () => {
   });
 
   it("declares exactly the tiers it emits", () => {
-    expect([...new Set(emitted.map((entry) => entry.source))].sort()).toEqual(declared);
+    expect([...new Set(emitted.map((entry) => entry.source))].toSorted()).toEqual(declared);
   });
 
   it("has a filtering decision recorded for every tier", () => {
     // A new tier lands here first. Write down which of the three it is and why,
     // and the behavioural case belongs in router.test.ts alongside the rest.
-    expect(Object.keys(TIER_POLICY).sort()).toEqual(declared);
+    expect(Object.keys(TIER_POLICY).toSorted()).toEqual(declared);
   });
 
   it("gives every tier a reason, not just a label", () => {

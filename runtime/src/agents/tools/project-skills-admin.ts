@@ -15,28 +15,42 @@ import {
 import { getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
 
 function required(value: unknown, code: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(code);
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(code);
+  }
   return value.trim();
 }
 
 function library(value: unknown, fallback: ProjectSkillLibrary = "skills"): ProjectSkillLibrary {
-  if (value == null || value === "") return fallback;
-  if (value === "skills" || value === "skill-data") return value;
+  if (value == null || value === "") {
+    return fallback;
+  }
+  if (value === "skills" || value === "skill-data") {
+    return value;
+  }
   throw new Error("invalid_project_skill_library");
 }
 
 function resolveProject(value: unknown, sessionKey?: string): string {
-  if (typeof value === "string" && value.trim()) return resolveProjectIdByIdOrName(value.trim());
-  if (!sessionKey) throw new Error("project_or_session_required");
+  if (typeof value === "string" && value.trim()) {
+    return resolveProjectIdByIdOrName(value.trim());
+  }
+  if (!sessionKey) {
+    throw new Error("project_or_session_required");
+  }
   return getSessionProjectId(sessionKey);
 }
 
 function files(value: unknown): ProjectSkillFileInput[] {
-  if (!Array.isArray(value) || value.length === 0) throw new Error("project_skill_files_required");
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error("project_skill_files_required");
+  }
   return value.map((item) => {
     const raw = item as { path?: unknown; content?: unknown; encoding?: unknown };
     const filePath = required(raw.path, "project_skill_file_path_required");
-    if (typeof raw.content !== "string") throw new Error("project_skill_file_content_required");
+    if (typeof raw.content !== "string") {
+      throw new Error("project_skill_file_content_required");
+    }
     const content = raw.content;
     if (raw.encoding != null && raw.encoding !== "utf8" && raw.encoding !== "base64") {
       throw new Error("invalid_project_skill_file_encoding");
@@ -140,7 +154,9 @@ export function createProjectSkillsAdminTool(sessionKey?: string) {
             }),
           });
         }
-        if (action === "trash") return result({ trash: await trashProjectSkill(source) });
+        if (action === "trash") {
+          return result({ trash: await trashProjectSkill(source) });
+        }
         if (action === "delete_permanently") {
           await deleteProjectSkillPermanently(source);
           return result({ deleted: source });

@@ -1105,7 +1105,9 @@ function collectExtensionChannelAssignments(params: {
 }): void {
   const channels = params.config.channels as Record<string, unknown> | undefined;
   const channel = channels?.[params.channelKey];
-  if (!isRecord(channel)) return;
+  if (!isRecord(channel)) {
+    return;
+  }
   const surface = resolveChannelAccountSurface(channel);
   for (const field of params.fields) {
     collectSimpleChannelFieldAssignments({

@@ -143,7 +143,7 @@ async function traceProductionImportGraph(): Promise<ImportGraphs> {
         }
       }
     }
-    return [...closure].sort();
+    return [...closure].toSorted();
   };
 
   return {

@@ -54,7 +54,9 @@ function collectSessionsChanged(ws: HarnessSocket): Map<string, number> {
     } catch {
       return;
     }
-    if (message.type !== "event" || message.event !== "sessions.changed") return;
+    if (message.type !== "event" || message.event !== "sessions.changed") {
+      return;
+    }
     const key = message.payload?.sessionKey ?? "(none)";
     counts.set(key, (counts.get(key) ?? 0) + 1);
   });
@@ -82,7 +84,9 @@ describe("sessions.changed passthrough suppression", () => {
       storePath,
     });
     expect(appended.ok, "ordinary transcript seed").toBe(true);
-    if (!appended.ok) throw new Error(`seed failed: ${appended.reason}`);
+    if (!appended.ok) {
+      throw new Error(`seed failed: ${appended.reason}`);
+    }
     const seeded = appended;
 
     const harness = await createGatewaySuiteHarness();

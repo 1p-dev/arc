@@ -45,7 +45,9 @@ async function startupRecovery(log: TaggedLogger): Promise<void> {
 
     const tasks = await listTasks(job.id);
     const inFlight = tasks.filter((task) => ["claimed", "planning"].includes(task.status));
-    if (inFlight.length === 0) continue;
+    if (inFlight.length === 0) {
+      continue;
+    }
 
     log.info(
       { evt: "startup-inflight-detected", job: job.id, count: String(inFlight.length) },
@@ -110,7 +112,7 @@ export interface OrchestrationServiceDeps {
 
 async function deliverCompletedJobTurn(job: Job, deliver: SessionInputDeliver, log: TaggedLogger): Promise<void> {
   const runs = await listRuns(job.id);
-  const summary = [...runs].reverse().find((run) => run.status === "done")?.summary ?? "Job completed.";
+  const summary = [...runs].toReversed().find((run) => run.status === "done")?.summary ?? "Job completed.";
   try {
     const result = await queueJobCompletionTurn({
       job,
@@ -166,7 +168,7 @@ async function deliverCompletedJobTurn(job: Job, deliver: SessionInputDeliver, l
 async function deliverCancelledJobTurn(job: Job, deliver: SessionInputDeliver, log: TaggedLogger): Promise<void> {
   const runs = await listRuns(job.id);
   const runReason = [...runs]
-    .reverse()
+    .toReversed()
     .find((run) => run.status === "cancelled" && run.summary?.trim())
     ?.summary?.replace(/^Cancelled:\s*/i, "")
     .trim();
@@ -273,8 +275,12 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
               await deliverCancelledJobTurn(job, deps.sessionInputDeliver, log);
             }
 
-            if (job.status !== "active") continue;
-            if (recoveryHeld) continue;
+            if (job.status !== "active") {
+              continue;
+            }
+            if (recoveryHeld) {
+              continue;
+            }
             await checkJob(job, log, deps.subagentRun);
 
             // Server-side resume: as soon as a check flagged needsResume

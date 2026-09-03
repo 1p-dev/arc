@@ -58,7 +58,7 @@ function chat(sessionKey: string, sessionId: string, overrides: Partial<ChatImpo
   };
 }
 
-function trashItem(sessionKey: string, sessionId: string, agentId = "general"): TrashItemInput<"chat"> {
+function trashItem(sessionKey: string, sessionId: string, agentId = "general"): TrashItemInput {
   return {
     entityType: CHAT_TRASH_TYPE,
     entityKey: sessionKey,

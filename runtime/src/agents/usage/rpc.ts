@@ -50,14 +50,20 @@ async function writePluginState(state: Record<string, unknown>): Promise<void> {
 
 /** Coerce arbitrary stored input into a clean usage map. */
 function parseUsage(raw: unknown): UsageMap {
-  if (!raw || typeof raw !== "object") return {};
+  if (!raw || typeof raw !== "object") {
+    return {};
+  }
   const out: UsageMap = {};
   for (const [agentId, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (!agentId || typeof value !== "object" || value === null) continue;
+    if (!agentId || typeof value !== "object" || value === null) {
+      continue;
+    }
     const v = value as Record<string, unknown>;
     const count = typeof v.count === "number" && v.count > 0 ? Math.floor(v.count) : 0;
     const lastUsedAt = typeof v.lastUsedAt === "number" && v.lastUsedAt > 0 ? v.lastUsedAt : 0;
-    if (count > 0 || lastUsedAt > 0) out[agentId] = { count, lastUsedAt };
+    if (count > 0 || lastUsedAt > 0) {
+      out[agentId] = { count, lastUsedAt };
+    }
   }
   return out;
 }

@@ -133,7 +133,9 @@ CHECKERS.S3 = (flow) => {
   // A flow needs at least one invocation source: ## Trigger (external
   // providers fire it) OR ## Entry Point (an agent / operator calls it
   // with arguments) OR both. Flows with neither can't be invoked at all.
-  if (flow.trigger || flow.entryPoint) return [];
+  if (flow.trigger || flow.entryPoint) {
+    return [];
+  }
   return [
     fail(
       "S3",
@@ -225,9 +227,13 @@ CHECKERS.S7 = (flow) => {
 CHECKERS.S8 = () => []; // Superseded by S9 + S10 in the directory layout.
 
 CHECKERS.S9 = (_flow, options) => {
-  if (!options.filePath) return [];
+  if (!options.filePath) {
+    return [];
+  }
   const actual = path.basename(options.filePath);
-  if (actual === "FLOW.md") return [];
+  if (actual === "FLOW.md") {
+    return [];
+  }
   return [
     fail(
       "S9",
@@ -240,12 +246,18 @@ CHECKERS.S9 = (_flow, options) => {
 };
 
 CHECKERS.S10 = (flow, options) => {
-  if (!options.filePath || !flow.name) return [];
+  if (!options.filePath || !flow.name) {
+    return [];
+  }
   const base = path.basename(options.filePath);
-  if (base !== "FLOW.md") return []; // S9 will fire; suppress the derived check.
+  if (base !== "FLOW.md") {
+    return [];
+  } // S9 will fire; suppress the derived check.
   const dir = path.basename(path.dirname(options.filePath));
   const expected = toKebabCase(flow.name);
-  if (dir === expected) return [];
+  if (dir === expected) {
+    return [];
+  }
   return [
     fail(
       "S10",
@@ -260,10 +272,12 @@ CHECKERS.S10 = (flow, options) => {
 // ---- Error coverage ----
 
 CHECKERS.E1 = (flow) => {
-  if (flow.onFlowError) return [];
+  if (flow.onFlowError) {
+    return [];
+  }
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
-    if (s.keywords.ON_ERROR.length === 0)
+    if (s.keywords.ON_ERROR.length === 0) {
       errs.push(
         fail(
           "E1",
@@ -273,6 +287,7 @@ CHECKERS.E1 = (flow) => {
           'Add "ON ERROR: [action]" to the step, or add a "## On Flow Error" section',
         ),
       );
+    }
   }
   return errs;
 };
@@ -280,8 +295,10 @@ CHECKERS.E1 = (flow) => {
 CHECKERS.E2 = (flow) => {
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
-    if (s.keywords.WAIT.length === 0) continue;
-    if (s.keywords.ON_TIMEOUT.length === 0)
+    if (s.keywords.WAIT.length === 0) {
+      continue;
+    }
+    if (s.keywords.ON_TIMEOUT.length === 0) {
       errs.push(
         fail(
           "E2",
@@ -291,8 +308,9 @@ CHECKERS.E2 = (flow) => {
           'Add "ON TIMEOUT: after [N hours/minutes], [action]" after the WAIT',
         ),
       );
+    }
     for (const ot of s.keywords.ON_TIMEOUT) {
-      if (!ot.time)
+      if (!ot.time) {
         errs.push(
           fail(
             "E2",
@@ -302,6 +320,7 @@ CHECKERS.E2 = (flow) => {
             'Add a time limit, e.g. "ON TIMEOUT: after 2 hours, [action]"',
           ),
         );
+      }
     }
   }
   return errs;
@@ -311,10 +330,11 @@ CHECKERS.E3 = (flow) => {
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
     for (const r of s.keywords.RETRY) {
-      if (r.maxCount == null)
+      if (r.maxCount == null) {
         errs.push(
           fail("E3", `"${s.name}": RETRY has no max count`, s.name, r.line, 'Add a limit, e.g. "RETRY up to 3 times"'),
         );
+      }
     }
   }
   return errs;
@@ -325,7 +345,7 @@ CHECKERS.E4 = (flow) => {
   for (const s of flow.steps) {
     for (const r of s.keywords.RETRY) {
       const afterRetry = (arr: { line: number }[]) => arr.some((k) => k.line > r.line);
-      if (!afterRetry(s.keywords.IF) && !afterRetry(s.keywords.ASK_OPERATOR) && !afterRetry(s.keywords.STOP))
+      if (!afterRetry(s.keywords.IF) && !afterRetry(s.keywords.ASK_OPERATOR) && !afterRetry(s.keywords.STOP)) {
         errs.push(
           fail(
             "E4",
@@ -335,6 +355,7 @@ CHECKERS.E4 = (flow) => {
             'Add "IF still failing after retries, ASK OPERATOR: ..." or STOP after the RETRY',
           ),
         );
+      }
     }
   }
   return errs;
@@ -347,12 +368,16 @@ CHECKERS.L1 = (flow) => {
   for (const s of flow.steps) {
     for (const kw of [...s.keywords.IF, ...s.keywords.ELSE_IF, ...s.keywords.ELSE]) {
       const idx = s.bodyLines.findIndex((l) => l.lineNum === kw.line);
-      if (idx < 0) continue;
+      if (idx < 0) {
+        continue;
+      }
 
       let hasAction = false;
       for (let i = idx + 1; i < s.bodyLines.length; i++) {
         const text = s.bodyLines[i].text.trim();
-        if (!text) continue;
+        if (!text) {
+          continue;
+        }
         const indent = s.bodyLines[i].text.search(/\S/);
         // Content indented deeper = action. List items (- ) after a branch = action.
         if (indent > kw.indent || text.startsWith("- ")) {
@@ -416,17 +441,25 @@ function hasIterationProse(body: string): boolean {
 CHECKERS.L8 = (flow) => {
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
-    if (!hasIterationProse(s.body)) continue;
+    if (!hasIterationProse(s.body)) {
+      continue;
+    }
 
     const suspensions: { label: string; line: number }[] = [];
-    for (const k of s.keywords.ASK_OPERATOR) suspensions.push({ label: "ASK OPERATOR", line: k.line });
-    for (const k of s.keywords.WAIT) suspensions.push({ label: "WAIT", line: k.line });
+    for (const k of s.keywords.ASK_OPERATOR) {
+      suspensions.push({ label: "ASK OPERATOR", line: k.line });
+    }
+    for (const k of s.keywords.WAIT) {
+      suspensions.push({ label: "WAIT", line: k.line });
+    }
     for (const k of s.keywords.RETRY) {
       if ((k as { delayMs?: number | null }).delayMs != null) {
         suspensions.push({ label: "RETRY with a gap", line: k.line });
       }
     }
-    if (suspensions.length === 0) continue;
+    if (suspensions.length === 0) {
+      continue;
+    }
 
     for (const sus of suspensions) {
       errs.push(
@@ -444,12 +477,14 @@ CHECKERS.L8 = (flow) => {
 };
 
 CHECKERS.L4 = (flow) => {
-  if (flow.steps.length <= 1) return [];
+  if (flow.steps.length <= 1) {
+    return [];
+  }
   const { edges } = buildFlowGraph(flow.steps);
   const reachable = findReachable(edges, flow.steps[0].name);
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
-    if (!reachable.has(s.name))
+    if (!reachable.has(s.name)) {
       errs.push(
         warn(
           "L4",
@@ -459,6 +494,7 @@ CHECKERS.L4 = (flow) => {
           "Check whether this is intentional compiler structure or a stale step",
         ),
       );
+    }
   }
   return errs;
 };
@@ -467,7 +503,9 @@ CHECKERS.L4 = (flow) => {
 
 CHECKERS.R1 = (flow, options) => {
   const dir = options.flowsDir;
-  if (!dir) return [];
+  if (!dir) {
+    return [];
+  }
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
     for (const rf of s.keywords.RUN_FLOW) {
@@ -501,7 +539,9 @@ CHECKERS.R1 = (flow, options) => {
 // (e.g. yesterday's zendesk-draft-replies referencing a `zendesk`
 // skill that wasn't installed on mai).
 CHECKERS.R2 = (flow, options) => {
-  if (!options.availableSkillIds) return [];
+  if (!options.availableSkillIds) {
+    return [];
+  }
   const available = new Set(
     options.availableSkillIds.map((id) => {
       const colon = id.indexOf(":");
@@ -530,7 +570,9 @@ CHECKERS.R2 = (flow, options) => {
 
   // ## Requires declarations
   for (const req of flow.requires) {
-    if (req.kind !== "skill") continue;
+    if (req.kind !== "skill") {
+      continue;
+    }
     if (!available.has(req.name.toLowerCase())) {
       errs.push(
         warn(
@@ -558,7 +600,9 @@ CHECKERS.R2 = (flow, options) => {
 // keyword-form references during the transition -- catching typos and
 // references to retired agents during that window is the point.
 CHECKERS.R6 = (flow, options) => {
-  if (!options.availableAgentIds) return [];
+  if (!options.availableAgentIds) {
+    return [];
+  }
   const available = new Set(options.availableAgentIds.map((id) => id.toLowerCase()));
   const errs: LintResult[] = [];
   for (const s of flow.steps) {
@@ -568,10 +612,14 @@ CHECKERS.R6 = (flow, options) => {
       // before the first colon (if any).
       const after = (rj.text || "").replace(/^\**\s*RUN\s+JOB:\s*\**\s*/i, "").replace(/^["']|["']$/g, "");
       const agentName = (after.split(":")[0] || "").trim().toLowerCase();
-      if (!agentName) continue; // free-form prose, can't validate
+      if (!agentName) {
+        continue;
+      } // free-form prose, can't validate
       // Skip anything that looks like a sentence rather than an agent id
       // (contains spaces or runs to many chars before the colon).
-      if (/\s/.test(agentName) || agentName.length > 80) continue;
+      if (/\s/.test(agentName) || agentName.length > 80) {
+        continue;
+      }
       if (!available.has(agentName)) {
         errs.push(
           warn(
@@ -591,7 +639,9 @@ CHECKERS.R6 = (flow, options) => {
 const SCRIPT_EXTS = [".sh", ".py", ".ts", ".js", ".mjs"];
 
 CHECKERS.R5 = (flow, options) => {
-  if (!options.filePath) return [];
+  if (!options.filePath) {
+    return [];
+  }
   const flowDir = path.dirname(options.filePath);
   const scriptsDir = path.join(flowDir, "scripts");
   const errs: LintResult[] = [];
@@ -626,23 +676,30 @@ CHECKERS.R5 = (flow, options) => {
 };
 
 CHECKERS.R3 = (flow) => {
-  if (flow.inputs.length === 0) return [];
+  if (flow.inputs.length === 0) {
+    return [];
+  }
   const errs: LintResult[] = [];
   const allText = flow.steps.map((s) => s.body.toLowerCase()).join("\n");
   for (const input of flow.inputs) {
-    if (!allText.includes(input.name.toLowerCase()))
+    if (!allText.includes(input.name.toLowerCase())) {
       errs.push(warn("R3", `Input "${input.name}" declared but not used in any step`));
+    }
   }
   return errs;
 };
 
 CHECKERS.R4 = (flow, options) => {
-  if (!options.allFlows || options.allFlows.length <= 1) return [];
+  if (!options.allFlows || options.allFlows.length <= 1) {
+    return [];
+  }
   const callGraph = new Map<string, string[]>();
   for (const f of options.allFlows) {
     const calls: string[] = [];
     for (const s of f.steps) {
-      for (const rf of s.keywords.RUN_FLOW) calls.push(rf.target as string);
+      for (const rf of s.keywords.RUN_FLOW) {
+        calls.push(rf.target as string);
+      }
     }
     callGraph.set(f.name, calls);
   }
@@ -657,7 +714,9 @@ CHECKERS.R4 = (flow, options) => {
 
 CHECKERS.C1 = (flow) => {
   // Every item in ## Requires must be used somewhere in the flow.
-  if (flow.requires.length === 0) return [];
+  if (flow.requires.length === 0) {
+    return [];
+  }
   const errs: LintResult[] = [];
   const allStepText = flow.steps.map((s) => s.body.toLowerCase()).join("\n");
 
@@ -724,10 +783,14 @@ CHECKERS.C2 = (flow) => {
 CHECKERS.C3 = (flow) => {
   // If any step uses ASK OPERATOR, the flow must declare channel:operator.
   const usesOperator = flow.steps.some((s) => s.keywords.ASK_OPERATOR.length > 0);
-  if (!usesOperator) return [];
+  if (!usesOperator) {
+    return [];
+  }
 
   const hasOperatorChannel = flow.requires.some((r) => r.kind === "channel" && r.name === "operator");
-  if (hasOperatorChannel) return [];
+  if (hasOperatorChannel) {
+    return [];
+  }
 
   // Point at the first ASK OPERATOR we find
   for (const s of flow.steps) {
@@ -762,7 +825,9 @@ const NOTIFY_OPERATOR_RE = /\b(?:notify|warn|ping|alert)\s+(?:the\s+)?operator\b
 
 CHECKERS.C9 = (flow) => {
   const hasOperatorChannel = flow.requires.some((r) => r.kind === "channel" && r.name === "operator");
-  if (hasOperatorChannel) return [];
+  if (hasOperatorChannel) {
+    return [];
+  }
 
   // Look in step bodies AND On-Flow-Error prose (also issues operator notify).
   const candidates: Array<{ stepName: string | null; line: number; snippet: string }> = [];
@@ -787,7 +852,9 @@ CHECKERS.C9 = (flow) => {
       snippet: (onErr.match(NOTIFY_OPERATOR_RE)?.[0] ?? "").slice(0, 80),
     });
   }
-  if (candidates.length === 0) return [];
+  if (candidates.length === 0) {
+    return [];
+  }
 
   const c = candidates[0];
   return [
@@ -806,7 +873,9 @@ CHECKERS.C9 = (flow) => {
 // a warning because legacy prose triggers still lint-pass and the
 // runtime just falls back to manual invocation.
 CHECKERS.T1 = (flow) => {
-  if (!flow.triggerParseError) return [];
+  if (!flow.triggerParseError) {
+    return [];
+  }
   return [
     warn(
       "T1",
@@ -824,7 +893,9 @@ CHECKERS.T1 = (flow) => {
 CHECKERS.T5 = (flow) => {
   const errs: LintResult[] = [];
   for (const t of flow.triggers) {
-    if (t.type !== "event") continue;
+    if (t.type !== "event") {
+      continue;
+    }
     const filter = t.raw.filter as Record<string, unknown> | undefined;
     if (filter && filter.text !== undefined && filter.textRegex !== undefined) {
       errs.push(
@@ -847,7 +918,9 @@ CHECKERS.T5 = (flow) => {
 CHECKERS.T6 = (flow) => {
   const errs: LintResult[] = [];
   for (const t of flow.triggers) {
-    if (t.type !== "event") continue;
+    if (t.type !== "event") {
+      continue;
+    }
     const source = (t.raw.source as string | undefined) ?? "channel";
     if (source !== "channel") {
       errs.push(
@@ -870,7 +943,9 @@ CHECKERS.T6 = (flow) => {
 CHECKERS.T7 = (flow) => {
   const errs: LintResult[] = [];
   for (const t of flow.triggers) {
-    if (t.type !== "event") continue;
+    if (t.type !== "event") {
+      continue;
+    }
     if (!("filter" in t.raw)) {
       errs.push(
         error(
@@ -887,9 +962,13 @@ CHECKERS.T7 = (flow) => {
 };
 
 CHECKERS.T8 = (flow) => {
-  if (!flow.trigger.trim() || flow.triggers.length > 0) return [];
+  if (!flow.trigger.trim() || flow.triggers.length > 0) {
+    return [];
+  }
   const inferred = analyseTriggerText(flow.trigger);
-  if (inferred.matches.length === 1) return [];
+  if (inferred.matches.length === 1) {
+    return [];
+  }
   if (inferred.matches.length === 0) {
     return [
       fail(
@@ -943,7 +1022,9 @@ type CompileNeedCheck = {
 function findFirstLine(raw: string, pattern: RegExp): number | null {
   const lines = raw.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
-    if (pattern.test(lines[i])) return i + 1;
+    if (pattern.test(lines[i])) {
+      return i + 1;
+    }
   }
   return null;
 }
@@ -965,12 +1046,18 @@ const COMPILE_NEED_CHECKS: CompileNeedCheck[] = [
 
 CHECKERS.C7 = (_flow, options) => {
   const raw = options.rawContent;
-  if (!raw) return [];
+  if (!raw) {
+    return [];
+  }
 
   const errs: LintResult[] = [];
   for (const check of COMPILE_NEED_CHECKS) {
-    if (!check.trigger.test(raw)) continue;
-    if (check.detail.test(raw)) continue;
+    if (!check.trigger.test(raw)) {
+      continue;
+    }
+    if (check.detail.test(raw)) {
+      continue;
+    }
     errs.push(error("C7", check.message, null, findFirstLine(raw, check.trigger) ?? undefined, check.fix));
   }
   return errs;
@@ -1126,7 +1213,7 @@ CHECKERS.Y3 = (flow) => {
       inAdvisory = false;
       count++;
     }
-    if (count > 30)
+    if (count > 30) {
       errs.push(
         warn(
           "Y3",
@@ -1136,6 +1223,7 @@ CHECKERS.Y3 = (flow) => {
           "Extract part of this step into a separate flow and call it with RUN FLOW:",
         ),
       );
+    }
   }
   return errs;
 };
@@ -1189,7 +1277,9 @@ CHECKERS.Y4 = (flow) => {
     for (const bl of s.bodyLines) {
       const text = bl.text;
       for (const mechanic of RUNTIME_MECHANIC_PATTERNS) {
-        if (!mechanic.pattern.test(text)) continue;
+        if (!mechanic.pattern.test(text)) {
+          continue;
+        }
         errs.push(
           fail(
             "Y4",
@@ -1217,7 +1307,9 @@ CHECKERS.Y4 = (flow) => {
 
 CHECKERS.Y5 = (_flow, options) => {
   const raw = options.rawContent;
-  if (!raw) return [];
+  if (!raw) {
+    return [];
+  }
 
   const errs: LintResult[] = [];
   const lines = raw.split(/\r?\n/);
@@ -1227,7 +1319,7 @@ CHECKERS.Y5 = (_flow, options) => {
     const trimmed = line.trim();
     const lineNum = i + 1;
 
-    if (/^```/.test(trimmed)) {
+    if (trimmed.startsWith("```")) {
       errs.push(
         fail(
           "Y5",
@@ -1284,7 +1376,9 @@ const RESULT_CONTRACT_CLAUSE_PATTERN =
   /\b(?:outcome|result|status)(?:\s+(?:code|name|value|field))?\s+(?:is|are|be|to|as|equals?|called|named)\b/i;
 
 function isDeclaredResultContractIdentifier(line: string, index: number, section: string): boolean {
-  if (section === "entry point") return true;
+  if (section === "entry point") {
+    return true;
+  }
 
   const before = line.slice(0, index);
   const listMatch = before.match(RESULT_CONTRACT_LIST_PATTERN);
@@ -1309,7 +1403,9 @@ function isDeclaredResultContractIdentifier(line: string, index: number, section
 
 CHECKERS.Y6 = (_flow, options) => {
   const raw = options.rawContent;
-  if (!raw) return [];
+  if (!raw) {
+    return [];
+  }
 
   const errs: LintResult[] = [];
   const lines = raw.split(/\r?\n/);
@@ -1335,9 +1431,15 @@ CHECKERS.Y6 = (_flow, options) => {
       continue;
     }
 
-    if (!trimmed) continue;
-    if (section === "requires" || section === "what this process needs") continue;
-    if (/^>\s*(?:Hint|Skills|\*\*Notes)/i.test(trimmed)) continue;
+    if (!trimmed) {
+      continue;
+    }
+    if (section === "requires" || section === "what this process needs") {
+      continue;
+    }
+    if (/^>\s*(?:Hint|Skills|\*\*Notes)/i.test(trimmed)) {
+      continue;
+    }
 
     // Exact result fields and business outcome values are part of the public
     // contract, not unresolved implementation placeholders. FLOW-SPEC v2.8
@@ -1347,7 +1449,9 @@ CHECKERS.Y6 = (_flow, options) => {
     SNAKE_CASE_TOKEN_PATTERN.lastIndex = 0;
     let snakeCaseMatch: RegExpExecArray | null;
     while ((snakeCaseMatch = SNAKE_CASE_TOKEN_PATTERN.exec(line)) !== null) {
-      if (isDeclaredResultContractIdentifier(line, snakeCaseMatch.index, section)) continue;
+      if (isDeclaredResultContractIdentifier(line, snakeCaseMatch.index, section)) {
+        continue;
+      }
       errs.push(
         fail(
           "Y6",
@@ -1361,7 +1465,9 @@ CHECKERS.Y6 = (_flow, options) => {
     }
 
     for (const item of TECHNICAL_SOURCE_PATTERNS) {
-      if (!item.pattern.test(line)) continue;
+      if (!item.pattern.test(line)) {
+        continue;
+      }
       errs.push(
         fail(
           "Y6",
@@ -1401,7 +1507,9 @@ CHECKERS.Y7 = (flow) => {
     const checkTargeted = (entries: typeof s.keywords.RUN_SKILL, label: string) => {
       for (const kw of entries) {
         const target = (kw.target as string) || "";
-        if (!target) continue;
+        if (!target) {
+          continue;
+        }
         const expected = "`" + target + "`";
         if (!kw.text.includes(expected)) {
           errs.push(
@@ -1428,7 +1536,9 @@ CHECKERS.Y7 = (flow) => {
       //   2. **RUN JOB:** `<agent>` <brief...>          (agent backticked alone)
       // If neither, the agent id isn't visually marked as structured.
       const agentName = (after.replace(/^["'`]|["'`]$/g, "").split(":")[0] || "").trim();
-      if (!agentName || /\s/.test(agentName) || agentName.length > 80) continue;
+      if (!agentName || /\s/.test(agentName) || agentName.length > 80) {
+        continue;
+      }
       const wrapped = "`" + agentName + "`";
       if (!kw.text.includes(wrapped)) {
         errs.push(
@@ -1544,10 +1654,18 @@ CHECKERS.R7 = (flow, options) => {
         inFence = !inFence;
         continue;
       }
-      if (inFence) continue;
-      if (!trimmed) continue;
-      if (RUN_LINE.test(t)) continue;
-      if (ADVISORY.test(t)) continue;
+      if (inFence) {
+        continue;
+      }
+      if (!trimmed) {
+        continue;
+      }
+      if (RUN_LINE.test(t)) {
+        continue;
+      }
+      if (ADVISORY.test(t)) {
+        continue;
+      }
       // Strip markdown links so backticked label text inside them doesn't trigger.
       const cleaned = t.replace(LINK_RE, "");
 
@@ -1555,7 +1673,9 @@ CHECKERS.R7 = (flow, options) => {
       let m;
       while ((m = TOK_RE.exec(cleaned)) !== null) {
         const raw = m[1].trim();
-        if (!raw) continue;
+        if (!raw) {
+          continue;
+        }
         // Kind-prefixed: `skill:foo`, `flow:foo`, `agent:foo`,
         // `tool:foo`, `channel:foo`, `service:foo`, `job:foo`
         const kindM = raw.match(/^(skill|flow|agent|tool|channel|service|job):([a-z0-9_-]+)$/i);
@@ -1563,12 +1683,19 @@ CHECKERS.R7 = (flow, options) => {
           const kind = kindM[1].toLowerCase();
           const name = kindM[2].toLowerCase();
           let catalog: Set<string> | null = null;
-          if (kind === "skill") catalog = skills;
-          else if (kind === "agent" || kind === "job") catalog = agents;
-          else if (kind === "flow") catalog = flows;
-          else if (kind === "tool") catalog = tools;
-          else if (kind === "channel") catalog = channels;
-          else if (kind === "service") catalog = services;
+          if (kind === "skill") {
+            catalog = skills;
+          } else if (kind === "agent" || kind === "job") {
+            catalog = agents;
+          } else if (kind === "flow") {
+            catalog = flows;
+          } else if (kind === "tool") {
+            catalog = tools;
+          } else if (kind === "channel") {
+            catalog = channels;
+          } else if (kind === "service") {
+            catalog = services;
+          }
           // If a kind's catalog isn't plumbed for this lint call (catalog
           // is null, not undefined), skip rather than false-flag -- the
           // CLI-only path doesn't have all the runtime registries.
@@ -1590,9 +1717,15 @@ CHECKERS.R7 = (flow, options) => {
         // R7 keyword tokens that operators commonly backtick when
         // explaining flow syntax in prose.
         const lc = raw.toLowerCase();
-        if (R7_KEYWORD_TOKENS.has(lc)) continue;
-        if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(raw)) continue; // require kebab
-        if (skills.has(lc) || agents.has(lc) || flows.has(lc)) continue;
+        if (R7_KEYWORD_TOKENS.has(lc)) {
+          continue;
+        }
+        if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(raw)) {
+          continue;
+        } // require kebab
+        if (skills.has(lc) || agents.has(lc) || flows.has(lc)) {
+          continue;
+        }
         errs.push(
           fail(
             "R7",
@@ -1653,7 +1786,9 @@ CHECKERS.L10 = (flow) => {
         continue;
       }
       if (/^\*\*IF\*\*/i.test(t)) {
-        if (openIfs === 0) firstIfLine = bl.lineNum;
+        if (openIfs === 0) {
+          firstIfLine = bl.lineNum;
+        }
         openIfs++;
         continue;
       }
@@ -1696,11 +1831,13 @@ CHECKERS.L11 = (flow) => {
       const raw = bl.text;
       const stripped = raw.replace(/^\s*(?:[->]\s+)?/, "");
       const m = stripped.match(KW);
-      if (!m) continue;
+      if (!m) {
+        continue;
+      }
 
       // (a) Mid-prose keyword -- anything before it that isn't an IF/ELSE preamble.
       if (m.index! > 0) {
-        const before = stripped.slice(0, m.index!).trim();
+        const before = stripped.slice(0, m.index).trim();
         if (before && !PREAMBLE.test(before)) {
           const snippet = before.length > 40 ? "..." + before.slice(-40) : before;
           errs.push(
@@ -1784,8 +1921,12 @@ CHECKERS.L12 = (flow) => {
         continue;
       }
 
-      if (!inBody) continue;
-      if (!trimmed) continue; // blank lines are fine inside the body
+      if (!inBody) {
+        continue;
+      }
+      if (!trimmed) {
+        continue;
+      } // blank lines are fine inside the body
 
       if (indent < 2) {
         // Column-0, not a peer keyword. If it looks like branch-body
@@ -1842,15 +1983,23 @@ CHECKERS.K1 = (flow) => {
 
     for (const bl of s.bodyLines) {
       const t = bl.text.trim();
-      if (!t) continue;
-      if (t.startsWith(">")) continue; // blockquotes are advisory, not guidance bullets
+      if (!t) {
+        continue;
+      }
+      if (t.startsWith(">")) {
+        continue;
+      } // blockquotes are advisory, not guidance bullets
       if (/^\*\*(IF|ELSE\s+IF|ELSE)\*\*/i.test(t)) {
         inBranch = true;
         continue;
       }
       if (t.startsWith("- ")) {
-        if (inBranch) continue; // branch-item under a decision -- legitimate
-        if (firstGuidanceLine < 0) firstGuidanceLine = bl.lineNum;
+        if (inBranch) {
+          continue;
+        } // branch-item under a decision -- legitimate
+        if (firstGuidanceLine < 0) {
+          firstGuidanceLine = bl.lineNum;
+        }
         guidanceBullets++;
         guidanceChars += t.length;
         continue;
@@ -1878,13 +2027,15 @@ CHECKERS.K1 = (flow) => {
 
 CHECKERS.M1 = (_flow, options) => {
   const raw = options.rawContent;
-  if (!raw) return [];
+  if (!raw) {
+    return [];
+  }
   const errs: LintResult[] = [];
   let inFence = false;
   let fenceOpenLine = -1;
   const lines = raw.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
-    if (/^```/.test(lines[i].trim())) {
+    if (lines[i].trim().startsWith("```")) {
       if (inFence) {
         inFence = false;
         fenceOpenLine = -1;
@@ -2005,10 +2156,13 @@ function parseEpBullets(
       if (dm) {
         const v = dm[1].trim();
         // Try to coerce: number, boolean, JSON, else string
-        if (/^-?\d+(\.\d+)?$/.test(v)) defaultValue = Number(v);
-        else if (v === "true" || v === "false") defaultValue = v === "true";
-        else if (v === "null") defaultValue = null;
-        else {
+        if (/^-?\d+(\.\d+)?$/.test(v)) {
+          defaultValue = Number(v);
+        } else if (v === "true" || v === "false") {
+          defaultValue = v === "true";
+        } else if (v === "null") {
+          defaultValue = null;
+        } else {
           try {
             defaultValue = JSON.parse(v);
           } catch {
@@ -2033,12 +2187,16 @@ function parseEpBullets(
 // string; `array<subtype>` becomes an array with the subtype mapped
 // the same way for `items`.
 function typeToJsonSchema(type: string): Record<string, unknown> {
-  if (type === "contactid") return { type: "string", format: "contactId" };
+  if (type === "contactid") {
+    return { type: "string", format: "contactId" };
+  }
   const arrayMatch = type.match(/^array<(\w+)>$/);
   if (arrayMatch) {
     return { type: "array", items: typeToJsonSchema(arrayMatch[1]) };
   }
-  if (type === "array") return { type: "array", items: {} };
+  if (type === "array") {
+    return { type: "array", items: {} };
+  }
   return { type };
 }
 
@@ -2047,10 +2205,16 @@ function epArgsToSchema(args: ParsedEpArg[]): Record<string, unknown> {
   const required: string[] = [];
   for (const a of args) {
     const prop: Record<string, unknown> = { ...typeToJsonSchema(a.type) };
-    if (a.description) prop.description = a.description;
-    if (a.defaultValue !== undefined) prop.default = a.defaultValue;
+    if (a.description) {
+      prop.description = a.description;
+    }
+    if (a.defaultValue !== undefined) {
+      prop.default = a.defaultValue;
+    }
     properties[a.name] = prop;
-    if (a.required) required.push(a.name);
+    if (a.required) {
+      required.push(a.name);
+    }
   }
   return {
     type: "object",
@@ -2061,7 +2225,9 @@ function epArgsToSchema(args: ParsedEpArg[]): Record<string, unknown> {
 }
 
 CHECKERS.EP1 = (flow) => {
-  if (!flow.entryPoint) return [];
+  if (!flow.entryPoint) {
+    return [];
+  }
   const { args, errors } = parseEpBullets(flow.entryPoint.rawBullets, flow.entryPoint.line + 1);
   if (errors.length > 0) {
     return errors.map((e) => fail("EP1", e.message, undefined, e.line, "Fix the bullet format and re-lint"));
@@ -2083,7 +2249,9 @@ CHECKERS.EP1 = (flow) => {
 };
 
 CHECKERS.EP2 = (flow) => {
-  if (!flow.entryPoint) return [];
+  if (!flow.entryPoint) {
+    return [];
+  }
   const { args } = parseEpBullets(flow.entryPoint.rawBullets, flow.entryPoint.line + 1);
   const errs: LintResult[] = [];
   const seen = new Set<string>();
@@ -2131,7 +2299,9 @@ CHECKERS.EP3 = (flow) => {
 function flowDirExistsRecursive(flowsRoot: string, flowName: string): boolean {
   let found = false;
   function visit(current: string) {
-    if (found) return;
+    if (found) {
+      return;
+    }
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(current, { withFileTypes: true });
@@ -2139,7 +2309,9 @@ function flowDirExistsRecursive(flowsRoot: string, flowName: string): boolean {
       return;
     }
     for (const e of entries) {
-      if (found) return;
+      if (found) {
+        return;
+      }
       if (e.isDirectory()) {
         const full = path.join(current, e.name);
         if (e.name === flowName && fs.existsSync(path.join(full, "FLOW.md"))) {

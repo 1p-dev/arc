@@ -173,9 +173,15 @@ export function lookupActiveWebhook(name: string, nowMs: number = Date.now()): W
        WHERE name = ?`,
     )
     .get(name) as RawWebhookRow | undefined;
-  if (!row) return null;
-  if (row.revokedAt != null) return null;
-  if (row.expiresAt <= nowMs) return null;
+  if (!row) {
+    return null;
+  }
+  if (row.revokedAt != null) {
+    return null;
+  }
+  if (row.expiresAt <= nowMs) {
+    return null;
+  }
   return hydrate(row);
 }
 
@@ -273,7 +279,7 @@ function hydrate(row: RawWebhookRow): WebhookRow {
     name: row.name,
     runId: row.runId,
     correlationId: row.correlationId,
-    oneShot: (row.oneShot === 1 ? 1 : 0) as 0 | 1,
+    oneShot: row.oneShot === 1 ? 1 : 0,
     signingSecret: row.signingSecret,
     contentTypes: safeJsonArray(row.contentTypes),
     maxBytes: row.maxBytes,
@@ -290,7 +296,9 @@ function hydrate(row: RawWebhookRow): WebhookRow {
 function safeJsonArray(s: string): string[] {
   try {
     const parsed = JSON.parse(s);
-    if (Array.isArray(parsed)) return parsed.filter((v) => typeof v === "string");
+    if (Array.isArray(parsed)) {
+      return parsed.filter((v) => typeof v === "string");
+    }
   } catch {
     // fall through
   }

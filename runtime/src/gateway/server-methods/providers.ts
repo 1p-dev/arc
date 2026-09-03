@@ -139,7 +139,9 @@ function hasRawProviderCredentialField(params: Record<string, unknown>): boolean
 }
 
 function parseProjectId(value: unknown): { ok: true; value?: string } | { ok: false; message: string } {
-  if (value === undefined) return { ok: true, value: undefined };
+  if (value === undefined) {
+    return { ok: true, value: undefined };
+  }
   if (typeof value !== "string" || !value.trim()) {
     return { ok: false, message: "projectId must be a non-empty string" };
   }
@@ -160,7 +162,9 @@ function parseDiscoverParams(
     };
   }
   const parsedProject = parseProjectId(projectId);
-  if (!parsedProject.ok) return parsedProject;
+  if (!parsedProject.ok) {
+    return parsedProject;
+  }
   if (credentialRef === undefined) {
     return { ok: true, projectId: parsedProject.value };
   }
@@ -202,7 +206,9 @@ function parseConnectParams(
     };
   }
   const parsedProject = parseProjectId(projectId);
-  if (!parsedProject.ok) return parsedProject;
+  if (!parsedProject.ok) {
+    return parsedProject;
+  }
   try {
     return {
       ok: true,
@@ -532,9 +538,13 @@ export const providersHandlers: GatewayRequestHandlers = {
         agentDir: resolveEasyCodingAgentDir(),
         updater: (store) => {
           const credential = store.profiles[profileId]; // secret-scan-ok -- profile lookup, not a literal secret
-          if (!credential) return false;
+          if (!credential) {
+            return false;
+          }
           found = true;
-          if (authProfileDisplayName(credential) === displayName) return false;
+          if (authProfileDisplayName(credential) === displayName) {
+            return false;
+          }
           const next = withAuthProfileDisplayName(credential, displayName);
           store.profiles[profileId] = next;
           return true;

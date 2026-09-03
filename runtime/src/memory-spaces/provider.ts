@@ -379,7 +379,9 @@ export function registerMemorySpaceProvider(
   const registration = { provider, pluginInstance };
   registry.registration = registration;
   return () => {
-    if (registry.registration === registration) delete registry.registration;
+    if (registry.registration === registration) {
+      delete registry.registration;
+    }
   };
 }
 

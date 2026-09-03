@@ -41,23 +41,33 @@ const READ_ONLY_COMPOSITES = new Set(["calendar:+agenda", "sheets:+read"]);
 export function parseGoogleWorkspaceSchemaCommand(command: string): GoogleWorkspaceSchemaCommand | undefined {
   const match = command.match(GWS_SCHEMA_COMMAND_PATTERN);
   const target = match?.[1];
-  if (!target) return undefined;
+  if (!target) {
+    return undefined;
+  }
   return { target, resolveRefs: match[2] === "--resolve-refs" };
 }
 
 /** Resolve a direct GWS API command to the connection capability Easy owns. */
 export function parseGoogleWorkspaceApiCommand(command: string): GoogleWorkspaceApiCommand | undefined {
   const analysis = analyzeShellCommand({ command, platform: "linux" });
-  if (!analysis.ok || analysis.chains || analysis.segments.length !== 1) return undefined;
+  if (!analysis.ok || analysis.chains || analysis.segments.length !== 1) {
+    return undefined;
+  }
   const segment = analysis.segments[0];
-  if (!segment || path.posix.basename(segment.argv[0] ?? "") !== "gws") return undefined;
+  if (!segment || path.posix.basename(segment.argv[0] ?? "") !== "gws") {
+    return undefined;
+  }
   const capability = segment.argv[1]?.trim().toLowerCase();
-  if (!capability || !(capability in GOOGLE_WORKSPACE_API_TARGETS)) return undefined;
+  if (!capability || !(capability in GOOGLE_WORKSPACE_API_TARGETS)) {
+    return undefined;
+  }
 
   const commandArgs = segment.argv.slice(2);
   const firstFlag = commandArgs.findIndex((value) => value.startsWith("-"));
   const positional = firstFlag === -1 ? commandArgs : commandArgs.slice(0, firstFlag);
-  if (positional.length === 0) return undefined;
+  if (positional.length === 0) {
+    return undefined;
+  }
 
   const first = positional[0]?.toLowerCase();
   const method = positional.at(-1)?.toLowerCase();

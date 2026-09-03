@@ -12,7 +12,9 @@ import {
 type ProjectMembershipAction = "list" | "add" | "remove" | "set";
 
 function requiredString(value: unknown, error: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(error);
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(error);
+  }
   return value.trim();
 }
 
@@ -56,7 +58,7 @@ export function createProjectMembershipTool(sessionKey?: string) {
         if (!["list", "add", "remove", "set"].includes(action)) {
           throw new Error("invalid_project_action");
         }
-        const entityType = assertProjectEntityType(raw.entity_type) as ProjectEntityType;
+        const entityType = assertProjectEntityType(raw.entity_type);
         if (entityType === "memory" || entityType === "workspace") {
           throw new Error("context_connections_required_for_project_resource");
         }
@@ -70,10 +72,15 @@ export function createProjectMembershipTool(sessionKey?: string) {
                 ? getSessionProjectId(sessionKey)
                 : "";
           const projectId = resolveProjectIdByIdOrName(projectValue);
-          if (action === "add") linkEntity(entityType, entityId, projectId);
-          else unlinkEntity(entityType, entityId, projectId);
+          if (action === "add") {
+            linkEntity(entityType, entityId, projectId);
+          } else {
+            unlinkEntity(entityType, entityId, projectId);
+          }
         } else if (action === "set") {
-          if (!Array.isArray(raw.projects)) throw new Error("project_ids_required");
+          if (!Array.isArray(raw.projects)) {
+            throw new Error("project_ids_required");
+          }
           const projectIds = raw.projects.map((value) =>
             resolveProjectIdByIdOrName(requiredString(value, "project_id_required")),
           );

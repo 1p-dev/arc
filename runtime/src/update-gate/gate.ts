@@ -74,7 +74,9 @@ async function prependSkippedUpdateReminder(params: {
   try {
     existing = await fs.readFile(agentsPath, "utf-8");
   } catch (err: any) {
-    if (err?.code !== "ENOENT") throw err;
+    if (err?.code !== "ENOENT") {
+      throw err;
+    }
   }
 
   const withoutDuplicate = existing
@@ -288,11 +290,17 @@ export async function buildMainUpdateDirective(params: {
   logger?: UpdateGateLogger;
 }): Promise<string> {
   const override = envOverride();
-  if (override) return "";
+  if (override) {
+    return "";
+  }
   const dbPath = updateDbPath(params.mainWorkspace);
   const db = await readUpdateDb(dbPath).catch(() => null);
-  if (!db) return "";
-  if (compareSemver(db.lastVersion, params.currentVersion) >= 0) return "";
+  if (!db) {
+    return "";
+  }
+  if (compareSemver(db.lastVersion, params.currentVersion) >= 0) {
+    return "";
+  }
 
   // Second gate: there must be actual release-note files to walk through.
   // A bare version bump with no shipped notes is not pending. This is the
@@ -306,7 +314,9 @@ export async function buildMainUpdateDirective(params: {
     params.shippedUpdatesDir,
     params.logger,
   );
-  if (pendingVersions.length === 0) return "";
+  if (pendingVersions.length === 0) {
+    return "";
+  }
 
   // Walkthrough lock. Only a FRESH lock held by a DIFFERENT session changes
   // anything (stand-down notice instead of the update directive). A stale or
@@ -383,7 +393,9 @@ async function clearUpdateGateUnserialized(params: ClearUpdateGateParams): Promi
     updatedAt: new Date().toISOString(),
     clearedOutcome: outcome,
   };
-  if (params.clearedReason) entry.clearedReason = params.clearedReason;
+  if (params.clearedReason) {
+    entry.clearedReason = params.clearedReason;
+  }
   await writeUpdateDb(dbPath, entry);
   return { ok: true, lastVersion: finalVersion, preservedExisting, outcome };
 }
@@ -427,28 +439,30 @@ export async function skipUpdateGate(params: { mainWorkspace: string; currentVer
   return serializeLockOp(async () => {
     const dbPath = updateDbPath(params.mainWorkspace);
     const db = await readUpdateDb(dbPath);
-    if (!db) throw new Error("Update state is unavailable");
+    if (!db) {
+      throw new Error("Update state is unavailable");
+    }
 
     if (compareSemver(db.lastVersion, params.currentVersion) >= 0) {
       const priorSkip = /^operator-skipped-update-(.+)-to-(.+)$/.exec(db.clearedReason ?? "");
       if (
         db.clearedOutcome !== "operator-deferred" ||
         !priorSkip ||
-        compareSemver(priorSkip[2]!, params.currentVersion) !== 0
+        compareSemver(priorSkip[2], params.currentVersion) !== 0
       ) {
         throw new Error("There is no pending update to skip");
       }
       const reminder = await prependSkippedUpdateReminder({
         mainWorkspace: params.mainWorkspace,
-        fromVersion: priorSkip[1]!,
-        toVersion: priorSkip[2]!,
+        fromVersion: priorSkip[1],
+        toVersion: priorSkip[2],
       });
       return {
         ok: true,
         lastVersion: db.lastVersion,
         preservedExisting: compareSemver(db.lastVersion, params.currentVersion) > 0,
         outcome: "operator-deferred",
-        fromVersion: priorSkip[1]!,
+        fromVersion: priorSkip[1],
         reminder,
         alreadySkipped: true,
       };

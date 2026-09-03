@@ -29,7 +29,7 @@ export const pluginSdkEntrypoints: string[] = fs
   .readdirSync(ENTRY_DIR)
   .filter((file) => file.endsWith(".json"))
   .map((file) => file.slice(0, -".json".length))
-  .sort();
+  .toSorted();
 
 export const pluginSdkSubpaths = pluginSdkEntrypoints.filter((entry) => entry !== "index");
 

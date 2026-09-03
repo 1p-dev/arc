@@ -43,7 +43,9 @@ type UpdateDbDoc = { lastVersion: string; updatedAt: string; [key: string]: unkn
 
 function resolveUpdateDbPath(): string | null {
   const cfg = getRuntimeConfigSnapshot();
-  if (!cfg) return null;
+  if (!cfg) {
+    return null;
+  }
   const mainWorkspace = resolveAgentWorkspaceDir(cfg, resolveDefaultAgentId(cfg));
   return updateDbPath(mainWorkspace);
 }
@@ -87,9 +89,13 @@ export function createUpdateDbVersionNormaliseMigration(
     kind: "boot-once",
     run: ({ log }) => {
       const dbPath = resolveDbPath();
-      if (!dbPath) return;
+      if (!dbPath) {
+        return;
+      }
       const doc = readUpdateDbSync(dbPath);
-      if (!doc || !isBuildDateVersion(doc.lastVersion)) return;
+      if (!doc || !isBuildDateVersion(doc.lastVersion)) {
+        return;
+      }
       const version = currentVersion();
       const next: UpdateDbDoc = {
         ...doc,

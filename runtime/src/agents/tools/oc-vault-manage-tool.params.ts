@@ -65,13 +65,17 @@ export const METADATA_SCHEMA = {
 } as const;
 
 export function nonEmptyString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const normalized = value.trim();
   return normalized || undefined;
 }
 
 export function stringArray(value: unknown): string[] | undefined {
-  if (value === undefined) return [];
+  if (value === undefined) {
+    return [];
+  }
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
     return undefined;
   }
@@ -79,19 +83,29 @@ export function stringArray(value: unknown): string[] | undefined {
 }
 
 export function parseRef(value: unknown): VaultRef | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
   const candidate = value as Record<string, unknown>;
   const id = nonEmptyString(candidate.id);
-  if (candidate.source !== "vault" || candidate.provider !== "easy" || !id) return undefined;
+  if (candidate.source !== "vault" || candidate.provider !== "easy" || !id) {
+    return undefined;
+  }
   return { source: "vault", provider: "easy", id };
 }
 
 function parseProvenance(value: unknown): VaultItemProvenance | undefined {
-  if (value === undefined) return undefined;
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
   const input = value as Record<string, unknown>;
   const sourceType = nonEmptyString(input.sourceType);
-  if (!sourceType) return undefined;
+  if (!sourceType) {
+    return undefined;
+  }
   return {
     sourceType,
     sourceId: nonEmptyString(input.sourceId),
@@ -107,7 +121,9 @@ function parseProvenance(value: unknown): VaultItemProvenance | undefined {
 }
 
 export function parseMetadata(value: unknown): VaultItemMetadata | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
   const input = value as Record<string, unknown>;
   const kind = nonEmptyString(input.kind);
   const title = nonEmptyString(input.title);
@@ -117,7 +133,9 @@ export function parseMetadata(value: unknown): VaultItemMetadata | undefined {
     return undefined;
   }
   const provenance = parseProvenance(input.provenance);
-  if (input.provenance !== undefined && !provenance) return undefined;
+  if (input.provenance !== undefined && !provenance) {
+    return undefined;
+  }
   return {
     kind: kind as VaultItemKind,
     exposure: input.exposure === "secure-only" || input.exposure === "legacy-exposed" ? input.exposure : undefined,

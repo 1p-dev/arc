@@ -52,17 +52,23 @@ function buildFakeFs(initial: Record<string, FakeFile>) {
     existsSync: (p: string) => files.has(p),
     readFileSync: (p: string) => {
       const f = files.get(p);
-      if (!f) throw Object.assign(new Error(`ENOENT: ${p}`), { code: "ENOENT" });
+      if (!f) {
+        throw Object.assign(new Error(`ENOENT: ${p}`), { code: "ENOENT" });
+      }
       return f.content;
     },
     statSync: (p: string) => {
       const f = files.get(p);
-      if (!f) throw Object.assign(new Error(`ENOENT: ${p}`), { code: "ENOENT" });
+      if (!f) {
+        throw Object.assign(new Error(`ENOENT: ${p}`), { code: "ENOENT" });
+      }
       return { size: Buffer.byteLength(f.content, "utf-8"), uid: f.uid, gid: f.gid };
     },
     copyFileSync: (src: string, dest: string) => {
       const f = files.get(src);
-      if (!f) throw Object.assign(new Error(`ENOENT: ${src}`), { code: "ENOENT" });
+      if (!f) {
+        throw Object.assign(new Error(`ENOENT: ${src}`), { code: "ENOENT" });
+      }
       // A copy is created by the RECOVERING process's user, not the original owner.
       files.set(dest, { content: f.content, uid: 0, gid: 0 });
     },
@@ -71,7 +77,9 @@ function buildFakeFs(initial: Record<string, FakeFile>) {
     },
     renameSync: (src: string, dest: string) => {
       const f = files.get(src);
-      if (!f) throw Object.assign(new Error(`ENOENT: ${src}`), { code: "ENOENT" });
+      if (!f) {
+        throw Object.assign(new Error(`ENOENT: ${src}`), { code: "ENOENT" });
+      }
       files.delete(src);
       files.set(dest, f);
     },
@@ -81,7 +89,9 @@ function buildFakeFs(initial: Record<string, FakeFile>) {
     chmodSync: () => {},
     chownSync: (p: string, uid: number, gid: number) => {
       const f = files.get(p);
-      if (!f) throw Object.assign(new Error(`ENOENT: ${p}`), { code: "ENOENT" });
+      if (!f) {
+        throw Object.assign(new Error(`ENOENT: ${p}`), { code: "ENOENT" });
+      }
       f.uid = uid;
       f.gid = gid;
       chownCalls.push({ path: p, uid, gid });
@@ -157,7 +167,7 @@ describe("recoverConfigFromBackupRing", () => {
     expect(record).not.toBeNull();
     expect(files.get(CONFIG)?.uid).toBe(1000);
     expect(files.get(record!.brokenPath)?.uid).toBe(1000);
-    expect(chownCalls.map((c) => c.path).sort()).toEqual([CONFIG, record!.brokenPath].sort());
+    expect(chownCalls.map((c) => c.path).toSorted()).toEqual([CONFIG, record!.brokenPath].toSorted());
   });
 });
 

@@ -388,7 +388,9 @@ describe("agents.create", () => {
     // `workspace` may point at a folder the operator already had.
     mocks.fsStat.mockImplementation(async (...args: unknown[]) => {
       const target = typeof args[0] === "string" ? args[0] : "";
-      if (target === "/resolved/home/user/agents/test") return {} as import("node:fs").Stats;
+      if (target === "/resolved/home/user/agents/test") {
+        return {} as import("node:fs").Stats;
+      }
       throw createEnoentError();
     });
     mocks.writeConfigFile.mockRejectedValue(new ConfigWriteConflictError());

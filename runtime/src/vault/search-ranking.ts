@@ -51,7 +51,9 @@ function addSearchField(
   value: string | undefined,
 ): void {
   const normalized = normalizeVaultSearchText(value ?? "");
-  if (!normalized) return;
+  if (!normalized) {
+    return;
+  }
   fields.push({
     name,
     weight,
@@ -64,10 +66,14 @@ function addSearchField(
 export function buildVaultMetadataSearchIndex(metadata: VaultItemMetadata): VaultMetadataSearchIndex {
   const fields: VaultSearchField[] = [];
   addSearchField(fields, "title", 80, metadata.title);
-  for (const alias of metadata.aliases) addSearchField(fields, "alias", 75, alias);
+  for (const alias of metadata.aliases) {
+    addSearchField(fields, "alias", 75, alias);
+  }
   addSearchField(fields, "provider", 72, metadata.provenance?.provider);
   addSearchField(fields, "account", 65, metadata.provenance?.accountHint);
-  for (const tag of metadata.tags) addSearchField(fields, "tag", 55, tag);
+  for (const tag of metadata.tags) {
+    addSearchField(fields, "tag", 55, tag);
+  }
   addSearchField(fields, "description", 40, metadata.description);
   addSearchField(fields, "source", 35, metadata.provenance?.sourceName);
   addSearchField(fields, "source", 35, metadata.provenance?.sourceId);
@@ -82,9 +88,15 @@ export function buildVaultMetadataSearchIndex(metadata: VaultItemMetadata): Vaul
 }
 
 function typoDistanceLimit(token: string): number {
-  if (token.length >= 10) return 3;
-  if (token.length >= 5) return 2;
-  if (token.length >= 4) return 1;
+  if (token.length >= 10) {
+    return 3;
+  }
+  if (token.length >= 5) {
+    return 2;
+  }
+  if (token.length >= 4) {
+    return 1;
+  }
   return 0;
 }
 
@@ -92,21 +104,35 @@ function isSubsequence(query: string, candidate: string): boolean {
   let candidateIndex = 0;
   for (const character of query) {
     candidateIndex = candidate.indexOf(character, candidateIndex);
-    if (candidateIndex < 0) return false;
+    if (candidateIndex < 0) {
+      return false;
+    }
     candidateIndex += 1;
   }
   return true;
 }
 
 function scoreToken(token: string, field: VaultSearchField): number | null {
-  if (field.value === token) return 100;
-  if (field.words.includes(token)) return 96;
-  if (field.value.startsWith(token)) return 90;
-  if (field.words.some((word) => word.startsWith(token))) return 86;
-  if (field.value.includes(token)) return 78;
+  if (field.value === token) {
+    return 100;
+  }
+  if (field.words.includes(token)) {
+    return 96;
+  }
+  if (field.value.startsWith(token)) {
+    return 90;
+  }
+  if (field.words.some((word) => word.startsWith(token))) {
+    return 86;
+  }
+  if (field.value.includes(token)) {
+    return 78;
+  }
 
   const compactToken = compactSearchText(token); // secret-scan-ok: search token, never material
-  if (compactToken && field.compact.includes(compactToken)) return 74;
+  if (compactToken && field.compact.includes(compactToken)) {
+    return 74;
+  }
 
   const maxDistance = typoDistanceLimit(compactToken);
   if (maxDistance > 0) {
@@ -118,7 +144,9 @@ function scoreToken(token: string, field: VaultSearchField): number | null {
         bestDistance = distance;
       }
     }
-    if (bestDistance !== null) return 68 - bestDistance * 12;
+    if (bestDistance !== null) {
+      return 68 - bestDistance * 12;
+    }
   }
 
   if (
@@ -137,7 +165,9 @@ export function rankVaultMetadataSearch(
 ): VaultMetadataSearchMatch | null {
   const normalizedQuery = normalizeVaultSearchText(query);
   const tokens = [...new Set(searchWords(normalizedQuery))];
-  if (tokens.length === 0) return { score: 0, fields: [] };
+  if (tokens.length === 0) {
+    return { score: 0, fields: [] };
+  }
 
   let score = 0;
   const matchedFields = new Set<VaultSearchMatchField>();
@@ -145,13 +175,17 @@ export function rankVaultMetadataSearch(
     let best: { score: number; field: VaultSearchMatchField } | undefined;
     for (const field of index.fields) {
       const tokenScore = scoreToken(token, field);
-      if (tokenScore === null) continue;
+      if (tokenScore === null) {
+        continue;
+      }
       const weightedScore = tokenScore + field.weight;
       if (!best || weightedScore > best.score) {
         best = { score: weightedScore, field: field.name };
       }
     }
-    if (!best) return null;
+    if (!best) {
+      return null;
+    }
     score += best.score;
     matchedFields.add(best.field);
   }

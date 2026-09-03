@@ -63,7 +63,7 @@ export async function prepareAuthProfilesForBoot(params: {
         if (newPaths.length > 0) {
           return {
             status: "retry",
-            authPaths: [...new Set([...authPaths, ...newPaths])].sort(),
+            authPaths: [...new Set([...authPaths, ...newPaths])].toSorted(),
           };
         }
         const prepared =
@@ -78,7 +78,7 @@ export async function prepareAuthProfilesForBoot(params: {
         if (latePaths.length > 0) {
           return {
             status: "retry",
-            authPaths: [...new Set([...authPaths, ...latePaths])].sort(),
+            authPaths: [...new Set([...authPaths, ...latePaths])].toSorted(),
           };
         }
         if (mode === "single-store" && !dependencies.recheckAuthSingleStoreEnabled()) {

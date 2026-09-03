@@ -5,7 +5,9 @@ import { createChatFoldersTool, type ChatFoldersToolDependencies } from "./chat-
 function readJsonResult(result: unknown): Record<string, unknown> {
   const content = (result as { content?: Array<{ type?: string; text?: string }> }).content ?? [];
   const text = content.find((entry) => entry.type === "text")?.text;
-  if (!text) throw new Error("chat_folders returned no JSON text");
+  if (!text) {
+    throw new Error("chat_folders returned no JSON text");
+  }
   return JSON.parse(text) as Record<string, unknown>;
 }
 

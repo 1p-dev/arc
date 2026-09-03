@@ -24,7 +24,9 @@ import type { SubagentRun } from "./timings.js";
 
 export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedLogger): Promise<boolean> {
   const currentJob = await getJob(job.id);
-  if (!currentJob) return false;
+  if (!currentJob) {
+    return false;
+  }
   syncJobSnapshot(job, currentJob);
   if (job.status !== "active") {
     await clearCompletedResumeAttention(job, log);
@@ -76,7 +78,9 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
     if (job.orchestrator?.waitingOnProviderUntil !== retryAtIso) {
       await withJobLock(job.id, async () => {
         const latest = await getJob(job.id);
-        if (!latest || latest.status !== "active") return;
+        if (!latest || latest.status !== "active") {
+          return;
+        }
         latest.orchestrator = { ...latest.orchestrator, waitingOnProviderUntil: retryAtIso };
         latest.updatedAt = new Date().toISOString();
         await saveJob(latest);
@@ -137,7 +141,9 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
       if (refundDue || job.orchestrator?.waitingOnProviderUntil !== retryAtIso) {
         await withJobLock(job.id, async () => {
           const latest = await getJob(job.id);
-          if (!latest || latest.status !== "active") return;
+          if (!latest || latest.status !== "active") {
+            return;
+          }
           const refundHere =
             !!spentAt &&
             latest.orchestrator?.refundedResumeAt !== spentAt &&
@@ -200,7 +206,9 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
     const parked = await withJobLock(job.id, async () => {
       const latest = await getJob(job.id);
       if (!latest || latest.status !== "active") {
-        if (latest) syncJobSnapshot(job, latest);
+        if (latest) {
+          syncJobSnapshot(job, latest);
+        }
         return false;
       }
       latest.orchestrator = {
@@ -252,7 +260,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   // start. A terminal run is still a real run with real history.
   const newestRunWithCoordinator = [...allRuns]
     .filter((r) => r.coordinatorSessionKey)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+    .toSorted((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
   const existingSessionKey = activeRuns[0]?.coordinatorSessionKey ?? newestRunWithCoordinator?.coordinatorSessionKey;
 
   // A resume has to land in a run that EXISTS. This used to fall back to
@@ -276,7 +284,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   const resumeRunId = existingSessionKey
     ? undefined
     : (pendingTasks.find((task) => task.runId && knownRunIds.has(task.runId))?.runId ??
-      [...allRuns].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0]?.id);
+      [...allRuns].toSorted((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0]?.id);
   // Only a job with no runs at all has nowhere to go.
   if (!existingSessionKey && !resumeRunId) {
     return await parkResumeWithNoRunnableRun(job, subagentRun, log, allRuns.length);
@@ -303,10 +311,14 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   const attemptClaimed = await withJobLock(job.id, async () => {
     const latest = await getJob(job.id);
     if (!latest || latest.status !== "active") {
-      if (latest) syncJobSnapshot(job, latest);
+      if (latest) {
+        syncJobSnapshot(job, latest);
+      }
       return false;
     }
-    if (resumeBudgetExhausted(latest, MAX_RESUME_ATTEMPTS)) return false;
+    if (resumeBudgetExhausted(latest, MAX_RESUME_ATTEMPTS)) {
+      return false;
+    }
     latest.orchestrator = {
       ...latest.orchestrator,
       resumeAttempts: (latest.orchestrator?.resumeAttempts ?? 0) + 1,
@@ -336,7 +348,9 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
     // nothing, and that stays true.
     await withJobLock(job.id, async () => {
       const latest = await getJob(job.id);
-      if (!latest) return;
+      if (!latest) {
+        return;
+      }
       latest.orchestrator = {
         ...latest.orchestrator,
         resumeAttempts: Math.max(0, (latest.orchestrator?.resumeAttempts ?? 1) - 1),
@@ -355,7 +369,9 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   const recorded = await withJobLock(job.id, async () => {
     const latest = await getJob(job.id);
     if (!latest || latest.status !== "active") {
-      if (latest) syncJobSnapshot(job, latest);
+      if (latest) {
+        syncJobSnapshot(job, latest);
+      }
       return false;
     }
     const resumedAt = new Date().toISOString();

@@ -132,10 +132,14 @@ async function scanDir(type: UpdateType): Promise<PendingUpdate[]> {
 
   const updates: PendingUpdate[] = [];
   for (const filename of entries) {
-    if (!filename.endsWith(".md")) continue;
+    if (!filename.endsWith(".md")) {
+      continue;
+    }
     const filePath = path.join(dir, filename);
     const stat = await fs.stat(filePath);
-    if (!stat.isFile()) continue;
+    if (!stat.isFile()) {
+      continue;
+    }
 
     const content = await fs.readFile(filePath, "utf-8");
     updates.push({
@@ -157,9 +161,13 @@ async function scanDir(type: UpdateType): Promise<PendingUpdate[]> {
  * gives correct order for version-prefixed filenames like 0.1.0-fix.md).
  */
 function sortUpdates(updates: PendingUpdate[]): PendingUpdate[] {
-  return updates.sort((a, b) => {
-    if (a.isEmergency && !b.isEmergency) return -1;
-    if (!a.isEmergency && b.isEmergency) return 1;
+  return updates.toSorted((a, b) => {
+    if (a.isEmergency && !b.isEmergency) {
+      return -1;
+    }
+    if (!a.isEmergency && b.isEmergency) {
+      return 1;
+    }
     return a.filename.localeCompare(b.filename, undefined, { numeric: true, sensitivity: "base" });
   });
 }
@@ -195,7 +203,9 @@ export async function initUpdates(
   log?: UpdatesLogger,
   updatesRoot: string = defaultUpdatesDir(),
 ): Promise<void> {
-  if (log) state.logger = log;
+  if (log) {
+    state.logger = log;
+  }
   state.updatesDir = updatesRoot;
   // No boot mkdir (ruling R7, 2026-08-30): nothing ships an updates tree, so
   // the old ensureDirs only fabricated empty {system,agent}/completed
@@ -284,7 +294,9 @@ export async function consumeUpdatesForAgent(agentId: string, isMainAgent: boole
     }
   }
 
-  if (sections.length === 0) return undefined;
+  if (sections.length === 0) {
+    return undefined;
+  }
   return sections.join("\n");
 }
 
@@ -292,9 +304,13 @@ export async function consumeUpdatesForAgent(agentId: string, isMainAgent: boole
  * Check if there are any pending updates at all (useful for logging).
  */
 export function hasPendingUpdates(): boolean {
-  if (state.pendingSystemUpdates.length > 0) return true;
+  if (state.pendingSystemUpdates.length > 0) {
+    return true;
+  }
   for (const [, queue] of pendingAgentUpdates) {
-    if (queue.length > 0) return true;
+    if (queue.length > 0) {
+      return true;
+    }
   }
   return false;
 }

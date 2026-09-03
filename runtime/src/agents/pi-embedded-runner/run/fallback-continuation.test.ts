@@ -40,7 +40,7 @@ function createHarness(messages: AgentMessage[]) {
         nextMessages.length === currentMessages.length + 1 &&
         currentMessages.every((message, index) => nextMessages[index] === message);
       if (isAppend) {
-        appendToAgent(nextMessages[nextMessages.length - 1]!);
+        appendToAgent(nextMessages[nextMessages.length - 1]);
       } else {
         replaceAgentMessages(nextMessages);
       }
@@ -187,7 +187,7 @@ describe("fallback continuation", () => {
       resumeFailedTurn: true,
       now: 3,
     });
-    await continueFailedTurn(harness.session, entry.idempotencyKey!);
+    await continueFailedTurn(harness.session, entry.idempotencyKey);
 
     expect(entry).toMatchObject({
       role: "user",
@@ -328,7 +328,7 @@ describe("fallback continuation", () => {
       runId: "run-timeout",
       resumeFailedTurn: true,
     });
-    await continueFailedTurn(harness.session, entry.idempotencyKey!);
+    await continueFailedTurn(harness.session, entry.idempotencyKey);
 
     expect(harness.replaceAgentMessages).toHaveBeenCalledWith([userMessage]);
     expect(harness.appendToTranscript).toHaveBeenCalledOnce();
@@ -432,7 +432,7 @@ describe("fallback continuation", () => {
       runId: "run-1",
       resumeFailedTurn: true,
     });
-    await continueFailedTurn(harness.session, reusedEntry.idempotencyKey!);
+    await continueFailedTurn(harness.session, reusedEntry.idempotencyKey);
 
     expect(reusedEntry).toBe(firstEntry);
     expect(harness.appendToTranscript).toHaveBeenCalledOnce();
@@ -467,7 +467,7 @@ describe("fallback continuation", () => {
       runId: "run-tool-retry",
       resumeFailedTurn: true,
     });
-    await continueFailedTurn(harness.session, entry.idempotencyKey!);
+    await continueFailedTurn(harness.session, entry.idempotencyKey);
 
     expect(harness.appendToTranscript).toHaveBeenCalledOnce();
     expect(harness.continueRun).toHaveBeenCalledOnce();
@@ -492,7 +492,7 @@ describe("fallback continuation", () => {
       resumeFailedTurn: true,
     });
 
-    await expect(continueFailedTurn(harness.session, entry.idempotencyKey!)).rejects.toThrow(
+    await expect(continueFailedTurn(harness.session, entry.idempotencyKey)).rejects.toThrow(
       "Fallback continuation requires its typed system entry and an actionable current turn",
     );
     expect(harness.continueRun).not.toHaveBeenCalled();

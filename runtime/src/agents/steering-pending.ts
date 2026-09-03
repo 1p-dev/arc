@@ -50,8 +50,8 @@ function runCallback(label: string, steerId: string, cb?: () => void | Promise<v
   }
   try {
     const result = cb();
-    if (result && typeof (result as Promise<void>).catch === "function") {
-      void (result as Promise<void>).catch((err) => {
+    if (result && typeof result.catch === "function") {
+      void result.catch((err) => {
         diag.debug(`mid-turn steer ${label} callback failed: steerId=${steerId} ${String(err)}`);
       });
     }

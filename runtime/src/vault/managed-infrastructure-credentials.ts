@@ -186,7 +186,9 @@ export async function syncManagedGroqCredential(
   dependencies: ManagedGroqCredentialSyncDependencies = defaultDependencies,
 ): Promise<ManagedGroqCredentialSyncResult> {
   const value = (input.env ?? process.env)[MANAGED_GROQ_ENV_NAME]?.trim(); // secret-scan-ok
-  if (!value) return { status: "not-configured" };
+  if (!value) {
+    return { status: "not-configured" };
+  }
 
   const service = await dependencies.getVaultService();
   let managed = await service.findImportedItem(managementContext, MANAGED_GROQ_SOURCE_ID);
@@ -252,7 +254,9 @@ export async function syncManagedGroqCredential(
   }
 
   for (const reusableLegacy of reusableLegacyItems) {
-    if (reusableLegacy.id === item.id) continue;
+    if (reusableLegacy.id === item.id) {
+      continue;
+    }
     const metadata = protectedLegacyGroqMetadata(reusableLegacy);
     if (JSON.stringify(metadata) !== JSON.stringify(reusableLegacy.metadata)) {
       await service.updateItemMetadata(managementContext, reusableLegacy.id, metadata);

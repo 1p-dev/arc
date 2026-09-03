@@ -63,7 +63,9 @@ describe("Memory Space provider registry", () => {
   });
 
   afterEach(() => {
-    while (cleanups.length > 0) cleanups.pop()?.();
+    while (cleanups.length > 0) {
+      cleanups.pop()?.();
+    }
     setTrustedMemorySpaceProviderPluginInstance(undefined);
   });
 

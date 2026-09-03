@@ -15,7 +15,9 @@ export function queueTrailingTeamChatGuidance(
   },
 ): AgentMessage | undefined {
   const guidance = buildTeamChatGuidanceSystemEntry(params);
-  if (!guidance) return undefined;
+  if (!guidance) {
+    return undefined;
+  }
   steer(guidance);
   return guidance;
 }

@@ -86,7 +86,9 @@ export function buildContextSearchResourceScope(
   ];
   const inheritedSet = new Set(inheritedIds);
   const relationFor = (connectionProjectIds: readonly string[]): ContextProjectRelation | null => {
-    if (projectId && connectionProjectIds.includes(projectId)) return "direct";
+    if (projectId && connectionProjectIds.includes(projectId)) {
+      return "direct";
+    }
     return connectionProjectIds.some((candidate) => inheritedSet.has(candidate)) ? "inherited" : null;
   };
   const memoryRelations = new Map<string, ContextProjectRelation>();
@@ -100,7 +102,9 @@ export function buildContextSearchResourceScope(
       memoryPolicies = memorySystemScopePoliciesFromConnections(connections);
       for (const connection of connections) {
         const relation = relationFor(connection.projectIds);
-        if (relation) memoryRelations.set(connection.memoryId, relation);
+        if (relation) {
+          memoryRelations.set(connection.memoryId, relation);
+        }
       }
     } else {
       memoryPolicies = resolveMemorySystemScopePolicies();
@@ -137,7 +141,9 @@ export function buildContextSearchResourceScope(
     }
     for (const connection of workspaceConnectionList) {
       const relation = relationFor(connection.projectIds);
-      if (relation) workspaceRelations.set(connection.entityId, relation);
+      if (relation) {
+        workspaceRelations.set(connection.entityId, relation);
+      }
     }
   } catch {
     workspaceConnectionList = [];
@@ -147,7 +153,9 @@ export function buildContextSearchResourceScope(
   if (agentId) {
     try {
       const ownWorkspaceId = getAgentWorkspaceIdSync(agentId);
-      if (ownWorkspaceId) ownedWorkspaceIds.add(ownWorkspaceId);
+      if (ownWorkspaceId) {
+        ownedWorkspaceIds.add(ownWorkspaceId);
+      }
     } catch {
       // Missing workspace state does not widen access to any other Workspace.
     }
@@ -173,7 +181,9 @@ export function buildProjectContextSearchScope(
   const resourceScope = buildContextSearchResourceScope(projectId, agentId, inheritedProjectIds);
   const memories = new Set(resourceScope.memoryPolicies?.keys() ?? []);
   const workspaces = new Set(resourceScope.workspaceConnections?.keys() ?? []);
-  for (const workspaceId of resourceScope.ownedWorkspaceIds ?? []) workspaces.add(workspaceId);
+  for (const workspaceId of resourceScope.ownedWorkspaceIds ?? []) {
+    workspaces.add(workspaceId);
+  }
 
   return {
     projectId,
@@ -256,6 +266,8 @@ export function filterProjectSkillShadows(
   hits: Array<Record<string, unknown>>,
   projectSkillNames?: ReadonlySet<string>,
 ): Array<Record<string, unknown>> {
-  if (!projectSkillNames?.size) return hits;
+  if (!projectSkillNames?.size) {
+    return hits;
+  }
   return hits.filter((hit) => hit.type !== "skill" || !projectSkillNames.has(String(hit.skill_key ?? "")));
 }

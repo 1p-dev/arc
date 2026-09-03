@@ -155,7 +155,7 @@ describe("chat history index guards", () => {
     await pruneMissingChatHistoryIndexesForTests();
 
     expect(sweepLog.info).toHaveBeenCalledTimes(1);
-    const [message, meta] = sweepLog.info.mock.calls[0]!;
+    const [message, meta] = sweepLog.info.mock.calls[0];
     expect(message).toContain("pruned 1 index row(s) whose transcript is missing");
     expect(message).toContain("logged-removal");
     expect(meta).toMatchObject({ dropped: 1 });
@@ -238,6 +238,6 @@ describe("chat history index guards", () => {
       "an unreadable transcript is uncertainty, not absence -- the row must survive",
     ).toBe(1);
     expect(sweepLog.warn).toHaveBeenCalledTimes(1);
-    expect(sweepLog.warn.mock.calls[0]![0]).toContain("could not be read");
+    expect(sweepLog.warn.mock.calls[0][0]).toContain("could not be read");
   });
 });

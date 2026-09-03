@@ -36,11 +36,17 @@ export function webhookSubscriptionCoveredByIngressExpectation(
   expectation: WebhookIngressExpectation,
 ): boolean {
   const name = webhookSubscriptionName(subscription);
-  if (!name || name === "*" || name !== expectation.name) return false;
+  if (!name || name === "*" || name !== expectation.name) {
+    return false;
+  }
 
   if (isGenericWebhookTransport(subscription)) {
-    if (!genericWebhookSubscriptionCanDispatch(subscription, expectation.name)) return false;
-    if (expectation.providerId) return false;
+    if (!genericWebhookSubscriptionCanDispatch(subscription, expectation.name)) {
+      return false;
+    }
+    if (expectation.providerId) {
+      return false;
+    }
     if (expectation.expectedEventTypes.length === 0 || expectation.expectedEventTypes.some((value) => value !== "*")) {
       return false;
     }
@@ -48,15 +54,21 @@ export function webhookSubscriptionCoveredByIngressExpectation(
     return Boolean(expectation.requireAuth) && expectation.requireAuth === authMode;
   }
 
-  if (!isProviderBackedWebhook(subscription)) return false;
+  if (!isProviderBackedWebhook(subscription)) {
+    return false;
+  }
   const declaration = subscription.declaration ?? {};
   const providerId = firstString(declaration.providerId);
   if (!expectation.providerId || providerId !== expectation.providerId || providerId === "*") {
     return false;
   }
   const declaredEventTypes = providerRuntimeEventScope(declaration);
-  if (declaredEventTypes.length === 0 || declaredEventTypes.includes("*")) return false;
-  if (expectation.expectedEventTypes.includes("*")) return true;
+  if (declaredEventTypes.length === 0 || declaredEventTypes.includes("*")) {
+    return false;
+  }
+  if (expectation.expectedEventTypes.includes("*")) {
+    return true;
+  }
   const expected = new Set(expectation.expectedEventTypes.map((value) => value.toLowerCase()));
   return declaredEventTypes.every((value) => expected.has(value.toLowerCase()));
 }
@@ -77,7 +89,9 @@ function genericWebhookAuthMode(subscription: FlowTriggerSubscription): "path" |
   if (declaration.signingSecretRef !== undefined) {
     return isVaultRef(declaration.signingSecretRef) ? "hmac" : null;
   }
-  if (typeof declaration.signingSecretEnv === "string") return null;
+  if (typeof declaration.signingSecretEnv === "string") {
+    return null;
+  }
   return "path";
 }
 
@@ -96,12 +110,16 @@ function externalEventScope(declaration: Record<string, unknown>, filter: Record
 /** Mirrors flowProviderRuntime: eventType takes precedence over eventTypes. */
 function providerRuntimeEventScope(declaration: Record<string, unknown>): string[] {
   const eventType = firstString(declaration.eventType);
-  if (eventType && eventType.toLowerCase() !== "webhook.fired") return [eventType];
+  if (eventType && eventType.toLowerCase() !== "webhook.fired") {
+    return [eventType];
+  }
   return uniqueStrings(declaration.eventTypes);
 }
 
 function isVaultRef(value: unknown): boolean {
-  if (!isPlainObject(value)) return false;
+  if (!isPlainObject(value)) {
+    return false;
+  }
   return (
     value.source === "vault" &&
     value.provider === "easy" &&

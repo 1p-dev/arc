@@ -43,11 +43,19 @@ export type { ImportPlan } from "./planner.js";
 
 export function planImport(importId: string, resolution: ImportResolution): ImportPlan | null {
   const rec = getImport(importId);
-  if (!rec) throw new Error(`import not found: ${importId}`);
-  if (rec.status !== "previewed") throw new Error(`import not previewed: ${rec.status}`);
+  if (!rec) {
+    throw new Error(`import not found: ${importId}`);
+  }
+  if (rec.status !== "previewed") {
+    throw new Error(`import not previewed: ${rec.status}`);
+  }
   const master = readMasterManifest(importStagingDir(importId));
-  if (!master) throw new Error("master manifest missing");
-  if (!isMasterManifestV2(master)) return null;
+  if (!master) {
+    throw new Error("master manifest missing");
+  }
+  if (!isMasterManifestV2(master)) {
+    return null;
+  }
   const diff = rec.diffJson ? (JSON.parse(rec.diffJson) as EntityDiff[]) : [];
   return buildPlanForApply(master, diff, resolution);
 }
@@ -69,9 +77,13 @@ export function buildPlanForApply(
   const archiveKeys = new Set(master.entities.map((entity) => `${entity.type}:${entity.id}`));
   const liveDependencyIdByKey: Record<string, string> = {};
   for (const [sourceKey, targetIdRaw] of Object.entries(resolution.entityIdMap ?? {})) {
-    if (archiveKeys.has(sourceKey)) continue;
+    if (archiveKeys.has(sourceKey)) {
+      continue;
+    }
     const targetId = targetIdRaw.trim();
-    if (!targetId) continue;
+    if (!targetId) {
+      continue;
+    }
     const parsed = parseDepId(sourceKey);
     if (!parsed || !hasApplier(parsed.type) || !getApplier(parsed.type).exists(targetId)) {
       throw new Error(`mapped dependency does not exist: ${sourceKey} -> ${targetIdRaw}`);
@@ -83,10 +95,12 @@ export function buildPlanForApply(
   const requestedTargetIdByKey: Record<string, string> = {};
   const automaticDefaultWorkspaceMap: Record<string, string> = {};
   for (const sourceProject of master.projects) {
-    if (!sourceProject.isDefault || !sourceProject.defaultWorkspaceSourceId) continue;
+    if (!sourceProject.isDefault || !sourceProject.defaultWorkspaceSourceId) {
+      continue;
+    }
     const targetProjectId = projectIdMap[sourceProject.sourceId];
     const targetWorkspaceId = targetProjectId ? getProject(targetProjectId)?.defaultWorkspaceId : null;
-    const targetLink = targetWorkspaceId ? getProjectLink(targetProjectId!, "workspace", targetWorkspaceId) : null;
+    const targetLink = targetWorkspaceId ? getProjectLink(targetProjectId, "workspace", targetWorkspaceId) : null;
     if (
       targetWorkspaceId &&
       getApplier("workspace").exists(targetWorkspaceId) &&
@@ -98,7 +112,7 @@ export function buildPlanForApply(
   }
   const preservedDefaultWorkspaceKeys = new Set(Object.keys(automaticDefaultWorkspaceMap));
   const requestedMap = {
-    ...(resolution.entityIdMap ?? {}),
+    ...resolution.entityIdMap,
     // The destination installation owns its Default Project Home. Archive
     // mappings must never redirect or overwrite that Workspace.
     ...automaticDefaultWorkspaceMap,
@@ -112,7 +126,7 @@ export function buildPlanForApply(
       const mappedTarget = targetProjectId
         ? projectSkillEntityId({ ...source, projectId: targetProjectId })
         : entity.id;
-      if (requestedMap[key]?.trim() && requestedMap[key]!.trim() !== mappedTarget) {
+      if (requestedMap[key]?.trim() && requestedMap[key].trim() !== mappedTarget) {
         throw new Error(`project skill target is derived from its project mapping: ${key}`);
       }
       targetId = mappedTarget;
@@ -121,7 +135,9 @@ export function buildPlanForApply(
       const targetWorkspaceId = requestedMap[`workspace:${sourceFlow.workspaceId}`]?.trim() || sourceFlow.workspaceId;
       targetId = `${targetWorkspaceId}::${sourceFlow.flowName}`;
     }
-    if (!targetId) throw new Error(`target entity id is required: ${key}`);
+    if (!targetId) {
+      throw new Error(`target entity id is required: ${key}`);
+    }
     if (
       targetId !== entity.id &&
       !["agent", "workspace", "job", "flow", "flowProvider", "scheduledTask", "projectSkill"].includes(entity.type)
@@ -132,7 +148,7 @@ export function buildPlanForApply(
   }
   for (const entity of master.entities) {
     const key = `${entity.type}:${entity.id}`;
-    const targetId = requestedTargetIdByKey[key]!;
+    const targetId = requestedTargetIdByKey[key];
     if (hasApplier(entity.type) && getApplier(entity.type).exists(targetId)) {
       existingEntityIdByKey[key] = targetId;
     } else if (resolution.entityIdMap?.[key]?.trim() && targetId !== entity.id) {
@@ -143,7 +159,7 @@ export function buildPlanForApply(
   const resolutions = Object.fromEntries(
     master.entities.map((entity) => {
       const key = `${entity.type}:${entity.id}`;
-      const targetId = requestedTargetIdByKey[key]!;
+      const targetId = requestedTargetIdByKey[key];
       if (preservedDefaultWorkspaceKeys.has(key)) {
         return [
           key,

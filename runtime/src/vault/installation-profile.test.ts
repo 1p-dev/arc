@@ -19,7 +19,9 @@ function temporaryRoot(): string {
 
 afterEach(() => {
   resetVaultInstallationProfileCacheForTests();
-  for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+  for (const root of roots.splice(0)) {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("vault installation profile", () => {

@@ -457,7 +457,7 @@ function effectiveEffortSpec(m: CuratedModel): EffortSpec {
 export function platformEffortFloor(levels: readonly EffortLevel[]): EffortLevel | undefined {
   const ladder = [...levels]
     .filter((level) => level !== "off" && level !== "adaptive")
-    .sort((a, b) => EFFORT_LEVEL_ORDER.indexOf(a) - EFFORT_LEVEL_ORDER.indexOf(b));
+    .toSorted((a, b) => EFFORT_LEVEL_ORDER.indexOf(a) - EFFORT_LEVEL_ORDER.indexOf(b));
   if (ladder.length === 0) {
     return undefined;
   }

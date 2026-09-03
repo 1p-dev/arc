@@ -262,7 +262,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
         const indexed = sessionIndexGet(sessionKey);
         await refreshAuthoritativeSessionTitleCache(sessionKey, indexed?.agentId);
       }
-      if (restored) emitSessionIndexUpdated(sessionKey, { action: "restore", trashType: CHAT_TRASH_TYPE });
+      if (restored) {
+        emitSessionIndexUpdated(sessionKey, { action: "restore", trashType: CHAT_TRASH_TYPE });
+      }
       respond(true, { ok: true, restored });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to restore session" });
@@ -290,7 +292,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
     try {
       const changed = sessionIndexMarkRead(sessionKey);
-      if (changed) emitSessionIndexRead(sessionKey);
+      if (changed) {
+        emitSessionIndexRead(sessionKey);
+      }
       respond(true, { ok: true, changed });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to mark session read" });
@@ -334,13 +338,13 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
         projectId: typeof p.projectId === "string" ? p.projectId : undefined,
         sessionKeys,
         excludeAgentIds: Array.isArray(p.excludeAgentIds)
-          ? (p.excludeAgentIds.filter((v) => typeof v === "string") as string[])
+          ? p.excludeAgentIds.filter((v) => typeof v === "string")
           : undefined,
         excludeSessionKeyContains: Array.isArray(p.excludeSessionKeyContains)
-          ? (p.excludeSessionKeyContains.filter((v) => typeof v === "string") as string[])
+          ? p.excludeSessionKeyContains.filter((v) => typeof v === "string")
           : undefined,
         allowSessionKeyContains: Array.isArray(p.allowSessionKeyContains)
-          ? (p.allowSessionKeyContains.filter((v) => typeof v === "string") as string[])
+          ? p.allowSessionKeyContains.filter((v) => typeof v === "string")
           : undefined,
         isPinned: typeof p.isPinned === "boolean" ? p.isPinned : undefined,
         isArchived: typeof p.isArchived === "boolean" ? p.isArchived : undefined,
@@ -367,7 +371,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
         sessions = sessions.map((r) => {
           const o: Record<string, unknown> = {};
           for (const k of MICRO_COLUMNS) {
-            if (r[k] != null) o[k] = r[k];
+            if (r[k] != null) {
+              o[k] = r[k];
+            }
           }
           return o;
         });
@@ -380,13 +386,13 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
           projectId: typeof p.projectId === "string" ? p.projectId : undefined,
           sessionKeys,
           excludeAgentIds: Array.isArray(p.excludeAgentIds)
-            ? (p.excludeAgentIds.filter((v) => typeof v === "string") as string[])
+            ? p.excludeAgentIds.filter((v) => typeof v === "string")
             : undefined,
           excludeSessionKeyContains: Array.isArray(p.excludeSessionKeyContains)
-            ? (p.excludeSessionKeyContains.filter((v) => typeof v === "string") as string[])
+            ? p.excludeSessionKeyContains.filter((v) => typeof v === "string")
             : undefined,
           allowSessionKeyContains: Array.isArray(p.allowSessionKeyContains)
-            ? (p.allowSessionKeyContains.filter((v) => typeof v === "string") as string[])
+            ? p.allowSessionKeyContains.filter((v) => typeof v === "string")
             : undefined,
           isPinned: typeof p.isPinned === "boolean" ? p.isPinned : undefined,
           isArchived: typeof p.isArchived === "boolean" ? p.isArchived : undefined,
@@ -501,7 +507,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
 
   "session_index.reindex": async ({ params, respond }: any) => {
     try {
-      const sessions: any[] = Array.isArray((params as any)?.sessions) ? (params as any).sessions : [];
+      const sessions: any[] = Array.isArray(params?.sessions) ? params.sessions : [];
       if (sessions.length === 0) {
         respond(false, {
           error: "No sessions provided. The UI should pass sessions from sessions.list.",
@@ -583,7 +589,9 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
     try {
       const deleted = sessionIndexReconcile(agentId, liveKeys);
-      if (deleted > 0) emitSessionIndexUpdated("*", { action: "reconcile", agentId, deleted });
+      if (deleted > 0) {
+        emitSessionIndexUpdated("*", { action: "reconcile", agentId, deleted });
+      }
       respond(true, { ok: true, deleted });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to reconcile session index" });

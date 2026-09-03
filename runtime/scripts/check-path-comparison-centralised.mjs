@@ -181,7 +181,9 @@ function isSeparatorBearingArg(arg) {
     return true;
   }
   if (ts.isTemplateExpression(arg)) {
-    if (arg.templateSpans.length === 0) return false;
+    if (arg.templateSpans.length === 0) {
+      return false;
+    }
     const tail = arg.templateSpans.at(-1)?.literal.text ?? "";
     return tail === "/" || tail === "\\";
   }
@@ -199,9 +201,13 @@ function isSeparatorBearingArg(arg) {
 
 /** `<expr>.startsWith(<separator-bearing arg>)` -- a prefix containment test. */
 function isPrefixContainment(node) {
-  if (!ts.isCallExpression(node)) return false;
+  if (!ts.isCallExpression(node)) {
+    return false;
+  }
   const callee = node.expression;
-  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== "startsWith") return false;
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== "startsWith") {
+    return false;
+  }
   const [arg] = node.arguments;
   return Boolean(arg) && isSeparatorBearingArg(arg);
 }
@@ -225,9 +231,11 @@ function isDotDotComparison(node) {
       looksLikeRelativeResult(callee.expression)
     ) {
       const [arg] = node.arguments;
-      if (!arg) return false;
+      if (!arg) {
+        return false;
+      }
       const text = arg.getText();
-      return /^["'`]\.\./.test(text) || /^`\.\.\$\{/.test(text);
+      return /^["'`]\.\./.test(text) || text.startsWith("`..${");
     }
     return false;
   }
@@ -238,8 +246,12 @@ function isDotDotComparison(node) {
     }
     const [left, right] = [node.left, node.right];
     const literalIsDotDot = (side) => ts.isStringLiteral(side) && side.text === "..";
-    if (literalIsDotDot(right) && looksLikeRelativeResult(left)) return true;
-    if (literalIsDotDot(left) && looksLikeRelativeResult(right)) return true;
+    if (literalIsDotDot(right) && looksLikeRelativeResult(left)) {
+      return true;
+    }
+    if (literalIsDotDot(left) && looksLikeRelativeResult(right)) {
+      return true;
+    }
     return false;
   }
   return false;
@@ -260,7 +272,9 @@ export function findViolations(content, fileName) {
     }
     for (let cursor = line - 2; cursor >= 0; cursor -= 1) {
       const text = (lines[cursor] ?? "").trim();
-      if (text === "") continue;
+      if (text === "") {
+        continue;
+      }
       if (!text.startsWith("//") && !text.startsWith("*") && !text.startsWith("/*")) {
         return false;
       }
@@ -277,9 +291,13 @@ export function findViolations(content, fileName) {
     // reader what the code is actually doing.
     const line = sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1;
     if (isDotDotComparison(node)) {
-      if (!suppressed(line)) found.push({ line, kind: "path.relative traversal test" });
+      if (!suppressed(line)) {
+        found.push({ line, kind: "path.relative traversal test" });
+      }
     } else if (isPrefixContainment(node)) {
-      if (!suppressed(line)) found.push({ line, kind: "startsWith containment" });
+      if (!suppressed(line)) {
+        found.push({ line, kind: "startsWith containment" });
+      }
     }
     ts.forEachChild(node, visit);
   };
@@ -297,9 +315,11 @@ function* walk(dir) {
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name === "node_modules" || entry.name === "dist" || entry.name === ".generated") continue;
+      if (entry.name === "node_modules" || entry.name === "dist" || entry.name === ".generated") {
+        continue;
+      }
       yield* walk(full);
-    } else if (entry.isFile() && /\.ts$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
+    } else if (entry.isFile() && entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) {
       yield full;
     }
   }
@@ -310,7 +330,9 @@ function main() {
   for (const root of SOURCE_ROOTS) {
     for (const file of walk(path.join(repoRoot, root))) {
       const rel = relativeToRepo(file);
-      if (CANON_FILES.has(rel) || ALLOWED_TRAVERSAL_GUARDS.has(rel)) continue;
+      if (CANON_FILES.has(rel) || ALLOWED_TRAVERSAL_GUARDS.has(rel)) {
+        continue;
+      }
       const violations = findViolations(fs.readFileSync(file, "utf-8"), rel);
       for (const violation of violations) {
         offenders.push(`${rel}:${violation.line}  (${violation.kind})`);

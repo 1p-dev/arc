@@ -91,12 +91,10 @@ beforeAll(async () => {
   });
   pluginGraph = Object.assign(
     {},
-    (await jiti.import(
+    await jiti.import(
       join(dirname(fileURLToPath(import.meta.url)), "..", "..", "channels", "operator", "adapters", "in-app.ts"),
-    )) as object,
-    (await jiti.import(
-      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "channels", "operator", "registry.ts"),
-    )) as object,
+    ),
+    await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "channels", "operator", "registry.ts")),
   ) as PluginSdkOperatorChannel;
 
   // Under vitest the orchestration store defaults to `:memory:`, one per module

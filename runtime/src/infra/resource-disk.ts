@@ -569,7 +569,9 @@ async function resolveWalkUnits(target: DiskAttributionTarget): Promise<WalkUnit
     }
     units.push({ paths: [targetPath] });
   }
-  if (units.length === 0) return [{ paths: [...target.paths] }];
+  if (units.length === 0) {
+    return [{ paths: [...target.paths] }];
+  }
   // A category we did not expand keeps its original single-unit shape so it
   // reports no children rather than a meaningless one-entry drill-down.
   return expandedAny ? units : [{ paths: [...target.paths] }];
@@ -592,16 +594,26 @@ function attributionLabelFor(name: string, isDirectory: boolean): string {
     // Loose files at a root: the SQLite set (and its sidecars) is a category
     // operators recognise, logs join the log directory, the rest is noise
     // that still has to be counted somewhere.
-    if (/\.db(-wal|-shm)?$/.test(name)) return "databases";
-    if (name.endsWith(".log")) return "logs";
+    if (/\.db(-wal|-shm)?$/.test(name)) {
+      return "databases";
+    }
+    if (name.endsWith(".log")) {
+      return "logs";
+    }
     return "other";
   }
   const known = ATTRIBUTION_LABEL_BY_NAME[name];
-  if (known) return known;
-  if (name.startsWith("workspace")) return "workspace";
+  if (known) {
+    return known;
+  }
+  if (name.startsWith("workspace")) {
+    return "workspace";
+  }
   // Substring, not prefix: the family is `skills`, `skill-data`, the per-scope
   // `skills-*` snapshots AND `custom-skills`, which a prefix rule misses.
-  if (name.includes("skill")) return "skills";
+  if (name.includes("skill")) {
+    return "skills";
+  }
   return name;
 }
 
@@ -782,13 +794,17 @@ async function walkTargetsBounded(
         bytesTruncated: false,
       });
     }
-    if (group.length > 0) groups.push(group);
+    if (group.length > 0) {
+      groups.push(group);
+    }
   }
   const walks: TargetWalk[] = [];
   for (let index = 0; groups.some((group) => index < group.length); index += 1) {
     for (const group of groups) {
       const walk = group[index];
-      if (walk) walks.push(walk);
+      if (walk) {
+        walks.push(walk);
+      }
     }
   }
   budget.pending = walks.reduce((sum, walk) => sum + walk.stack.length, 0);
@@ -981,12 +997,16 @@ export async function measureDiskAttribution(opts?: {
   const childrenByLabel = new Map<string, DiskUsageChild[]>();
   const budgetTruncatedByLabel = new Set<string>();
   for (const walk of walks) {
-    if (walk.budgetTruncated) budgetTruncatedByLabel.add(walk.label);
+    if (walk.budgetTruncated) {
+      budgetTruncatedByLabel.add(walk.label);
+    }
     const existing = byLabel.get(walk.label);
     if (existing) {
       existing.bytes += walk.bytes;
       existing.truncated = existing.truncated || walk.bytesTruncated;
-      if (walk.unreadable) existing.unreadable = true;
+      if (walk.unreadable) {
+        existing.unreadable = true;
+      }
     } else {
       byLabel.set(walk.label, {
         label: walk.label,
@@ -1004,7 +1024,9 @@ export async function measureDiskAttribution(opts?: {
   }
   const entries: DiskUsageEntry[] = [];
   for (const entry of byLabel.values()) {
-    if (entry.bytes <= 0 && !entry.truncated) continue;
+    if (entry.bytes <= 0 && !entry.truncated) {
+      continue;
+    }
     const children = childrenByLabel.get(entry.label);
     if (children && children.length > 1) {
       children.sort((a, b) => b.bytes - a.bytes);

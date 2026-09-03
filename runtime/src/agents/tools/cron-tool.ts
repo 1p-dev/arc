@@ -525,7 +525,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
               }
             }
           }
-          const created = await callGateway<Record<string, unknown>>("cron.add", gatewayOpts, job);
+          const created = await callGateway("cron.add", gatewayOpts, job);
           const createdId = readNonEmptyString(created?.id);
           if (createdId) {
             try {

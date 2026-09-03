@@ -67,7 +67,9 @@ export async function handleMigrateProviderFromEnv(opts: {
 }): Promise<MigrateProviderResult> {
   const { stateDir, log } = opts;
   const canonical = (opts.provider ?? "").trim().toLowerCase();
-  if (!canonical) return { ok: false, error: "provider is required" };
+  if (!canonical) {
+    return { ok: false, error: "provider is required" };
+  }
   const envVarNames = PROVIDER_ENV_VARS[canonical];
   if (!envVarNames || envVarNames.length === 0) {
     return {
@@ -127,7 +129,9 @@ export async function handleMigrateProviderFromEnv(opts: {
     const result = await mutateConfigFile(
       (config: Record<string, any>) => {
         const vars = config?.env?.vars;
-        if (!vars || typeof vars !== "object") return SKIP_WRITE;
+        if (!vars || typeof vars !== "object") {
+          return SKIP_WRITE;
+        }
         let removed = false;
         for (const name of envVarNames) {
           if (Object.prototype.hasOwnProperty.call(vars, name)) {
@@ -135,11 +139,15 @@ export async function handleMigrateProviderFromEnv(opts: {
             removed = true;
           }
         }
-        if (!removed) return SKIP_WRITE;
+        if (!removed) {
+          return SKIP_WRITE;
+        }
         // Drop a now-empty env.vars / env so the config stays clean and schema-valid.
         if (Object.keys(vars).length === 0) {
           delete config.env.vars;
-          if (Object.keys(config.env).length === 0) delete config.env;
+          if (Object.keys(config.env).length === 0) {
+            delete config.env;
+          }
         }
         return true;
       },

@@ -21,7 +21,7 @@ afterEach(() => {
 
 async function call(method: "ui.prefs.get" | "ui.prefs.set", params: Record<string, unknown> = {}) {
   let result: { ok: boolean; payload?: unknown; error?: { message?: string } } | undefined;
-  await uiPrefsHandlers[method]!({
+  await uiPrefsHandlers[method]({
     params,
     respond: (ok: boolean, payload?: unknown, error?: { message?: string }) => {
       result = { ok, payload, error };

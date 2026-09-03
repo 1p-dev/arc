@@ -8,20 +8,30 @@ function requiredText(value: unknown): string | null {
 }
 
 function optionalTextList(value: unknown): string[] | undefined {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value)) return undefined;
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
   const entries = value.map(requiredText);
   return entries.every((entry): entry is string => entry !== null) ? entries : undefined;
 }
 
 function optionalBoolean(value: unknown): boolean | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined) {
+    return undefined;
+  }
   return typeof value === "boolean" ? value : undefined;
 }
 
 function readFolderRef(value: unknown): SidebarFolderRef | null | undefined {
-  if (value === null) return null;
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (value === null) {
+    return null;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
   const ref = value as Record<string, unknown>;
   const projectId = requiredText(ref.projectId);
   const folderId = requiredText(ref.folderId);
@@ -29,15 +39,23 @@ function readFolderRef(value: unknown): SidebarFolderRef | null | undefined {
 }
 
 function readFolderRefs(value: unknown): SidebarFolderRef[] | undefined {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value)) return undefined;
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
   const refs = value.map(readFolderRef);
   return refs.every((ref): ref is SidebarFolderRef => ref !== null && ref !== undefined) ? refs : undefined;
 }
 
 function readCursor(value: unknown): SidebarChatCursor | null | undefined {
-  if (value === undefined || value === null) return value;
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (value === undefined || value === null) {
+    return value;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
   const cursor = value as Record<string, unknown>;
   const sortAt = requiredText(cursor.sortAt);
   const sessionKey = requiredText(cursor.sessionKey);

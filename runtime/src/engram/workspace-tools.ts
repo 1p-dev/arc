@@ -138,7 +138,9 @@ export function createEngramWorkspaceInspectTool(
         const result = await withActiveTarget(caller, dependencies, async (active) => {
           await active.assertActive();
           const inspect = active.provider.files.inspect;
-          if (!inspect) throw new Error("memory_space_workspace_inspect_unavailable");
+          if (!inspect) {
+            throw new Error("memory_space_workspace_inspect_unavailable");
+          }
           const value = await inspect({
             selector: { id: active.snapshot.id },
             ...(typeof params.path === "string" && params.path.trim() ? { path: params.path } : {}),

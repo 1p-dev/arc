@@ -62,7 +62,9 @@ export async function acquireConfigLock(timeoutMs = 5000, label = "config-write"
     let didRelease = false;
     const release = Object.assign(
       async () => {
-        if (didRelease) return;
+        if (didRelease) {
+          return;
+        }
         didRelease = true;
         signalRelease();
         await held;
@@ -90,7 +92,9 @@ export const SKIP_WRITE: unique symbol = Symbol("skip-config-write");
  * silently-swallowed fallback.
  */
 export function composeAgentsIntoConfig<T extends Record<string, any> | null>(config: T): T {
-  if (config == null) return config;
+  if (config == null) {
+    return config;
+  }
   return composeAgentsListFromFiles(config as EasyConfig) as T;
 }
 
@@ -128,7 +132,9 @@ export async function mutateConfigFile<T>(
     // list edits operate on an empty list.
     const config = composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>);
     const result = await mutator(config);
-    if (result === SKIP_WRITE) return SKIP_WRITE;
+    if (result === SKIP_WRITE) {
+      return SKIP_WRITE;
+    }
     await writeConfigFile(config, {
       ...baseline.writeOptions,
       configWriteLease: release.lease,

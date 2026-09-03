@@ -10,7 +10,9 @@ import { assertUnder } from "./apply-fs.js";
 
 export function parsePortableArtifactExecutableFiles(artifact: Record<string, unknown>): string[] | null {
   const version = artifact.integrityVersion;
-  if (version == null) return null;
+  if (version == null) {
+    return null;
+  }
   if (version !== 2) {
     throw new Error(`unsupported Flowdown artifact integrity version: ${String(version)}`);
   }
@@ -98,11 +100,17 @@ export function restorePortableArtifactExecutableFiles(artifactDir: string, file
 }
 
 export function restoreLegacyArtifactCommandExecutable(artifactDir: string, artifact: Record<string, unknown>): void {
-  if (process.platform === "win32" || typeof artifact.command !== "string") return;
+  if (process.platform === "win32" || typeof artifact.command !== "string") {
+    return;
+  }
   const command = artifact.command.trim();
-  if (!command) return;
+  if (!command) {
+    return;
+  }
   const pathLike = command.startsWith(".") || command.includes("/") || command.includes("\\");
-  if (!pathLike && !isAbsolute(command)) return;
+  if (!pathLike && !isAbsolute(command)) {
+    return;
+  }
   const commandPath = isAbsolute(command) ? resolve(command) : resolve(artifactDir, command);
   const relativeCommand = relative(resolve(artifactDir), commandPath);
   if (
@@ -110,9 +118,12 @@ export function restoreLegacyArtifactCommandExecutable(artifactDir: string, arti
     relativeCommand === ".." ||
     relativeCommand.startsWith(`..${sep}`) ||
     isAbsolute(relativeCommand)
-  )
+  ) {
     return;
+  }
   const file = lstatSync(commandPath);
-  if (!file.isFile() || file.isSymbolicLink()) return;
+  if (!file.isFile() || file.isSymbolicLink()) {
+    return;
+  }
   chmodSync(commandPath, file.mode | 0o111);
 }

@@ -23,7 +23,9 @@ import {
 
 const created: string[] = [];
 afterEach(() => {
-  for (const dir of created.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of created.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 function fixture(): string {

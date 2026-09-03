@@ -56,7 +56,9 @@ export function resolveFlow(
   // 1. Absolute path.
   if (nodePath.isAbsolute(nameOrPath)) {
     const resolved = resolveFlowFileOrDir(nameOrPath);
-    if (!resolved) return null;
+    if (!resolved) {
+      return null;
+    }
     return entryForFile(resolved, opts.workspaceId);
   }
 
@@ -69,7 +71,9 @@ export function resolveFlow(
     const verbatim = nodePath.resolve(wsRoot, nameOrPath);
     if (verbatim === wsRoot || verbatim.startsWith(wsRoot + nodePath.sep)) {
       const resolved = resolveFlowFileOrDir(verbatim);
-      if (resolved) return entryForFile(resolved, opts.workspaceId);
+      if (resolved) {
+        return entryForFile(resolved, opts.workspaceId);
+      }
     }
 
     // 2b. Under <workspace>/flows/<path>.
@@ -77,7 +81,9 @@ export function resolveFlow(
     const underFlows = nodePath.resolve(flowsDir, nameOrPath);
     if (underFlows === flowsDir || underFlows.startsWith(flowsDir + nodePath.sep)) {
       const resolved = resolveFlowFileOrDir(underFlows);
-      if (resolved) return entryForFile(resolved, opts.workspaceId);
+      if (resolved) {
+        return entryForFile(resolved, opts.workspaceId);
+      }
     }
 
     return null;
@@ -112,7 +118,9 @@ function buildIndex(workspaceId: string, workspaceLocalPath: string): WorkspaceF
   if (nodeFs.existsSync(flowsDir)) {
     for (const file of walkFlowFiles(flowsDir)) {
       const entry = entryForFile(file, workspaceId);
-      if (entry) nameToEntry.set(entry.name, entry);
+      if (entry) {
+        nameToEntry.set(entry.name, entry);
+      }
     }
   }
   return {
@@ -148,7 +156,9 @@ function entryForFile(file: string, workspaceId: string): FlowIndexEntry | null 
   try {
     const content = nodeFs.readFileSync(file, "utf-8");
     const flow = parseFlow(content, nodePath.basename(file));
-    if (!flow.name) return null;
+    if (!flow.name) {
+      return null;
+    }
     const stat = nodeFs.statSync(file);
     return {
       name: flow.name,

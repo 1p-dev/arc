@@ -51,7 +51,7 @@ function seedLineage(): string[] {
   return [current, previous];
 }
 
-function trashItem(): TrashItem<"chat"> {
+function trashItem(): TrashItem {
   const snapshot = captureChatTrashProof({
     sessionKey: SESSION_KEY,
     agentId: "main",
@@ -70,7 +70,7 @@ function trashItem(): TrashItem<"chat"> {
   };
 }
 
-function prepare(item: TrashItem<"chat">) {
+function prepare(item: TrashItem) {
   return preparePermanentChatDelete({
     requestedSessionKey: SESSION_KEY,
     requestedSessionId: CURRENT_ID,
@@ -113,8 +113,11 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const [key, value] of Object.entries(originalEnvironment)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
 });
@@ -185,7 +188,9 @@ describe("permanent chat deletion", () => {
     });
 
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("expected the unbound catalogue row to be deletable");
+    if (!result.ok) {
+      throw new Error("expected the unbound catalogue row to be deletable");
+    }
     expect(result.plan.currentSessionId).toBe(CURRENT_ID);
     expect(result.plan.preserveCurrentGeneration).toBe(false);
   });
@@ -205,7 +210,9 @@ describe("permanent chat deletion", () => {
     });
 
     expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("expected the newer generation to be protected");
+    if (result.ok) {
+      throw new Error("expected the newer generation to be protected");
+    }
     expect(result.message).toContain("A newer chat now holds this key");
     expect(result.message).toContain("Force delete broken chats");
     // The blank that used to render as a dangling "to ;" never reaches a reader.
@@ -310,7 +317,9 @@ describe("permanent chat deletion", () => {
     const item = trashItem();
     const prepared = prepare(item);
     expect(prepared.ok).toBe(true);
-    if (!prepared.ok) throw new Error(prepared.message);
+    if (!prepared.ok) {
+      throw new Error(prepared.message);
+    }
     expect(verifyChatTrashChildProofsAbsent([item])).toEqual({
       ok: false,
       unverifiedKeys: [SESSION_KEY],
@@ -332,7 +341,9 @@ describe("permanent chat deletion", () => {
     });
     expect(new Set(result.purged)).toEqual(new Set(transcriptPaths));
     expect(dropped).toEqual([CURRENT_ID, PREVIOUS_ID]);
-    for (const transcriptPath of transcriptPaths) expect(fs.existsSync(transcriptPath)).toBe(false);
+    for (const transcriptPath of transcriptPaths) {
+      expect(fs.existsSync(transcriptPath)).toBe(false);
+    }
     expect(verifyChatTrashChildProofsAbsent([item])).toEqual({
       ok: true,
       unverifiedKeys: [],
@@ -351,7 +362,9 @@ describe("permanent chat deletion", () => {
     const item = trashItem();
     const prepared = prepare(item);
     expect(prepared.ok).toBe(true);
-    if (!prepared.ok) throw new Error(prepared.message);
+    if (!prepared.ok) {
+      throw new Error(prepared.message);
+    }
 
     const probeFailure = purgePermanentChatDeleteTranscripts({
       plan: prepared.plan,
@@ -371,7 +384,9 @@ describe("permanent chat deletion", () => {
       storePath,
       dependencies: {
         dropHistoryIndex: (sessionId) => {
-          if (sessionId === PREVIOUS_ID) throw new Error("database busy");
+          if (sessionId === PREVIOUS_ID) {
+            throw new Error("database busy");
+          }
         },
       },
     });

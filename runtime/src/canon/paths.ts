@@ -198,11 +198,15 @@ export function resolveEasyWorkspaceBase(env: Env = process.env): string {
  */
 export function toFoldPath(localPath: string, env: Env = process.env): string {
   const foldPrefix = env.FOLD_WORKSPACE_PREFIX?.trim();
-  if (!foldPrefix) return localPath;
+  if (!foldPrefix) {
+    return localPath;
+  }
 
   const base = resolveEasyWorkspaceBase(env);
   const relative = stripHomeSpellingPrefix(base, localPath, env); // e.g. "/bay"
-  if (relative === undefined) return localPath;
+  if (relative === undefined) {
+    return localPath;
+  }
 
   return path.posix.join(foldPrefix, relative);
 }

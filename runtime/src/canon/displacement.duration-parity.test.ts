@@ -64,9 +64,15 @@ function units(label: string): Record<string, number> {
     add(key, Number(value));
   }
   // The prose spells the singular out: "a day", "an hour", "a minute".
-  if (/\ba day\b/u.test(label)) add("days", 1);
-  if (/\ban hour\b/u.test(label)) add("hours", 1);
-  if (/\ba minute\b/u.test(label)) add("minutes", 1);
+  if (/\ba day\b/u.test(label)) {
+    add("days", 1);
+  }
+  if (/\ban hour\b/u.test(label)) {
+    add("hours", 1);
+  }
+  if (/\ba minute\b/u.test(label)) {
+    add("minutes", 1);
+  }
   return out;
 }
 

@@ -56,7 +56,9 @@ export function resolveSandboxInputPath(filePath: string, cwd: string): string {
 const WORKSPACE_ID_PATH_RE = /(^|\/)workspaces\/[^/]+\//;
 
 function workspaceIdPathHint(filePath: string): string {
-  if (!WORKSPACE_ID_PATH_RE.test(filePath.replace(/\\/g, "/"))) return "";
+  if (!WORKSPACE_ID_PATH_RE.test(filePath.replace(/\\/g, "/"))) {
+    return "";
+  }
   return (
     " -- a workspace id is not a directory name, so a path cannot be built from one." +
     " Pass the reference's `path` exactly as it was given, or read a file belonging to" +

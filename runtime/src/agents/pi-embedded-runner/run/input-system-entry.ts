@@ -80,7 +80,7 @@ export function prepareInputSystemEntryRetryForModel(params: {
   if (index === -1) {
     return params.messages;
   }
-  const entry = params.messages[index]!;
+  const entry = params.messages[index];
   const modelEntry = withToolsUnavailableModelNotice(entry);
   if (modelEntry === entry) {
     return params.messages;
@@ -139,7 +139,9 @@ function appendCanonicalInputSystemEntry(params: {
     sessionManager: params.sessionManager,
     idempotencyKey: params.input.idempotencyKey,
   });
-  if (existing) return { status: "duplicate", entry: existing };
+  if (existing) {
+    return { status: "duplicate", entry: existing };
+  }
 
   const entry = buildSystemEntryMessage({
     ...params.input,
@@ -192,7 +194,9 @@ export async function runInputSystemEntryBatchTurn(params: {
   now?: number;
   onCanonicalEntry?: (input: InputSystemEntry, entry: { timestamp: number }) => void;
 }): Promise<InputSystemEntryBatchTurnResult> {
-  if (params.inputs.length === 0) throw new Error("input_system_entry_batch_empty");
+  if (params.inputs.length === 0) {
+    throw new Error("input_system_entry_batch_empty");
+  }
   const entries: SystemEntryAgentMessage[] = [];
   const modelEntries: AgentMessage[] = [];
   let appended = false;
@@ -205,7 +209,9 @@ export async function runInputSystemEntryBatchTurn(params: {
     });
     entries.push(result.entry);
     params.onCanonicalEntry?.(input, result.entry);
-    if (result.status === "duplicate") continue;
+    if (result.status === "duplicate") {
+      continue;
+    }
     appended = true;
     modelEntries.push(
       params.disableTools && index === params.inputs.length - 1
@@ -213,7 +219,9 @@ export async function runInputSystemEntryBatchTurn(params: {
         : result.entry,
     );
   }
-  if (!appended) return { status: "duplicate", entries };
+  if (!appended) {
+    return { status: "duplicate", entries };
+  }
   params.session.agent.state.messages = [...params.session.agent.state.messages, ...modelEntries];
   await params.session.agent.continue();
   await waitForAutomaticRetry(params.session);

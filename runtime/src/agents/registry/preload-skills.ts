@@ -21,7 +21,9 @@ export async function persistPreloadSkills(agentId: string, skills: string[]): P
   } catch {
     /* first write */
   }
-  if (!pluginState.preloadSkills) pluginState.preloadSkills = {};
+  if (!pluginState.preloadSkills) {
+    pluginState.preloadSkills = {};
+  }
   (pluginState.preloadSkills as Record<string, string[]>)[agentId] = skills;
   await fs.writeFile(pluginStatePath, JSON.stringify(pluginState, null, 2) + "\n", "utf-8");
 }

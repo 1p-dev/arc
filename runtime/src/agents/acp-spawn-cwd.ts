@@ -43,7 +43,7 @@ async function mkdirBounded(target: string): Promise<void> {
     }
     current = parent;
   }
-  for (const dir of missing.reverse()) {
+  for (const dir of missing.toReversed()) {
     try {
       await fs.mkdir(dir);
     } catch (error) {

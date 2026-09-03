@@ -70,7 +70,9 @@ function entryFor(key: string): TurnMarks {
     // otherwise accumulate for the life of the runtime process.
     if (m.size >= MAX_ENTRIES) {
       const oldest = m.keys().next().value;
-      if (oldest !== undefined) m.delete(oldest);
+      if (oldest !== undefined) {
+        m.delete(oldest);
+      }
     }
     e = {};
     m.set(key, e);
@@ -91,7 +93,9 @@ export function recordPromptBuildPhase(
   phase: "tools" | "context",
   ms: number,
 ): void {
-  if (!turnTimingEnabled()) return;
+  if (!turnTimingEnabled()) {
+    return;
+  }
   const e = entryFor(keyFor(agentId, sessionKey));
   if (phase === "tools") {
     e.turnStartAt = Date.now() - ms;
@@ -106,7 +110,9 @@ export function recordPromptBuildPhase(
 
 /** llm_input fired: the request is about to hit the provider. */
 export function recordLlmInput(agentId: string, sessionKey: string | null | undefined): void {
-  if (!turnTimingEnabled()) return;
+  if (!turnTimingEnabled()) {
+    return;
+  }
   const e = entryFor(keyFor(agentId, sessionKey));
   e.llmInputAt = Date.now();
   // First call of the turn has prompt-build marks; continuation calls in a
@@ -123,11 +129,15 @@ export function recordLlmInput(agentId: string, sessionKey: string | null | unde
 
 /** llm_output fired: provider response (full stream) has landed. */
 export function recordLlmOutput(agentId: string, sessionKey: string | null | undefined): void {
-  if (!turnTimingEnabled()) return;
+  if (!turnTimingEnabled()) {
+    return;
+  }
   const m = getMap();
   const key = keyFor(agentId, sessionKey);
   const e = m.get(key);
-  if (!e?.llmInputAt) return;
+  if (!e?.llmInputAt) {
+    return;
+  }
   const providerMs = Date.now() - e.llmInputAt;
   const total = e.turnStartAt !== undefined ? ` total=${Date.now() - e.turnStartAt}ms` : "";
   console.log(`[turn-timing] agent=${agentId} session=${sessionTag(sessionKey)} ` + `provider=${providerMs}ms${total}`);

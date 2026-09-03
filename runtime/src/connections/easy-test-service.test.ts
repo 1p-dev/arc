@@ -148,7 +148,9 @@ describe("environment-gated Easy OAuth test connection", () => {
       }),
       revokeGrant: vi.fn(async (_context: unknown, grantId: string) => {
         const grant = grants.find((candidate) => candidate.id === grantId);
-        if (grant) grant.revokedAt = Date.now();
+        if (grant) {
+          grant.revokedAt = Date.now();
+        }
       }),
       listItemGrants: vi.fn(async () => grants.filter((grant) => grant.revokedAt === undefined)),
       resolveForIntegration: vi.fn(async () => Buffer.from(material)),

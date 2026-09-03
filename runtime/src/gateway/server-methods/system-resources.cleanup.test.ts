@@ -32,7 +32,9 @@ const { systemResourcesHandlers } = await import("./system-resources.js");
 function invoke(params: Record<string, unknown> = {}) {
   let payload: Record<string, unknown> | undefined;
   const respond = (ok: boolean, body?: unknown) => {
-    if (ok) payload = body as Record<string, unknown>;
+    if (ok) {
+      payload = body as Record<string, unknown>;
+    }
   };
   const handler = systemResourcesHandlers["system.resources.cleanup.request"];
   return Promise.resolve(handler({ params, respond } as never as Parameters<typeof handler>[0])).then(() => payload);

@@ -68,7 +68,9 @@ async function refusal(promise: Promise<void>): Promise<LocalMediaAccessError> {
   try {
     await promise;
   } catch (error) {
-    if (error instanceof LocalMediaAccessError) return error;
+    if (error instanceof LocalMediaAccessError) {
+      return error;
+    }
     throw error;
   }
   throw new Error("expected a LocalMediaAccessError, the call resolved");

@@ -32,7 +32,9 @@ export function findRoutingUnavailable(
   provider: string | null,
   model: string | null,
 ): RoutingUnavailableModel | undefined {
-  if (!provider || !model) return undefined;
+  if (!provider || !model) {
+    return undefined;
+  }
   const key = modelRoutingKey(provider, model).toLowerCase();
   return rows.find((row) => row.modelKey.toLowerCase() === key);
 }

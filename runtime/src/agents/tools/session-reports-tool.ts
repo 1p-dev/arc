@@ -63,12 +63,14 @@ function capReports(reports: SessionReport[]): {
   for (const report of reports) {
     const reportBytes = jsonUtf8Bytes(report);
     const nextBytes = bytes + reportBytes + (selected.length > 0 ? 1 : 0);
-    if (nextBytes > SESSION_REPORTS_MAX_BYTES) break;
+    if (nextBytes > SESSION_REPORTS_MAX_BYTES) {
+      break;
+    }
     selected.push(report);
     bytes = nextBytes;
   }
   if (selected.length === 0 && reports.length > 0) {
-    const first = reports[0]!;
+    const first = reports[0];
     const placeholder: SessionReport = {
       ...first,
       report: "[session_reports omitted: compaction history too large]",

@@ -55,21 +55,31 @@ function isGrantable(def: DynamicToolDefinition): boolean {
 export function listToolsForAgent(agentId: string, agentGroup: string | null): string[] {
   const out = new Set<string>();
   for (const def of state.definitions) {
-    if (!isGrantable(def)) continue;
-    if (def.availableToAgents?.includes(agentId)) out.add(def.name);
-    if (agentGroup && def.availableToGroups?.includes(agentGroup)) out.add(def.name);
+    if (!isGrantable(def)) {
+      continue;
+    }
+    if (def.availableToAgents?.includes(agentId)) {
+      out.add(def.name);
+    }
+    if (agentGroup && def.availableToGroups?.includes(agentGroup)) {
+      out.add(def.name);
+    }
   }
-  return Array.from(out).sort();
+  return Array.from(out).toSorted();
 }
 
 /** All tools visible to every agent in a given group. */
 export function listToolsForGroup(group: string): string[] {
   const out = new Set<string>();
   for (const def of state.definitions) {
-    if (!isGrantable(def)) continue;
-    if (def.availableToGroups?.includes(group)) out.add(def.name);
+    if (!isGrantable(def)) {
+      continue;
+    }
+    if (def.availableToGroups?.includes(group)) {
+      out.add(def.name);
+    }
   }
-  return Array.from(out).sort();
+  return Array.from(out).toSorted();
 }
 
 /** Fetch a single tool by name (including retired ones, so audit logs resolve). */

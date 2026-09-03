@@ -12,9 +12,13 @@ export type AgentsListStandingBackupArtifact = {
 };
 
 function rawAgentsList(root: unknown): unknown[] | null {
-  if (!root || typeof root !== "object" || Array.isArray(root)) return null;
+  if (!root || typeof root !== "object" || Array.isArray(root)) {
+    return null;
+  }
   const agents = (root as Record<string, unknown>).agents;
-  if (!agents || typeof agents !== "object" || Array.isArray(agents)) return null;
+  if (!agents || typeof agents !== "object" || Array.isArray(agents)) {
+    return null;
+  }
   const list = (agents as Record<string, unknown>).list;
   return Array.isArray(list) ? list : null;
 }
@@ -27,7 +31,9 @@ export function createAgentsListStandingBackupArtifact(params: {
   committedRaw: string;
   committedParsed: unknown;
 }): AgentsListStandingBackupArtifact | undefined {
-  if (typeof params.sourceRaw !== "string") return undefined;
+  if (typeof params.sourceRaw !== "string") {
+    return undefined;
+  }
   const sourceAgents = rawAgentsList(params.sourceParsed);
   if (!sourceAgents || sourceAgents.length === 0 || rawAgentsList(params.committedParsed)) {
     return undefined;

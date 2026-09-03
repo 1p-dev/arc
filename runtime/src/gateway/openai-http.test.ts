@@ -1118,7 +1118,9 @@ describe("served-model reporting while streaming", () => {
       registerAgentRunContext(runId, {});
       const dispatch = (activeProvider: string, activeModel: string) => {
         const context = getAgentRunContext(runId);
-        if (context) Object.assign(context, { activeProvider, activeModel });
+        if (context) {
+          Object.assign(context, { activeProvider, activeModel });
+        }
       };
 
       // The first dispatch answers part way...
@@ -1140,7 +1142,9 @@ describe("served-model reporting while streaming", () => {
     });
     expect(res.status).toBe(200);
     const models = chunkModels(await res.text());
-    if (runId) clearAgentRunContext(runId);
+    if (runId) {
+      clearAgentRunContext(runId);
+    }
 
     // The first chunks name the model that began the answer, the later ones the
     // model that finished it. A client reading only the first chunk sees the

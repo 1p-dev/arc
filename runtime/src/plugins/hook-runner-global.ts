@@ -91,7 +91,9 @@ export function getGlobalHookRunner(): HookRunner | null {
 /** Resolve security-sensitive Engram hooks from the frozen runtime registry. */
 export function getGatewayPluginHookRunner(): HookRunner | null {
   const registry = getGatewayPluginToolRegistry();
-  if (!registry) return null;
+  if (!registry) {
+    return null;
+  }
   if (state.gatewayHookRegistry !== registry || !state.gatewayHookRunner) {
     state.gatewayHookRegistry = registry;
     state.gatewayHookRunner = createLoggedHookRunner(registry);

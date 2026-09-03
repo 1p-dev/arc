@@ -32,7 +32,9 @@ export async function ensureStableBinding(
 ): Promise<AppUrlBinding> {
   if (!existing) {
     const site = await client.createSite(port);
-    if (!site?.domain) throw new Error("Easy Admin create-site returned no domain");
+    if (!site?.domain) {
+      throw new Error("Easy Admin create-site returned no domain");
+    }
     const bindingId = await findBindingId(client, site.domain).catch(() => undefined);
     return { port, domain: site.domain, bindingId, kind: "allocated" };
   }
@@ -42,11 +44,15 @@ export async function ensureStableBinding(
   if (match && match.port === port && match.isActive) {
     return { ...existing, bindingId: match.id, notRouting: undefined };
   }
-  if (match) await client.deleteBinding(match.id).catch(() => undefined);
+  if (match) {
+    await client.deleteBinding(match.id).catch(() => undefined);
+  }
 
   try {
     const created: BindingResponse = await client.createBinding(port, existing.domain);
-    if (!created?.domain) throw new Error("Easy Admin create-binding returned no domain");
+    if (!created?.domain) {
+      throw new Error("Easy Admin create-binding returned no domain");
+    }
     return {
       port,
       domain: created.domain,
@@ -83,10 +89,14 @@ async function settleActive(
   client: EasyAdminClient,
   created: BindingResponse,
 ): Promise<Pick<AppUrlBinding, "notRouting">> {
-  if (created.isActive) return { notRouting: undefined };
+  if (created.isActive) {
+    return { notRouting: undefined };
+  }
   try {
     const updated = await client.updateBinding(created.id, true);
-    if (updated?.isActive) return { notRouting: undefined };
+    if (updated?.isActive) {
+      return { notRouting: undefined };
+    }
   } catch {
     // fall through to the honest answer
   }
@@ -145,7 +155,9 @@ export async function releasePublicAllocation(
   binding: AppUrlBinding | undefined,
   client: EasyAdminClient,
 ): Promise<{ errors: string[] }> {
-  if (!binding) return { errors: [] };
+  if (!binding) {
+    return { errors: [] };
+  }
   const errors: string[] = [];
 
   // Custom (operator-owned) domains are ordinary bindings and DO delete. Do

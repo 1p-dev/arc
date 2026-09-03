@@ -229,7 +229,9 @@ describe("human browser login", () => {
 
     afterEach(() => {
       delete process.env.EASY_WMCTRL_PATH;
-      if (wmRoot) fs.rmSync(wmRoot, { recursive: true, force: true });
+      if (wmRoot) {
+        fs.rmSync(wmRoot, { recursive: true, force: true });
+      }
       wmRoot = "";
     });
 
@@ -1168,7 +1170,9 @@ describe("human browser login", () => {
 
     const gateway = createServer();
     gateway.on("upgrade", (req, socket, head) => {
-      if (!handleBrowserLoginUpgrade(req, socket, head)) socket.destroy();
+      if (!handleBrowserLoginUpgrade(req, socket, head)) {
+        socket.destroy();
+      }
     });
     await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
     const gatewayPort = (gateway.address() as AddressInfo).port;

@@ -72,7 +72,9 @@ function reconcilerState(): ReconcilerState {
 function readEasyConfig(): Record<string, unknown> | null {
   try {
     const raw = fsSync.readFileSync(getConfigPath(), "utf-8");
-    if (!raw.trim()) return null;
+    if (!raw.trim()) {
+      return null;
+    }
     return JSON.parse(raw);
   } catch {
     return null;
@@ -94,13 +96,19 @@ interface ChannelAdapterTarget {
  * channel and the rest is the account id.
  */
 export function parseChannelAdapterProviderId(providerId: string): ChannelAdapterTarget | null {
-  if (!providerId.startsWith(PROVIDER_ID_PREFIX)) return null;
+  if (!providerId.startsWith(PROVIDER_ID_PREFIX)) {
+    return null;
+  }
   const rest = providerId.slice(PROVIDER_ID_PREFIX.length);
   const dash = rest.indexOf("-");
-  if (dash < 0) return null;
+  if (dash < 0) {
+    return null;
+  }
   const channelId = rest.slice(0, dash);
   const accountId = rest.slice(dash + 1);
-  if (!channelId || !accountId) return null;
+  if (!channelId || !accountId) {
+    return null;
+  }
   return { channelId, accountId };
 }
 
@@ -166,13 +174,19 @@ function enumerateChannelAccounts(config: Record<string, unknown>): ChannelAccou
   const channels = isPlainObject(config.channels) ? config.channels : {};
   const out: ChannelAccountSpec[] = [];
   for (const [channelId, channelValue] of Object.entries(channels)) {
-    if (!isPlainObject(channelValue)) continue;
-    if (channelId === "in-app") continue; // not a flow-trigger source
+    if (!isPlainObject(channelValue)) {
+      continue;
+    }
+    if (channelId === "in-app") {
+      continue;
+    } // not a flow-trigger source
     const enabled = channelValue.enabled !== false; // default true
     const accounts = isPlainObject(channelValue.accounts) ? channelValue.accounts : null;
     if (accounts) {
       for (const [accountId, accountValue] of Object.entries(accounts)) {
-        if (!isPlainObject(accountValue)) continue;
+        if (!isPlainObject(accountValue)) {
+          continue;
+        }
         const acctEnabled = enabled && accountValue.enabled !== false;
         out.push({
           channelId,
@@ -265,7 +279,9 @@ function buildProviderRow(spec: ChannelAccountSpec, adapterEnabled: boolean): Fl
  */
 function computeContactChannelIdHint(spec: ChannelAccountSpec, safeMetadata: unknown): string | undefined {
   const address = extractPrimaryAddress(spec, safeMetadata);
-  if (!address) return undefined;
+  if (!address) {
+    return undefined;
+  }
   try {
     const hit = findChannelByAddress({ channel: spec.channelId, address });
     return hit?.channel.id;
@@ -277,21 +293,33 @@ function computeContactChannelIdHint(spec: ChannelAccountSpec, safeMetadata: unk
 }
 
 function extractPrimaryAddress(spec: ChannelAccountSpec, safeMetadata: unknown): string | undefined {
-  if (spec.channelId !== "email") return undefined;
-  if (!isPlainObject(safeMetadata)) return undefined;
+  if (spec.channelId !== "email") {
+    return undefined;
+  }
+  if (!isPlainObject(safeMetadata)) {
+    return undefined;
+  }
   const top = safeMetadata.address;
-  if (typeof top === "string" && top.trim()) return top.trim();
+  if (typeof top === "string" && top.trim()) {
+    return top.trim();
+  }
   const inbound = isPlainObject(safeMetadata.inbound) ? safeMetadata.inbound : null;
   const imap = inbound && isPlainObject(inbound.imap) ? inbound.imap : null;
-  if (imap && typeof imap.user === "string" && imap.user.trim()) return imap.user.trim();
+  if (imap && typeof imap.user === "string" && imap.user.trim()) {
+    return imap.user.trim();
+  }
   return undefined;
 }
 
 const SECRET_KEY_HINT = /(token|secret|password|passwd|key|apikey|api_key|bearer)/i;
 
 function stripSensitive(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(stripSensitive);
-  if (!isPlainObject(value)) return value;
+  if (Array.isArray(value)) {
+    return value.map(stripSensitive);
+  }
+  if (!isPlainObject(value)) {
+    return value;
+  }
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {
     if (SECRET_KEY_HINT.test(k)) {
@@ -311,7 +339,9 @@ function stripSensitive(value: unknown): unknown {
  */
 export function reconcileChannelProvidersOnce(): void {
   const state = reconcilerState();
-  if (state.running) return;
+  if (state.running) {
+    return;
+  }
   state.running = true;
   try {
     const config = readEasyConfig();
@@ -364,7 +394,9 @@ export function reconcileChannelProvidersOnce(): void {
 export function startChannelProviderReconciler(): void {
   reconcileChannelProvidersOnce();
   const state = reconcilerState();
-  if (state.timer) return;
+  if (state.timer) {
+    return;
+  }
   state.timer = setInterval(() => {
     try {
       reconcileChannelProvidersOnce();
@@ -373,7 +405,9 @@ export function startChannelProviderReconciler(): void {
     }
   }, RECONCILE_INTERVAL_MS);
   // Don't keep the process alive purely for this tick.
-  if (typeof state.timer.unref === "function") state.timer.unref();
+  if (typeof state.timer.unref === "function") {
+    state.timer.unref();
+  }
 }
 
 /** For tests and graceful teardown. */

@@ -50,7 +50,9 @@ export function buildAppendedTranscriptMessage(params: {
 }
 
 export function appendAttachmentManifestToText(text: string, refs: readonly ChatAttachmentManifestRef[]): string {
-  if (refs.length === 0) return text;
+  if (refs.length === 0) {
+    return text;
+  }
   const manifest = `${CHAT_ATTACHMENT_MANIFEST_START}${JSON.stringify(refs)}${CHAT_ATTACHMENT_MANIFEST_END}`;
   return text.trim().length > 0 ? `${text}\n\n${manifest}` : manifest;
 }
@@ -65,7 +67,9 @@ export function extractAttachmentManifestFromText(text: string): {
   while (true) {
     const start = remaining.indexOf(CHAT_ATTACHMENT_MANIFEST_START);
     const end = remaining.indexOf(CHAT_ATTACHMENT_MANIFEST_END);
-    if (start === -1 || end === -1 || end < start) break;
+    if (start === -1 || end === -1 || end < start) {
+      break;
+    }
 
     const before = remaining.slice(0, start).replace(/\s+$/, "");
     const after = remaining.slice(end + CHAT_ATTACHMENT_MANIFEST_END.length).replace(/^\s+/, "");
@@ -99,7 +103,9 @@ export function extractAttachmentManifestFromText(text: string): {
     remaining = [before, after].filter(Boolean).join("\n\n");
   }
 
-  if (attachments.length === 0) return { text, attachments: [] };
+  if (attachments.length === 0) {
+    return { text, attachments: [] };
+  }
   return { text: remaining, attachments };
 }
 
@@ -129,10 +135,14 @@ export async function transcribeAudioAttachmentRefs(
   const transcripts: string[] = [];
   let agentDir: string | undefined;
   for (const ref of refs) {
-    if (!ref.mimeType.startsWith("audio/")) continue;
+    if (!ref.mimeType.startsWith("audio/")) {
+      continue;
+    }
     try {
       const workspace = await workspaceGet(ref.workspaceId);
-      if (!workspace?.localPath) continue;
+      if (!workspace?.localPath) {
+        continue;
+      }
 
       const workspaceRoot = nodePath.resolve(workspace.localPath);
       const absolute = nodePath.resolve(workspaceRoot, ref.path);
@@ -152,7 +162,9 @@ export async function transcribeAudioAttachmentRefs(
         model: "whisper-large-v3-turbo",
       });
       const transcript = result.text?.trim() ?? "";
-      if (!transcript) continue;
+      if (!transcript) {
+        continue;
+      }
       transcripts.push(transcript);
       options.logger?.info?.(
         `chat.appendMessage: transcribed audio attachment ${ref.fileName} -> ${transcript.length} chars`,

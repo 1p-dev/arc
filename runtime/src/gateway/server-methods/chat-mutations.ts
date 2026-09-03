@@ -43,19 +43,24 @@ function resolveMutationTarget(requestedSessionKey: string): MutationTarget | nu
   const loaded = loadSessionEntry(requestedSessionKey);
   const entry = loaded.entry;
   const sessionId = entry?.sessionId?.trim();
-  if (!entry || !sessionId) return null;
+  if (!entry || !sessionId) {
+    return null;
+  }
   if (
     !isAuthorizedSessionAgent({
       cfg: loaded.cfg,
       sessionKey: requestedSessionKey,
       entry,
     })
-  )
+  ) {
     return null;
+  }
 
   const agentId = resolveAgentIdFromSessionKey(loaded.canonicalKey);
   const filePath = resolveExistingSessionTranscriptPath(sessionId, loaded.storePath, entry.sessionFile, agentId);
-  if (!filePath) return null;
+  if (!filePath) {
+    return null;
+  }
 
   return {
     sessionKey: loaded.canonicalKey,
@@ -71,12 +76,16 @@ const log = createSubsystemLogger("chat-mutations");
 function errorMessage(error: unknown, fallback: string): string {
   if (error && typeof error === "object" && "message" in error) {
     const message = (error as { message?: unknown }).message;
-    if (typeof message === "string" && message) return message;
+    if (typeof message === "string" && message) {
+      return message;
+    }
   }
   // A thrown string, or anything else without a usable `message`, still says
   // more than the fallback: "Failed to delete message" on its own leaves the
   // operator and whoever reads the report with nothing to go on.
-  if (typeof error === "string" && error) return error;
+  if (typeof error === "string" && error) {
+    return error;
+  }
   return fallback;
 }
 
@@ -197,10 +206,10 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
         const newFile = path.join(sessionsDir, `${newSessionId}.jsonl`);
         const sourceEasySessionVersion =
           source.entry.easySessionVersion === CURRENT_EASY_SESSION_VERSION ? CURRENT_EASY_SESSION_VERSION : undefined;
-        const baseHeader = (extract.header ?? {
+        const baseHeader = extract.header ?? {
           type: "session",
           version: 3,
-        }) as Record<string, unknown>;
+        };
         const newHeader: Record<string, unknown> = {
           ...baseHeader,
           type: "session",

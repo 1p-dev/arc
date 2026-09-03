@@ -77,7 +77,7 @@ describe("test/setup.ts import graph", () => {
     const offenders = collectValueImportSpecifiers(source)
       .filter((specifier) => specifier.includes("../src/"))
       .filter((specifier) => !ALLOWED_RUNTIME_SRC_IMPORTS.has(specifier))
-      .sort();
+      .toSorted();
     expect(offenders).toEqual([]);
   });
 

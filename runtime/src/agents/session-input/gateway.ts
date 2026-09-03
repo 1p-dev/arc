@@ -86,7 +86,9 @@ function assertSessionInputAgentAvailable(params: {
 
 function readTranscriptTail(file: string): string {
   const size = fs.statSync(file).size;
-  if (size <= TRANSCRIPT_IDENTITY_TAIL_BYTES) return fs.readFileSync(file, "utf8");
+  if (size <= TRANSCRIPT_IDENTITY_TAIL_BYTES) {
+    return fs.readFileSync(file, "utf8");
+  }
   const fd = fs.openSync(file, "r");
   try {
     const buffer = Buffer.allocUnsafe(TRANSCRIPT_IDENTITY_TAIL_BYTES);
@@ -105,7 +107,9 @@ function findTranscriptSessionInputDeliveries(transcriptPath: string, idempotenc
   const found = new Set<string>();
   try {
     for (const line of readTranscriptTail(transcriptPath).split(/\r?\n/)) {
-      if (!line.trim()) continue;
+      if (!line.trim()) {
+        continue;
+      }
       try {
         const parsed = JSON.parse(line) as { message?: unknown };
         const message = parsed.message;
@@ -196,7 +200,9 @@ async function hasOrRepairPersistedSessionInput(params: {
 function resolveTranscriptPath(sessionKey: string): string | undefined {
   const loaded = loadSessionEntry(sessionKey);
   const sessionId = loaded.entry?.sessionId;
-  if (!sessionId) return undefined;
+  if (!sessionId) {
+    return undefined;
+  }
   try {
     return resolveSessionFilePath(
       sessionId,
@@ -250,7 +256,9 @@ function steerQueuedSessionInputIntoActiveRun(params: {
 }
 
 async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) throw new Error("session input service stopped");
+  if (signal.aborted) {
+    throw new Error("session input service stopped");
+  }
   let onAbort: (() => void) | undefined;
   const stopped = new Promise<never>((_, reject) => {
     onAbort = () => reject(new Error("session input service stopped"));
@@ -259,7 +267,9 @@ async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T
   try {
     return await Promise.race([promise, stopped]);
   } finally {
-    if (onAbort) signal.removeEventListener("abort", onAbort);
+    if (onAbort) {
+      signal.removeEventListener("abort", onAbort);
+    }
   }
 }
 
@@ -290,7 +300,9 @@ export function createGatewaySessionInputDeliveryService(params: {
     hasPersisted: async (item) => {
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
       const persisted = transcriptPath ? await hasOrRepairPersistedSessionInput({ item, transcriptPath }) : false;
-      if (persisted) releaseEngramAdmission(item.deliveryId);
+      if (persisted) {
+        releaseEngramAdmission(item.deliveryId);
+      }
       return persisted;
     },
     trySteer: (item, callbacks) => {
@@ -315,7 +327,9 @@ export function createGatewaySessionInputDeliveryService(params: {
         });
       }
       const sessionId = loaded.entry?.sessionId;
-      if (!sessionId) return false;
+      if (!sessionId) {
+        return false;
+      }
       const guardedCallbacks = admission
         ? {
             onDrained: () => {
@@ -347,7 +361,9 @@ export function createGatewaySessionInputDeliveryService(params: {
                   params.logger.debug?.(line);
                   return;
                 }
-                if (steerRefusalsLogged.size > 1_000) steerRefusalsLogged.clear();
+                if (steerRefusalsLogged.size > 1_000) {
+                  steerRefusalsLogged.clear();
+                }
                 steerRefusalsLogged.set(item.deliveryId, reason);
                 params.logger.info?.(line);
               },
@@ -507,7 +523,9 @@ export function createGatewaySessionInputDeliveryService(params: {
           },
           idempotencyKey: `${item.deliveryId}:delivery-failed`,
         });
-        if (!result.ok) throw new Error(result.error || "failure notice was not appended");
+        if (!result.ok) {
+          throw new Error(result.error || "failure notice was not appended");
+        }
       } finally {
         if (item.payload.input.kind === "user" && item.payload.input.attachments?.length) {
           await (params.failAttachmentPreparation ?? failWorkspaceAttachmentPreparation)({

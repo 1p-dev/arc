@@ -216,7 +216,9 @@ describe("refreshProviderOAuthProfile", () => {
       status: "exchange_failed",
       diagnostic: { code: "temporarily_unavailable", httpStatus: 503 },
     });
-    if (result.status !== "exchange_failed") throw new Error("expected exchange failure");
+    if (result.status !== "exchange_failed") {
+      throw new Error("expected exchange failure");
+    }
     expect(result.message).toBe("OAuth refresh request failed (HTTP 503, code temporarily_unavailable)");
     expect(result.message).not.toContain("secret-provider-body");
     expect(result.message).not.toContain("invalid_grant");

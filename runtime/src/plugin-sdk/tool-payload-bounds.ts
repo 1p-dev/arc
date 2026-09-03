@@ -42,9 +42,15 @@ export const TOOL_PAYLOAD_WARN_BYTES: Record<ToolPayloadKind, number> = {
 
 /** Human-readable byte size for messages addressed to an agent. */
 export function formatPayloadBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
@@ -53,7 +59,9 @@ export function formatPayloadBytes(bytes: number): string {
  * better signal (an explicit kind, or a known-binary MIME type).
  */
 export function classifyToolPayload(value: string, sampleChars = 2_048): ToolPayloadKind {
-  if (value.length < 64) return "text";
+  if (value.length < 64) {
+    return "text";
+  }
   const sample = value.slice(0, Math.min(sampleChars, value.length));
   return /^[A-Za-z0-9+/\r\n]*={0,2}$/.test(sample) ? "base64" : "text";
 }
@@ -86,7 +94,9 @@ export type ToolPayloadAdviceInput = {
  */
 export function buildToolPayloadWarning(input: ToolPayloadAdviceInput): string | undefined {
   const threshold = TOOL_PAYLOAD_WARN_BYTES[input.kind];
-  if (input.bytes <= threshold) return undefined;
+  if (input.bytes <= threshold) {
+    return undefined;
+  }
 
   const size = formatPayloadBytes(input.bytes);
   const where = input.path ? ` to '${input.path}'` : "";
@@ -147,7 +157,9 @@ function scopeMap(scope: string): Map<string, number> {
     // Bound the number of live scopes the same way we bound paths.
     if (rewriteCounts.size > MAX_TRACKED_PATHS) {
       const oldest = rewriteCounts.keys().next().value;
-      if (oldest !== undefined) rewriteCounts.delete(oldest);
+      if (oldest !== undefined) {
+        rewriteCounts.delete(oldest);
+      }
     }
   }
   return map;
@@ -166,7 +178,9 @@ export function recordFullRewrite(scope: string, path: string): number {
   map.set(path, next);
   if (map.size > MAX_TRACKED_PATHS) {
     const oldest = map.keys().next().value;
-    if (oldest !== undefined) map.delete(oldest);
+    if (oldest !== undefined) {
+      map.delete(oldest);
+    }
   }
   return next;
 }

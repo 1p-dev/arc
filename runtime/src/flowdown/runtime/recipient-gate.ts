@@ -27,20 +27,28 @@ import { dirname, isAbsolute, join } from "node:path";
 import { countContacts, getContactList, listContacts } from "./contacts.js";
 
 function resolveArtifactPath(params: { flowPath: string; artifactCwd?: string }): string | null {
-  if (!params.flowPath) return null;
+  if (!params.flowPath) {
+    return null;
+  }
   const flowDir = dirname(params.flowPath);
   const candidate = join(flowDir, "artifact.mjs");
-  if (existsSync(candidate)) return candidate;
+  if (existsSync(candidate)) {
+    return candidate;
+  }
   if (params.artifactCwd && isAbsolute(params.artifactCwd)) {
     const alt = join(params.artifactCwd, "artifact.mjs");
-    if (existsSync(alt)) return alt;
+    if (existsSync(alt)) {
+      return alt;
+    }
   }
   return candidate;
 }
 
 export function validateRecipientShapes(params: { flowPath: string; artifactCwd?: string }): void {
   const artifactPath = resolveArtifactPath(params);
-  if (!artifactPath || !existsSync(artifactPath)) return; // other gates handle a missing artifact
+  if (!artifactPath || !existsSync(artifactPath)) {
+    return;
+  } // other gates handle a missing artifact
   const source = readFileSync(artifactPath, "utf8");
   const flowSrc = existsSync(params.flowPath) ? readFileSync(params.flowPath, "utf8") : "";
 
@@ -125,9 +133,13 @@ export function collectDeclaredListIds(params: RecipientGatePaths): string[] {
     let p = name === "bindings.json" && params.bindingsPath ? params.bindingsPath : join(flowDir, name);
     if (!existsSync(p) && params.artifactCwd && isAbsolute(params.artifactCwd)) {
       const alt = join(params.artifactCwd, name);
-      if (existsSync(alt)) p = alt;
+      if (existsSync(alt)) {
+        p = alt;
+      }
     }
-    if (!existsSync(p)) continue;
+    if (!existsSync(p)) {
+      continue;
+    }
     const src = readFileSync(p, "utf8");
     // `...listId: "X"`, `contactListId: "X"`, `find({ listId: "X" })`, and the
     // JSON form `"financeListId": "X"` (note the optional closing quote on the
@@ -137,7 +149,9 @@ export function collectDeclaredListIds(params: RecipientGatePaths): string[] {
     while ((m = re.exec(src)) !== null) {
       const v = m[1].trim();
       // Only literal list ids — skip template/interpolated values.
-      if (v && !v.includes("${") && !v.includes(" ")) ids.add(v);
+      if (v && !v.includes("${") && !v.includes(" ")) {
+        ids.add(v);
+      }
     }
   }
   return [...ids];
@@ -145,7 +159,9 @@ export function collectDeclaredListIds(params: RecipientGatePaths): string[] {
 
 export function validateRecipientResolution(params: RecipientGatePaths): void {
   const listIds = collectDeclaredListIds(params);
-  if (listIds.length === 0) return; // no statically-named lists -> nothing to resolve
+  if (listIds.length === 0) {
+    return;
+  } // no statically-named lists -> nothing to resolve
   // Only HARD-fail on a missing list when the FLOW.md actually addresses a
   // `contact-list:` — that's the strong signal the named ids are contact
   // lists. Without it, a `*ListId` config key could belong to something other
@@ -161,7 +177,9 @@ export function validateRecipientResolution(params: RecipientGatePaths): void {
       missing.push(id);
       continue;
     }
-    if (countContacts({ listId: id }) === 0) empty.push(id);
+    if (countContacts({ listId: id }) === 0) {
+      empty.push(id);
+    }
   }
   if (missing.length > 0 && addressesContactList) {
     throw new Error(
@@ -204,9 +222,13 @@ export function validateRecipientResolution(params: RecipientGatePaths): void {
  * the flow direct-callable, so a logic-only edit re-accepts in one pass.
  */
 export function readEntryPointFromManifest(flowDir: string): Record<string, unknown> | null {
-  if (!flowDir) return null;
+  if (!flowDir) {
+    return null;
+  }
   const manifestPath = join(flowDir, "manifest.json");
-  if (!existsSync(manifestPath)) return null;
+  if (!existsSync(manifestPath)) {
+    return null;
+  }
   try {
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { entryPoint?: unknown };
     const ep = manifest.entryPoint;
@@ -259,7 +281,9 @@ export function validateEntryPointSchema(params: {
 export function collectRecipientWarnings(params: RecipientGatePaths): string[] {
   const warnings: string[] = [];
   const flowSrc = existsSync(params.flowPath) ? readFileSync(params.flowPath, "utf8") : "";
-  if (!/contact-list:/.test(flowSrc)) return warnings;
+  if (!/contact-list:/.test(flowSrc)) {
+    return warnings;
+  }
   for (const id of collectDeclaredListIds(params)) {
     if (!getContactList(id)) {
       warnings.push(`recipient list "${id}" does not exist in the directory`);
@@ -290,7 +314,9 @@ export function collectRecipientWarnings(params: RecipientGatePaths): string[] {
  *  Keying off the value's extension catches the former and drops the latter. */
 const DATA_FILE_EXT = /\.(json|jsonl|ndjson|md|markdown|csv|tsv|txt|ya?ml)$/i;
 function namesGroundingFile(value: string): boolean {
-  if (value.includes("${") || /^https?:\/\//i.test(value)) return false; // templates / URLs
+  if (value.includes("${") || /^https?:\/\//i.test(value)) {
+    return false;
+  } // templates / URLs
   return DATA_FILE_EXT.test(value.trim());
 }
 
@@ -304,7 +330,9 @@ export function collectGroundingWarnings(params: RecipientGatePaths): string[] {
   const warnings: string[] = [];
   const flowDir = params.artifactCwd && isAbsolute(params.artifactCwd) ? params.artifactCwd : dirname(params.flowPath);
   const bindingsPath = params.bindingsPath ?? join(flowDir, "bindings.json");
-  if (!existsSync(bindingsPath)) return warnings;
+  if (!existsSync(bindingsPath)) {
+    return warnings;
+  }
   let bindings: Record<string, unknown>;
   try {
     bindings = JSON.parse(readFileSync(bindingsPath, "utf8")) as Record<string, unknown>;
@@ -314,8 +342,12 @@ export function collectGroundingWarnings(params: RecipientGatePaths): string[] {
   // workspace root: a flow dir is conventionally <wsRoot>/flows/<flow>.
   const wsRoot = dirname(dirname(flowDir));
   for (const [key, value] of Object.entries(bindings)) {
-    if (typeof value !== "string" || !value.trim()) continue;
-    if (!namesGroundingFile(value)) continue;
+    if (typeof value !== "string" || !value.trim()) {
+      continue;
+    }
+    if (!namesGroundingFile(value)) {
+      continue;
+    }
     const candidates = [join(wsRoot, value), join(flowDir, value), value];
     if (!candidates.some((p) => existsSync(p))) {
       warnings.push(

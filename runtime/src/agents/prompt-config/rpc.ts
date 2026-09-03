@@ -72,7 +72,9 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
   // same prompt-config panel as the rest.
   "prompt-config.system-prompt": async ({ params, respond }: any) => {
     const agentId = params?.agentId;
-    if (!agentId) return respond(false, { error: "missing_agent_id" });
+    if (!agentId) {
+      return respond(false, { error: "missing_agent_id" });
+    }
     // Optional sessionKey: when supplied, returns THAT session's capture
     // (from per-session file). When omitted, returns the agent-level
     // "latest" capture (whichever session most recently fired). The JSON
@@ -86,13 +88,21 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
       // behaviour). Pick the most recently captured one.
       let best: ReturnType<typeof cache.get> = undefined;
       for (const [k, v] of cache) {
-        if (!k.startsWith(`${agentId}::`)) continue;
-        if (!best || v.capturedAt > best.capturedAt) best = v;
+        if (!k.startsWith(`${agentId}::`)) {
+          continue;
+        }
+        if (!best || v.capturedAt > best.capturedAt) {
+          best = v;
+        }
       }
       cached = best;
     }
-    if (!cached) cached = (await loadCaptureFromDisk(agentId, sessionKey)) ?? undefined;
-    if (!cached) return respond(true, { agentId, systemPrompt: null, capturedAt: null });
+    if (!cached) {
+      cached = (await loadCaptureFromDisk(agentId, sessionKey)) ?? undefined;
+    }
+    if (!cached) {
+      return respond(true, { agentId, systemPrompt: null, capturedAt: null });
+    }
     respond(true, {
       agentId,
       sessionKey: cached.sessionKey ?? null,
@@ -111,7 +121,9 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
 
   "prompt-config.get": async ({ params, respond }: any) => {
     const agentId = params?.agentId;
-    if (!agentId) return respond(false, { error: "missing_agent_id" });
+    if (!agentId) {
+      return respond(false, { error: "missing_agent_id" });
+    }
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
     const config = await readPromptConfig(workspaceDir);
     const role = resolveRoleHint(agentId);
@@ -128,7 +140,7 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     }
 
     respond(true, {
-      config: config ?? getDefaultConfig(role as AgentRoleHint),
+      config: config ?? getDefaultConfig(role),
       isDefault: !config,
       availableFiles,
     });
@@ -136,10 +148,15 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
 
   "prompt-config.set": async ({ params, respond }: any) => {
     const { agentId, config } = (params ?? {}) as { agentId?: string; config?: PromptConfig };
-    if (!agentId) return respond(false, { error: "missing_agent_id" });
-    if (agentId === ENGRAM_AGENT_ID)
+    if (!agentId) {
+      return respond(false, { error: "missing_agent_id" });
+    }
+    if (agentId === ENGRAM_AGENT_ID) {
       return respond(false, { error: "protected_system_agent", message: "Engram's base prompt is fixed." });
-    if (!config || (config.version !== 1 && config.version !== 2)) return respond(false, { error: "invalid_config" });
+    }
+    if (!config || (config.version !== 1 && config.version !== 2)) {
+      return respond(false, { error: "invalid_config" });
+    }
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
     try {
       await writePromptConfig(workspaceDir, config);
@@ -156,7 +173,9 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
   /** Get the default skill lists for an agent (for UI "reset to defaults"). */
   "prompt-config.skill-defaults": async ({ params, respond }: any) => {
     const agentId = params?.agentId;
-    if (!agentId) return respond(false, { error: "missing_agent_id" });
+    if (!agentId) {
+      return respond(false, { error: "missing_agent_id" });
+    }
     const skillsRole = resolveSkillsRoleHint(agentId);
     respond(true, {
       forceLoaded: getDefaultForceLoadedSkills(skillsRole),
@@ -170,10 +189,15 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
       agentId?: string;
       skills?: { forceLoaded: string[]; hinted: string[] };
     };
-    if (!agentId) return respond(false, { error: "missing_agent_id" });
-    if (agentId === ENGRAM_AGENT_ID)
+    if (!agentId) {
+      return respond(false, { error: "missing_agent_id" });
+    }
+    if (agentId === ENGRAM_AGENT_ID) {
       return respond(false, { error: "protected_system_agent", message: "Engram does not load configurable skills." });
-    if (!skills) return respond(false, { error: "missing_skills" });
+    }
+    if (!skills) {
+      return respond(false, { error: "missing_skills" });
+    }
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
     const config = (await readPromptConfig(workspaceDir)) ?? getDefaultConfig(resolveRoleHint(agentId));
     config.skills = { forceLoaded: skills.forceLoaded ?? [], hinted: skills.hinted ?? [] };
@@ -187,7 +211,9 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
 
   "prompt-config.preview": async ({ params, respond }: any) => {
     const agentId = params?.agentId;
-    if (!agentId) return respond(false, { error: "missing_agent_id" });
+    if (!agentId) {
+      return respond(false, { error: "missing_agent_id" });
+    }
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
     const config = (await readPromptConfig(workspaceDir)) ?? getDefaultConfig(resolveRoleHint(agentId));
 
@@ -217,7 +243,9 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
       } catch {
         /* missing */
       }
-      if (!exists) continue; // Don't show phantom files
+      if (!exists) {
+        continue;
+      } // Don't show phantom files
       sections.push({ name: filename, chars, enabled });
     }
 
@@ -239,17 +267,21 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     sections.push({ name: "Job Context", chars: -1, enabled: config.plugin.jobContext });
     sections.push({ name: "Updates", chars: -1, enabled: config.plugin.updates ?? false });
     sections.push({ name: "Skill Preload", chars: -1, enabled: config.plugin.skillPreload });
-    if (config.plugin.prependText)
+    if (config.plugin.prependText) {
       sections.push({ name: "Prepend Text", chars: config.plugin.prependText.length, enabled: true });
-    if (config.plugin.appendText)
+    }
+    if (config.plugin.appendText) {
       sections.push({ name: "Append Text", chars: config.plugin.appendText.length, enabled: true });
+    }
 
     respond(true, { agentId, sections, config });
   },
 
   "prompt-config.copy": async ({ params, respond }: any) => {
     const { fromAgentId, toAgentId } = (params ?? {}) as { fromAgentId?: string; toAgentId?: string };
-    if (!fromAgentId || !toAgentId) return respond(false, { error: "missing_agent_ids" });
+    if (!fromAgentId || !toAgentId) {
+      return respond(false, { error: "missing_agent_ids" });
+    }
     if (toAgentId === ENGRAM_AGENT_ID) {
       return respond(false, {
         error: "protected_system_agent",
@@ -259,8 +291,9 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     const fromDir = await resolveAgentWorkspaceDir(fromAgentId);
     const toDir = await resolveAgentWorkspaceDir(toAgentId);
     const config = await readPromptConfig(fromDir);
-    if (!config)
+    if (!config) {
       return respond(false, { error: "source_not_found", message: `No prompt config found for ${fromAgentId}` });
+    }
     try {
       await writePromptConfig(toDir, config);
       respond(true, { fromAgentId, toAgentId, copied: true });
@@ -271,7 +304,9 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
 
   "prompt-config.inspect": async ({ params, respond }: any) => {
     const agentId = params?.agentId;
-    if (!agentId) return respond(false, { error: "missing_agent_id" });
+    if (!agentId) {
+      return respond(false, { error: "missing_agent_id" });
+    }
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
     const config = (await readPromptConfig(workspaceDir)) ?? getDefaultConfig(resolveRoleHint(agentId));
 
@@ -287,7 +322,7 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
 
     // Toggleable bootstrap files -- only show files that exist on disk
     for (const filename of TOGGLEABLE_BOOTSTRAP_FILES) {
-      const enabled = config.bootstrap.standard[filename] !== false;
+      const enabled = config.bootstrap.standard[filename];
       let content: string | null = null;
       let chars = 0;
       try {
@@ -366,10 +401,16 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     const cache = getLlmInputCache();
     let cached: ReturnType<typeof cache.get> = undefined;
     for (const [k, v] of cache) {
-      if (!k.startsWith(`${agentId}::`)) continue;
-      if (!cached || v.capturedAt > cached.capturedAt) cached = v;
+      if (!k.startsWith(`${agentId}::`)) {
+        continue;
+      }
+      if (!cached || v.capturedAt > cached.capturedAt) {
+        cached = v;
+      }
     }
-    if (!cached) cached = (await loadCaptureFromDisk(agentId)) ?? undefined;
+    if (!cached) {
+      cached = (await loadCaptureFromDisk(agentId)) ?? undefined;
+    }
     const baseSystemPrompt = cached
       ? {
           content: cached.systemPrompt,

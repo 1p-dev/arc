@@ -92,19 +92,23 @@ const isMigrationSeam = (name) => name.startsWith("easy-");
 
 function budgetRow(name) {
   const file = paths.budgetFile(name);
-  if (!fs.existsSync(file)) return null;
+  if (!fs.existsSync(file)) {
+    return null;
+  }
   return readJson(file);
 }
 
 // ------------------------------------------------------------ the writes ---
 
 function readEntrypoints() {
-  if (!fs.existsSync(paths.entrypointsDir)) return [];
+  if (!fs.existsSync(paths.entrypointsDir)) {
+    return [];
+  }
   return fs
     .readdirSync(paths.entrypointsDir)
     .filter((file) => file.endsWith(".json"))
     .map((file) => file.slice(0, -".json".length))
-    .sort();
+    .toSorted();
 }
 
 // ONE FILE PER SUBPATH, named for the subpath. The list used to be a single
@@ -115,7 +119,9 @@ function readEntrypoints() {
 // git has nothing to reconcile.
 function addEntrypoint(name, changed) {
   const file = paths.entrypointFile(name);
-  if (fs.existsSync(file)) return;
+  if (fs.existsSync(file)) {
+    return;
+  }
   fs.mkdirSync(paths.entrypointsDir, { recursive: true });
   write(file, `${JSON.stringify({ subpath: name }, null, 2)}\n`);
   changed.push(`entrypoint: wrote ${path.relative(ROOT, file)} (${readEntrypoints().length} entries)`);
@@ -137,7 +143,9 @@ function addPackageExport(name, changed) {
   const pkg = readJson(paths.packageJson);
   const existing = pkg.exports ?? {};
   const next = withSortedPluginSdkExports(existing, readEntrypoints());
-  if (JSON.stringify(existing) === JSON.stringify(next)) return;
+  if (JSON.stringify(existing) === JSON.stringify(next)) {
+    return;
+  }
   pkg.exports = next;
   write(paths.packageJson, `${JSON.stringify(pkg, null, 2)}\n`);
   const key = name === "index" ? "./plugin-sdk" : `./plugin-sdk/${name}`;
@@ -150,7 +158,9 @@ function addPackageExport(name, changed) {
  * and that nobody has re-added an entry that merely restates it.
  */
 function aliasCoverage(name) {
-  if (!fs.existsSync(paths.testsVitest)) return { covered: true, redundant: false };
+  if (!fs.existsSync(paths.testsVitest)) {
+    return { covered: true, redundant: false };
+  }
   const text = read(paths.testsVitest);
   const covered = /find:\s*\/\^\(\?:easy\|openclaw\)\\\/plugin-sdk\\\/\(\.\+\)\$\//.test(text);
   const explicit = new RegExp(
@@ -186,7 +196,9 @@ async function measure(name) {
   });
   const inputs = result.metafile.inputs;
   const entryKey = Object.keys(inputs).find((n) => n === entry) ?? Object.keys(inputs).find((n) => n.endsWith(entry));
-  if (!entryKey) throw new Error(`entry ${entry} missing from metafile`);
+  if (!entryKey) {
+    throw new Error(`entry ${entry} missing from metafile`);
+  }
   const edges = new Map(
     Object.entries(inputs).map(([n, info]) => [n, info.imports.map((i) => i.path).filter((p) => inputs[p])]),
   );
@@ -195,7 +207,9 @@ async function measure(name) {
   while (queue.length > 0) {
     const current = queue.shift();
     for (const next of edges.get(current) ?? []) {
-      if (parent.has(next)) continue;
+      if (parent.has(next)) {
+        continue;
+      }
       parent.set(next, current);
       queue.push(next);
     }
@@ -210,7 +224,7 @@ async function measure(name) {
       parts.push(cursor);
       cursor = parent.get(cursor) ?? null;
     }
-    chain = parts.reverse().join("\n    -> ");
+    chain = parts.toReversed().join("\n    -> ");
   }
   return { modules: reachable.length, channelExtension: hit ?? null, chain };
 }
@@ -227,7 +241,9 @@ function writeBudgetRow(name, modules, changed) {
   const file = paths.budgetFile(name);
   const existing = budgetRow(name);
   if (existing) {
-    if (existing.modules === modules) return;
+    if (existing.modules === modules) {
+      return;
+    }
     const next = { ...existing, modules };
     write(file, `${JSON.stringify(next, null, 2)}\n`);
     changed.push(
@@ -261,26 +277,35 @@ function checkSeam(name, context) {
   const gaps = [];
   const notes = [];
 
-  if (!fs.existsSync(paths.seamModule(name))) gaps.push(`module runtime/src/plugin-sdk/${name}.ts missing`);
-  if (!context.entrypoints.includes(name))
+  if (!fs.existsSync(paths.seamModule(name))) {
+    gaps.push(`module runtime/src/plugin-sdk/${name}.ts missing`);
+  }
+  if (!context.entrypoints.includes(name)) {
     gaps.push(`no entrypoint file scripts/lib/plugin-sdk-entrypoints/${name}.json`);
+  }
 
   const exportKey = `./plugin-sdk/${name}`;
   const exported = context.pkgExports[exportKey];
-  if (!exported) gaps.push(`package.json has no "${exportKey}" export`);
-  else if (exported.default !== `./dist/plugin-sdk/${name}.js`)
+  if (!exported) {
+    gaps.push(`package.json has no "${exportKey}" export`);
+  } else if (exported.default !== `./dist/plugin-sdk/${name}.js`) {
     gaps.push(`package.json export for ${name} points at ${exported.default}`);
+  }
 
   // The ambient-mirror and harness-mock gaps retired with the plugin (THE
   // FLIP): there is no plugin type-check to mirror for and no harness to mock.
 
   if (isMigrationSeam(name)) {
     const alias = aliasCoverage(name);
-    if (!alias.covered)
+    if (!alias.covered) {
       gaps.push("platform-tests/vitest.config.ts has no last-resort catch-all -- nothing resolves the seam");
-    if (alias.redundant)
+    }
+    if (alias.redundant) {
       gaps.push("an explicit platform-tests/vitest.config.ts alias that only restates the catch-all");
-    if (!budgetRow(name)) gaps.push(`no budget file src/plugin-sdk/budgets/${name}.json`);
+    }
+    if (!budgetRow(name)) {
+      gaps.push(`no budget file src/plugin-sdk/budgets/${name}.json`);
+    }
   }
   return { name, gaps, notes };
 }
@@ -304,16 +329,20 @@ function orphanedSeamNames(entrypoints) {
   const known = new Set(entrypoints);
   const found = new Set();
   const add = (dir, pattern) => {
-    if (!fs.existsSync(dir)) return;
+    if (!fs.existsSync(dir)) {
+      return;
+    }
     for (const entry of fs.readdirSync(dir)) {
       const match = pattern.exec(entry);
-      if (match && !known.has(match[1])) found.add(match[1]);
+      if (match && !known.has(match[1])) {
+        found.add(match[1]);
+      }
     }
   };
   // Budget files are the one seam-only artefact left (the sdk-mocks and the
   // ambient d.ts directories retired with the plugin).
   add(paths.budgetDir, /^([\w-]+)\.json$/);
-  return [...found].sort();
+  return [...found].toSorted();
 }
 
 function checkContext() {
@@ -335,7 +364,9 @@ async function main() {
     const bad = results.filter((r) => r.gaps.length > 0);
     for (const result of bad) {
       console.log(result.name);
-      for (const gap of result.gaps) console.log(`  - ${gap}`);
+      for (const gap of result.gaps) {
+        console.log(`  - ${gap}`);
+      }
     }
     console.log(`\n${results.length} seams checked, ${bad.length} with gaps.`);
     process.exit(bad.length > 0 ? 1 : 0);
@@ -344,13 +375,17 @@ async function main() {
   if (args.flags.check) {
     const name = args.flags.check;
     const result = checkSeam(name, checkContext());
-    for (const note of result.notes) console.log(`note: ${note}`);
+    for (const note of result.notes) {
+      console.log(`note: ${note}`);
+    }
     if (result.gaps.length === 0) {
       console.log(`${name}: all registrations consistent.`);
       process.exit(0);
     }
     console.log(`${name}: ${result.gaps.length} missing`);
-    for (const gap of result.gaps) console.log(`  - ${gap}`);
+    for (const gap of result.gaps) {
+      console.log(`  - ${gap}`);
+    }
     process.exit(1);
   }
 
@@ -395,8 +430,12 @@ async function main() {
 
 function report(name, changed) {
   console.log(`add-seam ${name}`);
-  if (changed.length === 0) console.log("  (nothing to do -- already registered)");
-  for (const line of changed) console.log(`  * ${line}`);
+  if (changed.length === 0) {
+    console.log("  (nothing to do -- already registered)");
+  }
+  for (const line of changed) {
+    console.log(`  * ${line}`);
+  }
   console.log("\nstill yours:");
   console.log("  - a deletion condition naming the seam's surviving consumers");
   console.log("  - pnpm plugin-sdk:api:check, and the budget file's note saying what the modules ARE");

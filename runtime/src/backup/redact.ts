@@ -31,7 +31,9 @@ export function redactSecrets<T>(value: T): T {
 }
 
 function deepRedact(v: unknown): unknown {
-  if (Array.isArray(v)) return v.map(deepRedact);
+  if (Array.isArray(v)) {
+    return v.map(deepRedact);
+  }
   if (v && typeof v === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
@@ -58,7 +60,9 @@ export function restoreRedacted(incoming: unknown, existing: unknown): unknown {
     for (const [k, val] of Object.entries(incoming as Record<string, unknown>)) {
       if (val === SECRET_SENTINEL) {
         const live = ex ? ex[k] : undefined;
-        if (live !== undefined && live !== SECRET_SENTINEL) out[k] = live;
+        if (live !== undefined && live !== SECRET_SENTINEL) {
+          out[k] = live;
+        }
         // else: drop the key — the secret is unavailable.
       } else {
         out[k] = restoreRedacted(val, ex ? ex[k] : undefined);

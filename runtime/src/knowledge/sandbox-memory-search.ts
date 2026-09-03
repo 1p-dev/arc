@@ -81,11 +81,17 @@ export type JailGrant = "owner" | "named" | "public_fallback";
  * systems (see the module header for why internal `*` must not leak).
  */
 export function jailReadAccess(row: MemorySystemRow, agentId: string | undefined): JailGrant | null {
-  if (!agentId) return null;
-  if (row.access_json.owners.includes(agentId)) return "owner";
+  if (!agentId) {
+    return null;
+  }
+  if (row.access_json.owners.includes(agentId)) {
+    return "owner";
+  }
   const named = row.access_json.agents[agentId];
-  if (named) return named.r === true ? "named" : null;
-  if (row.audience === "public" && row.access_json.agents["*"]?.r === true) {
+  if (named) {
+    return named.r ? "named" : null;
+  }
+  if (row.audience === "public" && row.access_json.agents["*"]?.r) {
     return "public_fallback";
   }
   return null;
@@ -102,7 +108,9 @@ export function grantedMemorySystems(agentId: string | undefined): Array<{ row: 
   const out: Array<{ row: MemorySystemRow; via: JailGrant }> = [];
   for (const row of systems) {
     const via = jailReadAccess(row, agentId);
-    if (via) out.push({ row, via });
+    if (via) {
+      out.push({ row, via });
+    }
   }
   return out;
 }
@@ -349,11 +357,15 @@ export async function byteRangeForLines(absPath: string, lineStart: number, line
     handle = await fs.open(absPath, "r");
     scan: while (true) {
       const { bytesRead } = await handle.read(buf, 0, CHUNK, pos);
-      if (bytesRead === 0) break;
+      if (bytesRead === 0) {
+        break;
+      }
       for (let i = 0; i < bytesRead; i++) {
         if (buf[i] === 0x0a) {
           line++;
-          if (startOffset < 0 && line === lineStart) startOffset = pos + i + 1;
+          if (startOffset < 0 && line === lineStart) {
+            startOffset = pos + i + 1;
+          }
           if (lineEnd != null && line === lineEnd + 1) {
             endOffset = pos + i + 1;
             break scan;
@@ -394,7 +406,9 @@ export async function listFilesUnderRoot(
   const files: Array<{ path: string; size: number }> = [];
   let truncated = false;
   const walk = async (dir: string, rel: string): Promise<void> => {
-    if (truncated) return;
+    if (truncated) {
+      return;
+    }
     let entries;
     try {
       entries = await fs.readdir(dir, { withFileTypes: true });
@@ -403,9 +417,15 @@ export async function listFilesUnderRoot(
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const e of entries) {
-      if (truncated) return;
-      if (e.name.startsWith(".")) continue;
-      if (e.isSymbolicLink()) continue;
+      if (truncated) {
+        return;
+      }
+      if (e.name.startsWith(".")) {
+        continue;
+      }
+      if (e.isSymbolicLink()) {
+        continue;
+      }
       const childRel = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {
         await walk(path.join(dir, e.name), childRel);
@@ -450,8 +470,12 @@ type SystemSearchOutcome = {
 };
 
 function lineRange(r: { line_start?: number; line_end?: number }): string | undefined {
-  if (r.line_start != null && r.line_end != null) return `${r.line_start}-${r.line_end}`;
-  if (r.line_start != null) return `${r.line_start}`;
+  if (r.line_start != null && r.line_end != null) {
+    return `${r.line_start}-${r.line_end}`;
+  }
+  if (r.line_start != null) {
+    return `${r.line_start}`;
+  }
   return undefined;
 }
 
@@ -522,7 +546,7 @@ async function searchOneSystem(row: MemorySystemRow, query: string, limit: numbe
   return {
     ...base,
     hits: results.map((r: FoldSearchResult) => {
-      const filePath = typeof r.metadata?.file_path === "string" ? (r.metadata.file_path as string) : "";
+      const filePath = typeof r.metadata?.file_path === "string" ? r.metadata.file_path : "";
       const lines = lineRange(r);
       const sections = (r.related_sections ?? [])
         .map((s) => {
@@ -782,7 +806,9 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
         // Listing mode.
         if (!relPath) {
           const listing = await listFilesUnderRoot(root);
-          if ("error" in listing) return err(listing.error, listing.message);
+          if ("error" in listing) {
+            return err(listing.error, listing.message);
+          }
           return ok({
             ...sourceLabel,
             files: listing.files,
@@ -798,7 +824,9 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
         }
 
         const resolved = await resolveFileUnderRoot(root, relPath);
-        if (!resolved.ok) return err(resolved.error, resolved.message);
+        if (!resolved.ok) {
+          return err(resolved.error, resolved.message);
+        }
 
         // Line-range mode: `lines: "120-160"` (a search hit's value) or
         // line_start/line_end. Resolved to a byte span, then served through
@@ -862,7 +890,9 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
           ...byteOpts,
           allowLarge: params.allow_large === true,
         });
-        if ("error" in window) return err(window.error, window.message);
+        if ("error" in window) {
+          return err(window.error, window.message);
+        }
         // Line mode: flag when the requested span itself was cut by the byte
         // caps (trimmed alone only says the FILE continues past the window).
         if (requestedSpanBytes != null && window.bytes_returned < requestedSpanBytes) {

@@ -57,7 +57,9 @@ export type VaultApprovalEntryData = {
 
 function bounded(value: string | undefined, limit: number): string | undefined {
   const trimmed = value?.trim();
-  if (!trimmed) return undefined;
+  if (!trimmed) {
+    return undefined;
+  }
   return trimmed.length > limit ? `${trimmed.slice(0, limit - 1)}…` : trimmed;
 }
 
@@ -68,7 +70,9 @@ function bounded(value: string | undefined, limit: number): string | undefined {
  */
 export function vaultActorLabel(actor: VaultActorRef): string {
   const id = bounded(actor.principalId, MAX_LABEL) ?? actor.principalType;
-  if (actor.principalType === "project") return id;
+  if (actor.principalType === "project") {
+    return id;
+  }
   const project = bounded(actor.projectId, MAX_LABEL);
   return project ? `${id} in ${project}` : id;
 }
@@ -157,7 +161,9 @@ export function vaultApprovalEntryTextForTests(data: VaultApprovalEntryData): st
 }
 
 function severityFor(data: VaultApprovalEntryData): SystemSeverity {
-  if (data.event === "requested") return "warn";
+  if (data.event === "requested") {
+    return "warn";
+  }
   return data.decision === "deny" ? "warn" : "info";
 }
 
@@ -221,7 +227,9 @@ const registry = resolveGlobalSingleton<{ current?: VaultApprovalEntryEmitters }
 export function registerVaultApprovalEmitters(next: VaultApprovalEntryEmitters): () => void {
   registry.current = next;
   return () => {
-    if (registry.current === next) registry.current = undefined;
+    if (registry.current === next) {
+      registry.current = undefined;
+    }
   };
 }
 
@@ -244,7 +252,9 @@ export async function emitVaultApprovalRequested(params: {
   emitters?: VaultApprovalEntryEmitters;
 }): Promise<void> {
   const emitters = resolveEmitters(params.emitters);
-  if (!emitters) return;
+  if (!emitters) {
+    return;
+  }
   await emitters.appendPassive({
     sessionKey: params.sessionKey,
     type: VAULT_APPROVAL_ENTRY_TYPE,
@@ -270,7 +280,9 @@ export async function emitVaultApprovalResolved(params: {
   emitters?: VaultApprovalEntryEmitters;
 }): Promise<void> {
   const emitters = resolveEmitters(params.emitters);
-  if (!emitters) return;
+  if (!emitters) {
+    return;
+  }
   const text = entryText(params.data);
   const severity = severityFor(params.data);
   await emitters.deliverTurn({

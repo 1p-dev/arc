@@ -69,7 +69,9 @@ function buildMatcher(query: string, regex: boolean): (text: string) => boolean 
 function isBinary(buffer: Buffer): boolean {
   const end = Math.min(buffer.length, BINARY_SNIFF_BYTES);
   for (let i = 0; i < end; i += 1) {
-    if (buffer[i] === 0) return true;
+    if (buffer[i] === 0) {
+      return true;
+    }
   }
   return false;
 }
@@ -158,7 +160,9 @@ export function createSandboxedSearchTool(params: SandboxSearchToolParams): AnyA
           truncated = true;
           break;
         }
-        if (signal?.aborted) break;
+        if (signal?.aborted) {
+          break;
+        }
         filesScanned += 1;
 
         // Filename match (cheap, always checked).
@@ -176,7 +180,9 @@ export function createSandboxedSearchTool(params: SandboxSearchToolParams): AnyA
         } catch {
           continue;
         }
-        if (!stat || stat.type !== "file" || stat.size > MAX_FILE_BYTES) continue;
+        if (!stat || stat.type !== "file" || stat.size > MAX_FILE_BYTES) {
+          continue;
+        }
 
         let buffer: Buffer;
         try {
@@ -184,7 +190,9 @@ export function createSandboxedSearchTool(params: SandboxSearchToolParams): AnyA
         } catch {
           continue;
         }
-        if (isBinary(buffer)) continue;
+        if (isBinary(buffer)) {
+          continue;
+        }
 
         const lines = buffer.toString("utf8").split("\n");
         for (let i = 0; i < lines.length; i += 1) {

@@ -122,7 +122,7 @@ export function selectProviderTestModel<T extends TestModelCandidate>(
   if (candidates.length === 0) {
     return undefined;
   }
-  return [...candidates].sort((a, b) => {
+  return [...candidates].toSorted((a, b) => {
     const byTier = tierRank(a) - tierRank(b);
     if (byTier !== 0) {
       return byTier;

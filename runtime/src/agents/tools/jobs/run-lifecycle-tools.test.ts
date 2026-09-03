@@ -32,7 +32,7 @@ import { createRunStartTool } from "./run-start.js";
 const JOB = "job-run-tools";
 
 function body(result: unknown, index = 0): Record<string, unknown> {
-  const text = (result as { content: Array<{ text: string }> }).content[index]!.text;
+  const text = (result as { content: Array<{ text: string }> }).content[index].text;
   return JSON.parse(text) as Record<string, unknown>;
 }
 
@@ -71,7 +71,7 @@ describe("job_list", () => {
   it("summarises each job without dumping its runs or tasks", async () => {
     seedJob();
     const result = await createJobListTool().execute();
-    const [summary] = JSON.parse((result as { content: Array<{ text: string }> }).content[0]!.text) as Array<
+    const [summary] = JSON.parse((result as { content: Array<{ text: string }> }).content[0].text) as Array<
       Record<string, unknown>
     >;
 
@@ -89,7 +89,7 @@ describe("job_list", () => {
 
   it("answers an empty list rather than failing on an empty store", async () => {
     const result = await createJobListTool().execute();
-    expect(JSON.parse((result as { content: Array<{ text: string }> }).content[0]!.text)).toEqual([]);
+    expect(JSON.parse((result as { content: Array<{ text: string }> }).content[0].text)).toEqual([]);
   });
 });
 
@@ -103,8 +103,8 @@ describe("run_create", () => {
     expect(body(result)).toMatchObject({ status: "planned", instruction: "do the thing", order: 0 });
     const runs = await listRuns(JOB);
     expect(runs).toHaveLength(1);
-    expect(runs[0]!.status).toBe("planned");
-    expect(runs[0]!.coordinatorSessionKey).toBeUndefined();
+    expect(runs[0].status).toBe("planned");
+    expect(runs[0].coordinatorSessionKey).toBeUndefined();
   });
 
   it("numbers runs in creation order when no order is given", async () => {

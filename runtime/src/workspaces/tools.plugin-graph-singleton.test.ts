@@ -44,7 +44,7 @@ beforeAll(async () => {
   pluginGraph = (await jiti.import(
     join(dirname(fileURLToPath(import.meta.url)), "..", "workspaces", "tools.ts"),
   )) as PluginSdkWorkspaces;
-  core = (await import("./tools.js")) as CoreTools;
+  core = await import("./tools.js");
 }, 180_000);
 
 describe("the workspace file lock is one across the plugin loader's second graph", () => {

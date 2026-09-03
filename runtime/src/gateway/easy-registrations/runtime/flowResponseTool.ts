@@ -33,7 +33,9 @@ function err(code: string, message: string): ToolResult {
 function secretsMatch(a: string, b: string): boolean {
   const ba = Buffer.from(a, "utf8");
   const bb = Buffer.from(b, "utf8");
-  if (ba.length !== bb.length) return false;
+  if (ba.length !== bb.length) {
+    return false;
+  }
   return timingSafeEqual(ba, bb);
 }
 
@@ -68,11 +70,17 @@ export function createFlowResponseTool() {
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
       const code = typeof params.code === "string" ? params.code.trim() : "";
       const key = typeof params.key === "string" ? params.key.trim() : "";
-      if (!code) return err("missing_field", "code is required (the run's FL#### reference)");
-      if (!key) return err("missing_field", "key is required (the run's private key)");
+      if (!code) {
+        return err("missing_field", "code is required (the run's FL#### reference)");
+      }
+      if (!key) {
+        return err("missing_field", "key is required (the run's private key)");
+      }
 
       const run = getRunByCode(code);
-      if (!run) return err("unknown_code", `No run found for code '${code}'.`);
+      if (!run) {
+        return err("unknown_code", `No run found for code '${code}'.`);
+      }
 
       const expected = getRunKey(run.id);
       // Uniform rejection: a missing key (legacy run) and a wrong key both fail

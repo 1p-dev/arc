@@ -71,8 +71,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) delete process.env[key];
-    else process.env[key] = savedEnv[key];
+    if (savedEnv[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = savedEnv[key];
+    }
   }
   await rm(stateDir, { recursive: true, force: true });
 });

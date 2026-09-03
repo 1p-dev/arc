@@ -68,7 +68,9 @@ export function syncBaselineKey(params: {
   direction: string;
   mountId?: string | null;
 }): string {
-  if (params.mountId) return params.mountId;
+  if (params.mountId) {
+    return params.mountId;
+  }
   return `${params.jobId}${KEY_SEP}${params.remoteId}${KEY_SEP}${params.direction}`;
 }
 

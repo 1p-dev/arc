@@ -30,9 +30,15 @@ describe("model fallback per-candidate timeout (#43)", () => {
     const seen: string[] = [];
     const run = vi.fn(async (provider: string, model: string, options?: { signal?: AbortSignal }) => {
       seen.push(`${provider}/${model}`);
-      if (provider === "p1") throw new Error("primary down"); // generic -> continue
-      if (provider === "p2") return hangingRun(options); // hangs -> bounded -> abort
-      if (provider === "p3") return "ok-p3";
+      if (provider === "p1") {
+        throw new Error("primary down");
+      } // generic -> continue
+      if (provider === "p2") {
+        return hangingRun(options);
+      } // hangs -> bounded -> abort
+      if (provider === "p3") {
+        return "ok-p3";
+      }
       throw new Error(`unexpected ${provider}/${model}`);
     });
 
@@ -53,7 +59,9 @@ describe("model fallback per-candidate timeout (#43)", () => {
     const seen: string[] = [];
     const run = vi.fn(async (provider: string, model: string, options?: { signal?: AbortSignal }) => {
       seen.push(`${provider}/${model}`);
-      if (provider === "p1") throw new Error("primary down");
+      if (provider === "p1") {
+        throw new Error("primary down");
+      }
       if (provider === "p2") {
         return await new Promise<{ model: string; stopReason?: string }>((resolve) => {
           options?.signal?.addEventListener("abort", () => {
@@ -126,7 +134,9 @@ describe("model fallback per-candidate timeout (#43)", () => {
     process.env[ENV] = "0";
     let secondGotSignal: boolean | undefined;
     const run = vi.fn(async (provider: string, _model: string, options?: { signal?: AbortSignal }) => {
-      if (provider === "p1") throw new Error("primary down");
+      if (provider === "p1") {
+        throw new Error("primary down");
+      }
       secondGotSignal = Boolean(options?.signal);
       return "ok-p2";
     });

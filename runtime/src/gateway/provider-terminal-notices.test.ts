@@ -70,7 +70,7 @@ describe("provider terminal notices (#453)", () => {
     });
 
     expect(append).toHaveBeenCalledTimes(1);
-    const entry = append.mock.calls[0]![0];
+    const entry = append.mock.calls[0][0];
     expect(entry).toMatchObject({
       sessionKey: "agent:main:main",
       type: "connection-status",

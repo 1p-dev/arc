@@ -30,12 +30,14 @@ function extractToolResultText(content: unknown, error: unknown): string {
     parts.push(content);
   } else if (Array.isArray(content)) {
     for (const block of content) {
-      if (block && typeof block === "object" && typeof (block as any).text === "string") {
-        parts.push((block as any).text);
+      if (block && typeof block === "object" && typeof block.text === "string") {
+        parts.push(block.text);
       }
     }
   }
-  if (typeof error === "string") parts.push(error);
+  if (typeof error === "string") {
+    parts.push(error);
+  }
   return parts.join("\n");
 }
 
@@ -118,7 +120,9 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
     describe: (item: T) => string,
   ): void {
     const existing = cache.get(sessionKey);
-    if (existing) clearTimeout(existing.timer);
+    if (existing) {
+      clearTimeout(existing.timer);
+    }
     const merged = existing ? [...existing.items, ...items] : [...items];
     const timer = setTimeout(() => {
       const entry = cache.get(sessionKey);
@@ -138,7 +142,9 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
   /** Drain a session's pending entry, cancelling its expiry timer. */
   function takePending<T>(cache: Map<string, PendingEntry<T>>, sessionKey: string): T[] | undefined {
     const entry = cache.get(sessionKey);
-    if (!entry) return undefined;
+    if (!entry) {
+      return undefined;
+    }
     clearTimeout(entry.timer);
     cache.delete(sessionKey);
     return entry.items;
@@ -146,15 +152,23 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
 
   api.on("llm_output", async (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-    if (!sessionKey) return;
+    if (!sessionKey) {
+      return;
+    }
     const msg = _event.lastAssistant;
-    if (!msg || typeof msg !== "object") return;
+    if (!msg || typeof msg !== "object") {
+      return;
+    }
     const content = (msg as Record<string, unknown>).content;
-    if (!Array.isArray(content)) return;
+    if (!Array.isArray(content)) {
+      return;
+    }
 
     // Quick check: any image blocks?
     const detected = detectAssistantImages(content);
-    if (detected.length === 0) return;
+    if (detected.length === 0) {
+      return;
+    }
 
     const agentId = ctx.agentId ?? "main";
     const projectWorkspace = resolveSessionProjectWorkspace(sessionKey);
@@ -185,9 +199,13 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
 
   api.on("before_message_write", (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
-    if (!sessionKey) return;
+    if (!sessionKey) {
+      return;
+    }
     const msg = _event.message;
-    if (!msg) return;
+    if (!msg) {
+      return;
+    }
 
     // A user message is genuine new direction — clear any failure-loop streak so
     // an old stuck-tool state can never carry into a fresh request.
@@ -221,9 +239,9 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
         // STOP decision below sees the up-to-date streak. The tool result is the
         // ONLY channel that updates between tool calls within a single run, so
         // loop-breaking has to ride it (the system prompt is frozen mid-run).
-        const isError = !!(msg as any).isError;
-        const toolName = typeof (msg as any).toolName === "string" ? (msg as any).toolName : undefined;
-        const resultText = extractToolResultText(msg.content, (msg as any).error);
+        const isError = !!msg.isError;
+        const toolName = typeof msg.toolName === "string" ? msg.toolName : undefined;
+        const resultText = extractToolResultText(msg.content, msg.error);
 
         // Classify a "Tool X not found" failure so the inline STOP can be
         // case-correct (unknown / not-loaded / policy-denied) instead of the
@@ -248,13 +266,13 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
 
         const failure = detectToolFailure({
           toolName,
-          isError: (msg as any).isError,
-          error: (msg as any).error,
+          isError: msg.isError,
+          error: msg.error,
           result: msg.content,
           // Pass details so a RETURNED failure ({status:"error"} with isError
           // false — e.g. a failed oc_message send) is seen as a failure. Without
           // this the success-after-failure hint mis-fired on a real failure.
-          details: (msg as any).details,
+          details: msg.details,
         });
         let prefix: string | null = null;
         // Priority 1: loop-break STOP. If the agent is stuck retrying an unloaded
@@ -282,7 +300,7 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
           if (typeof c === "string") {
             newContent = prefix + c;
           } else if (Array.isArray(c)) {
-            const arr = c as any[];
+            const arr = c;
             const firstTextIdx = arr.findIndex(
               (b) => b && typeof b === "object" && (b.type === "text" || typeof b.text === "string"),
             );
@@ -310,9 +328,13 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
     // agent-only channel for that signal, and it escalates each turn until
     // save_memory is called.
 
-    if (msg.role !== "assistant") return;
+    if (msg.role !== "assistant") {
+      return;
+    }
     const content = msg.content;
-    if (!Array.isArray(content)) return;
+    if (!Array.isArray(content)) {
+      return;
+    }
 
     // Collect all image attachments from both sources into one manifest.
     // Native images (llm_output cache) and tool images (toolMediaCache)
@@ -326,14 +348,18 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
     const textHasManifest = content.some(
       (b: any) => b.type === "text" && typeof b.text === "string" && b.text.includes("<chat-attachments>"),
     );
-    if (!hasSaved && !hasPending && !textHasManifest) return;
+    if (!hasSaved && !hasPending && !textHasManifest) {
+      return;
+    }
 
     // For tool images, wait until there is actual text content
     if (hasPending && !hasSaved) {
       const hasText = content.some(
         (b: any) => b.type === "text" && typeof b.text === "string" && b.text.trim().length > 0,
       );
-      if (!hasText) return; // Wait for the text message, not thinking-only
+      if (!hasText) {
+        return;
+      } // Wait for the text message, not thinking-only
     }
 
     const agentId = ctx.agentId ?? "main";
@@ -341,8 +367,8 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
     const workspaceDir =
       projectWorkspace?.workspaceDir ??
       resolveAgentWorkspaceDirSync(agentId, {
-        runtimeWorkspaceDir: (ctx as any).workspaceDir,
-        config: (ctx as any).config ?? api.config,
+        runtimeWorkspaceDir: ctx.workspaceDir,
+        config: ctx.config ?? api.config,
       });
     const wsId = projectWorkspace?.workspaceId ?? resolveWorkspaceIdForLocalPathSync(workspaceDir);
     if (!wsId) {
@@ -371,10 +397,16 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
       } catch {
         return false;
       }
-      if (!Array.isArray(entries) || entries.length === 0) return false;
-      for (const e of entries as any[]) {
-        if (!e || typeof e !== "object" || typeof e.path !== "string") return false;
-        if (typeof e.workspaceId === "string" && e.workspaceId !== wsId) continue;
+      if (!Array.isArray(entries) || entries.length === 0) {
+        return false;
+      }
+      for (const e of entries) {
+        if (!e || typeof e !== "object" || typeof e.path !== "string") {
+          return false;
+        }
+        if (typeof e.workspaceId === "string" && e.workspaceId !== wsId) {
+          continue;
+        }
         try {
           fs.statSync(nodePath.join(workspaceDir, e.path));
         } catch {
@@ -391,7 +423,7 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
     // Native image output: files already saved by llm_output, just build refs
     if (hasSaved) {
       takePending(assistantImageCache, sessionKey);
-      for (const img of saved!) {
+      for (const img of saved) {
         try {
           const filename = nodePath.basename(img.localPath);
           const destPath = nodePath.join(destDir, filename);
@@ -403,7 +435,9 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
               if (e?.code === "EXDEV") {
                 fs.copyFileSync(img.localPath, destPath);
                 fs.unlinkSync(img.localPath);
-              } else if (e?.code !== "ENOENT") throw e;
+              } else if (e?.code !== "ENOENT") {
+                throw e;
+              }
             }
           }
           const stat = fs.statSync(destPath);
@@ -423,14 +457,16 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
     // Tool-generated images: move from media dir to workspace
     if (hasPending) {
       takePending(toolMediaCache, sessionKey);
-      for (const mediaPath of pendingMedia!) {
+      for (const mediaPath of pendingMedia) {
         try {
           const filename = nodePath.basename(mediaPath);
           const destPath = nodePath.join(destDir, filename);
           try {
             fs.renameSync(mediaPath, destPath);
           } catch (renameErr: any) {
-            if (renameErr?.code !== "EXDEV") throw renameErr;
+            if (renameErr?.code !== "EXDEV") {
+              throw renameErr;
+            }
             fs.copyFileSync(mediaPath, destPath);
             fs.unlinkSync(mediaPath);
           }
@@ -464,7 +500,9 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
     // via both caches in a dual-eval race).
     const seenPaths = new Set<string>();
     const deduped = verified.filter((a: any) => {
-      if (seenPaths.has(a.path)) return false;
+      if (seenPaths.has(a.path)) {
+        return false;
+      }
       seenPaths.add(a.path);
       return true;
     });
@@ -475,7 +513,7 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
     // a broken placeholder.
     const stampManifest = deduped.length > 0;
     const manifest = stampManifest ? `\n<chat-attachments>${JSON.stringify(deduped)}</chat-attachments>` : "";
-    const savedIndices = new Set(stampManifest && hasSaved ? saved!.map((s: any) => s.blockIndex) : []);
+    const savedIndices = new Set(stampManifest && hasSaved ? saved.map((s: any) => s.blockIndex) : []);
     let mutated = savedIndices.size > 0;
     const newContent = content
       .filter((_b: any, i: number) => !savedIndices.has(i)) // Remove native image blocks
@@ -496,7 +534,9 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
       newContent.push({ type: "text", text: manifest.trim() });
       mutated = true;
     }
-    if (!mutated) return;
+    if (!mutated) {
+      return;
+    }
     return { message: { ...msg, content: newContent } };
   });
 }

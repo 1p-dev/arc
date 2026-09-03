@@ -68,7 +68,9 @@ export async function listDefinitions(): Promise<DynamicToolDefinition[]> {
   const out: DynamicToolDefinition[] = [];
   for (const name of entries) {
     const def = await readDefinition(name);
-    if (def && def.name === name) out.push(def);
+    if (def && def.name === name) {
+      out.push(def);
+    }
   }
   return out;
 }
@@ -89,7 +91,9 @@ export function listDefinitionsSync(): DynamicToolDefinition[] {
   const out: DynamicToolDefinition[] = [];
   for (const name of entries) {
     const def = readDefinitionSync(name);
-    if (def && def.name === name) out.push(def);
+    if (def && def.name === name) {
+      out.push(def);
+    }
   }
   return out;
 }
@@ -111,8 +115,12 @@ export async function writeDefinition(def: DynamicToolDefinition): Promise<void>
  */
 export async function retireDefinition(name: string, at: string = new Date().toISOString()): Promise<boolean> {
   const def = await readDefinition(name);
-  if (!def) return false;
-  if (def.retiredAt) return true;
+  if (!def) {
+    return false;
+  }
+  if (def.retiredAt) {
+    return true;
+  }
   def.retiredAt = at;
   await writeDefinition(def);
   return true;

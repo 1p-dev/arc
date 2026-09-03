@@ -660,8 +660,12 @@ export const agentsHandlers: GatewayRequestHandlers = {
 
     const undoDirectories = async () => {
       await removeIfPresent(transcriptsDir);
-      if (!agentHomeExisted) await removeIfEmpty(agentHomeDir);
-      if (!workspaceExisted) await removeIfPresent(workspaceDir);
+      if (!agentHomeExisted) {
+        await removeIfEmpty(agentHomeDir);
+      }
+      if (!workspaceExisted) {
+        await removeIfPresent(workspaceDir);
+      }
     };
 
     // One retry on a lost race, and it RE-DERIVES rather than re-writing (#572).
@@ -687,7 +691,9 @@ export const agentsHandlers: GatewayRequestHandlers = {
             // baseline names the state that lost.
             baseline = await readBaseline();
             cfg = loadConfig();
-            if (findAgentEntryIndex(listAgentEntries(cfg), agentId) >= 0) return null;
+            if (findAgentEntryIndex(listAgentEntries(cfg), agentId) >= 0) {
+              return null;
+            }
             const rebuilt = applyAgentConfig(cfg, {
               agentId,
               name: rawName,

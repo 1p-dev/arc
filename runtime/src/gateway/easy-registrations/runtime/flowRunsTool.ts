@@ -120,8 +120,12 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
       const workspaceId = optString(params.workspaceId);
       const flowName = optString(params.flowName);
-      if (!workspaceId) return err("missing_field", "workspaceId is required");
-      if (!flowName) return err("missing_field", "flowName is required");
+      if (!workspaceId) {
+        return err("missing_field", "workspaceId is required");
+      }
+      if (!flowName) {
+        return err("missing_field", "flowName is required");
+      }
 
       const explicitArtifact = isPlainObject(params.artifact) ? params.artifact : null;
       const build = explicitArtifact ? null : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
@@ -259,7 +263,9 @@ async function startConductorRun(args: {
   agentId?: string;
 }): Promise<ToolResult> {
   const flowPath = args.build.flowPath;
-  if (!flowPath) throw new Error(`build for '${args.flowName}' has no flowPath to read steps from`);
+  if (!flowPath) {
+    throw new Error(`build for '${args.flowName}' has no flowPath to read steps from`);
+  }
 
   // Parse the source FLOW.md → steps (the shape the conductor's vendored stepper reads).
   let steps: unknown[];
@@ -267,9 +273,11 @@ async function startConductorRun(args: {
     const src = nodeFs.readFileSync(flowPath, "utf8");
     steps = parseFlow(src, nodePath.basename(flowPath)).steps;
   } catch (e) {
-    throw new Error(`could not read/parse FLOW.md at ${flowPath}: ${(e as Error).message}`);
+    throw new Error(`could not read/parse FLOW.md at ${flowPath}: ${(e as Error).message}`, { cause: e });
   }
-  if (!Array.isArray(steps) || steps.length === 0) throw new Error(`flow '${args.flowName}' has no steps`);
+  if (!Array.isArray(steps) || steps.length === 0) {
+    throw new Error(`flow '${args.flowName}' has no steps`);
+  }
 
   // Instantiate the conductor backbone into the flow dir + vendor its runtime
   // (idempotent: same artifact.mjs / runtime each call).
@@ -372,7 +380,9 @@ export function resolveStartInvocation(params: {
 }): { ok: true; reason: "direct" | "trigger" } | { ok: false; code: string; message: string } {
   const explicit =
     params.explicitReason === "direct" || params.explicitReason === "trigger" ? params.explicitReason : null;
-  if (!params.build) return { ok: true, reason: explicit ?? "trigger" };
+  if (!params.build) {
+    return { ok: true, reason: explicit ?? "trigger" };
+  }
   const schema = params.build.entryPointInputSchema ?? null;
   if (schema) {
     const validation = validateInputAgainstSchema(params.input, schema);
@@ -459,15 +469,21 @@ export function validateInputAgainstSchema(
  * sections the manifest doesn't carry (the long Description, the Setup steps).
  */
 function extractFlowMdSection(flowPath: string | null | undefined, heading: string): string {
-  if (!flowPath || typeof flowPath !== "string") return "";
+  if (!flowPath || typeof flowPath !== "string") {
+    return "";
+  }
   try {
     const src = nodeFs.readFileSync(flowPath, "utf8");
     const safe = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const re = new RegExp(`^##\\s+${safe}\\s*$`, "im");
     const start = src.search(re);
-    if (start < 0) return "";
+    if (start < 0) {
+      return "";
+    }
     const afterHeading = src.indexOf("\n", start) + 1;
-    if (afterHeading <= 0) return "";
+    if (afterHeading <= 0) {
+      return "";
+    }
     const rest = src.slice(afterHeading);
     const next = rest.search(/^##\s/m);
     return (next >= 0 ? rest.slice(0, next) : rest).trim();
@@ -508,8 +524,12 @@ export function createFlowDescribeTool() {
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
       const workspaceId = optString(params.workspaceId);
       const flowName = optString(params.flowName);
-      if (!workspaceId) return err("missing_field", "workspaceId is required");
-      if (!flowName) return err("missing_field", "flowName is required");
+      if (!workspaceId) {
+        return err("missing_field", "workspaceId is required");
+      }
+      if (!flowName) {
+        return err("missing_field", "flowName is required");
+      }
 
       const build = getLatestSuccessfulFlowBuild({ workspaceId, flowName });
       if (!build) {
@@ -596,7 +616,9 @@ export function createFlowRunsGetTool() {
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
       const runId = optString(params.runId);
-      if (!runId) return err("missing_field", "runId is required");
+      if (!runId) {
+        return err("missing_field", "runId is required");
+      }
       if (runId.startsWith("flow_build_")) {
         return err(
           "wrong_id_kind",
@@ -610,7 +632,9 @@ export function createFlowRunsGetTool() {
         );
       }
       const run = getRun(runId);
-      if (!run) return err("not_found", `Run ${runId} not found`);
+      if (!run) {
+        return err("not_found", `Run ${runId} not found`);
+      }
       return ok({
         run: {
           id: run.id,
@@ -746,7 +770,9 @@ export function createFlowRunsClearTool() {
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
       try {
         const workspaceId = optString(params.workspaceId) || undefined;
-        if (!workspaceId) return err("missing_param", "workspaceId is required for flow_runs_clear");
+        if (!workspaceId) {
+          return err("missing_param", "workspaceId is required for flow_runs_clear");
+        }
         const flowName = optString(params.flowName) || undefined;
         const status = params.status as FlowRunStatus | FlowRunStatus[] | undefined;
         const olderThanMs = typeof params.olderThanMs === "number" ? params.olderThanMs : undefined;
@@ -795,7 +821,9 @@ export function createFlowRunsEventsTool() {
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
       try {
         const runId = optString(params.runId);
-        if (!runId) return err("missing_field", "runId is required");
+        if (!runId) {
+          return err("missing_field", "runId is required");
+        }
         const events = listEvents({
           runId,
           since: typeof params.since === "number" ? params.since : undefined,
@@ -832,7 +860,9 @@ export function createFlowRunsTreeTool() {
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
       try {
         const runId = optString(params.runId);
-        if (!runId) return err("missing_field", "runId is required");
+        if (!runId) {
+          return err("missing_field", "runId is required");
+        }
         const tree = getRunTree(runId);
         return ok({ runId, runCount: tree.runs.length, eventCount: tree.events.length, ...tree });
       } catch (e) {

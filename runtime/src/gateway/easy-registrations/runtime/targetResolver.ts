@@ -134,8 +134,12 @@ function resolveChannel(target: AskHumanTarget & { kind: "channel" }): TargetRes
   const channel = target.channel?.trim();
   const to = target.to?.trim();
   const account = target.account?.trim();
-  if (!channel) return missing("target.channel is required when kind='channel'");
-  if (!to) return missing("target.to is required when kind='channel'");
+  if (!channel) {
+    return missing("target.channel is required when kind='channel'");
+  }
+  if (!to) {
+    return missing("target.to is required when kind='channel'");
+  }
 
   const resolvedDestination: ResolvedTarget = {
     channel,
@@ -211,7 +215,9 @@ function resolveContact(
   options: ResolveAskTargetOptions,
 ): TargetResolutionResult {
   const id = target.id?.trim();
-  if (!id) return missing("target.id is required when kind='contact'");
+  if (!id) {
+    return missing("target.id is required when kind='contact'");
+  }
   const contact = getContact(id);
   if (!contact) {
     return {
@@ -227,7 +233,7 @@ function resolveContactToTarget(contact: Contact, options: ResolveAskTargetOptio
   const urgency = (options.urgency ?? "normal").toLowerCase();
   const eligible = contact.channels
     .filter((row) => row.urgencies.length === 0 || row.urgencies.includes(urgency))
-    .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+    .toSorted((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
 
   // Walk the eligible rows in priority order, preferring the first
   // one with an active session. This means a low-priority "always
@@ -237,7 +243,9 @@ function resolveContactToTarget(contact: Contact, options: ResolveAskTargetOptio
   // row's destination as context the spawned subagent can work with.
   for (const row of eligible) {
     const probe = tryResolveChannelRow(row, contact);
-    if (probe) return { ok: true, ...probe };
+    if (probe) {
+      return { ok: true, ...probe };
+    }
   }
 
   // No live session for any eligible row → spawn-fresh, with the
@@ -270,7 +278,9 @@ function tryResolveChannelRow(row: ContactChannel, contact: Contact): PatternARe
   // exist precisely to indicate "this contact wants a fresh session
   // per ask". Skip them in the Pattern A walk; the fallthrough at
   // the end of resolveContactToTarget will spawn-fresh.
-  if (row.address === "new") return null;
+  if (row.address === "new") {
+    return null;
+  }
 
   const ref: ConversationRef = {
     channel: row.channel,
@@ -283,7 +293,9 @@ function tryResolveChannelRow(row: ContactChannel, contact: Contact): PatternARe
   } catch {
     binding = null;
   }
-  if (!binding || binding.status !== "active") return null;
+  if (!binding || binding.status !== "active") {
+    return null;
+  }
   return {
     pattern: "A",
     mediatorSessionKey: binding.targetSessionKey,

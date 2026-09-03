@@ -8,7 +8,9 @@ import {
 type ServiceProvider = FoldRuntimeService | (() => FoldRuntimeService | Promise<FoldRuntimeService>);
 
 async function resolveService(provider?: ServiceProvider): Promise<FoldRuntimeService> {
-  if (!provider) return getFoldRuntimeService();
+  if (!provider) {
+    return getFoldRuntimeService();
+  }
   return typeof provider === "function" ? provider() : provider;
 }
 
@@ -71,7 +73,9 @@ export function createFoldStatusTool(serviceProvider?: ServiceProvider) {
     async execute(_id: string, raw: Record<string, unknown>) {
       try {
         const scope = raw.scope === "all" ? "all" : raw.scope === "one" ? "one" : "";
-        if (!scope) throw new FoldRuntimeServiceError("invalid_scope", "scope must be one or all.");
+        if (!scope) {
+          throw new FoldRuntimeServiceError("invalid_scope", "scope must be one or all.");
+        }
         const runtimeId = typeof raw.runtime_id === "string" ? raw.runtime_id.trim() : "";
         if (scope === "one" && !runtimeId) {
           throw new FoldRuntimeServiceError("runtime_id_required", "runtime_id is required for scope one.");

@@ -37,7 +37,9 @@ function moduleDirectory(): string {
   // The runtime bundles this module into CommonJS, where import.meta.url is
   // unavailable but __dirname points at <plugin>/dist. The standalone CLI and
   // source tests use ESM, where import.meta.url remains authoritative.
-  if (typeof __dirname === "string") return __dirname;
+  if (typeof __dirname === "string") {
+    return __dirname;
+  }
   try {
     return path.dirname(url.fileURLToPath(import.meta.url));
   } catch {
@@ -240,9 +242,13 @@ export function parsePass2Response(text: string, pass2Rules = RULES.filter((r) =
 
   for (const line of text.split("\n")) {
     const m = line.trim().match(/^(PASS|FAIL|WARN)\s+(\w+)\s*(.*)/);
-    if (!m) continue;
+    if (!m) {
+      continue;
+    }
     const [, verdict, code, rest] = m;
-    if (!RULE_MAP[code]) continue;
+    if (!RULE_MAP[code]) {
+      continue;
+    }
     seen.add(code);
 
     const status = verdict === "PASS" ? "pass" : verdict === "FAIL" ? "error" : "warning";
@@ -292,7 +298,9 @@ export function parsePass2Response(text: string, pass2Rules = RULES.filter((r) =
   }
 
   for (const r of pass2Rules) {
-    if (!seen.has(r.code)) results.push({ rule: r.code, status: "skip", message: "Not evaluated by LLM" });
+    if (!seen.has(r.code)) {
+      results.push({ rule: r.code, status: "skip", message: "Not evaluated by LLM" });
+    }
   }
 
   return results;

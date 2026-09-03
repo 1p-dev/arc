@@ -28,8 +28,12 @@ export function combineModelFallbackAbortSignals(
   callerSignal: AbortSignal | undefined,
   candidateSignal: AbortSignal | undefined,
 ): AbortSignal | undefined {
-  if (!candidateSignal) return callerSignal;
-  if (!callerSignal) return candidateSignal;
+  if (!candidateSignal) {
+    return callerSignal;
+  }
+  if (!callerSignal) {
+    return candidateSignal;
+  }
   return AbortSignal.any([callerSignal, candidateSignal]);
 }
 

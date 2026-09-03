@@ -117,14 +117,19 @@ function g(): GlobalState {
 
 function statePath(): string {
   const dir = g().__hostSiteStateDir;
-  if (!dir) throw new Error("host-site: state dir not initialised (call initHostSite first)");
+  if (!dir) {
+    throw new Error("host-site: state dir not initialised (call initHostSite first)");
+  }
   return path.join(dir, STATE_FILENAME);
 }
 
 function warnHosting(message: string): void {
   const logger = g().__hostSiteApi?.logger;
-  if (typeof logger?.warn === "function") logger.warn(message);
-  else console.warn(message);
+  if (typeof logger?.warn === "function") {
+    logger.warn(message);
+  } else {
+    console.warn(message);
+  }
 }
 
 /** How long an unchanged registry fault stays quiet after being logged once. */
@@ -175,7 +180,9 @@ async function readMountsFile(): Promise<Map<string, SiteMount>> {
   try {
     raw = await fs.readFile(statePath(), "utf-8");
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return map;
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      return map;
+    }
     throw err;
   }
   const obj = JSON.parse(raw) as Record<string, unknown>;
@@ -206,9 +213,13 @@ async function readMountsFile(): Promise<Map<string, SiteMount>> {
 async function loadMounts(): Promise<Map<string, SiteMount>> {
   const gs = g();
   const cached = gs.__hostSiteMounts;
-  if (cached) return cached;
+  if (cached) {
+    return cached;
+  }
   const inflight = gs.__hostSiteMountsInflight;
-  if (inflight) return inflight;
+  if (inflight) {
+    return inflight;
+  }
   const run = readMountsFile().then(
     (map) => {
       gs.__hostSiteMounts = map;
@@ -239,7 +250,9 @@ async function persistMounts(map: Map<string, SiteMount>): Promise<void> {
   const gs = g();
   const run = (gs.__hostSiteWriteChain ?? Promise.resolve()).then(async () => {
     const obj: Record<string, SiteMount> = {};
-    for (const [k, v] of map) obj[k] = v;
+    for (const [k, v] of map) {
+      obj[k] = v;
+    }
     try {
       await writeFileAtomic(statePath(), JSON.stringify(obj, null, 2) + "\n");
     } catch (err) {
@@ -261,7 +274,9 @@ async function persistMounts(map: Map<string, SiteMount>): Promise<void> {
 /** Call once during plugin register() so the first HTTP request doesn't race the file load. */
 export function initHostSite(stateDir: string, api?: any): void {
   g().__hostSiteStateDir = stateDir;
-  if (api) g().__hostSiteApi = api;
+  if (api) {
+    g().__hostSiteApi = api;
+  }
   // Warm the cache so the first request doesn't pay for the read. A fault here
   // is already logged and retried on the next call, so it must not escape as an
   // unhandled rejection out of register().
@@ -278,7 +293,9 @@ const MIGRATION_MARKER_FILENAME = ".host-site-migration-v1.json";
 
 function migrationMarkerPath(): string {
   const dir = g().__hostSiteStateDir;
-  if (!dir) throw new Error("host-site: state dir not initialised (call initHostSite first)");
+  if (!dir) {
+    throw new Error("host-site: state dir not initialised (call initHostSite first)");
+  }
   return path.join(dir, MIGRATION_MARKER_FILENAME);
 }
 
@@ -311,7 +328,9 @@ export interface MigrationStatus {
  * self-marks as migrated, so this NEVER fires on a new install.
  */
 export async function hostSiteMigrationStatus(): Promise<MigrationStatus> {
-  if (await migrationMarkerExists()) return { needed: false, legacyCount: 0 };
+  if (await migrationMarkerExists()) {
+    return { needed: false, legacyCount: 0 };
+  }
   const map = await loadMounts();
   const legacyCount = [...map.values()].filter((m) => m.kind === undefined).length;
   if (map.size === 0 || legacyCount === 0) {
@@ -338,7 +357,9 @@ export async function ackHostSiteMigration(): Promise<{ stamped: number }> {
       stamped++;
     }
   }
-  if (stamped > 0) await persistMounts(map);
+  if (stamped > 0) {
+    await persistMounts(map);
+  }
   await writeMigrationMarker(`operator-guided migration: stamped ${stamped} legacy mount(s) as static`);
   return { stamped };
 }
@@ -356,7 +377,9 @@ export function __resetHostSiteStateForTests(): void {
 async function getMount(id: string): Promise<SiteMount | undefined> {
   const map = await loadMounts();
   const mount = map.get(id);
-  if (!mount) return undefined;
+  if (!mount) {
+    return undefined;
+  }
   if (mount.expiresAt && mount.expiresAt < Date.now()) {
     map.delete(id);
     // Fire-and-forget: the eviction already applies in memory, and a request
@@ -426,7 +449,9 @@ export async function tryServeMountedSite(
   res: any,
 ): Promise<boolean> {
   const mount = await getMount(token);
-  if (!mount) return false;
+  if (!mount) {
+    return false;
+  }
 
   // /__files__/<token> without a trailing slash: relative refs in the served
   // HTML would resolve against /__files__/, not /__files__/<token>/. Redirect.
@@ -568,14 +593,20 @@ function isSameOrigin(req: any): boolean {
   // Browsers send Origin on every POST; missing Origin means non-browser or
   // very old client -- reject.
   const origin = req.headers?.origin;
-  if (typeof origin !== "string" || !origin) return false;
+  if (typeof origin !== "string" || !origin) {
+    return false;
+  }
   const host = req.headers?.host;
-  if (typeof host !== "string" || !host) return false;
+  if (typeof host !== "string" || !host) {
+    return false;
+  }
   // Origin: "<scheme>://<host>". The scheme must be http or https; the host
   // (with optional port) must match the Host header.
   try {
     const u = new URL(origin);
-    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    if (u.protocol !== "http:" && u.protocol !== "https:") {
+      return false;
+    }
     return u.host === host;
   } catch {
     return false;
@@ -635,7 +666,9 @@ export async function tryServeMountedSitePost(
   res: any,
 ): Promise<boolean> {
   const mount = await getMount(token);
-  if (!mount) return false;
+  if (!mount) {
+    return false;
+  }
 
   const rest = (restRaw || "").replace(/^\/+/, "");
   if (rest !== "__post__") {
@@ -737,7 +770,9 @@ export async function tryServeMountedSitePost(
     try {
       await backend.run(runRequest);
     } catch (err) {
-      if (!shouldFallbackToLoopbackSubagent(err)) throw err;
+      if (!shouldFallbackToLoopbackSubagent(err)) {
+        throw err;
+      }
       await backend.close().catch(() => undefined);
       backend = await createLoopbackGatewaySubagentBackend();
       await backend.run(runRequest);
@@ -762,15 +797,23 @@ async function resolveAppCwd(m: {
   workspaceId?: string;
   dirPath?: string;
 }): Promise<string | undefined> {
-  if (m.app?.cwd) return m.app.cwd;
-  if (!m.workspaceId) return undefined;
+  if (m.app?.cwd) {
+    return m.app.cwd;
+  }
+  if (!m.workspaceId) {
+    return undefined;
+  }
   const ws = await workspaceGet(m.workspaceId);
-  if (!ws?.localPath) return undefined;
+  if (!ws?.localPath) {
+    return undefined;
+  }
   return m.dirPath ? path.resolve(ws.localPath, m.dirPath) : ws.localPath;
 }
 
 async function resolveAppWorkspaceRoot(m: { workspaceId?: string }): Promise<string | undefined> {
-  if (!m.workspaceId) return undefined;
+  if (!m.workspaceId) {
+    return undefined;
+  }
   const ws = await workspaceGet(m.workspaceId);
   return ws?.localPath;
 }
@@ -797,7 +840,9 @@ async function mountsForBestEffortWrite(context: string): Promise<Map<string, Si
 async function setAppState(id: string, patch: AppState): Promise<void> {
   const map = await mountsForBestEffortWrite(`app-state update for ${id}`);
   const m = map?.get(id);
-  if (!map || !m) return;
+  if (!map || !m) {
+    return;
+  }
   m.appState = { ...m.appState, ...patch };
   await persistMounts(map);
 }
@@ -806,7 +851,9 @@ async function setAppState(id: string, patch: AppState): Promise<void> {
 async function setAppUrlBinding(id: string, urlBinding: AppUrlBinding): Promise<void> {
   const map = await mountsForBestEffortWrite(`URL binding update for ${id}`);
   const m = map?.get(id);
-  if (!map || !m?.app) return;
+  if (!map || !m?.app) {
+    return;
+  }
   m.app.urlBinding = urlBinding;
   await persistMounts(map);
 }
@@ -814,7 +861,9 @@ async function setAppUrlBinding(id: string, urlBinding: AppUrlBinding): Promise<
 /** Inject a plain notice into the owning chat session (best-effort). */
 async function injectOwnerNotice(ownerSessionKey: string | undefined, text: string): Promise<void> {
   const api = g().__hostSiteApi;
-  if (!api?.runtime?.subagent?.run || !ownerSessionKey) return;
+  if (!api?.runtime?.subagent?.run || !ownerSessionKey) {
+    return;
+  }
   const runRequest = {
     sessionKey: ownerSessionKey,
     message: text,
@@ -826,7 +875,9 @@ async function injectOwnerNotice(ownerSessionKey: string | undefined, text: stri
     try {
       await backend.run(runRequest);
     } catch (err) {
-      if (!shouldFallbackToLoopbackSubagent(err)) throw err;
+      if (!shouldFallbackToLoopbackSubagent(err)) {
+        throw err;
+      }
       await backend.close().catch(() => undefined);
       backend = await createLoopbackGatewaySubagentBackend();
       await backend.run(runRequest);
@@ -871,7 +922,9 @@ export async function reconcileHostApps(): Promise<{ launched: number; total: nu
   for (const m of candidates) {
     try {
       const r = await launchApp(m, deps);
-      if (!("error" in r)) launched++;
+      if (!("error" in r)) {
+        launched++;
+      }
       // Re-point the stable public URL to the current port on boot, so the
       // operator's link keeps working across the restart. Best-effort.
       if (easyAdmin && m.app?.urlBinding && m.app.port) {
@@ -1038,7 +1091,9 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
         switch (action) {
           case "mount": {
             const workspaceId = (params.workspaceId as string | undefined)?.trim();
-            if (!workspaceId) return fail("missing_params", "workspaceId is required for mount");
+            if (!workspaceId) {
+              return fail("missing_params", "workspaceId is required for mount");
+            }
 
             const rawDir = (params.dirPath as string | undefined)?.trim() ?? "";
             let workspaceAccess;
@@ -1187,7 +1242,9 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
                   : {}),
               });
             }
-            if (pruned) await persistMounts(map);
+            if (pruned) {
+              await persistMounts(map);
+            }
             const migration = await hostSiteMigrationStatus();
             return ok({
               mounts: items,
@@ -1211,7 +1268,9 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
 
           case "host-app": {
             const workspaceId = (params.workspaceId as string | undefined)?.trim();
-            if (!workspaceId) return fail("missing_params", "workspaceId is required for host-app");
+            if (!workspaceId) {
+              return fail("missing_params", "workspaceId is required for host-app");
+            }
 
             const rawDir = (params.dirPath as string | undefined)?.trim() ?? "";
             let workspaceAccess;
@@ -1325,17 +1384,23 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
 
           case "promote": {
             const id = (params.id as string | undefined)?.trim();
-            if (!id) return fail("missing_params", "id is required for promote");
+            if (!id) {
+              return fail("missing_params", "id is required for promote");
+            }
             const map = await loadMounts();
             const m = map.get(id);
-            if (!m) return fail("not_found", `No mount with id: ${id}`);
+            if (!m) {
+              return fail("not_found", `No mount with id: ${id}`);
+            }
             try {
               await requireWorkspaceBasePathAccess(m.workspaceId, m.dirPath || undefined, ctx, "manage");
             } catch (error) {
               return fail("workspace_access_denied", (error as Error).message);
             }
             m.permanent = true;
-            if (m.kind === undefined) m.kind = "static";
+            if (m.kind === undefined) {
+              m.kind = "static";
+            }
             delete m.expiresAt;
             await persistMounts(map);
             return ok({
@@ -1352,10 +1417,14 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
 
           case "stop": {
             const id = (params.id as string | undefined)?.trim();
-            if (!id) return fail("missing_params", "id is required for stop");
+            if (!id) {
+              return fail("missing_params", "id is required for stop");
+            }
             const map = await loadMounts();
             const m = map.get(id);
-            if (!m) return fail("not_found", `No mount with id: ${id}`);
+            if (!m) {
+              return fail("not_found", `No mount with id: ${id}`);
+            }
             try {
               await requireWorkspaceBasePathAccess(m.workspaceId, m.dirPath || undefined, ctx, "manage");
             } catch (error) {
@@ -1367,10 +1436,14 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
 
           case "restart": {
             const id = (params.id as string | undefined)?.trim();
-            if (!id) return fail("missing_params", "id is required for restart");
+            if (!id) {
+              return fail("missing_params", "id is required for restart");
+            }
             const map = await loadMounts();
             const m = map.get(id);
-            if (!m || m.kind !== "app") return fail("not_app", `Mount ${id} is not a managed app`);
+            if (!m || m.kind !== "app") {
+              return fail("not_app", `Mount ${id} is not a managed app`);
+            }
             try {
               await requireWorkspaceBasePathAccess(m.workspaceId, m.dirPath || undefined, ctx, "manage");
             } catch (error) {
@@ -1386,10 +1459,14 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
 
           case "logs": {
             const id = (params.id as string | undefined)?.trim();
-            if (!id) return fail("missing_params", "id is required for logs");
+            if (!id) {
+              return fail("missing_params", "id is required for logs");
+            }
             const map = await loadMounts();
             const m = map.get(id);
-            if (!m) return fail("not_found", `No mount with id: ${id}`);
+            if (!m) {
+              return fail("not_found", `No mount with id: ${id}`);
+            }
             try {
               await requireWorkspaceBasePathAccess(m.workspaceId, m.dirPath || undefined, ctx, "use");
             } catch (error) {
@@ -1406,7 +1483,9 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
 
           case "unmount": {
             const id = (params.id as string | undefined)?.trim();
-            if (!id) return fail("missing_params", "id is required for unmount");
+            if (!id) {
+              return fail("missing_params", "id is required for unmount");
+            }
             const map = await loadMounts();
             const existing = map.get(id);
             if (existing) {
@@ -1440,7 +1519,9 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
               }
             }
             const had = map.delete(id);
-            if (had) await persistMounts(map);
+            if (had) {
+              await persistMounts(map);
+            }
             return ok({
               removed: had,
               ...(releaseErrors.length > 0 ? { publicAllocationWarnings: releaseErrors } : {}),

@@ -52,7 +52,9 @@ export type { AgentToolPolicy } from "./visibility.js";
 
 function agentEntryFromConfig(config: ConfigShape | null, agentId: string): AgentEntry | null {
   const list = config?.agents?.list;
-  if (!Array.isArray(list)) return null;
+  if (!Array.isArray(list)) {
+    return null;
+  }
   return list.find((agent) => agent?.id === agentId) ?? null;
 }
 
@@ -107,9 +109,13 @@ function requiredOrdinaryRuntimeTools(entry: AgentEntry, tools: AgentToolPolicy)
  *  would over-grant the coordinator-only plugin tools). */
 export function allowlistFromConfig(config: ConfigShape | null, agentId: string): Set<string> | null {
   const entry = agentEntryFromConfig(config, agentId);
-  if (!entry) return new Set();
+  if (!entry) {
+    return new Set();
+  }
   const tools = entry.tools;
-  if (!tools) return null;
+  if (!tools) {
+    return null;
+  }
   const explicitAllow = [...(tools.allow ?? []), ...(tools.alsoAllow ?? [])].filter(
     (t): t is string => typeof t === "string",
   );
@@ -117,12 +123,16 @@ export function allowlistFromConfig(config: ConfigShape | null, agentId: string)
   // `deny: ["*"]` is an explicit deny-all contract. Returning null here
   // would mean "no ceiling" to every allowlist consumer and silently expose
   // plugin tools for a relay-style agent whose id is not literally passthrough.
-  if (deny.has("*")) return new Set();
+  if (deny.has("*")) {
+    return new Set();
+  }
   const required = requiredOrdinaryRuntimeTools(entry, tools);
   const allow = new Set([...explicitAllow, ...required]);
   // A configured exclusive empty allowlist is a real closed policy. Only a
   // readable config with no policy at all is represented by null.
-  if (allow.size === 0) return Array.isArray(tools.allow) ? new Set() : null;
+  if (allow.size === 0) {
+    return Array.isArray(tools.allow) ? new Set() : null;
+  }
   return new Set([...allow].filter((tool) => required.has(tool) || !deny.has(tool)));
 }
 

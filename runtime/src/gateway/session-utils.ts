@@ -1154,7 +1154,7 @@ function* traverseSessionGroup(
   const queue: Array<{ key: string; depth: number; parentKey?: string }> = [{ key: rootKey, depth: 0 }];
   const scheduled = new Set<string>([rootKey]);
   for (let queueIndex = 0; queueIndex < queue.length; queueIndex += 1) {
-    const node = queue[queueIndex]!;
+    const node = queue[queueIndex];
     if (visited.has(node.key)) {
       continue;
     }

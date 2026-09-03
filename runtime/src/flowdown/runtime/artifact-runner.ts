@@ -222,13 +222,17 @@ export async function listFlowConnectionAdapterIds(): Promise<string[]> {
  */
 export async function listFlowConnectionCapabilities(): Promise<Record<string, string[]>> {
   const runtime = flowConnectionRuntimeStore.preferred ?? flowConnectionRuntimeStore.candidates[0];
-  if (!runtime?.catalogue) return {};
+  if (!runtime?.catalogue) {
+    return {};
+  }
   try {
     const adapters = await runtime.catalogue();
     const out: Record<string, string[]> = {};
     for (const adapter of adapters) {
       const id = adapter.id.trim().toLowerCase();
-      if (!id) continue;
+      if (!id) {
+        continue;
+      }
       out[id] = (adapter.capabilities ?? []).map((capability) => capability.id.trim().toLowerCase()).filter(Boolean);
     }
     return out;
@@ -333,14 +337,18 @@ export function formatFlowVaultSetupFailure(
 /** Returns a trusted binding only for its owning run. Do not serialise it. */
 export function getFlowVaultInvocationBinding(runId: string, name: string): FlowVaultInvocationBinding | undefined {
   const binding = flowVaultInvocations.get(runId)?.bindings.get(name);
-  if (!binding || binding.expiresAt <= Date.now()) return undefined;
+  if (!binding || binding.expiresAt <= Date.now()) {
+    return undefined;
+  }
   return binding;
 }
 
 /** Explicit artifact release and process cleanup both converge on this path. */
 export async function releaseFlowVaultInvocationBinding(runId: string, name: string): Promise<boolean> {
   const invocation = flowVaultInvocations.get(runId);
-  if (!invocation?.bindings.has(name)) return false;
+  if (!invocation?.bindings.has(name)) {
+    return false;
+  }
   await invocation.release(name);
   return true;
 }
@@ -455,15 +463,22 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
       // learn that the capability FORMAT was the problem -- `gmail.readonly`,
       // an id with the access level folded in. Say which one failed.
       const faults: string[] = [];
-      if (connection.source !== "connection") faults.push(`connectionRef.source must be "connection"`);
-      if (connection.provider !== "easy") faults.push(`connectionRef.provider must be "easy"`);
+      if (connection.source !== "connection") {
+        faults.push(`connectionRef.source must be "connection"`);
+      }
+      if (connection.provider !== "easy") {
+        faults.push(`connectionRef.provider must be "easy"`);
+      }
       if (!/^[a-z0-9][a-z0-9-]{0,63}$/u.test(connectionAdapter)) {
         faults.push(
           `connectionRef.adapter must be a catalogue adapter id (lowercase letters, digits, hyphens), got '${connectionAdapter}'`,
         );
       }
-      if (!connectionId) faults.push("connectionRef.id is required");
-      else if (connectionId.length > 200) faults.push("connectionRef.id is too long");
+      if (!connectionId) {
+        faults.push("connectionRef.id is required");
+      } else if (connectionId.length > 200) {
+        faults.push("connectionRef.id is too long");
+      }
       if (!/^[a-z0-9][a-z0-9-]{0,63}$/u.test(capability)) {
         faults.push(
           `capability must be the adapter's published capability id -- lowercase letters, digits and hyphens, e.g. 'gmail', 'calendar', 'drive' -- got '${capability}'` +
@@ -480,7 +495,9 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
         ["consumer", consumer],
         ["purpose", purpose],
       ] as const) {
-        if (value) faults.push(`${field} belongs to an opaque vault binding and cannot be combined with connectionRef`);
+        if (value) {
+          faults.push(`${field} belongs to an opaque vault binding and cannot be combined with connectionRef`);
+        }
       }
       if (faults.length > 0) {
         throw new Error(
@@ -488,7 +505,9 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
             "A catalogue connection declares {name, connectionRef: {source, provider, adapter, id}, capability} and optionally access.",
         );
       }
-      if (names.has(name)) throw new Error(`Flowdown vault binding name is duplicated: ${name}`);
+      if (names.has(name)) {
+        throw new Error(`Flowdown vault binding name is duplicated: ${name}`);
+      }
       names.add(name);
       // The faults block above has established access is a string when present.
       const accessValue = typeof access === "string" ? access : undefined;
@@ -524,7 +543,9 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
           : `Flowdown vault binding '${name || "unnamed"}' requires bindingId, consumer and purpose`,
       );
     }
-    if (names.has(name)) throw new Error(`Flowdown vault binding name is duplicated: ${name}`);
+    if (names.has(name)) {
+      throw new Error(`Flowdown vault binding name is duplicated: ${name}`);
+    }
     names.add(name);
     definitions.push({ name, bindingId, consumer, purpose });
   }
@@ -573,21 +594,29 @@ function readArtifactVaultBindings(artifact: FlowArtifactSpec): FlowVaultBinding
     try {
       return parseFlowVaultBindingDefinitions(JSON.parse(encoded));
     } catch (cause) {
-      if (cause instanceof Error && cause.message.startsWith("Flowdown")) throw cause;
+      if (cause instanceof Error && cause.message.startsWith("Flowdown")) {
+        throw cause;
+      }
       throw new Error("Flowdown vault binding metadata is invalid; recompile via heal-vault-migration", {
         cause,
       });
     }
   }
-  if (!artifact.cwd) return [];
+  if (!artifact.cwd) {
+    return [];
+  }
   const manifestPath = nodePath.join(artifact.cwd, "manifest.json");
-  if (!nodeFs.existsSync(manifestPath)) return [];
+  if (!nodeFs.existsSync(manifestPath)) {
+    return [];
+  }
   try {
     const manifest = JSON.parse(nodeFs.readFileSync(manifestPath, "utf8")) as unknown;
     const bindings = isPlainObject(manifest) && isPlainObject(manifest.bindings) ? manifest.bindings : undefined;
     return parseFlowVaultBindingDefinitions(bindings);
   } catch (cause) {
-    if (cause instanceof Error && cause.message.startsWith("Flowdown")) throw cause;
+    if (cause instanceof Error && cause.message.startsWith("Flowdown")) {
+      throw cause;
+    }
     throw new Error("Flowdown manifest vault bindings are invalid; recompile via heal-vault-migration", {
       cause,
     });
@@ -597,7 +626,9 @@ function readArtifactVaultBindings(artifact: FlowArtifactSpec): FlowVaultBinding
 function safeArtifactEnvironment(env: Record<string, string> | undefined): Record<string, string> {
   const safe: Record<string, string> = {};
   for (const [key, value] of Object.entries(env ?? {})) {
-    if (key === FLOWDOWN_VAULT_BINDINGS_ENV) continue;
+    if (key === FLOWDOWN_VAULT_BINDINGS_ENV) {
+      continue;
+    }
     if (!SAFE_ARTIFACT_ENV.has(key)) {
       const migration = /(?:API_KEY|TOKEN|PASSWORD|SECRET|PRIVATE_KEY|CREDENTIALS_PATH)/iu.test(key)
         ? " Migrate credentials with heal-vault-migration; plaintext fallback is disabled."
@@ -615,7 +646,9 @@ function cleanPlatformEnvironment(platform: NodeJS.Platform): Record<string, str
     const result: Record<string, string> = {};
     for (const key of ["SystemRoot", "WINDIR", "ComSpec", "PATHEXT", "TEMP", "TMP", "Path", "PATH"]) {
       const value = source[key];
-      if (value) result[key] = value;
+      if (value) {
+        result[key] = value;
+      }
     }
     return result;
   }
@@ -664,7 +697,7 @@ function remoteArtifactCommand(params: {
   pidFile?: string;
 }): string {
   const assignments = Object.entries(params.env)
-    .sort(([left], [right]) => left.localeCompare(right))
+    .toSorted(([left], [right]) => left.localeCompare(right))
     .map(([key, value]) => shellQuote(`${key}=${value}`));
   return [
     "cd",
@@ -722,7 +755,9 @@ export function buildRemoteArtifactStopScript(params: { pidFile: string; graceMs
  * script removes it itself once the process is confirmed gone.
  */
 function removeArtifactPidFile(pidFile: string | undefined): void {
-  if (!pidFile) return;
+  if (!pidFile) {
+    return;
+  }
   try {
     nodeFs.rmSync(pidFile, { force: true });
   } catch {
@@ -737,7 +772,9 @@ function removeArtifactPidFile(pidFile: string | undefined): void {
  */
 function stopIsolatedArtifactProcess(params: { isolation: RuntimeIsolation; pidFile: string }): Promise<boolean> {
   const isolation = params.isolation;
-  if (isolation.mode !== "isolated") return Promise.resolve(true);
+  if (isolation.mode !== "isolated") {
+    return Promise.resolve(true);
+  }
   const script = buildRemoteArtifactStopScript({ pidFile: params.pidFile });
   return new Promise<boolean>((resolve) => {
     const child = spawn("ssh", runtimeSshArgs(isolation.principal, script), {
@@ -969,7 +1006,9 @@ export async function dryOpenFlowVaultBindings(params: {
   /** Distinguishes this probe's session from a real run's in the audit log. */
   attemptId: string;
 }): Promise<FlowVaultDryOpenOutcome[]> {
-  if (params.definitions.length === 0) return [];
+  if (params.definitions.length === 0) {
+    return [];
+  }
   const outcomes: FlowVaultDryOpenOutcome[] = [];
   const basePrincipalId = flowRuntimePrincipalId(params.workspaceId, params.flowName);
   const sessionKey = `flow-build:${params.attemptId}`;
@@ -1166,7 +1205,9 @@ async function openFlowVaultInvocation(params: {
   const descriptors: FlowVaultInvocation["descriptors"] = {};
   const release = async (name: string) => {
     const entry = bindings.get(name);
-    if (!entry) return;
+    if (!entry) {
+      return;
+    }
     bindings.delete(name);
     delete descriptors[name];
     await releaseFlowVaultSessions(service, broker, [entry]);
@@ -1175,7 +1216,9 @@ async function openFlowVaultInvocation(params: {
   const cleanup = () =>
     (cleanupPromise ??= (async () => {
       flowVaultInvocations.delete(params.run.id);
-      for (const name of [...bindings.keys()]) await release(name);
+      for (const name of [...bindings.keys()]) {
+        await release(name);
+      }
     })());
 
   try {
@@ -1262,7 +1305,7 @@ function buildFlowInvocationEnvironment(params: {
   vaultDescriptors?: FlowVaultInvocation["descriptors"];
 }): Record<string, string> {
   const installationProfile = runtimeDependencies().installationProfile;
-  const artifactEnvironment = { ...(params.artifactEnv ?? {}) };
+  const artifactEnvironment = { ...params.artifactEnv };
   delete artifactEnvironment[FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV];
   const hasVaultBindings = Boolean(params.vaultDescriptors && Object.keys(params.vaultDescriptors).length > 0);
   const runtimeProfile = hasVaultBindings ? "vault-native" : installationProfile;
@@ -1348,7 +1391,9 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
 export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promise<FlowRun> {
   // The run already exists; its recorded shape decides which executor wakes it.
   const run = getRun(params.runId);
-  if (!run) throw new Error(`flow run not found: ${params.runId}`);
+  if (!run) {
+    throw new Error(`flow run not found: ${params.runId}`);
+  }
   return getShapeExecutor(run.shape).resume(params);
 }
 
@@ -1501,7 +1546,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
   }
 
   let cleanupPromise: Promise<void> | undefined;
-  const cleanup = () => (cleanupPromise ??= vaultInvocation!.cleanup());
+  const cleanup = () => (cleanupPromise ??= vaultInvocation.cleanup());
   const active: ActiveArtifact = { child, stopping: false, cleanup, isolation, remotePidFile };
   activeArtifacts.set(run.id, active);
 
@@ -1575,7 +1620,9 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
 export function resolveRunProjectId(params: StartArtifactRunParams): string {
   if (params.parentRunId) {
     const parent = getRun(params.parentRunId);
-    if (!parent) throw new Error(`parent flow run not found: ${params.parentRunId}`);
+    if (!parent) {
+      throw new Error(`parent flow run not found: ${params.parentRunId}`);
+    }
     if (params.projectId && params.projectId !== parent.projectId) {
       throw new Error("child_flow_project_mismatch");
     }
@@ -1583,13 +1630,19 @@ export function resolveRunProjectId(params: StartArtifactRunParams): string {
   }
 
   if (params.projectId) {
-    if (!getProject(params.projectId)) throw new Error("project_not_found");
+    if (!getProject(params.projectId)) {
+      throw new Error("project_not_found");
+    }
     return params.projectId;
   }
 
   const memberships = listProjectsForEntity("flow", flowProjectEntityId(params.workspaceId, params.flowName));
-  if (memberships.length === 1) return memberships[0]!.id;
-  if (memberships.length > 1) throw new Error("flow_run_project_required");
+  if (memberships.length === 1) {
+    return memberships[0].id;
+  }
+  if (memberships.length > 1) {
+    throw new Error("flow_run_project_required");
+  }
   return DEFAULT_PROJECT_ID;
 }
 
@@ -1637,7 +1690,9 @@ async function deliverHeldWake(runId: string): Promise<boolean> {
     return false;
   }
   const next = queued.shift()!;
-  if (queued.length === 0) deferredResumes.delete(runId);
+  if (queued.length === 0) {
+    deferredResumes.delete(runId);
+  }
   try {
     await resumeSpawnedArtifactRun(next);
     return true;
@@ -1674,15 +1729,21 @@ export async function settleArtifactExit0(
   // Another process is already running this run (a resume that started while we
   // were closing). Settling now would terminalise a live run; that process
   // settles it on its own exit.
-  if (activeArtifacts.has(runId)) return;
+  if (activeArtifacts.has(runId)) {
+    return;
+  }
   // A wake held while this process was alive comes first, and before the
   // open-waits branch: its wait is already consumed, so nothing else will ever
   // deliver it, while any wait still open is re-matched by the dispatcher.
-  if (await deliverHeldWake(runId)) return;
+  if (await deliverHeldWake(runId)) {
+    return;
+  }
   const openWaits = listOpenWaitsForRun(runId);
   if (openWaits.length > 0) {
     await applyTransition(runId, (current) => {
-      if (TERMINAL_STATUSES.has(current.status)) return { runAfter: current, events: [] };
+      if (TERMINAL_STATUSES.has(current.status)) {
+        return { runAfter: current, events: [] };
+      }
       return {
         runAfter: { ...current, status: "suspended" },
         events: [
@@ -1715,7 +1776,9 @@ export async function settleArtifactExit0(
 
 async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promise<FlowRun> {
   const run = getRun(params.runId);
-  if (!run) throw new Error(`flow run not found: ${params.runId}`);
+  if (!run) {
+    throw new Error(`flow run not found: ${params.runId}`);
+  }
   if (TERMINAL_STATUSES.has(run.status)) {
     throw new Error(`flow run ${params.runId} is terminal (${run.status}); cannot resume`);
   }
@@ -1866,7 +1929,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
   }
 
   let cleanupPromise: Promise<void> | undefined;
-  const cleanup = () => (cleanupPromise ??= vaultInvocation!.cleanup());
+  const cleanup = () => (cleanupPromise ??= vaultInvocation.cleanup());
   const active: ActiveArtifact = { child, stopping: false, cleanup, isolation, remotePidFile };
   activeArtifacts.set(run.id, active);
 
@@ -1879,7 +1942,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     eventType: (params.resumeEvent.event as { type?: string }).type ?? null,
     isolation: isolation.mode,
     runtimeIdentity: isolation.mode === "isolated" ? isolation.principal.runtimeIdentity : null,
-    vaultBindings: vaultInvocation!.bindings.size,
+    vaultBindings: vaultInvocation.bindings.size,
     // The no-progress cap's durable record: this run's comparable state at the
     // moment it was woken, and the verdict on the wake. The counter is derived
     // by reading these back, so nothing is held in memory and a restart neither
@@ -1940,7 +2003,9 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
 
 export async function stopArtifactRun(runId: string, reason = "stopped_by_request"): Promise<FlowRun> {
   const run = getRun(runId);
-  if (!run) throw new Error(`flow run not found: ${runId}`);
+  if (!run) {
+    throw new Error(`flow run not found: ${runId}`);
+  }
 
   const active = activeArtifacts.get(runId);
   if (active) {
@@ -2093,7 +2158,9 @@ export function hasActiveArtifact(runId: string): boolean {
 export function artifactRunnerModuleDir(
   cjsDirname: string | null = typeof __dirname === "string" ? __dirname : null,
 ): string {
-  if (cjsDirname) return cjsDirname;
+  if (cjsDirname) {
+    return cjsDirname;
+  }
   try {
     return nodePath.dirname(fileURLToPath(import.meta.url));
   } catch {
@@ -2103,7 +2170,9 @@ export function artifactRunnerModuleDir(
 
 function resolveFlowdownCliPath(): string {
   const fromEnv = process.env.FLOWDOWN_CLI_PATH;
-  if (fromEnv && nodeFs.existsSync(fromEnv)) return fromEnv;
+  if (fromEnv && nodeFs.existsSync(fromEnv)) {
+    return fromEnv;
+  }
   const cwd = process.cwd();
   return (
     flowdownCliCandidates({
@@ -2146,7 +2215,9 @@ export function flowdownRuntimeJsDirHoldsRuntime(dir: string): boolean {
 
 export function resolveFlowdownRuntimeJsDir(): string | null {
   const fromEnv = process.env.FLOWDOWN_RUNTIME_JS_DIR;
-  if (fromEnv && flowdownRuntimeJsDirHoldsRuntime(fromEnv)) return fromEnv;
+  if (fromEnv && flowdownRuntimeJsDirHoldsRuntime(fromEnv)) {
+    return fromEnv;
+  }
   return (
     flowdownRuntimeJsCandidates({
       moduleDir: artifactRunnerModuleDir(),
@@ -2160,16 +2231,19 @@ let _runtimeVersionCache: { dir: string; version: string } | null = null;
 /** A stable content hash of the runtime dir — recorded on each build so we can
  *  tell which flows are pinned to an old runtime and need a recompile. */
 function computeRuntimeVersion(runtimeDir: string): string {
-  if (_runtimeVersionCache?.dir === runtimeDir) return _runtimeVersionCache.version;
+  if (_runtimeVersionCache?.dir === runtimeDir) {
+    return _runtimeVersionCache.version;
+  }
   const hash = createHash("sha256");
   const walk = (dir: string): void => {
     const entries = nodeFs
       .readdirSync(dir, { withFileTypes: true })
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      .toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const entry of entries) {
       const full = nodePath.join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (entry.isFile()) {
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile()) {
         hash.update(nodePath.relative(runtimeDir, full));
         hash.update(nodeFs.readFileSync(full));
       }
@@ -2192,7 +2266,9 @@ function computeRuntimeVersion(runtimeDir: string): string {
  */
 export function vendorRuntimeIntoFlow(flowDir: string): { runtimeVersion: string | null } {
   const src = resolveFlowdownRuntimeJsDir();
-  if (!src) return { runtimeVersion: null };
+  if (!src) {
+    return { runtimeVersion: null };
+  }
   const dest = nodePath.join(flowDir, "node_modules", "flowdown-runtime");
   try {
     nodeFs.rmSync(dest, { recursive: true, force: true });
@@ -2232,7 +2308,9 @@ export function resolveBackboneDir(name: string, moduleDir: string = artifactRun
   });
   for (const root of roots) {
     const dir = nodePath.join(root, name);
-    if (nodeFs.existsSync(nodePath.join(dir, "artifact.mjs"))) return dir;
+    if (nodeFs.existsSync(nodePath.join(dir, "artifact.mjs"))) {
+      return dir;
+    }
   }
   return null;
 }
@@ -2267,10 +2345,11 @@ export function instantiateAgentFlowArtifact(params: {
 } {
   const backboneName = params.backbone || "concierge";
   const backboneDir = resolveBackboneDir(backboneName);
-  if (!backboneDir)
+  if (!backboneDir) {
     throw new Error(
       `agent backbone '${backboneName}' source not found (looked for flow-backbones/${backboneName}/artifact.mjs)`,
     );
+  }
 
   // Resolve the absolute flow dir. flowPath is either absolute or
   // workspace-relative (e.g. "flows/<name>/FLOW.md").
@@ -2281,8 +2360,9 @@ export function instantiateAgentFlowArtifact(params: {
     flowDir = nodePath.dirname(normalised);
   } else {
     const wsLocal = workspaceLocalPath(params.workspaceId);
-    if (!wsLocal)
+    if (!wsLocal) {
       throw new Error(`cannot resolve workspace '${params.workspaceId}' local path to instantiate agent flow`);
+    }
     flowDir = nodePath.resolve(wsLocal, flowDirRel);
   }
 
@@ -2297,7 +2377,9 @@ export function instantiateAgentFlowArtifact(params: {
       smokeRuns?: Array<{ input?: Record<string, unknown> }>;
     };
     entryPointInputSchema = manifest.entryPoint?.inputSchema ?? null;
-    if (manifest.smokeRuns?.[0]?.input) smokeInput = manifest.smokeRuns[0].input as Record<string, unknown>;
+    if (manifest.smokeRuns?.[0]?.input) {
+      smokeInput = manifest.smokeRuns[0].input;
+    }
   } catch {
     // manifest optional — fall back to the defaults above
   }
@@ -2314,10 +2396,14 @@ export function instantiateAgentFlowArtifact(params: {
  * their server-computed seal before this function and are never repaired.
  */
 function ensureRuntimeVendored(flowDir: string | undefined): boolean {
-  if (!flowDir) return false;
+  if (!flowDir) {
+    return false;
+  }
   const entry = nodePath.join(flowDir, "node_modules", "flowdown-runtime", "flowdown-runtime.mjs");
   try {
-    if (nodeFs.existsSync(entry)) return false;
+    if (nodeFs.existsSync(entry)) {
+      return false;
+    }
   } catch {
     // fall through to re-vendor
   }
@@ -2353,7 +2439,9 @@ function resolveFlowConfigPath(workspaceId: string, flowPath: string, smokeMode:
   } catch {
     return null;
   }
-  if (!workspaceLocalPath) return null;
+  if (!workspaceLocalPath) {
+    return null;
+  }
 
   // flowPath in v4 runs is workspace-relative ("flows/<name>/FLOW.md");
   // tolerate both "/" and "\" separators on Windows hosts.
@@ -2366,7 +2454,9 @@ function resolveFlowConfigPath(workspaceId: string, flowPath: string, smokeMode:
   for (const filename of candidates) {
     const absolute = nodePath.resolve(workspaceLocalPath, flowDir, filename);
     try {
-      if (nodeFs.existsSync(absolute)) return absolute;
+      if (nodeFs.existsSync(absolute)) {
+        return absolute;
+      }
     } catch {
       // fall through to next candidate
     }
@@ -2398,18 +2488,24 @@ function resolveArtifactConfigPath(params: {
     // A tape-based smoke may leave an inert suspended validation run behind.
     // Once the patch finishes, its staged file is removed; any later cleanup
     // resume should use the now-current live bindings instead of a dead path.
-    if (nodeFs.existsSync(resolved)) return resolved;
+    if (nodeFs.existsSync(resolved)) {
+      return resolved;
+    }
   }
   const artifactDir = params.artifact.cwd?.trim();
   if (artifactDir) {
     const candidates = params.smokeMode ? ["bindings.smoke.json", "bindings.json"] : ["bindings.json"];
     for (const filename of candidates) {
       const candidate = nodePath.resolve(artifactDir, filename);
-      if (nodeFs.existsSync(candidate)) return candidate;
+      if (nodeFs.existsSync(candidate)) {
+        return candidate;
+      }
     }
     // A promoted build is a complete immutable snapshot. Falling back to the
     // mutable source tree would let later edits change an already accepted run.
-    if (isImmutableFlowBuildArtifactDirectory(artifactDir)) return null;
+    if (isImmutableFlowBuildArtifactDirectory(artifactDir)) {
+      return null;
+    }
   }
   return resolveFlowConfigPath(params.workspaceId, params.flowPath, params.smokeMode);
 }
@@ -2427,7 +2523,9 @@ export function cleanupFlowdownAcceptanceAppData(params: {
   acceptanceAttemptId: string;
 }): void {
   const attemptId = normaliseAcceptanceAttemptId(params.acceptanceAttemptId);
-  if (!attemptId) throw new Error("Flowdown acceptance attempt id is required");
+  if (!attemptId) {
+    throw new Error("Flowdown acceptance attempt id is required");
+  }
   nodeFs.rmSync(resolveFlowdownAppDataDir(params.workspaceId, params.flowName, attemptId), {
     recursive: true,
     force: true,
@@ -2436,7 +2534,9 @@ export function cleanupFlowdownAcceptanceAppData(params: {
 
 function normaliseAcceptanceAttemptId(value: string | undefined): string | null {
   const candidate = value?.trim();
-  if (!candidate) return null;
+  if (!candidate) {
+    return null;
+  }
   if (!/^[a-zA-Z0-9_-]{1,128}$/u.test(candidate)) {
     throw new Error("invalid Flowdown acceptance attempt id");
   }
@@ -2482,11 +2582,15 @@ function serialiseLargeInput(
 }
 
 function ensureExecutableIfPossible(filePath: string): void {
-  if (process.platform === "win32") return;
+  if (process.platform === "win32") {
+    return;
+  }
   try {
     const current = nodeFs.statSync(filePath).mode;
     const executableBits = 0o111;
-    if ((current & executableBits) === executableBits) return;
+    if ((current & executableBits) === executableBits) {
+      return;
+    }
     nodeFs.chmodSync(filePath, current | executableBits);
   } catch {
     // Artifacts should prefer `node $FLOWDOWN_CLI_PATH`, but if chmod is not
@@ -2499,7 +2603,9 @@ export function hasActiveArtifactRun(runId: string): boolean {
 }
 
 function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpec {
-  if (!value || typeof value !== "object") throw new Error("artifact is required");
+  if (!value || typeof value !== "object") {
+    throw new Error("artifact is required");
+  }
   const command = requiredString(value.command, "artifact.command");
   const args = value.args == null ? [] : value.args;
   if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")) {
@@ -2597,7 +2703,9 @@ async function notifyRuntimeError(
   error: string | undefined,
   payload: Record<string, unknown>,
 ): Promise<void> {
-  if (!params.onRuntimeError) return;
+  if (!params.onRuntimeError) {
+    return;
+  }
   await params.onRuntimeError({ runId, reason, error, payload });
 }
 

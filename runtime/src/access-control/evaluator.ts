@@ -26,12 +26,18 @@ export function evaluateResourceAccess<
   const now = options.now ?? Date.now();
   let allowed: ResourceAccessGrant<Action, ResourceKind, PrincipalType> | undefined;
   for (const grant of grants) {
-    if (grant.expiresAt !== undefined && grant.expiresAt <= now) continue;
-    if (!grant.actions.includes(action)) continue;
+    if (grant.expiresAt !== undefined && grant.expiresAt <= now) {
+      continue;
+    }
+    if (!grant.actions.includes(action)) {
+      continue;
+    }
     if (grant.principal.projectId !== undefined && grant.principal.projectId !== context.projectId) {
       continue;
     }
-    if (!options.principalMatches(grant.principal, context)) continue;
+    if (!options.principalMatches(grant.principal, context)) {
+      continue;
+    }
     if (grant.effect === "deny") {
       return { allowed: false, effect: "deny", grant };
     }

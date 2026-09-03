@@ -183,8 +183,11 @@ describe("bootRun", () => {
       ]);
       expect(peak).toBe(1);
     } finally {
-      if (previous === undefined) delete process.env.EASY_BOOT_CONCURRENCY;
-      else process.env.EASY_BOOT_CONCURRENCY = previous;
+      if (previous === undefined) {
+        delete process.env.EASY_BOOT_CONCURRENCY;
+      } else {
+        process.env.EASY_BOOT_CONCURRENCY = previous;
+      }
     }
   });
 
@@ -207,8 +210,11 @@ describe("bootRun", () => {
       ]);
       expect(peak).toBe(3);
     } finally {
-      if (previous === undefined) delete process.env.EASY_BOOT_CONCURRENCY;
-      else process.env.EASY_BOOT_CONCURRENCY = previous;
+      if (previous === undefined) {
+        delete process.env.EASY_BOOT_CONCURRENCY;
+      } else {
+        process.env.EASY_BOOT_CONCURRENCY = previous;
+      }
     }
   });
 });

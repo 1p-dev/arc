@@ -77,7 +77,9 @@ function pathIsWithin(rootValue: string, targetValue: string): boolean {
 }
 
 function rowForSelector(selector: MemorySpaceSelector): MemorySystemRow | null {
-  if ("slug" in selector) return getMemorySystem(selector.slug);
+  if ("slug" in selector) {
+    return getMemorySystem(selector.slug);
+  }
   return listMemorySystems().find((row) => row.memory_id === selector.id) ?? null;
 }
 
@@ -101,7 +103,7 @@ function projectAssociations(row: MemorySystemRow): Array<{ id: string; name: st
           ...listProjectsForEntity("memory", row.slug),
         ];
   return [...new Map(projects.map((project) => [project.id, project])).values()]
-    .sort((left, right) => left.id.localeCompare(right.id))
+    .toSorted((left, right) => left.id.localeCompare(right.id))
     .map(({ id, name }) => ({ id, name }));
 }
 
@@ -269,9 +271,13 @@ async function withPermanentTargetFaultBoundary<T>(
   try {
     return await operation();
   } catch (error) {
-    if (error instanceof MemorySpacePermanentFaultError) throw error;
+    if (error instanceof MemorySpacePermanentFaultError) {
+      throw error;
+    }
     const details = permanentTargetFaultDetails(row, error);
-    if (details) throw new MemorySpacePermanentFaultError(details);
+    if (details) {
+      throw new MemorySpacePermanentFaultError(details);
+    }
     throw error;
   }
 }
@@ -309,7 +315,7 @@ async function workspaceAddress(row: MemorySystemRow): Promise<{
   const match = workspaces
     .map((candidate) => ({ candidate, relative: relativeWithin(candidate.localPath, target) }))
     .filter((entry) => entry.relative !== null)
-    .sort((left, right) => right.candidate.localPath.length - left.candidate.localPath.length)[0];
+    .toSorted((left, right) => right.candidate.localPath.length - left.candidate.localPath.length)[0];
   if (!match) {
     throw new MemorySpacePermanentFaultError({
       category: "target_access",
@@ -450,15 +456,19 @@ async function withMutationLock<T>(key: string, operation: () => Promise<T>): Pr
     return await operation();
   } finally {
     release();
-    if (mutationLocks.get(key) === next) mutationLocks.delete(key);
+    if (mutationLocks.get(key) === next) {
+      mutationLocks.delete(key);
+    }
   }
 }
 
 async function withMutationLocks<T>(keys: readonly string[], operation: () => Promise<T>): Promise<T> {
-  const ordered = [...new Set(keys)].sort((left, right) => left.localeCompare(right));
+  const ordered = [...new Set(keys)].toSorted((left, right) => left.localeCompare(right));
   const acquire = async (index: number): Promise<T> => {
     const key = ordered[index];
-    if (!key) return await operation();
+    if (!key) {
+      return await operation();
+    }
     return await withMutationLock(key, () => acquire(index + 1));
   };
   return await acquire(0);
@@ -616,8 +626,12 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
         );
       },
       async edit({ selector, path: relativePath, oldString, newString, replaceAll = false, beforeCommit }) {
-        if (!oldString) throw new Error("memory_space_edit_old_string_empty");
-        if (oldString === newString) throw new Error("memory_space_edit_noop");
+        if (!oldString) {
+          throw new Error("memory_space_edit_old_string_empty");
+        }
+        if (oldString === newString) {
+          throw new Error("memory_space_edit_noop");
+        }
         const row = requireRow(selector);
         const nestedRoots = resolveNestedMemorySystemRoots(row);
         assertTargetPathAvailable(relativePath, nestedRoots);
@@ -630,11 +644,15 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
           let occurrences = 0;
           for (let offset = 0; ; ) {
             const found = current.indexOf(oldString, offset);
-            if (found === -1) break;
+            if (found === -1) {
+              break;
+            }
             occurrences += 1;
             offset = found + oldString.length;
           }
-          if (occurrences === 0) throw new Error("memory_space_edit_old_string_not_found");
+          if (occurrences === 0) {
+            throw new Error("memory_space_edit_old_string_not_found");
+          }
           if (occurrences > 1 && !replaceAll) {
             throw new Error(`memory_space_edit_old_string_not_unique:${occurrences}`);
           }

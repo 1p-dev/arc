@@ -120,16 +120,12 @@ beforeAll(async () => {
   });
   pluginGraph = Object.assign(
     {},
-    (await jiti.import(
+    await jiti.import(
       join(dirname(fileURLToPath(import.meta.url)), "..", "agents", "tools", "sessions", "context-usage.ts"),
-    )) as object,
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "context-usage.ts"))) as object,
-    (await jiti.import(
-      join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "passthrough-reaper.ts"),
-    )) as object,
-    (await jiti.import(
-      join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "session-index-hooks.ts"),
-    )) as object,
+    ),
+    await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "context-usage.ts")),
+    await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "passthrough-reaper.ts")),
+    await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "session-index-hooks.ts")),
   ) as PluginSdkSessionIndex;
 
   // Under vitest both stores default to `:memory:`, one per module graph, so
@@ -165,8 +161,11 @@ afterAll(() => {
   pluginSessionsDb.closeSessionsDb();
   pluginSessionsDb.setSessionsDbPathForTests(null);
   for (const [name, value] of Object.entries(previousEnv)) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
   }
   fs.rmSync(root, { recursive: true, force: true });
 });

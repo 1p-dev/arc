@@ -405,7 +405,9 @@ export async function prepareAcpClientRuntime(
   let capabilityId: string | undefined;
   let revoked = false;
   const revokeCapability = () => {
-    if (revoked || !capabilityId) return;
+    if (revoked || !capabilityId) {
+      return;
+    }
     revoked = true;
     revokeGatewayCapability(capabilityId);
   };

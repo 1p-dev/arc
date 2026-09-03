@@ -60,8 +60,11 @@ function withProjectId<
 function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(obj)) {
-    if (typeof v === "string") out[k] = v;
-    else if (v != null) out[k] = String(v);
+    if (typeof v === "string") {
+      out[k] = v;
+    } else if (v != null) {
+      out[k] = String(v);
+    }
   }
   return out;
 }
@@ -214,18 +217,23 @@ export const operatorHandlers: GatewayRequestHandlers = {
             delete mergedChannels[id];
           } else if (Array.isArray(value)) {
             const arr = value.filter((v): v is Record<string, unknown> => v !== null && typeof v === "object");
-            if (arr.length === 0) delete mergedChannels[id];
-            else mergedChannels[id] = arr.map((v) => coerceTarget(v));
+            if (arr.length === 0) {
+              delete mergedChannels[id];
+            } else {
+              mergedChannels[id] = arr.map((v) => coerceTarget(v));
+            }
           } else if (value && typeof value === "object") {
             mergedChannels[id] = [coerceTarget(value as Record<string, unknown>)];
           }
         }
       }
 
-      const mergedRouting: Record<string, string[]> = { ...(existing.routing ?? {}) } as Record<string, string[]>;
+      const mergedRouting: Record<string, string[]> = { ...existing.routing } as Record<string, string[]>;
       if (params?.routing && typeof params.routing === "object") {
         for (const [k, v] of Object.entries(params.routing)) {
-          if (Array.isArray(v)) mergedRouting[k] = v as string[];
+          if (Array.isArray(v)) {
+            mergedRouting[k] = v as string[];
+          }
         }
       }
 
@@ -244,7 +252,9 @@ export const operatorHandlers: GatewayRequestHandlers = {
     const params = readParams(raw);
     try {
       const channel = String(params?.channel ?? "");
-      if (!channel) return respond(false, { error: "missing_param", message: "channel is required" });
+      if (!channel) {
+        return respond(false, { error: "missing_param", message: "channel is required" });
+      }
 
       const ts = new Date().toISOString();
       const { requestId, notifiedChannels, failedChannels } = await askOperator({

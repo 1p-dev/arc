@@ -67,17 +67,23 @@ async function writePluginState(state: Record<string, unknown>): Promise<void> {
 }
 
 function parseToolConfigMap(raw: unknown): ToolConfigMap {
-  if (!raw || typeof raw !== "object") return {};
+  if (!raw || typeof raw !== "object") {
+    return {};
+  }
   const out: ToolConfigMap = {};
   for (const [agentId, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (!value || typeof value !== "object") continue;
+    if (!value || typeof value !== "object") {
+      continue;
+    }
     const v = value as Record<string, unknown>;
-    const group = typeof v.group === "string" && isKnownGroup(v.group) ? (v.group as ToolGroup) : null;
-    if (!group) continue;
+    const group = typeof v.group === "string" && isKnownGroup(v.group) ? v.group : null;
+    if (!group) {
+      continue;
+    }
     out[agentId] = {
       group,
-      alsoAllow: Array.isArray(v.alsoAllow) ? (v.alsoAllow.filter((t) => typeof t === "string") as string[]) : [],
-      deny: Array.isArray(v.deny) ? (v.deny.filter((t) => typeof t === "string") as string[]) : [],
+      alsoAllow: Array.isArray(v.alsoAllow) ? v.alsoAllow.filter((t) => typeof t === "string") : [],
+      deny: Array.isArray(v.deny) ? v.deny.filter((t) => typeof t === "string") : [],
       ...(typeof v.updatedAt === "number" && { updatedAt: v.updatedAt }),
     };
   }
@@ -171,14 +177,18 @@ export function loadToolConfigCache(): void {
 
 /** Get the stored tool config for an agent, or null if none is set. */
 export function getAgentToolConfig(agentId: string): AgentToolConfig | null {
-  if (cacheState.cache === null) loadToolConfigCache();
+  if (cacheState.cache === null) {
+    loadToolConfigCache();
+  }
   return cacheState.cache?.[agentId] ?? null;
 }
 
 /** Snapshot of all stored tool configs (for UI listing / debug). */
 export function getAllAgentToolConfigs(): ToolConfigMap {
-  if (cacheState.cache === null) loadToolConfigCache();
-  return { ...(cacheState.cache ?? {}) };
+  if (cacheState.cache === null) {
+    loadToolConfigCache();
+  }
+  return { ...cacheState.cache };
 }
 
 /**
@@ -242,7 +252,9 @@ function sameStoredConfig(a: AgentToolConfig, b: AgentToolConfig): boolean {
 export async function deleteAgentToolConfig(agentId: string): Promise<void> {
   const state = await readPluginState();
   const map = parseToolConfigMap(state.toolConfig);
-  if (!(agentId in map)) return;
+  if (!(agentId in map)) {
+    return;
+  }
   delete map[agentId];
   state.toolConfig = map;
   await writePluginState(state);
@@ -250,5 +262,5 @@ export async function deleteAgentToolConfig(agentId: string): Promise<void> {
 }
 
 function dedupeSort(xs: string[]): string[] {
-  return Array.from(new Set(xs.filter((t) => typeof t === "string" && t.length > 0))).sort();
+  return Array.from(new Set(xs.filter((t) => typeof t === "string" && t.length > 0))).toSorted();
 }

@@ -49,7 +49,9 @@ export const UNSTAMPED_BUILT_AT = "unknown";
 const BUILD_STAMP_CANDIDATES = ["../build-info.json", "../../build-info.json", "./build-info.json"] as const;
 
 function nonEmpty(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
 }
@@ -66,7 +68,9 @@ export function readEasyBuildStamp(moduleUrl: string): EasyBuildStamp | null {
     try {
       const raw = fs.readFileSync(path.resolve(moduleDir, candidate), "utf-8");
       const parsed = JSON.parse(raw) as unknown;
-      if (parsed && typeof parsed === "object") return parsed as EasyBuildStamp;
+      if (parsed && typeof parsed === "object") {
+        return parsed as EasyBuildStamp;
+      }
     } catch {
       // missing or unreadable candidate: try the next
     }

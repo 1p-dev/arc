@@ -45,9 +45,13 @@ export const BUILTIN_FALLBACK_PROMPTS: string[] = [
 
 /** Drop a leading YAML frontmatter block (`---` ... `---`). */
 function stripFrontMatter(md: string): string {
-  if (!md.startsWith("---")) return md;
+  if (!md.startsWith("---")) {
+    return md;
+  }
   const end = md.indexOf("\n---", 3);
-  if (end === -1) return md;
+  if (end === -1) {
+    return md;
+  }
   return md.slice(end + "\n---".length).replace(/^\s+/, "");
 }
 
@@ -63,7 +67,9 @@ function stripHtmlComments(md: string): string {
  * paragraphs are dropped.
  */
 export function parseExamplePrompts(md: string): string[] {
-  if (!md) return [];
+  if (!md) {
+    return [];
+  }
   const body = stripHtmlComments(stripFrontMatter(md));
   return (
     body

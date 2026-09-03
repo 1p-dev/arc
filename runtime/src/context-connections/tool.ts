@@ -8,7 +8,9 @@ type ServiceProvider =
 type CurrentProjectProvider = (sessionKey?: string) => string | Promise<string>;
 
 async function resolveService(provider?: ServiceProvider): Promise<ContextConnectionsService> {
-  if (!provider) return getContextConnectionsService();
+  if (!provider) {
+    return getContextConnectionsService();
+  }
   return typeof provider === "function" ? provider() : provider;
 }
 
@@ -125,11 +127,15 @@ async function resourceNames(includeWorkspaces: boolean): Promise<Map<string, st
       ? import("../workspaces/manager.js").then(({ workspaceList }) => workspaceList())
       : Promise.resolve([]),
   ]);
-  for (const workspace of workspaces) names.set(workspace.id, workspace.name);
+  for (const workspace of workspaces) {
+    names.set(workspace.id, workspace.name);
+  }
   // Memory Spaces are linked by slug, and title is a nullable cache of the
   // README H1, so callers fall back to the slug.
   for (const memory of listMemorySystems()) {
-    if (memory.slug) names.set(memory.slug, memory.title ?? memory.slug);
+    if (memory.slug) {
+      names.set(memory.slug, memory.title ?? memory.slug);
+    }
   }
   return names;
 }

@@ -85,7 +85,9 @@ function resolveNow(now: LogsQueryDependencies["now"]): number {
 }
 
 function parseTimePoint(input: unknown, nowMs: number): number | null {
-  if (typeof input !== "string" || !input.trim()) return null;
+  if (typeof input !== "string" || !input.trim()) {
+    return null;
+  }
   const value = input.trim();
   const relative = value.match(/^(\d+)\s*(s|sec|m|min|h|hour|d|day)s?$/i);
   let sinceMs: number;
@@ -121,9 +123,13 @@ function parseKv(body: string): { kv: Record<string, string>; trailing: string }
   const kv: Record<string, string> = {};
   let i = 0;
   while (i < body.length) {
-    while (i < body.length && body[i] === " ") i += 1;
+    while (i < body.length && body[i] === " ") {
+      i += 1;
+    }
     const keyStart = i;
-    while (i < body.length && body[i] !== "=" && body[i] !== " ") i += 1;
+    while (i < body.length && body[i] !== "=" && body[i] !== " ") {
+      i += 1;
+    }
     if (i >= body.length || body[i] !== "=") {
       return { kv, trailing: body.slice(keyStart).trim() };
     }
@@ -141,19 +147,27 @@ function parseKv(body: string): { kv: Record<string, string>; trailing: string }
           i += 1;
         }
       }
-      if (body[i] === '"') i += 1;
+      if (body[i] === '"') {
+        i += 1;
+      }
     } else {
       const valueStart = i;
-      while (i < body.length && body[i] !== " ") i += 1;
+      while (i < body.length && body[i] !== " ") {
+        i += 1;
+      }
       value = body.slice(valueStart, i);
     }
-    if (key) kv[key] = value;
+    if (key) {
+      kv[key] = value;
+    }
   }
   return { kv, trailing: "" };
 }
 
 function parseContext(value: unknown): { subsystem?: string; module?: string } {
-  if (typeof value !== "string") return {};
+  if (typeof value !== "string") {
+    return {};
+  }
   try {
     const parsed = JSON.parse(value) as Record<string, unknown>;
     return {
@@ -166,14 +180,20 @@ function parseContext(value: unknown): { subsystem?: string; module?: string } {
 }
 
 function normaliseLevel(value: unknown): LogLevel {
-  if (typeof value !== "string") return "unknown";
+  if (typeof value !== "string") {
+    return "unknown";
+  }
   const level = value.toLowerCase() as LogLevel;
   return level in LEVEL_ORDER ? level : "unknown";
 }
 
 function renderArgument(value: unknown): string | null {
-  if (typeof value === "string") return value;
-  if (value === null || value === undefined) return null;
+  if (typeof value === "string") {
+    return value;
+  }
+  if (value === null || value === undefined) {
+    return null;
+  }
   try {
     return JSON.stringify(value);
   } catch {
@@ -185,7 +205,9 @@ function parseOuterLine(rawOuter: string, readerTime: string): ParsedLine | null
   let outer: Record<string, unknown>;
   try {
     const parsed = JSON.parse(rawOuter) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
     outer = parsed as Record<string, unknown>;
   } catch {
     return null;
@@ -195,7 +217,9 @@ function parseOuterLine(rawOuter: string, readerTime: string): ParsedLine | null
   const timestamp =
     typeof outer.time === "string" ? outer.time : typeof meta?.date === "string" ? meta.date : readerTime;
   const timestampMs = Date.parse(timestamp);
-  if (!Number.isFinite(timestampMs)) return null;
+  if (!Number.isFinite(timestampMs)) {
+    return null;
+  }
 
   const contextFromZero = parseContext(outer["0"]);
   const contextFromMeta = parseContext(meta?.name);
@@ -204,16 +228,22 @@ function parseOuterLine(rawOuter: string, readerTime: string): ParsedLine | null
 
   const numericKeys = Object.keys(outer)
     .filter((key) => /^\d+$/.test(key))
-    .sort((a, b) => Number(a) - Number(b));
+    .toSorted((a, b) => Number(a) - Number(b));
   const rendered: string[] = [];
   let taggedRaw: string | undefined;
   for (const key of numericKeys) {
     const value = outer[key];
-    if (key === "0" && (contextFromZero.subsystem || contextFromZero.module)) continue;
+    if (key === "0" && (contextFromZero.subsystem || contextFromZero.module)) {
+      continue;
+    }
     const part = renderArgument(value);
-    if (!part) continue;
+    if (!part) {
+      continue;
+    }
     rendered.push(part);
-    if (!taggedRaw && /^\[[^\]]+\]\s+lvl=/.test(part)) taggedRaw = part;
+    if (!taggedRaw && /^\[[^\]]+\]\s+lvl=/.test(part)) {
+      taggedRaw = part;
+    }
   }
 
   const generalMessage = rendered.length > 0 ? rendered.join(" ") : undefined;
@@ -239,7 +269,9 @@ function parseOuterLine(rawOuter: string, readerTime: string): ParsedLine | null
         task = kv.task;
         session = kv.session;
         const taggedLevel = normaliseLevel(kv.lvl);
-        if (taggedLevel !== "unknown") level = taggedLevel;
+        if (taggedLevel !== "unknown") {
+          level = taggedLevel;
+        }
         const wellKnown = new Set(["lvl", "evt", "job", "run", "task", "session"]);
         fields = Object.fromEntries(
           Object.entries(kv)
@@ -273,8 +305,12 @@ function parseOuterLine(rawOuter: string, readerTime: string): ParsedLine | null
 
 /** Match a full id against the 8-character form emitted by the logger, or vice versa. */
 function matchesId(filter: string | undefined, value: string | undefined): boolean {
-  if (!filter) return true;
-  if (!value) return false;
+  if (!filter) {
+    return true;
+  }
+  if (!value) {
+    return false;
+  }
   const wanted = filter.toLowerCase();
   const actual = value.toLowerCase();
   return wanted === actual || (wanted.length >= 8 && actual.length >= 8 && wanted.slice(0, 8) === actual.slice(0, 8));
@@ -284,16 +320,28 @@ function applyFilters(line: ParsedLine, filters: Filters): boolean {
   if (filters.component && line.component !== filters.component && line.subsystem !== filters.component) {
     return false;
   }
-  if (filters.evt && line.evt !== filters.evt) return false;
-  if (!matchesId(filters.job, line.job)) return false;
-  if (!matchesId(filters.run, line.run)) return false;
-  if (!matchesId(filters.task, line.task)) return false;
-  if (filters.level && LEVEL_ORDER[line.level] < LEVEL_ORDER[filters.level]) return false;
+  if (filters.evt && line.evt !== filters.evt) {
+    return false;
+  }
+  if (!matchesId(filters.job, line.job)) {
+    return false;
+  }
+  if (!matchesId(filters.run, line.run)) {
+    return false;
+  }
+  if (!matchesId(filters.task, line.task)) {
+    return false;
+  }
+  if (filters.level && LEVEL_ORDER[line.level] < LEVEL_ORDER[filters.level]) {
+    return false;
+  }
   return true;
 }
 
 function clampLimit(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_LIMIT;
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return DEFAULT_LIMIT;
+  }
   return Math.min(MAX_LIMIT, Math.max(1, Math.floor(value)));
 }
 
@@ -331,7 +379,9 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
       const historicalRange = params.until !== undefined || nowMs - sinceMs > 2 * 60 * 60 * 1_000;
       const selectLine = (item: { time: string; line: string }) => {
         const parsed = parseOuterLine(item.line, item.time);
-        if (!parsed) return false;
+        if (!parsed) {
+          return false;
+        }
         const timestamp = Date.parse(parsed.ts);
         return timestamp >= sinceMs && timestamp < untilMs && applyFilters(parsed, filters);
       };
@@ -362,7 +412,9 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
         }
         totalMatched += 1;
         entries.push(parsed);
-        if (entries.length > limit) entries.shift();
+        if (entries.length > limit) {
+          entries.shift();
+        }
       }
 
       const scanIncomplete = source.scanTruncated || source.readErrors > 0 || !source.rangeStartReached;

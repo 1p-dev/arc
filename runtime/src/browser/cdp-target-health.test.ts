@@ -79,7 +79,9 @@ async function startFakeCdpBrowser(targets: FakeTarget[]): Promise<FakeBrowser> 
         return;
       }
       if (msg.method === "Target.detachFromTarget") {
-        if (msg.sessionId) sessions.delete(msg.sessionId);
+        if (msg.sessionId) {
+          sessions.delete(msg.sessionId);
+        }
         reply({});
         return;
       }

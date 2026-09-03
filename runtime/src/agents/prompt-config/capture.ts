@@ -80,20 +80,28 @@ function sessionCapturePath(workspaceDir: string, sessionKey: string): string {
  * capture file stays small and serialisable.
  */
 export function summariseTool(raw: any): CapturedTool | null {
-  if (!raw || typeof raw !== "object") return null;
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
   const name = typeof raw.name === "string" ? raw.name : "";
-  if (!name) return null;
+  if (!name) {
+    return null;
+  }
   const description = typeof raw.description === "string" ? raw.description : "";
   const schema = raw.parameters ?? raw.inputSchema ?? raw.input_schema ?? raw.schema ?? null;
   return { name, description, schema };
 }
 
 export function summariseTools(raw: unknown): CapturedTool[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw)) {
+    return [];
+  }
   const out: CapturedTool[] = [];
   for (const t of raw) {
     const s = summariseTool(t);
-    if (s) out.push(s);
+    if (s) {
+      out.push(s);
+    }
   }
   return out;
 }
@@ -110,7 +118,9 @@ export function summariseTools(raw: unknown): CapturedTool[] {
  */
 export function getLlmInputCache(): Map<string, CapturedLlmInput> {
   const g = globalThis as any;
-  if (!g.__llmInputCache) g.__llmInputCache = new Map<string, CapturedLlmInput>();
+  if (!g.__llmInputCache) {
+    g.__llmInputCache = new Map<string, CapturedLlmInput>();
+  }
   return g.__llmInputCache as Map<string, CapturedLlmInput>;
 }
 
@@ -151,11 +161,15 @@ export function setLlmInputCapture(cacheKey: string, data: CapturedLlmInput): vo
   const cache = getLlmInputCache();
   // Delete-then-set keeps insertion order as recency order, so the eviction
   // below drops the stalest key rather than the busiest.
-  if (cache.has(cacheKey)) cache.delete(cacheKey);
+  if (cache.has(cacheKey)) {
+    cache.delete(cacheKey);
+  }
   cache.set(cacheKey, data);
   while (cache.size > LLM_INPUT_CACHE_MAX_ENTRIES) {
     const oldest = cache.keys().next().value;
-    if (oldest === undefined) break;
+    if (oldest === undefined) {
+      break;
+    }
     cache.delete(oldest);
   }
 }
@@ -165,7 +179,9 @@ export function captureCacheKey(agentId: string, sessionKey?: string | null): st
 }
 
 function parseCapture(parsed: any): CapturedLlmInput | null {
-  if (!parsed || typeof parsed.systemPrompt !== "string" || typeof parsed.capturedAt !== "number") return null;
+  if (!parsed || typeof parsed.systemPrompt !== "string" || typeof parsed.capturedAt !== "number") {
+    return null;
+  }
   return {
     systemPrompt: parsed.systemPrompt,
     userPrompt: parsed.userPrompt ?? "",

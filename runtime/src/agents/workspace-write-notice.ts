@@ -35,7 +35,9 @@ export function workspaceWriteNotice(params: {
   remedy: string;
 }): WorkspaceWriteNotice {
   const { targetDir, sessionKey, remedy } = params;
-  if (!targetDir) return {};
+  if (!targetDir) {
+    return {};
+  }
 
   const project = resolveSessionProjectWorkspace(sessionKey);
   const landed = resolveWorkspaceByPath(targetDir);

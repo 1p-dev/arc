@@ -68,7 +68,9 @@ export const agentTagsHandlers: GatewayRequestHandlers = {
   "agent-tags.bulk": ({ respond }) => {
     const map = getAllAgentTags();
     const result: Record<string, string[]> = {};
-    for (const [agentId, tags] of map) result[agentId] = tags;
+    for (const [agentId, tags] of map) {
+      result[agentId] = tags;
+    }
     respond(true, { agentTags: result });
   },
 };

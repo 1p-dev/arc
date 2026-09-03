@@ -24,7 +24,9 @@ export function drainPendingTeamChatPostsIntoSessionManager(
   sessionManager: SessionManager,
   sessionKey: string | undefined,
 ): number {
-  if (!sessionKey) return 0;
+  if (!sessionKey) {
+    return 0;
+  }
   const persisted = collectPersistedPostIds(sessionManager);
   let delivered = 0;
   for (const post of listPendingTeamChatPosts(sessionKey)) {

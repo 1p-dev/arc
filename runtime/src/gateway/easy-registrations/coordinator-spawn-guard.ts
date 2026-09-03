@@ -28,13 +28,19 @@ export function registerCoordinatorSpawnGuard(api: {
 }): void {
   api.on("before_tool_call", (event: any, ctx: any) => {
     const toolName: string = ctx?.toolName ?? event?.toolName ?? "";
-    if (!SPAWN_TOOLS.has(toolName)) return;
+    if (!SPAWN_TOOLS.has(toolName)) {
+      return;
+    }
 
     const agentId: string = ctx?.agentId ?? "";
-    if (!isCoordinatorAgent(agentId)) return;
+    if (!isCoordinatorAgent(agentId)) {
+      return;
+    }
 
     const params = event?.params;
-    if (!params || typeof params !== "object") return;
+    if (!params || typeof params !== "object") {
+      return;
+    }
 
     const stripped: Record<string, unknown> = { ...params };
     const removed: string[] = [];
@@ -46,7 +52,9 @@ export function registerCoordinatorSpawnGuard(api: {
       delete stripped.thread;
       removed.push("thread");
     }
-    if (removed.length === 0) return;
+    if (removed.length === 0) {
+      return;
+    }
 
     api.logger?.info?.(`coordinator-spawn-guard: stripped [${removed.join(", ")}] from ${toolName} call by ${agentId}`);
     return { params: stripped };

@@ -116,7 +116,7 @@ function stateFor(transcriptPath: string): PathMutationState {
   }
 
   while (PATH_MUTATION_STATES.size >= MAX_SESSION_TRANSCRIPT_MUTATION_PATHS) {
-    const oldest = PATH_MUTATION_STATES.entries().next().value as [string, PathMutationState] | undefined;
+    const oldest = PATH_MUTATION_STATES.entries().next().value;
     if (!oldest) {
       break;
     }
@@ -195,7 +195,9 @@ export function publishSessionTranscriptEntryRemap(params: {
     (remap) =>
       remap.oldEntryId.trim().length > 0 && remap.newEntryId.trim().length > 0 && remap.oldEntryId !== remap.newEntryId,
   );
-  if (remaps.length === 0) return null;
+  if (remaps.length === 0) {
+    return null;
+  }
 
   const transcriptPath = normalizeTranscriptPath(params.path);
   const state = stateFor(transcriptPath);

@@ -600,7 +600,9 @@ function ensureSessionTitleAuthorityMigration(storePath: string): void {
           title: row.title ?? "",
           titleSource: row.titleSource,
         });
-        if (result.state === "changed") copied += 1;
+        if (result.state === "changed") {
+          copied += 1;
+        }
       } catch {
         failed += 1;
       }
@@ -658,16 +660,23 @@ export function reconcileSessionTitleCacheBatch(
   });
   if (done) {
     const summary = `title cache reconcile ${lastError ? "failed" : "complete"} for ${agentId}: cursor=${cursor}, failures=${failures}`;
-    if (lastError) log.warn(summary);
-    else log.info(summary);
+    if (lastError) {
+      log.warn(summary);
+    } else {
+      log.info(summary);
+    }
   }
   return { processed: rows.length, cursor, done, failures };
 }
 
 function scheduleSessionTitleReconcile(storePath: string): void {
-  if (process.env.VITEST) return;
+  if (process.env.VITEST) {
+    return;
+  }
   const agentId = sessionStoreNamespace(storePath);
-  if (titleReconcileScheduled.has(agentId)) return;
+  if (titleReconcileScheduled.has(agentId)) {
+    return;
+  }
   titleReconcileScheduled.add(agentId);
   const hash = [...agentId].reduce((sum, char) => (sum + char.charCodeAt(0)) % 500, 0);
   const runSlice = () => {
@@ -889,7 +898,7 @@ export function listSessionEntries(storePath: string, opts: SessionListOptions =
   const store = loadSessionStore(storePath);
   const rows = Object.entries(store)
     .map(([sessionKey, entry]) => ({ sessionKey, entry }))
-    .sort((a, b) =>
+    .toSorted((a, b) =>
       opts.order === "oldest"
         ? (a.entry.updatedAt ?? 0) - (b.entry.updatedAt ?? 0)
         : (b.entry.updatedAt ?? 0) - (a.entry.updatedAt ?? 0),
@@ -1534,7 +1543,9 @@ export async function setSessionStoreTitle(params: SetSessionStoreTitleParams): 
       });
       return write;
     }
-    if (!write.previous) return write;
+    if (!write.previous) {
+      return write;
+    }
     try {
       writeSessionTitleCache({
         sessionKey: resolved.normalizedKey,
@@ -1609,7 +1620,9 @@ export async function refreshSessionTitleCache(storePath: string, sessionKey: st
   dbActiveFor(storePath);
   return await withSessionStoreLock(storePath, async () => {
     const resolved = resolveEntryFromDb(storePath, sessionKey);
-    if (!resolved.existing) return false;
+    if (!resolved.existing) {
+      return false;
+    }
     writeSessionTitleCache({
       sessionKey: resolved.normalizedKey,
       sessionId: resolved.existing.sessionId ?? "",

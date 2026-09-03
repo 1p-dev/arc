@@ -201,45 +201,61 @@ async function runVoicePrime(params: Parameters<VoicePrimeRun>[0]): Promise<{ ru
  * globalThis so the before_prompt_build hook and the runtime RPC share it.
  */
 export function hasActiveVoiceCall(sessionKey: string): boolean {
-  if (!sessionKey) return false;
+  if (!sessionKey) {
+    return false;
+  }
   return sessionsBySessionKey.has(sessionKey);
 }
 
 function cleanString(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const trimmed = value.trim();
   return trimmed ? trimmed : undefined;
 }
 
 function cleanMetadata(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
   const entries = Object.entries(value).filter(([key]) => typeof key === "string");
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 function deriveCallIdFromSessionKey(sessionKey: string): string | undefined {
   const index = sessionKey.indexOf(VOICE_MARKER);
-  if (index < 0) return undefined;
+  if (index < 0) {
+    return undefined;
+  }
   const suffix = sessionKey.slice(index + VOICE_MARKER.length).trim();
   return suffix || undefined;
 }
 
 function resolveLookupSessionKey(input: VoiceSessionLookup): string | undefined {
   const sessionKey = cleanString(input.sessionKey);
-  if (sessionKey) return sessionKey;
+  if (sessionKey) {
+    return sessionKey;
+  }
   const callId = cleanString(input.callId);
-  if (!callId) return undefined;
+  if (!callId) {
+    return undefined;
+  }
   return sessionKeyByCallId.get(callId);
 }
 
 function formatProviderModel(provider?: string, model?: string): string | undefined {
-  if (provider && model) return `${provider}/${model}`;
+  if (provider && model) {
+    return `${provider}/${model}`;
+  }
   return model ?? provider;
 }
 
 function formatTtsLabel(session: VoiceSessionRecord): string | undefined {
   const label = formatProviderModel(session.ttsProvider, session.ttsModel);
-  if (!label) return undefined;
+  if (!label) {
+    return undefined;
+  }
   return session.ttsVoiceId ? `${label} voice ${session.ttsVoiceId}` : label;
 }
 
@@ -361,23 +377,33 @@ export function startVoiceSession(input: VoiceSessionStartInput): VoiceSessionRe
 
 export function getVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord | undefined {
   const sessionKey = resolveLookupSessionKey(input);
-  if (!sessionKey) return undefined;
+  if (!sessionKey) {
+    return undefined;
+  }
   const session = sessionsBySessionKey.get(sessionKey);
-  if (!session) return undefined;
+  if (!session) {
+    return undefined;
+  }
 
   // A caller normally sends every locator it knows. Treat them as a
   // conjunction, not alternatives, so delayed cleanup for an older call can
   // never end a newer record that now occupies the same chat session key.
   const callId = cleanString(input.callId);
-  if (callId && callId !== session.callId) return undefined;
+  if (callId && callId !== session.callId) {
+    return undefined;
+  }
   const instanceId = cleanString(input.instanceId);
-  if (instanceId && instanceId !== session.instanceId) return undefined;
+  if (instanceId && instanceId !== session.instanceId) {
+    return undefined;
+  }
   return session;
 }
 
 export function touchVoiceSession(sessionKey: string): VoiceSessionRecord | undefined {
   const existing = sessionsBySessionKey.get(sessionKey);
-  if (!existing) return undefined;
+  if (!existing) {
+    return undefined;
+  }
   const updated: VoiceSessionRecord = {
     ...existing,
     updatedAt: new Date().toISOString(),
@@ -389,11 +415,15 @@ export function touchVoiceSession(sessionKey: string): VoiceSessionRecord | unde
 
 export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord | undefined {
   const session = getVoiceSession(input);
-  if (!session) return undefined;
+  if (!session) {
+    return undefined;
+  }
   // New clients receive and propagate the per-attempt token. Once a session
   // declares that capability, do not let a delayed legacy cleanup carrying
   // only the stable chat/call locators end a newer attempt on the same chat.
-  if (session.instanceIdRequired && !cleanString(input.instanceId)) return undefined;
+  if (session.instanceIdRequired && !cleanString(input.instanceId)) {
+    return undefined;
+  }
   cancelVoiceSessionPreparationLease(session);
   sessionsBySessionKey.delete(session.sessionKey);
   sessionKeyByCallId.delete(session.callId);
@@ -423,14 +453,18 @@ export function armVoiceSessionPreparationLease(session: VoiceSessionRecord, del
   }
   const timer = setTimeout(() => {
     const lease = preparationLeases.get(session.sessionKey);
-    if (!lease || lease.instanceId !== session.instanceId) return;
+    if (!lease || lease.instanceId !== session.instanceId) {
+      return;
+    }
     preparationLeases.delete(session.sessionKey);
     const ended = endVoiceSession({
       sessionKey: session.sessionKey,
       callId: session.callId,
       instanceId: session.instanceId,
     });
-    if (ended) recordVoiceCallEnded(ended);
+    if (ended) {
+      recordVoiceCallEnded(ended);
+    }
   }, delayMs);
   timer.unref?.();
   preparationLeases.set(session.sessionKey, {
@@ -442,10 +476,16 @@ export function armVoiceSessionPreparationLease(session: VoiceSessionRecord, del
 /** Confirm voice-bot accepted this exact prepared call instance. */
 export function acknowledgeVoiceSessionPreparation(input: VoiceSessionLookup): VoiceSessionRecord | undefined {
   const session = getVoiceSession(input);
-  if (!session) return undefined;
-  if (session.instanceIdRequired && !cleanString(input.instanceId)) return undefined;
+  if (!session) {
+    return undefined;
+  }
+  if (session.instanceIdRequired && !cleanString(input.instanceId)) {
+    return undefined;
+  }
   const lease = preparationLeases.get(session.sessionKey);
-  if (!lease || lease.instanceId !== session.instanceId) return session;
+  if (!lease || lease.instanceId !== session.instanceId) {
+    return session;
+  }
   clearTimeout(lease.timer);
   preparationLeases.delete(session.sessionKey);
   return session;
@@ -453,7 +493,9 @@ export function acknowledgeVoiceSessionPreparation(input: VoiceSessionLookup): V
 
 function cancelVoiceSessionPreparationLease(session: VoiceSessionRecord): void {
   const lease = preparationLeases.get(session.sessionKey);
-  if (!lease || lease.instanceId !== session.instanceId) return;
+  if (!lease || lease.instanceId !== session.instanceId) {
+    return;
+  }
   clearTimeout(lease.timer);
   preparationLeases.delete(session.sessionKey);
 }
@@ -559,11 +601,15 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
   // If a call failed before its prime created a transcript, retry after the UI's
   // diagnostic turn. A newer active call cancels every stale retry.
   const retryKey = `${session.sessionKey}:${session.instanceId}`;
-  if (endedMarkerRetries.has(retryKey)) return;
+  if (endedMarkerRetries.has(retryKey)) {
+    return;
+  }
   endedMarkerRetries.set(retryKey, []);
 
   const clearRetries = () => {
-    for (const timer of endedMarkerRetries.get(retryKey) ?? []) clearTimeout(timer);
+    for (const timer of endedMarkerRetries.get(retryKey) ?? []) {
+      clearTimeout(timer);
+    }
     endedMarkerRetries.delete(retryKey);
   };
   const scheduleRetries = () => {
@@ -576,10 +622,14 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
         }
         void appendEndedMarker()
           .then((result) => {
-            if (result.ok || index === retryDelays.length - 1) clearRetries();
+            if (result.ok || index === retryDelays.length - 1) {
+              clearRetries();
+            }
           })
           .catch(() => {
-            if (index === retryDelays.length - 1) clearRetries();
+            if (index === retryDelays.length - 1) {
+              clearRetries();
+            }
           });
       }, delayMs);
       timer.unref?.();
@@ -590,8 +640,11 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
 
   void appendEndedMarker()
     .then((result) => {
-      if (result.ok) clearRetries();
-      else scheduleRetries();
+      if (result.ok) {
+        clearRetries();
+      } else {
+        scheduleRetries();
+      }
     })
     .catch(scheduleRetries);
 }

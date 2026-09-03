@@ -185,11 +185,21 @@ function providerChecks(provider: ReadinessProviderSnapshot | undefined): FlowRe
 function accountHealthStatus(channel: string, account: ReadinessAccountSnapshot): FlowReadinessCheckStatus {
   const health = account.healthState?.trim().toLowerCase();
   const healthyState = health && ["healthy", "ok", "running", "connected", "ready"].includes(health);
-  if (account.hasError) return "block";
-  if (account.connected === true || healthyState) return "pass";
-  if (channel === "email") return "block";
-  if (account.running === true && account.connected !== false) return "pass";
-  if (account.running === false || account.connected === false) return "block";
+  if (account.hasError) {
+    return "block";
+  }
+  if (account.connected === true || healthyState) {
+    return "pass";
+  }
+  if (channel === "email") {
+    return "block";
+  }
+  if (account.running === true && account.connected !== false) {
+    return "pass";
+  }
+  if (account.running === false || account.connected === false) {
+    return "block";
+  }
   return "unknown";
 }
 
@@ -269,7 +279,9 @@ function diagnosticCheck(diagnostics: readonly ReadinessDiagnostic[]): FlowReadi
 function safeAdmissionEvidence(
   evidence: Record<string, string | number | boolean | null> | undefined,
 ): Record<string, number | boolean | null> | undefined {
-  if (!evidence) return undefined;
+  if (!evidence) {
+    return undefined;
+  }
   const safe = Object.fromEntries(
     Object.entries(evidence).filter(
       (entry): entry is [string, number | boolean | null] =>
@@ -645,12 +657,16 @@ export function finaliseFlowReadinessReport(params: {
 }
 
 function stableStringify(value: unknown): string {
-  if (value === undefined) return "null";
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (value === undefined) {
+    return "null";
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(",")}]`;
+  }
   if (value && typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>)
       .filter(([, child]) => child !== undefined)
-      .sort(([left], [right]) => compareStableText(left, right));
+      .toSorted(([left], [right]) => compareStableText(left, right));
     return `{${entries.map(([key, child]) => `${JSON.stringify(key)}:${stableStringify(child)}`).join(",")}}`;
   }
   return JSON.stringify(value) ?? "null";

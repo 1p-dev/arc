@@ -41,7 +41,9 @@ type VaultUseSessionStoreOptions = {
 
 function required(value: string, label: string): string {
   const normalized = value.trim();
-  if (!normalized) throw new Error(`Vault use session ${label} is required`);
+  if (!normalized) {
+    throw new Error(`Vault use session ${label} is required`);
+  }
   return normalized;
 }
 
@@ -157,7 +159,9 @@ export class VaultUseSessionStore {
   authorize(capability: string, binding: VaultUseSessionBinding): VaultUseSession {
     const hash = capabilityHash(capability);
     const record = this.#records.get(hash);
-    if (!record) throw new Error("Vault use session is invalid or released");
+    if (!record) {
+      throw new Error("Vault use session is invalid or released");
+    }
     const now = this.#now();
     if (record.session.expiresAt <= now || record.session.idleExpiresAt <= now) {
       this.#records.delete(hash);
@@ -183,7 +187,9 @@ export class VaultUseSessionStore {
   release(sessionId: string, binding: VaultUseSessionBinding): boolean {
     const normalizedId = sessionId.trim();
     for (const [hash, record] of this.#records) {
-      if (record.session.id !== normalizedId) continue;
+      if (record.session.id !== normalizedId) {
+        continue;
+      }
       const normalized: VaultUseSessionBinding = {
         principalId: required(binding.principalId, "principal"),
         sessionKey: required(binding.sessionKey, "session"),
@@ -206,7 +212,7 @@ export class VaultUseSessionStore {
     this.pruneExpired();
     return [...this.#records.values()]
       .map(publicSession)
-      .sort((left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id));
+      .toSorted((left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id));
   }
 
   invalidateItem(itemId: string): number {
@@ -219,7 +225,9 @@ export class VaultUseSessionStore {
 
   invalidateSession(sessionId: string): number {
     const normalizedId = sessionId.trim();
-    if (!normalizedId) return 0;
+    if (!normalizedId) {
+      return 0;
+    }
     return this.#invalidate((record) => record.session.id === normalizedId);
   }
 
@@ -231,7 +239,9 @@ export class VaultUseSessionStore {
   #invalidate(predicate: (record: SessionRecord) => boolean): number {
     let removed = 0;
     for (const [hash, record] of this.#records) {
-      if (!predicate(record)) continue;
+      if (!predicate(record)) {
+        continue;
+      }
       this.#records.delete(hash);
       removed += 1;
     }

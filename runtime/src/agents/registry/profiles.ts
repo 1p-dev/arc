@@ -73,7 +73,9 @@ function composeProfile(record: AgentRegistryRecord): AgentProfile | undefined {
   // block even though it has no tools to do the work.
   if (isReservedProfile(record.agentId)) {
     const reserved = builtinFor(record.agentId);
-    if (reserved) return reserved;
+    if (reserved) {
+      return reserved;
+    }
   }
   const builtin = builtinFor(record.agentId);
   const card = record.profile;
@@ -92,7 +94,7 @@ function composeProfile(record: AgentRegistryRecord): AgentProfile | undefined {
   }
   const merged: AgentProfile = {
     ...(builtin ?? ({} as AgentProfile)),
-    ...(card ?? {}),
+    ...card,
     agentId: record.agentId,
     name: card?.name?.trim() || builtin?.name || record.name,
     domain: card?.domain || builtin?.domain || "general",
@@ -104,7 +106,9 @@ function composeProfile(record: AgentRegistryRecord): AgentProfile | undefined {
   // The model override lives in openclaw.json and is runtime-only; it is
   // deliberately never persisted into profile.json.
   const modelPrimary = (record.entry as { model?: { primary?: string } } | undefined)?.model?.primary;
-  if (modelPrimary) merged.model = modelPrimary;
+  if (modelPrimary) {
+    merged.model = modelPrimary;
+  }
   return merged;
 }
 
@@ -112,9 +116,13 @@ export function getAgentProfile(agentId: string): AgentProfile | undefined {
   const config = currentConfig();
   // Reserved system agents resolve even with no registration row, and even
   // when the authority is unreadable. Everything else fails closed.
-  if (!config) return isReservedProfile(agentId) ? builtinFor(agentId) : undefined;
+  if (!config) {
+    return isReservedProfile(agentId) ? builtinFor(agentId) : undefined;
+  }
   const record = getAgentRegistryRecord(config, agentId);
-  if (record) return composeProfile(record);
+  if (record) {
+    return composeProfile(record);
+  }
   return isReservedProfile(agentId) ? builtinFor(agentId) : undefined;
 }
 
@@ -129,11 +137,15 @@ export function getAllAgentProfiles(): AgentProfile[] {
   const profiles: AgentProfile[] = [];
   for (const record of registry.values()) {
     const profile = composeProfile(record);
-    if (profile) profiles.push(profile);
+    if (profile) {
+      profiles.push(profile);
+    }
   }
   // Reserved system agents are always present, registered or not.
   for (const reserved of reservedBuiltins()) {
-    if (!registry.has(reserved.agentId)) profiles.push(reserved);
+    if (!registry.has(reserved.agentId)) {
+      profiles.push(reserved);
+    }
   }
   return profiles;
 }
@@ -162,9 +174,13 @@ export function getPreloadSkills(agentId: string): string[] {
  * persisted into the card.
  */
 export async function setPreloadSkills(agentId: string, skills: string[]): Promise<void> {
-  if (agentId === ENGRAM_AGENT_ID) return;
+  if (agentId === ENGRAM_AGENT_ID) {
+    return;
+  }
   const existing = getAgentProfile(agentId);
-  if (!existing) return;
+  if (!existing) {
+    return;
+  }
   const { model: _runtimeOnlyModel, ...persistable } = {
     ...existing,
     preloadSkills: skills,

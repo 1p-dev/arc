@@ -37,7 +37,9 @@ export const DEFAULT_VAULT_USE_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 export const DEFAULT_VAULT_USE_ABSOLUTE_TIMEOUT_MS = 15 * 60 * 1000;
 
 function uniqueStrings(values: readonly string[], label: string, maxLength: number): string[] {
-  if (!Array.isArray(values)) throw new Error(`Vault use policy ${label} must be an array`);
+  if (!Array.isArray(values)) {
+    throw new Error(`Vault use policy ${label} must be an array`);
+  }
   const normalized = [...new Set(values.map((value) => value.trim()).filter(Boolean))];
   if (normalized.some((value) => value.length > maxLength || /[\r\n\0]/u.test(value))) {
     throw new Error(`Vault use policy ${label} is invalid`);
@@ -61,7 +63,9 @@ function normalizeHost(value: string): string {
   if (!host || host.includes("*") || /[\s/\\@]/u.test(host)) {
     throw new Error("Vault use policy host must be one exact hostname or IP address");
   }
-  if (isIP(host)) return host;
+  if (isIP(host)) {
+    return host;
+  }
   const ascii = domainToASCII(host);
   if (!ascii || ascii.length > 253 || ascii.split(".").some((label) => !label || label.length > 63)) {
     throw new Error("Vault use policy host is invalid");
@@ -80,14 +84,18 @@ function normalizeInjection(value: VaultHttpInjection): VaultHttpInjection {
     }
     case "header": {
       const name = value.name.trim();
-      if (!HTTP_TOKEN.test(name)) throw new Error("Vault use policy header name is invalid");
+      if (!HTTP_TOKEN.test(name)) {
+        throw new Error("Vault use policy header name is invalid");
+      }
       return { type: "header", name };
     }
     case "basic":
       return { type: "basic", username: value.username?.trim() || undefined };
     case "query": {
       const name = value.name.trim();
-      if (!HTTP_TOKEN.test(name)) throw new Error("Vault use policy query name is invalid");
+      if (!HTTP_TOKEN.test(name)) {
+        throw new Error("Vault use policy query name is invalid");
+      }
       return { type: "query", name };
     }
     case "path": {
@@ -168,8 +176,8 @@ function normalizeHttpPolicy(policy: VaultHttpUsePolicy): VaultHttpUsePolicy {
     ...(publicTargets.length > 0 ? { publicTargets } : {}),
     injection: normalizeInjection(policy.injection),
     envAliases,
-    allowPrivateNetwork: policy.allowPrivateNetwork === true,
-    allowSameOriginRedirects: policy.allowSameOriginRedirects === true,
+    allowPrivateNetwork: policy.allowPrivateNetwork,
+    allowSameOriginRedirects: policy.allowSameOriginRedirects,
     maxRequestBytes: boundedInteger(policy.maxRequestBytes, "request size", MAX_REQUEST_BYTES),
     maxResponseBytes: boundedInteger(policy.maxResponseBytes, "response size", MAX_RESPONSE_BYTES),
     responseMode: policy.responseMode,
@@ -200,7 +208,9 @@ export function normalizeVaultUsePolicy(policy: VaultUsePolicy): VaultUsePolicy 
         : policy.protocol === "ssh-sign"
           ? normalizeSshPolicy(policy)
           : undefined;
-  if (!normalized) throw new Error("Vault use policy protocol is invalid");
+  if (!normalized) {
+    throw new Error("Vault use policy protocol is invalid");
+  }
   if (Buffer.byteLength(JSON.stringify(normalized), "utf8") > MAX_POLICY_BYTES) {
     throw new Error("Vault use policy exceeds the size limit");
   }

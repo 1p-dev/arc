@@ -33,7 +33,7 @@ function reasonUnion(filePath: string): string[] {
   if (members.length === 0) {
     throw new Error(`Empty reason union parsed from ${filePath}`);
   }
-  return members.sort();
+  return members.toSorted();
 }
 
 describe("RouteDroppedModel reason union mirror", () => {

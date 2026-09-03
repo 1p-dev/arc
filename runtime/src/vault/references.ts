@@ -51,7 +51,9 @@ export function registerVaultItemReferenceSource(source: VaultItemReferenceSourc
   const registered = { ...source, id };
   referenceSources.set(id, registered);
   return () => {
-    if (referenceSources.get(id) === registered) referenceSources.delete(id);
+    if (referenceSources.get(id) === registered) {
+      referenceSources.delete(id);
+    }
   };
 }
 
@@ -78,13 +80,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isNativeEasyVaultRef(value: unknown, itemId: string): boolean {
-  if (!isRecord(value)) return false;
+  if (!isRecord(value)) {
+    return false;
+  }
   return value.source === "vault" && value.provider === "easy" && value.id === itemId;
 }
 
 function appendPath(path: string, key: string, arrayIndex: boolean): string {
-  if (arrayIndex) return `${path}[${key}]`;
-  if (SIMPLE_PATH_SEGMENT.test(key)) return path ? `${path}.${key}` : key;
+  if (arrayIndex) {
+    return `${path}[${key}]`;
+  }
+  if (SIMPLE_PATH_SEGMENT.test(key)) {
+    return path ? `${path}.${key}` : key;
+  }
   return `${path}[${JSON.stringify(key)}]`;
 }
 
@@ -104,8 +112,12 @@ export function findNativeEasyVaultReferencePaths(root: unknown, itemId: string)
       paths.push(path || "$root");
       return;
     }
-    if (!value || typeof value !== "object") return;
-    if (visited.has(value)) return;
+    if (!value || typeof value !== "object") {
+      return;
+    }
+    if (visited.has(value)) {
+      return;
+    }
     visited.add(value);
     if (Array.isArray(value)) {
       value.forEach((entry, index) => visit(entry, appendPath(path, String(index), true), depth + 1));
@@ -117,5 +129,5 @@ export function findNativeEasyVaultReferencePaths(root: unknown, itemId: string)
   };
 
   visit(root, "", 0);
-  return [...new Set(paths)].sort((left, right) => left.localeCompare(right));
+  return [...new Set(paths)].toSorted((left, right) => left.localeCompare(right));
 }

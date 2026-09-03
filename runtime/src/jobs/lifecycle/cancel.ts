@@ -132,7 +132,9 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
     };
   }
   const job = await getJob(jobId);
-  if (!job) return { status: "error", error: "not_found", message: `Job ${jobId} not found.` };
+  if (!job) {
+    return { status: "error", error: "not_found", message: `Job ${jobId} not found.` };
+  }
   if (job.status !== "active") {
     return {
       status: "error",

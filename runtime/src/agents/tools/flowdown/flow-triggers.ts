@@ -44,7 +44,9 @@ import {
 const log = createSubsystemLogger("flowdown").child("trigger-admin");
 
 function parseState(value: unknown): FlowTriggerRuntimeState {
-  if (value === "active" || value === "disabled") return value;
+  if (value === "active" || value === "disabled") {
+    return value;
+  }
   throw new Error(`state must be "active" or "disabled" (got: ${JSON.stringify(value)})`);
 }
 
@@ -72,7 +74,9 @@ function caught(error: unknown) {
 async function requireSubscription(id: string): Promise<FlowTriggerSubscription> {
   const all = await getAllFlowTriggerSubscriptions();
   const found = all.find((s) => s.id === id);
-  if (!found) throw new Error(`trigger subscription not found: ${id}`);
+  if (!found) {
+    throw new Error(`trigger subscription not found: ${id}`);
+  }
   return found;
 }
 
@@ -148,7 +152,9 @@ export function createFlowTriggersUnregisterFlowTool(_workspaceDir: string, cont
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const flowName = typeof params.flowName === "string" ? params.flowName : "";
-        if (!flowName) return err("flowName is required");
+        if (!flowName) {
+          return err("flowName is required");
+        }
         const requestedWorkspaceId =
           typeof params.workspaceId === "string" ? params.workspaceId.trim() || undefined : undefined;
         if (requestedWorkspaceId) {
@@ -262,7 +268,9 @@ export function createFlowTriggersSetStateTool(_workspaceDir: string, context: W
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const id = typeof params.id === "string" ? params.id : "";
-        if (!id) return err("id is required");
+        if (!id) {
+          return err("id is required");
+        }
         const state = parseState(params.state);
         const subscription = await requireSubscription(id);
         await requireWorkspaceAccess(subscription.workspaceId, context, "manage");
@@ -324,7 +332,9 @@ export function createFlowTriggersTestFireTool(_workspaceDir: string, context: W
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const id = typeof params.id === "string" ? params.id : "";
-        if (!id) return err("id is required");
+        if (!id) {
+          return err("id is required");
+        }
         const subscription = await requireSubscription(id);
         await requireWorkspaceAccess(subscription.workspaceId, context, "manage");
         // For channel triggers, pass `message: <raw inbound>` — the runtime
@@ -391,7 +401,9 @@ export function bindFlowTriggerFire(fire: FireCompiledTrigger): void {
 
 function fireCompiledTrigger(...args: Parameters<FireCompiledTrigger>): ReturnType<FireCompiledTrigger> {
   const fire = FIRE_REF.current;
-  if (!fire) throw new Error("flow_trigger_fire_unbound: bindFlowTriggerFire was never called");
+  if (!fire) {
+    throw new Error("flow_trigger_fire_unbound: bindFlowTriggerFire was never called");
+  }
   return fire(...args);
 }
 

@@ -58,10 +58,16 @@ export async function discoverFlowProviders(
   const workspaces = await workspaceList();
   const providers: FlowProvider[] = [];
   for (const workspace of workspaces) {
-    if (!workspace.localPath) continue;
-    if (params.workspaceId && workspace.id !== params.workspaceId) continue;
+    if (!workspace.localPath) {
+      continue;
+    }
+    if (params.workspaceId && workspace.id !== params.workspaceId) {
+      continue;
+    }
     const root = nodePath.join(workspace.localPath, "trigger-providers");
-    if (!nodeFs.existsSync(root)) continue;
+    if (!nodeFs.existsSync(root)) {
+      continue;
+    }
     let entries: nodeFs.Dirent[];
     try {
       entries = nodeFs.readdirSync(root, { withFileTypes: true });
@@ -69,9 +75,13 @@ export async function discoverFlowProviders(
       continue;
     }
     for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      if (!entry.isDirectory() || entry.name.startsWith(".")) {
+        continue;
+      }
       const providerPath = nodePath.join(root, entry.name, "PROVIDER.md");
-      if (!nodeFs.existsSync(providerPath)) continue;
+      if (!nodeFs.existsSync(providerPath)) {
+        continue;
+      }
       const provider = readProviderManifest({
         workspaceId: workspace.id,
         providerPath,
@@ -80,8 +90,10 @@ export async function discoverFlowProviders(
       providers.push(upsertDiscoveredProvider(provider));
     }
   }
-  return providers.sort((a, b) => {
-    if (a.workspaceId !== b.workspaceId) return a.workspaceId.localeCompare(b.workspaceId);
+  return providers.toSorted((a, b) => {
+    if (a.workspaceId !== b.workspaceId) {
+      return a.workspaceId.localeCompare(b.workspaceId);
+    }
     return a.name.localeCompare(b.name);
   });
 }
@@ -125,7 +137,9 @@ export function setFlowProviderState(params: {
   lastError?: string | null;
 }): FlowProvider {
   const provider = getFlowProvider(params.providerId);
-  if (!provider) throw new Error(`provider not found: ${params.providerId}`);
+  if (!provider) {
+    throw new Error(`provider not found: ${params.providerId}`);
+  }
   const approvedAt = params.state === "active" ? nowIso() : provider.approvedAt;
   const approvedBy = params.state === "active" ? (params.approvedBy ?? "operator") : provider.approvedBy;
   const lastError =
@@ -150,7 +164,9 @@ export function disableFlowProvider(params: { providerId: string; reason: string
 export function disableFlowProviders(providers: FlowProvider[], reason: string): number {
   let disabled = 0;
   for (const provider of providers) {
-    if (provider.state === "disabled") continue;
+    if (provider.state === "disabled") {
+      continue;
+    }
     disableFlowProvider({ providerId: provider.id, reason });
     disabled += 1;
   }
@@ -163,7 +179,9 @@ export function recordFlowProviderEvent(
   },
 ): FlowProviderEvent {
   const provider = getFlowProvider(params.providerId);
-  if (!provider) throw new Error(`provider not found: ${params.providerId}`);
+  if (!provider) {
+    throw new Error(`provider not found: ${params.providerId}`);
+  }
   const createdAt = nowIso();
   const payload = params.payload ?? {};
   const eventHash = sha256(
@@ -238,7 +256,9 @@ export function updateFlowProviderEventDispatch(params: {
   const row = getDb().prepare("SELECT * FROM flow_provider_events WHERE id = ?").get(params.eventId) as
     | Record<string, unknown>
     | undefined;
-  if (!row) throw new Error(`provider event not found: ${params.eventId}`);
+  if (!row) {
+    throw new Error(`provider event not found: ${params.eventId}`);
+  }
   return rowToEvent(row);
 }
 
@@ -354,7 +374,9 @@ export function finishFlowProviderRun(params: {
   error?: string | null;
 }): FlowProviderRun {
   const run = requireFlowProviderRun(params.runId);
-  if (run.status !== "running") return run;
+  if (run.status !== "running") {
+    return run;
+  }
   getDb()
     .prepare(
       `UPDATE flow_provider_runs
@@ -460,7 +482,9 @@ function upsertWouldChangeNothing(
   existing: Record<string, unknown> | undefined,
   written: Record<string, unknown>,
 ): boolean {
-  if (!existing) return false;
+  if (!existing) {
+    return false;
+  }
   return Object.entries(written).every(([column, value]) => (existing[column] ?? null) === value);
 }
 
@@ -631,7 +655,7 @@ function rowToProvider(row: Record<string, unknown>): FlowProvider {
     name: row.name as string,
     description: (row.description as string) ?? null,
     path: row.path as string,
-    kind: parseKind(row.kind) as FlowProviderKind,
+    kind: parseKind(row.kind),
     state: parseState(row.state) ?? "draft",
     manifestHash: row.manifestHash as string,
     manifest,
@@ -688,6 +712,8 @@ function rowToRun(row: Record<string, unknown>): FlowProviderRun {
 
 function requireFlowProviderRun(runId: string): FlowProviderRun {
   const run = getFlowProviderRun(runId);
-  if (!run) throw new Error(`provider run not found: ${runId}`);
+  if (!run) {
+    throw new Error(`provider run not found: ${runId}`);
+  }
   return run;
 }

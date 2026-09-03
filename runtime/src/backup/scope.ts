@@ -21,7 +21,9 @@ const GLOBAL_TYPES = new Set<EntityType>(["skill", "systemNote"]);
 
 export function durableFoldProjectId(source: Pick<FoldSource, "foldProjectId" | "config">): string {
   const stored = typeof source.foldProjectId === "string" ? source.foldProjectId.trim() : "";
-  if (isFoldProjectUuid(stored)) return stored;
+  if (isFoldProjectUuid(stored)) {
+    return stored;
+  }
   const config = source.config && typeof source.config === "object" ? (source.config as Record<string, unknown>) : {};
   const legacy = typeof config.projectId === "string" ? config.projectId.trim() : "";
   return isFoldProjectUuid(legacy) ? legacy : "";
@@ -48,23 +50,31 @@ function selectedTypes(selection: Selection): EntityType[] {
   const result: EntityType[] = [];
   for (const [type, selectionKey] of Object.entries(SELECTION_KEY_BY_TYPE) as Array<[EntityType, keyof Selection]>) {
     const value = selection[selectionKey];
-    if (value === "all" || (Array.isArray(value) && value.length > 0)) result.push(type);
+    if (value === "all" || (Array.isArray(value) && value.length > 0)) {
+      result.push(type);
+    }
   }
   return result;
 }
 export function validateExportScope(scope: ExportScope, selection: Selection): void {
   const types = selectedTypes(selection);
-  if (types.length === 0) throw new Error("backup: selection is empty");
+  if (types.length === 0) {
+    throw new Error("backup: selection is empty");
+  }
   if (types.includes("projects")) {
     throw new Error("backup: legacy Projects snapshots cannot be created by schema v2");
   }
   if (scope.kind === "global") {
     const invalid = types.find((type) => !GLOBAL_TYPES.has(type));
-    if (invalid) throw new Error(`backup: ${invalid} requires a project scope`);
+    if (invalid) {
+      throw new Error(`backup: ${invalid} requires a project scope`);
+    }
     return;
   }
   const invalid = types.find((type) => GLOBAL_TYPES.has(type));
-  if (invalid) throw new Error(`backup: ${invalid} requires global scope`);
+  if (invalid) {
+    throw new Error(`backup: ${invalid} requires global scope`);
+  }
   if (types.includes("flowProvider")) {
     throw new Error("backup: flow providers can only be added as flow dependencies");
   }
@@ -110,7 +120,9 @@ function validateDefaultWorkspaceLinks(graph: ExportProjectGraph): void {
   );
   for (const project of graph.projects) {
     const workspaceId = project.defaultWorkspaceSourceId;
-    if (!workspaceId) continue;
+    if (!workspaceId) {
+      continue;
+    }
     if (workspaceOwnership.get(workspaceId)?.standalone !== true) {
       throw new Error(`backup: Project '${project.sourceId}' default Workspace is not standalone`);
     }
@@ -145,19 +157,25 @@ export function eligibleIdsByEntityType(graph: ExportProjectGraph): Partial<Reco
   const result: Partial<Record<EntityType, Set<string>>> = {};
   const entityTypeByProjectType = new Map<ProjectEntityType, EntityType>(
     Object.entries(PROJECT_TYPE_BY_ENTITY_TYPE).map(([entityType, projectType]) => [
-      projectType!,
+      projectType,
       entityType as EntityType,
     ]),
   );
   for (const membership of graph.memberships) {
     const type = entityTypeByProjectType.get(membership.entityType);
-    if (!type) continue;
+    if (!type) {
+      continue;
+    }
     (result[type] ??= new Set()).add(membership.sourceEntityId);
   }
   for (const link of graph.globalLinks) {
-    if (!isManifestGlobalLinkEntityType(link.entityType)) continue;
+    if (!isManifestGlobalLinkEntityType(link.entityType)) {
+      continue;
+    }
     const type = entityTypeByProjectType.get(link.entityType);
-    if (!type) continue;
+    if (!type) {
+      continue;
+    }
     (result[type] ??= new Set()).add(link.sourceEntityId);
   }
   return result;
@@ -184,12 +202,18 @@ export function validateSelectionAgainstProjectGraph(
   }
   for (const [type, selectionKey] of Object.entries(SELECTION_KEY_BY_TYPE) as Array<[EntityType, keyof Selection]>) {
     const projectType = PROJECT_TYPE_BY_ENTITY_TYPE[type];
-    if (!projectType) continue;
+    if (!projectType) {
+      continue;
+    }
     const value = selection[selectionKey];
-    if (!Array.isArray(value)) continue;
+    if (!Array.isArray(value)) {
+      continue;
+    }
     const allowed = eligible[type] ?? new Set<string>();
     const invalid = value.find((id) => !allowed.has(id));
-    if (invalid) throw new Error(`backup: ${type} '${invalid}' is outside the selected project scope`);
+    if (invalid) {
+      throw new Error(`backup: ${type} '${invalid}' is outside the selected project scope`);
+    }
   }
   return eligible;
 }
@@ -202,7 +226,7 @@ export function filterGraphToExportedEntities(
   const exportedKeys = new Set(exported.map((entity) => `${entity.type}:${entity.id}`));
   const entityTypeByProjectType = new Map<ProjectEntityType, EntityType>(
     Object.entries(PROJECT_TYPE_BY_ENTITY_TYPE).map(([entityType, projectType]) => [
-      projectType!,
+      projectType,
       entityType as EntityType,
     ]),
   );
@@ -214,7 +238,9 @@ export function filterGraphToExportedEntities(
     }
   }
   for (const entity of exported) {
-    if (entity.type !== "projectSkill") continue;
+    if (entity.type !== "projectSkill") {
+      continue;
+    }
     includedProjectIds.add(parseProjectSkillEntityId(entity.id).projectId);
   }
   return {
@@ -223,7 +249,9 @@ export function filterGraphToExportedEntities(
       includedProjectIds.has(connection.sourceProjectId),
     ),
     globalLinks: graph.globalLinks.filter((link) => {
-      if (!isManifestGlobalLinkEntityType(link.entityType)) return false;
+      if (!isManifestGlobalLinkEntityType(link.entityType)) {
+        return false;
+      }
       const type = entityTypeByProjectType.get(link.entityType);
       return type ? exportedKeys.has(`${type}:${link.sourceEntityId}`) : false;
     }),

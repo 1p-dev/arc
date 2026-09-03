@@ -35,7 +35,9 @@ export function makeFlowId(workspaceId: string, flowName: string): string {
 
 export function splitFlowId(id: string): { workspaceId: string; flowName: string } {
   const i = id.indexOf(FLOW_ID_SEP);
-  if (i < 0) return { workspaceId: "", flowName: id };
+  if (i < 0) {
+    return { workspaceId: "", flowName: id };
+  }
   return {
     workspaceId: id.slice(0, i),
     flowName: id.slice(i + FLOW_ID_SEP.length),
@@ -107,7 +109,9 @@ export const flowPacker: EntityPacker = {
   },
   async deps(id) {
     const flow = await findFlow(id);
-    if (!flow) return [];
+    if (!flow) {
+      return [];
+    }
     const { workspaceId } = splitFlowId(id);
     const deps = new Set<string>();
     deps.add(depId("workspace", workspaceId));
@@ -115,7 +119,9 @@ export const flowPacker: EntityPacker = {
       // Skills are exported via the Shared skills tab (and bundled system skills
       // are never exported), so flows don't pull skill deps.
       for (const sub of step.runFlows) {
-        if (sub) deps.add(depId("flow", makeFlowId(workspaceId, sub)));
+        if (sub) {
+          deps.add(depId("flow", makeFlowId(workspaceId, sub)));
+        }
       }
     }
     // Trigger providers this flow references (by name, same workspace).
@@ -123,24 +129,34 @@ export const flowPacker: EntityPacker = {
     for (const trig of flow.triggers) {
       // Preserve the previous dependency behaviour: an unregistered trigger
       // does not pull its provider into the export closure.
-      if (trig.state === "unregistered") continue;
+      if (trig.state === "unregistered") {
+        continue;
+      }
       const p = (trig.declaration as Record<string, unknown> | undefined)?.provider;
-      if (typeof p === "string" && p.trim()) providerNames.add(p.trim());
+      if (typeof p === "string" && p.trim()) {
+        providerNames.add(p.trim());
+      }
     }
     if (providerNames.size > 0) {
       for (const prov of listFlowProviders({ workspaceId })) {
         // Channel-adapter / workspace-agnostic ("*") providers are reconciled
         // from openclaw.json on the target — not portable, and their
         // "workspace:*" dep is unpackable (would fail the whole export). Skip.
-        if (prov.managedBy === "channel-adapter" || prov.workspaceId === "*") continue;
-        if (providerNames.has(prov.name)) deps.add(depId("flowProvider", prov.id));
+        if (prov.managedBy === "channel-adapter" || prov.workspaceId === "*") {
+          continue;
+        }
+        if (providerNames.has(prov.name)) {
+          deps.add(depId("flowProvider", prov.id));
+        }
       }
     }
     return [...deps];
   },
   async pack(id, ctx) {
     const flow = await findFlow(id);
-    if (!flow) throw new Error(`flow not found: ${id}`);
+    if (!flow) {
+      throw new Error(`flow not found: ${id}`);
+    }
     const { workspaceId, flowName } = splitFlowId(id);
     const ws = loadWorkspace(workspaceId);
     if (!ws?.localPath) {
@@ -160,7 +176,9 @@ export const flowPacker: EntityPacker = {
       if (/^\.bindings\.patch-[a-f0-9-]+\.json$/i.test(f.relPath.split("/").pop() ?? "")) {
         continue;
       }
-      if (!ctx.includeSecrets && isSecretPath(f.relPath)) continue;
+      if (!ctx.includeSecrets && isSecretPath(f.relPath)) {
+        continue;
+      }
       await ctx.writer.appendFile(f.absPath, `${base}/source/${f.relPath}`);
     }
 
@@ -283,7 +301,9 @@ export const flowProviderPacker: EntityPacker = {
     const row = db.prepare(`SELECT * FROM flow_providers WHERE id = ?`).get(...sqlParams(id)) as
       | Record<string, unknown>
       | undefined;
-    if (!row) throw new Error(`flow provider not found: ${id}`);
+    if (!row) {
+      throw new Error(`flow provider not found: ${id}`);
+    }
     if (!ctx.includeSecrets) {
       for (const col of ["manifestJson", "artifactJson"]) {
         const v = row[col];

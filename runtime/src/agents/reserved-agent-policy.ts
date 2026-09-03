@@ -37,7 +37,9 @@ export function changesReservedEngramAgent(params: {
   }
   const mode = params.mode ?? agentFilesMode();
   const nextEntry = findAgentEntry(params.next, ENGRAM_AGENT_ID);
-  if (mode !== "off" && nextEntry === undefined) return false;
+  if (mode !== "off" && nextEntry === undefined) {
+    return false;
+  }
 
   const currentEntry =
     findAgentEntry(params.currentSource, ENGRAM_AGENT_ID) ?? findAgentEntry(params.currentRuntime, ENGRAM_AGENT_ID);

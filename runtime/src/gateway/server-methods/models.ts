@@ -69,7 +69,9 @@ export const modelsHandlers: GatewayRequestHandlers = {
       const connectedByProvider = new Map<string, boolean>();
       const agentDir = resolveEasyCodingAgentDir();
       for (const entry of base) {
-        if (connectedByProvider.has(entry.provider)) continue;
+        if (connectedByProvider.has(entry.provider)) {
+          continue;
+        }
         try {
           connectedByProvider.set(entry.provider, hasStaticProviderAuth({ provider: entry.provider, cfg, agentDir }));
         } catch {

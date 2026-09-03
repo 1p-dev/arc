@@ -364,7 +364,9 @@ export function enqueueTeamChatPost(params: {
 
 export function getTeamChatPost(postId: string): PendingTeamChatPost | undefined {
   const store = open();
-  if (!store) return undefined;
+  if (!store) {
+    return undefined;
+  }
   const row = stmt(
     store,
     `SELECT post_id, thread_id, target_session_key, descriptor_json, created_at, delivered_at
@@ -380,10 +382,14 @@ export function getTeamChatPost(postId: string): PendingTeamChatPost | undefined
         delivered_at: number | null;
       }
     | undefined;
-  if (!row) return undefined;
+  if (!row) {
+    return undefined;
+  }
   try {
     const descriptor = normalizeTeamChatMessageDescriptor(JSON.parse(row.descriptor_json));
-    if (!descriptor) return undefined;
+    if (!descriptor) {
+      return undefined;
+    }
     return {
       postId: row.post_id,
       threadId: row.thread_id,
@@ -421,7 +427,9 @@ export function listPendingTeamChatPosts(targetSessionKey: string): PendingTeamC
   for (const row of rows) {
     try {
       const descriptor = normalizeTeamChatMessageDescriptor(JSON.parse(row.descriptor_json));
-      if (!descriptor) continue;
+      if (!descriptor) {
+        continue;
+      }
       posts.push({
         postId: row.post_id,
         threadId: row.thread_id,

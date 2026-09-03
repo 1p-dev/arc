@@ -31,8 +31,12 @@ type RowBuilderContext = {
 /** The tag a non-available verdict earns on the CLI row (#488). */
 function availabilityTag(lookup: ModelAvailabilityLookup | undefined, provider: string, id: string): string | null {
   const availability = lookup?.(provider, id);
-  if (!availability || availability.state === "available") return null;
-  if (availability.state === "cooled") return "cooled";
+  if (!availability || availability.state === "available") {
+    return null;
+  }
+  if (availability.state === "cooled") {
+    return "cooled";
+  }
   return availability.level ? `off:${availability.level}` : "off";
 }
 
@@ -55,7 +59,9 @@ function buildRow(params: {
   const configured = params.context.configuredByKey.get(params.key);
   const tags = configured ? Array.from(configured.tags) : [];
   const offTag = availabilityTag(params.context.availabilityFor, params.model.provider, params.model.id);
-  if (offTag) tags.push(offTag);
+  if (offTag) {
+    tags.push(offTag);
+  }
   return toModelRow({
     model: params.model,
     key: params.key,

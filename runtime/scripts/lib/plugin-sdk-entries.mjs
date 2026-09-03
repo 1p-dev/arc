@@ -29,7 +29,7 @@ export function readPluginSdkEntrypointNames(dir = ENTRY_DIR) {
     .readdirSync(dir)
     .filter((file) => file.endsWith(".json"))
     .map((file) => file.slice(0, -".json".length))
-    .sort();
+    .toSorted();
 }
 
 export const pluginSdkEntrypoints = readPluginSdkEntrypointNames();
@@ -60,7 +60,7 @@ export function buildPluginSdkPackageExports(entries = pluginSdkEntrypoints) {
       ])
       // By KEY, so the block reads alphabetically and `./plugin-sdk` itself --
       // a prefix of every other key -- sorts to the front where it belongs.
-      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
+      .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
   );
 }
 
@@ -79,7 +79,9 @@ export function withSortedPluginSdkExports(currentExports, entries = pluginSdkEn
   const next = {};
   let inserted = false;
   const insert = () => {
-    if (inserted) return;
+    if (inserted) {
+      return;
+    }
     Object.assign(next, derived);
     inserted = true;
   };
@@ -89,7 +91,9 @@ export function withSortedPluginSdkExports(currentExports, entries = pluginSdkEn
       continue;
     }
     next[key] = value;
-    if (key === ".") insert();
+    if (key === ".") {
+      insert();
+    }
   }
   insert();
   return next;

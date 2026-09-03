@@ -17,7 +17,7 @@ export type ProjectSearchMembership = {
 };
 
 function hitString(hit: Record<string, unknown>, key: string): string {
-  return typeof hit[key] === "string" ? (hit[key] as string) : "";
+  return typeof hit[key] === "string" ? hit[key] : "";
 }
 
 export function filterSearchHitsForProject(

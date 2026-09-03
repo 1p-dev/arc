@@ -70,7 +70,9 @@ const WEBHOOK_NAME_PATTERN = /^[A-Za-z0-9._~-]{1,128}$/;
 /** Externally-reachable base URL, or null if unset (capability gate). */
 export function webhookPublicBaseUrl(): string | null {
   const raw = process.env.EASY_PUBLIC_URL?.trim();
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
   return raw.replace(/\/+$/, "");
 }
 

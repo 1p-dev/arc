@@ -88,7 +88,9 @@ describe("truncateSessionAfterCompaction", () => {
     const compactionIndex = before.findIndex((entry) => entry.type === "compaction");
     const compaction = before[compactionIndex];
     expect(compaction?.type).toBe("compaction");
-    if (compaction?.type !== "compaction") throw new Error("missing compaction fixture");
+    if (compaction?.type !== "compaction") {
+      throw new Error("missing compaction fixture");
+    }
     const firstKeptIndex = before.findIndex((entry) => entry.id === compaction.firstKeptEntryId);
     const removedMessages = before.slice(0, firstKeptIndex).filter((entry) => entry.type === "message");
     const mutations: unknown[] = [];

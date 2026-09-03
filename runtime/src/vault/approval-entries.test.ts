@@ -111,7 +111,7 @@ describe("vault approval entry data", () => {
       itemName: "Billing API key",
       itemKind: "api-key",
     });
-    expect(Object.keys(data).sort()).toEqual(
+    expect(Object.keys(data).toSorted()).toEqual(
       [
         "actions",
         "effect",
@@ -124,7 +124,7 @@ describe("vault approval entry data", () => {
         "requesterLabel",
         "reviewPath",
         "source",
-      ].sort(),
+      ].toSorted(),
     );
     expect(JSON.stringify(data)).not.toContain("sessionKey");
   });

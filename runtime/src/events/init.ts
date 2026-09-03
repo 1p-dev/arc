@@ -57,10 +57,16 @@ const state = resolveGlobalSingleton<EventsBootState>(EVENTS_BOOT_STATE_KEY, () 
 /** Drop the boot state. For tests only; `vi.resetModules()` hands back a fresh
  *  module but the same singleton. Deliberately not on the seam. */
 export function resetPluginEventsForTests(): void {
-  for (const watcher of state.skillWatchers) void watcher.close();
+  for (const watcher of state.skillWatchers) {
+    void watcher.close();
+  }
   state.agentConfigWatcher?.close();
-  if (state.skillDebounceTimer) clearTimeout(state.skillDebounceTimer);
-  if (state.agentConfigDebounceTimer) clearTimeout(state.agentConfigDebounceTimer);
+  if (state.skillDebounceTimer) {
+    clearTimeout(state.skillDebounceTimer);
+  }
+  if (state.agentConfigDebounceTimer) {
+    clearTimeout(state.agentConfigDebounceTimer);
+  }
   state.initialized = false;
   state.watcherInstance = null;
   state.skillWatchers = [];
@@ -70,7 +76,9 @@ export function resetPluginEventsForTests(): void {
 }
 
 export function initializePluginEvents(api: Pick<EasyPluginApi, "logger">): void {
-  if (state.initialized) return;
+  if (state.initialized) {
+    return;
+  }
   state.initialized = true;
 
   bootTimeSync("events:domain-bus+sinks", () => {
@@ -146,12 +154,18 @@ function startSkillWatchers(logger?: EasyPluginApi["logger"]): void {
         awaitWriteFinish: false,
       });
       watcher.on("all", (eventType: string, changedPath: string) => {
-        if (eventType === "ready" || eventType === "raw" || eventType === "error") return;
+        if (eventType === "ready" || eventType === "raw" || eventType === "error") {
+          return;
+        }
         // Only care about SKILL.md changes
-        if (nodePath.basename(changedPath) !== "SKILL.md") return;
+        if (nodePath.basename(changedPath) !== "SKILL.md") {
+          return;
+        }
         const filename = nodePath.relative(root, changedPath);
 
-        if (state.skillDebounceTimer) clearTimeout(state.skillDebounceTimer);
+        if (state.skillDebounceTimer) {
+          clearTimeout(state.skillDebounceTimer);
+        }
         state.skillDebounceTimer = setTimeout(() => {
           state.skillDebounceTimer = null;
           logger?.info?.(`[events] skill file changed: ${filename} in ${root}`);
@@ -180,12 +194,18 @@ const AGENT_CONFIG_DEBOUNCE_MS = 10_000;
 
 function startAgentConfigWatcher(logger?: EasyPluginApi["logger"]): void {
   const configPath = resolveEasyConfigPath();
-  if (!fs.existsSync(configPath)) return;
+  if (!fs.existsSync(configPath)) {
+    return;
+  }
 
   try {
     state.agentConfigWatcher = fs.watch(configPath, (eventType) => {
-      if (eventType !== "change") return;
-      if (state.agentConfigDebounceTimer) clearTimeout(state.agentConfigDebounceTimer);
+      if (eventType !== "change") {
+        return;
+      }
+      if (state.agentConfigDebounceTimer) {
+        clearTimeout(state.agentConfigDebounceTimer);
+      }
       state.agentConfigDebounceTimer = setTimeout(() => {
         state.agentConfigDebounceTimer = null;
         logger?.info?.("[events] openclaw.json changed, emitting agents.updated");

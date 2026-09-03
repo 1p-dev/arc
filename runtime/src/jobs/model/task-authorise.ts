@@ -44,14 +44,22 @@ export async function authoriseTaskMutation(
   task: Task,
   callerSessionKey: string | undefined,
 ): Promise<AuthoriseResult> {
-  if (!callerSessionKey) return { ok: true };
+  if (!callerSessionKey) {
+    return { ok: true };
+  }
 
   const runs = await listRuns(task.jobId);
   const run = runs.find((r) => r.id === task.runId);
-  if (!run || !run.coordinatorSessionKey) return { ok: true, run };
+  if (!run || !run.coordinatorSessionKey) {
+    return { ok: true, run };
+  }
 
-  if (callerSessionKey === run.coordinatorSessionKey) return { ok: true, run };
-  if (task.sessionKey && callerSessionKey === task.sessionKey) return { ok: true, run };
+  if (callerSessionKey === run.coordinatorSessionKey) {
+    return { ok: true, run };
+  }
+  if (task.sessionKey && callerSessionKey === task.sessionKey) {
+    return { ok: true, run };
+  }
 
   return {
     ok: false,
@@ -95,7 +103,9 @@ export async function authoriseRunMutation(
   runId: string,
   callerSessionKey: string | undefined,
 ): Promise<AuthoriseResult> {
-  if (!callerSessionKey) return { ok: true };
+  if (!callerSessionKey) {
+    return { ok: true };
+  }
 
   const runs = await listRuns(jobId);
   const run = runs.find((r) => r.id === runId);
@@ -105,8 +115,12 @@ export async function authoriseRunMutation(
       reason: `Run ${runId} not found on job ${jobId}.`,
     };
   }
-  if (!run.coordinatorSessionKey) return { ok: true, run };
-  if (callerSessionKey === run.coordinatorSessionKey) return { ok: true, run };
+  if (!run.coordinatorSessionKey) {
+    return { ok: true, run };
+  }
+  if (callerSessionKey === run.coordinatorSessionKey) {
+    return { ok: true, run };
+  }
 
   return {
     ok: false,

@@ -74,9 +74,13 @@ export class LoopbackGatewayClient {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | null = null;
       const finish = (err?: Error) => {
-        if (settled) return;
+        if (settled) {
+          return;
+        }
         settled = true;
-        if (timer) clearTimeout(timer);
+        if (timer) {
+          clearTimeout(timer);
+        }
         if (err) {
           this.client?.stop();
           reject(err);
@@ -121,7 +125,9 @@ export class LoopbackGatewayClient {
     params: Record<string, unknown> = {},
     opts: { timeoutMs?: number | null } = {},
   ): Promise<T> {
-    if (!this.connected || !this.client) throw new Error("loopback gateway is not connected");
+    if (!this.connected || !this.client) {
+      throw new Error("loopback gateway is not connected");
+    }
     return this.client.request<T>(method, params, opts);
   }
 

@@ -102,7 +102,7 @@ export function readAbortReason(input: unknown, depth = 0): AbortReason {
     }
     const tagged = input.match(/^aborted:\s*([a-z_]+)/i);
     if (tagged && isAbortReason(tagged[1])) {
-      return tagged[1] as AbortReason;
+      return tagged[1];
     }
     return "unknown";
   }

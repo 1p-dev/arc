@@ -5,17 +5,25 @@ import { changeSessionProjects } from "../../sessions/session-project-change.js"
 type ProjectSessionsAction = "inspect" | "set";
 
 function sessionKeys(value: unknown): string[] {
-  if (!Array.isArray(value)) throw new Error("session_keys_required");
+  if (!Array.isArray(value)) {
+    throw new Error("session_keys_required");
+  }
   const keys = [
     ...new Set(
       value.map((item) => {
-        if (typeof item !== "string" || !item.trim()) throw new Error("session_key_required");
+        if (typeof item !== "string" || !item.trim()) {
+          throw new Error("session_key_required");
+        }
         return item.trim();
       }),
     ),
   ];
-  if (keys.length === 0) throw new Error("session_keys_required");
-  if (keys.length > 500) throw new Error("session_batch_too_large");
+  if (keys.length === 0) {
+    throw new Error("session_keys_required");
+  }
+  if (keys.length > 500) {
+    throw new Error("session_batch_too_large");
+  }
   return keys;
 }
 
@@ -54,11 +62,15 @@ export function createProjectSessionsTool() {
     async execute(_id: string, raw: Record<string, unknown>) {
       try {
         const action = raw.action;
-        if (action !== "inspect" && action !== "set") throw new Error("invalid_project_sessions_action");
+        if (action !== "inspect" && action !== "set") {
+          throw new Error("invalid_project_sessions_action");
+        }
         const keys = sessionKeys(raw.session_keys);
         const rows = keys.map((sessionKey) => ({ sessionKey, row: sessionIndexGet(sessionKey) }));
         const missing = rows.filter(({ row }) => row === null).map(({ sessionKey }) => sessionKey);
-        if (missing.length > 0) throw new Error(`sessions_not_found:${missing.join(",")}`);
+        if (missing.length > 0) {
+          throw new Error(`sessions_not_found:${missing.join(",")}`);
+        }
 
         const before = rows.map(({ sessionKey, row }) => {
           const previousProjectId = getSessionProjectId(sessionKey);
@@ -82,7 +94,9 @@ export function createProjectSessionsTool() {
         }
 
         const projectValue = typeof raw.project === "string" ? raw.project.trim() : "";
-        if (!projectValue) throw new Error("project_id_required");
+        if (!projectValue) {
+          throw new Error("project_id_required");
+        }
         const projectId = resolveProjectIdByIdOrName(projectValue);
         const project = getProject(projectId)!;
         const dryRun = raw.dry_run === true;
@@ -108,7 +122,7 @@ export function createProjectSessionsTool() {
                     : {
                         resetCount: changes.filter((item) => item.clearedSkillState.changed).length,
                         noticeFailures: changes
-                          .filter((item) => item.notice?.ok === false)
+                          .filter((item) => !item.notice?.ok)
                           .map((item) => ({ sessionKey: item.sessionKey, error: item.notice.error })),
                       }),
                   sessions: before.map((item) => ({ ...item, projectId })),

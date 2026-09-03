@@ -27,7 +27,9 @@ const SCRIPT = path.join(REPO_ROOT, "runtime/scripts/add-seam.mjs");
 
 const created: string[] = [];
 afterEach(() => {
-  for (const dir of created.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of created.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 type Run = { status: number; stdout: string; stderr: string };

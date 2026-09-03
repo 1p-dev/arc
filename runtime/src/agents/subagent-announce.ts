@@ -1034,7 +1034,7 @@ export function buildSubagentSystemPrompt(params: {
     return [
       "# Team Chat Context",
       "",
-      `You are agent \"${params.teamChat.toAgentId}\" in a persistent team chat with agent \"${params.teamChat.fromAgentId}\".`,
+      `You are agent "${params.teamChat.toAgentId}" in a persistent team chat with agent "${params.teamChat.fromAgentId}".`,
       "The incoming message is from that agent, not from the operator or user.",
       `Thread: ${params.teamChat.threadId}.`,
       `Your session: ${params.childSessionKey}.`,

@@ -162,7 +162,7 @@ async function spawnWorker(params: { model?: string; routeRole?: string }): Prom
   const patches: SpawnPatch[] = [];
   callGatewayMock.mockImplementation(async (opts: { method?: string; params?: SpawnPatch }) => {
     if (opts.method === "sessions.patch") {
-      patches.push({ ...(opts.params ?? {}) });
+      patches.push({ ...opts.params });
       return { ok: true };
     }
     if (opts.method === "agent") {

@@ -525,7 +525,9 @@ function migrate(db: DatabaseSync): void {
         }>;
         if (
           ownerActions.some((candidate) => {
-            if (candidate.effect !== "allow") return false;
+            if (candidate.effect !== "allow") {
+              return false;
+            }
             try {
               const actions = JSON.parse(candidate.actions_json) as string[];
               return ["discover", "use", "manage", "share", "delete"].every((action) => actions.includes(action));
@@ -707,7 +709,9 @@ export class VaultStore {
       keyProvider.dispose?.();
       throw error;
     }
-    if (previous !== keyProvider) previous?.dispose?.();
+    if (previous !== keyProvider) {
+      previous?.dispose?.();
+    }
   }
 
   countItems(): number {
@@ -716,10 +720,14 @@ export class VaultStore {
 
   resolveItemId(value: string): string | undefined {
     let itemId = value.trim();
-    if (!itemId) return undefined;
+    if (!itemId) {
+      return undefined;
+    }
     const visited = new Set<string>();
     for (let depth = 0; depth < 32; depth += 1) {
-      if (this.#getItemRow(itemId)) return itemId;
+      if (this.#getItemRow(itemId)) {
+        return itemId;
+      }
       if (visited.has(itemId)) {
         throw new VaultIntegrityError("Vault item redirect cycle detected");
       }
@@ -727,7 +735,9 @@ export class VaultStore {
       const redirect = this.#db
         .prepare("SELECT target_item_id FROM vault_item_redirects WHERE source_item_id = ?")
         .get(itemId) as { target_item_id: string } | undefined;
-      if (!redirect) return undefined;
+      if (!redirect) {
+        return undefined;
+      }
       itemId = redirect.target_item_id;
     }
     throw new VaultIntegrityError("Vault item redirect depth exceeded");
@@ -735,7 +745,9 @@ export class VaultStore {
 
   listRedirectSourceIds(targetItemId: string): string[] {
     const target = this.resolveItemId(targetItemId);
-    if (!target) return [];
+    if (!target) {
+      return [];
+    }
     return (
       this.#db
         .prepare(
@@ -753,10 +765,14 @@ export class VaultStore {
   mergeItemInto(sourceItemId: string, targetItemId: string): boolean {
     const sourceId = sourceItemId.trim();
     const targetId = this.resolveItemId(targetItemId);
-    if (!sourceId || !targetId || sourceId === targetId) return false;
+    if (!sourceId || !targetId || sourceId === targetId) {
+      return false;
+    }
     const source = this.#getItemRow(sourceId);
     const target = this.#getItemRow(targetId);
-    if (!source || !target) return false;
+    if (!source || !target) {
+      return false;
+    }
     const now = this.#now();
     this.#db.exec("BEGIN IMMEDIATE");
     try {
@@ -784,7 +800,9 @@ export class VaultStore {
         )
         .run(sourceId, targetId, now);
       const deleted = this.#db.prepare("DELETE FROM vault_items WHERE id = ?").run(sourceId);
-      if (Number(deleted.changes) !== 1) throw new Error("Vault duplicate item disappeared");
+      if (Number(deleted.changes) !== 1) {
+        throw new Error("Vault duplicate item disappeared");
+      }
       this.#db.exec("COMMIT");
     } catch (error) {
       this.#db.exec("ROLLBACK");
@@ -1014,11 +1032,15 @@ export class VaultStore {
 
   async setItemAccessMode(id: string, accessMode: VaultAccessMode, actor?: VaultActorRef): Promise<VaultStoredItem> {
     const current = await this.getItem(id);
-    if (!current) throw new Error("Vault item not found");
+    if (!current) {
+      throw new Error("Vault item not found");
+    }
     if (accessMode !== "owner-managed" && accessMode !== "operator-managed") {
       throw new Error("Vault access mode is invalid");
     }
-    if (current.accessMode === accessMode) return current;
+    if (current.accessMode === accessMode) {
+      return current;
+    }
     const itemId = current.id;
     const now = this.#now();
     this.#db.exec("BEGIN IMMEDIATE");
@@ -1026,7 +1048,9 @@ export class VaultStore {
       const result = this.#db
         .prepare("UPDATE vault_items SET access_mode = ?, policy_epoch = policy_epoch + 1, updated_at = ? WHERE id = ?")
         .run(accessMode, now, itemId);
-      if (result.changes !== 1) throw new Error("Vault item not found");
+      if (result.changes !== 1) {
+        throw new Error("Vault item not found");
+      }
       this.#appendAccessEvent({
         itemId,
         type: "access-mode-changed",
@@ -1048,9 +1072,13 @@ export class VaultStore {
 
   async deleteItem(id: string): Promise<boolean> {
     const itemId = this.resolveItemId(id);
-    if (!itemId) return false;
+    if (!itemId) {
+      return false;
+    }
     const result = this.#db.prepare("DELETE FROM vault_items WHERE id = ?").run(itemId);
-    if (result.changes === 0) return false;
+    if (result.changes === 0) {
+      return false;
+    }
     // Values are encrypted, and secure_delete clears deleted SQLite cells.
     // Truncate the WAL so an old encrypted row and wrapped DEK do not linger
     // there after an explicit operator deletion.
@@ -1061,7 +1089,9 @@ export class VaultStore {
 
   async getItem(id: string): Promise<VaultStoredItem | undefined> {
     const itemId = this.resolveItemId(id);
-    if (!itemId) return undefined;
+    if (!itemId) {
+      return undefined;
+    }
     const row = this.#getItemRow(itemId);
     if (!row) {
       return undefined;
@@ -1089,7 +1119,9 @@ export class VaultStore {
 
   async getMaterial(id: string, version?: number): Promise<Buffer> {
     const itemId = this.resolveItemId(id);
-    if (!itemId) throw new Error("Vault item not found");
+    if (!itemId) {
+      throw new Error("Vault item not found");
+    }
     const item = this.#getItemRow(itemId);
     if (!item) {
       throw new Error("Vault item not found");
@@ -1294,7 +1326,9 @@ export class VaultStore {
 
   listGrants(itemId: string): VaultGrant[] {
     const resolvedItemId = this.resolveItemId(itemId);
-    if (!resolvedItemId) return [];
+    if (!resolvedItemId) {
+      return [];
+    }
     const rows = this.#db
       .prepare("SELECT * FROM vault_grants WHERE item_id = ? ORDER BY created_at, id")
       .all(resolvedItemId) as GrantRow[];
@@ -1303,7 +1337,9 @@ export class VaultStore {
 
   removeGrant(id: string, actor?: VaultActorRef): boolean {
     const grant = this.getGrant(id);
-    if (!grant) return false;
+    if (!grant) {
+      return false;
+    }
     this.#db.exec("BEGIN IMMEDIATE");
     try {
       const removed = this.#db.prepare("DELETE FROM vault_grants WHERE id = ?").run(id).changes === 1;
@@ -1342,18 +1378,26 @@ export class VaultStore {
     /** Chat to resume on a decision. Internal; never returned to callers. */
     sessionKey?: string;
   }): VaultAccessRequest {
-    if (!this.#getItemRow(input.itemId)) throw new Error("Vault item not found");
+    if (!this.#getItemRow(input.itemId)) {
+      throw new Error("Vault item not found");
+    }
     const requester = normalizeActor(input.requester);
     const target = normalizeActor(input.target);
-    if (!requester.principalId) throw new Error("Vault access requester requires an ID");
+    if (!requester.principalId) {
+      throw new Error("Vault access requester requires an ID");
+    }
     const actions = [...new Set(input.actions)];
-    if (actions.length === 0) throw new Error("Vault access request requires an action");
+    if (actions.length === 0) {
+      throw new Error("Vault access request requires an action");
+    }
     const effect = input.effect ?? "allow";
     if (effect !== "allow" && effect !== "deny") {
       throw new Error("Vault access request effect is invalid");
     }
     const reason = input.reason?.trim() || undefined;
-    if (reason && reason.length > 1000) throw new Error("Vault access request reason is too long");
+    if (reason && reason.length > 1000) {
+      throw new Error("Vault access request reason is too long");
+    }
     const now = this.#now();
     if (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now) {
       throw new Error("Vault access request expiry must be in the future");
@@ -1447,7 +1491,9 @@ export class VaultStore {
    */
   setAccessRequestSessionKey(id: string, sessionKey: string): void {
     const next = sessionKey.trim();
-    if (!next) return;
+    if (!next) {
+      return;
+    }
     this.#db
       .prepare("UPDATE vault_access_requests SET session_key = ? WHERE id = ? AND status = 'pending'")
       .run(next, id);
@@ -1517,12 +1563,18 @@ export class VaultStore {
     onBeforeGrantForTests?: () => void;
   }): { request: VaultAccessRequest; grant: VaultGrant } | undefined {
     const actor = normalizeActor(input.decidedBy);
-    if (!actor.principalId) throw new Error("Vault access decision requires an actor ID");
+    if (!actor.principalId) {
+      throw new Error("Vault access decision requires an actor ID");
+    }
     const reason = input.decisionReason?.trim() || undefined;
-    if (reason && reason.length > 1000) throw new Error("Vault access decision is too long");
+    if (reason && reason.length > 1000) {
+      throw new Error("Vault access decision is too long");
+    }
     this.#expireAccessRequests();
     const existing = this.getAccessRequest(input.id);
-    if (!existing || existing.status !== "pending") return undefined;
+    if (!existing || existing.status !== "pending") {
+      return undefined;
+    }
 
     const { grant, principal } = this.#buildGrant(input.grant);
     const decidedAt = this.#now();
@@ -1579,12 +1631,18 @@ export class VaultStore {
     grantId?: string;
   }): VaultAccessRequest | undefined {
     const actor = normalizeActor(input.decidedBy);
-    if (!actor.principalId) throw new Error("Vault access decision requires an actor ID");
+    if (!actor.principalId) {
+      throw new Error("Vault access decision requires an actor ID");
+    }
     const reason = input.decisionReason?.trim() || undefined;
-    if (reason && reason.length > 1000) throw new Error("Vault access decision is too long");
+    if (reason && reason.length > 1000) {
+      throw new Error("Vault access decision is too long");
+    }
     this.#expireAccessRequests();
     const request = this.getAccessRequest(input.id);
-    if (!request || request.status !== "pending") return request;
+    if (!request || request.status !== "pending") {
+      return request;
+    }
     const decidedAt = this.#now();
     this.#db.exec("BEGIN IMMEDIATE");
     try {
@@ -1653,7 +1711,9 @@ export class VaultStore {
     expiresAt?: number;
   }): VaultUseBinding {
     const item = this.#getItemRow(input.itemId);
-    if (!item) throw new Error("Vault item not found");
+    if (!item) {
+      throw new Error("Vault item not found");
+    }
     const projectId = input.projectId?.trim() || item.project_id || undefined;
     const principalId = input.principalId?.trim() || undefined;
     if (
@@ -1766,8 +1826,12 @@ export class VaultStore {
 
   revokeUseBinding(id: string): VaultUseBinding | undefined {
     const binding = this.getUseBinding(id);
-    if (!binding) return undefined;
-    if (binding.revokedAt !== undefined) return binding;
+    if (!binding) {
+      return undefined;
+    }
+    if (binding.revokedAt !== undefined) {
+      return binding;
+    }
     const revokedAt = this.#now();
     this.#db.exec("BEGIN IMMEDIATE");
     try {
@@ -1806,7 +1870,9 @@ export class VaultStore {
     expiresAt: number;
   }): VaultUseRequest {
     const item = this.#getItemRow(input.itemId);
-    if (!item) throw new Error("Vault item not found");
+    if (!item) {
+      throw new Error("Vault item not found");
+    }
     const projectId = input.projectId?.trim() || item.project_id || undefined;
     const principalId = input.principalId?.trim() || undefined;
     const agentId = input.agentId?.trim() || undefined;
@@ -2039,11 +2105,17 @@ export class VaultStore {
   }
 
   async #verifyProvider(): Promise<void> {
-    if (this.#unlockState === "unlocked") return;
-    if (!this.#keyProvider) throw new VaultLockedError();
+    if (this.#unlockState === "unlocked") {
+      return;
+    }
+    if (!this.#keyProvider) {
+      throw new VaultLockedError();
+    }
     const row = this.#getSystemSecret(FINGERPRINT_KEY_NAME);
     if (!row) {
-      if (this.countItems() > 0) throw new VaultIntegrityError("Vault fingerprint key is missing");
+      if (this.countItems() > 0) {
+        throw new VaultIntegrityError("Vault fingerprint key is missing");
+      }
       this.#unlockState = "unlocked";
       return;
     }
@@ -2053,28 +2125,38 @@ export class VaultStore {
         encrypted: encryptedFromRow(row),
         keyProvider: this.#keyProvider,
       });
-      if (value.length !== 32) throw new VaultIntegrityError("Vault fingerprint key is invalid");
+      if (value.length !== 32) {
+        throw new VaultIntegrityError("Vault fingerprint key is invalid");
+      }
       this.#fingerprintKey = value;
       this.#unlockState = "unlocked";
     } catch (error) {
       this.#unlockState = "locked";
-      if (error instanceof VaultIntegrityError) throw error;
+      if (error instanceof VaultIntegrityError) {
+        throw error;
+      }
       throw new VaultLockedError("Vault key could not authenticate stored data");
     }
   }
 
   async #requireUnlocked(): Promise<void> {
-    if (this.#unlockState === "locked") throw new VaultLockedError();
+    if (this.#unlockState === "locked") {
+      throw new VaultLockedError();
+    }
     await this.#verifyProvider();
   }
 
   #requiredProvider(): VaultKeyProvider {
-    if (!this.#keyProvider) throw new VaultLockedError();
+    if (!this.#keyProvider) {
+      throw new VaultLockedError();
+    }
     return this.#keyProvider;
   }
 
   async #getFingerprintKey(): Promise<Buffer> {
-    if (this.#fingerprintKey) return this.#fingerprintKey;
+    if (this.#fingerprintKey) {
+      return this.#fingerprintKey;
+    }
     const pending = this.#fingerprintKeyPromise ?? this.#loadOrCreateFingerprintKey();
     this.#fingerprintKeyPromise = pending;
     try {
@@ -2090,7 +2172,9 @@ export class VaultStore {
     const existing = this.#getSystemSecret(FINGERPRINT_KEY_NAME);
     if (existing) {
       await this.#verifyProvider();
-      if (this.#fingerprintKey) return this.#fingerprintKey;
+      if (this.#fingerprintKey) {
+        return this.#fingerprintKey;
+      }
       throw new VaultIntegrityError("Vault fingerprint key is unavailable");
     }
     const value = randomBytes(32);
@@ -2339,7 +2423,9 @@ export class VaultStore {
     const row = this.#db.prepare("SELECT * FROM vault_versions WHERE item_id = ? AND version = ?").get(id, version) as
       | VersionRow
       | undefined;
-    if (!row) throw new VaultIntegrityError("Vault item version is missing");
+    if (!row) {
+      throw new VaultIntegrityError("Vault item version is missing");
+    }
     try {
       const plaintext = await decryptVaultRecord({
         context: this.#itemContext(id, version),
@@ -2424,7 +2510,9 @@ export class VaultStore {
 
   #bumpPolicyEpoch(itemId: string): number {
     const result = this.#db.prepare("UPDATE vault_items SET policy_epoch = policy_epoch + 1 WHERE id = ?").run(itemId);
-    if (result.changes !== 1) throw new Error("Vault item not found");
+    if (result.changes !== 1) {
+      throw new Error("Vault item not found");
+    }
     return (
       this.#db.prepare("SELECT policy_epoch FROM vault_items WHERE id = ?").get(itemId) as {
         policy_epoch: number;
@@ -2450,7 +2538,9 @@ export class VaultStore {
 
   #validateMaterial(value: Uint8Array): Buffer {
     const material = Buffer.from(value);
-    if (material.length > MAX_VAULT_MATERIAL_BYTES) throw new Error("Vault material exceeds the size limit");
+    if (material.length > MAX_VAULT_MATERIAL_BYTES) {
+      throw new Error("Vault material exceeds the size limit");
+    }
     return material;
   }
 

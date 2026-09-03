@@ -39,7 +39,9 @@ export interface LogFields {
 
 /** Truncate a UUID to its leading 8 hex chars. Returns input as-is when not a UUID-shaped string. */
 function shortId(value: unknown): string {
-  if (typeof value !== "string") return String(value);
+  if (typeof value !== "string") {
+    return String(value);
+  }
   // Accept hyphenated UUID or any string with at least 8 hex chars at the front.
   const m = value.match(/^([0-9a-fA-F]{8})[0-9a-fA-F-]*$/);
   return m ? m[1] : value;
@@ -51,28 +53,46 @@ function shortId(value: unknown): string {
  * a multi-line LLM message doesn't break journald line framing.
  */
 function fmt(v: unknown): string {
-  if (v === null || v === undefined) return "";
+  if (v === null || v === undefined) {
+    return "";
+  }
   const s = String(v).replace(/\s+/g, " ").trim();
-  if (s.length === 0) return '""';
-  if (/[\s="]/.test(s)) return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+  if (s.length === 0) {
+    return '""';
+  }
+  if (/[\s="]/.test(s)) {
+    return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+  }
   return s;
 }
 
 function renderLine(component: string, level: LogLevel, fields: LogFields, msg?: string): string {
   const parts: string[] = [`[${component}]`, `lvl=${level}`, `evt=${fields.evt}`];
-  if (fields.job !== undefined) parts.push(`job=${shortId(fields.job)}`);
-  if (fields.run !== undefined) parts.push(`run=${shortId(fields.run)}`);
-  if (fields.task !== undefined) parts.push(`task=${shortId(fields.task)}`);
-  if (fields.session !== undefined) parts.push(`session=${fmt(fields.session)}`);
+  if (fields.job !== undefined) {
+    parts.push(`job=${shortId(fields.job)}`);
+  }
+  if (fields.run !== undefined) {
+    parts.push(`run=${shortId(fields.run)}`);
+  }
+  if (fields.task !== undefined) {
+    parts.push(`task=${shortId(fields.task)}`);
+  }
+  if (fields.session !== undefined) {
+    parts.push(`session=${fmt(fields.session)}`);
+  }
   // Custom kv (any keys beyond the well-known ones). Stable order by key
   // so two ticks of the same evt produce byte-identical prefixes -- this
   // is what makes dedup tractable.
   const wellKnown = new Set(["evt", "job", "run", "task", "session"]);
-  for (const k of Object.keys(fields).sort()) {
-    if (wellKnown.has(k)) continue;
+  for (const k of Object.keys(fields).toSorted()) {
+    if (wellKnown.has(k)) {
+      continue;
+    }
     parts.push(`${k}=${fmt(fields[k])}`);
   }
-  if (msg) parts.push(fmt(msg));
+  if (msg) {
+    parts.push(fmt(msg));
+  }
   return parts.join(" ");
 }
 
@@ -146,7 +166,9 @@ export function createTaggedLogger(base: PluginLogger, component: string): Tagge
       const key = [fields.evt, fields.job ?? "-", fields.sig ?? "-"].join("|");
       const now = Date.now();
       const last = dedupCache.get(key);
-      if (last && now - last < repeatAfterMs) return;
+      if (last && now - last < repeatAfterMs) {
+        return;
+      }
       dedupCache.set(key, now);
       // Strip `sig` from emitted line -- it's a dedup discriminator, not a real field.
       const { sig: _sig, ...rest } = fields;

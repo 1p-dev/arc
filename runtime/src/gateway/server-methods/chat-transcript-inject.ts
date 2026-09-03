@@ -137,7 +137,7 @@ export function appendInjectedUserMessageToTranscript(params: {
     timestamp: now,
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
     ...(params.clientMessageId && { clientMessageId: params.clientMessageId }),
-    ...(params.mediaFields ?? {}),
+    ...params.mediaFields,
     ...(params.provenance ? { provenance: params.provenance } : {}),
     ...(params.system ? { openclawSystem: params.system } : {}),
   };

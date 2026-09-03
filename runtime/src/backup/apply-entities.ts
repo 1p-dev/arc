@@ -37,10 +37,12 @@ export interface JobBundle {
 export function upsertRow(table: string, row: Record<string, unknown>, idColumn = "id"): void {
   const db = getDb();
   const keys = Object.keys(row);
-  if (keys.length === 0) return;
+  if (keys.length === 0) {
+    return;
+  }
   const quoted = keys.map((k) => (k === "order" ? `"order"` : k));
   const placeholders = keys.map(() => "?").join(", ");
-  const values = keys.map((k) => row[k] as unknown);
+  const values = keys.map((k) => row[k]);
   db.prepare(
     `INSERT OR REPLACE INTO ${table} (${quoted.join(", ")})
      VALUES (${placeholders})`,
@@ -58,7 +60,9 @@ export const jobApplier: EntityApplier = {
   },
   async apply(entity, ctx) {
     const targetId = ctx.targetId ?? entity.id;
-    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    if (ctx.resolution === "skip" && this.exists(targetId)) {
+      return false;
+    }
     const bundle = readJsonFromStaging<JobBundle>(ctx.stagingDir, `jobs/${entity.id}/bundle.json`);
     const db = getDb();
     // No inner transaction: applyImport wraps the whole import in a single
@@ -87,7 +91,9 @@ export const jobApplier: EntityApplier = {
     db.prepare(`DELETE FROM tasks WHERE jobId = ?`).run(...sqlParams(targetId));
     db.prepare(`DELETE FROM activities WHERE jobId = ?`).run(...sqlParams(targetId));
     db.prepare(`DELETE FROM messages WHERE jobId = ?`).run(...sqlParams(targetId));
-    for (const source of bundle.runs) upsertRow("runs", { ...clean(source, null), jobId: targetId });
+    for (const source of bundle.runs) {
+      upsertRow("runs", { ...clean(source, null), jobId: targetId });
+    }
     for (const source of bundle.tasks) {
       const task: Record<string, unknown> = { ...clean(source, null), jobId: targetId };
       task.assignedTo = mappedId(ctx, "agent", task.assignedTo);
@@ -123,7 +129,9 @@ export const workspaceApplier: EntityApplier = {
   },
   async apply(entity, ctx) {
     const targetId = ctx.targetId ?? entity.id;
-    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    if (ctx.resolution === "skip" && this.exists(targetId)) {
+      return false;
+    }
     const incoming = readJsonFromStaging<Record<string, unknown>>(
       ctx.stagingDir,
       `workspaces/${entity.id}/metadata.json`,
@@ -195,7 +203,9 @@ export const agentApplier: EntityApplier = {
     if (targetId === ENGRAM_AGENT_ID) {
       throw new Error("protected_system_agent: backup restore cannot overwrite Engram");
     }
-    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    if (ctx.resolution === "skip" && this.exists(targetId)) {
+      return false;
+    }
 
     const rawIncoming = readJsonFromStaging<EasyAgentEntry>(ctx.stagingDir, `agents/${entity.id}/config.json`);
     const wsRowPath = join(ctx.stagingDir, "agents", entity.id, "workspace-row.json");
@@ -225,16 +235,22 @@ export const agentApplier: EntityApplier = {
     let previousEntry: EasyAgentEntry | null = null;
     let appliedEntry: EasyAgentEntry | null = null;
     const registerConfigUndo = () => {
-      if (!ctx.fsUndo || !appliedEntry) return;
+      if (!ctx.fsUndo || !appliedEntry) {
+        return;
+      }
       const expectedApplied = structuredClone(appliedEntry);
       const restorePrevious = previousEntry ? structuredClone(previousEntry) : null;
       ctx.fsUndo.push(async () => {
         try {
           await mutateConfigFile(
             (fresh) => {
-              if (!fresh.agents) fresh.agents = {};
+              if (!fresh.agents) {
+                fresh.agents = {};
+              }
               const agents = fresh.agents as Record<string, unknown>;
-              if (!Array.isArray(agents.list)) agents.list = [];
+              if (!Array.isArray(agents.list)) {
+                agents.list = [];
+              }
               const list = agents.list as EasyAgentEntry[];
               const currentIdx = list.findIndex((agent) => agent.id === targetId);
               const current = currentIdx >= 0 ? list[currentIdx] : null;
@@ -258,7 +274,9 @@ export const agentApplier: EntityApplier = {
         } catch (error: any) {
           // The rollback is already durable. A runtime-refresh failure is not
           // a failed compensation and must not invite the import to replay it.
-          if (error?.persisted !== true) throw error;
+          if (error?.persisted !== true) {
+            throw error;
+          }
         }
       });
     };
@@ -266,9 +284,13 @@ export const agentApplier: EntityApplier = {
     try {
       await mutateConfigFile(
         (fresh) => {
-          if (!fresh.agents) fresh.agents = {};
+          if (!fresh.agents) {
+            fresh.agents = {};
+          }
           const agents = fresh.agents as Record<string, unknown>;
-          if (!Array.isArray(agents.list)) agents.list = [];
+          if (!Array.isArray(agents.list)) {
+            agents.list = [];
+          }
           const list = agents.list as EasyAgentEntry[];
           const existingIdx = list.findIndex((agent) => agent.id === targetId);
           previousEntry = existingIdx >= 0 ? structuredClone(list[existingIdx]) : null;
@@ -283,9 +305,7 @@ export const agentApplier: EntityApplier = {
                 existingIdx >= 0 ? list[existingIdx] : null,
               ) as EasyAgentEntry);
           const liveWorkspace =
-            existingIdx >= 0 && typeof list[existingIdx]?.workspace === "string"
-              ? (list[existingIdx].workspace as string)
-              : null;
+            existingIdx >= 0 && typeof list[existingIdx]?.workspace === "string" ? list[existingIdx].workspace : null;
           incoming.workspace =
             typeof existingTargetWorkspace?.localPath === "string"
               ? existingTargetWorkspace.localPath
@@ -302,7 +322,9 @@ export const agentApplier: EntityApplier = {
         { label: "backup-agent-apply", agentFileReviveIds: [targetId] },
       );
     } catch (error: any) {
-      if (error?.persisted === true) registerConfigUndo();
+      if (error?.persisted === true) {
+        registerConfigUndo();
+      }
       throw error;
     }
     registerConfigUndo();

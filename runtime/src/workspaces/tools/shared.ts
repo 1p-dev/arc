@@ -74,9 +74,10 @@ export async function resolveAccessibleRef(
       if (
         error instanceof Error &&
         (error.message === "workspace_base_path_symlink_not_allowed" || error.message === "workspace_base_path_outside")
-      )
+      ) {
         throw error;
-      throw new Error("workspace_base_path_unreadable");
+      }
+      throw new Error("workspace_base_path_unreadable", { cause: error });
     }
   }
   return {
@@ -126,9 +127,9 @@ export const workspaceFileLock = resolveGlobalSingleton(
  * the call hangs.
  */
 export async function withWorkspaceFileLocks<T>(keys: string[], fn: () => Promise<T>): Promise<T> {
-  const unique = [...new Set(keys)].sort();
+  const unique = [...new Set(keys)].toSorted();
   const lockAt = (index: number): Promise<T> =>
-    index >= unique.length ? fn() : workspaceFileLock.enqueue(unique[index]!, () => lockAt(index + 1));
+    index >= unique.length ? fn() : workspaceFileLock.enqueue(unique[index], () => lockAt(index + 1));
   return lockAt(0);
 }
 
@@ -144,15 +145,25 @@ export async function flowdownCompilePlanLockMessage(
   context: WorkspaceCallerContext,
   targets: Array<{ ref: WorkspaceRef; relPath: string }>,
 ): Promise<string | null> {
-  if (!context.sessionKey) return null;
+  if (!context.sessionKey) {
+    return null;
+  }
   const jobId = getJobIdForSession(context.sessionKey);
-  if (!jobId) return null;
+  if (!jobId) {
+    return null;
+  }
   const job = await getJob(jobId);
-  if (job?.team.config.workflow?.kind !== "flowdown-compile") return null;
+  if (job?.team.config.workflow?.kind !== "flowdown-compile") {
+    return null;
+  }
   const dispatch = getFlowdownCompileDispatch(jobId, "compiler");
-  if (!dispatch?.planHash) return null;
+  if (!dispatch?.planHash) {
+    return null;
+  }
   const workspace = job.workspaces.find((candidate) => candidate.provider === "local" && Boolean(candidate.uri));
-  if (!workspace?.uri) return null;
+  if (!workspace?.uri) {
+    return null;
+  }
   const planPath = path.resolve(workspace.uri, workspace.path ?? "", "plan.md");
   if (!targets.some((target) => path.resolve(target.ref.uri, target.relPath) === planPath)) {
     return null;

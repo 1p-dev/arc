@@ -100,7 +100,9 @@ export function parseFlowdownIngressContract(value: unknown): FlowdownIngressExp
     throw new Error("ingress must contain at least one entry");
   }
   return value.map((raw, index) => {
-    if (!isPlainObject(raw)) throw new Error(`ingress[${index}] must be an object`);
+    if (!isPlainObject(raw)) {
+      throw new Error(`ingress[${index}] must be an object`);
+    }
     const id = requiredString(raw.id, `ingress[${index}].id`);
     if (raw.kind === "channel") {
       const senderIds = [optionalString(raw.senderId), ...stringArray(raw.senderIds)].filter(
@@ -156,21 +158,23 @@ export function digestFlowdownIngressContract(ingress: FlowdownIngressExpectatio
       entry.kind === "channel"
         ? {
             ...entry,
-            senderIds: [...entry.senderIds].sort(),
+            senderIds: [...entry.senderIds].toSorted(),
           }
         : {
             ...entry,
-            expectedEventTypes: [...entry.expectedEventTypes].sort(),
+            expectedEventTypes: [...entry.expectedEventTypes].toSorted(),
           },
     )
-    .sort((left, right) => compareStableText(left.id, right.id));
+    .toSorted((left, right) => compareStableText(left.id, right.id));
   return createHash("sha256")
     .update(`flowdown-ingress-contract:v1\0${stableStringify(canonical)}`)
     .digest("hex");
 }
 
 function requiredString(value: unknown, name: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(`${name} is required`);
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`${name} is required`);
+  }
   return value.trim();
 }
 
@@ -179,7 +183,9 @@ function optionalString(value: unknown): string | undefined {
 }
 
 function stringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
+  if (!Array.isArray(value)) {
+    return [];
+  }
   return value
     .filter((entry): entry is string => typeof entry === "string" && Boolean(entry.trim()))
     .map((entry) => entry.trim())
@@ -195,12 +201,16 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function stableStringify(value: unknown): string {
-  if (value === undefined) return "null";
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (value === undefined) {
+    return "null";
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(",")}]`;
+  }
   if (value && typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>)
       .filter(([, child]) => child !== undefined)
-      .sort(([left], [right]) => compareStableText(left, right));
+      .toSorted(([left], [right]) => compareStableText(left, right));
     return `{${entries.map(([key, child]) => `${JSON.stringify(key)}:${stableStringify(child)}`).join(",")}}`;
   }
   return JSON.stringify(value) ?? "null";

@@ -46,10 +46,14 @@ async function writePluginState(state: Record<string, unknown>): Promise<void> {
 }
 
 function parseTitleMap(raw: unknown): TitleMap {
-  if (!raw || typeof raw !== "object") return {};
+  if (!raw || typeof raw !== "object") {
+    return {};
+  }
   const out: TitleMap = {};
   for (const [agentId, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof value === "string" && value.length > 0) out[agentId] = value;
+    if (typeof value === "string" && value.length > 0) {
+      out[agentId] = value;
+    }
   }
   return out;
 }
@@ -62,14 +66,18 @@ export function loadAgentTitleCache(): void {
 
 /** Get the structural title for an agent, or null if none recorded. */
 export function getAgentTitle(agentId: string): string | null {
-  if (_cache === null) loadAgentTitleCache();
+  if (_cache === null) {
+    loadAgentTitleCache();
+  }
   return _cache?.[agentId] ?? null;
 }
 
 /** Snapshot of all title assignments. */
 export function getAllAgentTitles(): TitleMap {
-  if (_cache === null) loadAgentTitleCache();
-  return { ...(_cache ?? {}) };
+  if (_cache === null) {
+    loadAgentTitleCache();
+  }
+  return { ..._cache };
 }
 
 /**
@@ -78,12 +86,16 @@ export function getAllAgentTitles(): TitleMap {
  * value or null if cleared.
  */
 export async function setAgentTitle(agentId: string, title: string): Promise<string | null> {
-  if (!agentId) throw new Error("agentId is required");
+  if (!agentId) {
+    throw new Error("agentId is required");
+  }
   const state = await readPluginState();
   const map = parseTitleMap(state.agentTitle);
   const trimmed = title.trim();
   if (trimmed.length === 0) {
-    if (!(agentId in map)) return null;
+    if (!(agentId in map)) {
+      return null;
+    }
     delete map[agentId];
     state.agentTitle = map;
     await writePluginState(state);
@@ -101,7 +113,9 @@ export async function setAgentTitle(agentId: string, title: string): Promise<str
 export async function deleteAgentTitle(agentId: string): Promise<void> {
   const state = await readPluginState();
   const map = parseTitleMap(state.agentTitle);
-  if (!(agentId in map)) return;
+  if (!(agentId in map)) {
+    return;
+  }
   delete map[agentId];
   state.agentTitle = map;
   await writePluginState(state);
@@ -122,8 +136,14 @@ export async function deleteAgentTitle(agentId: string): Promise<void> {
 export function displayAgentLabel(opts: { name?: string | null; title?: string | null; fallback?: string }): string {
   const name = opts.name?.trim() ?? "";
   const title = opts.title?.trim() ?? "";
-  if (name && title) return `${name}, the ${title}`;
-  if (title) return title;
-  if (name) return name;
+  if (name && title) {
+    return `${name}, the ${title}`;
+  }
+  if (title) {
+    return title;
+  }
+  if (name) {
+    return name;
+  }
   return opts.fallback ?? "";
 }

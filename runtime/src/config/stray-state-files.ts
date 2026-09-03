@@ -97,10 +97,14 @@ export function listStrayStateFiles(
   const roots = split ? [stateDir, configHome] : [stateDir];
   for (const root of roots) {
     for (const dirent of listRoot(root)) {
-      if (!dirent.isFile()) continue;
+      if (!dirent.isFile()) {
+        continue;
+      }
       const filePath = path.join(root, dirent.name);
       const stat = lstatOrNull(filePath);
-      if (!stat) continue;
+      if (!stat) {
+        continue;
+      }
       if (dirent.name.endsWith(".db") && stat.size === 0 && now - stat.mtimeMs >= EMPTY_DB_MIN_AGE_MS) {
         findings.push({
           kind: "empty-db-at-root",
@@ -115,8 +119,12 @@ export function listStrayStateFiles(
   for (const name of ORPHAN_STATE_ROOT_DB_NAMES) {
     const filePath = path.join(stateDir, name);
     const stat = lstatOrNull(filePath);
-    if (!stat?.isFile()) continue;
-    if (findings.some((f) => f.path === filePath)) continue;
+    if (!stat?.isFile()) {
+      continue;
+    }
+    if (findings.some((f) => f.path === filePath)) {
+      continue;
+    }
     findings.push({
       kind: "orphan-db-at-state-root",
       path: filePath,
@@ -127,10 +135,14 @@ export function listStrayStateFiles(
 
   if (split) {
     for (const dirent of listRoot(configHome)) {
-      if (!dirent.isFile()) continue; // a symlink to the live file is the intended bridge
+      if (!dirent.isFile()) {
+        continue;
+      } // a symlink to the live file is the intended bridge
       const filePath = path.join(configHome, dirent.name);
       const stat = lstatOrNull(filePath);
-      if (!stat) continue;
+      if (!stat) {
+        continue;
+      }
       if (isConfigRingMember(dirent.name)) {
         findings.push({
           kind: "config-copy-at-config-home",

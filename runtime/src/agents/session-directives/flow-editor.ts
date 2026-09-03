@@ -35,8 +35,12 @@ export const flowEditorSessions = resolveGlobalSingleton(
 );
 
 export function isFlowEditorSession(sessionKey: string): boolean {
-  if (!sessionKey) return false;
-  if (flowEditorSessions.has(sessionKey)) return true;
+  if (!sessionKey) {
+    return false;
+  }
+  if (flowEditorSessions.has(sessionKey)) {
+    return true;
+  }
   return sessionIndexGet(sessionKey)?.kind === "flow-editor";
 }
 

@@ -12,7 +12,9 @@ import type { AuthProfileCredential } from "../../agents/auth-profiles/types.js"
 export const VAULT_CUTOVER_MARKER = "easy-vault-v1";
 
 export function isVaultCutoverCredential(credential: AuthProfileCredential /* secret-scan-ok */ | undefined): boolean {
-  if (!credential) return false;
+  if (!credential) {
+    return false;
+  }
   const ref =
     credential.type === "api_key"
       ? credential.keyRef

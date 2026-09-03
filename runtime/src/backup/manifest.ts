@@ -274,7 +274,9 @@ export function isSupportedBackupSchemaVersion(value: number): boolean {
 
 /** Reject path-like or otherwise non-canonical Project identities at the archive boundary. */
 export function validateManifestProjectIds(manifest: MasterManifest): void {
-  if (manifest.schemaVersion === 1) return;
+  if (manifest.schemaVersion === 1) {
+    return;
+  }
   if (!isMasterManifestV2(manifest)) {
     throw new Error(`invalid V${manifest.schemaVersion} Project section`);
   }
@@ -292,9 +294,13 @@ export function validateManifestProjectIds(manifest: MasterManifest): void {
     assertProjectId(connection.sourceProjectId);
   }
   for (const entity of manifest.entities) {
-    if (entity.type !== "projectSkill") continue;
+    if (entity.type !== "projectSkill") {
+      continue;
+    }
     assertProjectId(parseProjectSkillEntityId(entity.id).projectId);
-    if (entity.projectSkill) assertProjectId(entity.projectSkill.sourceProjectId);
+    if (entity.projectSkill) {
+      assertProjectId(entity.projectSkill.sourceProjectId);
+    }
   }
 }
 
@@ -358,9 +364,13 @@ export function depId(type: EntityType, id: string): string {
 /** Parse a dep id back into (type, id). Returns null if malformed. */
 export function parseDepId(dep: string): { type: EntityType; id: string } | null {
   const idx = dep.indexOf(":");
-  if (idx <= 0) return null;
+  if (idx <= 0) {
+    return null;
+  }
   const type = dep.slice(0, idx) as EntityType;
   const id = dep.slice(idx + 1);
-  if (!id) return null;
+  if (!id) {
+    return null;
+  }
   return { type, id };
 }

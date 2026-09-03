@@ -92,7 +92,9 @@ function pickProvider(
   available: SupportedProvider[],
 ): SupportedProvider | null {
   const tryOne = (p?: string): SupportedProvider | null => {
-    if (!p) return null;
+    if (!p) {
+      return null;
+    }
     const lower = p.toLowerCase() as SupportedProvider;
     return available.includes(lower) ? lower : null;
   };
@@ -191,8 +193,12 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
     parameters: AudioSayInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const text = typeof params.text === "string" ? params.text.trim() : "";
-      if (!text) return fail("missing_text", "text is required.");
-      if (text.length > 4000) return fail("text_too_long", "Keep text under 4000 chars for inline audio.");
+      if (!text) {
+        return fail("missing_text", "text is required.");
+      }
+      if (text.length > 4000) {
+        return fail("text_too_long", "Keep text under 4000 chars for inline audio.");
+      }
 
       const agentId = context.agentId?.trim() || "main";
 

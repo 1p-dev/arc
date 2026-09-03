@@ -99,7 +99,9 @@ export function appendNewProfileToExplicitOrder(store: AuthProfileStore, profile
 
 function clearTransientProfileFailureState(store: AuthProfileStore, profileId: string): void {
   const failureState = store.usageStats?.[profileId];
-  if (!failureState) return;
+  if (!failureState) {
+    return;
+  }
   store.usageStats![profileId] = {
     ...failureState,
     errorCount: 0,
@@ -405,12 +407,12 @@ function mergeStoredProviderAccount(
 ): StoredProviderAccount {
   const { details, ...topLevel } = update;
   const merged = {
-    ...(current ?? {}),
+    ...current,
     ...definedRecordEntries(topLevel),
   } as StoredProviderAccount;
   if (details !== undefined) {
     const mergedDetails = {
-      ...(current?.details ?? {}),
+      ...current?.details,
       ...definedRecordEntries(details),
     };
     if (Object.keys(mergedDetails).length > 0) {
@@ -429,7 +431,9 @@ function mergeStoredProviderAccount(
 function withoutRefreshableAccountMetadata(
   current: StoredProviderAccount | undefined,
 ): StoredProviderAccount | undefined {
-  if (!current) return undefined;
+  if (!current) {
+    return undefined;
+  }
   const {
     name: _name,
     plan: _plan,

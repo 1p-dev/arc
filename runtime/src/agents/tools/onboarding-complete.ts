@@ -40,7 +40,9 @@ async function readFileOrNull(filePath: string): Promise<string | null> {
   try {
     return await fs.readFile(filePath, "utf-8");
   } catch (err: any) {
-    if (err?.code === "ENOENT") return null;
+    if (err?.code === "ENOENT") {
+      return null;
+    }
     throw err;
   }
 }
@@ -59,7 +61,9 @@ function buildState(prior: string | null, nowIso: string): string {
   if (prior) {
     try {
       const p = JSON.parse(prior);
-      if (p && typeof p === "object") parsed = p as Record<string, unknown>;
+      if (p && typeof p === "object") {
+        parsed = p as Record<string, unknown>;
+      }
     } catch {
       /* unparseable -- start fresh, we still preserve nothing we can't read */
     }
@@ -99,7 +103,9 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
       },
     } as const,
     async execute(_id: string, params: Record<string, unknown> = {}) {
-      if (!agentId) return jsonText({ ok: false, reason: "no_agent_id" });
+      if (!agentId) {
+        return jsonText({ ok: false, reason: "no_agent_id" });
+      }
 
       const name = typeof params.name === "string" ? params.name.trim() : "";
       const emoji = typeof params.emoji === "string" ? params.emoji.trim() : "";
@@ -108,7 +114,9 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
         identityUpdates.name = name;
         identityUpdates["identity.name"] = name;
       }
-      if (emoji) identityUpdates["identity.emoji"] = emoji;
+      if (emoji) {
+        identityUpdates["identity.emoji"] = emoji;
+      }
 
       const dir = workspaceDir || path.join(getWorkspacesDir(), agentId);
       const stateFile = workspaceStatePath(dir);
@@ -145,14 +153,14 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
         if (priorBootstrap !== null) {
           await fs.unlink(bootstrapFile);
           undo.push(async () => {
-            await fs.writeFile(bootstrapFile, priorBootstrap!, "utf-8");
+            await fs.writeFile(bootstrapFile, priorBootstrap, "utf-8");
           });
           deleted.push(BOOTSTRAP_FILENAME);
         }
         if (priorOnboarding !== null) {
           await fs.unlink(onboardingFile);
           undo.push(async () => {
-            await fs.writeFile(onboardingFile, priorOnboarding!, "utf-8");
+            await fs.writeFile(onboardingFile, priorOnboarding, "utf-8");
           });
           deleted.push(ONBOARDING_FILENAME);
         }
@@ -178,7 +186,7 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
       } catch (err: any) {
         // Roll back in reverse order; swallow rollback errors but surface the
         // original failure so the agent knows nothing was left half-applied.
-        for (const step of undo.reverse()) {
+        for (const step of undo.toReversed()) {
           try {
             await step();
           } catch {

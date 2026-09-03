@@ -373,7 +373,7 @@ const TOOLSET_INDEX: ReadonlyMap<string, Toolset> = new Map(TOOLSET_LIST.map((t)
 
 /** All toolsets, sorted by id, for prompt rendering and UI. */
 export function listToolsets(): readonly Toolset[] {
-  return TOOLSET_LIST.slice().sort((a, b) => a.id.localeCompare(b.id));
+  return TOOLSET_LIST.slice().toSorted((a, b) => a.id.localeCompare(b.id));
 }
 
 /** Look up a toolset by id. Returns undefined if unknown. */
@@ -408,7 +408,9 @@ export function searchToolsets(query: string, limit = 3): Toolset[] {
     .toLowerCase()
     .split(/\s+/)
     .filter((t) => t.length >= 3);
-  if (terms.length === 0) return listToolsets().slice(0, limit);
+  if (terms.length === 0) {
+    return listToolsets().slice(0, limit);
+  }
 
   const scored: Array<{ set: Toolset; score: number }> = [];
   for (const set of TOOLSET_LIST) {
@@ -416,26 +418,38 @@ export function searchToolsets(query: string, limit = 3): Toolset[] {
     // offering it as a toolset contradicts the advice attached to every
     // result ("if you need one tool, load that tool"). The tool search finds
     // the member directly.
-    if (set.tools.length < 2) continue;
+    if (set.tools.length < 2) {
+      continue;
+    }
     const identity = `${set.id} ${set.label}`.toLowerCase();
     const prose = set.description.toLowerCase();
     const memberNames = new Set(set.tools.map((t) => t.toLowerCase()));
     const members = set.tools.join(" ").toLowerCase();
     let score = 0;
     for (const term of terms) {
-      if (set.id.toLowerCase() === term) score += 8;
-      else if (identity.includes(term)) score += 4;
-      if (memberNames.has(term)) score += 6;
-      else if (members.includes(term)) score += 1;
-      if (prose.includes(term)) score += 2;
+      if (set.id.toLowerCase() === term) {
+        score += 8;
+      } else if (identity.includes(term)) {
+        score += 4;
+      }
+      if (memberNames.has(term)) {
+        score += 6;
+      } else if (members.includes(term)) {
+        score += 1;
+      }
+      if (prose.includes(term)) {
+        score += 2;
+      }
     }
     // One weak substring hit against a member name is not a match, it is a
     // coincidence. Demand either a real signal or two of them.
-    if (score >= 2) scored.push({ set, score });
+    if (score >= 2) {
+      scored.push({ set, score });
+    }
   }
 
   return scored
-    .sort((a, b) => b.score - a.score || a.set.id.localeCompare(b.set.id))
+    .toSorted((a, b) => b.score - a.score || a.set.id.localeCompare(b.set.id))
     .slice(0, limit)
     .map((s) => s.set);
 }

@@ -123,7 +123,9 @@ export function optionalFoldSourceCredentialRef(value: unknown): VaultRef | unde
 }
 
 export function rejectLegacyFoldSourceCredentialInput(input: Record<string, unknown>): void {
-  if (!Object.keys(input).some((key) => LEGACY_CREDENTIAL_FIELDS.has(key))) return;
+  if (!Object.keys(input).some((key) => LEGACY_CREDENTIAL_FIELDS.has(key))) {
+    return;
+  }
   throw new FoldSourcesError(
     "raw_credential_rejected",
     "Raw credentials and legacy vault: tokens are not accepted. Use credentialRef from permanent secure browser capture.",

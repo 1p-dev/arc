@@ -89,7 +89,7 @@ export class LiveSessionUsageTracker {
     this.#sessions.delete(params.sessionKey);
     this.#sessions.set(params.sessionKey, state);
     while (this.#sessions.size > MAX_TRACKED_SESSIONS) {
-      const oldestKey = this.#sessions.keys().next().value as string | undefined;
+      const oldestKey = this.#sessions.keys().next().value;
       if (oldestKey === undefined) {
         break;
       }

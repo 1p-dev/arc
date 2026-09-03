@@ -148,9 +148,13 @@ export async function loadSessionMeta(sessionKey: string): Promise<SessionMeta |
  */
 export function parseAgentIdFromKey(sessionKey: string): string | undefined {
   const m = sessionKey.match(/^agent:([^:]+)/);
-  if (m) return m[1];
+  if (m) {
+    return m[1];
+  }
   // Bare keys like "main", "coordinator" etc.
-  if (!sessionKey.includes(":") && !sessionKey.includes("/")) return sessionKey;
+  if (!sessionKey.includes(":") && !sessionKey.includes("/")) {
+    return sessionKey;
+  }
   return undefined;
 }
 
@@ -232,7 +236,9 @@ export async function indexDeletedSessions(agentDir: string): Promise<DeletedSes
       const { bytesRead } = await handle.read(buf, 0, 1024, 0);
       await handle.close();
       const firstLine = buf.subarray(0, bytesRead).toString("utf-8").split("\n")[0].trim();
-      if (!firstLine) continue;
+      if (!firstLine) {
+        continue;
+      }
       const header = JSON.parse(firstLine);
       if (header.id && header.timestamp) {
         entries.push({
@@ -258,7 +264,9 @@ export async function findDeletedTranscriptById(agentDir: string, sessionId: str
   try {
     const files = await fs.readdir(sessionsDir);
     const match = files.find((f) => f.startsWith(sessionId) && f.includes(".deleted."));
-    if (match) return path.join(sessionsDir, match);
+    if (match) {
+      return path.join(sessionsDir, match);
+    }
   } catch {
     // fall through
   }
@@ -311,12 +319,18 @@ export async function listSessionKeys(filter?: {
   for (const [key, meta] of Object.entries(store)) {
     const agentId = (meta as any).__agentDir ?? parseAgentIdFromKey(key);
 
-    if (filter?.agentId && agentId !== filter.agentId) continue;
+    if (filter?.agentId && agentId !== filter.agentId) {
+      continue;
+    }
     if (filter?.labelContains) {
       const label = (meta.label ?? meta.displayName ?? "").toLowerCase();
-      if (!label.includes(filter.labelContains.toLowerCase())) continue;
+      if (!label.includes(filter.labelContains.toLowerCase())) {
+        continue;
+      }
     }
-    if (filter?.minUpdatedAt && meta.updatedAt < filter.minUpdatedAt) continue;
+    if (filter?.minUpdatedAt && meta.updatedAt < filter.minUpdatedAt) {
+      continue;
+    }
 
     results.push({
       sessionKey: key,

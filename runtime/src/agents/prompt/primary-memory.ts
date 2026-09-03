@@ -28,11 +28,15 @@ export async function buildPrimaryMemoryReadSection(
 ): Promise<string> {
   try {
     const primaryMemory = dependencies.getPrimaryMemorySystem(agentId);
-    if (!primaryMemory) return "";
+    if (!primaryMemory) {
+      return "";
+    }
 
     const content = await dependencies.readFile(nodePath.join(primaryMemory.system_root, "READ.md"));
     const trimmed = content?.trim();
-    if (!trimmed) return "";
+    if (!trimmed) {
+      return "";
+    }
 
     return [
       "## Primary memory READ.md",

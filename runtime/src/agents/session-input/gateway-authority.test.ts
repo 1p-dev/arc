@@ -53,7 +53,9 @@ afterEach(() => {
   mocks.steerIntoActiveRun.mockClear();
   mocks.appendSystemEntryInSessionLane.mockClear();
   mocks.appendInlineUserTurnRejectionSystemEntry.mockClear();
-  for (const db of databases.splice(0)) db.close();
+  for (const db of databases.splice(0)) {
+    db.close();
+  }
 });
 
 describe("trusted session input run authority", () => {

@@ -85,7 +85,9 @@ function providersByEnvironmentName(config?: EasyConfig): Map<string, Array<{ pr
   }
   for (const provider of Object.keys(config?.models?.providers ?? {})) {
     const normalized = provider.trim().toLowerCase();
-    if (!normalized) continue;
+    if (!normalized) {
+      continue;
+    }
     const name = `${normalized.toUpperCase().replace(/[^A-Z0-9]+/gu, "_")}_API_KEY`;
     const entries = result.get(name) ?? [];
     if (!entries.some((entry) => entry.provider === normalized)) {
@@ -104,10 +106,14 @@ function matchRotationEnvironment(params: {
 }): RotationEnvironmentMatch | undefined {
   const providers = new Set<string>();
   for (const entries of params.providerMap.values()) {
-    for (const entry of entries) providers.add(entry.provider);
+    for (const entry of entries) {
+      providers.add(entry.provider);
+    }
   }
   for (const provider of Object.keys(params.config?.models?.providers ?? {})) {
-    if (provider.trim()) providers.add(provider.trim().toLowerCase());
+    if (provider.trim()) {
+      providers.add(provider.trim().toLowerCase());
+    }
   }
 
   const matched: Array<{ provider: string; precedence: number }> = [];
@@ -129,7 +135,9 @@ function matchRotationEnvironment(params: {
       matched.push({ provider, precedence: 1 });
     }
   }
-  if (matched.length === 0) return undefined;
+  if (matched.length === 0) {
+    return undefined;
+  }
   const values = list
     ? params.value
         .split(/[\s,;]+/gu)
@@ -190,10 +198,18 @@ function makeCandidate(params: {
 }
 
 function legacyEnvironmentKind(sourceName: string): VaultMigrationCandidate["kind"] {
-  if (/PRIVATE_?KEY/iu.test(sourceName)) return "private-key";
-  if (/PASSWORD/iu.test(sourceName)) return "password";
-  if (/(?:API_?KEY|TOKEN|ACCESS_?KEY)/iu.test(sourceName)) return "api-key";
-  if (/CREDENTIAL/iu.test(sourceName)) return "credential-bundle";
+  if (/PRIVATE_?KEY/iu.test(sourceName)) {
+    return "private-key";
+  }
+  if (/PASSWORD/iu.test(sourceName)) {
+    return "password";
+  }
+  if (/(?:API_?KEY|TOKEN|ACCESS_?KEY)/iu.test(sourceName)) {
+    return "api-key";
+  }
+  if (/CREDENTIAL/iu.test(sourceName)) {
+    return "credential-bundle";
+  }
   return "secret-text";
 }
 
@@ -238,7 +254,9 @@ export function markVaultMigrationRelationships(candidates: VaultMigrationCandid
   for (let index = 0; index < candidates.length; index += 1) {
     const candidate = candidates[index];
     const duplicate = candidates.slice(0, index).find((other) => other.material.equals(candidate.material));
-    if (duplicate) candidate.duplicateSourceId = duplicate.sourceId;
+    if (duplicate) {
+      candidate.duplicateSourceId = duplicate.sourceId;
+    }
   }
 
   for (const candidate of candidates) {
@@ -263,7 +281,9 @@ export function discoverProviderEnvironmentCandidates(input: ProviderEnvironment
   for (const source of sourceValues(input)) {
     for (const [sourceName, rawValue] of Object.entries(source.values)) {
       const value = typeof rawValue === "string" ? rawValue.trim() : "";
-      if (!value || isPlatformCredentialEnvironmentKey(sourceName)) continue;
+      if (!value || isPlatformCredentialEnvironmentKey(sourceName)) {
+        continue;
+      }
       const providers = providerMap.get(sourceName);
       const rotation = providers?.length
         ? undefined

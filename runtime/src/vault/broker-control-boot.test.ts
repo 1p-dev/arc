@@ -55,7 +55,7 @@ describe("vault broker control when the vault service cannot initialise", () => 
     // ERROR level, not warn: a runtime running with its vault dead must not
     // read like routine noise.
     expect(warn).not.toHaveBeenCalled();
-    const message = String(error.mock.calls[0]![0]);
+    const message = String(error.mock.calls[0][0]);
     expect(message).toContain("easy-vault broker unavailable");
     expect(message).toContain("fail closed");
     expect(message).toContain("Unsupported vault key file format");
@@ -71,7 +71,7 @@ describe("vault broker control when the vault service cannot initialise", () => 
     await vi.waitFor(() => {
       expect(warn).toHaveBeenCalledTimes(1);
     });
-    expect(String(warn.mock.calls[0]![0])).toContain("easy-vault broker unavailable");
+    expect(String(warn.mock.calls[0][0])).toContain("easy-vault broker unavailable");
   });
 
   it("start() rejects with the keyring error before touching the socket", async () => {

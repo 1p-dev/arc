@@ -209,7 +209,7 @@ describe("Chrome MCP sweep execution", () => {
 
     const browserConfig = resolved({ enabled: false });
     const configuredEasyDir = path.join(MANAGED_ROOT, "easy-live", "user-data");
-    browserConfig.profiles.easy!.userDataDir = configuredEasyDir;
+    browserConfig.profiles.easy.userDataDir = configuredEasyDir;
 
     const result = await runSweep({
       resolved: browserConfig,

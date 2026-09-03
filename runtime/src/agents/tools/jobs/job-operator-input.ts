@@ -57,7 +57,9 @@ import { JobCreateInput } from "../registry/tool-schemas.js";
  */
 function inspectSealDrift(job: Job): { sourceHash: string; reviewHash: string } | null {
   const workflow = job.team.config.workflow;
-  if (workflow?.kind !== "flowdown-compile") return null;
+  if (workflow?.kind !== "flowdown-compile") {
+    return null;
+  }
   let current: ReturnType<typeof inspectFlowdownOperatorPreflight>;
   try {
     current = inspectFlowdownOperatorPreflight(workflow.flowPath, fs.readFileSync(workflow.flowPath, "utf8"));
@@ -144,7 +146,9 @@ export function createJobRequestInputTool(subagentRun?: SubagentRunFn, caller: J
 
       const transition = await withJobLock(jobId, async () => {
         const job = await getJob(jobId);
-        if (!job) return { error: "not_found" as const };
+        if (!job) {
+          return { error: "not_found" as const };
+        }
 
         const isFlowdownCompile = job.team.config.workflow?.kind === "flowdown-compile";
         let verifiedEmergentEvidence: FlowdownEmergentInputEvidence | undefined;
@@ -288,14 +292,20 @@ export function createJobProvideInputTool(
       };
       const transition = await withJobLock(jobId, async () => {
         const job = await getJob(jobId);
-        if (!job) return { error: "not_found" as const };
+        if (!job) {
+          return { error: "not_found" as const };
+        }
         const pending = job.orchestrator?.pendingReview;
-        if (!pending) return { error: "not_pending" as const, job };
+        if (!pending) {
+          return { error: "not_pending" as const, job };
+        }
 
         let verifiedWorkflow: FlowdownCompileWorkflow | undefined;
         if (!workflow) {
           const drift = inspectSealDrift(job);
-          if (drift) return { error: "flowdown_seal_drifted" as const, drift, job };
+          if (drift) {
+            return { error: "flowdown_seal_drifted" as const, drift, job };
+          }
         }
         if (workflow) {
           const currentWorkflow = job.team.config.workflow;
@@ -366,7 +376,9 @@ export function createJobProvideInputTool(
           operatorAlertedAt: undefined,
           bailedOutAt: undefined,
         };
-        if (job.status !== "active") job.status = "active";
+        if (job.status !== "active") {
+          job.status = "active";
+        }
         if (verifiedWorkflow) {
           const replacement = await replaceFlowdownJobWorkflow({
             job,
@@ -465,7 +477,7 @@ function err(code: string, message: string, state?: Record<string, unknown>) {
     content: [
       {
         type: "text",
-        text: JSON.stringify({ status: "error", error: code, message, ...(state ?? {}) }),
+        text: JSON.stringify({ status: "error", error: code, message, ...state }),
       },
     ],
   };

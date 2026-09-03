@@ -32,7 +32,9 @@ import type { SandboxConfig, WorkspaceRef } from "./types.js";
  *     exec wrapper instructions that the runtime applies.
  */
 export function buildSandboxConstraints(sandbox: SandboxConfig, workspaces: WorkspaceRef[]): string {
-  if (!sandbox.enabled) return "";
+  if (!sandbox.enabled) {
+    return "";
+  }
 
   const strategy = sandbox.strategy ?? "gateway";
   const lines: string[] = [
@@ -144,7 +146,9 @@ export function buildSandboxConstraints(sandbox: SandboxConfig, workspaces: Work
  * it via its own sandbox config.
  */
 export function buildExecWrapper(sandbox: SandboxConfig): string {
-  if (!sandbox.enabled) return "";
+  if (!sandbox.enabled) {
+    return "";
+  }
 
   const strategy = sandbox.strategy ?? "gateway";
 
@@ -207,10 +211,14 @@ export function buildGatewayAgentSandboxConfig(
   sandbox: SandboxConfig,
   workspaces: WorkspaceRef[],
 ): Record<string, unknown> | undefined {
-  if (!sandbox.enabled) return undefined;
+  if (!sandbox.enabled) {
+    return undefined;
+  }
 
   const strategy = sandbox.strategy ?? "gateway";
-  if (strategy !== "gateway") return undefined;
+  if (strategy !== "gateway") {
+    return undefined;
+  }
 
   const localPaths = workspaces.filter((w) => w.provider === "local" && w.uri.trim()).map((w) => w.uri);
 
@@ -219,7 +227,7 @@ export function buildGatewayAgentSandboxConfig(
       mode: "all",
       scope: "session",
       workspaceAccess: "rw",
-      ...(sandbox.gatewayOverrides ?? {}),
+      ...sandbox.gatewayOverrides,
     },
   };
 
@@ -240,11 +248,17 @@ export function buildGatewayAgentSandboxConfig(
  * Build a summary line describing the active sandbox for status displays.
  */
 export function buildSandboxStatusLine(sandbox: SandboxConfig): string {
-  if (!sandbox.enabled) return "";
+  if (!sandbox.enabled) {
+    return "";
+  }
   const strategy = sandbox.strategy ?? "gateway";
   const parts = [`sandbox: ${strategy}`];
-  if (sandbox.runAsUser) parts.push(`user: ${sandbox.runAsUser}`);
-  if (sandbox.denyNetwork) parts.push("network: denied");
+  if (sandbox.runAsUser) {
+    parts.push(`user: ${sandbox.runAsUser}`);
+  }
+  if (sandbox.denyNetwork) {
+    parts.push("network: denied");
+  }
   if (sandbox.allowedPaths?.length) {
     parts.push(`paths: ${sandbox.allowedPaths.length} allowed`);
   }

@@ -27,7 +27,9 @@ import type { EntityType } from "./manifest.js";
 // ---------------------------------------------------------------------------
 
 export function copyTreeInto(srcDir: string, destDir: string): void {
-  if (!existsSync(srcDir)) return;
+  if (!existsSync(srcDir)) {
+    return;
+  }
   const stack: string[] = [srcDir];
   while (stack.length > 0) {
     const dir = stack.pop()!;
@@ -67,7 +69,9 @@ export function assertUnder(baseDir: string, relPath: string): string {
 }
 
 export function mappedId(ctx: ApplyContext, type: EntityType, sourceId: unknown): string | null {
-  if (typeof sourceId !== "string" || !sourceId) return null;
+  if (typeof sourceId !== "string" || !sourceId) {
+    return null;
+  }
   return ctx.entityIdMap?.[`${type}:${sourceId}`] ?? sourceId;
 }
 
@@ -84,15 +88,20 @@ export function portableWorkspacePath(meta: Record<string, unknown>, targetId: s
 /** List regular files under `root` as posix-style relative paths (sync). */
 export function listFilesRel(root: string): string[] {
   const out: string[] = [];
-  if (!existsSync(root)) return out;
+  if (!existsSync(root)) {
+    return out;
+  }
   const stack = [root];
   while (stack.length > 0) {
     const dir = stack.pop()!;
     for (const name of readdirSync(dir)) {
       const abs = join(dir, name);
       const st = statSync(abs);
-      if (st.isDirectory()) stack.push(abs);
-      else if (st.isFile()) out.push(relative(root, abs).split("\\").join("/"));
+      if (st.isDirectory()) {
+        stack.push(abs);
+      } else if (st.isFile()) {
+        out.push(relative(root, abs).split("\\").join("/"));
+      }
     }
   }
   return out;

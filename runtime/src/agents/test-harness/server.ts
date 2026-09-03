@@ -95,7 +95,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function headerValue(req: http.IncomingMessage, name: string): string | undefined {
   const value = req.headers[name];
-  if (Array.isArray(value)) return value[0]?.trim() || undefined;
+  if (Array.isArray(value)) {
+    return value[0]?.trim() || undefined;
+  }
   return value?.trim() || undefined;
 }
 
@@ -148,7 +150,9 @@ async function readBody(req: http.IncomingMessage): Promise<string> {
 
 function parseJsonObject(rawBody: string): Record<string, unknown> {
   const parsed = JSON.parse(rawBody) as unknown;
-  if (!isRecord(parsed)) throw new Error("request body must be a JSON object");
+  if (!isRecord(parsed)) {
+    throw new Error("request body must be a JSON object");
+  }
   return parsed;
 }
 
@@ -162,14 +166,26 @@ function cleanUserText(text: string): string {
 }
 
 function textFromContent(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
+  if (typeof content === "string") {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return "";
+  }
   return content
     .map((part) => {
-      if (typeof part === "string") return part;
-      if (!isRecord(part)) return "";
-      if (typeof part.text === "string") return part.text;
-      if (typeof part.input_text === "string") return part.input_text;
+      if (typeof part === "string") {
+        return part;
+      }
+      if (!isRecord(part)) {
+        return "";
+      }
+      if (typeof part.text === "string") {
+        return part.text;
+      }
+      if (typeof part.input_text === "string") {
+        return part.input_text;
+      }
       return "";
     })
     .filter(Boolean)
@@ -177,24 +193,34 @@ function textFromContent(content: unknown): string {
 }
 
 function lastRoleText(items: unknown, role: string): string {
-  if (!Array.isArray(items)) return "";
+  if (!Array.isArray(items)) {
+    return "";
+  }
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const item = items[index];
-    if (!isRecord(item) || item.role !== role) continue;
+    if (!isRecord(item) || item.role !== role) {
+      continue;
+    }
     const text = textFromContent(item.content);
-    if (text) return cleanUserText(text);
+    if (text) {
+      return cleanUserText(text);
+    }
   }
   return "";
 }
 
 function lastResponsesUserText(input: unknown): string {
-  if (typeof input === "string") return cleanUserText(input);
+  if (typeof input === "string") {
+    return cleanUserText(input);
+  }
   return lastRoleText(input, "user");
 }
 
 /** Every text under `role` in a message list, oldest first, joined. */
 function allRoleText(items: unknown, roles: readonly string[]): string {
-  if (!Array.isArray(items)) return "";
+  if (!Array.isArray(items)) {
+    return "";
+  }
   return items
     .filter((item): item is Record<string, unknown> => isRecord(item))
     .filter((item) => typeof item.role === "string" && roles.includes(item.role))
@@ -335,7 +361,9 @@ function commandStep(text: string): TestHarnessStep | undefined {
   const cooldown = command.match(/^COOLDOWN\s+(\d+(?:\.\d+)?)$/i);
   if (cooldown) {
     const minutes = Number.parseFloat(cooldown[1]);
-    if (minutes > 0) return { type: "cooldown", minutes: Math.min(minutes, 24 * 60) };
+    if (minutes > 0) {
+      return { type: "cooldown", minutes: Math.min(minutes, 24 * 60) };
+    }
   }
   const stall = command.match(/^STALL(?:\s+(\d+)(?:MS)?)?$/i);
   if (stall) {
@@ -372,7 +400,9 @@ function commandStep(text: string): TestHarnessStep | undefined {
     const rawArguments = tool[2] ?? "{}";
     try {
       const parsed = JSON.parse(rawArguments) as unknown;
-      if (isRecord(parsed)) return { type: "tool_call", name: tool[1], arguments: parsed };
+      if (isRecord(parsed)) {
+        return { type: "tool_call", name: tool[1], arguments: parsed };
+      }
     } catch {
       return { type: "malformed_tool_call", name: tool[1], arguments: rawArguments };
     }
@@ -408,7 +438,9 @@ export function compactionScenarioId(id: string | undefined): string | undefined
 }
 
 function defaultStep(wire: WireRequest): TestHarnessStep {
-  if (isCompactionRequest(wire)) return { type: "checkpoint" };
+  if (isCompactionRequest(wire)) {
+    return { type: "checkpoint" };
+  }
   return { type: "text", text: wire.userText || "Test harness response." };
 }
 
@@ -458,10 +490,14 @@ function buildCheckpoint(wire: WireRequest, step: Extract<TestHarnessStep, { typ
       : 0;
   const lines: string[] = [];
   for (const heading of EASY_COMPACTION_CHECKPOINT_HEADINGS) {
-    if (lines.length > 0) lines.push("");
+    if (lines.length > 0) {
+      lines.push("");
+    }
     lines.push(heading, `- ${bullets[heading]}${cite}`);
     if (heading === "## Critical context") {
-      for (let index = 0; index < padLines; index += 1) lines.push(`${CHECKPOINT_PAD_LINE}${cite}`);
+      for (let index = 0; index < padLines; index += 1) {
+        lines.push(`${CHECKPOINT_PAD_LINE}${cite}`);
+      }
     }
   }
   const body = lines.join("\n");
@@ -476,10 +512,18 @@ function buildCheckpoint(wire: WireRequest, step: Extract<TestHarnessStep, { typ
 }
 
 function outputText(wire: WireRequest, step: TestHarnessStep): string {
-  if (step.type === "text") return step.text;
-  if (step.type === "checkpoint") return buildCheckpoint(wire, step);
-  if (step.type === "stall") return step.text ?? `Harness stall completed after ${step.durationMs}ms.`;
-  if (step.type === "refusal") return step.explanation ?? DEFAULT_REFUSAL;
+  if (step.type === "text") {
+    return step.text;
+  }
+  if (step.type === "checkpoint") {
+    return buildCheckpoint(wire, step);
+  }
+  if (step.type === "stall") {
+    return step.text ?? `Harness stall completed after ${step.durationMs}ms.`;
+  }
+  if (step.type === "refusal") {
+    return step.explanation ?? DEFAULT_REFUSAL;
+  }
   if (step.type === "tool_call" || step.type === "malformed_tool_call") {
     return `${step.name} ${typeof step.arguments === "string" ? step.arguments : JSON.stringify(step.arguments ?? {})}`;
   }
@@ -517,8 +561,12 @@ function stepUsage(step: TestHarnessStep): TestHarnessUsage | undefined {
 }
 
 function stepDelay(step: TestHarnessStep): number {
-  if (step.type === "stall") return Math.max(step.durationMs, step.delayMs ?? 0);
-  if (step.type === "disconnect") return 0;
+  if (step.type === "stall") {
+    return Math.max(step.durationMs, step.delayMs ?? 0);
+  }
+  if (step.type === "disconnect") {
+    return 0;
+  }
   return "delayMs" in step ? (step.delayMs ?? 0) : 0;
 }
 
@@ -531,7 +579,9 @@ function textChunks(step: TestHarnessStep, output: ResolvedOutput): string[] {
 }
 
 async function wait(ms: number, res: http.ServerResponse): Promise<boolean> {
-  if (ms <= 0) return !res.destroyed;
+  if (ms <= 0) {
+    return !res.destroyed;
+  }
   await new Promise((resolve) => setTimeout(resolve, ms));
   return !res.destroyed;
 }
@@ -557,13 +607,17 @@ function randomId(prefix: string): string {
 }
 
 function toolArguments(step: Extract<TestHarnessStep, { type: "tool_call" | "malformed_tool_call" }>): string {
-  if (typeof step.arguments === "string") return step.arguments;
+  if (typeof step.arguments === "string") {
+    return step.arguments;
+  }
   return JSON.stringify(step.arguments ?? {});
 }
 
 /** Object form of the arguments, for the inline (non-streamed) Anthropic shape. */
 function inlineToolArguments(step: Extract<TestHarnessStep, { type: "tool_call" }>): Record<string, unknown> {
-  if (typeof step.arguments !== "string") return step.arguments ?? {};
+  if (typeof step.arguments !== "string") {
+    return step.arguments ?? {};
+  }
   try {
     const parsed = JSON.parse(step.arguments) as unknown;
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
@@ -599,7 +653,9 @@ async function streamChat(
     writeData(res, { ...base, choices, ...(includeUsage ? { usage: chatUsage(output) } : {}) });
 
   beginSse(res);
-  if (!(await wait(stepDelay(step), res))) return;
+  if (!(await wait(stepDelay(step), res))) {
+    return;
+  }
   if (step.type === "disconnect") {
     const count = Math.max(1, step.afterChunks ?? 1);
     for (let index = 0; index < count; index += 1) {
@@ -611,7 +667,9 @@ async function streamChat(
         },
       ]);
     }
-    if (await wait(step.delayMs ?? 0, res)) res.socket?.destroy();
+    if (await wait(step.delayMs ?? 0, res)) {
+      res.socket?.destroy();
+    }
     return;
   }
   if (step.type === "tool_call" || step.type === "malformed_tool_call") {
@@ -634,7 +692,9 @@ async function streamChat(
     frame([{ index: 0, delta: { role: "assistant" }, finish_reason: null }]);
     const chunks = textChunks(step, output);
     for (let index = 0; index < chunks.length; index += 1) {
-      if (index > 0 && !(await wait(chunkDelay(step), res))) return;
+      if (index > 0 && !(await wait(chunkDelay(step), res))) {
+        return;
+      }
       const chunk = chunks[index];
       frame([{ index: 0, delta: { content: chunk }, finish_reason: null }]);
     }
@@ -713,7 +773,9 @@ function responsesTerminal(output: ResolvedOutput) {
 
 async function streamResponses(res: http.ServerResponse, step: TestHarnessStep, output: ResolvedOutput): Promise<void> {
   beginSse(res);
-  if (!(await wait(stepDelay(step), res))) return;
+  if (!(await wait(stepDelay(step), res))) {
+    return;
+  }
   if (step.type === "disconnect") {
     const itemId = randomId("msg");
     writeData(res, {
@@ -743,7 +805,9 @@ async function streamResponses(res: http.ServerResponse, step: TestHarnessStep, 
         delta: `partial-${index + 1}`,
       });
     }
-    if (await wait(step.delayMs ?? 0, res)) res.socket?.destroy();
+    if (await wait(step.delayMs ?? 0, res)) {
+      res.socket?.destroy();
+    }
     return;
   }
   if (step.type === "tool_call" || step.type === "malformed_tool_call") {
@@ -794,7 +858,9 @@ async function streamResponses(res: http.ServerResponse, step: TestHarnessStep, 
     });
     const chunks = textChunks(step, output);
     for (let index = 0; index < chunks.length; index += 1) {
-      if (index > 0 && !(await wait(chunkDelay(step), res))) return;
+      if (index > 0 && !(await wait(chunkDelay(step), res))) {
+        return;
+      }
       writeData(res, {
         type: "response.output_text.delta",
         item_id: itemId,
@@ -901,7 +967,9 @@ async function streamAnthropic(
 ): Promise<void> {
   const usage = output;
   beginSse(res);
-  if (!(await wait(stepDelay(step), res))) return;
+  if (!(await wait(stepDelay(step), res))) {
+    return;
+  }
   writeAnthropicEvent(res, "message_start", anthropicStart(wire, usage));
   if (step.type === "disconnect") {
     writeAnthropicEvent(res, "content_block_start", {
@@ -917,7 +985,9 @@ async function streamAnthropic(
         delta: { type: "text_delta", text: `partial-${index + 1}` },
       });
     }
-    if (await wait(step.delayMs ?? 0, res)) res.socket?.destroy();
+    if (await wait(step.delayMs ?? 0, res)) {
+      res.socket?.destroy();
+    }
     return;
   }
   if (step.type === "refusal") {
@@ -974,7 +1044,9 @@ async function streamAnthropic(
     });
     const chunks = textChunks(step, output);
     for (let index = 0; index < chunks.length; index += 1) {
-      if (index > 0 && !(await wait(chunkDelay(step), res))) return;
+      if (index > 0 && !(await wait(chunkDelay(step), res))) {
+        return;
+      }
       writeAnthropicEvent(res, "content_block_delta", {
         type: "content_block_delta",
         index: 0,
@@ -1109,24 +1181,33 @@ async function respondToWireRequest(
   const output = resolveOutput(stepUsage(step), wire, step);
   capture.outputTruncated = output.truncated;
   if (wire.protocol === "openai-chat") {
-    if (wire.stream || step.type === "disconnect") await streamChat(res, wire, step, output);
-    else {
-      if (!(await wait(stepDelay(step), res))) return;
+    if (wire.stream || step.type === "disconnect") {
+      await streamChat(res, wire, step, output);
+    } else {
+      if (!(await wait(stepDelay(step), res))) {
+        return;
+      }
       responseJson(res, 200, chatBody(wire, step, output));
     }
     return;
   }
   if (wire.protocol === "openai-responses") {
-    if (wire.stream || step.type === "disconnect") await streamResponses(res, step, output);
-    else {
-      if (!(await wait(stepDelay(step), res))) return;
+    if (wire.stream || step.type === "disconnect") {
+      await streamResponses(res, step, output);
+    } else {
+      if (!(await wait(stepDelay(step), res))) {
+        return;
+      }
       responseJson(res, 200, responsesBody(step, output));
     }
     return;
   }
-  if (wire.stream || step.type === "disconnect") await streamAnthropic(res, wire, step, output);
-  else {
-    if (!(await wait(stepDelay(step), res))) return;
+  if (wire.stream || step.type === "disconnect") {
+    await streamAnthropic(res, wire, step, output);
+  } else {
+    if (!(await wait(stepDelay(step), res))) {
+      return;
+    }
     responseJson(res, 200, anthropicBody(wire, step, output));
   }
 }
@@ -1134,15 +1215,21 @@ async function respondToWireRequest(
 function requestHeaders(req: http.IncomingMessage): Record<string, string | string[]> {
   const headers: Record<string, string | string[]> = {};
   for (const [name, value] of Object.entries(req.headers)) {
-    if (typeof value === "string" || Array.isArray(value)) headers[name] = value;
+    if (typeof value === "string" || Array.isArray(value)) {
+      headers[name] = value;
+    }
   }
   return headers;
 }
 
 function decodeControlId(pathname: string, prefix: string): string | undefined {
-  if (!pathname.startsWith(prefix)) return undefined;
+  if (!pathname.startsWith(prefix)) {
+    return undefined;
+  }
   const encoded = pathname.slice(prefix.length);
-  if (!encoded) return undefined;
+  if (!encoded) {
+    return undefined;
+  }
   try {
     return decodeURIComponent(encoded);
   } catch {
@@ -1177,8 +1264,11 @@ async function handleControl(
   if (scenarioId) {
     if (req.method === "GET") {
       const scenario = state.getScenario(scenarioId);
-      if (!scenario) responseError(res, 404, `scenario not found: ${scenarioId}`);
-      else responseJson(res, 200, scenario);
+      if (!scenario) {
+        responseError(res, 404, `scenario not found: ${scenarioId}`);
+      } else {
+        responseJson(res, 200, scenario);
+      }
       return true;
     }
     if (req.method === "DELETE") {
@@ -1314,7 +1404,9 @@ export function createTestHarnessServer(params?: {
         return;
       }
       if (url.pathname.startsWith("/control")) {
-        if (await handleControl(req, res, url, state)) return;
+        if (await handleControl(req, res, url, state)) {
+          return;
+        }
       }
       if (isWirePath(url.pathname)) {
         await handleWire(req, res, url, state);
@@ -1323,8 +1415,11 @@ export function createTestHarnessServer(params?: {
       responseError(res, 404, `no route for ${req.method} ${url.pathname}`);
     })().catch((error) => {
       params?.logger?.warn(`[test-harness] request failed: ${error instanceof Error ? error.message : String(error)}`);
-      if (!res.headersSent) responseError(res, 500, "test harness request failed");
-      else if (!res.writableEnded) res.end();
+      if (!res.headersSent) {
+        responseError(res, 500, "test harness request failed");
+      } else if (!res.writableEnded) {
+        res.end();
+      }
     });
   });
   return { server, state };

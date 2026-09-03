@@ -86,7 +86,9 @@ export function installEasyHttpRoutes(): void {
     bootGlobal.__hostAppReconcilerStarted = true;
     void reconcileHostApps()
       .then((r) => {
-        if (r.total > 0) api.logger.info(`[host_site] autostart: launched ${r.launched}/${r.total} permanent app(s)`);
+        if (r.total > 0) {
+          api.logger.info(`[host_site] autostart: launched ${r.launched}/${r.total} permanent app(s)`);
+        }
       })
       .catch((err) =>
         api.logger.warn(`[host_site] boot autostart failed: ${err instanceof Error ? err.message : String(err)}`),
@@ -185,7 +187,9 @@ export function installEasyHttpRoutes(): void {
 export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: { warn: (message: string) => void } }) {
   return async (req: any, res: any) => {
     try {
-      if (await handleProjectAvatarHttpRequest(deps, req, res)) return;
+      if (await handleProjectAvatarHttpRequest(deps, req, res)) {
+        return;
+      }
       const parsedUrl = new URL(req.url ?? "/", "http://localhost");
       // Path shape: /__avatars__/<agentId>
       const match = parsedUrl.pathname.match(/^\/__avatars__\/([^/]+)\/?$/);
@@ -209,7 +213,9 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
       const easyHome = getConfigHome();
       const configCandidates = [process.env.EASY_CONFIG_PATH?.trim() || nodePath.join(deps.stateDir, "openclaw.json")];
       const homeConfig = nodePath.join(easyHome, "openclaw.json");
-      if (homeConfig !== configCandidates[0]) configCandidates.push(homeConfig);
+      if (homeConfig !== configCandidates[0]) {
+        configCandidates.push(homeConfig);
+      }
       let avatarFilename = "avatar.webp";
       let workspaceDir: string | undefined;
       // Files-only agent storage (the default since 2026-06): the agent's
@@ -230,7 +236,9 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
             workspaceDir = entry.workspace;
           }
           const configured = typeof entry.identity?.avatar === "string" ? entry.identity.avatar.trim() : "";
-          if (configured) avatarFilename = configured;
+          if (configured) {
+            avatarFilename = configured;
+          }
         }
       } catch {
         /* no registration file (legacy array mode) — use the config read below */
@@ -242,11 +250,19 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
             const agent = (config?.agents?.list ?? []).find(
               (a: any) => a?.id === agentId || (a?.default && agentId === "main"),
             );
-            if (!agent) continue;
-            if (agent.workspace) workspaceDir = agent.workspace;
+            if (!agent) {
+              continue;
+            }
+            if (agent.workspace) {
+              workspaceDir = agent.workspace;
+            }
             const configured = typeof agent.identity?.avatar === "string" ? agent.identity.avatar.trim() : "";
-            if (configured) avatarFilename = configured;
-            if (workspaceDir) break;
+            if (configured) {
+              avatarFilename = configured;
+            }
+            if (workspaceDir) {
+              break;
+            }
           } catch {
             /* try next candidate */
           }

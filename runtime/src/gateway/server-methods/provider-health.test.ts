@@ -69,7 +69,9 @@ async function invoke(method: "providers.health" | "providers.probe", params = {
       result = { ok, payload, error } as Result;
     },
   } as never);
-  if (!result) throw new Error("handler did not respond");
+  if (!result) {
+    throw new Error("handler did not respond");
+  }
   return result;
 }
 

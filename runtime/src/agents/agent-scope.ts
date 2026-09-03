@@ -93,7 +93,9 @@ export function listAgentIds(cfg: EasyConfig): string[] {
  * configuration retains the platform's bootstrap `main` registration.
  */
 export function isRegisteredAgentId(cfg: EasyConfig, agentId: string): boolean {
-  if (!isValidAgentId(agentId)) return false;
+  if (!isValidAgentId(agentId)) {
+    return false;
+  }
   return listAgentIds(cfg).includes(normalizeAgentId(agentId));
 }
 

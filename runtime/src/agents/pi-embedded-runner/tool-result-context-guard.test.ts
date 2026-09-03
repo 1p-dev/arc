@@ -237,7 +237,7 @@ describe("installToolResultContextGuard", () => {
     const transformed = await applyGuardToContext(agent, contextForNextCall);
 
     expect(transformed).not.toBe(contextForNextCall);
-    const transformedMessages = transformed as AgentMessage[];
+    const transformedMessages = transformed;
     const oldResultText = getToolResultText(transformedMessages[1]);
     expect(oldResultText).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
     expect(getToolResultText(contextForNextCall[1])).toBe("x".repeat(1_000));

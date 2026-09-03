@@ -47,7 +47,9 @@ export function readMidTurnClientMessageId(entry: unknown): string | undefined {
 }
 
 function readMidTurnDetails(entry: unknown): Record<string, unknown> | undefined {
-  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return undefined;
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+    return undefined;
+  }
   const record = entry as Record<string, unknown>;
   if (
     record.customType !== MID_TURN_MESSAGE_CUSTOM_TYPE ||

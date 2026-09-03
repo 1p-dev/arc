@@ -59,7 +59,9 @@ export function warnIfCompactionArtifactExceedsSoftTarget(params: {
       ? Math.floor(params.targetTokens)
       : defaultTargetTokens;
   const estimatedTokens = Math.ceil(params.text.length / 4); // secret-scan-ok -- token estimate
-  if (estimatedTokens <= targetTokens) return false;
+  if (estimatedTokens <= targetTokens) {
+    return false;
+  }
   log.warn(
     `[compaction-soft-target] artifact=${params.artifact} actualChars=${params.text.length} ` +
       `estimatedTokens=${estimatedTokens} targetTokens=${targetTokens} ` +
@@ -119,7 +121,9 @@ function capToolCallArguments(messages: AgentMessage[], maxChars: number): Agent
     }
     let messageChanged = false;
     const capped = content.map((block) => {
-      if (!block || typeof block !== "object") return block;
+      if (!block || typeof block !== "object") {
+        return block;
+      }
       const typed = block as { type?: unknown; arguments?: unknown };
       if (typed.type !== "toolCall" || !typed.arguments || typeof typed.arguments !== "object") {
         return block;
@@ -136,7 +140,9 @@ function capToolCallArguments(messages: AgentMessage[], maxChars: number): Agent
           nextArguments[key] = value;
         }
       }
-      if (!blockChanged) return block;
+      if (!blockChanged) {
+        return block;
+      }
       messageChanged = true;
       return { ...block, arguments: nextArguments };
     });
@@ -153,10 +159,16 @@ function capThinkingBlocks(messages: AgentMessage[], maxChars: number): AgentMes
     }
     let changed = false;
     const capped = content.map((block) => {
-      if (!block || typeof block !== "object") return block;
+      if (!block || typeof block !== "object") {
+        return block;
+      }
       const typed = block as { type?: unknown; thinking?: unknown };
-      if (typed.type !== "thinking" || typeof typed.thinking !== "string") return block;
-      if (typed.thinking.length <= maxChars) return block;
+      if (typed.type !== "thinking" || typeof typed.thinking !== "string") {
+        return block;
+      }
+      if (typed.thinking.length <= maxChars) {
+        return block;
+      }
       changed = true;
       const omitted = typed.thinking.length - maxChars;
       return {
@@ -310,10 +322,14 @@ export function resolveSerializedCompactionCoveredRange(params: {
   );
   const first = uniqueMarkers[0];
   const last = uniqueMarkers.at(-1);
-  if (!first || !last) return null;
+  if (!first || !last) {
+    return null;
+  }
   const fromTs = Date.parse(first.timestamp);
   const toTs = Date.parse(last.timestamp);
-  if (!Number.isSafeInteger(fromTs) || !Number.isSafeInteger(toTs) || fromTs > toTs) return null;
+  if (!Number.isSafeInteger(fromTs) || !Number.isSafeInteger(toTs) || fromTs > toTs) {
+    return null;
+  }
   return {
     firstEntryId: first.entryId,
     lastEntryId: last.entryId,
@@ -413,7 +429,9 @@ function finaliseV2Checkpoint(params: { rawCheckpoint: string; expectedNonce: st
   }
   // The one remaining refusal. An empty checkpoint would delete history in
   // exchange for nothing, which is the only outcome worse than not compacting.
-  if (!checkpoint) throw new CompactionCheckpointInvalidError(["empty_checkpoint"]);
+  if (!checkpoint) {
+    throw new CompactionCheckpointInvalidError(["empty_checkpoint"]);
+  }
   return { checkpoint, reportFragments: [], reportStatus: "valid" };
 }
 

@@ -46,15 +46,21 @@ export const memorySystemApplier: EntityApplier = {
     if (targetId !== entity.id) {
       throw new Error(`renamed memory space restore is not supported: ${entity.id} -> ${targetId}`);
     }
-    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    if (ctx.resolution === "skip" && this.exists(targetId)) {
+      return false;
+    }
     const segment = flowArchiveSegment(entity.id);
     const bundle = readJsonFromStaging<MemorySystemBundle>(ctx.stagingDir, `memorySystems/${segment}/metadata.json`);
-    if (bundle.slug !== entity.id) throw new Error(`memory space id mismatch: ${entity.id}`);
+    if (bundle.slug !== entity.id) {
+      throw new Error(`memory space id mismatch: ${entity.id}`);
+    }
     const targetWorkspaceId = mappedId(ctx, "workspace", bundle.workspaceId) ?? bundle.workspaceId;
     const workspace = getDb()
       .prepare("SELECT id, localPath FROM workspaces WHERE id = ?")
       .get(...sqlParams(targetWorkspaceId)) as { id: string; localPath: string } | undefined;
-    if (!workspace) throw new Error(`memory space target workspace not found: ${targetWorkspaceId}`);
+    if (!workspace) {
+      throw new Error(`memory space target workspace not found: ${targetWorkspaceId}`);
+    }
     const targetRoot = assertUnder(workspace.localPath, bundle.rootRelativeToWorkspace);
     if (targetRoot === resolve(workspace.localPath)) {
       throw new Error("memory space root cannot replace the workspace root");
@@ -70,7 +76,9 @@ export const memorySystemApplier: EntityApplier = {
     }
     for (const relPath of ["access.json", "system/access.json"]) {
       const accessPath = assertUnder(targetRoot, relPath);
-      if (!existsSync(accessPath)) continue;
+      if (!existsSync(accessPath)) {
+        continue;
+      }
       const access = JSON.parse(readFileSync(accessPath, "utf-8")) as Record<string, unknown>;
       if (Array.isArray(access.owners)) {
         access.owners = access.owners.map((id) => mappedId(ctx, "agent", id) ?? id);
@@ -120,7 +128,9 @@ export const contactListApplier: EntityApplier = {
     if (targetId !== entity.id) {
       throw new Error(`renamed contact-list restore is not supported: ${entity.id} -> ${targetId}`);
     }
-    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    if (ctx.resolution === "skip" && this.exists(targetId)) {
+      return false;
+    }
     const bundle = readJsonFromStaging<ContactListBundle>(
       ctx.stagingDir,
       `contactLists/${flowArchiveSegment(entity.id)}/bundle.json`,
@@ -145,7 +155,9 @@ export const contactListApplier: EntityApplier = {
         .prepare("SELECT listId, account FROM contact_channels WHERE id = ?")
         .get(...sqlParams(sourceId)) as { listId: string; account?: unknown } | undefined;
       channelIdMap.set(sourceId, existing && existing.listId !== targetId ? randomUUID() : sourceId);
-      if (existing?.listId === targetId) targetAccountByChannelId.set(sourceId, existing.account ?? null);
+      if (existing?.listId === targetId) {
+        targetAccountByChannelId.set(sourceId, existing.account ?? null);
+      }
     }
     db.prepare("DELETE FROM contact_channels WHERE listId = ?").run(...sqlParams(targetId));
     db.prepare("DELETE FROM contacts WHERE listId = ?").run(...sqlParams(targetId));
@@ -198,17 +210,24 @@ export const scheduledTaskApplier: EntityApplier = {
     const adapter = getScheduledTaskAdapter();
     const targetId = ctx.targetId ?? entity.id;
     const previous = adapter.getJob(targetId);
-    if (ctx.resolution === "skip" && previous) return false;
+    if (ctx.resolution === "skip" && previous) {
+      return false;
+    }
     const bundle = readJsonFromStaging<ScheduledTaskBundle>(
       ctx.stagingDir,
       `scheduledTasks/${flowArchiveSegment(entity.id)}/task.json`,
     );
-    if (bundle.job.id !== entity.id) throw new Error(`scheduled task id mismatch: ${entity.id}`);
+    if (bundle.job.id !== entity.id) {
+      throw new Error(`scheduled task id mismatch: ${entity.id}`);
+    }
     if (ctx.fsUndo) {
       const snapshot = previous ? structuredClone(previous) : null;
       ctx.fsUndo.push(async () => {
-        if (snapshot) await adapter.restorePortable(snapshot, { overwrite: true });
-        else await adapter.remove(targetId);
+        if (snapshot) {
+          await adapter.restorePortable(snapshot, { overwrite: true });
+        } else {
+          await adapter.remove(targetId);
+        }
       });
     }
     const job = structuredClone(bundle.job);

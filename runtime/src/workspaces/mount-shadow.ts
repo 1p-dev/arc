@@ -32,7 +32,9 @@ function segments(value: string): string[] {
 
 /** Does `candidate` begin with every segment of `prefix`? */
 function startsWithSegments(candidate: readonly string[], prefix: readonly string[]): boolean {
-  if (prefix.length === 0 || prefix.length > candidate.length) return false;
+  if (prefix.length === 0 || prefix.length > candidate.length) {
+    return false;
+  }
   return prefix.every((segment, index) => candidate[index] === segment);
 }
 
@@ -51,17 +53,27 @@ export function mountShadowConflict(params: {
   mounts: readonly { localSubPath: string }[];
 }): string | undefined {
   const basePathSegments = segments(params.basePath ?? "");
-  if (basePathSegments.length === 0) return undefined;
+  if (basePathSegments.length === 0) {
+    return undefined;
+  }
 
   const relativeSegments = segments(params.relativePath);
-  if (relativeSegments.length === 0) return undefined;
+  if (relativeSegments.length === 0) {
+    return undefined;
+  }
 
   for (const mount of params.mounts) {
     const mountSegments = segments(mount.localSubPath ?? "");
-    if (mountSegments.length === 0) continue;
+    if (mountSegments.length === 0) {
+      continue;
+    }
     // A write already inside the mount is correct, whatever its basePath.
-    if (startsWithSegments(basePathSegments, mountSegments)) return undefined;
-    if (!startsWithSegments(relativeSegments, mountSegments)) continue;
+    if (startsWithSegments(basePathSegments, mountSegments)) {
+      return undefined;
+    }
+    if (!startsWithSegments(relativeSegments, mountSegments)) {
+      continue;
+    }
 
     const syncedPath = [params.workspaceRoot, ...mountSegments].join("/");
     const wouldWritePath = [params.workspaceRoot, ...basePathSegments, ...relativeSegments].join("/");

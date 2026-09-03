@@ -9,12 +9,16 @@ function fail(respond: RespondFn, error: unknown): void {
 }
 
 function text(value: unknown, field: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(`${field}_required`);
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`${field}_required`);
+  }
   return value.trim();
 }
 
 function optionalInteger(value: unknown, field: string): number | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined) {
+    return undefined;
+  }
   if (typeof value !== "number" || !Number.isInteger(value)) {
     throw new Error(`${field}_must_be_an_integer`);
   }
@@ -45,8 +49,12 @@ function coordinatorPatch(value: unknown): CoordinatorPatch {
   }
   const patch: CoordinatorPatch = {};
   for (const key of ["enabled", "operatorPaused", "pauseOnResourcePressure", "pauseOnLowCapacity"] as const) {
-    if (raw[key] === undefined) continue;
-    if (typeof raw[key] !== "boolean") throw new Error(`${key}_must_be_boolean`);
+    if (raw[key] === undefined) {
+      continue;
+    }
+    if (typeof raw[key] !== "boolean") {
+      throw new Error(`${key}_must_be_boolean`);
+    }
     patch[key] = raw[key];
   }
   for (const key of [
@@ -56,9 +64,13 @@ function coordinatorPatch(value: unknown): CoordinatorPatch {
     "capacityReservePercent",
   ] as const) {
     const number = optionalInteger(raw[key], key);
-    if (number !== undefined) patch[key] = number;
+    if (number !== undefined) {
+      patch[key] = number;
+    }
   }
-  if (Object.keys(patch).length === 0) throw new Error("patch_is_empty");
+  if (Object.keys(patch).length === 0) {
+    throw new Error("patch_is_empty");
+  }
   return patch;
 }
 
@@ -71,14 +83,20 @@ function memoryPatch(
   const raw = value as Record<string, unknown>;
   const patch: Partial<Pick<EngramMemorySettings, "sleepEnabled" | "thresholdFiles" | "thresholdMinutes">> = {};
   if (raw.sleepEnabled !== undefined) {
-    if (typeof raw.sleepEnabled !== "boolean") throw new Error("sleepEnabled_must_be_boolean");
+    if (typeof raw.sleepEnabled !== "boolean") {
+      throw new Error("sleepEnabled_must_be_boolean");
+    }
     patch.sleepEnabled = raw.sleepEnabled;
   }
   for (const key of ["thresholdFiles", "thresholdMinutes"] as const) {
     const number = optionalInteger(raw[key], key);
-    if (number !== undefined) patch[key] = number;
+    if (number !== undefined) {
+      patch[key] = number;
+    }
   }
-  if (Object.keys(patch).length === 0) throw new Error("patch_is_empty");
+  if (Object.keys(patch).length === 0) {
+    throw new Error("patch_is_empty");
+  }
   return patch;
 }
 
@@ -151,7 +169,9 @@ export const engramHandlers: GatewayRequestHandlers = {
     try {
       const id = text(params.id, "id");
       const cancelled = getEngramCoordinator().cancelQueueItem(id);
-      if (!cancelled) throw new Error("engram_queued_item_not_found");
+      if (!cancelled) {
+        throw new Error("engram_queued_item_not_found");
+      }
       respond(true, { cancelled: true, id });
     } catch (error) {
       fail(respond, error);

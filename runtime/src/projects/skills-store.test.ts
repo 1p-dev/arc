@@ -62,8 +62,11 @@ beforeEach(async () => {
 afterEach(async () => {
   closeEasyDb();
   setEasyDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
-  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) {
+    delete process.env.EASY_STATE_DIR;
+  } else {
+    process.env.EASY_STATE_DIR = previousStateDir;
+  }
   await rm(fixtureRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 10 });
 });
 
@@ -91,7 +94,7 @@ describe("project skill store", () => {
       expect.objectContaining({ ...routed, visibility: "routed" }),
       expect.objectContaining({ ...searchable, visibility: "search" }),
     ]);
-    expect(Object.keys(items[0]!)).toEqual(["projectId", "library", "name", "visibility", "updatedAt"]);
+    expect(Object.keys(items[0])).toEqual(["projectId", "library", "name", "visibility", "updatedAt"]);
     const resolved = await resolveProjectSkill(project.id, searchable.name);
     expect(resolved).toMatchObject({
       ...searchable,

@@ -136,7 +136,9 @@ function requiredRequest(value: Record<string, unknown>): PreparedRequest {
 }
 
 function requiredHeaders(value: unknown): Array<{ name: string; value: string }> {
-  if (value == null) return [];
+  if (value == null) {
+    return [];
+  }
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Flowdown credential HTTP headers are invalid");
   }
@@ -170,7 +172,9 @@ function requiredHeaders(value: unknown): Array<{ name: string; value: string }>
 }
 
 function serialiseBody(value: unknown, headers: Array<{ name: string; value: string }>): Buffer | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined) {
+    return undefined;
+  }
   let body: Buffer;
   if (typeof value === "string") {
     body = Buffer.from(value, "utf8");
@@ -198,7 +202,9 @@ function serialiseBody(value: unknown, headers: Array<{ name: string; value: str
 
 function appendBounded(chunks: Buffer[], chunk: Buffer, currentBytes: number, maxBytes: number): number {
   const nextBytes = currentBytes + chunk.byteLength;
-  if (nextBytes > maxBytes) throw new Error("isolated helper output exceeded its limit");
+  if (nextBytes > maxBytes) {
+    throw new Error("isolated helper output exceeded its limit");
+  }
   chunks.push(Buffer.from(chunk));
   return nextBytes;
 }
@@ -239,7 +245,9 @@ function parseMetadata(value: Buffer, bodyBytes: number): ResponseMetadata {
 }
 
 function requiredResponseHeaders(value: unknown): Array<{ name: string; value: string }> {
-  if (value == null) return [];
+  if (value == null) {
+    return [];
+  }
   if (!Array.isArray(value) || value.length > MAX_HEADERS) {
     throw new Error("Flowdown credential helper returned invalid metadata");
   }
@@ -307,7 +315,9 @@ async function executeFlowRuntimeCredentialRequestNow(
     "--timeout",
     `${request.timeoutMs}ms`,
   ];
-  for (const header of request.headers) args.push("--header", `${header.name}: ${header.value}`);
+  for (const header of request.headers) {
+    args.push("--header", `${header.name}: ${header.value}`);
+  }
 
   const spawnProcess = dependencies.spawnProcess ?? spawn;
   const child = spawnProcess(dependencies.sudoPath ?? "/usr/bin/sudo", args, {
@@ -360,7 +370,9 @@ async function executeFlowRuntimeCredentialRequestNow(
   try {
     await Promise.all([writePipe(child.stdin, request.body), writePipe(capabilityPipe, capability)]);
     const result = await completion;
-    if (outputError) throw outputError;
+    if (outputError) {
+      throw outputError;
+    }
     if (result.code !== 0 || result.signal) {
       throw safeHelperFailure(Buffer.concat(stderrChunks, stderrBytes));
     }
@@ -379,14 +391,20 @@ async function executeFlowRuntimeCredentialRequestNow(
     }
   } catch (error) {
     child.kill("SIGKILL");
-    if (error instanceof SafeFlowCredentialError) throw error;
-    throw new Error("Flowdown credential request failed in the isolated vault helper");
+    if (error instanceof SafeFlowCredentialError) {
+      throw error;
+    }
+    throw new Error("Flowdown credential request failed in the isolated vault helper", { cause: error });
   } finally {
     clearTimeout(timer);
     capability.fill(0);
     request.body?.fill(0);
-    for (const chunk of stdoutChunks) chunk.fill(0);
-    for (const chunk of stderrChunks) chunk.fill(0);
+    for (const chunk of stdoutChunks) {
+      chunk.fill(0);
+    }
+    for (const chunk of stderrChunks) {
+      chunk.fill(0);
+    }
   }
 }
 
@@ -403,10 +421,10 @@ export async function executeFlowRuntimeCredentialRequest(
     );
   } catch (error) {
     if (error instanceof GateQueueFullError) {
-      throw new Error("Flowdown credential request queue is full");
+      throw new Error("Flowdown credential request queue is full", { cause: error });
     }
     if (error instanceof GateSkippedError) {
-      throw new Error("Flowdown credential request waited too long for its approved queue");
+      throw new Error("Flowdown credential request waited too long for its approved queue", { cause: error });
     }
     throw error;
   } finally {

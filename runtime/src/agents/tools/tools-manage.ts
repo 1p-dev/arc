@@ -44,7 +44,7 @@ function err(code: string, message: string) {
 }
 
 function dedupeSorted(xs: Iterable<string>): string[] {
-  return Array.from(new Set(xs)).sort();
+  return Array.from(new Set(xs)).toSorted();
 }
 
 function resolveTargets(
@@ -138,7 +138,9 @@ export function createToolsManageTool(workspaceDir?: string, agentId?: string) {
 
         // ── force / hint / remove ────────────────────────────────────────
         const targets = resolveTargets(params);
-        if ("error" in targets) return err(targets.error.code, targets.error.message);
+        if ("error" in targets) {
+          return err(targets.error.code, targets.error.message);
+        }
 
         const unregistered: string[] = [];
         for (const n of targets.names) {

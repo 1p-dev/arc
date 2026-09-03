@@ -72,7 +72,9 @@ async function serve(
 }
 
 function bodyLength(recorded: Recorded): number {
-  if (recorded.body === undefined) return 0;
+  if (recorded.body === undefined) {
+    return 0;
+  }
   return typeof recorded.body === "string" ? Buffer.byteLength(recorded.body) : recorded.body.length;
 }
 
@@ -87,7 +89,9 @@ function advertisedAvatarUrl(): string {
     },
   } as EasyConfig;
   const url = listAgentsForGateway(cfg).agents[0]?.identity?.avatarUrl;
-  if (typeof url !== "string") throw new Error("no avatarUrl advertised for the fixture agent");
+  if (typeof url !== "string") {
+    throw new Error("no avatarUrl advertised for the fixture agent");
+  }
   return url;
 }
 
@@ -111,7 +115,9 @@ beforeEach(async () => {
 
 afterEach(async () => {
   clearAgentAvatarImageCacheForTests();
-  if (stateDir) await fs.rm(stateDir, { recursive: true, force: true });
+  if (stateDir) {
+    await fs.rm(stateDir, { recursive: true, force: true });
+  }
 });
 
 describe("/__avatars__ cache policy (#659)", () => {
@@ -147,7 +153,7 @@ describe("/__avatars__ cache policy (#659)", () => {
 
   it("PIN: If-None-Match on the served ETag answers 304 with no body", async () => {
     const first = await serve("/__avatars__/main");
-    const etag = first.headers["etag"]!;
+    const etag = first.headers["etag"];
     // Control: the 200 really did carry a body, so the 304 below saves one.
     expect(bodyLength(first)).toBe(Buffer.byteLength(NOT_AN_IMAGE));
 
@@ -162,7 +168,7 @@ describe("/__avatars__ cache policy (#659)", () => {
     const first = await serve("/__avatars__/main");
 
     const revalidated = await serve("/__avatars__/main", {
-      "if-modified-since": first.headers["last-modified"]!,
+      "if-modified-since": first.headers["last-modified"],
     });
 
     expect(revalidated.status).toBe(304);
@@ -217,7 +223,7 @@ describe("/__avatar-pool__ cache policy (#659)", () => {
 
     const revalidated = await serve(
       `/__avatar-pool__/${slug}`,
-      { "if-none-match": first.headers["etag"]! },
+      { "if-none-match": first.headers["etag"] },
       poolHandler,
     );
     expect(revalidated.status).toBe(304);

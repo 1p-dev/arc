@@ -31,7 +31,9 @@ export type SearchDocument = {
 
 export async function buildJobSearchDocuments(jobId: string): Promise<SearchDocument[]> {
   const job = await getJob(jobId);
-  if (!job) return [];
+  if (!job) {
+    return [];
+  }
   const runs = await listRuns(jobId);
 
   return [
@@ -152,15 +154,19 @@ export async function buildWorkspaceFileSearchScope(workspaceId: string): Promis
   };
 
   const workspace = await workspaceGet(workspaceId);
-  if (!workspace) return absent;
-  if (!workspace.localPath || !fs.existsSync(workspace.localPath)) return absent;
+  if (!workspace) {
+    return absent;
+  }
+  if (!workspace.localPath || !fs.existsSync(workspace.localPath)) {
+    return absent;
+  }
 
   const entries = await crawlWorkspaceFiles(workspace.localPath);
 
   // crawlWorkspaceFiles walks a stack, so its order depends on directory
   // iteration and is not stable between runs. Sort before hashing or an
   // unchanged tree would fingerprint differently each pass.
-  const ordered = [...entries].sort((a, b) =>
+  const ordered = [...entries].toSorted((a, b) =>
     a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0,
   );
   const metaLine = `${workspace.name ?? ""}\u0000${workspace.slug ?? ""}\u0000${workspace.description ?? ""}\n`;
@@ -198,7 +204,9 @@ export async function buildWorkspaceFileSearchScope(workspaceId: string): Promis
       const out: SearchDocument[] = [];
       for (const relativePath of relativePaths) {
         const entry = byPath.get(relativePath);
-        if (entry) out.push(toDocument(entry));
+        if (entry) {
+          out.push(toDocument(entry));
+        }
       }
       return out;
     },
@@ -212,10 +220,14 @@ export async function findOwningWorkspaceIdForLocalPath(localPath: string): Prom
 
   let best: { id: string; root: string } | null = null;
   for (const workspace of workspaces) {
-    if (!workspace.localPath) continue;
+    if (!workspace.localPath) {
+      continue;
+    }
     const root = path.resolve(workspace.localPath);
     const prefix = `${root}${path.sep}`;
-    if (target !== root && !target.startsWith(prefix)) continue;
+    if (target !== root && !target.startsWith(prefix)) {
+      continue;
+    }
     if (!best || root.length > best.root.length) {
       best = { id: workspace.id, root };
     }
@@ -338,7 +350,9 @@ const MAX_WORKSPACE_FILES = 5000;
 
 function isTextFile(name: string): boolean {
   const ext = path.extname(name).replace(/^\./, "").toLowerCase();
-  if (ext && TEXT_EXTENSIONS.has(ext)) return true;
+  if (ext && TEXT_EXTENSIONS.has(ext)) {
+    return true;
+  }
   return TEXT_NAMES.has(name.toLowerCase());
 }
 
@@ -380,7 +394,9 @@ async function crawlWorkspaceFiles(root: string): Promise<
 
   while (stack.length > 0) {
     const current = stack.pop();
-    if (!current) break;
+    if (!current) {
+      break;
+    }
 
     let dirents: fs.Dirent[];
     try {
@@ -397,15 +413,23 @@ async function crawlWorkspaceFiles(root: string): Promise<
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
 
-      if (entry.name.startsWith(".")) continue;
+      if (entry.name.startsWith(".")) {
+        continue;
+      }
       const abs = path.join(current, entry.name);
       if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name)) continue;
+        if (SKIP_DIRS.has(entry.name)) {
+          continue;
+        }
         stack.push(abs);
         continue;
       }
-      if (!entry.isFile()) continue;
-      if (!isTextFile(entry.name)) continue;
+      if (!entry.isFile()) {
+        continue;
+      }
+      if (!isTextFile(entry.name)) {
+        continue;
+      }
 
       candidates.push({
         relativePath: path.relative(root, abs).replace(/\\/g, "/"),
@@ -461,7 +485,9 @@ async function crawlWorkspaceFiles(root: string): Promise<
 
 /** Truncates a string to 191 chars (MySQL utf8mb4 indexed VARCHAR limit), appending a short hash when truncation occurs to preserve uniqueness. */
 function truncateId(value: string, maxLen = 191): string {
-  if (value.length <= maxLen) return value;
+  if (value.length <= maxLen) {
+    return value;
+  }
   const hash = crypto.createHash("sha256").update(value).digest("hex").slice(0, 12);
   return `${value.slice(0, maxLen - 13)}:${hash}`;
 }
@@ -475,9 +501,13 @@ function latestTimestamp(values: Array<string | undefined>): string | undefined 
   let bestValue = -Infinity;
 
   for (const value of values) {
-    if (!value) continue;
+    if (!value) {
+      continue;
+    }
     const parsed = Date.parse(value);
-    if (Number.isNaN(parsed)) continue;
+    if (Number.isNaN(parsed)) {
+      continue;
+    }
     if (parsed > bestValue) {
       bestValue = parsed;
       best = value;

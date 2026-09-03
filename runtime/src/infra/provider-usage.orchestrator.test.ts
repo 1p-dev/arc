@@ -479,7 +479,9 @@ describe("ProviderUsageOrchestrator", () => {
     expect(maximum).toBe(1);
     releases.shift()?.();
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-    while (releases.length > 0) releases.shift()?.();
+    while (releases.length > 0) {
+      releases.shift()?.();
+    }
     await loading;
 
     expect(maximum).toBe(1);

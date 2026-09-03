@@ -68,7 +68,9 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
       Object.entries(target).find(
         ([k, v]) => k !== "label" && k !== "account" && k !== "accountId" && typeof v === "string",
       )?.[1];
-    if (!to) return { ok: false, error: "no_target_field" };
+    if (!to) {
+      return { ok: false, error: "no_target_field" };
+    }
 
     const accountId = target.account ?? target.accountId ?? undefined;
     const result = await sendRuntimeChannelMessage(api, {
@@ -79,7 +81,9 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
       idempotencyKey: `op_${request.id}_${channel}`,
       sessionKeyPrefix: "operator",
     });
-    if (!result.ok) return result;
+    if (!result.ok) {
+      return result;
+    }
     return {
       ok: true,
       messageId: result.messageId,
@@ -118,7 +122,9 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
     async (event: any) => {
       try {
         const channel = typeof event?.channel === "string" ? event.channel : "";
-        if (!channel) return { handled: false };
+        if (!channel) {
+          return { handled: false };
+        }
         const adapter =
           opGetAdapter(channel) ??
           createConversationReplyAdapter({
@@ -193,7 +199,9 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
     async (event: any) => {
       try {
         const channel = typeof event?.channel === "string" ? event.channel : "";
-        if (!channel) return;
+        if (!channel) {
+          return;
+        }
         await tryBridgeInboundToFlowDispatcher(api, event, channel);
       } catch (err) {
         api.logger.warn(`[operator-channel] message_received error: ${(err as Error).message}`);
@@ -228,7 +236,9 @@ const BRIDGE_DEDUP_TTL_MS = 5 * 60_000;
 function gcRecentBridgedMessageIds(): void {
   const now = Date.now();
   for (const [k, expiresAt] of recentBridgedMessageIds) {
-    if (expiresAt < now) recentBridgedMessageIds.delete(k);
+    if (expiresAt < now) {
+      recentBridgedMessageIds.delete(k);
+    }
   }
 }
 

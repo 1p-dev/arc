@@ -197,7 +197,9 @@ function canonicalizePathForArchiveFilter(targetPath: string): string {
       break;
     } catch {
       const parent = path.dirname(probe);
-      if (parent === probe) break;
+      if (parent === probe) {
+        break;
+      }
       suffix.push(path.basename(probe));
       probe = parent;
     }

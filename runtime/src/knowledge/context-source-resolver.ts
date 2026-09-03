@@ -108,7 +108,9 @@ function uniqueInOrder<T extends string>(ids: readonly T[]): T[] {
   const seen = new Set<T>();
   const out: T[] = [];
   for (const id of ids) {
-    if (seen.has(id)) continue;
+    if (seen.has(id)) {
+      continue;
+    }
     seen.add(id);
     out.push(id);
   }
@@ -123,7 +125,7 @@ function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string
   const connected = input.projectScope?.projectSources.map((binding) => binding.sourceId) ?? [];
   const memories = input.memoryBindings
     .filter((binding) => binding.searchAccess)
-    .sort(
+    .toSorted(
       (left, right) =>
         left.priority - right.priority ||
         left.memoryId.localeCompare(right.memoryId) ||
@@ -132,7 +134,7 @@ function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string
     .map((binding) => binding.sourceId);
   const workspaces = input.workspaceBindings
     .filter((binding) => binding.readAccess)
-    .sort(
+    .toSorted(
       (left, right) =>
         left.priority - right.priority ||
         left.workspaceId.localeCompare(right.workspaceId) ||

@@ -158,7 +158,7 @@ export async function fireCompiledTrigger(
           type: currentSubscription.type,
           reason: params.reason,
           declaration: currentSubscription.declaration,
-          ...(params.trigger ?? {}),
+          ...params.trigger,
         },
         payload: params.payload,
       },

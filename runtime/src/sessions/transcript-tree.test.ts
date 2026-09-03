@@ -124,7 +124,9 @@ function entryAtByte(byteStart: number): Entry | null {
 }
 
 function leafOf(pathRanges: { byteStart: number; byteEnd: number }[]): Entry | null {
-  if (pathRanges.length === 0) return null;
+  if (pathRanges.length === 0) {
+    return null;
+  }
   return entryAtByte(pathRanges[pathRanges.length - 1].byteStart);
 }
 

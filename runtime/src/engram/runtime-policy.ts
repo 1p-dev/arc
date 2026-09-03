@@ -124,7 +124,9 @@ export function resolveGenericPluginHookRunner<T>(params: {
  * is registered at runtime boot, so loading plugins inside a memory run would
  * add side effects without supplying any permitted runtime surface. */
 export function ensureRuntimePluginsLoadedForAgent(params: { agentId: string | undefined; load: () => void }): boolean {
-  if (isEngramAgentId(params.agentId)) return false;
+  if (isEngramAgentId(params.agentId)) {
+    return false;
+  }
   params.load();
   return true;
 }
@@ -133,7 +135,9 @@ export function assertEngramEmbeddedRuntime(params: {
   agentId: string | undefined;
   runtime: "embedded" | "cli" | "acp";
 }): void {
-  if (!isEngramAgentId(params.agentId) || params.runtime === "embedded") return;
+  if (!isEngramAgentId(params.agentId) || params.runtime === "embedded") {
+    return;
+  }
   throw new Error(`${ENGRAM_EMBEDDED_RUNTIME_REQUIRED_ERROR}:${params.runtime}`);
 }
 
@@ -142,16 +146,23 @@ export function clampEngramTools<T extends { name: string }>(params: {
   tools: readonly T[];
   canonicalPromptAvailable: boolean;
 }): T[] {
-  if (!isEngramAgentId(params.agentId)) return [...params.tools];
+  if (!isEngramAgentId(params.agentId)) {
+    return [...params.tools];
+  }
   const allowedNames: readonly string[] = params.canonicalPromptAvailable
     ? ENGRAM_NATIVE_TOOL_NAMES
     : [ENGRAM_COMPLETION_TOOL_NAME];
   const available = new Map<string, T>();
   const duplicates = new Set<string>();
   for (const tool of params.tools) {
-    if (!allowedNames.some((name) => name === tool.name)) continue;
-    if (available.has(tool.name)) duplicates.add(tool.name);
-    else available.set(tool.name, tool);
+    if (!allowedNames.some((name) => name === tool.name)) {
+      continue;
+    }
+    if (available.has(tool.name)) {
+      duplicates.add(tool.name);
+    } else {
+      available.set(tool.name, tool);
+    }
   }
   if (duplicates.size > 0) {
     throw new Error(`${ENGRAM_TOOL_SURFACE_UNAVAILABLE_ERROR}:duplicate:${[...duplicates].join(",")}`);

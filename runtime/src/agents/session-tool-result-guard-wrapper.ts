@@ -118,7 +118,9 @@ export function guardSessionManager(
     onToolResultPersisted:
       isEngramAgentId(opts?.agentId) && opts?.sessionKey
         ? ({ message, toolCallId, toolName }) => {
-            if (toolName?.trim().toLowerCase() !== ENGRAM_COMPLETION_TOOL_NAME) return;
+            if (toolName?.trim().toLowerCase() !== ENGRAM_COMPLETION_TOOL_NAME) {
+              return;
+            }
             if (
               (message as { role?: unknown }).role !== "toolResult" ||
               (message as { isError?: unknown }).isError === true ||

@@ -476,7 +476,7 @@ export function createCacheTrace(params: CacheTraceInit): CacheTrace | null {
             throw error;
           });
         }
-        return instrument(maybeStream as StreamLike);
+        return instrument(maybeStream);
       } catch (error) {
         recordStage("stream:result", {
           call,

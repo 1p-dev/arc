@@ -60,7 +60,9 @@ function queuedTeamChatInput(params?: { idempotencyKey?: string; replyGuidance?:
 }
 
 afterEach(() => {
-  for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
   runTesting.resetActiveEmbeddedRuns();
   __testingPendingSteers.reset();
   vi.restoreAllMocks();

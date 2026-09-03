@@ -30,7 +30,9 @@ function uniquePaths(paths: readonly string[]): string[] {
   for (const candidate of paths) {
     const resolved = path.resolve(candidate);
     const identity = process.platform === "win32" ? resolved.toLowerCase() : resolved;
-    if (seen.has(identity)) continue;
+    if (seen.has(identity)) {
+      continue;
+    }
     seen.add(identity);
     unique.push(resolved);
   }

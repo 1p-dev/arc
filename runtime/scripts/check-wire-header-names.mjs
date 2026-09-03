@@ -76,7 +76,9 @@ export function findViolations(content, fileName) {
     }
     for (let cursor = line - 2; cursor >= 0; cursor -= 1) {
       const text = (lines[cursor] ?? "").trim();
-      if (text === "") continue;
+      if (text === "") {
+        continue;
+      }
       if (!text.startsWith("//") && !text.startsWith("*") && !text.startsWith("/*")) {
         return false;
       }
@@ -125,7 +127,7 @@ function* walk(dir) {
       entry.isFile() &&
       /\.tsx?$/.test(entry.name) &&
       !/\.test\.tsx?$/.test(entry.name) &&
-      !/\.d\.ts$/.test(entry.name)
+      !entry.name.endsWith(".d.ts")
     ) {
       yield full;
     }
@@ -137,7 +139,9 @@ function main() {
   for (const root of SOURCE_ROOTS) {
     for (const file of walk(path.join(repoRoot, root))) {
       const rel = path.relative(repoRoot, file).split(path.sep).join("/");
-      if (CANON_FILES.has(rel)) continue;
+      if (CANON_FILES.has(rel)) {
+        continue;
+      }
       for (const violation of findViolations(fs.readFileSync(file, "utf-8"), rel)) {
         offenders.push(`${rel}:${violation.line}  ${violation.name}`);
       }

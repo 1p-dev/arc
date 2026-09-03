@@ -64,7 +64,9 @@ export async function listPendingUpdateVersions(
 
   const pending: string[] = [];
   for (const yearEntry of yearEntries) {
-    if (!yearEntry.isDirectory()) continue;
+    if (!yearEntry.isDirectory()) {
+      continue;
+    }
     const yearDir = path.join(shippedUpdatesDir, yearEntry.name);
     let files: string[];
     try {
@@ -73,12 +75,20 @@ export async function listPendingUpdateVersions(
       continue;
     }
     for (const file of files) {
-      if (!file.toLowerCase().endsWith(".md")) continue;
+      if (!file.toLowerCase().endsWith(".md")) {
+        continue;
+      }
       const version = file.replace(/\.md$/i, "");
       // Version must be valid semver-ish (at least one digit). Skip anything else.
-      if (!/^\d/.test(version)) continue;
-      if (compareSemver(version, lastVersion) <= 0) continue;
-      if (compareSemver(version, currentVersion) > 0) continue;
+      if (!/^\d/.test(version)) {
+        continue;
+      }
+      if (compareSemver(version, lastVersion) <= 0) {
+        continue;
+      }
+      if (compareSemver(version, currentVersion) > 0) {
+        continue;
+      }
       pending.push(version);
     }
   }

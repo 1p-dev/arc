@@ -272,7 +272,7 @@ export function listTrackedTargetIdsForSession(params: { sessionKey?: string; pr
   }
   const matching = [...trackedForSession.values()]
     .filter((tracked) => profileMatches(tracked, params.profile))
-    .sort((a, b) => b.trackedAt - a.trackedAt);
+    .toSorted((a, b) => b.trackedAt - a.trackedAt);
   const seen = new Set<string>();
   const targetIds: string[] = [];
   for (const tracked of matching) {

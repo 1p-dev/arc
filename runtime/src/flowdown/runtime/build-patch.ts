@@ -215,7 +215,7 @@ export async function runFlowPatchConfig(params: {
     );
   }
 
-  const priorArtifact = prior.artifact as FlowArtifactSpec;
+  const priorArtifact = prior.artifact;
   assertFlowBuildArtifactIntegrity(priorArtifact);
   const flowDir = dirname(prior.flowPath);
   const artifactCwd = typeof priorArtifact?.cwd === "string" && priorArtifact.cwd.trim() ? priorArtifact.cwd : flowDir;
@@ -241,7 +241,7 @@ export async function runFlowPatchConfig(params: {
     originalBindingsText = readFileSync(bindingsPath, "utf8");
     current = JSON.parse(originalBindingsText) as Record<string, unknown>;
   } catch (e) {
-    throw new Error(`flow_patch: could not parse ${bindingsPath}: ${(e as Error).message}`);
+    throw new Error(`flow_patch: could not parse ${bindingsPath}: ${(e as Error).message}`, { cause: e });
   }
 
   // A key not in the bindings schema is config the artifact doesn't read, so a
@@ -266,7 +266,9 @@ export async function runFlowPatchConfig(params: {
         }
       }
     } catch (e) {
-      if ((e as Error).message.startsWith("flow_patch:")) throw e;
+      if ((e as Error).message.startsWith("flow_patch:")) {
+        throw e;
+      }
       // Unparsable schema — skip the check rather than block the patch.
     }
   }
@@ -362,8 +364,11 @@ export async function runFlowPatchConfig(params: {
         },
       });
     } catch (error) {
-      if (originalSourceBindingsText === null) rmSync(sourceBindingsPath, { force: true });
-      else writeTextFileAtomic(sourceBindingsPath, originalSourceBindingsText);
+      if (originalSourceBindingsText === null) {
+        rmSync(sourceBindingsPath, { force: true });
+      } else {
+        writeTextFileAtomic(sourceBindingsPath, originalSourceBindingsText);
+      }
       throw error;
     }
     const { build, triggers } = committed;
@@ -413,20 +418,26 @@ export function formatBackupStamp(d: Date = new Date()): string {
  * accepted against. Best-effort: a failed write never breaks the build.
  */
 export function snapshotFlowMdIfChanged(flowDir: string | null | undefined): void {
-  if (!flowDir) return;
+  if (!flowDir) {
+    return;
+  }
   try {
     const sourcePath = join(flowDir, "FLOW.md");
-    if (!existsSync(sourcePath)) return;
+    if (!existsSync(sourcePath)) {
+      return;
+    }
     const current = readFileSync(sourcePath, "utf8");
     const backupsDir = join(flowDir, "backups");
     if (existsSync(backupsDir)) {
       const prior = readdirSync(backupsDir)
         .filter((f) => f.endsWith(".FLOW.md"))
-        .sort()
-        .reverse();
+        .toSorted()
+        .toReversed();
       for (const candidate of prior) {
         try {
-          if (readFileSync(join(backupsDir, candidate), "utf8") === current) return; // unchanged → no-op
+          if (readFileSync(join(backupsDir, candidate), "utf8") === current) {
+            return;
+          } // unchanged → no-op
           break; // first readable backup differed; we'll write a new one below
         } catch {
           // unreadable; try the next-most-recent
@@ -560,7 +571,7 @@ export async function runFlowInstantiate(params: {
   try {
     // Copy the exact accepted snapshot, not the mutable compiler workspace.
     // A rejected recompile may already have changed sourceDir/artifact.mjs.
-    const sourceArtifact = prior.artifact as FlowArtifactSpec;
+    const sourceArtifact = prior.artifact;
     assertFlowBuildArtifactIntegrity(sourceArtifact);
     const acceptedArtifactDir = sourceArtifact.cwd?.trim() || sourceDir;
     cpSync(acceptedArtifactDir, newDir, { recursive: true });
@@ -575,7 +586,9 @@ export async function runFlowInstantiate(params: {
     try {
       const flowSrc = readFileSync(newFlowPath, "utf8");
       const patched = flowSrc.replace(/^#\s+Flow:\s+\S+/m, `# Flow: ${newFlowName}`);
-      if (patched !== flowSrc) writeFileSync(newFlowPath, patched);
+      if (patched !== flowSrc) {
+        writeFileSync(newFlowPath, patched);
+      }
     } catch {
       // Missing FLOW.md will be caught by the gate below.
     }
@@ -609,6 +622,7 @@ export async function runFlowInstantiate(params: {
       } catch (e) {
         throw new Error(
           `flow_instantiate: could not merge bindings overrides into ${bindingsPath}: ${(e as Error).message}`,
+          { cause: e },
         );
       }
     }
@@ -618,7 +632,9 @@ export async function runFlowInstantiate(params: {
     const today = new Date().toISOString().slice(0, 10);
     for (const kind of ["REVIEW.md", "TESTING.md"] as const) {
       const path = join(newDir, kind);
-      if (!existsSync(path)) continue;
+      if (!existsSync(path)) {
+        continue;
+      }
       try {
         const existing = readFileSync(path, "utf8");
         const preamble = buildInheritedPreamble(kind, sourceFlowName, today);
@@ -755,6 +771,7 @@ export async function runFlowInstantiate(params: {
       if (!insideFlowsDir) {
         throw new Error(
           `flow_instantiate: refused cleanup outside the flows directory after failure at ${newDir}. Original error: ${(error as Error).message}`,
+          { cause: error },
         );
       }
       rmSync(newDir, { recursive: true, force: true });

@@ -19,7 +19,9 @@ function renderOwnerSection(owner: NonNullable<AgentSpec["ownerProfile"]>): stri
   const lines: string[] = [];
   const add = (label: string, val?: string) => {
     const v = (val ?? "").trim();
-    if (v) lines.push(`- **${label}:** ${v}`);
+    if (v) {
+      lines.push(`- **${label}:** ${v}`);
+    }
   };
   add("Name", owner.name);
   add("What to call them", owner.callThem);
@@ -27,7 +29,9 @@ function renderOwnerSection(owner: NonNullable<AgentSpec["ownerProfile"]>): stri
   add("Timezone", owner.timezone);
   add("Communication", owner.commPrefs);
   add("Notes", owner.notes);
-  if (lines.length === 0) return null;
+  if (lines.length === 0) {
+    return null;
+  }
   return [
     "## About the owner",
     "",
@@ -166,11 +170,17 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
   //    UTF-8 text for v1; binary assets go through the Files UI later.
   const knowledge = Array.isArray(draft.knowledge) ? draft.knowledge : [];
   for (const file of knowledge) {
-    if (!file?.path || typeof file.path !== "string") continue;
-    if (typeof file.content !== "string") continue;
+    if (!file?.path || typeof file.path !== "string") {
+      continue;
+    }
+    if (typeof file.content !== "string") {
+      continue;
+    }
     // Defensive: refuse absolute or parent-dir-escaping paths
     const rel = file.path.replace(/^[/\\]+/, "");
-    if (rel.includes("..")) continue;
+    if (rel.includes("..")) {
+      continue;
+    }
     const absPath = nodePath.join(workspaceDir, rel);
     try {
       await fs.mkdir(nodePath.dirname(absPath), { recursive: true });
@@ -186,11 +196,9 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
   //    agent has a unique id so the defaults wouldn't apply. Writing
   //    the list explicitly makes pack-shipped skill sets stick.
   const forceLoaded = Array.isArray(draft.skills?.forceLoaded)
-    ? (draft.skills!.forceLoaded as string[]).map(String).filter(Boolean)
+    ? draft.skills.forceLoaded.map(String).filter(Boolean)
     : [];
-  const hinted = Array.isArray(draft.skills?.hinted)
-    ? (draft.skills!.hinted as string[]).map(String).filter(Boolean)
-    : [];
+  const hinted = Array.isArray(draft.skills?.hinted) ? draft.skills.hinted.map(String).filter(Boolean) : [];
   try {
     const {
       readPromptConfig,
@@ -234,14 +242,18 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
   try {
     const { setAgentTags } = await import("../tags/store.js");
     const tags: string[] = [];
-    if (draft.sandbox) tags.push("Customer Facing");
+    if (draft.sandbox) {
+      tags.push("Customer Facing");
+    }
     let categoryTag: string | null = null;
     if (draft.sourceTemplateId) {
       try {
         const { getTemplate } = await import("../template-registry.js");
         const tmpl = await getTemplate(draft.sourceTemplateId);
         const cat = tmpl?.category?.trim();
-        if (cat) categoryTag = cat;
+        if (cat) {
+          categoryTag = cat;
+        }
       } catch {
         // fall through to domain-based fallback
       }
@@ -250,8 +262,12 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
       const domain = (draft.domain ?? "").trim();
       categoryTag = domain ? domain.charAt(0).toUpperCase() + domain.slice(1) : "Custom";
     }
-    if (!tags.includes(categoryTag)) tags.push(categoryTag);
-    if (tags.length > 0) setAgentTags(newAgentId, tags);
+    if (!tags.includes(categoryTag)) {
+      tags.push(categoryTag);
+    }
+    if (tags.length > 0) {
+      setAgentTags(newAgentId, tags);
+    }
   } catch (err) {
     logger.warn(`[forge.commit] failed to tag ${newAgentId}: ${err}`);
   }

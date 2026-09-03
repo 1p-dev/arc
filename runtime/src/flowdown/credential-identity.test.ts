@@ -28,7 +28,9 @@ describe("#604 credential identity in the sealed workflow", () => {
     const result = checkFlowdownCredentialIdentities([WHAT_THE_COMPILER_WROTE]);
 
     expect(result.ok).toBe(false);
-    if (result.ok) return;
+    if (result.ok) {
+      return;
+    }
     expect(result.error).toBe("flowdown_credential_identity_incomplete");
     // Names the catalogue shape first: this credential is a google-workspace
     // connection whose vault item id is its connectionRef id, and the opaque
@@ -81,7 +83,9 @@ describe("#604 credential identity in the sealed workflow", () => {
     ]);
 
     expect(result.ok).toBe(false);
-    if (result.ok) return;
+    if (result.ok) {
+      return;
+    }
     // Judged against the shape it reached for, so the caller is not told to
     // supply a bindingId it never wanted.
     expect(result.message).toContain("connectionRef.adapter");
@@ -93,7 +97,9 @@ describe("#604 credential identity in the sealed workflow", () => {
     const result = checkFlowdownCredentialIdentities([{ name: "zendesk", bindingId: "binding_9" }]);
 
     expect(result.ok).toBe(false);
-    if (result.ok) return;
+    if (result.ok) {
+      return;
+    }
     expect(result.message).toContain("consumer");
     expect(result.message).toContain("purpose");
     expect(result.message).not.toContain("connectionRef");
@@ -114,7 +120,9 @@ describe("#604 credential identity in the sealed workflow", () => {
       });
 
       expect(result.ok).toBe(false);
-      if (result.ok) return;
+      if (result.ok) {
+        return;
+      }
       expect(result.error).toBe("flowdown_credential_identity_unopenable");
       expect(result.message).toContain("'gmail_readonly' (consumer 'google-workspace')");
       // The reason, not just the refusal -- the #608 lesson applied to our own gate.
@@ -175,7 +183,9 @@ describe("#604 credential identity in the sealed workflow", () => {
         catalogueCapabilities: GWS,
       });
       expect(result.ok).toBe(false);
-      if (result.ok) return;
+      if (result.ok) {
+        return;
+      }
       expect(result.error).toBe("flowdown_credential_capability_unoffered");
       expect(result.message).toContain("'google-workspace' does not offer capability 'gmail.readonly'");
       expect(result.message).toContain("'gmail'");

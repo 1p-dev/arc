@@ -73,7 +73,9 @@ export type WriteInstructionFileInput = InstructionFileTarget & {
 const writeQueue = new KeyedAsyncQueue();
 
 function assertInstructionScope(value: unknown): InstructionScope {
-  if (value === "site" || value === "project") return value;
+  if (value === "site" || value === "project") {
+    return value;
+  }
   throw new Error("invalid_instruction_scope");
 }
 
@@ -92,7 +94,9 @@ function lstatSyncOrNull(filePath: string): fsSync.Stats | null {
  */
 function assertPlainInstructionFile(filePath: string): void {
   const stat = lstatSyncOrNull(filePath);
-  if (!stat) return;
+  if (!stat) {
+    return;
+  }
   if (stat.isSymbolicLink() || !stat.isFile()) {
     throw new Error("instruction_file_path_escape");
   }
@@ -134,9 +138,13 @@ export function resolveProjectAgentsFilePath(projectIdValue: string): string {
 
 export function resolveInstructionFilePath(target: InstructionFileTarget): string {
   const scope = assertInstructionScope(target?.scope);
-  if (scope === "site") return resolveAllAgentsFilePath();
+  if (scope === "site") {
+    return resolveAllAgentsFilePath();
+  }
   const projectId = typeof target?.projectId === "string" ? target.projectId.trim() : "";
-  if (!projectId) throw new Error("project_id_required");
+  if (!projectId) {
+    throw new Error("project_id_required");
+  }
   return resolveProjectAgentsFilePath(projectId);
 }
 
@@ -150,7 +158,9 @@ function revisionOf(content: string): string {
 
 /** Normalise to the repository-wide storage contract: UTF-8, LF endings. */
 export function normalizeInstructionContent(value: unknown): string {
-  if (typeof value !== "string") throw new Error("instruction_content_required");
+  if (typeof value !== "string") {
+    throw new Error("instruction_content_required");
+  }
   return value.replace(/\r\n?/g, "\n");
 }
 
@@ -176,7 +186,9 @@ export async function readInstructionFile(target: InstructionFileTarget): Promis
     content = normalizeInstructionContent(await fs.readFile(filePath, "utf8"));
     exists = true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
   }
   return {
     scope,
@@ -243,7 +255,9 @@ export function prepareProjectInstructionsForDeleteSync(projectIdValue: string):
   } catch {
     return false;
   }
-  if (entries.length !== 1 || entries[0] !== PROJECT_AGENTS_FILENAME) return false;
+  if (entries.length !== 1 || entries[0] !== PROJECT_AGENTS_FILENAME) {
+    return false;
+  }
   fsSync.rmSync(filePath, { force: true });
   try {
     fsSync.rmdirSync(projectRoot);

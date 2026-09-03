@@ -59,7 +59,9 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
     const authoritativeSessionId =
       typeof base.sessionId === "string" && base.sessionId.trim().length > 0 ? base.sessionId : proposedSessionId;
     base.sessionId = authoritativeSessionId;
-    if (created) base.easySessionVersion = CURRENT_EASY_SESSION_VERSION;
+    if (created) {
+      base.easySessionVersion = CURRENT_EASY_SESSION_VERSION;
+    }
     if (typeof base.sessionFile !== "string" || base.sessionFile.trim().length === 0) {
       base.sessionFile = nodePath.join(sessionsDir, `${authoritativeSessionId}.jsonl`);
     }
@@ -74,7 +76,9 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
   const easySessionVersion = typeof stored.easySessionVersion === "number" ? stored.easySessionVersion : undefined;
   const resolutionMeta = { ...stored, __agentDir: agentId };
   let filePath = await resolveSessionFile(resolutionMeta, sessionKey);
-  if (!filePath) filePath = nodePath.join(sessionsDir, `${sessionId}.jsonl`);
+  if (!filePath) {
+    filePath = nodePath.join(sessionsDir, `${sessionId}.jsonl`);
+  }
 
   try {
     await fs.access(filePath);
@@ -86,7 +90,9 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
     try {
       await fs.writeFile(filePath, initialContents, { encoding: "utf-8", flag: "wx" });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw error;
+      }
     }
   }
 

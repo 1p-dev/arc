@@ -62,7 +62,9 @@ export async function readTranscript(
 
   for (const line of lines) {
     const trimmed = line.trim();
-    if (!trimmed) continue;
+    if (!trimmed) {
+      continue;
+    }
 
     let parsed: TranscriptEntry;
     try {
@@ -74,10 +76,14 @@ export async function readTranscript(
     // Skip non-message entries if requested -- but always keep compaction
     // entries so the debug view can surface the summary (the "new prompt
     // start" after a compaction).
-    if (messagesOnly && !parsed.message && parsed.type !== "compaction") continue;
+    if (messagesOnly && !parsed.message && parsed.type !== "compaction") {
+      continue;
+    }
 
     // Filter by role
-    if (roles && parsed.message?.role && !roles.has(parsed.message.role)) continue;
+    if (roles && parsed.message?.role && !roles.has(parsed.message.role)) {
+      continue;
+    }
 
     total++;
 
@@ -158,18 +164,34 @@ export function mapTranscriptEntryForDebug(entry: TranscriptEntry, index: number
     out.toolCallId = msg.toolCallId;
     out.toolName = msg.name;
   }
-  if (msg.timestamp) out.timestamp = msg.timestamp;
+  if (msg.timestamp) {
+    out.timestamp = msg.timestamp;
+  }
 
   // Raw per-message metadata, included only when the record carries it.
   const m = msg as Record<string, unknown>;
-  if (typeof m.model === "string") out.model = m.model;
-  if (typeof m.provider === "string") out.provider = m.provider;
-  if (typeof m.api === "string") out.api = m.api;
-  if (typeof m.stopReason === "string") out.stopReason = m.stopReason;
-  if (m.usage && typeof m.usage === "object") out.usage = m.usage;
+  if (typeof m.model === "string") {
+    out.model = m.model;
+  }
+  if (typeof m.provider === "string") {
+    out.provider = m.provider;
+  }
+  if (typeof m.api === "string") {
+    out.api = m.api;
+  }
+  if (typeof m.stopReason === "string") {
+    out.stopReason = m.stopReason;
+  }
+  if (m.usage && typeof m.usage === "object") {
+    out.usage = m.usage;
+  }
   const provenance = m.provenance as Record<string, unknown> | undefined;
-  if (provenance && typeof provenance.kind === "string") out.provenance = provenance.kind;
-  if (typeof m.idempotencyKey === "string") out.idempotencyKey = m.idempotencyKey;
+  if (provenance && typeof provenance.kind === "string") {
+    out.provenance = provenance.kind;
+  }
+  if (typeof m.idempotencyKey === "string") {
+    out.idempotencyKey = m.idempotencyKey;
+  }
 
   return out;
 }
@@ -188,7 +210,9 @@ export async function readSystemPrompt(filePath: string): Promise<string | null>
   const lines = content.split("\n");
   for (const line of lines) {
     const trimmed = line.trim();
-    if (!trimmed) continue;
+    if (!trimmed) {
+      continue;
+    }
     try {
       const parsed = JSON.parse(trimmed);
       if (parsed.message?.role === "system") {
@@ -255,7 +279,9 @@ export async function analyseTranscriptTokens(filePath: string): Promise<TokenBr
 
   for (const entry of entries) {
     const msg = entry.message;
-    if (!msg) continue;
+    if (!msg) {
+      continue;
+    }
 
     // Extract real usage data from assistant messages
     const usage = (msg as any).usage;
@@ -265,12 +291,16 @@ export async function analyseTranscriptTokens(filePath: string): Promise<TokenBr
       result.totalTokens += usage.totalTokens ?? (usage.input ?? 0) + (usage.output ?? 0);
       result.cacheReadTokens += usage.cacheRead ?? 0;
       result.cacheWriteTokens += usage.cacheWrite ?? 0;
-      if (usage.cost?.total) result.totalCost += usage.cost.total;
+      if (usage.cost?.total) {
+        result.totalCost += usage.cost.total;
+      }
       result.turnCount++;
     }
 
     if (msg.role === "assistant") {
-      if ((msg as any).model) result.model = (msg as any).model;
+      if ((msg as any).model) {
+        result.model = (msg as any).model;
+      }
       if (msg.toolCalls && Array.isArray(msg.toolCalls)) {
         result.toolCallCount += msg.toolCalls.length;
       }

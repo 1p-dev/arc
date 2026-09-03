@@ -197,7 +197,9 @@ function applyOwnedEnvironmentMigration(params: {
   for (const entry of params.entries) {
     const name = entry.name.trim();
     const value = entry.value.trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name) || !value) continue;
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name) || !value) {
+      continue;
+    }
     params.scrubbedValues.add(value);
     if (entry.source === "process-env") {
       externallyManagedNames.add(name);
@@ -205,7 +207,9 @@ function applyOwnedEnvironmentMigration(params: {
     }
     const pathSegments = ["env", "vars", name];
     const current = getPath(params.nextConfig, pathSegments);
-    if (typeof current !== "string" || current.trim() !== value) continue;
+    if (typeof current !== "string" || current.trim() !== value) {
+      continue;
+    }
     if (deletePathStrict(params.nextConfig, pathSegments)) {
       configEnvRemoved += 1;
       params.changedFiles.add(params.configPath);
@@ -277,7 +281,9 @@ async function projectPlanState(params: {
   if (params.expectedSourceConfig) {
     for (const target of params.plan.targets) {
       const resolved = resolveTarget(target);
-      if (resolved.entry.configFile !== "openclaw.json") continue;
+      if (resolved.entry.configFile !== "openclaw.json") {
+        continue;
+      }
       const currentValue = getPath(snapshot.config, resolved.pathSegments);
       const expectedValue = getPath(params.expectedSourceConfig, resolved.pathSegments);
       const currentRef = resolved.refPathSegments ? getPath(snapshot.config, resolved.refPathSegments) : undefined;

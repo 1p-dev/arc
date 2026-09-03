@@ -35,14 +35,14 @@ describe("Engram base prompt packaging", () => {
     const root = await temporaryRoot();
     const paths = getEngramAssetPaths(root);
     expect(paths.map(({ source }) => path.basename(source))).toEqual(["base-prompt.md", "engram-clean.md"]);
-    await fs.mkdir(path.dirname(paths[0]!.source), { recursive: true });
-    await fs.writeFile(paths[0]!.source, "# Canonical Engram prompt\n", "utf8");
-    await fs.writeFile(paths[1]!.source, "# Canonical cleanup prompt\n", "utf8");
+    await fs.mkdir(path.dirname(paths[0].source), { recursive: true });
+    await fs.writeFile(paths[0].source, "# Canonical Engram prompt\n", "utf8");
+    await fs.writeFile(paths[1].source, "# Canonical cleanup prompt\n", "utf8");
 
     await copyEngramAssets(paths);
 
-    await expect(fs.readFile(paths[0]!.destination, "utf8")).resolves.toBe("# Canonical Engram prompt\n");
-    await expect(fs.readFile(paths[1]!.destination, "utf8")).resolves.toBe("# Canonical cleanup prompt\n");
+    await expect(fs.readFile(paths[0].destination, "utf8")).resolves.toBe("# Canonical Engram prompt\n");
+    await expect(fs.readFile(paths[1].destination, "utf8")).resolves.toBe("# Canonical cleanup prompt\n");
   });
 
   it("loads the prompt from a dist-only bare-metal installation", async () => {

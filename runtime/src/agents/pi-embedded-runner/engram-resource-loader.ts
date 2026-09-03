@@ -132,7 +132,9 @@ export function assertEngramSessionIsolation(params: {
   expectedToolNames: readonly string[];
   expectedSystemPrompt: string;
 }): void {
-  if (!isEngramAgentId(params.agentId)) return;
+  if (!isEngramAgentId(params.agentId)) {
+    return;
+  }
 
   const actualToolNames = params.session.getActiveToolNames();
   if (

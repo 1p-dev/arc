@@ -86,7 +86,9 @@ export function verifyIssuedFlowdownJobDispatchPermit(input: {
     input.externalIngress,
     input.readinessRequired,
   );
-  if (!structural.ok) return structural;
+  if (!structural.ok) {
+    return structural;
+  }
 
   const stored = getStoredFlowdownDispatchPermit(structural.permit.token);
   if (!stored) {
@@ -207,7 +209,9 @@ function getStoredFlowdownDispatchPermit(token: string): StoredFlowdownDispatchP
       WHERE token = ?`,
     )
     .get(token) as Record<string, unknown> | undefined;
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
   return {
     version: 1,
     token: String(row.token), // secret-scan-ok: reads an admission nonce from the private registry.

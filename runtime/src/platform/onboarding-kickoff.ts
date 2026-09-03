@@ -60,25 +60,37 @@ function readSystemType(message: Record<string, unknown>): string | null {
   const direct = message.openclawSystem;
   if (direct && typeof direct === "object" && !Array.isArray(direct)) {
     const type = (direct as Record<string, unknown>).type;
-    if (typeof type === "string") return type;
+    if (typeof type === "string") {
+      return type;
+    }
   }
   const envelope = message.__openclaw;
   if (envelope && typeof envelope === "object" && !Array.isArray(envelope)) {
     const system = (envelope as Record<string, unknown>).system;
     if (system && typeof system === "object" && !Array.isArray(system)) {
       const type = (system as Record<string, unknown>).type;
-      if (typeof type === "string") return type;
+      if (typeof type === "string") {
+        return type;
+      }
     }
   }
   return null;
 }
 
 function hasVisibleAssistantText(message: Record<string, unknown>): boolean {
-  if (message.role !== "assistant") return false;
-  if (typeof message.content === "string") return message.content.trim().length > 0;
-  if (!Array.isArray(message.content)) return false;
+  if (message.role !== "assistant") {
+    return false;
+  }
+  if (typeof message.content === "string") {
+    return message.content.trim().length > 0;
+  }
+  if (!Array.isArray(message.content)) {
+    return false;
+  }
   return message.content.some((part) => {
-    if (!part || typeof part !== "object" || Array.isArray(part)) return false;
+    if (!part || typeof part !== "object" || Array.isArray(part)) {
+      return false;
+    }
     const record = part as Record<string, unknown>;
     return record.type === "text" && typeof record.text === "string" && record.text.trim().length > 0;
   });
@@ -94,7 +106,7 @@ function currentTranscriptPath(entries: readonly OnboardingTranscriptEntry[]): O
     seen.add(cursor.id);
     cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
   }
-  return path.reverse();
+  return path.toReversed();
 }
 
 export function resolveOnboardingKickoffDecision(params: {
@@ -120,7 +132,9 @@ export function resolveOnboardingKickoffDecision(params: {
   let latestFailureIndex = -1;
   for (let index = latestKickoffIndex + 1; index < path.length; index += 1) {
     const entry = path[index];
-    if (entry.hasVisibleAssistantText) latestAssistantIndex = index;
+    if (entry.hasVisibleAssistantText) {
+      latestAssistantIndex = index;
+    }
     if (entry.systemType && TERMINAL_ONBOARDING_TYPES.has(entry.systemType)) {
       latestFailureIndex = index;
     }
@@ -158,7 +172,9 @@ export async function inspectOnboardingTranscript(params: {
     } catch {
       continue;
     }
-    if (parsed.type === "session" || typeof parsed.id !== "string") continue;
+    if (parsed.type === "session" || typeof parsed.id !== "string") {
+      continue;
+    }
     const message =
       parsed.message && typeof parsed.message === "object" && !Array.isArray(parsed.message)
         ? (parsed.message as Record<string, unknown>)

@@ -74,7 +74,9 @@ function orphanSlugs(
     return null;
   }
   const present = settingsSlugs(db);
-  if (present.length === 0) return [];
+  if (present.length === 0) {
+    return [];
+  }
   if (registered.length === 0) {
     log?.warn(
       `engram orphan settings: the registry reports no Memory Spaces while ${present.length} settings row(s) exist -- refusing to treat every row as an orphan`,
@@ -96,7 +98,9 @@ export function createEngramOrphanMemorySettingsMigration(
     kind: "boot-once",
     run: ({ db, log }) => {
       const orphans = orphanSlugs(db, registeredSlugs, log);
-      if (orphans === null || orphans.length === 0) return;
+      if (orphans === null || orphans.length === 0) {
+        return;
+      }
       const statement = db.prepare("DELETE FROM engram_memory_settings WHERE slug = ?");
       let removed = 0;
       for (const slug of orphans) {

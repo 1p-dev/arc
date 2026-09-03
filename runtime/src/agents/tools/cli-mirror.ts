@@ -95,9 +95,13 @@ function resolveWorkspacePath(value: string | undefined, workspaceRoot: string):
 /** Resolve a path that may contain a single `*` segment to the newest match. */
 function resolveTailTarget(pattern: string, cwd: string, workspaceRoot: string): string | undefined {
   const abs = nodePath.isAbsolute(pattern) ? pattern : nodePath.join(cwd, pattern);
-  if (!isWithin(workspaceRoot, nodePath.resolve(abs))) return undefined;
+  if (!isWithin(workspaceRoot, nodePath.resolve(abs))) {
+    return undefined;
+  }
   if (!abs.includes("*")) {
-    if (!fs.existsSync(abs)) return undefined;
+    if (!fs.existsSync(abs)) {
+      return undefined;
+    }
     try {
       const resolved = fs.realpathSync(abs);
       return isWithin(fs.realpathSync(workspaceRoot), resolved) ? resolved : undefined;
@@ -118,7 +122,9 @@ function resolveTailTarget(pattern: string, cwd: string, workspaceRoot: string):
         } catch {
           entries = [];
         }
-        for (const e of entries) if (re.test(e)) next.push(nodePath.join(base, e));
+        for (const e of entries) {
+          if (re.test(e)) next.push(nodePath.join(base, e));
+        }
       } else {
         next.push(nodePath.join(base, seg));
       }
@@ -133,7 +139,9 @@ function resolveTailTarget(pattern: string, cwd: string, workspaceRoot: string):
       return false;
     }
   });
-  if (existing.length === 0) return undefined;
+  if (existing.length === 0) {
+    return undefined;
+  }
   // Newest by mtime.
   return existing
     .map((c) => ({
@@ -146,7 +154,7 @@ function resolveTailTarget(pattern: string, cwd: string, workspaceRoot: string):
         }
       })(),
     }))
-    .sort((a, b) => b.m - a.m)[0].c;
+    .toSorted((a, b) => b.m - a.m)[0].c;
 }
 
 /** Poll-tail a file (resolving the glob lazily until it appears). */
@@ -156,10 +164,14 @@ function startTail(pattern: string, cwd: string, workspaceRoot: string, append: 
   let stopped = false;
   let timer: ReturnType<typeof setTimeout>;
   const poll = () => {
-    if (stopped) return;
+    if (stopped) {
+      return;
+    }
     if (!file) {
       file = resolveTailTarget(pattern, cwd, workspaceRoot);
-      if (file) pos = 0;
+      if (file) {
+        pos = 0;
+      }
     }
     if (file) {
       try {
@@ -222,9 +234,13 @@ export function createCliMirrorTool(context: CliMirrorContext) {
       let lastEmit = 0;
       const tail = () => (buf.length > MAX_CHARS ? buf.slice(buf.length - MAX_CHARS) : buf);
       const emit = (force = false) => {
-        if (!onUpdate) return;
+        if (!onUpdate) {
+          return;
+        }
         const now = Date.now();
-        if (!force && now - lastEmit < EMIT_THROTTLE_MS) return;
+        if (!force && now - lastEmit < EMIT_THROTTLE_MS) {
+          return;
+        }
         lastEmit = now;
         onUpdate({ content: [{ type: "text", text: tail() }], details: { status: "running" } });
       };
@@ -272,7 +288,7 @@ export function createCliMirrorTool(context: CliMirrorContext) {
             throw new Error(`cli_mirror requires OS identity separation (${runtime.identityReason})`);
           }
           exitCode = await new Promise<number>((resolve) => {
-            const child = spawn(runtime.transportArgv[0]!, runtime.transportArgv.slice(1), {
+            const child = spawn(runtime.transportArgv[0], runtime.transportArgv.slice(1), {
               cwd,
               env: runtime.env,
               stdio: [...CLI_MIRROR_STDIO],
@@ -308,7 +324,9 @@ export function createCliMirrorTool(context: CliMirrorContext) {
             });
           });
         } finally {
-          if (gatewayCapabilityId) revokeLocalRuntimeGatewayCapability(gatewayCapabilityId);
+          if (gatewayCapabilityId) {
+            revokeLocalRuntimeGatewayCapability(gatewayCapabilityId);
+          }
         }
       } else {
         // tail-only: stream until aborted or timeout.

@@ -23,7 +23,9 @@ export const projectAvatarHandlers: GatewayRequestHandlers = {
     try {
       ensureStorage();
       const avatar = params?.avatar as ProjectAvatar | undefined;
-      if (!avatar || avatar.kind === "image") throw new Error("invalid_project_avatar");
+      if (!avatar || avatar.kind === "image") {
+        throw new Error("invalid_project_avatar");
+      }
       const project = await setProjectAvatar(typeof params?.projectId === "string" ? params.projectId : "", avatar);
       respond(true, { project });
     } catch (error) {

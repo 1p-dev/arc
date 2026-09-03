@@ -87,8 +87,11 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const [key, value] of Object.entries(originalEnvironment)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
 });
@@ -107,8 +110,8 @@ describe("chat trash proof minted through a symlinked state directory", () => {
     expect(variant?.kind).toBe("live");
     expect(snapshot.lineageStatus).toBe("complete");
     // The reaper's predicate, verbatim: realpath(recorded) === resolve(recorded).
-    expect(fs.realpathSync(variant!.path)).toBe(path.resolve(variant!.path));
-    expect(variant!.path).toBe(transcriptPath);
+    expect(fs.realpathSync(variant.path)).toBe(path.resolve(variant.path));
+    expect(variant.path).toBe(transcriptPath);
     // And the candidate for the store's own sessions directory, which the reaper
     // checks against the realpathed store directory, is canonical for the same
     // reason. (Candidates in directories that do not exist -- the legacy config

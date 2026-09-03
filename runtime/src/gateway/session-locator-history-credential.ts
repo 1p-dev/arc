@@ -79,7 +79,9 @@ function readCredentialCandidate(credentialPath: string): string | undefined {
     const token = readFileSync(credentialPath, "utf8").trim(); // secret-scan-ok: bounded credential file
     return token || undefined;
   } catch (error) {
-    if (isMissingFileError(error)) return undefined;
+    if (isMissingFileError(error)) {
+      return undefined;
+    }
     throw error;
   }
 }
@@ -96,7 +98,9 @@ function writeCredentialAtomic(credentialPath: string, token: string): void {
     renameSync(temporaryPath, credentialPath);
     chmodSync(credentialPath, 0o600);
   } catch (error) {
-    if (descriptor !== undefined) closeSync(descriptor);
+    if (descriptor !== undefined) {
+      closeSync(descriptor);
+    }
     rmSync(temporaryPath, { force: true });
     throw error;
   }

@@ -34,8 +34,12 @@ function sql(value: unknown): SQLInputValue {
 }
 
 function toIso(d: Date | number | string): string {
-  if (typeof d === "string") return d;
-  if (typeof d === "number") return new Date(d).toISOString();
+  if (typeof d === "string") {
+    return d;
+  }
+  if (typeof d === "number") {
+    return new Date(d).toISOString();
+  }
   return d.toISOString();
 }
 
@@ -81,7 +85,9 @@ export function newRunCode(): string {
   for (let attempt = 0; attempt < 12; attempt++) {
     const code = `FL${1000 + Math.floor(Math.random() * 9000)}`;
     const clash = db.prepare(`SELECT 1 FROM flow_runs WHERE runCode = ? AND ${openClause} LIMIT 1`).get(code);
-    if (!clash) return code;
+    if (!clash) {
+      return code;
+    }
   }
   // Fallback: a wider 6-digit space, effectively collision-free at our volume.
   return `FL${100000 + Math.floor(Math.random() * 900000)}`;
@@ -490,17 +496,25 @@ export function getRunTree(rootRunId: string): { runs: FlowRun[]; events: FlowEv
   const seen = new Set<string>();
   while (queue.length > 0) {
     const id = queue.shift()!;
-    if (seen.has(id)) continue;
+    if (seen.has(id)) {
+      continue;
+    }
     seen.add(id);
     const run = getRun(id);
-    if (!run) continue;
+    if (!run) {
+      continue;
+    }
     collected.push(run);
     const children = db.prepare("SELECT id FROM flow_runs WHERE parentRunId = ?").all(id) as Record<string, unknown>[];
-    for (const child of children) queue.push(child.id as string);
+    for (const child of children) {
+      queue.push(child.id as string);
+    }
   }
   // Merge events from all runs in the tree, ordered by ts
   const ids = collected.map((r) => r.id);
-  if (ids.length === 0) return { runs: [], events: [] };
+  if (ids.length === 0) {
+    return { runs: [], events: [] };
+  }
   const placeholders = ids.map(() => "?").join(",");
   const eventRows = db
     .prepare(`SELECT * FROM flow_events WHERE runId IN (${placeholders}) ORDER BY ts ASC`)
@@ -897,7 +911,9 @@ export function appendRuntimeEvent(
   triggeredBy = "runtime",
 ): FlowEvent {
   const run = getRun(runId);
-  if (!run) throw new Error(`flow run not found: ${runId}`);
+  if (!run) {
+    throw new Error(`flow run not found: ${runId}`);
+  }
   const event = appendEvent(runId, kind, {
     parentRunId: run.parentRunId,
     payload,

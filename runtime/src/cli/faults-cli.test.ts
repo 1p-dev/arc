@@ -14,7 +14,7 @@ describe("faults CLI wiring", () => {
     const program = createProgram();
     const faults = program.commands.find((cmd) => cmd.name() === "faults");
     expect(faults).toBeTruthy();
-    const names = faults?.commands.map((cmd) => cmd.name()).sort();
+    const names = faults?.commands.map((cmd) => cmd.name()).toSorted();
     expect(names).toEqual(["clear", "list", "set"]);
   });
 

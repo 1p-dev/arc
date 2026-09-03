@@ -24,9 +24,13 @@ import { getLatestSuccessfulFlowBuild } from "./registry.js";
  */
 export function describeFlowdownCorrectionMove(job: Job | null | undefined): string | null {
   const workflow = job?.team?.config?.workflow;
-  if (!job || workflow?.kind !== "flowdown-compile") return null;
+  if (!job || workflow?.kind !== "flowdown-compile") {
+    return null;
+  }
   const workspaceId = workflow.workspaceId?.trim();
-  if (!workspaceId || !workflow.flowPath) return null;
+  if (!workspaceId || !workflow.flowPath) {
+    return null;
+  }
 
   let flowName: string;
   try {
@@ -37,10 +41,14 @@ export function describeFlowdownCorrectionMove(job: Job | null | undefined): str
     // flow's -- a wrong next step is worse than none.
     return null;
   }
-  if (!flowName) return null;
+  if (!flowName) {
+    return null;
+  }
 
   const build = getLatestSuccessfulFlowBuild({ workspaceId, flowName });
-  if (!build || !build.artifactAvailable) return null;
+  if (!build || !build.artifactAvailable) {
+    return null;
+  }
 
   const runId = job.runs[job.runs.length - 1];
   return (

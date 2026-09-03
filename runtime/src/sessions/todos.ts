@@ -102,18 +102,24 @@ function isTodoStatus(value: unknown): value is TodoStatus {
 }
 
 export function parseConversationTodoState(value: unknown): ConversationTodoState {
-  if (!value || typeof value !== "object") return { ...EMPTY_TODOS, items: [] };
+  if (!value || typeof value !== "object") {
+    return { ...EMPTY_TODOS, items: [] };
+  }
   const raw = value as Record<string, unknown>;
   const items = Array.isArray(raw.items)
     ? raw.items.flatMap((item) => {
-        if (!item || typeof item !== "object") return [];
+        if (!item || typeof item !== "object") {
+          return [];
+        }
         const candidate = item as Record<string, unknown>;
         if (typeof candidate.id !== "string" || typeof candidate.text !== "string" || !isTodoStatus(candidate.status)) {
           return [];
         }
         const reason =
           candidate.status === "failed" && typeof candidate.reason === "string" ? candidate.reason.trim() : "";
-        if (candidate.status === "failed" && (!reason || reason.length > MAX_TODO_REASON)) return [];
+        if (candidate.status === "failed" && (!reason || reason.length > MAX_TODO_REASON)) {
+          return [];
+        }
         return [
           {
             id: candidate.id,
@@ -136,7 +142,9 @@ export function normaliseConversationTodoItems(
   input: readonly ConversationTodoEditItem[],
   createId: () => string = randomUUID,
 ): ConversationTodoItem[] {
-  if (!Array.isArray(input)) throw new TodoValidationError("items must be an array.");
+  if (!Array.isArray(input)) {
+    throw new TodoValidationError("items must be an array.");
+  }
   if (input.length > MAX_TODOS) {
     throw new TodoValidationError(`A conversation can have at most ${MAX_TODOS} TODOs.`);
   }
@@ -147,7 +155,9 @@ export function normaliseConversationTodoItems(
       throw new TodoValidationError(`TODO ${index + 1} must be an object.`);
     }
     const text = typeof item.text === "string" ? item.text.trim().replace(/\s+/g, " ") : "";
-    if (!text) throw new TodoValidationError(`TODO ${index + 1} needs text.`);
+    if (!text) {
+      throw new TodoValidationError(`TODO ${index + 1} needs text.`);
+    }
     if (text.length > MAX_TODO_TEXT) {
       throw new TodoValidationError(`TODO ${index + 1} exceeds ${MAX_TODO_TEXT} characters.`);
     }
@@ -166,7 +176,9 @@ export function normaliseConversationTodoItems(
 
     const suppliedId = typeof item.id === "string" ? item.id.trim() : "";
     let id = suppliedId && suppliedId.length <= 128 && !usedIds.has(suppliedId) ? suppliedId : createId();
-    while (usedIds.has(id)) id = createId();
+    while (usedIds.has(id)) {
+      id = createId();
+    }
     usedIds.add(id);
     return { id, text, status, ...(reason ? { reason } : {}) };
   });
@@ -177,7 +189,9 @@ function escapeMarkdownText(value: string): string {
 }
 
 export function renderConversationTodosMarkdown(items: readonly ConversationTodoItem[]): string {
-  if (items.length === 0) return "No TODOs.";
+  if (items.length === 0) {
+    return "No TODOs.";
+  }
   return items
     .map((item) => {
       const marker = TODO_TEXT_MARKERS[item.status];

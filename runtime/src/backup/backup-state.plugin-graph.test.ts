@@ -103,8 +103,8 @@ beforeAll(async () => {
   // same evaluations the seam holds rather than a third graph.
   pluginGraph = Object.assign(
     {},
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "backup", "gateway.ts"))) as object,
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "backup", "ttl-cleaner.ts"))) as object,
+    await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "backup", "gateway.ts")),
+    await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "backup", "ttl-cleaner.ts")),
   ) as PluginSdkBackup;
   pluginPack = (await jiti.import(path.join(here, "pack.ts"))) as PluginPack;
   pluginApply = (await jiti.import(path.join(here, "apply.ts"))) as PluginApply;

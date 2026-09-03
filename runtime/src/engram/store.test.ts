@@ -64,7 +64,9 @@ function createDb(): DatabaseSync {
 }
 
 function markInitialCleanupComplete(db: DatabaseSync, slugs: readonly string[]): void {
-  if (slugs.length === 0) return;
+  if (slugs.length === 0) {
+    return;
+  }
   const placeholders = slugs.map(() => "?").join(", ");
   db.prepare(
     `UPDATE engram_memory_settings
@@ -84,7 +86,9 @@ function seedSpaces(db: DatabaseSync, slugs: readonly string[], initialCleanupPe
     })),
     db,
   );
-  if (!initialCleanupPending) markInitialCleanupComplete(db, slugs);
+  if (!initialCleanupPending) {
+    markInitialCleanupComplete(db, slugs);
+  }
 }
 
 function enqueue(db: DatabaseSync, slug: string, priority = 1) {
@@ -138,7 +142,9 @@ function startRun(
   enqueue(db, slug);
   const now = Date.now();
   const claimed = claimNextEngram(8, owner, leaseMs, now, db);
-  if (!claimed) throw new Error(`Failed to claim ${slug}`);
+  if (!claimed) {
+    throw new Error(`Failed to claim ${slug}`);
+  }
   prepare(db, claimed.id, owner, `agent:engram:sleep:${slug}:${runId}`, now + leaseMs, pendingSnapshot);
   const run = markEngramRunning(
     {
@@ -158,7 +164,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const db of openDatabases.splice(0)) db.close();
+  for (const db of openDatabases.splice(0)) {
+    db.close();
+  }
   vi.useRealTimers();
 });
 
@@ -1813,8 +1821,8 @@ describe("deleteEngramMemory", () => {
     const runs = listEngramRuns({ limit: 10 }, db).items;
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ slug: "alpha", status: "cancelled" });
-    expect(runs[0]!.queueId).toBe(queued.id);
-    expect(result.cancelledRunId).toBe(runs[0]!.id);
+    expect(runs[0].queueId).toBe(queued.id);
+    expect(result.cancelledRunId).toBe(runs[0].id);
   });
 
   it("settles a running row and closes its open run", () => {

@@ -268,7 +268,9 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   };
   writeFileSync(join(outDir, `export-${exportId}.master-manifest.json`), JSON.stringify(finalMaster, null, 2), "utf-8");
   for (const p of writtenParts) {
-    if (p.partNumber === 1) continue;
+    if (p.partNumber === 1) {
+      continue;
+    }
     const slim: PartManifest = {
       schemaVersion: BACKUP_SCHEMA_VERSION,
       exportId,

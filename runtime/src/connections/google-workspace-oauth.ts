@@ -58,7 +58,9 @@ type GoogleWorkspaceProjectedAccessToken = {
 };
 
 function requiredSecret(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const normalized = value.trim();
   if (!normalized || normalized.length > 32 * 1024 || /[\r\n\0]/u.test(normalized)) {
     return undefined;
@@ -67,7 +69,9 @@ function requiredSecret(value: unknown): string | undefined {
 }
 
 function optionalEmail(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const normalized = value.trim().toLowerCase();
   if (
     !normalized ||
@@ -81,7 +85,9 @@ function optionalEmail(value: unknown): string | undefined {
 }
 
 function normalizedScopes(value: unknown): string[] | undefined {
-  if (!Array.isArray(value) || value.length === 0 || value.length > 128) return undefined;
+  if (!Array.isArray(value) || value.length === 0 || value.length > 128) {
+    return undefined;
+  }
   const scopes = value.map((scope) => (typeof scope === "string" ? scope.trim() : ""));
   const shortScopes = new Set(["openid", "email", "profile"]);
   if (
@@ -95,7 +101,7 @@ function normalizedScopes(value: unknown): string[] | undefined {
   ) {
     return undefined;
   }
-  return [...new Set(scopes)].sort();
+  return [...new Set(scopes)].toSorted();
 }
 
 export function parseGoogleWorkspaceOAuthBundle(material: Uint8Array): GoogleWorkspaceOAuthBundle {
@@ -214,14 +220,18 @@ function validateProjectionBinding(input: GoogleWorkspaceMaterialProjectionInput
 }
 
 async function readResponseText(response: Response): Promise<string> {
-  if (!response.body) return "";
+  if (!response.body) {
+    return "";
+  }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {
     for (;;) {
       const result = await reader.read();
-      if (result.done) break;
+      if (result.done) {
+        break;
+      }
       total += result.value.byteLength;
       if (total > MAX_TOKEN_RESPONSE_BYTES) {
         throw new Error("Google Workspace access token refresh failed");
@@ -244,7 +254,9 @@ async function readResponseText(response: Response): Promise<string> {
     return body.toString("utf8");
   } finally {
     body.fill(0);
-    for (const chunk of chunks) chunk.fill(0);
+    for (const chunk of chunks) {
+      chunk.fill(0);
+    }
   }
 }
 
@@ -305,10 +317,14 @@ export class GoogleWorkspaceAccessTokenProjector {
       this.#pending.set(key, refresh);
       void refresh.then(
         () => {
-          if (this.#pending.get(key) === refresh) this.#pending.delete(key);
+          if (this.#pending.get(key) === refresh) {
+            this.#pending.delete(key);
+          }
         },
         () => {
-          if (this.#pending.get(key) === refresh) this.#pending.delete(key);
+          if (this.#pending.get(key) === refresh) {
+            this.#pending.delete(key);
+          }
         },
       );
     }
@@ -317,12 +333,16 @@ export class GoogleWorkspaceAccessTokenProjector {
   }
 
   clear(): void {
-    for (const cached of this.#cache.values()) this.#discard(cached);
+    for (const cached of this.#cache.values()) {
+      this.#discard(cached);
+    }
     this.#cache.clear();
   }
 
   #discard(cached: CachedAccessToken): void {
-    if (cached.cleanupTimer) clearTimeout(cached.cleanupTimer);
+    if (cached.cleanupTimer) {
+      clearTimeout(cached.cleanupTimer);
+    }
     cached.token.fill(0);
   }
 
@@ -397,11 +417,15 @@ export class GoogleWorkspaceAccessTokenProjector {
     };
     const key = cacheKey(itemId, itemVersion);
     const previous = this.#cache.get(key);
-    if (previous) this.#discard(previous);
+    if (previous) {
+      this.#discard(previous);
+    }
     this.#cache.set(key, cached);
     cached.cleanupTimer = setTimeout(
       () => {
-        if (this.#cache.get(key) !== cached) return;
+        if (this.#cache.get(key) !== cached) {
+          return;
+        }
         cached.token.fill(0);
         this.#cache.delete(key);
       },

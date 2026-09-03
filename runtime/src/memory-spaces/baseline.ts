@@ -93,7 +93,9 @@ function pathIsWithin(rootValue: string, targetValue: string): boolean {
 
 export function canonicalMemorySpaceRoot(systemRoot: string): string {
   const resolved = realpathSync.native(systemRoot);
-  if (!statSync(resolved).isDirectory()) throw new Error("memory_space_root_not_directory");
+  if (!statSync(resolved).isDirectory()) {
+    throw new Error("memory_space_root_not_directory");
+  }
   return resolved;
 }
 
@@ -148,7 +150,9 @@ function inspectDirectoryPath(row: MemorySystemRow, relativePath: string): Direc
       stat = lstatSync(current);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (code === "ENOENT") return "missing";
+      if (code === "ENOENT") {
+        return "missing";
+      }
       if (code === "ENOTDIR") {
         return permanentFault({
           category: "target_access",
@@ -188,9 +192,13 @@ function inspectDirectoryPath(row: MemorySystemRow, relativePath: string): Direc
       });
     }
   } catch (error) {
-    if (error instanceof MemorySpacePermanentFaultError) throw error;
+    if (error instanceof MemorySpacePermanentFaultError) {
+      throw error;
+    }
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return "missing";
+    if (code === "ENOENT") {
+      return "missing";
+    }
     return permanentFault({
       category: "target_access",
       code: "memory_space_baseline_path_unreadable",
@@ -214,7 +222,9 @@ function routeHoldsContent(row: MemorySystemRow, relativePath: string): boolean 
   const segments = relativePath.replaceAll("\\", "/").split("/").filter(Boolean);
   const target = path.resolve(row.system_root, ...segments);
   try {
-    if (!lstatSync(target).isDirectory()) return false;
+    if (!lstatSync(target).isDirectory()) {
+      return false;
+    }
     return readdirSync(target).length > 0;
   } catch {
     return false;
@@ -231,7 +241,9 @@ type BaselineCandidate = { plan: BaselinePlan; holdsContent: boolean };
  * every time a sleep pass drained it.
  */
 function establishedCandidate(row: MemorySystemRow, plan: BaselinePlan): BaselineCandidate | null {
-  if (inspectDirectoryPath(row, plan.paths.inbox) !== "directory") return null;
+  if (inspectDirectoryPath(row, plan.paths.inbox) !== "directory") {
+    return null;
+  }
   return {
     plan,
     holdsContent: routeHoldsContent(row, plan.paths.inbox) || routeHoldsContent(row, plan.paths.library),
@@ -239,7 +251,9 @@ function establishedCandidate(row: MemorySystemRow, plan: BaselinePlan): Baselin
 }
 
 function resolveBaselinePlan(row: MemorySystemRow): BaselinePlan {
-  if (!row.is_legacy_engram) return MODERN_PLAN;
+  if (!row.is_legacy_engram) {
+    return MODERN_PLAN;
+  }
 
   const modern = establishedCandidate(row, MODERN_PLAN);
   const wrapped = establishedCandidate(row, LEGACY_WRAPPED_PLAN);
@@ -274,7 +288,7 @@ function resolveBaselinePlan(row: MemorySystemRow): BaselinePlan {
   }
   // With nothing to weigh, the wrapped route wins by declaration order so the
   // choice stays stable across checks rather than alternating between empties.
-  return (populated[0] ?? established[0]!).plan;
+  return (populated[0] ?? established[0]).plan;
 }
 
 function baselineIdentity(row: MemorySystemRow): BaselineIdentity {
@@ -290,7 +304,9 @@ function assertExpectedIdentityMatches(
   current: BaselineIdentity,
   expected: MemorySpaceBaselineExpectedIdentity | undefined,
 ): void {
-  if (!expected) return;
+  if (!expected) {
+    return;
+  }
   if (
     expected.id === current.id &&
     expected.bindingVersion === current.bindingVersion &&
@@ -358,7 +374,9 @@ function assertNoNestedTargetConflicts(row: MemorySystemRow, plan: BaselinePlan)
   }
   for (const target of plan.directories) {
     const nested = nestedRoots.find((root) => targetIsAtOrBelow(target, root));
-    if (!nested) continue;
+    if (!nested) {
+      continue;
+    }
     return permanentFault({
       category: "configuration",
       code: "memory_space_baseline_nested_space_conflict",
@@ -371,9 +389,13 @@ function assertNoNestedTargetConflicts(row: MemorySystemRow, plan: BaselinePlan)
 function assertNoMountedTargetConflicts(row: MemorySystemRow): void {
   const settings = readSettingsForSleep(row.system_root);
   for (const zone of settings.zones ?? []) {
-    if (!zone.mount) continue;
+    if (!zone.mount) {
+      continue;
+    }
     for (const target of ["inbox", "library"]) {
-      if (!targetIsAtOrBelow(target, zone.path)) continue;
+      if (!targetIsAtOrBelow(target, zone.path)) {
+        continue;
+      }
       return permanentFault({
         category: "configuration",
         code: "memory_space_baseline_mounted_path_conflict",
@@ -437,16 +459,26 @@ export async function maintainMemorySpaceBaseline(
 
     const ref: WorkspaceRef = { provider: "local", uri: row.system_root };
     for (const directory of plan.directories) {
-      if (initialStates.get(directory) === "directory") continue;
-      if (inspectDirectoryPath(row, directory) === "directory") continue;
+      if (initialStates.get(directory) === "directory") {
+        continue;
+      }
+      if (inspectDirectoryPath(row, directory) === "directory") {
+        continue;
+      }
       try {
         await createWorkspaceDirectory(ref, directory, () => assertIdentityUnchanged(row, identity));
         createdDirectories.push(directory);
       } catch (error) {
-        if (error instanceof MemorySpacePermanentFaultError) throw error;
-        if (error instanceof BaselineDeferredSignal) throw error;
+        if (error instanceof MemorySpacePermanentFaultError) {
+          throw error;
+        }
+        if (error instanceof BaselineDeferredSignal) {
+          throw error;
+        }
         assertIdentityUnchanged(row, identity);
-        if (inspectDirectoryPath(row, directory) === "directory") continue;
+        if (inspectDirectoryPath(row, directory) === "directory") {
+          continue;
+        }
         if (isTargetRace(error)) {
           throw new BaselineDeferredSignal(
             "memory_space_baseline_directory_race",

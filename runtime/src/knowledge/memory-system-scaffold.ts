@@ -54,7 +54,9 @@ export function repairedMemorySpaceReadContract(summary?: string): string {
 
 export function newMemorySpaceSummary(summary: string): string {
   const cleanSummary = summary.trim();
-  if (!cleanSummary) throw new Error("memory_space_summary_required");
+  if (!cleanSummary) {
+    throw new Error("memory_space_summary_required");
+  }
   return `${cleanSummary}\n`;
 }
 

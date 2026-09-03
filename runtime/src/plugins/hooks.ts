@@ -536,10 +536,14 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     const pluginLoaded = registry.plugins.some(
       (plugin) => plugin.status === "loaded" && getPluginInstanceIdentity(plugin) === pluginInstance,
     );
-    if (!pluginLoaded) return undefined;
+    if (!pluginLoaded) {
+      return undefined;
+    }
 
     const hooks = getHooksForNameAndPluginInstance(registry, "before_prompt_build", pluginInstance);
-    if (hooks.length === 0) return undefined;
+    if (hooks.length === 0) {
+      return undefined;
+    }
 
     logger?.debug?.(
       `[hooks] running before_prompt_build for ${pluginInstance.pluginId} from ${pluginInstance.source} (${hooks.length} handlers, targeted strict)`,

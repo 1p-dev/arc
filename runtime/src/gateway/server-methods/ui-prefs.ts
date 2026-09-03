@@ -13,7 +13,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function readSourceId(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const sourceId = value.trim();
   return sourceId && sourceId.length <= 128 ? sourceId : undefined;
 }

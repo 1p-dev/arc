@@ -214,14 +214,14 @@ describe("disk safeguard coordinator", () => {
 
     await vi.waitFor(() => expect(appendEntry).toHaveBeenCalledTimes(5));
     const entries = appendEntry.mock.calls.map(([entry]) => entry);
-    expect(entries.map((entry) => entry.sessionKey).sort()).toEqual(
+    expect(entries.map((entry) => entry.sessionKey).toSorted()).toEqual(
       [
         "agent:recovery:main",
         "agent:recovery:second",
         "agent:recovery:cron:job-1:run:run-1",
         "agent:worker:main",
         "agent:worker:second",
-      ].sort(),
+      ].toSorted(),
     );
     expect(entries.every((entry) => entry.type === "disk-safeguard")).toBe(true);
     expect(entries.every((entry) => entry.modelContextLimit === 1)).toBe(true);

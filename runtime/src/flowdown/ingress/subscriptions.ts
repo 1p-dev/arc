@@ -194,7 +194,9 @@ function hydrate(row: RawRow): SubscriptionRow {
 function safeJsonObject(s: string): SubscriptionFilter {
   try {
     const parsed = JSON.parse(s);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as SubscriptionFilter;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as SubscriptionFilter;
+    }
   } catch {
     // fall through
   }

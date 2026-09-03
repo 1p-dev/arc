@@ -25,7 +25,9 @@ function stripFrontmatter(content: string): string {
   // Normalise CRLF → LF (files scp'd from Windows may have \r\n)
   const norm = content.replace(/\r\n/g, "\n");
   const match = norm.match(/^---\n[\s\S]*?\n---\n*/);
-  if (match) return norm.slice(match[0].length).trim();
+  if (match) {
+    return norm.slice(match[0].length).trim();
+  }
   return norm.trim();
 }
 
@@ -42,7 +44,9 @@ function stripFrontmatter(content: string): string {
  * blend seamlessly with the rest of the prompt.
  */
 export function buildForceLoadedSection(skills: ResolvedSkillVisibility["forceLoaded"]): string {
-  if (skills.length === 0) return "";
+  if (skills.length === 0) {
+    return "";
+  }
 
   return skills.map((s) => stripFrontmatter(s.content)).join("\n\n");
 }
@@ -53,8 +57,12 @@ export function buildForceLoadedSection(skills: ResolvedSkillVisibility["forceLo
  */
 export function buildHintedSection(skills: ResolvedSkillVisibility["hinted"], heading = "## Available Skills"): string {
   // Temporary experiment: catalogue tables off, discovery via search only.
-  if (arePromptCataloguesHidden()) return "";
-  if (skills.length === 0) return "";
+  if (arePromptCataloguesHidden()) {
+    return "";
+  }
+  if (skills.length === 0) {
+    return "";
+  }
 
   const rows = skills.map((s) => {
     const desc = s.description || "—";

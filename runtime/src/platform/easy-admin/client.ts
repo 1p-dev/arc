@@ -78,7 +78,9 @@ export class EasyAdminApiError extends Error {
 function firstNonEmpty(...values: Array<string | undefined>): string | undefined {
   for (const value of values) {
     const trimmed = value?.trim();
-    if (trimmed) return trimmed;
+    if (trimmed) {
+      return trimmed;
+    }
   }
   return undefined;
 }
@@ -89,7 +91,9 @@ export function getEasyAdminConfig(env: NodeJS.ProcessEnv = process.env): EasyAd
     env.EASY_ADMIN_INSTANCE_TOKEN,
     env.Sidecar__InstanceToken,
   );
-  if (!baseUrl || !instanceToken) return undefined;
+  if (!baseUrl || !instanceToken) {
+    return undefined;
+  }
   return {
     baseUrl: baseUrl.replace(/\/+$/, ""),
     instanceToken,
@@ -179,7 +183,9 @@ export class EasyAdminClient {
 
   private async requestJson<T>(operation: string, method: string, path: string, body?: unknown): Promise<T> {
     const text = await this.request(operation, method, path, body);
-    if (!text) throw new Error(`Easy Admin API ${operation} returned an empty response`);
+    if (!text) {
+      throw new Error(`Easy Admin API ${operation} returned an empty response`);
+    }
     return JSON.parse(text) as T;
   }
 

@@ -47,7 +47,9 @@ export function getRuntimeCapabilities(): FeatureCapabilities {
  */
 export function getPublicBaseUrl(): string | null {
   const raw = process.env.EASY_PUBLIC_URL?.trim();
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
   return raw.replace(/\/+$/, "");
 }
 

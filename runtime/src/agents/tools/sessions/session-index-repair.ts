@@ -115,7 +115,9 @@ function probeTranscript(
     return { state: "present" };
   } catch (error) {
     const candidate = error as NodeJS.ErrnoException;
-    if (candidate?.code === "ENOENT") return { state: "absent" };
+    if (candidate?.code === "ENOENT") {
+      return { state: "absent" };
+    }
     return {
       state: "error",
       code: candidate?.code ?? null,
@@ -229,7 +231,9 @@ export function createSessionIndexRepairTool() {
         const keyPrefix = `agent:${a}:`;
         let count = 0;
         for (const k of Object.keys(store)) {
-          if (k === a || k.startsWith(keyPrefix)) count++;
+          if (k === a || k.startsWith(keyPrefix)) {
+            count++;
+          }
         }
         perAgentStoreCounts[a] = count;
       }
@@ -245,7 +249,9 @@ export function createSessionIndexRepairTool() {
           } catch {
             rows = [];
           }
-          if (rows.length > 0) suspiciousAgents.push(a);
+          if (rows.length > 0) {
+            suspiciousAgents.push(a);
+          }
         }
         if (suspiciousAgents.length > 0) {
           return err(
@@ -282,7 +288,9 @@ export function createSessionIndexRepairTool() {
         totalCandidatesScanned += candidates.length;
 
         for (const row of candidates) {
-          if (proposed.length >= maxFixes) break;
+          if (proposed.length >= maxFixes) {
+            break;
+          }
 
           if (sessionKeyPrefix && !row.sessionKey.startsWith(sessionKeyPrefix)) {
             skipped.push({ sessionKey: row.sessionKey, reason: "prefix-filter" });
@@ -302,8 +310,8 @@ export function createSessionIndexRepairTool() {
           }
 
           const agentDirFromEntry =
-            (entry && typeof entry === "object" && typeof (entry as any).__agentDir === "string"
-              ? (entry as any).__agentDir
+            (entry && typeof entry === "object" && typeof entry.__agentDir === "string"
+              ? entry.__agentDir
               : undefined) ||
             parseAgentIdFromKey(row.sessionKey) ||
             a;
@@ -344,7 +352,9 @@ export function createSessionIndexRepairTool() {
             createdAt: row.createdAt,
           });
         }
-        if (proposed.length >= maxFixes) break;
+        if (proposed.length >= maxFixes) {
+          break;
+        }
       }
 
       const skipReasonCounts = skipped.reduce<Record<string, number>>((acc, s) => {

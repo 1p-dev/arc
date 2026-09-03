@@ -30,7 +30,7 @@ async function invoke(params: Record<string, unknown>): Promise<Responded> {
   const respond = (ok: boolean, payload?: unknown, error?: unknown) => {
     seen = { ok, payload, error };
   };
-  await voiceHandlers["chat.mode"]!({ params, respond } as never);
+  await voiceHandlers["chat.mode"]({ params, respond } as never);
   return seen;
 }
 

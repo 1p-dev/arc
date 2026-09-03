@@ -39,7 +39,7 @@ const COORDINATOR = "agent:coordinator:job-task-tools:run-1";
 const WORKER = "agent:worker:job-task-tools:task-1";
 
 function body(result: unknown): Record<string, unknown> {
-  const text = (result as { content: Array<{ text: string }> }).content[0]!.text;
+  const text = (result as { content: Array<{ text: string }> }).content[0].text;
   return JSON.parse(text) as Record<string, unknown>;
 }
 
@@ -96,8 +96,8 @@ describe("task_attach", () => {
       mimeType: "text/x-diff",
       createdBy: "worker",
     });
-    expect(artifacts[0]!.id).toBeTruthy();
-    expect(Date.parse(artifacts[0]!.createdAt)).not.toBeNaN();
+    expect(artifacts[0].id).toBeTruthy();
+    expect(Date.parse(artifacts[0].createdAt)).not.toBeNaN();
   });
 
   it("APPENDS rather than replacing, so a second attachment keeps the first", async () => {
@@ -117,7 +117,7 @@ describe("task_attach", () => {
       title: "t",
       content: "c",
     });
-    expect((await task()).artifacts![0]!.createdBy).toBe("unknown");
+    expect((await task()).artifacts![0].createdBy).toBe("unknown");
   });
 
   it("refuses a task that is not on the job", async () => {
@@ -278,8 +278,8 @@ describe("task_fail", () => {
       alertKind: "task_failure",
       subject: "Task failed: Ship the thing",
     });
-    expect(messages[0]!.body).toContain("the build blew up");
-    expect(messages[0]!.body).toContain(RUN);
+    expect(messages[0].body).toContain("the build blew up");
+    expect(messages[0].body).toContain(RUN);
   });
 
   it("skips the alert when a worker is bubbling an operator decision upward", async () => {

@@ -65,7 +65,9 @@ export function buildProjectSourceManagementSnapshot(agentId: string, projectId:
 }
 
 export async function handleSources(agentId: string, projectId?: string): Promise<string> {
-  if (!projectId) return formatError("current project is required for source management");
+  if (!projectId) {
+    return formatError("current project is required for source management");
+  }
   await ensureSourcesSynced();
   const { sources, visible, visibleIds, selectedSourceIds } = buildProjectSourceManagementSnapshot(agentId, projectId);
   const selected = new Set(selectedSourceIds);
@@ -121,14 +123,20 @@ export function describeSourceTags(
   ownSourceId: string | null,
   ownership: Map<string, { agentId: string; workspaceName: string }>,
 ): string {
-  if (sourceId === ownSourceId) return "  (yours)";
+  if (sourceId === ownSourceId) {
+    return "  (yours)";
+  }
   const owner = ownership.get(sourceId);
-  if (owner) return `  (agent: ${owner.agentId})`;
+  if (owner) {
+    return `  (agent: ${owner.agentId})`;
+  }
   return "";
 }
 
 export async function handleSync(agentId: string, projectId?: string): Promise<string> {
-  if (!projectId) return formatError("current project is required for source management");
+  if (!projectId) {
+    return formatError("current project is required for source management");
+  }
   const { synced } = await syncSources();
   const listing = await handleSources(agentId, projectId);
   return `context_search: sync complete | ${synced} sources synced\n\n${listing}`;
@@ -139,7 +147,9 @@ export async function handleSetDefaults(
   projectId: string | undefined,
   sourceIds: string[],
 ): Promise<string> {
-  if (!projectId) return formatError("current project is required for source management");
+  if (!projectId) {
+    return formatError("current project is required for source management");
+  }
   if (sourceIds.length === 0) {
     return "context_search: error | sourceIds must be a non-empty array";
   }
@@ -152,7 +162,9 @@ export async function handleSetDefaults(
   }
 
   const validation = await validateProjectSourceIds(agentId, projectId, sourceIds);
-  if (validation) return validation;
+  if (validation) {
+    return validation;
+  }
 
   setProjectSources(projectId, sourceIds);
   return formatProjectSourcesSummary(agentId, projectId, "project connections saved", sourceIds);
@@ -163,13 +175,17 @@ export async function handleAddDefaults(
   projectId: string | undefined,
   sourceIds: string[],
 ): Promise<string> {
-  if (!projectId) return formatError("current project is required for source management");
+  if (!projectId) {
+    return formatError("current project is required for source management");
+  }
   if (sourceIds.length === 0) {
     return "context_search: error | sourceIds must be a non-empty array";
   }
 
   const validation = await validateProjectSourceIds(agentId, projectId, sourceIds);
-  if (validation) return validation;
+  if (validation) {
+    return validation;
+  }
 
   const before = new Set(buildProjectSourceManagementSnapshot(agentId, projectId).selectedSourceIds);
   const union = new Set([...before, ...sourceIds]);
@@ -200,13 +216,17 @@ export async function handleRemoveDefaults(
   projectId: string | undefined,
   sourceIds: string[],
 ): Promise<string> {
-  if (!projectId) return formatError("current project is required for source management");
+  if (!projectId) {
+    return formatError("current project is required for source management");
+  }
   if (sourceIds.length === 0) {
     return "context_search: error | sourceIds must be a non-empty array";
   }
 
   const validation = await validateProjectSourceIds(agentId, projectId, sourceIds);
-  if (validation) return validation;
+  if (validation) {
+    return validation;
+  }
 
   const before = new Set(buildProjectSourceManagementSnapshot(agentId, projectId).selectedSourceIds);
   const removed = sourceIds.filter((id) => before.has(id));
@@ -230,7 +250,9 @@ export async function validateProjectSourceIds(
   const sourceById = new Map(snapshot.sources.map((source) => [source.id, source]));
   const rejected = sourceIds.flatMap((sourceId) => {
     const source = sourceById.get(sourceId);
-    if (!source) return [`${sourceId} (unknown source)`];
+    if (!source) {
+      return [`${sourceId} (unknown source)`];
+    }
     if (snapshot.resourceSourceIds.has(sourceId)) {
       return [`${sourceId} (resource-derived sources are managed through project Memory Space/Workspace links)`];
     }
@@ -261,7 +283,9 @@ export function describeOutOfProjectRejection(
   const entityId = memory
     ? context.snapshot?.memories.find((binding) => binding.sourceId === entry.sourceId)?.memoryId
     : context.snapshot?.workspaces.find((binding) => binding.sourceId === entry.sourceId)?.workspaceId;
-  if (!entityId) return null;
+  if (!entityId) {
+    return null;
+  }
   try {
     const kind = memory ? "Memory Space" : "Workspace";
     const owners = listProjectsForEntity(memory ? "memory" : "workspace", entityId);
@@ -298,7 +322,9 @@ export function describeUnconnectedSourceRejection(
 ): string | null {
   try {
     const source = getFoldSource(entry.sourceId);
-    if (!source) return null;
+    if (!source) {
+      return null;
+    }
     const currentProject = context.projectId ? getProject(context.projectId) : null;
     const here = currentProject ? `this chat is in project "${currentProject.name}"` : "this chat has no project";
     const owners = listFoldSourceProjectLinks(entry.sourceId)
@@ -371,7 +397,9 @@ export function formatProjectSourcesSummary(
   }
   for (const id of visibleSourceIds) {
     const s = sources.find((source) => source.id === id);
-    if (!s) continue;
+    if (!s) {
+      continue;
+    }
     const desc = s.description ? ` -- ${s.description}` : "";
     const tags = describeSourceTags(s.id, ownSourceId, ownership);
     lines.push(`  * ${s.id}  | ${s.name}${desc}${tags}`);

@@ -138,7 +138,7 @@ export function diffJitiCache(before: JitiCacheSnapshot, after: JitiCacheSnapsho
   const compiledDuringWarmup = [...after.files]
     .filter((f) => !before.files.has(f))
     .map((f) => nodePath.basename(f))
-    .sort();
+    .toSorted();
   return { dirs: after.dirs, preExisting: before.files.size, compiledDuringWarmup };
 }
 

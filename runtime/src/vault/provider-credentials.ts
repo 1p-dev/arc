@@ -330,7 +330,9 @@ export async function deleteProviderVaultCredentials(
   } = {},
 ): Promise<string[]> {
   const provider = input.provider.trim().toLowerCase();
-  if (!provider || (input.labels.length === 0 && !input.profileIds?.length)) return [];
+  if (!provider || (input.labels.length === 0 && !input.profileIds?.length)) {
+    return [];
+  }
   const service = dependencies.service ?? (await getVaultService());
   const context = dependencies.context ?? operatorContext();
   const removed: string[] = [];
@@ -342,11 +344,15 @@ export async function deleteProviderVaultCredentials(
     accountAliases.add(`${provider}:${label}`);
   }
   for (const profileId of input.profileIds ?? []) {
-    if (profileId.trim()) sourceIds.add(oauthVaultSourceId(profileId));
+    if (profileId.trim()) {
+      sourceIds.add(oauthVaultSourceId(profileId));
+    }
   }
   for (const sourceId of sourceIds) {
     const item = await service.findImportedItem(context, sourceId);
-    if (!item) continue;
+    if (!item) {
+      continue;
+    }
     await service.deleteItem(context, item.id);
     removed.push(item.id);
   }
@@ -356,7 +362,9 @@ export async function deleteProviderVaultCredentials(
   // integration grant and retain the source item for the operator.
   const integration = `provider:${provider}`;
   for (const item of await service.listItems(context)) {
-    if (item.status !== "active" || removed.includes(item.id)) continue;
+    if (item.status !== "active" || removed.includes(item.id)) {
+      continue;
+    }
     const providerAliases = item.metadata.aliases.filter((alias) => alias.startsWith(`${provider}:`));
     if (
       providerAliases.length === 0 ||
@@ -367,7 +375,9 @@ export async function deleteProviderVaultCredentials(
     }
     const provenance = item.metadata.provenance;
     const consumers = provenance?.consumers ?? [];
-    if (!provenance || !consumers.includes(integration)) continue;
+    if (!provenance || !consumers.includes(integration)) {
+      continue;
+    }
     const grants = await service.listItemGrants(context, item.id);
     for (const grant of grants) {
       if (grant.principalType === "integration" && grant.principalId === integration) {
@@ -400,7 +410,9 @@ export async function storeProviderVaultCredential(
   const provider = input.provider.trim().toLowerCase();
   const label = normalizeLabel(input.label);
   const value = input.value.trim();
-  if (!provider || !value) throw new Error("provider credential requires a provider and value");
+  if (!provider || !value) {
+    throw new Error("provider credential requires a provider and value");
+  }
   const sourceId = providerVaultSourceId(provider, label);
   const service = dependencies.service ?? (await getVaultService());
   const context = dependencies.context ?? operatorContext();

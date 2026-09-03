@@ -62,7 +62,9 @@ export function startDispatcher(api: EasyPluginApi): void {
   (api as any).on?.("before_message_write", (event: any, ctx: any) => {
     const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
     const msg = event?.message;
-    if (!sessionKey || !msg || msg.role !== "assistant") return;
+    if (!sessionKey || !msg || msg.role !== "assistant") {
+      return;
+    }
     const text =
       typeof msg.content === "string"
         ? msg.content
@@ -72,7 +74,9 @@ export function startDispatcher(api: EasyPluginApi): void {
               .map((p: any) => p.text)
               .join("\n")
           : "";
-    if (!text.trim()) return;
+    if (!text.trim()) {
+      return;
+    }
     try {
       autoTouchForSession(sessionKey);
     } catch (err) {
@@ -82,7 +86,9 @@ export function startDispatcher(api: EasyPluginApi): void {
 
   (api as any).on?.("message_received", async (event: unknown, context: unknown) => {
     const e = normaliseChannelMessage(event, context);
-    if (!e) return;
+    if (!e) {
+      return;
+    }
     // Inbound enrichment: attach contact info (if the sender's address
     // is in the contacts directory) so flows/agents see "from Alice
     // (customer)" rather than just an opaque channel address.
@@ -142,7 +148,9 @@ export function startDispatcher(api: EasyPluginApi): void {
     // doesn't end up with two competing instances.
     getInternalBus().on("runtime_v4.event", (payload: unknown) => {
       const event = (payload as { event?: FlowEvent } | undefined)?.event;
-      if (event) void dispatch(event);
+      if (event) {
+        void dispatch(event);
+      }
     });
 
     // Listen for EXTERNAL events. Today only channel.message is in scope;
@@ -151,7 +159,9 @@ export function startDispatcher(api: EasyPluginApi): void {
   }
 
   // Start the sweep tick for timer-based wakes and ask deadline timeouts.
-  if (_sweepTimer) clearInterval(_sweepTimer);
+  if (_sweepTimer) {
+    clearInterval(_sweepTimer);
+  }
   _sweepTimer = setInterval(() => {
     void sweep().catch((err) => api.logger?.warn?.(`[runtime sweep] ${(err as Error).message}`));
   }, SWEEP_INTERVAL_MS);
@@ -172,17 +182,21 @@ export function stopDispatcher(): void {
 async function dispatch(event: FlowEvent): Promise<void> {
   const open = listOpenWaits({ limit: 5000 });
   for (const wait of open) {
-    if (!matchEvent(wait.matcher, event)) continue;
+    if (!matchEvent(wait.matcher, event)) {
+      continue;
+    }
 
     const claimed = markMatched(wait.waitId, event.id);
-    if (!claimed || claimed.status !== "matched") continue; // someone beat us; skip
+    if (!claimed || claimed.status !== "matched") {
+      continue;
+    } // someone beat us; skip
 
     const winning = findWinningChildMatcher(wait.matcher, event);
     const matchedAwait = winning
       ? winning.kind === "correlation"
         ? { kind: winning.kind as EventMatcher["kind"], id: winning.id }
         : { kind: winning.kind as EventMatcher["kind"] }
-      : { kind: wait.matcher.kind as EventMatcher["kind"] };
+      : { kind: wait.matcher.kind };
 
     await safeResume(wait, event, matchedAwait);
 
@@ -271,26 +285,40 @@ async function sweep(): Promise<void> {
 }
 
 function isTimerMatcher(m: EventMatcher): boolean {
-  if (m.kind === "timer") return true;
-  if (m.kind === "any_of") return m.matchers.some((child) => isTimerMatcher(child));
+  if (m.kind === "timer") {
+    return true;
+  }
+  if (m.kind === "any_of") {
+    return m.matchers.some((child) => isTimerMatcher(child));
+  }
   return false;
 }
 
 function timerAt(m: EventMatcher): string | null {
-  if (m.kind === "timer") return m.at;
+  if (m.kind === "timer") {
+    return m.at;
+  }
   if (m.kind === "any_of") {
     for (const child of m.matchers) {
       const at = timerAt(child);
-      if (at) return at;
+      if (at) {
+        return at;
+      }
     }
   }
   return null;
 }
 
 function sourceForAskKind(kind: string): string {
-  if (kind === "agent") return "internal:agent-runner";
-  if (kind === "human") return "internal:mediator";
-  if (kind === "flow") return "internal:sub-flow-runner";
+  if (kind === "agent") {
+    return "internal:agent-runner";
+  }
+  if (kind === "human") {
+    return "internal:mediator";
+  }
+  if (kind === "flow") {
+    return "internal:sub-flow-runner";
+  }
   return "internal:unknown";
 }
 
@@ -301,8 +329,10 @@ function sourceForAskKind(kind: string): string {
  * derivation logic. Quiet no-op when no match.
  */
 function enrichInboundWithContact(event: FlowEvent): void {
-  if (event.type !== "channel.message") return;
-  const payload = event.payload as Record<string, unknown>;
+  if (event.type !== "channel.message") {
+    return;
+  }
+  const payload = event.payload;
   const channel = typeof payload.channel === "string" ? payload.channel : "";
   // The "from" of a channel.message is the sender's address on the
   // remote side. For email this is the sender email, for telegram a
@@ -310,7 +340,9 @@ function enrichInboundWithContact(event: FlowEvent): void {
   // `senderId` is the canonical one set by normaliseChannelMessage.
   const senderId = typeof payload.senderId === "string" ? payload.senderId : "";
   const account = typeof payload.accountId === "string" ? payload.accountId : undefined;
-  if (!channel || !senderId) return;
+  if (!channel || !senderId) {
+    return;
+  }
 
   let hit;
   try {
@@ -318,7 +350,9 @@ function enrichInboundWithContact(event: FlowEvent): void {
   } catch {
     hit = null;
   }
-  if (!hit) return;
+  if (!hit) {
+    return;
+  }
 
   payload.contact = {
     id: hit.contact.id,
@@ -336,7 +370,9 @@ function enrichInboundWithContact(event: FlowEvent): void {
  * A. This is the outbound counterpart to autoTouchForInbound.
  */
 export function autoTouchForSession(sessionKey: string): number {
-  if (!sessionKey) return 0;
+  if (!sessionKey) {
+    return 0;
+  }
   const asks = listOpenAsksForMediator(sessionKey);
   for (const ask of asks) {
     touchIdleDeadline(ask.correlationId);
@@ -367,12 +403,16 @@ async function tryCompletePendingAskFromInbound(
   api: EasyPluginApi,
   event: FlowEvent,
 ): Promise<{ correlationId: string; ownerRunId: string } | null> {
-  if (event.type !== "channel.message") return null;
-  const payload = (event.payload ?? {}) as Record<string, unknown>;
+  if (event.type !== "channel.message") {
+    return null;
+  }
+  const payload = event.payload ?? {};
   const channel = typeof payload.channel === "string" ? payload.channel : "";
   const senderId = typeof payload.senderId === "string" ? payload.senderId : "";
   const accountId = typeof payload.accountId === "string" ? payload.accountId : null;
-  if (!channel || !senderId) return null;
+  if (!channel || !senderId) {
+    return null;
+  }
 
   // Resolve the inbound sender to a contactId so the matcher can also
   // accept replies that came from a DIFFERENT channel-address than the
@@ -403,7 +443,9 @@ async function tryCompletePendingAskFromInbound(
     text: rawBody || plainText || null,
     subject: typeof payload.subject === "string" ? payload.subject : null,
   });
-  if (!ask) return null;
+  if (!ask) {
+    return null;
+  }
 
   // Reply payload: pass the inbound message through verbatim (text / subject /
   // raw) so the artifact and the agent shape always see the human's own words.
@@ -471,12 +513,16 @@ export async function parseReplyAgainstSchema(
  * is mid-sentence. SURFACE.md § 7.
  */
 function autoTouchForInbound(event: FlowEvent): void {
-  if (event.type !== "channel.message") return;
+  if (event.type !== "channel.message") {
+    return;
+  }
   const payload = event.payload ?? {};
   const channel = typeof payload.channel === "string" ? payload.channel : "";
   const accountId = typeof payload.accountId === "string" ? payload.accountId : "";
   const conversationId = typeof payload.conversationId === "string" ? payload.conversationId : "";
-  if (!channel || !conversationId) return;
+  if (!channel || !conversationId) {
+    return;
+  }
 
   let binding;
   try {
@@ -488,7 +534,9 @@ function autoTouchForInbound(event: FlowEvent): void {
   } catch {
     binding = null;
   }
-  if (!binding || binding.status !== "active") return;
+  if (!binding || binding.status !== "active") {
+    return;
+  }
 
   const asks = listOpenAsksForMediator(binding.targetSessionKey);
   for (const ask of asks) {
@@ -508,7 +556,9 @@ function normaliseChannelMessage(rawEvent: unknown, rawContext: unknown): FlowEv
   const m = isPlainObject(e.metadata) ? e.metadata : {};
 
   const channel = firstString(e.channel, c.channelId, m.originatingChannel, m.provider, m.surface, m.channel);
-  if (!channel) return null;
+  if (!channel) {
+    return null;
+  }
 
   const accountId = firstString(e.accountId, c.accountId, m.accountId);
   const conversationId = firstString(e.conversationId, c.conversationId, m.conversationId, m.chatId);
@@ -560,7 +610,9 @@ function isPlainObject(x: unknown): x is Record<string, unknown> {
 
 function firstString(...values: unknown[]): string | undefined {
   for (const v of values) {
-    if (typeof v === "string" && v.length > 0) return v;
+    if (typeof v === "string" && v.length > 0) {
+      return v;
+    }
   }
   return undefined;
 }
@@ -596,7 +648,9 @@ function unionBranches(s: Record<string, unknown>): Record<string, unknown>[] {
 function flattenDecisionSchema(schema: unknown): Record<string, unknown> {
   const s = (schema && typeof schema === "object" ? schema : {}) as Record<string, unknown>;
   const branches = unionBranches(s);
-  if (branches.length === 0) return s;
+  if (branches.length === 0) {
+    return s;
+  }
   const properties: Record<string, unknown> = {};
   const constsByProp: Record<string, unknown[]> = {};
   const requiredCounts: Record<string, number> = {};
@@ -604,11 +658,16 @@ function flattenDecisionSchema(schema: unknown): Record<string, unknown> {
     const props = (b.properties && typeof b.properties === "object" ? b.properties : {}) as Record<string, unknown>;
     for (const [k, v] of Object.entries(props)) {
       const vv = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
-      if ("const" in vv) (constsByProp[k] ??= []).push(vv.const);
-      else if (!(k in properties)) properties[k] = vv;
+      if ("const" in vv) {
+        (constsByProp[k] ??= []).push(vv.const);
+      } else if (!(k in properties)) {
+        properties[k] = vv;
+      }
     }
     const req = Array.isArray(b.required) ? b.required : [];
-    for (const r of req) if (typeof r === "string") requiredCounts[r] = (requiredCounts[r] ?? 0) + 1;
+    for (const r of req) {
+      if (typeof r === "string") requiredCounts[r] = (requiredCounts[r] ?? 0) + 1;
+    }
   }
   for (const [k, consts] of Object.entries(constsByProp)) {
     properties[k] = { enum: Array.from(new Set(consts)) };

@@ -171,8 +171,9 @@ async function ensureVoiceUseGrant(
       (grant) =>
         grant.principalType === "integration" && grant.principalId === principalId && grant.actions.includes("use"),
     )
-  )
+  ) {
     return undefined;
+  }
   return (
     await service.grantItem(context, {
       itemId,
@@ -226,7 +227,9 @@ function writeVoiceBindings(stateDir: string, store: VoiceBindingStore): void {
     fs.closeSync(descriptor);
   }
   fs.renameSync(temporaryPath, filePath);
-  if (process.platform !== "win32") fs.chmodSync(filePath, 0o600);
+  if (process.platform !== "win32") {
+    fs.chmodSync(filePath, 0o600);
+  }
 }
 
 function voiceMetadata(input: {
@@ -329,7 +332,9 @@ export async function linkVoiceCredentialRef(
         bindings.credentials[credentialId] = previous;
         writeVoiceBindings(stateDir, bindings);
         await ensureVoiceUseGrant(service, context, previous.ref.id, previous.provider).catch(() => {});
-        if (addedGrantId) await service.revokeGrant(context, addedGrantId).catch(() => {});
+        if (addedGrantId) {
+          await service.revokeGrant(context, addedGrantId).catch(() => {});
+        }
         throw error;
       }
     }
@@ -431,7 +436,9 @@ export function createVoiceCredentialSaveTool(
             const provider = (params.provider as string) || "elevenlabs";
             const creds = listVoiceCredentials();
             const cred = creds.find((c) => c.provider === provider);
-            if (!cred) return fail("no_credential", `No ${provider} credential. Link one first.`);
+            if (!cred) {
+              return fail("no_credential", `No ${provider} credential. Link one first.`);
+            }
             const voices = await listProviderVoices({ provider, credentialId: cred.credentialId });
             return ok({
               voices: voices.map((v) => ({ id: v.voiceId, name: v.name, category: v.category })),
@@ -440,7 +447,9 @@ export function createVoiceCredentialSaveTool(
 
           case "set_voice": {
             const agentId = params.agentId as string;
-            if (!agentId) return fail("missing_params", "agentId is required for set_voice");
+            if (!agentId) {
+              return fail("missing_params", "agentId is required for set_voice");
+            }
             const provider = typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
             const changesVoice = Boolean(params.ttsVoiceId || params.ttsVoiceName || params.ttsModel);
             if (changesVoice && !provider) {

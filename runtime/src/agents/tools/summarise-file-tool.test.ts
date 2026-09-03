@@ -41,7 +41,7 @@ describe("summarise_file", () => {
       workspaceDir: root,
     });
 
-    const result = await tool.execute!("preview", { path: "large.txt" });
+    const result = await tool.execute("preview", { path: "large.txt" });
 
     expect(result.details).toMatchObject({
       status: "ready",
@@ -94,7 +94,7 @@ describe("summarise_file", () => {
       { runtime, randomId: () => "fixed" },
     );
 
-    const result = await tool.execute!("start", { path: "large.txt", limit: 2 });
+    const result = await tool.execute("start", { path: "large.txt", limit: 2 });
 
     expect(result.details).toMatchObject({
       status: "accepted",
@@ -138,7 +138,7 @@ describe("summarise_file", () => {
       workspaceDir: root,
     });
 
-    await expect(tool.execute!("preview", { path: "photo.jpg" })).rejects.toThrow("file_format_not_llm_readable:.jpg");
+    await expect(tool.execute("preview", { path: "photo.jpg" })).rejects.toThrow("file_format_not_llm_readable:.jpg");
   });
 
   it.each(["docx", "xlsx"])("streams a %s document through extraction before counting chunks", async (extension) => {
@@ -156,7 +156,7 @@ describe("summarise_file", () => {
       { convertDocument },
     );
 
-    const result = await tool.execute!("preview", { path: `report.${extension}` });
+    const result = await tool.execute("preview", { path: `report.${extension}` });
 
     expect(convertDocument).toHaveBeenCalledTimes(1);
     expect(result.details).toMatchObject({
@@ -185,7 +185,7 @@ describe("summarise_file", () => {
       { runDocumentCommand },
     );
 
-    const result = await tool.execute!("preview", { path: "report.pdf" });
+    const result = await tool.execute("preview", { path: "report.pdf" });
 
     expect(runDocumentCommand.mock.calls.map(([command]) => command)).toEqual(["markitdown", "pdftotext"]);
     expect(runDocumentCommand.mock.calls[1]?.[1]?.[0]).toBe("-layout");
@@ -213,7 +213,7 @@ describe("summarise_file", () => {
       { runDocumentCommand },
     );
 
-    await expect(tool.execute!("preview", { path: "report.pdf" })).rejects.toThrow(
+    await expect(tool.execute("preview", { path: "report.pdf" })).rejects.toThrow(
       "document_extraction_runtime_unavailable:markitdown,pdftotext",
     );
   });

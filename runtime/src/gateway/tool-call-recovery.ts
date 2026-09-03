@@ -18,7 +18,9 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 function cleanString(value: unknown, maxLength: number): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
   const text = value.replaceAll(/\s+/g, " ").trim();
   return text ? text.slice(0, maxLength) : undefined;
 }
@@ -26,7 +28,9 @@ function cleanString(value: unknown, maxLength: number): string | undefined {
 export function normalizeMalformedToolCallLifecycleData(value: unknown): MalformedToolCallLifecycleData | undefined {
   const record = asRecord(value);
   const parseError = cleanString(record?.parseError, 500);
-  if (!record || !parseError) return undefined;
+  if (!record || !parseError) {
+    return undefined;
+  }
   const rawToolName = cleanString(record.toolName, 160);
   const toolName = rawToolName && /^[a-zA-Z0-9_.:-]+$/.test(rawToolName) ? rawToolName : undefined;
   return {
@@ -38,7 +42,9 @@ export function normalizeMalformedToolCallLifecycleData(value: unknown): Malform
 function readCurrentRecovery(
   input: InputSystemEntry | undefined,
 ): { kind: "fresh" } | { kind: "continuation"; attempt: number; rootRunId: string } | { kind: "invalid" } {
-  if (input?.type !== "tool-call-recovery") return { kind: "fresh" };
+  if (input?.type !== "tool-call-recovery") {
+    return { kind: "fresh" };
+  }
   const data = input.data;
   const attempt = data?.attempt;
   const rootRunId = cleanString(data?.rootRunId, 300);
@@ -61,11 +67,17 @@ export function buildToolCallRecoveryDelivery(params: {
 }): DeliverSessionInputParams | undefined {
   const sessionKey = cleanString(params.sessionKey, 1_000);
   const runId = cleanString(params.runId, 300);
-  if (!sessionKey || !runId) return undefined;
+  if (!sessionKey || !runId) {
+    return undefined;
+  }
   const current = readCurrentRecovery(params.runContext?.inputSystemEntry);
-  if (current.kind === "invalid") return undefined;
+  if (current.kind === "invalid") {
+    return undefined;
+  }
   const currentAttempt = current.kind === "continuation" ? current.attempt : 0;
-  if (currentAttempt >= TOOL_CALL_RECOVERY_MAX_ATTEMPTS) return undefined;
+  if (currentAttempt >= TOOL_CALL_RECOVERY_MAX_ATTEMPTS) {
+    return undefined;
+  }
   const rootRunId = current.kind === "continuation" ? current.rootRunId : runId;
   const attempt = currentAttempt + 1;
   const toolLabel = params.failure.toolName

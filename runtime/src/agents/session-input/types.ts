@@ -176,7 +176,9 @@ export type StoredSessionInputPayload = {
 };
 
 export function requestsSessionModelOverride(input: unknown): boolean {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return false;
+  }
   const user = input as { kind?: unknown; sessionOverrides?: unknown };
   if (
     user.kind !== "user" ||

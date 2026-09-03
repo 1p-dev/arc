@@ -86,7 +86,9 @@ export function resetUpdateGateTargetForTest(): void {
  */
 export function armProfilesReady(): void {
   const s = state();
-  if (s.profilesReady) return;
+  if (s.profilesReady) {
+    return;
+  }
   let resolve!: () => void;
   s.profilesReady = new Promise<void>((r) => {
     resolve = r;

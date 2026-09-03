@@ -54,7 +54,9 @@ export const VAULT_AGENT_BINDING_SCOPE =
 export function vaultReviewUrl(requestId: string): string {
   const path = vaultReviewPath(requestId);
   const origin = readEasyEnv(process.env, EASY_GATEWAY_LISTEN_URL_ENV);
-  if (!origin) return path;
+  if (!origin) {
+    return path;
+  }
   try {
     return new URL(path, origin).toString();
   } catch {
@@ -78,7 +80,9 @@ export function agentDisplayName(context: VaultToolContext, agentId: string): st
 }
 
 export function projectDisplayName(projectId: string | undefined, currentProjectId: string | undefined): string {
-  if (!projectId || projectId === currentProjectId) return "the current project";
+  if (!projectId || projectId === currentProjectId) {
+    return "the current project";
+  }
   const projectName = getProject(projectId)?.name;
   return projectName
     ? quotedDisplayText(projectName, projectId)

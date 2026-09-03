@@ -97,10 +97,14 @@ async function findCoordinatorSessionForTask(
 ): Promise<string | null> {
   const tasks = await listTasks(jobId);
   const task = tasks.find((t) => t.id === taskId);
-  if (!task || !task.runId) return null;
+  if (!task || !task.runId) {
+    return null;
+  }
   const runs = await listRuns(jobId);
   const run = runs.find((r) => r.id === task.runId);
-  if (run?.coordinatorSessionKey) return run.coordinatorSessionKey;
+  if (run?.coordinatorSessionKey) {
+    return run.coordinatorSessionKey;
+  }
   const worker = workerSessionKey?.trim();
   return worker ? (getWorkerRunBySession(worker)?.coordinatorSessionKey ?? null) : null;
 }

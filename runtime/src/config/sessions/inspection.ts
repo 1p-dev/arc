@@ -62,8 +62,10 @@ function issueKey(issue: SessionStoreInspectionIssue): string {
 
 function stableIssues(issues: SessionStoreInspectionIssue[]): SessionStoreInspectionIssue[] {
   const unique = new Map<string, SessionStoreInspectionIssue>();
-  for (const issue of issues) unique.set(issueKey(issue), issue);
-  return [...unique.values()].sort((left, right) => issueKey(left).localeCompare(issueKey(right)));
+  for (const issue of issues) {
+    unique.set(issueKey(issue), issue);
+  }
+  return [...unique.values()].toSorted((left, right) => issueKey(left).localeCompare(issueKey(right)));
 }
 
 function isCanonicalAgentNamespace(namespace: string): boolean {
@@ -212,7 +214,7 @@ export function inspectSessionStoreNamespacesSync(
       }
     }
 
-    const resolvedTargets = [...targetsByAgentId.values()].sort((left, right) =>
+    const resolvedTargets = [...targetsByAgentId.values()].toSorted((left, right) =>
       left.agentId.localeCompare(right.agentId),
     );
     const storePathByNamespace = new Map<string, string>();
