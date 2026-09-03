@@ -22,10 +22,7 @@ export class PassthroughSessionGenerationError extends Error {
 }
 
 function requirePassthroughNamespace(params: { sessionKey: string; agentId: string }): void {
-  if (
-    params.agentId !== PASSTHROUGH_AGENT_ID ||
-    !params.sessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX)
-  ) {
+  if (params.agentId !== PASSTHROUGH_AGENT_ID || !params.sessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX)) {
     throw new PassthroughSessionGenerationError("passthrough_session_identity_namespace_mismatch");
   }
 }
@@ -49,9 +46,7 @@ function generationIdentity(params: {
   });
 }
 
-export function isPassthroughSessionGenerationError(
-  error: unknown,
-): error is PassthroughSessionGenerationError {
+export function isPassthroughSessionGenerationError(error: unknown): error is PassthroughSessionGenerationError {
   return error instanceof PassthroughSessionGenerationError;
 }
 
@@ -81,9 +76,7 @@ export function establishPassthroughSessionGenerationIdentity(params: {
           nextSessionId: candidate.sessionId,
           agentId: candidate.agentId,
         });
-        return transitioned === "missing"
-          ? ensureBoundChatSessionIdentity(candidate)
-          : transitioned;
+        return transitioned === "missing" ? ensureBoundChatSessionIdentity(candidate) : transitioned;
       }
       return ensureBoundChatSessionIdentity(candidate);
     },

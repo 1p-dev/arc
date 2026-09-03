@@ -5,9 +5,7 @@ export const agentCommand: AgentCommandModule["agentCommand"] = async (...args) 
   return command.agentCommand(...args);
 };
 
-export const agentCommandFromIngress: AgentCommandModule["agentCommandFromIngress"] = async (
-  ...args
-) => {
+export const agentCommandFromIngress: AgentCommandModule["agentCommandFromIngress"] = async (...args) => {
   const command = await import("../commands/agent.js");
   return command.agentCommandFromIngress(...args);
 };

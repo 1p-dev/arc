@@ -1,8 +1,5 @@
 import { setDefaultStreamFn } from "@earendil-works/pi-agent-core";
-import type {
-  CreateAgentSessionOptions,
-  CreateAgentSessionResult,
-} from "@earendil-works/pi-coding-agent/core/sdk";
+import type { CreateAgentSessionOptions, CreateAgentSessionResult } from "@earendil-works/pi-coding-agent/core/sdk";
 import { resetApiProviders, streamSimple } from "./pi-api-registry.js";
 
 type PiSessionSdk = typeof import("@earendil-works/pi-coding-agent/core/sdk");

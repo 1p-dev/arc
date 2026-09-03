@@ -1,8 +1,5 @@
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
-import {
-  listChannelPluginCatalogEntries,
-  type ChannelPluginCatalogEntry,
-} from "../../channels/plugins/catalog.js";
+import { listChannelPluginCatalogEntries, type ChannelPluginCatalogEntry } from "../../channels/plugins/catalog.js";
 import type { ChannelMeta, ChannelPlugin } from "../../channels/plugins/types.js";
 import { listChatChannels } from "../../channels/registry.js";
 import type { EasyConfig } from "../../config/config.js";
@@ -65,12 +62,10 @@ export function resolveChannelSetupEntries(params: {
   const installedPluginIds = new Set(params.installedPlugins.map((plugin) => plugin.id));
   const catalogEntries = listChannelPluginCatalogEntries({ workspaceDir });
   const installedCatalogEntries = catalogEntries.filter(
-    (entry) =>
-      !installedPluginIds.has(entry.id) && manifestInstalledIds.has(entry.id as ChannelChoice),
+    (entry) => !installedPluginIds.has(entry.id) && manifestInstalledIds.has(entry.id as ChannelChoice),
   );
   const installableCatalogEntries = catalogEntries.filter(
-    (entry) =>
-      !installedPluginIds.has(entry.id) && !manifestInstalledIds.has(entry.id as ChannelChoice),
+    (entry) => !installedPluginIds.has(entry.id) && !manifestInstalledIds.has(entry.id as ChannelChoice),
   );
 
   const metaById = new Map<string, ChannelMeta>();
@@ -98,11 +93,7 @@ export function resolveChannelSetupEntries(params: {
     })),
     installedCatalogEntries,
     installableCatalogEntries,
-    installedCatalogById: new Map(
-      installedCatalogEntries.map((entry) => [entry.id as ChannelChoice, entry]),
-    ),
-    installableCatalogById: new Map(
-      installableCatalogEntries.map((entry) => [entry.id as ChannelChoice, entry]),
-    ),
+    installedCatalogById: new Map(installedCatalogEntries.map((entry) => [entry.id as ChannelChoice, entry])),
+    installableCatalogById: new Map(installableCatalogEntries.map((entry) => [entry.id as ChannelChoice, entry])),
   };
 }

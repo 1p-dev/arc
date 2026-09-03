@@ -7,16 +7,10 @@ const { logger, makeStorePath } = setupCronServiceSuite({
   prefix: "cron-main-heartbeat-target",
 });
 
-type RunHeartbeatOnce = NonNullable<
-  ConstructorParameters<typeof CronService>[0]["runSentryOnce"]
->;
+type RunHeartbeatOnce = NonNullable<ConstructorParameters<typeof CronService>[0]["runSentryOnce"]>;
 
 describe("cron main job passes heartbeat target=last", () => {
-  function createMainCronJob(params: {
-    now: number;
-    id: string;
-    wakeMode: CronJob["wakeMode"];
-  }): CronJob {
+  function createMainCronJob(params: { now: number; id: string; wakeMode: CronJob["wakeMode"] }): CronJob {
     return {
       id: params.id,
       name: params.id,

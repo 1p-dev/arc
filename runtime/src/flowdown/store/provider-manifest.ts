@@ -9,12 +9,7 @@
 import { createHash } from "node:crypto";
 import * as nodeFs from "node:fs";
 import { truncateForModel } from "../../infra/truncate-for-model.js";
-import type {
-  FlowProvider,
-  FlowProviderKind,
-  FlowProviderRunStatus,
-  FlowProviderState,
-} from "./provider-types.js";
+import type { FlowProvider, FlowProviderKind, FlowProviderRunStatus, FlowProviderState } from "./provider-types.js";
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -111,13 +106,7 @@ function firstPlainParagraph(markdown: string): string {
       continue;
     }
     if (inFence) continue;
-    if (
-      !line ||
-      line.startsWith("#") ||
-      line.startsWith("|") ||
-      line.startsWith("- ") ||
-      line.startsWith("* ")
-    ) {
+    if (!line || line.startsWith("#") || line.startsWith("|") || line.startsWith("- ") || line.startsWith("* ")) {
       if (current.length) {
         paragraphs.push(current.join(" "));
         current = [];
@@ -207,10 +196,7 @@ function parseScalar(value: string): unknown {
 }
 
 export function parseKind(value: unknown): FlowProviderKind {
-  return value === "cron" ||
-    value === "webhook" ||
-    value === "listener" ||
-    value === "channel-message"
+  return value === "cron" || value === "webhook" || value === "listener" || value === "channel-message"
     ? value
     : "poller";
 }

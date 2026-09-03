@@ -14,10 +14,7 @@
 // reported as `heuristic` so unknown shapes can be logged and learned from live
 // traffic instead of guessed at here.
 
-import {
-  extractObservedOverflowTokenCount,
-  isLikelyContextOverflowError,
-} from "./pi-embedded-helpers.js";
+import { extractObservedOverflowTokenCount, isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 
 export type ContextOverflowConfidence = "exact" | "heuristic";
 
@@ -45,8 +42,7 @@ type ExactDetector = {
  * numbers are ground truth -- better than any estimate we compute -- so they
  * are extracted rather than discarded after the retry decision.
  */
-const ANTHROPIC_PROMPT_TOO_LONG_RE =
-  /prompt is too long:\s*~?\s*([\d,]+)\s+tokens\s*>\s*([\d,]+)\s+maximum/i;
+const ANTHROPIC_PROMPT_TOO_LONG_RE = /prompt is too long:\s*~?\s*([\d,]+)\s+tokens\s*>\s*([\d,]+)\s+maximum/i;
 
 function parseTokenCount(raw: string | undefined): number | undefined {
   if (!raw) {
@@ -86,10 +82,7 @@ function normalizeProvider(provider?: string): string {
  * exclusions. That keeps a wording change in one provider from altering
  * compaction behaviour everywhere.
  */
-export function detectContextOverflow(params: {
-  provider?: string;
-  errorMessage?: string;
-}): ContextOverflowVerdict {
+export function detectContextOverflow(params: { provider?: string; errorMessage?: string }): ContextOverflowVerdict {
   const errorMessage = params.errorMessage;
   if (!errorMessage) {
     return { overflow: false, confidence: "heuristic", detector: "generic" };
@@ -128,9 +121,7 @@ export function detectContextOverflow(params: {
     : undefined;
   return {
     overflow,
-    ...(observedTokens !== undefined
-      ? { observedTokens: /* secret-scan-ok -- token count */ observedTokens }
-      : {}),
+    ...(observedTokens !== undefined ? { observedTokens: /* secret-scan-ok -- token count */ observedTokens } : {}),
     confidence: "heuristic",
     detector: "generic",
   };
@@ -142,10 +133,7 @@ export function detectContextOverflow(params: {
  * real traffic rather than from guesses about providers whose payload we have
  * never seen. Digits are masked so a quoted prompt fragment cannot leak.
  */
-export function describeUnknownOverflowShape(params: {
-  provider?: string;
-  errorMessage?: string;
-}): string | undefined {
+export function describeUnknownOverflowShape(params: { provider?: string; errorMessage?: string }): string | undefined {
   if (!params.errorMessage) {
     return undefined;
   }

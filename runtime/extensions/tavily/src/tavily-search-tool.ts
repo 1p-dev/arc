@@ -3,10 +3,7 @@ import { jsonResult, readNumberParam, readStringParam } from "easy/plugin-sdk/ag
 import type { EasyPluginApi } from "easy/plugin-sdk/plugin-runtime";
 import { runTavilySearch } from "./tavily-client.js";
 
-function optionalStringEnum<const T extends readonly string[]>(
-  values: T,
-  options: { description?: string } = {},
-) {
+function optionalStringEnum<const T extends readonly string[]>(values: T, options: { description?: string } = {}) {
   return Type.Optional(
     Type.Unsafe<T[number]>({
       type: "string",

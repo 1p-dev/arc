@@ -64,9 +64,7 @@ describe("sandbox fs bridge anchored ops", () => {
         sandbox: testCase.sandbox(workspaceDir, stateDir),
       });
 
-      await expect(bridge.readFile({ filePath: testCase.filePath })).resolves.toEqual(
-        Buffer.from(testCase.contents),
-      );
+      await expect(bridge.readFile({ filePath: testCase.filePath })).resolves.toEqual(Buffer.from(testCase.contents));
       expect(mockedExecDockerRaw).not.toHaveBeenCalled();
     });
   });
@@ -81,15 +79,13 @@ describe("sandbox fs bridge anchored ops", () => {
     },
     {
       name: "mkdirp pins mount root + relative path",
-      invoke: (bridge: ReturnType<typeof createSandboxFsBridge>) =>
-        bridge.mkdirp({ filePath: "nested/leaf" }),
+      invoke: (bridge: ReturnType<typeof createSandboxFsBridge>) => bridge.mkdirp({ filePath: "nested/leaf" }),
       expectedArgs: ["mkdirp", "/workspace", "nested/leaf"],
       forbiddenArgs: ["/workspace/nested/leaf"],
     },
     {
       name: "remove pins mount root + parent/basename",
-      invoke: (bridge: ReturnType<typeof createSandboxFsBridge>) =>
-        bridge.remove({ filePath: "nested/file.txt" }),
+      invoke: (bridge: ReturnType<typeof createSandboxFsBridge>) => bridge.remove({ filePath: "nested/file.txt" }),
       expectedArgs: ["remove", "/workspace", "nested", "file.txt", "0", "1"],
       forbiddenArgs: ["/workspace/nested/file.txt"],
     },
@@ -125,51 +121,46 @@ describe("sandbox fs bridge anchored ops", () => {
     });
   });
 
-  it.runIf(process.platform !== "win32")(
-    "write resolves symlink parents to canonical pinned paths",
-    async () => {
-      await withTempDir("easy-fs-bridge-contract-write-", async (stateDir) => {
-        const workspaceDir = path.join(stateDir, "workspace");
-        const realDir = path.join(workspaceDir, "real");
-        await fs.mkdir(realDir, { recursive: true });
-        await fs.symlink(realDir, path.join(workspaceDir, "alias"));
+  it.runIf(process.platform !== "win32")("write resolves symlink parents to canonical pinned paths", async () => {
+    await withTempDir("easy-fs-bridge-contract-write-", async (stateDir) => {
+      const workspaceDir = path.join(stateDir, "workspace");
+      const realDir = path.join(workspaceDir, "real");
+      await fs.mkdir(realDir, { recursive: true });
+      await fs.symlink(realDir, path.join(workspaceDir, "alias"));
 
-        mockedExecDockerRaw.mockImplementation(async (args) => {
-          const script = getDockerScript(args);
-          if (script.includes('readlink -f -- "$cursor"')) {
-            const target = getDockerArg(args, 1);
-            return dockerExecResult(`${target.replace("/workspace/alias", "/workspace/real")}\n`);
-          }
-          if (script.includes('stat -c "%F|%s|%Y"')) {
-            return dockerExecResult("regular file|1|2");
-          }
-          return dockerExecResult("");
-        });
-
-        const bridge = createSandboxFsBridge({
-          sandbox: createSandbox({
-            workspaceDir,
-            agentWorkspaceDir: workspaceDir,
-          }),
-        });
-
-        await bridge.writeFile({ filePath: "alias/note.txt", data: "updated" });
-
-        const writeCall = findCallByDockerArg(1, "write");
-        expect(writeCall).toBeDefined();
-        const args = writeCall?.[0] ?? [];
-        expect(getDockerArg(args, 2)).toBe("/workspace");
-        expect(getDockerArg(args, 3)).toBe("real");
-        expect(getDockerArg(args, 4)).toBe("note.txt");
-        expect(args).not.toContain("alias");
-
-        const canonicalCalls = findCallsByScriptFragment('readlink -f -- "$cursor"');
-        expect(
-          canonicalCalls.some(([callArgs]) => getDockerArg(callArgs, 1) === "/workspace/alias"),
-        ).toBe(true);
+      mockedExecDockerRaw.mockImplementation(async (args) => {
+        const script = getDockerScript(args);
+        if (script.includes('readlink -f -- "$cursor"')) {
+          const target = getDockerArg(args, 1);
+          return dockerExecResult(`${target.replace("/workspace/alias", "/workspace/real")}\n`);
+        }
+        if (script.includes('stat -c "%F|%s|%Y"')) {
+          return dockerExecResult("regular file|1|2");
+        }
+        return dockerExecResult("");
       });
-    },
-  );
+
+      const bridge = createSandboxFsBridge({
+        sandbox: createSandbox({
+          workspaceDir,
+          agentWorkspaceDir: workspaceDir,
+        }),
+      });
+
+      await bridge.writeFile({ filePath: "alias/note.txt", data: "updated" });
+
+      const writeCall = findCallByDockerArg(1, "write");
+      expect(writeCall).toBeDefined();
+      const args = writeCall?.[0] ?? [];
+      expect(getDockerArg(args, 2)).toBe("/workspace");
+      expect(getDockerArg(args, 3)).toBe("real");
+      expect(getDockerArg(args, 4)).toBe("note.txt");
+      expect(args).not.toContain("alias");
+
+      const canonicalCalls = findCallsByScriptFragment('readlink -f -- "$cursor"');
+      expect(canonicalCalls.some(([callArgs]) => getDockerArg(callArgs, 1) === "/workspace/alias")).toBe(true);
+    });
+  });
 
   it("stat anchors parent + basename", async () => {
     await withTempDir("easy-fs-bridge-contract-stat-", async (stateDir) => {

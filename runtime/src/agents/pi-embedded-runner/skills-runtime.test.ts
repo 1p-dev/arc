@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  clearRuntimeConfigSnapshot,
-  setRuntimeConfigSnapshot,
-  type EasyConfig,
-} from "../../config/config.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type EasyConfig } from "../../config/config.js";
 import * as skillsModule from "../skills.js";
 import type { SkillSnapshot } from "../skills.js";
 

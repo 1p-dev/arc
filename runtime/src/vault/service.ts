@@ -35,16 +35,8 @@ import type {
   VaultUsePolicy,
   VaultUseSession,
 } from "./types.js";
-import {
-  normalizeVaultUseLimits,
-  normalizeVaultUsePolicy,
-  normalizeVaultUseTimeouts,
-} from "./use-policy.js";
-import {
-  VaultUseSessionStore,
-  type OpenedVaultUseSession,
-  type VaultUseSessionBinding,
-} from "./use-sessions.js";
+import { normalizeVaultUseLimits, normalizeVaultUsePolicy, normalizeVaultUseTimeouts } from "./use-policy.js";
+import { VaultUseSessionStore, type OpenedVaultUseSession, type VaultUseSessionBinding } from "./use-sessions.js";
 
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 100;
@@ -73,11 +65,7 @@ export class VaultAccessDeniedError extends Error {
   readonly detail?: string;
 
   constructor(reason?: string, detail?: string) {
-    super(
-      reason
-        ? `Vault access denied (${reason})${detail ? `: ${detail}` : ""}`
-        : "Vault access denied",
-    );
+    super(reason ? `Vault access denied (${reason})${detail ? `: ${detail}` : ""}` : "Vault access denied");
     this.name = "VaultAccessDeniedError";
     this.reason = reason;
     this.detail = detail;
@@ -208,10 +196,7 @@ function actorFromContext(context: VaultAuthorizationContext): VaultActorRef {
   };
 }
 
-function concreteAccessRequestActor(
-  actor: VaultActorRef,
-  role: "requester" | "target",
-): VaultActorRef {
+function concreteAccessRequestActor(actor: VaultActorRef, role: "requester" | "target"): VaultActorRef {
   const principalId = actor.principalId?.trim() || undefined;
   const projectId = actor.projectId?.trim() || undefined;
   if (!projectId) throw new Error("vault_access_request_project_required");
@@ -237,14 +222,7 @@ function isOperatorContext(context: VaultAuthorizationContext): boolean {
 }
 
 function initialOwnerActions(kind: VaultItemKind): VaultAction[] {
-  return [
-    "discover",
-    "use",
-    ...(kind === "secure-note" ? (["read"] as const) : []),
-    "manage",
-    "share",
-    "delete",
-  ];
+  return ["discover", "use", ...(kind === "secure-note" ? (["read"] as const) : []), "manage", "share", "delete"];
 }
 
 function initialRecipientActions(kind: VaultItemKind): VaultAction[] {
@@ -293,8 +271,7 @@ function compareItemsNewestFirst(left: VaultStoredItem, right: VaultStoredItem):
 
 function isItemAfterCursor(item: VaultStoredItem, cursor: VaultItemListCursor): boolean {
   return (
-    item.createdAt < cursor.createdAt ||
-    (item.createdAt === cursor.createdAt && item.id.localeCompare(cursor.id) < 0)
+    item.createdAt < cursor.createdAt || (item.createdAt === cursor.createdAt && item.id.localeCompare(cursor.id) < 0)
   );
 }
 
@@ -319,10 +296,9 @@ function vaultSearchKey(input: VaultSearchInput): string {
 }
 
 function encodeVaultSearchCursor(searchKey: string, match: RankedVaultSearchResult): string {
-  return Buffer.from(
-    JSON.stringify([searchKey, match.score, match.title, match.result.id]),
-    "utf8",
-  ).toString("base64url");
+  return Buffer.from(JSON.stringify([searchKey, match.score, match.title, match.result.id]), "utf8").toString(
+    "base64url",
+  );
 }
 
 function decodeVaultSearchCursor(value: string, expectedSearchKey: string): VaultSearchCursor {
@@ -346,27 +322,17 @@ function decodeVaultSearchCursor(value: string, expectedSearchKey: string): Vaul
   }
 }
 
-function compareVaultSearchResults(
-  left: RankedVaultSearchResult,
-  right: RankedVaultSearchResult,
-): number {
+function compareVaultSearchResults(left: RankedVaultSearchResult, right: RankedVaultSearchResult): number {
   return (
-    right.score - left.score ||
-    left.title.localeCompare(right.title) ||
-    left.result.id.localeCompare(right.result.id)
+    right.score - left.score || left.title.localeCompare(right.title) || left.result.id.localeCompare(right.result.id)
   );
 }
 
-function isVaultSearchResultAfterCursor(
-  match: RankedVaultSearchResult,
-  cursor: VaultSearchCursor,
-): boolean {
+function isVaultSearchResultAfterCursor(match: RankedVaultSearchResult, cursor: VaultSearchCursor): boolean {
   return (
     match.score < cursor.score ||
     (match.score === cursor.score && match.title.localeCompare(cursor.title) > 0) ||
-    (match.score === cursor.score &&
-      match.title === cursor.title &&
-      match.result.id.localeCompare(cursor.id) > 0)
+    (match.score === cursor.score && match.title === cursor.title && match.result.id.localeCompare(cursor.id) > 0)
   );
 }
 
@@ -466,8 +432,7 @@ export class VaultService {
       this.#deny(context, "create", undefined, "access_mode_denied");
     }
     const initialAccess =
-      input.initialAccess ??
-      (creator.principalType === "agent" ? "creator" : context.projectId ? "project" : "none");
+      input.initialAccess ?? (creator.principalType === "agent" ? "creator" : context.projectId ? "project" : "none");
     const created = await this.#store.createItem({
       metadata: input.metadata,
       material: input.material,
@@ -517,11 +482,7 @@ export class VaultService {
     return item;
   }
 
-  async setItemEnabled(
-    context: VaultAuthorizationContext,
-    itemId: string,
-    enabled: boolean,
-  ): Promise<VaultStoredItem> {
+  async setItemEnabled(context: VaultAuthorizationContext, itemId: string, enabled: boolean): Promise<VaultStoredItem> {
     const current = await this.#store.getItem(itemId);
     if (!current || current.status === "deleted") {
       this.#deny(context, enabled ? "enable" : "disable", undefined, "not_visible");
@@ -545,12 +506,7 @@ export class VaultService {
       this.#deny(context, "delete", undefined, "not_visible");
     }
     const canonicalItemId = current.id;
-    this.#requireManagement(
-      context,
-      "delete",
-      this.#store.listGrants(canonicalItemId),
-      canonicalItemId,
-    );
+    this.#requireManagement(context, "delete", this.#store.listGrants(canonicalItemId), canonicalItemId);
     if (options.force !== true) {
       let references: VaultItemReference[];
       try {
@@ -575,19 +531,10 @@ export class VaultService {
     this.#index.delete(canonicalItemId);
     this.#leases.invalidateItem(canonicalItemId);
     this.#useSessions.invalidateItem(canonicalItemId);
-    this.#audit(
-      context,
-      "delete",
-      "allowed",
-      canonicalItemId,
-      options.force === true ? "forced" : undefined,
-    );
+    this.#audit(context, "delete", "allowed", canonicalItemId, options.force === true ? "forced" : undefined);
   }
 
-  async listItemReferences(
-    context: VaultAuthorizationContext,
-    itemId: string,
-  ): Promise<VaultItemReference[]> {
+  async listItemReferences(context: VaultAuthorizationContext, itemId: string): Promise<VaultItemReference[]> {
     const item = await this.#managedItemOrDeny(itemId, context, "reference_list");
     this.#requireManagement(context, "delete", this.#store.listGrants(item.id), item.id);
     try {
@@ -636,11 +583,7 @@ export class VaultService {
       if (!item.projectId || context.projectId !== item.projectId) {
         this.#deny(context, "grant", item.id, "cross_project_operator_required");
       }
-      if (
-        !(["agent", "project", "trusted-agents"] as VaultPrincipalType[]).includes(
-          input.principalType,
-        )
-      ) {
+      if (!(["agent", "project", "trusted-agents"] as VaultPrincipalType[]).includes(input.principalType)) {
         this.#deny(context, "grant", item.id, "principal_operator_required");
       }
     }
@@ -664,21 +607,13 @@ export class VaultService {
     let projectId = globalScope ? undefined : input.projectId?.trim() || undefined;
     if (input.principalType === "project") {
       projectId = input.principalId?.trim() || projectId;
-    } else if (
-      !operator ||
-      input.principalType === "agent" ||
-      input.principalType === "main-agent"
-    ) {
+    } else if (!operator || input.principalType === "agent" || input.principalType === "main-agent") {
       if (!globalScope) projectId ??= item.projectId;
     }
     if (!operator && projectId !== item.projectId) {
       this.#deny(context, "grant", item.id, "cross_project_operator_required");
     }
-    if (
-      !operator &&
-      input.principalType === "agent" &&
-      (!input.principalId?.trim() || !projectId)
-    ) {
+    if (!operator && input.principalType === "agent" && (!input.principalId?.trim() || !projectId)) {
       this.#deny(context, "grant", item.id, "principal_required");
     }
     const existing = grants.find(
@@ -717,11 +652,7 @@ export class VaultService {
       if (item.accessMode !== "owner-managed") {
         this.#deny(context, "revoke", item.id, "operator_controlled");
       }
-      if (
-        !item.projectId ||
-        item.projectId !== context.projectId ||
-        grant.projectId !== item.projectId
-      ) {
+      if (!item.projectId || item.projectId !== context.projectId || grant.projectId !== item.projectId) {
         this.#deny(context, "revoke", item.id, "cross_project_operator_required");
       }
     }
@@ -747,11 +678,7 @@ export class VaultService {
   ): Promise<VaultStoredItem> {
     this.#requireOperator(context, "access_mode", itemId);
     const item = await this.#managedItemOrDeny(itemId, context, "access_mode");
-    const updated = await this.#store.setItemAccessMode(
-      item.id,
-      accessMode,
-      actorFromContext(context),
-    );
+    const updated = await this.#store.setItemAccessMode(item.id, accessMode, actorFromContext(context));
     this.#indexItem(updated);
     this.#leases.invalidateItem(item.id);
     this.#useSessions.invalidateItem(item.id);
@@ -791,20 +718,14 @@ export class VaultService {
           },
       "target",
     );
-    if (
-      !(["agent", "project", "trusted-agents"] as VaultPrincipalType[]).includes(
-        target.principalType,
-      )
-    ) {
+    if (!(["agent", "project", "trusted-agents"] as VaultPrincipalType[]).includes(target.principalType)) {
       this.#deny(context, "access_request", item.id, "principal_operator_required");
     }
     const grants = this.#store.listGrants(item.id);
     if (!context.mainAgent) {
       const ownAgentId = context.agentId ?? context.principalId;
       const targetsSelf =
-        target.principalType === "agent" &&
-        target.principalId === ownAgentId &&
-        target.projectId === context.projectId;
+        target.principalType === "agent" && target.principalId === ownAgentId && target.projectId === context.projectId;
       const targetsOwnProject =
         target.principalType === "project" &&
         target.principalId === context.projectId &&
@@ -1033,10 +954,7 @@ export class VaultService {
     return binding;
   }
 
-  async listItemUseBindings(
-    context: VaultAuthorizationContext,
-    itemId: string,
-  ): Promise<VaultUseBinding[]> {
+  async listItemUseBindings(context: VaultAuthorizationContext, itemId: string): Promise<VaultUseBinding[]> {
     const item = await this.#managedItemOrDeny(itemId, context, "binding_list");
     this.#requireManagement(context, "share", this.#store.listGrants(item.id), item.id);
     const bindings = this.#store.listUseBindings({ itemId: item.id });
@@ -1044,10 +962,7 @@ export class VaultService {
     return bindings;
   }
 
-  async listAvailableUseBindings(
-    context: VaultAuthorizationContext,
-    itemId: string,
-  ): Promise<VaultUseBinding[]> {
+  async listAvailableUseBindings(context: VaultAuthorizationContext, itemId: string): Promise<VaultUseBinding[]> {
     this.#requireAgentSurface(context);
     const item = await this.#itemOrDeny(itemId, context, "binding_available");
     const grants = this.#store.listGrants(item.id);
@@ -1065,10 +980,7 @@ export class VaultService {
     return bindings;
   }
 
-  async getAvailableUseBinding(
-    context: VaultAuthorizationContext,
-    bindingId: string,
-  ): Promise<VaultUseBinding> {
+  async getAvailableUseBinding(context: VaultAuthorizationContext, bindingId: string): Promise<VaultUseBinding> {
     this.#requireAgentSurface(context);
     const binding = this.#store.getUseBinding(bindingId.trim());
     if (
@@ -1082,10 +994,7 @@ export class VaultService {
     }
     const item = await this.#itemOrDeny(binding.itemId, context, "binding_available");
     const grants = this.#store.listGrants(item.id);
-    if (
-      !authorizeVaultAction(grants, "discover", context) ||
-      !authorizeVaultAction(grants, "use", context)
-    ) {
+    if (!authorizeVaultAction(grants, "discover", context) || !authorizeVaultAction(grants, "use", context)) {
       this.#deny(context, "binding_available", undefined, "not_visible");
     }
     this.#audit(context, "binding_available", "allowed", item.id, binding.id);
@@ -1152,10 +1061,7 @@ export class VaultService {
     return { status: "already-granted", binding };
   }
 
-  async revokeUseBinding(
-    context: VaultAuthorizationContext,
-    bindingId: string,
-  ): Promise<VaultUseBinding> {
+  async revokeUseBinding(context: VaultAuthorizationContext, bindingId: string): Promise<VaultUseBinding> {
     const existing = this.#store.getUseBinding(bindingId);
     if (!existing) this.#deny(context, "binding_revoke", undefined, "not_visible");
     const item = await this.#managedItemOrDeny(existing.itemId, context, "binding_revoke");
@@ -1207,11 +1113,7 @@ export class VaultService {
   ): Promise<VaultAuthorizedUseSession> {
     this.#requireAgentSurface(context);
     const session = this.#useSessions.authorize(capability, this.#sessionBinding(context));
-    const binding = await this.#activeUseBindingOrDeny(
-      session.bindingId,
-      context,
-      "session_authorize",
-    );
+    const binding = await this.#activeUseBindingOrDeny(session.bindingId, context, "session_authorize");
     const item = await this.#itemOrDeny(session.itemId, context, "session_authorize");
     if (
       binding.itemId !== item.id ||
@@ -1247,13 +1149,7 @@ export class VaultService {
       consumer: session.consumer,
       purpose: session.purpose,
     });
-    this.#audit(
-      context,
-      "session_release",
-      released ? "allowed" : "denied",
-      session.itemId,
-      session.id,
-    );
+    this.#audit(context, "session_release", released ? "allowed" : "denied", session.itemId, session.id);
     return released;
   }
 
@@ -1264,10 +1160,7 @@ export class VaultService {
     return sessions;
   }
 
-  async revokeUseSession(
-    context: VaultAuthorizationContext,
-    sessionId: string,
-  ): Promise<VaultUseSession | undefined> {
+  async revokeUseSession(context: VaultAuthorizationContext, sessionId: string): Promise<VaultUseSession | undefined> {
     this.#requireManagement(context, "manage", []);
     const normalizedId = sessionId.trim();
     if (!normalizedId) this.#deny(context, "session_revoke", undefined, "session_required");
@@ -1295,10 +1188,7 @@ export class VaultService {
     return items;
   }
 
-  async getManagedItem(
-    context: VaultAuthorizationContext,
-    itemId: string,
-  ): Promise<VaultStoredItem> {
+  async getManagedItem(context: VaultAuthorizationContext, itemId: string): Promise<VaultStoredItem> {
     const item = await this.#managedItemOrDeny(itemId, context, "item_get");
     this.#requireManagement(context, "manage", this.#store.listGrants(item.id), item.id);
     this.#audit(context, "item_get", "allowed", item.id);
@@ -1311,10 +1201,7 @@ export class VaultService {
    * than the agent/use surfaces: it requires management authority, returns no
    * metadata discovery surface, and records the validation read in the audit.
    */
-  async readManagedMaterialForValidation(
-    context: VaultAuthorizationContext,
-    itemId: string,
-  ): Promise<Buffer> {
+  async readManagedMaterialForValidation(context: VaultAuthorizationContext, itemId: string): Promise<Buffer> {
     this.#requireOperator(context, "credential_validation_read", itemId);
     const item = await this.#managedItemOrDeny(itemId, context, "credential_validation_read");
     this.#requireManagement(context, "manage", this.#store.listGrants(item.id), item.id);
@@ -1359,10 +1246,7 @@ export class VaultService {
     return item;
   }
 
-  async listItemsPage(
-    context: VaultAuthorizationContext,
-    input: VaultItemListInput = {},
-  ): Promise<VaultItemListPage> {
+  async listItemsPage(context: VaultAuthorizationContext, input: VaultItemListInput = {}): Promise<VaultItemListPage> {
     this.#requireManagement(context, "manage", []);
     await this.#ensureInitialized();
     const queryTokens = normalizedText(input.query ?? "") // secret-scan-ok
@@ -1384,9 +1268,7 @@ export class VaultService {
     const remaining = cursor ? matches.filter((item) => isItemAfterCursor(item, cursor)) : matches;
     const items = remaining.slice(0, limit);
     const nextCursor =
-      remaining.length > items.length && items.length > 0
-        ? encodeItemListCursor(items.at(-1)!)
-        : undefined;
+      remaining.length > items.length && items.length > 0 ? encodeItemListCursor(items.at(-1)!) : undefined;
     this.#audit(context, "item_list", "allowed");
     return { items, total: matches.length, nextCursor };
   }
@@ -1398,12 +1280,7 @@ export class VaultService {
   ): Promise<VaultStoredItem> {
     const current = await this.#itemOrDeny(itemId, context, "metadata_update");
     const canonicalItemId = current.id;
-    this.#requireManagement(
-      context,
-      "manage",
-      this.#store.listGrants(canonicalItemId),
-      canonicalItemId,
-    );
+    this.#requireManagement(context, "manage", this.#store.listGrants(canonicalItemId), canonicalItemId);
     const material = await this.#store.getMaterial(canonicalItemId);
     let item: VaultStoredItem;
     try {
@@ -1434,16 +1311,8 @@ export class VaultService {
     context: VaultAuthorizationContext,
     input: { sourceItemId: string; targetItemId: string; targetMetadata: VaultItemMetadata },
   ): Promise<VaultStoredItem> {
-    const source = await this.#managedItemOrDeny(
-      input.sourceItemId,
-      context,
-      "migration_deduplicate",
-    );
-    const target = await this.#managedItemOrDeny(
-      input.targetItemId,
-      context,
-      "migration_deduplicate",
-    );
+    const source = await this.#managedItemOrDeny(input.sourceItemId, context, "migration_deduplicate");
+    const target = await this.#managedItemOrDeny(input.targetItemId, context, "migration_deduplicate");
     if (source.id === target.id) return target;
     const sourceGrants = this.#store.listGrants(source.id);
     const targetGrants = this.#store.listGrants(target.id);
@@ -1478,10 +1347,7 @@ export class VaultService {
     return updatedTarget;
   }
 
-  async findImportedItem(
-    context: VaultAuthorizationContext,
-    sourceId: string,
-  ): Promise<VaultStoredItem | undefined> {
+  async findImportedItem(context: VaultAuthorizationContext, sourceId: string): Promise<VaultStoredItem | undefined> {
     this.#requireManagement(context, "manage", []);
     await this.#ensureInitialized();
     const normalizedSourceId = sourceId.trim();
@@ -1494,10 +1360,7 @@ export class VaultService {
     return undefined;
   }
 
-  async findItemsWithMaterial(
-    context: VaultAuthorizationContext,
-    material: Uint8Array,
-  ): Promise<VaultStoredItem[]> {
+  async findItemsWithMaterial(context: VaultAuthorizationContext, material: Uint8Array): Promise<VaultStoredItem[]> {
     this.#requireManagement(context, "manage", []);
     await this.#ensureInitialized();
     const fingerprint = await this.#store.fingerprintMaterial(material);
@@ -1516,18 +1379,12 @@ export class VaultService {
     return (await this.searchPage(context, input)).items;
   }
 
-  async searchPage(
-    context: VaultAuthorizationContext,
-    input: VaultSearchInput = {},
-  ): Promise<VaultSearchPage> {
+  async searchPage(context: VaultAuthorizationContext, input: VaultSearchInput = {}): Promise<VaultSearchPage> {
     this.#requireAgentSurface(context);
     await this.#ensureInitialized();
     const query = normalizeVaultSearchText(input.query ?? ""); // secret-scan-ok
     const requiredTags = (input.tags ?? []).map(normalizedText);
-    const limit = Math.max(
-      1,
-      Math.min(Math.trunc(input.limit ?? DEFAULT_SEARCH_LIMIT), MAX_SEARCH_LIMIT),
-    );
+    const limit = Math.max(1, Math.min(Math.trunc(input.limit ?? DEFAULT_SEARCH_LIMIT), MAX_SEARCH_LIMIT));
     const matches: RankedVaultSearchResult[] = [];
     for (const indexed of this.#index.values()) {
       if (
@@ -1560,14 +1417,10 @@ export class VaultService {
 
     const searchKey = vaultSearchKey(input);
     const cursor = input.cursor ? decodeVaultSearchCursor(input.cursor, searchKey) : undefined;
-    const remaining = cursor
-      ? matches.filter((match) => isVaultSearchResultAfterCursor(match, cursor))
-      : matches;
+    const remaining = cursor ? matches.filter((match) => isVaultSearchResultAfterCursor(match, cursor)) : matches;
     const page = remaining.slice(0, limit);
     const nextCursor =
-      remaining.length > page.length && page.length > 0
-        ? encodeVaultSearchCursor(searchKey, page.at(-1)!)
-        : undefined;
+      remaining.length > page.length && page.length > 0 ? encodeVaultSearchCursor(searchKey, page.at(-1)!) : undefined;
     this.#audit(context, "search", "allowed");
     return {
       items: page.map((match) => match.result),
@@ -1706,9 +1559,7 @@ export class VaultService {
     const sourceType = input.sourceType.trim();
     if (!sourceId || !sourceType) return undefined;
     const item = [...this.#index.values()].find(
-      (entry) =>
-        entry.item.status === "active" &&
-        hasVaultProvenanceSource(entry.item.metadata, sourceId, sourceType),
+      (entry) => entry.item.status === "active" && hasVaultProvenanceSource(entry.item.metadata, sourceId, sourceType),
     )?.item;
     if (!item) return undefined;
     const value = await this.#store.getMaterial(item.id);
@@ -1761,13 +1612,7 @@ export class VaultService {
       binding.consumer !== context.consumer ||
       binding.purpose !== context.purpose
     ) {
-      this.#deny(
-        context,
-        action,
-        binding.itemId,
-        "binding_mismatch",
-        describeBindingMismatch(binding, context),
-      );
+      this.#deny(context, action, binding.itemId, "binding_mismatch", describeBindingMismatch(binding, context));
     }
     return binding;
   }
@@ -1790,11 +1635,7 @@ export class VaultService {
     };
   }
 
-  async #itemOrDeny(
-    itemId: string,
-    context: VaultAuthorizationContext,
-    action: string,
-  ): Promise<VaultStoredItem> {
+  async #itemOrDeny(itemId: string, context: VaultAuthorizationContext, action: string): Promise<VaultStoredItem> {
     const item = await this.#store.getItem(itemId);
     if (!item || item.status !== "active") {
       this.#deny(context, action, undefined, "not_visible");
@@ -1818,11 +1659,7 @@ export class VaultService {
   }
 
   #requireAgentSurface(context: VaultAuthorizationContext): void {
-    if (
-      context.principalType === "integration" ||
-      context.sandboxed === true ||
-      context.passthrough === true
-    ) {
+    if (context.principalType === "integration" || context.sandboxed === true || context.passthrough === true) {
       this.#deny(context, "surface", undefined, "role_excluded");
     }
   }
@@ -1899,10 +1736,7 @@ export class VaultService {
     }));
   }
 
-  #searchResult(
-    item: VaultStoredItem,
-    match?: { score: number; fields: VaultSearchMatchField[] },
-  ): VaultSearchResult {
+  #searchResult(item: VaultStoredItem, match?: { score: number; fields: VaultSearchMatchField[] }): VaultSearchResult {
     return {
       id: item.id,
       projectId: item.projectId,
@@ -1922,9 +1756,7 @@ export class VaultService {
         ? {
             ...item.metadata.provenance,
             sources: item.metadata.provenance.sources?.map((source) => ({ ...source })),
-            consumers: item.metadata.provenance.consumers
-              ? [...item.metadata.provenance.consumers]
-              : undefined,
+            consumers: item.metadata.provenance.consumers ? [...item.metadata.provenance.consumers] : undefined,
           }
         : undefined,
       match: match ? { score: match.score, fields: [...match.fields] } : undefined,
@@ -1966,10 +1798,7 @@ export class VaultService {
  * free text and is reported as differing rather than echoed.
  */
 /** Exported for tests: the wording is the whole point of #608. */
-export function describeBindingMismatch(
-  binding: VaultUseBinding,
-  context: VaultAuthorizationContext,
-): string {
+export function describeBindingMismatch(binding: VaultUseBinding, context: VaultAuthorizationContext): string {
   const who = (type: string, id: string | undefined, project: string | undefined) => {
     // A principal id that already carries its own namespace -- a flow run is
     // `flow:<workspace>:<name>` -- must not be prefixed again. `agent:flow:x`
@@ -2028,11 +1857,7 @@ function grantPolicySignature(grants: readonly VaultGrant[]): string {
   );
 }
 
-function hasVaultProvenanceSource(
-  metadata: VaultItemMetadata,
-  sourceId: string,
-  sourceType?: string,
-): boolean {
+function hasVaultProvenanceSource(metadata: VaultItemMetadata, sourceId: string, sourceType?: string): boolean {
   const provenance = metadata.provenance;
   if (!provenance) return false;
   const sources = [
@@ -2047,8 +1872,6 @@ function hasVaultProvenanceSource(
     ...(provenance.sources ?? []),
   ];
   return sources.some(
-    (source) =>
-      source.sourceId === sourceId &&
-      (sourceType === undefined || source.sourceType === sourceType),
+    (source) => source.sourceId === sourceId && (sourceType === undefined || source.sourceType === sourceType),
   );
 }

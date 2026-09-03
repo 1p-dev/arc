@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  PI_PATCH_DRIVER_SCRIPT,
-  PI_PATCH_MANIFEST,
-} from "../scripts/apply-pi-coding-agent-patch.mjs";
+import { PI_PATCH_DRIVER_SCRIPT, PI_PATCH_MANIFEST } from "../scripts/apply-pi-coding-agent-patch.mjs";
 import { listBundledPluginPackArtifacts } from "../scripts/lib/bundled-plugin-build-entries.mjs";
 import { listPluginSdkDistArtifacts } from "../scripts/lib/plugin-sdk-entries.mjs";
 import {
@@ -70,9 +67,7 @@ describe("collectBundledExtensionManifestErrors", () => {
           },
         },
       ]),
-    ).toEqual([
-      "bundled extension 'broken' manifest invalid | openclaw.install.npmSpec must be a non-empty string",
-    ]);
+    ).toEqual(["bundled extension 'broken' manifest invalid | openclaw.install.npmSpec must be a non-empty string"]);
   });
 
   it("flags invalid bundled extension minHostVersion metadata", () => {
@@ -219,15 +214,11 @@ describe("collectMissingPackPaths", () => {
 
 describe("collectPackUnpackedSizeErrors", () => {
   it("accepts pack results within the unpacked size budget", () => {
-    expect(
-      collectPackUnpackedSizeErrors([makePackResult("openclaw-2026.3.14.tgz", 120_354_302)]),
-    ).toEqual([]);
+    expect(collectPackUnpackedSizeErrors([makePackResult("openclaw-2026.3.14.tgz", 120_354_302)])).toEqual([]);
   });
 
   it("flags oversized pack results that risk low-memory startup failures", () => {
-    expect(
-      collectPackUnpackedSizeErrors([makePackResult("openclaw-2026.3.12.tgz", 224_002_564)]),
-    ).toEqual([
+    expect(collectPackUnpackedSizeErrors([makePackResult("openclaw-2026.3.12.tgz", 224_002_564)])).toEqual([
       "openclaw-2026.3.12.tgz unpackedSize 224002564 bytes (213.6 MiB) exceeds budget 199229440 bytes (190.0 MiB). Investigate duplicate channel shims, copied extension trees, or other accidental pack bloat before release.",
     ]);
   });
@@ -238,8 +229,6 @@ describe("collectPackUnpackedSizeErrors", () => {
         { filename: "openclaw-2026.3.14.tgz" },
         { filename: "openclaw-extra.tgz", unpackedSize: Number.NaN },
       ]),
-    ).toEqual([
-      "npm pack --dry-run produced no unpackedSize data; pack size budget was not verified.",
-    ]);
+    ).toEqual(["npm pack --dry-run produced no unpackedSize data; pack size budget was not verified."]);
   });
 });

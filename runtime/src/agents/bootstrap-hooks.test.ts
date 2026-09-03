@@ -1,15 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  clearInternalHooks,
-  registerInternalHook,
-  type AgentBootstrapHookContext,
-} from "../hooks/internal-hooks.js";
+import { clearInternalHooks, registerInternalHook, type AgentBootstrapHookContext } from "../hooks/internal-hooks.js";
 import { applyBootstrapHookOverrides } from "./bootstrap-hooks.js";
 import { DEFAULT_SOUL_FILENAME, type WorkspaceBootstrapFile } from "./workspace.js";
 
-function makeFile(
-  name: WorkspaceBootstrapFile["name"] = DEFAULT_SOUL_FILENAME,
-): WorkspaceBootstrapFile {
+function makeFile(name: WorkspaceBootstrapFile["name"] = DEFAULT_SOUL_FILENAME): WorkspaceBootstrapFile {
   return {
     name,
     path: `/tmp/${name}`,

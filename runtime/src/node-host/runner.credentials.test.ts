@@ -19,10 +19,7 @@ function createRemoteGatewayTokenRefConfig(tokenId: string): EasyConfig {
   } as EasyConfig;
 }
 
-async function expectNoGatewayCredentials(
-  config: EasyConfig,
-  env: Record<string, string | undefined>,
-) {
+async function expectNoGatewayCredentials(config: EasyConfig, env: Record<string, string | undefined>) {
   await withEnvAsync(env, async () => {
     const credentials = await resolveNodeHostGatewayCredentials({ config });
     expect(credentials.token).toBeUndefined();
@@ -109,9 +106,7 @@ describe("resolveNodeHostGatewayCredentials", () => {
         MISSING_REMOTE_GATEWAY_TOKEN: undefined,
       },
       async () => {
-        await expect(resolveNodeHostGatewayCredentials({ config })).rejects.toThrow(
-          "gateway.remote.token",
-        );
+        await expect(resolveNodeHostGatewayCredentials({ config })).rejects.toThrow("gateway.remote.token");
       },
     );
   });

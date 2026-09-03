@@ -183,11 +183,7 @@ function constantTimeStringEqual(actual: string, expected: string): boolean {
   return timingSafeEqual(actualHash, expectedHash);
 }
 
-function internalRequestAuthorized(
-  req: IncomingMessage,
-  secret: string,
-  headerName: string,
-): boolean {
+function internalRequestAuthorized(req: IncomingMessage, secret: string, headerName: string): boolean {
   if (secret.length === 0) {
     return false;
   }
@@ -264,8 +260,7 @@ function parseWarmupState(value: unknown): GatewayWarmupState | null {
   const errorValue = getCaseInsensitiveProperty(value, "error");
   return {
     status: typeof statusValue === "string" ? statusValue : "idle",
-    elapsedMs:
-      typeof elapsedValue === "number" && Number.isInteger(elapsedValue) ? elapsedValue : null,
+    elapsedMs: typeof elapsedValue === "number" && Number.isInteger(elapsedValue) ? elapsedValue : null,
     error: typeof errorValue === "string" ? errorValue : null,
   };
 }
@@ -549,13 +544,10 @@ async function handleInternalRoute(params: {
   sendJson(res, 200, { status: "healthy", timestamp: params.now().toISOString() });
 }
 
-export function createEasyAuthHttpHandler(
-  options: EasyAuthHttpHandlerOptions,
-): EasyAuthHttpHandler {
+export function createEasyAuthHttpHandler(options: EasyAuthHttpHandlerOptions): EasyAuthHttpHandler {
   const allowInternal = options.allowInternal === true;
   const internalSecret = options.internalSecret ?? ""; // secret-scan-ok: runtime configuration
-  const internalSecretHeaderName =
-    options.internalSecretHeaderName?.trim() || DEFAULT_EASY_AUTH_INTERNAL_SECRET_HEADER;
+  const internalSecretHeaderName = options.internalSecretHeaderName?.trim() || DEFAULT_EASY_AUTH_INTERNAL_SECRET_HEADER;
   const maxJsonBodyBytes =
     typeof options.maxJsonBodyBytes === "number" && options.maxJsonBodyBytes > 0
       ? Math.floor(options.maxJsonBodyBytes)
@@ -601,10 +593,7 @@ export function createEasyAuthHttpHandler(
       sendMethodNotAllowed(res, allow);
       return true;
     }
-    if (
-      isInternalRoute(route) &&
-      !internalRequestAuthorized(req, internalSecret, internalSecretHeaderName)
-    ) {
+    if (isInternalRoute(route) && !internalRequestAuthorized(req, internalSecret, internalSecretHeaderName)) {
       sendEmpty(res, 401);
       return true;
     }

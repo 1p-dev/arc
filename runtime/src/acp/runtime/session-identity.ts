@@ -1,8 +1,4 @@
-import type {
-  SessionAcpIdentity,
-  SessionAcpIdentitySource,
-  SessionAcpMeta,
-} from "../../config/sessions/types.js";
+import type { SessionAcpIdentity, SessionAcpIdentitySource, SessionAcpMeta } from "../../config/sessions/types.js";
 import type { AcpRuntimeHandle, AcpRuntimeStatus } from "./types.js";
 
 function normalizeText(value: unknown): string | undefined {
@@ -27,9 +23,7 @@ function normalizeIdentitySource(value: unknown): SessionAcpIdentitySource | und
   return value;
 }
 
-function normalizeIdentity(
-  identity: SessionAcpIdentity | undefined,
-): SessionAcpIdentity | undefined {
+function normalizeIdentity(identity: SessionAcpIdentity | undefined): SessionAcpIdentity | undefined {
   if (!identity) {
     return undefined;
   }
@@ -58,9 +52,7 @@ function normalizeIdentity(
   };
 }
 
-export function resolveSessionIdentityFromMeta(
-  meta: SessionAcpMeta | undefined,
-): SessionAcpIdentity | undefined {
+export function resolveSessionIdentityFromMeta(meta: SessionAcpMeta | undefined): SessionAcpIdentity | undefined {
   if (!meta) {
     return undefined;
   }
@@ -71,9 +63,7 @@ export function identityHasStableSessionId(identity: SessionAcpIdentity | undefi
   return Boolean(identity?.acpxSessionId || identity?.agentSessionId);
 }
 
-export function resolveRuntimeResumeSessionId(
-  identity: SessionAcpIdentity | undefined,
-): string | undefined {
+export function resolveRuntimeResumeSessionId(identity: SessionAcpIdentity | undefined): string | undefined {
   if (!identity) {
     return undefined;
   }
@@ -87,10 +77,7 @@ export function isSessionIdentityPending(identity: SessionAcpIdentity | undefine
   return identity.state === "pending";
 }
 
-export function identityEquals(
-  left: SessionAcpIdentity | undefined,
-  right: SessionAcpIdentity | undefined,
-): boolean {
+export function identityEquals(left: SessionAcpIdentity | undefined, right: SessionAcpIdentity | undefined): boolean {
   const a = normalizeIdentity(left);
   const b = normalizeIdentity(right);
   if (!a && !b) {
@@ -128,14 +115,11 @@ export function mergeSessionIdentity(params: {
   const currentResolved = current.state === "resolved";
   const incomingResolved = incoming.state === "resolved";
   const allowIncomingValue = !currentResolved || incomingResolved;
-  const nextRecordId =
-    allowIncomingValue && incoming.acpxRecordId ? incoming.acpxRecordId : current.acpxRecordId;
+  const nextRecordId = allowIncomingValue && incoming.acpxRecordId ? incoming.acpxRecordId : current.acpxRecordId;
   const nextAcpxSessionId =
     allowIncomingValue && incoming.acpxSessionId ? incoming.acpxSessionId : current.acpxSessionId;
   const nextAgentSessionId =
-    allowIncomingValue && incoming.agentSessionId
-      ? incoming.agentSessionId
-      : current.agentSessionId;
+    allowIncomingValue && incoming.agentSessionId ? incoming.agentSessionId : current.agentSessionId;
 
   const nextResolved = Boolean(nextAcpxSessionId || nextAgentSessionId);
   const nextState: SessionAcpIdentity["state"] = nextResolved
@@ -184,14 +168,12 @@ export function createIdentityFromStatus(params: {
   }
   const details = params.status.details;
   const acpxRecordId =
-    normalizeText((params.status as { acpxRecordId?: unknown }).acpxRecordId) ??
-    normalizeText(details?.acpxRecordId);
+    normalizeText((params.status as { acpxRecordId?: unknown }).acpxRecordId) ?? normalizeText(details?.acpxRecordId);
   const acpxSessionId =
     normalizeText(params.status.backendSessionId) ??
     normalizeText(details?.backendSessionId) ??
     normalizeText(details?.acpxSessionId);
-  const agentSessionId =
-    normalizeText(params.status.agentSessionId) ?? normalizeText(details?.agentSessionId);
+  const agentSessionId = normalizeText(params.status.agentSessionId) ?? normalizeText(details?.agentSessionId);
   if (!acpxRecordId && !acpxSessionId && !agentSessionId) {
     return undefined;
   }
@@ -206,9 +188,10 @@ export function createIdentityFromStatus(params: {
   };
 }
 
-export function resolveRuntimeHandleIdentifiersFromIdentity(
-  identity: SessionAcpIdentity | undefined,
-): { backendSessionId?: string; agentSessionId?: string } {
+export function resolveRuntimeHandleIdentifiersFromIdentity(identity: SessionAcpIdentity | undefined): {
+  backendSessionId?: string;
+  agentSessionId?: string;
+} {
   if (!identity) {
     return {};
   }

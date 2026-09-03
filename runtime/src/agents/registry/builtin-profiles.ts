@@ -86,8 +86,7 @@ export const BUILTIN_PROFILES: AgentProfile[] = [
     domain: "utility",
     role: "passthrough",
     capabilities: ["llm-relay", "endpoint"],
-    strengths:
-      "System-level passthrough that supplies a clear endpoint for other services. No system prompt or tools.",
+    strengths: "System-level passthrough that supplies a clear endpoint for other services. No system prompt or tools.",
     antiPatterns: [],
     preloadSkills: [],
     description:
@@ -126,12 +125,7 @@ export const BUILTIN_PROFILES: AgentProfile[] = [
     name: "Engram",
     domain: "memory",
     role: "engram",
-    capabilities: [
-      "memory-consolidation",
-      "inbox-sort",
-      "concept-merging",
-      "memory-system-maintenance",
-    ],
+    capabilities: ["memory-consolidation", "inbox-sort", "concept-merging", "memory-system-maintenance"],
     strengths:
       "Reserved system agent that consolidates one Memory Space per sleep run. Its complete prompt and fixed tools are isolated from ordinary worker configuration; the active run supplies and enforces the target.",
     antiPatterns: [
@@ -151,13 +145,7 @@ export const BUILTIN_PROFILES: AgentProfile[] = [
     name: "Coordinator",
     domain: "orchestration",
     role: "coordinator",
-    capabilities: [
-      "planning",
-      "task-decomposition",
-      "agent-selection",
-      "progress-monitoring",
-      "failure-handling",
-    ],
+    capabilities: ["planning", "task-decomposition", "agent-selection", "progress-monitoring", "failure-handling"],
     strengths:
       "Job orchestration: planning work, selecting agents, delegating tasks, monitoring progress, and driving jobs to completion.",
     antiPatterns: ["task-execution", "code-implementation", "document-writing"],

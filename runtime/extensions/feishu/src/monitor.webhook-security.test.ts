@@ -1,14 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  createFeishuClientMockModule,
-  createFeishuRuntimeMockModule,
-} from "./monitor.test-mocks.js";
-import {
-  buildWebhookConfig,
-  getFreePort,
-  withRunningWebhookMonitor,
-} from "./monitor.webhook.test-helpers.js";
+import { createFeishuClientMockModule, createFeishuRuntimeMockModule } from "./monitor.test-mocks.js";
+import { buildWebhookConfig, getFreePort, withRunningWebhookMonitor } from "./monitor.webhook.test-helpers.js";
 
 const probeFeishuMock = vi.hoisted(() => vi.fn());
 
@@ -20,12 +13,10 @@ vi.mock("./client.js", () => createFeishuClientMockModule());
 vi.mock("./runtime.js", () => createFeishuRuntimeMockModule());
 
 vi.mock("@larksuiteoapi/node-sdk", () => ({
-  adaptDefault: vi.fn(
-    () => (_req: unknown, res: { statusCode?: number; end: (s: string) => void }) => {
-      res.statusCode = 200;
-      res.end("ok");
-    },
-  ),
+  adaptDefault: vi.fn(() => (_req: unknown, res: { statusCode?: number; end: (s: string) => void }) => {
+    res.statusCode = 200;
+    res.end("ok");
+  }),
 }));
 
 import {
@@ -52,9 +43,7 @@ describe("Feishu webhook security hardening", () => {
       port: await getFreePort(),
     });
 
-    await expect(monitorFeishuProvider({ config: cfg })).rejects.toThrow(
-      /requires verificationToken/i,
-    );
+    await expect(monitorFeishuProvider({ config: cfg })).rejects.toThrow(/requires verificationToken/i);
   });
 
   it("rejects webhook mode without encryptKey", async () => {
@@ -158,9 +147,7 @@ describe("Feishu webhook security hardening", () => {
         encryptKey: undefined,
       }),
     ).toBe(false);
-    expect(
-      isFeishuWebhookSignatureValid({ headers: {}, payload, encryptKey: "   " }),
-    ).toBe(false);
+    expect(isFeishuWebhookSignatureValid({ headers: {}, payload, encryptKey: "   " })).toBe(false);
   });
 
   it("accepts a correctly signed webhook request", () => {

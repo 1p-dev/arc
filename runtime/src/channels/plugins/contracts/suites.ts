@@ -22,20 +22,13 @@ import type {
   ChannelSetupInput,
   ChannelThreadingToolContext,
 } from "../types.core.js";
-import type {
-  ChannelMessageActionName,
-  ChannelMessageCapability,
-  ChannelPlugin,
-} from "../types.js";
+import type { ChannelMessageActionName, ChannelMessageCapability, ChannelPlugin } from "../types.js";
 
 function sortStrings(values: readonly string[]) {
   return [...values].toSorted((left, right) => left.localeCompare(right));
 }
 
-function resolveContractMessageDiscovery(params: {
-  plugin: Pick<ChannelPlugin, "actions">;
-  cfg: EasyConfig;
-}) {
+function resolveContractMessageDiscovery(params: { plugin: Pick<ChannelPlugin, "actions">; cfg: EasyConfig }) {
   const actions = params.plugin.actions;
   if (!actions) {
     return {
@@ -173,13 +166,8 @@ export function installChannelActionsContractSuite(params: {
         for (const action of testCase.expectedActions) {
           expect(params.plugin.actions.supportsAction({ action })).toBe(true);
         }
-        if (
-          params.unsupportedAction &&
-          !testCase.expectedActions.includes(params.unsupportedAction)
-        ) {
-          expect(params.plugin.actions.supportsAction({ action: params.unsupportedAction })).toBe(
-            false,
-          );
+        if (params.unsupportedAction && !testCase.expectedActions.includes(params.unsupportedAction)) {
+          expect(params.plugin.actions.supportsAction({ action: params.unsupportedAction })).toBe(false);
         }
       }
     });
@@ -189,25 +177,9 @@ export function installChannelActionsContractSuite(params: {
 export function installChannelSurfaceContractSuite(params: {
   plugin: Pick<
     ChannelPlugin,
-    | "id"
-    | "actions"
-    | "setup"
-    | "status"
-    | "outbound"
-    | "messaging"
-    | "threading"
-    | "directory"
-    | "gateway"
+    "id" | "actions" | "setup" | "status" | "outbound" | "messaging" | "threading" | "directory" | "gateway"
   >;
-  surface:
-    | "actions"
-    | "setup"
-    | "status"
-    | "outbound"
-    | "messaging"
-    | "threading"
-    | "directory"
-    | "gateway";
+  surface: "actions" | "setup" | "status" | "outbound" | "messaging" | "threading" | "directory" | "gateway";
 }) {
   const { plugin, surface } = params;
 
@@ -322,9 +294,7 @@ export function installChannelSurfaceContractSuite(params: {
   });
 }
 
-export function installChannelThreadingContractSuite(params: {
-  plugin: Pick<ChannelPlugin, "id" | "threading">;
-}) {
+export function installChannelThreadingContractSuite(params: { plugin: Pick<ChannelPlugin, "id" | "threading"> }) {
   it("exposes the base threading contract", () => {
     expect(params.plugin.threading).toBeDefined();
   });
@@ -780,9 +750,7 @@ export function primeChannelOutboundSendMock(
   }
 }
 
-type RuntimeGroupPolicyResolver = (
-  params: ResolveProviderRuntimeGroupPolicyParams,
-) => RuntimeGroupPolicyResolution;
+type RuntimeGroupPolicyResolver = (params: ResolveProviderRuntimeGroupPolicyParams) => RuntimeGroupPolicyResolution;
 
 export function installChannelRuntimeGroupPolicyFallbackSuite(params: {
   configuredLabel: string;

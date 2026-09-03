@@ -1,9 +1,5 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import {
-  clampEffortLevel,
-  curatedEffortSpec,
-  type EffortLevel,
-} from "../../catalog/curated-models.js";
+import { clampEffortLevel, curatedEffortSpec, type EffortLevel } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
 
@@ -11,10 +7,7 @@ import { streamWithPayloadPatch } from "./stream-payload-utils.js";
  * Inject `tool_stream=true` so tool-call deltas stream in real time.
  * Providers can disable this by setting `params.tool_stream=false`.
  */
-export function createToolStreamWrapper(
-  baseStreamFn: StreamFn | undefined,
-  enabled: boolean,
-): StreamFn {
+export function createToolStreamWrapper(baseStreamFn: StreamFn | undefined, enabled: boolean): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
     if (!enabled) {

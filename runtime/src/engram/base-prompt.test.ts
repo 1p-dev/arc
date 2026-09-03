@@ -13,9 +13,7 @@ import {
 const temporaryRoots: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryRoots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryRoots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
 });
 
 async function temporaryRoot(): Promise<string> {
@@ -26,40 +24,25 @@ async function temporaryRoot(): Promise<string> {
 
 describe("Engram base prompt packaging", () => {
   it("recognises only the exact first-line cleanup marker", () => {
+    expect(writeContractRequiresEngramCleanup(`\uFEFF${ENGRAM_NEW_SPACE_CLEANUP_MARKER}\r\n\r\n# Writing`)).toBe(true);
     expect(
-      writeContractRequiresEngramCleanup(
-        `\uFEFF${ENGRAM_NEW_SPACE_CLEANUP_MARKER}\r\n\r\n# Writing`,
-      ),
-    ).toBe(true);
-    expect(
-      writeContractRequiresEngramCleanup(
-        `# Writing\n\nThis file explains ${ENGRAM_NEW_SPACE_CLEANUP_MARKER}.`,
-      ),
+      writeContractRequiresEngramCleanup(`# Writing\n\nThis file explains ${ENGRAM_NEW_SPACE_CLEANUP_MARKER}.`),
     ).toBe(false);
-    expect(writeContractRequiresEngramCleanup(`${ENGRAM_NEW_SPACE_CLEANUP_MARKER} later`)).toBe(
-      false,
-    );
+    expect(writeContractRequiresEngramCleanup(`${ENGRAM_NEW_SPACE_CLEANUP_MARKER} later`)).toBe(false);
   });
 
   it("copies both canonical prompt assets into the deployed dist tree", async () => {
     const root = await temporaryRoot();
     const paths = getEngramAssetPaths(root);
-    expect(paths.map(({ source }) => path.basename(source))).toEqual([
-      "base-prompt.md",
-      "engram-clean.md",
-    ]);
+    expect(paths.map(({ source }) => path.basename(source))).toEqual(["base-prompt.md", "engram-clean.md"]);
     await fs.mkdir(path.dirname(paths[0]!.source), { recursive: true });
     await fs.writeFile(paths[0]!.source, "# Canonical Engram prompt\n", "utf8");
     await fs.writeFile(paths[1]!.source, "# Canonical cleanup prompt\n", "utf8");
 
     await copyEngramAssets(paths);
 
-    await expect(fs.readFile(paths[0]!.destination, "utf8")).resolves.toBe(
-      "# Canonical Engram prompt\n",
-    );
-    await expect(fs.readFile(paths[1]!.destination, "utf8")).resolves.toBe(
-      "# Canonical cleanup prompt\n",
-    );
+    await expect(fs.readFile(paths[0]!.destination, "utf8")).resolves.toBe("# Canonical Engram prompt\n");
+    await expect(fs.readFile(paths[1]!.destination, "utf8")).resolves.toBe("# Canonical cleanup prompt\n");
   });
 
   it("loads the prompt from a dist-only bare-metal installation", async () => {
@@ -89,8 +72,6 @@ describe("Engram base prompt packaging", () => {
     await fs.writeFile(sourcePrompt, "# Stale source prompt\n", "utf8");
     await fs.writeFile(deployedPrompt, "# Current deployed prompt\n", "utf8");
 
-    expect(readEngramBasePromptFromRoot(root, { preferDist: true })).toBe(
-      "# Current deployed prompt",
-    );
+    expect(readEngramBasePromptFromRoot(root, { preferDist: true })).toBe("# Current deployed prompt");
   });
 });

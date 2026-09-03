@@ -18,10 +18,7 @@ import { resolveTelegramInboundBody } from "./bot-message-context.body.js";
 import { buildTelegramInboundContextPayload } from "./bot-message-context.session.js";
 import type { BuildTelegramMessageContextParams } from "./bot-message-context.types.js";
 import { buildTypingThreadParams, resolveTelegramThreadSpec } from "./bot/helpers.js";
-import {
-  resolveTelegramConversationBaseSessionKey,
-  resolveTelegramConversationRoute,
-} from "./conversation-route.js";
+import { resolveTelegramConversationBaseSessionKey, resolveTelegramConversationRoute } from "./conversation-route.js";
 import { enforceTelegramDmAccess } from "./dm-access.js";
 import { evaluateTelegramGroupBaseAccess } from "./group-access.js";
 import {
@@ -31,10 +28,7 @@ import {
   resolveTelegramStatusReactionEmojis,
 } from "./status-reaction-variants.js";
 
-export type {
-  BuildTelegramMessageContextParams,
-  TelegramMediaRef,
-} from "./bot-message-context.types.js";
+export type { BuildTelegramMessageContextParams, TelegramMediaRef } from "./bot-message-context.types.js";
 
 export const buildTelegramMessageContext = async ({
   primaryCtx,
@@ -77,9 +71,7 @@ export const buildTelegramMessageContext = async ({
   const { groupConfig, topicConfig } = resolveTelegramGroupConfig(chatId, threadIdForConfig);
   // Use direct config dmPolicy override if available for DMs
   const effectiveDmPolicy =
-    !isGroup && groupConfig && "dmPolicy" in groupConfig
-      ? (groupConfig.dmPolicy ?? dmPolicy)
-      : dmPolicy;
+    !isGroup && groupConfig && "dmPolicy" in groupConfig ? (groupConfig.dmPolicy ?? dmPolicy) : dmPolicy;
   // Fresh config for bindings lookup; other routing inputs are payload-derived.
   const freshCfg = (loadFreshConfig ?? loadConfig)();
   let { route, configuredBinding, configuredBindingSessionKey } = resolveTelegramConversationRoute({
@@ -149,9 +141,7 @@ export const buildTelegramMessageContext = async ({
       return null;
     }
     if (baseAccess.reason === "topic-disabled") {
-      logVerbose(
-        `Blocked telegram topic ${chatId} (${resolvedThreadId ?? "unknown"}) (topic disabled)`,
-      );
+      logVerbose(`Blocked telegram topic ${chatId} (${resolvedThreadId ?? "unknown"}) (topic disabled)`);
       return null;
     }
     logVerbose(
@@ -172,12 +162,7 @@ export const buildTelegramMessageContext = async ({
   const sendTyping = async () => {
     await withTelegramApiErrorLogging({
       operation: "sendChatAction",
-      fn: () =>
-        sendChatActionHandler.sendChatAction(
-          chatId,
-          "typing",
-          buildTypingThreadParams(replyThreadId),
-        ),
+      fn: () => sendChatActionHandler.sendChatAction(chatId, "typing", buildTypingThreadParams(replyThreadId)),
     });
   };
 
@@ -185,12 +170,7 @@ export const buildTelegramMessageContext = async ({
     try {
       await withTelegramApiErrorLogging({
         operation: "sendChatAction",
-        fn: () =>
-          sendChatActionHandler.sendChatAction(
-            chatId,
-            "record_voice",
-            buildTypingThreadParams(replyThreadId),
-          ),
+        fn: () => sendChatActionHandler.sendChatAction(chatId, "record_voice", buildTypingThreadParams(replyThreadId)),
       });
     } catch (err) {
       logVerbose(`telegram record_voice cue failed for chat ${chatId}: ${String(err)}`);
@@ -247,9 +227,7 @@ export const buildTelegramMessageContext = async ({
   });
   // DMs: use thread suffix for session isolation (works regardless of dmScope)
   const threadKeys =
-    dmThreadId != null
-      ? resolveThreadSessionKeys({ baseSessionKey, threadId: `${chatId}:${dmThreadId}` })
-      : null;
+    dmThreadId != null ? resolveThreadSessionKeys({ baseSessionKey, threadId: `${chatId}:${dmThreadId}` }) : null;
   const sessionKey = threadKeys?.sessionKey ?? baseSessionKey;
   route = {
     ...route,
@@ -337,21 +315,17 @@ export const buildTelegramMessageContext = async ({
     ) => Promise<void>;
     getChat?: (chatId: number | string) => Promise<unknown>;
   };
-  const reactionApi =
-    typeof api.setMessageReaction === "function" ? api.setMessageReaction.bind(api) : null;
+  const reactionApi = typeof api.setMessageReaction === "function" ? api.setMessageReaction.bind(api) : null;
   const getChatApi = typeof api.getChat === "function" ? api.getChat.bind(api) : null;
 
   // Status Reactions controller (lifecycle reactions)
   const statusReactionsConfig = cfg.messages?.statusReactions;
-  const statusReactionsEnabled =
-    statusReactionsConfig?.enabled === true && Boolean(reactionApi) && shouldAckReaction();
+  const statusReactionsEnabled = statusReactionsConfig?.enabled === true && Boolean(reactionApi) && shouldAckReaction();
   const resolvedStatusReactionEmojis = resolveTelegramStatusReactionEmojis({
     initialEmoji: ackReaction,
     overrides: statusReactionsConfig?.emojis,
   });
-  const statusReactionVariantsByEmoji = buildTelegramStatusReactionVariants(
-    resolvedStatusReactionEmojis,
-  );
+  const statusReactionVariantsByEmoji = buildTelegramStatusReactionVariants(resolvedStatusReactionEmojis);
   let allowedStatusReactionEmojisPromise: Promise<Set<string> | null> | null = null;
   const statusReactionController: StatusReactionController | null =
     statusReactionsEnabled && msg.message_id
@@ -381,9 +355,7 @@ export const buildTelegramMessageContext = async ({
                 if (!resolvedEmoji) {
                   return;
                 }
-                await reactionApi(chatId, msg.message_id, [
-                  { type: "emoji", emoji: resolvedEmoji },
-                ]);
+                await reactionApi(chatId, msg.message_id, [{ type: "emoji", emoji: resolvedEmoji }]);
               }
             },
             // Telegram replaces atomically — no removeReaction needed
@@ -474,6 +446,4 @@ export const buildTelegramMessageContext = async ({
   };
 };
 
-export type TelegramMessageContext = NonNullable<
-  Awaited<ReturnType<typeof buildTelegramMessageContext>>
->;
+export type TelegramMessageContext = NonNullable<Awaited<ReturnType<typeof buildTelegramMessageContext>>>;

@@ -36,9 +36,7 @@ export type MatrixLegacyCryptoRestoreResult =
     };
 
 function isMigrationState(value: unknown): value is MatrixLegacyCryptoMigrationState {
-  return (
-    Boolean(value) && typeof value === "object" && (value as { version?: unknown }).version === 1
-  );
+  return Boolean(value) && typeof value === "object" && (value as { version?: unknown }).version === 1;
 }
 
 async function resolvePendingMigrationStatePath(params: {
@@ -57,8 +55,10 @@ async function resolvePendingMigrationStatePath(params: {
     stateDir: params.stateDir,
   });
   const directStatePath = path.join(rootDir, "legacy-crypto-migration.json");
-  const { value: directValue } =
-    await readJsonFileWithFallback<MatrixLegacyCryptoMigrationState | null>(directStatePath, null);
+  const { value: directValue } = await readJsonFileWithFallback<MatrixLegacyCryptoMigrationState | null>(
+    directStatePath,
+    null,
+  );
   if (isMigrationState(directValue) && directValue.restoreStatus === "pending") {
     return { statePath: directStatePath, value: directValue };
   }
@@ -77,10 +77,7 @@ async function resolvePendingMigrationStatePath(params: {
 
   for (const sibling of siblingEntries) {
     const siblingStatePath = path.join(accountStorageDir, sibling, "legacy-crypto-migration.json");
-    const { value } = await readJsonFileWithFallback<MatrixLegacyCryptoMigrationState | null>(
-      siblingStatePath,
-      null,
-    );
+    const { value } = await readJsonFileWithFallback<MatrixLegacyCryptoMigrationState | null>(siblingStatePath, null);
     if (isMigrationState(value) && value.restoreStatus === "pending") {
       return { statePath: siblingStatePath, value };
     }

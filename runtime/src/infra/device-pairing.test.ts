@@ -69,10 +69,7 @@ function requireRotatedEntry(result: RotateDeviceTokenResult) {
 
 async function overwritePairedOperatorTokenScopes(baseDir: string, scopes: string[]) {
   const { pairedPath } = resolvePairingPaths(baseDir, "devices");
-  const pairedByDeviceId = JSON.parse(await readFile(pairedPath, "utf8")) as Record<
-    string,
-    PairedDevice
-  >;
+  const pairedByDeviceId = JSON.parse(await readFile(pairedPath, "utf8")) as Record<string, PairedDevice>;
   const device = pairedByDeviceId["device-1"];
   expect(device?.tokens?.operator).toBeDefined();
   if (!device?.tokens?.operator) {
@@ -84,10 +81,7 @@ async function overwritePairedOperatorTokenScopes(baseDir: string, scopes: strin
 
 async function mutatePairedOperatorDevice(baseDir: string, mutate: (device: PairedDevice) => void) {
   const { pairedPath } = resolvePairingPaths(baseDir, "devices");
-  const pairedByDeviceId = JSON.parse(await readFile(pairedPath, "utf8")) as Record<
-    string,
-    PairedDevice
-  >;
+  const pairedByDeviceId = JSON.parse(await readFile(pairedPath, "utf8")) as Record<string, PairedDevice>;
   const device = pairedByDeviceId["device-1"];
   expect(device).toBeDefined();
   if (!device) {
@@ -152,9 +146,7 @@ describe("device pairing tokens", () => {
     expect(second.request.requestId).not.toBe(first.request.requestId);
     expect(second.request.role).toBe("operator");
     expect(second.request.roles).toEqual(expect.arrayContaining(["node", "operator"]));
-    expect(second.request.scopes).toEqual(
-      expect.arrayContaining(["operator.read", "operator.write"]),
-    );
+    expect(second.request.scopes).toEqual(expect.arrayContaining(["operator.read", "operator.write"]));
 
     const list = await listDevicePairing(baseDir);
     expect(list.pending).toHaveLength(1);
@@ -296,11 +288,7 @@ describe("device pairing tokens", () => {
     const paired = await getPairedDevice("device-1", baseDir);
     expect(paired?.scopes).toEqual(["operator.admin"]);
     expect(paired?.approvedScopes).toEqual(["operator.admin"]);
-    expect(paired?.tokens?.operator?.scopes).toEqual([
-      "operator.admin",
-      "operator.read",
-      "operator.write",
-    ]);
+    expect(paired?.tokens?.operator?.scopes).toEqual(["operator.admin", "operator.read", "operator.write"]);
   });
 
   test("rejects scope escalation when rotating a token and leaves state unchanged", async () => {

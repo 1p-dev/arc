@@ -14,9 +14,7 @@ export type BrowserProfileCapabilities = {
   supportsManagedTabLimit: boolean;
 };
 
-export function getBrowserProfileCapabilities(
-  profile: ResolvedBrowserProfile,
-): BrowserProfileCapabilities {
+export function getBrowserProfileCapabilities(profile: ResolvedBrowserProfile): BrowserProfileCapabilities {
   if (profile.driver === "existing-session") {
     return {
       mode: "local-existing-session",

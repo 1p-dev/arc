@@ -5,14 +5,7 @@ import { describe, expect, it } from "vitest";
 describe("skills/sherpa-onnx-tts bin script", () => {
   it("loads as ESM and falls through to usage output when env is missing", () => {
     // The skill content ships as runtime assets since ruling R4.
-    const scriptPath = path.resolve(
-      process.cwd(),
-      "assets",
-      "skills",
-      "sherpa-onnx-tts",
-      "bin",
-      "sherpa-onnx-tts",
-    );
+    const scriptPath = path.resolve(process.cwd(), "assets", "skills", "sherpa-onnx-tts", "bin", "sherpa-onnx-tts");
     const result = spawnSync(process.execPath, [scriptPath], {
       encoding: "utf8",
     });

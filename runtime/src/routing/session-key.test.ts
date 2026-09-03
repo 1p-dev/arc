@@ -19,9 +19,7 @@ describe("extractCronJobIdFromSessionKey (G1)", () => {
 
   it("ignores a trailing run/subagent suffix", () => {
     expect(extractCronJobIdFromSessionKey("agent:main:cron:job-abc123:run:r1")).toBe("job-abc123");
-    expect(extractCronJobIdFromSessionKey("agent:main:cron:job-abc123:subagent:w1")).toBe(
-      "job-abc123",
-    );
+    expect(extractCronJobIdFromSessionKey("agent:main:cron:job-abc123:subagent:w1")).toBe("job-abc123");
   });
 
   it("preserves the original case of the job id", () => {

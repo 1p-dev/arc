@@ -48,9 +48,7 @@ describe("sessions_history found flag", () => {
     const payload = parseResult(result as never);
     expect(payload.status).toBeUndefined();
     expect(payload.messages).toEqual([{ role: "assistant", content: "hello" }]);
-    expect(result.content.find((block) => block.type === "text")?.text).toContain(
-      "[Agent | unmarked]\nhello",
-    );
+    expect(result.content.find((block) => block.type === "text")?.text).toContain("[Agent | unmarked]\nhello");
   });
 
   it("preserves the structured text payload when json format is requested", async () => {
@@ -113,16 +111,7 @@ describe("sessions_history reasoning and turn info toggles", () => {
     expect(messages).toHaveLength(1);
     const first = messages[0];
     expect(first.content).toEqual([{ type: "text", text: "answer" }]);
-    for (const field of [
-      "api",
-      "provider",
-      "model",
-      "responseId",
-      "stopReason",
-      "errorMessage",
-      "usage",
-      "cost",
-    ]) {
+    for (const field of ["api", "provider", "model", "responseId", "stopReason", "errorMessage", "usage", "cost"]) {
       expect(first[field]).toBeUndefined();
     }
     expect(first.timestamp).toBe(1234);
@@ -138,9 +127,7 @@ describe("sessions_history reasoning and turn info toggles", () => {
       includeReasoning: true,
     });
     const payload = parseResult(result as never);
-    const messages = payload.messages as Array<
-      { content: Array<Record<string, unknown>> } & Record<string, unknown>
-    >;
+    const messages = payload.messages as Array<{ content: Array<Record<string, unknown>> } & Record<string, unknown>>;
     expect(messages).toHaveLength(2);
     const thinkingBlock = messages[0].content.find((block) => block.type === "thinking");
     expect(thinkingBlock?.thinking).toBe("chain of thought");
@@ -435,88 +422,85 @@ describe("sessions_history locator modes", () => {
       },
       expectedBoundary: { edge: "first" as const, seq: 21 },
     },
-  ])(
-    "keeps $name summary paging directional and emits byte-bounded lineage continuations",
-    async (fixture) => {
-      const messages = Array.from({ length: 6 }, (_, index) => {
-        const seq = fixture.seqOffset + index + 1;
-        return {
-          role: index % 2 === 0 ? "user" : "assistant",
-          content: `${seq}:${"x".repeat(1200)}`,
-          __openclaw: { id: `entry-${seq}`, seq, ts: seq, turnNo: index + 1 },
-        };
-      });
-      const maxBytes = 1800;
-      const { gatewayCall, tool } = locatorTool({
-        messages,
-        oldestSeq: fixture.seqOffset + 1,
-        throughSeq: fixture.seqOffset + 6,
-        latestSeq: fixture.latestSeq,
-        lineage: "lineage-summary-page",
-      });
-      const result = await tool.execute(`call-summary-${fixture.name}`, {
-        sessionKey: "main",
-        cursor: fixture.cursor,
-        format: "summary",
+  ])("keeps $name summary paging directional and emits byte-bounded lineage continuations", async (fixture) => {
+    const messages = Array.from({ length: 6 }, (_, index) => {
+      const seq = fixture.seqOffset + index + 1;
+      return {
+        role: index % 2 === 0 ? "user" : "assistant",
+        content: `${seq}:${"x".repeat(1200)}`,
+        __openclaw: { id: `entry-${seq}`, seq, ts: seq, turnNo: index + 1 },
+      };
+    });
+    const maxBytes = 1800;
+    const { gatewayCall, tool } = locatorTool({
+      messages,
+      oldestSeq: fixture.seqOffset + 1,
+      throughSeq: fixture.seqOffset + 6,
+      latestSeq: fixture.latestSeq,
+      lineage: "lineage-summary-page",
+    });
+    const result = await tool.execute(`call-summary-${fixture.name}`, {
+      sessionKey: "main",
+      cursor: fixture.cursor,
+      format: "summary",
+      limit: 6,
+      maxBytes,
+    });
+    expect(gatewayCall).toHaveBeenCalledWith({
+      method: "chat.history.page",
+      params: {
+        sessionKey: "agent:ops:main",
+        ...fixture.expectedGatewayCursor,
         limit: 6,
         maxBytes,
-      });
-      expect(gatewayCall).toHaveBeenCalledWith({
-        method: "chat.history.page",
-        params: {
-          sessionKey: "agent:ops:main",
-          ...fixture.expectedGatewayCursor,
-          limit: 6,
-          maxBytes,
-        },
-      });
+      },
+    });
 
-      const payload = parseResult(result as never);
-      const rows = payload.rows as Array<{ seq: number }>;
-      expect(rows.length).toBeGreaterThan(0);
-      expect(rows.length).toBeLessThan(messages.length);
-      expect(Buffer.byteLength(JSON.stringify(rows))).toBe(payload.bytes);
-      expect(payload.bytes).toBeLessThanOrEqual(maxBytes);
-      expect(fixture.expectedBoundary.edge === "first" ? rows[0]?.seq : rows.at(-1)?.seq).toBe(
-        fixture.expectedBoundary.seq,
-      );
-      expect(payload.page).toMatchObject({
-        lineage: "lineage-summary-page",
-        firstSeq: rows[0]?.seq,
-        lastSeq: rows.at(-1)?.seq,
-      });
-      expect(payload.actions).toMatchObject({
-        older: {
-          tool: "sessions_history",
-          arguments: {
-            sessionKey: "main",
-            format: "summary",
-            maxBytes,
-            limit: 6,
-            cursor: {
-              direction: "before",
-              seq: rows[0]?.seq,
-              lineage: "lineage-summary-page",
-            },
+    const payload = parseResult(result as never);
+    const rows = payload.rows as Array<{ seq: number }>;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length).toBeLessThan(messages.length);
+    expect(Buffer.byteLength(JSON.stringify(rows))).toBe(payload.bytes);
+    expect(payload.bytes).toBeLessThanOrEqual(maxBytes);
+    expect(fixture.expectedBoundary.edge === "first" ? rows[0]?.seq : rows.at(-1)?.seq).toBe(
+      fixture.expectedBoundary.seq,
+    );
+    expect(payload.page).toMatchObject({
+      lineage: "lineage-summary-page",
+      firstSeq: rows[0]?.seq,
+      lastSeq: rows.at(-1)?.seq,
+    });
+    expect(payload.actions).toMatchObject({
+      older: {
+        tool: "sessions_history",
+        arguments: {
+          sessionKey: "main",
+          format: "summary",
+          maxBytes,
+          limit: 6,
+          cursor: {
+            direction: "before",
+            seq: rows[0]?.seq,
+            lineage: "lineage-summary-page",
           },
         },
-        newer: {
-          tool: "sessions_history",
-          arguments: {
-            sessionKey: "main",
-            format: "summary",
-            maxBytes,
-            limit: 6,
-            cursor: {
-              direction: "after",
-              seq: rows.at(-1)?.seq,
-              lineage: "lineage-summary-page",
-            },
+      },
+      newer: {
+        tool: "sessions_history",
+        arguments: {
+          sessionKey: "main",
+          format: "summary",
+          maxBytes,
+          limit: 6,
+          cursor: {
+            direction: "after",
+            seq: rows.at(-1)?.seq,
+            lineage: "lineage-summary-page",
           },
         },
-      });
-    },
-  );
+      },
+    });
+  });
 
   it("uses cursor-capable paging for a summary tail without an explicit byte limit", async () => {
     const { gatewayCall, tool } = locatorTool({
@@ -867,9 +851,7 @@ describe("sessions_history locator modes", () => {
     expect(payload.truncated).toBe(true);
     expect(payload.contentRedacted).toBe(true);
     expect(JSON.stringify(payload)).not.toContain("sk-1234567890abcdef");
-    expect(
-      (payload.messages as Array<Record<string, unknown>>).every((item) => item.__openclaw),
-    ).toBe(true);
+    expect((payload.messages as Array<Record<string, unknown>>).every((item) => item.__openclaw)).toBe(true);
   });
 });
 

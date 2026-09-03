@@ -4,15 +4,9 @@ import { extractPdfContent } from "./pdf-extract.js";
 // Builds a minimal but fully valid PDF (correct stream lengths, xref offsets
 // and trailer) with one Helvetica text line per page. Byte-exact fixtures let
 // these tests assert the extraction round-trip down to the final character.
-function buildPdf(params: {
-  lines: string[];
-  fontSize?: number;
-  pageWidth?: number;
-  x?: number;
-}): Buffer {
+function buildPdf(params: { lines: string[]; fontSize?: number; pageWidth?: number; x?: number }): Buffer {
   const { lines, fontSize = 12, pageWidth = 612, x = 72 } = params;
-  const escape = (text: string) =>
-    text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  const escape = (text: string) => text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 
   const pageCount = lines.length;
   const objects: string[] = [];
@@ -50,8 +44,7 @@ function buildPdf(params: {
   return Buffer.from(out, "latin1");
 }
 
-const extract = (buffer: Buffer) =>
-  extractPdfContent({ buffer, maxPages: 20, maxPixels: 4_000_000, minTextChars: 1 });
+const extract = (buffer: Buffer) => extractPdfContent({ buffer, maxPages: 20, maxPixels: 4_000_000, minTextChars: 1 });
 
 // The exact line from the shakedown-20260816-2000 Media probe that first
 // reported oc_pdf "dropping" trailing characters.
@@ -92,9 +85,7 @@ describe("extractPdfContent round-trip", () => {
   });
 
   it("keeps the same 18pt line intact when the page is wide enough", async () => {
-    const { text } = await extract(
-      buildPdf({ lines: [SHAKEDOWN_LINE], fontSize: 18, pageWidth: 700 }),
-    );
+    const { text } = await extract(buildPdf({ lines: [SHAKEDOWN_LINE], fontSize: 18, pageWidth: 700 }));
     expect(text).toBe(SHAKEDOWN_LINE);
   });
 });

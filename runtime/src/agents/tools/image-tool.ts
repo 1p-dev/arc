@@ -48,9 +48,7 @@ const DEFAULT_MAX_IMAGES = 20;
 // providers the image path can actually execute.
 const IMAGE_CAPABLE_MEDIA_PROVIDERS: ReadonlySet<string> = new Set(
   BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS.filter(
-    (provider) =>
-      (provider.capabilities ?? []).includes("image") &&
-      typeof provider.describeImage === "function",
+    (provider) => (provider.capabilities ?? []).includes("image") && typeof provider.describeImage === "function",
   ).map((provider) => provider.id),
 );
 
@@ -73,19 +71,14 @@ export const __testing = {
     buildProviderRegistry?: typeof buildProviderRegistry;
     getMediaUnderstandingProvider?: typeof getMediaUnderstandingProvider;
   }) {
-    imageToolProviderDeps.buildProviderRegistry =
-      overrides?.buildProviderRegistry ?? buildProviderRegistry;
+    imageToolProviderDeps.buildProviderRegistry = overrides?.buildProviderRegistry ?? buildProviderRegistry;
     imageToolProviderDeps.getMediaUnderstandingProvider =
       overrides?.getMediaUnderstandingProvider ?? getMediaUnderstandingProvider;
   },
 } as const;
 
 function resolveImageToolMaxTokens(modelMaxTokens: number | undefined, requestedMaxTokens = 4096) {
-  if (
-    typeof modelMaxTokens !== "number" ||
-    !Number.isFinite(modelMaxTokens) ||
-    modelMaxTokens <= 0
-  ) {
+  if (typeof modelMaxTokens !== "number" || !Number.isFinite(modelMaxTokens) || modelMaxTokens <= 0) {
     return requestedMaxTokens;
   }
   return Math.min(requestedMaxTokens, modelMaxTokens);
@@ -357,10 +350,7 @@ export function createImageTool(options?: {
         };
       }
 
-      const { prompt: promptRaw, modelOverride } = resolvePromptAndModelOverride(
-        record,
-        DEFAULT_PROMPT,
-      );
+      const { prompt: promptRaw, modelOverride } = resolvePromptAndModelOverride(record, DEFAULT_PROMPT);
       const maxBytesMb = typeof record.maxBytesMb === "number" ? record.maxBytesMb : undefined;
       const maxBytes = pickMaxBytes(options?.config, maxBytesMb);
 
@@ -441,9 +431,7 @@ export function createImageTool(options?: {
                 inboundFallbackDir: "media/inbound",
               })
             : {
-                resolved: resolvedImage.startsWith("file://")
-                  ? resolvedImage.slice("file://".length)
-                  : resolvedImage,
+                resolved: resolvedImage.startsWith("file://") ? resolvedImage.slice("file://".length) : resolvedImage,
               };
         const resolvedPath = isDataUrl ? null : resolvedPathInfo.resolved;
 
@@ -479,16 +467,12 @@ export function createImageTool(options?: {
         }
 
         const mimeType =
-          ("contentType" in media && media.contentType) ||
-          ("mimeType" in media && media.mimeType) ||
-          "image/png";
+          ("contentType" in media && media.contentType) || ("mimeType" in media && media.mimeType) || "image/png";
         loadedImages.push({
           buffer: media.buffer,
           mimeType,
           resolvedImage,
-          ...(resolvedPathInfo.rewrittenFrom
-            ? { rewrittenFrom: resolvedPathInfo.rewrittenFrom }
-            : {}),
+          ...(resolvedPathInfo.rewrittenFrom ? { rewrittenFrom: resolvedPathInfo.rewrittenFrom } : {}),
         });
       }
 
@@ -506,9 +490,7 @@ export function createImageTool(options?: {
         loadedImages.length === 1
           ? {
               image: loadedImages[0].resolvedImage,
-              ...(loadedImages[0].rewrittenFrom
-                ? { rewrittenFrom: loadedImages[0].rewrittenFrom }
-                : {}),
+              ...(loadedImages[0].rewrittenFrom ? { rewrittenFrom: loadedImages[0].rewrittenFrom } : {}),
             }
           : {
               images: loadedImages.map((img) => ({

@@ -21,11 +21,7 @@ import { listRiskyConfiguredSafeBins } from "../infra/exec-safe-bin-semantics.js
 import { normalizeTrustedSafeBinDirs } from "../infra/exec-safe-bin-trust.js";
 import { isBlockedHostnameOrIp, isPrivateNetworkAllowedByPolicy } from "../infra/net/ssrf.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
-import {
-  formatPermissionDetail,
-  formatPermissionRemediation,
-  inspectPathPermissions,
-} from "./audit-fs.js";
+import { formatPermissionDetail, formatPermissionRemediation, inspectPathPermissions } from "./audit-fs.js";
 import { collectEnabledInsecureOrDangerousFlags } from "./dangerous-config-flags.js";
 import { DEFAULT_GATEWAY_HTTP_TOOL_DENY } from "./dangerous-tools.js";
 import type { ExecFn } from "./windows-acl.js";
@@ -117,9 +113,7 @@ type AuditExecutionContext = {
 let channelPluginsModulePromise: Promise<typeof import("../channels/plugins/index.js")> | undefined;
 let auditNonDeepModulePromise: Promise<typeof import("./audit.nondeep.runtime.js")> | undefined;
 let auditDeepModulePromise: Promise<typeof import("./audit.deep.runtime.js")> | undefined;
-let auditChannelModulePromise:
-  | Promise<typeof import("./audit-channel.collect.runtime.js")>
-  | undefined;
+let auditChannelModulePromise: Promise<typeof import("./audit-channel.collect.runtime.js")> | undefined;
 let gatewayProbeDepsPromise:
   | Promise<{
       buildGatewayConnectionDetails: typeof import("../gateway/call.js").buildGatewayConnectionDetails;
@@ -382,9 +376,7 @@ function collectGatewayConfigFindings(
     .filter(Boolean);
   const dangerouslyAllowHostHeaderOriginFallback =
     cfg.gateway?.controlUi?.dangerouslyAllowHostHeaderOriginFallback === true;
-  const trustedProxies = Array.isArray(cfg.gateway?.trustedProxies)
-    ? cfg.gateway.trustedProxies
-    : [];
+  const trustedProxies = Array.isArray(cfg.gateway?.trustedProxies) ? cfg.gateway.trustedProxies : [];
   const hasToken = typeof auth.token === "string" && auth.token.trim().length > 0;
   const hasPassword = typeof auth.password === "string" && auth.password.trim().length > 0;
   const envTokenConfigured = hasNonEmptyString(env.EASY_GATEWAY_TOKEN);
@@ -402,8 +394,7 @@ function collectGatewayConfigFindings(
     sourceConfig.secrets?.defaults,
   );
   const explicitAuthMode = sourceConfig.gateway?.auth?.mode;
-  const tokenCanWin =
-    hasToken || envTokenConfigured || tokenConfiguredFromConfig || remoteTokenConfigured;
+  const tokenCanWin = hasToken || envTokenConfigured || tokenConfiguredFromConfig || remoteTokenConfigured;
   const passwordCanWin =
     explicitAuthMode === "password" ||
     (explicitAuthMode !== "token" &&
@@ -411,8 +402,7 @@ function collectGatewayConfigFindings(
       explicitAuthMode !== "trusted-proxy" &&
       !tokenCanWin);
   const tokenConfigured = tokenCanWin;
-  const passwordConfigured =
-    hasPassword || (passwordCanWin && (envPasswordConfigured || passwordConfiguredFromConfig));
+  const passwordConfigured = hasPassword || (passwordCanWin && (envPasswordConfigured || passwordConfiguredFromConfig));
   const hasSharedSecret =
     explicitAuthMode === "token"
       ? tokenConfigured
@@ -428,17 +418,11 @@ function collectGatewayConfigFindings(
 
   // HTTP /tools/invoke is intended for narrow automation, not session orchestration/admin operations.
   // If operators opt-in to re-enabling these tools over HTTP, warn loudly so the choice is explicit.
-  const gatewayToolsAllowRaw = Array.isArray(cfg.gateway?.tools?.allow)
-    ? cfg.gateway?.tools?.allow
-    : [];
+  const gatewayToolsAllowRaw = Array.isArray(cfg.gateway?.tools?.allow) ? cfg.gateway?.tools?.allow : [];
   const gatewayToolsAllow = new Set(
-    gatewayToolsAllowRaw
-      .map((v) => (typeof v === "string" ? v.trim().toLowerCase() : ""))
-      .filter(Boolean),
+    gatewayToolsAllowRaw.map((v) => (typeof v === "string" ? v.trim().toLowerCase() : "")).filter(Boolean),
   );
-  const reenabledOverHttp = DEFAULT_GATEWAY_HTTP_TOOL_DENY.filter((name) =>
-    gatewayToolsAllow.has(name),
-  );
+  const reenabledOverHttp = DEFAULT_GATEWAY_HTTP_TOOL_DENY.filter((name) => gatewayToolsAllow.has(name));
   if (reenabledOverHttp.length > 0) {
     const extraRisk = bind !== "loopback" || tailscaleMode === "funnel";
     findings.push({
@@ -472,8 +456,7 @@ function collectGatewayConfigFindings(
         "gateway.bind is loopback and gateway.trustedProxies is empty. " +
         "If you expose the Control UI through a reverse proxy, configure trusted proxies " +
         "so local-client checks cannot be spoofed.",
-      remediation:
-        "Set gateway.trustedProxies to your proxy IPs or keep the Control UI local-only.",
+      remediation: "Set gateway.trustedProxies to your proxy IPs or keep the Control UI local-only.",
     });
   }
 
@@ -533,11 +516,8 @@ function collectGatewayConfigFindings(
   }
 
   if (allowRealIpFallback) {
-    const hasNonLoopbackTrustedProxy = trustedProxies.some(
-      (proxy) => !isStrictLoopbackTrustedProxyEntry(proxy),
-    );
-    const exposed =
-      bind !== "loopback" || (auth.mode === "trusted-proxy" && hasNonLoopbackTrustedProxy);
+    const hasNonLoopbackTrustedProxy = trustedProxies.some((proxy) => !isStrictLoopbackTrustedProxyEntry(proxy));
+    const exposed = bind !== "loopback" || (auth.mode === "trusted-proxy" && hasNonLoopbackTrustedProxy);
     findings.push({
       checkId: "gateway.real_ip_fallback_enabled",
       severity: exposed ? "critical" : "warn",
@@ -598,8 +578,7 @@ function collectGatewayConfigFindings(
       checkId: "gateway.control_ui.device_auth_disabled",
       severity: "critical",
       title: "DANGEROUS: Control UI device auth disabled",
-      detail:
-        "gateway.controlUi.dangerouslyDisableDeviceAuth=true disables device identity checks for the Control UI.",
+      detail: "gateway.controlUi.dangerouslyDisableDeviceAuth=true disables device identity checks for the Control UI.",
       remediation: "Disable it unless you are in a short-lived break-glass scenario.",
     });
   }
@@ -611,8 +590,7 @@ function collectGatewayConfigFindings(
       title: "Feishu doc create can grant requester permissions",
       detail:
         'channels.feishu tools include "doc"; feishu_doc action "create" can grant document access to the trusted requesting Feishu user.',
-      remediation:
-        "Disable channels.feishu.tools.doc when not needed, and restrict tool access for untrusted prompts.",
+      remediation: "Disable channels.feishu.tools.doc when not needed, and restrict tool access for untrusted prompts.",
     });
   }
 
@@ -628,8 +606,7 @@ function collectGatewayConfigFindings(
     });
   }
 
-  const token =
-    typeof auth.token === "string" && auth.token.trim().length > 0 ? auth.token.trim() : null;
+  const token = typeof auth.token === "string" && auth.token.trim().length > 0 ? auth.token.trim() : null;
   if (auth.mode === "token" && token && token.length < 24) {
     findings.push({
       checkId: "gateway.token_too_short",
@@ -664,8 +641,7 @@ function collectGatewayConfigFindings(
         severity: "critical",
         title: "Trusted-proxy auth enabled but no trusted proxies configured",
         detail:
-          'gateway.auth.mode="trusted-proxy" but gateway.trustedProxies is empty. ' +
-          "All requests will be rejected.",
+          'gateway.auth.mode="trusted-proxy" but gateway.trustedProxies is empty. ' + "All requests will be rejected.",
         remediation: "Set gateway.trustedProxies to the IP(s) of your reverse proxy.",
       });
     }
@@ -675,8 +651,7 @@ function collectGatewayConfigFindings(
         checkId: "gateway.trusted_proxy_no_user_header",
         severity: "critical",
         title: "Trusted-proxy auth missing userHeader config",
-        detail:
-          'gateway.auth.mode="trusted-proxy" but gateway.auth.trustedProxy.userHeader is not configured.',
+        detail: 'gateway.auth.mode="trusted-proxy" but gateway.auth.trustedProxy.userHeader is not configured.',
         remediation:
           "Set gateway.auth.trustedProxy.userHeader to the header name your proxy uses " +
           '(e.g., "x-forwarded-user", "x-pomerium-claim-email").',
@@ -706,8 +681,7 @@ function collectGatewayConfigFindings(
       detail:
         "gateway.bind is not loopback but no gateway.auth.rateLimit is configured. " +
         "Without rate limiting, brute-force auth attacks are not mitigated.",
-      remediation:
-        "Set gateway.auth.rateLimit (e.g. { maxAttempts: 10, windowMs: 60000, lockoutMs: 300000 }).",
+      remediation: "Set gateway.auth.rateLimit (e.g. { maxAttempts: 10, windowMs: 60000, lockoutMs: 300000 }).",
     });
   }
 
@@ -743,10 +717,7 @@ function isStrictLoopbackTrustedProxyEntry(entry: string): boolean {
   return false;
 }
 
-function collectBrowserControlFindings(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv,
-): SecurityAuditFinding[] {
+function collectBrowserControlFindings(cfg: EasyConfig, env: NodeJS.ProcessEnv): SecurityAuditFinding[] {
   const findings: SecurityAuditFinding[] = [];
 
   let resolved: ReturnType<typeof resolveBrowserConfig>;
@@ -818,10 +789,7 @@ function collectBrowserControlFindings(
         remediation: `Prefer HTTPS/TLS or a tailnet-only endpoint for remote CDP.`,
       });
     }
-    if (
-      isPrivateNetworkAllowedByPolicy(resolved.ssrfPolicy) &&
-      isBlockedHostnameOrIp(url.hostname)
-    ) {
+    if (isPrivateNetworkAllowedByPolicy(resolved.ssrfPolicy) && isBlockedHostnameOrIp(url.hostname)) {
       findings.push({
         checkId: "browser.remote_cdp_private_host",
         severity: "warn",
@@ -1040,9 +1008,7 @@ function collectExecRuntimeFindings(cfg: EasyConfig): SecurityAuditFinding[] {
     if (!Array.isArray(entries)) {
       return [];
     }
-    return normalizeTrustedSafeBinDirs(
-      entries.filter((entry): entry is string => typeof entry === "string"),
-    );
+    return normalizeTrustedSafeBinDirs(entries.filter((entry): entry is string => typeof entry === "string"));
   };
   const classifyRiskySafeBinTrustedDir = (entry: string): string | null => {
     const raw = entry.trim();
@@ -1071,11 +1037,7 @@ function collectExecRuntimeFindings(cfg: EasyConfig): SecurityAuditFinding[] {
     ) {
       return "package-manager bin directory (often user-writable)";
     }
-    if (
-      normalized.startsWith("/users/") ||
-      normalized.startsWith("/home/") ||
-      normalized.includes("/.local/bin")
-    ) {
+    if (normalized.startsWith("/users/") || normalized.startsWith("/home/") || normalized.includes("/.local/bin")) {
       return "home-scoped bin directory (typically user-writable)";
     }
     if (/^[a-z]:\/users\//.test(normalized)) {
@@ -1100,10 +1062,7 @@ function collectExecRuntimeFindings(cfg: EasyConfig): SecurityAuditFinding[] {
     if (!entry || typeof entry !== "object" || typeof entry.id !== "string") {
       continue;
     }
-    collectRiskyTrustedDirHits(
-      `agents.list.${entry.id}.tools.exec`,
-      entry.tools?.exec?.safeBinTrustedDirs,
-    );
+    collectRiskyTrustedDirHits(`agents.list.${entry.id}.tools.exec`, entry.tools?.exec?.safeBinTrustedDirs);
   }
 
   const interpreterHits: string[] = [];
@@ -1137,19 +1096,13 @@ function collectExecRuntimeFindings(cfg: EasyConfig): SecurityAuditFinding[] {
     const interpreters = listInterpreterLikeSafeBins(agentSafeBins).filter((bin) => !merged[bin]);
     if (interpreters.length === 0) {
       for (const hit of listRiskyConfiguredSafeBins(agentSafeBins)) {
-        riskySemanticSafeBinHits.push(
-          `- agents.list.${entry.id}.tools.exec.safeBins: ${hit.bin} (${hit.warning})`,
-        );
+        riskySemanticSafeBinHits.push(`- agents.list.${entry.id}.tools.exec.safeBins: ${hit.bin} (${hit.warning})`);
       }
       continue;
     }
-    interpreterHits.push(
-      `- agents.list.${entry.id}.tools.exec.safeBins: ${interpreters.join(", ")}`,
-    );
+    interpreterHits.push(`- agents.list.${entry.id}.tools.exec.safeBins: ${interpreters.join(", ")}`);
     for (const hit of listRiskyConfiguredSafeBins(agentSafeBins)) {
-      riskySemanticSafeBinHits.push(
-        `- agents.list.${entry.id}.tools.exec.safeBins: ${hit.bin} (${hit.warning})`,
-      );
+      riskySemanticSafeBinHits.push(`- agents.list.${entry.id}.tools.exec.safeBins: ${hit.bin} (${hit.warning})`);
     }
   }
 
@@ -1186,9 +1139,7 @@ function collectExecRuntimeFindings(cfg: EasyConfig): SecurityAuditFinding[] {
       title: "safeBinTrustedDirs includes risky mutable directories",
       detail:
         `Detected risky safeBinTrustedDirs entries:\n${riskyTrustedDirHits.slice(0, 10).join("\n")}` +
-        (riskyTrustedDirHits.length > 10
-          ? `\n- +${riskyTrustedDirHits.length - 10} more entries.`
-          : ""),
+        (riskyTrustedDirHits.length > 10 ? `\n- +${riskyTrustedDirHits.length - 10} more entries.` : ""),
       remediation:
         "Prefer root-owned immutable bins, keep default trust dirs (/bin, /usr/bin), and avoid trusting temporary/home/package-manager paths unless tightly controlled.",
     });
@@ -1274,13 +1225,11 @@ async function maybeProbeGateway(params: {
   deep: SecurityAuditReport["deep"];
   authWarning?: string;
 }> {
-  const { buildGatewayConnectionDetails, resolveGatewayProbeAuthSafe } =
-    await loadGatewayProbeDeps();
+  const { buildGatewayConnectionDetails, resolveGatewayProbeAuthSafe } = await loadGatewayProbeDeps();
   const connection = buildGatewayConnectionDetails({ config: params.cfg });
   const url = connection.url;
   const isRemoteMode = params.cfg.gateway?.mode === "remote";
-  const remoteUrlRaw =
-    typeof params.cfg.gateway?.remote?.url === "string" ? params.cfg.gateway.remote.url.trim() : "";
+  const remoteUrlRaw = typeof params.cfg.gateway?.remote?.url === "string" ? params.cfg.gateway.remote.url.trim() : "";
   const remoteUrlMissing = isRemoteMode && !remoteUrlRaw;
 
   const authResolution =
@@ -1297,19 +1246,17 @@ async function maybeProbeGateway(params: {
           mode: "remote",
           explicitAuth: params.explicitAuth,
         });
-  const res = await params
-    .probe({ url, auth: authResolution.auth, timeoutMs: params.timeoutMs })
-    .catch((err) => ({
-      ok: false,
-      url,
-      connectLatencyMs: null,
-      error: String(err),
-      close: null,
-      health: null,
-      status: null,
-      presence: null,
-      configSnapshot: null,
-    }));
+  const res = await params.probe({ url, auth: authResolution.auth, timeoutMs: params.timeoutMs }).catch((err) => ({
+    ok: false,
+    url,
+    connectLatencyMs: null,
+    error: String(err),
+    close: null,
+    health: null,
+    status: null,
+    presence: null,
+    configSnapshot: null,
+  }));
 
   if (authResolution.warning && !res.ok) {
     res.error = res.error ? `${res.error}; ${authResolution.warning}` : authResolution.warning;
@@ -1329,9 +1276,7 @@ async function maybeProbeGateway(params: {
   };
 }
 
-async function createAuditExecutionContext(
-  opts: SecurityAuditOptions,
-): Promise<AuditExecutionContext> {
+async function createAuditExecutionContext(opts: SecurityAuditOptions): Promise<AuditExecutionContext> {
   const cfg = opts.config;
   const sourceConfig = opts.sourceConfig ?? opts.config;
   const env = opts.env ?? process.env;
@@ -1452,8 +1397,7 @@ export async function runSecurityAudit(opts: SecurityAuditOptions): Promise<Secu
   }
 
   const shouldAuditChannelSecurity =
-    context.includeChannelSecurity &&
-    (context.plugins !== undefined || hasPotentialConfiguredChannels(cfg, env));
+    context.includeChannelSecurity && (context.plugins !== undefined || hasPotentialConfiguredChannels(cfg, env));
   if (shouldAuditChannelSecurity) {
     const channelPlugins = context.plugins ?? (await loadChannelPlugins()).listChannelPlugins();
     const { collectChannelSecurityFindings } = await loadAuditChannelModule();

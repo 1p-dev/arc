@@ -6,18 +6,12 @@ import type { EasyConfig } from "../config/config.js";
 import type { ExecApprovalsResolved } from "../infra/exec-approvals.js";
 import type { SafeBinProfileFixture } from "../infra/exec-safe-bin-policy.js";
 import { captureEnv } from "../test-utils/env.js";
-import {
-  createIsolatedExecRuntimeStub,
-  type ExecRuntimeStubInput,
-} from "./exec-runtime.test-support.js";
+import { createIsolatedExecRuntimeStub, type ExecRuntimeStubInput } from "./exec-runtime.test-support.js";
 
 const bundledPluginsDirSnapshot = captureEnv(["EASY_BUNDLED_PLUGINS_DIR"]);
 
 beforeAll(() => {
-  process.env.EASY_BUNDLED_PLUGINS_DIR = path.join(
-    os.tmpdir(),
-    "easy-test-no-bundled-extensions",
-  );
+  process.env.EASY_BUNDLED_PLUGINS_DIR = path.join(os.tmpdir(), "easy-test-no-bundled-extensions");
 });
 
 afterAll(() => {

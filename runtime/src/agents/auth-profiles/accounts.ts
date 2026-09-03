@@ -86,9 +86,7 @@ export function storedAccountIdentityForProfile(
   const account = readStoredAccounts(store)[profileId];
   const cred = store.profiles[profileId];
   const credAccountId =
-    cred && "accountId" in cred
-      ? asIdentityString((cred as { accountId?: unknown }).accountId)
-      : undefined;
+    cred && "accountId" in cred ? asIdentityString((cred as { accountId?: unknown }).accountId) : undefined;
   const accountId = asIdentityString(account?.accountId) ?? credAccountId;
   const userId = asIdentityString(account?.userId);
   const accountUserId = asIdentityString(account?.accountUserId);
@@ -139,9 +137,7 @@ export function chooseOAuthProfileId(params: {
 
   if (params.account) {
     for (const profileId of existing) {
-      if (
-        sameOAuthAccount(storedAccountIdentityForProfile(params.store, profileId), params.account)
-      ) {
+      if (sameOAuthAccount(storedAccountIdentityForProfile(params.store, profileId), params.account)) {
         return profileId;
       }
     }

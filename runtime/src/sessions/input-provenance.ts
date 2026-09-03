@@ -1,10 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 
-export const INPUT_PROVENANCE_KIND_VALUES = [
-  "external_user",
-  "inter_session",
-  "internal_system",
-] as const;
+export const INPUT_PROVENANCE_KIND_VALUES = ["external_user", "inter_session", "internal_system"] as const;
 
 export type InputProvenanceKind = (typeof INPUT_PROVENANCE_KIND_VALUES)[number];
 
@@ -26,9 +22,7 @@ function normalizeOptionalString(value: unknown): string | undefined {
 }
 
 function isInputProvenanceKind(value: unknown): value is InputProvenanceKind {
-  return (
-    typeof value === "string" && (INPUT_PROVENANCE_KIND_VALUES as readonly string[]).includes(value)
-  );
+  return typeof value === "string" && (INPUT_PROVENANCE_KIND_VALUES as readonly string[]).includes(value);
 }
 
 export function normalizeInputProvenance(value: unknown): InputProvenance | undefined {
@@ -78,9 +72,7 @@ export function isToolsLoadContinuationInputProvenance(value: unknown): boolean 
   return provenance?.kind === "internal_system" && provenance.sourceTool === "tools_load";
 }
 
-export function hasInterSessionUserProvenance(
-  message: { role?: unknown; provenance?: unknown } | undefined,
-): boolean {
+export function hasInterSessionUserProvenance(message: { role?: unknown; provenance?: unknown } | undefined): boolean {
   if (!message || message.role !== "user") {
     return false;
   }

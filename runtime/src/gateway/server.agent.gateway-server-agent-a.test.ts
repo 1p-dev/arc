@@ -2,8 +2,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { resolveSessionEntryByKey } from "../config/sessions.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
+import { resolveSessionEntryByKey } from "../config/sessions.js";
 import { createChannelTestPluginBase } from "../test-utils/channel-plugins.js";
 import { setRegistry } from "./server.agent.gateway-server-agent.mocks.js";
 import { createRegistry } from "./server.e2e-registry-helpers.js";
@@ -40,8 +40,7 @@ afterAll(async () => {
   await fs.rm(sharedSessionStoreDir, { recursive: true, force: true });
 });
 
-const BASE_IMAGE_PNG =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X3mIAAAAASUVORK5CYII=";
+const BASE_IMAGE_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X3mIAAAAASUVORK5CYII=";
 
 type AgentCommandCall = Record<string, unknown>;
 
@@ -52,10 +51,7 @@ function expectChannels(call: Record<string, unknown>, channel: string) {
   expect(runContext?.messageChannel).toBe(channel);
 }
 
-async function setTestSessionStore(params: {
-  entries: Record<string, Record<string, unknown>>;
-  agentId?: string;
-}) {
+async function setTestSessionStore(params: { entries: Record<string, Record<string, unknown>>; agentId?: string }) {
   // Session state is SQLite-backed: seeding sessions.json migrates it into the
   // per-state-dir DB and consumes the legacy file. Reusing one store path across
   // tests therefore leaks the first test's entries into every later test, so give
@@ -244,10 +240,9 @@ describe("gateway server agent", () => {
 
     // The legacy JSON is consumed by the SQLite migration; read the persisted
     // entry back through the store facade instead of the on-disk file.
-    const persisted = resolveSessionEntryByKey(
-      sharedSessionStorePath,
-      "agent:main:subagent:depth",
-    )?.entry as { spawnDepth?: number; spawnedBy?: string } | undefined;
+    const persisted = resolveSessionEntryByKey(sharedSessionStorePath, "agent:main:subagent:depth")?.entry as
+      | { spawnDepth?: number; spawnedBy?: string }
+      | undefined;
     expect(persisted?.spawnDepth).toBe(2);
     expect(persisted?.spawnedBy).toBe("agent:main:main");
   });

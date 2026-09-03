@@ -29,10 +29,7 @@ describe("applyGoogleTurnOrderingFix", () => {
     expect(
       sessionManager
         .getEntries()
-        .some(
-          (entry) =>
-            entry.type === "custom" && entry.customType === "google-turn-ordering-bootstrap",
-        ),
+        .some((entry) => entry.type === "custom" && entry.customType === "google-turn-ordering-bootstrap"),
     ).toBe(true);
 
     applyGoogleTurnOrderingFix({

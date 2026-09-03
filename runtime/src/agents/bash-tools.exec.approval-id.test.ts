@@ -24,9 +24,7 @@ vi.mock("../plugins/runtime/index.js", () => ({
 }));
 
 vi.mock("./tools/nodes-utils.js", () => ({
-  listNodes: vi.fn(async () => [
-    { nodeId: "node-1", commands: ["system.run"], platform: "darwin" },
-  ]),
+  listNodes: vi.fn(async () => [{ nodeId: "node-1", commands: ["system.run"], platform: "darwin" }]),
   resolveNodeIdFromList: vi.fn((nodes: Array<{ nodeId: string }>) => nodes[0]?.nodeId),
 }));
 
@@ -106,9 +104,7 @@ function expectPendingApprovalText(
   expect(result.details.status).toBe("approval-pending");
   const details = result.details as { approvalId: string; approvalSlug: string };
   const pendingText = getResultText(result);
-  expect(pendingText).toContain(
-    `Reply with: /approve ${details.approvalSlug} allow-once|allow-always|deny`,
-  );
+  expect(pendingText).toContain(`Reply with: /approve ${details.approvalSlug} allow-once|allow-always|deny`);
   expect(pendingText).toContain(`full ${details.approvalId}`);
   expect(pendingText).toContain(`Host: ${options.host}`);
   if (options.nodeId) {
@@ -284,14 +280,10 @@ describe("exec approvals", () => {
         interval: 20,
       })
       .toBe(approvalId);
-    expect(
-      (invokeParams as { params?: { suppressNotifyOnExit?: boolean } } | undefined)?.params,
-    ).toMatchObject({
+    expect((invokeParams as { params?: { suppressNotifyOnExit?: boolean } } | undefined)?.params).toMatchObject({
       suppressNotifyOnExit: true,
     });
-    await expect
-      .poll(() => sessionInputMocks.deliver.mock.calls.length, { timeout: 2_000, interval: 20 })
-      .toBe(1);
+    await expect.poll(() => sessionInputMocks.deliver.mock.calls.length, { timeout: 2_000, interval: 20 }).toBe(1);
   });
 
   it("skips approval when node allowlist is satisfied", async () => {
@@ -493,9 +485,7 @@ describe("exec approvals", () => {
         delivery: expect.objectContaining({ deliver: false }),
       }),
     );
-    const delivered = sessionInputMocks.deliver.mock.calls[0]?.[0] as
-      | { input?: unknown }
-      | undefined;
+    const delivered = sessionInputMocks.deliver.mock.calls[0]?.[0] as { input?: unknown } | undefined;
     const input = delivered?.input as { text?: string; data?: Record<string, unknown> } | undefined;
     expect(input?.text).not.toContain("gateway id=");
     expect(input?.text).not.toContain("session=");
@@ -602,9 +592,7 @@ describe("exec approvals", () => {
 
     expect(result.pendingResult?.details.status).toBe("approval-pending");
     await vi.waitFor(() => expect(prepareApprovedExecution).toHaveBeenCalledOnce());
-    expect(calls).toEqual(
-      expect.arrayContaining(["exec.approval.request", "exec.approval.waitDecision"]),
-    );
+    expect(calls).toEqual(expect.arrayContaining(["exec.approval.request", "exec.approval.waitDecision"]));
   });
 
   it.each(["easy-vault", "/usr/local/bin/easy-vault"])(
@@ -686,12 +674,7 @@ describe("exec approvals", () => {
       calls.push(method);
       return { ok: true };
     });
-    const command = [
-      "easy-vault tool vault:{item-1} sh -c '",
-      "tool \\",
-      "  --safe-flag",
-      "' | cat",
-    ].join("\n");
+    const command = ["easy-vault tool vault:{item-1} sh -c '", "tool \\", "  --safe-flag", "' | cat"].join("\n");
 
     const result = await processGatewayAllowlist({
       command,

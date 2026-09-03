@@ -2,11 +2,7 @@ import net, { type Socket } from "node:net";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getVaultService } from "./runtime.js";
 import { type VaultOpenedUseSession, VaultService } from "./service.js";
-import {
-  type VaultAuthorizationContext,
-  type VaultUseBinding,
-  type VaultUseSession,
-} from "./types.js";
+import { type VaultAuthorizationContext, type VaultUseBinding, type VaultUseSession } from "./types.js";
 
 const MAGIC = Buffer.from("EVLT", "ascii");
 const PROTOCOL_VERSION = 1;
@@ -91,9 +87,7 @@ export type VaultBrokerMaterialProjectionInput = {
   context: VaultAuthorizationContext;
 };
 
-export type VaultBrokerMaterialProjector = (
-  input: VaultBrokerMaterialProjectionInput,
-) => Promise<Buffer>;
+export type VaultBrokerMaterialProjector = (input: VaultBrokerMaterialProjectionInput) => Promise<Buffer>;
 
 function parseJson<T>(payload: Buffer): T {
   return JSON.parse(payload.toString("utf8")) as T;
@@ -140,10 +134,7 @@ function sameOptional(left: string | undefined, right: string | undefined): bool
   return (left || undefined) === (right || undefined);
 }
 
-function authorizationMatches(
-  request: BrokerAuthorizationRequest,
-  registered: RegisteredContext,
-): boolean {
+function authorizationMatches(request: BrokerAuthorizationRequest, registered: RegisteredContext): boolean {
   const { session, binding } = registered;
   return (
     request.sessionId === session.id &&
@@ -341,20 +332,12 @@ export class VaultBrokerControlClient {
     return await response;
   }
 
-  async #requestWithOpaque(
-    kind: number,
-    value: unknown,
-    opaqueKind: number,
-    opaque: Buffer,
-  ): Promise<BrokerAck> {
+  async #requestWithOpaque(kind: number, value: unknown, opaqueKind: number, opaque: Buffer): Promise<BrokerAck> {
     await this.#ensureConnected();
     const streamId = this.#nextStreamId++;
     const response = this.#createPendingReply(streamId);
     try {
-      await this.#writeFrames([
-        encodeJsonFrame(kind, streamId, value),
-        encodeFrame(opaqueKind, streamId, opaque),
-      ]);
+      await this.#writeFrames([encodeJsonFrame(kind, streamId, value), encodeFrame(opaqueKind, streamId, opaque)]);
     } catch (error) {
       this.#rejectPending(streamId, error instanceof Error ? error : new Error(String(error)));
       throw error;
@@ -398,10 +381,7 @@ export class VaultBrokerControlClient {
       }
       if (frame.kind === KIND.error) {
         const detail = parseJson<BrokerError>(frame.payload);
-        this.#rejectPending(
-          frame.streamId,
-          new Error(detail.message || detail.code || "Vault broker request failed"),
-        );
+        this.#rejectPending(frame.streamId, new Error(detail.message || detail.code || "Vault broker request failed"));
         return;
       }
       if (frame.kind === KIND.authorizeRequest) {
@@ -425,11 +405,7 @@ export class VaultBrokerControlClient {
     }
   }
 
-  async #authorize(
-    streamId: bigint,
-    request: BrokerAuthorizationRequest,
-    capability: Buffer,
-  ): Promise<void> {
+  async #authorize(streamId: bigint, request: BrokerAuthorizationRequest, capability: Buffer): Promise<void> {
     let material: Buffer | undefined;
     try {
       const registered = this.#registered.get(request.sessionId);
@@ -437,10 +413,7 @@ export class VaultBrokerControlClient {
         throw new Error("Vault broker authorization metadata is stale");
       }
       const service = await this.#servicePromise;
-      const authorized = await service.authorizeUseSession(
-        capability.toString("utf8"),
-        registered.context,
-      );
+      const authorized = await service.authorizeUseSession(capability.toString("utf8"), registered.context);
       if (authorized.session.id !== request.sessionId) {
         throw new Error("Vault broker authorization session changed");
       }
@@ -595,9 +568,7 @@ function clientSlot(): ControlClientSlot {
   }));
 }
 
-export function getVaultBrokerControl(
-  options: VaultBrokerControlOptions = {},
-): VaultBrokerControlClient {
+export function getVaultBrokerControl(options: VaultBrokerControlOptions = {}): VaultBrokerControlClient {
   const slot = clientSlot();
   slot.client ??= new VaultBrokerControlClient(options);
   return slot.client;

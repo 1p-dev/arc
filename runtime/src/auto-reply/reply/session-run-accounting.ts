@@ -1,27 +1,18 @@
-import {
-  deriveLastCallOutputTokens,
-  deriveSessionTotalTokens,
-  type NormalizedUsage,
-} from "../../agents/usage.js";
+import { deriveLastCallOutputTokens, deriveSessionTotalTokens, type NormalizedUsage } from "../../agents/usage.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { incrementCompactionCount } from "./session-updates.js";
 import { persistSessionUsageUpdate } from "./session-usage.js";
 
 type PersistRunSessionUsageParams = Parameters<typeof persistSessionUsageUpdate>[0];
 
-type IncrementRunCompactionCountParams = Omit<
-  Parameters<typeof incrementCompactionCount>[0],
-  "tokensAfter"
-> & {
+type IncrementRunCompactionCountParams = Omit<Parameters<typeof incrementCompactionCount>[0], "tokensAfter"> & {
   amount?: number;
   lastCallUsage?: NormalizedUsage;
   contextTokensUsed?: number;
   newSessionId?: string;
 };
 
-export async function persistRunSessionUsage(
-  params: PersistRunSessionUsageParams,
-): Promise<SessionEntry | undefined> {
+export async function persistRunSessionUsage(params: PersistRunSessionUsageParams): Promise<SessionEntry | undefined> {
   return await persistSessionUsageUpdate(params);
 }
 

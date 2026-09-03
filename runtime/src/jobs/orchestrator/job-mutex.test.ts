@@ -12,7 +12,6 @@
  */
 
 import { describe, expect, it } from "vitest";
-
 import { withJobLock } from "./job-mutex.js";
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -32,14 +31,7 @@ describe("withJobLock", () => {
       withJobLock("job-a", body("third")),
     ]);
 
-    expect(trail).toEqual([
-      "first:enter",
-      "first:exit",
-      "second:enter",
-      "second:exit",
-      "third:enter",
-      "third:exit",
-    ]);
+    expect(trail).toEqual(["first:enter", "first:exit", "second:enter", "second:exit", "third:enter", "third:exit"]);
   });
 
   it("does not serialise work on different jobs", async () => {

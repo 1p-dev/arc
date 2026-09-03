@@ -78,10 +78,7 @@ export async function createBotHandlerWithOptions(options: {
   return { handler, replySpy: replySpyRef, runtimeError };
 }
 
-export function mockTelegramFileDownload(params: {
-  contentType: string;
-  bytes: Uint8Array;
-}): FetchMockHandle {
+export function mockTelegramFileDownload(params: { contentType: string; bytes: Uint8Array }): FetchMockHandle {
   undiciFetchSpyRef.mockResolvedValueOnce(
     new Response(Buffer.from(params.bytes), {
       status: 200,
@@ -123,9 +120,7 @@ async function loadTelegramBotHarness() {
   resetFetchRemoteMediaMockRef = harness.resetFetchRemoteMediaMock;
   const botModule = await import("./bot.js");
   botModule.setTelegramBotRuntimeForTest(
-    harness.telegramBotRuntimeForTest as unknown as Parameters<
-      typeof botModule.setTelegramBotRuntimeForTest
-    >[0],
+    harness.telegramBotRuntimeForTest as unknown as Parameters<typeof botModule.setTelegramBotRuntimeForTest>[0],
   );
   createTelegramBotRef = (opts) =>
     botModule.createTelegramBot({

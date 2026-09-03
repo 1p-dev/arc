@@ -4,13 +4,13 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { redrainAllLanes, setLaneWidthGovernor } from "../process/command-queue.js";
 import { CommandLane } from "../process/lanes.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { joinPressureStates } from "./resource-cpu.js";
 import {
   getResourceMonitorSnapshot,
   isResourceSnapshotStale,
   onResourcePressureChange,
   type ResourceSnapshot,
 } from "./resource-monitor.js";
-import { joinPressureStates } from "./resource-cpu.js";
 import type { PressureState } from "./resource-pressure.js";
 import { getSafeModePostureFloor, onSafeModeChange } from "./resource-safe-mode.js";
 import { recordResourceEvent } from "./resource-store.js";
@@ -43,12 +43,7 @@ const log = createSubsystemLogger("resource-governor");
 export type GovernorPosture = "normal" | "conserve" | "shed" | "halt";
 export type GovernorMode = "dark" | "enforce";
 
-export type GovernorChoke =
-  | "subagent-spawn"
-  | "job-claim"
-  | "job-resume"
-  | "worker-pacing"
-  | "cron";
+export type GovernorChoke = "subagent-spawn" | "job-claim" | "job-resume" | "worker-pacing" | "cron";
 
 export interface ResolvedGovernorConfig {
   enabled: boolean;
@@ -118,11 +113,7 @@ const POSTURE_RANK: Record<GovernorPosture, number> = {
  *  "main" is interactive, "nested" holds inner ops of already-running work
  *  (narrowing it wedges running cron jobs), session/probe lanes are width-1
  *  serialization lanes. */
-const GOVERNED_LANES = new Set<string>([
-  CommandLane.Subagent,
-  CommandLane.Cron,
-  CommandLane.Engram,
-]);
+const GOVERNED_LANES = new Set<string>([CommandLane.Subagent, CommandLane.Cron, CommandLane.Engram]);
 
 /** Minimum spacing between worker spawns while conserving. */
 const WORKER_PACING_INTERVAL_MS = 15_000;
@@ -233,9 +224,7 @@ export function getGovernorPosture(nowMs = Date.now()): {
 }
 
 function mib(bytes: number | null | undefined): string {
-  return typeof bytes === "number" && Number.isFinite(bytes)
-    ? `${Math.round(bytes / (1024 * 1024))} MiB`
-    : "unknown";
+  return typeof bytes === "number" && Number.isFinite(bytes) ? `${Math.round(bytes / (1024 * 1024))} MiB` : "unknown";
 }
 
 function pressureLine(snapshot: ResourceSnapshot | null): string {
@@ -247,15 +236,10 @@ function pressureLine(snapshot: ResourceSnapshot | null): string {
   const cpuState = snapshot.cpu?.state;
   if (cpuState && cpuState !== "ok" && joinPressureStates(snapshot.state, cpuState) === cpuState) {
     const throttled =
-      typeof snapshot.cpu.throttledPercent === "number"
-        ? ` ${Math.round(snapshot.cpu.throttledPercent)}%`
-        : "";
+      typeof snapshot.cpu.throttledPercent === "number" ? ` ${Math.round(snapshot.cpu.throttledPercent)}%` : "";
     return `cpu ${cpuState}: throttled${throttled} of the last minute`;
   }
-  const pct =
-    typeof snapshot.memory.fraction === "number"
-      ? `, ${Math.round(snapshot.memory.fraction * 100)}%`
-      : "";
+  const pct = typeof snapshot.memory.fraction === "number" ? `, ${Math.round(snapshot.memory.fraction * 100)}%` : "";
   return `memory ${snapshot.state}: ${mib(snapshot.memory.workingSetBytes)} of ${mib(
     snapshot.memory.limitBytes,
   )}${pct}`;
@@ -328,11 +312,7 @@ function noteRestrictedDecision(
  * actually withholds queued work (stats provided by the pump) — an idle
  * lane being narrower on paper restricts nothing.
  */
-export function governLaneWidth(
-  lane: string,
-  configured: number,
-  stats?: { queued: number; active: number },
-): number {
+export function governLaneWidth(lane: string, configured: number, stats?: { queued: number; active: number }): number {
   const nowMs = Date.now();
   const floor = getSafeModePostureFloor(nowMs);
   const cfg = activeConfig();
@@ -344,8 +324,7 @@ export function governLaneWidth(
     return configured;
   }
   const mode: GovernorMode = floor ? "enforce" : cfg.mode;
-  const narrowed =
-    posture === "conserve" ? Math.max(1, Math.ceil(configured / 2)) : Math.min(configured, 1);
+  const narrowed = posture === "conserve" ? Math.max(1, Math.ceil(configured / 2)) : Math.min(configured, 1);
   if (narrowed >= configured) {
     return configured;
   }
@@ -364,10 +343,7 @@ export function governLaneWidth(
  * Admission decision for one choke point. Fail-open by construction: any
  * missing prerequisite (not started, disabled, stale snapshot) allows.
  */
-export function checkGovernor(
-  choke: GovernorChoke,
-  ctx?: GovernorCheckContext,
-): GovernorGateDecision {
+export function checkGovernor(choke: GovernorChoke, ctx?: GovernorCheckContext): GovernorGateDecision {
   const cfg = activeConfig();
   const nowMs = Date.now();
   const floor = getSafeModePostureFloor(nowMs);

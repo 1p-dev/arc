@@ -47,8 +47,7 @@ function resolveFirstFromReference(dockerfile: string): string | undefined {
     return undefined;
   }
   const imageRef = fromMatch[1];
-  const argName =
-    imageRef.match(/^\$\{([A-Z0-9_]+)\}$/)?.[1] ?? imageRef.match(/^\$([A-Z0-9_]+)$/)?.[1];
+  const argName = imageRef.match(/^\$\{([A-Z0-9_]+)\}$/)?.[1] ?? imageRef.match(/^\$([A-Z0-9_]+)$/)?.[1];
 
   if (!argName) {
     return imageRef;
@@ -73,9 +72,7 @@ describe("docker base image pinning", () => {
       const dockerfile = await readFile(resolve(repoRoot, dockerfilePath), "utf8");
       const imageRef = resolveFirstFromReference(dockerfile);
       expect(imageRef, `${dockerfilePath} should define a FROM line`).toBeDefined();
-      expect(imageRef, `${dockerfilePath} FROM must be digest-pinned`).toMatch(
-        /^\S+@sha256:[a-f0-9]{64}$/,
-      );
+      expect(imageRef, `${dockerfilePath} FROM must be digest-pinned`).toMatch(/^\S+@sha256:[a-f0-9]{64}$/);
     }
   });
 });

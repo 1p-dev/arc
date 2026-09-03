@@ -33,9 +33,7 @@ function createVerificationStatus(
   };
 }
 
-function createProfileSyncResult(
-  overrides: Partial<MatrixProfileSyncResult> = {},
-): MatrixProfileSyncResult {
+function createProfileSyncResult(overrides: Partial<MatrixProfileSyncResult> = {}): MatrixProfileSyncResult {
   return {
     skipped: false,
     displayNameUpdated: false,
@@ -99,14 +97,10 @@ vi.mock("./startup-verification.js", () => ({
 
 describe("runMatrixStartupMaintenance", () => {
   beforeEach(() => {
-    hoisted.maybeRestoreLegacyMatrixBackup
-      .mockClear()
-      .mockResolvedValue(createLegacyCryptoRestoreResult());
+    hoisted.maybeRestoreLegacyMatrixBackup.mockClear().mockResolvedValue(createLegacyCryptoRestoreResult());
     hoisted.summarizeMatrixDeviceHealth.mockClear().mockReturnValue({ staleOpenClawDevices: [] });
     hoisted.syncMatrixOwnProfile.mockClear().mockResolvedValue(createProfileSyncResult());
-    hoisted.ensureMatrixStartupVerification
-      .mockClear()
-      .mockResolvedValue(createStartupVerificationOutcome("verified"));
+    hoisted.ensureMatrixStartupVerification.mockClear().mockResolvedValue(createStartupVerificationOutcome("verified"));
     hoisted.updateMatrixAccountConfig.mockClear().mockImplementation((cfg: unknown) => cfg);
   });
 
@@ -170,11 +164,9 @@ describe("runMatrixStartupMaintenance", () => {
         avatarUrl: "https://example.org/avatar.png",
       }),
     );
-    expect(hoisted.updateMatrixAccountConfig).toHaveBeenCalledWith(
-      { channels: { matrix: {} } },
-      "ops",
-      { avatarUrl: "mxc://avatar" },
-    );
+    expect(hoisted.updateMatrixAccountConfig).toHaveBeenCalledWith({ channels: { matrix: {} } }, "ops", {
+      avatarUrl: "mxc://avatar",
+    });
     expect(params.writeConfigFile).toHaveBeenCalledWith(updatedCfg as never);
     expect(params.logVerboseMessage).toHaveBeenCalledWith(
       "matrix: persisted converted avatar URL for account ops (mxc://avatar)",
@@ -187,9 +179,7 @@ describe("runMatrixStartupMaintenance", () => {
     hoisted.summarizeMatrixDeviceHealth.mockReturnValue({
       staleOpenClawDevices: [{ deviceId: "DEV123" }],
     });
-    hoisted.ensureMatrixStartupVerification.mockResolvedValue(
-      createStartupVerificationOutcome("pending"),
-    );
+    hoisted.ensureMatrixStartupVerification.mockResolvedValue(createStartupVerificationOutcome("pending"));
     hoisted.maybeRestoreLegacyMatrixBackup.mockResolvedValue(
       createLegacyCryptoRestoreResult({
         kind: "restored",
@@ -237,9 +227,8 @@ describe("runMatrixStartupMaintenance", () => {
 
     await runMatrixStartupMaintenance(params);
 
-    expect(params.logger.debug).toHaveBeenCalledWith(
-      "Matrix startup verification request failed (non-fatal)",
-      { error: "boom" },
-    );
+    expect(params.logger.debug).toHaveBeenCalledWith("Matrix startup verification request failed (non-fatal)", {
+      error: "boom",
+    });
   });
 });

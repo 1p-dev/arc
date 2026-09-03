@@ -100,9 +100,7 @@ function makeManagedTab(id: string, ordinal: number): JsonListEntry {
 }
 
 export function makeManagedTabsWithNew(params?: { newFirst?: boolean }): JsonListEntry[] {
-  const oldTabs = Array.from({ length: 8 }, (_, index) =>
-    makeManagedTab(`OLD${index + 1}`, index + 1),
-  );
+  const oldTabs = Array.from({ length: 8 }, (_, index) => makeManagedTab(`OLD${index + 1}`, index + 1));
   const newTab = makeManagedTab("NEW", 9);
   return params?.newFirst ? [newTab, ...oldTabs] : [...oldTabs, newTab];
 }

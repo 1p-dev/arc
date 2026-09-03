@@ -39,10 +39,7 @@ type AttachmentCacheEntry = {
   tempCleanup?: () => Promise<void>;
 };
 
-const DEFAULT_LOCAL_PATH_ROOTS = mergeInboundPathRoots(
-  getDefaultMediaLocalRoots(),
-  DEFAULT_IMESSAGE_ATTACHMENT_ROOTS,
-);
+const DEFAULT_LOCAL_PATH_ROOTS = mergeInboundPathRoots(getDefaultMediaLocalRoots(), DEFAULT_IMESSAGE_ATTACHMENT_ROOTS);
 
 export type MediaAttachmentCacheOptions = {
   localPathRoots?: readonly string[];
@@ -111,8 +108,7 @@ export class MediaAttachmentCache {
             buffer,
             filePath: entry.resolvedPath,
           }));
-        entry.bufferFileName =
-          path.basename(entry.resolvedPath) || `media-${params.attachmentIndex + 1}`;
+        entry.bufferFileName = path.basename(entry.resolvedPath) || `media-${params.attachmentIndex + 1}`;
         return {
           buffer,
           mime: entry.bufferMime,
@@ -124,10 +120,7 @@ export class MediaAttachmentCache {
 
     const url = entry.attachment.url?.trim();
     if (!url) {
-      throw new MediaUnderstandingSkipError(
-        "empty",
-        `Attachment ${params.attachmentIndex + 1} has no path or URL.`,
-      );
+      throw new MediaUnderstandingSkipError("empty", `Attachment ${params.attachmentIndex + 1} has no path or URL.`);
     }
 
     try {
@@ -166,11 +159,7 @@ export class MediaAttachmentCache {
     }
   }
 
-  async getPath(params: {
-    attachmentIndex: number;
-    maxBytes?: number;
-    timeoutMs: number;
-  }): Promise<MediaPathResult> {
+  async getPath(params: { attachmentIndex: number; maxBytes?: number; timeoutMs: number }): Promise<MediaPathResult> {
     const entry = await this.ensureEntry(params.attachmentIndex);
     if (entry.resolvedPath) {
       if (params.maxBytes) {
@@ -284,9 +273,7 @@ export class MediaAttachmentCache {
       if (!isInboundPathAllowed({ filePath: canonicalPath, roots: canonicalRoots })) {
         entry.resolvedPath = undefined;
         if (shouldLogVerbose()) {
-          logVerbose(
-            `Blocked canonicalized attachment path outside allowed roots: ${canonicalPath}`,
-          );
+          logVerbose(`Blocked canonicalized attachment path outside allowed roots: ${canonicalPath}`);
         }
         return undefined;
       }

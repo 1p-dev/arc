@@ -20,11 +20,7 @@ const DEFAULT_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_SOURCE_BYTES = 512 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 120_000;
 
-export type PptxPreviewRunner = (
-  executable: string,
-  args: string[],
-  options: { timeoutMs: number },
-) => Promise<void>;
+export type PptxPreviewRunner = (executable: string, args: string[], options: { timeoutMs: number }) => Promise<void>;
 
 export interface PptxPreviewServiceOptions {
   cacheRoot?: string;
@@ -44,11 +40,7 @@ export function isPowerPointPath(filePath: string): boolean {
   return extension === ".pptx" || extension === ".ppt";
 }
 
-async function defaultRunner(
-  executable: string,
-  args: string[],
-  options: { timeoutMs: number },
-): Promise<void> {
+async function defaultRunner(executable: string, args: string[], options: { timeoutMs: number }): Promise<void> {
   await execFileAsync(executable, args, {
     timeout: options.timeoutMs,
     windowsHide: true,
@@ -75,9 +67,7 @@ async function existingNonEmptyFile(filePath: string): Promise<boolean> {
   }
 }
 
-export function createPptxPreviewService(
-  options: PptxPreviewServiceOptions = {},
-): PptxPreviewService {
+export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}): PptxPreviewService {
   const cacheRoot = resolve(options.cacheRoot ?? join(resolveManagedEasyTmpDir(), "pptx-preview"));
   const cacheMaxAgeMs = options.cacheMaxAgeMs ?? DEFAULT_CACHE_MAX_AGE_MS;
   const maxSourceBytes = options.maxSourceBytes ?? DEFAULT_MAX_SOURCE_BYTES;
@@ -190,9 +180,8 @@ const DEFAULT_PPTX_PREVIEW_SERVICE_KEY: unique symbol = Symbol.for(
   "easy.workspaces.pptx-preview",
 ) as unknown as typeof DEFAULT_PPTX_PREVIEW_SERVICE_KEY;
 
-const defaultPptxPreviewService = resolveGlobalSingleton<PptxPreviewService>(
-  DEFAULT_PPTX_PREVIEW_SERVICE_KEY,
-  () => createPptxPreviewService(),
+const defaultPptxPreviewService = resolveGlobalSingleton<PptxPreviewService>(DEFAULT_PPTX_PREVIEW_SERVICE_KEY, () =>
+  createPptxPreviewService(),
 );
 
 export function renderPowerPointPreviewPdf(inputPath: string): Promise<string> {

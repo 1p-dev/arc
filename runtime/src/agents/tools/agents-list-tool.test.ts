@@ -185,16 +185,17 @@ describe("agents_list detail", () => {
       model: "claude-sonnet-5",
       skills: ["travel-core"],
     });
-    expect(
-      (payload.agents as Array<{ detail: Record<string, unknown> }>)[0].detail,
-    ).not.toHaveProperty("tools");
+    expect((payload.agents as Array<{ detail: Record<string, unknown> }>)[0].detail).not.toHaveProperty("tools");
   });
 
   it("reports a registered agent that the caller cannot reach", async () => {
-    const tool = createAgentsListTool({ agentSessionKey: "agent:main:aa:1" }, {
-      ...deps,
-      projectMembershipSet: () => new Set(["main"]),
-    });
+    const tool = createAgentsListTool(
+      { agentSessionKey: "agent:main:aa:1" },
+      {
+        ...deps,
+        projectMembershipSet: () => new Set(["main"]),
+      },
+    );
 
     const payload = readJsonResult(await tool.execute("test", { agentId: "wanda" }));
 
@@ -240,17 +241,12 @@ describe("agents_list instance scope", () => {
     expect(payload.scope).toBe("instance");
     expect(idsOf(payload).toSorted()).toEqual(["concierge", "main", "wanda"]);
     expect(
-      (payload.agents as Array<{ id: string; sandbox: boolean }>).find(
-        (agent) => agent.id === "concierge",
-      )?.sandbox,
+      (payload.agents as Array<{ id: string; sandbox: boolean }>).find((agent) => agent.id === "concierge")?.sandbox,
     ).toBe(true);
   });
 
   it("refuses the instance view for any other agent", async () => {
-    const tool = createAgentsListTool(
-      { agentSessionKey: "agent:coordinator:subagent:job-1" },
-      deps,
-    );
+    const tool = createAgentsListTool({ agentSessionKey: "agent:coordinator:subagent:job-1" }, deps);
 
     const payload = readJsonResult(await tool.execute("test", { all: true }));
 
@@ -274,9 +270,7 @@ describe("agents_list instance scope", () => {
     expect(readJsonResult(await tool.execute("test", {})).allowAny).toBe(true);
     // Under `all` the listed agents are not derived from allowAny and may not
     // be dispatchable at all, so reporting it would be actively misleading.
-    expect(readJsonResult(await tool.execute("test", { all: true }))).not.toHaveProperty(
-      "allowAny",
-    );
+    expect(readJsonResult(await tool.execute("test", { all: true }))).not.toHaveProperty("allowAny");
   });
 });
 
@@ -328,20 +322,16 @@ describe("agents_list instance-view authorisation", () => {
   it("refuses a subagent of main", async () => {
     // Subagent keys carry the parent's id, so main's subagents resolve to
     // "main" -- including sandboxed orchestrator subagents.
-    for (const agentSessionKey of [
-      "agent:main:subagent:job-1",
-      "agent:main:subagent:a:subagent:b",
-    ]) {
+    for (const agentSessionKey of ["agent:main:subagent:job-1", "agent:main:subagent:a:subagent:b"]) {
       expect((await instanceScopeFor({ agentSessionKey })).error).toBe("forbidden");
     }
   });
 
   it("honours a trusted requesterAgentIdOverride in both directions", async () => {
     // The override is a resolved runtime value, not model-reachable.
-    expect(
-      (await instanceScopeFor({ agentSessionKey: "cron:x:run:1", requesterAgentIdOverride: "main" }))
-        .scope,
-    ).toBe("instance");
+    expect((await instanceScopeFor({ agentSessionKey: "cron:x:run:1", requesterAgentIdOverride: "main" })).scope).toBe(
+      "instance",
+    );
     expect(
       (
         await instanceScopeFor({
@@ -354,19 +344,20 @@ describe("agents_list instance-view authorisation", () => {
 
   it("gives the same not_found message whether or not the agent exists", async () => {
     // Otherwise agentId is an oracle that enumerates the instance namespace.
-    const tool = createAgentsListTool({ agentSessionKey: "agent:wanda:aa:1" }, {
-      ...deps,
-      projectMembershipSet: () => new Set(["wanda"]),
-    });
+    const tool = createAgentsListTool(
+      { agentSessionKey: "agent:wanda:aa:1" },
+      {
+        ...deps,
+        projectMembershipSet: () => new Set(["wanda"]),
+      },
+    );
 
     const existing = readJsonResult(await tool.execute("test", { agentId: "aardvark" }));
     const missing = readJsonResult(await tool.execute("test", { agentId: "nope" }));
 
     expect(existing.error).toBe("not_found");
     expect(missing.error).toBe("not_found");
-    expect(existing.message).toBe(
-      String(missing.message).replace('"nope"', '"aardvark"'),
-    );
+    expect(existing.message).toBe(String(missing.message).replace('"nope"', '"aardvark"'));
   });
 });
 
@@ -390,8 +381,7 @@ describe("agents_list dispatchability", () => {
     // not be derived from the profile.
     loadAgentRegistry: registryOf(cfg, { passthrough: { role: "worker", domain: "general" } }),
     getSessionProjectId: () => "project-a",
-    projectMembershipSet: () =>
-      new Set(["main", "wanda", "passthrough", "engram", "concierge"]),
+    projectMembershipSet: () => new Set(["main", "wanda", "passthrough", "engram", "concierge"]),
   };
 
   async function entries() {

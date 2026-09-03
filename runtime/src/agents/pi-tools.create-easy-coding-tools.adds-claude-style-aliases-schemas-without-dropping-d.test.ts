@@ -32,13 +32,9 @@ describe("createEasyCodingTools", () => {
       });
 
       expect(imageResult?.content?.some((block) => block.type === "image")).toBe(true);
-      const imageText = imageResult?.content?.find((block) => block.type === "text") as
-        | { text?: string }
-        | undefined;
+      const imageText = imageResult?.content?.find((block) => block.type === "text") as { text?: string } | undefined;
       expect(imageText?.text ?? "").toContain("Read image file [image/png]");
-      const image = imageResult?.content?.find((block) => block.type === "image") as
-        | { mimeType?: string }
-        | undefined;
+      const image = imageResult?.content?.find((block) => block.type === "image") as { mimeType?: string } | undefined;
       expect(image?.mimeType).toBe("image/png");
 
       const textPath = path.join(tmpDir, "sample.txt");

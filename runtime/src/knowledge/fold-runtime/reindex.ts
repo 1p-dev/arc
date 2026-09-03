@@ -1,8 +1,4 @@
-import type {
-  FoldClient,
-  FoldProjectStats,
-  FoldReindexResponse,
-} from "../fold-client.js";
+import type { FoldClient, FoldProjectStats, FoldReindexResponse } from "../fold-client.js";
 
 export type FoldReindexActionResult = FoldReindexResponse & {
   before: {

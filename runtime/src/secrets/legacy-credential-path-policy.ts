@@ -1,10 +1,7 @@
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { resolveStateDir } from "../config/paths.js";
 import { isPathInside } from "../security/scan-paths.js";
-import {
-  getVaultInstallationProfile,
-  type VaultInstallationProfile,
-} from "../vault/installation-profile.js";
+import { getVaultInstallationProfile, type VaultInstallationProfile } from "../vault/installation-profile.js";
 
 export function resolveLegacyCredentialRoot(
   params: {

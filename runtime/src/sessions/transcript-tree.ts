@@ -29,15 +29,8 @@ import { createReadStream, createWriteStream } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as readline from "node:readline";
 import { estimateTokens } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
-import {
-  sessionEntryToContextMessages,
-  type SessionEntry,
-} from "@earendil-works/pi-coding-agent/core/session-manager";
-import {
-  deriveLastCallOutputTokens,
-  deriveSessionTotalTokens,
-  normalizeUsage,
-} from "../agents/usage.js";
+import { sessionEntryToContextMessages, type SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { deriveLastCallOutputTokens, deriveSessionTotalTokens, normalizeUsage } from "../agents/usage.js";
 import { invalidateSessionTranscriptMutation } from "./transcript-mutations.js";
 import { classifyTranscriptSeqEntry, type TranscriptSeqEntryKind } from "./transcript-records.js";
 
@@ -189,9 +182,7 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
     const isSeqEntry = seqKind !== null;
     let hasToolCall = false;
     if (isMessage && role === "assistant" && Array.isArray(parsed.message.content)) {
-      hasToolCall = parsed.message.content.some(
-        (c: any) => c && (c.type === "toolCall" || c.type === "tool_use"),
-      );
+      hasToolCall = parsed.message.content.some((c: any) => c && (c.type === "toolCall" || c.type === "tool_use"));
     }
     if (isMessage) totalMessageCount += 1;
     const contextEstimate = estimateEntryContextTokens(parsed);
@@ -204,8 +195,7 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
       isSeqEntry,
       hasToolCall,
       entryType: typeof parsed?.type === "string" ? parsed.type : null,
-      firstKeptEntryId:
-        typeof parsed?.firstKeptEntryId === "string" ? parsed.firstKeptEntryId : null,
+      firstKeptEntryId: typeof parsed?.firstKeptEntryId === "string" ? parsed.firstKeptEntryId : null,
       measuredProjectedInputTokens: resolveMeasuredProjectedInputTokens(parsed), // secret-scan-ok -- numeric token count
       estimatedContextTokens: contextEstimate.displayTokens, // secret-scan-ok -- numeric token estimate
       conservativeContextTokens: contextEstimate.conservativeTokens, // secret-scan-ok -- numeric byte bound
@@ -303,10 +293,7 @@ function resolvePathProjection(path: readonly EntryMeta[]): PathProjection | und
     // prompt, so estimate those entries rather than treating them as absolutes.
     addEntryEstimate(projection, compaction);
     const firstKeptIndex = compaction.firstKeptEntryId
-      ? path.findIndex(
-          (entry, index) =>
-            index < latestCompactionIndex && entry.id === compaction.firstKeptEntryId,
-        )
+      ? path.findIndex((entry, index) => index < latestCompactionIndex && entry.id === compaction.firstKeptEntryId)
       : -1;
     if (firstKeptIndex >= 0) {
       for (let index = firstKeptIndex; index < latestCompactionIndex; index += 1) {
@@ -379,8 +366,7 @@ export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): 
   // trailing marker. A missing parent or cycle remains on the original marker
   // for the path walker below to report as incoherent.
   let steppedOffStart = false;
-  const landedOnMarker =
-    target?.seqKind === "model_change" || target?.seqKind === "thinking_change";
+  const landedOnMarker = target?.seqKind === "model_change" || target?.seqKind === "thinking_change";
   if (landedOnMarker && target) {
     const markerTarget = target;
     const seenMarkerChain = new Set<EntryMeta>();
@@ -388,9 +374,7 @@ export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): 
       target &&
       (target.seqKind === "model_change" ||
         target.seqKind === "thinking_change" ||
-        (target.seqKind === null &&
-          target.estimatedContextTokens === 0 &&
-          target.conservativeContextTokens === 0))
+        (target.seqKind === null && target.estimatedContextTokens === 0 && target.conservativeContextTokens === 0))
     ) {
       if (seenMarkerChain.has(target)) {
         target = markerTarget;
@@ -460,10 +444,7 @@ export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): 
 }
 
 /** Convenience: index + resolve in one call (used by fork/rewind). */
-export async function extractCoherentPath(
-  sourceFile: string,
-  cutoffSeq: number,
-): Promise<CoherentPathResult> {
+export async function extractCoherentPath(sourceFile: string, cutoffSeq: number): Promise<CoherentPathResult> {
   const index = await indexTranscript(sourceFile);
   return resolveCoherentPath(index, cutoffSeq);
 }

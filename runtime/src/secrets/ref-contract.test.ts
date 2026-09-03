@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  INVALID_EXEC_SECRET_REF_IDS,
-  VALID_EXEC_SECRET_REF_IDS,
-} from "../test-utils/secret-ref-test-vectors.js";
+import { INVALID_EXEC_SECRET_REF_IDS, VALID_EXEC_SECRET_REF_IDS } from "../test-utils/secret-ref-test-vectors.js";
 import { isValidExecSecretRefId, validateExecSecretRefId } from "./ref-contract.js";
 
 describe("exec secret ref id validation", () => {

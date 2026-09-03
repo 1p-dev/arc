@@ -167,14 +167,7 @@ export type SessionEntry = {
   groupActivation?: "mention" | "always";
   groupActivationNeedsSystemIntro?: boolean;
   sendPolicy?: "allow" | "deny";
-  queueMode?:
-    | "steer"
-    | "followup"
-    | "collect"
-    | "steer-backlog"
-    | "steer+backlog"
-    | "queue"
-    | "interrupt";
+  queueMode?: "steer" | "followup" | "collect" | "steer-backlog" | "steer+backlog" | "queue" | "interrupt";
   queueDebounceMs?: number;
   queueCap?: number;
   queueDrop?: "old" | "new" | "summarize";
@@ -332,10 +325,7 @@ export function normalizeSessionRuntimeModelFields(entry: SessionEntry): Session
   return next;
 }
 
-export function setSessionRuntimeModel(
-  entry: SessionEntry,
-  runtime: { provider: string; model: string },
-): boolean {
+export function setSessionRuntimeModel(entry: SessionEntry, runtime: { provider: string; model: string }): boolean {
   const provider = runtime.provider.trim();
   const model = runtime.model.trim();
   if (!provider || !model) {
@@ -393,10 +383,7 @@ export function mergeSessionEntryWithPolicy(
   return normalizeSessionRuntimeModelFields(next);
 }
 
-export function mergeSessionEntry(
-  existing: SessionEntry | undefined,
-  patch: Partial<SessionEntry>,
-): SessionEntry {
+export function mergeSessionEntry(existing: SessionEntry | undefined, patch: Partial<SessionEntry>): SessionEntry {
   return mergeSessionEntryWithPolicy(existing, patch);
 }
 
@@ -458,11 +445,7 @@ function addSessionTokenCounts(...values: unknown[]): number {
 /** Project the persisted transcript at the start of its next provider turn. */
 export function resolveSessionProjectedInputTokens(entry?: SessionProjectedUsage | null): number {
   const freshPromptTokens = resolveFreshSessionTotalTokens(entry);
-  const legacyPromptTokens = addSessionTokenCounts(
-    entry?.inputTokens,
-    entry?.cacheRead,
-    entry?.cacheWrite,
-  );
+  const legacyPromptTokens = addSessionTokenCounts(entry?.inputTokens, entry?.cacheRead, entry?.cacheWrite);
   const lastPromptTokens = freshPromptTokens ?? legacyPromptTokens;
   // totalTokens is the previous outgoing prompt and deliberately excludes its
   // completion. Add only the final call's output: outputTokens is accumulated
@@ -470,8 +453,7 @@ export function resolveSessionProjectedInputTokens(entry?: SessionProjectedUsage
   // Rows written before lastCallOutputTokens existed use that accumulated value
   // as a conservative upper bound until their next successful turn rewrites it.
   const lastCompletionTokens =
-    normalizeOptionalSessionTokenCount(entry?.lastCallOutputTokens) ??
-    normalizeSessionTokenCount(entry?.outputTokens);
+    normalizeOptionalSessionTokenCount(entry?.lastCallOutputTokens) ?? normalizeSessionTokenCount(entry?.outputTokens);
   if (freshPromptTokens === undefined && legacyPromptTokens === 0 && lastCompletionTokens > 0) {
     return Number.MAX_SAFE_INTEGER;
   }
@@ -507,9 +489,7 @@ export function resolveSessionThreadMeasurement(
 }
 
 /** Clear transcript occupancy while preserving cost, model and routing metadata. */
-export function invalidateSessionTokenUsage<T extends Partial<SessionEntry>>(
-  entry: T,
-): T & Partial<SessionEntry> {
+export function invalidateSessionTokenUsage<T extends Partial<SessionEntry>>(entry: T): T & Partial<SessionEntry> {
   return {
     ...entry,
     inputTokens: undefined,

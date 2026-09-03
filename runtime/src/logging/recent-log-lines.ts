@@ -83,9 +83,7 @@ async function statCandidate(file: string): Promise<ResolvedLogFileCandidate | n
   return { file, size: stat.size, mtimeMs: stat.mtimeMs };
 }
 
-export async function resolveConfiguredLogFileCandidates(
-  configuredFile: string,
-): Promise<ResolvedLogFileCandidates> {
+export async function resolveConfiguredLogFileCandidates(configuredFile: string): Promise<ResolvedLogFileCandidates> {
   let configured: ResolvedLogFileCandidate | undefined;
   let readErrors = 0;
   try {
@@ -175,12 +173,7 @@ async function probeTimestampAtOrAfter(
   offset: number,
   budget: ReadBudget,
 ): Promise<TimestampProbe | null> {
-  const buffer = await readBounded(
-    handle,
-    offset,
-    Math.min(READ_CHUNK_BYTES, fileSize - offset),
-    budget,
-  );
+  const buffer = await readBounded(handle, offset, Math.min(READ_CHUNK_BYTES, fileSize - offset), budget);
   if (buffer.length === 0) return null;
 
   let lineStart = 0;
@@ -243,12 +236,7 @@ async function findHistoricalReadEnd(
   let committedEnd = bestEnd;
   let carry = Buffer.alloc(0);
   while (readPosition < fileSize && budget.remaining > 0) {
-    const chunk = await readBounded(
-      handle,
-      readPosition,
-      Math.min(READ_CHUNK_BYTES, fileSize - readPosition),
-      budget,
-    );
+    const chunk = await readBounded(handle, readPosition, Math.min(READ_CHUNK_BYTES, fileSize - readPosition), budget);
     if (chunk.length === 0) break;
     const blockStart = readPosition - carry.length;
     const block = Buffer.concat([carry, chunk]);
@@ -283,9 +271,7 @@ async function findHistoricalReadEnd(
   return { position: committedEnd, complete: readPosition >= fileSize };
 }
 
-export async function readRecentLogLines(
-  params: ReadRecentLogLinesParams,
-): Promise<ReadRecentLogLinesResult> {
+export async function readRecentLogLines(params: ReadRecentLogLinesParams): Promise<ReadRecentLogLinesResult> {
   const result: ReadRecentLogLinesResult = {
     available: false,
     lines: [],
@@ -301,8 +287,8 @@ export async function readRecentLogLines(
   }
   const untilMs = params.untilMs ?? Number.POSITIVE_INFINITY;
   if (
-    (params.untilMs !== undefined && (!Number.isFinite(params.untilMs) || params.untilMs < 0))
-    || untilMs < params.sinceMs
+    (params.untilMs !== undefined && (!Number.isFinite(params.untilMs) || params.untilMs < 0)) ||
+    untilMs < params.sinceMs
   ) {
     throw new TypeError("untilMs must be a finite timestamp at or after sinceMs");
   }
@@ -432,12 +418,7 @@ export async function readRecentLogLines(
         }
       }
 
-      if (
-        position === 0
-        && !stoppedAtLineLimit
-        && !stoppedBeforeRange
-        && collected.length < maxLines
-      ) {
+      if (position === 0 && !stoppedAtLineLimit && !stoppedBeforeRange && collected.length < maxLines) {
         if (collectLine(leadingFragment) === "limit") {
           stoppedAtLineLimit = true;
         }

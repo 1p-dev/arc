@@ -16,9 +16,7 @@ export function resolveMattermostOutboundSessionRoute(params: ChannelOutboundSes
   const resolvedKind = params.resolvedTarget?.kind;
   const isUser =
     resolvedKind === "user" ||
-    (resolvedKind !== "channel" &&
-      resolvedKind !== "group" &&
-      (lower.startsWith("user:") || trimmed.startsWith("@")));
+    (resolvedKind !== "channel" && resolvedKind !== "group" && (lower.startsWith("user:") || trimmed.startsWith("@")));
   if (trimmed.startsWith("@")) {
     trimmed = trimmed.slice(1).trim();
   }

@@ -153,11 +153,7 @@ describe("environment-gated Easy OAuth test connection", () => {
       listItemGrants: vi.fn(async () => grants.filter((grant) => grant.revokedAt === undefined)),
       resolveForIntegration: vi.fn(async () => Buffer.from(material)),
       replaceItem: vi.fn(
-        async (
-          _context: unknown,
-          _itemId: string,
-          input: { metadata: typeof item.metadata; material: Buffer },
-        ) => {
+        async (_context: unknown, _itemId: string, input: { metadata: typeof item.metadata; material: Buffer }) => {
           material.fill(0);
           material = Buffer.from(input.material);
           item = {
@@ -209,9 +205,9 @@ describe("environment-gated Easy OAuth test connection", () => {
       }),
     );
 
-    await expect(
-      adapter.oauthCallback({ state: "a".repeat(43), code: "single-use-code" }),
-    ).resolves.toEqual(expect.objectContaining({ statusCode: 200 }));
+    await expect(adapter.oauthCallback({ state: "a".repeat(43), code: "single-use-code" })).resolves.toEqual(
+      expect.objectContaining({ statusCode: 200 }),
+    );
     await expect(
       adapter.status({
         connectionId: "a".repeat(43),

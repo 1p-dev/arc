@@ -1,9 +1,5 @@
 import { loadConfig } from "../../config/config.js";
-import {
-  getSpeechProvider,
-  listSpeechProviders,
-  normalizeSpeechProviderId,
-} from "../../tts/provider-registry.js";
+import { getSpeechProvider, listSpeechProviders, normalizeSpeechProviderId } from "../../tts/provider-registry.js";
 import {
   OPENAI_TTS_MODELS,
   OPENAI_TTS_VOICES,
@@ -74,11 +70,7 @@ export const ttsHandlers: GatewayRequestHandlers = {
   "tts.convert": async ({ params, respond }) => {
     const text = typeof params.text === "string" ? params.text.trim() : "";
     if (!text) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "tts.convert requires text"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "tts.convert requires text"));
       return;
     }
     try {
@@ -94,19 +86,13 @@ export const ttsHandlers: GatewayRequestHandlers = {
         });
         return;
       }
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.UNAVAILABLE, result.error ?? "TTS conversion failed"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, result.error ?? "TTS conversion failed"));
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, formatForLog(err)));
     }
   },
   "tts.setProvider": async ({ params, respond }) => {
-    const provider = normalizeSpeechProviderId(
-      typeof params.provider === "string" ? params.provider.trim() : "",
-    );
+    const provider = normalizeSpeechProviderId(typeof params.provider === "string" ? params.provider.trim() : "");
     const cfg = loadConfig();
     if (!provider || !getSpeechProvider(provider, cfg)) {
       respond(
@@ -139,13 +125,9 @@ export const ttsHandlers: GatewayRequestHandlers = {
           name: provider.label,
           configured: provider.isConfigured({ cfg, config }),
           models:
-            provider.id === "openai" && provider.models == null
-              ? [...OPENAI_TTS_MODELS]
-              : [...(provider.models ?? [])],
+            provider.id === "openai" && provider.models == null ? [...OPENAI_TTS_MODELS] : [...(provider.models ?? [])],
           voices:
-            provider.id === "openai" && provider.voices == null
-              ? [...OPENAI_TTS_VOICES]
-              : [...(provider.voices ?? [])],
+            provider.id === "openai" && provider.voices == null ? [...OPENAI_TTS_VOICES] : [...(provider.voices ?? [])],
         })),
         active: getTtsProvider(config, prefsPath),
       });

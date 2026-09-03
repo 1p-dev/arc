@@ -96,8 +96,7 @@ let handleToolExecutionEnd: typeof import("./pi-embedded-subscribe.handlers.tool
 describe("after_tool_call fires exactly once in embedded runs", () => {
   beforeAll(async () => {
     ({ toToolDefinitions } = await import("./pi-tool-definition-adapter.js"));
-    ({ handleToolExecutionStart, handleToolExecutionEnd } =
-      await import("./pi-embedded-subscribe.handlers.tools.js"));
+    ({ handleToolExecutionStart, handleToolExecutionEnd } = await import("./pi-embedded-subscribe.handlers.tools.js"));
   });
 
   beforeEach(() => {
@@ -238,12 +237,10 @@ describe("after_tool_call fires exactly once in embedded runs", () => {
       result: { content: [{ type: "text", text: "ok" }] },
     });
 
-    expect(beforeToolCallMocks.consumeAdjustedParamsForToolCall).toHaveBeenCalledWith(
-      toolCallId,
-      "integration-test",
-    );
-    const event = (hookMocks.runner.runAfterToolCall as ReturnType<typeof vi.fn>).mock
-      .calls[0]?.[0] as { params?: unknown } | undefined;
+    expect(beforeToolCallMocks.consumeAdjustedParamsForToolCall).toHaveBeenCalledWith(toolCallId, "integration-test");
+    const event = (hookMocks.runner.runAfterToolCall as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | { params?: unknown }
+      | undefined;
     expect(event?.params).toEqual(adjusted);
   });
 

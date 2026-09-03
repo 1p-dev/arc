@@ -75,9 +75,7 @@ export function isAbortReason(value: unknown): value is AbortReason {
  * structured cause for diagnostics + UI.
  */
 export function makeAbortReason(reason: AbortReason, detail?: string): AbortReasonError {
-  const err = new Error(
-    detail ? `aborted: ${reason} (${detail})` : `aborted: ${reason}`,
-  ) as AbortReasonError;
+  const err = new Error(detail ? `aborted: ${reason} (${detail})` : `aborted: ${reason}`) as AbortReasonError;
   err.name = TIMEOUT_REASONS.has(reason) ? "TimeoutError" : "AbortError";
   err.abortReason = reason;
   if (detail) {
@@ -131,8 +129,7 @@ export function readAbortReason(input: unknown, depth = 0): AbortReason {
   }
 
   // Walk the nested reason/cause chain (AbortError { cause } / { reason }).
-  const nestedReason =
-    obj.reason !== undefined ? readAbortReason(obj.reason, depth + 1) : "unknown";
+  const nestedReason = obj.reason !== undefined ? readAbortReason(obj.reason, depth + 1) : "unknown";
   if (nestedReason !== "unknown") {
     return nestedReason;
   }
@@ -145,11 +142,7 @@ export function readAbortReason(input: unknown, depth = 0): AbortReason {
   // connection failure does not collapse into a bare "unknown".
   if (typeof obj.message === "string") {
     const lower = obj.message.toLowerCase();
-    if (
-      /\beconnreset\b|\beconnaborted\b|socket hang up|connection (?:reset|aborted|closed)|terminated/.test(
-        lower,
-      )
-    ) {
+    if (/\beconnreset\b|\beconnaborted\b|socket hang up|connection (?:reset|aborted|closed)|terminated/.test(lower)) {
       return "connection_lost";
     }
     if (/timed out|timeout|deadline exceeded/.test(lower)) {

@@ -1,23 +1,14 @@
 import { describe, expect, it } from "vitest";
-import {
-  collectExtensionPluginSdkBoundaryInventory,
-  main,
-} from "../scripts/check-extension-plugin-sdk-boundary.mjs";
+import { collectExtensionPluginSdkBoundaryInventory, main } from "../scripts/check-extension-plugin-sdk-boundary.mjs";
 
-const srcOutsideInventoryPromise =
-  collectExtensionPluginSdkBoundaryInventory("src-outside-plugin-sdk");
-const pluginSdkInternalInventoryPromise =
-  collectExtensionPluginSdkBoundaryInventory("plugin-sdk-internal");
-const relativeOutsidePackageInventoryPromise = collectExtensionPluginSdkBoundaryInventory(
-  "relative-outside-package",
-);
+const srcOutsideInventoryPromise = collectExtensionPluginSdkBoundaryInventory("src-outside-plugin-sdk");
+const pluginSdkInternalInventoryPromise = collectExtensionPluginSdkBoundaryInventory("plugin-sdk-internal");
+const relativeOutsidePackageInventoryPromise = collectExtensionPluginSdkBoundaryInventory("relative-outside-package");
 const srcOutsideJsonOutputPromise = getJsonOutput("src-outside-plugin-sdk");
 const pluginSdkInternalJsonOutputPromise = getJsonOutput("plugin-sdk-internal");
 const relativeOutsidePackageJsonOutputPromise = getJsonOutput("relative-outside-package");
 
-async function getJsonOutput(
-  mode: Parameters<typeof collectExtensionPluginSdkBoundaryInventory>[0],
-) {
+async function getJsonOutput(mode: Parameters<typeof collectExtensionPluginSdkBoundaryInventory>[0]) {
   const captured = createCapturedIo();
   const exitCode = await main([`--mode=${mode}`, "--json"], captured.io);
   return {

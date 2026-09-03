@@ -2,13 +2,13 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getGovernorPosture, resetResourceGovernorForTests, startResourceGovernor } from "./resource-governor.js";
 import type { CgroupReader } from "./resource-cgroup.js";
 import {
   clearCpuTestOverride,
   resetCpuTestOverrideForTests,
   setCpuTestOverride,
 } from "./resource-cpu-test-override.js";
+import { getGovernorPosture, resetResourceGovernorForTests, startResourceGovernor } from "./resource-governor.js";
 import {
   getResourceMonitorSnapshot,
   resetResourceMonitorForTests,
@@ -69,9 +69,7 @@ afterEach(async () => {
   resetCpuTestOverrideForTests();
   setResourceDbPathForTests(null);
   await Promise.all(
-    tempDirs
-      .splice(0)
-      .map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 })),
+    tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 })),
   );
 });
 

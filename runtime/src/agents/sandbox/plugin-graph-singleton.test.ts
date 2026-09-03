@@ -5,10 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import {
-  buildPluginLoaderAliasMap,
-  buildPluginLoaderJitiOptions,
-} from "../../plugins/sdk-alias.js";
+import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import { invalidateAgentRoleCache, resolveAgentSkillRole } from "../skills/agent-skill-role.js";
 import { getAgentOwner, loadAgentOwnershipCache, setAgentOwner } from "./ownership.js";
 import { invalidateSandboxCache, isAgentSandboxed } from "./sandboxed-agents.js";
@@ -42,11 +39,9 @@ import { invalidateSandboxCache, isAgentSandboxed } from "./sandboxed-agents.js"
  * re-exports -- so this widens the test's reach, not the seam's.
  */
 
-type PluginSdkAgents = 
-  typeof import("../../agents/sandbox/ownership.js") &
+type PluginSdkAgents = typeof import("../../agents/sandbox/ownership.js") &
   typeof import("../../agents/sandbox/sandboxed-agents.js") &
-  typeof import("../../agents/skills/agent-skill-role.js")
-;
+  typeof import("../../agents/skills/agent-skill-role.js");
 type SandboxedAgentsModule = typeof import("./sandboxed-agents.js");
 type SkillRoleModule = typeof import("../skills/agent-skill-role.js");
 
@@ -79,9 +74,15 @@ beforeAll(async () => {
   });
   pluginGraph = Object.assign(
     {},
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "ownership.ts"))) as object,
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "sandboxed-agents.ts"))) as object,
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "skills", "agent-skill-role.ts"))) as object,
+    (await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "ownership.ts"),
+    )) as object,
+    (await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "sandboxed-agents.ts"),
+    )) as object,
+    (await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "skills", "agent-skill-role.ts"),
+    )) as object,
   ) as PluginSdkAgents;
   pluginSandbox = (await jiti.import(
     fileURLToPath(new URL("./sandboxed-agents.ts", import.meta.url)),

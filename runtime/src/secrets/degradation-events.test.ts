@@ -43,9 +43,7 @@ describe("credential degradation events (#442)", () => {
   });
 
   it("returns null and retains no startup event when nothing is degraded", () => {
-    expect(
-      collectCredentialDegradation({ warnings: [benign], reason: "startup", atMs: 1 }),
-    ).toBeNull();
+    expect(collectCredentialDegradation({ warnings: [benign], reason: "startup", atMs: 1 })).toBeNull();
     expect(getStartupCredentialDegradation()).toBeNull();
   });
 
@@ -62,13 +60,9 @@ describe("credential degradation events (#442)", () => {
     // Startup: both broken.
     collectCredentialDegradation({ warnings: [tgRef, slackRef], reason: "startup", atMs: 1 });
     // Reload with the same damage: nothing new, do not re-page.
-    expect(
-      collectCredentialDegradation({ warnings: [tgRef, slackRef], reason: "reload", atMs: 2 }),
-    ).toBeNull();
+    expect(collectCredentialDegradation({ warnings: [tgRef, slackRef], reason: "reload", atMs: 2 })).toBeNull();
     // Slack recovers, telegram still broken: still nothing new.
-    expect(
-      collectCredentialDegradation({ warnings: [tgRef], reason: "reload", atMs: 3 }),
-    ).toBeNull();
+    expect(collectCredentialDegradation({ warnings: [tgRef], reason: "reload", atMs: 3 })).toBeNull();
     // Slack breaks again: announce slack only.
     const again = collectCredentialDegradation({
       warnings: [tgRef, slackRef],

@@ -37,7 +37,5 @@ const PLATFORM_CREDENTIAL_ENV_PREFIX = /^(?:EASY_VAULT_|OPENCLAW_VAULT_)/u;
 /** Platform credentials must never enter generic legacy migration or agent environments. */
 export function isPlatformCredentialEnvironmentKey(key: string): boolean {
   const normalized = key.trim().toUpperCase();
-  return (
-    PLATFORM_CREDENTIAL_ENV_NAMES.has(normalized) || PLATFORM_CREDENTIAL_ENV_PREFIX.test(normalized)
-  );
+  return PLATFORM_CREDENTIAL_ENV_NAMES.has(normalized) || PLATFORM_CREDENTIAL_ENV_PREFIX.test(normalized);
 }

@@ -1,10 +1,18 @@
-import { DebugJobTraceInput } from "./registry/tool-schemas.js";
 import { listActivities } from "../../jobs/store/activities.js";
 import { getJob } from "../../jobs/store/jobs.js";
 import { listRuns } from "../../jobs/store/runs.js";
 import { listTasks } from "../../jobs/store/tasks.js";
-import { loadSessionStore, resolveSessionFile, parseAgentIdFromKey, indexDeletedSessions, findDeletedTranscriptByTime, type SessionMeta, type DeletedSessionEntry } from "../../sessions/session-files.js";
+import {
+  loadSessionStore,
+  resolveSessionFile,
+  parseAgentIdFromKey,
+  indexDeletedSessions,
+  findDeletedTranscriptByTime,
+  type SessionMeta,
+  type DeletedSessionEntry,
+} from "../../sessions/session-files.js";
 import { analyseTranscriptTokens, readSystemPrompt, type TokenBreakdown } from "../../sessions/transcript-read.js";
+import { DebugJobTraceInput } from "./registry/tool-schemas.js";
 
 type SessionProbe = {
   sessionKey: string;
@@ -33,8 +41,7 @@ export function createDebugJobTraceTool() {
   return {
     name: "debug_job_trace",
     label: "Trace Job Execution",
-    description:
-      "Trace a job's execution across all agent sessions with token usage and relationships.",
+    description: "Trace a job's execution across all agent sessions with token usage and relationships.",
     parameters: DebugJobTraceInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobId, includeTokenAnalysis, includeSystemPrompts } = params as {
@@ -190,9 +197,7 @@ export function createDebugJobTraceTool() {
             const sysPrompt = await readSystemPrompt(filePath);
             if (sysPrompt) {
               probe.systemPromptPreview =
-                sysPrompt.length > 500
-                  ? sysPrompt.slice(0, 500) + `... [${sysPrompt.length} chars total]`
-                  : sysPrompt;
+                sysPrompt.length > 500 ? sysPrompt.slice(0, 500) + `... [${sysPrompt.length} chars total]` : sysPrompt;
             }
           }
         }

@@ -8,10 +8,7 @@ import type { SessionEntry } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { resolveGatewayMessageChannel } from "../../utils/message-channel.js";
-import {
-  listReservedChatSlashCommandNames,
-  resolveSkillCommandInvocation,
-} from "../skill-commands-base.js";
+import { listReservedChatSlashCommandNames, resolveSkillCommandInvocation } from "../skill-commands-base.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "../thinking.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
@@ -60,9 +57,7 @@ function resolveSlashCommandName(commandBodyNormalized: string): string | null {
 
 function expandBundleCommandPromptTemplate(template: string, args?: string): string {
   const normalizedArgs = args?.trim() || "";
-  const rendered = template.includes("$ARGUMENTS")
-    ? template.replaceAll("$ARGUMENTS", normalizedArgs)
-    : template;
+  const rendered = template.includes("$ARGUMENTS") ? template.replaceAll("$ARGUMENTS", normalizedArgs) : template;
   if (!normalizedArgs || template.includes("$ARGUMENTS")) {
     return rendered.trim();
   }
@@ -125,9 +120,7 @@ export async function handleInlineActions(params: {
   resolvedElevatedLevel: ElevatedLevel;
   blockReplyChunking?: BlockReplyChunking;
   resolvedBlockStreamingBreak?: "text_end" | "message_end";
-  resolveDefaultThinkingLevel: Awaited<
-    ReturnType<typeof createModelSelectionState>
-  >["resolveDefaultThinkingLevel"];
+  resolveDefaultThinkingLevel: Awaited<ReturnType<typeof createModelSelectionState>>["resolveDefaultThinkingLevel"];
   provider: string;
   model: string;
   contextTokens: number;
@@ -217,9 +210,7 @@ export async function handleInlineActions(params: {
     if (dispatch?.kind === "tool") {
       const rawArgs = (skillInvocation.args ?? "").trim();
       const channel =
-        resolveGatewayMessageChannel(ctx.Surface) ??
-        resolveGatewayMessageChannel(ctx.Provider) ??
-        undefined;
+        resolveGatewayMessageChannel(ctx.Surface) ?? resolveGatewayMessageChannel(ctx.Provider) ?? undefined;
 
       const { createEasyTools } = await import("../../agents/easy-tools.runtime.js");
       const tools = createEasyTools({
@@ -260,10 +251,7 @@ export async function handleInlineActions(params: {
     }
 
     const rewrittenBody = skillInvocation.command.promptTemplate
-      ? expandBundleCommandPromptTemplate(
-          skillInvocation.command.promptTemplate,
-          skillInvocation.args,
-        )
+      ? expandBundleCommandPromptTemplate(skillInvocation.command.promptTemplate, skillInvocation.args)
       : [
           `Use the "${skillInvocation.command.skillName}" skill for this request.`,
           skillInvocation.args ? `User input:\n${skillInvocation.args}` : null,
@@ -317,9 +305,7 @@ export async function handleInlineActions(params: {
   }
 
   const inlineCommand =
-    allowTextCommands && command.isAuthorizedSender
-      ? extractInlineSimpleCommand(cleanedBody)
-      : null;
+    allowTextCommands && command.isAuthorizedSender ? extractInlineSimpleCommand(cleanedBody) : null;
   if (inlineCommand) {
     cleanedBody = inlineCommand.cleaned;
     sessionCtx.Body = cleanedBody;
@@ -427,13 +413,7 @@ export async function handleInlineActions(params: {
   const skipWhenConfigEmpty = command.channelId
     ? Boolean(getChannelPlugin(command.channelId)?.commands?.skipWhenConfigEmpty)
     : false;
-  if (
-    skipWhenConfigEmpty &&
-    isEmptyConfig &&
-    command.from &&
-    command.to &&
-    command.from !== command.to
-  ) {
+  if (skipWhenConfigEmpty && isEmptyConfig && command.from && command.to && command.from !== command.to) {
     typing.cleanup();
     return { kind: "reply", reply: undefined };
   }

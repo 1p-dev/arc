@@ -21,19 +21,13 @@ describe("mattermost monitor auth", () => {
       effectiveGroupAllowFrom: ["team"],
     });
 
-    const {
-      normalizeMattermostAllowEntry,
-      normalizeMattermostAllowList,
-      resolveMattermostEffectiveAllowFromLists,
-    } = await import("./monitor-auth.js");
+    const { normalizeMattermostAllowEntry, normalizeMattermostAllowList, resolveMattermostEffectiveAllowFromLists } =
+      await import("./monitor-auth.js");
 
     expect(normalizeMattermostAllowEntry(" @Alice ")).toBe("alice");
     expect(normalizeMattermostAllowEntry("mattermost:Bob")).toBe("bob");
     expect(normalizeMattermostAllowEntry("*")).toBe("*");
-    expect(normalizeMattermostAllowList([" Alice ", "user:alice", "ALICE", "*"])).toEqual([
-      "alice",
-      "*",
-    ]);
+    expect(normalizeMattermostAllowList([" Alice ", "user:alice", "ALICE", "*"])).toEqual(["alice", "*"]);
     expect(
       resolveMattermostEffectiveAllowFromLists({
         allowFrom: [" Alice "],

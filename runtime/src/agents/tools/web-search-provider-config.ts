@@ -19,10 +19,7 @@ function cloneWithDescriptors<T extends object>(value: T | undefined): T {
   return next;
 }
 
-export function withForcedProvider(
-  config: EasyConfig | undefined,
-  provider: ConfiguredWebSearchProvider,
-): EasyConfig {
+export function withForcedProvider(config: EasyConfig | undefined, provider: ConfiguredWebSearchProvider): EasyConfig {
   const next = cloneWithDescriptors(config ?? {});
   const tools = cloneWithDescriptors(next.tools ?? {});
   const web = cloneWithDescriptors(tools.web ?? {});
@@ -40,17 +37,11 @@ export function getTopLevelCredentialValue(searchConfig?: Record<string, unknown
   return searchConfig?.apiKey;
 }
 
-export function setTopLevelCredentialValue(
-  searchConfigTarget: Record<string, unknown>,
-  value: unknown,
-): void {
+export function setTopLevelCredentialValue(searchConfigTarget: Record<string, unknown>, value: unknown): void {
   searchConfigTarget.apiKey = value;
 }
 
-export function getScopedCredentialValue(
-  searchConfig: Record<string, unknown> | undefined,
-  key: string,
-): unknown {
+export function getScopedCredentialValue(searchConfig: Record<string, unknown> | undefined, key: string): unknown {
   const scoped = searchConfig?.[key];
   if (!scoped || typeof scoped !== "object" || Array.isArray(scoped)) {
     return undefined;
@@ -82,9 +73,7 @@ export function mergeScopedSearchConfig(
   }
 
   const currentScoped =
-    searchConfig?.[key] &&
-    typeof searchConfig[key] === "object" &&
-    !Array.isArray(searchConfig[key])
+    searchConfig?.[key] && typeof searchConfig[key] === "object" && !Array.isArray(searchConfig[key])
       ? (searchConfig[key] as Record<string, unknown>)
       : {};
   const next: Record<string, unknown> = {
@@ -144,10 +133,7 @@ export function setProviderWebSearchPluginConfigValue(
   webSearch[key] = value;
 }
 
-export function resolveSearchEnabled(params: {
-  search?: WebSearchConfig;
-  sandboxed?: boolean;
-}): boolean {
+export function resolveSearchEnabled(params: { search?: WebSearchConfig; sandboxed?: boolean }): boolean {
   if (typeof params.search?.enabled === "boolean") {
     return params.search.enabled;
   }

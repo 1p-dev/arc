@@ -52,9 +52,7 @@ describe("timer tool", () => {
     expect(tool.description).toContain(
       "a background command, process or external condition that will not emit its own completion event",
     );
-    expect(tool.description).toContain(
-      "Never poll jobs, tasks, workers, delegated agents or Flowdown builds",
-    );
+    expect(tool.description).toContain("Never poll jobs, tasks, workers, delegated agents or Flowdown builds");
   });
 
   it("schedules a one-shot callback into only the originating chat", async () => {
@@ -100,11 +98,9 @@ describe("timer tool", () => {
     expect(tool.description).toContain("For stop-on-condition polling, use a one-shot callback");
     expect(tool.description).toContain('"cancel" removes one by timer_id');
     expect(
-      (tool.parameters as { properties?: { repeat_count?: { description?: string } } }).properties
-        ?.repeat_count?.description,
-    ).toContain(
-      "schedule another one-shot callback only after confirming the condition is still pending",
-    );
+      (tool.parameters as { properties?: { repeat_count?: { description?: string } } }).properties?.repeat_count
+        ?.description,
+    ).toContain("schedule another one-shot callback only after confirming the condition is still pending");
 
     await tool.execute("timer-call", {
       system_message: "Check the deployment status again.",
@@ -167,14 +163,8 @@ describe("timer tool", () => {
       timer_id: "timer-1",
     });
 
-    expect(callGatewayTool).toHaveBeenCalledWith(
-      "cron.remove",
-      { timeoutMs: 30_000 },
-      { id: "timer-1" },
-    );
-    expect(result.details).toEqual(
-      expect.objectContaining({ status: "canceled", timerId: "timer-1" }),
-    );
+    expect(callGatewayTool).toHaveBeenCalledWith("cron.remove", { timeoutMs: 30_000 }, { id: "timer-1" });
+    expect(result.details).toEqual(expect.objectContaining({ status: "canceled", timerId: "timer-1" }));
   });
 
   it("refuses to cancel jobs that are not this chat's timers", async () => {
@@ -190,17 +180,13 @@ describe("timer tool", () => {
       ],
     });
 
-    await expect(
-      tool.execute("timer-call", { action: "cancel", timer_id: "foreign-1" }),
-    ).rejects.toThrow("not found among this chat's pending timers");
-    await expect(
-      tool.execute("timer-call", { action: "cancel", timer_id: "job-2" }),
-    ).rejects.toThrow("not found among this chat's pending timers");
-    expect(callGatewayTool).not.toHaveBeenCalledWith(
-      "cron.remove",
-      expect.anything(),
-      expect.anything(),
+    await expect(tool.execute("timer-call", { action: "cancel", timer_id: "foreign-1" })).rejects.toThrow(
+      "not found among this chat's pending timers",
     );
+    await expect(tool.execute("timer-call", { action: "cancel", timer_id: "job-2" })).rejects.toThrow(
+      "not found among this chat's pending timers",
+    );
+    expect(callGatewayTool).not.toHaveBeenCalledWith("cron.remove", expect.anything(), expect.anything());
   });
 
   it("requires timer_id for cancel", async () => {
@@ -270,17 +256,13 @@ describe("timer tool", () => {
       { timeoutMs: 30_000 },
       expect.objectContaining({ offset: 200 }),
     );
-    expect(result.details).toEqual(
-      expect.objectContaining({ status: "canceled", timerId: "timer-1" }),
-    );
+    expect(result.details).toEqual(expect.objectContaining({ status: "canceled", timerId: "timer-1" }));
   });
 
   it("rejects unknown actions", async () => {
     const { tool, callGatewayTool } = createHarness();
 
-    await expect(tool.execute("timer-call", { action: "pause" })).rejects.toThrow(
-      "Unknown action: pause",
-    );
+    await expect(tool.execute("timer-call", { action: "pause" })).rejects.toThrow("Unknown action: pause");
     expect(callGatewayTool).not.toHaveBeenCalled();
   });
 });

@@ -46,15 +46,19 @@ function dosDateTime(date: Date): { date: number; time: number } {
 }
 
 interface ZipEntry {
-  name: string;          // relative posix path inside zip
-  data: Buffer;          // compressed data (deflate raw)
-  uncompressed: number;  // original size
+  name: string; // relative posix path inside zip
+  data: Buffer; // compressed data (deflate raw)
+  uncompressed: number; // original size
   crc: number;
   localOffset: number;
   mtime: Date;
 }
 
-async function collectFiles(dir: string, base: string, entries: Array<{ absPath: string; relPath: string; mtime: Date }>): Promise<void> {
+async function collectFiles(
+  dir: string,
+  base: string,
+  entries: Array<{ absPath: string; relPath: string; mtime: Date }>,
+): Promise<void> {
   const items = await fs.readdir(dir, { withFileTypes: true });
   for (const item of items) {
     const absPath = nodePath.join(dir, item.name);
@@ -154,9 +158,9 @@ export async function buildZipFromDir(dirPath: string, _root: string): Promise<B
 
     // Local file header (30 bytes + name)
     const localHeader = Buffer.allocUnsafe(30 + nameBytes.length);
-    writeUint32LE(localHeader, 0, 0x04034b50);  // signature
-    writeUint16LE(localHeader, 4, 20);           // version needed
-    writeUint16LE(localHeader, 6, 0x0800);       // flags: UTF-8
+    writeUint32LE(localHeader, 0, 0x04034b50); // signature
+    writeUint16LE(localHeader, 4, 20); // version needed
+    writeUint16LE(localHeader, 6, 0x0800); // flags: UTF-8
     writeUint16LE(localHeader, 8, method);
     writeUint16LE(localHeader, 10, dosTime);
     writeUint16LE(localHeader, 12, dosDate);
@@ -164,7 +168,7 @@ export async function buildZipFromDir(dirPath: string, _root: string): Promise<B
     writeUint32LE(localHeader, 18, data.length);
     writeUint32LE(localHeader, 22, raw.length);
     writeUint16LE(localHeader, 26, nameBytes.length);
-    writeUint16LE(localHeader, 28, 0);           // extra field length
+    writeUint16LE(localHeader, 28, 0); // extra field length
     nameBytes.copy(localHeader, 30);
 
     central.push({ name: relPath, data, uncompressed: raw.length, crc, localOffset: offset, mtime });
@@ -179,10 +183,10 @@ export async function buildZipFromDir(dirPath: string, _root: string): Promise<B
     const { date: dosDate, time: dosTime } = dosDateTime(entry.mtime);
     const method = entry.data.length < entry.uncompressed ? 8 : 0;
     const cdHeader = Buffer.allocUnsafe(46 + nameBytes.length);
-    writeUint32LE(cdHeader, 0, 0x02014b50);  // CD signature
-    writeUint16LE(cdHeader, 4, 20);          // version made by
-    writeUint16LE(cdHeader, 6, 20);          // version needed
-    writeUint16LE(cdHeader, 8, 0x0800);      // flags: UTF-8
+    writeUint32LE(cdHeader, 0, 0x02014b50); // CD signature
+    writeUint16LE(cdHeader, 4, 20); // version made by
+    writeUint16LE(cdHeader, 6, 20); // version needed
+    writeUint16LE(cdHeader, 8, 0x0800); // flags: UTF-8
     writeUint16LE(cdHeader, 10, method);
     writeUint16LE(cdHeader, 12, dosTime);
     writeUint16LE(cdHeader, 14, dosDate);
@@ -190,11 +194,11 @@ export async function buildZipFromDir(dirPath: string, _root: string): Promise<B
     writeUint32LE(cdHeader, 20, entry.data.length);
     writeUint32LE(cdHeader, 24, entry.uncompressed);
     writeUint16LE(cdHeader, 28, nameBytes.length);
-    writeUint16LE(cdHeader, 30, 0);          // extra
-    writeUint16LE(cdHeader, 32, 0);          // comment
-    writeUint16LE(cdHeader, 34, 0);          // disk start
-    writeUint16LE(cdHeader, 36, 0);          // internal attr
-    writeUint32LE(cdHeader, 38, 0);          // external attr
+    writeUint16LE(cdHeader, 30, 0); // extra
+    writeUint16LE(cdHeader, 32, 0); // comment
+    writeUint16LE(cdHeader, 34, 0); // disk start
+    writeUint16LE(cdHeader, 36, 0); // internal attr
+    writeUint32LE(cdHeader, 38, 0); // external attr
     writeUint32LE(cdHeader, 42, entry.localOffset);
     nameBytes.copy(cdHeader, 46);
     parts.push(cdHeader);

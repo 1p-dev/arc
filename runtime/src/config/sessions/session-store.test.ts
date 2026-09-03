@@ -15,11 +15,7 @@ function agentStorePath(root: string, agentId: string): string {
   return path.join(dir, "sessions.json");
 }
 
-function entry(
-  sessionId: string,
-  updatedAt: number,
-  extra: Partial<SessionEntry> = {},
-): SessionEntry {
+function entry(sessionId: string, updatedAt: number, extra: Partial<SessionEntry> = {}): SessionEntry {
   return { sessionId, updatedAt, ...extra } as SessionEntry;
 }
 

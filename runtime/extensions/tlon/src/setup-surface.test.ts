@@ -57,10 +57,7 @@ describe("tlon setup wizard", () => {
     expect(result.cfg.channels?.tlon?.ship).toBe("~sampel-palnet");
     expect(result.cfg.channels?.tlon?.url).toBe("https://urbit.example.com");
     expect(result.cfg.channels?.tlon?.code).toBe("lidlut-tabwed-pillex-ridrup");
-    expect(result.cfg.channels?.tlon?.groupChannels).toEqual([
-      "chat/~host-ship/general",
-      "chat/~host-ship/support",
-    ]);
+    expect(result.cfg.channels?.tlon?.groupChannels).toEqual(["chat/~host-ship/general", "chat/~host-ship/support"]);
     expect(result.cfg.channels?.tlon?.dmAllowlist).toEqual(["~zod", "~nec"]);
     expect(result.cfg.channels?.tlon?.autoDiscoverChannels).toBe(true);
     expect(result.cfg.channels?.tlon?.allowPrivateNetwork).toBe(false);

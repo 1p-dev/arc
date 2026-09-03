@@ -6,13 +6,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import {
-  abortReasonError,
-  getGate,
-  gateWidthFromEnv,
-  type GateRunOptions,
-} from "../infra/request-gate.js";
 import { resolveEasyConfigPath } from "../canon/paths.js";
+import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../infra/request-gate.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { resolveDefaultFoldEndpointCredential } from "./fold-endpoint-credentials.js";
 
@@ -168,14 +163,7 @@ export const FOLD_PROJECT_HEALTH_STATUSES = [
 export type FoldKnownProjectHealthStatus = (typeof FOLD_PROJECT_HEALTH_STATUSES)[number];
 export type FoldProjectHealthStatus = FoldKnownProjectHealthStatus | (string & {});
 
-export const FOLD_PROJECT_ACTIVITIES = [
-  "indexing",
-  "waiting",
-  "pausing",
-  "paused",
-  "idle",
-  "error",
-] as const;
+export const FOLD_PROJECT_ACTIVITIES = ["indexing", "waiting", "pausing", "paused", "idle", "error"] as const;
 export type FoldKnownProjectActivity = (typeof FOLD_PROJECT_ACTIVITIES)[number];
 export type FoldProjectActivity = FoldKnownProjectActivity | (string & {});
 
@@ -183,21 +171,15 @@ export const FOLD_PROJECT_PAUSE_PHASES = ["active", "pausing", "paused"] as cons
 export type FoldKnownProjectPausePhase = (typeof FOLD_PROJECT_PAUSE_PHASES)[number];
 export type FoldProjectPausePhase = FoldKnownProjectPausePhase | (string & {});
 
-export function isKnownFoldProjectHealthStatus(
-  value: string,
-): value is FoldKnownProjectHealthStatus {
+export function isKnownFoldProjectHealthStatus(value: string): value is FoldKnownProjectHealthStatus {
   return (FOLD_PROJECT_HEALTH_STATUSES as readonly string[]).includes(value);
 }
 
-export function isKnownFoldProjectActivity(
-  value: string,
-): value is FoldKnownProjectActivity {
+export function isKnownFoldProjectActivity(value: string): value is FoldKnownProjectActivity {
   return (FOLD_PROJECT_ACTIVITIES as readonly string[]).includes(value);
 }
 
-export function isKnownFoldProjectPausePhase(
-  value: string,
-): value is FoldKnownProjectPausePhase {
+export function isKnownFoldProjectPausePhase(value: string): value is FoldKnownProjectPausePhase {
   return (FOLD_PROJECT_PAUSE_PHASES as readonly string[]).includes(value);
 }
 
@@ -354,18 +336,9 @@ export class FoldApiError extends Error {
   readonly method: string;
   readonly path: string;
 
-  constructor(params: {
-    status: number;
-    code?: string | null;
-    method: string;
-    path: string;
-    message?: string;
-  }) {
+  constructor(params: { status: number; code?: string | null; method: string; path: string; message?: string }) {
     const detail = params.message?.trim();
-    super(
-      `Fold API ${params.method} ${params.path} failed (${params.status})` +
-        (detail ? `: ${detail}` : ""),
-    );
+    super(`Fold API ${params.method} ${params.path} failed (${params.status})` + (detail ? `: ${detail}` : ""));
     this.name = "FoldApiError";
     this.status = params.status;
     this.code = params.code ?? null;
@@ -411,7 +384,8 @@ export class FoldClient {
     // hang uncancellably past the header phase, pinning a gate slot.
     const controller = new AbortController();
     const backstop = setTimeout(
-      () => controller.abort(new Error(`Fold API ${method} ${path} timed out (${FOLD_REQUEST_BACKSTOP_MS}ms backstop)`)),
+      () =>
+        controller.abort(new Error(`Fold API ${method} ${path} timed out (${FOLD_REQUEST_BACKSTOP_MS}ms backstop)`)),
       FOLD_REQUEST_BACKSTOP_MS,
     );
     backstop.unref?.();
@@ -485,9 +459,10 @@ export class FoldClient {
     const projects: FoldProject[] = [];
     let total = 0;
     for (let page = 0; page < 50; page++) {
-      const res = await this.request<{ projects: FoldProject[]; total: number }>(
-        "GET", "/projects", undefined, { limit: pageSize, offset: page * pageSize },
-      );
+      const res = await this.request<{ projects: FoldProject[]; total: number }>("GET", "/projects", undefined, {
+        limit: pageSize,
+        offset: page * pageSize,
+      });
       projects.push(...res.projects);
       total = res.total ?? projects.length;
       if (projects.length >= total || res.projects.length === 0) break;
@@ -543,55 +518,31 @@ export class FoldClient {
       until?: string;
     },
   ): Promise<FoldProjectHealthResponse> {
-    return this.request(
-      "GET",
-      `/projects/${encodeURIComponent(idOrSlug)}/health`,
-      undefined,
-      usage,
-    );
+    return this.request("GET", `/projects/${encodeURIComponent(idOrSlug)}/health`, undefined, usage);
   }
 
   async getProjectTokenUsage(
     idOrSlug: string,
     range?: { range?: "24h" | "7d"; from?: string; until?: string },
   ): Promise<FoldProjectTokenUsageRange> {
-    return this.request(
-      "GET",
-      `/projects/${encodeURIComponent(idOrSlug)}/token-usage`,
-      undefined,
-      range,
-    );
+    return this.request("GET", `/projects/${encodeURIComponent(idOrSlug)}/token-usage`, undefined, range);
   }
 
-  async getProjectJobTokenUsage(
-    idOrSlug: string,
-    jobId: string,
-  ): Promise<FoldJobTokenUsage> {
+  async getProjectJobTokenUsage(idOrSlug: string, jobId: string): Promise<FoldJobTokenUsage> {
     return this.request(
       "GET",
       `/projects/${encodeURIComponent(idOrSlug)}/jobs/${encodeURIComponent(jobId)}/token-usage`,
     );
   }
 
-  async pauseProject(
-    idOrSlug: string,
-    opts?: { until?: string | null },
-  ): Promise<FoldPauseProjectResponse> {
-    const body = opts && Object.prototype.hasOwnProperty.call(opts, "until")
-      ? { until: opts.until ?? null }
-      : undefined;
-    return this.request(
-      "PUT",
-      `/projects/${encodeURIComponent(idOrSlug)}/pause`,
-      body,
-    );
+  async pauseProject(idOrSlug: string, opts?: { until?: string | null }): Promise<FoldPauseProjectResponse> {
+    const body =
+      opts && Object.prototype.hasOwnProperty.call(opts, "until") ? { until: opts.until ?? null } : undefined;
+    return this.request("PUT", `/projects/${encodeURIComponent(idOrSlug)}/pause`, body);
   }
 
   async resumeProject(idOrSlug: string): Promise<FoldResumeProjectResponse> {
-    return this.request(
-      "DELETE",
-      `/projects/${encodeURIComponent(idOrSlug)}/pause`,
-    );
+    return this.request("DELETE", `/projects/${encodeURIComponent(idOrSlug)}/pause`);
   }
 
   async getJob(jobId: string): Promise<FoldJobInfo> {
@@ -606,10 +557,7 @@ export class FoldClient {
    * (servers >= 0.5.12). Reserve force for "the index is wrong / re-summarise
    * everything"; never fire it in a loop.
    */
-  async reindexProject(
-    idOrSlug: string,
-    opts?: { force?: boolean },
-  ): Promise<FoldReindexResponse> {
+  async reindexProject(idOrSlug: string, opts?: { force?: boolean }): Promise<FoldReindexResponse> {
     const requestedForce = opts?.force === true;
     const response = await this.request<{
       job_id: string;
@@ -618,16 +566,10 @@ export class FoldClient {
       requested_force?: boolean;
       effective_force?: boolean;
       deduplicated?: boolean;
-    }>(
-      "POST",
-      `/projects/${encodeURIComponent(idOrSlug)}/reindex`,
-      requestedForce ? { force: true } : undefined,
-    );
+    }>("POST", `/projects/${encodeURIComponent(idOrSlug)}/reindex`, requestedForce ? { force: true } : undefined);
 
     const deduplicated = response.deduplicated ?? /already (?:queued|in progress)/iu.test(response.message);
-    let effectiveForce = typeof response.effective_force === "boolean"
-      ? response.effective_force
-      : null;
+    let effectiveForce = typeof response.effective_force === "boolean" ? response.effective_force : null;
 
     // Current Fold servers expose the effective mode on the job metadata but
     // older reindex responses omit it. Force requests are always verified from
@@ -671,9 +613,7 @@ export class FoldClient {
     return this.request(
       "POST",
       `/projects/${encodeURIComponent(idOrSlug)}/relocate`,
-      params.reindex
-        ? { new_root_path: params.new_root_path, reindex: true }
-        : { new_root_path: params.new_root_path },
+      params.reindex ? { new_root_path: params.new_root_path, reindex: true } : { new_root_path: params.new_root_path },
     );
   }
 
@@ -697,7 +637,10 @@ export class FoldClient {
   }
 
   async deleteMemory(projectIdOrSlug: string, memoryId: string): Promise<void> {
-    await this.request("DELETE", `/projects/${encodeURIComponent(projectIdOrSlug)}/memories/${encodeURIComponent(memoryId)}`);
+    await this.request(
+      "DELETE",
+      `/projects/${encodeURIComponent(projectIdOrSlug)}/memories/${encodeURIComponent(memoryId)}`,
+    );
   }
 
   // -- Search ---------------------------------------------------------------
@@ -714,7 +657,14 @@ export class FoldClient {
    */
   async search(
     projectIdOrSlug: string,
-    params: { query: string; limit?: number; min_score?: number; source?: "agent" | "file" | "git"; after?: string; before?: string },
+    params: {
+      query: string;
+      limit?: number;
+      min_score?: number;
+      source?: "agent" | "file" | "git";
+      after?: string;
+      before?: string;
+    },
     opts?: FoldSearchGateOptions,
   ): Promise<{ query: string; results: FoldSearchResult[] }> {
     const gate = getGate(
@@ -795,7 +745,13 @@ export class FoldClient {
 
   async updateEmbeddingProvider(
     id: string,
-    params: { enabled?: boolean; priority?: number; search_priority?: number; api_key?: string; config?: Record<string, unknown> },
+    params: {
+      enabled?: boolean;
+      priority?: number;
+      search_priority?: number;
+      api_key?: string;
+      config?: Record<string, unknown>;
+    },
   ): Promise<FoldEmbeddingProvider> {
     return this.request("PUT", `/providers/embedding/${encodeURIComponent(id)}`, params);
   }
@@ -849,10 +805,10 @@ type FoldClientState = {
   configCache: { url: string | null } | undefined;
 };
 
-const state = resolveGlobalSingleton<FoldClientState>(
-  Symbol.for("easy.knowledge.fold-client.state"),
-  () => ({ client: null, configCache: undefined }),
-);
+const state = resolveGlobalSingleton<FoldClientState>(Symbol.for("easy.knowledge.fold-client.state"), () => ({
+  client: null,
+  configCache: undefined,
+}));
 
 function readFoldConfigFromEasy(): { url: string | null } {
   if (state.configCache !== undefined) return state.configCache;

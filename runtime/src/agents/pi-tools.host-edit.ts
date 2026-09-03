@@ -1,18 +1,12 @@
 import os from "node:os";
 import path from "node:path";
 import type { AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
-import {
-  createAgentProtectedPathPolicy,
-  type AgentProtectedPathPolicy,
-} from "../infra/agent-protected-path.js";
+import { createAgentProtectedPathPolicy, type AgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
 
 /** Resolve path for host edit: expand ~ and resolve relative paths against root. */
 function resolveHostEditPath(root: string, pathParam: string): string {
-  const expanded =
-    pathParam.startsWith("~/") || pathParam === "~"
-      ? pathParam.replace(/^~/, os.homedir())
-      : pathParam;
+  const expanded = pathParam.startsWith("~/") || pathParam === "~" ? pathParam.replace(/^~/, os.homedir()) : pathParam;
   return path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(root, expanded);
 }
 
@@ -76,10 +70,7 @@ function restoreLineEndings(text: string, ending: "\n" | "\r\n"): string {
   return ending === "\r\n" ? text.replace(/\n/g, "\r\n") : text;
 }
 
-function expectedExactEditContent(
-  content: string,
-  replacements: EditReplacement[],
-): string | undefined {
+function expectedExactEditContent(content: string, replacements: EditReplacement[]): string | undefined {
   const lineEnding = detectLineEnding(content);
   const normalizedContent = normalizeLineEndings(content);
   const matches = replacements.map(({ oldText, newText }) => {
@@ -139,8 +130,7 @@ export function wrapHostEditToolWithPostWriteRecovery(
       signal: AbortSignal | undefined,
       onUpdate?: AgentToolUpdateCallback<unknown>,
     ) => {
-      const record =
-        params && typeof params === "object" ? (params as Record<string, unknown>) : undefined;
+      const record = params && typeof params === "object" ? (params as Record<string, unknown>) : undefined;
       const pathParam =
         record && typeof record.path === "string"
           ? record.path
@@ -152,9 +142,9 @@ export function wrapHostEditToolWithPostWriteRecovery(
       let expectedContent: string | undefined;
       if (absolutePath && replacements.length > 0) {
         try {
-          const before = (
-            await protectedPathPolicy.readFile({ path: absolutePath, operation: "edit" })
-          ).toString("utf8");
+          const before = (await protectedPathPolicy.readFile({ path: absolutePath, operation: "edit" })).toString(
+            "utf8",
+          );
           expectedContent = expectedExactEditContent(before, replacements);
         } catch {
           // The underlying tool reports access and read failures with its normal error context.
@@ -167,9 +157,9 @@ export function wrapHostEditToolWithPostWriteRecovery(
           throw err;
         }
         try {
-          const content = (
-            await protectedPathPolicy.readFile({ path: absolutePath, operation: "edit" })
-          ).toString("utf8");
+          const content = (await protectedPathPolicy.readFile({ path: absolutePath, operation: "edit" })).toString(
+            "utf8",
+          );
           if (content === expectedContent) {
             return {
               content: [

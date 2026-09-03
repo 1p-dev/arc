@@ -13,13 +13,7 @@
  * Public surface for the failure path (the coordinator trigger + evaluate) and
  * the UI/agent tools (list + clear, via the cooldowns RPC over usageStats).
  */
-export type {
-  CooldownContext,
-  CooldownDecision,
-  CooldownStrategy,
-  RateLimitEvent,
-  UsageProvider,
-} from "./types.js";
+export type { CooldownContext, CooldownDecision, CooldownStrategy, RateLimitEvent, UsageProvider } from "./types.js";
 export { applyProviderCooldownOnFailure, type ProviderCooldownInput } from "./evaluate.js";
 export {
   noteGenuineProviderRateLimitAsync,
@@ -30,10 +24,7 @@ export {
   resetCooldownCoordinatorForTests,
 } from "./on-failure.js";
 export { recentRateLimits, recordRateLimit, resetRateLimitLogForTests } from "./rate-limit-log.js";
-export {
-  isCooldownWorthyRateLimit,
-  isCooldownWorthyRateLimitClassification,
-} from "./failure-signal.js";
+export { isCooldownWorthyRateLimit, isCooldownWorthyRateLimitClassification } from "./failure-signal.js";
 export {
   createProviderAccountFailureReporter,
   classifyProviderAccountFailure,

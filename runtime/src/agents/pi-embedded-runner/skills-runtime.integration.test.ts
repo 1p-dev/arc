@@ -42,9 +42,7 @@ async function resolveBundledDiffsSkillEntries(config?: EasyConfig) {
 afterEach(async () => {
   process.env.EASY_BUNDLED_PLUGINS_DIR = originalBundledDir;
   clearPluginManifestRegistryCache();
-  await Promise.all(
-    tempDirs.splice(0, tempDirs.length).map((dir) => fs.rm(dir, { recursive: true, force: true })),
-  );
+  await Promise.all(tempDirs.splice(0, tempDirs.length).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
 describe("resolveEmbeddedRunSkillEntries (integration)", () => {

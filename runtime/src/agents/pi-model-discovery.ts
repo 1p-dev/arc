@@ -1,20 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
-import type {
-  Api,
-  Credential,
-  CredentialInfo,
-  CredentialStore,
-  Provider,
-} from "@earendil-works/pi-ai";
+import type { Api, Credential, CredentialInfo, CredentialStore, Provider } from "@earendil-works/pi-ai";
 import { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
 import { registerCuratedProviders } from "../catalog/register-curated-providers.js";
-import { getRuntimeConfigSnapshot } from "../config/io.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
-import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
-import { isVaultNativeInstallation } from "../vault/installation-profile.js";
+import { getRuntimeConfigSnapshot } from "../config/io.js";
 import { resolveStateDir } from "../config/paths.js";
+import { isVaultNativeInstallation } from "../vault/installation-profile.js";
+import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { getApiProvider } from "./pi-api-registry.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
@@ -183,10 +177,7 @@ const CLOUD_OLLAMA_API_KEY_FILE = "cloud-ollama-api-key";
 function readCloudOllamaApiKey(): string | undefined {
   try {
     const stateDir = resolveStateDir();
-    const file = path.join(
-      resolveCredentialLayout({ stateDir }).stateCredentialsDir,
-      CLOUD_OLLAMA_API_KEY_FILE,
-    );
+    const file = path.join(resolveCredentialLayout({ stateDir }).stateCredentialsDir, CLOUD_OLLAMA_API_KEY_FILE);
     const raw = fs.readFileSync(file, "utf8").trim();
     return raw.length > 0 ? raw : undefined;
   } catch {
@@ -293,25 +284,18 @@ export function resolveCuratedProviderGates(agentDir: string): {
     if (!registerMoonshot && credentials.moonshot) {
       registerMoonshot = true;
     }
-    if (
-      !registerKimi &&
-      (credentials.kimi || credentials["kimi-code"] || credentials["kimi-coding"])
-    ) {
+    if (!registerKimi && (credentials.kimi || credentials["kimi-code"] || credentials["kimi-coding"])) {
       registerKimi = true;
     }
     const cloudOllamaCredential = credentials["cloud-ollama"]; // secret-scan-ok: credential object read, not a literal secret
-    const cloudOllamaKey =
-      cloudOllamaCredential?.type === "api_key" ? cloudOllamaCredential.key.trim() : "";
+    const cloudOllamaKey = cloudOllamaCredential?.type === "api_key" ? cloudOllamaCredential.key.trim() : "";
     return {
       registerGoogle,
       registerXai,
       registerZai,
       registerMoonshot,
       registerKimi,
-      cloudOllamaApiKey:
-        cloudOllamaKey ||
-        readCloudOllamaApiKey() ||
-        readCloudOllamaConfigApiKey(agentDir), // secret-scan-ok: value is read from auth storage, the credentials file, then config
+      cloudOllamaApiKey: cloudOllamaKey || readCloudOllamaApiKey() || readCloudOllamaConfigApiKey(agentDir), // secret-scan-ok: value is read from auth storage, the credentials file, then config
     };
   } catch {
     // fail-open: fall back to the env-only gates
@@ -384,9 +368,7 @@ function registerDiscoveredProviders(registry: Pick<ModelRegistry, "registerProv
       });
     } catch (err) {
       console.error(
-        `[discovered-registry] failed to register ${rec.id}: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
+        `[discovered-registry] failed to register ${rec.id}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
@@ -410,8 +392,7 @@ export async function discoverModels(
   options: DiscoverModelsOptions = {},
 ): Promise<DiscoveredModelRegistry> {
   const deferInitialRefresh =
-    options.deferInitialRefresh ??
-    (process.env[DEFER_MODEL_RUNTIME_BOOTSTRAP_ENV] ?? "").trim() === "1";
+    options.deferInitialRefresh ?? (process.env[DEFER_MODEL_RUNTIME_BOOTSTRAP_ENV] ?? "").trim() === "1";
   // Easy owns the catalogue and API registry. The fixed native set preserves
   // provider auth behavior only; it is not a second source of picker rows.
   // Omitting either injection activates Pi's lazy stock providers/all fallback.
@@ -438,20 +419,14 @@ export async function discoverModels(
   try {
     registerTestHarnessProvider(registry);
   } catch (err) {
-    console.error(
-      `[test-harness] provider registration failed: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
-    );
+    console.error(`[test-harness] provider registration failed: ${err instanceof Error ? err.message : String(err)}`);
   }
   // Register custom-URL providers' discovered models from the cache (step 6), so
   // their models resolve even when the config carries no rows for them.
   registerDiscoveredProviders(registry);
   if (deferInitialRefresh) {
     if (typeof runtime.finishBootstrap !== "function") {
-      throw new Error(
-        "Deferred Pi model bootstrap was requested, but the pinned runtime patch is missing.",
-      );
+      throw new Error("Deferred Pi model bootstrap was requested, but the pinned runtime patch is missing.");
     }
     await runtime.finishBootstrap({ allowNetwork: false });
   }

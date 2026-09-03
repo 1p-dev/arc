@@ -112,18 +112,12 @@ export function resolveSandboxFsPathWithMounts(params: {
     const containerMount = findMountByContainerPath(mountsByContainer, inputPosix);
     if (containerMount) {
       const rel = path.posix.relative(containerMount.containerRoot, inputPosix);
-      const hostPath = rel
-        ? path.resolve(containerMount.hostRoot, ...toHostSegments(rel))
-        : containerMount.hostRoot;
+      const hostPath = rel ? path.resolve(containerMount.hostRoot, ...toHostSegments(rel)) : containerMount.hostRoot;
       return {
         hostPath,
-        containerPath: rel
-          ? path.posix.join(containerMount.containerRoot, rel)
-          : containerMount.containerRoot,
+        containerPath: rel ? path.posix.join(containerMount.containerRoot, rel) : containerMount.containerRoot,
         relativePath: toDisplayRelative({
-          containerPath: rel
-            ? path.posix.join(containerMount.containerRoot, rel)
-            : containerMount.containerRoot,
+          containerPath: rel ? path.posix.join(containerMount.containerRoot, rel) : containerMount.containerRoot,
           defaultContainerRoot: params.defaultContainerRoot,
         }),
         writable: containerMount.writable,
@@ -136,9 +130,7 @@ export function resolveSandboxFsPathWithMounts(params: {
   if (hostMount) {
     const relHost = path.relative(hostMount.hostRoot, hostResolved);
     const relPosix = relHost ? relHost.split(path.sep).join(path.posix.sep) : "";
-    const containerPath = relPosix
-      ? path.posix.join(hostMount.containerRoot, relPosix)
-      : hostMount.containerRoot;
+    const containerPath = relPosix ? path.posix.join(hostMount.containerRoot, relPosix) : hostMount.containerRoot;
     return {
       hostPath: hostResolved,
       containerPath,
@@ -224,9 +216,7 @@ function isPathInsideHost(root: string, target: string): boolean {
   const resolvedTarget = path.resolve(target);
   // Preserve the final path segment so pre-existing symlink leaves are validated
   // by the dedicated symlink guard later in the bridge flow.
-  const canonicalTargetParent = resolveSandboxHostPathViaExistingAncestor(
-    path.dirname(resolvedTarget),
-  );
+  const canonicalTargetParent = resolveSandboxHostPathViaExistingAncestor(path.dirname(resolvedTarget));
   const canonicalTarget = path.resolve(canonicalTargetParent, path.basename(resolvedTarget));
   // Through the canon API: the mount roots come from the sandbox config and
   // the agent workspace resolver, while the target is resolved from a caller
@@ -239,10 +229,7 @@ function toHostSegments(relativePosix: string): string[] {
   return relativePosix.split("/").filter(Boolean);
 }
 
-function toDisplayRelative(params: {
-  containerPath: string;
-  defaultContainerRoot: string;
-}): string {
+function toDisplayRelative(params: { containerPath: string; defaultContainerRoot: string }): string {
   const rel = path.posix.relative(params.defaultContainerRoot, params.containerPath);
   if (!rel) {
     return "";

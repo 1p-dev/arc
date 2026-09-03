@@ -1,11 +1,7 @@
 import { flowProjectEntityId, getProject, getProjectLink } from "../../projects/store.js";
 import { type FlowBuild } from "./registry.js";
 
-export type FlowExecutionProjectBindingStatus =
-  | "bound"
-  | "missing"
-  | "project_not_found"
-  | "flow_not_linked";
+export type FlowExecutionProjectBindingStatus = "bound" | "missing" | "project_not_found" | "flow_not_linked";
 
 export type FlowExecutionProjectBindingCheck = {
   ok: boolean;
@@ -23,17 +19,14 @@ type FlowExecutionProjectBuild = Pick<FlowBuild, "workspaceId" | "flowName" | "e
  * execution context. The accepted build records one choice and this check
  * ensures that the Project and the flow's membership still exist.
  */
-export function checkFlowExecutionProjectBinding(
-  build: FlowExecutionProjectBuild,
-): FlowExecutionProjectBindingCheck {
+export function checkFlowExecutionProjectBinding(build: FlowExecutionProjectBuild): FlowExecutionProjectBindingCheck {
   const projectId = build.executionProjectId?.trim() || null;
   if (!projectId) {
     return {
       ok: false,
       status: "missing",
       projectId: null,
-      message:
-        "The accepted build has no execution Project. Rebuild the flow from its intended Project.",
+      message: "The accepted build has no execution Project. Rebuild the flow from its intended Project.",
     };
   }
   if (!getProject(projectId)) {

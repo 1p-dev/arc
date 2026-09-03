@@ -96,4 +96,3 @@ export function isSecretPath(relPath: string): boolean {
     base === ".netrc"
   );
 }
-

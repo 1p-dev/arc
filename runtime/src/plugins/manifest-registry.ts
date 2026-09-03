@@ -6,11 +6,7 @@ import { resolveUserPath } from "../utils.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { loadBundleManifest } from "./bundle-manifest.js";
 import { normalizePluginsConfig, type NormalizedPluginsConfig } from "./config-state.js";
-import {
-  clearPluginDiscoveryCache,
-  discoverEasyPlugins,
-  type PluginCandidate,
-} from "./discovery.js";
+import { clearPluginDiscoveryCache, discoverEasyPlugins, type PluginCandidate } from "./discovery.js";
 import { loadPluginManifest, type PluginManifest } from "./manifest.js";
 import { checkMinHostVersion } from "./min-host-version.js";
 import { safeRealpathSync } from "./path-safety.js";
@@ -176,8 +172,7 @@ function buildRecord(params: {
   return {
     id: params.manifest.id,
     name: normalizeManifestLabel(params.manifest.name) ?? params.candidate.packageName,
-    description:
-      normalizeManifestLabel(params.manifest.description) ?? params.candidate.packageDescription,
+    description: normalizeManifestLabel(params.manifest.description) ?? params.candidate.packageDescription,
     version: normalizeManifestLabel(params.manifest.version) ?? params.candidate.packageVersion,
     enabledByDefault: params.manifest.enabledByDefault === true ? true : undefined,
     format: params.candidate.format ?? "openclaw",
@@ -196,8 +191,7 @@ function buildRecord(params: {
     source: params.candidate.source,
     setupSource: params.candidate.setupSource,
     startupDeferConfiguredChannelFullLoadUntilAfterListen:
-      params.candidate.packageManifest?.startup?.deferConfiguredChannelFullLoadUntilAfterListen ===
-      true,
+      params.candidate.packageManifest?.startup?.deferConfiguredChannelFullLoadUntilAfterListen === true,
     startupRegisterChannelBeforeConfigured:
       params.candidate.packageManifest?.startup?.registerChannelBeforeConfigured === true,
     manifestPath: params.manifestPath,
@@ -280,10 +274,7 @@ function matchesInstalledPluginRecord(params: {
   // explicitly installed plugin is judged not to match its own install record
   // after the 2026-09-02 spelling flip.
   return trackedPaths.some((trackedPath) => {
-    return (
-      isSamePath(trackedPath, candidateSource) ||
-      isWithin(trackedPath, candidateSource)
-    );
+    return isSamePath(trackedPath, candidateSource) || isWithin(trackedPath, candidateSource);
   });
 }
 
@@ -391,10 +382,7 @@ export function loadPluginManifestRegistry(
       minHostVersion: candidate.packageManifest?.install?.minHostVersion,
     });
     if (!minHostVersionCheck.ok) {
-      const packageManifestSource = path.join(
-        candidate.packageDir ?? candidate.rootDir,
-        "package.json",
-      );
+      const packageManifestSource = path.join(candidate.packageDir ?? candidate.rootDir, "package.json");
       diagnostics.push({
         level: minHostVersionCheck.kind === "unknown_host_version" ? "warn" : "error",
         pluginId: manifest.id,
@@ -424,9 +412,7 @@ export function loadPluginManifestRegistry(
         return undefined;
       }
       const manifestMtime = safeStatMtimeMs(manifestRes.manifestPath);
-      return manifestMtime
-        ? `${manifestRes.manifestPath}:${manifestMtime}`
-        : manifestRes.manifestPath;
+      return manifestMtime ? `${manifestRes.manifestPath}:${manifestMtime}` : manifestRes.manifestPath;
     })();
 
     const existing = seenIds.get(manifest.id);

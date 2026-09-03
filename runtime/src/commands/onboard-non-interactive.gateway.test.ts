@@ -72,9 +72,7 @@ vi.mock("./onboard-helpers.js", async (importOriginal) => {
     ...actual,
     ensureWorkspaceAndSessions: ensureWorkspaceAndSessionsMock,
     waitForGatewayReachable: (...args: Parameters<typeof actual.waitForGatewayReachable>) =>
-      waitForGatewayReachableMock
-        ? waitForGatewayReachableMock(args[0])
-        : actual.waitForGatewayReachable(...args),
+      waitForGatewayReachableMock ? waitForGatewayReachableMock(args[0]) : actual.waitForGatewayReachable(...args),
   };
 });
 
@@ -114,10 +112,7 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
     delete process.env.EASY_CONFIG_PATH;
     return stateDir;
   };
-  const withStateDir = async (
-    prefix: string,
-    run: (stateDir: string) => Promise<void>,
-  ): Promise<void> => {
+  const withStateDir = async (prefix: string, run: (stateDir: string) => Promise<void>): Promise<void> => {
     const stateDir = await initStateDir(prefix);
     try {
       await run(stateDir);

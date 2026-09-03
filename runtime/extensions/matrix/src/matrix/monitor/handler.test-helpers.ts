@@ -144,8 +144,7 @@ export function createMatrixHandlerTestHarness(
         },
         reply: {
           resolveEnvelopeFormatOptions: options.resolveEnvelopeFormatOptions ?? (() => ({})),
-          formatAgentEnvelope:
-            options.formatAgentEnvelope ?? (({ body }: { body: string }) => body),
+          formatAgentEnvelope: options.formatAgentEnvelope ?? (({ body }: { body: string }) => body),
           finalizeInboundContext,
           createReplyDispatcherWithTyping:
             options.createReplyDispatcherWithTyping ??

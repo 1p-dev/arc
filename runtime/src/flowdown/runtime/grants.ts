@@ -100,10 +100,7 @@ function grantMap(): Map<string, FlowRuntimeGrant> {
   return resolveGlobalSingleton(RUNTIME_GRANTS_KEY, () => new Map<string, FlowRuntimeGrant>());
 }
 
-export function createFlowRuntimeGrant(
-  run: FlowRun,
-  options: CreateFlowRuntimeGrantOptions = {},
-): FlowRuntimeGrant {
+export function createFlowRuntimeGrant(run: FlowRun, options: CreateFlowRuntimeGrantOptions = {}): FlowRuntimeGrant {
   cleanupExpiredFlowRuntimeGrants();
   const limits = { ...DEFAULT_LIMITS, ...(options.limits ?? {}) };
   const defaultAgents = Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID]));

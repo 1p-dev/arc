@@ -1,7 +1,7 @@
-import { workspaceCreate } from "./manager.js";
 import { resolveCreationProjectIds } from "../projects/store.js";
 import { setProjectLink } from "../projects/store.js";
 import { resolveWorkspaceCallerProjectId, type WorkspaceCallerContext } from "./access.js";
+import { workspaceCreate } from "./manager.js";
 
 export function createWorkspaceCreateTool(context: WorkspaceCallerContext = {}) {
   return {
@@ -38,14 +38,16 @@ export function createWorkspaceCreateTool(context: WorkspaceCallerContext = {}) 
         const callerProjectId = resolveWorkspaceCallerProjectId(context);
         if (!callerProjectId) {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "project_context_required",
-                message:
-                  "This caller has no Project context, so a new workspace would be unreachable to it. Create it from a chat that is in a Project.",
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "project_context_required",
+                  message:
+                    "This caller has no Project context, so a new workspace would be unreachable to it. Create it from a chat that is in a Project.",
+                }),
+              },
+            ],
           };
         }
         const projectIds = resolveCreationProjectIds({ projectId: callerProjectId });
@@ -59,26 +61,34 @@ export function createWorkspaceCreateTool(context: WorkspaceCallerContext = {}) 
           });
         }
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              workspaceId: ws.id,
-              localPath: ws.localPath,
-              name: ws.name,
-              slug: ws.slug,
-              message: `Workspace '${ws.name}' created at ${ws.localPath}`,
-            }, null, 2),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                {
+                  workspaceId: ws.id,
+                  localPath: ws.localPath,
+                  name: ws.name,
+                  slug: ws.slug,
+                  message: `Workspace '${ws.name}' created at ${ws.localPath}`,
+                },
+                null,
+                2,
+              ),
+            },
+          ],
         };
       } catch (error) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "workspace_create_failed",
-              message: (error as Error).message,
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "workspace_create_failed",
+                message: (error as Error).message,
+              }),
+            },
+          ],
         };
       }
     },

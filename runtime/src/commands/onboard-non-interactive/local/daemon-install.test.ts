@@ -125,9 +125,7 @@ describe("installGatewayDaemonNonInteractive", () => {
         installed: false,
         skippedReason: "systemd-user-unavailable",
       });
-      expect(runtime.log).toHaveBeenCalledWith(
-        expect.stringContaining("Systemd user services are unavailable"),
-      );
+      expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("Systemd user services are unavailable"));
       expect(buildGatewayInstallPlan).not.toHaveBeenCalled();
       expect(serviceInstall).not.toHaveBeenCalled();
     } finally {

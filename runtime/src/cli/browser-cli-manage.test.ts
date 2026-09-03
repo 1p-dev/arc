@@ -19,11 +19,7 @@ function getRuntime() {
 const mocks = vi.hoisted(() => {
   return {
     callBrowserRequest: vi.fn<
-      (
-        opts: unknown,
-        req: { path?: string },
-        runtimeOpts?: { timeoutMs?: number },
-      ) => Promise<Record<string, unknown>>
+      (opts: unknown, req: { path?: string }, runtimeOpts?: { timeoutMs?: number }) => Promise<Record<string, unknown>>
     >(async () => ({})),
   };
 });
@@ -33,11 +29,8 @@ vi.mock("./browser-cli-shared.js", () => ({
 }));
 
 vi.mock("./cli-utils.js", () => ({
-  runCommandWithRuntime: async (
-    _runtime: unknown,
-    action: () => Promise<void>,
-    onError: (err: unknown) => void,
-  ) => await action().catch(onError),
+  runCommandWithRuntime: async (_runtime: unknown, action: () => Promise<void>, onError: (err: unknown) => void) =>
+    await action().catch(onError),
 }));
 
 vi.mock("../runtime.js", async () => {
@@ -125,9 +118,7 @@ describe("browser manage output", () => {
     });
 
     const output = getRuntime().log.mock.calls.at(-1)?.[0] as string;
-    expect(output).toContain(
-      "userDataDir: /Users/test/Library/Application Support/BraveSoftware/Brave-Browser",
-    );
+    expect(output).toContain("userDataDir: /Users/test/Library/Application Support/BraveSoftware/Brave-Browser");
   });
 
   it("shows chrome-mcp transport in browser profiles output", async () => {
@@ -178,10 +169,9 @@ describe("browser manage output", () => {
     );
 
     const program = createProgram();
-    await program.parseAsync(
-      ["browser", "create-profile", "--name", "chrome-live", "--driver", "existing-session"],
-      { from: "user" },
-    );
+    await program.parseAsync(["browser", "create-profile", "--name", "chrome-live", "--driver", "existing-session"], {
+      from: "user",
+    });
 
     const output = getRuntime().log.mock.calls.at(-1)?.[0] as string;
     expect(output).toContain('Created profile "chrome-live"');

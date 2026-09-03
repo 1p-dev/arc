@@ -1,9 +1,6 @@
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { registerFlowTriggerStatesForFlow, type FlowTriggerRuntimeState } from "../store/trigger-registry.js";
 import { createFlowBuild, type CreateFlowBuildParams } from "./registry.js";
-import {
-  registerFlowTriggerStatesForFlow,
-  type FlowTriggerRuntimeState,
-} from "../store/trigger-registry.js";
 
 /**
  * Commit an accepted build and its complete trigger-state replacement as one
@@ -43,17 +40,19 @@ export function commitAcceptedFlowBuild(params: {
   };
 }) {
   return commitFlowBuildAndTriggerState(
-    () => createFlowBuild({
-      ...params.build,
-      // acceptedAt is evidence time. Ordering is allocated independently by
-      // createFlowBuild.acceptedRevision, so imported future timestamps cannot
-      // push live readiness into the future.
-      acceptedAt: new Date().toISOString(),
-      acceptedRevision: undefined,
-    }),
-    (build) => registerFlowTriggerStatesForFlow({
-      ...params.triggers,
-      acceptedBuild: build,
-    }),
+    () =>
+      createFlowBuild({
+        ...params.build,
+        // acceptedAt is evidence time. Ordering is allocated independently by
+        // createFlowBuild.acceptedRevision, so imported future timestamps cannot
+        // push live readiness into the future.
+        acceptedAt: new Date().toISOString(),
+        acceptedRevision: undefined,
+      }),
+    (build) =>
+      registerFlowTriggerStatesForFlow({
+        ...params.triggers,
+        acceptedBuild: build,
+      }),
   );
 }

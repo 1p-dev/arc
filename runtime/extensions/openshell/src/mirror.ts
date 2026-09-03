@@ -1,10 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-export async function replaceDirectoryContents(params: {
-  sourceDir: string;
-  targetDir: string;
-}): Promise<void> {
+export async function replaceDirectoryContents(params: { sourceDir: string; targetDir: string }): Promise<void> {
   await fs.mkdir(params.targetDir, { recursive: true });
   const existing = await fs.readdir(params.targetDir);
   await Promise.all(
@@ -25,10 +22,7 @@ export async function replaceDirectoryContents(params: {
   }
 }
 
-export async function movePathWithCopyFallback(params: {
-  from: string;
-  to: string;
-}): Promise<void> {
+export async function movePathWithCopyFallback(params: { from: string; to: string }): Promise<void> {
   try {
     await fs.rename(params.from, params.to);
     return;

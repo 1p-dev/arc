@@ -15,12 +15,7 @@
 import * as fs from "fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import * as nodePath from "path";
-import {
-  easyStatePath,
-  isSamePath,
-  isWithin,
-  resolveEasyWorkspacesDir,
-} from "../../canon/paths.js";
+import { easyStatePath, isSamePath, isWithin, resolveEasyWorkspacesDir } from "../../canon/paths.js";
 import { partitionBindingsForDeletedAgent } from "../../config/bindings.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
@@ -179,58 +174,78 @@ export async function teardownAgentRegistration(params: {
   if (moveFilesToDefault) {
     if (!db) {
       record("move_files_to_default", false, "plugin database unavailable after commit");
-    } else try {
-      const defaultWsRow = db.prepare("SELECT localPath FROM workspaces WHERE isDefault = 1").get() as { localPath: string } | undefined;
-      const defaultPath = defaultWsRow?.localPath;
-      if (defaultPath && agentWorkspace) {
-        const destDir = nodePath.join(defaultPath, `_archived-${agentId}`);
-        await fs.mkdir(destDir, { recursive: true });
-        const entries = await fs.readdir(agentWorkspace, { withFileTypes: true });
-        for (const entry of entries) {
-          await fs.cp(nodePath.join(agentWorkspace, entry.name), nodePath.join(destDir, entry.name), { recursive: true }).catch(() => {});
+    } else
+      try {
+        const defaultWsRow = db.prepare("SELECT localPath FROM workspaces WHERE isDefault = 1").get() as
+          | { localPath: string }
+          | undefined;
+        const defaultPath = defaultWsRow?.localPath;
+        if (defaultPath && agentWorkspace) {
+          const destDir = nodePath.join(defaultPath, `_archived-${agentId}`);
+          await fs.mkdir(destDir, { recursive: true });
+          const entries = await fs.readdir(agentWorkspace, { withFileTypes: true });
+          for (const entry of entries) {
+            await fs
+              .cp(nodePath.join(agentWorkspace, entry.name), nodePath.join(destDir, entry.name), { recursive: true })
+              .catch(() => {});
+          }
         }
+        record("move_files_to_default", true);
+      } catch (err) {
+        record("move_files_to_default", false, String(err));
       }
-      record("move_files_to_default", true);
-    } catch (err) {
-      record("move_files_to_default", false, String(err));
-    }
   }
 
   // 2) Detach Fold projects bound to the agent's workspaces.
   if (!db) {
     record("fold_detach", false, "plugin database unavailable after commit");
-  } else try {
-    const wsRows = db.prepare("SELECT id, foldProjectId FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string; foldProjectId: string | null }>;
-    const { isFoldConfigured } = await import("../../knowledge/fold-client.js");
-    if (isFoldConfigured()) {
-      const { foldDetach } = await import("../../knowledge/fold-manager.js");
-      for (const ws of wsRows) {
-        if (ws.foldProjectId) {
-          try { await foldDetach(ws.id); } catch { /* non-critical */ }
+  } else
+    try {
+      const wsRows = db.prepare("SELECT id, foldProjectId FROM workspaces WHERE agentId = ?").all(agentId) as Array<{
+        id: string;
+        foldProjectId: string | null;
+      }>;
+      const { isFoldConfigured } = await import("../../knowledge/fold-client.js");
+      if (isFoldConfigured()) {
+        const { foldDetach } = await import("../../knowledge/fold-manager.js");
+        for (const ws of wsRows) {
+          if (ws.foldProjectId) {
+            try {
+              await foldDetach(ws.id);
+            } catch {
+              /* non-critical */
+            }
+          }
         }
       }
+      record("fold_detach", true);
+    } catch (err) {
+      record("fold_detach", false, String(err));
     }
-    record("fold_detach", true);
-  } catch (err) {
-    record("fold_detach", false, String(err));
-  }
 
   // 3) Disconnect workspace remotes (Google Drive etc.).
   if (!db) {
     record("workspace_remotes", false, "plugin database unavailable after commit");
-  } else try {
-    const { workspaceRemotesDisconnect } = await import("../../workspaces/sync.js");
-    const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
-    for (const ws of wsRows) {
-      const mountRows = db.prepare("SELECT remoteId FROM workspace_mount_points WHERE workspaceId = ?").all(ws.id) as Array<{ remoteId: string }>;
-      for (const mount of mountRows) {
-        try { await workspaceRemotesDisconnect({ remoteId: mount.remoteId, removeConfig: true }); } catch { /* best effort */ }
+  } else
+    try {
+      const { workspaceRemotesDisconnect } = await import("../../workspaces/sync.js");
+      const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
+      for (const ws of wsRows) {
+        const mountRows = db
+          .prepare("SELECT remoteId FROM workspace_mount_points WHERE workspaceId = ?")
+          .all(ws.id) as Array<{ remoteId: string }>;
+        for (const mount of mountRows) {
+          try {
+            await workspaceRemotesDisconnect({ remoteId: mount.remoteId, removeConfig: true });
+          } catch {
+            /* best effort */
+          }
+        }
       }
+      record("workspace_remotes", true);
+    } catch (err) {
+      record("workspace_remotes", false, String(err));
     }
-    record("workspace_remotes", true);
-  } catch (err) {
-    record("workspace_remotes", false, String(err));
-  }
 
   // 4) Deprovision the OS-level sandbox (oc-<id> uid, keys, sshd drop-in) for
   //    sandboxed agents. The CLI call is best-effort by design, so report
@@ -288,32 +303,29 @@ export async function teardownAgentRegistration(params: {
 
   if (!db) {
     record("plugin_db_rows", false, "plugin database unavailable after commit");
-  } else try {
-    const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
-    // Imported dynamically to match this file's deferred-db idiom: agent teardown
-    // must not drag the plugin DB module in when the registration prune is all
-    // that runs.
-    const { forgetSyncStateForWorkspace } = await import("../../workspaces/sync-baselines.js");
-    for (const ws of wsRows) {
-      db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(ws.id);
-      // #467: the baseline and the sync log for this workspace go together.
-      forgetSyncStateForWorkspace(ws.id);
-      deleteLinksForEntity("workspace", ws.id);
+  } else
+    try {
+      const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
+      // Imported dynamically to match this file's deferred-db idiom: agent teardown
+      // must not drag the plugin DB module in when the registration prune is all
+      // that runs.
+      const { forgetSyncStateForWorkspace } = await import("../../workspaces/sync-baselines.js");
+      for (const ws of wsRows) {
+        db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(ws.id);
+        // #467: the baseline and the sync log for this workspace go together.
+        forgetSyncStateForWorkspace(ws.id);
+        deleteLinksForEntity("workspace", ws.id);
+      }
+      db.prepare("DELETE FROM workspaces WHERE agentId = ?").run(agentId);
+      db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
+      db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
+      deleteLinksForEntity("agent", agentId);
+      const { cleanupDeletedAgentLegacyContextDefaults } = await import("../../context-sources/service.js");
+      const legacyCleanup = cleanupDeletedAgentLegacyContextDefaults(agentId);
+      record("plugin_db_rows", true, `${legacyCleanup.legacyDefaultCount} legacy context default(s) removed`);
+    } catch (err) {
+      record("plugin_db_rows", false, String(err));
     }
-    db.prepare("DELETE FROM workspaces WHERE agentId = ?").run(agentId);
-    db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
-    db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
-    deleteLinksForEntity("agent", agentId);
-    const { cleanupDeletedAgentLegacyContextDefaults } = await import("../../context-sources/service.js");
-    const legacyCleanup = cleanupDeletedAgentLegacyContextDefaults(agentId);
-    record(
-      "plugin_db_rows",
-      true,
-      `${legacyCleanup.legacyDefaultCount} legacy context default(s) removed`,
-    );
-  } catch (err) {
-    record("plugin_db_rows", false, String(err));
-  }
 
   // 7) Persisted profile.json. Disk is the only source of truth now -- there
   //    is no in-memory registry to unregister from -- but drop the runtime's
@@ -376,10 +388,9 @@ export async function teardownAgentRegistration(params: {
       for (const entry of stateEntries) {
         if (entry.name === ".deleted") continue;
         await fs.mkdir(agentTrashDir, { recursive: true });
-        await fs.rename(
-          nodePath.join(agentStateDir, entry.name),
-          nodePath.join(agentTrashDir, entry.name),
-        ).catch(() => {});
+        await fs
+          .rename(nodePath.join(agentStateDir, entry.name), nodePath.join(agentTrashDir, entry.name))
+          .catch(() => {});
       }
       record("trash_data", true);
     } catch (err) {

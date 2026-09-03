@@ -6,10 +6,7 @@ import { StaticVaultKeyProvider } from "../key-provider.js";
 import { VaultService } from "../service.js";
 import { VaultStore } from "../store.js";
 import type { VaultAuthorizationContext } from "../types.js";
-import {
-  importProviderEnvironmentMigration,
-  scanProviderEnvironmentMigration,
-} from "./import.js";
+import { importProviderEnvironmentMigration, scanProviderEnvironmentMigration } from "./import.js";
 
 const mainContext: VaultAuthorizationContext = {
   principalType: "operator",
@@ -123,16 +120,10 @@ describe("provider environment migration import", () => {
       config: { env: { vars: { OPENAI_API_KEY: "rotated-openai-value" } } }, // secret-scan-ok
       authStore,
     });
-    expect(rotated.records.find((record) => record.sourceName === "OPENAI_API_KEY")?.status).toBe(
-      "rotated",
-    );
+    expect(rotated.records.find((record) => record.sourceName === "OPENAI_API_KEY")?.status).toBe("rotated");
     expect(store.countItems()).toBe(3);
-    await expect(store.getMaterial(openai!.ref!.id, 1)).resolves.toEqual(
-      Buffer.from("first-openai-value"),
-    );
-    await expect(store.getMaterial(openai!.ref!.id)).resolves.toEqual(
-      Buffer.from("rotated-openai-value"),
-    );
+    await expect(store.getMaterial(openai!.ref!.id, 1)).resolves.toEqual(Buffer.from("first-openai-value"));
+    await expect(store.getMaterial(openai!.ref!.id)).resolves.toEqual(Buffer.from("rotated-openai-value"));
   });
 
   it("imports every key from list and numbered rotation variables", async () => {

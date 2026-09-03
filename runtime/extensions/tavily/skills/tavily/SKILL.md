@@ -1,8 +1,7 @@
 ---
 name: tavily
 description: Tavily web search, content extraction, and research tools.
-metadata:
-  { "openclaw": { "emoji": "🔍", "requires": { "config": ["plugins.entries.tavily.enabled"] } } }
+metadata: { "openclaw": { "emoji": "🔍", "requires": { "config": ["plugins.entries.tavily.enabled"] } } }
 ---
 
 # Tavily Tools
@@ -17,8 +16,7 @@ metadata:
 
 ## web_search
 
-Tavily powers this automatically when selected as the search provider. Use for
-straightforward queries where you don't need Tavily-specific options.
+Tavily powers this automatically when selected as the search provider. Use for straightforward queries where you don't need Tavily-specific options.
 
 | Parameter | Description              |
 | --------- | ------------------------ |
@@ -57,9 +55,7 @@ Use when you need fine-grained control over search behavior.
 
 ## tavily_extract
 
-Use when you have specific URLs and need their content. Handles JavaScript-rendered
-pages and returns clean markdown. Supports query-focused chunking for targeted
-extraction.
+Use when you have specific URLs and need their content. Handles JavaScript-rendered pages and returns clean markdown. Supports query-focused chunking for targeted extraction.
 
 | Parameter           | Description                                                        |
 | ------------------- | ------------------------------------------------------------------ |

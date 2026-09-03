@@ -6,10 +6,7 @@ import {
   hasConfiguredSecretInput,
   normalizeSecretInputString,
 } from "../config/types.secrets.js";
-import {
-  listBundledWebSearchProviders,
-  resolveBundledWebSearchPluginId,
-} from "../plugins/bundled-web-search.js";
+import { listBundledWebSearchProviders, resolveBundledWebSearchPluginId } from "../plugins/bundled-web-search.js";
 import { enablePluginInConfig } from "../plugins/enable.js";
 import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
 import { resolvePluginWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
@@ -33,10 +30,9 @@ function resolveSearchProviderCredentialLabel(
   return entry.credentialLabel?.trim() || `${entry.label} API key`;
 }
 
-export const SEARCH_PROVIDER_OPTIONS: readonly PluginWebSearchProviderEntry[] =
-  resolvePluginWebSearchProviders({
-    bundledAllowlistCompat: true,
-  });
+export const SEARCH_PROVIDER_OPTIONS: readonly PluginWebSearchProviderEntry[] = resolvePluginWebSearchProviders({
+  bundledAllowlistCompat: true,
+});
 
 function canRepairBundledProviderSelection(
   config: EasyConfig,
@@ -52,9 +48,7 @@ function canRepairBundledProviderSelection(
   return !config.plugins?.deny?.includes(pluginId);
 }
 
-export function resolveSearchProviderOptions(
-  config?: EasyConfig,
-): readonly PluginWebSearchProviderEntry[] {
+export function resolveSearchProviderOptions(config?: EasyConfig): readonly PluginWebSearchProviderEntry[] {
   if (!config) {
     return SEARCH_PROVIDER_OPTIONS;
   }
@@ -88,9 +82,7 @@ export function hasKeyInEnv(entry: Pick<PluginWebSearchProviderEntry, "envVars">
   return entry.envVars.some((k) => Boolean(process.env[k]?.trim()));
 }
 
-function providerNeedsCredential(
-  entry: Pick<PluginWebSearchProviderEntry, "requiresCredential">,
-): boolean {
+function providerNeedsCredential(entry: Pick<PluginWebSearchProviderEntry, "requiresCredential">): boolean {
   return entry.requiresCredential !== false;
 }
 
@@ -114,10 +106,7 @@ function rawKeyValue(config: EasyConfig, provider: SearchProvider): unknown {
 }
 
 /** Returns the plaintext key string, or undefined for SecretRefs/missing. */
-export function resolveExistingKey(
-  config: EasyConfig,
-  provider: SearchProvider,
-): string | undefined {
+export function resolveExistingKey(config: EasyConfig, provider: SearchProvider): string | undefined {
   return normalizeSecretInputString(rawKeyValue(config, provider));
 }
 
@@ -155,11 +144,7 @@ function resolveSearchSecretInput(
   return key;
 }
 
-export function applySearchKey(
-  config: EasyConfig,
-  provider: SearchProvider,
-  key: SecretInput,
-): EasyConfig {
+export function applySearchKey(config: EasyConfig, provider: SearchProvider, key: SecretInput): EasyConfig {
   const providerEntry = resolveSearchProviderEntry(config, provider);
   if (!providerEntry) {
     return config;
@@ -193,10 +178,7 @@ function applySearchProviderSelectionConfig(
   return config;
 }
 
-export function applySearchProviderSelection(
-  config: EasyConfig,
-  provider: SearchProvider,
-): EasyConfig {
+export function applySearchProviderSelection(config: EasyConfig, provider: SearchProvider): EasyConfig {
   const providerEntry = resolveSearchProviderEntry(config, provider);
   if (!providerEntry) {
     return config;
@@ -242,12 +224,10 @@ function preserveDisabledState(original: EasyConfig, result: EasyConfig): EasyCo
   }
 
   const pluginId = providerEntry.pluginId;
-  const originalPluginEntry = (
-    original.plugins?.entries as Record<string, Record<string, unknown>> | undefined
-  )?.[pluginId];
-  const resultPluginEntry = (
-    next.plugins?.entries as Record<string, Record<string, unknown>> | undefined
-  )?.[pluginId];
+  const originalPluginEntry = (original.plugins?.entries as Record<string, Record<string, unknown>> | undefined)?.[
+    pluginId
+  ];
+  const resultPluginEntry = (next.plugins?.entries as Record<string, Record<string, unknown>> | undefined)?.[pluginId];
 
   const nextPlugins = { ...next.plugins } as Record<string, unknown>;
 
@@ -350,8 +330,7 @@ export async function setupSearch(
     return config;
   }
 
-  const entry =
-    resolveSearchProviderEntry(config, choice) ?? providerOptions.find((e) => e.id === choice);
+  const entry = resolveSearchProviderEntry(config, choice) ?? providerOptions.find((e) => e.id === choice);
   if (!entry) {
     return config;
   }

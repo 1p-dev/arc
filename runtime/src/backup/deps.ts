@@ -49,9 +49,7 @@ export async function resolveSelection(
   // Expand "all" / explicit ids into a queue, driven by the canonical map so a
   // newly added entity type is picked up automatically.
   const queue: Array<{ type: EntityType; id: string }> = [];
-  for (const [type, key] of Object.entries(SELECTION_KEY_BY_TYPE) as Array<
-    [EntityType, keyof Selection]
-  >) {
+  for (const [type, key] of Object.entries(SELECTION_KEY_BY_TYPE) as Array<[EntityType, keyof Selection]>) {
     if (!hasPacker(type)) continue;
     const ids = selection[key];
     if (ids === "all") {

@@ -18,13 +18,7 @@ export const PI_OAUTH_PROVIDER_IDS = [
 export type PiOAuthProviderId = (typeof PI_OAUTH_PROVIDER_IDS)[number];
 
 const oauthProviderIds = new Set<string>(PI_OAUTH_PROVIDER_IDS);
-const rotatingOAuthProviderIds = new Set<string>([
-  "anthropic",
-  "kimi-coding",
-  "openai-codex",
-  "radius",
-  "xai",
-]);
+const rotatingOAuthProviderIds = new Set<string>(["anthropic", "kimi-coding", "openai-codex", "radius", "xai"]);
 
 class ConsumedPiOAuthRefreshCredentialError extends Error {
   readonly oauthRefreshCredentialConsumed = true;
@@ -73,10 +67,7 @@ function isConsumedPiOAuthRefreshError(provider: string, error: unknown): boolea
     case "anthropic":
       return /Anthropic token refresh returned invalid JSON/i.test(message);
     case "openai-codex":
-      return (
-        error instanceof SyntaxError ||
-        /OpenAI Codex token refresh response missing fields/i.test(message)
-      );
+      return error instanceof SyntaxError || /OpenAI Codex token refresh response missing fields/i.test(message);
     case "xai":
       return (
         /Invalid xAI OAuth response field/i.test(message) ||
@@ -113,25 +104,18 @@ function hasUsablePiOAuthRefreshResult(
     return false;
   }
   // OpenRouter OAuth yields a long-lived API key rather than a refresh token.
-  return (
-    provider === "openrouter" ||
-    (typeof credential.refresh === "string" && credential.refresh.trim().length > 0)
-  );
+  return provider === "openrouter" || (typeof credential.refresh === "string" && credential.refresh.trim().length > 0);
 }
 
 type NativeProviderLoader = () => Promise<Provider<Api>>;
 
 const nativeProviderLoaders: Record<PiOAuthProviderId, NativeProviderLoader> = {
-  anthropic: async () =>
-    (await import("@earendil-works/pi-ai/providers/anthropic")).anthropicProvider(),
+  anthropic: async () => (await import("@earendil-works/pi-ai/providers/anthropic")).anthropicProvider(),
   "github-copilot": async () =>
     (await import("@earendil-works/pi-ai/providers/github-copilot")).githubCopilotProvider(),
-  "kimi-coding": async () =>
-    (await import("@earendil-works/pi-ai/providers/kimi-coding")).kimiCodingProvider(),
-  "openai-codex": async () =>
-    (await import("@earendil-works/pi-ai/providers/openai-codex")).openaiCodexProvider(),
-  openrouter: async () =>
-    (await import("@earendil-works/pi-ai/providers/openrouter")).openrouterProvider(),
+  "kimi-coding": async () => (await import("@earendil-works/pi-ai/providers/kimi-coding")).kimiCodingProvider(),
+  "openai-codex": async () => (await import("@earendil-works/pi-ai/providers/openai-codex")).openaiCodexProvider(),
+  openrouter: async () => (await import("@earendil-works/pi-ai/providers/openrouter")).openrouterProvider(),
   radius: async () => (await import("@earendil-works/pi-ai/providers/radius")).radiusProvider(),
   xai: async () => (await import("@earendil-works/pi-ai/providers/xai")).xaiProvider(),
 };
@@ -155,9 +139,7 @@ export function loadPiNativeRuntimeProviders(): Promise<readonly Provider<Api>[]
     import("@earendil-works/pi-ai/providers/openai-codex").then(({ openaiCodexProvider }) =>
       withoutNativeModelRows(openaiCodexProvider()),
     ),
-    import("@earendil-works/pi-ai/providers/xai").then(({ xaiProvider }) =>
-      withoutNativeModelRows(xaiProvider()),
-    ),
+    import("@earendil-works/pi-ai/providers/xai").then(({ xaiProvider }) => withoutNativeModelRows(xaiProvider())),
     import("@earendil-works/pi-ai/providers/google").then(({ googleProvider }) =>
       withoutNativeModelRows(googleProvider()),
     ),
@@ -169,9 +151,7 @@ export function isPiOAuthProviderId(provider: string): provider is PiOAuthProvid
   return oauthProviderIds.has(provider);
 }
 
-export async function loadPiNativeOAuthProvider(
-  provider: string,
-): Promise<Provider<Api> | undefined> {
+export async function loadPiNativeOAuthProvider(provider: string): Promise<Provider<Api> | undefined> {
   if (!isPiOAuthProviderId(provider)) {
     return undefined;
   }

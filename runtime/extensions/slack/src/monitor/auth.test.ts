@@ -9,8 +9,7 @@ vi.mock("easy/plugin-sdk/security-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("easy/plugin-sdk/security-runtime")>();
   return {
     ...actual,
-    readStoreAllowFromForDmPolicy: (...args: unknown[]) =>
-      readStoreAllowFromForDmPolicyMock(...args),
+    readStoreAllowFromForDmPolicy: (...args: unknown[]) => readStoreAllowFromForDmPolicyMock(...args),
   };
 });
 
@@ -27,8 +26,7 @@ describe("resolveSlackEffectiveAllowFrom", () => {
 
   beforeEach(async () => {
     vi.resetModules();
-    ({ clearSlackAllowFromCacheForTest, resolveSlackEffectiveAllowFrom } =
-      await import("./auth.js"));
+    ({ clearSlackAllowFromCacheForTest, resolveSlackEffectiveAllowFrom } = await import("./auth.js"));
     readStoreAllowFromForDmPolicyMock.mockReset();
     clearSlackAllowFromCacheForTest();
     if (prevTtl === undefined) {

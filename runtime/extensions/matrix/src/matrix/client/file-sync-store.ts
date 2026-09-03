@@ -1,12 +1,6 @@
 import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
-import {
-  Category,
-  type ISyncData,
-  type IRooms,
-  type ISyncResponse,
-  type IStoredClientOpts,
-} from "matrix-js-sdk";
+import { Category, type ISyncData, type IRooms, type ISyncResponse, type IStoredClientOpts } from "matrix-js-sdk";
 import { MemoryStore } from "matrix-js-sdk/lib/store/memory.js";
 import { SyncAccumulator } from "matrix-js-sdk/lib/sync-accumulator.js";
 import { writeJsonFileAtomically } from "../../runtime-api.js";
@@ -49,15 +43,9 @@ function normalizeRoomsData(value: unknown): IRooms | null {
   }
   return {
     [Category.Join]: isRecord(value[Category.Join]) ? (value[Category.Join] as IRooms["join"]) : {},
-    [Category.Invite]: isRecord(value[Category.Invite])
-      ? (value[Category.Invite] as IRooms["invite"])
-      : {},
-    [Category.Leave]: isRecord(value[Category.Leave])
-      ? (value[Category.Leave] as IRooms["leave"])
-      : {},
-    [Category.Knock]: isRecord(value[Category.Knock])
-      ? (value[Category.Knock] as IRooms["knock"])
-      : {},
+    [Category.Invite]: isRecord(value[Category.Invite]) ? (value[Category.Invite] as IRooms["invite"]) : {},
+    [Category.Leave]: isRecord(value[Category.Leave]) ? (value[Category.Leave] as IRooms["leave"]) : {},
+    [Category.Knock]: isRecord(value[Category.Knock]) ? (value[Category.Knock] as IRooms["knock"]) : {},
   };
 }
 
@@ -86,9 +74,7 @@ function toPersistedSyncData(value: unknown): ISyncData | null {
     return {
       nextBatch: value.next_batch,
       accountData:
-        isRecord(value.account_data) && Array.isArray(value.account_data.events)
-          ? value.account_data.events
-          : [],
+        isRecord(value.account_data) && Array.isArray(value.account_data.events) ? value.account_data.events : [],
       roomsData,
     };
   }
@@ -109,9 +95,7 @@ function readPersistedStore(raw: string): PersistedMatrixSyncStore | null {
       return {
         version: STORE_VERSION,
         savedSync,
-        clientOptions: isRecord(parsed.clientOptions)
-          ? (parsed.clientOptions as IStoredClientOpts)
-          : undefined,
+        clientOptions: isRecord(parsed.clientOptions) ? (parsed.clientOptions as IStoredClientOpts) : undefined,
         cleanShutdown: parsed.cleanShutdown === true,
       };
     }
@@ -209,9 +193,7 @@ export class FileBackedMatrixSyncStore extends MemoryStore {
   }
 
   override getClientOptions() {
-    return Promise.resolve(
-      this.savedClientOptions ? cloneJson(this.savedClientOptions) : undefined,
-    );
+    return Promise.resolve(this.savedClientOptions ? cloneJson(this.savedClientOptions) : undefined);
   }
 
   override storeClientOptions(options: IStoredClientOpts) {

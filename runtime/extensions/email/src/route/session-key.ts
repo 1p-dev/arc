@@ -10,10 +10,7 @@ import type { NormalisedInboundEmail, ResolvedEmailAccount } from "../types.js";
 
 export type SessionPeer = { kind: "dm"; id: string; address: string };
 
-export function derivePeer(
-  msg: NormalisedInboundEmail,
-  account: ResolvedEmailAccount,
-): SessionPeer {
+export function derivePeer(msg: NormalisedInboundEmail, account: ResolvedEmailAccount): SessionPeer {
   const address = normaliseAddress(msg.from.address, {
     preserveSubaddress: account.preserveSubaddress ?? false,
   });

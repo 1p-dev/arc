@@ -2,11 +2,7 @@ export const TEST_HARNESS_PROVIDER_ID = "easy-test-harness";
 export const TEST_HARNESS_API_KEY = "easy-test-harness-local"; // secret-scan-ok: inert loopback fixture
 export const TEST_HARNESS_DEFAULT_PORT = 19791;
 
-export const TEST_HARNESS_APIS = [
-  "openai-completions",
-  "openai-responses",
-  "anthropic-messages",
-] as const;
+export const TEST_HARNESS_APIS = ["openai-completions", "openai-responses", "anthropic-messages"] as const;
 
 export type TestHarnessApi = (typeof TEST_HARNESS_APIS)[number];
 
@@ -88,19 +84,14 @@ export function isTestHarnessProviderEnabled(env: NodeJS.ProcessEnv = process.en
 export function resolveTestHarnessPort(env: NodeJS.ProcessEnv = process.env): number {
   const raw = (env.EASY_TEST_HARNESS_PROVIDER_PORT ?? "").trim();
   const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
-  return Number.isInteger(parsed) && parsed > 0 && parsed < 65_536
-    ? parsed
-    : TEST_HARNESS_DEFAULT_PORT;
+  return Number.isInteger(parsed) && parsed > 0 && parsed < 65_536 ? parsed : TEST_HARNESS_DEFAULT_PORT;
 }
 
 export function testHarnessOrigin(port: number = resolveTestHarnessPort()): string {
   return `http://127.0.0.1:${port}`;
 }
 
-export function testHarnessBaseUrl(
-  api: TestHarnessApi,
-  port: number = resolveTestHarnessPort(),
-): string {
+export function testHarnessBaseUrl(api: TestHarnessApi, port: number = resolveTestHarnessPort()): string {
   const origin = testHarnessOrigin(port);
   return api === "anthropic-messages" ? origin : `${origin}/v1`;
 }

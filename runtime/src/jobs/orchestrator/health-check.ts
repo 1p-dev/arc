@@ -5,26 +5,51 @@
 // for one job. It stays one function for the same reason `resumeJob` does --
 // the gates read each other's outcomes in order.
 
+import { randomUUID } from "crypto";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job, Task } from "../../orchestration/types.js";
 import { isOperatorEngaged, wasSessionInterruptedByOperator } from "../../sessions/operator-engagement.js";
 import { transcriptAgeMs } from "../model/coordination-context.js";
 import { resolveJobOperatorSession } from "../model/operator-address.js";
-import { classifyTerminal, clearOperatorAttention, resolveMaxResumeAttempts, resumeBudgetExhausted } from "../model/safety.js";
+import {
+  classifyTerminal,
+  clearOperatorAttention,
+  resolveMaxResumeAttempts,
+  resumeBudgetExhausted,
+} from "../model/safety.js";
 import { appendActivity, buildActivity, listActivities } from "../store/activities.js";
 import { getJob, saveJob } from "../store/jobs.js";
 import { listMessages, saveMessages } from "../store/mailbox.js";
 import { listRuns, updateRun } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
 import { getWorkerRunBySession } from "../store/worker-ledger.js";
+import {
+  alertOperator,
+  bubbleAttentionToCaller,
+  canSetNeedsResume,
+  clearSupersededResumeRequest,
+  pauseForOperatorSteering,
+  reconcileResumeAttention,
+  setNeedsResume,
+  syncJobSnapshot,
+} from "./attention.js";
 import { withJobLock } from "./job-mutex.js";
 import { hasProgressAfter, resumeTriggerStillApplies } from "./reconciliation.js";
 import type { OrchestratorResumeTrigger } from "./reconciliation.js";
-import { randomUUID } from "crypto";
-import { alertOperator, bubbleAttentionToCaller, canSetNeedsResume, clearSupersededResumeRequest, pauseForOperatorSteering, reconcileResumeAttention, setNeedsResume, syncJobSnapshot } from "./attention.js";
 import { resumeJob } from "./resume.js";
 import { resetTask } from "./task-recovery.js";
-import { AGENT, CLAIMED_TIMEOUT_MS, IDLE_THRESHOLD_MS, MAX_RESUME_ATTEMPTS, PLANNING_TIMEOUT_MS, RECENT_ACTIVITY_MS, STALE_RUN_GRACE_MS, TASKLESS_RUN_GRACE_MS, UNHANDLED_FAILURE_GRACE_MS, WORKER_LIVENESS_MS } from "./timings.js";
+import {
+  AGENT,
+  CLAIMED_TIMEOUT_MS,
+  IDLE_THRESHOLD_MS,
+  MAX_RESUME_ATTEMPTS,
+  PLANNING_TIMEOUT_MS,
+  RECENT_ACTIVITY_MS,
+  STALE_RUN_GRACE_MS,
+  TASKLESS_RUN_GRACE_MS,
+  UNHANDLED_FAILURE_GRACE_MS,
+  WORKER_LIVENESS_MS,
+} from "./timings.js";
 import type { SubagentRun } from "./timings.js";
 
 /**
@@ -39,11 +64,10 @@ import type { SubagentRun } from "./timings.js";
  * consulted first: a recorded terminal failure earns its own reason carrying
  * the real error, and only genuine silence keeps the death notice.
  */
-export function classifyStuckClaim(params: {
-  workerSessionKey?: string | null;
-  taskId: string;
-  mins: number;
-}): { reason: string; classification: "worker-terminal-failure" | "liveness-only" } {
+export function classifyStuckClaim(params: { workerSessionKey?: string | null; taskId: string; mins: number }): {
+  reason: string;
+  classification: "worker-terminal-failure" | "liveness-only";
+} {
   const run = params.workerSessionKey ? getWorkerRunBySession(params.workerSessionKey) : null;
   // The ledger is keyed by SESSION, and `workerSessionKey` is UNIQUE, so a
   // long-lived worker keeps ONE row across every task it ever runs. A
@@ -51,8 +75,7 @@ export function classifyStuckClaim(params: {
   // (Zendesk 2666: the row still named a task from six days earlier, status
   // `done`). A row that is not about THIS claim is not evidence about it --
   // neither to convict nor to acquit -- so it is ignored rather than read.
-  const terminalError =
-    run && run.taskId === params.taskId && run.status === "failed" ? (run.error ?? "").trim() : "";
+  const terminalError = run && run.taskId === params.taskId && run.status === "failed" ? (run.error ?? "").trim() : "";
   if (terminalError) {
     return {
       reason: `Task stuck in claimed for ${params.mins}m after its worker ended: ${terminalError.slice(0, 200)}`,
@@ -106,12 +129,8 @@ async function reapZombieRuns(
     if (transcriptAgeMs(run.coordinatorSessionKey) !== null) continue;
 
     const ageMin = Math.round(ageMs / 60_000);
-    const reason =
-      `Coordinator spawn never started (run ${run.id}, age ${ageMin}m, no session, no tasks).`;
-    log.warn(
-      { evt: "zombie-active-run", job: job.id, run: run.id, ageMin: String(ageMin) },
-      reason,
-    );
+    const reason = `Coordinator spawn never started (run ${run.id}, age ${ageMin}m, no session, no tasks).`;
+    log.warn({ evt: "zombie-active-run", job: job.id, run: run.id, ageMin: String(ageMin) }, reason);
     await updateRun(run.id, {
       status: "failed",
       summary: "Coordinator spawn never started -- run produced no work.",
@@ -160,11 +179,7 @@ async function reapZombieRuns(
   return false;
 }
 
-export async function checkJob(
-  job: Job,
-  log: TaggedLogger,
-  subagentRun?: SubagentRun,
-): Promise<void> {
+export async function checkJob(job: Job, log: TaggedLogger, subagentRun?: SubagentRun): Promise<void> {
   // Hard stop: the orchestrator already gave up on this job. Do not poll,
   // do not spawn, do not log "idle coordinator" once per tick (that line
   // alone burned through one instance's quota overnight). Sticky across restarts;
@@ -226,10 +241,7 @@ export async function checkJob(
           return;
         }
 
-        const [currentRuns, currentTasks] = await Promise.all([
-          listRuns(job.id),
-          listTasks(job.id),
-        ]);
+        const [currentRuns, currentTasks] = await Promise.all([listRuns(job.id), listTasks(job.id)]);
         if (!classifyTerminal(currentRuns, currentTasks).allClean) {
           syncJobSnapshot(job, currentJob);
           return;
@@ -318,7 +330,13 @@ export async function checkJob(
       const tAge = transcriptAgeMs(task.sessionKey);
       if (tAge !== null && tAge < WORKER_LIVENESS_MS) {
         log.infoDedup(
-          { evt: "task-worker-alive", job: job.id, task: task.id, sig: task.id, transcriptAgeSec: String(Math.round(tAge / 1000)) },
+          {
+            evt: "task-worker-alive",
+            job: job.id,
+            task: task.id,
+            sig: task.id,
+            transcriptAgeSec: String(Math.round(tAge / 1000)),
+          },
           "worker transcript fresh; deferring stuck-claimed recovery",
         );
         continue;
@@ -395,7 +413,13 @@ export async function checkJob(
       const tAge = transcriptAgeMs(task.sessionKey);
       if (tAge !== null && tAge < WORKER_LIVENESS_MS) {
         log.infoDedup(
-          { evt: "task-worker-alive", job: job.id, task: task.id, sig: task.id, transcriptAgeSec: String(Math.round(tAge / 1000)) },
+          {
+            evt: "task-worker-alive",
+            job: job.id,
+            task: task.id,
+            sig: task.id,
+            transcriptAgeSec: String(Math.round(tAge / 1000)),
+          },
           "worker transcript fresh; deferring stuck-planning recovery",
         );
         continue;
@@ -438,12 +462,16 @@ export async function checkJob(
     if (failedAt > 0 && now - failedAt < UNHANDLED_FAILURE_GRACE_MS) continue;
     const taskActivities = activities.filter((activity) => activity.taskId === task.id);
     const hasEscalation = taskActivities.some(
-      (activity) => (activity.kind === "escalated" || activity.kind === "retried") && activity.agent !== task.assignedTo,
+      (activity) =>
+        (activity.kind === "escalated" || activity.kind === "retried") && activity.agent !== task.assignedTo,
     );
     if (hasEscalation) continue;
 
     log.info({ evt: "task-unhandled-failure", job: job.id, task: task.id });
-    await appendActivity(job.id, buildActivity(job.id, task.id, "escalated", AGENT, "Unhandled failure detected by orchestrator"));
+    await appendActivity(
+      job.id,
+      buildActivity(job.id, task.id, "escalated", AGENT, "Unhandled failure detected by orchestrator"),
+    );
 
     const msgs = await listMessages(job.id);
     msgs.push({
@@ -457,7 +485,10 @@ export async function checkJob(
       readBy: [],
     });
     await saveMessages(job.id, msgs);
-    await alertOperator(job, `Task "${task.title}" in job "${job.title}" failed with no escalation. Result: ${task.result?.slice(0, 200) ?? "(none)"}`);
+    await alertOperator(
+      job,
+      `Task "${task.title}" in job "${job.title}" failed with no escalation. Result: ${task.result?.slice(0, 200) ?? "(none)"}`,
+    );
     needsResume = true;
     resumeReason = `Unhandled failure: "${task.title}"`;
     resumeTrigger = { kind: "unhandled-failure", taskId: task.id };
@@ -467,7 +498,9 @@ export async function checkJob(
     const pendingCount = tasks.filter((task) => ["pending", "approved"].includes(task.status)).length;
     const claimedCount = tasks.filter((task) => task.status === "claimed").length;
     if (pendingCount > 0 && claimedCount === 0) {
-      const allRecent = activities.filter((activity) => now - new Date(activity.timestamp).getTime() < IDLE_THRESHOLD_MS);
+      const allRecent = activities.filter(
+        (activity) => now - new Date(activity.timestamp).getTime() < IDLE_THRESHOLD_MS,
+      );
       if (allRecent.length === 0) {
         needsResume = true;
         resumeReason = `${pendingCount} pending task(s) with no active work`;
@@ -511,9 +544,7 @@ export async function checkJob(
       if (run.status !== "active") continue;
       const runTasks = tasks.filter((task) => task.runId === run.id);
       if (runTasks.length === 0) continue;
-      const inFlight = runTasks.filter((task) =>
-        ["pending", "approved", "claimed", "planning"].includes(task.status),
-      );
+      const inFlight = runTasks.filter((task) => ["pending", "approved", "claimed", "planning"].includes(task.status));
       if (inFlight.length > 0) continue;
       // Find the most recent terminal-task timestamp -- either completedAt
       // on a done/failed task, or claimedAt as a fallback. Include the job's
@@ -540,8 +571,7 @@ export async function checkJob(
       // steering pauses above still flag, because there the work is NOT done.)
       if (
         run.coordinatorSessionKey &&
-        (wasSessionInterruptedByOperator(run.coordinatorSessionKey) ||
-          isOperatorEngaged(run.coordinatorSessionKey))
+        (wasSessionInterruptedByOperator(run.coordinatorSessionKey) || isOperatorEngaged(run.coordinatorSessionKey))
       ) {
         log.infoDedup(
           { evt: "stale-active-operator-engaged", job: job.id, run: run.id, sig: `${job.id}:${run.id}` },
@@ -722,12 +752,7 @@ export async function checkJob(
     ) {
       if (
         currentJob.orchestrator?.needsResume &&
-        hasProgressAfter(
-          currentJob.orchestrator.needsResumeSince,
-          latestTasks,
-          latestActivities,
-          latestRuns,
-        )
+        hasProgressAfter(currentJob.orchestrator.needsResumeSince, latestTasks, latestActivities, latestRuns)
       ) {
         currentJob.orchestrator = {
           ...currentJob.orchestrator,
@@ -802,9 +827,6 @@ export async function checkJob(
     currentJob.updatedAt = nowIso;
     await saveJob(currentJob);
     syncJobSnapshot(job, currentJob);
-    log.warn(
-      { evt: "bailed-out", job: currentJob.id, cap: String(cap) },
-      "awaiting operator action",
-    );
+    log.warn({ evt: "bailed-out", job: currentJob.id, cap: String(cap) }, "awaiting operator action");
   });
 }

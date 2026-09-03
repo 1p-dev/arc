@@ -1,9 +1,5 @@
 import { resolveAgentDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
-import {
-  type AuthProfileStore,
-  ensureAuthProfileStore,
-  setAuthProfileOrder,
-} from "../../agents/auth-profiles.js";
+import { type AuthProfileStore, ensureAuthProfileStore, setAuthProfileOrder } from "../../agents/auth-profiles.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../../runtime.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
@@ -29,10 +25,7 @@ function describeOrder(store: AuthProfileStore, provider: string): string[] {
   return Array.isArray(order) ? order : [];
 }
 
-async function resolveAuthOrderContext(
-  opts: { provider: string; agent?: string },
-  runtime: RuntimeEnv,
-) {
+async function resolveAuthOrderContext(opts: { provider: string; agent?: string }, runtime: RuntimeEnv) {
   const rawProvider = opts.provider?.trim();
   if (!rawProvider) {
     throw new Error("Missing --provider.");
@@ -70,10 +63,7 @@ export async function modelsAuthOrderGetCommand(
   runtime.log(order.length > 0 ? `Order override: ${order.join(", ")}` : "Order override: (none)");
 }
 
-export async function modelsAuthOrderClearCommand(
-  opts: { provider: string; agent?: string },
-  runtime: RuntimeEnv,
-) {
+export async function modelsAuthOrderClearCommand(opts: { provider: string; agent?: string }, runtime: RuntimeEnv) {
   const { agentId, agentDir, provider } = await resolveAuthOrderContext(opts, runtime);
   const updated = await setAuthProfileOrder({
     agentDir,

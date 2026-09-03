@@ -15,33 +15,26 @@ import { findViolations } from "../../scripts/check-path-comparison-centralised.
  * shape.
  */
 
-const at = (source: string) =>
-  findViolations(source, "probe.ts").map((v: { kind: string }) => v.kind);
+const at = (source: string) => findViolations(source, "probe.ts").map((v: { kind: string }) => v.kind);
 
 describe("what the guard must catch", () => {
   it("catches the deploy-93 shape: a separator-bearing prefix test", () => {
     expect(at("const ok = candidate.startsWith(`${root}/`);")).toContain("startsWith containment");
-    expect(at("const ok = candidate.startsWith(root + path.sep);")).toContain(
-      "startsWith containment",
-    );
-    expect(at("const ok = candidate.startsWith(`${root}${path.sep}`);")).toContain(
-      "startsWith containment",
-    );
+    expect(at("const ok = candidate.startsWith(root + path.sep);")).toContain("startsWith containment");
+    expect(at("const ok = candidate.startsWith(`${root}${path.sep}`);")).toContain("startsWith containment");
     expect(at('const ok = candidate.startsWith(root + "/");')).toContain("startsWith containment");
   });
 
   it("catches the other spelling: a path.relative result tested against ..", () => {
-    expect(
-      at('const relative = path.relative(root, target);\nconst out = relative === "..";'),
-    ).toContain("path.relative traversal test");
-    expect(
-      at('const rel = path.relative(root, target);\nconst out = rel.startsWith("../");'),
-    ).toContain("path.relative traversal test");
-    expect(
-      at(
-        "const relative = path.relative(a, b);\nconst out = relative.startsWith(`..${path.sep}`);",
-      ),
-    ).toContain("path.relative traversal test");
+    expect(at('const relative = path.relative(root, target);\nconst out = relative === "..";')).toContain(
+      "path.relative traversal test",
+    );
+    expect(at('const rel = path.relative(root, target);\nconst out = rel.startsWith("../");')).toContain(
+      "path.relative traversal test",
+    );
+    expect(at("const relative = path.relative(a, b);\nconst out = relative.startsWith(`..${path.sep}`);")).toContain(
+      "path.relative traversal test",
+    );
   });
 });
 

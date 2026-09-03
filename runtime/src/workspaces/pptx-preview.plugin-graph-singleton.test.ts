@@ -43,7 +43,7 @@ const fixture = vi.hoisted(() => {
       "const args = process.argv.slice(2);",
       'const outDir = args[args.indexOf("--outdir") + 1];',
       "const source = args[args.length - 1];",
-      "appendFileSync(process.env.PPTX_TWO_GRAPH_COUNTER, source + \"\\n\");",
+      'appendFileSync(process.env.PPTX_TWO_GRAPH_COUNTER, source + "\\n");',
       "await new Promise((resolve) => setTimeout(resolve, 400));",
       'writeFileSync(join(outDir, `${basename(source, extname(source))}.pdf`), "%PDF-1.7 two-graph preview");',
       "",
@@ -76,9 +76,7 @@ describe("the PowerPoint preview service across plugin loader module graphs", ()
     // The pptx pair left the easy-workspaces seam with chunk 23's http move;
     // the proof compiles the module by path in the loader's jiti -- the same
     // second evaluation any transitive plugin-graph import gets.
-    pluginGraph = (await jiti.import(
-      join(dirname(fileURLToPath(import.meta.url)), "pptx-preview.ts"),
-    )) as PptxModule;
+    pluginGraph = (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "pptx-preview.ts"))) as PptxModule;
   });
 
   afterAll(() => {

@@ -149,9 +149,9 @@ describeGeminiLive("pi embedded extra params (gemini live)", () => {
     includeImage?: boolean;
     prompt: string;
   }): Record<string, unknown> {
-    const userContent: Array<
-      { type: "text"; text: string } | { type: "image"; mimeType: string; data: string }
-    > = [{ type: "text", text: params.prompt }];
+    const userContent: Array<{ type: "text"; text: string } | { type: "image"; mimeType: string; data: string }> = [
+      { type: "text", text: params.prompt },
+    ];
     if (params.includeImage ?? true) {
       userContent.push({
         type: "image",
@@ -227,9 +227,8 @@ describeGeminiLive("pi embedded extra params (gemini live)", () => {
     });
 
     expect(capturedPayload).toBeDefined();
-    const thinkingConfig = (
-      capturedPayload?.config as { thinkingConfig?: Record<string, unknown> } | undefined
-    )?.thinkingConfig;
+    const thinkingConfig = (capturedPayload?.config as { thinkingConfig?: Record<string, unknown> } | undefined)
+      ?.thinkingConfig;
     const thinkingBudget = thinkingConfig?.thinkingBudget;
     if (thinkingBudget !== undefined) {
       expect(typeof thinkingBudget).toBe("number");

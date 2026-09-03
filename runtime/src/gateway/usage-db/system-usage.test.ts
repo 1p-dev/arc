@@ -40,9 +40,7 @@ describe("system model call recording", () => {
       costUsd: 0.09,
     });
 
-    expect(
-      listUsageRollups({ startMs: Date.now() - DAY_MS, endMs: Date.now(), source: "system-call" }),
-    ).toMatchObject([
+    expect(listUsageRollups({ startMs: Date.now() - DAY_MS, endMs: Date.now(), source: "system-call" })).toMatchObject([
       {
         source: "system-call",
         subjectId: "compaction",
@@ -58,9 +56,7 @@ describe("system model call recording", () => {
     expect(() =>
       reportSystemUsage({ purpose: "compaction", model: "x", inputTokens: 1, outputTokens: 1 }),
     ).not.toThrow();
-    expect(
-      listUsageRollups({ startMs: Date.now() - DAY_MS, endMs: Date.now(), source: "system-call" }),
-    ).toEqual([]);
+    expect(listUsageRollups({ startMs: Date.now() - DAY_MS, endMs: Date.now(), source: "system-call" })).toEqual([]);
   });
 
   it("swallows a sink failure rather than failing the work being metered", () => {

@@ -87,8 +87,7 @@ describe("listConfiguredMessageChannels", () => {
       makePlugin({
         id: "telegram",
         accountIds: ["disabled", "enabled"],
-        resolveAccount: (accountId) =>
-          accountId === "disabled" ? { enabled: false } : { enabled: true },
+        resolveAccount: (accountId) => (accountId === "disabled" ? { enabled: false } : { enabled: true }),
         isConfigured: (account) => (account as { enabled?: boolean }).enabled === true,
       }),
     ]);
@@ -188,9 +187,7 @@ describe("resolveMessageChannelSelection", () => {
   });
 
   it("selects single configured channel when no explicit/fallback channel exists", async () => {
-    mocks.listChannelPlugins.mockReturnValue([
-      makePlugin({ id: "discord", isConfigured: async () => true }),
-    ]);
+    mocks.listChannelPlugins.mockReturnValue([makePlugin({ id: "discord", isConfigured: async () => true })]);
 
     const selection = await resolveMessageChannelSelection({
       cfg: {} as never,
@@ -260,8 +257,6 @@ describe("resolveMessageChannelSelection", () => {
       resolveMessageChannelSelection({
         cfg: {} as never,
       }),
-    ).rejects.toThrow(
-      "Channel is required when multiple channels are configured: discord, telegram",
-    );
+    ).rejects.toThrow("Channel is required when multiple channels are configured: discord, telegram");
   });
 });

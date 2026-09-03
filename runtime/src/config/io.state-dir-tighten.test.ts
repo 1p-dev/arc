@@ -178,9 +178,9 @@ describe("config io state dir tighten", () => {
         // config file exists in it yet, so the FIRST write creates `easy.json`.
         // The absent old name is asserted against the same write that produced
         // the new one, so the fixture is provably writable either way.
-        const persisted = JSON.parse(
-          await fs.readFile(path.join(realStateDir, "easy.json"), "utf-8"),
-        ) as { gateway?: { mode?: string } };
+        const persisted = JSON.parse(await fs.readFile(path.join(realStateDir, "easy.json"), "utf-8")) as {
+          gateway?: { mode?: string };
+        };
         expect(persisted.gateway?.mode).toBe("local");
         expect(fsSync.existsSync(path.join(realStateDir, "openclaw.json"))).toBe(false);
         expect(stateDirChmods).toEqual([]);

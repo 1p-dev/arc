@@ -33,10 +33,7 @@ describe("seeds", () => {
 
   it("falls back to the compactor's historical assumption for an unseeded family", () => {
     expect(seedCharsPerToken("openai")).toBeCloseTo(LEGACY_CHARS_PER_TOKEN, 10);
-    expect(seedCharsPerToken("some-provider-we-have-never-used")).toBeCloseTo(
-      LEGACY_CHARS_PER_TOKEN,
-      10,
-    );
+    expect(seedCharsPerToken("some-provider-we-have-never-used")).toBeCloseTo(LEGACY_CHARS_PER_TOKEN, 10);
   });
 });
 

@@ -28,11 +28,7 @@ type ProviderMonitorTestMocks = {
   reconcileAcpThreadBindingsOnStartupMock: Mock<() => unknown>;
   createdBindingManagers: Array<{ stop: ReturnType<typeof vi.fn> }>;
   getAcpSessionStatusMock: Mock<
-    (params: {
-      cfg: EasyConfig;
-      sessionKey: string;
-      signal?: AbortSignal;
-    }) => Promise<{ state: string }>
+    (params: { cfg: EasyConfig; sessionKey: string; signal?: AbortSignal }) => Promise<{ state: string }>
   >;
   getPluginCommandSpecsMock: Mock<() => PluginCommandSpecMock[]>;
   listNativeCommandSpecsForConfigMock: Mock<() => NativeCommandSpecMock[]>;
@@ -100,11 +96,9 @@ const providerMonitorTestMocks: ProviderMonitorTestMocks = vi.hoisted(() => {
       staleSessionKeys: [],
     })),
     createdBindingManagers,
-    getAcpSessionStatusMock: vi.fn(
-      async (_params: { cfg: EasyConfig; sessionKey: string; signal?: AbortSignal }) => ({
-        state: "idle",
-      }),
-    ),
+    getAcpSessionStatusMock: vi.fn(async (_params: { cfg: EasyConfig; sessionKey: string; signal?: AbortSignal }) => ({
+      state: "idle",
+    })),
     getPluginCommandSpecsMock: vi.fn<() => PluginCommandSpecMock[]>(() => []),
     listNativeCommandSpecsForConfigMock: vi.fn<() => NativeCommandSpecMock[]>(() => [
       { name: "cmd", description: "built-in", acceptsArgs: false },
@@ -177,9 +171,7 @@ export function getFirstDiscordMessageHandlerParams<T extends object>() {
   return firstCall?.[0];
 }
 
-export function resetDiscordProviderMonitorMocks(params?: {
-  nativeCommands?: NativeCommandSpecMock[];
-}) {
+export function resetDiscordProviderMonitorMocks(params?: { nativeCommands?: NativeCommandSpecMock[] }) {
   clientHandleDeployRequestMock.mockClear().mockResolvedValue(undefined);
   clientFetchUserMock.mockClear().mockResolvedValue({ id: "bot-1" });
   clientGetPluginMock.mockClear().mockReturnValue(undefined);
@@ -214,9 +206,7 @@ export function resetDiscordProviderMonitorMocks(params?: {
   getPluginCommandSpecsMock.mockClear().mockReturnValue([]);
   listNativeCommandSpecsForConfigMock
     .mockClear()
-    .mockReturnValue(
-      params?.nativeCommands ?? [{ name: "cmd", description: "built-in", acceptsArgs: false }],
-    );
+    .mockReturnValue(params?.nativeCommands ?? [{ name: "cmd", description: "built-in", acceptsArgs: false }]);
   listSkillCommandsForAgentsMock.mockClear().mockReturnValue([]);
   monitorLifecycleMock.mockClear().mockImplementation(async (monitorParams) => {
     monitorParams.threadBindings.stop();
@@ -264,10 +254,7 @@ vi.mock("@buape/carbon", async (importOriginal) => {
     retryAfter: number;
     scope: string | null;
     bucket: string | null;
-    constructor(
-      response: Response,
-      body: { message: string; retry_after: number; global: boolean },
-    ) {
+    constructor(response: Response, body: { message: string; retry_after: number; global: boolean }) {
       super(body.message);
       this.retryAfter = body.retry_after;
       this.scope = body.global ? "global" : response.headers.get("X-RateLimit-Scope");
@@ -306,23 +293,18 @@ vi.mock("@buape/carbon/voice", () => ({
 }));
 
 vi.mock("easy/plugin-sdk/acp-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/acp-runtime")>(
-    "easy/plugin-sdk/acp-runtime",
-  );
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/acp-runtime")>("easy/plugin-sdk/acp-runtime");
   return {
     ...actual,
     getAcpSessionManager: () => ({
       getSessionStatus: getAcpSessionStatusMock,
     }),
-    isAcpRuntimeError: (error: unknown): error is { code: string } =>
-      error instanceof Error && "code" in error,
+    isAcpRuntimeError: (error: unknown): error is { code: string } => error instanceof Error && "code" in error,
   };
 });
 
 vi.mock("easy/plugin-sdk/command-auth", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/command-auth")>(
-    "easy/plugin-sdk/command-auth",
-  );
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/command-auth")>("easy/plugin-sdk/command-auth");
   return {
     ...actual,
     listNativeCommandSpecsForConfig: listNativeCommandSpecsForConfigMock,
@@ -330,9 +312,7 @@ vi.mock("easy/plugin-sdk/command-auth", async () => {
   };
 });
 vi.mock("easy/plugin-sdk/reply-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/reply-runtime")>(
-    "easy/plugin-sdk/reply-runtime",
-  );
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/reply-runtime")>("easy/plugin-sdk/reply-runtime");
   return {
     ...actual,
     resolveTextChunkLimit: () => 2000,
@@ -353,9 +333,7 @@ vi.mock("easy/plugin-sdk/config-runtime", async () => {
 });
 
 vi.mock("easy/plugin-sdk/runtime-env", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/runtime-env")>(
-    "easy/plugin-sdk/runtime-env",
-  );
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/runtime-env")>("easy/plugin-sdk/runtime-env");
   return {
     ...actual,
     danger: (value: string) => value,
@@ -378,9 +356,7 @@ vi.mock("easy/plugin-sdk/runtime-env", async () => {
 });
 
 vi.mock("easy/plugin-sdk/infra-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/infra-runtime")>(
-    "easy/plugin-sdk/infra-runtime",
-  );
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/infra-runtime")>("easy/plugin-sdk/infra-runtime");
   return {
     ...actual,
     formatErrorMessage: (error: unknown) => String(error),

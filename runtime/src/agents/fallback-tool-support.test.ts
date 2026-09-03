@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  fallbackDropsToolSupport,
-  fallbackToolSupportErrorMessage,
-} from "./fallback-tool-support.js";
+import { fallbackDropsToolSupport, fallbackToolSupportErrorMessage } from "./fallback-tool-support.js";
 import type { ModelFallbackTransition } from "./model-fallback.js";
 
 const TRANSITION: ModelFallbackTransition = {

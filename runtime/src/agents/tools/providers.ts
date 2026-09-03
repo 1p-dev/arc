@@ -5,12 +5,9 @@
  * browser capture, and the runtime resolves it inside the provider boundary.
  */
 
-import type { VaultRef } from "../../vault/types.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
-import {
-  modelRoutingKey,
-  type RoutingUnavailableModel,
-} from "./model-routing-status.js";
+import type { VaultRef } from "../../vault/types.js";
+import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 
 const NativeVaultRefSchema = {
   type: "object",
@@ -100,7 +97,9 @@ function openaiBaseUrl(raw: string): string {
 
 function normalizeConnection(params: Record<string, unknown>) {
   const isOllama = String(params.apiType ?? "openai").toLowerCase() === "ollama";
-  const raw = String(params.baseUrl ?? "").trim().replace(/\/+$/, "");
+  const raw = String(params.baseUrl ?? "")
+    .trim()
+    .replace(/\/+$/, "");
   const id = slugId(String(params.name ?? params.id ?? ""));
   return {
     isOllama,
@@ -228,10 +227,7 @@ export function createProvidersTool() {
             // The connectable catalogue: every installed provider type + a
             // "custom" endpoint option, read from the real plugin registry.
             const providers = await withLoopbackGateway(async (client) => {
-              const payload = await client.request<{ providers?: unknown[] }>(
-                "providers.available",
-                {},
-              );
+              const payload = await client.request<{ providers?: unknown[] }>("providers.available", {});
               return payload?.providers ?? [];
             });
             return ok({
@@ -244,8 +240,7 @@ export function createProvidersTool() {
               return err("invalid_params", "discover needs baseUrl.");
             }
             const conn = normalizeConnection(params);
-            const projectId =
-              typeof params.projectId === "string" ? params.projectId.trim() : "";
+            const projectId = typeof params.projectId === "string" ? params.projectId.trim() : "";
             const { payload, routing } = await withLoopbackGateway(async (client) => {
               const [discovery, routingState] = await Promise.all([
                 client.request<{ result?: DiscoverResult }>("providers.discover", {
@@ -293,14 +288,12 @@ export function createProvidersTool() {
               );
             }
             const label = typeof params.label === "string" ? params.label.trim() : "";
-            const projectId =
-              typeof params.projectId === "string" ? params.projectId.trim() : "";
+            const projectId = typeof params.projectId === "string" ? params.projectId.trim() : "";
 
             // (a) KNOWN provider: connect the brand by id; its models come from
             // the curated catalogue. The canonical id keeps the real extension's
             // hooks; a distinct `label` adds a second account.
-            const knownId =
-              typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
+            const knownId = typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
             if (knownId) {
               const available = await withLoopbackGateway(async (client) => {
                 const payload = await client.request<{
@@ -463,10 +456,7 @@ export function createProvidersTool() {
               );
             }
             const outcome = await withLoopbackGateway(async (client) => {
-              const listed = await client.request<{ providers?: Array<Record<string, unknown>> }>(
-                "providers.list",
-                {},
-              );
+              const listed = await client.request<{ providers?: Array<Record<string, unknown>> }>("providers.list", {});
               const exists = (listed?.providers ?? []).some((p) => String(p.id) === targetId);
               if (!exists) return { found: false as const };
               await client.request("providers.delete", { id: targetId });
@@ -516,17 +506,13 @@ export function createProvidersTool() {
               );
             }
             if (profileId) {
-              await withLoopbackGateway(async (client) =>
-                client.request("cooldowns.clear", { profileId }),
-              );
+              await withLoopbackGateway(async (client) => client.request("cooldowns.clear", { profileId }));
               return ok({
                 profileId,
                 note: "Cooldown lifted for that account only. The router will route to it again; it re-cools automatically if it is still over its limit.",
               });
             }
-            await withLoopbackGateway(async (client) =>
-              client.request("cooldowns.clear", { provider: providerId }),
-            );
+            await withLoopbackGateway(async (client) => client.request("cooldowns.clear", { provider: providerId }));
             return ok({
               provider: providerId,
               note: "Cooldown lifted for EVERY account of that provider. Each re-cools automatically if it is still over its limit; to lift a single account next time, pass profileId from action=cooldowns.",

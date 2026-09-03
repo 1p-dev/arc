@@ -88,12 +88,10 @@ describe("command queue", () => {
   it("lets opted-in work run while draining, and still rejects everything else", async () => {
     markGatewayDraining();
 
-    await expect(enqueueCommandInLane("session:test", async () => "ran")).rejects.toBeInstanceOf(
-      GatewayDrainingError,
+    await expect(enqueueCommandInLane("session:test", async () => "ran")).rejects.toBeInstanceOf(GatewayDrainingError);
+    await expect(enqueueCommandInLane("session:test", async () => "ran", { allowWhileDraining: true })).resolves.toBe(
+      "ran",
     );
-    await expect(
-      enqueueCommandInLane("session:test", async () => "ran", { allowWhileDraining: true }),
-    ).resolves.toBe("ran");
   });
 
   it("resetAllLanes is safe when no lanes have been created", () => {
@@ -373,9 +371,7 @@ describe("command queue", () => {
 
   it("rejects new enqueues with GatewayDrainingError after markGatewayDraining", async () => {
     markGatewayDraining();
-    await expect(enqueueCommand(async () => "blocked")).rejects.toBeInstanceOf(
-      GatewayDrainingError,
-    );
+    await expect(enqueueCommand(async () => "blocked")).rejects.toBeInstanceOf(GatewayDrainingError);
   });
 
   it("does not affect already-active tasks after markGatewayDraining", async () => {

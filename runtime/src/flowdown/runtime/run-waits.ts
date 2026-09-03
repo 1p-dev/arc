@@ -73,9 +73,7 @@ export function createWait(params: CreateWaitParams): FlowRunWait {
 // ---------------------------------------------------------------------------
 
 export function getWait(waitId: string): FlowRunWait | null {
-  const row = getDb().prepare("SELECT * FROM flow_run_waits WHERE waitId = ?").get(waitId) as
-    | Row
-    | undefined;
+  const row = getDb().prepare("SELECT * FROM flow_run_waits WHERE waitId = ?").get(waitId) as Row | undefined;
   return row ? rowToWait(row) : null;
 }
 
@@ -201,9 +199,7 @@ function computeAwakeAt(matcher: EventMatcher, timeoutMs?: number | null): strin
 function earliestTimer(matcher: EventMatcher): number | null {
   if (matcher.kind === "timer") return Date.parse(matcher.at);
   if (matcher.kind === "any_of") {
-    const timers = matcher.matchers
-      .map((m) => earliestTimer(m))
-      .filter((x): x is number => typeof x === "number");
+    const timers = matcher.matchers.map((m) => earliestTimer(m)).filter((x): x is number => typeof x === "number");
     return timers.length === 0 ? null : Math.min(...timers);
   }
   return null;

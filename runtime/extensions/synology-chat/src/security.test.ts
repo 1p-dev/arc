@@ -1,11 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  validateToken,
-  checkUserAllowed,
-  authorizeUserForDm,
-  sanitizeInput,
-  RateLimiter,
-} from "./security.js";
+import { validateToken, checkUserAllowed, authorizeUserForDm, sanitizeInput, RateLimiter } from "./security.js";
 
 describe("validateToken", () => {
   it("returns true for matching tokens", () => {

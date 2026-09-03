@@ -63,11 +63,7 @@ export function setIrcAllowFrom(cfg: CoreConfig, allowFrom: string[]): CoreConfi
   return setIrcTopLevelAllowFrom(cfg, allowFrom) as CoreConfig;
 }
 
-export function setIrcNickServ(
-  cfg: CoreConfig,
-  accountId: string,
-  nickserv?: IrcNickServConfig,
-): CoreConfig {
+export function setIrcNickServ(cfg: CoreConfig, accountId: string, nickserv?: IrcNickServConfig): CoreConfig {
   return updateIrcAccountConfig(cfg, accountId, { nickserv });
 }
 
@@ -81,9 +77,7 @@ export function setIrcGroupAccess(
   if (policy !== "allowlist") {
     return updateIrcAccountConfig(cfg, accountId, { enabled: true, groupPolicy: policy });
   }
-  const normalizedEntries = [
-    ...new Set(entries.map((entry) => normalizeGroupEntry(entry)).filter(Boolean)),
-  ];
+  const normalizedEntries = [...new Set(entries.map((entry) => normalizeGroupEntry(entry)).filter(Boolean))];
   const groups = Object.fromEntries(normalizedEntries.map((entry) => [entry, {}]));
   return updateIrcAccountConfig(cfg, accountId, {
     enabled: true,
@@ -119,8 +113,7 @@ export const ircSetupAdapter: ChannelSetupAdapter = {
       accountId,
       name: setupInput.name,
     });
-    const portInput =
-      typeof setupInput.port === "number" ? String(setupInput.port) : String(setupInput.port ?? "");
+    const portInput = typeof setupInput.port === "number" ? String(setupInput.port) : String(setupInput.port ?? "");
     const patch: Partial<IrcAccountConfig> = {
       enabled: true,
       host: setupInput.host?.trim(),

@@ -1,10 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { shouldBuildBundledCluster } from "./optional-bundled-clusters.mjs";
-import {
-  resolvePluginManifestFilenameIn,
-  resolvePluginManifestPathIn,
-} from "./plugin-manifest-filenames.mjs";
+import { resolvePluginManifestFilenameIn, resolvePluginManifestPathIn } from "./plugin-manifest-filenames.mjs";
 
 const TOP_LEVEL_PUBLIC_SURFACE_EXTENSIONS = new Set([".ts", ".js", ".mts", ".cts", ".mjs", ".cjs"]);
 
@@ -21,13 +18,10 @@ function readBundledPluginPackageJson(packageJsonPath) {
 
 function collectPluginSourceEntries(packageJson) {
   let packageEntries = Array.isArray(packageJson?.openclaw?.extensions)
-    ? packageJson.openclaw.extensions.filter(
-        (entry) => typeof entry === "string" && entry.trim().length > 0,
-      )
+    ? packageJson.openclaw.extensions.filter((entry) => typeof entry === "string" && entry.trim().length > 0)
     : [];
   const setupEntry =
-    typeof packageJson?.openclaw?.setupEntry === "string" &&
-    packageJson.openclaw.setupEntry.trim().length > 0
+    typeof packageJson?.openclaw?.setupEntry === "string" && packageJson.openclaw.setupEntry.trim().length > 0
       ? packageJson.openclaw.setupEntry
       : undefined;
   if (setupEntry) {
@@ -104,10 +98,7 @@ export function collectBundledPluginBuildEntries(params = {}) {
       hasPackageJson: packageJson !== null,
       packageJson,
       sourceEntries: Array.from(
-        new Set([
-          ...collectPluginSourceEntries(packageJson),
-          ...collectTopLevelPublicSurfaceEntries(pluginDir),
-        ]),
+        new Set([...collectPluginSourceEntries(packageJson), ...collectTopLevelPublicSurfaceEntries(pluginDir)]),
       ),
     });
   }

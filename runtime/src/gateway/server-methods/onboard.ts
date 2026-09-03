@@ -10,7 +10,6 @@ import type { GatewayRequestHandlers } from "./types.js";
 /** Above this, a status read is worth telling the operator about. */
 const SLOW_STATUS_MS = 500;
 
-
 /**
  * Tell every listening UI that provider auth changed.
  *
@@ -65,9 +64,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
    */
   "onboard.oauth.refresh": async ({ params, respond, context }) => {
     try {
-      const input = params as
-        | { provider?: unknown; profileId?: unknown; profileName?: unknown }
-        | undefined;
+      const input = params as { provider?: unknown; profileId?: unknown; profileName?: unknown } | undefined;
       const result = await handleOnboardOAuthRefresh({
         provider: input?.provider,
         profileId: input?.profileId,
@@ -196,9 +193,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
       respond(true, result);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      context.logGateway.error(
-        `[onboard.status] failed after ${Date.now() - startedAt}ms: ${message}`,
-      );
+      context.logGateway.error(`[onboard.status] failed after ${Date.now() - startedAt}ms: ${message}`);
       respond(false, undefined, { code: "onboard_status_error", message });
     }
   },

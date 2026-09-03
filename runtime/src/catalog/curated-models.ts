@@ -155,26 +155,10 @@ export const ANTHROPIC_TOKENIZER_4_7_PLUS = "anthropic-4.7+";
  * identical to auto-reply's ThinkLevel (kept separate so the catalog — which is
  * re-exported through the plugin SDK — stays dependency-free).
  */
-export type EffortLevel =
-  | "off"
-  | "minimal"
-  | "low"
-  | "medium"
-  | "high"
-  | "xhigh"
-  | "max"
-  | "adaptive";
+export type EffortLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "adaptive";
 
 /** Ascending significance of the ordinal levels ("adaptive" is categorical, not ordinal). */
-export const EFFORT_LEVEL_ORDER: readonly EffortLevel[] = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-];
+export const EFFORT_LEVEL_ORDER: readonly EffortLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /**
  * THE per-model effort surface — the catalogue-owned single source of truth for
@@ -256,9 +240,7 @@ export type ProjectedModelCompat = CuratedModelCompat & {
  * Takes a loose record so the primed router catalogue (`ModelCapabilityGrade`)
  * and the curated rows (`CapabilityGrade`) can both ask.
  */
-export function capabilitiesDeclareNoToolUse(
-  capabilities: Partial<Record<string, string>> | undefined,
-): boolean {
+export function capabilitiesDeclareNoToolUse(capabilities: Partial<Record<string, string>> | undefined): boolean {
   return capabilities?.["tool-use"] === "unsupported";
 }
 
@@ -765,12 +747,7 @@ const GPT_55_META: CuratedModelMeta = {
   description:
     "GPT-5.5 (23 Apr 2026): built for long-horizon agentic tasks (plan, use tools, and keep going for minutes or hours), using fewer tokens per task at GPT-5.4 latency, with lower hallucination in law, medicine and finance. Up to 1M-token context.",
 };
-const openaiRow = (
-  id: string,
-  name: string,
-  large: boolean,
-  meta: CuratedModelMeta,
-): CuratedModel => ({
+const openaiRow = (id: string, name: string, large: boolean, meta: CuratedModelMeta): CuratedModel => ({
   tokenizerFamily: OPENAI_TOKENIZER_O200K,
   id,
   name,
@@ -2439,8 +2416,7 @@ export function curatedImageGenerationChain(): string[] {
   const seen = new Set<string>();
   for (const rows of Object.values(CURATED)) {
     const eligible = rows.filter(
-      (m) =>
-        effectiveCapabilities(m).image === "native" && !isDisabledModel(`${m.provider}/${m.id}`),
+      (m) => effectiveCapabilities(m).image === "native" && !isDisabledModel(`${m.provider}/${m.id}`),
     );
     // Same flagship rule as curatedModelsForRole/flagshipForProvider: a
     // provider's `recommended` row leads. Stable: others keep array order.
@@ -2656,10 +2632,7 @@ function findCuratedRowFuzzy(provider: string, id: string): CuratedModel | undef
 }
 
 /** Provider-native runtime defaults for a curated model, including dated snapshots. */
-export function curatedModelParams(
-  provider: string,
-  id: string,
-): Record<string, unknown> | undefined {
+export function curatedModelParams(provider: string, id: string): Record<string, unknown> | undefined {
   const params = findCuratedRowFuzzy(provider, id)?.params;
   return params ? { ...params } : undefined;
 }
@@ -2670,11 +2643,7 @@ export function curatedModelParams(
  * THE lookup every consumer uses — UI level lists, validation, defaults,
  * dispatch translation.
  */
-export function effortSpecForModel(params: {
-  provider: string;
-  id: string;
-  reasoning?: boolean;
-}): EffortSpec {
+export function effortSpecForModel(params: { provider: string; id: string; reasoning?: boolean }): EffortSpec {
   const row = findCuratedRowFuzzy(params.provider, params.id);
   return row ? effectiveEffortSpec(row) : derivedEffortSpec(params.reasoning);
 }
@@ -2730,18 +2699,14 @@ const UNCURATED_FAMILY_EFFORT_DEFAULTS: ReadonlyArray<{
  * claims it. Consulted only AFTER `curatedEffortSpec` misses: a real row always
  * wins. `provider` must already be normalised (see `normalizeProviderId`).
  */
-export function uncuratedFamilyEffortDefault(
-  provider: string,
-  id: string,
-): EffortLevel | undefined {
+export function uncuratedFamilyEffortDefault(provider: string, id: string): EffortLevel | undefined {
   const providerId = provider.trim().toLowerCase();
   const modelId = id.trim();
   if (!providerId || !modelId) {
     return undefined;
   }
-  return UNCURATED_FAMILY_EFFORT_DEFAULTS.find(
-    (row) => row.provider === providerId && row.match.test(modelId),
-  )?.effortDefault;
+  return UNCURATED_FAMILY_EFFORT_DEFAULTS.find((row) => row.provider === providerId && row.match.test(modelId))
+    ?.effortDefault;
 }
 
 /**

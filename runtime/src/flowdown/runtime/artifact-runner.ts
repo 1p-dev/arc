@@ -4,47 +4,29 @@ import * as nodeFs from "node:fs";
 import { homedir } from "node:os";
 import * as nodePath from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  applyAgentRuntimePrincipalEnv,
-  buildAgentRuntimeBaseEnv,
-} from "../../infra/agent-runtime-env.js";
+import { applyAgentRuntimePrincipalEnv, buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
 import type { EasyPluginApi } from "../../plugins/types.js";
 import { secureAgentRuntimePrincipalId } from "../../runtime-principals/identity.js";
-import {
-  ensureAgentRuntimePrincipal,
-  type IsolatedAgentRuntimePrincipal,
-} from "../../runtime-principals/provision.js";
+import { ensureAgentRuntimePrincipal, type IsolatedAgentRuntimePrincipal } from "../../runtime-principals/provision.js";
 import { getVaultBrokerControl } from "../../vault/broker-control.js";
-import {
-  getVaultInstallationProfile,
-  type VaultInstallationProfile,
-} from "../../vault/installation-profile.js";
+import { getVaultInstallationProfile, type VaultInstallationProfile } from "../../vault/installation-profile.js";
 import { getVaultService } from "../../vault/runtime.js";
 import type { VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultUseSession } from "../../vault/types.js";
 import type { FlowArtifactSpec } from "../builds/artifact-spec.js";
-import {
-  assertFlowBuildArtifactIntegrity,
-  isImmutableFlowBuildArtifactDirectory,
-} from "../builds/artifacts.js";
+import { assertFlowBuildArtifactIntegrity, isImmutableFlowBuildArtifactDirectory } from "../builds/artifacts.js";
 import type { FlowRun, FlowRunStatus, FlowShape } from "../lib/types.js";
-import {
-  appendRuntimeEvent,
-  applyTransition,
-  createRun,
-  getRun,
-  newId,
-} from "../store/runs.js";
+import { appendRuntimeEvent, applyTransition, createRun, getRun, newId } from "../store/runs.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./grants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./local-bridge.js";
-import { listOpenWaits } from "./run-waits.js";
-import { quarantineRun } from "./run-quarantine.js";
 import {
   assessResumeProgress,
   MAX_NO_PROGRESS_RESUMES,
   NO_PROGRESS_TERMINAL_REASON,
   resumeProgressRecord,
 } from "./resume-progress.js";
+import { quarantineRun } from "./run-quarantine.js";
+import { listOpenWaits } from "./run-waits.js";
 import {
   type FlowShapeExecutor,
   getShapeExecutor,
@@ -57,17 +39,17 @@ import {
 // Re-exported because the call sites and every artifact test name them here.
 export type { ResumeArtifactRunParams, StartArtifactRunParams };
 import { easyStatePath as statePath } from "../../canon/paths.js";
+// Static import is safe: runWaits imports only db + types (no back-edge to this
+// module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { flowProjectEntityId, getProject, listProjectsForEntity } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import {
   flowBackboneRootCandidates,
   flowdownCliCandidates,
   flowdownCliFallbackPath,
   flowdownRuntimeJsCandidates,
 } from "./shipped-paths.js";
-// Static import is safe: runWaits imports only db + types (no back-edge to this
-// module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
-import { flowProjectEntityId, getProject, listProjectsForEntity } from "../../projects/store.js";
-import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 
 // The artifact spec is a persisted shape (the `flow_builds.artifact` column),
 // so it lives beside the build record now. Re-exported here because the call
@@ -162,14 +144,12 @@ export function setFlowArtifactRuntimeDependenciesForTests(
 function runtimeDependencies(): FlowArtifactRuntimeDependencies {
   return {
     platform: runtimeDependencyOverrides?.platform ?? process.platform,
-    installationProfile:
-      runtimeDependencyOverrides?.installationProfile ?? getVaultInstallationProfile().profile,
+    installationProfile: runtimeDependencyOverrides?.installationProfile ?? getVaultInstallationProfile().profile,
     ensurePrincipal: runtimeDependencyOverrides?.ensurePrincipal ?? ensureAgentRuntimePrincipal,
     getService: runtimeDependencyOverrides?.getService ?? getVaultService,
     broker: runtimeDependencyOverrides?.broker,
     spawnArtifactProcess: runtimeDependencyOverrides?.spawnArtifactProcess ?? spawnWithIsolation,
-    stopIsolatedArtifact:
-      runtimeDependencyOverrides?.stopIsolatedArtifact ?? stopIsolatedArtifactProcess,
+    stopIsolatedArtifact: runtimeDependencyOverrides?.stopIsolatedArtifact ?? stopIsolatedArtifactProcess,
   };
 }
 
@@ -217,9 +197,9 @@ const UNAVAILABLE_CONNECTIONS_RUNTIME_MESSAGE =
 // Plugin register() runs in gateway-bound and hook-only contexts. Retain every
 // candidate process-wide so a later unavailable context cannot replace the
 // runtime facade used by accepted flows.
-const flowConnectionRuntimeStore: FlowConnectionRuntimeStore = ((
-  globalThis as any
-).__g1_flowConnectionRuntime ??= { candidates: [] });
+const flowConnectionRuntimeStore: FlowConnectionRuntimeStore = ((globalThis as any).__g1_flowConnectionRuntime ??= {
+  candidates: [],
+});
 
 /**
  * The adapter ids the connections catalogue currently publishes, or [] when
@@ -249,9 +229,7 @@ export async function listFlowConnectionCapabilities(): Promise<Record<string, s
     for (const adapter of adapters) {
       const id = adapter.id.trim().toLowerCase();
       if (!id) continue;
-      out[id] = (adapter.capabilities ?? [])
-        .map((capability) => capability.id.trim().toLowerCase())
-        .filter(Boolean);
+      out[id] = (adapter.capabilities ?? []).map((capability) => capability.id.trim().toLowerCase()).filter(Boolean);
     }
     return out;
   } catch {
@@ -308,10 +286,7 @@ async function prepareFlowConnectionUse(
     }
   }
 
-  throw (
-    unavailableError ??
-    new Error("Flowdown connection resolution is unavailable while the gateway is starting")
-  );
+  throw unavailableError ?? new Error("Flowdown connection resolution is unavailable while the gateway is starting");
 }
 
 /**
@@ -332,11 +307,8 @@ export function formatFlowVaultSetupFailure(
 ): string {
   const denial = cause as { name?: unknown; reason?: unknown; detail?: unknown } | null;
   const reason =
-    denial && denial.name === "VaultAccessDeniedError" && typeof denial.reason === "string"
-      ? denial.reason
-      : undefined;
-  const specifics =
-    denial && typeof denial.detail === "string" && denial.detail.trim() ? denial.detail : undefined;
+    denial && denial.name === "VaultAccessDeniedError" && typeof denial.reason === "string" ? denial.reason : undefined;
+  const specifics = denial && typeof denial.detail === "string" && denial.detail.trim() ? denial.detail : undefined;
   const raw = cause instanceof Error ? cause.message : String(cause);
   const detail = (specifics ?? raw).replace(/\s+/gu, " ").trim().slice(0, 500);
   const head = `Flowdown vault session setup failed for ${principalId}`;
@@ -348,9 +320,7 @@ export function formatFlowVaultSetupFailure(
   // fault with nothing pointing at the Project. Say it here, where both facts
   // are known. Diagnosis only: nothing is refused that was not already denied.
   const projectNote =
-    runProject &&
-    runProject.flowProjectIds.length > 0 &&
-    !runProject.flowProjectIds.includes(runProject.projectId)
+    runProject && runProject.flowProjectIds.length > 0 && !runProject.flowProjectIds.includes(runProject.projectId)
       ? ` This run is in Project ${runProject.projectId}, which is not one of the flow's (${runProject.flowProjectIds.join(", ")});` +
         " a manual start runs in the caller's Project, and a binding granted in the flow's own Project will not open here."
       : "";
@@ -361,20 +331,14 @@ export function formatFlowVaultSetupFailure(
 }
 
 /** Returns a trusted binding only for its owning run. Do not serialise it. */
-export function getFlowVaultInvocationBinding(
-  runId: string,
-  name: string,
-): FlowVaultInvocationBinding | undefined {
+export function getFlowVaultInvocationBinding(runId: string, name: string): FlowVaultInvocationBinding | undefined {
   const binding = flowVaultInvocations.get(runId)?.bindings.get(name);
   if (!binding || binding.expiresAt <= Date.now()) return undefined;
   return binding;
 }
 
 /** Explicit artifact release and process cleanup both converge on this path. */
-export async function releaseFlowVaultInvocationBinding(
-  runId: string,
-  name: string,
-): Promise<boolean> {
+export async function releaseFlowVaultInvocationBinding(runId: string, name: string): Promise<boolean> {
   const invocation = flowVaultInvocations.get(runId);
   if (!invocation?.bindings.has(name)) return false;
   await invocation.release(name);
@@ -446,11 +410,7 @@ export function flowRuntimePrincipalId(workspaceId: string, flowName: string): s
 
 export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindingDefinition[] {
   const credentials =
-    isPlainObject(value) && Array.isArray(value.credentials)
-      ? value.credentials
-      : Array.isArray(value)
-        ? value
-        : [];
+    isPlainObject(value) && Array.isArray(value.credentials) ? value.credentials : Array.isArray(value) ? value : [];
   if (credentials.length > 32) {
     throw new Error("Flowdown vault bindings exceed the per-artifact limit of 32");
   }
@@ -479,19 +439,14 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
     const name = typeof entry.name === "string" ? entry.name.trim() : "";
     const connection = isPlainObject(entry.connectionRef) ? entry.connectionRef : undefined;
     const connectionId = typeof connection?.id === "string" ? connection.id.trim() : "";
-    const connectionAdapter =
-      typeof connection?.adapter === "string" ? connection.adapter.trim().toLowerCase() : "";
-    const capability =
-      typeof entry.capability === "string" ? entry.capability.trim().toLowerCase() : "";
-    const access =
-      typeof entry.access === "string" ? entry.access.trim().toLowerCase() : entry.access;
+    const connectionAdapter = typeof connection?.adapter === "string" ? connection.adapter.trim().toLowerCase() : "";
+    const capability = typeof entry.capability === "string" ? entry.capability.trim().toLowerCase() : "";
+    const access = typeof entry.access === "string" ? entry.access.trim().toLowerCase() : entry.access;
     const bindingId = typeof entry.bindingId === "string" ? entry.bindingId.trim() : "";
     const consumer = typeof entry.consumer === "string" ? entry.consumer.trim() : "";
     const purpose = typeof entry.purpose === "string" ? entry.purpose.trim() : "";
     if (!/^[a-z][a-z0-9_-]{0,63}$/u.test(name)) {
-      throw new Error(
-        "Flowdown vault binding name must use 1-64 lowercase letters, numbers, '_' or '-'",
-      );
+      throw new Error("Flowdown vault binding name must use 1-64 lowercase letters, numbers, '_' or '-'");
     }
     if (connection) {
       // Six conditions used to share one sentence that named none of them. A
@@ -500,8 +455,7 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
       // learn that the capability FORMAT was the problem -- `gmail.readonly`,
       // an id with the access level folded in. Say which one failed.
       const faults: string[] = [];
-      if (connection.source !== "connection")
-        faults.push(`connectionRef.source must be "connection"`);
+      if (connection.source !== "connection") faults.push(`connectionRef.source must be "connection"`);
       if (connection.provider !== "easy") faults.push(`connectionRef.provider must be "easy"`);
       if (!/^[a-z0-9][a-z0-9-]{0,63}$/u.test(connectionAdapter)) {
         faults.push(
@@ -518,10 +472,7 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
               : ""),
         );
       }
-      if (
-        access !== undefined &&
-        (typeof access !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(String(access)))
-      ) {
+      if (access !== undefined && (typeof access !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(String(access)))) {
         faults.push(`access must be readonly or readwrite, got '${String(access)}'`);
       }
       for (const [field, value] of [
@@ -529,10 +480,7 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
         ["consumer", consumer],
         ["purpose", purpose],
       ] as const) {
-        if (value)
-          faults.push(
-            `${field} belongs to an opaque vault binding and cannot be combined with connectionRef`,
-          );
+        if (value) faults.push(`${field} belongs to an opaque vault binding and cannot be combined with connectionRef`);
       }
       if (faults.length > 0) {
         throw new Error(
@@ -626,12 +574,9 @@ function readArtifactVaultBindings(artifact: FlowArtifactSpec): FlowVaultBinding
       return parseFlowVaultBindingDefinitions(JSON.parse(encoded));
     } catch (cause) {
       if (cause instanceof Error && cause.message.startsWith("Flowdown")) throw cause;
-      throw new Error(
-        "Flowdown vault binding metadata is invalid; recompile via heal-vault-migration",
-        {
-          cause,
-        },
-      );
+      throw new Error("Flowdown vault binding metadata is invalid; recompile via heal-vault-migration", {
+        cause,
+      });
     }
   }
   if (!artifact.cwd) return [];
@@ -639,17 +584,13 @@ function readArtifactVaultBindings(artifact: FlowArtifactSpec): FlowVaultBinding
   if (!nodeFs.existsSync(manifestPath)) return [];
   try {
     const manifest = JSON.parse(nodeFs.readFileSync(manifestPath, "utf8")) as unknown;
-    const bindings =
-      isPlainObject(manifest) && isPlainObject(manifest.bindings) ? manifest.bindings : undefined;
+    const bindings = isPlainObject(manifest) && isPlainObject(manifest.bindings) ? manifest.bindings : undefined;
     return parseFlowVaultBindingDefinitions(bindings);
   } catch (cause) {
     if (cause instanceof Error && cause.message.startsWith("Flowdown")) throw cause;
-    throw new Error(
-      "Flowdown manifest vault bindings are invalid; recompile via heal-vault-migration",
-      {
-        cause,
-      },
-    );
+    throw new Error("Flowdown manifest vault bindings are invalid; recompile via heal-vault-migration", {
+      cause,
+    });
   }
 }
 
@@ -672,16 +613,7 @@ function cleanPlatformEnvironment(platform: NodeJS.Platform): Record<string, str
   if (platform === "win32") {
     const source = process.env;
     const result: Record<string, string> = {};
-    for (const key of [
-      "SystemRoot",
-      "WINDIR",
-      "ComSpec",
-      "PATHEXT",
-      "TEMP",
-      "TMP",
-      "Path",
-      "PATH",
-    ]) {
+    for (const key of ["SystemRoot", "WINDIR", "ComSpec", "PATHEXT", "TEMP", "TMP", "Path", "PATH"]) {
       const value = source[key];
       if (value) result[key] = value;
     }
@@ -739,9 +671,7 @@ function remoteArtifactCommand(params: {
     "--",
     shellQuote(params.cwd),
     "&&",
-    ...(params.pidFile
-      ? ["printf", "'%s\\n'", '"$$"', ">", shellQuote(params.pidFile), "&&"]
-      : []),
+    ...(params.pidFile ? ["printf", "'%s\\n'", '"$$"', ">", shellQuote(params.pidFile), "&&"] : []),
     "exec",
     "/usr/bin/env",
     "-i",
@@ -760,10 +690,7 @@ function remoteArtifactCommand(params: {
  * before escalating. Exits non-zero while the process is still alive, so the
  * caller can record that the stop was not confirmed rather than assume it.
  */
-export function buildRemoteArtifactStopScript(params: {
-  pidFile: string;
-  graceMs?: number;
-}): string {
+export function buildRemoteArtifactStopScript(params: { pidFile: string; graceMs?: number }): string {
   const file = shellQuote(params.pidFile);
   const tries = Math.max(1, Math.round((params.graceMs ?? 5_000) / 250));
   return [
@@ -808,10 +735,7 @@ function removeArtifactPidFile(pidFile: string | undefined): void {
  * Reach the remote process as the run's own principal and stop it. Resolves
  * true when the host confirmed the process is gone.
  */
-function stopIsolatedArtifactProcess(params: {
-  isolation: RuntimeIsolation;
-  pidFile: string;
-}): Promise<boolean> {
+function stopIsolatedArtifactProcess(params: { isolation: RuntimeIsolation; pidFile: string }): Promise<boolean> {
   const isolation = params.isolation;
   if (isolation.mode !== "isolated") return Promise.resolve(true);
   const script = buildRemoteArtifactStopScript({ pidFile: params.pidFile });
@@ -911,12 +835,8 @@ async function resolveRuntimeIsolation(params: {
   });
   if (resolution.status !== "isolated") {
     const reason =
-      resolution.status === "unavailable"
-        ? resolution.reason
-        : `unsupported platform ${resolution.platform}`;
-    throw new Error(
-      `Flowdown execution denied: Linux runtime isolation is unavailable (${reason})`,
-    );
+      resolution.status === "unavailable" ? resolution.reason : `unsupported platform ${resolution.platform}`;
+    throw new Error(`Flowdown execution denied: Linux runtime isolation is unavailable (${reason})`);
   }
   if (params.additionalWorkspace) {
     const additional = await dependencies.ensurePrincipal({
@@ -944,9 +864,7 @@ async function resolveRuntimeIsolation(params: {
       additional.status !== "isolated" ||
       additional.principal.runtimeIdentity !== resolution.principal.runtimeIdentity
     ) {
-      throw new Error(
-        "Flowdown execution denied: accepted-artifact isolation could not be established",
-      );
+      throw new Error("Flowdown execution denied: accepted-artifact isolation could not be established");
     }
   }
   return { mode: "isolated", platform: "linux", principal: resolution.principal };
@@ -1082,8 +1000,7 @@ export async function dryOpenFlowVaultBindings(params: {
     return params.definitions.map((definition) => ({
       name: definition.name,
       status: "error" as const,
-      message:
-        "credential probe needs Linux runtime isolation; this host cannot open vault sessions",
+      message: "credential probe needs Linux runtime isolation; this host cannot open vault sessions",
     }));
   }
 
@@ -1218,9 +1135,7 @@ export async function dryOpenFlowVaultBindings(params: {
 }
 
 /** The credential declarations a build carries, for the acceptance probe. */
-export function readFlowBuildVaultBindings(
-  artifact: FlowArtifactSpec,
-): FlowVaultBindingDefinition[] {
+export function readFlowBuildVaultBindings(artifact: FlowArtifactSpec): FlowVaultBindingDefinition[] {
   return readArtifactVaultBindings(artifact);
 }
 
@@ -1300,13 +1215,8 @@ async function openFlowVaultInvocation(params: {
       // did, for any binding that matched principal, project, consumer and
       // purpose but carried the wrong transport.
       try {
-        if (
-          opened.binding.policy.protocol !== "http" ||
-          opened.binding.policy.transport !== "structured"
-        ) {
-          throw new Error(
-            `Flowdown vault binding '${definition.name}' must use the structured HTTP broker policy`,
-          );
+        if (opened.binding.policy.protocol !== "http" || opened.binding.policy.transport !== "structured") {
+          throw new Error(`Flowdown vault binding '${definition.name}' must use the structured HTTP broker policy`);
         }
         await broker.register(opened, context);
       } catch (error) {
@@ -1354,9 +1264,7 @@ function buildFlowInvocationEnvironment(params: {
   const installationProfile = runtimeDependencies().installationProfile;
   const artifactEnvironment = { ...(params.artifactEnv ?? {}) };
   delete artifactEnvironment[FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV];
-  const hasVaultBindings = Boolean(
-    params.vaultDescriptors && Object.keys(params.vaultDescriptors).length > 0,
-  );
+  const hasVaultBindings = Boolean(params.vaultDescriptors && Object.keys(params.vaultDescriptors).length > 0);
   const runtimeProfile = hasVaultBindings ? "vault-native" : installationProfile;
   const compatibilityEnvironment =
     runtimeProfile === "legacy-compatible"
@@ -1399,9 +1307,7 @@ function buildFlowInvocationEnvironment(params: {
   if (params.vaultDescriptors && Object.keys(params.vaultDescriptors).length > 0) {
     // Names and expiry are informational only. Binding IDs and broker
     // capabilities remain in the gateway-memory invocation registry.
-    env[FLOWDOWN_VAULT_BINDINGS_ENV] = JSON.stringify(
-      serialiseFlowVaultChildMetadata(params.vaultDescriptors),
-    );
+    env[FLOWDOWN_VAULT_BINDINGS_ENV] = JSON.stringify(serialiseFlowVaultChildMetadata(params.vaultDescriptors));
   }
   return env;
 }
@@ -1510,19 +1416,15 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
   if (ensureRuntimeVendored(artifact.cwd)) {
     appendRuntimeEvent(run.id, "runtime_log", {
       level: "warn",
-      message:
-        "re-vendored flowdown-runtime (the build's pinned copy was missing); recompile to re-pin",
+      message: "re-vendored flowdown-runtime (the build's pinned copy was missing); recompile to re-pin",
     });
   }
 
   const grant = createFlowRuntimeGrant(run, {
     ...params.runtimeGrant,
-    agents:
-      params.runtimeGrant?.agents ??
-      Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
+    agents: params.runtimeGrant?.agents ?? Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
   });
-  const triggerSmoke =
-    artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1" || artifact.env?.FLOWDOWN_TEST_MODE === "1";
+  const triggerSmoke = artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1" || artifact.env?.FLOWDOWN_TEST_MODE === "1";
   const appDataDir = resolveFlowdownAppDataDir(
     run.workspaceId,
     run.flowName,
@@ -1540,9 +1442,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
     smokeMode: triggerSmoke,
   });
   const inputDelivery = serialiseLargeInput(run.inputs ?? {}, appDataDir, run.id, "input");
-  const cwd = nodePath.resolve(
-    artifact.cwd ?? workspaceLocalPath(run.workspaceId) ?? process.cwd(),
-  );
+  const cwd = nodePath.resolve(artifact.cwd ?? workspaceLocalPath(run.workspaceId) ?? process.cwd());
   let vaultInvocation: FlowVaultInvocation | undefined;
   let child: ChildProcessWithoutNullStreams;
   let isolation: RuntimeIsolation;
@@ -1557,8 +1457,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
       workspaceRoot: workspaceLocalPath(run.workspaceId) ?? cwd,
       additionalWorkspace: appDataDir,
       readOnlyWorkspace: isImmutableFlowBuildArtifactDirectory(cwd) ? cwd : undefined,
-      legacyCredentialAccess:
-        !secureRuntime && runtimeDependencies().installationProfile === "legacy-compatible",
+      legacyCredentialAccess: !secureRuntime && runtimeDependencies().installationProfile === "legacy-compatible",
     });
     vaultInvocation = triggerSmoke
       ? {
@@ -1597,13 +1496,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
     await vaultInvocation?.cleanup();
     revokeFlowRuntimeGrant(grant.id);
     const message = cause instanceof Error ? cause.message : String(cause);
-    await finishRun(
-      run.id,
-      "failed",
-      "artifact_failed",
-      { error: message },
-      "runtime_isolation_failed",
-    );
+    await finishRun(run.id, "failed", "artifact_failed", { error: message }, "runtime_isolation_failed");
     throw cause;
   }
 
@@ -1694,10 +1587,7 @@ export function resolveRunProjectId(params: StartArtifactRunParams): string {
     return params.projectId;
   }
 
-  const memberships = listProjectsForEntity(
-    "flow",
-    flowProjectEntityId(params.workspaceId, params.flowName),
-  );
+  const memberships = listProjectsForEntity("flow", flowProjectEntityId(params.workspaceId, params.flowName));
   if (memberships.length === 1) return memberships[0]!.id;
   if (memberships.length > 1) throw new Error("flow_run_project_required");
   return DEFAULT_PROJECT_ID;
@@ -1890,15 +1780,13 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
   if (ensureRuntimeVendored(artifact.cwd)) {
     appendRuntimeEvent(run.id, "runtime_log", {
       level: "warn",
-      message:
-        "re-vendored flowdown-runtime on resume (the build's pinned copy was missing); recompile to re-pin",
+      message: "re-vendored flowdown-runtime on resume (the build's pinned copy was missing); recompile to re-pin",
     });
   }
   const grant = createFlowRuntimeGrant(run, {
     agents: Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
   });
-  const resumeSmoke =
-    artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1" || artifact.env?.FLOWDOWN_TEST_MODE === "1";
+  const resumeSmoke = artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1" || artifact.env?.FLOWDOWN_TEST_MODE === "1";
   const appDataDir = resolveFlowdownAppDataDir(
     run.workspaceId,
     run.flowName,
@@ -1916,25 +1804,12 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     smokeMode: resumeSmoke,
   });
 
-  const resumeInputDelivery = serialiseLargeInput(
-    run.inputs ?? {},
-    appDataDir,
-    run.id,
-    "input-resume",
-  );
-  const resumeEventDelivery = serialiseLargeInput(
-    params.resumeEvent,
-    appDataDir,
-    run.id,
-    "resume-event",
-    {
-      inlineEnv: "EASY_RESUME_EVENT_JSON",
-      pathEnv: "EASY_RESUME_EVENT_PATH",
-    },
-  );
-  const cwd = nodePath.resolve(
-    artifact.cwd ?? workspaceLocalPath(run.workspaceId) ?? process.cwd(),
-  );
+  const resumeInputDelivery = serialiseLargeInput(run.inputs ?? {}, appDataDir, run.id, "input-resume");
+  const resumeEventDelivery = serialiseLargeInput(params.resumeEvent, appDataDir, run.id, "resume-event", {
+    inlineEnv: "EASY_RESUME_EVENT_JSON",
+    pathEnv: "EASY_RESUME_EVENT_PATH",
+  });
+  const cwd = nodePath.resolve(artifact.cwd ?? workspaceLocalPath(run.workspaceId) ?? process.cwd());
   let vaultInvocation: FlowVaultInvocation | undefined;
   let child: ChildProcessWithoutNullStreams;
   let isolation: RuntimeIsolation;
@@ -1947,8 +1822,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
       workspaceRoot: workspaceLocalPath(run.workspaceId) ?? cwd,
       additionalWorkspace: appDataDir,
       readOnlyWorkspace: isImmutableFlowBuildArtifactDirectory(cwd) ? cwd : undefined,
-      legacyCredentialAccess:
-        !secureRuntime && runtimeDependencies().installationProfile === "legacy-compatible",
+      legacyCredentialAccess: !secureRuntime && runtimeDependencies().installationProfile === "legacy-compatible",
     });
     vaultInvocation = resumeSmoke
       ? {
@@ -1987,13 +1861,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     await vaultInvocation?.cleanup();
     revokeFlowRuntimeGrant(grant.id);
     const message = cause instanceof Error ? cause.message : String(cause);
-    await finishRun(
-      run.id,
-      "failed",
-      "artifact_failed",
-      { error: message },
-      "runtime_isolation_failed",
-    );
+    await finishRun(run.id, "failed", "artifact_failed", { error: message }, "runtime_isolation_failed");
     throw cause;
   }
 
@@ -2070,10 +1938,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
   return run;
 }
 
-export async function stopArtifactRun(
-  runId: string,
-  reason = "stopped_by_request",
-): Promise<FlowRun> {
+export async function stopArtifactRun(runId: string, reason = "stopped_by_request"): Promise<FlowRun> {
   const run = getRun(runId);
   if (!run) throw new Error(`flow run not found: ${runId}`);
 
@@ -2139,9 +2004,7 @@ export async function runIsolatedFlowCheck(params: {
 }> {
   const cwd = nodePath.resolve(params.cwd);
   const isolation = await resolveRuntimeIsolation({
-    principalId: secureAgentRuntimePrincipalId(
-      flowRuntimePrincipalId(params.workspaceId, params.flowName),
-    ),
+    principalId: secureAgentRuntimePrincipalId(flowRuntimePrincipalId(params.workspaceId, params.flowName)),
     workspaceRoot: cwd,
     legacyCredentialAccess: false,
   });
@@ -2162,8 +2025,7 @@ export async function runIsolatedFlowCheck(params: {
   return await new Promise((resolve, reject) => {
     let stdout = "";
     let stderr = "";
-    const append = (current: string, chunk: Buffer) =>
-      `${current}${chunk.toString("utf8")}`.slice(-1_000_000);
+    const append = (current: string, chunk: Buffer) => `${current}${chunk.toString("utf8")}`.slice(-1_000_000);
     child.stdout.on("data", (chunk: Buffer) => {
       stdout = append(stdout, chunk);
     });
@@ -2361,10 +2223,7 @@ export function vendorRuntimeIntoFlow(flowDir: string): { runtimeVersion: string
  * `artifactRunnerModuleDir()`, never the bare CJS-only `__dirname` check --
  * see that helper's comment for the incident.
  */
-export function resolveBackboneDir(
-  name: string,
-  moduleDir: string = artifactRunnerModuleDir(),
-): string | null {
+export function resolveBackboneDir(name: string, moduleDir: string = artifactRunnerModuleDir()): string | null {
   const roots = flowBackboneRootCandidates({
     moduleDir,
     home: process.env.HOME ?? "",
@@ -2380,9 +2239,9 @@ export function resolveBackboneDir(
 
 function workspaceLocalPath(workspaceId: string): string | null {
   try {
-    const row = getDb()
-      .prepare("SELECT localPath FROM workspaces WHERE id = ?")
-      .get(workspaceId) as { localPath?: string } | undefined;
+    const row = getDb().prepare("SELECT localPath FROM workspaces WHERE id = ?").get(workspaceId) as
+      | { localPath?: string }
+      | undefined;
     return row?.localPath?.trim() || null;
   } catch {
     return null;
@@ -2416,39 +2275,29 @@ export function instantiateAgentFlowArtifact(params: {
   // Resolve the absolute flow dir. flowPath is either absolute or
   // workspace-relative (e.g. "flows/<name>/FLOW.md").
   const normalised = params.flowPath.replace(/\\/g, "/");
-  const flowDirRel = normalised.includes("/")
-    ? normalised.slice(0, normalised.lastIndexOf("/"))
-    : "";
+  const flowDirRel = normalised.includes("/") ? normalised.slice(0, normalised.lastIndexOf("/")) : "";
   let flowDir: string;
   if (nodePath.isAbsolute(normalised)) {
     flowDir = nodePath.dirname(normalised);
   } else {
     const wsLocal = workspaceLocalPath(params.workspaceId);
     if (!wsLocal)
-      throw new Error(
-        `cannot resolve workspace '${params.workspaceId}' local path to instantiate agent flow`,
-      );
+      throw new Error(`cannot resolve workspace '${params.workspaceId}' local path to instantiate agent flow`);
     flowDir = nodePath.resolve(wsLocal, flowDirRel);
   }
 
   nodeFs.mkdirSync(flowDir, { recursive: true });
-  nodeFs.copyFileSync(
-    nodePath.join(backboneDir, "artifact.mjs"),
-    nodePath.join(flowDir, "artifact.mjs"),
-  );
+  nodeFs.copyFileSync(nodePath.join(backboneDir, "artifact.mjs"), nodePath.join(flowDir, "artifact.mjs"));
 
   let entryPointInputSchema: Record<string, unknown> | null = null;
   let smokeInput: Record<string, unknown> = { action: "status", campaignRef: "agent-smoke" };
   try {
-    const manifest = JSON.parse(
-      nodeFs.readFileSync(nodePath.join(backboneDir, "manifest.json"), "utf8"),
-    ) as {
+    const manifest = JSON.parse(nodeFs.readFileSync(nodePath.join(backboneDir, "manifest.json"), "utf8")) as {
       entryPoint?: { inputSchema?: Record<string, unknown> };
       smokeRuns?: Array<{ input?: Record<string, unknown> }>;
     };
     entryPointInputSchema = manifest.entryPoint?.inputSchema ?? null;
-    if (manifest.smokeRuns?.[0]?.input)
-      smokeInput = manifest.smokeRuns[0].input as Record<string, unknown>;
+    if (manifest.smokeRuns?.[0]?.input) smokeInput = manifest.smokeRuns[0].input as Record<string, unknown>;
   } catch {
     // manifest optional — fall back to the defaults above
   }
@@ -2494,16 +2343,12 @@ function ensureRuntimeVendored(flowDir: string | undefined): boolean {
 // FLOWDOWN_TEST_MODE=1 (the same flags that gate side-effect dry-runs).
 // Returns null if neither file exists OR the workspace can't be located —
 // the artifact's defaultConfig is then the only source.
-function resolveFlowConfigPath(
-  workspaceId: string,
-  flowPath: string,
-  smokeMode: boolean,
-): string | null {
+function resolveFlowConfigPath(workspaceId: string, flowPath: string, smokeMode: boolean): string | null {
   let workspaceLocalPath: string | null;
   try {
-    const row = getDb()
-      .prepare("SELECT localPath FROM workspaces WHERE id = ?")
-      .get(workspaceId) as { localPath?: string } | undefined;
+    const row = getDb().prepare("SELECT localPath FROM workspaces WHERE id = ?").get(workspaceId) as
+      | { localPath?: string }
+      | undefined;
     workspaceLocalPath = row?.localPath?.trim() || null;
   } catch {
     return null;
@@ -2547,10 +2392,7 @@ function resolveArtifactConfigPath(params: {
       relative !== ".." &&
       !nodePath.isAbsolute(relative),
     );
-    if (
-      !insideArtifactDir ||
-      !/^\.bindings\.patch-[a-f0-9-]+\.json$/i.test(nodePath.basename(resolved))
-    ) {
+    if (!insideArtifactDir || !/^\.bindings\.patch-[a-f0-9-]+\.json$/i.test(nodePath.basename(resolved))) {
       throw new Error("invalid staged Flowdown acceptance config path");
     }
     // A tape-based smoke may leave an inert suspended validation run behind.
@@ -2560,9 +2402,7 @@ function resolveArtifactConfigPath(params: {
   }
   const artifactDir = params.artifact.cwd?.trim();
   if (artifactDir) {
-    const candidates = params.smokeMode
-      ? ["bindings.smoke.json", "bindings.json"]
-      : ["bindings.json"];
+    const candidates = params.smokeMode ? ["bindings.smoke.json", "bindings.json"] : ["bindings.json"];
     for (const filename of candidates) {
       const candidate = nodePath.resolve(artifactDir, filename);
       if (nodeFs.existsSync(candidate)) return candidate;
@@ -2574,11 +2414,7 @@ function resolveArtifactConfigPath(params: {
   return resolveFlowConfigPath(params.workspaceId, params.flowPath, params.smokeMode);
 }
 
-function resolveFlowdownAppDataDir(
-  workspaceId: string,
-  flowName: string,
-  acceptanceAttemptId?: string,
-): string {
+function resolveFlowdownAppDataDir(workspaceId: string, flowName: string, acceptanceAttemptId?: string): string {
   const root = process.env.FLOWDOWN_APP_DATA_ROOT || statePath("flowdown-app-data");
   const flowRoot = nodePath.join(root, safePathPart(workspaceId), safePathPart(flowName));
   const attemptId = normaliseAcceptanceAttemptId(acceptanceAttemptId);
@@ -2675,10 +2511,7 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
   if (value.acceptanceConfigPath != null && typeof value.acceptanceConfigPath !== "string") {
     throw new Error("artifact.acceptanceConfigPath must be a string");
   }
-  if (
-    value.env != null &&
-    (!isPlainObject(value.env) || Object.values(value.env).some((v) => typeof v !== "string"))
-  ) {
+  if (value.env != null && (!isPlainObject(value.env) || Object.values(value.env).some((v) => typeof v !== "string"))) {
     throw new Error("artifact.env must be an object of string values");
   }
   if (value.integrityHash != null && !/^[a-f0-9]{64}$/u.test(value.integrityHash)) {
@@ -2689,8 +2522,7 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
   }
   if (
     value.executableFiles != null &&
-    (!Array.isArray(value.executableFiles) ||
-      value.executableFiles.some((entry) => typeof entry !== "string"))
+    (!Array.isArray(value.executableFiles) || value.executableFiles.some((entry) => typeof entry !== "string"))
   ) {
     throw new Error("artifact.executableFiles must be an array of strings");
   }
@@ -2709,11 +2541,7 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
   };
 }
 
-function appendOutput(
-  runId: string,
-  kind: "artifact_stdout" | "artifact_stderr",
-  chunk: Buffer,
-): void {
+function appendOutput(runId: string, kind: "artifact_stdout" | "artifact_stderr", chunk: Buffer): void {
   const text = chunk.toString("utf8");
   for (let i = 0; i < text.length; i += MAX_OUTPUT_CHUNK) {
     appendRuntimeEvent(runId, kind, {

@@ -24,6 +24,7 @@ import {
   resolveGenericPluginHookRunner,
   shouldAppendMidTurnPrompt,
 } from "../../../engram/runtime-policy.js";
+import { promptSuppressSections } from "../../../infra/boot-state.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
 import {
   ensureGlobalUndiciEnvProxyDispatcher,
@@ -32,6 +33,7 @@ import {
 import { MAX_IMAGE_BYTES } from "../../../media/constants.js";
 import { resolveSignalReactionLevel } from "../../../plugin-sdk/signal.js";
 import { getGlobalHookRunner } from "../../../plugins/hook-runner-global.js";
+import { mergeBeforePromptBuildToolsFilter } from "../../../plugins/hooks.js";
 import type { PluginInstanceIdentity } from "../../../plugins/plugin-instance.js";
 import type {
   PluginHookAgentContext,
@@ -58,10 +60,7 @@ import {
 } from "../../bootstrap-budget.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../../bootstrap-files.js";
 import { createCacheTrace } from "../../cache-trace.js";
-import {
-  listChannelSupportedActions,
-  resolveChannelMessageToolHints,
-} from "../../channel-tools.js";
+import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../../channel-tools.js";
 import {
   estimateCompactionImmutablePromptTokens,
   resolveCompactionBoundaries,
@@ -106,10 +105,7 @@ import {
   validateGeminiTurns,
 } from "../../pi-embedded-helpers.js";
 import { subscribeEmbeddedPiSession } from "../../pi-embedded-subscribe.js";
-import {
-  ensureRuntimeAuthForModel,
-  installRuntimeApiKeyResolver,
-} from "../../pi-model-discovery.js";
+import { ensureRuntimeAuthForModel, installRuntimeApiKeyResolver } from "../../pi-model-discovery.js";
 import { createPreparedEmbeddedPiSettingsManager } from "../../pi-project-settings.js";
 import { applyPiAutoCompactionGuard, isEasyManagedCompactionMode } from "../../pi-settings.js";
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
@@ -124,16 +120,9 @@ import {
   sanitizeToolUseResultPairing,
   stripTrailingAssistantPrefillTurns,
 } from "../../session-transcript-repair.js";
-import {
-  acquireSessionWriteLock,
-  resolveSessionLockMaxHoldFromTimeout,
-} from "../../session-write-lock.js";
+import { acquireSessionWriteLock, resolveSessionLockMaxHoldFromTimeout } from "../../session-write-lock.js";
 import { detectRuntimeShell } from "../../shell-utils.js";
-import {
-  applySkillEnvOverrides,
-  applySkillEnvOverridesFromSnapshot,
-  resolveSkillsPromptForRun,
-} from "../../skills.js";
+import { applySkillEnvOverrides, applySkillEnvOverridesFromSnapshot, resolveSkillsPromptForRun } from "../../skills.js";
 import { flushPendingMidTurnSteersForSession } from "../../steering-pending.js";
 import { buildMidTurnSteeringPromptSection } from "../../steering.js";
 import { finalizeSystemMessagesForModel } from "../../system-message-context.js";
@@ -145,7 +134,6 @@ import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveEffectiveToolFsWorkspaceOnly } from "../../tool-fs-policy.js";
 import { isOwnerOnlyToolName, normalizeToolName } from "../../tool-policy.js";
 import { resolveTurnAllowList } from "../../tools/policy/turn-allow-list.js";
-import { mergeBeforePromptBuildToolsFilter } from "../../../plugins/hooks.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
@@ -157,17 +145,10 @@ import type { CompactEmbeddedPiSessionParams } from "../compact.js";
 import { buildEmbeddedCompactionRuntimeContext } from "../compaction-runtime-context.js";
 import { resolveCompactionTimeoutMs } from "../compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "../context-engine-maintenance.js";
-import {
-  assertEngramSessionIsolation,
-  createEmbeddedResourceLoader,
-} from "../engram-resource-loader.js";
+import { assertEngramSessionIsolation, createEmbeddedResourceLoader } from "../engram-resource-loader.js";
 import { buildEmbeddedExtensionFactories } from "../extensions.js";
 import { applyExtraParamsToAgent, resolveExtraParams } from "../extra-params.js";
-import {
-  logToolSchemasForGoogle,
-  sanitizeSessionHistory,
-  sanitizeToolsForGoogle,
-} from "../google.js";
+import { logToolSchemasForGoogle, sanitizeSessionHistory, sanitizeToolsForGoogle } from "../google.js";
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
 import { createLiveToolAttach } from "../live-tool-attach.js";
 import { log } from "../logger.js";
@@ -260,7 +241,6 @@ import {
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
 import { observeTurnPersistence } from "./turn-persistence.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
-import { promptSuppressSections } from "../../../infra/boot-state.js";
 
 type PromptBuildHookRunner = {
   hasHooks: (hookName: "before_prompt_build" | "before_agent_start") => boolean;
@@ -455,18 +435,12 @@ export function stripSessionsYieldArtifacts(activeSession: {
 }) {
   const strippedMessages = activeSession.messages.slice();
   while (strippedMessages.length > 0) {
-    const last = strippedMessages.at(-1) as
-      | AgentMessage
-      | { role?: string; customType?: string; stopReason?: string };
+    const last = strippedMessages.at(-1) as AgentMessage | { role?: string; customType?: string; stopReason?: string };
     if (last?.role === "assistant" && "stopReason" in last && last.stopReason === "aborted") {
       strippedMessages.pop();
       continue;
     }
-    if (
-      last?.role === "custom" &&
-      "customType" in last &&
-      last.customType === SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE
-    ) {
+    if (last?.role === "custom" && "customType" in last && last.customType === SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE) {
       strippedMessages.pop();
       continue;
     }
@@ -503,9 +477,7 @@ export function stripSessionsYieldArtifacts(activeSession: {
       break;
     }
     const isYieldAbortAssistant =
-      last.type === "message" &&
-      last.message?.role === "assistant" &&
-      last.message?.stopReason === "aborted";
+      last.type === "message" && last.message?.role === "assistant" && last.message?.stopReason === "aborted";
     const isYieldInterruptMessage =
       last.type === "custom_message" && last.customType === SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE;
     if (!isYieldAbortAssistant && !isYieldInterruptMessage) {
@@ -523,11 +495,7 @@ export function stripSessionsYieldArtifacts(activeSession: {
   }
 }
 
-export function isOllamaCompatProvider(model: {
-  provider?: string;
-  baseUrl?: string;
-  api?: string;
-}): boolean {
+export function isOllamaCompatProvider(model: { provider?: string; baseUrl?: string; api?: string }): boolean {
   const providerId = normalizeProviderId(model.provider ?? "");
   if (providerId === "ollama") {
     return true;
@@ -539,10 +507,7 @@ export function isOllamaCompatProvider(model: {
     const parsed = new URL(model.baseUrl);
     const hostname = parsed.hostname.toLowerCase();
     const isLocalhost =
-      hostname === "localhost" ||
-      hostname === "127.0.0.1" ||
-      hostname === "::1" ||
-      hostname === "[::1]";
+      hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
     if (isLocalhost && parsed.port === "11434") {
       return true;
     }
@@ -558,10 +523,7 @@ export function isOllamaCompatProvider(model: {
   }
 }
 
-export function resolveOllamaCompatNumCtxEnabled(params: {
-  config?: EasyConfig;
-  providerId?: string;
-}): boolean {
+export function resolveOllamaCompatNumCtxEnabled(params: { config?: EasyConfig; providerId?: string }): boolean {
   const providerId = params.providerId?.trim();
   if (!providerId) {
     return true;
@@ -620,10 +582,7 @@ export function wrapOllamaCompatNumCtx(baseFn: StreamFn | undefined, numCtx: num
     });
 }
 
-function resolveCaseInsensitiveAllowedToolName(
-  rawName: string,
-  allowedToolNames?: Set<string>,
-): string | null {
+function resolveCaseInsensitiveAllowedToolName(rawName: string, allowedToolNames?: Set<string>): string | null {
   if (!allowedToolNames || allowedToolNames.size === 0) {
     return null;
   }
@@ -641,10 +600,7 @@ function resolveCaseInsensitiveAllowedToolName(
   return caseInsensitiveMatch;
 }
 
-function resolveExactAllowedToolName(
-  rawName: string,
-  allowedToolNames?: Set<string>,
-): string | null {
+function resolveExactAllowedToolName(rawName: string, allowedToolNames?: Set<string>): string | null {
   if (!allowedToolNames || allowedToolNames.size === 0) {
     return null;
   }
@@ -700,10 +656,7 @@ function buildStructuredToolNameCandidates(rawName: string): string[] {
   return candidates;
 }
 
-function resolveStructuredAllowedToolName(
-  rawName: string,
-  allowedToolNames?: Set<string>,
-): string | null {
+function resolveStructuredAllowedToolName(rawName: string, allowedToolNames?: Set<string>): string | null {
   if (!allowedToolNames || allowedToolNames.size === 0) {
     return null;
   }
@@ -725,10 +678,7 @@ function resolveStructuredAllowedToolName(
   return null;
 }
 
-function inferToolNameFromToolCallId(
-  rawId: string | undefined,
-  allowedToolNames?: Set<string>,
-): string | null {
+function inferToolNameFromToolCallId(rawId: string | undefined, allowedToolNames?: Set<string>): string | null {
   if (!rawId || !allowedToolNames || allowedToolNames.size === 0) {
     return null;
   }
@@ -784,10 +734,7 @@ function inferToolNameFromToolCallId(
 
 function looksLikeMalformedToolNameCounter(rawName: string): boolean {
   const normalizedDelimiter = rawName.trim().replace(/\//g, ".");
-  return (
-    /^(?:functions?|tools?)[._-]?/i.test(normalizedDelimiter) &&
-    /(?:[:._-]\d+|\d+)$/.test(normalizedDelimiter)
-  );
+  return /^(?:functions?|tools?)[._-]?/i.test(normalizedDelimiter) && /(?:[:._-]\d+|\d+)$/.test(normalizedDelimiter);
 }
 
 function normalizeToolCallNameForDispatch(
@@ -862,8 +809,7 @@ function isReplayToolCallBlock(block: unknown): block is ReplayToolCallBlock {
 
 function replayToolCallHasInput(block: ReplayToolCallBlock): boolean {
   const hasInput = "input" in block ? block.input !== undefined && block.input !== null : false;
-  const hasArguments =
-    "arguments" in block ? block.arguments !== undefined && block.arguments !== null : false;
+  const hasArguments = "arguments" in block ? block.arguments !== undefined && block.arguments !== null : false;
   return hasInput || hasArguments;
 }
 
@@ -871,11 +817,7 @@ function replayToolCallNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function resolveReplayToolCallName(
-  rawName: string,
-  rawId: string,
-  allowedToolNames?: Set<string>,
-): string | null {
+function resolveReplayToolCallName(rawName: string, rawId: string, allowedToolNames?: Set<string>): string | null {
   if (rawName.length > REPLAY_TOOL_CALL_NAME_MAX_CHARS * 2) {
     return null;
   }
@@ -1095,10 +1037,7 @@ function normalizeToolCallIdsInMessage(message: unknown): void {
   }
 }
 
-function trimWhitespaceFromToolCallNamesInMessage(
-  message: unknown,
-  allowedToolNames?: Set<string>,
-): void {
+function trimWhitespaceFromToolCallNamesInMessage(message: unknown, allowedToolNames?: Set<string>): void {
   if (!message || typeof message !== "object") {
     return;
   }
@@ -1142,44 +1081,38 @@ function wrapStreamTrimToolCallNames(
   };
 
   const originalAsyncIterator = stream[Symbol.asyncIterator].bind(stream);
-  (stream as { [Symbol.asyncIterator]: typeof originalAsyncIterator })[Symbol.asyncIterator] =
-    function () {
-      const iterator = originalAsyncIterator();
-      return {
-        async next() {
-          const result = await iterator.next();
-          if (!result.done && result.value && typeof result.value === "object") {
-            const event = result.value as {
-              partial?: unknown;
-              message?: unknown;
-            };
-            trimWhitespaceFromToolCallNamesInMessage(event.partial, allowedToolNames);
-            trimWhitespaceFromToolCallNamesInMessage(event.message, allowedToolNames);
-          }
-          return result;
-        },
-        async return(value?: unknown) {
-          return iterator.return?.(value) ?? { done: true as const, value: undefined };
-        },
-        async throw(error?: unknown) {
-          return iterator.throw?.(error) ?? { done: true as const, value: undefined };
-        },
-      };
+  (stream as { [Symbol.asyncIterator]: typeof originalAsyncIterator })[Symbol.asyncIterator] = function () {
+    const iterator = originalAsyncIterator();
+    return {
+      async next() {
+        const result = await iterator.next();
+        if (!result.done && result.value && typeof result.value === "object") {
+          const event = result.value as {
+            partial?: unknown;
+            message?: unknown;
+          };
+          trimWhitespaceFromToolCallNamesInMessage(event.partial, allowedToolNames);
+          trimWhitespaceFromToolCallNamesInMessage(event.message, allowedToolNames);
+        }
+        return result;
+      },
+      async return(value?: unknown) {
+        return iterator.return?.(value) ?? { done: true as const, value: undefined };
+      },
+      async throw(error?: unknown) {
+        return iterator.throw?.(error) ?? { done: true as const, value: undefined };
+      },
     };
+  };
 
   return stream;
 }
 
-export function wrapStreamFnTrimToolCallNames(
-  baseFn: StreamFn,
-  allowedToolNames?: Set<string>,
-): StreamFn {
+export function wrapStreamFnTrimToolCallNames(baseFn: StreamFn, allowedToolNames?: Set<string>): StreamFn {
   return (model, context, options) => {
     const maybeStream = baseFn(model, context, options);
     if (maybeStream && typeof maybeStream === "object" && "then" in maybeStream) {
-      return Promise.resolve(maybeStream).then((stream) =>
-        wrapStreamTrimToolCallNames(stream, allowedToolNames),
-      );
+      return Promise.resolve(maybeStream).then((stream) => wrapStreamTrimToolCallNames(stream, allowedToolNames));
     }
     return wrapStreamTrimToolCallNames(maybeStream, allowedToolNames);
   };
@@ -1392,77 +1325,73 @@ function wrapStreamRepairMalformedToolCallArguments(
   };
 
   const originalAsyncIterator = stream[Symbol.asyncIterator].bind(stream);
-  (stream as { [Symbol.asyncIterator]: typeof originalAsyncIterator })[Symbol.asyncIterator] =
-    function () {
-      const iterator = originalAsyncIterator();
-      return {
-        async next() {
-          const result = await iterator.next();
-          if (!result.done && result.value && typeof result.value === "object") {
-            const event = result.value as {
-              type?: unknown;
-              contentIndex?: unknown;
-              delta?: unknown;
-              partial?: unknown;
-              message?: unknown;
-              toolCall?: unknown;
-            };
-            if (
-              typeof event.contentIndex === "number" &&
-              Number.isInteger(event.contentIndex) &&
-              event.type === "toolcall_delta" &&
-              typeof event.delta === "string"
-            ) {
-              if (disabledIndices.has(event.contentIndex)) {
-                return result;
-              }
-              const nextPartialJson =
-                (partialJsonByIndex.get(event.contentIndex) ?? "") + event.delta;
-              if (nextPartialJson.length > MAX_TOOLCALL_REPAIR_BUFFER_CHARS) {
-                partialJsonByIndex.delete(event.contentIndex);
-                disabledIndices.add(event.contentIndex);
-                return result;
-              }
-              partialJsonByIndex.set(event.contentIndex, nextPartialJson);
+  (stream as { [Symbol.asyncIterator]: typeof originalAsyncIterator })[Symbol.asyncIterator] = function () {
+    const iterator = originalAsyncIterator();
+    return {
+      async next() {
+        const result = await iterator.next();
+        if (!result.done && result.value && typeof result.value === "object") {
+          const event = result.value as {
+            type?: unknown;
+            contentIndex?: unknown;
+            delta?: unknown;
+            partial?: unknown;
+            message?: unknown;
+            toolCall?: unknown;
+          };
+          if (
+            typeof event.contentIndex === "number" &&
+            Number.isInteger(event.contentIndex) &&
+            event.type === "toolcall_delta" &&
+            typeof event.delta === "string"
+          ) {
+            if (disabledIndices.has(event.contentIndex)) {
+              return result;
             }
-            if (
-              typeof event.contentIndex === "number" &&
-              Number.isInteger(event.contentIndex) &&
-              event.type === "toolcall_end"
-            ) {
-              // Repair is decided once, from the complete delta buffer. The
-              // event's partial/message are the adapter's single live message
-              // object, and when SSE arrives in a burst the adapter has already
-              // finalised the real arguments on it before this consumer runs --
-              // so the only sound mutation is writing a repair computed here,
-              // never a placeholder for "no repair needed" (agency-agent#418).
-              const raw = partialJsonByIndex.get(event.contentIndex);
-              const repair = raw ? tryParseMalformedToolCallArguments(raw) : undefined;
-              if (repair) {
-                repairedArgsByIndex.set(event.contentIndex, repair.args);
-                if (event.toolCall && typeof event.toolCall === "object") {
-                  (event.toolCall as { arguments?: unknown }).arguments = repair.args;
-                }
-                repairToolCallArgumentsInMessage(event.partial, event.contentIndex, repair.args);
-                repairToolCallArgumentsInMessage(event.message, event.contentIndex, repair.args);
-                log.warn(
-                  `repairing Kimi tool call arguments after ${repair.trailingSuffix.length} trailing chars`,
-                );
-              }
+            const nextPartialJson = (partialJsonByIndex.get(event.contentIndex) ?? "") + event.delta;
+            if (nextPartialJson.length > MAX_TOOLCALL_REPAIR_BUFFER_CHARS) {
               partialJsonByIndex.delete(event.contentIndex);
-              disabledIndices.delete(event.contentIndex);
+              disabledIndices.add(event.contentIndex);
+              return result;
             }
+            partialJsonByIndex.set(event.contentIndex, nextPartialJson);
           }
-          return result;
-        },
-        async return(value?: unknown) {
-          return iterator.return?.(value) ?? { done: true as const, value: undefined };
-        },
-        async throw(error?: unknown) {
-          return iterator.throw?.(error) ?? { done: true as const, value: undefined };
-        },
-      };
+          if (
+            typeof event.contentIndex === "number" &&
+            Number.isInteger(event.contentIndex) &&
+            event.type === "toolcall_end"
+          ) {
+            // Repair is decided once, from the complete delta buffer. The
+            // event's partial/message are the adapter's single live message
+            // object, and when SSE arrives in a burst the adapter has already
+            // finalised the real arguments on it before this consumer runs --
+            // so the only sound mutation is writing a repair computed here,
+            // never a placeholder for "no repair needed" (agency-agent#418).
+            const raw = partialJsonByIndex.get(event.contentIndex);
+            const repair = raw ? tryParseMalformedToolCallArguments(raw) : undefined;
+            if (repair) {
+              repairedArgsByIndex.set(event.contentIndex, repair.args);
+              if (event.toolCall && typeof event.toolCall === "object") {
+                (event.toolCall as { arguments?: unknown }).arguments = repair.args;
+              }
+              repairToolCallArgumentsInMessage(event.partial, event.contentIndex, repair.args);
+              repairToolCallArgumentsInMessage(event.message, event.contentIndex, repair.args);
+              log.warn(`repairing Kimi tool call arguments after ${repair.trailingSuffix.length} trailing chars`);
+            }
+            partialJsonByIndex.delete(event.contentIndex);
+            disabledIndices.delete(event.contentIndex);
+          }
+        }
+        return result;
+      },
+      async return(value?: unknown) {
+        return iterator.return?.(value) ?? { done: true as const, value: undefined };
+      },
+      async throw(error?: unknown) {
+        return iterator.throw?.(error) ?? { done: true as const, value: undefined };
+      },
     };
+  };
 
   return stream;
 }
@@ -1471,9 +1400,7 @@ export function wrapStreamFnRepairMalformedToolCallArguments(baseFn: StreamFn): 
   return (model, context, options) => {
     const maybeStream = baseFn(model, context, options);
     if (maybeStream && typeof maybeStream === "object" && "then" in maybeStream) {
-      return Promise.resolve(maybeStream).then((stream) =>
-        wrapStreamRepairMalformedToolCallArguments(stream),
-      );
+      return Promise.resolve(maybeStream).then((stream) => wrapStreamRepairMalformedToolCallArguments(stream));
     }
     return wrapStreamRepairMalformedToolCallArguments(maybeStream);
   };
@@ -1551,27 +1478,26 @@ function wrapStreamDecodeXaiToolCallArguments(
   };
 
   const originalAsyncIterator = stream[Symbol.asyncIterator].bind(stream);
-  (stream as { [Symbol.asyncIterator]: typeof originalAsyncIterator })[Symbol.asyncIterator] =
-    function () {
-      const iterator = originalAsyncIterator();
-      return {
-        async next() {
-          const result = await iterator.next();
-          if (!result.done && result.value && typeof result.value === "object") {
-            const event = result.value as { partial?: unknown; message?: unknown };
-            decodeXaiToolCallArgumentsInMessage(event.partial);
-            decodeXaiToolCallArgumentsInMessage(event.message);
-          }
-          return result;
-        },
-        async return(value?: unknown) {
-          return iterator.return?.(value) ?? { done: true as const, value: undefined };
-        },
-        async throw(error?: unknown) {
-          return iterator.throw?.(error) ?? { done: true as const, value: undefined };
-        },
-      };
+  (stream as { [Symbol.asyncIterator]: typeof originalAsyncIterator })[Symbol.asyncIterator] = function () {
+    const iterator = originalAsyncIterator();
+    return {
+      async next() {
+        const result = await iterator.next();
+        if (!result.done && result.value && typeof result.value === "object") {
+          const event = result.value as { partial?: unknown; message?: unknown };
+          decodeXaiToolCallArgumentsInMessage(event.partial);
+          decodeXaiToolCallArgumentsInMessage(event.message);
+        }
+        return result;
+      },
+      async return(value?: unknown) {
+        return iterator.return?.(value) ?? { done: true as const, value: undefined };
+      },
+      async throw(error?: unknown) {
+        return iterator.throw?.(error) ?? { done: true as const, value: undefined };
+      },
     };
+  };
   return stream;
 }
 
@@ -1579,9 +1505,7 @@ export function wrapStreamFnDecodeXaiToolCallArguments(baseFn: StreamFn): Stream
   return (model, context, options) => {
     const maybeStream = baseFn(model, context, options);
     if (maybeStream && typeof maybeStream === "object" && "then" in maybeStream) {
-      return Promise.resolve(maybeStream).then((stream) =>
-        wrapStreamDecodeXaiToolCallArguments(stream),
-      );
+      return Promise.resolve(maybeStream).then((stream) => wrapStreamDecodeXaiToolCallArguments(stream));
     }
     return wrapStreamDecodeXaiToolCallArguments(maybeStream);
   };
@@ -1633,18 +1557,13 @@ export async function resolvePromptBuildHookResult(params: {
             params.hookCtx,
           )
           .catch((hookErr: unknown) => {
-            log.warn(
-              `before_agent_start hook (legacy prompt build path) failed: ${String(hookErr)}`,
-            );
+            log.warn(`before_agent_start hook (legacy prompt build path) failed: ${String(hookErr)}`);
             return undefined;
           })
       : undefined);
   return {
     systemPrompt: promptBuildResult?.systemPrompt ?? legacyResult?.systemPrompt,
-    prependContext: joinPresentTextSegments([
-      promptBuildResult?.prependContext,
-      legacyResult?.prependContext,
-    ]),
+    prependContext: joinPresentTextSegments([promptBuildResult?.prependContext, legacyResult?.prependContext]),
     prependSystemContext: joinPresentTextSegments([
       promptBuildResult?.prependSystemContext,
       legacyResult?.prependSystemContext,
@@ -1684,20 +1603,14 @@ export function resolvePromptModeForSession(sessionKey?: string): "minimal" | "f
   return isSubagentSessionKey(sessionKey) || isCronSessionKey(sessionKey) ? "minimal" : "full";
 }
 
-export function resolveAttemptFsWorkspaceOnly(params: {
-  config?: EasyConfig;
-  sessionAgentId: string;
-}): boolean {
+export function resolveAttemptFsWorkspaceOnly(params: { config?: EasyConfig; sessionAgentId: string }): boolean {
   return resolveEffectiveToolFsWorkspaceOnly({
     cfg: params.config,
     agentId: params.sessionAgentId,
   });
 }
 
-export function prependSystemPromptAddition(params: {
-  systemPrompt: string;
-  systemPromptAddition?: string;
-}): string {
+export function prependSystemPromptAddition(params: { systemPrompt: string; systemPromptAddition?: string }): string {
   if (!params.systemPromptAddition) {
     return params.systemPrompt;
   }
@@ -1819,9 +1732,7 @@ function summarizeSessionContext(messages: AgentMessage[]): {
   };
 }
 
-export async function runEmbeddedAttempt(
-  params: EmbeddedRunAttemptParams,
-): Promise<EmbeddedRunAttemptResult> {
+export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Promise<EmbeddedRunAttemptResult> {
   const resolvedWorkspace = resolveUserPath(params.workspaceDir);
   const runAbortController = new AbortController();
   // Proxy bootstrap must happen before timeout tuning so the timeouts wrap the
@@ -1900,18 +1811,14 @@ export async function runEmbeddedAttempt(
           bootstrapMaxChars,
           bootstrapTotalMaxChars,
         });
-        const bootstrapPromptWarningMode = resolveBootstrapPromptTruncationWarningMode(
-          params.config,
-        );
+        const bootstrapPromptWarningMode = resolveBootstrapPromptTruncationWarningMode(params.config);
         const bootstrapPromptWarning = buildBootstrapPromptWarning({
           analysis: bootstrapAnalysis,
           mode: bootstrapPromptWarningMode,
           seenSignatures: params.bootstrapPromptWarningSignaturesSeen,
           previousSignature: params.bootstrapPromptWarningSignature,
         });
-        const workspaceNotes = bootstrapFiles.some(
-          (file) => file.name === DEFAULT_BOOTSTRAP_FILENAME && !file.missing,
-        )
+        const workspaceNotes = bootstrapFiles.some((file) => file.name === DEFAULT_BOOTSTRAP_FILENAME && !file.missing)
           ? ["Reminder: commit your changes in this workspace after edits."]
           : undefined;
         return {
@@ -1931,8 +1838,8 @@ export async function runEmbeddedAttempt(
     const contextFiles = promptResources?.bootstrap.contextFiles ?? [];
     const bootstrapMaxChars = promptResources?.bootstrap.bootstrapMaxChars ?? 0;
     const bootstrapTotalMaxChars = promptResources?.bootstrap.bootstrapTotalMaxChars ?? 0;
-    const bootstrapPromptWarning: ReturnType<typeof buildBootstrapPromptWarning> = promptResources
-      ?.bootstrap.bootstrapPromptWarning ?? {
+    const bootstrapPromptWarning: ReturnType<typeof buildBootstrapPromptWarning> = promptResources?.bootstrap
+      .bootstrapPromptWarning ?? {
       signature: undefined,
       warningShown: false,
       lines: [],
@@ -2035,8 +1942,7 @@ export async function runEmbeddedAttempt(
           replyToMode: params.replyToMode,
           hasRepliedRef: params.hasRepliedRef,
           modelHasVision,
-          requireExplicitMessageTarget:
-            params.requireExplicitMessageTarget ?? isSubagentSessionKey(params.sessionKey),
+          requireExplicitMessageTarget: params.requireExplicitMessageTarget ?? isSubagentSessionKey(params.sessionKey),
           disableMessageTool: params.disableMessageTool,
           onYield: (message) => {
             yieldDetected = true;
@@ -2154,9 +2060,7 @@ export async function runEmbeddedAttempt(
             (denySet.size ? ` deny=${denySet.size}` : ""),
         );
         if (droppedFromAllow.length > 0) {
-          const ownerOnly = droppedFromAllow.filter(
-            (n) => params.senderIsOwner !== true && isOwnerOnlyToolName(n),
-          );
+          const ownerOnly = droppedFromAllow.filter((n) => params.senderIsOwner !== true && isOwnerOnlyToolName(n));
           const reason = ownerOnly.length
             ? ` (owner-only, stripped for non-owner sender: ${ownerOnly.join(", ")})`
             : " (not in the live tool set: unregistered, sandbox-stripped, or policy-clamped)";
@@ -2226,9 +2130,7 @@ export async function runEmbeddedAttempt(
         if (!runtimeCapabilities) {
           runtimeCapabilities = [];
         }
-        if (
-          !runtimeCapabilities.some((cap) => String(cap).trim().toLowerCase() === "inlinebuttons")
-        ) {
+        if (!runtimeCapabilities.some((cap) => String(cap).trim().toLowerCase() === "inlinebuttons")) {
           runtimeCapabilities.push("inlineButtons");
         }
       }
@@ -2479,8 +2381,7 @@ export async function runEmbeddedAttempt(
       });
       const engramCompactionSession = isEngramAgentId(sessionAgentId);
       const managedCompactionSession =
-        !engramCompactionSession &&
-        isEasyManagedCompactionMode(params.config?.agents?.defaults?.compaction?.mode);
+        !engramCompactionSession && isEasyManagedCompactionMode(params.config?.agents?.defaults?.compaction?.mode);
       applyPiAutoCompactionGuard({
         settingsManager,
         managedSession: managedCompactionSession,
@@ -2489,10 +2390,7 @@ export async function runEmbeddedAttempt(
       const effectiveContextWindowTokens = Math.max(
         1,
         Math.floor(
-          params.contextTokenBudget ??
-            params.model.contextWindow ??
-            params.model.maxTokens ??
-            DEFAULT_CONTEXT_TOKENS,
+          params.contextTokenBudget ?? params.model.contextWindow ?? params.model.maxTokens ?? DEFAULT_CONTEXT_TOKENS,
         ),
       );
       const warningSessionKey = params.sessionKey?.trim();
@@ -2516,8 +2414,7 @@ export async function runEmbeddedAttempt(
         Object.entries({
           ...params.streamParams,
           fastMode: params.fastMode,
-          responsesServerCompaction:
-            params.config?.agents?.defaults?.compaction?.openaiServerCompaction,
+          responsesServerCompaction: params.config?.agents?.defaults?.compaction?.openaiServerCompaction,
         }).filter(([, value]) => value !== undefined),
       );
       // Sets compaction/pruning runtime state and returns extension factories
@@ -2692,16 +2589,10 @@ export async function runEmbeddedAttempt(
         const g = globalThis as Record<string, unknown>;
         const registry = (g.__g1_sessionYieldTriggers ??= new Map()) as Map<
           string,
-          (
-            message?: string,
-            options?: SessionYieldTriggerOptions,
-          ) => SessionYieldTriggerResult | void
+          (message?: string, options?: SessionYieldTriggerOptions) => SessionYieldTriggerResult | void
         >;
         const resumeTask = resolveToolsLoadContinuationResumeTask(params);
-        const trigger = (
-          message?: string,
-          options?: SessionYieldTriggerOptions,
-        ): SessionYieldTriggerResult | void => {
+        const trigger = (message?: string, options?: SessionYieldTriggerOptions): SessionYieldTriggerResult | void => {
           if (yieldDetected) {
             return resumeTask ? { resumeTask } : undefined;
           }
@@ -2719,9 +2610,7 @@ export async function runEmbeddedAttempt(
           abortSessionForYield?.();
           return resumeTask ? { resumeTask } : undefined;
         };
-        const keys = Array.from(
-          new Set([params.sessionKey, sandboxSessionKey].filter((k): k is string => !!k)),
-        );
+        const keys = Array.from(new Set([params.sessionKey, sandboxSessionKey].filter((k): k is string => !!k)));
         for (const k of keys) {
           registry.set(k, trigger);
         }
@@ -2751,10 +2640,7 @@ export async function runEmbeddedAttempt(
                     estimatedImmutablePromptTokens,
                     preflightImpossibleFitReason !== undefined,
                   );
-                easyCompactionScheduler?.observeProjectedInputTokens(
-                  projectedTokens,
-                  compactionBoundaries,
-                );
+                easyCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
                 // transformContext runs after the preceding tool batch is
                 // durable and before the next provider subcall. Pause here so
                 // Easy can compact outside the active Pi session, then resume.
@@ -2796,8 +2682,7 @@ export async function runEmbeddedAttempt(
       if (params.model.api === "ollama") {
         // Prioritize configured provider baseUrl so Docker/remote Ollama hosts work reliably.
         const providerConfig = params.config?.models?.providers?.[params.model.provider];
-        const providerBaseUrl =
-          typeof providerConfig?.baseUrl === "string" ? providerConfig.baseUrl : undefined;
+        const providerBaseUrl = typeof providerConfig?.baseUrl === "string" ? providerConfig.baseUrl : undefined;
         const ollamaStreamFn = createConfiguredOllamaStreamFn({
           model: params.model,
           providerBaseUrl,
@@ -2813,13 +2698,9 @@ export async function runEmbeddedAttempt(
         const wsCredential = await params.authStorage.read(params.provider); // secret-scan-ok: store read, no literal
         const wsApiKey = wsCredential?.type === "api_key" ? wsCredential.key : undefined; // secret-scan-ok: store read
         if (wsApiKey) {
-          activeSession.agent.streamFunction = createOpenAIWebSocketStreamFn(
-            wsApiKey,
-            params.sessionId,
-            {
-              signal: runAbortController.signal,
-            },
-          );
+          activeSession.agent.streamFunction = createOpenAIWebSocketStreamFn(wsApiKey, params.sessionId, {
+            signal: runAbortController.signal,
+          });
         } else {
           log.warn(`[ws-stream] no API key for provider=${params.provider}; using HTTP transport`);
           activeSession.agent.streamFunction = streamSimple;
@@ -2847,27 +2728,19 @@ export async function runEmbeddedAttempt(
       if (shouldInjectNumCtx) {
         const numCtx = Math.max(
           1,
-          Math.floor(
-            params.model.contextWindow ?? params.model.maxTokens ?? DEFAULT_CONTEXT_TOKENS,
-          ),
+          Math.floor(params.model.contextWindow ?? params.model.maxTokens ?? DEFAULT_CONTEXT_TOKENS),
         );
-        activeSession.agent.streamFunction = wrapOllamaCompatNumCtx(
-          activeSession.agent.streamFunction,
-          numCtx,
-        );
+        activeSession.agent.streamFunction = wrapOllamaCompatNumCtx(activeSession.agent.streamFunction, numCtx);
       }
 
       // Install this next to the provider transport. Every wrapper added below
       // can still modify the context before the public Pi allowance clamp sees it.
       if (managedCompactionSession) {
-        activeSession.agent.streamFunction = wrapStreamFnOutputAllowanceGuard(
-          activeSession.agent.streamFunction,
-          {
-            getScheduler: () => easyCompactionScheduler,
-            getBoundaries: () => compactionBoundaries,
-            onPause: captureEasyCompactionPause,
-          },
-        );
+        activeSession.agent.streamFunction = wrapStreamFnOutputAllowanceGuard(activeSession.agent.streamFunction, {
+          getScheduler: () => easyCompactionScheduler,
+          getBoundaries: () => compactionBoundaries,
+          onPause: captureEasyCompactionPause,
+        });
       }
 
       // pi 0.82 renamed Agent.streamFn -> streamFunction; applyExtraParamsToAgent
@@ -2885,8 +2758,7 @@ export async function runEmbeddedAttempt(
         params.provider,
         params.modelId,
         {
-          responsesServerCompaction:
-            params.config?.agents?.defaults?.compaction?.openaiServerCompaction,
+          responsesServerCompaction: params.config?.agents?.defaults?.compaction?.openaiServerCompaction,
           ...params.streamParams,
           fastMode: params.fastMode,
         },
@@ -2898,10 +2770,10 @@ export async function runEmbeddedAttempt(
       // The loopback harness control plane scripts and captures by real runtime
       // session/run identifiers. Attach them out of band so test directives do
       // not need to pollute user messages or transcripts.
-      activeSession.agent.streamFunction = createTestHarnessContextWrapper(
-        activeSession.agent.streamFunction,
-        { sessionKey: params.sessionKey, runId: params.runId },
-      );
+      activeSession.agent.streamFunction = createTestHarnessContextWrapper(activeSession.agent.streamFunction, {
+        sessionKey: params.sessionKey,
+        runId: params.runId,
+      });
 
       if (cacheTrace) {
         cacheTrace.recordStage("session:loaded", {
@@ -2909,9 +2781,7 @@ export async function runEmbeddedAttempt(
           system: systemPromptText,
           note: "after session create",
         });
-        activeSession.agent.streamFunction = cacheTrace.wrapStreamFn(
-          activeSession.agent.streamFunction,
-        );
+        activeSession.agent.streamFunction = cacheTrace.wrapStreamFn(activeSession.agent.streamFunction);
       }
 
       // Anthropic Claude endpoints can reject replayed `thinking` blocks
@@ -2964,10 +2834,7 @@ export async function runEmbeddedAttempt(
         };
       }
 
-      if (
-        params.model.api === "openai-responses" ||
-        params.model.api === "openai-codex-responses"
-      ) {
+      if (params.model.api === "openai-responses" || params.model.api === "openai-codex-responses") {
         const inner = activeSession.agent.streamFunction;
         activeSession.agent.streamFunction = (model, context, options) => {
           const ctx = context as unknown as { messages?: unknown };
@@ -3001,9 +2868,7 @@ export async function runEmbeddedAttempt(
         // abort), so this closes that window without touching the vendored
         // loop.
         if (signal.aborted) {
-          return createAbortedStreamResponse(model) as unknown as Awaited<
-            ReturnType<typeof innerStreamFn>
-          >;
+          return createAbortedStreamResponse(model) as unknown as Awaited<ReturnType<typeof innerStreamFn>>;
         }
         return innerStreamFn(model, context, options);
       };
@@ -3040,9 +2905,7 @@ export async function runEmbeddedAttempt(
       }
 
       if (resolveToolCallArgumentsEncoding(params.model) === "html-entities") {
-        activeSession.agent.streamFunction = wrapStreamFnDecodeXaiToolCallArguments(
-          activeSession.agent.streamFunction,
-        );
+        activeSession.agent.streamFunction = wrapStreamFnDecodeXaiToolCallArguments(activeSession.agent.streamFunction);
       }
 
       // Progressive-disclosure guard: if the model calls a permitted but not
@@ -3051,30 +2914,25 @@ export async function runEmbeddedAttempt(
       // arguments, then performs the final rewrite seen by pi-agent-core.
       const autoLoadRewriteLogged = new Set<string>();
       if (allowedToolNames.has("tools_load") && loadableToolNames.size > 0) {
-        activeSession.agent.streamFunction = wrapStreamFnAutoLoadUnloadedToolCalls(
-          activeSession.agent.streamFunction,
-          {
-            allowedToolNames,
-            loadableToolNames,
-            autoLoadPending,
-            onRewrite: (toolName) => {
-              if (autoLoadRewriteLogged.has(toolName)) {
-                return;
-              }
-              autoLoadRewriteLogged.add(toolName);
-              log.warn(
-                `progressive tools: rewriting unloaded tool call to tools_load ` +
-                  `runId=${params.runId} sessionKey=${params.sessionKey} tool=${toolName}`,
-              );
-            },
+        activeSession.agent.streamFunction = wrapStreamFnAutoLoadUnloadedToolCalls(activeSession.agent.streamFunction, {
+          allowedToolNames,
+          loadableToolNames,
+          autoLoadPending,
+          onRewrite: (toolName) => {
+            if (autoLoadRewriteLogged.has(toolName)) {
+              return;
+            }
+            autoLoadRewriteLogged.add(toolName);
+            log.warn(
+              `progressive tools: rewriting unloaded tool call to tools_load ` +
+                `runId=${params.runId} sessionKey=${params.sessionKey} tool=${toolName}`,
+            );
           },
-        );
+        });
       }
 
       if (anthropicPayloadLogger) {
-        activeSession.agent.streamFunction = anthropicPayloadLogger.wrapStreamFn(
-          activeSession.agent.streamFunction,
-        );
+        activeSession.agent.streamFunction = anthropicPayloadLogger.wrapStreamFn(activeSession.agent.streamFunction);
       }
 
       // G1 patch (turn-timing): outermost streamFn wrap — logs provider
@@ -3083,18 +2941,15 @@ export async function runEmbeddedAttempt(
         activeSession.agent.streamFunction,
         params.sessionKey,
       );
-      activeSession.agent.streamFunction = wrapStreamFnFirstContentTimeout(
-        activeSession.agent.streamFunction,
-        {
-          timeoutMs: resolveProviderFirstContentTimeoutMs(),
-          onTimeout: ({ provider, model, timeoutMs }) => {
-            log.warn(
-              `provider first-content stall: runId=${params.runId} sessionId=${params.sessionId} ` +
-                `provider=${provider} model=${model} timeoutMs=${timeoutMs}`,
-            );
-          },
+      activeSession.agent.streamFunction = wrapStreamFnFirstContentTimeout(activeSession.agent.streamFunction, {
+        timeoutMs: resolveProviderFirstContentTimeoutMs(),
+        onTimeout: ({ provider, model, timeoutMs }) => {
+          log.warn(
+            `provider first-content stall: runId=${params.runId} sessionId=${params.sessionId} ` +
+              `provider=${provider} model=${model} timeoutMs=${timeoutMs}`,
+          );
         },
-      );
+      });
       let requiredTurnPersistenceIdempotencyKey: string | undefined;
       if (
         !params.resumeFailedTurn &&
@@ -3103,10 +2958,10 @@ export async function runEmbeddedAttempt(
       ) {
         const teamChat = params.teamChat.record;
         const guidanceIdempotencyKey = `${params.clientMessageId?.trim() || params.runId}:team-chat-guidance`;
-        const guidance = queueTrailingTeamChatGuidance(
-          (message) => activeSession.agent.steer(message),
-          { teamChat, idempotencyKey: guidanceIdempotencyKey },
-        );
+        const guidance = queueTrailingTeamChatGuidance((message) => activeSession.agent.steer(message), {
+          teamChat,
+          idempotencyKey: guidanceIdempotencyKey,
+        });
         if (!guidance) {
           throw new Error("team_chat_guidance_queue_failed");
         }
@@ -3139,9 +2994,7 @@ export async function runEmbeddedAttempt(
           policy: transcriptPolicy,
         });
         cacheTrace?.recordStage("session:sanitized", { messages: prior });
-        const validatedGemini = transcriptPolicy.validateGeminiTurns
-          ? validateGeminiTurns(prior)
-          : prior;
+        const validatedGemini = transcriptPolicy.validateGeminiTurns ? validateGeminiTurns(prior) : prior;
         const validated = transcriptPolicy.validateAnthropicTurns
           ? validateAnthropicTurns(validatedGemini)
           : validatedGemini;
@@ -3188,9 +3041,7 @@ export async function runEmbeddedAttempt(
               );
             }
           } catch (assembleErr) {
-            log.warn(
-              `context engine assemble failed, using pipeline messages: ${String(assembleErr)}`,
-            );
+            log.warn(`context engine assemble failed, using pipeline messages: ${String(assembleErr)}`);
           }
         }
       } catch (err) {
@@ -3284,9 +3135,7 @@ export async function runEmbeddedAttempt(
         blockReplyBreak: params.blockReplyBreak,
         blockReplyChunking: params.blockReplyChunking,
         onPartialReply: params.suppressAssistantDisplay ? undefined : params.onPartialReply,
-        onAssistantMessageStart: params.suppressAssistantDisplay
-          ? undefined
-          : params.onAssistantMessageStart,
+        onAssistantMessageStart: params.suppressAssistantDisplay ? undefined : params.onAssistantMessageStart,
         ...(!engramCompactionSession
           ? {
               onAssistantPromptTokens: /* secret-scan-ok */ (promptTokens: number) => {
@@ -3295,13 +3144,8 @@ export async function runEmbeddedAttempt(
                   return;
                 }
                 const projectedTokens =
-                  /* secret-scan-ok -- token count */ warningMonitor.observeAssistantPromptTokens(
-                    promptTokens,
-                  );
-                easyCompactionScheduler?.observeProjectedInputTokens(
-                  projectedTokens,
-                  compactionBoundaries,
-                );
+                  /* secret-scan-ok -- token count */ warningMonitor.observeAssistantPromptTokens(promptTokens);
+                easyCompactionScheduler?.observeProjectedInputTokens(projectedTokens, compactionBoundaries);
                 params.onProviderPromptTokens?.(projectedTokens);
               },
             }
@@ -3427,9 +3271,7 @@ export async function runEmbeddedAttempt(
                   return;
                 }
                 if (!isProbeSession) {
-                  log.warn(
-                    `embedded run abort still streaming: runId=${params.runId} sessionId=${params.sessionId}`,
-                  );
+                  log.warn(`embedded run abort still streaming: runId=${params.runId} sessionId=${params.sessionId}`);
                 }
               }, 10_000);
             }
@@ -3506,12 +3348,9 @@ export async function runEmbeddedAttempt(
         } else {
           if (hookResult?.prependContext) {
             effectivePrompt = `${hookResult.prependContext}\n\n${effectivePrompt}`;
-            log.debug(
-              `hooks: prepended context to prompt (${hookResult.prependContext.length} chars)`,
-            );
+            log.debug(`hooks: prepended context to prompt (${hookResult.prependContext.length} chars)`);
           }
-          const legacySystemPrompt =
-            typeof hookResult?.systemPrompt === "string" ? hookResult.systemPrompt.trim() : "";
+          const legacySystemPrompt = typeof hookResult?.systemPrompt === "string" ? hookResult.systemPrompt.trim() : "";
           if (legacySystemPrompt) {
             applySystemPromptOverrideToSession(activeSession, legacySystemPrompt);
             systemPromptText = legacySystemPrompt;
@@ -3537,11 +3376,7 @@ export async function runEmbeddedAttempt(
           // Skip suppressed/passthrough prompts (empty or "."), which are kept
           // deliberately minimal.
           const trimmedSystemPrompt = systemPromptText.trim();
-          if (
-            shouldAppendMidTurnPrompt(sessionAgentId) &&
-            trimmedSystemPrompt &&
-            trimmedSystemPrompt !== "."
-          ) {
+          if (shouldAppendMidTurnPrompt(sessionAgentId) && trimmedSystemPrompt && trimmedSystemPrompt !== ".") {
             systemPromptText = composeSystemPromptTerminalContext({
               baseSystemPrompt: systemPromptText,
               standingSystemContext: buildMidTurnSteeringPromptSection().join("\n"),
@@ -3553,11 +3388,7 @@ export async function runEmbeddedAttempt(
             if (finalSystemContext) {
               const innerStreamFn = activeSession.agent.streamFunction;
               activeSession.agent.streamFunction = (model, context, options) =>
-                innerStreamFn(
-                  model,
-                  withFinalSystemContextForCache(context, finalSystemContext),
-                  options,
-                );
+                innerStreamFn(model, withFinalSystemContextForCache(context, finalSystemContext), options);
             }
           }
 
@@ -3573,23 +3404,17 @@ export async function runEmbeddedAttempt(
           if (trailingModelContext) {
             const innerStreamFn = activeSession.agent.streamFunction;
             activeSession.agent.streamFunction = (model, context, options) =>
-              innerStreamFn(
-                model,
-                withTrailingModelContext(context, trailingModelContext),
-                options,
-              );
+              innerStreamFn(model, withTrailingModelContext(context, trailingModelContext), options);
           }
         }
 
         if (!engramCompactionSession) {
-          const openAIResponsesServerCompactionEnabled =
-            shouldEnableOpenAIResponsesServerCompaction(
-              params.model,
-              Object.assign({}, configuredExtraParams, attemptExtraParams),
-            );
+          const openAIResponsesServerCompactionEnabled = shouldEnableOpenAIResponsesServerCompaction(
+            params.model,
+            Object.assign({}, configuredExtraParams, attemptExtraParams),
+          );
           const modelContextWindow =
-            params.modelRegistry.find(params.provider, params.modelId)?.contextWindow ??
-            params.model.contextWindow;
+            params.modelRegistry.find(params.provider, params.modelId)?.contextWindow ?? params.model.contextWindow;
           const compactionReserveTokens = settingsManager.getCompactionReserveTokens(); // secret-scan-ok
           const compactionKeepRecentTokens =
             /* secret-scan-ok -- token count */ managedCompactionSession
@@ -3622,9 +3447,7 @@ export async function runEmbeddedAttempt(
               // Safeguard mode disables Pi's reserve threshold. Easy observes
               // only an explicit early trigger and the precise output guard.
               // Explicit default mode keeps Pi-native reserve behavior.
-              automaticCompactionEnabled: managedCompactionSession
-                ? true
-                : settingsManager.getCompactionEnabled(),
+              automaticCompactionEnabled: managedCompactionSession ? true : settingsManager.getCompactionEnabled(),
               openAIResponsesServerCompactionEnabled,
             });
           const compactionSystemPrompt = systemPromptText;
@@ -3635,9 +3458,7 @@ export async function runEmbeddedAttempt(
             });
           const boundaries = resolveAttemptCompactionBoundaries(estimatedImmutablePromptTokens);
           compactionBoundaries = boundaries;
-          preflightImpossibleFitReason = managedCompactionSession
-            ? boundaries.impossibleFitReason
-            : undefined;
+          preflightImpossibleFitReason = managedCompactionSession ? boundaries.impossibleFitReason : undefined;
           refreshCompactionBoundaryInputs = () => {
             const nextEstimatedImmutablePromptTokens =
               /* secret-scan-ok -- token count */ estimateCompactionImmutablePromptTokens({
@@ -3647,14 +3468,11 @@ export async function runEmbeddedAttempt(
             if (nextEstimatedImmutablePromptTokens === estimatedImmutablePromptTokens) {
               return;
             }
-            estimatedImmutablePromptTokens =
-              /* secret-scan-ok -- token count */ nextEstimatedImmutablePromptTokens;
+            estimatedImmutablePromptTokens = /* secret-scan-ok -- token count */ nextEstimatedImmutablePromptTokens;
             if (!managedCompactionSession) {
               return;
             }
-            const nextBoundaries = resolveAttemptCompactionBoundaries(
-              nextEstimatedImmutablePromptTokens,
-            );
+            const nextBoundaries = resolveAttemptCompactionBoundaries(nextEstimatedImmutablePromptTokens);
             compactionBoundaries = nextBoundaries;
             preflightImpossibleFitReason = nextBoundaries.impossibleFitReason;
             compactionWarningMonitor?.updateBoundaries(nextBoundaries);
@@ -3707,8 +3525,7 @@ export async function runEmbeddedAttempt(
         }
 
         log.debug(`embedded run prompt start: runId=${params.runId} sessionId=${params.sessionId}`);
-        const promptForModel =
-          params.resumeFailedTurn || params.inputSystemEntry ? "" : effectivePrompt;
+        const promptForModel = params.resumeFailedTurn || params.inputSystemEntry ? "" : effectivePrompt;
         cacheTrace?.recordStage("prompt:before", {
           prompt: promptForModel,
           messages: activeSession.messages,
@@ -3725,8 +3542,7 @@ export async function runEmbeddedAttempt(
               `runId=${params.runId} sessionId=${params.sessionId}`,
           );
         }
-        const transcriptLeafId =
-          (sessionManager.getLeafEntry() as { id?: string } | null | undefined)?.id ?? null;
+        const transcriptLeafId = (sessionManager.getLeafEntry() as { id?: string } | null | undefined)?.id ?? null;
 
         try {
           // Idempotent cleanup for legacy sessions with persisted image payloads.
@@ -3874,9 +3690,7 @@ export async function runEmbeddedAttempt(
                 activeSession.agent.streamFunction = (model, context, options) =>
                   innerStreamFn(
                     model,
-                    withEphemeralModelContent(context, [
-                      SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE,
-                    ]),
+                    withEphemeralModelContent(context, [SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE]),
                     options,
                   );
               }
@@ -4002,11 +3816,7 @@ export async function runEmbeddedAttempt(
           model: params.model.id,
           sessionKey: params.sessionKey,
         });
-        if (
-          easyCompactionPausedRequest &&
-          !easyCompactionPausePropagated &&
-          !removedEasyCompactionSyntheticTail
-        ) {
+        if (easyCompactionPausedRequest && !easyCompactionPausePropagated && !removedEasyCompactionSyntheticTail) {
           // The runtime did not propagate the typed pause and its resolved
           // error tail was not the exact Pi control artefact. Treat it as an
           // ordinary assistant failure instead of removing real history.
@@ -4060,9 +3870,7 @@ export async function runEmbeddedAttempt(
               promptErrorSource = "compaction";
             }
             if (!isProbeSession) {
-              log.debug(
-                `compaction wait aborted: runId=${params.runId} sessionId=${params.sessionId}`,
-              );
+              log.debug(`compaction wait aborted: runId=${params.runId} sessionId=${params.sessionId}`);
             }
           } else {
             throw err;
@@ -4184,11 +3992,7 @@ export async function runEmbeddedAttempt(
         cacheTrace?.recordStage("session:after", {
           messages: messagesSnapshot,
           compactionCount: getCompactionCount(),
-          note: timedOutDuringCompaction
-            ? "compaction timeout"
-            : promptError
-              ? "prompt error"
-              : undefined,
+          note: timedOutDuringCompaction ? "compaction timeout" : promptError ? "prompt error" : undefined,
         });
         anthropicPayloadLogger?.recordUsage(messagesSnapshot, promptError);
 
@@ -4237,9 +4041,7 @@ export async function runEmbeddedAttempt(
           // unsubscribe() should never throw; if it does, it indicates a serious bug.
           // Log at error level to ensure visibility, but don't rethrow in finally block
           // as it would mask any exception from the try block above.
-          log.error(
-            `CRITICAL: unsubscribe failed, possible resource leak: runId=${params.runId} ${String(err)}`,
-          );
+          log.error(`CRITICAL: unsubscribe failed, possible resource leak: runId=${params.runId} ${String(err)}`);
         }
         clearActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey);
         // pi's steering queue dies with the run: settle pending mid-turn
@@ -4252,8 +4054,7 @@ export async function runEmbeddedAttempt(
         try {
           flushPendingMidTurnSteersForSession(
             params.sessionId,
-            (ref) =>
-              activeSession.messages.includes(ref as (typeof activeSession.messages)[number]),
+            (ref) => activeSession.messages.includes(ref as (typeof activeSession.messages)[number]),
             aborted || timedOut,
           );
         } catch (err) {
@@ -4292,9 +4093,7 @@ export async function runEmbeddedAttempt(
               // re-counts the cached prefix per call under prompt caching and
               // overstates the window usage (mirrors run.ts:lastCallUsage).
               lastCallPromptTokens: /* secret-scan-ok: function call */ derivePromptTokens(
-                normalizeUsage(
-                  (lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike,
-                ),
+                normalizeUsage((lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike),
               ),
               contextWindowTokens: compactionBoundaries?.contextWindowTokens,
               warningBoundaryTokens: compactionBoundaries?.warningBoundaryTokens,
@@ -4304,9 +4103,7 @@ export async function runEmbeddedAttempt(
               // come from the LAST call only: each sub-call re-reports the
               // cached prefix in cacheRead, so the summed totals above
               // overstate it N-fold on tool-loop turns.
-              lastCallUsage: normalizeUsage(
-                (lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike,
-              ),
+              lastCallUsage: normalizeUsage((lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike),
             },
             {
               agentId: hookAgentId,
@@ -4348,8 +4145,7 @@ export async function runEmbeddedAttempt(
         ),
         attemptUsage: getUsageTotals(),
         compactionCount: getCompactionCount(),
-        easyCompactionRequest:
-          easyCompactionPausedRequest ?? easyCompactionScheduler?.getPendingRequest(),
+        easyCompactionRequest: easyCompactionPausedRequest ?? easyCompactionScheduler?.getPendingRequest(),
         easyCompactionPaused: easyCompactionPaused || undefined,
         preflightImpossibleFitReason,
         // Client tool call detected (OpenResponses hosted tools)

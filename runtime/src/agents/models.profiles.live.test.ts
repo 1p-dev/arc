@@ -4,11 +4,7 @@ import { Type } from "@sinclair/typebox";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.js";
 import { resolveEasyCodingAgentDir } from "./agent-paths.js";
-import {
-  collectAnthropicApiKeys,
-  isAnthropicBillingError,
-  isAnthropicRateLimitError,
-} from "./live-auth-keys.js";
+import { collectAnthropicApiKeys, isAnthropicBillingError, isAnthropicRateLimitError } from "./live-auth-keys.js";
 import { isModernModelRef } from "./live-model-filter.js";
 import { isLiveTestEnabled } from "./live-test-helpers.js";
 import { getApiKeyForModel, requireApiKey } from "./model-auth.js";
@@ -70,10 +66,7 @@ async function withLiveHeartbeat<T>(operation: Promise<T>, context: string): Pro
   }
 }
 
-function formatFailurePreview(
-  failures: Array<{ model: string; error: string }>,
-  maxItems: number,
-): string {
+function formatFailurePreview(failures: Array<{ model: string; error: string }>, maxItems: number): string {
   const limit = Math.max(1, maxItems);
   const lines = failures.slice(0, limit).map((failure, index) => {
     const normalized = failure.error.replace(/\s+/g, " ").trim();
@@ -172,11 +165,7 @@ function toInt(value: string | undefined, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function capByProviderSpread<T>(
-  items: T[],
-  maxItems: number,
-  providerOf: (item: T) => string,
-): T[] {
+function capByProviderSpread<T>(items: T[], maxItems: number, providerOf: (item: T) => string): T[] {
   if (maxItems <= 0 || items.length <= maxItems) {
     return items;
   }
@@ -215,9 +204,7 @@ function capByProviderSpread<T>(
   return selected;
 }
 
-function resolveTestReasoning(
-  model: Model<Api>,
-): "minimal" | "low" | "medium" | "high" | "xhigh" | undefined {
+function resolveTestReasoning(model: Model<Api>): "minimal" | "low" | "medium" | "high" | "xhigh" | undefined {
   if (!model.reasoning) {
     return undefined;
   }
@@ -345,9 +332,7 @@ describeLive("live models (profile keys)", () => {
       const cfg = loadConfig();
       await ensureEasyModelsJson(cfg);
       if (!DIRECT_ENABLED) {
-        logProgress(
-          "[live-models] skipping (set OPENCLAW_LIVE_MODELS=modern|all|<list>; all=modern)",
-        );
+        logProgress("[live-models] skipping (set OPENCLAW_LIVE_MODELS=modern|all|<list>; all=modern)");
         return;
       }
       const anthropicKeys = collectAnthropicApiKeys();
@@ -434,8 +419,7 @@ describeLive("live models (profile keys)", () => {
         const { model, apiKeyInfo } = entry;
         const id = `${model.provider}/${model.id}`;
         const progressLabel = `[live-models] ${index + 1}/${total} ${id}`;
-        const attemptMax =
-          model.provider === "anthropic" && anthropicKeys.length > 0 ? anthropicKeys.length : 1;
+        const attemptMax = model.provider === "anthropic" && anthropicKeys.length > 0 ? anthropicKeys.length : 1;
         for (let attempt = 0; attempt < attemptMax; attempt += 1) {
           if (model.provider === "anthropic" && anthropicKeys.length > 0) {
             process.env.ANTHROPIC_API_KEY = anthropicKeys[attempt];
@@ -446,11 +430,7 @@ describeLive("live models (profile keys)", () => {
               : requireApiKey(apiKeyInfo, model.provider);
           try {
             // Special regression: OpenAI requires replayed `reasoning` items for tool-only turns.
-            if (
-              model.provider === "openai" &&
-              model.api === "openai-responses" &&
-              model.id === "gpt-5.2"
-            ) {
+            if (model.provider === "openai" && model.api === "openai-responses" && model.id === "gpt-5.2") {
               logProgress(`${progressLabel}: tool-only regression`);
               const noopTool = {
                 name: "noop",
@@ -579,10 +559,7 @@ describeLive("live models (profile keys)", () => {
               throw new Error(msg || "model returned error with no message");
             }
 
-            if (
-              ok.text.length === 0 &&
-              (model.provider === "google" || model.provider === "google-gemini-cli")
-            ) {
+            if (ok.text.length === 0 && (model.provider === "google" || model.provider === "google-gemini-cli")) {
               skipped.push({
                 model: id,
                 reason: "no text returned (likely unavailable model id)",
@@ -592,9 +569,7 @@ describeLive("live models (profile keys)", () => {
             }
             if (
               ok.text.length === 0 &&
-              (model.provider === "openrouter" ||
-                model.provider === "opencode" ||
-                model.provider === "opencode-go")
+              (model.provider === "openrouter" || model.provider === "opencode" || model.provider === "opencode-go")
             ) {
               skipped.push({
                 model: id,
@@ -632,11 +607,7 @@ describeLive("live models (profile keys)", () => {
             break;
           } catch (err) {
             const message = String(err);
-            if (
-              model.provider === "anthropic" &&
-              isAnthropicRateLimitError(message) &&
-              attempt + 1 < attemptMax
-            ) {
+            if (model.provider === "anthropic" && isAnthropicRateLimitError(message) && attempt + 1 < attemptMax) {
               logProgress(`${progressLabel}: rate limit, retrying with next key`);
               continue;
             }
@@ -689,29 +660,17 @@ describeLive("live models (profile keys)", () => {
               logProgress(`${progressLabel}: skip (rate limit)`);
               break;
             }
-            if (
-              allowNotFoundSkip &&
-              model.provider === "openai-codex" &&
-              isRefreshTokenReused(message)
-            ) {
+            if (allowNotFoundSkip && model.provider === "openai-codex" && isRefreshTokenReused(message)) {
               skipped.push({ model: id, reason: message });
               logProgress(`${progressLabel}: skip (codex refresh token reused)`);
               break;
             }
-            if (
-              allowNotFoundSkip &&
-              model.provider === "openai-codex" &&
-              isChatGPTUsageLimitErrorMessage(message)
-            ) {
+            if (allowNotFoundSkip && model.provider === "openai-codex" && isChatGPTUsageLimitErrorMessage(message)) {
               skipped.push({ model: id, reason: message });
               logProgress(`${progressLabel}: skip (chatgpt usage limit)`);
               break;
             }
-            if (
-              allowNotFoundSkip &&
-              model.provider === "openai-codex" &&
-              isInstructionsRequiredError(message)
-            ) {
+            if (allowNotFoundSkip && model.provider === "openai-codex" && isInstructionsRequiredError(message)) {
               skipped.push({ model: id, reason: message });
               logProgress(`${progressLabel}: skip (instructions required)`);
               break;

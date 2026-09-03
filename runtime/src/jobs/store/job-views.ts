@@ -94,11 +94,7 @@ export function jobIsRunning(job: Job, nowMs: number): boolean {
 }
 
 export function jobNeedsAction(job: Job): boolean {
-  return (
-    !!job.orchestrator?.pendingReview ||
-    !!job.orchestrator?.bailedOutAt ||
-    !!job.orchestrator?.needsOperatorAt
-  );
+  return !!job.orchestrator?.pendingReview || !!job.orchestrator?.bailedOutAt || !!job.orchestrator?.needsOperatorAt;
 }
 
 export function jobHasFailures(job: Job): boolean {

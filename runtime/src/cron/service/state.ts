@@ -69,10 +69,7 @@ export type CronServiceDeps = {
    * See: https://github.com/openclaw/openclaw/issues/18892
    */
   maxMissedJobsPerRestart?: number;
-  enqueueSystemEvent: (
-    text: string,
-    opts?: { agentId?: string; sessionKey?: string; contextKey?: string },
-  ) => void;
+  enqueueSystemEvent: (text: string, opts?: { agentId?: string; sessionKey?: string; contextKey?: string }) => void;
   requestSentryNow: (opts?: { reason?: string; agentId?: string; sessionKey?: string }) => void;
   runSentryOnce?: (opts?: {
     reason?: string;
@@ -97,11 +94,7 @@ export type CronServiceDeps = {
     uiMessage: string;
     data: Record<string, unknown>;
   }) => Promise<"accepted" | "dropped">;
-  runIsolatedAgentJob: (params: {
-    job: CronJob;
-    message: string;
-    abortSignal?: AbortSignal;
-  }) => Promise<
+  runIsolatedAgentJob: (params: { job: CronJob; message: string; abortSignal?: AbortSignal }) => Promise<
     {
       summary?: string;
       /** Last non-empty agent text output (not truncated). */

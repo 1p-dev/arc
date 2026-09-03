@@ -47,9 +47,7 @@ export function syncPluginVersions(rootDir = resolve(".")) {
   }
 
   const extensionsDir = join(rootDir, "extensions");
-  const dirs = readdirSync(extensionsDir, { withFileTypes: true }).filter((entry) =>
-    entry.isDirectory(),
-  );
+  const dirs = readdirSync(extensionsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory());
 
   const updated: string[] = [];
   const changelogged: string[] = [];

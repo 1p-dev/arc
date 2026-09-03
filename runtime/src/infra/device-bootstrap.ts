@@ -7,12 +7,7 @@ import {
   type DeviceBootstrapProfileInput,
 } from "../shared/device-bootstrap-profile.js";
 import { resolvePairingPaths } from "./pairing-files.js";
-import {
-  createAsyncLock,
-  pruneExpiredPending,
-  readJsonFile,
-  writeJsonAtomic,
-} from "./pairing-files.js";
+import { createAsyncLock, pruneExpiredPending, readJsonFile, writeJsonAtomic } from "./pairing-files.js";
 import { generatePairingToken, verifyPairingToken } from "./pairing-token.js";
 
 export const DEVICE_BOOTSTRAP_TOKEN_TTL_MS = 10 * 60 * 1000;
@@ -37,9 +32,7 @@ function resolveBootstrapPath(baseDir?: string): string {
   return path.join(resolvePairingPaths(baseDir, "devices").dir, "bootstrap.json");
 }
 
-function resolvePersistedBootstrapProfile(
-  record: Partial<DeviceBootstrapTokenRecord>,
-): DeviceBootstrapProfile {
+function resolvePersistedBootstrapProfile(record: Partial<DeviceBootstrapTokenRecord>): DeviceBootstrapProfile {
   return normalizeDeviceBootstrapProfile(record.profile ?? record);
 }
 
@@ -72,8 +65,7 @@ async function loadState(baseDir?: string): Promise<DeviceBootstrapStateFile> {
       continue;
     }
     const record = entry as Partial<DeviceBootstrapTokenRecord>;
-    const token =
-      typeof record.token === "string" && record.token.trim().length > 0 ? record.token : tokenKey;
+    const token = typeof record.token === "string" && record.token.trim().length > 0 ? record.token : tokenKey;
     const issuedAtMs = typeof record.issuedAtMs === "number" ? record.issuedAtMs : 0;
     const profile = resolvePersistedBootstrapProfile(record);
     state[tokenKey] = {
@@ -142,9 +134,7 @@ export async function revokeDeviceBootstrapToken(params: {
       return { removed: false };
     }
     const state = await loadState(params.baseDir);
-    const found = Object.entries(state).find(([, candidate]) =>
-      verifyPairingToken(providedToken, candidate.token),
-    );
+    const found = Object.entries(state).find(([, candidate]) => verifyPairingToken(providedToken, candidate.token));
     if (!found) {
       return { removed: false };
     }
@@ -168,9 +158,7 @@ export async function verifyDeviceBootstrapToken(params: {
     if (!providedToken) {
       return { ok: false, reason: "bootstrap_token_invalid" };
     }
-    const found = Object.entries(state).find(([, candidate]) =>
-      verifyPairingToken(providedToken, candidate.token),
-    );
+    const found = Object.entries(state).find(([, candidate]) => verifyPairingToken(providedToken, candidate.token));
     if (!found) {
       return { ok: false, reason: "bootstrap_token_invalid" };
     }
@@ -189,10 +177,7 @@ export async function verifyDeviceBootstrapToken(params: {
     const allowedProfile = resolvePersistedBootstrapProfile(record);
     // Fail closed for unbound legacy setup codes and for any attempt to redeem
     // the token outside the exact role/scope profile it was issued for.
-    if (
-      allowedProfile.roles.length === 0 ||
-      !sameDeviceBootstrapProfile(requestedProfile, allowedProfile)
-    ) {
+    if (allowedProfile.roles.length === 0 || !sameDeviceBootstrapProfile(requestedProfile, allowedProfile)) {
       return { ok: false, reason: "bootstrap_token_invalid" };
     }
 

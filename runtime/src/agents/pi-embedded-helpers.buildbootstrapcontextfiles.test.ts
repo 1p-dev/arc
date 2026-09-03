@@ -146,9 +146,7 @@ describe("buildBootstrapContextFiles", () => {
     expect(result).toHaveLength(1);
     expect(result[0]?.path).toBe("/tmp/AGENTS.md");
     expect(warnings).toHaveLength(3);
-    expect(warnings.every((warning) => warning.includes('missing or invalid "path" field'))).toBe(
-      true,
-    );
+    expect(warnings.every((warning) => warning.includes('missing or invalid "path" field'))).toBe(true);
   });
 });
 
@@ -199,9 +197,7 @@ describe("bootstrap limit resolvers", () => {
 
 describe("resolveBootstrapPromptTruncationWarningMode", () => {
   it("defaults to once", () => {
-    expect(resolveBootstrapPromptTruncationWarningMode()).toBe(
-      DEFAULT_BOOTSTRAP_PROMPT_TRUNCATION_WARNING_MODE,
-    );
+    expect(resolveBootstrapPromptTruncationWarningMode()).toBe(DEFAULT_BOOTSTRAP_PROMPT_TRUNCATION_WARNING_MODE);
   });
 
   it("accepts explicit valid modes", () => {

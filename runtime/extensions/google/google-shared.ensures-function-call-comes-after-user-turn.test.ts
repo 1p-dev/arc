@@ -80,9 +80,7 @@ describe("google-shared convertTools", () => {
     // gemini-cli model is safe to pass through with a type-level cast.
     const contents = convertMessages(model as unknown as Model<"google-generative-ai">, context);
     const parts = contents.flatMap((content) => content.parts ?? []);
-    const toolCallPart = parts.find(
-      (part) => typeof part === "object" && part !== null && "functionCall" in part,
-    );
+    const toolCallPart = parts.find((part) => typeof part === "object" && part !== null && "functionCall" in part);
     const toolResponsePart = parts.find(
       (part) => typeof part === "object" && part !== null && "functionResponse" in part,
     );

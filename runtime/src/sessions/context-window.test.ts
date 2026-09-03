@@ -84,9 +84,7 @@ describe("providerReportedWindowFromOverflow", () => {
   it("returns nothing for a heuristic verdict that carried no number", () => {
     // Most verdicts are heuristic. Inventing a window from an unvalidated
     // shape is how a wrong limit becomes durable.
-    expect(
-      providerReportedWindowFromOverflow({ verdict: {}, reportedBy: HAIKU_4_5 }),
-    ).toBeUndefined();
+    expect(providerReportedWindowFromOverflow({ verdict: {}, reportedBy: HAIKU_4_5 })).toBeUndefined();
     expect(
       providerReportedWindowFromOverflow({
         verdict: { limitTokens: Number.NaN },
@@ -100,17 +98,19 @@ describe("providerReportedWindowFromOverflow", () => {
       verdict: { limitTokens: 200_000 },
       reportedBy: HAIKU_4_5,
     });
-    expect(
-      resolveContextWindow({ target: HAIKU_4_5, providerReported: reported, resolvedTokens: 999 }),
-    ).toEqual({ kind: "known", tokens: 200_000, source: "provider_reported" });
+    expect(resolveContextWindow({ target: HAIKU_4_5, providerReported: reported, resolvedTokens: 999 })).toEqual({
+      kind: "known",
+      tokens: 200_000,
+      source: "provider_reported",
+    });
   });
 });
 
 describe("describeContextWindow", () => {
   it("describes both outcomes compactly", () => {
-    expect(
-      describeContextWindow(resolveContextWindow({ target: SONNET_5, resolvedTokens: 1_000_000 })),
-    ).toBe("1000000 tokens (resolved)");
+    expect(describeContextWindow(resolveContextWindow({ target: SONNET_5, resolvedTokens: 1_000_000 }))).toBe(
+      "1000000 tokens (resolved)",
+    );
     expect(describeContextWindow(resolveContextWindow({ target: SONNET_5 }))).toBe("unknown");
   });
 });

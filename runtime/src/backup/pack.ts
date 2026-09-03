@@ -20,22 +20,13 @@
 // by name in export-surface.test.ts.
 
 import type { EntityType } from "./manifest.js";
-import type { EntityPacker, ListContext, ListedEntity } from "./pack-types.js";
 import { agentPacker, jobPacker, workspacePacker } from "./pack-entities.js";
 import { flowPacker, flowProviderPacker } from "./pack-flows.js";
-import {
-  contactListPacker,
-  memorySystemPacker,
-  scheduledTaskPacker,
-} from "./pack-knowledge.js";
+import { contactListPacker, memorySystemPacker, scheduledTaskPacker } from "./pack-knowledge.js";
 import { projectSkillPacker, skillPacker, systemNotePacker } from "./pack-skills.js";
+import type { EntityPacker, ListContext, ListedEntity } from "./pack-types.js";
 
-export type {
-  EntityPacker,
-  ListContext,
-  ListedEntity,
-  PackContext,
-} from "./pack-types.js";
+export type { EntityPacker, ListContext, ListedEntity, PackContext } from "./pack-types.js";
 export { EmptyEntityError } from "./pack-types.js";
 export type { PortableFlowTriggerState } from "./pack-flows.js";
 
@@ -63,11 +54,7 @@ export {
   flowProviderPacker,
   splitFlowId,
 } from "./pack-flows.js";
-export {
-  contactListPacker,
-  memorySystemPacker,
-  scheduledTaskPacker,
-} from "./pack-knowledge.js";
+export { contactListPacker, memorySystemPacker, scheduledTaskPacker } from "./pack-knowledge.js";
 
 // ---------------------------------------------------------------------------
 // Registry
@@ -102,10 +89,7 @@ export function hasPacker(type: EntityType): boolean {
 }
 
 /** Enumerate the selectable items of a type for the export UI's pickers. */
-export async function listEntityCandidates(
-  type: EntityType,
-  context?: ListContext,
-): Promise<ListedEntity[]> {
+export async function listEntityCandidates(type: EntityType, context?: ListContext): Promise<ListedEntity[]> {
   if (!hasPacker(type)) return [];
   return await getPacker(type).list("all", context);
 }

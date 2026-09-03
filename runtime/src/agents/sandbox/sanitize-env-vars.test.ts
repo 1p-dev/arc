@@ -29,8 +29,7 @@ describe("sanitizeEnvVars", () => {
   });
 
   it("adds warnings for suspicious values", () => {
-    const base64Like =
-      "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYQ==";
+    const base64Like = "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYQ==";
     const result = sanitizeEnvVars({
       USER: "alice",
       SAFE_TEXT: base64Like,

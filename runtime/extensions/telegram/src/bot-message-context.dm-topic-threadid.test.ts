@@ -33,8 +33,7 @@ describe("buildTelegramMessageContext DM topic threadId in deliveryContext (#889
   beforeEach(async () => {
     vi.resetModules();
     recordInboundSessionMock.mockClear();
-    ({ buildTelegramMessageContextForTest } =
-      await import("./bot-message-context.test-harness.js"));
+    ({ buildTelegramMessageContextForTest } = await import("./bot-message-context.test-harness.js"));
   });
 
   it("passes threadId to updateLastRoute for DM topics", async () => {

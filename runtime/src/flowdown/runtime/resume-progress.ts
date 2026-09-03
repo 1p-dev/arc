@@ -94,9 +94,9 @@
 
 import { createHash } from "node:crypto";
 import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import type { FlowEventKind, FlowRun } from "../lib/types.js";
 import { listRecentEvents } from "../store/runs.js";
 import { listAsks } from "./pending-asks.js";
-import type { FlowEventKind, FlowRun } from "../lib/types.js";
 
 /**
  * The wake, read structurally rather than through `ResumeEvent`: the runner's
@@ -301,9 +301,7 @@ export function assessResumeProgress(
  * What the resume path records on its `artifact_resumed` event. The next
  * assessment reads exactly this back; keep the two in step.
  */
-export function resumeProgressRecord(
-  assessment: ResumeProgressAssessment,
-): Record<string, unknown> {
+export function resumeProgressRecord(assessment: ResumeProgressAssessment): Record<string, unknown> {
   return {
     ...assessment.signature,
     progressed: assessment.progressed,

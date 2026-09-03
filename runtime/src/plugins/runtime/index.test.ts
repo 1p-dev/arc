@@ -34,14 +34,12 @@ describe("plugin runtime command execution", () => {
       noOutputTimedOut: false,
       termination: "exit" as const,
     };
-    const runCommandWithTimeoutMock = vi
-      .spyOn(execModule, "runCommandWithTimeout")
-      .mockResolvedValue(commandResult);
+    const runCommandWithTimeoutMock = vi.spyOn(execModule, "runCommandWithTimeout").mockResolvedValue(commandResult);
 
     const runtime = createPluginRuntime();
-    await expect(
-      runtime.system.runCommandWithTimeout(["echo", "hello"], { timeoutMs: 1000 }),
-    ).resolves.toEqual(commandResult);
+    await expect(runtime.system.runCommandWithTimeout(["echo", "hello"], { timeoutMs: 1000 })).resolves.toEqual(
+      commandResult,
+    );
     expect(runCommandWithTimeoutMock).toHaveBeenCalledWith(["echo", "hello"], { timeoutMs: 1000 });
   });
 
@@ -64,9 +62,7 @@ describe("plugin runtime command execution", () => {
       .spyOn(execModule, "runCommandWithTimeout")
       .mockRejectedValue(new Error("boom"));
     const runtime = createPluginRuntime();
-    await expect(
-      runtime.system.runCommandWithTimeout(["echo", "hello"], { timeoutMs: 1000 }),
-    ).rejects.toThrow("boom");
+    await expect(runtime.system.runCommandWithTimeout(["echo", "hello"], { timeoutMs: 1000 })).rejects.toThrow("boom");
     expect(runCommandWithTimeoutMock).toHaveBeenCalledWith(["echo", "hello"], { timeoutMs: 1000 });
   });
 
@@ -206,9 +202,10 @@ describe("plugin runtime command execution", () => {
 
     setGatewaySessionInputRuntime({ ensureTarget, cancel, deliveryStatus, deliver });
 
-    await expect(
-      runtime.sessionInput.ensureTarget({ sessionKey: request.sessionKey }),
-    ).resolves.toEqual({ sessionKey: request.sessionKey, sessionId: "session-1" });
+    await expect(runtime.sessionInput.ensureTarget({ sessionKey: request.sessionKey })).resolves.toEqual({
+      sessionKey: request.sessionKey,
+      sessionId: "session-1",
+    });
     await expect(runtime.sessionInput.deliver(request)).resolves.toEqual({
       deliveryId: "delivery-1",
       status: "queued",

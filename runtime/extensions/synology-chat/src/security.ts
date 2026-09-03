@@ -3,10 +3,7 @@
  */
 
 import * as crypto from "node:crypto";
-import {
-  createFixedWindowRateLimiter,
-  type FixedWindowRateLimiter,
-} from "easy/plugin-sdk/webhook-ingress";
+import { createFixedWindowRateLimiter, type FixedWindowRateLimiter } from "easy/plugin-sdk/webhook-ingress";
 
 export type DmAuthorizationResult =
   | { allowed: true }

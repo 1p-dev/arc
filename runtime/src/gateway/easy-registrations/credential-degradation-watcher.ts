@@ -1,3 +1,5 @@
+import { askOperator, cancelOperatorRequest } from "../../channels/operator/registry.js";
+import type { OperatorRequestSource } from "../../channels/operator/registry.js";
 // Credential degradation watcher (#442). The runtime announces consumers it
 // had to disable because their credential did not resolve (a vault item that
 // is unavailable, a channel or provider secret that does not resolve). Before
@@ -14,8 +16,6 @@
 // plugin deployed against an older runtime simply logs once and does nothing.
 import type { EasyPluginApi } from "../../plugins/types.js";
 import type { CredentialDegradationEvent } from "../../secrets/degradation-events.js";
-import { askOperator, cancelOperatorRequest } from "../../channels/operator/registry.js";
-import type { OperatorRequestSource } from "../../channels/operator/registry.js";
 
 const SOURCE: OperatorRequestSource = { kind: "agent", agentId: "system" };
 
@@ -77,9 +77,7 @@ export function startCredentialDegradationWatcher(api: EasyPluginApi): void {
         }
       ).onCredentialDegradation;
       if (typeof subscribe !== "function") {
-        api.logger.warn(
-          "credential degradation seam unavailable (older gateway?): alerts disabled",
-        );
+        api.logger.warn("credential degradation seam unavailable (older gateway?): alerts disabled");
         return;
       }
       // replayStartup: plugins load after the startup secrets activation, so
@@ -93,8 +91,6 @@ export function startCredentialDegradationWatcher(api: EasyPluginApi): void {
     })
     .catch((err: unknown) => {
       g.__credentialDegradationWatcherStarted = false;
-      api.logger.warn(
-        `credential degradation seam unavailable (older gateway?): alerts disabled: ${String(err)}`,
-      );
+      api.logger.warn(`credential degradation seam unavailable (older gateway?): alerts disabled: ${String(err)}`);
     });
 }

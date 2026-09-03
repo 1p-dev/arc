@@ -18,9 +18,11 @@ function runtimeGlobal(): Record<PropertyKey, unknown> {
 }
 
 /** Start catch-up, credential provisioning and the process-local surface bridge. */
-export function startSessionLocatorRuntime(params: {
-  onCredentialError?: (error: unknown) => void;
-} = {}): void {
+export function startSessionLocatorRuntime(
+  params: {
+    onCredentialError?: (error: unknown) => void;
+  } = {},
+): void {
   try {
     provisionHistoryReadServiceCredential();
   } catch (error) {

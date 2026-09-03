@@ -1,9 +1,5 @@
 import * as fs from "fs/promises";
-
-import {
-  sessionIndexUsageWindows,
-  type ProviderUsageWindow,
-} from "../../chat-catalog/session-index.js";
+import { sessionIndexUsageWindows, type ProviderUsageWindow } from "../../chat-catalog/session-index.js";
 import {
   findDeletedTranscriptById,
   listSessionKeys,
@@ -123,7 +119,7 @@ export const debugHandlers: GatewayRequestHandlers = {
         respond(false, { message: "No active profiling session" });
         return;
       }
-      const { profile } = await session.post("Profiler.stop") as { profile: unknown };
+      const { profile } = (await session.post("Profiler.stop")) as { profile: unknown };
       await session.post("Profiler.disable");
       session.disconnect();
       delete (globalThis as any).__cpuProfileSession;
@@ -191,7 +187,11 @@ export const debugHandlers: GatewayRequestHandlers = {
   "debug.session.list": async ({ params, respond }) => {
     try {
       const { agentId, label, hoursAgo, limit, offset } = (params ?? {}) as {
-        agentId?: string; label?: string; hoursAgo?: number; limit?: number; offset?: number;
+        agentId?: string;
+        label?: string;
+        hoursAgo?: number;
+        limit?: number;
+        offset?: number;
       };
       const minUpdatedAt = hoursAgo ? Date.now() - hoursAgo * 60 * 60 * 1000 : undefined;
       const sessions = await listSessionKeys({ agentId, labelContains: label, minUpdatedAt });
@@ -236,9 +236,10 @@ export const debugHandlers: GatewayRequestHandlers = {
         providerContains?: string;
         windowsHours?: number[];
       };
-      const hoursList = Array.isArray(windowsHours) && windowsHours.length > 0
-        ? windowsHours.filter((h) => typeof h === "number" && h > 0)
-        : [1, 24, 168];
+      const hoursList =
+        Array.isArray(windowsHours) && windowsHours.length > 0
+          ? windowsHours.filter((h) => typeof h === "number" && h > 0)
+          : [1, 24, 168];
 
       const needle = providerContains?.trim().toLowerCase() ?? "";
       const cacheKey = `${needle}|${hoursList.join(",")}`;
@@ -260,16 +261,28 @@ export const debugHandlers: GatewayRequestHandlers = {
   "debug.session.read": async ({ params, respond, context }) => {
     try {
       const {
-        sessionKey, sessionId: paramSessionId, transcriptFile: paramTranscriptFile,
-        offset, limit, roles, messagesOnly, fullSystemPrompt, tokenAnalysis,
+        sessionKey,
+        sessionId: paramSessionId,
+        transcriptFile: paramTranscriptFile,
+        offset,
+        limit,
+        roles,
+        messagesOnly,
+        fullSystemPrompt,
+        tokenAnalysis,
       } = (params ?? {}) as {
-        sessionKey?: string; sessionId?: string; transcriptFile?: string;
-        offset?: number; limit?: number; roles?: string[];
+        sessionKey?: string;
+        sessionId?: string;
+        transcriptFile?: string;
+        offset?: number;
+        limit?: number;
+        roles?: string[];
         // When false, also return non-message typed records (session header,
         // model_change, thinking/effort change, custom events). Defaults to
         // true so existing callers are unaffected.
         messagesOnly?: boolean;
-        fullSystemPrompt?: boolean; tokenAnalysis?: boolean;
+        fullSystemPrompt?: boolean;
+        tokenAnalysis?: boolean;
       };
 
       let filePath: string | null = null;
@@ -277,7 +290,12 @@ export const debugHandlers: GatewayRequestHandlers = {
       let resolvedSessionId = paramSessionId;
 
       if (paramTranscriptFile) {
-        try { await fs.access(paramTranscriptFile); filePath = paramTranscriptFile; } catch { /* not found */ }
+        try {
+          await fs.access(paramTranscriptFile);
+          filePath = paramTranscriptFile;
+        } catch {
+          /* not found */
+        }
       }
 
       if (!filePath && sessionKey) {
@@ -305,7 +323,9 @@ export const debugHandlers: GatewayRequestHandlers = {
       }
 
       const { entries, total, fileBytes } = await readTranscript(filePath, {
-        offset, limit: limit ?? 100, roles,
+        offset,
+        limit: limit ?? 100,
+        roles,
         messagesOnly: messagesOnly ?? true,
       });
 

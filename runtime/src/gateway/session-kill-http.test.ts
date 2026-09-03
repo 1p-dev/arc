@@ -87,11 +87,7 @@ beforeEach(() => {
   killSubagentRunAdminMock.mockReset();
 });
 
-async function post(
-  pathname: string,
-  token = TEST_GATEWAY_TOKEN,
-  extraHeaders?: Record<string, string>,
-) {
+async function post(pathname: string, token = TEST_GATEWAY_TOKEN, extraHeaders?: Record<string, string>) {
   const headers: Record<string, string> = {};
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -261,11 +257,9 @@ describe("POST /sessions/:sessionKey/kill", () => {
     });
     killSubagentRunAdminMock.mockResolvedValue({ found: true, killed: true });
 
-    const response = await post(
-      "/sessions/agent%3Amain%3Asubagent%3Aworker/kill",
-      TEST_GATEWAY_TOKEN,
-      { "x-openclaw-requester-session-key": "agent:other:main" },
-    );
+    const response = await post("/sessions/agent%3Amain%3Asubagent%3Aworker/kill", TEST_GATEWAY_TOKEN, {
+      "x-openclaw-requester-session-key": "agent:other:main",
+    });
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ ok: true, killed: true });
     expect(killSubagentRunAdminMock).toHaveBeenCalledWith({

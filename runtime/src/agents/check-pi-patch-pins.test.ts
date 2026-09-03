@@ -95,8 +95,7 @@ describe("check-pi-patch-pins verifyTargetHashes", () => {
   it("replays the 2026-08-14 incident: a payload edit with the pins left behind", () => {
     // The exact edit that caused it -- rewrite a documentation path inside the
     // dist/core/sdk.js hunk -- with the per-file pins kept at their old values.
-    const marker =
-      "// Easy headless patch contract: planning/coding-harness/pi-headless-runtime-patch.md";
+    const marker = "// Easy headless patch contract: planning/coding-harness/pi-headless-runtime-patch.md";
     expect(patchText).toContain(marker);
     const editedPatch = patchText.replace(
       marker,
@@ -143,12 +142,9 @@ describe("check-pi-patch-pins verifyTargetHashes", () => {
     // Reverse the patch out of the installed copy: the pre-image is back, the
     // downstream rewrites are still there, so neither pin matches. An install
     // in that state is precisely the shipped-unpatched bug.
-    const unpatched = applyUnifiedFilePatch(
-      fs.readFileSync(installedFile, "utf8"),
-      piAiPatch,
-      target.relativePath,
-      { reverse: true },
-    );
+    const unpatched = applyUnifiedFilePatch(fs.readFileSync(installedFile, "utf8"), piAiPatch, target.relativePath, {
+      reverse: true,
+    });
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pi-pins-unpatched-"));
     try {
       const filePath = path.join(tmp, target.relativePath);
@@ -178,9 +174,7 @@ describe("check-pi-patch-pins verifyTargetHashes", () => {
       });
       expect(result.problems).toHaveLength(1);
       expect(result.problems[0]).toContain("matches neither pin");
-      expect(result.problems[0]).toContain(
-        sha256("garbage that matches neither hash\n").slice(0, 16),
-      );
+      expect(result.problems[0]).toContain(sha256("garbage that matches neither hash\n").slice(0, 16));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -198,9 +192,7 @@ describe("check-pi-patch-pins verifyTargetHashes", () => {
  * reconstructed through the injectable options rather than by editing the tree.
  */
 describe("check-pi-patch-pins parity rule", () => {
-  const packageJson = JSON.parse(
-    fs.readFileSync(path.join(packageRoot, "package.json"), "utf8"),
-  ) as {
+  const packageJson = JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json"), "utf8")) as {
     files: string[];
     scripts: Record<string, string>;
     pnpm: { patchedDependencies: Record<string, string> };
@@ -209,9 +201,7 @@ describe("check-pi-patch-pins parity rule", () => {
   const closure: Set<string> = productionDependencyClosure(lock);
   const patchSha256ByPath = (relativePath: string) => {
     const full = path.join(packageRoot, relativePath);
-    return fs.existsSync(full)
-      ? createHash("sha256").update(fs.readFileSync(full)).digest("hex")
-      : undefined;
+    return fs.existsSync(full) ? createHash("sha256").update(fs.readFileSync(full)).digest("hex") : undefined;
   };
   const run = (overrides: Record<string, unknown> = {}) =>
     collectParityProblems({ packageJson, lock, closure, patchSha256ByPath, ...overrides });
@@ -242,9 +232,7 @@ describe("check-pi-patch-pins parity rule", () => {
     const problems: string[] = run({
       packageJson: {
         ...packageJson,
-        files: packageJson.files.filter(
-          (entry) => entry !== "patches/@earendil-works__pi-ai@0.82.0.patch",
-        ),
+        files: packageJson.files.filter((entry) => entry !== "patches/@earendil-works__pi-ai@0.82.0.patch"),
       },
     }).problems;
 
@@ -263,8 +251,7 @@ describe("check-pi-patch-pins parity rule", () => {
   });
 
   it("fails a manifest entry that pnpm no longer patches", () => {
-    const { "@earendil-works/pi-ai@0.82.0": _dropped, ...rest } =
-      packageJson.pnpm.patchedDependencies;
+    const { "@earendil-works/pi-ai@0.82.0": _dropped, ...rest } = packageJson.pnpm.patchedDependencies;
     const problems: string[] = run({
       packageJson: { ...packageJson, pnpm: { patchedDependencies: rest } },
     }).problems;

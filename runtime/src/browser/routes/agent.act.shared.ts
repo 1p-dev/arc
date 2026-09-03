@@ -26,13 +26,7 @@ export function isActKind(value: unknown): value is ActKind {
 export type ClickButton = "left" | "right" | "middle";
 export type ClickModifier = "Alt" | "Control" | "ControlOrMeta" | "Meta" | "Shift";
 
-const ALLOWED_CLICK_MODIFIERS = new Set<ClickModifier>([
-  "Alt",
-  "Control",
-  "ControlOrMeta",
-  "Meta",
-  "Shift",
-]);
+const ALLOWED_CLICK_MODIFIERS = new Set<ClickModifier>(["Alt", "Control", "ControlOrMeta", "Meta", "Shift"]);
 
 export function parseClickButton(raw: string): ClickButton | undefined {
   if (raw === "left" || raw === "right" || raw === "middle") {

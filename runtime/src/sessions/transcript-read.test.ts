@@ -47,11 +47,7 @@ describe("readTranscript", () => {
     ]);
     const { entries, total, fileBytes } = await readTranscript(file);
     expect(total).toBe(3);
-    expect(entries.map((e) => e.message?.role ?? e.type)).toEqual([
-      "user",
-      "compaction",
-      "assistant",
-    ]);
+    expect(entries.map((e) => e.message?.role ?? e.type)).toEqual(["user", "compaction", "assistant"]);
     expect(fileBytes).toBe(fs.statSync(file).size);
   });
 
@@ -271,9 +267,7 @@ describe("analyseTranscriptTokens", () => {
       model: "model-c",
     });
     expect(breakdown.estimatedTokens).toBe(
-      ["hello there", "hi", "result", "done", "no usage on this one"]
-        .map(estimateTokens)
-        .reduce((a, b) => a + b, 0),
+      ["hello there", "hi", "result", "done", "no usage on this one"].map(estimateTokens).reduce((a, b) => a + b, 0),
     );
   });
 

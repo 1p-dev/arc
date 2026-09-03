@@ -11,9 +11,7 @@ type DdgPluginConfig = {
   };
 };
 
-export function resolveDdgWebSearchConfig(
-  config?: EasyConfig,
-): DdgPluginConfig["webSearch"] | undefined {
+export function resolveDdgWebSearchConfig(config?: EasyConfig): DdgPluginConfig["webSearch"] | undefined {
   const pluginConfig = config?.plugins?.entries?.duckduckgo?.config as DdgPluginConfig | undefined;
   const webSearch = pluginConfig?.webSearch;
   if (webSearch && typeof webSearch === "object" && !Array.isArray(webSearch)) {

@@ -152,11 +152,7 @@ export async function setTimezoneViaPlaywright(opts: {
   });
 }
 
-export async function setDeviceViaPlaywright(opts: {
-  cdpUrl: string;
-  targetId?: string;
-  name: string;
-}): Promise<void> {
+export async function setDeviceViaPlaywright(opts: { cdpUrl: string; targetId?: string; name: string }): Promise<void> {
   const page = await getPageForTargetId(opts);
   ensurePageState(page);
   const name = String(opts.name ?? "").trim();

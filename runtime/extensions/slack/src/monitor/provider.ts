@@ -88,17 +88,11 @@ function resolveSlackBoltInterop(params: {
 }): SlackBoltResolvedExports {
   const { defaultImport, namespaceImport } = params;
   const nestedDefault =
-    defaultImport && typeof defaultImport === "object"
-      ? Reflect.get(defaultImport, "default")
-      : undefined;
+    defaultImport && typeof defaultImport === "object" ? Reflect.get(defaultImport, "default") : undefined;
   const namespaceDefault =
-    namespaceImport && typeof namespaceImport === "object"
-      ? Reflect.get(namespaceImport, "default")
-      : undefined;
+    namespaceImport && typeof namespaceImport === "object" ? Reflect.get(namespaceImport, "default") : undefined;
   const namespaceReceiver =
-    namespaceImport && typeof namespaceImport === "object"
-      ? Reflect.get(namespaceImport, "HTTPReceiver")
-      : undefined;
+    namespaceImport && typeof namespaceImport === "object" ? Reflect.get(namespaceImport, "HTTPReceiver") : undefined;
   const directModule =
     resolveSlackBoltModule(defaultImport) ??
     resolveSlackBoltModule(nestedDefault) ??
@@ -140,9 +134,7 @@ function createSlackUnhandledAuthRejectionHandler(params: {
     if (!isNonRecoverableSlackAuthError(reason)) {
       return false;
     }
-    params.log(
-      `[slack] suppressed unhandled Slack authentication rejection (${formatUnknownError(reason)})`,
-    );
+    params.log(`[slack] suppressed unhandled Slack authentication rejection (${formatUnknownError(reason)})`);
     return true;
   };
 }
@@ -179,21 +171,14 @@ function acquireSlackUnhandledAuthGuard(log: SlackUnhandledAuthLog): () => void 
 }
 
 function asSlackAuthError(accountId: string, reason: unknown): Error {
-  return new Error(
-    `Slack authentication failed for account "${accountId}": ${formatUnknownError(reason)}`,
-  );
+  return new Error(`Slack authentication failed for account "${accountId}": ${formatUnknownError(reason)}`);
 }
 
 function createSlackProbeError(accountId: string, probe: SlackProbe): Error {
-  return new Error(
-    `Slack authentication failed for account "${accountId}": ${probe.error ?? "unknown error"}`,
-  );
+  return new Error(`Slack authentication failed for account "${accountId}": ${probe.error ?? "unknown error"}`);
 }
 
-async function raceWithSlackAuthFailure<T>(
-  operation: Promise<T>,
-  authFailureSignal: Promise<Error>,
-): Promise<T> {
+async function raceWithSlackAuthFailure<T>(operation: Promise<T>, authFailureSignal: Promise<Error>): Promise<T> {
   const outcome = await Promise.race([
     operation.then((value) => ({ kind: "value" as const, value })),
     authFailureSignal.then((error) => ({ kind: "auth-failure" as const, error })),
@@ -224,10 +209,7 @@ function publishSlackConnectedStatus(setStatus?: (next: Record<string, unknown>)
   });
 }
 
-function publishSlackDisconnectedStatus(
-  setStatus?: (next: Record<string, unknown>) => void,
-  error?: unknown,
-) {
+function publishSlackDisconnectedStatus(setStatus?: (next: Record<string, unknown>) => void, error?: unknown) {
   if (!setStatus) {
     return;
   }
@@ -314,9 +296,7 @@ async function monitorSlackAccount(opts: MonitorSlackOpts, runtime: RuntimeEnv) 
 
   const historyLimit = Math.max(
     0,
-    account.config.historyLimit ??
-      cfg.messages?.groupChat?.historyLimit ??
-      DEFAULT_GROUP_HISTORY_LIMIT,
+    account.config.historyLimit ?? cfg.messages?.groupChat?.historyLimit ?? DEFAULT_GROUP_HISTORY_LIMIT,
   );
 
   const sessionCfg = cfg.session;
@@ -585,17 +565,12 @@ async function monitorSlackAccount(opts: MonitorSlackOpts, runtime: RuntimeEnv) 
             token: resolveToken,
             entries: allowEntries,
           });
-          const { mapping, unresolved, additions } = buildAllowlistResolutionSummary(
-            resolvedUsers,
-            {
-              formatResolved: (entry) => {
-                const note = (entry as { note?: string }).note
-                  ? ` (${(entry as { note?: string }).note})`
-                  : "";
-                return `${entry.input}→${entry.id}${note}`;
-              },
+          const { mapping, unresolved, additions } = buildAllowlistResolutionSummary(resolvedUsers, {
+            formatResolved: (entry) => {
+              const note = (entry as { note?: string }).note ? ` (${(entry as { note?: string }).note})` : "";
+              return `${entry.input}→${entry.id}${note}`;
             },
-          );
+          });
           allowFrom = mergeAllowlist({ existing: allowFrom, additions });
           ctx.allowFrom = normalizeAllowList(allowFrom);
           summarizeMapping("slack users", mapping, unresolved, runtime);
@@ -616,8 +591,7 @@ async function monitorSlackAccount(opts: MonitorSlackOpts, runtime: RuntimeEnv) 
               token: resolveToken,
               entries: Array.from(userEntries),
             });
-            const { resolvedMap, mapping, unresolved } =
-              buildAllowlistResolutionSummary(resolvedUsers);
+            const { resolvedMap, mapping, unresolved } = buildAllowlistResolutionSummary(resolvedUsers);
 
             const nextChannels = patchAllowlistUsersInConfigEntries({
               entries: channelsConfig,
@@ -627,16 +601,12 @@ async function monitorSlackAccount(opts: MonitorSlackOpts, runtime: RuntimeEnv) 
             ctx.channelsConfig = nextChannels;
             summarizeMapping("slack channel users", mapping, unresolved, runtime);
           } catch (err) {
-            runtime.log?.(
-              `slack channel user resolve failed; using config entries. ${String(err)}`,
-            );
+            runtime.log?.(`slack channel user resolve failed; using config entries. ${String(err)}`);
           }
         }
       }
     })().catch((err) => {
-      runtime.error?.(
-        `[${account.accountId}] Slack startup metadata resolution failed: ${formatUnknownError(err)}`,
-      );
+      runtime.error?.(`[${account.accountId}] Slack startup metadata resolution failed: ${formatUnknownError(err)}`);
     });
   }
 

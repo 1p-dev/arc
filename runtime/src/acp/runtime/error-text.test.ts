@@ -4,9 +4,7 @@ import { AcpRuntimeError } from "./errors.js";
 
 describe("formatAcpRuntimeErrorText", () => {
   it("adds actionable next steps for known ACP runtime error codes", () => {
-    const text = formatAcpRuntimeErrorText(
-      new AcpRuntimeError("ACP_BACKEND_MISSING", "backend missing"),
-    );
+    const text = formatAcpRuntimeErrorText(new AcpRuntimeError("ACP_BACKEND_MISSING", "backend missing"));
     expect(text).toContain("ACP error (ACP_BACKEND_MISSING): backend missing");
     expect(text).toContain("next:");
   });

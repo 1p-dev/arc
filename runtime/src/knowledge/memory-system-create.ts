@@ -21,10 +21,29 @@
  * project/global connection stored by this tool.
  */
 
-import * as fs from "fs/promises";
 import { existsSync, lstatSync } from "fs";
+import * as fs from "fs/promises";
 import * as path from "path";
 import { isSamePath } from "../canon/paths.js";
+import { emitMemorySystemsUpdated } from "../infra/domain-events/publishers.js";
+import { setGlobalMemoryAccess, setProjectMemoryAccess, type MemoryLinkPolicy } from "../projects/memory-access.js";
+import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";
+import { deleteLinksForEntity } from "../projects/store.js";
+import { resolveCreationProjectIds } from "../projects/store.js";
+import { getProject, getSessionProjectId } from "../projects/store.js";
+import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "../workspaces/manager.js";
+import {
+  NEW_ENGRAM_SPACE_WRITE_MARKER,
+  ensureNewMemorySpaceDirectories,
+  newMemorySpaceRecallIndex,
+  newMemorySpaceReadContract,
+  newMemorySpaceSummary,
+  newMemorySpaceWriteContract,
+  newMemorySpaceZones,
+  repairedMemorySpaceReadContract,
+  repairedMemorySpaceWriteContract,
+  writeContractRequiresEngramCleanup,
+} from "./memory-system-scaffold.js";
 import {
   registerMemorySystem,
   getMemorySystem,
@@ -40,29 +59,6 @@ import {
   type AccessJson,
   type MemorySystemSettings,
 } from "./memory-systems.js";
-import {
-  NEW_ENGRAM_SPACE_WRITE_MARKER,
-  ensureNewMemorySpaceDirectories,
-  newMemorySpaceRecallIndex,
-  newMemorySpaceReadContract,
-  newMemorySpaceSummary,
-  newMemorySpaceWriteContract,
-  newMemorySpaceZones,
-  repairedMemorySpaceReadContract,
-  repairedMemorySpaceWriteContract,
-  writeContractRequiresEngramCleanup,
-} from "./memory-system-scaffold.js";
-import { emitMemorySystemsUpdated } from "../infra/domain-events/publishers.js";
-import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "../workspaces/manager.js";
-import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";
-import { deleteLinksForEntity } from "../projects/store.js";
-import {
-  setGlobalMemoryAccess,
-  setProjectMemoryAccess,
-  type MemoryLinkPolicy,
-} from "../projects/memory-access.js";
-import { resolveCreationProjectIds } from "../projects/store.js";
-import { getProject, getSessionProjectId } from "../projects/store.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -143,7 +139,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         workspace_path: {
           type: "string",
           description:
-            "Optional. Absolute path to the Easy workspace this memory system should live in. Omit to use the shared, pinned \"Memory systems\" workspace (the normal case) — only pass this to place the system in a specific workspace.",
+            'Optional. Absolute path to the Easy workspace this memory system should live in. Omit to use the shared, pinned "Memory systems" workspace (the normal case) — only pass this to place the system in a specific workspace.',
         },
         fold_project: {
           type: "string",
@@ -166,7 +162,8 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
             properties: {
               name: {
                 type: "string",
-                description: "File name inside memory/inbox/ (basename only, no path separators; '.md' is appended when there is no extension).",
+                description:
+                  "File name inside memory/inbox/ (basename only, no path separators; '.md' is appended when there is no extension).",
               },
               content: { type: "string", description: "File body (max 64KB)." },
             },
@@ -200,10 +197,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
       try {
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
         if (!MEMORY_SYSTEM_SLUG_RE.test(slug)) {
-          return err(
-            "invalid_slug",
-            `slug must match ${MEMORY_SYSTEM_SLUG_RE} (got "${slug}")`,
-          );
+          return err("invalid_slug", `slug must match ${MEMORY_SYSTEM_SLUG_RE} (got "${slug}")`);
         }
         const audience = params.audience === "public" ? "public" : "internal";
         const title = typeof params.title === "string" ? params.title.trim() : "";
@@ -242,10 +236,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           ? repairedMemorySpaceReadContract(summaryText)
           : newMemorySpaceReadContract(summaryText);
         let writeMd = newMemorySpaceWriteContract();
-        if (
-          existingRow?.is_legacy_engram &&
-          !existsSync(path.join(existingRow.system_root, "WRITE.md"))
-        ) {
+        if (existingRow?.is_legacy_engram && !existsSync(path.join(existingRow.system_root, "WRITE.md"))) {
           const inboxRoot = memorySystemInboxPath(existingRow);
           let inboxIsDirectory = false;
           try {
@@ -291,9 +282,8 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         }
 
         const foldProject = typeof params.fold_project === "string" && params.fold_project ? params.fold_project : null;
-        const ownerAgent = typeof params.owner_agent === "string" && params.owner_agent.trim()
-          ? params.owner_agent.trim()
-          : null;
+        const ownerAgent =
+          typeof params.owner_agent === "string" && params.owner_agent.trim() ? params.owner_agent.trim() : null;
 
         // Placement (migration-free — the registry is path-based, so new and
         // legacy systems coexist):
@@ -307,7 +297,8 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         //   4. otherwise → the shared, pinned "Memory systems" workspace.
         // `owner_agent` drives access/ownership; it only steers LOCATION for the
         // agent's first (primary) memory — extras fall through to the shared home.
-        const explicitWs = typeof params.workspace_path === "string" && params.workspace_path ? params.workspace_path : null;
+        const explicitWs =
+          typeof params.workspace_path === "string" && params.workspace_path ? params.workspace_path : null;
         const agentWs = ownerAgent ? getAgentWorkspacePathSync(ownerAgent) : null;
         let wsPath: string;
         let systemRoot: string;
@@ -372,9 +363,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           }
         }
         const refreshingExisting = Boolean(
-          existingRow &&
-          contractFilesPresent(existingRow.system_root) &&
-          !existingSettingsMissing,
+          existingRow && contractFilesPresent(existingRow.system_root) && !existingSettingsMissing,
         );
         const inferredAgentPrimary = Boolean(
           ownerAgent &&
@@ -382,30 +371,20 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           path.resolve(wsPath) === path.resolve(agentWs) &&
           path.resolve(systemRoot) === path.resolve(path.join(agentWs, "memory")),
         );
-        const isAgentPrimary = existingRow
-          ? existingRow.space_kind === "agent"
-          : inferredAgentPrimary;
+        const isAgentPrimary = existingRow ? existingRow.space_kind === "agent" : inferredAgentPrimary;
         const primaryOwnerAgentId = existingRow?.owner_agent_id ?? (isAgentPrimary ? ownerAgent : null);
         if (isAgentPrimary && !primaryOwnerAgentId) {
           return err("primary_owner_required", "A canonical primary Memory Space requires its owning agent.");
         }
-        if (
-          existingRow?.space_kind === "agent" &&
-          ownerAgent &&
-          existingRow.owner_agent_id !== ownerAgent
-        ) {
+        if (existingRow?.space_kind === "agent" && ownerAgent && existingRow.owner_agent_id !== ownerAgent) {
           return err(
             "primary_owner_immutable",
             `Memory Space "${slug}" belongs to ${existingRow.owner_agent_id}; create cannot transfer primary ownership.`,
           );
         }
 
-        const connectionScope = typeof params.connection_scope === "string"
-          ? params.connection_scope.trim()
-          : "";
-        const linkPolicy = typeof params.link_policy === "string"
-          ? params.link_policy.trim()
-          : "";
+        const connectionScope = typeof params.connection_scope === "string" ? params.connection_scope.trim() : "";
+        const linkPolicy = typeof params.link_policy === "string" ? params.link_policy.trim() : "";
         let projectIds: string[] = [];
         if (isAgentPrimary) {
           if (connectionScope || params.link_policy !== undefined) {
@@ -428,16 +407,9 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
             );
           }
           if (linkPolicy !== "use" && linkPolicy !== "manage") {
-            return err(
-              "link_policy_required",
-              "Shared Memory Spaces require link_policy: use or manage.",
-            );
+            return err("link_policy_required", "Shared Memory Spaces require link_policy: use or manage.");
           }
-          if (
-            connectionScope === "global" &&
-            linkPolicy === "manage" &&
-            params.confirm_global_write !== true
-          ) {
+          if (connectionScope === "global" && linkPolicy === "manage" && params.confirm_global_write !== true) {
             return err(
               "global_write_confirmation_required",
               "Confirm global write because every agent will be able to contribute.",
@@ -491,7 +463,10 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           if (!validated.ok) return err("invalid_access", validated.error);
           access = validated.value;
           if (access.audience !== audience) {
-            return err("audience_mismatch", `access.audience (${access.audience}) does not match audience parameter (${audience})`);
+            return err(
+              "audience_mismatch",
+              `access.audience (${access.audience}) does not match audience parameter (${audience})`,
+            );
           }
           const namedAgentIds = Object.keys(access.agents).filter((id) => id !== "*");
           if (isAgentPrimary) {
@@ -501,7 +476,9 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
               access.owners.some((id) => id !== canonicalOwner) ||
               namedAgentIds.some((id) => id !== canonicalOwner) ||
               !access.owners.includes(canonicalOwner) ||
-              !ownerEntry?.r || !ownerEntry.w || !ownerEntry.s
+              !ownerEntry?.r ||
+              !ownerEntry.w ||
+              !ownerEntry.s
             ) {
               return err(
                 "primary_access_invalid",
@@ -520,15 +497,18 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         // Engram establish an evidence-based taxonomy on the first pass.
         const settings: MemorySystemSettings = {
           sleep: {
-            threshold_files: typeof (params.settings as any)?.sleep?.threshold_files === "number"
-              ? (params.settings as any).sleep.threshold_files
-              : existingRow?.threshold_files ?? DEFAULT_SETTINGS.sleep.threshold_files,
-            threshold_minutes: typeof (params.settings as any)?.sleep?.threshold_minutes === "number"
-              ? (params.settings as any).sleep.threshold_minutes
-              : existingRow?.threshold_minutes ?? DEFAULT_SETTINGS.sleep.threshold_minutes,
-            enabled: typeof (params.settings as any)?.sleep?.enabled === "boolean"
-              ? (params.settings as any).sleep.enabled
-              : existingRow?.sleep_enabled ?? DEFAULT_SETTINGS.sleep.enabled,
+            threshold_files:
+              typeof (params.settings as any)?.sleep?.threshold_files === "number"
+                ? (params.settings as any).sleep.threshold_files
+                : (existingRow?.threshold_files ?? DEFAULT_SETTINGS.sleep.threshold_files),
+            threshold_minutes:
+              typeof (params.settings as any)?.sleep?.threshold_minutes === "number"
+                ? (params.settings as any).sleep.threshold_minutes
+                : (existingRow?.threshold_minutes ?? DEFAULT_SETTINGS.sleep.threshold_minutes),
+            enabled:
+              typeof (params.settings as any)?.sleep?.enabled === "boolean"
+                ? (params.settings as any).sleep.enabled
+                : (existingRow?.sleep_enabled ?? DEFAULT_SETTINGS.sleep.enabled),
           },
           memory_write_skill: null,
           // A missing legacy settings file cannot safely be reinterpreted as a
@@ -593,11 +573,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           if (readWasMissing && existsSync(writePath)) {
             const existingWrite = await fs.readFile(writePath, "utf8");
             if (!writeContractRequiresEngramCleanup(existingWrite)) {
-              await fs.writeFile(
-                writePath,
-                `${NEW_ENGRAM_SPACE_WRITE_MARKER}\n\n${existingWrite}`,
-                "utf8",
-              );
+              await fs.writeFile(writePath, `${NEW_ENGRAM_SPACE_WRITE_MARKER}\n\n${existingWrite}`, "utf8");
               wrote.push("WRITE.md (cleanup marker)");
             }
           }
@@ -630,7 +606,10 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
               const name = typeof (entry as any)?.name === "string" ? (entry as any).name.trim() : "";
               const content = typeof (entry as any)?.content === "string" ? (entry as any).content : "";
               if (!name || name !== path.basename(name) || name.startsWith(".") || /[\\/\0]/.test(name)) {
-                return err("invalid_seed_file", `seed_files[${index}].name must be a plain file name (no paths, no dot-prefix).`);
+                return err(
+                  "invalid_seed_file",
+                  `seed_files[${index}].name must be a plain file name (no paths, no dot-prefix).`,
+                );
               }
               if (!content.trim()) {
                 return err("invalid_seed_file", `seed_files[${index}].content is empty.`);
@@ -648,7 +627,9 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         } else if (Array.isArray(params.seed_files) && params.seed_files.length > 0) {
           // A healthy registered refresh performs no filesystem writes; say so
           // rather than silently dropping the caller's content.
-          skipped.push(`seed_files (${params.seed_files.length}) -- refresh never writes; save through the Space's owner instead`);
+          skipped.push(
+            `seed_files (${params.seed_files.length}) -- refresh never writes; save through the Space's owner instead`,
+          );
         }
 
         // Register in SQLite. fold_project stays ABSENT unless the operator
@@ -731,7 +712,12 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
             // exhausted) must be diagnosable, not invisible. This catch used to
             // swallow everything, which hid a fold_project=null on forged agents.
             log("fold-auto-attach-failed", { slug, error: err instanceof Error ? err.message : String(err) });
-            foldIndexing = { status: "error", memory_count: null, source_files: 0, error: err instanceof Error ? err.message : String(err) };
+            foldIndexing = {
+              status: "error",
+              memory_count: null,
+              source_files: 0,
+              error: err instanceof Error ? err.message : String(err),
+            };
           }
         }
 
@@ -751,15 +737,12 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
             const chatProjectId = getSessionProjectId(sessionKey);
             if (!projectIds.includes(chatProjectId)) {
               const chatProject = getProject(chatProjectId);
-              const targets = projectIds
-                .map((id) => `"${getProject(id)?.name ?? id}"`)
-                .join(", ");
+              const targets = projectIds.map((id) => `"${getProject(id)?.name ?? id}"`).join(", ");
               offProjectFields = {
                 outside_current_chat_project: true,
                 chat_project_id: chatProjectId,
               };
-              offProjectNote =
-                ` NOTE: this chat is in project "${chatProject?.name ?? chatProjectId}" while the new Space is connected to project ${targets}, so context_search from THIS chat will not see it. Switch with project_current, or search from a chat in that project.`;
+              offProjectNote = ` NOTE: this chat is in project "${chatProject?.name ?? chatProjectId}" while the new Space is connected to project ${targets}, so context_search from THIS chat will not see it. Switch with project_current, or search from a chat in that project.`;
             }
           } catch {
             // The Space is already created and linked; a failed lookup must
@@ -795,13 +778,16 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           ...(foldIndexing ? { fold_indexing: foldIndexing } : {}),
           ...(indexingFailed ? { fold_indexing_error: foldIndexing?.error ?? "fold index verification failed" } : {}),
           ...offProjectFields,
-          message: (createdNow
-            ? `Created memory system "${slug}" at ${systemRoot}. ${wrote.length} files written, ${skipped.length} already existed. Registered in the Memories page.`
-            : repairedExisting
-              ? `Memory system "${slug}" already exists at ${systemRoot}. Its registry row was refreshed and ${wrote.length} missing scaffold files were repaired; existing files were preserved.`
-              : `Memory system "${slug}" ALREADY EXISTS at ${systemRoot} — registry row refreshed, NO files changed, and the README you passed was NOT applied (existing files win). Edit the files on disk (or the Memories page) to change it.`)
-            + (indexingFailed ? ` WARNING: Fold indexing could not be verified — ${foldIndexing?.error ?? "unknown"}.` : "")
-            + offProjectNote,
+          message:
+            (createdNow
+              ? `Created memory system "${slug}" at ${systemRoot}. ${wrote.length} files written, ${skipped.length} already existed. Registered in the Memories page.`
+              : repairedExisting
+                ? `Memory system "${slug}" already exists at ${systemRoot}. Its registry row was refreshed and ${wrote.length} missing scaffold files were repaired; existing files were preserved.`
+                : `Memory system "${slug}" ALREADY EXISTS at ${systemRoot} — registry row refreshed, NO files changed, and the README you passed was NOT applied (existing files win). Edit the files on disk (or the Memories page) to change it.`) +
+            (indexingFailed
+              ? ` WARNING: Fold indexing could not be verified — ${foldIndexing?.error ?? "unknown"}.`
+              : "") +
+            offProjectNote,
         });
       } catch (e: any) {
         return err("create_failed", e?.message ?? String(e));

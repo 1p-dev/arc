@@ -30,15 +30,11 @@ describe("formatCliCommand", () => {
   });
 
   it("splices it in for an example already written in the Easy spelling", () => {
-    expect(formatCliCommand("easy doctor --fix", { EASY_PROFILE: "work" })).toBe(
-      "easy --profile work doctor --fix",
-    );
+    expect(formatCliCommand("easy doctor --fix", { EASY_PROFILE: "work" })).toBe("easy --profile work doctor --fix");
   });
 
   it("splices it in behind a package runner", () => {
-    expect(formatCliCommand("pnpm openclaw doctor", { EASY_PROFILE: "work" })).toBe(
-      "pnpm easy --profile work doctor",
-    );
+    expect(formatCliCommand("pnpm openclaw doctor", { EASY_PROFILE: "work" })).toBe("pnpm easy --profile work doctor");
   });
 
   it("splices it in for a bare command", () => {
@@ -58,9 +54,7 @@ describe("formatCliCommand", () => {
     expect(formatCliCommand("openclaw --profile work doctor", { EASY_PROFILE: "work" })).toBe(
       "easy --profile work doctor",
     );
-    expect(formatCliCommand("openclaw --dev doctor", { EASY_PROFILE: "dev" })).toBe(
-      "easy --dev doctor",
-    );
+    expect(formatCliCommand("openclaw --dev doctor", { EASY_PROFILE: "dev" })).toBe("easy --dev doctor");
   });
 
   it("leaves a command that is not ours alone, profile or no profile", () => {

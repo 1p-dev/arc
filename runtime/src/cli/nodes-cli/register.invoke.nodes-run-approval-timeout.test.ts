@@ -19,9 +19,9 @@ import { parseTimeoutMs } from "../nodes-run.js";
  * least approvalTimeoutMs + 10_000.
  */
 
-const callGatewaySpy = vi.fn<
-  (opts: Record<string, unknown>) => Promise<{ decision: "allow-once" }>
->(async () => ({ decision: "allow-once" }));
+const callGatewaySpy = vi.fn<(opts: Record<string, unknown>) => Promise<{ decision: "allow-once" }>>(async () => ({
+  decision: "allow-once",
+}));
 
 vi.mock("../../gateway/call.js", () => ({
   callGateway: callGatewaySpy,
@@ -78,10 +78,7 @@ describe("nodes run: approval transport timeout (#12098)", () => {
     const approvalTimeoutMs = 120_000;
     const userTimeout = 200_000;
     // Mirror the production code: parseTimeoutMs preserves valid large values
-    const transportTimeoutMs = Math.max(
-      parseTimeoutMs(String(userTimeout)) ?? 0,
-      approvalTimeoutMs + 10_000,
-    );
+    const transportTimeoutMs = Math.max(parseTimeoutMs(String(userTimeout)) ?? 0, approvalTimeoutMs + 10_000);
     expect(transportTimeoutMs).toBe(200_000);
 
     await callGatewayCli(

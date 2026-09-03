@@ -17,9 +17,7 @@ async function createFixtureRoot(): Promise<{ baseDir: string; uploadsDir: strin
   return { baseDir, uploadsDir };
 }
 
-async function withFixtureRoot<T>(
-  run: (ctx: { baseDir: string; uploadsDir: string }) => Promise<T>,
-): Promise<T> {
+async function withFixtureRoot<T>(run: (ctx: { baseDir: string; uploadsDir: string }) => Promise<T>): Promise<T> {
   const fixture = await createFixtureRoot();
   try {
     return await run(fixture);
@@ -133,24 +131,21 @@ describe("resolveExistingPathsWithinRoot", () => {
     });
   });
 
-  it.runIf(process.platform !== "win32")(
-    "rejects symlink escapes outside upload root",
-    async () => {
-      await withFixtureRoot(async ({ baseDir, uploadsDir }) => {
-        const outsidePath = path.join(baseDir, "secret.txt");
-        await fs.writeFile(outsidePath, "secret", "utf8");
-        const symlinkPath = path.join(uploadsDir, "leak.txt");
-        await fs.symlink(outsidePath, symlinkPath);
+  it.runIf(process.platform !== "win32")("rejects symlink escapes outside upload root", async () => {
+    await withFixtureRoot(async ({ baseDir, uploadsDir }) => {
+      const outsidePath = path.join(baseDir, "secret.txt");
+      await fs.writeFile(outsidePath, "secret", "utf8");
+      const symlinkPath = path.join(uploadsDir, "leak.txt");
+      await fs.symlink(outsidePath, symlinkPath);
 
-        const result = await resolveWithinUploads({
-          uploadsDir,
-          requestedPaths: ["leak.txt"],
-        });
-
-        expectInvalidResult(result, "regular non-symlink file");
+      const result = await resolveWithinUploads({
+        uploadsDir,
+        requestedPaths: ["leak.txt"],
       });
-    },
-  );
+
+      expectInvalidResult(result, "regular non-symlink file");
+    });
+  });
 
   it.runIf(process.platform !== "win32")(
     "returns outside-root message for files reached via escaping symlinked directories",
@@ -202,25 +197,22 @@ describe("resolveExistingPathsWithinRoot", () => {
     },
   );
 
-  it.runIf(process.platform !== "win32")(
-    "rejects canonical absolute paths outside symlinked upload root",
-    async () => {
-      await withFixtureRoot(async ({ baseDir }) => {
-        const { aliasedUploadsDir } = await createAliasedUploadsRoot(baseDir);
+  it.runIf(process.platform !== "win32")("rejects canonical absolute paths outside symlinked upload root", async () => {
+    await withFixtureRoot(async ({ baseDir }) => {
+      const { aliasedUploadsDir } = await createAliasedUploadsRoot(baseDir);
 
-        const outsideDir = path.join(baseDir, "outside");
-        await fs.mkdir(outsideDir, { recursive: true });
-        const outsideFile = path.join(outsideDir, "secret.txt");
-        await fs.writeFile(outsideFile, "secret", "utf8");
+      const outsideDir = path.join(baseDir, "outside");
+      await fs.mkdir(outsideDir, { recursive: true });
+      const outsideFile = path.join(outsideDir, "secret.txt");
+      await fs.writeFile(outsideFile, "secret", "utf8");
 
-        const result = await resolveWithinUploads({
-          uploadsDir: aliasedUploadsDir,
-          requestedPaths: [await fs.realpath(outsideFile)],
-        });
-        expectInvalidResult(result, "must stay within uploads directory");
+      const result = await resolveWithinUploads({
+        uploadsDir: aliasedUploadsDir,
+        requestedPaths: [await fs.realpath(outsideFile)],
       });
-    },
-  );
+      expectInvalidResult(result, "must stay within uploads directory");
+    });
+  });
 });
 
 describe("resolveStrictExistingPathsWithinRoot", () => {
@@ -311,28 +303,25 @@ describe("resolveWritablePathWithinRoot", () => {
     },
   );
 
-  it.runIf(process.platform !== "win32")(
-    "rejects existing hardlinked files under root",
-    async () => {
-      await withFixtureRoot(async ({ baseDir, uploadsDir }) => {
-        const outsidePath = path.join(baseDir, "outside-target.txt");
-        await fs.writeFile(outsidePath, "outside", "utf8");
-        const hardlinkedPath = path.join(uploadsDir, "linked.txt");
-        await fs.link(outsidePath, hardlinkedPath);
+  it.runIf(process.platform !== "win32")("rejects existing hardlinked files under root", async () => {
+    await withFixtureRoot(async ({ baseDir, uploadsDir }) => {
+      const outsidePath = path.join(baseDir, "outside-target.txt");
+      await fs.writeFile(outsidePath, "outside", "utf8");
+      const hardlinkedPath = path.join(uploadsDir, "linked.txt");
+      await fs.link(outsidePath, hardlinkedPath);
 
-        const result = await resolveWritablePathWithinRoot({
-          rootDir: uploadsDir,
-          requestedPath: "linked.txt",
-          scopeLabel: "uploads directory",
-        });
-
-        expect(result.ok).toBe(false);
-        if (!result.ok) {
-          expect(result.error).toContain("must stay within uploads directory");
-        }
+      const result = await resolveWritablePathWithinRoot({
+        rootDir: uploadsDir,
+        requestedPath: "linked.txt",
+        scopeLabel: "uploads directory",
       });
-    },
-  );
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error).toContain("must stay within uploads directory");
+      }
+    });
+  });
 });
 
 describe("resolvePathsWithinRoot", () => {

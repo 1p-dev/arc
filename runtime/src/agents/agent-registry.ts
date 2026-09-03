@@ -127,9 +127,7 @@ export async function writeAgentProfile(
  * directories without one and files that do not parse or carry no agentId.
  * The boot hydration's view of what is already on disk.
  */
-export async function listPersistedAgentProfiles(
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<AgentProfileRecord[]> {
+export async function listPersistedAgentProfiles(env: NodeJS.ProcessEnv = process.env): Promise<AgentProfileRecord[]> {
   const agentsDir = resolveEasyAgentsDir(env);
   let dirs: string[];
   try {
@@ -156,10 +154,7 @@ export async function listPersistedAgentProfiles(
  * Costs a single stat on every call. That stat is the point: it is what makes
  * an out-of-process write visible immediately instead of at the next restart.
  */
-export function readAgentProfile(
-  agentId: string,
-  env: NodeJS.ProcessEnv = process.env,
-): AgentProfileRecord | null {
+export function readAgentProfile(agentId: string, env: NodeJS.ProcessEnv = process.env): AgentProfileRecord | null {
   const id = normalizeAgentId(agentId);
   const filePath = agentProfilePath(id, env);
   let stat: fs.Stats;
@@ -320,11 +315,7 @@ const RESERVED_AGENT_ROLES: Record<string, string> = {
   engram: "engram",
 };
 
-function buildRecord(
-  cfg: EasyConfig,
-  agentId: string,
-  env: NodeJS.ProcessEnv,
-): AgentRegistryRecord {
+function buildRecord(cfg: EasyConfig, agentId: string, env: NodeJS.ProcessEnv): AgentRegistryRecord {
   const entry = entryForRegisteredId(cfg, agentId);
   const profile = readAgentProfile(agentId, env);
   return {

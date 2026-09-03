@@ -8,11 +8,7 @@ import {
   type RuntimePrincipalResolution,
 } from "../runtime-principals/provision.js";
 import { applyAgentRuntimePrincipalEnv } from "./agent-runtime-env.js";
-import {
-  REMOTE_ENV_PREAMBLE,
-  writeIsolatedEnvFile,
-  type IsolatedEnvFile,
-} from "./exec-runtime-env-file.js";
+import { REMOTE_ENV_PREAMBLE, writeIsolatedEnvFile, type IsolatedEnvFile } from "./exec-runtime-env-file.js";
 import { grantPrincipalReadAccess } from "./principal-read-grant.js";
 
 export type ExecRuntimeShell = {
@@ -43,10 +39,7 @@ type PrepareAgentExecRuntimeParams = {
     principal: Extract<RuntimePrincipalResolution, { status: "isolated" }>["principal"];
   }) => Promise<Record<string, string>>;
   /** Test seam for the environment carrier; production uses the real writer. */
-  writeEnvFile?: (params: {
-    env: Record<string, string>;
-    username: string;
-  }) => Promise<IsolatedEnvFile>;
+  writeEnvFile?: (params: { env: Record<string, string>; username: string }) => Promise<IsolatedEnvFile>;
   resolvePrincipal?: (params: {
     agentId: string;
     workspaceRoot: string;
@@ -287,11 +280,7 @@ export async function prepareAgentExecRuntime(
   const transportEnv = { ...params.env };
   let env = applyAgentRuntimePrincipalEnv(params.env, principal);
   if (params.canonicalCliCredential === "codex" && params.canonicalCliCredentialScope) {
-    env.CODEX_HOME = path.posix.join(
-      principal.homeDir,
-      ".codex-sessions",
-      params.canonicalCliCredentialScope,
-    );
+    env.CODEX_HOME = path.posix.join(principal.homeDir, ".codex-sessions", params.canonicalCliCredentialScope);
   }
   if (params.augmentEnvironment) {
     env = await params.augmentEnvironment({

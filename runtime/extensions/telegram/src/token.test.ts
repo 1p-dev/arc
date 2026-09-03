@@ -242,9 +242,7 @@ describe("resolveTelegramToken", () => {
       },
     } as unknown as EasyConfig;
 
-    expect(() => resolveTelegramToken(cfg)).toThrow(
-      /channels\.telegram\.botToken: unresolved SecretRef/i,
-    );
+    expect(() => resolveTelegramToken(cfg)).toThrow(/channels\.telegram\.botToken: unresolved SecretRef/i);
   });
 });
 

@@ -7,9 +7,7 @@ describe("test-update-memory-hotspots lane matching", () => {
   });
 
   it("matches configured lane prefixes", () => {
-    expect(matchesHotspotSummaryLane("unit-chat-memory-isolated", "unit-fast", ["unit-"])).toBe(
-      true,
-    );
+    expect(matchesHotspotSummaryLane("unit-chat-memory-isolated", "unit-fast", ["unit-"])).toBe(true);
   });
 
   it("rejects unrelated lanes", () => {

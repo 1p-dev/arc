@@ -2,11 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import {
-  DANGEROUS_ACP_TOOL_NAMES,
-  DANGEROUS_ACP_TOOLS,
-  DEFAULT_GATEWAY_HTTP_TOOL_DENY,
-} from "./dangerous-tools.js";
+import { DANGEROUS_ACP_TOOL_NAMES, DANGEROUS_ACP_TOOLS, DEFAULT_GATEWAY_HTTP_TOOL_DENY } from "./dangerous-tools.js";
 
 /**
  * Two deny-lists, three consumers, and nothing that compares them. The module
@@ -44,10 +40,8 @@ function readStringSetConst(relativePath: string, constName: string): string[] {
 const KNOWN_CONSUMERS: Record<string, string> = {
   "gateway/tools-invoke-http.ts":
     "ENFORCES the gateway list: filters the denied names out of the HTTP-invocable tool set.",
-  "acp/client.ts":
-    "ENFORCES the ACP list: forces an explicit approval prompt instead of a silent yes.",
-  "security/audit.ts":
-    "REPORTS on the gateway list: warns when gateway.tools.allow puts a denied name back.",
+  "acp/client.ts": "ENFORCES the ACP list: forces an explicit approval prompt instead of a silent yes.",
+  "security/audit.ts": "REPORTS on the gateway list: warns when gateway.tools.allow puts a denied name back.",
 };
 
 function collectImporters(dir: string, out: string[] = []): string[] {

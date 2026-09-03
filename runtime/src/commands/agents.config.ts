@@ -4,11 +4,7 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
-import {
-  isDeliveryBinding,
-  listRouteBindings,
-  partitionBindingsForDeletedAgent,
-} from "../config/bindings.js";
+import { isDeliveryBinding, listRouteBindings, partitionBindingsForDeletedAgent } from "../config/bindings.js";
 import type { EasyConfig } from "../config/config.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 
@@ -38,16 +34,12 @@ export function findAgentEntryIndex(list: AgentEntry[], agentId: string): number
 }
 
 function resolveAgentName(cfg: EasyConfig, agentId: string) {
-  const entry = listAgentEntries(cfg).find(
-    (agent) => normalizeAgentId(agent.id) === normalizeAgentId(agentId),
-  );
+  const entry = listAgentEntries(cfg).find((agent) => normalizeAgentId(agent.id) === normalizeAgentId(agentId));
   return entry?.name?.trim() || undefined;
 }
 
 function resolveAgentModel(cfg: EasyConfig, agentId: string) {
-  const entry = listAgentEntries(cfg).find(
-    (agent) => normalizeAgentId(agent.id) === normalizeAgentId(agentId),
-  );
+  const entry = listAgentEntries(cfg).find((agent) => normalizeAgentId(agent.id) === normalizeAgentId(agentId));
   if (entry?.model) {
     if (typeof entry.model === "string" && entry.model.trim()) {
       return entry.model.trim();
@@ -70,9 +62,7 @@ export function buildAgentSummaries(cfg: EasyConfig): AgentSummary[] {
   const defaultAgentId = normalizeAgentId(resolveDefaultAgentId(cfg));
   const configuredAgents = listAgentEntries(cfg);
   const orderedIds =
-    configuredAgents.length > 0
-      ? configuredAgents.map((agent) => normalizeAgentId(agent.id))
-      : [defaultAgentId];
+    configuredAgents.length > 0 ? configuredAgents.map((agent) => normalizeAgentId(agent.id)) : [defaultAgentId];
   const bindingCounts = new Map<string, number>();
   for (const binding of listRouteBindings(cfg)) {
     const agentId = normalizeAgentId(binding.agentId);
@@ -83,9 +73,7 @@ export function buildAgentSummaries(cfg: EasyConfig): AgentSummary[] {
 
   return ordered.map((id) => {
     const workspace = resolveAgentWorkspaceDir(cfg, id);
-    const configIdentity = configuredAgents.find(
-      (agent) => normalizeAgentId(agent.id) === id,
-    )?.identity;
+    const configIdentity = configuredAgents.find((agent) => normalizeAgentId(agent.id) === id)?.identity;
     const identityName = configIdentity?.name?.trim();
     const identityEmoji = configIdentity?.emoji?.trim();
     const identitySource = identityName || identityEmoji ? "config" : undefined;
@@ -126,9 +114,7 @@ export function applyAgentConfig(
   const emoji = params.emoji?.trim();
   const avatar = params.avatar?.trim();
   const identity =
-    emoji || avatar
-      ? { ...base.identity, ...(emoji ? { emoji } : {}), ...(avatar ? { avatar } : {}) }
-      : base.identity;
+    emoji || avatar ? { ...base.identity, ...(emoji ? { emoji } : {}), ...(avatar ? { avatar } : {}) } : base.identity;
   const nextEntry: AgentEntry = {
     ...base,
     ...(name ? { name } : {}),

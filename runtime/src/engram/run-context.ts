@@ -2,24 +2,13 @@ import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { buildAgentRequestTimeContext } from "../agents/current-time.js";
 import { DEFAULT_ROLE_FILENAME, loadWorkspaceBootstrapFiles } from "../agents/workspace.js";
 import { loadConfig } from "../config/config.js";
-import {
-  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
-  type MemorySpaceSnapshot,
-} from "../memory-spaces/provider.js";
+import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY, type MemorySpaceSnapshot } from "../memory-spaces/provider.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { ENGRAM_PERIODIC_CLEANUP_PENDING_KEY } from "./policy.js";
 import type { EngramTargetBinding } from "./types.js";
 
 export type EngramContextFile = {
-  name:
-    | "ROLE.md"
-    | "README.md"
-    | "SUMMARY.md"
-    | "RECALL.md"
-    | "READ.md"
-    | "WRITE.md"
-    | "NOTES.md"
-    | "engram-clean.md";
+  name: "ROLE.md" | "README.md" | "SUMMARY.md" | "RECALL.md" | "READ.md" | "WRITE.md" | "NOTES.md" | "engram-clean.md";
   heading: string;
   content: string;
   toolPath: "README.md" | "SUMMARY.md" | "RECALL.md" | "READ.md" | "WRITE.md" | "NOTES.md" | null;
@@ -46,11 +35,7 @@ export async function loadEngramOwnerRole(agentId: string): Promise<EngramOwnerR
 
 function targetRelativePath(indexedRoot: string, indexedPath: string): string {
   const path = indexedPath.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
-  if (
-    !path ||
-    /^[A-Za-z]:\//.test(path) ||
-    path.split("/").some((segment) => segment === "." || segment === "..")
-  ) {
+  if (!path || /^[A-Za-z]:\//.test(path) || path.split("/").some((segment) => segment === "." || segment === "..")) {
     throw new Error(`engram_indexed_path_invalid:${JSON.stringify(indexedPath)}`);
   }
   return indexedRoot === "." ? path : `${indexedRoot}/${path}`;

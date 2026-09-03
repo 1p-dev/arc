@@ -149,9 +149,9 @@ type RecordedStoreVersion =
 function readRecordedStoreVersion(db: DatabaseSync): RecordedStoreVersion {
   // `meta` is absent on a store this build is about to create. That is not a
   // fault and must not read as one.
-  const hasMeta = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'")
-    .get() as { name: string } | undefined;
+  const hasMeta = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get() as
+    | { name: string }
+    | undefined;
   if (!hasMeta) {
     return { state: "absent" };
   }
@@ -200,12 +200,7 @@ export class OrchestrationStoreVersionError extends Error {
   readonly readable: boolean;
   readonly path: string;
 
-  constructor(params: {
-    recorded: string | null;
-    expected: number;
-    readable: boolean;
-    path: string;
-  }) {
+  constructor(params: { recorded: string | null; expected: number; readable: boolean; path: string }) {
     super(
       params.readable
         ? `The orchestration store at ${params.path} records version ${params.recorded}, ` +
@@ -360,8 +355,6 @@ export function checkpointOrchestrationWal(): void {
   try {
     getOrchestrationDb().exec("PRAGMA wal_checkpoint(TRUNCATE)");
   } catch (err) {
-    console.warn(
-      `[orchestration-store] wal_checkpoint(TRUNCATE) failed: ${(err as Error).message}`,
-    );
+    console.warn(`[orchestration-store] wal_checkpoint(TRUNCATE) failed: ${(err as Error).message}`);
   }
 }

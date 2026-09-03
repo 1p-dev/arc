@@ -1,17 +1,11 @@
 import "./reply.directive.directive-behavior.e2e-mocks.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
-import {
-  DEFAULT_TEST_MODEL_CATALOG,
-  loadModelCatalog,
-} from "./reply.directive.directive-behavior.e2e-harness.js";
+import { DEFAULT_TEST_MODEL_CATALOG, loadModelCatalog } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 import { createTempHomeHarness, makeReplyConfig } from "./reply.test-harness.js";
 
-vi.mock(
-  "../agents/model-fallback.js",
-  async () => await import("../test-utils/model-fallback.mock.js"),
-);
+vi.mock("../agents/model-fallback.js", async () => await import("../test-utils/model-fallback.mock.js"));
 
 const webMocks = vi.hoisted(() => ({
   webAuthExists: vi.fn().mockResolvedValue(true),

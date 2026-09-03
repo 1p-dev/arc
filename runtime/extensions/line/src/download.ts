@@ -49,11 +49,7 @@ export async function downloadLineMedia(
 
 function detectContentType(buffer: Buffer): string {
   const hasFtypBox =
-    buffer.length >= 12 &&
-    buffer[4] === 0x66 &&
-    buffer[5] === 0x74 &&
-    buffer[6] === 0x79 &&
-    buffer[7] === 0x70;
+    buffer.length >= 12 && buffer[4] === 0x66 && buffer[5] === 0x74 && buffer[6] === 0x79 && buffer[7] === 0x70;
 
   if (buffer.length >= 2) {
     if (buffer[0] === 0xff && buffer[1] === 0xd8) {

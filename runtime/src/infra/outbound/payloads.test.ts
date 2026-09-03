@@ -143,30 +143,20 @@ describe("normalizeOutboundPayloadsForJson", () => {
 
   it("suppresses reasoning payloads", () => {
     expect(
-      normalizeOutboundPayloadsForJson([
-        { text: "Reasoning:\n_step_", isReasoning: true },
-        { text: "final answer" },
-      ]),
-    ).toEqual([
-      { text: "final answer", mediaUrl: null, mediaUrls: undefined, audioAsVoice: undefined },
-    ]);
+      normalizeOutboundPayloadsForJson([{ text: "Reasoning:\n_step_", isReasoning: true }, { text: "final answer" }]),
+    ).toEqual([{ text: "final answer", mediaUrl: null, mediaUrls: undefined, audioAsVoice: undefined }]);
   });
 });
 
 describe("normalizeOutboundPayloads", () => {
   it("keeps channelData-only payloads", () => {
     const channelData = { line: { flexMessage: { altText: "Card", contents: {} } } };
-    expect(normalizeOutboundPayloads([{ channelData }])).toEqual([
-      { text: "", mediaUrls: [], channelData },
-    ]);
+    expect(normalizeOutboundPayloads([{ channelData }])).toEqual([{ text: "", mediaUrls: [], channelData }]);
   });
 
   it("suppresses reasoning payloads", () => {
     expect(
-      normalizeOutboundPayloads([
-        { text: "Reasoning:\n_step_", isReasoning: true },
-        { text: "final answer" },
-      ]),
+      normalizeOutboundPayloads([{ text: "Reasoning:\n_step_", isReasoning: true }, { text: "final answer" }]),
     ).toEqual([{ text: "final answer", mediaUrls: [] }]);
   });
 });

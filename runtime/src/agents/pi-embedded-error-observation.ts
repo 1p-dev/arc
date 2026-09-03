@@ -39,15 +39,10 @@ function boundObservationInput(text: string | undefined): string | undefined {
   if (!trimmed) {
     return undefined;
   }
-  return trimmed.length > MAX_OBSERVATION_INPUT_CHARS
-    ? trimmed.slice(0, MAX_OBSERVATION_INPUT_CHARS)
-    : trimmed;
+  return trimmed.length > MAX_OBSERVATION_INPUT_CHARS ? trimmed.slice(0, MAX_OBSERVATION_INPUT_CHARS) : trimmed;
 }
 
-function replaceRequestIdPreview(
-  text: string | undefined,
-  requestId: string | undefined,
-): string | undefined {
+function replaceRequestIdPreview(text: string | undefined, requestId: string | undefined): string | undefined {
   if (!text || !requestId) {
     return text;
   }
@@ -63,11 +58,7 @@ function redactObservationText(text: string | undefined): string | undefined {
   const configuredPatterns = resolveConfiguredRedactPatterns();
   return redactSensitiveText(text, {
     mode: "tools",
-    patterns: [
-      ...getDefaultRedactPatterns(),
-      ...configuredPatterns,
-      ...OBSERVATION_EXTRA_REDACT_PATTERNS,
-    ],
+    patterns: [...getDefaultRedactPatterns(), ...configuredPatterns, ...OBSERVATION_EXTRA_REDACT_PATTERNS],
   });
 }
 
@@ -132,23 +123,15 @@ export function buildApiErrorObservationFields(rawError?: string): {
       message: parsed?.message,
     });
     const redactedRawPreview = replaceRequestIdPreview(redactObservationText(trimmed), requestId);
-    const redactedProviderMessage = replaceRequestIdPreview(
-      redactObservationText(parsed?.message),
-      requestId,
-    );
+    const redactedProviderMessage = replaceRequestIdPreview(redactObservationText(parsed?.message), requestId);
 
     return {
       rawErrorPreview: truncateForObservation(redactedRawPreview, RAW_ERROR_PREVIEW_MAX_CHARS),
       rawErrorHash: redactIdentifier(trimmed, { len: 12 }),
-      rawErrorFingerprint: rawFingerprint
-        ? redactIdentifier(rawFingerprint, { len: 12 })
-        : undefined,
+      rawErrorFingerprint: rawFingerprint ? redactIdentifier(rawFingerprint, { len: 12 }) : undefined,
       httpCode: parsed?.httpCode,
       providerErrorType: parsed?.type,
-      providerErrorMessagePreview: truncateForObservation(
-        redactedProviderMessage,
-        PROVIDER_ERROR_PREVIEW_MAX_CHARS,
-      ),
+      providerErrorMessagePreview: truncateForObservation(redactedProviderMessage, PROVIDER_ERROR_PREVIEW_MAX_CHARS),
       requestIdHash,
     };
   } catch {

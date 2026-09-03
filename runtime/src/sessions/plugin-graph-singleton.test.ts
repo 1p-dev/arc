@@ -5,11 +5,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createContextUsageTool, invalidateContextUsageCache } from "../agents/tools/sessions/context-usage.js";
 import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
-import {
-  createContextUsageTool,
-  invalidateContextUsageCache,
-} from "../agents/tools/sessions/context-usage.js";
 import { getChatCatalogDb } from "../chat-catalog/store.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
@@ -40,12 +37,10 @@ import { startPassthroughReaper } from "./passthrough-reaper.js";
  * -- so the guarantee is asserted here rather than assumed, both directions.
  */
 
-type PluginSdkSessionIndex = 
-  typeof import("../agents/tools/sessions/context-usage.js") &
+type PluginSdkSessionIndex = typeof import("../agents/tools/sessions/context-usage.js") &
   typeof import("../sessions/context-usage.js") &
   typeof import("../sessions/passthrough-reaper.js") &
-  typeof import("../sessions/session-index-hooks.js")
-;
+  typeof import("../sessions/session-index-hooks.js");
 type EasyDbModule = typeof import("../easy-db/database.js");
 type SessionsDbModule = typeof import("../config/sessions/sessions-db.js");
 type Hook = (event: unknown, ctx: unknown) => unknown;
@@ -125,10 +120,16 @@ beforeAll(async () => {
   });
   pluginGraph = Object.assign(
     {},
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "agents", "tools", "sessions", "context-usage.ts"))) as object,
+    (await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "agents", "tools", "sessions", "context-usage.ts"),
+    )) as object,
     (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "context-usage.ts"))) as object,
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "passthrough-reaper.ts"))) as object,
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "session-index-hooks.ts"))) as object,
+    (await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "passthrough-reaper.ts"),
+    )) as object,
+    (await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "session-index-hooks.ts"),
+    )) as object,
   ) as PluginSdkSessionIndex;
 
   // Under vitest both stores default to `:memory:`, one per module graph, so
@@ -136,9 +137,7 @@ beforeAll(async () => {
   // would fail for a reason that has nothing to do with the singletons. Point
   // both graphs' stores at one file pair, the way one runtime process has one
   // easy.db and one sessions.db.
-  pluginEasyDb = (await jiti.import(
-    path.join(HERE, "..", "easy-db", "database.ts"),
-  )) as EasyDbModule;
+  pluginEasyDb = (await jiti.import(path.join(HERE, "..", "easy-db", "database.ts"))) as EasyDbModule;
   pluginSessionsDb = (await jiti.import(
     path.join(HERE, "..", "config", "sessions", "sessions-db.ts"),
   )) as SessionsDbModule;
@@ -156,9 +155,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  delete (globalThis as Record<PropertyKey, unknown>)[
-    Symbol.for("easy.sessions.passthrough-reaper")
-  ];
+  delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.sessions.passthrough-reaper")];
   closeEasyDb();
   setEasyDbPathForTests(null);
   pluginEasyDb.closeEasyDb();
@@ -261,16 +258,12 @@ describe("the sessions domain across plugin loader module graphs", () => {
   it("starts the reaper once whichever graph calls first", () => {
     vi.useFakeTimers();
     try {
-      delete (globalThis as Record<PropertyKey, unknown>)[
-        Symbol.for("easy.sessions.passthrough-reaper")
-      ];
+      delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.sessions.passthrough-reaper")];
       const log = { info: vi.fn(), warn: vi.fn() };
       pluginGraph.startPassthroughReaper(log);
       startPassthroughReaper(log);
       pluginGraph.startPassthroughReaper(log);
-      const starts = log.info.mock.calls.filter(([line]) =>
-        String(line).includes("[passthrough-reaper] starting"),
-      );
+      const starts = log.info.mock.calls.filter(([line]) => String(line).includes("[passthrough-reaper] starting"));
       expect(starts).toHaveLength(1);
     } finally {
       vi.useRealTimers();

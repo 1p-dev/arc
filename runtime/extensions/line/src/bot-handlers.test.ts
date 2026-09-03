@@ -55,12 +55,7 @@ const { buildLineMessageContextMock, buildLinePostbackContextMock } = vi.hoisted
 vi.mock("./bot-message-context.js", () => ({
   buildLineMessageContext: buildLineMessageContextMock,
   buildLinePostbackContext: buildLinePostbackContextMock,
-  getLineSourceInfo: (source: {
-    type?: string;
-    userId?: string;
-    groupId?: string;
-    roomId?: string;
-  }) => ({
+  getLineSourceInfo: (source: { type?: string; userId?: string; groupId?: string; roomId?: string }) => ({
     userId: source.userId,
     groupId: source.type === "group" ? source.groupId : undefined,
     roomId: source.type === "room" ? source.roomId : undefined,
@@ -145,9 +140,7 @@ function createLineWebhookTestContext(params: {
       tokenSource: "config",
       config: {
         ...lineConfig,
-        ...(params.requireMention === undefined
-          ? {}
-          : { groups: { "*": { requireMention: params.requireMention } } }),
+        ...(params.requireMention === undefined ? {} : { groups: { "*": { requireMention: params.requireMention } } }),
       },
     },
     runtime: createRuntime(),
@@ -198,10 +191,7 @@ async function startInflightReplayDuplicate(params: {
   event: MessageEvent;
   processMessage: LineWebhookContext["processMessage"];
 }) {
-  const context = createOpenGroupReplayContext(
-    params.processMessage,
-    createLineWebhookReplayCache(),
-  );
+  const context = createOpenGroupReplayContext(params.processMessage, createLineWebhookReplayCache());
   const firstRun = handleLineWebhookEvents([params.event], context);
   await Promise.resolve();
   const secondRun = handleLineWebhookEvents([params.event], context);

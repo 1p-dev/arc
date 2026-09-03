@@ -37,9 +37,7 @@ export function buildDefaultToolPolicyPipelineSteps(params: {
     },
     {
       policy: params.providerProfilePolicy,
-      label: providerProfile
-        ? `tools.byProvider.profile (${providerProfile})`
-        : "tools.byProvider.profile",
+      label: providerProfile ? `tools.byProvider.profile (${providerProfile})` : "tools.byProvider.profile",
       stripPluginOnlyAllowlist: true,
     },
     { policy: params.globalPolicy, label: "tools.allow", stripPluginOnlyAllowlist: true },
@@ -97,9 +95,7 @@ export function applyToolPolicyPipeline(params: {
       if (resolved.unknownAllowlist.length > 0) {
         const entries = resolved.unknownAllowlist.join(", ");
         const suffix = describeUnknownAllowlistSuffix(resolved.strippedAllowlist);
-        params.warn(
-          `tools: ${step.label} allowlist contains unknown entries (${entries}). ${suffix}`,
-        );
+        params.warn(`tools: ${step.label} allowlist contains unknown entries (${entries}). ${suffix}`);
       }
       policy = resolved.policy;
     }
@@ -112,9 +108,7 @@ export function applyToolPolicyPipeline(params: {
   // it only prevents an ordinary agent's policy intersections from dropping
   // an already-constructed runtime invariant. Preserve original order so this
   // floor does not disturb the stable tool prefix used for prompt caching.
-  const protectedNames = new Set(
-    (params.protectedToolNames ?? []).map(normalizeToolName).filter(Boolean),
-  );
+  const protectedNames = new Set((params.protectedToolNames ?? []).map(normalizeToolName).filter(Boolean));
   if (protectedNames.size > 0) {
     const retainedNames = new Set(filtered.map((tool) => normalizeToolName(tool.name)));
     filtered = params.tools.filter((tool) => {

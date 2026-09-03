@@ -1,8 +1,4 @@
-import {
-  isSilentReplyPrefixText,
-  isSilentReplyText,
-  SILENT_REPLY_TOKEN,
-} from "../auto-reply/tokens.js";
+import { isSilentReplyPrefixText, isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 
 /**
  * Accumulates the visible assistant text of one ACP turn from streamed chunks.
@@ -32,11 +28,7 @@ export function createAcpVisibleTextAccumulator() {
     if (!base) {
       return chunk;
     }
-    if (
-      isSilentReplyText(base, SILENT_REPLY_TOKEN) &&
-      !chunk.startsWith(base) &&
-      startsWithWordChar(chunk)
-    ) {
+    if (isSilentReplyText(base, SILENT_REPLY_TOKEN) && !chunk.startsWith(base) && startsWithWordChar(chunk)) {
       return chunk;
     }
     // Some ACP backends emit cumulative snapshots even on text_delta-style hooks.

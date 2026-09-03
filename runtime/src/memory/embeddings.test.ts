@@ -213,9 +213,7 @@ describe("embedding provider remote overrides", () => {
     await provider.embedQuery("hello");
 
     const { url, init } = readFirstFetchRequest(fetchMock);
-    expect(url).toBe(
-      "https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent",
-    );
+    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent");
     const headers = (init?.headers ?? {}) as Record<string, string>;
     expect(headers["x-goog-api-key"]).toBe("gemini-key");
     expect(headers["Content-Type"]).toBe("application/json");
@@ -448,8 +446,7 @@ describe("local embedding normalization", () => {
 
   function mockSingleLocalEmbeddingVector(
     vector: number[],
-    resolveModelFile: (modelPath: string, modelDirectory?: string) => Promise<string> = async () =>
-      "/fake/model.gguf",
+    resolveModelFile: (modelPath: string, modelDirectory?: string) => Promise<string> = async () => "/fake/model.gguf",
   ): void {
     vi.mocked(nodeLlamaModule.importNodeLlamaCpp).mockResolvedValue({
       getLlama: async () => ({
@@ -617,10 +614,9 @@ describe("local embedding ensureContext concurrency", () => {
   }
 
   it("loads the model only once when embedBatch is called concurrently", async () => {
-    const { provider, getLlamaSpy, loadModelSpy, createContextSpy } =
-      await setupLocalProviderWithMockedInit({
-        initializationDelayMs: 50,
-      });
+    const { provider, getLlamaSpy, loadModelSpy, createContextSpy } = await setupLocalProviderWithMockedInit({
+      initializationDelayMs: 50,
+    });
 
     const results = await Promise.all([
       provider.embedBatch(["text1"]),
@@ -641,10 +637,9 @@ describe("local embedding ensureContext concurrency", () => {
   });
 
   it("retries initialization after a transient ensureContext failure", async () => {
-    const { provider, getLlamaSpy, loadModelSpy, createContextSpy } =
-      await setupLocalProviderWithMockedInit({
-        failFirstGetLlama: true,
-      });
+    const { provider, getLlamaSpy, loadModelSpy, createContextSpy } = await setupLocalProviderWithMockedInit({
+      failFirstGetLlama: true,
+    });
 
     await expect(provider.embedBatch(["first"])).rejects.toThrow("transient init failure");
 
@@ -658,10 +653,9 @@ describe("local embedding ensureContext concurrency", () => {
   });
 
   it("shares initialization when embedQuery and embedBatch start concurrently", async () => {
-    const { provider, getLlamaSpy, loadModelSpy, createContextSpy } =
-      await setupLocalProviderWithMockedInit({
-        initializationDelayMs: 50,
-      });
+    const { provider, getLlamaSpy, loadModelSpy, createContextSpy } = await setupLocalProviderWithMockedInit({
+      initializationDelayMs: 50,
+    });
 
     const [queryA, batch, queryB] = await Promise.all([
       provider.embedQuery("query-a"),
@@ -688,9 +682,7 @@ describe("FTS-only fallback when no provider available", () => {
   });
 
   it("returns null provider when all requested auth paths fail", async () => {
-    vi.mocked(authModule.resolveApiKeyForProvider).mockRejectedValue(
-      new Error("No API key found for provider"),
-    );
+    vi.mocked(authModule.resolveApiKeyForProvider).mockRejectedValue(new Error("No API key found for provider"));
 
     for (const testCase of [
       {

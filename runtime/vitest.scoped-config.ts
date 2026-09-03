@@ -15,9 +15,7 @@ function relativizeScopedPattern(value: string, dir: string): string {
     return ".";
   }
   const prefix = `${normalizedDir}/`;
-  return normalizedValue.startsWith(prefix)
-    ? normalizedValue.slice(prefix.length)
-    : normalizedValue;
+  return normalizedValue.startsWith(prefix) ? normalizedValue.slice(prefix.length) : normalizedValue;
 }
 
 function relativizeScopedPatterns(values: string[], dir?: string): string[] {
@@ -51,9 +49,7 @@ function relativizeScopedPatterns(values: string[], dir?: string): string[] {
  * rather than the other way round. Shard CI (`OPENCLAW_TEST_SHARDS`) if the
  * total matters more than the machine time.
  */
-export function resolveVitestIsolation(
-  env: Record<string, string | undefined> = process.env,
-): boolean {
+export function resolveVitestIsolation(env: Record<string, string | undefined> = process.env): boolean {
   const optOut =
     env.OPENCLAW_TEST_NO_ISOLATE === "1" ||
     env.OPENCLAW_TEST_NO_ISOLATE === "true" ||
@@ -85,10 +81,7 @@ export function createScopedVitestConfig(
       }
     ).test ?? {};
   const scopedDir = options?.dir;
-  const exclude = relativizeScopedPatterns(
-    [...(baseTest.exclude ?? []), ...(options?.exclude ?? [])],
-    scopedDir,
-  );
+  const exclude = relativizeScopedPatterns([...(baseTest.exclude ?? []), ...(options?.exclude ?? [])], scopedDir);
   const isolate = resolveVitestIsolation(options?.env);
 
   return defineConfig({
@@ -101,9 +94,7 @@ export function createScopedVitestConfig(
       include: relativizeScopedPatterns(include, scopedDir),
       exclude,
       ...(options?.pool ? { pool: options.pool } : {}),
-      ...(options?.passWithNoTests !== undefined
-        ? { passWithNoTests: options.passWithNoTests }
-        : {}),
+      ...(options?.passWithNoTests !== undefined ? { passWithNoTests: options.passWithNoTests } : {}),
     },
   });
 }

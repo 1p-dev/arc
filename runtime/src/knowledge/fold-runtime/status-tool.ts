@@ -1,8 +1,11 @@
-import { FoldRuntimeServiceError, getFoldRuntimeService, sanitiseFoldRuntimeError, type FoldRuntimeService } from "./service.js";
+import {
+  FoldRuntimeServiceError,
+  getFoldRuntimeService,
+  sanitiseFoldRuntimeError,
+  type FoldRuntimeService,
+} from "./service.js";
 
-type ServiceProvider =
-  | FoldRuntimeService
-  | (() => FoldRuntimeService | Promise<FoldRuntimeService>);
+type ServiceProvider = FoldRuntimeService | (() => FoldRuntimeService | Promise<FoldRuntimeService>);
 
 async function resolveService(provider?: ServiceProvider): Promise<FoldRuntimeService> {
   if (!provider) return getFoldRuntimeService();
@@ -18,12 +21,15 @@ function result(data: unknown, isError = false) {
 
 function errorResult(error: unknown) {
   if (error instanceof FoldRuntimeServiceError) {
-    return result({
-      ok: false,
-      error: error.code,
-      message: error.message,
-      ...(error.details ? { details: error.details } : {}),
-    }, true);
+    return result(
+      {
+        ok: false,
+        error: error.code,
+        message: error.message,
+        ...(error.details ? { details: error.details } : {}),
+      },
+      true,
+    );
   }
   const safe = sanitiseFoldRuntimeError(error);
   return result({ ok: false, error: safe.code, message: safe.message }, true);
@@ -52,8 +58,14 @@ export function createFoldStatusTool(serviceProvider?: ServiceProvider) {
         },
         include_usage: { type: "boolean", default: false },
         range: { type: "string", enum: ["24h", "7d"] },
-        from: { type: "string", description: "Optional RFC 3339 lower bound. Requires until and cannot be combined with range." },
-        until: { type: "string", description: "Optional RFC 3339 exclusive upper bound. Requires from and cannot be combined with range." },
+        from: {
+          type: "string",
+          description: "Optional RFC 3339 lower bound. Requires until and cannot be combined with range.",
+        },
+        until: {
+          type: "string",
+          description: "Optional RFC 3339 exclusive upper bound. Requires from and cannot be combined with range.",
+        },
       },
     } as const,
     async execute(_id: string, raw: Record<string, unknown>) {
@@ -72,20 +84,19 @@ export function createFoldStatusTool(serviceProvider?: ServiceProvider) {
         const inventory = await service.list();
         const ids = scope === "one" ? [runtimeId] : undefined;
         const health = await service.health(ids);
-        const usage = raw.include_usage === true
-          ? await service.usage({
-              runtime_ids: ids,
-              ...(range ? { range } : {}),
-              ...(typeof raw.from === "string" ? { from: raw.from } : {}),
-              ...(typeof raw.until === "string" ? { until: raw.until } : {}),
-            })
-          : undefined;
+        const usage =
+          raw.include_usage === true
+            ? await service.usage({
+                runtime_ids: ids,
+                ...(range ? { range } : {}),
+                ...(typeof raw.from === "string" ? { from: raw.from } : {}),
+                ...(typeof raw.until === "string" ? { until: raw.until } : {}),
+              })
+            : undefined;
         return result({
           ok: true,
           scope,
-          indexes: scope === "one"
-            ? inventory.items.filter((item) => item.runtime_id === runtimeId)
-            : inventory.items,
+          indexes: scope === "one" ? inventory.items.filter((item) => item.runtime_id === runtimeId) : inventory.items,
           health,
           ...(usage ? { usage } : {}),
         });

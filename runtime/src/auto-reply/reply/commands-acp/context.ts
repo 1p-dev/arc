@@ -9,10 +9,7 @@ import { getSessionBindingService } from "../../../infra/outbound/session-bindin
 import { parseAgentSessionKey } from "../../../routing/session-key.js";
 import type { HandleCommandsParams } from "../commands-types.js";
 import { parseDiscordParentChannelFromSessionKey } from "../discord-parent-channel.js";
-import {
-  resolveMatrixConversationId,
-  resolveMatrixParentConversationId,
-} from "../matrix-context.js";
+import { resolveMatrixConversationId, resolveMatrixParentConversationId } from "../matrix-context.js";
 import { resolveTelegramConversationId } from "../telegram-context.js";
 
 type FeishuGroupSessionScope = "group" | "group_sender" | "group_topic" | "group_topic_sender";
@@ -112,10 +109,7 @@ function resolveFeishuSenderScopedConversationId(params: {
     const boundConversation = getSessionBindingService()
       .listBySession(params.sessionKey)
       .find((binding) => {
-        if (
-          binding.conversation.channel !== "feishu" ||
-          binding.conversation.accountId !== params.accountId
-        ) {
+        if (binding.conversation.channel !== "feishu" || binding.conversation.accountId !== params.accountId) {
           return false;
         }
         return (
@@ -142,11 +136,7 @@ function resolveFeishuSenderScopedConversationId(params: {
 }
 
 export function resolveAcpCommandChannel(params: HandleCommandsParams): string {
-  const raw =
-    params.ctx.OriginatingChannel ??
-    params.command.channel ??
-    params.ctx.Surface ??
-    params.ctx.Provider;
+  const raw = params.ctx.OriginatingChannel ?? params.command.channel ?? params.ctx.Surface ?? params.ctx.Provider;
   return normalizeConversationText(raw).toLowerCase();
 }
 
@@ -157,9 +147,7 @@ export function resolveAcpCommandAccountId(params: HandleCommandsParams): string
 
 export function resolveAcpCommandThreadId(params: HandleCommandsParams): string | undefined {
   const threadId =
-    params.ctx.MessageThreadId != null
-      ? normalizeConversationText(String(params.ctx.MessageThreadId))
-      : "";
+    params.ctx.MessageThreadId != null ? normalizeConversationText(String(params.ctx.MessageThreadId)) : "";
   return threadId || undefined;
 }
 
@@ -243,9 +231,7 @@ function parseDiscordParentChannelFromContext(raw: unknown): string | undefined 
   return parentId;
 }
 
-export function resolveAcpCommandParentConversationId(
-  params: HandleCommandsParams,
-): string | undefined {
+export function resolveAcpCommandParentConversationId(params: HandleCommandsParams): string | undefined {
   const channel = resolveAcpCommandChannel(params);
   if (channel === "matrix") {
     return resolveMatrixParentConversationId({

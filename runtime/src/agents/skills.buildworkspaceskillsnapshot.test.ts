@@ -12,9 +12,7 @@ let nestedRepoTemplateDir = "";
 
 beforeAll(async () => {
   await fixtureSuite.setup();
-  truncationWorkspaceTemplateDir = await fixtureSuite.createCaseDir(
-    "template-truncation-workspace",
-  );
+  truncationWorkspaceTemplateDir = await fixtureSuite.createCaseDir("template-truncation-workspace");
   for (let i = 0; i < 8; i += 1) {
     const name = `skill-${String(i).padStart(2, "0")}`;
     await writeSkill({
@@ -43,10 +41,7 @@ function withWorkspaceHome<T>(workspaceDir: string, cb: () => T): T {
   return withEnv({ HOME: workspaceDir, PATH: "" }, cb);
 }
 
-function buildSnapshot(
-  workspaceDir: string,
-  options?: Parameters<typeof buildWorkspaceSkillSnapshot>[1],
-) {
+function buildSnapshot(workspaceDir: string, options?: Parameters<typeof buildWorkspaceSkillSnapshot>[1]) {
   return withWorkspaceHome(workspaceDir, () =>
     buildWorkspaceSkillSnapshot(workspaceDir, {
       managedSkillsDir: path.join(workspaceDir, ".managed"),
@@ -104,10 +99,7 @@ describe("buildWorkspaceSkillSnapshot", () => {
 
     expect(snapshot.prompt).toContain("visible-skill");
     expect(snapshot.prompt).not.toContain("hidden-skill");
-    expect(snapshot.skills.map((skill) => skill.name).toSorted()).toEqual([
-      "hidden-skill",
-      "visible-skill",
-    ]);
+    expect(snapshot.skills.map((skill) => skill.name).toSorted()).toEqual(["hidden-skill", "visible-skill"]);
   });
 
   it("keeps prompt output aligned with buildWorkspaceSkillsPrompt", async () => {
@@ -145,12 +137,8 @@ describe("buildWorkspaceSkillSnapshot", () => {
       },
     };
 
-    const snapshot = withWorkspaceHome(workspaceDir, () =>
-      buildWorkspaceSkillSnapshot(workspaceDir, opts),
-    );
-    const prompt = withWorkspaceHome(workspaceDir, () =>
-      buildWorkspaceSkillsPrompt(workspaceDir, opts),
-    );
+    const snapshot = withWorkspaceHome(workspaceDir, () => buildWorkspaceSkillSnapshot(workspaceDir, opts));
+    const prompt = withWorkspaceHome(workspaceDir, () => buildWorkspaceSkillsPrompt(workspaceDir, opts));
 
     expect(snapshot.prompt).toBe(prompt);
   });

@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  getTrustedEngramPluginInstance,
-  TRUSTED_ENGRAM_PLUGIN_ID,
-} from "../engram/trusted-plugin.js";
+import { getTrustedEngramPluginInstance, TRUSTED_ENGRAM_PLUGIN_ID } from "../engram/trusted-plugin.js";
 import {
   getTrustedMemorySpaceProviderPluginInstance,
   TRUSTED_MEMORY_SPACE_PROVIDER_PLUGIN_ID,

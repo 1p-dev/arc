@@ -89,9 +89,7 @@ async function launchedHarness(pid = 123) {
   vi.mocked(chromeModule.isOwnedChromeByCdp).mockResolvedValue(true);
   const running = runningChrome(pid);
   const replacement = runningChrome(pid + 1);
-  vi.mocked(chromeModule.launchEasyChrome)
-    .mockResolvedValueOnce(running)
-    .mockResolvedValueOnce(replacement);
+  vi.mocked(chromeModule.launchEasyChrome).mockResolvedValueOnce(running).mockResolvedValueOnce(replacement);
 
   const state = makeBrowserState();
   const ctx = createBrowserRouteContext({ getState: () => state });
@@ -127,10 +125,7 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
     expect(launches()).toBe(1);
     expect(runtime()?.running?.pid).toBe(123);
     expect(runtime()?.lastReplacedRunning ?? null).toBeNull();
-    expect(probeCalls()).toEqual([
-      PROFILE_HTTP_REACHABILITY_TIMEOUT_MS,
-      PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS,
-    ]);
+    expect(probeCalls()).toEqual([PROFILE_HTTP_REACHABILITY_TIMEOUT_MS, PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS]);
   });
 
   it("gives the second look exactly one bounded probe and then replaces the browser, recording why", async () => {
@@ -147,10 +142,7 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
       pid: 123,
       reason: "cdp-http-unreachable",
     });
-    expect(probeCalls()).toEqual([
-      PROFILE_HTTP_REACHABILITY_TIMEOUT_MS,
-      PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS,
-    ]);
+    expect(probeCalls()).toEqual([PROFILE_HTTP_REACHABILITY_TIMEOUT_MS, PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS]);
     expect(PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS).toBe(3000);
   });
 
@@ -168,10 +160,7 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
 
   it("leaves the untracked path as it was: a short miss, then the attach-retry window", async () => {
     vi.mocked(chromeModule.launchEasyChrome).mockReset();
-    vi.mocked(chromeModule.isChromeReachable)
-      .mockReset()
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(true);
+    vi.mocked(chromeModule.isChromeReachable).mockReset().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     vi.mocked(chromeModule.isChromeCdpReady).mockResolvedValue(true);
     vi.mocked(chromeModule.isOwnedChromeByCdp).mockResolvedValue(true);
     const state = makeBrowserState();
@@ -180,10 +169,7 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
     await ctx.forProfile("openclaw").ensureBrowserAvailable();
 
     expect(chromeModule.launchEasyChrome).not.toHaveBeenCalled();
-    expect(probeCalls()).toEqual([
-      PROFILE_HTTP_REACHABILITY_TIMEOUT_MS,
-      PROFILE_ATTACH_RETRY_TIMEOUT_MS,
-    ]);
+    expect(probeCalls()).toEqual([PROFILE_HTTP_REACHABILITY_TIMEOUT_MS, PROFILE_ATTACH_RETRY_TIMEOUT_MS]);
   });
 });
 
@@ -205,9 +191,7 @@ describe("what a vanished targetId is told (#625)", () => {
     const refused = profile.ensureTabAvailable("OLD1");
 
     await expect(refused).rejects.toThrow(/^tab not found: "OLD1" is not an open tab/);
-    await expect(refused).rejects.toThrow(
-      /stopped answering and was restarted .* \(cdp-http-unreachable\)/,
-    );
+    await expect(refused).rejects.toThrow(/stopped answering and was restarted .* \(cdp-http-unreachable\)/);
     await expect(refused).rejects.toThrow(/Open tabs: NEW1 https:\/\/example\.test\/new\./);
   });
 

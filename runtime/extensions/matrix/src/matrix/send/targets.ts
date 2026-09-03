@@ -53,10 +53,7 @@ async function resolveDirectRoomId(client: MatrixClient, userId: string): Promis
 
   const directRoomCache = resolveDirectRoomCache(client);
   const cached = directRoomCache.get(trimmed);
-  if (
-    cached &&
-    (await isStrictDirectRoom({ client, roomId: cached, remoteUserId: trimmed, selfUserId }))
-  ) {
+  if (cached && (await isStrictDirectRoom({ client, roomId: cached, remoteUserId: trimmed, selfUserId }))) {
     return cached;
   }
   if (cached) {

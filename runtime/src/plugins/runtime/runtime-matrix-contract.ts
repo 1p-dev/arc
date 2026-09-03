@@ -35,10 +35,7 @@ export { formatLocationText, toLocationContext } from "../../channels/location.j
 export { logInboundDrop, logTypingFailure } from "../../channels/logging.js";
 export type { AllowlistMatch } from "../../channels/plugins/allowlist-match.js";
 export { formatAllowlistMatchMeta } from "../../channels/plugins/allowlist-match.js";
-export {
-  buildChannelKeyCandidates,
-  resolveChannelEntryMatch,
-} from "../../channels/plugins/channel-config.js";
+export { buildChannelKeyCandidates, resolveChannelEntryMatch } from "../../channels/plugins/channel-config.js";
 export { createAccountListHelpers } from "../../channels/plugins/account-helpers.js";
 export {
   deleteAccountFromConfigSection,
@@ -95,12 +92,7 @@ export {
   resolveDefaultGroupPolicy,
   warnMissingProviderGroupPolicyFallbackOnce,
 } from "../../config/runtime-group-policy.js";
-export type {
-  DmPolicy,
-  GroupPolicy,
-  GroupToolPolicyConfig,
-  MarkdownTableMode,
-} from "../../config/types.js";
+export type { DmPolicy, GroupPolicy, GroupToolPolicyConfig, MarkdownTableMode } from "../../config/types.js";
 export type { SecretInput } from "../../plugin-sdk/secret-input.js";
 export {
   buildSecretInputSchema,
@@ -119,10 +111,7 @@ export {
   unregisterSessionBindingAdapter,
 } from "../../infra/outbound/session-binding-service.js";
 export { resolveOutboundSendDep } from "../../infra/outbound/send-deps.js";
-export type {
-  BindingTargetKind,
-  SessionBindingRecord,
-} from "../../infra/outbound/session-binding-service.js";
+export type { BindingTargetKind, SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
 export { isPrivateOrLoopbackHost } from "../../gateway/net.js";
 export { getAgentScopedMediaLocalRoots } from "../../media/local-roots.js";
 export { emptyPluginConfigSchema } from "../config-schema.js";
@@ -141,20 +130,14 @@ export { normalizeStringEntries } from "../../shared/string-normalization.js";
 export { formatDocsLink } from "../../terminal/links.js";
 export { redactSensitiveText } from "../../logging/redact.js";
 export type { WizardPrompter } from "../../wizard/prompts.js";
-export {
-  evaluateGroupRouteAccessForPolicy,
-  resolveSenderScopedGroupPolicy,
-} from "../../plugin-sdk/group-access.js";
+export { evaluateGroupRouteAccessForPolicy, resolveSenderScopedGroupPolicy } from "../../plugin-sdk/group-access.js";
 export { createChannelPairingController } from "../../plugin-sdk/channel-pairing.js";
 export { readJsonFileWithFallback, writeJsonFileAtomically } from "../../plugin-sdk/json-store.js";
 export { formatResolvedUnresolvedNote } from "../../plugin-sdk/resolution-notes.js";
 export { runPluginCommandWithTimeout } from "../../plugin-sdk/run-command.js";
 export { createLoggerBackedRuntime, resolveRuntimeEnv } from "../../plugin-sdk/runtime.js";
 export { dispatchReplyFromConfigWithSettledDispatcher } from "../../plugin-sdk/inbound-reply-dispatch.js";
-export {
-  buildProbeChannelStatusSummary,
-  collectStatusIssuesFromLastError,
-} from "../../plugin-sdk/status-helpers.js";
+export { buildProbeChannelStatusSummary, collectStatusIssuesFromLastError } from "../../plugin-sdk/status-helpers.js";
 export {
   resolveMatrixAccountStorageRoot,
   resolveMatrixCredentialsDir,

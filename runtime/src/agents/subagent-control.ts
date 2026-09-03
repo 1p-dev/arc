@@ -11,11 +11,7 @@ import type { SessionEntry } from "../config/sessions.js";
 import { loadSessionStore, resolveStorePath, SessionStore } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
 import { logVerbose } from "../globals.js";
-import {
-  isSubagentSessionKey,
-  parseAgentSessionKey,
-  type ParsedAgentSessionKey,
-} from "../routing/session-key.js";
+import { isSubagentSessionKey, parseAgentSessionKey, type ParsedAgentSessionKey } from "../routing/session-key.js";
 import {
   formatDurationCompact,
   formatTokenUsageDisplay,
@@ -100,11 +96,7 @@ export type BuiltSubagentList = {
   text: string;
 };
 
-function resolveStorePathForKey(
-  cfg: EasyConfig,
-  key: string,
-  parsed?: ParsedAgentSessionKey | null,
-) {
+function resolveStorePathForKey(cfg: EasyConfig, key: string, parsed?: ParsedAgentSessionKey | null) {
   return resolveStorePath(cfg.session?.store, {
     agentId: parsed?.agentId,
   });
@@ -174,10 +166,7 @@ export function createPendingDescendantCounter() {
   };
 }
 
-export function isActiveSubagentRun(
-  entry: SubagentRunRecord,
-  pendingDescendantCount: (sessionKey: string) => number,
-) {
+export function isActiveSubagentRun(entry: SubagentRunRecord, pendingDescendantCount: (sessionKey: string) => number) {
   return !entry.endedAt || pendingDescendantCount(entry.childSessionKey) > 0;
 }
 
@@ -216,8 +205,7 @@ function resolveModelRef(entry?: SessionEntry) {
     return provider;
   }
   const overrideModel = typeof entry?.modelOverride === "string" ? entry.modelOverride.trim() : "";
-  const overrideProvider =
-    typeof entry?.providerOverride === "string" ? entry.providerOverride.trim() : "";
+  const overrideProvider = typeof entry?.providerOverride === "string" ? entry.providerOverride.trim() : "";
   if (overrideModel.includes("/")) {
     return overrideModel;
   }
@@ -288,9 +276,7 @@ export function buildSubagentList(params: {
       pendingDescendants,
     });
     const childSessions = Array.from(
-      new Set(
-        listSubagentRunsForController(entry.childSessionKey).map((run) => run.childSessionKey),
-      ),
+      new Set(listSubagentRunsForController(entry.childSessionKey).map((run) => run.childSessionKey)),
     );
     const runtime = formatDurationCompact(runtimeMs);
     const label = truncateLine(resolveSubagentLabel(entry), 48);
@@ -322,13 +308,9 @@ export function buildSubagentList(params: {
   const recent = params.runs
     .filter(
       (entry) =>
-        !isActiveSubagentRun(entry, pendingDescendantCount) &&
-        !!entry.endedAt &&
-        (entry.endedAt ?? 0) >= recentCutoff,
+        !isActiveSubagentRun(entry, pendingDescendantCount) && !!entry.endedAt && (entry.endedAt ?? 0) >= recentCutoff,
     )
-    .map((entry) =>
-      buildListEntry(entry, getSubagentSessionRuntimeMs(entry, entry.endedAt ?? now) ?? 0),
-    );
+    .map((entry) => buildListEntry(entry, getSubagentSessionRuntimeMs(entry, entry.endedAt ?? now) ?? 0));
   return {
     total: params.runs.length,
     active,
@@ -337,10 +319,7 @@ export function buildSubagentList(params: {
   };
 }
 
-function ensureControllerOwnsRun(params: {
-  controller: ResolvedSubagentController;
-  entry: SubagentRunRecord;
-}) {
+function ensureControllerOwnsRun(params: { controller: ResolvedSubagentController; entry: SubagentRunRecord }) {
   const owner = params.entry.controllerSessionKey?.trim() || params.entry.requesterSessionKey;
   if (owner === params.controller.controllerSessionKey) {
     return undefined;
@@ -524,8 +503,7 @@ export async function killControlledSubagentRun(params: {
       text: `${resolveSubagentLabel(params.entry)} is already finished.`,
     };
   }
-  const cascadeText =
-    cascade.killed > 0 ? ` (+ ${cascade.killed} descendant${cascade.killed === 1 ? "" : "s"})` : "";
+  const cascadeText = cascade.killed > 0 ? ` (+ ${cascade.killed} descendant${cascade.killed === 1 ? "" : "s"})` : "";
   return {
     status: "ok" as const,
     runId: params.entry.runId,

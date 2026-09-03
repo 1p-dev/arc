@@ -44,11 +44,7 @@ export function requiresToolLoader(
   policy: AgentToolPolicy | null = null,
 ): boolean {
   return (
-    Boolean(agentId) &&
-    !isSandbox &&
-    agentId !== "engram" &&
-    agentId !== "passthrough" &&
-    !policy?.deny?.includes("*")
+    Boolean(agentId) && !isSandbox && agentId !== "engram" && agentId !== "passthrough" && !policy?.deny?.includes("*")
   );
 }
 
@@ -83,11 +79,7 @@ export function requiresOperatorNotifyTool(
 /** Profile-backed agents are trusted internal participants. An exclusive
  * allowlist denotes a public/support policy and keeps teammate out unless the
  * operator explicitly opted it in. */
-export function requiresTeammateTool(
-  agentId: string,
-  isSandbox: boolean,
-  policy: AgentToolPolicy | null,
-): boolean {
+export function requiresTeammateTool(agentId: string, isSandbox: boolean, policy: AgentToolPolicy | null): boolean {
   if (!requiresToolLoader(agentId, isSandbox, policy)) return false;
   return !policy?.allow || policy.allow.includes(TEAMMATE_TOOL_NAME);
 }
@@ -137,22 +129,17 @@ export interface ToolVisibilityInputs {
  * order patch (commit aa2199f3a1) preserves this order on the wire, so
  * positions 0..N-1 stay identical across every session of the agent.
  */
-export function resolveToolVisibilityFromInputs(
-  inputs: ToolVisibilityInputs,
-): ResolvedToolVisibility {
+export function resolveToolVisibilityFromInputs(inputs: ToolVisibilityInputs): ResolvedToolVisibility {
   const { agentId, isSandbox, effective, allowlist, toolPolicy, registryTools } = inputs;
   // One owner for "no policy can grant this" -- tools_load reads the same
   // module, so the advertisement and the loader cannot tell different stories.
-  const isHardExcludedVaultTool = (name: string) =>
-    isToolHardExcluded(name, { agentId, isSandbox });
+  const isHardExcludedVaultTool = (name: string) => isToolHardExcluded(name, { agentId, isSandbox });
   const isRequiredRuntimeTool = (name: string) =>
     (name === TOOLS_LOAD_NAME && requiresToolLoader(agentId, isSandbox, toolPolicy)) ||
     (name === TEAMMATE_TOOL_NAME && requiresTeammateTool(agentId, isSandbox, toolPolicy)) ||
-    (name === OPERATOR_NOTIFY_TOOL_NAME &&
-      requiresOperatorNotifyTool(agentId, isSandbox, toolPolicy));
+    (name === OPERATOR_NOTIFY_TOOL_NAME && requiresOperatorNotifyTool(agentId, isSandbox, toolPolicy));
   const isAllowed = (name: string) =>
-    !isHardExcludedVaultTool(name) &&
-    (isRequiredRuntimeTool(name) || !allowlist || allowlist.has(name));
+    !isHardExcludedVaultTool(name) && (isRequiredRuntimeTool(name) || !allowlist || allowlist.has(name));
   const loaded = inputs.loadedTools.filter(isAllowed);
 
   // `"*"` sentinel is retained only as a defensive reader for stale configs.
@@ -162,22 +149,14 @@ export function resolveToolVisibilityFromInputs(
   if (baseNames.includes("*")) {
     const explicit = baseNames.filter((n) => n !== "*");
     const explicitSet = new Set(explicit);
-    const rest = registryTools
-      .map((t) => t.name)
-      .filter((n) => !explicitSet.has(n) && isAllowed(n));
+    const rest = registryTools.map((t) => t.name).filter((n) => !explicitSet.has(n) && isAllowed(n));
     baseNames = [...explicit, ...rest];
   }
   const baseSet = new Set(baseNames);
   const loadedExtra = loaded.filter((n) => !baseSet.has(n)).sort();
-  const forceLoadedNames = new Set<string>([
-    ...baseNames,
-    ...loadedExtra,
-    ...inputs.modeForcedTools,
-  ]);
+  const forceLoadedNames = new Set<string>([...baseNames, ...loadedExtra, ...inputs.modeForcedTools]);
 
-  const hintedNames = new Set(
-    effective.hinted.filter((n) => isAllowed(n) && !forceLoadedNames.has(n)),
-  );
+  const hintedNames = new Set(effective.hinted.filter((n) => isAllowed(n) && !forceLoadedNames.has(n)));
 
   const descriptions = new Map(registryTools.map((t) => [t.name, t.description]));
   const lookup = (name: string) => ({ name, description: descriptions.get(name) ?? "" });

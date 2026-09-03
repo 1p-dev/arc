@@ -2,10 +2,10 @@ import syncFs from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { openBoundaryFile } from "../infra/boundary-file-read.js";
 import { easyWorkspaceStatePath, resolveEasyConfigHome } from "../canon/paths.js";
-import { runCommandWithTimeout } from "../process/exec.js";
 import { FALLBACK_AGENT_ID } from "../gateway/http-utils.js";
+import { openBoundaryFile } from "../infra/boundary-file-read.js";
+import { runCommandWithTimeout } from "../process/exec.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveWorkspaceTemplateDir } from "./workspace-templates.js";
@@ -165,11 +165,7 @@ export type WorkspaceBootstrapFile = {
   missing: boolean;
 };
 
-export type ExtraBootstrapLoadDiagnosticCode =
-  | "invalid-bootstrap-filename"
-  | "missing"
-  | "security"
-  | "io";
+export type ExtraBootstrapLoadDiagnosticCode = "invalid-bootstrap-filename" | "missing" | "security" | "io";
 
 export type ExtraBootstrapLoadDiagnostic = {
   path: string;
@@ -235,10 +231,8 @@ function parseWorkspaceSetupState(raw: string): WorkspaceSetupState | null {
       typeof parsed.onboardingCompletedAt === "string" ? parsed.onboardingCompletedAt : undefined;
     return {
       version: WORKSPACE_STATE_VERSION,
-      bootstrapSeededAt:
-        typeof parsed.bootstrapSeededAt === "string" ? parsed.bootstrapSeededAt : undefined,
-      setupCompletedAt:
-        typeof parsed.setupCompletedAt === "string" ? parsed.setupCompletedAt : legacyCompletedAt,
+      bootstrapSeededAt: typeof parsed.bootstrapSeededAt === "string" ? parsed.bootstrapSeededAt : undefined,
+      setupCompletedAt: typeof parsed.setupCompletedAt === "string" ? parsed.setupCompletedAt : legacyCompletedAt,
     };
   } catch {
     return null;
@@ -279,10 +273,7 @@ export async function isWorkspaceSetupCompleted(dir: string): Promise<boolean> {
   return typeof state.setupCompletedAt === "string" && state.setupCompletedAt.trim().length > 0;
 }
 
-async function writeWorkspaceSetupState(
-  statePath: string,
-  state: WorkspaceSetupState,
-): Promise<void> {
+async function writeWorkspaceSetupState(statePath: string, state: WorkspaceSetupState): Promise<void> {
   await fs.mkdir(path.dirname(statePath), { recursive: true });
   const payload = `${JSON.stringify(state, null, 2)}\n`;
   const tmpPath = `${statePath}.tmp-${process.pid}-${Date.now().toString(36)}`;
@@ -454,11 +445,7 @@ export async function ensureAgentWorkspace(params: {
     // already-configured workspaces.
     const userContent = await fs.readFile(userPath, "utf-8");
     const hasUserContent = await (async () => {
-      const indicators = [
-        path.join(dir, "memory"),
-        path.join(dir, DEFAULT_MEMORY_FILENAME),
-        path.join(dir, ".git"),
-      ];
+      const indicators = [path.join(dir, "memory"), path.join(dir, DEFAULT_MEMORY_FILENAME), path.join(dir, ".git")];
       for (const indicator of indicators) {
         try {
           await fs.access(indicator);
@@ -595,11 +582,7 @@ export async function loadWorkspaceBootstrapFiles(dir: string): Promise<Workspac
   return result;
 }
 
-const MINIMAL_BOOTSTRAP_ALLOWLIST = new Set([
-  DEFAULT_AGENTS_FILENAME,
-  DEFAULT_ROLE_FILENAME,
-  DEFAULT_USER_FILENAME,
-]);
+const MINIMAL_BOOTSTRAP_ALLOWLIST = new Set([DEFAULT_AGENTS_FILENAME, DEFAULT_ROLE_FILENAME, DEFAULT_USER_FILENAME]);
 
 export function filterBootstrapFilesForSession(
   files: WorkspaceBootstrapFile[],
@@ -611,10 +594,7 @@ export function filterBootstrapFilesForSession(
   return files.filter((file) => MINIMAL_BOOTSTRAP_ALLOWLIST.has(file.name));
 }
 
-export async function loadExtraBootstrapFiles(
-  dir: string,
-  extraPatterns: string[],
-): Promise<WorkspaceBootstrapFile[]> {
+export async function loadExtraBootstrapFiles(dir: string, extraPatterns: string[]): Promise<WorkspaceBootstrapFile[]> {
   const loaded = await loadExtraBootstrapFilesWithDiagnostics(dir, extraPatterns);
   return loaded.files;
 }
@@ -683,11 +663,7 @@ export async function loadExtraBootstrapFilesWithDiagnostics(
       path: filePath,
       reason,
       detail:
-        loaded.error instanceof Error
-          ? loaded.error.message
-          : typeof loaded.error === "string"
-            ? loaded.error
-            : reason,
+        loaded.error instanceof Error ? loaded.error.message : typeof loaded.error === "string" ? loaded.error : reason,
     });
   }
   return { files, diagnostics };

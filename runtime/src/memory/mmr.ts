@@ -161,10 +161,7 @@ export function mmrRerank<T extends MMRItem>(items: T[], config: Partial<MMRConf
       const mmrScore = computeMMRScore(normalizedRelevance, maxSim, clampedLambda);
 
       // Use original score as tiebreaker (higher is better)
-      if (
-        mmrScore > bestMMRScore ||
-        (mmrScore === bestMMRScore && candidate.score > (bestItem?.score ?? -Infinity))
-      ) {
+      if (mmrScore > bestMMRScore || (mmrScore === bestMMRScore && candidate.score > (bestItem?.score ?? -Infinity))) {
         bestMMRScore = mmrScore;
         bestItem = candidate;
       }
@@ -186,9 +183,10 @@ export function mmrRerank<T extends MMRItem>(items: T[], config: Partial<MMRConf
  * Apply MMR re-ranking to hybrid search results.
  * Adapts the generic MMR function to work with the hybrid search result format.
  */
-export function applyMMRToHybridResults<
-  T extends { score: number; snippet: string; path: string; startLine: number },
->(results: T[], config: Partial<MMRConfig> = {}): T[] {
+export function applyMMRToHybridResults<T extends { score: number; snippet: string; path: string; startLine: number }>(
+  results: T[],
+  config: Partial<MMRConfig> = {},
+): T[] {
   if (results.length === 0) {
     return results;
   }

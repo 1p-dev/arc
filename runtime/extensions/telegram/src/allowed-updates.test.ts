@@ -6,8 +6,7 @@ let resolveTelegramAllowedUpdates: typeof import("./allowed-updates.js").resolve
 beforeEach(async () => {
   vi.resetModules();
   ({ API_CONSTANTS } = await import("grammy"));
-  ({ DEFAULT_TELEGRAM_UPDATE_TYPES, resolveTelegramAllowedUpdates } =
-    await import("./allowed-updates.js"));
+  ({ DEFAULT_TELEGRAM_UPDATE_TYPES, resolveTelegramAllowedUpdates } = await import("./allowed-updates.js"));
 });
 
 describe("resolveTelegramAllowedUpdates", () => {
@@ -15,10 +14,7 @@ describe("resolveTelegramAllowedUpdates", () => {
     const updates = resolveTelegramAllowedUpdates();
 
     expect(updates).toEqual(
-      expect.arrayContaining([
-        ...DEFAULT_TELEGRAM_UPDATE_TYPES,
-        ...(API_CONSTANTS?.DEFAULT_UPDATE_TYPES ?? []),
-      ]),
+      expect.arrayContaining([...DEFAULT_TELEGRAM_UPDATE_TYPES, ...(API_CONSTANTS?.DEFAULT_UPDATE_TYPES ?? [])]),
     );
     expect(updates).toContain("message_reaction");
     expect(updates).toContain("channel_post");

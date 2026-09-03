@@ -26,10 +26,7 @@ export {
 } from "../agents/model-compat.js";
 export { normalizeProviderId } from "../agents/provider-id.js";
 export { normalizeXaiModelId } from "../agents/model-id-normalization.js";
-export {
-  cloneFirstTemplateModel,
-  matchesExactOrPrefix,
-} from "../plugins/provider-model-helpers.js";
+export { cloneFirstTemplateModel, matchesExactOrPrefix } from "../plugins/provider-model-helpers.js";
 export {
   MINIMAX_DEFAULT_MODEL_ID,
   MINIMAX_DEFAULT_MODEL_REF,
@@ -39,10 +36,7 @@ export {
   isMiniMaxModernModelId,
 } from "../plugins/provider-model-minimax.js";
 
-export {
-  applyGoogleGeminiModelDefault,
-  GOOGLE_GEMINI_DEFAULT_MODEL,
-} from "../plugins/provider-model-defaults.js";
+export { applyGoogleGeminiModelDefault, GOOGLE_GEMINI_DEFAULT_MODEL } from "../plugins/provider-model-defaults.js";
 export {
   applyOpenAIConfig,
   OPENAI_CODEX_DEFAULT_MODEL,
@@ -85,16 +79,8 @@ export {
   SYNTHETIC_DEFAULT_MODEL_REF,
   SYNTHETIC_MODEL_CATALOG,
 } from "../agents/synthetic-models.js";
-export {
-  buildDeepSeekModelDefinition,
-  DEEPSEEK_BASE_URL,
-  DEEPSEEK_MODEL_CATALOG,
-} from "../agents/deepseek-models.js";
-export {
-  buildTogetherModelDefinition,
-  TOGETHER_BASE_URL,
-  TOGETHER_MODEL_CATALOG,
-} from "../agents/together-models.js";
+export { buildDeepSeekModelDefinition, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL_CATALOG } from "../agents/deepseek-models.js";
+export { buildTogetherModelDefinition, TOGETHER_BASE_URL, TOGETHER_MODEL_CATALOG } from "../agents/together-models.js";
 export {
   discoverVeniceModels,
   VENICE_BASE_URL,
@@ -129,10 +115,7 @@ export {
   KILOCODE_DEFAULT_MODEL_NAME,
   KILOCODE_MODEL_CATALOG,
 } from "../plugins/provider-model-kilocode.js";
-export {
-  discoverVercelAiGatewayModels,
-  VERCEL_AI_GATEWAY_BASE_URL,
-} from "../agents/vercel-ai-gateway.js";
+export { discoverVercelAiGatewayModels, VERCEL_AI_GATEWAY_BASE_URL } from "../agents/vercel-ai-gateway.js";
 
 export function buildKilocodeModelDefinition(): ModelDefinitionConfig {
   return {

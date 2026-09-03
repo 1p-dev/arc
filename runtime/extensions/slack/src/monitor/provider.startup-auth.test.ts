@@ -69,9 +69,7 @@ describe("Slack provider authentication containment", () => {
         lastError: 'Slack authentication failed for account "work": invalid_auth',
       }),
     );
-    expect(runtime.error).toHaveBeenCalledWith(
-      '[work] Slack authentication failed for account "work": invalid_auth',
-    );
+    expect(runtime.error).toHaveBeenCalledWith('[work] Slack authentication failed for account "work": invalid_auth');
   });
 
   it("uses the probe identity without letting the Bolt constructor verify the token again", async () => {
@@ -97,9 +95,7 @@ describe("Slack provider authentication containment", () => {
       const controller = new AbortController();
       const setStatus = vi.fn();
       const runtime = { log: vi.fn(), error: vi.fn(), exit: vi.fn() };
-      const run = monitorSlackProvider(
-        monitorOptions({ abortSignal: controller.signal, setStatus, runtime, mode }),
-      );
+      const run = monitorSlackProvider(monitorOptions({ abortSignal: controller.signal, setStatus, runtime, mode }));
 
       await flush();
       const appErrorHandler = slackTestState.appErrorHandler;
@@ -113,8 +109,7 @@ describe("Slack provider authentication containment", () => {
         expect.objectContaining({
           connected: false,
           healthState: "logged-out",
-          lastError:
-            'Slack authentication failed for account "work": An API error occurred: token_revoked',
+          lastError: 'Slack authentication failed for account "work": An API error occurred: token_revoked',
         }),
       );
       expect(slackTestState.appStopMock).toHaveBeenCalled();

@@ -1,13 +1,9 @@
-import {
-  resolveAgentDir,
-  resolveDefaultAgentId,
-  resolveSessionAgentId,
-} from "../../agents/agent-scope.js";
+import { resolveAgentDir, resolveDefaultAgentId, resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
-import { curatedContextWindow } from "../../catalog/curated-models.js";
-import { getPrimedContextWindow } from "../../agents/routing/router.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
+import { getPrimedContextWindow } from "../../agents/routing/router.js";
+import { curatedContextWindow } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
@@ -18,10 +14,7 @@ import { assertSessionFitsCandidateModel } from "../../sessions/model-fit-check.
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { resolveModelSelectionFromDirective } from "./directive-handling.model-selection.js";
 import type { InlineDirectives } from "./directive-handling.parse.js";
-import {
-  canPersistInternalExecDirective,
-  enqueueModeSwitchEvents,
-} from "./directive-handling.shared.js";
+import { canPersistInternalExecDirective, enqueueModeSwitchEvents } from "./directive-handling.shared.js";
 import type { ElevatedLevel, ReasoningLevel } from "./directives.js";
 
 export async function persistInlineDirectives(params: {
@@ -70,9 +63,7 @@ export async function persistInlineDirectives(params: {
     surface: params.surface,
     gatewayClientScopes: params.gatewayClientScopes,
   });
-  const activeAgentId = sessionKey
-    ? resolveSessionAgentId({ sessionKey, config: cfg })
-    : resolveDefaultAgentId(cfg);
+  const activeAgentId = sessionKey ? resolveSessionAgentId({ sessionKey, config: cfg }) : resolveDefaultAgentId(cfg);
   const agentDir = params.agentDir ?? resolveAgentDir(cfg, activeAgentId);
 
   if (sessionEntry && sessionStore && sessionKey) {
@@ -82,12 +73,8 @@ export async function persistInlineDirectives(params: {
       (elevatedAllowed ? ("on" as ElevatedLevel) : ("off" as ElevatedLevel));
     const prevReasoningLevel = (sessionEntry.reasoningLevel as ReasoningLevel | undefined) ?? "off";
     let elevatedChanged =
-      directives.hasElevatedDirective &&
-      directives.elevatedLevel !== undefined &&
-      elevatedEnabled &&
-      elevatedAllowed;
-    let reasoningChanged =
-      directives.hasReasoningDirective && directives.reasoningLevel !== undefined;
+      directives.hasElevatedDirective && directives.elevatedLevel !== undefined && elevatedEnabled && elevatedAllowed;
+    let reasoningChanged = directives.hasReasoningDirective && directives.reasoningLevel !== undefined;
     let updated = false;
 
     if (directives.hasThinkDirective && directives.thinkLevel) {
@@ -107,21 +94,14 @@ export async function persistInlineDirectives(params: {
       }
       reasoningChanged =
         reasoningChanged ||
-        (directives.reasoningLevel !== prevReasoningLevel &&
-          directives.reasoningLevel !== undefined);
+        (directives.reasoningLevel !== prevReasoningLevel && directives.reasoningLevel !== undefined);
       updated = true;
     }
-    if (
-      directives.hasElevatedDirective &&
-      directives.elevatedLevel &&
-      elevatedEnabled &&
-      elevatedAllowed
-    ) {
+    if (directives.hasElevatedDirective && directives.elevatedLevel && elevatedEnabled && elevatedAllowed) {
       // Persist "off" explicitly so inline `/elevated off` overrides defaults.
       sessionEntry.elevatedLevel = directives.elevatedLevel;
       elevatedChanged =
-        elevatedChanged ||
-        (directives.elevatedLevel !== prevElevatedLevel && directives.elevatedLevel !== undefined);
+        elevatedChanged || (directives.elevatedLevel !== prevElevatedLevel && directives.elevatedLevel !== undefined);
       updated = true;
     }
     if (directives.hasExecDirective && directives.hasExecOptions && allowInternalExecPersistence) {
@@ -144,9 +124,7 @@ export async function persistInlineDirectives(params: {
     }
 
     const modelDirective =
-      !params.modelDirectiveAlreadyHandled &&
-      directives.hasModelDirective &&
-      params.effectiveModelDirective
+      !params.modelDirectiveAlreadyHandled && directives.hasModelDirective && params.effectiveModelDirective
         ? params.effectiveModelDirective
         : undefined;
     if (modelDirective) {
@@ -212,13 +190,10 @@ export async function persistInlineDirectives(params: {
           model = modelResolution.modelSelection.model;
           const nextLabel = `${provider}/${model}`;
           if (nextLabel !== initialModelLabel) {
-            enqueueSystemEvent(
-              formatModelSwitchEvent(nextLabel, modelResolution.modelSelection.alias),
-              {
-                sessionKey,
-                contextKey: `model:${nextLabel}`,
-              },
-            );
+            enqueueSystemEvent(formatModelSwitchEvent(nextLabel, modelResolution.modelSelection.alias), {
+              sessionKey,
+              contextKey: `model:${nextLabel}`,
+            });
           }
           updated = updated || modelUpdated;
         }
@@ -278,15 +253,12 @@ export async function persistInlineDirectives(params: {
       cfg,
       provider,
       model,
-      catalogContextTokens: // secret-scan-ok -- token count
-        curatedContextWindow(provider, model) ?? getPrimedContextWindow(provider, model),
+      catalogContextTokens: curatedContextWindow(provider, model) ?? getPrimedContextWindow(provider, model), // secret-scan-ok -- token count
       allowAsyncLoad: false,
     }) ?? DEFAULT_CONTEXT_TOKENS;
   const contextTokensCap = agentCfg?.contextTokens;
   const persistedContextTokens =
-    typeof contextTokensCap === "number" &&
-    contextTokensCap > 0 &&
-    contextTokensCap < modelContextWindow
+    typeof contextTokensCap === "number" && contextTokensCap > 0 && contextTokensCap < modelContextWindow
       ? contextTokensCap
       : modelContextWindow;
   return {

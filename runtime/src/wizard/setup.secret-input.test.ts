@@ -44,8 +44,6 @@ describe("resolveSetupSecretInputString", () => {
         path: "gateway.auth.password",
         env: {},
       }),
-    ).rejects.toThrow(
-      'gateway.auth.password: failed to resolve SecretRef "env:default:EASY_GATEWAY_PASSWORD"',
-    );
+    ).rejects.toThrow('gateway.auth.password: failed to resolve SecretRef "env:default:EASY_GATEWAY_PASSWORD"');
   });
 });

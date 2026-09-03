@@ -1,10 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
-import {
-  authorizeHttpGatewayConnect,
-  isLocalDirectRequest,
-  type ResolvedGatewayAuth,
-} from "./auth.js";
+import { authorizeHttpGatewayConnect, isLocalDirectRequest, type ResolvedGatewayAuth } from "./auth.js";
 import { sendGatewayAuthFailure } from "./http-common.js";
 import { getBearerToken } from "./http-utils.js";
 import {
@@ -24,11 +20,7 @@ const GATEWAY_BEARER_AUTHORIZATION = Object.freeze({ kind: "gateway" } as const)
 
 function hasForwardingHeaders(req: IncomingMessage): boolean {
   return Object.keys(req.headers).some(
-    (name) =>
-      name === "forwarded" ||
-      name === "via" ||
-      name === "x-real-ip" ||
-      name.startsWith("x-forwarded-"),
+    (name) => name === "forwarded" || name === "via" || name === "x-real-ip" || name.startsWith("x-forwarded-"),
   );
 }
 
@@ -76,8 +68,7 @@ export async function authorizeGatewayRouteBearerRequestOrReply(params: {
     token,
     operation: params.localRuntimeOperation,
     remoteAddress: params.req.socket?.remoteAddress,
-    isDirectConnection:
-      !hasForwardingHeaders(params.req) && isLocalDirectRequest(params.req, [], false),
+    isDirectConnection: !hasForwardingHeaders(params.req) && isLocalDirectRequest(params.req, [], false),
   });
   if (localRuntimeAuthorization.kind === "authenticated") {
     return Object.freeze({

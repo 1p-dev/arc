@@ -12,9 +12,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const appendSystemEntry = vi.hoisted(() =>
-  vi.fn((_params: Record<string, unknown>) => ({ ok: true })),
-);
+const appendSystemEntry = vi.hoisted(() => vi.fn((_params: Record<string, unknown>) => ({ ok: true })));
 
 vi.mock("../gateway/system-entry.js", () => ({
   appendSystemEntry,
@@ -166,7 +164,11 @@ describe("the active set", () => {
   it("unions the baseline with a different dynamic kind", () => {
     const k = key("agent:main:telegram");
     attachSurface(k, { surface: "site-assist", instanceId: "panel-1" });
-    expect(getActiveSurfaces(k).map((s) => s.surface).sort()).toEqual(["site-assist", "telegram"]);
+    expect(
+      getActiveSurfaces(k)
+        .map((s) => s.surface)
+        .sort(),
+    ).toEqual(["site-assist", "telegram"]);
   });
 
   it("excludes the baseline from hasDynamicSurface", () => {
@@ -260,7 +262,7 @@ describe("the standing context block", () => {
     attachSurface(k, {
       surface: "site-assist",
       instanceId: "panel-1",
-      firstTurnInstruction: "Call skills_load(skill: \"channel-site-assist\").",
+      firstTurnInstruction: 'Call skills_load(skill: "channel-site-assist").',
     });
     expect(buildSurfaceContext(k, true)).toContain("skills_load");
     expect(buildSurfaceContext(k, false)).not.toContain("skills_load");
@@ -336,12 +338,7 @@ describe("recordSurfaceChange", () => {
 
 describe("the RPC-attachable set", () => {
   it("excludes voice, which attaches through its own session lifecycle", () => {
-    expect([...RPC_ATTACHABLE_SURFACES].sort()).toEqual([
-      "easy-rider",
-      "forge",
-      "site-assist",
-      "webchat",
-    ]);
+    expect([...RPC_ATTACHABLE_SURFACES].sort()).toEqual(["easy-rider", "forge", "site-assist", "webchat"]);
     expect(RPC_ATTACHABLE_SURFACES.has("voice")).toBe(false);
   });
 });

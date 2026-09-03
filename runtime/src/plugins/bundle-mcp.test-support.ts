@@ -16,11 +16,7 @@ export function createBundleMcpTempHarness() {
     async cleanup() {
       clearPluginDiscoveryCache();
       clearPluginManifestRegistryCache();
-      await Promise.all(
-        tempDirs
-          .splice(0, tempDirs.length)
-          .map((dir) => fs.rm(dir, { recursive: true, force: true })),
-      );
+      await Promise.all(tempDirs.splice(0, tempDirs.length).map((dir) => fs.rm(dir, { recursive: true, force: true })));
     },
   };
 }

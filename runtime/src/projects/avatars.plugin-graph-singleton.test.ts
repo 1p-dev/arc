@@ -4,10 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import {
-  buildPluginLoaderAliasMap,
-  buildPluginLoaderJitiOptions,
-} from "../plugins/sdk-alias.js";
+import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { configureProjectAvatarStorage, projectAvatarImagePath } from "./avatars.js";
 
 /**
@@ -43,12 +40,10 @@ describe("project avatar storage across plugin loader module graphs", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import(
-    join(dirname(fileURLToPath(import.meta.url)), "avatars.ts"),
-  )) as AvatarsModule;
-  // The storage configure left the easy-project-avatars seam with chunk 23's
-  // http move; the proof compiles the module by path -- the same second
-  // evaluation any transitive plugin-graph import gets.
+    pluginGraph = (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "avatars.ts"))) as AvatarsModule;
+    // The storage configure left the easy-project-avatars seam with chunk 23's
+    // http move; the proof compiles the module by path -- the same second
+    // evaluation any transitive plugin-graph import gets.
   }, 120_000);
 
   afterEach(async () => {
@@ -65,9 +60,7 @@ describe("project avatar storage across plugin loader module graphs", () => {
   it("a state dir configured on the gateway graph is visible on the plugin graph", async () => {
     directory = await mkdtemp(join(tmpdir(), "avatar-graph-gateway-"));
     configureProjectAvatarStorage(directory);
-    expect(pluginGraph.projectAvatarImagePath("proj-one")).toBe(
-      projectAvatarImagePath("proj-one"),
-    );
+    expect(pluginGraph.projectAvatarImagePath("proj-one")).toBe(projectAvatarImagePath("proj-one"));
     expect(pluginGraph.projectAvatarImagePath("proj-one").startsWith(directory)).toBe(true);
   });
 

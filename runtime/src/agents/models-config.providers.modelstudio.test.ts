@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  applyNativeStreamingUsageCompat,
-  buildModelStudioProvider,
-} from "./models-config.providers.js";
+import { applyNativeStreamingUsageCompat, buildModelStudioProvider } from "./models-config.providers.js";
 
 describe("Model Studio implicit provider", () => {
   it("should opt native Model Studio baseUrls into streaming usage", () => {
@@ -11,11 +8,9 @@ describe("Model Studio implicit provider", () => {
     });
     expect(providers?.modelstudio).toBeDefined();
     expect(providers?.modelstudio?.baseUrl).toBe("https://coding-intl.dashscope.aliyuncs.com/v1");
-    expect(
-      providers?.modelstudio?.models?.every(
-        (model) => model.compat?.supportsUsageInStreaming === true,
-      ),
-    ).toBe(true);
+    expect(providers?.modelstudio?.models?.every((model) => model.compat?.supportsUsageInStreaming === true)).toBe(
+      true,
+    );
   });
 
   it("should keep streaming usage opt-in disabled for custom Model Studio-compatible baseUrls", () => {
@@ -27,10 +22,8 @@ describe("Model Studio implicit provider", () => {
     });
     expect(providers?.modelstudio).toBeDefined();
     expect(providers?.modelstudio?.baseUrl).toBe("https://proxy.example.com/v1");
-    expect(
-      providers?.modelstudio?.models?.some(
-        (model) => model.compat?.supportsUsageInStreaming === true,
-      ),
-    ).toBe(false);
+    expect(providers?.modelstudio?.models?.some((model) => model.compat?.supportsUsageInStreaming === true)).toBe(
+      false,
+    );
   });
 });

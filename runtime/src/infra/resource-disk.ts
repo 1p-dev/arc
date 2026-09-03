@@ -186,9 +186,7 @@ export class DiskSafeguardTracker {
 
     const activeEpisodeId = this.episodeId;
     const measuredPaths = new Set(mounts.map((mount) => mount.path));
-    const allRequiredMountsReadable = [...this.requiredMountPaths].every((mountPath) =>
-      measuredPaths.has(mountPath),
-    );
+    const allRequiredMountsReadable = [...this.requiredMountPaths].every((mountPath) => measuredPaths.has(mountPath));
     const everyMountRecovered =
       mounts.length > 0 &&
       mounts.every((mount) => {
@@ -324,10 +322,7 @@ const defaultStatfs: StatfsFn = async (targetPath) => {
  * both can be large, so both are measured. Null when $HOME cannot be resolved
  * at all, which is a fail-open "unknown", never an error.
  */
-function resolveEasyHome(
-  env: NodeJS.ProcessEnv = process.env,
-  homedir: () => string = os.homedir,
-): string | null {
+function resolveEasyHome(env: NodeJS.ProcessEnv = process.env, homedir: () => string = os.homedir): string | null {
   try {
     return resolveEasyConfigHome(env, homedir);
   } catch {
@@ -343,10 +338,7 @@ function resolveEasyHome(
  * now hang off the canon's config home, not because this file copies it:
  * infra must not depend on the agents layer.
  */
-function resolveWorkspaceRoots(
-  env: NodeJS.ProcessEnv = process.env,
-  homedir: () => string = os.homedir,
-): string[] {
+function resolveWorkspaceRoots(env: NodeJS.ProcessEnv = process.env, homedir: () => string = os.homedir): string[] {
   const base = resolveEasyHome(env, homedir);
   if (base === null) {
     return [];
@@ -422,9 +414,7 @@ export async function sampleDiskMounts(
         totalBytes,
         freeBytes: boundedFree,
         fraction: (totalBytes - boundedFree) / totalBytes,
-        ...(rootDevice !== null && stat.dev
-          ? { sharesRootFilesystem: stat.dev === rootDevice }
-          : {}),
+        ...(rootDevice !== null && stat.dev ? { sharesRootFilesystem: stat.dev === rootDevice } : {}),
         ...(typeof reservedBytes === "number" && Number.isFinite(reservedBytes) && reservedBytes > 0
           ? { reservedBytes: Math.min(reservedBytes, totalBytes) }
           : {}),
@@ -1300,9 +1290,7 @@ export async function pruneNpxInstallTrees(opts: {
   // is not honoured: fall back to the default rather than to "delete everything".
   const requestedMaxAgeMs = opts.maxAgeMs ?? DEFAULT_NPX_TREE_MAX_AGE_MS;
   const maxAgeMs =
-    Number.isFinite(requestedMaxAgeMs) && requestedMaxAgeMs > 0
-      ? requestedMaxAgeMs
-      : DEFAULT_NPX_TREE_MAX_AGE_MS;
+    Number.isFinite(requestedMaxAgeMs) && requestedMaxAgeMs > 0 ? requestedMaxAgeMs : DEFAULT_NPX_TREE_MAX_AGE_MS;
   const npxDir = opts.npxDir === undefined ? resolveNpxInstallTreeDir() : opts.npxDir;
   const result: NpxPruneResult = {
     npxDir,
@@ -1438,9 +1426,7 @@ export async function runDiskSelfHelp(opts: {
     // guarded under vitest, an explicit path is the deliberate test seam.
     if (opts.cronStorePath || !process.env.VITEST) {
       const { pruneAllCronRunLogs } = await import("../cron/run-log.js");
-      cronLogsPruned = await pruneAllCronRunLogs(
-        opts.cronStorePath ? { storePath: opts.cronStorePath } : undefined,
-      );
+      cronLogsPruned = await pruneAllCronRunLogs(opts.cronStorePath ? { storePath: opts.cronStorePath } : undefined);
     }
   } catch (err) {
     errors.push(`cron-logs: ${String(err)}`);

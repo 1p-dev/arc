@@ -9,10 +9,7 @@ import { ADMIN_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import type { GatewayRequestOptions } from "./server-methods/types.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 
-function requestScope(
-  scopes: string[],
-  role: "operator" | "node" = "operator",
-): PluginRuntimeGatewayRequestScope {
+function requestScope(scopes: string[], role: "operator" | "node" = "operator"): PluginRuntimeGatewayRequestScope {
   return {
     client: {
       connect: {
@@ -86,9 +83,7 @@ describe("gateway-bound session input authority", () => {
     const params = { sessionKey: "agent:main:workspace-drive-setup" };
 
     await expect(
-      withPluginRuntimeGatewayRequestScope(requestScope([ADMIN_SCOPE]), () =>
-        harness.runtime.ensureTarget(params),
-      ),
+      withPluginRuntimeGatewayRequestScope(requestScope([ADMIN_SCOPE]), () => harness.runtime.ensureTarget(params)),
     ).resolves.toEqual({
       sessionKey: params.sessionKey,
       sessionId: "setup-session-id",
@@ -109,9 +104,7 @@ describe("gateway-bound session input authority", () => {
           )
         : harness.runtime.ensureTarget({ sessionKey: "agent:main:workspace-drive-setup" });
 
-    await expect(invoke()).rejects.toThrow(
-      "session input target creation is not authorized for this caller",
-    );
+    await expect(invoke()).rejects.toThrow("session input target creation is not authorized for this caller");
     expect(harness.ensureTarget).not.toHaveBeenCalled();
   });
 
@@ -150,9 +143,7 @@ describe("gateway-bound session input authority", () => {
     const harness = createHarness();
     const params = connectionSetup();
 
-    await withPluginRuntimeGatewayRequestScope(requestScope([ADMIN_SCOPE]), () =>
-      harness.runtime.deliver(params),
-    );
+    await withPluginRuntimeGatewayRequestScope(requestScope([ADMIN_SCOPE]), () => harness.runtime.deliver(params));
 
     expect(harness.deliverWithRunAuthority).toHaveBeenCalledWith(params, "owner");
     expect(harness.deliver).not.toHaveBeenCalled();
@@ -162,9 +153,7 @@ describe("gateway-bound session input authority", () => {
     const harness = createHarness();
     const params = connectionSetup();
 
-    await withPluginRuntimeGatewayRequestScope(requestScope([WRITE_SCOPE]), () =>
-      harness.runtime.deliver(params),
-    );
+    await withPluginRuntimeGatewayRequestScope(requestScope([WRITE_SCOPE]), () => harness.runtime.deliver(params));
 
     expect(harness.deliver).toHaveBeenCalledWith(params);
     expect(harness.deliverWithRunAuthority).not.toHaveBeenCalled();
@@ -206,9 +195,7 @@ describe("gateway-bound session input authority", () => {
       },
     };
 
-    await withPluginRuntimeGatewayRequestScope(requestScope([ADMIN_SCOPE]), () =>
-      harness.runtime.deliver(params),
-    );
+    await withPluginRuntimeGatewayRequestScope(requestScope([ADMIN_SCOPE]), () => harness.runtime.deliver(params));
 
     expect(harness.deliver).toHaveBeenCalledWith(params);
     expect(harness.deliverWithRunAuthority).not.toHaveBeenCalled();
@@ -237,9 +224,7 @@ describe("gateway-bound session input authority", () => {
       steerMode: "defer",
     };
 
-    await withPluginRuntimeGatewayRequestScope(requestScope([ADMIN_SCOPE]), () =>
-      harness.runtime.deliver(params),
-    );
+    await withPluginRuntimeGatewayRequestScope(requestScope([ADMIN_SCOPE]), () => harness.runtime.deliver(params));
 
     expect(harness.deliverWithModelOverrideAuthorization).toHaveBeenCalledWith(params);
     expect(harness.deliver).not.toHaveBeenCalled();
@@ -259,9 +244,7 @@ describe("gateway-bound session input authority", () => {
     };
 
     await expect(
-      withPluginRuntimeGatewayRequestScope(requestScope([WRITE_SCOPE]), () =>
-        harness.runtime.deliver(params),
-      ),
+      withPluginRuntimeGatewayRequestScope(requestScope([WRITE_SCOPE]), () => harness.runtime.deliver(params)),
     ).rejects.toThrow("provider/model overrides are not authorized for this caller");
     expect(harness.deliver).not.toHaveBeenCalled();
     expect(harness.deliverWithModelOverrideAuthorization).not.toHaveBeenCalled();
@@ -274,20 +257,11 @@ describe("gateway session input startup order", () => {
     const constructAt = source.indexOf("const sessionInputService = minimalTestGateway");
     const connectionAt = source.indexOf("const connectionService = minimalTestGateway");
     const listenerAt = source.indexOf("} = await createGatewayRuntimeState({");
-    const contextAt = source.lastIndexOf(
-      "setFallbackGatewayContextResolver(() => gatewayRequestContext);",
-    );
+    const contextAt = source.lastIndexOf("setFallbackGatewayContextResolver(() => gatewayRequestContext);");
     const recoveryAt = source.indexOf("const restartRecovery = await recoverInterruptedRuns({");
     const startAt = source.indexOf("sessionInputService.start();");
 
-    for (const position of [
-      constructAt,
-      connectionAt,
-      listenerAt,
-      contextAt,
-      recoveryAt,
-      startAt,
-    ]) {
+    for (const position of [constructAt, connectionAt, listenerAt, contextAt, recoveryAt, startAt]) {
       expect(position).toBeGreaterThanOrEqual(0);
     }
     expect(constructAt).toBeLessThan(connectionAt);

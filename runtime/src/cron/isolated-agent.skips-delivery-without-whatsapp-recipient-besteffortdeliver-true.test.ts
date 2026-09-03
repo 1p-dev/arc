@@ -56,9 +56,7 @@ function expectDeliveredOk(result: Awaited<ReturnType<typeof runCronIsolatedAgen
   expect(result.delivered).toBe(true);
 }
 
-async function expectBestEffortTelegramNotDelivered(
-  payload: Record<string, unknown>,
-): Promise<void> {
+async function expectBestEffortTelegramNotDelivered(payload: Record<string, unknown>): Promise<void> {
   await expectStructuredTelegramFailure({
     payload,
     bestEffort: true,
@@ -506,11 +504,7 @@ describe("runCronIsolatedAgentTurn", () => {
     expect(res.deliveryAttempted).toBe(true);
     expect(runSubagentAnnounceFlow).not.toHaveBeenCalled();
     expect(deps.sendMessageSignal).toHaveBeenCalledTimes(1);
-    expect(deps.sendMessageSignal).toHaveBeenCalledWith(
-      "+15551234567",
-      "hello from cron",
-      expect.any(Object),
-    );
+    expect(deps.sendMessageSignal).toHaveBeenCalledWith("+15551234567", "hello from cron", expect.any(Object));
   });
 
   it("ignores structured direct delivery failures when best-effort is enabled", async () => {

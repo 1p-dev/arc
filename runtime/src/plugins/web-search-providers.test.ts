@@ -28,9 +28,9 @@ describe("resolveBundledPluginWebSearchProviders", () => {
     expect(providers.find((provider) => provider.id === "firecrawl")?.applySelectionConfig).toEqual(
       expect.any(Function),
     );
-    expect(
-      providers.find((provider) => provider.id === "perplexity")?.resolveRuntimeMetadata,
-    ).toEqual(expect.any(Function));
+    expect(providers.find((provider) => provider.id === "perplexity")?.resolveRuntimeMetadata).toEqual(
+      expect.any(Function),
+    );
   });
 
   it("can augment restrictive allowlists for bundled compatibility", () => {
@@ -125,8 +125,6 @@ describe("resolveBundledPluginWebSearchProviders", () => {
       onlyPluginIds: ["google"],
     });
 
-    expect(providers.map((provider) => `${provider.pluginId}:${provider.id}`)).toEqual([
-      "google:gemini",
-    ]);
+    expect(providers.map((provider) => `${provider.pluginId}:${provider.id}`)).toEqual(["google:gemini"]);
   });
 });

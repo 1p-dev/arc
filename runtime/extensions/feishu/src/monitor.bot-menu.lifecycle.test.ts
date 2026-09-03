@@ -16,22 +16,16 @@ const monitorWebSocketMock = vi.hoisted(() => vi.fn(async () => {}));
 const monitorWebhookMock = vi.hoisted(() => vi.fn(async () => {}));
 const createFeishuThreadBindingManagerMock = vi.hoisted(() => vi.fn(() => ({ stop: vi.fn() })));
 const createFeishuReplyDispatcherMock = vi.hoisted(() => vi.fn());
-const resolveBoundConversationMock = vi.hoisted(() =>
-  vi.fn<() => BoundConversation | null>(() => null),
-);
+const resolveBoundConversationMock = vi.hoisted(() => vi.fn<() => BoundConversation | null>(() => null));
 const touchBindingMock = vi.hoisted(() => vi.fn());
 const resolveAgentRouteMock = vi.hoisted(() => vi.fn());
 const dispatchReplyFromConfigMock = vi.hoisted(() => vi.fn());
 const withReplyDispatcherMock = vi.hoisted(() => vi.fn());
 const finalizeInboundContextMock = vi.hoisted(() => vi.fn((ctx) => ctx));
-const sendCardFeishuMock = vi.hoisted(() =>
-  vi.fn(async () => ({ messageId: "om_card_sent", chatId: "p2p:ou_user1" })),
-);
+const sendCardFeishuMock = vi.hoisted(() => vi.fn(async () => ({ messageId: "om_card_sent", chatId: "p2p:ou_user1" })));
 const getMessageFeishuMock = vi.hoisted(() => vi.fn(async () => null));
 const listFeishuThreadMessagesMock = vi.hoisted(() => vi.fn(async () => []));
-const sendMessageFeishuMock = vi.hoisted(() =>
-  vi.fn(async () => ({ messageId: "om_sent", chatId: "p2p:ou_user1" })),
-);
+const sendMessageFeishuMock = vi.hoisted(() => vi.fn(async () => ({ messageId: "om_sent", chatId: "p2p:ou_user1" })));
 
 let handlers: Record<string, (data: unknown) => Promise<void>> = {};
 let lastRuntime: RuntimeEnv | null = null;

@@ -83,9 +83,7 @@ function mergeHotspotEntry(aggregated, file, value) {
     return `${name.endsWith(".log") ? name.slice(0, -4) : name}:${lane}`;
   };
   const nextSources = Array.isArray(value?.sources)
-    ? value.sources
-        .filter((source) => typeof source === "string" && source.length > 0)
-        .map(normalizeSourceLabel)
+    ? value.sources.filter((source) => typeof source === "string" && source.length > 0).map(normalizeSourceLabel)
     : [];
   const previous = aggregated.get(normalizedFile);
   if (!previous) {
@@ -160,6 +158,4 @@ const output = {
 };
 
 writeJsonFile(opts.out, output);
-console.log(
-  `[test-update-memory-hotspots] wrote ${String(Object.keys(files).length)} hotspots to ${opts.out}`,
-);
+console.log(`[test-update-memory-hotspots] wrote ${String(Object.keys(files).length)} hotspots to ${opts.out}`);

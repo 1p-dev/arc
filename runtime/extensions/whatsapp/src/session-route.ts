@@ -1,7 +1,4 @@
-import {
-  buildChannelOutboundSessionRoute,
-  type ChannelOutboundSessionRouteParams,
-} from "easy/plugin-sdk/core";
+import { buildChannelOutboundSessionRoute, type ChannelOutboundSessionRouteParams } from "easy/plugin-sdk/core";
 import { isWhatsAppGroupJid, normalizeWhatsAppTarget } from "./runtime-api.js";
 
 export function resolveWhatsAppOutboundSessionRoute(params: ChannelOutboundSessionRouteParams) {

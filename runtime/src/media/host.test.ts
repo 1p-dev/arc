@@ -9,8 +9,7 @@ const mocks = vi.hoisted(() => ({
   startMediaServer: vi.fn(),
   logInfo: vi.fn(),
 }));
-const { saveMediaSource, getTailnetHostname, ensurePortAvailable, startMediaServer, logInfo } =
-  mocks;
+const { saveMediaSource, getTailnetHostname, ensurePortAvailable, startMediaServer, logInfo } = mocks;
 
 vi.mock("./store.js", () => ({ saveMediaSource }));
 vi.mock("../infra/tailscale.js", () => ({ getTailnetHostname }));

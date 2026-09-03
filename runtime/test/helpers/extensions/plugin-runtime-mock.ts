@@ -55,25 +55,19 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
         model: DEFAULT_MODEL,
         provider: DEFAULT_PROVIDER,
       },
-      resolveAgentDir: vi.fn(
-        () => "/tmp/agent",
-      ) as unknown as PluginRuntime["agent"]["resolveAgentDir"],
+      resolveAgentDir: vi.fn(() => "/tmp/agent") as unknown as PluginRuntime["agent"]["resolveAgentDir"],
       resolveAgentWorkspaceDir: vi.fn(
         () => "/tmp/workspace",
       ) as unknown as PluginRuntime["agent"]["resolveAgentWorkspaceDir"],
       resolveAgentIdentity: vi.fn(() => ({
         name: "test-agent",
       })) as unknown as PluginRuntime["agent"]["resolveAgentIdentity"],
-      resolveThinkingDefault: vi.fn(
-        () => "off",
-      ) as unknown as PluginRuntime["agent"]["resolveThinkingDefault"],
+      resolveThinkingDefault: vi.fn(() => "off") as unknown as PluginRuntime["agent"]["resolveThinkingDefault"],
       runEmbeddedPiAgent: vi.fn().mockResolvedValue({
         payloads: [],
         meta: {},
       }) as unknown as PluginRuntime["agent"]["runEmbeddedPiAgent"],
-      resolveAgentTimeoutMs: vi.fn(
-        () => 30_000,
-      ) as unknown as PluginRuntime["agent"]["resolveAgentTimeoutMs"],
+      resolveAgentTimeoutMs: vi.fn(() => 30_000) as unknown as PluginRuntime["agent"]["resolveAgentTimeoutMs"],
       ensureAgentWorkspace: vi
         .fn()
         .mockResolvedValue(undefined) as unknown as PluginRuntime["agent"]["ensureAgentWorkspace"],
@@ -81,17 +75,11 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
         resolveStorePath: vi.fn(
           () => "/tmp/agent-sessions.json",
         ) as unknown as PluginRuntime["agent"]["session"]["resolveStorePath"],
-        loadSessionStore: vi.fn(
-          () => ({}),
-        ) as unknown as PluginRuntime["agent"]["session"]["loadSessionStore"],
+        loadSessionStore: vi.fn(() => ({})) as unknown as PluginRuntime["agent"]["session"]["loadSessionStore"],
         saveSessionStore: vi
           .fn()
-          .mockResolvedValue(
-            undefined,
-          ) as unknown as PluginRuntime["agent"]["session"]["saveSessionStore"],
-        getSessionEntry: vi.fn(
-          () => undefined,
-        ) as unknown as PluginRuntime["agent"]["session"]["getSessionEntry"],
+          .mockResolvedValue(undefined) as unknown as PluginRuntime["agent"]["session"]["saveSessionStore"],
+        getSessionEntry: vi.fn(() => undefined) as unknown as PluginRuntime["agent"]["session"]["getSessionEntry"],
         upsertSessionStoreEntry: vi.fn(
           async (params: { entry: unknown }) => params.entry,
         ) as unknown as PluginRuntime["agent"]["session"]["upsertSessionStoreEntry"],
@@ -104,16 +92,13 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
       enqueueSystemEvent: vi.fn() as unknown as PluginRuntime["system"]["enqueueSystemEvent"],
       requestSentryNow: vi.fn() as unknown as PluginRuntime["system"]["requestSentryNow"],
       runCommandWithTimeout: vi.fn() as unknown as PluginRuntime["system"]["runCommandWithTimeout"],
-      formatNativeDependencyHint: vi.fn(
-        () => "",
-      ) as unknown as PluginRuntime["system"]["formatNativeDependencyHint"],
+      formatNativeDependencyHint: vi.fn(() => "") as unknown as PluginRuntime["system"]["formatNativeDependencyHint"],
     },
     media: {
       loadWebMedia: vi.fn() as unknown as PluginRuntime["media"]["loadWebMedia"],
       detectMime: vi.fn() as unknown as PluginRuntime["media"]["detectMime"],
       mediaKindFromMime: vi.fn() as unknown as PluginRuntime["media"]["mediaKindFromMime"],
-      isVoiceCompatibleAudio:
-        vi.fn() as unknown as PluginRuntime["media"]["isVoiceCompatibleAudio"],
+      isVoiceCompatibleAudio: vi.fn() as unknown as PluginRuntime["media"]["isVoiceCompatibleAudio"],
       getImageMetadata: vi.fn() as unknown as PluginRuntime["media"]["getImageMetadata"],
       resizeToJpeg: vi.fn() as unknown as PluginRuntime["media"]["resizeToJpeg"],
     },
@@ -124,14 +109,11 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
     },
     mediaUnderstanding: {
       runFile: vi.fn() as unknown as PluginRuntime["mediaUnderstanding"]["runFile"],
-      describeImageFile:
-        vi.fn() as unknown as PluginRuntime["mediaUnderstanding"]["describeImageFile"],
+      describeImageFile: vi.fn() as unknown as PluginRuntime["mediaUnderstanding"]["describeImageFile"],
       describeImageFileWithModel:
         vi.fn() as unknown as PluginRuntime["mediaUnderstanding"]["describeImageFileWithModel"],
-      describeVideoFile:
-        vi.fn() as unknown as PluginRuntime["mediaUnderstanding"]["describeVideoFile"],
-      transcribeAudioFile:
-        vi.fn() as unknown as PluginRuntime["mediaUnderstanding"]["transcribeAudioFile"],
+      describeVideoFile: vi.fn() as unknown as PluginRuntime["mediaUnderstanding"]["describeVideoFile"],
+      transcribeAudioFile: vi.fn() as unknown as PluginRuntime["mediaUnderstanding"]["transcribeAudioFile"],
     },
     imageGeneration: {
       generate: vi.fn() as unknown as PluginRuntime["imageGeneration"]["generate"],
@@ -146,8 +128,7 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
     },
     tools: {
       createMemoryGetTool: vi.fn() as unknown as PluginRuntime["tools"]["createMemoryGetTool"],
-      createMemorySearchTool:
-        vi.fn() as unknown as PluginRuntime["tools"]["createMemorySearchTool"],
+      createMemorySearchTool: vi.fn() as unknown as PluginRuntime["tools"]["createMemorySearchTool"],
       registerMemoryCli: vi.fn() as unknown as PluginRuntime["tools"]["registerMemoryCli"],
     },
     channel: {
@@ -160,9 +141,7 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
         chunkMarkdownTextWithMode: vi.fn((text: string) => (text ? [text] : [])),
         chunkText: vi.fn((text: string) => (text ? [text] : [])),
         chunkTextWithMode: vi.fn((text: string) => (text ? [text] : [])),
-        resolveChunkMode: vi.fn(
-          () => "length",
-        ) as unknown as PluginRuntime["channel"]["text"]["resolveChunkMode"],
+        resolveChunkMode: vi.fn(() => "length") as unknown as PluginRuntime["channel"]["text"]["resolveChunkMode"],
         resolveTextChunkLimit: vi.fn(() => 4000),
         hasControlCommand: vi.fn(() => false),
         resolveMarkdownTableMode: vi.fn(
@@ -178,10 +157,8 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
           vi.fn() as unknown as PluginRuntime["channel"]["reply"]["createReplyDispatcherWithTyping"],
         resolveEffectiveMessagesConfig:
           vi.fn() as unknown as PluginRuntime["channel"]["reply"]["resolveEffectiveMessagesConfig"],
-        resolveHumanDelayConfig:
-          vi.fn() as unknown as PluginRuntime["channel"]["reply"]["resolveHumanDelayConfig"],
-        dispatchReplyFromConfig:
-          vi.fn() as unknown as PluginRuntime["channel"]["reply"]["dispatchReplyFromConfig"],
+        resolveHumanDelayConfig: vi.fn() as unknown as PluginRuntime["channel"]["reply"]["resolveHumanDelayConfig"],
+        dispatchReplyFromConfig: vi.fn() as unknown as PluginRuntime["channel"]["reply"]["dispatchReplyFromConfig"],
         withReplyDispatcher: vi.fn(async ({ dispatcher, run, onSettled }) => {
           try {
             return await run();
@@ -209,15 +186,8 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
       },
       routing: {
         buildAgentSessionKey: vi.fn(
-          ({
-            agentId,
-            channel,
-            peer,
-          }: {
-            agentId: string;
-            channel: string;
-            peer?: { kind?: string; id?: string };
-          }) => `agent:${agentId}:${channel}:${peer?.kind ?? "direct"}:${peer?.id ?? "peer"}`,
+          ({ agentId, channel, peer }: { agentId: string; channel: string; peer?: { kind?: string; id?: string } }) =>
+            `agent:${agentId}:${channel}:${peer?.kind ?? "direct"}:${peer?.id ?? "peer"}`,
         ) as unknown as PluginRuntime["channel"]["routing"]["buildAgentSessionKey"],
         resolveAgentRoute: vi.fn(() => ({
           agentId: "main",
@@ -231,17 +201,14 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
         ) as unknown as PluginRuntime["channel"]["pairing"]["buildPairingReply"],
         readAllowFromStore: vi
           .fn()
-          .mockResolvedValue(
-            [],
-          ) as unknown as PluginRuntime["channel"]["pairing"]["readAllowFromStore"],
+          .mockResolvedValue([]) as unknown as PluginRuntime["channel"]["pairing"]["readAllowFromStore"],
         upsertPairingRequest: vi.fn().mockResolvedValue({
           code: "TESTCODE",
           created: true,
         }) as unknown as PluginRuntime["channel"]["pairing"]["upsertPairingRequest"],
       },
       media: {
-        fetchRemoteMedia:
-          vi.fn() as unknown as PluginRuntime["channel"]["media"]["fetchRemoteMedia"],
+        fetchRemoteMedia: vi.fn() as unknown as PluginRuntime["channel"]["media"]["fetchRemoteMedia"],
         saveMediaBuffer: vi.fn().mockResolvedValue({
           path: "/tmp/test-media.jpg",
           contentType: "image/jpeg",
@@ -256,10 +223,8 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
         ) as unknown as PluginRuntime["channel"]["session"]["readSessionUpdatedAt"],
         recordSessionMetaFromInbound:
           vi.fn() as unknown as PluginRuntime["channel"]["session"]["recordSessionMetaFromInbound"],
-        recordInboundSession:
-          vi.fn() as unknown as PluginRuntime["channel"]["session"]["recordInboundSession"],
-        updateLastRoute:
-          vi.fn() as unknown as PluginRuntime["channel"]["session"]["updateLastRoute"],
+        recordInboundSession: vi.fn() as unknown as PluginRuntime["channel"]["session"]["recordInboundSession"],
+        updateLastRoute: vi.fn() as unknown as PluginRuntime["channel"]["session"]["updateLastRoute"],
       },
       mentions: {
         buildMentionRegexes: vi.fn(() => [
@@ -280,22 +245,18 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
         removeAckReactionAfterReply,
       },
       groups: {
-        resolveGroupPolicy: vi.fn(
-          () => "open",
-        ) as unknown as PluginRuntime["channel"]["groups"]["resolveGroupPolicy"],
+        resolveGroupPolicy: vi.fn(() => "open") as unknown as PluginRuntime["channel"]["groups"]["resolveGroupPolicy"],
         resolveRequireMention: vi.fn(
           () => false,
         ) as unknown as PluginRuntime["channel"]["groups"]["resolveRequireMention"],
       },
       debounce: {
-        createInboundDebouncer: vi.fn(
-          (params: { onFlush: (items: unknown[]) => Promise<void> }) => ({
-            enqueue: async (item: unknown) => {
-              await params.onFlush([item]);
-            },
-            flushKey: vi.fn(),
-          }),
-        ) as unknown as PluginRuntime["channel"]["debounce"]["createInboundDebouncer"],
+        createInboundDebouncer: vi.fn((params: { onFlush: (items: unknown[]) => Promise<void> }) => ({
+          enqueue: async (item: unknown) => {
+            await params.onFlush([item]);
+          },
+          flushKey: vi.fn(),
+        })) as unknown as PluginRuntime["channel"]["debounce"]["createInboundDebouncer"],
         resolveInboundDebounceMs: vi.fn(
           () => 0,
         ) as unknown as PluginRuntime["channel"]["debounce"]["resolveInboundDebounceMs"],
@@ -304,8 +265,7 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
         resolveCommandAuthorizedFromAuthorizers: vi.fn(
           () => false,
         ) as unknown as PluginRuntime["channel"]["commands"]["resolveCommandAuthorizedFromAuthorizers"],
-        isControlCommandMessage:
-          vi.fn() as unknown as PluginRuntime["channel"]["commands"]["isControlCommandMessage"],
+        isControlCommandMessage: vi.fn() as unknown as PluginRuntime["channel"]["commands"]["isControlCommandMessage"],
         shouldComputeCommandAuthorized:
           vi.fn() as unknown as PluginRuntime["channel"]["commands"]["shouldComputeCommandAuthorized"],
         shouldHandleTextCommands:
@@ -351,8 +311,7 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
     },
     modelAuth: {
       getApiKeyForModel: vi.fn() as unknown as PluginRuntime["modelAuth"]["getApiKeyForModel"],
-      resolveApiKeyForProvider:
-        vi.fn() as unknown as PluginRuntime["modelAuth"]["resolveApiKeyForProvider"],
+      resolveApiKeyForProvider: vi.fn() as unknown as PluginRuntime["modelAuth"]["resolveApiKeyForProvider"],
     },
     connections: {
       catalogue: vi.fn(),

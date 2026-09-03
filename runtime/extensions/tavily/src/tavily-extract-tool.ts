@@ -3,10 +3,7 @@ import { jsonResult, readNumberParam, readStringParam } from "easy/plugin-sdk/ag
 import type { EasyPluginApi } from "easy/plugin-sdk/plugin-runtime";
 import { runTavilyExtract } from "./tavily-client.js";
 
-function optionalStringEnum<const T extends readonly string[]>(
-  values: T,
-  options: { description?: string } = {},
-) {
+function optionalStringEnum<const T extends readonly string[]>(values: T, options: { description?: string } = {}) {
   return Type.Optional(
     Type.Unsafe<T[number]>({
       type: "string",
@@ -55,9 +52,7 @@ export function createTavilyExtractTool(api: EasyPluginApi) {
       "Extract clean content from one or more URLs using Tavily. Handles JS-rendered pages. Supports query-focused chunking.",
     parameters: TavilyExtractToolSchema,
     execute: async (_toolCallId: string, rawParams: Record<string, unknown>) => {
-      const urls = Array.isArray(rawParams.urls)
-        ? (rawParams.urls as string[]).filter(Boolean)
-        : [];
+      const urls = Array.isArray(rawParams.urls) ? (rawParams.urls as string[]).filter(Boolean) : [];
       if (urls.length === 0) {
         throw new Error("tavily_extract requires at least one URL.");
       }

@@ -1,13 +1,5 @@
-import {
-  compileAllowlist,
-  resolveCompiledAllowlistMatch,
-  type AllowlistMatch,
-} from "easy/plugin-sdk/allow-from";
-import {
-  normalizeHyphenSlug,
-  normalizeStringEntries,
-  normalizeStringEntriesLower,
-} from "easy/plugin-sdk/text-runtime";
+import { compileAllowlist, resolveCompiledAllowlistMatch, type AllowlistMatch } from "easy/plugin-sdk/allow-from";
+import { normalizeHyphenSlug, normalizeStringEntries, normalizeStringEntriesLower } from "easy/plugin-sdk/text-runtime";
 
 const SLACK_SLUG_CACHE_MAX = 512;
 const slackSlugCache = new Map<string, string>();

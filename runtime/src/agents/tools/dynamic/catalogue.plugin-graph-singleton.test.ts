@@ -2,10 +2,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import {
-  buildPluginLoaderAliasMap,
-  buildPluginLoaderJitiOptions,
-} from "../../../plugins/sdk-alias.js";
+import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../../plugins/sdk-alias.js";
 import { listCatalogue, listToolsForAgent, setCatalogue } from "./catalogue.js";
 import type { DynamicToolDefinition } from "./schema.js";
 
@@ -66,8 +63,8 @@ describe("dynamic-tool catalogue across plugin loader module graphs", () => {
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-    join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "agents", "tools", "dynamic", "catalogue.ts"),
-  )) as PluginSdkDynamicTools;
+      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "agents", "tools", "dynamic", "catalogue.ts"),
+    )) as PluginSdkDynamicTools;
   }, 120_000);
 
   afterEach(() => {

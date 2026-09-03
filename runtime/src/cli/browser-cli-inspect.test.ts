@@ -24,27 +24,25 @@ const configMocks = vi.hoisted(() => ({
 vi.mock("../config/config.js", () => configMocks);
 
 const sharedMocks = vi.hoisted(() => ({
-  callBrowserRequest: vi.fn(
-    async (_opts: unknown, params: { path?: string; query?: Record<string, unknown> }) => {
-      const format = params.query?.format === "aria" ? "aria" : "ai";
-      if (format === "aria") {
-        return {
-          ok: true,
-          format: "aria",
-          targetId: "t1",
-          url: "https://example.com",
-          nodes: [],
-        };
-      }
+  callBrowserRequest: vi.fn(async (_opts: unknown, params: { path?: string; query?: Record<string, unknown> }) => {
+    const format = params.query?.format === "aria" ? "aria" : "ai";
+    if (format === "aria") {
       return {
         ok: true,
-        format: "ai",
+        format: "aria",
         targetId: "t1",
         url: "https://example.com",
-        snapshot: "ok",
+        nodes: [],
       };
-    },
-  ),
+    }
+    return {
+      ok: true,
+      format: "ai",
+      targetId: "t1",
+      url: "https://example.com",
+      snapshot: "ok",
+    };
+  }),
 }));
 vi.mock("./browser-cli-shared.js", () => ({
   callBrowserRequest: sharedMocks.callBrowserRequest,

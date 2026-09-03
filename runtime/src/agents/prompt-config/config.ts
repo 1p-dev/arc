@@ -22,9 +22,9 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
 import { SANDBOX_BUILTINS } from "../tools/policy/agent-groups-access.js";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -105,10 +105,7 @@ export type SkillsRoleHint =
  * MEMORY.md / memory.md are Easy's native memory slots (loaded only if present on disk).
  * ENGRAM.md is NOT a standard Easy file -- if needed, add it as a custom file.
  */
-const ALWAYS_LOADED_FILES = [
-  "BOOTSTRAP.md",
-  "ONBOARDING.md",
-] as const;
+const ALWAYS_LOADED_FILES = ["BOOTSTRAP.md", "ONBOARDING.md"] as const;
 
 const USER_TOGGLEABLE_FILES = [
   "AGENTS.md",
@@ -155,9 +152,9 @@ export const FORCE_DISABLED_FILES: readonly string[] = ["SOUL.md", "IDENTITY.md"
  * next boot.
  */
 export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = [
-  "agent-core",     // -> split into the nano-* skills (2026-04-16)
-  "work-router",    // -> hidden child behind nano-common-router
-  "nano-handoff",   // -> nano-delegate (handoff removal, 2026-06-29)
+  "agent-core", // -> split into the nano-* skills (2026-04-16)
+  "work-router", // -> hidden child behind nano-common-router
+  "nano-handoff", // -> nano-delegate (handoff removal, 2026-06-29)
   "agent-security", // -> nano-agent-security (nano-* rename, 2026-07-01)
   "context-search", // -> search-router; the replacement is search-only
 ];
@@ -172,10 +169,7 @@ export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = [
 export const DEPRECATED_FORCE_LOADED_TOOLS: readonly string[] = ["*", "oc_vault_manage"];
 
 /** All standard bootstrap file names (for hook filtering). */
-export const STANDARD_BOOTSTRAP_FILES = [
-  ...ALWAYS_LOADED_FILES,
-  ...USER_TOGGLEABLE_FILES,
-] as const;
+export const STANDARD_BOOTSTRAP_FILES = [...ALWAYS_LOADED_FILES, ...USER_TOGGLEABLE_FILES] as const;
 
 /** Files shown in the UI toggle list (excludes always-loaded files). */
 export const TOGGLEABLE_BOOTSTRAP_FILES = USER_TOGGLEABLE_FILES;
@@ -221,7 +215,17 @@ const HINT_CAP = 13;
  * Role-specific hints come first.
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
-  main: ["agent-router", "flow-router", "flowdown-tools", "system-knowledge", "schedule-router", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
+  main: [
+    "agent-router",
+    "flow-router",
+    "flowdown-tools",
+    "system-knowledge",
+    "schedule-router",
+    "cron-scheduling",
+    "web-tools",
+    "google-workspace",
+    ...COMMON_HINTS,
+  ],
   coordinator: ["schedule-router", "editing-documents", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   // Workers: lean lists containing only the role's genuinely additive skills.
   // The old platform/meta tail (things-we-can-do, easy-system, user-prompt,
@@ -300,8 +304,8 @@ export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
 /** Retired hinted names stripped for every role, including router roles. */
 export const RETIRED_HINTED_SKILLS: readonly string[] = [
   "context-search", // -> search-router; no replacement default hint
-  "work-router",    // -> hidden child behind nano-common-router
-  "agent-memory",   // ordinary saves go straight through nano-saving-memory + save_memory
+  "work-router", // -> hidden child behind nano-common-router
+  "agent-memory", // ordinary saves go straight through nano-saving-memory + save_memory
 ];
 
 /**
@@ -315,24 +319,24 @@ export const RETIRED_HINTED_SKILLS: readonly string[] = [
 
 /** Nano-skills that every active agent loads. The baseline operating kit. */
 const NANO_BASELINE = [
-  "nano-loop",                // 1-2-3 search/work/save skeleton
-  "nano-saving-memory",       // universal direct save_memory route
-  "nano-skill-loading",       // use skills_load/search before filesystem reads; skill-data can be hidden
-  "nano-delegate",            // detect specialists + delegate (spawn as background helper, cross-agent)
-  "nano-jobs",                // route job asks; guard nesting; handle incoming job events
-  "nano-team",                // team awareness: off-role work -> check the team skill; agent/team changes -> team-management
-  "nano-follow-through",      // never "I'll look into it" without a concrete next action
-  "nano-tool-naming",         // oc_ prefix rule
-  "nano-narration",           // one-sentence narration before tool calls
-  "nano-good-citizen",        // rate-limit, respect shared systems
-  "nano-hosting",             // hosted data prohibitions + disk-capacity preflight
-  "nano-boundaries",          // read freely / ask first / never exfiltrate
-  "nano-anti-ai-voice",       // voice rules -- don't sound like AI (applies everywhere)
-  "nano-silent-reply",        // NO_REPLY convention for group/channel/auto messages (every agent)
-  "nano-platform-reference",  // pointer to `easy-system` when an agent needs platform context
-  "nano-common-router",       // router-of-routers: common platform request -> the router to start at
-  "nano-misc",                // tiny pointers for interrupt-driven skills (load-on-trigger, e.g. PENDING_FLOW_ASKS -> flow-ask-mediator)
-  "nano-todo",                // maintain a conversation TODO list for multi-step or changing work
+  "nano-loop", // 1-2-3 search/work/save skeleton
+  "nano-saving-memory", // universal direct save_memory route
+  "nano-skill-loading", // use skills_load/search before filesystem reads; skill-data can be hidden
+  "nano-delegate", // detect specialists + delegate (spawn as background helper, cross-agent)
+  "nano-jobs", // route job asks; guard nesting; handle incoming job events
+  "nano-team", // team awareness: off-role work -> check the team skill; agent/team changes -> team-management
+  "nano-follow-through", // never "I'll look into it" without a concrete next action
+  "nano-tool-naming", // oc_ prefix rule
+  "nano-narration", // one-sentence narration before tool calls
+  "nano-good-citizen", // rate-limit, respect shared systems
+  "nano-hosting", // hosted data prohibitions + disk-capacity preflight
+  "nano-boundaries", // read freely / ask first / never exfiltrate
+  "nano-anti-ai-voice", // voice rules -- don't sound like AI (applies everywhere)
+  "nano-silent-reply", // NO_REPLY convention for group/channel/auto messages (every agent)
+  "nano-platform-reference", // pointer to `easy-system` when an agent needs platform context
+  "nano-common-router", // router-of-routers: common platform request -> the router to start at
+  "nano-misc", // tiny pointers for interrupt-driven skills (load-on-trigger, e.g. PENDING_FLOW_ASKS -> flow-ask-mediator)
+  "nano-todo", // maintain a conversation TODO list for multi-step or changing work
 ];
 
 /** Nano-skills added for agents that touch platform configuration. */
@@ -345,10 +349,10 @@ const NANO_CONFIG = ["nano-config-safety"];
  * dedup via Set in skills-visibility.ts means double-listing is safe.
  */
 const NANO_MAIN_EXTRAS = [
-  "nano-main-router",           // main-specific loop extensions (user_prompt, Fold, engram, tech level)
+  "nano-main-router", // main-specific loop extensions (user_prompt, Fold, engram, tech level)
   "nano-main-responsibilities", // main owns restricted platform administration -- points at `responsibilities` for the full list
-  "nano-config-safety",         // config-change gate
-  "nano-services",              // services.json registry
+  "nano-config-safety", // config-change gate
+  "nano-services", // services.json registry
 ];
 
 /**
@@ -376,12 +380,7 @@ const SECURITY = ["nano-agent-security"];
  * the rest, but cannot remove SANDBOX_REQUIRED.
  */
 const SANDBOX_REQUIRED = ["nano-hosting", "nano-todo"];
-const SANDBOX_FORCE = [
-  "sandbox-agent-core",
-  "sandbox-remember",
-  "nano-silent-reply",
-  ...SANDBOX_REQUIRED,
-];
+const SANDBOX_FORCE = ["sandbox-agent-core", "sandbox-remember", "nano-silent-reply", ...SANDBOX_REQUIRED];
 
 /**
  * Default force-loaded skills per agent role/id.
@@ -434,10 +433,7 @@ export function getDefaultHintedSkills(agentId: string): string[] {
  * surface from the agent's own toolkit, not enough to leapfrog genuinely
  * better non-hinted matches.
  */
-export async function resolveEffectiveHintedSkills(
-  agentId: string,
-  workspaceDir?: string,
-): Promise<Set<string>> {
+export async function resolveEffectiveHintedSkills(agentId: string, workspaceDir?: string): Promise<Set<string>> {
   if (workspaceDir) {
     try {
       const config = await getPromptConfigCached(workspaceDir);
@@ -468,15 +464,11 @@ const CACHE_SHARED_ROLE_IDS = Object.keys(ROLE_FORCE_DEFAULTS).filter(
   (role) => role !== "engram" && role !== "passthrough" && role !== "sandbox",
 );
 
-function intersectRoleSkillDefaults(
-  getDefaults: (role: string) => readonly string[],
-): string[] {
+function intersectRoleSkillDefaults(getDefaults: (role: string) => readonly string[]): string[] {
   const [firstRole, ...remainingRoles] = CACHE_SHARED_ROLE_IDS;
   if (!firstRole) return [];
   const remainingSets = remainingRoles.map((role) => new Set(getDefaults(role)));
-  return getDefaults(firstRole).filter((name) =>
-    remainingSets.every((roleSkills) => roleSkills.has(name)),
-  );
+  return getDefaults(firstRole).filter((name) => remainingSets.every((roleSkills) => roleSkills.has(name)));
 }
 
 const CACHE_SHARED_SKILL_NAMES: CacheSharedSkillNames = {
@@ -615,12 +607,7 @@ export const TOOLS_JAILED_KERNEL: string[] = [...SANDBOX_BUILTINS];
  * kernel identical to main's -- intentional for now, but they stay separate
  * lists because the roles are free to diverge again.
  */
-const WORKER_TOOL_KERNEL: string[] = [
-  ...TOOLS_DISCOVERY_KERNEL,
-  "read",
-  "edit",
-  "exec",
-];
+const WORKER_TOOL_KERNEL: string[] = [...TOOLS_DISCOVERY_KERNEL, "read", "edit", "exec"];
 
 /**
  * Default force-loaded tools per role. Every role inherits the discovery
@@ -639,12 +626,7 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
   // agent has the search + read + change + load + run primitives and
   // pulls in whatever it needs for the current task. Same shape as the
   // worker kernel today -- see the note there.
-  main: [
-    ...TOOLS_DISCOVERY_KERNEL,
-    "read",
-    "edit",
-    "exec",
-  ],
+  main: [...TOOLS_DISCOVERY_KERNEL, "read", "edit", "exec"],
   // Coordinator kernel: enough to manage a run, delegate workers, inspect the
   // persisted worker ledger, cancel/resume/close jobs, read/write job plans,
   // and escalate to the operator. Specialist work (Flowdown acceptance,
@@ -713,11 +695,7 @@ export const ROLE_TOOL_HINT_DEFAULTS: Record<string, string[]> = {
 };
 
 /** Fallback baseline for any agent id not in ROLE_TOOL_FORCE_DEFAULTS. */
-const DEFAULT_TOOL_FORCE = [
-  ...TOOLS_DISCOVERY_KERNEL,
-  "read",
-  "write",
-];
+const DEFAULT_TOOL_FORCE = [...TOOLS_DISCOVERY_KERNEL, "read", "write"];
 
 /**
  * Get the default force-loaded tools for an agent. Resolution order:
@@ -763,15 +741,10 @@ export function getEffectiveToolsConfig(
   }
   const tools = config.tools ?? { forceLoaded: [], hinted: [] };
   const configuredForce = stripDeprecatedForceLoadedToolNames(tools.forceLoaded).filter(
-    (name) => !(
-      (isSandbox || agentId === "passthrough") &&
-      (name === "oc_vault" || name === "oc_vault_manage")
-    ),
+    (name) => !((isSandbox || agentId === "passthrough") && (name === "oc_vault" || name === "oc_vault_manage")),
   );
   const universallyRequired = agentId === "passthrough" ? [] : ["todo", "timer"];
-  const universallyRequiredVault = !isSandbox && agentId !== "passthrough"
-    ? ["oc_vault"]
-    : [];
+  const universallyRequiredVault = !isSandbox && agentId !== "passthrough" ? ["oc_vault"] : [];
   if (isSandbox) {
     const base = configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools("sandbox");
     // ADVERTISEMENT half of jailed reachability: a sandboxed agent has no
@@ -810,10 +783,7 @@ function stripDeprecatedForceLoadedToolNames(forceLoaded: string[]): string[] {
  * do not inherit the full nano baseline or nano-agent-security. Non-sandboxed
  * agents fall through to the per-role default via getDefaultForceLoadedSkills.
  */
-export function getDefaultForceLoadedSkillsForAgent(
-  agentId: string,
-  isSandbox: boolean,
-): string[] {
+export function getDefaultForceLoadedSkillsForAgent(agentId: string, isSandbox: boolean): string[] {
   if (isSandbox) return [...SANDBOX_FORCE];
   return getDefaultForceLoadedSkills(agentId);
 }
@@ -831,7 +801,11 @@ function mergeBaselineNanoSkills(forceLoaded: string[]): string[] {
  *  the LLM" layer; the disk migration in agent-provision.ts is a courtesy that
  *  also keeps prompt-config.json files honest.
  */
-export function getEffectiveSkillsConfig(config: PromptConfig, agentId: string, isSandbox: boolean = false): SkillsConfig {
+export function getEffectiveSkillsConfig(
+  config: PromptConfig,
+  agentId: string,
+  isSandbox: boolean = false,
+): SkillsConfig {
   if (agentId === "passthrough") {
     return { forceLoaded: [], hinted: [] };
   }
@@ -843,13 +817,15 @@ export function getEffectiveSkillsConfig(config: PromptConfig, agentId: string, 
     ? getDefaultForceLoadedSkillsForAgent(agentId, true)
     : getDefaultForceLoadedSkills(agentId);
   const defaultHints = isSandbox ? [] : getDefaultHintedSkills(agentId);
-  const resolvedForce = skills.forceLoaded.length > 0
-    ? (isSandbox ? [...new Set([...skills.forceLoaded, ...SANDBOX_REQUIRED])] : mergeBaselineNanoSkills(skills.forceLoaded))
-    : defaultForce;
+  const resolvedForce =
+    skills.forceLoaded.length > 0
+      ? isSandbox
+        ? [...new Set([...skills.forceLoaded, ...SANDBOX_REQUIRED])]
+        : mergeBaselineNanoSkills(skills.forceLoaded)
+      : defaultForce;
   return {
     forceLoaded: resolvedForce.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s)),
-    hinted: (skills.hinted.length > 0 ? skills.hinted : defaultHints)
-      .filter((s) => !RETIRED_HINTED_SKILLS.includes(s)),
+    hinted: (skills.hinted.length > 0 ? skills.hinted : defaultHints).filter((s) => !RETIRED_HINTED_SKILLS.includes(s)),
   };
 }
 
@@ -949,7 +925,12 @@ function defaultEngramConfig(): PromptConfig {
 export type AgentRoleHint = "main" | "coordinator" | "worker" | "engram" | "passthrough" | "sandbox";
 
 function normaliseRoleText(value: string | undefined): string {
-  return value?.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() ?? "";
+  return (
+    value
+      ?.toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim() ?? ""
+  );
 }
 
 function includesAny(haystack: string, needles: readonly string[]): boolean {
@@ -994,9 +975,7 @@ export function inferSkillsRoleHint(params: {
   }
 
   const haystack = normaliseRoleText(
-    [params.agentId, params.domain, params.title, params.description]
-      .filter(Boolean)
-      .join(" "),
+    [params.agentId, params.domain, params.title, params.description].filter(Boolean).join(" "),
   );
 
   if (!haystack) return "general";
@@ -1035,17 +1014,7 @@ export function inferSkillsRoleHint(params: {
   }
 
   if (
-    includesAny(haystack, [
-      "designer",
-      "design",
-      "ux",
-      "ui",
-      "creative",
-      "brand",
-      "motion",
-      "video",
-      "illustration",
-    ])
+    includesAny(haystack, ["designer", "design", "ux", "ui", "creative", "brand", "motion", "video", "illustration"])
   ) {
     return "designer";
   }
@@ -1133,17 +1102,10 @@ export function buildForgedSkillsConfig(params: {
   hinted?: string[];
 }): SkillsConfig {
   const roleHint = inferSkillsRoleHint(params);
-  const explicitForceLoaded = Array.isArray(params.forceLoaded)
-    ? params.forceLoaded.map(String).filter(Boolean)
-    : [];
-  const explicitHinted = Array.isArray(params.hinted)
-    ? params.hinted.map(String).filter(Boolean)
-    : [];
+  const explicitForceLoaded = Array.isArray(params.forceLoaded) ? params.forceLoaded.map(String).filter(Boolean) : [];
+  const explicitHinted = Array.isArray(params.hinted) ? params.hinted.map(String).filter(Boolean) : [];
 
-  const roleForceDefaults = getDefaultForceLoadedSkillsForAgent(
-    roleHint,
-    !!params.sandbox,
-  );
+  const roleForceDefaults = getDefaultForceLoadedSkillsForAgent(roleHint, !!params.sandbox);
   const roleHintDefaults = params.sandbox ? [] : getDefaultHintedSkills(roleHint);
 
   return {
@@ -1237,10 +1199,7 @@ function defaultSandboxConfig(): PromptConfig {
  * that actually exist in the workspace. Files that don't exist are set to false
  * so the UI doesn't show phantom toggles.
  */
-export async function buildSmartDefault(
-  workspaceDir: string,
-  role: AgentRoleHint,
-): Promise<PromptConfig> {
+export async function buildSmartDefault(workspaceDir: string, role: AgentRoleHint): Promise<PromptConfig> {
   const base = getDefaultConfig(role);
   // Check which toggleable files exist
   for (const filename of USER_TOGGLEABLE_FILES) {
@@ -1274,7 +1233,9 @@ export async function buildSmartDefault(
  *
  * Returns the list of agent ids whose config was rewritten.
  */
-export async function enforceCustomModeOnDisk(workspaceDirs: Array<{ id: string; workspace: string }>): Promise<string[]> {
+export async function enforceCustomModeOnDisk(
+  workspaceDirs: Array<{ id: string; workspace: string }>,
+): Promise<string[]> {
   const rewritten: string[] = [];
   for (const { id, workspace } of workspaceDirs) {
     const filePath = path.join(workspace, CONFIG_FILENAME);
@@ -1313,11 +1274,7 @@ export async function readPromptConfig(workspaceDir: string): Promise<PromptConf
 
 /** Write prompt-config.json to a workspace directory. Invalidates cache for that workspace. */
 export async function writePromptConfig(workspaceDir: string, config: PromptConfig): Promise<void> {
-  await fs.writeFile(
-    path.join(workspaceDir, CONFIG_FILENAME),
-    JSON.stringify(config, null, 2) + "\n",
-    "utf-8",
-  );
+  await fs.writeFile(path.join(workspaceDir, CONFIG_FILENAME), JSON.stringify(config, null, 2) + "\n", "utf-8");
   // Invalidate cache
   configCache.delete(workspaceDir);
 }
@@ -1352,7 +1309,9 @@ export async function writePromptConfigIfMissing(workspaceDir: string, config: P
  * Returns true if the file was modified, false otherwise (no config on
  * disk, no deprecated entries, or no `skills` field).
  */
-export async function stripDeprecatedForceLoadedFromConfig(workspaceDir: string): Promise<{ changed: boolean; removed: string[] }> {
+export async function stripDeprecatedForceLoadedFromConfig(
+  workspaceDir: string,
+): Promise<{ changed: boolean; removed: string[] }> {
   const config = await readPromptConfig(workspaceDir);
   if (!config?.skills?.forceLoaded?.length) return { changed: false, removed: [] };
   const before = config.skills.forceLoaded;
@@ -1400,7 +1359,9 @@ export async function stripDeprecatedHintedFromConfig(
   return { changed: true, removed };
 }
 
-export async function stripDeprecatedForceLoadedToolsFromConfig(workspaceDir: string): Promise<{ changed: boolean; removed: string[] }> {
+export async function stripDeprecatedForceLoadedToolsFromConfig(
+  workspaceDir: string,
+): Promise<{ changed: boolean; removed: string[] }> {
   const config = await readPromptConfig(workspaceDir);
   if (!config?.tools?.forceLoaded?.length) return { changed: false, removed: [] };
   const before = config.tools.forceLoaded;
@@ -1447,10 +1408,7 @@ const configCache = resolveGlobalSingleton(
 );
 
 /** Read config with caching. Falls back to role default if no file exists. */
-export async function getPromptConfigCached(
-  workspaceDir: string,
-  roleHint?: AgentRoleHint,
-): Promise<PromptConfig> {
+export async function getPromptConfigCached(workspaceDir: string, roleHint?: AgentRoleHint): Promise<PromptConfig> {
   const now = Date.now();
   const cached = configCache.get(workspaceDir);
   if (cached && cached.expiry > now) {
@@ -1490,9 +1448,7 @@ export function isBootstrapFileEnabled(config: PromptConfig, filename: string): 
 
 /** Get all enabled custom file paths from the config. */
 export function getEnabledCustomFiles(config: PromptConfig): string[] {
-  return config.bootstrap.custom
-    .filter((f) => f.enabled)
-    .map((f) => f.path);
+  return config.bootstrap.custom.filter((f) => f.enabled).map((f) => f.path);
 }
 
 /** Check if the base prompt should be suppressed (none mode). */

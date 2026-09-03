@@ -637,11 +637,7 @@ describe("trusted session input run authority", () => {
     migrateEasyDb(db);
     const run = vi.fn(async (_params: SubagentRunParams) => ({ runId: "model-run" }));
     const storedAuthorization = vi.fn(
-      async (
-        params: SubagentRunParams,
-        _runAuthority?: "owner",
-        modelOverrideAuthorized?: true,
-      ) => {
+      async (params: SubagentRunParams, _runAuthority?: "owner", modelOverrideAuthorized?: true) => {
         expect(modelOverrideAuthorized).toBe(true);
         return await run(params);
       },

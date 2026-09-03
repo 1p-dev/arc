@@ -50,9 +50,6 @@ export async function loadModelsConfigWithSource(params: {
   };
 }
 
-export async function loadModelsConfig(params: {
-  commandName: string;
-  runtime?: RuntimeEnv;
-}): Promise<EasyConfig> {
+export async function loadModelsConfig(params: { commandName: string; runtime?: RuntimeEnv }): Promise<EasyConfig> {
   return (await loadModelsConfigWithSource(params)).resolvedConfig;
 }

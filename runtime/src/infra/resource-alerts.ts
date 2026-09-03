@@ -174,9 +174,7 @@ export class ResourceAlertTracker {
         // so a generic critical notify from the same tick would be a
         // duplicate; drop it. (When open-chat is cooldown-suppressed the
         // notify stays -- it is then the only critical signal.)
-        const duplicateNotify = actions.findIndex(
-          (a) => a.kind === "notify" && a.level === "critical",
-        );
+        const duplicateNotify = actions.findIndex((a) => a.kind === "notify" && a.level === "critical");
         if (duplicateNotify !== -1) {
           actions.splice(duplicateNotify, 1);
         }

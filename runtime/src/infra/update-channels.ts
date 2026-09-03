@@ -75,9 +75,7 @@ export function formatUpdateChannelLabel(params: {
     return params.gitTag ? `${params.channel} (${params.gitTag})` : `${params.channel} (tag)`;
   }
   if (params.source === "git-branch") {
-    return params.gitBranch
-      ? `${params.channel} (${params.gitBranch})`
-      : `${params.channel} (branch)`;
+    return params.gitBranch ? `${params.channel} (${params.gitBranch})` : `${params.channel} (branch)`;
   }
   return `${params.channel} (default)`;
 }
@@ -92,9 +90,7 @@ export function resolveUpdateChannelDisplay(params: {
     configChannel: params.configChannel,
     installKind: params.installKind,
     git:
-      params.gitTag || params.gitBranch
-        ? { tag: params.gitTag ?? null, branch: params.gitBranch ?? null }
-        : undefined,
+      params.gitTag || params.gitBranch ? { tag: params.gitTag ?? null, branch: params.gitBranch ?? null } : undefined,
   });
   return {
     channel: channelInfo.channel,

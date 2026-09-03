@@ -44,8 +44,8 @@
  *    critical fail-open path.
  */
 
-import { createRequire } from "node:module";
 import fsSync from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import * as nodePath from "node:path";
 import { bootEmitNow, bootRecord } from "../infra/boot-profiler.js";
@@ -261,13 +261,16 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
       api.logger.info(`[warm-up] model catalog loaded in ${elapsed}ms (${compileSummary})`);
       recordWarmupSpan(elapsed, cpu0, rss0, "ok");
       g.__gatewayReady = true;
-      persistGatewayWarmupState({
-        status: "ready",
-        startedAt,
-        finishedAt: new Date().toISOString(),
-        elapsedMs: elapsed,
-        jitiCache,
-      }, api);
+      persistGatewayWarmupState(
+        {
+          status: "ready",
+          startedAt,
+          finishedAt: new Date().toISOString(),
+          elapsedMs: elapsed,
+          jitiCache,
+        },
+        api,
+      );
       api.logger.info("[warm-up] readiness marker written to /tmp/gateway-ready");
       // Runtime is now ready -- force the boot-timing report to emit so the
       // summary + JSON land by the time the runtime accepts traffic.
@@ -278,13 +281,16 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
       api.logger.warn(`[warm-up] failed (${elapsed}ms): ${error}`);
       recordWarmupSpan(elapsed, cpu0, rss0, "fail", error);
       g.__gatewayReady = false;
-      persistGatewayWarmupState({
-        status: "failed",
-        startedAt,
-        finishedAt: new Date().toISOString(),
-        elapsedMs: elapsed,
-        error,
-      }, api);
+      persistGatewayWarmupState(
+        {
+          status: "failed",
+          startedAt,
+          finishedAt: new Date().toISOString(),
+          elapsedMs: elapsed,
+          error,
+        },
+        api,
+      );
       bootEmitNow("ready");
     } finally {
       delete g.__gatewayWarmupPromise;

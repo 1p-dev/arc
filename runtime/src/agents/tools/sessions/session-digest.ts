@@ -9,10 +9,15 @@
  * agents without the noise of a raw transcript.
  */
 
-import { findDeletedTranscriptById, loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "../../../sessions/session-files.js";
+import * as fs from "fs/promises";
+import {
+  findDeletedTranscriptById,
+  loadSessionMeta,
+  parseAgentIdFromKey,
+  resolveSessionFile,
+} from "../../../sessions/session-files.js";
 import { readTranscript, type TranscriptEntry } from "../../../sessions/transcript-read.js";
 import { SessionDigestInput } from "../registry/tool-schemas.js";
-import * as fs from "fs/promises";
 
 // ---------------------------------------------------------------------------
 // Content extraction
@@ -96,8 +101,7 @@ export function createSessionDigestTool(callerSessionKey?: string) {
   return {
     name: "session_digest",
     label: "Session Digest",
-    description:
-      "Digest a session transcript into clean markdown, stripping tool calls and system prompts.",
+    description: "Digest a session transcript into clean markdown, stripping tool calls and system prompts.",
     parameters: SessionDigestInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const {
@@ -115,11 +119,8 @@ export function createSessionDigestTool(callerSessionKey?: string) {
       // Resolve "self" to the caller's own session key, and forgive the
       // common mistake of pasting a "session:agent:..." lane id from
       // search-indexer logs as the sessionKey.
-      const resolvedKey =
-        rawSessionKey === "self" ? callerSessionKey : rawSessionKey;
-      const sessionKey = resolvedKey?.startsWith("session:")
-        ? resolvedKey.slice("session:".length)
-        : resolvedKey;
+      const resolvedKey = rawSessionKey === "self" ? callerSessionKey : rawSessionKey;
+      const sessionKey = resolvedKey?.startsWith("session:") ? resolvedKey.slice("session:".length) : resolvedKey;
 
       if (rawSessionKey === "self" && !callerSessionKey) {
         return {
@@ -128,8 +129,7 @@ export function createSessionDigestTool(callerSessionKey?: string) {
               type: "text" as const,
               text: JSON.stringify({
                 error: "no_self_session",
-                message:
-                  "Cannot resolve 'self' -- caller session key not available.",
+                message: "Cannot resolve 'self' -- caller session key not available.",
               }),
             },
           ],
@@ -183,8 +183,7 @@ export function createSessionDigestTool(callerSessionKey?: string) {
               type: "text" as const,
               text: JSON.stringify({
                 error: "session_not_found",
-                message:
-                  "Could not locate transcript. Provide a sessionKey or transcriptFile path.",
+                message: "Could not locate transcript. Provide a sessionKey or transcriptFile path.",
               }),
             },
           ],
@@ -198,10 +197,7 @@ export function createSessionDigestTool(callerSessionKey?: string) {
         roles: ["user", "assistant"], // Skip system and tool at the read level
       });
 
-      const { text, truncated, messageCount } = buildDigest(
-        entries,
-        effectiveMaxChars,
-      );
+      const { text, truncated, messageCount } = buildDigest(entries, effectiveMaxChars);
 
       if (!text) {
         return {

@@ -12,11 +12,7 @@
  * registrar.
  */
 
-import {
-  askOperator,
-  getOperatorRequest,
-  type Urgency,
-} from "../../../channels/operator/registry.js";
+import { askOperator, getOperatorRequest, type Urgency } from "../../../channels/operator/registry.js";
 
 const OperatorAskInput = {
   type: "object",
@@ -33,8 +29,7 @@ const OperatorAskInput = {
     urgency: {
       type: "string",
       enum: ["critical", "normal", "fyi"],
-      description:
-        "Routing hint. 'critical' fans out to every configured urgent-tier channel. Default: normal.",
+      description: "Routing hint. 'critical' fans out to every configured urgent-tier channel. Default: normal.",
     },
     timeoutMs: {
       type: "number",

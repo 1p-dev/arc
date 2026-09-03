@@ -31,8 +31,7 @@ describe("system-presence version fallback", () => {
   ) {
     await withPresenceModule(env, async ({ listSystemPresence }) => {
       const selfEntry = listSystemPresence().find((entry) => entry.reason === "self");
-      const resolvedExpected =
-        typeof expectedVersion === "function" ? await expectedVersion() : expectedVersion;
+      const resolvedExpected = typeof expectedVersion === "function" ? await expectedVersion() : expectedVersion;
       expect(selfEntry?.version).toBe(resolvedExpected);
     });
   }
@@ -86,19 +85,16 @@ describe("system-presence version fallback", () => {
     },
   );
 
-  it.skipIf(!STAMPED_BUILD)(
-    "uses runtime VERSION when EASY_VERSION and EASY_SERVICE_VERSION are blank",
-    async () => {
-      await expectSelfVersion(
-        {
-          EASY_VERSION: " ",
-          EASY_SERVICE_VERSION: "\t",
-          npm_package_version: "1.0.0-package",
-        },
-        async () => (await import("../version.js")).VERSION,
-      );
-    },
-  );
+  it.skipIf(!STAMPED_BUILD)("uses runtime VERSION when EASY_VERSION and EASY_SERVICE_VERSION are blank", async () => {
+    await expectSelfVersion(
+      {
+        EASY_VERSION: " ",
+        EASY_SERVICE_VERSION: "\t",
+        npm_package_version: "1.0.0-package",
+      },
+      async () => (await import("../version.js")).VERSION,
+    );
+  });
 
   it("falls back to hostname when self-presence LAN discovery throws", async () => {
     await withEnvAsync({}, async () => {

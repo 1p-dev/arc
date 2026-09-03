@@ -1,9 +1,6 @@
 import { getEventListeners } from "node:events";
 import { afterEach, expect, test } from "vitest";
-import {
-  getSession,
-  resetProcessRegistryForTests,
-} from "./bash-process-registry.js";
+import { getSession, resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { createExecTool } from "./bash-tools.exec.js";
 import { killProcessTree } from "./shell-utils.js";
 
@@ -23,9 +20,8 @@ const TEST_EXEC_DEFAULTS = {
   ask: "off" as const,
 };
 
-const createTestExecTool = (
-  defaults?: Parameters<typeof createExecTool>[0],
-): ReturnType<typeof createExecTool> => createExecTool({ ...TEST_EXEC_DEFAULTS, ...defaults });
+const createTestExecTool = (defaults?: Parameters<typeof createExecTool>[0]): ReturnType<typeof createExecTool> =>
+  createExecTool({ ...TEST_EXEC_DEFAULTS, ...defaults });
 
 afterEach(() => {
   resetProcessRegistryForTests();
@@ -40,11 +36,7 @@ test("foreground completion releases the tool-call abort listener", async () => 
   expect(abortListenerCount(controller.signal)).toBe(0);
 
   const tool = createTestExecTool();
-  const result = await tool.execute(
-    "toolcall-release-fg",
-    { command: "echo listener-release" },
-    controller.signal,
-  );
+  const result = await tool.execute("toolcall-release-fg", { command: "echo listener-release" }, controller.signal);
   expect(result.details.status).toBe("completed");
 
   // The release rides the run promise's settlement, which can land a microtask
@@ -70,11 +62,7 @@ test("failed foreground command still releases the listener", async () => {
 test("aborted run ends with no listener attached", async () => {
   const controller = new AbortController();
   const tool = createTestExecTool();
-  const pending = tool.execute(
-    "toolcall-release-abort",
-    { command: BACKGROUND_HOLD_CMD },
-    controller.signal,
-  );
+  const pending = tool.execute("toolcall-release-abort", { command: BACKGROUND_HOLD_CMD }, controller.signal);
 
   // The listener is attached while the foreground command runs.
   await expect.poll(() => abortListenerCount(controller.signal), POLL).toBe(1);

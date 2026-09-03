@@ -23,8 +23,8 @@ vi.mock("./catalog/wiring.js", async (importOriginal) => ({
 }));
 
 import { resolveEasyCustomSkillsDir } from "../../canon/paths.js";
-import { buildSkillsHandlers } from "./rpc.js";
 import type { SkillNotesPayload } from "./rpc-notes.js";
+import { buildSkillsHandlers } from "./rpc.js";
 
 type Handler = (ctx: {
   params?: Record<string, unknown>;
@@ -81,13 +81,10 @@ describe("skills.notes", () => {
   it("groups both homes shared-first and splits each entry from its date", async () => {
     writeNotes(
       join(resolveEasyCustomSkillsDir(), SKILL),
-      "- 2026-08-14 [lesson] Chase on the due date, not the day after.\n"
-        + "- May 5th 2026 Always attach the original invoice.\n",
+      "- 2026-08-14 [lesson] Chase on the due date, not the day after.\n" +
+        "- May 5th 2026 Always attach the original invoice.\n",
     );
-    writeNotes(
-      join(workspace, "skills", SKILL),
-      "- 2026-08-20 Rita pays on the 1st; do not chase her before then.\n",
-    );
+    writeNotes(join(workspace, "skills", SKILL), "- 2026-08-20 Rita pays on the 1st; do not chase her before then.\n");
 
     const { ok, data } = await callNotes({ name: SKILL, workspaceDir: workspace });
 
@@ -153,9 +150,7 @@ describe("skills.notes", () => {
     expect(data).toEqual({
       name: SKILL,
       agentId: "rita",
-      sources: [
-        { kind: "agent", entries: [{ text: "A private lesson.", date: "2026-08-20" }] },
-      ],
+      sources: [{ kind: "agent", entries: [{ text: "A private lesson.", date: "2026-08-20" }] }],
     });
   });
 

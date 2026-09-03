@@ -7,9 +7,7 @@ import type { ApplyAuthChoiceParams, ApplyAuthChoiceResult } from "./auth-choice
 import { applyLitellmConfig, applyLitellmProviderConfig } from "./onboard-auth.config-litellm.js";
 import type { SecretInputMode } from "./onboard-types.js";
 
-type ApiKeyProviderConfigApplier = (
-  config: ApplyAuthChoiceParams["config"],
-) => ApplyAuthChoiceParams["config"];
+type ApiKeyProviderConfigApplier = (config: ApplyAuthChoiceParams["config"]) => ApplyAuthChoiceParams["config"];
 
 type ApplyProviderDefaultModel = (args: {
   defaultModel: string;
@@ -69,8 +67,7 @@ export async function applyLiteLlmApiKeyProvider({
       normalize: normalizeApiKeyInput,
       validate: validateApiKeyInput,
       prompter: params.prompter,
-      setCredential: async (apiKey, mode) =>
-        setLitellmApiKey(apiKey, params.agentDir, { secretInputMode: mode }),
+      setCredential: async (apiKey, mode) => setLitellmApiKey(apiKey, params.agentDir, { secretInputMode: mode }),
       noteMessage:
         "LiteLLM provides a unified API to 100+ LLM providers.\nGet your API key from your LiteLLM proxy or https://litellm.ai\nDefault proxy runs on http://localhost:4000",
       noteTitle: "LiteLLM",

@@ -17,9 +17,7 @@
 
 import { runFlowPatchConfig } from "../flowRuntimeGateway.js";
 
-type ToolResult =
-  | { status: "ok"; [k: string]: unknown }
-  | { status: "error"; error: string; message: string };
+type ToolResult = { status: "ok"; [k: string]: unknown } | { status: "error"; error: string; message: string };
 
 function ok(data: Record<string, unknown> = {}): ToolResult {
   return { status: "ok", ...data };
@@ -50,12 +48,13 @@ export function createFlowPatchTool() {
         set: {
           type: "object",
           description:
-            "Map of bindings keys to new values, e.g. {\"sensitiveThreshold\": 500, \"financeListId\": \"finance\"}. " +
+            'Map of bindings keys to new values, e.g. {"sensitiveThreshold": 500, "financeListId": "finance"}. ' +
             "Only keys declared in the flow's bindings schema are accepted.",
         },
         note: {
           type: "string",
-          description: "The plain-English correction, recorded in REVIEW.md for durability (e.g. 'Lower the sensitive-account threshold to 500').",
+          description:
+            "The plain-English correction, recorded in REVIEW.md for durability (e.g. 'Lower the sensitive-account threshold to 500').",
         },
         smokeTimeoutMs: { type: "number", description: "Re-accept smoke timeout in ms (clamped by the runtime)." },
       },

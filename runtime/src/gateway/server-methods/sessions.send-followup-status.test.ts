@@ -22,8 +22,7 @@ vi.mock("../../agents/subagent-registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../agents/subagent-registry.js")>();
   return {
     ...actual,
-    getSubagentRunByChildSessionKey: (...args: unknown[]) =>
-      getSubagentRunByChildSessionKeyMock(...args),
+    getSubagentRunByChildSessionKey: (...args: unknown[]) => getSubagentRunByChildSessionKeyMock(...args),
     replaceSubagentRunAfterSteer: (...args: unknown[]) => replaceSubagentRunAfterSteerMock(...args),
   };
 });
@@ -147,9 +146,7 @@ describe("sessions.send completed subagent follow-up status", () => {
       const respondMock = vi.fn();
       const abortMock = vi.fn();
       const context = {
-        chatAbortControllers: new Map([
-          ["run-engram", { abort: abortMock, sessionId: "sess-engram" }],
-        ]),
+        chatAbortControllers: new Map([["run-engram", { abort: abortMock, sessionId: "sess-engram" }]]),
       } as unknown as GatewayRequestContext;
 
       await sessionsHandlers[method]({
@@ -189,9 +186,7 @@ describe("sessions.send completed subagent follow-up status", () => {
       const abortMock = vi.fn();
       const respondMock = vi.fn();
       const context = {
-        chatAbortControllers: new Map([
-          ["run-ghost", { abort: abortMock, sessionId: "sess-ghost" }],
-        ]),
+        chatAbortControllers: new Map([["run-ghost", { abort: abortMock, sessionId: "sess-ghost" }]]),
       } as unknown as GatewayRequestContext;
 
       await sessionsHandlers[method]({

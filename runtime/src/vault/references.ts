@@ -19,9 +19,7 @@ export interface VaultItemReference {
 
 export interface VaultItemReferenceSource {
   id: string;
-  listReferences(
-    item: VaultStoredItem,
-  ): Promise<readonly VaultItemReference[]> | readonly VaultItemReference[];
+  listReferences(item: VaultStoredItem): Promise<readonly VaultItemReference[]> | readonly VaultItemReference[];
 }
 
 export class VaultReferenceCheckError extends Error {
@@ -43,9 +41,7 @@ export class VaultReferenceCheckError extends Error {
  */
 const VAULT_REFERENCE_SOURCES_KEY = Symbol.for("openclaw.vault.referenceSources");
 
-const referenceSources = resolveGlobalMap<string, VaultItemReferenceSource>(
-  VAULT_REFERENCE_SOURCES_KEY,
-);
+const referenceSources = resolveGlobalMap<string, VaultItemReferenceSource>(VAULT_REFERENCE_SOURCES_KEY);
 
 export function registerVaultItemReferenceSource(source: VaultItemReferenceSource): () => void {
   const id = source.id.trim();
@@ -59,9 +55,7 @@ export function registerVaultItemReferenceSource(source: VaultItemReferenceSourc
   };
 }
 
-export async function listRegisteredVaultItemReferences(
-  item: VaultStoredItem,
-): Promise<VaultItemReference[]> {
+export async function listRegisteredVaultItemReferences(item: VaultStoredItem): Promise<VaultItemReference[]> {
   const sources = [...referenceSources.values()];
   const pages = await Promise.all(
     sources.map(async (source) => {
@@ -114,9 +108,7 @@ export function findNativeEasyVaultReferencePaths(root: unknown, itemId: string)
     if (visited.has(value)) return;
     visited.add(value);
     if (Array.isArray(value)) {
-      value.forEach((entry, index) =>
-        visit(entry, appendPath(path, String(index), true), depth + 1),
-      );
+      value.forEach((entry, index) => visit(entry, appendPath(path, String(index), true), depth + 1));
       return;
     }
     for (const [key, entry] of Object.entries(value)) {

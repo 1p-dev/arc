@@ -16,11 +16,7 @@
  * import path for it rather than two.
  */
 import { getAgentProfile } from "../registry/profiles.js";
-import {
-  type AgentRoleHint,
-  inferPromptConfigRoleHint,
-  inferSkillsRoleHint,
-} from "./config.js";
+import { type AgentRoleHint, inferPromptConfigRoleHint, inferSkillsRoleHint } from "./config.js";
 
 /** Map agentId to a role hint for default prompt-config selection. */
 export function resolveRoleHint(agentId: string): AgentRoleHint {

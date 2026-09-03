@@ -64,13 +64,7 @@ export class EasyAdminApiError extends Error {
   readonly method: string;
   readonly path: string;
 
-  constructor(options: {
-    operation: string;
-    status: number;
-    body: string;
-    method: string;
-    path: string;
-  }) {
+  constructor(options: { operation: string; status: number; body: string; method: string; path: string }) {
     const detail = options.body || `HTTP ${options.status}`;
     super(`Failed to ${options.operation}: ${detail}`);
     this.name = "EasyAdminApiError";
@@ -89,9 +83,7 @@ function firstNonEmpty(...values: Array<string | undefined>): string | undefined
   return undefined;
 }
 
-export function getEasyAdminConfig(
-  env: NodeJS.ProcessEnv = process.env,
-): EasyAdminConfig | undefined {
+export function getEasyAdminConfig(env: NodeJS.ProcessEnv = process.env): EasyAdminConfig | undefined {
   const baseUrl = firstNonEmpty(env.EASY_ADMIN_API_URL, env.Sidecar__AdminApiUrl);
   const instanceToken = /* secret-scan-ok: runtime environment lookup */ firstNonEmpty(
     env.EASY_ADMIN_INSTANCE_TOKEN,
@@ -162,11 +154,7 @@ export class EasyAdminClient {
   }
 
   deleteDomain(domain: string): Promise<void> {
-    return this.requestVoid(
-      "delete domain",
-      "DELETE",
-      `/api/sidecar/domains/${encodeURIComponent(domain)}`,
-    );
+    return this.requestVoid("delete domain", "DELETE", `/api/sidecar/domains/${encodeURIComponent(domain)}`);
   }
 
   createBinding(port: number, domain: string): Promise<BindingResponse> {
@@ -186,39 +174,20 @@ export class EasyAdminClient {
   }
 
   deleteBinding(bindingId: string): Promise<void> {
-    return this.requestVoid(
-      "delete binding",
-      "DELETE",
-      `/api/sidecar/bindings/${encodeURIComponent(bindingId)}`,
-    );
+    return this.requestVoid("delete binding", "DELETE", `/api/sidecar/bindings/${encodeURIComponent(bindingId)}`);
   }
 
-  private async requestJson<T>(
-    operation: string,
-    method: string,
-    path: string,
-    body?: unknown,
-  ): Promise<T> {
+  private async requestJson<T>(operation: string, method: string, path: string, body?: unknown): Promise<T> {
     const text = await this.request(operation, method, path, body);
     if (!text) throw new Error(`Easy Admin API ${operation} returned an empty response`);
     return JSON.parse(text) as T;
   }
 
-  private async requestVoid(
-    operation: string,
-    method: string,
-    path: string,
-    body?: unknown,
-  ): Promise<void> {
+  private async requestVoid(operation: string, method: string, path: string, body?: unknown): Promise<void> {
     await this.request(operation, method, path, body);
   }
 
-  private async request(
-    operation: string,
-    method: string,
-    path: string,
-    body?: unknown,
-  ): Promise<string> {
+  private async request(operation: string, method: string, path: string, body?: unknown): Promise<string> {
     const response = await this.fetchImpl(`${this.config.baseUrl}${path}`, {
       method,
       headers: {

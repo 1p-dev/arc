@@ -41,8 +41,7 @@ async function startFakeCdpBrowser(targets: FakeTarget[]): Promise<FakeBrowser> 
       } catch {
         return;
       }
-      const reply = (result: unknown) =>
-        socket.send(JSON.stringify({ id: msg.id, result, sessionId: msg.sessionId }));
+      const reply = (result: unknown) => socket.send(JSON.stringify({ id: msg.id, result, sessionId: msg.sessionId }));
 
       if (msg.method === "Target.getTargets") {
         reply({

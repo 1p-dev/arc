@@ -1,12 +1,5 @@
-import {
-  DEFAULT_ACCOUNT_ID,
-  normalizeAccountId,
-  normalizeOptionalAccountId,
-} from "easy/plugin-sdk/account-id";
-import {
-  listCombinedAccountIds,
-  resolveListedDefaultAccountId,
-} from "easy/plugin-sdk/account-resolution";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId, normalizeOptionalAccountId } from "easy/plugin-sdk/account-id";
+import { listCombinedAccountIds, resolveListedDefaultAccountId } from "easy/plugin-sdk/account-resolution";
 import type { EasyConfig } from "../api.js";
 import type { NostrProfile } from "./config-schema.js";
 import { DEFAULT_RELAYS } from "./default-relays.js";
@@ -36,9 +29,7 @@ export interface ResolvedNostrAccount {
 }
 
 function resolveConfiguredDefaultNostrAccountId(cfg: EasyConfig): string | undefined {
-  const nostrCfg = (cfg.channels as Record<string, unknown> | undefined)?.nostr as
-    | NostrAccountConfig
-    | undefined;
+  const nostrCfg = (cfg.channels as Record<string, unknown> | undefined)?.nostr as NostrAccountConfig | undefined;
   return normalizeOptionalAccountId(nostrCfg?.defaultAccount);
 }
 
@@ -46,9 +37,7 @@ function resolveConfiguredDefaultNostrAccountId(cfg: EasyConfig): string | undef
  * List all configured Nostr account IDs
  */
 export function listNostrAccountIds(cfg: EasyConfig): string[] {
-  const nostrCfg = (cfg.channels as Record<string, unknown> | undefined)?.nostr as
-    | NostrAccountConfig
-    | undefined;
+  const nostrCfg = (cfg.channels as Record<string, unknown> | undefined)?.nostr as NostrAccountConfig | undefined;
   return listCombinedAccountIds({
     configuredAccountIds: [],
     implicitAccountId: nostrCfg?.privateKey
@@ -70,14 +59,9 @@ export function resolveDefaultNostrAccountId(cfg: EasyConfig): string {
 /**
  * Resolve a Nostr account from config
  */
-export function resolveNostrAccount(opts: {
-  cfg: EasyConfig;
-  accountId?: string | null;
-}): ResolvedNostrAccount {
+export function resolveNostrAccount(opts: { cfg: EasyConfig; accountId?: string | null }): ResolvedNostrAccount {
   const accountId = normalizeAccountId(opts.accountId ?? resolveDefaultNostrAccountId(opts.cfg));
-  const nostrCfg = (opts.cfg.channels as Record<string, unknown> | undefined)?.nostr as
-    | NostrAccountConfig
-    | undefined;
+  const nostrCfg = (opts.cfg.channels as Record<string, unknown> | undefined)?.nostr as NostrAccountConfig | undefined;
 
   const baseEnabled = nostrCfg?.enabled !== false;
   const privateKey = nostrCfg?.privateKey ?? "";

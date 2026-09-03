@@ -74,9 +74,7 @@ function isCodeFile(fileName) {
 function isTestLikePath(relativePath) {
   return (
     /(^|\/)(__tests__|fixtures|test-utils|test-fixtures)\//.test(relativePath) ||
-    /(?:^|\/)[^/]*(?:[.-](?:test|spec))(?:[.-][^/]+)?\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(
-      relativePath,
-    )
+    /(?:^|\/)[^/]*(?:[.-](?:test|spec))(?:[.-][^/]+)?\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(relativePath)
   );
 }
 
@@ -205,11 +203,7 @@ function collectPluginSdkImports(filePath, sourceFile) {
   function visit(node) {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       push("import", node.moduleSpecifier, node.moduleSpecifier.text);
-    } else if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       push("export", node.moduleSpecifier, node.moduleSpecifier.text);
     } else if (
       ts.isCallExpression(node) &&
@@ -234,15 +228,8 @@ async function collectCorePluginSdkImports() {
       continue;
     }
     const source = await fs.readFile(filePath, "utf8");
-    const scriptKind =
-      filePath.endsWith(".tsx") || filePath.endsWith(".jsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-    const sourceFile = ts.createSourceFile(
-      filePath,
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-      scriptKind,
-    );
+    const scriptKind = filePath.endsWith(".tsx") || filePath.endsWith(".jsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+    const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, scriptKind);
     inventory.push(...collectPluginSdkImports(filePath, sourceFile));
   }
   return inventory.toSorted(compareImports);
@@ -276,11 +263,7 @@ function collectOptionalClusterStaticImports(filePath, sourceFile) {
   function visit(node) {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       push("import", node.moduleSpecifier, node.moduleSpecifier.text);
-    } else if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       push("export", node.moduleSpecifier, node.moduleSpecifier.text);
     }
     ts.forEachChild(node, visit);
@@ -299,15 +282,8 @@ async function collectOptionalClusterStaticLeaks() {
       continue;
     }
     const source = await fs.readFile(filePath, "utf8");
-    const scriptKind =
-      filePath.endsWith(".tsx") || filePath.endsWith(".jsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-    const sourceFile = ts.createSourceFile(
-      filePath,
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-      scriptKind,
-    );
+    const scriptKind = filePath.endsWith(".tsx") || filePath.endsWith(".jsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+    const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true, scriptKind);
     inventory.push(...collectOptionalClusterStaticImports(filePath, sourceFile));
   }
   return inventory.toSorted((left, right) => {
@@ -421,9 +397,7 @@ function packageClusterMeta(relativePackagePath) {
     cluster,
     packageName: null,
     packagePath: relativePackagePath,
-    reachability: relativePackagePath.startsWith("extensions/")
-      ? "extension-workspace"
-      : "workspace",
+    reachability: relativePackagePath.startsWith("extensions/") ? "extension-workspace" : "workspace",
   };
 }
 
@@ -439,8 +413,7 @@ function classifyMissingPackageCluster(params) {
     if (params.cluster === "ui") {
       return {
         decision: "optional",
-        reason:
-          "Private UI workspace. Repo-wide CLI/plugin CI should not require UI-only packages.",
+        reason: "Private UI workspace. Repo-wide CLI/plugin CI should not require UI-only packages.",
       };
     }
     if (params.pluginSdkEntries.length > 0) {
@@ -452,14 +425,12 @@ function classifyMissingPackageCluster(params) {
     }
     return {
       decision: "optional",
-      reason:
-        "Workspace package is intentionally not mirrored into the root dependency set by default CI policy.",
+      reason: "Workspace package is intentionally not mirrored into the root dependency set by default CI policy.",
     };
   }
   return {
     decision: "required",
-    reason:
-      "Cluster is statically visible to repo-wide check/build and has not been classified optional.",
+    reason: "Cluster is statically visible to repo-wide check/build and has not been classified optional.",
   };
 }
 
@@ -501,9 +472,7 @@ async function buildMissingPackages(params = {}) {
       continue;
     }
     const meta = packageClusterMeta(relativePackagePath);
-    const pluginSdkEntries = [...(pluginSdkReachability.get(meta.cluster) ?? new Set())].toSorted(
-      compareStrings,
-    );
+    const pluginSdkEntries = [...(pluginSdkReachability.get(meta.cluster) ?? new Set())].toSorted(compareStrings);
     const classification = classifyMissingPackageCluster({
       cluster: meta.cluster,
       pluginSdkEntries,
@@ -517,8 +486,7 @@ async function buildMissingPackages(params = {}) {
       packagePath: relativePackagePath,
       npmSpec: redactNpmSpec(pkg.openclaw?.install?.npmSpec),
       private: pkg.private === true,
-      pluginSdkReachability:
-        pluginSdkEntries.length > 0 ? { staticEntryPoints: pluginSdkEntries } : undefined,
+      pluginSdkReachability: pluginSdkEntries.length > 0 ? { staticEntryPoints: pluginSdkEntries } : undefined,
       missing,
     });
   }
@@ -552,10 +520,7 @@ function describeSeamKinds(relativePath, source) {
   ) {
     seamKinds.push("tool-result-media");
   }
-  if (
-    isReplyDeliveryPath &&
-    /\bmediaUrl\b|\bmediaUrls\b|resolveSendableOutboundReplyParts/.test(source)
-  ) {
+  if (isReplyDeliveryPath && /\bmediaUrl\b|\bmediaUrls\b|resolveSendableOutboundReplyParts/.test(source)) {
     seamKinds.push("reply-delivery-media");
   }
   if (
@@ -663,10 +628,7 @@ function findRelatedTests(relativePath, testIndex) {
         : path.posix.relative(entryDir, stem).startsWith(".")
           ? path.posix.relative(entryDir, stem)
           : `./${path.posix.relative(entryDir, stem)}`;
-    if (
-      hasExecutableImportReference(entry.source, importPath) &&
-      !hasModuleMockReference(entry.source, importPath)
-    ) {
+    if (hasExecutableImportReference(entry.source, importPath) && !hasModuleMockReference(entry.source, importPath)) {
       return [{ file: entry.relativePath, matchQuality: "direct-import" }];
     }
     if (entryDir === normalizedDir && baseTokens.size > 0) {
@@ -682,18 +644,14 @@ function findRelatedTests(relativePath, testIndex) {
   const byFile = new Map();
   for (const match of matches) {
     const existing = byFile.get(match.file);
-    if (
-      !existing ||
-      matchQualityRank(match.matchQuality) < matchQualityRank(existing.matchQuality)
-    ) {
+    if (!existing || matchQualityRank(match.matchQuality) < matchQualityRank(existing.matchQuality)) {
       byFile.set(match.file, match);
     }
   }
 
   return [...byFile.values()].toSorted((left, right) => {
     return (
-      matchQualityRank(left.matchQuality) - matchQualityRank(right.matchQuality) ||
-      left.file.localeCompare(right.file)
+      matchQualityRank(left.matchQuality) - matchQualityRank(right.matchQuality) || left.file.localeCompare(right.file)
     );
   });
 }
@@ -724,10 +682,9 @@ function determineSeamTestStatus(seamKinds, relatedTestMatches) {
 }
 
 async function buildSeamTestInventory() {
-  const productionFiles = [
-    ...(await walkCodeFiles(srcRoot)),
-    ...(await walkCodeFiles(extensionsRoot)),
-  ].toSorted((left, right) => normalizePath(left).localeCompare(normalizePath(right)));
+  const productionFiles = [...(await walkCodeFiles(srcRoot)), ...(await walkCodeFiles(extensionsRoot))].toSorted(
+    (left, right) => normalizePath(left).localeCompare(normalizePath(right)),
+  );
   const testFiles = [
     ...(await walkAllCodeFiles(srcRoot, { includeTests: true })),
     ...(await walkAllCodeFiles(extensionsRoot, { includeTests: true })),

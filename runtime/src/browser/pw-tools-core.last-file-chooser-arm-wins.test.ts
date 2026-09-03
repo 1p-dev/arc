@@ -3,10 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_UPLOAD_DIR } from "./paths.js";
-import {
-  installPwToolsCoreTestHooks,
-  setPwToolsCoreCurrentPage,
-} from "./pw-tools-core.test-harness.js";
+import { installPwToolsCoreTestHooks, setPwToolsCoreCurrentPage } from "./pw-tools-core.test-harness.js";
 
 installPwToolsCoreTestHooks();
 let mod: typeof import("./pw-tools-core.js");
@@ -21,10 +18,7 @@ describe("pw-tools-core", () => {
     const firstPath = path.join(DEFAULT_UPLOAD_DIR, `vitest-arm-1-${crypto.randomUUID()}.txt`);
     const secondPath = path.join(DEFAULT_UPLOAD_DIR, `vitest-arm-2-${crypto.randomUUID()}.txt`);
     await fs.mkdir(DEFAULT_UPLOAD_DIR, { recursive: true });
-    await Promise.all([
-      fs.writeFile(firstPath, "1", "utf8"),
-      fs.writeFile(secondPath, "2", "utf8"),
-    ]);
+    await Promise.all([fs.writeFile(firstPath, "1", "utf8"), fs.writeFile(secondPath, "2", "utf8")]);
     const secondCanonicalPath = await fs.realpath(secondPath);
 
     let resolve1: ((value: unknown) => void) | null = null;

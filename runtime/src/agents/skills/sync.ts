@@ -33,20 +33,20 @@
  * See assets/skills/README.md for the full design.
  */
 
+import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import * as crypto from "node:crypto";
 import { newStemmer } from "snowball-stemmers";
-import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import {
   easyConfigHomePath,
   easyStatePath,
   resolveEasyCustomSkillsDir,
   resolveEasyWorkspacesDir,
 } from "../../canon/paths.js";
+import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { bootTime, bootTimeSync } from "../../infra/boot-profiler.js";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { readProjectSkillFile, resolveProjectSkillDirectory } from "../../projects/skills-store.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { AgentSkillRole } from "./agent-skill-role.js";
 import { listSearchableProjectSkills, type SkillResolutionContext } from "./resolution.js";
 
@@ -218,24 +218,24 @@ export interface DiscoveredSkill {
  * packs and operator-authored skills (e.g. `canadian-writing-style`).
  */
 const RETIRED_UNIVERSAL_SKILLS = [
-  "task-worker",              // -> merged into job-worker (worker-contract consolidation, 2026-06-23)
+  "task-worker", // -> merged into job-worker (worker-contract consolidation, 2026-06-23)
   "universal-skills-manager", // -> skill-marketplace (child)
-  "refactor-skill",           // -> skill-refactor (child)
-  "skill-learning",           // -> moved to child; stale top-level shadows it
-  "west-first-principles",    // -> skill-first-principles (child)
-  "skill-create",             // -> merged into skill-learning/CREATING.md
-  "agent-core",               // -> split into the nano-* skills (commit d405648b)
-  "agent-security",           // -> nano-agent-security (nano-* rename, 2026-07-01)
-  "fact-checker",             // -> removed 2026-07-02: script hardwired to a nonexistent private project; verification lives in web-tools / jina-reader
-  "troubleshooting",          // -> heal-troubleshooting (child; heal router consolidation, 2026-07-16)
-  "sidecar",                  // -> gateway-hosting (sidecar runtime removal, 2026-07-16)
-  "pandoc",                   // -> child behind the pdf/editing-document routers (2026-07-17)
-  "markitdown",               // -> child behind the document format routers (2026-07-17)
-  "nano-pdf",                 // -> replaced by the pdf router and deterministic pdf-edit child (2026-07-17)
-  "pitch-deck-writing",       // -> child behind the presentations router (2026-07-17)
-  "context-search",           // -> search-router (advanced search routing and tuning, 2026-07-29)
-  "context-sources",          // -> child behind search-router (source-access management, 2026-07-29)
-  "work-router",              // -> child behind nano-common-router (execution-shape detail, 2026-07-29)
+  "refactor-skill", // -> skill-refactor (child)
+  "skill-learning", // -> moved to child; stale top-level shadows it
+  "west-first-principles", // -> skill-first-principles (child)
+  "skill-create", // -> merged into skill-learning/CREATING.md
+  "agent-core", // -> split into the nano-* skills (commit d405648b)
+  "agent-security", // -> nano-agent-security (nano-* rename, 2026-07-01)
+  "fact-checker", // -> removed 2026-07-02: script hardwired to a nonexistent private project; verification lives in web-tools / jina-reader
+  "troubleshooting", // -> heal-troubleshooting (child; heal router consolidation, 2026-07-16)
+  "sidecar", // -> gateway-hosting (sidecar runtime removal, 2026-07-16)
+  "pandoc", // -> child behind the pdf/editing-document routers (2026-07-17)
+  "markitdown", // -> child behind the document format routers (2026-07-17)
+  "nano-pdf", // -> replaced by the pdf router and deterministic pdf-edit child (2026-07-17)
+  "pitch-deck-writing", // -> child behind the presentations router (2026-07-17)
+  "context-search", // -> search-router (advanced search routing and tuning, 2026-07-29)
+  "context-sources", // -> child behind search-router (source-access management, 2026-07-29)
+  "work-router", // -> child behind nano-common-router (execution-shape detail, 2026-07-29)
 ];
 
 /**
@@ -253,22 +253,37 @@ const RETIRED_UNIVERSAL_SKILLS = [
  * across mai + 15 example-cluster tenants (2026-06-07).
  */
 const LEGACY_OURS = new Set([
-  "memory-main", "memory-project", "memory-worker", // -> memory-system
+  "memory-main",
+  "memory-project",
+  "memory-worker", // -> memory-system
   // Compatibility children: exact-loadable for legacy Space contracts, never
   // rediscovered from stale universal shadows.
-  "memory-style-agent-history", "memory-style-coding-agent",
-  "memory-style-document-archive", "memory-style-entity-profile",
-  "memory-style-personal-notebook", "memory-style-support-kb", "memory-style-wiki",
-  "agency-system",                                   // -> easy-system
-  "job-planner", "job-triage", "job-worker-fullstack",
-  "trigger-setup",                                   // -> trigger-debugging
-  "provider-builder",                                // -> provider-setup
+  "memory-style-agent-history",
+  "memory-style-coding-agent",
+  "memory-style-document-archive",
+  "memory-style-entity-profile",
+  "memory-style-personal-notebook",
+  "memory-style-support-kb",
+  "memory-style-wiki",
+  "agency-system", // -> easy-system
+  "job-planner",
+  "job-triage",
+  "job-worker-fullstack",
+  "trigger-setup", // -> trigger-debugging
+  "provider-builder", // -> provider-setup
   "flowdown-post-run-review",
-  "workspace-guide", "large-attachment",             // -> attachment
-  "nano-remember", "nano-agent-handoff", "nano-handoff", // -> nano-* renames (nano-handoff -> nano-delegate, 2026-06-29)
-  "sandbox-admin", "sandbox-base",                   // -> sandboxed-agent / sandbox-agent-core
-  "flow-ask-mediator", "streaming-mode", "chat-stream-simulator",
-  "deploying-fold", "fold-memory",
+  "workspace-guide",
+  "large-attachment", // -> attachment
+  "nano-remember",
+  "nano-agent-handoff",
+  "nano-handoff", // -> nano-* renames (nano-handoff -> nano-delegate, 2026-06-29)
+  "sandbox-admin",
+  "sandbox-base", // -> sandboxed-agent / sandbox-agent-core
+  "flow-ask-mediator",
+  "streaming-mode",
+  "chat-stream-simulator",
+  "deploying-fold",
+  "fold-memory",
 ]);
 
 /**
@@ -321,10 +336,7 @@ function bundledRootCandidates(bundledRoots: BundledRoots): string[] {
  * custom override. Reserved system prompts use this path so a writable skill
  * with the same name cannot replace platform policy.
  */
-export async function readCanonicalBundledSkill(
-  skillName: string,
-  bundledRoots: BundledRoots,
-): Promise<string | null> {
+export async function readCanonicalBundledSkill(skillName: string, bundledRoots: BundledRoots): Promise<string | null> {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(skillName)) return null;
   for (const root of bundledRootCandidates(bundledRoots)) {
     const skillFile = path.join(root, "skills", skillName, "SKILL.md");
@@ -366,11 +378,12 @@ async function loadBundledSkillIndex(
 function discoverFromIndex(index: BundledSkillIndex, root: string): Map<string, DiscoveredSkill> {
   const skills = new Map<string, DiscoveredSkill>();
   for (const e of index.skills) {
-    const sourceDir = e.kind === "child"
-      ? path.join(root, "skill-data", e.name)
-      : e.kind === "role"
-        ? path.join(root, "skills-agent", e.role as string, e.name)
-        : path.join(root, "skills", e.name);
+    const sourceDir =
+      e.kind === "child"
+        ? path.join(root, "skill-data", e.name)
+        : e.kind === "role"
+          ? path.join(root, "skills-agent", e.role as string, e.name)
+          : path.join(root, "skills", e.name);
     skills.set(e.name, {
       name: e.name,
       md5: e.md5,
@@ -426,7 +439,9 @@ async function pruneStaleSkills(
   const universalCount = index.skills.filter((s) => s.kind === "universal").length;
   const childrenSet = new Set(index.skills.filter((s) => s.kind === "child").map((s) => s.name));
   if (universalCount < 50 || childrenSet.size < 20) {
-    log.warn(`skills-sync: prune skipped -- index looks unhealthy (universal=${universalCount}, children=${childrenSet.size})`);
+    log.warn(
+      `skills-sync: prune skipped -- index looks unhealthy (universal=${universalCount}, children=${childrenSet.size})`,
+    );
     return;
   }
 
@@ -444,13 +459,22 @@ async function pruneStaleSkills(
   const mainKill = new Set<string>([...retired, ...LEGACY_OURS, ...childrenSet]);
   const skillsDir = easyConfigHomePath("skills");
   let mainEntries: string[] = [];
-  try { mainEntries = await fs.readdir(skillsDir); } catch { /* no main dir */ }
+  try {
+    mainEntries = await fs.readdir(skillsDir);
+  } catch {
+    /* no main dir */
+  }
   for (const name of mainEntries) {
     if (!mainKill.has(name)) continue;
     const dir = path.join(skillsDir, name);
     if (await isSkillDir(dir)) {
-      try { await fs.rm(dir, { recursive: true, force: true }); log.info(`skills-sync: pruned ${dir} (retired/child-shadow)`); pruned++; }
-      catch (err) { log.warn(`skills-sync: failed to prune ${dir}: ${err}`); }
+      try {
+        await fs.rm(dir, { recursive: true, force: true });
+        log.info(`skills-sync: pruned ${dir} (retired/child-shadow)`);
+        pruned++;
+      } catch (err) {
+        log.warn(`skills-sync: failed to prune ${dir}: ${err}`);
+      }
     }
   }
 
@@ -458,13 +482,22 @@ async function pruneStaleSkills(
   {
     const dir = easyConfigHomePath("skill-data");
     let entries: string[];
-    try { entries = await fs.readdir(dir); } catch { entries = []; }
+    try {
+      entries = await fs.readdir(dir);
+    } catch {
+      entries = [];
+    }
     for (const name of entries) {
       if (childrenSet.has(name)) continue;
       const d = path.join(dir, name);
       if (await isSkillDir(d)) {
-        try { await fs.rm(d, { recursive: true, force: true }); log.info(`skills-sync: pruned stale child ${d}`); pruned++; }
-        catch (err) { log.warn(`skills-sync: failed to prune ${d}: ${err}`); }
+        try {
+          await fs.rm(d, { recursive: true, force: true });
+          log.info(`skills-sync: pruned stale child ${d}`);
+          pruned++;
+        } catch (err) {
+          log.warn(`skills-sync: failed to prune ${d}: ${err}`);
+        }
       }
     }
   }
@@ -481,8 +514,13 @@ async function pruneStaleSkills(
       for (const name of retiredRole) {
         const d = path.join(roleDir, name);
         if (await isSkillDir(d)) {
-          try { await fs.rm(d, { recursive: true, force: true }); log.info(`skills-sync: pruned ${d} (retired role)`); pruned++; }
-          catch (err) { log.warn(`skills-sync: failed to prune ${d}: ${err}`); }
+          try {
+            await fs.rm(d, { recursive: true, force: true });
+            log.info(`skills-sync: pruned ${d} (retired role)`);
+            pruned++;
+          } catch (err) {
+            log.warn(`skills-sync: failed to prune ${d}: ${err}`);
+          }
         }
       }
     }
@@ -491,10 +529,7 @@ async function pruneStaleSkills(
   if (pruned > 0) log.info(`skills-sync: pruned ${pruned} stale skill folder(s)`);
 }
 
-function resolveAgentSkillsDirCandidates(
-  role: AgentSkillRole,
-  bundledRoots: BundledRoots,
-): string[] {
+function resolveAgentSkillsDirCandidates(role: AgentSkillRole, bundledRoots: BundledRoots): string[] {
   // The bare-metal extension rung is gone with ruling R4, like the other two.
   return [...bundledRoots.map((root) => path.join(root, "skills-agent", role))];
 }
@@ -583,11 +618,21 @@ async function discoverSkills(
           const childFile = path.join(sdDir, child, "SKILL.md");
           const childContent = await readFileOrNull(childFile);
           if (childContent) {
-            const cTier = parseFrontmatterField(childContent, "tier") === "deferred" ? "deferred" as const : "core" as const;
+            const cTier =
+              parseFrontmatterField(childContent, "tier") === "deferred" ? ("deferred" as const) : ("core" as const);
             const cDesc = parseFrontmatterField(childContent, "description") || "";
             const cEmoji = parseFrontmatterField(childContent, "emoji") || parseEmojiFromMetadata(childContent);
             const cTags = parseArrayField(childContent, "tags");
-            skills.set(child, { name: child, content: childContent, tier: cTier, description: cDesc, emoji: cEmoji, tags: cTags, parent: "_child", sourceDir: path.join(sdDir, child) });
+            skills.set(child, {
+              name: child,
+              content: childContent,
+              tier: cTier,
+              description: cDesc,
+              emoji: cEmoji,
+              tags: cTags,
+              parent: "_child",
+              sourceDir: path.join(sdDir, child),
+            });
           }
         }
         break; // found skill-data dir
@@ -617,7 +662,17 @@ async function discoverSkills(
         const description = parseFrontmatterField(content, "description") || "";
         const emoji = parseFrontmatterField(content, "emoji") || parseEmojiFromMetadata(content);
         const tags = parseArrayField(content, "tags");
-        skills.set(entry, { name: entry, content, tier, description, emoji, tags, parent: null, sourceDir: entryDir, role });
+        skills.set(entry, {
+          name: entry,
+          content,
+          tier,
+          description,
+          emoji,
+          tags,
+          parent: null,
+          sourceDir: entryDir,
+          role,
+        });
       }
       // Found a candidate for this role -- no need to check lower-priority paths
       if ([...skills.values()].some((s) => s.role === role)) break;
@@ -630,7 +685,9 @@ async function discoverSkills(
     const core = [...skills.values()].filter((s) => s.tier === "core" && !s.parent).length;
     const deferred = [...skills.values()].filter((s) => s.tier === "deferred" && !s.parent).length;
     const children = [...skills.values()].filter((s) => s.parent).length;
-    log.info(`skills-sync: discovered ${skills.size} skills (${core} core, ${deferred} deferred, ${children} children)`);
+    log.info(
+      `skills-sync: discovered ${skills.size} skills (${core} core, ${deferred} deferred, ${children} children)`,
+    );
   }
 
   return skills;
@@ -739,11 +796,7 @@ async function syncSkillFiles(
     // Role-tagged skills land in ~/.openclaw/skills-<role>/ so the runtime
     // can filter them per agent; children stay in skill-data/; everything
     // else lands in the universal skills/ dir.
-    const baseDir = isChild
-      ? childSkillsDir
-      : skill.role
-        ? roleSkillsDestDir(skill.role)
-        : skillsDir;
+    const baseDir = isChild ? childSkillsDir : skill.role ? roleSkillsDestDir(skill.role) : skillsDir;
     const targetDir = path.join(baseDir, skillName);
     const targetFile = path.join(targetDir, "SKILL.md");
 
@@ -758,7 +811,7 @@ async function syncSkillFiles(
     }
 
     // A write is needed -- load the source content now (lazy for the index path).
-    const content = skill.content ?? await readFileOrNull(skill.sourceFile ?? path.join(skill.sourceDir, "SKILL.md"));
+    const content = skill.content ?? (await readFileOrNull(skill.sourceFile ?? path.join(skill.sourceDir, "SKILL.md")));
     if (content === null || content === undefined) {
       log.warn(`skills-sync: no source content for ${skillName}, skipping`);
       continue;
@@ -849,9 +902,7 @@ async function ensureSkillsEnabled(
       { lockTimeoutMs: 60_000, label: "skills-sync" },
     );
     if (outcome !== SKIP_WRITE) {
-      log.info(
-        `skills-sync: config updated (${outcome.enabledCount} enabled, ${outcome.deferredCount} deferred)`,
-      );
+      log.info(`skills-sync: config updated (${outcome.enabledCount} enabled, ${outcome.deferredCount} deferred)`);
     }
   } catch (err) {
     log.warn(`skills-sync: config patch failed (non-fatal): ${err}`);
@@ -912,9 +963,7 @@ export function applySkillsConfigMutations(
   }
 
   // Enable core skills + catalogue (exclude children -- parent routes to them)
-  const coreNames = [...skills.values()]
-    .filter((s) => s.tier === "core" && !s.parent)
-    .map((s) => s.name);
+  const coreNames = [...skills.values()].filter((s) => s.tier === "core" && !s.parent).map((s) => s.name);
   const toEnable = [...coreNames, "skill-catalogue"];
 
   for (const skillName of toEnable) {
@@ -964,9 +1013,7 @@ export function applySkillsConfigMutations(
 
   // Disable deferred top-level skills (keep them off the prompt).
   // Children are skipped entirely -- they don't need config entries.
-  const deferredNames = [...skills.values()]
-    .filter((s) => s.tier === "deferred" && !s.parent)
-    .map((s) => s.name);
+  const deferredNames = [...skills.values()].filter((s) => s.tier === "deferred" && !s.parent).map((s) => s.name);
 
   for (const skillName of deferredNames) {
     const entry = config.skills.entries[skillName];
@@ -1028,29 +1075,31 @@ export interface SearchableSkill {
 }
 
 /** Read searchable metadata for the active project's ordinary skill library. */
-export async function discoverProjectSkills(
-  context: SkillResolutionContext,
-): Promise<SearchableSkill[]> {
+export async function discoverProjectSkills(context: SkillResolutionContext): Promise<SearchableSkill[]> {
   const projectSkills = await listSearchableProjectSkills(context);
-  return await Promise.all(projectSkills.map(async (skill) => {
-    const content = await readProjectSkillFile({
-      ...skill,
-      filePath: "SKILL.md",
-    }).then((value) => value.toString("utf8")).catch(() => "");
-    const emoji = parseFrontmatterField(content, "emoji") || parseEmojiFromMetadata(content);
-    return {
-      name: skill.name,
-      description: parseFrontmatterField(content, "description") || "",
-      tags: parseArrayField(content, "tags"),
-      tier: "deferred" as const,
-      path: path.join(resolveProjectSkillDirectory(skill), "SKILL.md"),
-      ...(emoji ? { emoji } : {}),
-      isProjectLocal: true,
-      projectId: skill.projectId,
-      projectLibrary: skill.library,
-      projectVisibility: skill.visibility,
-    };
-  }));
+  return await Promise.all(
+    projectSkills.map(async (skill) => {
+      const content = await readProjectSkillFile({
+        ...skill,
+        filePath: "SKILL.md",
+      })
+        .then((value) => value.toString("utf8"))
+        .catch(() => "");
+      const emoji = parseFrontmatterField(content, "emoji") || parseEmojiFromMetadata(content);
+      return {
+        name: skill.name,
+        description: parseFrontmatterField(content, "description") || "",
+        tags: parseArrayField(content, "tags"),
+        tier: "deferred" as const,
+        path: path.join(resolveProjectSkillDirectory(skill), "SKILL.md"),
+        ...(emoji ? { emoji } : {}),
+        isProjectLocal: true,
+        projectId: skill.projectId,
+        projectLibrary: skill.library,
+        projectVisibility: skill.visibility,
+      };
+    }),
+  );
 }
 
 /** Pre-stemmed index entry for fast scoring. */
@@ -1107,11 +1156,7 @@ function buildSearchIndex(skills: Map<string, DiscoveredSkill>): void {
 
     // Role-tagged skills point at ~/.openclaw/skills-<role>/; universal
     // skills point at ~/.openclaw/skills/. Children stay in skill-data.
-    const baseDir = skill.parent
-      ? childSkillsDir
-      : skill.role
-        ? roleSkillsDestDir(skill.role)
-        : skillsDir;
+    const baseDir = skill.parent ? childSkillsDir : skill.role ? roleSkillsDestDir(skill.role) : skillsDir;
     indexState.searchIndex.push({
       name: skill.name,
       description: skill.description,
@@ -1148,7 +1193,10 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
   } catch {
     return 0;
   }
-  const names = dirents.filter((d) => d.isDirectory()).map((d) => d.name).sort();
+  const names = dirents
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
 
   // Signature over each entry's name + SKILL.md mtime.
   const sigParts: string[] = [];
@@ -1156,7 +1204,9 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
     try {
       const st = await fs.stat(path.join(dir, name, "SKILL.md"));
       sigParts.push(`${name}:${st.mtimeMs}`);
-    } catch { /* no SKILL.md -- not a skill dir */ }
+    } catch {
+      /* no SKILL.md -- not a skill dir */
+    }
   }
   const sig = md5(sigParts.join("|"));
   const cachePath = easyStatePath("migrations", "custom-skills-cache.json");
@@ -1174,7 +1224,9 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
       for (const e of cached.skills) pushEntry(e);
       return cached.skills.length;
     }
-  } catch { /* no/stale/corrupt cache -- re-parse */ }
+  } catch {
+    /* no/stale/corrupt cache -- re-parse */
+  }
 
   // Re-parse and refresh the cache.
   const parsed: SearchableSkill[] = [];
@@ -1301,22 +1353,26 @@ function scoreSkill(entry: IndexedSkill, queryStemmed: string[]): number {
     // Exact stem match in the combined text
     const inAll = entry.allStems.includes(qStem);
     // Prefix match: query stem is a prefix of an index stem, or vice versa
-    const prefixMatch = !inAll && entry.allStems.some(
-      (s) => (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3),
-    );
+    const prefixMatch =
+      !inAll &&
+      entry.allStems.some((s) => (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3));
 
     if (inAll || prefixMatch) {
       score += inAll ? 1 : 0.5; // partial credit for prefix matches
       // Bonus for name match (strongest signal)
-      if (entry.nameStems.includes(qStem) || entry.nameStems.some(
-        (s) => (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3),
-      )) {
+      if (
+        entry.nameStems.includes(qStem) ||
+        entry.nameStems.some(
+          (s) => (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3),
+        )
+      ) {
         score += 2;
       }
       // Bonus for tag match
-      if (entry.tagStems.includes(qStem) || entry.tagStems.some(
-        (s) => (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3),
-      )) {
+      if (
+        entry.tagStems.includes(qStem) ||
+        entry.tagStems.some((s) => (s.startsWith(qStem) && qStem.length >= 3) || (qStem.startsWith(s) && s.length >= 3))
+      ) {
         score += 1;
       }
     }
@@ -1484,7 +1540,11 @@ export async function ensureOrchestrationSkills(
   const syncMarker = easyStatePath("migrations", "skills-synced.hash");
   let alreadySynced = false;
   if (syncHash) {
-    try { alreadySynced = (await fs.readFile(syncMarker, "utf-8")).trim() === syncHash; } catch { /* no marker */ }
+    try {
+      alreadySynced = (await fs.readFile(syncMarker, "utf-8")).trim() === syncHash;
+    } catch {
+      /* no marker */
+    }
     if (alreadySynced && !(await isSkillDir(easyConfigHomePath("skills", "skill-router")))) {
       alreadySynced = false;
       log.warn("skills-sync: sync marker present but synced skills missing -- re-syncing");
@@ -1511,7 +1571,8 @@ export async function ensureOrchestrationSkills(
   if (orphanCount > 0 || customCount > 0) {
     rebuildStemIndex();
     if (orphanCount > 0) log.info(`skills-sync: indexed ${orphanCount} non-bundled skill(s) from ~/.openclaw/skills`);
-    if (customCount > 0) log.info(`skills-sync: merged ${customCount} custom skill(s) from ${resolveEasyCustomSkillsDir()}`);
+    if (customCount > 0)
+      log.info(`skills-sync: merged ${customCount} custom skill(s) from ${resolveEasyCustomSkillsDir()}`);
   }
   log.info(`skills-sync: search index built with ${indexState.searchIndex.length} skills`);
 }

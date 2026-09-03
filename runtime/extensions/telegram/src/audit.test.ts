@@ -33,8 +33,7 @@ async function auditSingleGroup() {
 describe("telegram audit", () => {
   beforeEach(async () => {
     vi.resetModules();
-    ({ collectTelegramUnmentionedGroupIds, auditTelegramGroupMembership } =
-      await import("./audit.js"));
+    ({ collectTelegramUnmentionedGroupIds, auditTelegramGroupMembership } = await import("./audit.js"));
     fetchWithTimeoutMock.mockReset();
   });
 

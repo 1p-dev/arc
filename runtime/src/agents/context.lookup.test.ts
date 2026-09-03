@@ -2,10 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type DiscoveredModel = { id: string; contextWindow: number };
 
-function mockContextDeps(params: {
-  loadConfig: () => unknown;
-  discoveredModels?: DiscoveredModel[];
-}) {
+function mockContextDeps(params: { loadConfig: () => unknown; discoveredModels?: DiscoveredModel[] }) {
   const ensureEasyModelsJson = vi.fn(async () => {});
   vi.doMock("../config/config.js", () => ({
     loadConfig: params.loadConfig,
@@ -94,9 +91,7 @@ describe("lookupContextTokens", () => {
     }));
 
     const { lookupContextTokens } = await import("./context.js");
-    expect(lookupContextTokens("openrouter/claude-sonnet", { allowAsyncLoad: false })).toBe(
-      321_000,
-    );
+    expect(lookupContextTokens("openrouter/claude-sonnet", { allowAsyncLoad: false })).toBe(321_000);
   });
 
   it("only warms eagerly for real openclaw startup commands that need model metadata", async () => {
@@ -210,9 +205,7 @@ describe("lookupContextTokens", () => {
     // Config has an explicit contextWindow; resolveContextTokensForModel should
     // return it via direct config scan, preventing collisions with raw discovery
     // entries. Real callers (status.summary.ts etc.) always pass cfg.
-    mockDiscoveryDeps([
-      { id: "google-gemini-cli/gemini-3.1-pro-preview", contextWindow: 1_048_576 },
-    ]);
+    mockDiscoveryDeps([{ id: "google-gemini-cli/gemini-3.1-pro-preview", contextWindow: 1_048_576 }]);
 
     const cfg = createContextOverrideConfig("google-gemini-cli", "gemini-3.1-pro-preview", 200_000);
     const resolveContextTokensForModel = await importResolveContextTokensForModel();

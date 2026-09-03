@@ -1,5 +1,5 @@
-import * as fs from "node:fs/promises";
 import * as fsSync from "node:fs";
+import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
 import { resolveDefaultAgentWorkspaceDirSync } from "../../agents/registry/agent-workspace.js";
 import { easyWorkspaceStatePath } from "../../canon/paths.js";
@@ -12,11 +12,7 @@ import {
 } from "../../infra/boot-state.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getEasyBuildInfo as getBuildInfo } from "../../platform/build-info.js";
-import {
-  ensureGatewayWarmup,
-  getGatewayWarmupState,
-  type GatewayWarmupHost,
-} from "../../platform/gateway-warmup.js";
+import { ensureGatewayWarmup, getGatewayWarmupState, type GatewayWarmupHost } from "../../platform/gateway-warmup.js";
 import { ensureOnboardingKickoff } from "../../platform/onboarding-kickoff.js";
 import {
   clearUpdateGate,
@@ -113,7 +109,9 @@ const onboardingCompleted = (): boolean => {
       const statePath = easyWorkspaceStatePath(defaultWorkspace());
       const raw = fsSync.readFileSync(statePath, "utf-8");
       if (raw.includes('"setupCompletedAt"')) setOnboardingDone(true);
-    } catch { /* leave false */ }
+    } catch {
+      /* leave false */
+    }
   }
   return isOnboardingDone();
 };
@@ -137,9 +135,7 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
     try {
       respond(true, await ensureOnboardingKickoff());
     } catch (error) {
-      log.warn(
-        `onboarding kickoff failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      log.warn(`onboarding kickoff failed: ${error instanceof Error ? error.message : String(error)}`);
       respond(false, {
         error: "onboarding_kickoff_failed",
         message: "Could not start onboarding yet",

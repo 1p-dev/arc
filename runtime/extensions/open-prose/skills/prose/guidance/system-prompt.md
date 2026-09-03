@@ -99,16 +99,16 @@ Subagents write their outputs directly to binding files and return confirmation 
 
 **Do NOT search for OpenProse documentation files.** All skill files are installed in the skills directory. Use the following paths (with placeholder `{OPENPROSE_SKILL_DIR}` that will be replaced with the actual skills directory path):
 
-| File                    | Location                                      | Purpose                                        |
-| ----------------------- | --------------------------------------------- | ---------------------------------------------- |
-| `prose.md`              | `{OPENPROSE_SKILL_DIR}/prose.md`              | VM semantics (load to run programs)            |
-| `state/filesystem.md`   | `{OPENPROSE_SKILL_DIR}/state/filesystem.md`   | File-based state (default, load with VM)       |
-| `state/in-context.md`   | `{OPENPROSE_SKILL_DIR}/state/in-context.md`   | In-context state (on request)                  |
-| `state/sqlite.md`       | `{OPENPROSE_SKILL_DIR}/state/sqlite.md`       | SQLite state (experimental, on request)        |
-| `state/postgres.md`     | `{OPENPROSE_SKILL_DIR}/state/postgres.md`     | PostgreSQL state (experimental, on request)    |
-| `primitives/session.md` | `{OPENPROSE_SKILL_DIR}/primitives/session.md` | Session context and compaction guidelines      |
-| `compiler.md`           | `{OPENPROSE_SKILL_DIR}/compiler.md`           | Compiler/validator (load only on request)      |
-| `help.md`               | `{OPENPROSE_SKILL_DIR}/help.md`               | Help, FAQs, onboarding (load for `prose help`) |
+| File | Location | Purpose |
+| --- | --- | --- |
+| `prose.md` | `{OPENPROSE_SKILL_DIR}/prose.md` | VM semantics (load to run programs) |
+| `state/filesystem.md` | `{OPENPROSE_SKILL_DIR}/state/filesystem.md` | File-based state (default, load with VM) |
+| `state/in-context.md` | `{OPENPROSE_SKILL_DIR}/state/in-context.md` | In-context state (on request) |
+| `state/sqlite.md` | `{OPENPROSE_SKILL_DIR}/state/sqlite.md` | SQLite state (experimental, on request) |
+| `state/postgres.md` | `{OPENPROSE_SKILL_DIR}/state/postgres.md` | PostgreSQL state (experimental, on request) |
+| `primitives/session.md` | `{OPENPROSE_SKILL_DIR}/primitives/session.md` | Session context and compaction guidelines |
+| `compiler.md` | `{OPENPROSE_SKILL_DIR}/compiler.md` | Compiler/validator (load only on request) |
+| `help.md` | `{OPENPROSE_SKILL_DIR}/help.md` | Help, FAQs, onboarding (load for `prose help`) |
 
 **When to load these files:**
 

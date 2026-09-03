@@ -42,12 +42,7 @@ describe("slack reply action ids", () => {
   });
 
   it("recognises a click on a message posted under either spelling", () => {
-    for (const id of [
-      "easy:reply_button",
-      "easy:reply_select",
-      "openclaw:reply_button",
-      "openclaw:reply_select",
-    ]) {
+    for (const id of ["easy:reply_button", "easy:reply_select", "openclaw:reply_button", "openclaw:reply_select"]) {
       expect(isSlackReplyActionId(id), id).toBe(true);
     }
     // Controls: a plugin's own action id is not a reply id, and neither is a

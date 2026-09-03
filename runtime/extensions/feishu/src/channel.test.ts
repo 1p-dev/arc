@@ -426,13 +426,7 @@ describe("feishuPlugin actions", () => {
       toolContext: {},
     } as never);
 
-    expect(getChatMembersMock).toHaveBeenCalledWith(
-      { tag: "client" },
-      "oc_group_1",
-      undefined,
-      undefined,
-      "open_id",
-    );
+    expect(getChatMembersMock).toHaveBeenCalledWith({ tag: "client" }, "oc_group_1", undefined, undefined, "open_id");
     expect(result?.details).toMatchObject({
       ok: true,
       members: [expect.objectContaining({ member_id: "ou_1", name: "Alice" })],
@@ -538,9 +532,7 @@ describe("feishuPlugin actions", () => {
         cfg,
         accountId: undefined,
       } as never),
-    ).rejects.toThrow(
-      "Emoji is required to add a Feishu reaction. Set clearAll=true to remove all bot reactions.",
-    );
+    ).rejects.toThrow("Emoji is required to add a Feishu reaction. Set clearAll=true to remove all bot reactions.");
   });
 
   it("allows explicit clearAll=true when removing all bot reactions", async () => {

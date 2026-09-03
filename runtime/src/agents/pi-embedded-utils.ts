@@ -287,9 +287,7 @@ export function formatReasoningMessage(text: string): string {
   return `Reasoning:\n${italicLines}`;
 }
 
-type ThinkTaggedSplitBlock =
-  | { type: "thinking"; thinking: string }
-  | { type: "text"; text: string };
+type ThinkTaggedSplitBlock = { type: "thinking"; thinking: string } | { type: "text"; text: string };
 
 export function splitThinkingTaggedText(text: string): ThinkTaggedSplitBlock[] | null {
   const trimmedStart = text.trimStart();

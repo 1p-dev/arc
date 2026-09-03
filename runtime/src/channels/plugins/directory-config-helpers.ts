@@ -100,10 +100,7 @@ export function listDirectoryEntriesFromSources(params: {
 export function listInspectedDirectoryEntriesFromSources<InspectedAccount>(
   params: DirectoryConfigParams & {
     kind: "user" | "group";
-    inspectAccount: (
-      cfg: EasyConfig,
-      accountId?: string | null,
-    ) => InspectedAccount | null | undefined;
+    inspectAccount: (cfg: EasyConfig, accountId?: string | null) => InspectedAccount | null | undefined;
     resolveSources: (account: InspectedAccount) => Iterable<unknown>[];
     normalizeId: (entry: string) => string | null | undefined;
   },

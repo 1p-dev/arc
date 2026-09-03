@@ -1,18 +1,6 @@
-import {
-  Agent,
-  type AgentMessage,
-  type AgentTool,
-  type StreamFn,
-} from "@earendil-works/pi-agent-core";
-import {
-  createAssistantMessageEventStream,
-  type AssistantMessage,
-  type Model,
-} from "@earendil-works/pi-ai";
-import type {
-  AgentSession,
-  AgentSessionEvent,
-} from "@earendil-works/pi-coding-agent/core/agent-session";
+import { Agent, type AgentMessage, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
+import { createAssistantMessageEventStream, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
+import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-agent/core/agent-session";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
 import { DefaultResourceLoader } from "@earendil-works/pi-coding-agent/core/resource-loader";
@@ -22,10 +10,7 @@ import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-m
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runWithModelFallback, type ModelFallbackTransition } from "../../model-fallback.js";
-import {
-  AuthProfilesCredentialStore,
-  installRuntimeApiKeyResolver,
-} from "../../pi-model-discovery.js";
+import { AuthProfilesCredentialStore, installRuntimeApiKeyResolver } from "../../pi-model-discovery.js";
 import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
 import { wrapStreamFnFirstContentTimeout } from "../provider-first-content-timeout.js";
 import {
@@ -277,9 +262,7 @@ describe("fallback continuation with the real Pi agent loop", () => {
       now: 2,
     });
 
-    expect(sessionManager.getEntries().filter((candidate) => candidate.type === "message")).toEqual(
-      [],
-    );
+    expect(sessionManager.getEntries().filter((candidate) => candidate.type === "message")).toEqual([]);
     await session.prompt("original task");
 
     const messages = sessionManager
@@ -413,10 +396,7 @@ describe("fallback continuation with the real Pi agent loop", () => {
     expect(messageText(harness.agent.state.messages.at(-1))).toBe("FINAL_OK");
 
     const followUpContext = contexts[1] ?? [];
-    expect(followUpContext.slice(-2).map((message) => message.role)).toEqual([
-      "assistant",
-      "toolResult",
-    ]);
+    expect(followUpContext.slice(-2).map((message) => message.role)).toEqual(["assistant", "toolResult"]);
     expect(messageText(followUpContext.at(-1))).toContain("PROBE_OK");
     expect(
       harness.agent.state.messages.filter(
@@ -549,10 +529,7 @@ describe("fallback continuation with the real Pi agent loop", () => {
     });
 
     expect(result.result).toBe("NEXT_OK");
-    expect(candidateCalls).toEqual([
-      `${fallbackModel.provider}/${fallbackModel.id}`,
-      "next-provider/next-model",
-    ]);
+    expect(candidateCalls).toEqual([`${fallbackModel.provider}/${fallbackModel.id}`, "next-provider/next-model"]);
     expect(result.attempts).toMatchObject([
       {
         provider: fallbackModel.provider,

@@ -20,9 +20,7 @@ export function buildTextEmbeddingInput(text: string): EmbeddingInput {
   return { text };
 }
 
-export function isInlineDataEmbeddingInputPart(
-  part: EmbeddingInputPart,
-): part is EmbeddingInputInlineDataPart {
+export function isInlineDataEmbeddingInputPart(part: EmbeddingInputPart): part is EmbeddingInputInlineDataPart {
   return part.type === "inline-data";
 }
 

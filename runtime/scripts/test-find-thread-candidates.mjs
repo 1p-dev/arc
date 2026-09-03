@@ -102,9 +102,7 @@ export function selectThreadCandidateFiles({
       durationMs: timings.files[file]?.durationMs ?? null,
     }))
     .filter((entry) => !exclude.has(entry.file))
-    .filter((entry) =>
-      entry.durationMs === null ? includeUnknownDuration : entry.durationMs >= minDurationMs,
-    )
+    .filter((entry) => (entry.durationMs === null ? includeUnknownDuration : entry.durationMs >= minDurationMs))
     .toSorted((a, b) => b.durationMs - a.durationMs)
     .slice(0, limit)
     .map((entry) => entry.file);
@@ -116,11 +114,7 @@ export function summarizeThreadBenchmark({ file, forks, threads, minGainMs, minG
   const gainMs = forks.elapsedMs - threads.elapsedMs;
   const gainPct = forks.elapsedMs > 0 ? (gainMs / forks.elapsedMs) * 100 : 0;
   const recommended =
-    forkOk &&
-    threadOk &&
-    gainMs >= minGainMs &&
-    gainPct >= minGainPct &&
-    threads.elapsedMs < forks.elapsedMs;
+    forkOk && threadOk && gainMs >= minGainMs && gainPct >= minGainPct && threads.elapsedMs < forks.elapsedMs;
   return {
     file,
     forks,
@@ -222,16 +216,14 @@ async function main() {
       const firstErrorLine =
         result.threads.stderr
           .split(/\r?\n/u)
-          .find(
-            (line) => line.includes("Error") || line.includes("TypeError") || line.includes("FAIL"),
-          ) ?? "threads failed";
+          .find((line) => line.includes("Error") || line.includes("TypeError") || line.includes("FAIL")) ??
+        "threads failed";
       console.log(`  ${firstErrorLine}`);
     }
   }
 }
 
-const isMain =
-  process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 
 if (isMain) {
   try {

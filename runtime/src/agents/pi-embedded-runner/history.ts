@@ -12,10 +12,7 @@ function stripThreadSuffix(value: string): string {
  * Limits conversation history to the last N user turns (and their associated
  * assistant responses). This reduces token usage for long-running DM sessions.
  */
-export function limitHistoryTurns(
-  messages: AgentMessage[],
-  limit: number | undefined,
-): AgentMessage[] {
+export function limitHistoryTurns(messages: AgentMessage[], limit: number | undefined): AgentMessage[] {
   if (!limit || limit <= 0 || messages.length === 0) {
     return messages;
   }
@@ -61,12 +58,8 @@ export function getHistoryLimitFromSessionKey(
       return marker === "direct" || marker === "dm";
     }) ?? -1;
   const kind =
-    directMarkerIndex >= 0
-      ? providerParts[directMarkerIndex]?.toLowerCase()
-      : providerParts[1]?.toLowerCase();
-  const userId = stripThreadSuffix(
-    providerParts.slice(directMarkerIndex >= 0 ? directMarkerIndex + 1 : 2).join(":"),
-  );
+    directMarkerIndex >= 0 ? providerParts[directMarkerIndex]?.toLowerCase() : providerParts[1]?.toLowerCase();
+  const userId = stripThreadSuffix(providerParts.slice(directMarkerIndex >= 0 ? directMarkerIndex + 1 : 2).join(":"));
   if ((kind === "direct" || kind === "dm") && userId.toLowerCase().startsWith("unidentified-")) {
     return undefined;
   }

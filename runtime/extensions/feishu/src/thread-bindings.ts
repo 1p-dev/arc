@@ -52,13 +52,10 @@ type FeishuThreadBindingsState = {
 };
 
 const FEISHU_THREAD_BINDINGS_STATE_KEY = Symbol.for("openclaw.feishuThreadBindingsState");
-const state = resolveGlobalSingleton<FeishuThreadBindingsState>(
-  FEISHU_THREAD_BINDINGS_STATE_KEY,
-  () => ({
-    managersByAccountId: new Map(),
-    bindingsByAccountConversation: new Map(),
-  }),
-);
+const state = resolveGlobalSingleton<FeishuThreadBindingsState>(FEISHU_THREAD_BINDINGS_STATE_KEY, () => ({
+  managersByAccountId: new Map(),
+  bindingsByAccountConversation: new Map(),
+}));
 
 function getState(): FeishuThreadBindingsState {
   return state;
@@ -80,8 +77,7 @@ function toSessionBindingRecord(
   record: FeishuThreadBindingRecord,
   defaults: { idleTimeoutMs: number; maxAgeMs: number },
 ): SessionBindingRecord {
-  const idleExpiresAt =
-    defaults.idleTimeoutMs > 0 ? record.lastActivityAt + defaults.idleTimeoutMs : undefined;
+  const idleExpiresAt = defaults.idleTimeoutMs > 0 ? record.lastActivityAt + defaults.idleTimeoutMs : undefined;
   const maxAgeExpiresAt = defaults.maxAgeMs > 0 ? record.boundAt + defaults.maxAgeMs : undefined;
   const expiresAt =
     idleExpiresAt != null && maxAgeExpiresAt != null
@@ -140,20 +136,12 @@ export function createFeishuThreadBindingManager(params: {
   const manager: FeishuThreadBindingManager = {
     accountId,
     getByConversationId: (conversationId) =>
-      getState().bindingsByAccountConversation.get(
-        resolveBindingKey({ accountId, conversationId }),
-      ),
+      getState().bindingsByAccountConversation.get(resolveBindingKey({ accountId, conversationId })),
     listBySessionKey: (targetSessionKey) =>
       [...getState().bindingsByAccountConversation.values()].filter(
         (record) => record.accountId === accountId && record.targetSessionKey === targetSessionKey,
       ),
-    bindConversation: ({
-      conversationId,
-      parentConversationId,
-      targetKind,
-      targetSessionKey,
-      metadata,
-    }) => {
+    bindConversation: ({ conversationId, parentConversationId, targetKind, targetSessionKey, metadata }) => {
       const normalizedConversationId = conversationId.trim();
       if (!normalizedConversationId || !targetSessionKey.trim()) {
         return null;
@@ -177,14 +165,8 @@ export function createFeishuThreadBindingManager(params: {
           typeof metadata?.agentId === "string" && metadata.agentId.trim()
             ? metadata.agentId.trim()
             : resolveAgentIdFromSessionKey(targetSessionKey),
-        label:
-          typeof metadata?.label === "string" && metadata.label.trim()
-            ? metadata.label.trim()
-            : undefined,
-        boundBy:
-          typeof metadata?.boundBy === "string" && metadata.boundBy.trim()
-            ? metadata.boundBy.trim()
-            : undefined,
+        label: typeof metadata?.label === "string" && metadata.label.trim() ? metadata.label.trim() : undefined,
+        boundBy: typeof metadata?.boundBy === "string" && metadata.boundBy.trim() ? metadata.boundBy.trim() : undefined,
         boundAt: now,
         lastActivityAt: now,
       };
@@ -304,9 +286,7 @@ export function createFeishuThreadBindingManager(params: {
   return manager;
 }
 
-export function getFeishuThreadBindingManager(
-  accountId?: string,
-): FeishuThreadBindingManager | null {
+export function getFeishuThreadBindingManager(accountId?: string): FeishuThreadBindingManager | null {
   return getState().managersByAccountId.get(normalizeAccountId(accountId)) ?? null;
 }
 

@@ -3,22 +3,19 @@
 // Flows and the providers they dispatch through, including the build
 // artifacts a flow carries and the trigger state it is restored with.
 
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import {
-  getOrchestrationDb as getDb,
-  sqlParams,
-} from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import type { FlowArtifactSpec } from "../flowdown/builds/artifact-spec.js";
 import {
   assertFlowBuildArtifactIntegrity,
   flowBuildArtifactRoot,
   protectFlowBuildArtifactDirectory,
   removeFlowBuildArtifactDirectory,
 } from "../flowdown/builds/artifacts.js";
-import type { FlowArtifactSpec } from "../flowdown/builds/artifact-spec.js";
-import { getFlowProvider } from "../flowdown/store/provider-registry.js";
 import { listFlows } from "../flowdown/list.js";
+import { getFlowProvider } from "../flowdown/store/provider-registry.js";
 import {
   flowTriggerRequiresStagedActivation,
   setFlowTriggerState,
@@ -26,28 +23,18 @@ import {
   type FlowTriggerSubscription,
 } from "../flowdown/store/trigger-registry.js";
 import { resolveWorkspaceBase } from "../workspaces/files.js";
-import { restoreRedacted } from "./redact.js";
-import {
-  flowArchiveSegment,
-  splitFlowId,
-  type PortableFlowTriggerState,
-} from "./pack.js";
-import { upsertRow } from "./apply-entities.js";
-import type { EntityType, ManifestEntity } from "./manifest.js";
-import type { ApplyContext, EntityApplier } from "./apply-types.js";
-import {
-  assertUnder,
-  copyTreeInto,
-  mappedId,
-  mergeDirWithUndo,
-  readJsonFromStaging,
-} from "./apply-fs.js";
 import {
   parsePortableArtifactExecutableFiles,
   restoreLegacyArtifactCommandExecutable,
   restorePortableArtifactExecutableFiles,
   validateImportedFlowArtifactSpec,
 } from "./apply-artifacts.js";
+import { upsertRow } from "./apply-entities.js";
+import { assertUnder, copyTreeInto, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./apply-fs.js";
+import type { ApplyContext, EntityApplier } from "./apply-types.js";
+import type { EntityType, ManifestEntity } from "./manifest.js";
+import { flowArchiveSegment, splitFlowId, type PortableFlowTriggerState } from "./pack.js";
+import { restoreRedacted } from "./redact.js";
 
 // ---------------------------------------------------------------------------
 // Flow applier: restore the source dir byte-exact (so sourceHash matches and
@@ -66,16 +53,12 @@ export function safeParse(s: string): unknown {
 export function flowExistsLive(workspaceId: string, flowName: string): boolean {
   const db = getDb();
   const row = db
-    .prepare(
-      `SELECT 1 FROM flow_builds WHERE workspaceId = ? AND flowName = ? LIMIT 1`,
-    )
+    .prepare(`SELECT 1 FROM flow_builds WHERE workspaceId = ? AND flowName = ? LIMIT 1`)
     .get(...sqlParams(workspaceId, flowName));
   return !!row;
 }
 
-export function parsePortableFlowTriggerStates(
-  value: unknown,
-): PortableFlowTriggerState[] | null {
+export function parsePortableFlowTriggerStates(value: unknown): PortableFlowTriggerState[] | null {
   if (value === undefined) return null;
   if (!Array.isArray(value)) {
     throw new Error("flow trigger state payload must be an array");
@@ -92,47 +75,27 @@ export function parsePortableFlowTriggerStates(
     const fireCount = row.fireCount;
     const lastFiredAt = row.lastFiredAt;
     const registeredAt = row.registeredAt;
-    if (
-      !Number.isSafeInteger(subscriptionIndex) ||
-      (subscriptionIndex as number) < 0
-    ) {
-      throw new Error(
-        `flow trigger state row ${rowIndex} has an invalid subscriptionIndex`,
-      );
+    if (!Number.isSafeInteger(subscriptionIndex) || (subscriptionIndex as number) < 0) {
+      throw new Error(`flow trigger state row ${rowIndex} has an invalid subscriptionIndex`);
     }
     if (seenIndexes.has(subscriptionIndex as number)) {
-      throw new Error(
-        `flow trigger state row ${rowIndex} duplicates subscriptionIndex`,
-      );
+      throw new Error(`flow trigger state row ${rowIndex} duplicates subscriptionIndex`);
     }
     seenIndexes.add(subscriptionIndex as number);
     if (typeof triggerType !== "string" || !triggerType) {
-      throw new Error(
-        `flow trigger state row ${rowIndex} has an invalid triggerType`,
-      );
+      throw new Error(`flow trigger state row ${rowIndex} has an invalid triggerType`);
     }
     if (!isFlowTriggerRuntimeState(state)) {
-      throw new Error(
-        `flow trigger state row ${rowIndex} has an invalid state`,
-      );
+      throw new Error(`flow trigger state row ${rowIndex} has an invalid state`);
     }
     if (!Number.isSafeInteger(fireCount) || (fireCount as number) < 0) {
-      throw new Error(
-        `flow trigger state row ${rowIndex} has an invalid fireCount`,
-      );
+      throw new Error(`flow trigger state row ${rowIndex} has an invalid fireCount`);
     }
-    if (
-      lastFiredAt !== null &&
-      (!Number.isSafeInteger(lastFiredAt) || (lastFiredAt as number) < 0)
-    ) {
-      throw new Error(
-        `flow trigger state row ${rowIndex} has an invalid lastFiredAt`,
-      );
+    if (lastFiredAt !== null && (!Number.isSafeInteger(lastFiredAt) || (lastFiredAt as number) < 0)) {
+      throw new Error(`flow trigger state row ${rowIndex} has an invalid lastFiredAt`);
     }
     if (!Number.isSafeInteger(registeredAt) || (registeredAt as number) < 0) {
-      throw new Error(
-        `flow trigger state row ${rowIndex} has an invalid registeredAt`,
-      );
+      throw new Error(`flow trigger state row ${rowIndex} has an invalid registeredAt`);
     }
     return {
       subscriptionIndex: subscriptionIndex as number,
@@ -145,15 +108,8 @@ export function parsePortableFlowTriggerStates(
   });
 }
 
-export function isFlowTriggerRuntimeState(
-  value: unknown,
-): value is FlowTriggerRuntimeState {
-  return (
-    value === "active" ||
-    value === "draft" ||
-    value === "disabled" ||
-    value === "unregistered"
-  );
+export function isFlowTriggerRuntimeState(value: unknown): value is FlowTriggerRuntimeState {
+  return value === "active" || value === "draft" || value === "disabled" || value === "unregistered";
 }
 
 export async function restoreFlowTriggerStates(params: {
@@ -172,20 +128,12 @@ export async function restoreFlowTriggerStates(params: {
       workspaceId: params.workspaceId,
       includeUnregisteredTriggers: true,
     })
-  ).find(
-    (candidate) =>
-      candidate.name === params.flowName &&
-      resolve(candidate.path) === resolve(params.flowPath),
-  );
+  ).find((candidate) => candidate.name === params.flowName && resolve(candidate.path) === resolve(params.flowPath));
   if (!flow) {
-    throw new Error(
-      `restored flow trigger declarations not found: ${params.workspaceId}/${params.flowName}`,
-    );
+    throw new Error(`restored flow trigger declarations not found: ${params.workspaceId}/${params.flowName}`);
   }
   if (rows.length !== flow.triggers.length) {
-    throw new Error(
-      `flow trigger state payload must cover every restored declaration for ${params.flowName}`,
-    );
+    throw new Error(`flow trigger state payload must cover every restored declaration for ${params.flowName}`);
   }
 
   const mapped: Array<{
@@ -194,17 +142,15 @@ export async function restoreFlowTriggerStates(params: {
   }> = rows.map((row) => {
     const subscription = flow.triggers[row.subscriptionIndex];
     if (!subscription || subscription.type !== row.triggerType) {
-      throw new Error(
-        `restored flow trigger ${row.subscriptionIndex} does not match ${params.flowName}`,
-      );
+      throw new Error(`restored flow trigger ${row.subscriptionIndex} does not match ${params.flowName}`);
     }
     return { row, subscription };
   });
 
   const db = getDb();
-  db.prepare(
-    `DELETE FROM flow_trigger_state WHERE workspaceId = ? AND flowName = ?`,
-  ).run(...sqlParams(params.workspaceId, params.flowName));
+  db.prepare(`DELETE FROM flow_trigger_state WHERE workspaceId = ? AND flowName = ?`).run(
+    ...sqlParams(params.workspaceId, params.flowName),
+  );
   for (const { row, subscription } of mapped) {
     setFlowTriggerState({
       subscription: {
@@ -215,9 +161,7 @@ export async function restoreFlowTriggerStates(params: {
       },
       // Provider/account admission belongs to the target instance. A backup is
       // not activation evidence, so external ingress always restores disabled.
-      state: row.state === "active" && flowTriggerRequiresStagedActivation(subscription)
-        ? "disabled"
-        : row.state,
+      state: row.state === "active" && flowTriggerRequiresStagedActivation(subscription) ? "disabled" : row.state,
     });
   }
 }
@@ -237,17 +181,12 @@ export const flowApplier: EntityApplier = {
       flowPathRel: string;
       flowDirRel: string;
       triggerStates?: unknown;
-    }>(
-      ctx.stagingDir,
-      `flows/${seg}/flow.json`,
-    );
+    }>(ctx.stagingDir, `flows/${seg}/flow.json`);
     const ws = getDb()
       .prepare(`SELECT localPath FROM workspaces WHERE id = ?`)
       .get(...sqlParams(workspaceId)) as { localPath?: string } | undefined;
     if (!ws?.localPath) {
-      throw new Error(
-        `flow target workspace missing or has no localPath: ${workspaceId}`,
-      );
+      throw new Error(`flow target workspace missing or has no localPath: ${workspaceId}`);
     }
     // flowDirRel / flowPathRel come from a (possibly hostile) manifest and are
     // used as fs destinations — assert they stay inside the workspace dir.
@@ -259,25 +198,21 @@ export const flowApplier: EntityApplier = {
     // Restore the build row, re-pathed from the old host's flow dir to this one.
     const buildPath = join(ctx.stagingDir, "flows", seg, "build.json");
     if (existsSync(buildPath)) {
-      const build = JSON.parse(readFileSync(buildPath, "utf-8")) as Record<
-        string,
-        unknown
-      >;
+      const build = JSON.parse(readFileSync(buildPath, "utf-8")) as Record<string, unknown>;
       if (typeof build.id !== "string" || !build.id.trim()) {
         throw new Error("imported Flowdown build id is missing");
       }
       const existingBuildOwner = getDb()
         .prepare(`SELECT workspaceId, flowName FROM flow_builds WHERE id = ?`)
-        .get(...sqlParams(build.id)) as {
-          workspaceId?: string;
-          flowName?: string;
-        } | undefined;
+        .get(...sqlParams(build.id)) as
+        | {
+            workspaceId?: string;
+            flowName?: string;
+          }
+        | undefined;
       if (
-        existingBuildOwner
-        && (
-          existingBuildOwner.workspaceId !== workspaceId
-          || existingBuildOwner.flowName !== flowName
-        )
+        existingBuildOwner &&
+        (existingBuildOwner.workspaceId !== workspaceId || existingBuildOwner.flowName !== flowName)
       ) {
         // Build ids are globally unique. Reusing a portable source id for a
         // remapped target would make INSERT OR REPLACE delete the first flow's
@@ -286,9 +221,8 @@ export const flowApplier: EntityApplier = {
       }
       build.workspaceId = workspaceId;
       build.flowName = flowName;
-      const sourceExecutionProjectId = typeof build.executionProjectId === "string"
-        ? build.executionProjectId.trim()
-        : "";
+      const sourceExecutionProjectId =
+        typeof build.executionProjectId === "string" ? build.executionProjectId.trim() : "";
       build.executionProjectId = sourceExecutionProjectId
         ? (ctx.projectIdMap?.[sourceExecutionProjectId] ?? null)
         : null;
@@ -296,19 +230,13 @@ export const flowApplier: EntityApplier = {
       const oldFlowPath = typeof build.flowPath === "string" ? build.flowPath : "";
       // Normalise to posix for the prefix match so a Windows<->Linux restore
       // still re-paths absolute artifact references (dirname() is platform-bound).
-      const oldFlowDirPosix = oldFlowPath
-        ? toPosix(oldFlowPath).split("/").slice(0, -1).join("/")
-        : "";
+      const oldFlowDirPosix = oldFlowPath ? toPosix(oldFlowPath).split("/").slice(0, -1).join("/") : "";
       const destFlowDirPosix = toPosix(destFlowDir);
       const artifactArchiveDir = join(ctx.stagingDir, "flows", seg, "artifact");
-      const expectedArtifactAvailable = build.artifactAvailable == null
-        || Number(build.artifactAvailable) !== 0;
+      const expectedArtifactAvailable = build.artifactAvailable == null || Number(build.artifactAvailable) !== 0;
       let restoredArtifactDir: string | null = null;
       if (expectedArtifactAvailable && existsSync(artifactArchiveDir)) {
-        restoredArtifactDir = join(
-          flowBuildArtifactRoot(),
-          `flow_build_import_${randomUUID()}`,
-        );
+        restoredArtifactDir = join(flowBuildArtifactRoot(), `flow_build_import_${randomUUID()}`);
         mergeDirWithUndo(ctx, restoredArtifactDir, artifactArchiveDir);
       } else if (expectedArtifactAvailable) {
         // Older/incomplete archives did not carry immutable build bytes. Keep
@@ -338,21 +266,18 @@ export const flowApplier: EntityApplier = {
       try {
         const executableFiles = validateImportedFlowArtifactSpec(art);
         const oldArtifactCwdPosix = typeof art.cwd === "string" ? toPosix(art.cwd) : "";
-        const restoredArtifactDirPosix = restoredArtifactDir
-          ? toPosix(restoredArtifactDir)
-          : "";
+        const restoredArtifactDirPosix = restoredArtifactDir ? toPosix(restoredArtifactDir) : "";
         const rePath = (s: unknown): unknown => {
           if (typeof s !== "string") return s;
           const sp = toPosix(s);
           if (
-            oldArtifactCwdPosix
-            && restoredArtifactDirPosix
-            && (sp === oldArtifactCwdPosix || sp.startsWith(`${oldArtifactCwdPosix}/`))
+            oldArtifactCwdPosix &&
+            restoredArtifactDirPosix &&
+            (sp === oldArtifactCwdPosix || sp.startsWith(`${oldArtifactCwdPosix}/`))
           ) {
             return restoredArtifactDirPosix + sp.slice(oldArtifactCwdPosix.length);
           }
-          return oldFlowDirPosix
-            && (sp === oldFlowDirPosix || sp.startsWith(`${oldFlowDirPosix}/`))
+          return oldFlowDirPosix && (sp === oldFlowDirPosix || sp.startsWith(`${oldFlowDirPosix}/`))
             ? destFlowDirPosix + sp.slice(oldFlowDirPosix.length)
             : s;
         };
@@ -387,11 +312,7 @@ export const flowApplier: EntityApplier = {
         }
         // Restore the live build's artifact.env when the no-secrets export
         // deleted it, so an overwrite import never wipes live runtime env.
-        if (
-          !ctx.includeSecrets &&
-          art.env === undefined &&
-          typeof build.id === "string"
-        ) {
+        if (!ctx.includeSecrets && art.env === undefined && typeof build.id === "string") {
           const live = getDb()
             .prepare(`SELECT artifact FROM flow_builds WHERE id = ?`)
             .get(...sqlParams(build.id)) as { artifact?: string } | undefined;
@@ -451,10 +372,7 @@ export const flowProviderApplier: EntityApplier = {
   async apply(entity, ctx) {
     const targetId = ctx.targetId ?? entity.id;
     if (ctx.resolution === "skip" && this.exists(targetId)) return false;
-    const rawRow = readJsonFromStaging<Record<string, unknown>>(
-      ctx.stagingDir,
-      `flowProviders/${entity.id}.json`,
-    );
+    const rawRow = readJsonFromStaging<Record<string, unknown>>(ctx.stagingDir, `flowProviders/${entity.id}.json`);
     const row: Record<string, unknown> = {
       ...rawRow,
       id: targetId,
@@ -467,10 +385,7 @@ export const flowProviderApplier: EntityApplier = {
       for (const col of ["manifestJson", "artifactJson"]) {
         if (typeof row[col] !== "string") continue;
         const incoming = safeParse(row[col] as string);
-        const live =
-          existing && typeof existing[col] === "string"
-            ? safeParse(existing[col] as string)
-            : null;
+        const live = existing && typeof existing[col] === "string" ? safeParse(existing[col] as string) : null;
         row[col] = JSON.stringify(restoreRedacted(incoming, live));
       }
     }
@@ -483,4 +398,3 @@ export const flowProviderApplier: EntityApplier = {
     return true;
   },
 };
-

@@ -5,10 +5,7 @@ export {
   resolveConfiguredFromRequiredCredentialStatuses,
 } from "easy/plugin-sdk/channel-status";
 export { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/account-id";
-export {
-  looksLikeSlackTargetId,
-  normalizeSlackMessagingTarget,
-} from "easy/plugin-sdk/slack-targets";
+export { looksLikeSlackTargetId, normalizeSlackMessagingTarget } from "easy/plugin-sdk/slack-targets";
 export type { ChannelPlugin, EasyConfig, SlackAccountConfig } from "easy/plugin-sdk/slack";
 export {
   buildChannelConfigSchema,

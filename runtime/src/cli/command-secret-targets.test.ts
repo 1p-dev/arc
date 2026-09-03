@@ -27,10 +27,7 @@ describe("command secret target ids", () => {
   it("keeps memory command target set focused on memorySearch remote credentials", () => {
     const ids = getMemoryCommandSecretTargetIds();
     expect(ids).toEqual(
-      new Set([
-        "agents.defaults.memorySearch.remote.apiKey",
-        "agents.list[].memorySearch.remote.apiKey",
-      ]),
+      new Set(["agents.defaults.memorySearch.remote.apiKey", "agents.list[].memorySearch.remote.apiKey"]),
     );
   });
 

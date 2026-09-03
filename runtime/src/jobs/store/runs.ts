@@ -123,9 +123,7 @@ export async function updateRun(
   db.prepare(`UPDATE runs SET ${sets.join(", ")} WHERE id = ?`).run(...values);
 
   // Emit for the job that owns this run
-  const row = db.prepare("SELECT jobId FROM runs WHERE id = ?").get(runId) as
-    | Record<string, unknown>
-    | undefined;
+  const row = db.prepare("SELECT jobId FROM runs WHERE id = ?").get(runId) as Record<string, unknown> | undefined;
   if (row) {
     emitRunsUpdated(row.jobId as string);
   }
@@ -143,9 +141,11 @@ export async function appendJobRunId(jobId: string, runId: string): Promise<void
     .get(jobId, runId) as Record<string, unknown> | undefined;
 
   if (!row) {
-    db.prepare(
-      `UPDATE jobs SET runs = json_insert(runs, '$[#]', ?), updatedAt = ? WHERE id = ?`,
-    ).run(runId, new Date().toISOString(), jobId);
+    db.prepare(`UPDATE jobs SET runs = json_insert(runs, '$[#]', ?), updatedAt = ? WHERE id = ?`).run(
+      runId,
+      new Date().toISOString(),
+      jobId,
+    );
     emitJobUpdated(jobId);
   }
 }

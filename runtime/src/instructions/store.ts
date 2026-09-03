@@ -15,10 +15,10 @@
  * changes nothing.
  */
 
+import { createHash } from "node:crypto";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { createHash } from "node:crypto";
 import { resolveStateDir } from "../config/paths.js";
 import { writeTextAtomic } from "../infra/json-files.js";
 import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
@@ -166,9 +166,7 @@ export function hasMeaningfulInstructionContent(fileName: string, raw: string): 
   return withoutTitle.trim().length > 0;
 }
 
-export async function readInstructionFile(
-  target: InstructionFileTarget,
-): Promise<InstructionFileContent> {
+export async function readInstructionFile(target: InstructionFileTarget): Promise<InstructionFileContent> {
   const scope = assertInstructionScope(target?.scope);
   const filePath = resolveInstructionFilePath(target);
   const projectId = scope === "project" ? (target.projectId?.trim() ?? null) : null;
@@ -193,9 +191,7 @@ export async function readInstructionFile(
   };
 }
 
-export async function writeInstructionFile(
-  input: WriteInstructionFileInput,
-): Promise<InstructionFileContent> {
+export async function writeInstructionFile(input: WriteInstructionFileInput): Promise<InstructionFileContent> {
   const scope = assertInstructionScope(input?.scope);
   const content = normalizeInstructionContent(input?.content);
   const bytes = Buffer.byteLength(content, "utf8");

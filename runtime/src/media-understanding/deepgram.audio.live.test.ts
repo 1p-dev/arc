@@ -6,8 +6,7 @@ const DEEPGRAM_KEY = process.env.DEEPGRAM_API_KEY ?? "";
 const DEEPGRAM_MODEL = process.env.DEEPGRAM_MODEL?.trim() || "nova-3";
 const DEEPGRAM_BASE_URL = process.env.DEEPGRAM_BASE_URL?.trim();
 const SAMPLE_URL =
-  process.env.DEEPGRAM_SAMPLE_URL?.trim() ||
-  "https://static.deepgram.com/examples/Bueller-Life-moves-pretty-fast.wav";
+  process.env.DEEPGRAM_SAMPLE_URL?.trim() || "https://static.deepgram.com/examples/Bueller-Life-moves-pretty-fast.wav";
 const LIVE = isLiveTestEnabled(["DEEPGRAM_LIVE_TEST"]);
 
 const describeLive = LIVE && DEEPGRAM_KEY ? describe : describe.skip;

@@ -61,9 +61,7 @@ function addSearchField(
   });
 }
 
-export function buildVaultMetadataSearchIndex(
-  metadata: VaultItemMetadata,
-): VaultMetadataSearchIndex {
+export function buildVaultMetadataSearchIndex(metadata: VaultItemMetadata): VaultMetadataSearchIndex {
   const fields: VaultSearchField[] = [];
   addSearchField(fields, "title", 80, metadata.title);
   for (const alias of metadata.aliases) addSearchField(fields, "alias", 75, alias);

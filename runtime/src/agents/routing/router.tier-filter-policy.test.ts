@@ -27,10 +27,7 @@ import { describe, expect, it } from "vitest";
  * actually took, which was a new branch that simply never called it.
  */
 
-const routerSource = fs.readFileSync(
-  path.join(path.dirname(fileURLToPath(import.meta.url)), "router.ts"),
-  "utf8",
-);
+const routerSource = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "router.ts"), "utf8");
 
 type TierPolicy = {
   /** How this tier becomes credential-aware, or why it deliberately is not. */
@@ -120,8 +117,7 @@ describe("route tier credential-filter policy (#345)", () => {
       // The tier's own block: from the previous tier's return to this one.
       const from = position === 0 ? 0 : emitted[position - 1].index;
       const block = routerSource.slice(from, entry.index);
-      const needle =
-        policy.filtering === "restrict-call" ? "restrictToConnectedProviders" : "connected()";
+      const needle = policy.filtering === "restrict-call" ? "restrictToConnectedProviders" : "connected()";
       expect({ tier: entry.source, mentions: block.includes(needle) }).toEqual({
         tier: entry.source,
         mentions: true,

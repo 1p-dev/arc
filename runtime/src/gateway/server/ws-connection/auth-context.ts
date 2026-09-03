@@ -75,9 +75,7 @@ function resolveDeviceTokenCandidate(connectAuth: HandshakeConnectAuth | null | 
   return { token: fallbackToken, source: "shared-token-fallback" };
 }
 
-function resolveBootstrapTokenCandidate(
-  connectAuth: HandshakeConnectAuth | null | undefined,
-): string | undefined {
+function resolveBootstrapTokenCandidate(connectAuth: HandshakeConnectAuth | null | undefined): string | undefined {
   return trimToUndefined(connectAuth?.bootstrapToken);
 }
 
@@ -96,8 +94,9 @@ export async function resolveConnectAuthState(params: {
   const bootstrapTokenCandidate = params.hasDeviceIdentity
     ? resolveBootstrapTokenCandidate(params.connectAuth)
     : undefined;
-  const { token: deviceTokenCandidate, source: deviceTokenCandidateSource } =
-    params.hasDeviceIdentity ? resolveDeviceTokenCandidate(params.connectAuth) : {};
+  const { token: deviceTokenCandidate, source: deviceTokenCandidateSource } = params.hasDeviceIdentity
+    ? resolveDeviceTokenCandidate(params.connectAuth)
+    : {};
   const hasDeviceTokenCandidate = Boolean(deviceTokenCandidate);
 
   let authResult: GatewayAuthResult = await authorizeWsControlUiGatewayConnect({
@@ -156,8 +155,7 @@ export async function resolveConnectAuthState(params: {
   return {
     authResult,
     authOk: authResult.ok,
-    authMethod:
-      authResult.method ?? (params.resolvedAuth.mode === "password" ? "password" : "token"),
+    authMethod: authResult.method ?? (params.resolvedAuth.mode === "password" ? "password" : "token"),
     sharedAuthOk,
     sharedAuthProvided,
     bootstrapTokenCandidate,
@@ -194,13 +192,7 @@ export async function resolveConnectAuthDecision(params: {
   let authMethod = params.state.authMethod;
 
   const bootstrapTokenCandidate = params.state.bootstrapTokenCandidate;
-  if (
-    params.hasDeviceIdentity &&
-    params.deviceId &&
-    params.publicKey &&
-    !authOk &&
-    bootstrapTokenCandidate
-  ) {
+  if (params.hasDeviceIdentity && params.deviceId && params.publicKey && !authOk && bootstrapTokenCandidate) {
     const tokenCheck = await params.verifyBootstrapToken({
       deviceId: params.deviceId,
       publicKey: params.publicKey,
@@ -222,10 +214,7 @@ export async function resolveConnectAuthDecision(params: {
   }
 
   if (params.rateLimiter) {
-    const deviceRateCheck = params.rateLimiter.check(
-      params.clientIp,
-      AUTH_RATE_LIMIT_SCOPE_DEVICE_TOKEN,
-    );
+    const deviceRateCheck = params.rateLimiter.check(params.clientIp, AUTH_RATE_LIMIT_SCOPE_DEVICE_TOKEN);
     if (!deviceRateCheck.allowed) {
       authResult = {
         ok: false,

@@ -228,9 +228,7 @@ describe("forced tool_choice on the Anthropic wire (#665)", () => {
   it("degrades a pinned tool_choice to auto on the wire for claude-fable-5-1", async () => {
     const capture: WireCapture = {};
     resolveWireCapturedModel("claude-fable-5-1", capture);
-    const res = await runChat(
-      chatBody("claude-fable-5-1", { type: "function", function: { name: "lookup" } }),
-    );
+    const res = await runChat(chatBody("claude-fable-5-1", { type: "function", function: { name: "lookup" } }));
 
     expect(res.statusCode).toBe(200);
     // The refused shape {"type":"tool","name":...} must not reach the wire.
@@ -282,9 +280,7 @@ describe("forced tool_choice on the Anthropic wire (#665)", () => {
   it('keeps a pinned choice -> {"type":"tool","name"} byte-for-byte for claude-opus-5', async () => {
     const capture: WireCapture = {};
     resolveWireCapturedModel("claude-opus-5", capture);
-    const res = await runChat(
-      chatBody("claude-opus-5", { type: "function", function: { name: "lookup" } }),
-    );
+    const res = await runChat(chatBody("claude-opus-5", { type: "function", function: { name: "lookup" } }));
 
     expect(res.statusCode).toBe(200);
     expect(JSON.stringify(capture.body?.tool_choice)).toBe('{"type":"tool","name":"lookup"}');

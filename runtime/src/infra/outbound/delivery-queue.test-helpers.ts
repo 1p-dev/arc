@@ -32,9 +32,10 @@ export function installDeliveryQueueTmpDirHooks(): { readonly tmpDir: () => stri
 }
 
 export function readQueuedEntry(tmpDir: string, id: string): Record<string, unknown> {
-  return JSON.parse(
-    fs.readFileSync(path.join(tmpDir, "delivery-queue", `${id}.json`), "utf-8"),
-  ) as Record<string, unknown>;
+  return JSON.parse(fs.readFileSync(path.join(tmpDir, "delivery-queue", `${id}.json`), "utf-8")) as Record<
+    string,
+    unknown
+  >;
 }
 
 export function setQueuedEntryState(

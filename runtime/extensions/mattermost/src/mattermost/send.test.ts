@@ -176,12 +176,9 @@ describe("sendMessageMattermost", () => {
       mediaLocalRoots: ["/tmp/agent-workspace"],
     });
 
-    expect(mockState.loadOutboundMediaFromUrl).toHaveBeenCalledWith(
-      "file:///tmp/agent-workspace/photo.png",
-      {
-        mediaLocalRoots: ["/tmp/agent-workspace"],
-      },
-    );
+    expect(mockState.loadOutboundMediaFromUrl).toHaveBeenCalledWith("file:///tmp/agent-workspace/photo.png", {
+      mediaLocalRoots: ["/tmp/agent-workspace"],
+    });
     expect(mockState.uploadMattermostFile).toHaveBeenCalledWith(
       {},
       expect.objectContaining({
@@ -269,9 +266,7 @@ describe("sendMessageMattermost", () => {
       baseUrl: "https://mattermost.example.com",
       config: {},
     });
-    mockState.fetchMattermostUser.mockRejectedValueOnce(
-      new Error("Mattermost API 404 Not Found: user not found"),
-    );
+    mockState.fetchMattermostUser.mockRejectedValueOnce(new Error("Mattermost API 404 Not Found: user not found"));
     mockState.loadOutboundMediaFromUrl.mockResolvedValueOnce({
       buffer: Buffer.from("media-bytes"),
       fileName: "photo.png",

@@ -8,10 +8,7 @@ describe("mergeMissing prototype pollution guard", () => {
 
   it("ignores __proto__ keys without polluting Object.prototype", () => {
     const target = { safe: { keep: true } } as Record<string, unknown>;
-    const source = JSON.parse('{"safe":{"next":1},"__proto__":{"polluted":true}}') as Record<
-      string,
-      unknown
-    >;
+    const source = JSON.parse('{"safe":{"next":1},"__proto__":{"polluted":true}}') as Record<string, unknown>;
 
     mergeMissing(target, source);
 

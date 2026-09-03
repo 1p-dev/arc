@@ -12,8 +12,8 @@ vi.mock("../../agents/context.js", () => ({
   lookupContextTokens: () => lookup.value,
 }));
 
-import { resolveContextTokens } from "./model-selection.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
+import { resolveContextTokens } from "./model-selection.js";
 
 afterEach(() => {
   lookup.value = undefined;
@@ -24,14 +24,12 @@ describe("resolveContextTokens applies agents.defaults.contextTokens as a cap", 
     // The mai shape: codex terra at 372,000, cap at 1,000,000. Fails on the
     // override read, which returned 1,000,000.
     lookup.value = 372_000;
-    expect(resolveContextTokens({ agentCfg: { contextTokens: 1_000_000 }, model: "gpt-5.6-terra" }))
-      .toBe(372_000);
+    expect(resolveContextTokens({ agentCfg: { contextTokens: 1_000_000 }, model: "gpt-5.6-terra" })).toBe(372_000);
   });
 
   it("a cap below the model's window caps it", () => {
     lookup.value = 2_000_000;
-    expect(resolveContextTokens({ agentCfg: { contextTokens: 1_000_000 }, model: "big" }))
-      .toBe(1_000_000);
+    expect(resolveContextTokens({ agentCfg: { contextTokens: 1_000_000 }, model: "big" })).toBe(1_000_000);
   });
 
   it("no cap reports the model's own window", () => {

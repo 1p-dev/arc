@@ -1,10 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type {
-  SystemRunApprovalFileOperand,
-  SystemRunApprovalPlan,
-} from "../infra/exec-approvals.js";
+import type { SystemRunApprovalFileOperand, SystemRunApprovalPlan } from "../infra/exec-approvals.js";
 import { resolveCommandResolutionFromArgv } from "../infra/exec-command-resolution.js";
 import { isInterpreterLikeSafeBin } from "../infra/exec-safe-bin-runtime-policy.js";
 import {
@@ -14,10 +11,7 @@ import {
   unwrapKnownShellMultiplexerInvocation,
 } from "../infra/exec-wrapper-resolution.js";
 import { sameFileIdentity } from "../infra/file-identity.js";
-import {
-  POSIX_INLINE_COMMAND_FLAGS,
-  resolveInlineCommandMatch,
-} from "../infra/shell-inline-command.js";
+import { POSIX_INLINE_COMMAND_FLAGS, resolveInlineCommandMatch } from "../infra/shell-inline-command.js";
 import { formatExecCommand, resolveSystemRunCommandRequest } from "../infra/system-run-command.js";
 import { splitShellArgs } from "../utils/shell-argv.js";
 
@@ -34,14 +28,7 @@ const MUTABLE_ARGV1_INTERPRETER_PATTERNS = [
   /^ruby$/,
 ] as const;
 
-const GENERIC_MUTABLE_SCRIPT_RUNNERS = new Set([
-  "esno",
-  "jiti",
-  "ts-node",
-  "ts-node-esm",
-  "tsx",
-  "vite-node",
-]);
+const GENERIC_MUTABLE_SCRIPT_RUNNERS = new Set(["esno", "jiti", "ts-node", "ts-node-esm", "tsx", "vite-node"]);
 
 const BUN_SUBCOMMANDS = new Set([
   "add",
@@ -126,23 +113,12 @@ const DENO_RUN_OPTIONS_WITH_VALUE = new Set([
   "-L",
 ]);
 
-const NODE_OPTIONS_WITH_FILE_VALUE = new Set([
-  "-r",
-  "--experimental-loader",
-  "--import",
-  "--loader",
-  "--require",
-]);
+const NODE_OPTIONS_WITH_FILE_VALUE = new Set(["-r", "--experimental-loader", "--import", "--loader", "--require"]);
 
 const RUBY_UNSAFE_APPROVAL_FLAGS = new Set(["-I", "-r", "--require"]);
 const PERL_UNSAFE_APPROVAL_FLAGS = new Set(["-I", "-M", "-m"]);
 
-const POSIX_SHELL_OPTIONS_WITH_VALUE = new Set([
-  "--init-file",
-  "--rcfile",
-  "--startup-script",
-  "-o",
-]);
+const POSIX_SHELL_OPTIONS_WITH_VALUE = new Set(["--init-file", "--rcfile", "--startup-script", "-o"]);
 
 const NPM_EXEC_OPTIONS_WITH_VALUE = new Set([
   "--cache",
@@ -155,15 +131,7 @@ const NPM_EXEC_OPTIONS_WITH_VALUE = new Set([
   "-w",
 ]);
 
-const NPM_EXEC_FLAG_OPTIONS = new Set([
-  "--no",
-  "--quiet",
-  "--ws",
-  "--workspaces",
-  "--yes",
-  "-q",
-  "-y",
-]);
+const NPM_EXEC_FLAG_OPTIONS = new Set(["--no", "--quiet", "--ws", "--workspaces", "--yes", "-q", "-y"]);
 
 const PNPM_OPTIONS_WITH_VALUE = new Set([
   "--config",
@@ -409,10 +377,7 @@ function unwrapNpmExecInvocation(argv: string[]): string[] | null {
       idx += 1;
       break;
     }
-    if (
-      (token === "-C" || token === "--prefix" || token === "--userconfig") &&
-      !token.includes("=")
-    ) {
+    if ((token === "-C" || token === "--prefix" || token === "--userconfig") && !token.includes("=")) {
       idx += 2;
       continue;
     }
@@ -597,10 +562,7 @@ function resolveGenericInterpreterScriptOperandIndex(params: {
   return collection.hits.length === 1 ? collection.hits[0] : null;
 }
 
-function resolveBunScriptOperandIndex(params: {
-  argv: string[];
-  cwd: string | undefined;
-}): number | null {
+function resolveBunScriptOperandIndex(params: { argv: string[]; cwd: string | undefined }): number | null {
   const directIndex = resolveOptionFilteredPositionalIndex({
     argv: params.argv,
     startIndex: 1,
@@ -627,10 +589,7 @@ function resolveBunScriptOperandIndex(params: {
   return directIndex;
 }
 
-function resolveDenoRunScriptOperandIndex(params: {
-  argv: string[];
-  cwd: string | undefined;
-}): number | null {
+function resolveDenoRunScriptOperandIndex(params: { argv: string[]; cwd: string | undefined }): number | null {
   if ((params.argv[1]?.trim() ?? "") !== "run") {
     return null;
   }
@@ -746,8 +705,7 @@ function resolveMutableFileOperandIndex(argv: string[], cwd: string | undefined)
   const genericIndex = resolveGenericInterpreterScriptOperandIndex({
     argv: unwrapped.argv,
     cwd,
-    optionsWithFileValue:
-      executable === "node" || executable === "nodejs" ? NODE_OPTIONS_WITH_FILE_VALUE : undefined,
+    optionsWithFileValue: executable === "node" || executable === "nodejs" ? NODE_OPTIONS_WITH_FILE_VALUE : undefined,
   });
   return genericIndex === null ? null : unwrapped.baseIndex + genericIndex;
 }
@@ -1014,8 +972,7 @@ export function hardenApprovedExecutionPaths(params: {
     };
   }
 
-  const pinnedExecutable =
-    resolution?.execution.resolvedRealPath ?? resolution?.execution.resolvedPath;
+  const pinnedExecutable = resolution?.execution.resolvedRealPath ?? resolution?.execution.resolvedPath;
   if (!pinnedExecutable) {
     return {
       ok: false,
@@ -1072,9 +1029,7 @@ export function buildSystemRunApprovalPlan(params: {
   }
   const commandText = formatExecCommand(hardening.argv);
   const commandPreview =
-    command.previewText?.trim() && command.previewText.trim() !== commandText
-      ? command.previewText.trim()
-      : null;
+    command.previewText?.trim() && command.previewText.trim() !== commandText ? command.previewText.trim() : null;
   const mutableFileOperand = resolveMutableFileOperandSnapshotSync({
     argv: hardening.argv,
     cwd: hardening.cwd,

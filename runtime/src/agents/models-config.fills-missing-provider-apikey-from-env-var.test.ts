@@ -44,11 +44,7 @@ async function withEnvVar(name: string, value: string, run: () => Promise<void>)
 async function writeAgentModelsJson(content: unknown): Promise<void> {
   const agentDir = resolveEasyCodingAgentDir();
   await fs.mkdir(agentDir, { recursive: true });
-  await fs.writeFile(
-    path.join(agentDir, MODELS_JSON_NAME),
-    JSON.stringify(content, null, 2),
-    "utf8",
-  );
+  await fs.writeFile(path.join(agentDir, MODELS_JSON_NAME), JSON.stringify(content, null, 2), "utf8");
 }
 
 function createMergeConfigProvider() {
@@ -175,9 +171,7 @@ const MOONSHOT_REFRESH_MODEL = (() => {
   // and narrow the RETURN too, so the expectation sites below get numbers.
   const model = CURATED.moonshot.find(
     (entry) =>
-      typeof entry.contextWindow === "number" &&
-      typeof entry.maxTokens === "number" &&
-      entry.contextWindow < 350_000,
+      typeof entry.contextWindow === "number" && typeof entry.maxTokens === "number" && entry.contextWindow < 350_000,
   );
   if (!model || typeof model.contextWindow !== "number" || typeof model.maxTokens !== "number") {
     throw new Error("no curated moonshot model with numeric contextWindow < 350000");
@@ -186,14 +180,9 @@ const MOONSHOT_REFRESH_MODEL = (() => {
 })();
 // mergeProviderModels refreshes `input` from the implicit row, which the
 // moonshot plugin builds from the curated row minus "document".
-const MOONSHOT_REFRESH_MODEL_INPUT = MOONSHOT_REFRESH_MODEL.input.filter(
-  (value) => value !== "document",
-);
+const MOONSHOT_REFRESH_MODEL_INPUT = MOONSHOT_REFRESH_MODEL.input.filter((value) => value !== "document");
 
-function createMoonshotConfig(overrides: {
-  contextWindow: number;
-  maxTokens: number;
-}): EasyConfig {
+function createMoonshotConfig(overrides: { contextWindow: number; maxTokens: number }): EasyConfig {
   return {
     models: {
       providers: {
@@ -259,9 +248,7 @@ async function expectOpenAiEnvMarkerApiKey(options?: { seedMergedProvider?: bool
         });
       }
 
-      await ensureEasyModelsJson(
-        createOpenAiConfigWithResolvedApiKey(options?.seedMergedProvider),
-      );
+      await ensureEasyModelsJson(createOpenAiConfigWithResolvedApiKey(options?.seedMergedProvider));
       const result = await readGeneratedModelsJson<{
         providers: Record<string, { apiKey?: string }>;
       }>();
@@ -296,9 +283,7 @@ async function expectMoonshotTokenLimits(params: {
           }
         >;
       }>();
-      const kimi = parsed.providers.moonshot?.models?.find(
-        (model) => model.id === MOONSHOT_REFRESH_MODEL.id,
-      );
+      const kimi = parsed.providers.moonshot?.models?.find((model) => model.id === MOONSHOT_REFRESH_MODEL.id);
       expect(kimi?.contextWindow).toBe(params.expectedContextWindow);
       expect(kimi?.maxTokens).toBe(params.expectedMaxTokens);
     });
@@ -603,9 +588,7 @@ describe("models-config", () => {
             }
           >;
         }>();
-        const kimi = parsed.providers.moonshot?.models?.find(
-          (model) => model.id === MOONSHOT_REFRESH_MODEL.id,
-        );
+        const kimi = parsed.providers.moonshot?.models?.find((model) => model.id === MOONSHOT_REFRESH_MODEL.id);
         expect(kimi?.input).toEqual(MOONSHOT_REFRESH_MODEL_INPUT);
         expect(kimi?.reasoning).toBe(false);
         expect(kimi?.contextWindow).toBe(1024);

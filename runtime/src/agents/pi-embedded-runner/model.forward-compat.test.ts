@@ -14,7 +14,6 @@ const ANTHROPIC_OPUS_TEMPLATE = buildForwardCompatTemplate({
   baseUrl: "https://api.anthropic.com",
 });
 
-
 const ANTHROPIC_SONNET_TEMPLATE = buildForwardCompatTemplate({
   id: "claude-sonnet-4-5",
   name: "Claude Sonnet 4.5",
@@ -22,7 +21,6 @@ const ANTHROPIC_SONNET_TEMPLATE = buildForwardCompatTemplate({
   api: "anthropic-messages",
   baseUrl: "https://api.anthropic.com",
 });
-
 
 const ZAI_GLM5_CASE = {
   provider: "zai",
@@ -58,14 +56,10 @@ function createRuntimeHooks() {
   });
 }
 
-function createRegistry(
-  entries: Array<{ provider: string; modelId: string; model: Record<string, unknown> }>,
-) {
+function createRegistry(entries: Array<{ provider: string; modelId: string; model: Record<string, unknown> }>) {
   return {
     find(provider: string, modelId: string) {
-      const match = entries.find(
-        (entry) => entry.provider === provider && entry.modelId === modelId,
-      );
+      const match = entries.find((entry) => entry.provider === provider && entry.modelId === modelId);
       return match?.model ?? null;
     },
   } as never;
@@ -85,11 +79,7 @@ function createRegistry(
 // the flagship" in model-routing-check.test.ts, so it is cited here rather than
 // duplicated. What is lost, knowingly, is the request-time mapping for an API
 // caller passing an old id: it now gets an honest miss.
-function expectNoSiblingSynthesis(params: {
-  modelId: string;
-  templateId: string;
-  template: Record<string, unknown>;
-}) {
+function expectNoSiblingSynthesis(params: { modelId: string; templateId: string; template: Record<string, unknown> }) {
   expect(
     resolveModelWithRegistry({
       provider: "anthropic",

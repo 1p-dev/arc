@@ -16,10 +16,10 @@
  */
 import * as fs from "fs/promises";
 import type { ServerResponse } from "http";
+import { fallbackIconSvg, ogSvg } from "./defaults.js";
+import { buildWebManifest } from "./manifest.js";
 import { brandingFile } from "./paths.js";
 import { ICO_FILE, ICONS, MANIFEST_FILE, MASTER_FILE, TOPBAR_LOGO_FILE, USER_AVATAR_FILE } from "./spec.js";
-import { buildWebManifest } from "./manifest.js";
-import { fallbackIconSvg, ogSvg } from "./defaults.js";
 
 export interface BrandMeta {
   siteName: string;

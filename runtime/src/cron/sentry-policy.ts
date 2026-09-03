@@ -7,16 +7,11 @@ export type SentryDeliveryPayload = {
   mediaUrls?: string[];
 };
 
-export function shouldSkipSentryOnlyDelivery(
-  payloads: SentryDeliveryPayload[],
-  ackMaxChars: number,
-): boolean {
+export function shouldSkipSentryOnlyDelivery(payloads: SentryDeliveryPayload[], ackMaxChars: number): boolean {
   if (payloads.length === 0) {
     return true;
   }
-  const hasAnyMedia = payloads.some(
-    (payload) => resolveSendableOutboundReplyParts(payload).hasMedia,
-  );
+  const hasAnyMedia = payloads.some((payload) => resolveSendableOutboundReplyParts(payload).hasMedia);
   if (hasAnyMedia) {
     return false;
   }

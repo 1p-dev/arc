@@ -12,15 +12,11 @@ import { createTestRuntime } from "./test-runtime-config-helpers.js";
 const deleteTelegramUpdateOffset = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("../../extensions/telegram/src/update-offset-store.js", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../extensions/telegram/src/update-offset-store.js")
-  >()),
+  ...(await importOriginal<typeof import("../../extensions/telegram/src/update-offset-store.js")>()),
   deleteTelegramUpdateOffset,
 }));
 
-async function withLegacyConfig(
-  run: (params: { root: string; configPath: string }) => Promise<void>,
-): Promise<void> {
+async function withLegacyConfig(run: (params: { root: string; configPath: string }) => Promise<void>): Promise<void> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-channel-add-transaction-"));
   const configPath = path.join(root, "openclaw.json");
   await fs.writeFile(configPath, "{}\n", "utf8");
@@ -61,11 +57,9 @@ describe("channels add transaction", () => {
     await withLegacyConfig(async ({ configPath }) => {
       const runtime = createTestRuntime();
 
-      await channelsAddCommand(
-        { channel: "telegram", account: "default", token: "new-token" },
-        runtime,
-        { hasFlags: true },
-      );
+      await channelsAddCommand({ channel: "telegram", account: "default", token: "new-token" }, runtime, {
+        hasFlags: true,
+      });
 
       const persisted = JSON.parse(await fs.readFile(configPath, "utf8")) as {
         channels?: { telegram?: { botToken?: string } };

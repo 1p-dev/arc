@@ -57,9 +57,7 @@ describe("the loopback healing fallback registration", () => {
 
     // The two messages production throws when a caller has no request scope.
     expect(
-      fallback.handles(
-        new Error("Plugin runtime subagent methods are only available during a gateway request."),
-      ),
+      fallback.handles(new Error("Plugin runtime subagent methods are only available during a gateway request.")),
     ).toBe(true);
     expect(
       fallback.handles(
@@ -69,9 +67,7 @@ describe("the loopback healing fallback registration", () => {
       ),
     ).toBe(true);
     // The control: an ordinary failure is not a reason to open a socket.
-    expect(fallback.handles(new Error("subagent runtime unavailable: no agent configured"))).toBe(
-      false,
-    );
+    expect(fallback.handles(new Error("subagent runtime unavailable: no agent configured"))).toBe(false);
     expect(fallback.handles(undefined)).toBe(false);
   });
 

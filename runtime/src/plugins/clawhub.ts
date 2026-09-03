@@ -29,8 +29,7 @@ export const CLAWHUB_INSTALL_ERROR_CODE = {
   INCOMPATIBLE_GATEWAY: "incompatible_gateway",
 } as const;
 
-export type ClawHubInstallErrorCode =
-  (typeof CLAWHUB_INSTALL_ERROR_CODE)[keyof typeof CLAWHUB_INSTALL_ERROR_CODE];
+export type ClawHubInstallErrorCode = (typeof CLAWHUB_INSTALL_ERROR_CODE)[keyof typeof CLAWHUB_INSTALL_ERROR_CODE];
 
 type PluginInstallLogger = {
   info?: (message: string) => void;
@@ -59,10 +58,7 @@ export function formatClawHubSpecifier(params: { name: string; version?: string 
   return `clawhub:${params.name}${params.version ? `@${params.version}` : ""}`;
 }
 
-function buildClawHubInstallFailure(
-  error: string,
-  code?: ClawHubInstallErrorCode,
-): ClawHubInstallFailure {
+function buildClawHubInstallFailure(error: string, code?: ClawHubInstallErrorCode): ClawHubInstallFailure {
   return { ok: false, error, code };
 }
 
@@ -72,10 +68,7 @@ function mapClawHubRequestError(
 ): ClawHubInstallFailure {
   if (error instanceof ClawHubRequestError && error.status === 404) {
     if (context.stage === "package") {
-      return buildClawHubInstallFailure(
-        "Package not found on ClawHub.",
-        CLAWHUB_INSTALL_ERROR_CODE.PACKAGE_NOT_FOUND,
-      );
+      return buildClawHubInstallFailure("Package not found on ClawHub.", CLAWHUB_INSTALL_ERROR_CODE.PACKAGE_NOT_FOUND);
     }
     return buildClawHubInstallFailure(
       `Version not found on ClawHub: ${context.name}@${context.version ?? "unknown"}.`,
@@ -85,10 +78,7 @@ function mapClawHubRequestError(
   return buildClawHubInstallFailure(error instanceof Error ? error.message : String(error));
 }
 
-function resolveRequestedVersion(params: {
-  detail: ClawHubPackageDetail;
-  requestedVersion?: string;
-}): string | null {
+function resolveRequestedVersion(params: { detail: ClawHubPackageDetail; requestedVersion?: string }): string | null {
   if (params.requestedVersion) {
     return params.requestedVersion;
   }
@@ -133,8 +123,7 @@ async function resolveCompatiblePackageVersion(params: {
   return {
     ok: true,
     version,
-    compatibility:
-      versionDetail.version?.compatibility ?? params.detail.package?.compatibility ?? null,
+    compatibility: versionDetail.version?.compatibility ?? params.detail.package?.compatibility ?? null,
   };
 }
 
@@ -145,10 +134,7 @@ function validateClawHubPluginPackage(params: {
 }): ClawHubInstallFailure | null {
   const pkg = params.detail.package;
   if (!pkg) {
-    return buildClawHubInstallFailure(
-      "Package not found on ClawHub.",
-      CLAWHUB_INSTALL_ERROR_CODE.PACKAGE_NOT_FOUND,
-    );
+    return buildClawHubInstallFailure("Package not found on ClawHub.", CLAWHUB_INSTALL_ERROR_CODE.PACKAGE_NOT_FOUND);
   }
   if (pkg.family === "skill") {
     return buildClawHubInstallFailure(
@@ -171,20 +157,14 @@ function validateClawHubPluginPackage(params: {
 
   const compatibility = params.compatibility;
   const runtimeVersion = params.runtimeVersion;
-  if (
-    compatibility?.pluginApiRange &&
-    !satisfiesPluginApiRange(runtimeVersion, compatibility.pluginApiRange)
-  ) {
+  if (compatibility?.pluginApiRange && !satisfiesPluginApiRange(runtimeVersion, compatibility.pluginApiRange)) {
     return buildClawHubInstallFailure(
       `Plugin "${pkg.name}" requires plugin API ${compatibility.pluginApiRange}, but this Easy runtime exposes ${runtimeVersion}.`,
       CLAWHUB_INSTALL_ERROR_CODE.INCOMPATIBLE_PLUGIN_API,
     );
   }
 
-  if (
-    compatibility?.minGatewayVersion &&
-    !satisfiesGatewayMinimum(runtimeVersion, compatibility.minGatewayVersion)
-  ) {
+  if (compatibility?.minGatewayVersion && !satisfiesGatewayMinimum(runtimeVersion, compatibility.minGatewayVersion)) {
     return buildClawHubInstallFailure(
       `Plugin "${pkg.name}" requires Easy >=${compatibility.minGatewayVersion}, but this host is ${runtimeVersion}.`,
       CLAWHUB_INSTALL_ERROR_CODE.INCOMPATIBLE_GATEWAY,
@@ -204,16 +184,10 @@ function logClawHubPackageSummary(params: {
     return;
   }
   const verification = pkg.verification?.tier ? ` verification=${pkg.verification.tier}` : "";
-  params.logger?.info?.(
-    `ClawHub ${pkg.family} ${pkg.name}@${params.version} channel=${pkg.channel}${verification}`,
-  );
+  params.logger?.info?.(`ClawHub ${pkg.family} ${pkg.name}@${params.version} channel=${pkg.channel}${verification}`);
   const compatibilityParts = [
-    params.compatibility?.pluginApiRange
-      ? `pluginApi=${params.compatibility.pluginApiRange}`
-      : null,
-    params.compatibility?.minGatewayVersion
-      ? `minGateway=${params.compatibility.minGatewayVersion}`
-      : null,
+    params.compatibility?.pluginApiRange ? `pluginApi=${params.compatibility.pluginApiRange}` : null,
+    params.compatibility?.minGatewayVersion ? `minGateway=${params.compatibility.minGatewayVersion}` : null,
   ].filter(Boolean);
   if (compatibilityParts.length > 0) {
     params.logger?.info?.(`Compatibility: ${compatibilityParts.join(" ")}`);
@@ -317,8 +291,7 @@ export async function installPluginFromClawHub(params: {
     }
 
     const pkg = detail.package!;
-    const clawhubFamily =
-      pkg.family === "code-plugin" || pkg.family === "bundle-plugin" ? pkg.family : null;
+    const clawhubFamily = pkg.family === "code-plugin" || pkg.family === "bundle-plugin" ? pkg.family : null;
     if (!clawhubFamily) {
       return buildClawHubInstallFailure(
         `Unsupported ClawHub package family: ${pkg.family}`,
@@ -330,10 +303,7 @@ export async function installPluginFromClawHub(params: {
       packageName: parsed.name,
       clawhub: {
         source: "clawhub",
-        clawhubUrl:
-          params.baseUrl?.trim() ||
-          process.env.EASY_CLAWHUB_URL?.trim() ||
-          "https://clawhub.ai",
+        clawhubUrl: params.baseUrl?.trim() || process.env.EASY_CLAWHUB_URL?.trim() || "https://clawhub.ai",
         clawhubPackage: parsed.name,
         clawhubFamily,
         clawhubChannel: pkg.channel,
@@ -344,8 +314,6 @@ export async function installPluginFromClawHub(params: {
     };
   } finally {
     await fs.rm(archive.archivePath, { force: true }).catch(() => undefined);
-    await fs
-      .rm(path.dirname(archive.archivePath), { recursive: true, force: true })
-      .catch(() => undefined);
+    await fs.rm(path.dirname(archive.archivePath), { recursive: true, force: true }).catch(() => undefined);
   }
 }

@@ -21,10 +21,7 @@ function makeApiKeyProfilesByProviderProvider(
   providerByProfileId: Record<string, string>,
 ): Record<string, { provider: string; mode: "api_key" }> {
   return Object.fromEntries(
-    Object.entries(providerByProfileId).map(([profileId, provider]) => [
-      profileId,
-      { provider, mode: "api_key" },
-    ]),
+    Object.entries(providerByProfileId).map(([profileId, provider]) => [profileId, { provider, mode: "api_key" }]),
   );
 }
 

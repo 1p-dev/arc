@@ -12,9 +12,7 @@ let createMessageTool: CreateMessageTool;
 let setActivePluginRegistry: SetActivePluginRegistry;
 let createTestRegistry: CreateTestRegistry;
 
-type DescribeMessageTool = NonNullable<
-  NonNullable<ChannelPlugin["actions"]>["describeMessageTool"]
->;
+type DescribeMessageTool = NonNullable<NonNullable<ChannelPlugin["actions"]>["describeMessageTool"]>;
 type MessageToolDiscoveryContext = Parameters<DescribeMessageTool>[0];
 type MessageToolSchema = NonNullable<ReturnType<DescribeMessageTool>>["schema"];
 
@@ -44,9 +42,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../infra/outbound/message-action-runner.js", async () => {
-  const actual = await vi.importActual<
-    typeof import("../../infra/outbound/message-action-runner.js")
-  >("../../infra/outbound/message-action-runner.js");
+  const actual = await vi.importActual<typeof import("../../infra/outbound/message-action-runner.js")>(
+    "../../infra/outbound/message-action-runner.js",
+  );
   return {
     ...actual,
     runMessageAction: mocks.runMessageAction,
@@ -133,8 +131,7 @@ function createChannelPlugin(params: {
       describeMessageTool:
         params.describeMessageTool ??
         ((ctx) => {
-          const schema =
-            typeof params.toolSchema === "function" ? params.toolSchema(ctx) : params.toolSchema;
+          const schema = typeof params.toolSchema === "function" ? params.toolSchema(ctx) : params.toolSchema;
           return {
             actions: params.actions ?? [],
             capabilities: params.capabilities,
@@ -204,9 +201,7 @@ describe("message tool secret scoping", () => {
       allowedPaths?: Set<string>;
     };
     expect(secretResolveCall.targetIds).toBeInstanceOf(Set);
-    expect(
-      [...(secretResolveCall.targetIds ?? [])].every((id) => id.startsWith("channels.discord.")),
-    ).toBe(true);
+    expect([...(secretResolveCall.targetIds ?? [])].every((id) => id.startsWith("channels.discord."))).toBe(true);
     expect(secretResolveCall.allowedPaths).toEqual(
       new Set(["channels.discord.token", "channels.discord.accounts.ops.token"]),
     );
@@ -405,9 +400,7 @@ describe("message tool schema scoping", () => {
   );
 
   it("includes poll in the action enum when the current channel supports poll actions", () => {
-    setActivePluginRegistry(
-      createTestRegistry([{ pluginId: "telegram", source: "test", plugin: telegramPlugin }]),
-    );
+    setActivePluginRegistry(createTestRegistry([{ pluginId: "telegram", source: "test", plugin: telegramPlugin }]));
 
     const tool = createMessageTool({
       config: {} as never,
@@ -425,11 +418,9 @@ describe("message tool schema scoping", () => {
       docsPath: "/channels/telegram",
       blurb: "Telegram test plugin.",
       describeMessageTool: ({ cfg }) => {
-        const telegramCfg = (cfg as { channels?: { telegram?: { actions?: { poll?: boolean } } } })
-          .channels?.telegram;
+        const telegramCfg = (cfg as { channels?: { telegram?: { actions?: { poll?: boolean } } } }).channels?.telegram;
         return {
-          actions:
-            telegramCfg?.actions?.poll === false ? ["send", "react"] : ["send", "react", "poll"],
+          actions: telegramCfg?.actions?.poll === false ? ["send", "react"] : ["send", "react", "poll"],
           capabilities: ["interactive", "buttons"],
           schema: [
             {
@@ -451,9 +442,7 @@ describe("message tool schema scoping", () => {
     });
 
     setActivePluginRegistry(
-      createTestRegistry([
-        { pluginId: "telegram", source: "test", plugin: telegramPluginWithConfig },
-      ]),
+      createTestRegistry([{ pluginId: "telegram", source: "test", plugin: telegramPluginWithConfig }]),
     );
 
     const tool = createMessageTool({
@@ -490,9 +479,7 @@ describe("message tool schema scoping", () => {
     });
 
     setActivePluginRegistry(
-      createTestRegistry([
-        { pluginId: "telegram", source: "test", plugin: scopedInteractivePlugin },
-      ]),
+      createTestRegistry([{ pluginId: "telegram", source: "test", plugin: scopedInteractivePlugin }]),
     );
 
     const scopedTool = createMessageTool({
@@ -566,9 +553,7 @@ describe("message tool schema scoping", () => {
       },
     });
 
-    setActivePluginRegistry(
-      createTestRegistry([{ pluginId: "discord", source: "test", plugin: contextPlugin }]),
-    );
+    setActivePluginRegistry(createTestRegistry([{ pluginId: "discord", source: "test", plugin: contextPlugin }]));
 
     createMessageTool({
       config: {} as never,
@@ -617,8 +602,7 @@ describe("message tool description", () => {
         "leaveGroup",
       ];
       const lowered = currentChannelId?.toLowerCase() ?? "";
-      const isDmTarget =
-        lowered.includes("chat_guid:imessage;-;") || lowered.includes("chat_guid:sms;-;");
+      const isDmTarget = lowered.includes("chat_guid:imessage;-;") || lowered.includes("chat_guid:sms;-;");
       return {
         actions: isDmTarget
           ? all.filter(
@@ -711,9 +695,7 @@ describe("message tool description", () => {
       actions: ["send", "react"],
     });
 
-    setActivePluginRegistry(
-      createTestRegistry([{ pluginId: "signal", source: "test", plugin: signalPlugin }]),
-    );
+    setActivePluginRegistry(createTestRegistry([{ pluginId: "signal", source: "test", plugin: signalPlugin }]));
 
     const tool = createMessageTool({
       config: {} as never,
@@ -761,20 +743,17 @@ describe("message tool reasoning tag sanitization", () => {
       target: "signal:+15551234567",
       channel: "signal",
     },
-  ])(
-    "sanitizes reasoning tags in $field before sending",
-    async ({ channel, target, field, input, expected }) => {
-      mockSendResult({ channel, to: target });
+  ])("sanitizes reasoning tags in $field before sending", async ({ channel, target, field, input, expected }) => {
+    mockSendResult({ channel, to: target });
 
-      const call = await executeSend({
-        action: {
-          target,
-          [field]: input,
-        },
-      });
-      expect(call?.params?.[field]).toBe(expected);
-    },
-  );
+    const call = await executeSend({
+      action: {
+        target,
+        [field]: input,
+      },
+    });
+    expect(call?.params?.[field]).toBe(expected);
+  });
 });
 
 describe("message tool sandbox passthrough", () => {

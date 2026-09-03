@@ -1,22 +1,9 @@
 import { formatCliCommand } from "../cli/command-format.js";
-import type {
-  GatewayAuthChoice,
-  OnboardMode,
-  OnboardOptions,
-  ResetScope,
-} from "../commands/onboard-types.js";
+import type { GatewayAuthChoice, OnboardMode, OnboardOptions, ResetScope } from "../commands/onboard-types.js";
 import type { EasyConfig } from "../config/config.js";
-import {
-  DEFAULT_GATEWAY_PORT,
-  readConfigFileSnapshot,
-  resolveGatewayPort,
-  writeConfigFile,
-} from "../config/config.js";
+import { DEFAULT_GATEWAY_PORT, readConfigFileSnapshot, resolveGatewayPort, writeConfigFile } from "../config/config.js";
 import { normalizeSecretInputString } from "../config/types.secrets.js";
-import {
-  buildPluginCompatibilityNotices,
-  formatPluginCompatibilityNotice,
-} from "../plugins/status.js";
+import { buildPluginCompatibilityNotices, formatPluginCompatibilityNotice } from "../plugins/status.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { defaultRuntime } from "../runtime.js";
 import { resolveUserPath } from "../utils.js";
@@ -24,10 +11,7 @@ import { WizardCancelledError, type WizardPrompter } from "./prompts.js";
 import { resolveSetupSecretInputString } from "./setup.secret-input.js";
 import type { QuickstartGatewayDefaults, WizardFlow } from "./setup.types.js";
 
-async function requireRiskAcknowledgement(params: {
-  opts: OnboardOptions;
-  prompter: WizardPrompter;
-}) {
+async function requireRiskAcknowledgement(params: { opts: OnboardOptions; prompter: WizardPrompter }) {
   if (params.opts.acceptRisk === true) {
     return;
   }
@@ -65,8 +49,7 @@ async function requireRiskAcknowledgement(params: {
   );
 
   const ok = await params.prompter.confirm({
-    message:
-      "I understand this is personal-by-default and shared/multi-user use requires lock-down. Continue?",
+    message: "I understand this is personal-by-default and shared/multi-user use requires lock-down. Continue?",
     initialValue: false,
   });
   if (!ok) {
@@ -99,26 +82,18 @@ export async function runSetupWizard(
         "Config issues",
       );
     }
-    await prompter.outro(
-      "Config invalid. Fix the reported issues, then re-run setup.",
-    );
+    await prompter.outro("Config invalid. Fix the reported issues, then re-run setup.");
     runtime.exit(1);
     return;
   }
 
-  const compatibilityNotices = snapshot.valid
-    ? buildPluginCompatibilityNotices({ config: baseConfig })
-    : [];
+  const compatibilityNotices = snapshot.valid ? buildPluginCompatibilityNotices({ config: baseConfig }) : [];
   if (compatibilityNotices.length > 0) {
     await prompter.note(
       [
         `Detected ${compatibilityNotices.length} plugin compatibility notice${compatibilityNotices.length === 1 ? "" : "s"} in the current config.`,
-        ...compatibilityNotices
-          .slice(0, 4)
-          .map((notice) => `- ${formatPluginCompatibilityNotice(notice)}`),
-        ...(compatibilityNotices.length > 4
-          ? [`- ... +${compatibilityNotices.length - 4} more`]
-          : []),
+        ...compatibilityNotices.slice(0, 4).map((notice) => `- ${formatPluginCompatibilityNotice(notice)}`),
+        ...(compatibilityNotices.length > 4 ? [`- ... +${compatibilityNotices.length - 4} more`] : []),
         "",
         "Review the reported config issues above.",
         `Inspect: ${formatCliCommand("openclaw plugins inspect --all")}`,
@@ -131,11 +106,7 @@ export async function runSetupWizard(
   const manualHint = "Configure port, network, Tailscale, and auth options.";
   const explicitFlowRaw = opts.flow?.trim();
   const normalizedExplicitFlow = explicitFlowRaw === "manual" ? "advanced" : explicitFlowRaw;
-  if (
-    normalizedExplicitFlow &&
-    normalizedExplicitFlow !== "quickstart" &&
-    normalizedExplicitFlow !== "advanced"
-  ) {
+  if (normalizedExplicitFlow && normalizedExplicitFlow !== "quickstart" && normalizedExplicitFlow !== "advanced") {
     runtime.error("Invalid --flow (use quickstart, manual, or advanced).");
     runtime.exit(1);
     return;
@@ -156,18 +127,12 @@ export async function runSetupWizard(
     }));
 
   if (opts.mode === "remote" && flow === "quickstart") {
-    await prompter.note(
-      "QuickStart only supports local gateways. Switching to Manual mode.",
-      "QuickStart",
-    );
+    await prompter.note("QuickStart only supports local gateways. Switching to Manual mode.", "QuickStart");
     flow = "advanced";
   }
 
   if (snapshot.exists) {
-    await prompter.note(
-      onboardHelpers.summarizeExistingConfig(baseConfig),
-      "Existing config detected",
-    );
+    await prompter.note(onboardHelpers.summarizeExistingConfig(baseConfig), "Existing config detected");
 
     const action = await prompter.select({
       message: "Config handling",
@@ -179,8 +144,7 @@ export async function runSetupWizard(
     });
 
     if (action === "reset") {
-      const workspaceDefault =
-        baseConfig.agents?.defaults?.workspace ?? onboardHelpers.DEFAULT_WORKSPACE;
+      const workspaceDefault = baseConfig.agents?.defaults?.workspace ?? onboardHelpers.DEFAULT_WORKSPACE;
       const resetScope = (await prompter.select({
         message: "Reset scope",
         options: [
@@ -212,19 +176,12 @@ export async function runSetupWizard(
 
     const bindRaw = baseConfig.gateway?.bind;
     const bind =
-      bindRaw === "loopback" ||
-      bindRaw === "lan" ||
-      bindRaw === "auto" ||
-      bindRaw === "custom" ||
-      bindRaw === "tailnet"
+      bindRaw === "loopback" || bindRaw === "lan" || bindRaw === "auto" || bindRaw === "custom" || bindRaw === "tailnet"
         ? bindRaw
         : "loopback";
 
     let authMode: GatewayAuthChoice = "token";
-    if (
-      baseConfig.gateway?.auth?.mode === "token" ||
-      baseConfig.gateway?.auth?.mode === "password"
-    ) {
+    if (baseConfig.gateway?.auth?.mode === "token" || baseConfig.gateway?.auth?.mode === "password") {
       authMode = baseConfig.gateway.auth.mode;
     } else if (baseConfig.gateway?.auth?.token) {
       authMode = "token";
@@ -234,9 +191,7 @@ export async function runSetupWizard(
 
     const tailscaleRaw = baseConfig.gateway?.tailscale?.mode;
     const tailscaleMode =
-      tailscaleRaw === "off" || tailscaleRaw === "serve" || tailscaleRaw === "funnel"
-        ? tailscaleRaw
-        : "off";
+      tailscaleRaw === "off" || tailscaleRaw === "serve" || tailscaleRaw === "funnel" ? tailscaleRaw : "off";
 
     return {
       hasExisting,
@@ -390,9 +345,7 @@ export async function runSetupWizard(
             {
               value: "local",
               label: "Local gateway (this machine)",
-              hint: localProbe.ok
-                ? `Gateway reachable (${localUrl})`
-                : `No gateway detected (${localUrl})`,
+              hint: localProbe.ok ? `Gateway reachable (${localUrl})` : `No gateway detected (${localUrl})`,
             },
             {
               value: "remote",

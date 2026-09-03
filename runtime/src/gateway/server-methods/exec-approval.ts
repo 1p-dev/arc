@@ -1,16 +1,12 @@
 import { sanitizeExecApprovalDisplayText } from "../../infra/exec-approval-command-display.js";
 import type { ExecApprovalForwarder } from "../../infra/exec-approval-forwarder.js";
-import {
-  DEFAULT_EXEC_APPROVAL_TIMEOUT_MS,
-  type ExecApprovalDecision,
-} from "../../infra/exec-approvals.js";
+import { DEFAULT_EXEC_APPROVAL_TIMEOUT_MS, type ExecApprovalDecision } from "../../infra/exec-approvals.js";
 import {
   buildSystemRunApprovalBinding,
   buildSystemRunApprovalEnvBinding,
 } from "../../infra/system-run-approval-binding.js";
 import { resolveSystemRunApprovalRequestContext } from "../../infra/system-run-approval-context.js";
 import type { ExecApprovalManager } from "../exec-approval-manager.js";
-import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import {
   ErrorCodes,
   errorShape,
@@ -18,6 +14,7 @@ import {
   validateExecApprovalRequestParams,
   validateExecApprovalResolveParams,
 } from "../protocol/index.js";
+import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export function createExecApprovalHandlers(
@@ -39,9 +36,7 @@ export function createExecApprovalHandlers(
     void appendSystemEntry(params)
       .then((result) => {
         if (!result.ok) {
-          context.logGateway?.warn?.(
-            `exec approvals: system entry skipped: ${result.error ?? "unknown error"}`,
-          );
+          context.logGateway?.warn?.(`exec approvals: system entry skipped: ${result.error ?? "unknown error"}`);
         }
       })
       .catch((error) => {
@@ -51,17 +46,8 @@ export function createExecApprovalHandlers(
 
   return {
     "exec.approval.list": ({ params, respond }) => {
-      if (
-        !params ||
-        typeof params !== "object" ||
-        Array.isArray(params) ||
-        Object.keys(params).length > 0
-      ) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "exec.approval.list takes no parameters"),
-        );
+      if (!params || typeof params !== "object" || Array.isArray(params) || Object.keys(params).length > 0) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "exec.approval.list takes no parameters"));
         return;
       }
       respond(
@@ -84,9 +70,7 @@ export function createExecApprovalHandlers(
           undefined,
           errorShape(
             ErrorCodes.INVALID_REQUEST,
-            `invalid exec.approval.request params: ${formatValidationErrors(
-              validateExecApprovalRequestParams.errors,
-            )}`,
+            `invalid exec.approval.request params: ${formatValidationErrors(validateExecApprovalRequestParams.errors)}`,
           ),
         );
         return;
@@ -113,8 +97,7 @@ export function createExecApprovalHandlers(
         twoPhase?: boolean;
       };
       const twoPhase = p.twoPhase === true;
-      const timeoutMs =
-        typeof p.timeoutMs === "number" ? p.timeoutMs : DEFAULT_EXEC_APPROVAL_TIMEOUT_MS;
+      const timeoutMs = typeof p.timeoutMs === "number" ? p.timeoutMs : DEFAULT_EXEC_APPROVAL_TIMEOUT_MS;
       const explicitId = typeof p.id === "string" && p.id.trim().length > 0 ? p.id.trim() : null;
       const host = typeof p.host === "string" ? p.host.trim() : "";
       const nodeId = typeof p.nodeId === "string" ? p.nodeId.trim() : "";
@@ -133,34 +116,19 @@ export function createExecApprovalHandlers(
       const effectiveSessionKey = approvalContext.sessionKey;
       const effectiveCommandText = approvalContext.commandText;
       if (host === "node" && !nodeId) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "nodeId is required for host=node"),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "nodeId is required for host=node"));
         return;
       }
       if (host === "node" && !approvalContext.plan) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "systemRunPlan is required for host=node"),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "systemRunPlan is required for host=node"));
         return;
       }
       if (!effectiveCommandText) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "command is required"));
         return;
       }
-      if (
-        host === "node" &&
-        (!Array.isArray(effectiveCommandArgv) || effectiveCommandArgv.length === 0)
-      ) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "commandArgv is required for host=node"),
-        );
+      if (host === "node" && (!Array.isArray(effectiveCommandArgv) || effectiveCommandArgv.length === 0)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "commandArgv is required for host=node"));
         return;
       }
       const envBinding = buildSystemRunApprovalEnvBinding(p.env);
@@ -175,11 +143,7 @@ export function createExecApprovalHandlers(
             })
           : null;
       if (explicitId && manager.getSnapshot(explicitId)) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "approval id already pending"),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "approval id already pending"));
         return;
       }
       const request = {
@@ -200,11 +164,9 @@ export function createExecApprovalHandlers(
         agentId: effectiveAgentId ?? null,
         resolvedPath: p.resolvedPath ?? null,
         sessionKey: effectiveSessionKey ?? null,
-        turnSourceChannel:
-          typeof p.turnSourceChannel === "string" ? p.turnSourceChannel.trim() || null : null,
+        turnSourceChannel: typeof p.turnSourceChannel === "string" ? p.turnSourceChannel.trim() || null : null,
         turnSourceTo: typeof p.turnSourceTo === "string" ? p.turnSourceTo.trim() || null : null,
-        turnSourceAccountId:
-          typeof p.turnSourceAccountId === "string" ? p.turnSourceAccountId.trim() || null : null,
+        turnSourceAccountId: typeof p.turnSourceAccountId === "string" ? p.turnSourceAccountId.trim() || null : null,
         turnSourceThreadId: p.turnSourceThreadId ?? null,
       };
       const record = manager.create(request, timeoutMs, explicitId);
@@ -213,17 +175,11 @@ export function createExecApprovalHandlers(
       record.requestedByClientId = client?.connect?.client?.id ?? null;
       // Use register() to synchronously add to pending map before sending any response.
       // This ensures the approval ID is valid immediately after the "accepted" response.
-      let decisionPromise: Promise<
-        import("../../infra/exec-approvals.js").ExecApprovalDecision | null
-      >;
+      let decisionPromise: Promise<import("../../infra/exec-approvals.js").ExecApprovalDecision | null>;
       try {
         decisionPromise = manager.register(record, timeoutMs);
       } catch (err) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, `registration failed: ${String(err)}`),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `registration failed: ${String(err)}`));
         return;
       }
       context.broadcast(
@@ -325,11 +281,7 @@ export function createExecApprovalHandlers(
       }
       const decisionPromise = manager.awaitDecision(id);
       if (!decisionPromise) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "approval expired or not found"),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "approval expired or not found"));
         return;
       }
       // Capture snapshot before await (entry may be deleted after grace period)
@@ -354,9 +306,7 @@ export function createExecApprovalHandlers(
           undefined,
           errorShape(
             ErrorCodes.INVALID_REQUEST,
-            `invalid exec.approval.resolve params: ${formatValidationErrors(
-              validateExecApprovalResolveParams.errors,
-            )}`,
+            `invalid exec.approval.resolve params: ${formatValidationErrors(validateExecApprovalResolveParams.errors)}`,
           ),
         );
         return;
@@ -369,11 +319,7 @@ export function createExecApprovalHandlers(
       }
       const resolvedId = manager.lookupPendingId(p.id);
       if (resolvedId.kind === "none") {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "unknown or expired approval id"),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown or expired approval id"));
         return;
       }
       if (resolvedId.kind === "ambiguous") {
@@ -394,11 +340,7 @@ export function createExecApprovalHandlers(
       const resolvedBy = client?.connect?.client?.displayName ?? client?.connect?.client?.id;
       const ok = manager.resolve(approvalId, decision, resolvedBy ?? null);
       if (!ok) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "unknown or expired approval id"),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown or expired approval id"));
         return;
       }
       context.broadcast(

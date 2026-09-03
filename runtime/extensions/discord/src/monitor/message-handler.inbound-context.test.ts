@@ -5,13 +5,12 @@ import { buildDiscordInboundAccessContext } from "./inbound-context.js";
 
 describe("discord processDiscordMessage inbound context", () => {
   it("builds a finalized direct-message MsgContext shape", () => {
-    const { groupSystemPrompt, ownerAllowFrom, untrustedContext } =
-      buildDiscordInboundAccessContext({
-        channelConfig: null,
-        guildInfo: null,
-        sender: { id: "U1", name: "Alice", tag: "alice" },
-        isGuild: false,
-      });
+    const { groupSystemPrompt, ownerAllowFrom, untrustedContext } = buildDiscordInboundAccessContext({
+      channelConfig: null,
+      guildInfo: null,
+      sender: { id: "U1", name: "Alice", tag: "alice" },
+      isGuild: false,
+    });
 
     const ctx = finalizeInboundContext({
       Body: "hi",

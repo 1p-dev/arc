@@ -3,10 +3,7 @@ import { resolveLegacyWebhookNameToChatUserId, sendMessage } from "./client.js";
 import { makeFormBody, makeReq, makeRes, makeStalledReq } from "./test-http-utils.js";
 import type { ResolvedSynologyChatAccount } from "./types.js";
 import type { WebhookHandlerDeps } from "./webhook-handler.js";
-import {
-  clearSynologyWebhookRateLimiterStateForTest,
-  createWebhookHandler,
-} from "./webhook-handler.js";
+import { clearSynologyWebhookRateLimiterStateForTest, createWebhookHandler } from "./webhook-handler.js";
 
 // Mock sendMessage and resolveLegacyWebhookNameToChatUserId to prevent real HTTP calls
 vi.mock("./client.js", () => ({
@@ -14,9 +11,7 @@ vi.mock("./client.js", () => ({
   resolveLegacyWebhookNameToChatUserId: vi.fn().mockResolvedValue(undefined),
 }));
 
-function makeAccount(
-  overrides: Partial<ResolvedSynologyChatAccount> = {},
-): ResolvedSynologyChatAccount {
+function makeAccount(overrides: Partial<ResolvedSynologyChatAccount> = {}): ResolvedSynologyChatAccount {
   return {
     accountId: "default",
     enabled: true,
@@ -187,14 +182,10 @@ describe("createWebhookHandler", () => {
       log,
     });
 
-    const req = makeReq(
-      "POST",
-      makeFormBody({ user_id: "123", username: "testuser", text: "hello" }),
-      {
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        url: "/webhook/synology?token=valid-token",
-      },
-    );
+    const req = makeReq("POST", makeFormBody({ user_id: "123", username: "testuser", text: "hello" }), {
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      url: "/webhook/synology?token=valid-token",
+    });
     const res = makeRes();
     await handler(req, res);
 
@@ -210,16 +201,12 @@ describe("createWebhookHandler", () => {
       log,
     });
 
-    const req = makeReq(
-      "POST",
-      makeFormBody({ user_id: "123", username: "testuser", text: "hello" }),
-      {
-        headers: {
-          "content-type": "application/x-www-form-urlencoded",
-          authorization: "Bearer valid-token",
-        },
+    const req = makeReq("POST", makeFormBody({ user_id: "123", username: "testuser", text: "hello" }), {
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        authorization: "Bearer valid-token",
       },
-    );
+    });
     const res = makeRes();
     await handler(req, res);
 
@@ -351,12 +338,7 @@ describe("createWebhookHandler", () => {
         chatUserId: "123",
       }),
     );
-    expect(sendMessage).toHaveBeenCalledWith(
-      "https://nas.example.com/incoming",
-      "Bot reply",
-      "123",
-      true,
-    );
+    expect(sendMessage).toHaveBeenCalledWith("https://nas.example.com/incoming", "Bot reply", "123", true);
   });
 
   it("only resolves reply recipient by username when break-glass mode is enabled", async () => {
@@ -388,12 +370,7 @@ describe("createWebhookHandler", () => {
         chatUserId: "456",
       }),
     );
-    expect(sendMessage).toHaveBeenCalledWith(
-      "https://nas.example.com/incoming",
-      "Bot reply",
-      "456",
-      true,
-    );
+    expect(sendMessage).toHaveBeenCalledWith("https://nas.example.com/incoming", "Bot reply", "456", true);
   });
 
   it("falls back to payload.user_id when break-glass resolution does not find a match", async () => {
@@ -428,12 +405,7 @@ describe("createWebhookHandler", () => {
         chatUserId: "123",
       }),
     );
-    expect(sendMessage).toHaveBeenCalledWith(
-      "https://nas.example.com/incoming",
-      "Bot reply",
-      "123",
-      true,
-    );
+    expect(sendMessage).toHaveBeenCalledWith("https://nas.example.com/incoming", "Bot reply", "123", true);
   });
 
   it("sanitizes input before delivery", async () => {

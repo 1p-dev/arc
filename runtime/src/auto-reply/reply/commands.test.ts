@@ -13,8 +13,7 @@ const validateConfigObjectWithPluginsMock = vi.hoisted(() => vi.fn());
 const writeConfigFileMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../../config/config.js", async () => {
-  const actual =
-    await vi.importActual<typeof import("../../config/config.js")>("../../config/config.js");
+  const actual = await vi.importActual<typeof import("../../config/config.js")>("../../config/config.js");
   return {
     ...actual,
     readConfigFileSnapshot: readConfigFileSnapshotMock,
@@ -115,12 +114,10 @@ vi.resetModules();
 const { updateSessionStore } = await import("../../config/sessions.js");
 const { addSubagentRunForTests, listSubagentRunsForRequester, resetSubagentRegistryForTests } =
   await import("../../agents/subagent-registry.js");
-const { setDefaultChannelPluginRegistryForTests } =
-  await import("../../commands/channel-test-helpers.js");
+const { setDefaultChannelPluginRegistryForTests } = await import("../../commands/channel-test-helpers.js");
 const internalHooks = await import("../../hooks/internal-hooks.js");
 const { clearPluginCommands, registerPluginCommand } = await import("../../plugins/commands.js");
-const { abortEmbeddedPiRun, compactEmbeddedPiSession } =
-  await import("../../agents/pi-embedded.js");
+const { abortEmbeddedPiRun, compactEmbeddedPiSession } = await import("../../agents/pi-embedded.js");
 const { resetBashChatCommandForTests } = await import("./bash-command.js");
 const { handleCompactCommand } = await import("./commands-compact.js");
 const { buildCommandsPaginationKeyboard } = await import("./commands-info.js");
@@ -514,9 +511,7 @@ describe("/approve command", () => {
       const result = await handleCommands(params);
       expect(result.shouldContinue, String(testCase.scopes)).toBe(false);
       expect(result.reply?.text, String(testCase.scopes)).toContain(testCase.expectedText);
-      expect(callGatewayMock, String(testCase.scopes)).toHaveBeenCalledTimes(
-        testCase.expectedGatewayCalls,
-      );
+      expect(callGatewayMock, String(testCase.scopes)).toHaveBeenCalledTimes(testCase.expectedGatewayCalls);
       if (testCase.expectedGatewayCalls > 0) {
         expect(callGatewayMock, String(testCase.scopes)).toHaveBeenLastCalledWith(
           expect.objectContaining({
@@ -1177,10 +1172,7 @@ describe("handleCommands /allowlist", () => {
 
               expect(result.shouldContinue).toBe(false);
               const written = await readJsonFile<EasyConfig>(configPath);
-              expect(written.channels?.telegram?.allowFrom, "default account").toEqual([
-                "123",
-                "789",
-              ]);
+              expect(written.channels?.telegram?.allowFrom, "default account").toEqual(["123", "789"]);
               expect(addChannelAllowFromStoreEntryMock, "default account").toHaveBeenCalledWith({
                 channel: "telegram",
                 entry: "789",
@@ -1404,8 +1396,7 @@ describe("/models command", () => {
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toBe("Select a provider:");
-    const buttons = (result.reply?.channelData as { telegram?: { buttons?: unknown[][] } })
-      ?.telegram?.buttons;
+    const buttons = (result.reply?.channelData as { telegram?: { buttons?: unknown[][] } })?.telegram?.buttons;
     expect(buttons).toBeDefined();
     expect(buttons?.length).toBeGreaterThan(0);
   });
@@ -1477,15 +1468,11 @@ describe("/models command", () => {
     } as unknown as EasyConfig;
 
     // Use discord surface for text-based output tests
-    const providerList = await handleCommands(
-      buildPolicyParams("/models", customCfg, { Surface: "discord" }),
-    );
+    const providerList = await handleCommands(buildPolicyParams("/models", customCfg, { Surface: "discord" }));
     expect(providerList.reply?.text).toContain("localai");
     expect(providerList.reply?.text).toContain("visionpro");
 
-    const result = await handleCommands(
-      buildPolicyParams("/models localai", customCfg, { Surface: "discord" }),
-    );
+    const result = await handleCommands(buildPolicyParams("/models localai", customCfg, { Surface: "discord" }));
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("Models (localai");
     expect(result.reply?.text).toContain("localai/ultra-chat");
@@ -1791,9 +1778,7 @@ describe("handleCommands subagents", () => {
 
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("active (waiting on 1 child)");
-    expect(result.reply?.text).not.toContain(
-      "recent subagents (last 30m):\n-----\n1. orchestrate child workers",
-    );
+    expect(result.reply?.text).not.toContain("recent subagents (last 30m):\n-----\n1. orchestrate child workers");
   });
 
   it("formats subagent usage with io and prompt/cache breakdown", async () => {
@@ -2043,9 +2028,7 @@ describe("handleCommands subagents", () => {
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("✅ Sent to");
 
-    const agentCall = callGatewayMock.mock.calls.find(
-      (call) => (call[0] as { method?: string }).method === "agent",
-    );
+    const agentCall = callGatewayMock.mock.calls.find((call) => (call[0] as { method?: string }).method === "agent");
     expect(agentCall?.[0]).toMatchObject({
       method: "agent",
       params: {
@@ -2058,8 +2041,7 @@ describe("handleCommands subagents", () => {
     const waitCall = callGatewayMock.mock.calls.find(
       (call) =>
         (call[0] as { method?: string; params?: { runId?: string } }).method === "agent.wait" &&
-        (call[0] as { method?: string; params?: { runId?: string } }).params?.runId ===
-          "run-followup-1",
+        (call[0] as { method?: string; params?: { runId?: string } }).params?.runId === "run-followup-1",
     );
     expect(waitCall).toBeDefined();
   });

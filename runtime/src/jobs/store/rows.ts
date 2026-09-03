@@ -69,9 +69,7 @@ function normaliseJobTeam(raw: unknown): JobTeam {
   const base = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const members = Array.isArray(base.members) ? (base.members as TeamMember[]) : [];
   const config =
-    base.config && typeof base.config === "object"
-      ? (base.config as JobTeam["config"])
-      : { planApproval: false };
+    base.config && typeof base.config === "object" ? (base.config as JobTeam["config"]) : { planApproval: false };
   const coordinator: JobTeam["coordinator"] =
     base.coordinator && typeof base.coordinator === "object"
       ? (base.coordinator as JobTeam["coordinator"])
@@ -106,11 +104,7 @@ function rowToTask(row: Record<string, unknown>): Task {
 function rowToRun(row: Record<string, unknown>): Run {
   const rawOrder = row.order;
   const parsedOrder =
-    typeof rawOrder === "number"
-      ? rawOrder
-      : typeof rawOrder === "string"
-        ? Number.parseInt(rawOrder, 10)
-        : 0;
+    typeof rawOrder === "number" ? rawOrder : typeof rawOrder === "string" ? Number.parseInt(rawOrder, 10) : 0;
 
   return {
     id: row.id as string,
@@ -143,10 +137,7 @@ function rowToActivity(row: Record<string, unknown>): TaskActivity {
 function rowToMessage(row: Record<string, unknown>): MailboxMessage {
   const rawInputNeeded = row.inputNeeded;
   const inputNeeded =
-    rawInputNeeded === 1 ||
-    rawInputNeeded === "1" ||
-    rawInputNeeded === true ||
-    rawInputNeeded === "true";
+    rawInputNeeded === 1 || rawInputNeeded === "1" || rawInputNeeded === true || rawInputNeeded === "true";
 
   return {
     id: row.id as string,

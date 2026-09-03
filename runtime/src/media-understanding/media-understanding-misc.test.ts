@@ -45,9 +45,9 @@ describe("media understanding attachments SSRF", () => {
 
     const cache = new MediaAttachmentCache([{ index: 0, url: "http://127.0.0.1/secret.jpg" }]);
 
-    await expect(
-      cache.getBuffer({ attachmentIndex: 0, maxBytes: 1024, timeoutMs: 1000 }),
-    ).rejects.toThrow(/private|internal|blocked/i);
+    await expect(cache.getBuffer({ attachmentIndex: 0, maxBytes: 1024, timeoutMs: 1000 })).rejects.toThrow(
+      /private|internal|blocked/i,
+    );
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -76,9 +76,9 @@ describe("media understanding attachments SSRF", () => {
       localPathRoots: ["/Users/*/Library/Messages/Attachments"],
     });
 
-    await expect(
-      cache.getBuffer({ attachmentIndex: 0, maxBytes: 1024, timeoutMs: 1000 }),
-    ).rejects.toThrow(/has no path or URL/i);
+    await expect(cache.getBuffer({ attachmentIndex: 0, maxBytes: 1024, timeoutMs: 1000 })).rejects.toThrow(
+      /has no path or URL/i,
+    );
   });
 
   it("blocks directory attachments even inside configured roots", async () => {
@@ -91,9 +91,9 @@ describe("media understanding attachments SSRF", () => {
         localPathRoots: [allowedRoot],
       });
 
-      await expect(
-        cache.getBuffer({ attachmentIndex: 0, maxBytes: 1024, timeoutMs: 1000 }),
-      ).rejects.toThrow(/has no path or URL/i);
+      await expect(cache.getBuffer({ attachmentIndex: 0, maxBytes: 1024, timeoutMs: 1000 })).rejects.toThrow(
+        /has no path or URL/i,
+      );
     });
   });
 
@@ -112,9 +112,9 @@ describe("media understanding attachments SSRF", () => {
         localPathRoots: [allowedRoot],
       });
 
-      await expect(
-        cache.getBuffer({ attachmentIndex: 0, maxBytes: 1024, timeoutMs: 1000 }),
-      ).rejects.toThrow(/has no path or URL/i);
+      await expect(cache.getBuffer({ attachmentIndex: 0, maxBytes: 1024, timeoutMs: 1000 })).rejects.toThrow(
+        /has no path or URL/i,
+      );
     });
   });
 });

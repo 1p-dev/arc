@@ -1,16 +1,16 @@
 import * as fs from "fs/promises";
-import { TaskClaimInput } from "../registry/tool-schemas.js";
+import { resolveJobPlanLocation } from "../../../jobs/model/plan-progress.js";
+import { validateJobAgentMembership } from "../../../jobs/model/project-scope.js";
+import { governorCheck } from "../../../jobs/orchestrator/resource-governor.js";
 import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
 import { getJob, upsertJobTeamMember } from "../../../jobs/store/jobs.js";
 import { recordTaskSession } from "../../../jobs/store/task-sessions.js";
 import { getTask, listTasks, claimTaskConditional, updateTaskFields } from "../../../jobs/store/tasks.js";
-import { getAgentProfile } from "../../registry/profiles.js";
-import { resolveJobPlanLocation } from "../../../jobs/model/plan-progress.js";
-import { validateJobAgentMembership } from "../../../jobs/model/project-scope.js";
-import { getTaggedLogger } from "../../../logging/tagged-log.js";
-import { governorCheck } from "../../../jobs/orchestrator/resource-governor.js";
-import type { Job } from "../../../orchestration/types.js";
 import { getWorkerRunBySession, resumeWorkerSessionForActiveClaim } from "../../../jobs/store/worker-ledger.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import type { Job } from "../../../orchestration/types.js";
+import { getAgentProfile } from "../../registry/profiles.js";
+import { TaskClaimInput } from "../registry/tool-schemas.js";
 
 const log = getTaggedLogger("task-claim");
 
@@ -27,10 +27,9 @@ const log = getTaggedLogger("task-claim");
  * Step 0.5), so absence of plan.md is normal. The "missing" branch tells
  * the worker not to hunt -- absence is intentional.
  */
-async function buildPlanContext(job: Job): Promise<
-  | { exists: true; path: string; link: string; instruction: string }
-  | { exists: false; note: string }
-> {
+async function buildPlanContext(
+  job: Job,
+): Promise<{ exists: true; path: string; link: string; instruction: string } | { exists: false; note: string }> {
   // One resolver for where the plan lives, shared with the completion-path
   // gate (#272), so a claim and a run_complete can never read different files.
   const location = resolveJobPlanLocation(job);
@@ -40,9 +39,7 @@ async function buildPlanContext(job: Job): Promise<
   const { absPath: planAbsPath, relPath: linkPath, basePath, workspaceId } = location;
   try {
     await fs.stat(planAbsPath);
-    const link = workspaceId
-      ? `workspace://${workspaceId}/${linkPath}`
-      : planAbsPath;
+    const link = workspaceId ? `workspace://${workspaceId}/${linkPath}` : planAbsPath;
     return {
       exists: true,
       path: linkPath,
@@ -115,8 +112,7 @@ export async function claimTaskInternal(input: {
       ok: false,
       error: "resource_pressure",
       message:
-        governor.reason ??
-        "Memory pressure is high: new task claims are paused by the load governor. Retry later.",
+        governor.reason ?? "Memory pressure is high: new task claims are paused by the load governor. Retry later.",
     };
   }
 
@@ -136,12 +132,12 @@ export async function claimTaskInternal(input: {
       ok: false,
       error: "worker_retired",
       message:
-        `This session was retired${callerRun.endedAt ? ` at ${callerRun.endedAt}` : ""}`
-        + ` and cannot claim task ${taskId}`
-        + `${callerRun.error ? `: ${callerRun.error}` : "."}`
-        + " A retired session is not revivable -- `job_resume` revives cancelled workers, not retired ones."
-        + " Stop here and report this to the coordinator: the work needs a fresh worker"
-        + " (`task_spawn_worker`), not this session.",
+        `This session was retired${callerRun.endedAt ? ` at ${callerRun.endedAt}` : ""}` +
+        ` and cannot claim task ${taskId}` +
+        `${callerRun.error ? `: ${callerRun.error}` : "."}` +
+        " A retired session is not revivable -- `job_resume` revives cancelled workers, not retired ones." +
+        " Stop here and report this to the coordinator: the work needs a fresh worker" +
+        " (`task_spawn_worker`), not this session.",
     };
   }
 
@@ -204,7 +200,7 @@ export async function claimTaskInternal(input: {
   if (resolvedAgentId === "main" && resolvedAgentId !== job.team.coordinator.agentId) {
     console.warn(
       `[team-orchestration] main agent claimed worker task ${taskId} (${task.title}) in job ${jobId}. ` +
-      `main should only handle operator dialogue; coordinator should route worker tasks to general or a specialist.`,
+        `main should only handle operator dialogue; coordinator should route worker tasks to general or a specialist.`,
     );
   }
   // Only stamp the caller's session onto the task when the caller is
@@ -263,7 +259,14 @@ export async function claimTaskInternal(input: {
     agentId: callerAgentId,
   });
   log.info(
-    { evt: "task-claimed", job: jobId, task: taskId, session: callerSessionKey, assignedTo: resolvedAgentId, delegated: String(delegated) },
+    {
+      evt: "task-claimed",
+      job: jobId,
+      task: taskId,
+      session: callerSessionKey,
+      assignedTo: resolvedAgentId,
+      delegated: String(delegated),
+    },
     task.title,
   );
 
@@ -316,11 +319,18 @@ export async function rollbackClaim(input: {
     claimedAt: undefined,
     sessionKey: undefined,
   });
-  await appendActivity(jobId, buildActivity(jobId, taskId, "escalated", callerAgentId ?? "coordinator", `claim rolled back: ${reason}`, callerSessionKey));
-  log.warn(
-    { evt: "task-claim-rolled-back", job: jobId, task: taskId, session: callerSessionKey },
-    reason,
+  await appendActivity(
+    jobId,
+    buildActivity(
+      jobId,
+      taskId,
+      "escalated",
+      callerAgentId ?? "coordinator",
+      `claim rolled back: ${reason}`,
+      callerSessionKey,
+    ),
   );
+  log.warn({ evt: "task-claim-rolled-back", job: jobId, task: taskId, session: callerSessionKey }, reason);
 }
 
 export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
@@ -350,10 +360,12 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
         };
       }
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({ task: result.task, plan: result.plan }, null, 2),
-        }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ task: result.task, plan: result.plan }, null, 2),
+          },
+        ],
       };
     },
   };

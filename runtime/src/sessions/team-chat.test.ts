@@ -41,9 +41,7 @@ describe("team chat transcript metadata", () => {
         notice: "turn_budget_paused",
       }),
     ).toEqual({ ...incoming, chain: { id: "chain-1", hop: 14 } });
-    expect(normalizeTeamChatRecord({ ...incoming, chain: { id: "chain-1", hop: 0 } })).toEqual(
-      incoming,
-    );
+    expect(normalizeTeamChatRecord({ ...incoming, chain: { id: "chain-1", hop: 0 } })).toEqual(incoming);
   });
 
   it("normalizes cosmetic reply correlation without making it required", () => {
@@ -54,9 +52,7 @@ describe("team chat transcript metadata", () => {
       }),
     ).toMatchObject({ replyId: "reply-1", replyTo: ["earlier-1", "earlier-2"] });
     expect(normalizeTeamChatRecord({ ...incoming, replyId: undefined })?.replyId).toBeUndefined();
-    expect(normalizeTeamChatRecord({ ...incoming, replyGuidance: false })?.replyGuidance).toBe(
-      false,
-    );
+    expect(normalizeTeamChatRecord({ ...incoming, replyGuidance: false })?.replyGuidance).toBe(false);
   });
 
   it("can still read a deprecated reply route from persisted history", () => {
@@ -218,8 +214,7 @@ describe("team chat transcript metadata", () => {
   });
 
   it("annotates only incoming team-chat text for the model", () => {
-    const staleRoute =
-      'Reply with teammate(action="send", sessionKey="agent:main:aa:stale", message="...").';
+    const staleRoute = 'Reply with teammate(action="send", sessionKey="agent:main:aa:stale", message="...").';
     const annotated = buildTeamChatModelText(`Hello\n\n${staleRoute}`, incoming);
     expect(annotated).toContain('[Team chat: message from agent "main", not the operator]');
     expect(annotated).toContain("fromSessionKey=agent:main:main");
@@ -234,15 +229,9 @@ describe("team chat transcript metadata", () => {
   it("puts the exact ordinary return route in hidden inbound context", () => {
     const context = buildTeamChatInboundSystemContext(incoming);
     expect(context?.startsWith("Use teammate")).toBe(true);
-    expect(context).toContain(
-      'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
-    );
-    expect(context).toContain(
-      "when I ask a question, request work, or you have important new information",
-    );
-    expect(context).toContain(
-      "Do not send acknowledgements, repeats, confirmations, or other conversational filler",
-    );
+    expect(context).toContain('teammate(action="send", sessionKey="agent:main:main", message="<reply>")');
+    expect(context).toContain("when I ask a question, request work, or you have important new information");
+    expect(context).toContain("Do not send acknowledgements, repeats, confirmations, or other conversational filler");
     expect(context).toContain("I and anyone watching this chat will see that message");
     expect(context).toContain("do not repeat or announce it as ordinary assistant text");
     expect(context).toContain("If I ask for no reply, stay silent");
@@ -260,21 +249,15 @@ describe("team chat transcript metadata", () => {
     expect(context).not.toContain("NO_REPLY");
     expect(context).toContain("These rules govern every team-chat message you receive");
     expect(context).toContain("repeated only every few messages to save tokens");
-    expect(
-      buildTeamChatInboundSystemContext({ ...incoming, direction: "outgoing" }),
-    ).toBeUndefined();
+    expect(buildTeamChatInboundSystemContext({ ...incoming, direction: "outgoing" })).toBeUndefined();
   });
 
   // Cadence rations the etiquette. It must never ration the route, or a worker
   // on its second message has nothing telling it where the answer goes.
   it("keeps the route but drops the etiquette when guidance is suppressed", () => {
     const context = buildTeamChatInboundSystemContext({ ...incoming, replyGuidance: false });
-    expect(context).toContain(
-      'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
-    );
-    expect(context).toContain(
-      "when I ask a question, request work, or you have important new information",
-    );
+    expect(context).toContain('teammate(action="send", sessionKey="agent:main:main", message="<reply>")');
+    expect(context).toContain("when I ask a question, request work, or you have important new information");
     expect(context).toContain('Optional correlation: replyId="reply-1"');
     expect(context).not.toContain("Do not send acknowledgements");
     expect(context).not.toContain("These rules govern every team-chat message");
@@ -324,8 +307,6 @@ describe("team chat transcript metadata", () => {
   it("strips a legacy copied route footer without removing substantive assistant text", () => {
     const routeFooter =
       '[Team chat reply route: teammate(action="send", sessionKey="agent:main:main", message="<reply>").]';
-    expect(stripTeamChatModelEnvelope(`Substantive reply\n\n${routeFooter}`)).toBe(
-      "Substantive reply",
-    );
+    expect(stripTeamChatModelEnvelope(`Substantive reply\n\n${routeFooter}`)).toBe("Substantive reply");
   });
 });

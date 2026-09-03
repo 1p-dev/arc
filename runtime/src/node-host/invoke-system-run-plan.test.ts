@@ -78,10 +78,8 @@ function createScriptOperandFixture(tmp: string, fixture?: RuntimeFixture): Scri
 }
 
 function writeFakeRuntimeBin(binDir: string, binName: string) {
-  const runtimePath =
-    process.platform === "win32" ? path.join(binDir, `${binName}.cmd`) : path.join(binDir, binName);
-  const runtimeBody =
-    process.platform === "win32" ? "@echo off\r\nexit /b 0\r\n" : "#!/bin/sh\nexit 0\n";
+  const runtimePath = process.platform === "win32" ? path.join(binDir, `${binName}.cmd`) : path.join(binDir, binName);
+  const runtimeBody = process.platform === "win32" ? "@echo off\r\nexit /b 0\r\n" : "#!/bin/sh\nexit 0\n";
   fs.writeFileSync(runtimePath, runtimeBody, { mode: 0o755 });
   if (process.platform !== "win32") {
     fs.chmodSync(runtimePath, 0o755);
@@ -96,11 +94,7 @@ function withFakeRuntimeBin<T>(params: { binName: string; run: () => T }): T {
   });
 }
 
-function withFakeRuntimeBins<T>(params: {
-  binNames: string[];
-  tmpPrefix?: string;
-  run: () => T;
-}): T {
+function withFakeRuntimeBins<T>(params: { binNames: string[]; tmpPrefix?: string; run: () => T }): T {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), params.tmpPrefix ?? "easy-runtime-bins-"));
   const binDir = path.join(tmp, "bin");
   fs.mkdirSync(binDir, { recursive: true });
@@ -563,8 +557,7 @@ describe("hardenApprovedExecutionPaths", () => {
         return;
       }
       const binNames =
-        runtimeCase.binNames ??
-        (runtimeCase.binName ? [runtimeCase.binName] : ["bunx", "pnpm", "npm", "npx", "tsx"]);
+        runtimeCase.binNames ?? (runtimeCase.binName ? [runtimeCase.binName] : ["bunx", "pnpm", "npm", "npx", "tsx"]);
       withFakeRuntimeBins({
         binNames,
         run: () => {

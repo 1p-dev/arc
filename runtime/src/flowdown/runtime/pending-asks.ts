@@ -110,9 +110,9 @@ export function createAsk(params: CreateAskParams): PendingAsk {
 // ---------------------------------------------------------------------------
 
 export function getAskByCorrelationId(correlationId: string): PendingAsk | null {
-  const row = getDb()
-    .prepare("SELECT * FROM pending_asks WHERE correlationId = ?")
-    .get(correlationId) as Row | undefined;
+  const row = getDb().prepare("SELECT * FROM pending_asks WHERE correlationId = ?").get(correlationId) as
+    | Row
+    | undefined;
   return row ? rowToAsk(row) : null;
 }
 
@@ -246,8 +246,7 @@ export function findOpenAskAwaitingInboundFrom(params: {
   if (inboundCode && candidates.length > 1) {
     const byCode = candidates.find((a) => {
       const askCode =
-        subjectThreadCode(a.goal) ??
-        subjectThreadCode((a.metadata as { subject?: unknown } | undefined)?.subject);
+        subjectThreadCode(a.goal) ?? subjectThreadCode((a.metadata as { subject?: unknown } | undefined)?.subject);
       return !!askCode && askCode === inboundCode;
     });
     if (byCode) return byCode;
@@ -330,10 +329,7 @@ export function setStatus(correlationId: string, status: PendingAskStatus): void
 // Completion paths
 // ---------------------------------------------------------------------------
 
-export function markCompleted(
-  correlationId: string,
-  resultPayload: Record<string, unknown>,
-): PendingAsk | null {
+export function markCompleted(correlationId: string, resultPayload: Record<string, unknown>): PendingAsk | null {
   const ask = getAskByCorrelationId(correlationId);
   if (!ask) return null;
   if (isTerminal(ask.status)) return ask;
@@ -351,10 +347,7 @@ export function markCompleted(
   return getAskByCorrelationId(correlationId);
 }
 
-export function markTimedOut(
-  correlationId: string,
-  reason: "idle" | "hard_deadline",
-): PendingAsk | null {
+export function markTimedOut(correlationId: string, reason: "idle" | "hard_deadline"): PendingAsk | null {
   const ask = getAskByCorrelationId(correlationId);
   if (!ask) return null;
   if (isTerminal(ask.status)) return ask;
@@ -372,11 +365,7 @@ export function markTimedOut(
   return getAskByCorrelationId(correlationId);
 }
 
-export function markFailed(
-  correlationId: string,
-  reason: string,
-  detail?: Record<string, unknown>,
-): PendingAsk | null {
+export function markFailed(correlationId: string, reason: string, detail?: Record<string, unknown>): PendingAsk | null {
   const ask = getAskByCorrelationId(correlationId);
   if (!ask) return null;
   if (isTerminal(ask.status)) return ask;
@@ -391,15 +380,7 @@ export function markFailed(
              completedAt = ?
          WHERE correlationId = ?`,
     )
-    .run(
-      ...sqlParams(
-        reason,
-        detail == null ? null : JSON.stringify({ reason, detail }),
-        now,
-        now,
-        correlationId,
-      ),
-    );
+    .run(...sqlParams(reason, detail == null ? null : JSON.stringify({ reason, detail }), now, now, correlationId));
   return getAskByCorrelationId(correlationId);
 }
 
@@ -459,12 +440,7 @@ export function findDueTimeouts(): Array<{
 // ---------------------------------------------------------------------------
 
 function isTerminal(status: PendingAskStatus): boolean {
-  return (
-    status === "completed" ||
-    status === "timed_out" ||
-    status === "cancelled" ||
-    status === "failed"
-  );
+  return status === "completed" || status === "timed_out" || status === "cancelled" || status === "failed";
 }
 
 function nowIso(): string {

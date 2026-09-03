@@ -204,9 +204,7 @@ describe("resolveDispatchWrapperTrustPlan", () => {
   });
 
   test("unwraps transparent wrapper chains", () => {
-    expect(
-      resolveDispatchWrapperTrustPlan(["nohup", "nice", "-n", "5", "bash", "-lc", "echo hi"]),
-    ).toEqual({
+    expect(resolveDispatchWrapperTrustPlan(["nohup", "nice", "-n", "5", "bash", "-lc", "echo hi"])).toEqual({
       argv: ["bash", "-lc", "echo hi"],
       wrappers: ["nohup", "nice"],
       policyBlocked: false,
@@ -223,9 +221,7 @@ describe("resolveDispatchWrapperTrustPlan", () => {
   });
 
   test("blocks wrapper overflow beyond the configured depth", () => {
-    expect(
-      resolveDispatchWrapperTrustPlan(["nohup", "timeout", "5s", "bash", "-lc", "echo hi"], 1),
-    ).toEqual({
+    expect(resolveDispatchWrapperTrustPlan(["nohup", "timeout", "5s", "bash", "-lc", "echo hi"], 1)).toEqual({
       argv: ["timeout", "5s", "bash", "-lc", "echo hi"],
       wrappers: ["nohup"],
       policyBlocked: true,

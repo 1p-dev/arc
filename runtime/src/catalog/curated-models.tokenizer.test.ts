@@ -22,9 +22,7 @@ describe("tokenizer family catalogue invariants", () => {
         row.tokenizerFamily,
         `${row.provider}/${row.id} is missing tokenizerFamily -- see dev-skills/models-runbook`,
       ).toBeDefined();
-      expect([ANTHROPIC_TOKENIZER_PRE_4_7, ANTHROPIC_TOKENIZER_4_7_PLUS]).toContain(
-        row.tokenizerFamily,
-      );
+      expect([ANTHROPIC_TOKENIZER_PRE_4_7, ANTHROPIC_TOKENIZER_4_7_PLUS]).toContain(row.tokenizerFamily);
     }
   });
 
@@ -72,9 +70,7 @@ describe("tokenizer family catalogue invariants", () => {
     // findCuratedRowFuzzy widens a LONGER requested id onto a shorter row id,
     // so a future dated pin inherits the family rather than dropping to the
     // provider default.
-    expect(curatedTokenizerFamily("anthropic", "claude-sonnet-5-20260601")).toBe(
-      ANTHROPIC_TOKENIZER_4_7_PLUS,
-    );
+    expect(curatedTokenizerFamily("anthropic", "claude-sonnet-5-20260601")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
   });
 
   it("leaves an undated alias of a dated row in the safe provider default", () => {

@@ -61,9 +61,7 @@ describe("applyManagerRuntimeControls codex sandbox mode default", () => {
       platform: "linux",
     });
 
-    expect(setMode).toHaveBeenCalledWith(
-      expect.objectContaining({ mode: "agent-full-access" }),
-    );
+    expect(setMode).toHaveBeenCalledWith(expect.objectContaining({ mode: "agent-full-access" }));
   });
 
   it("keeps codex's own sandbox outside Linux", async () => {
@@ -96,9 +94,7 @@ describe("applyManagerRuntimeControls codex sandbox mode default", () => {
     });
 
     expect(setMode).toHaveBeenCalledWith(expect.objectContaining({ mode: "read-only" }));
-    expect(setMode).not.toHaveBeenCalledWith(
-      expect.objectContaining({ mode: "agent-full-access" }),
-    );
+    expect(setMode).not.toHaveBeenCalledWith(expect.objectContaining({ mode: "agent-full-access" }));
   });
 
   it("does not apply the codex default to other harnesses", async () => {

@@ -13,8 +13,7 @@ function normalizeOptionalAccountId(value: string | undefined): string | undefin
 }
 
 function readConfiguredDefaultAccountId(config: EasyPluginApi["config"]): string | undefined {
-  const value = (config?.channels?.feishu as { defaultAccount?: unknown } | undefined)
-    ?.defaultAccount;
+  const value = (config?.channels?.feishu as { defaultAccount?: unknown } | undefined)?.defaultAccount;
   if (typeof value !== "string") {
     return undefined;
   }
@@ -46,9 +45,7 @@ export function createFeishuToolClient(params: {
   return createFeishuClient(resolveFeishuToolAccount(params));
 }
 
-export function resolveAnyEnabledFeishuToolsConfig(
-  accounts: ResolvedFeishuAccount[],
-): Required<FeishuToolsConfig> {
+export function resolveAnyEnabledFeishuToolsConfig(accounts: ResolvedFeishuAccount[]): Required<FeishuToolsConfig> {
   const merged: Required<FeishuToolsConfig> = {
     doc: false,
     chat: false,

@@ -1,17 +1,10 @@
-import type {
-  AgentTool,
-  AgentToolResult,
-  AgentToolUpdateCallback,
-} from "@earendil-works/pi-agent-core";
+import type { AgentTool, AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { logDebug, logError } from "../logger.js";
 import { isPlainObject } from "../utils.js";
 import type { ClientToolDefinition } from "./pi-embedded-runner/run/params.js";
 import type { HookContext } from "./pi-tools.before-tool-call.js";
-import {
-  isToolWrappedWithBeforeToolCallHook,
-  runBeforeToolCallHook,
-} from "./pi-tools.before-tool-call.js";
+import { isToolWrappedWithBeforeToolCallHook, runBeforeToolCallHook } from "./pi-tools.before-tool-call.js";
 import { normalizeToolName } from "./tool-policy.js";
 import { jsonResult, payloadTextResult } from "./tools/common.js";
 import { classifyToolError } from "./tools/tool-error-context.js";
@@ -32,9 +25,7 @@ type ToolExecuteArgsLegacy = [
   unknown,
   AbortSignal | undefined,
 ];
-type ToolExecuteArgs = ToolDefinition["execute"] extends (...args: infer P) => unknown
-  ? P
-  : ToolExecuteArgsCurrent;
+type ToolExecuteArgs = ToolDefinition["execute"] extends (...args: infer P) => unknown ? P : ToolExecuteArgsCurrent;
 type ToolExecuteArgsAny = ToolExecuteArgs | ToolExecuteArgsLegacy | ToolExecuteArgsCurrent;
 
 function isAbortSignal(value: unknown): value is AbortSignal {
@@ -72,16 +63,11 @@ function extractAddedToolNames(record: Record<string, unknown>): string[] | unde
   if (!Array.isArray(raw)) {
     return undefined;
   }
-  const names = raw.filter(
-    (name): name is string => typeof name === "string" && name.trim().length > 0,
-  );
+  const names = raw.filter((name): name is string => typeof name === "string" && name.trim().length > 0);
   return names.length > 0 ? names : undefined;
 }
 
-function normalizeToolExecutionResult(params: {
-  toolName: string;
-  result: unknown;
-}): AgentToolResult<unknown> {
+function normalizeToolExecutionResult(params: { toolName: string; result: unknown }): AgentToolResult<unknown> {
   const { toolName, result } = params;
   if (result && typeof result === "object") {
     const record = result as Record<string, unknown>;
@@ -99,10 +85,7 @@ function normalizeToolExecutionResult(params: {
   return payloadTextResult(safeDetails);
 }
 
-function buildToolExecutionErrorResult(params: {
-  toolName: string;
-  message: string;
-}): AgentToolResult<unknown> {
+function buildToolExecutionErrorResult(params: { toolName: string; message: string }): AgentToolResult<unknown> {
   // Universal producer: every thrown tool error gets a best-effort structured
   // kind, even when the tool author did nothing. Conservative — only attached
   // when classification is confident. See tools/tool-error-context.ts.
@@ -177,10 +160,7 @@ export function toToolDefinitions(tools: AnyAgentTool[]): ToolDefinition[] {
           if (signal?.aborted) {
             throw err;
           }
-          const name =
-            err && typeof err === "object" && "name" in err
-              ? String((err as { name?: unknown }).name)
-              : "";
+          const name = err && typeof err === "object" && "name" in err ? String((err as { name?: unknown }).name) : "";
           if (name === "AbortError") {
             throw err;
           }

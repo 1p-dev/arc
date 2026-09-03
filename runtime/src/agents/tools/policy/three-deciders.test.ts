@@ -50,10 +50,7 @@ import type { EasyConfig } from "../../../config/config.js";
 import { resolveStorePath } from "../../../config/sessions/paths.js";
 import { mutateSessionStoreEntry } from "../../../config/sessions/store.js";
 import type { PluginRegistry } from "../../../plugins/registry.js";
-import {
-  resetPluginRuntimeStateForTest,
-  setActivePluginRegistry,
-} from "../../../plugins/runtime.js";
+import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../../../plugins/runtime.js";
 import { createEasyCodingTools } from "../../pi-tools.js";
 // Both used to be loaded from plugin/src by PATH (the plugin being a separate
 // package): the prompt config since chunk 13 and the per-turn gather since
@@ -64,10 +61,7 @@ import { getDefaultConfig, type AgentRoleHint } from "../../prompt-config/config
 import { resolveToolVisibility } from "./turn-visibility.js";
 
 let getLoadedTools: (agentId: string, sessionKey: string) => string[];
-let resolveTools: (
-  group: string,
-  overrides?: { alsoAllow?: string[]; deny?: string[] },
-) => Record<string, unknown>;
+let resolveTools: (group: string, overrides?: { alsoAllow?: string[]; deny?: string[] }) => Record<string, unknown>;
 let clearAllowlistCache: () => void;
 
 beforeAll(async () => {
@@ -115,10 +109,7 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
     if (directory) fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  function setUpFixture(params: {
-    agentId: string;
-    tools: Record<string, unknown>;
-  }): EasyConfig {
+  function setUpFixture(params: { agentId: string; tools: Record<string, unknown> }): EasyConfig {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "three-deciders-"));
     const config = {
       agents: { list: [{ id: params.agentId, tools: params.tools }] },
@@ -236,9 +227,7 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
     expect(attached).toContain("oc_cron");
 
     pinFixtureRegistry([]);
-    const nativeNames = new Set(
-      gatewayToolNames({ config, agentId, sessionKey, senderIsOwner: false }),
-    );
+    const nativeNames = new Set(gatewayToolNames({ config, agentId, sessionKey, senderIsOwner: false }));
     pinFixtureRegistry(attached.filter((name) => name !== "oc_cron" && !nativeNames.has(name)));
 
     const postPolicy = gatewayToolNames({ config, agentId, sessionKey, senderIsOwner: false });

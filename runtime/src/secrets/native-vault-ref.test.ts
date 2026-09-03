@@ -10,16 +10,12 @@ const ref = { source: "vault" as const, provider: "easy", id: "opaque-item-id" }
 describe("native Easy vault references", () => {
   it("uses one strict shape across runtime, config and protocol schemas", () => {
     const Ajv = AjvPkg as unknown as new (opts?: object) => import("ajv").default;
-    const validateProtocol = new Ajv({ allErrors: true, strict: false }).compile(
-      ProtocolSecretRefSchema,
-    );
+    const validateProtocol = new Ajv({ allErrors: true, strict: false }).compile(ProtocolSecretRefSchema);
 
     expect(isSecretRef(ref)).toBe(true);
     expect(ConfigSecretRefSchema.safeParse(ref).success).toBe(true);
     expect(validateProtocol(ref)).toBe(true);
-    expect(
-      ConfigSecretRefSchema.safeParse({ ...ref, provider: "operator-selected-alias" }).success,
-    ).toBe(false);
+    expect(ConfigSecretRefSchema.safeParse({ ...ref, provider: "operator-selected-alias" }).success).toBe(false);
     expect(validateProtocol({ ...ref, provider: "operator-selected-alias" })).toBe(false);
   });
 
@@ -29,9 +25,7 @@ describe("native Easy vault references", () => {
       return "vault-secret-value";
     });
 
-    await expect(resolveSecretRefString(ref, { config: {}, vaultResolver })).resolves.toBe(
-      "vault-secret-value",
-    );
+    await expect(resolveSecretRefString(ref, { config: {}, vaultResolver })).resolves.toBe("vault-secret-value");
     expect(vaultResolver).toHaveBeenCalledTimes(1);
   });
 
@@ -44,9 +38,7 @@ describe("native Easy vault references", () => {
   });
 
   it("fails closed when the trusted resolver is absent", async () => {
-    await expect(resolveSecretRefString(ref, { config: {} })).rejects.toThrow(
-      /vault resolver is unavailable/i,
-    );
+    await expect(resolveSecretRefString(ref, { config: {} })).rejects.toThrow(/vault resolver is unavailable/i);
   });
 
   it("does not reuse a vault value across authorisation contexts", async () => {

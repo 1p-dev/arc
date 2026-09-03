@@ -51,9 +51,7 @@ import {
 } from "../../plugins/core-registrations.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const pinned = JSON.parse(
-  readFileSync(join(here, "registration-order.json"), "utf-8"),
-) as {
+const pinned = JSON.parse(readFileSync(join(here, "registration-order.json"), "utf-8")) as {
   methods: string[];
   hooks: string[];
   routes: string[];
@@ -62,7 +60,6 @@ const pinned = JSON.parse(
   toolFactories: number;
   toolNames: string[];
 };
-
 
 let root: string;
 const savedEnv = new Map<string, string | undefined>();
@@ -149,22 +146,23 @@ describe("the flipped registration surface", () => {
     expect(names).toEqual(pinned.toolNames);
     // The label the clients group by: resolvePluginTools serves every core
     // factory under the core registrar's id, never a plugin's.
-    const toolsSource = readFileSync(
-      join(here, "..", "..", "plugins", "tools.ts"),
-      "utf-8",
-    );
+    const toolsSource = readFileSync(join(here, "..", "..", "plugins", "tools.ts"), "utf-8");
     expect(toolsSource).toContain('pluginId: "easy-core"');
   });
 
   it("registers the webhook ingress route and nothing else", () => {
     const routes = coreHttpRoutes().slice(routesBefore);
-    expect(routes.map((route) => (route as { params?: { path?: string } }).params?.path ?? (route as { path?: string }).path)).toEqual(
-      pinned.routes,
-    );
+    expect(
+      routes.map(
+        (route) => (route as { params?: { path?: string } }).params?.path ?? (route as { path?: string }).path,
+      ),
+    ).toEqual(pinned.routes);
   });
 
   it("registers the three services, the orchestration service first", () => {
-    const ids = coreServices().slice(servicesBefore).map((service) => service.id);
+    const ids = coreServices()
+      .slice(servicesBefore)
+      .map((service) => service.id);
     expect(ids).toHaveLength(3);
     expect(ids[0]).toBe("team-orchestration");
   });

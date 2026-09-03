@@ -90,9 +90,12 @@ function seedLane(
   db.prepare(
     "INSERT INTO jobs (id, title, description, status, createdAt, updatedAt) VALUES (?, 'T', 'd', ?, ?, ?)",
   ).run(JOB, over.jobStatus ?? "active", "2026-08-01", "2026-08-01");
-  db.prepare(
-    "INSERT INTO runs (id, jobId, instruction, createdAt, status) VALUES (?, ?, 'go', ?, ?)",
-  ).run(RUN, JOB, "2026-08-01", over.runStatus ?? "active");
+  db.prepare("INSERT INTO runs (id, jobId, instruction, createdAt, status) VALUES (?, ?, 'go', ?, ?)").run(
+    RUN,
+    JOB,
+    "2026-08-01",
+    over.runStatus ?? "active",
+  );
   db.prepare(
     `INSERT INTO tasks (id, jobId, runId, title, createdBy, createdAt, status, assignedTo, sessionKey)
      VALUES (?, ?, ?, 'T', 'c', ?, ?, ?, ?)`,
@@ -108,21 +111,15 @@ function seedLane(
 }
 
 describe("isWorkerTerminal", () => {
-  it.each(["done", "failed", "cancelled", "retired"] as WorkerRunStatus[])(
-    "%s is terminal",
-    (s) => {
-      expect(isWorkerTerminal(s)).toBe(true);
-    },
-  );
+  it.each(["done", "failed", "cancelled", "retired"] as WorkerRunStatus[])("%s is terminal", (s) => {
+    expect(isWorkerTerminal(s)).toBe(true);
+  });
 
-  it.each(["spawning", "running", "stale_unknown"] as WorkerRunStatus[])(
-    "%s is not terminal",
-    (s) => {
-      // stale_unknown means "the run ENDED, outcome unknown" -- ended but not
-      // terminal, which is why it is filtered from the default list separately.
-      expect(isWorkerTerminal(s)).toBe(false);
-    },
-  );
+  it.each(["spawning", "running", "stale_unknown"] as WorkerRunStatus[])("%s is not terminal", (s) => {
+    // stale_unknown means "the run ENDED, outcome unknown" -- ended but not
+    // terminal, which is why it is filtered from the default list separately.
+    expect(isWorkerTerminal(s)).toBe(false);
+  });
 });
 
 describe("recordWorkerSpawn", () => {
@@ -179,9 +176,7 @@ describe("the default listing hides every ENDED row", () => {
       spawn("agent:ended:1");
       forceRow("agent:ended:1", { status });
 
-      expect(listWorkerRuns({ jobId: JOB }).map((r) => r.workerSessionKey)).toEqual([
-        "agent:live:1",
-      ]);
+      expect(listWorkerRuns({ jobId: JOB }).map((r) => r.workerSessionKey)).toEqual(["agent:live:1"]);
       expect(listWorkerRuns({ jobId: JOB, includeTerminal: true })).toHaveLength(2);
     },
   );
@@ -190,9 +185,7 @@ describe("the default listing hides every ENDED row", () => {
     spawn("agent:w:1");
     forceRow("agent:w:1", { status: "retired" });
 
-    expect(listWorkerRuns({ status: "retired" }).map((r) => r.workerSessionKey)).toEqual([
-      "agent:w:1",
-    ]);
+    expect(listWorkerRuns({ status: "retired" }).map((r) => r.workerSessionKey)).toEqual(["agent:w:1"]);
     expect(listWorkerRuns({ status: ["done", "retired"] })).toHaveLength(1);
   });
 
@@ -210,18 +203,10 @@ describe("the default listing hides every ENDED row", () => {
       parentSessionKey: "agent:c:b",
     });
 
-    expect(listWorkerRuns({ jobId: "job-a" }).map((r) => r.workerSessionKey)).toEqual([
-      "agent:a:1",
-    ]);
-    expect(listWorkerRuns({ runId: "run-b" }).map((r) => r.workerSessionKey)).toEqual([
-      "agent:b:1",
-    ]);
-    expect(listWorkerRuns({ taskId: "task-a" }).map((r) => r.workerSessionKey)).toEqual([
-      "agent:a:1",
-    ]);
-    expect(
-      listWorkerRuns({ parentSessionKey: "agent:c:b" }).map((r) => r.workerSessionKey),
-    ).toEqual(["agent:b:1"]);
+    expect(listWorkerRuns({ jobId: "job-a" }).map((r) => r.workerSessionKey)).toEqual(["agent:a:1"]);
+    expect(listWorkerRuns({ runId: "run-b" }).map((r) => r.workerSessionKey)).toEqual(["agent:b:1"]);
+    expect(listWorkerRuns({ taskId: "task-a" }).map((r) => r.workerSessionKey)).toEqual(["agent:a:1"]);
+    expect(listWorkerRuns({ parentSessionKey: "agent:c:b" }).map((r) => r.workerSessionKey)).toEqual(["agent:b:1"]);
   });
 
   it("orders by last activity, newest first, and clamps the limit", () => {
@@ -230,13 +215,8 @@ describe("the default listing hides every ENDED row", () => {
     forceRow("agent:old:1", { lastSeenAt: "2026-08-01T00:00:00.000Z" });
     forceRow("agent:new:1", { lastSeenAt: "2026-08-09T00:00:00.000Z" });
 
-    expect(listWorkerRuns({ jobId: JOB }).map((r) => r.workerSessionKey)).toEqual([
-      "agent:new:1",
-      "agent:old:1",
-    ]);
-    expect(listWorkerRuns({ jobId: JOB, limit: 1 }).map((r) => r.workerSessionKey)).toEqual([
-      "agent:new:1",
-    ]);
+    expect(listWorkerRuns({ jobId: JOB }).map((r) => r.workerSessionKey)).toEqual(["agent:new:1", "agent:old:1"]);
+    expect(listWorkerRuns({ jobId: JOB, limit: 1 }).map((r) => r.workerSessionKey)).toEqual(["agent:new:1"]);
     expect(listWorkerRuns({ jobId: JOB, limit: 0 })).toHaveLength(1);
   });
 
@@ -279,9 +259,7 @@ describe("the running half of the lifecycle", () => {
     forceRow("agent:w:1", { lastSeenAt: "2020-01-01T00:00:00.000Z" });
 
     const touched = touchWorkerSession("agent:w:1");
-    expect(Date.parse(touched!.lastSeenAt!)).toBeGreaterThan(
-      Date.parse("2020-01-01T00:00:00.000Z"),
-    );
+    expect(Date.parse(touched!.lastSeenAt!)).toBeGreaterThan(Date.parse("2020-01-01T00:00:00.000Z"));
     expect(touchWorkerSession("agent:w:1", "running")!.status).toBe("running");
     expect(touchWorkerSession(undefined)).toBeNull();
   });
@@ -354,9 +332,7 @@ describe("markWorkerEndedFromHook", () => {
   });
 
   it("is a no-op for an unknown session and for a missing key", () => {
-    expect(
-      markWorkerEndedFromHook({ targetSessionKey: "agent:nobody:0", outcome: "ok" }),
-    ).toBeNull();
+    expect(markWorkerEndedFromHook({ targetSessionKey: "agent:nobody:0", outcome: "ok" })).toBeNull();
     expect(markWorkerEndedFromHook({ outcome: "ok" })).toBeNull();
   });
 });
@@ -385,9 +361,7 @@ describe("resumeWorkerSessionForActiveClaim", () => {
     spawn("agent:w:1");
     markWorkerTerminal({ workerSessionKey: "agent:w:1", status: "stale_unknown" });
 
-    expect(resumeWorkerSessionForActiveClaim({ workerSessionKey: "agent:w:1" })!.status).toBe(
-      "stale_unknown",
-    );
+    expect(resumeWorkerSessionForActiveClaim({ workerSessionKey: "agent:w:1" })!.status).toBe("stale_unknown");
   });
 
   it("accepts a claimed task that carries no session key of its own", () => {
@@ -395,18 +369,14 @@ describe("resumeWorkerSessionForActiveClaim", () => {
     spawn("agent:w:1");
     markWorkerTerminal({ workerSessionKey: "agent:w:1", status: "stale_unknown" });
 
-    expect(resumeWorkerSessionForActiveClaim({ workerSessionKey: "agent:w:1" })!.status).toBe(
-      "running",
-    );
+    expect(resumeWorkerSessionForActiveClaim({ workerSessionKey: "agent:w:1" })!.status).toBe("running");
   });
 
   it("refuses a lane whose job, run and task rows are missing entirely", () => {
     spawn("agent:w:1");
     markWorkerTerminal({ workerSessionKey: "agent:w:1", status: "stale_unknown" });
 
-    expect(resumeWorkerSessionForActiveClaim({ workerSessionKey: "agent:w:1" })!.status).toBe(
-      "stale_unknown",
-    );
+    expect(resumeWorkerSessionForActiveClaim({ workerSessionKey: "agent:w:1" })!.status).toBe("stale_unknown");
   });
 
   it.each(["failed", "cancelled", "done", "retired"] as WorkerRunStatus[])(
@@ -416,9 +386,7 @@ describe("resumeWorkerSessionForActiveClaim", () => {
       spawn("agent:w:1");
       forceRow("agent:w:1", { status });
 
-      expect(resumeWorkerSessionForActiveClaim({ workerSessionKey: "agent:w:1" })!.status).toBe(
-        status,
-      );
+      expect(resumeWorkerSessionForActiveClaim({ workerSessionKey: "agent:w:1" })!.status).toBe(status);
     },
   );
 
@@ -441,10 +409,9 @@ describe("resumeWorkerSessionForActiveClaim", () => {
     spawn("agent:w:1");
     markWorkerTerminal({ workerSessionKey: "agent:w:1", status: "cancelled" });
 
-    expect(
-      resumeWorkerSessionForActiveClaim({ workerSessionKey: "agent:w:1", allowFailed: true })!
-        .status,
-    ).toBe("cancelled");
+    expect(resumeWorkerSessionForActiveClaim({ workerSessionKey: "agent:w:1", allowFailed: true })!.status).toBe(
+      "cancelled",
+    );
   });
 
   it("answers null for a missing key and for a session with no row", () => {
@@ -500,9 +467,7 @@ describe("reviveCancelledWorkerRuns", () => {
     markWorkerTerminal({ workerSessionKey: "agent:w:1", status: "cancelled" });
     markWorkerTerminal({ workerSessionKey: "agent:w:2", status: "cancelled" });
 
-    expect(reviveCancelledWorkerRuns({ jobId: JOB, runId: "run-a" }).workerSessionKeys).toEqual([
-      "agent:w:1",
-    ]);
+    expect(reviveCancelledWorkerRuns({ jobId: JOB, runId: "run-a" }).workerSessionKeys).toEqual(["agent:w:1"]);
     expect(getWorkerRunBySession("agent:w:2")!.status).toBe("cancelled");
   });
 

@@ -11,20 +11,14 @@ export {
   ANTHROPIC_VERTEX_DEFAULT_MODEL_ID,
   buildAnthropicVertexProvider,
 } from "../../extensions/anthropic-vertex/provider-catalog.js";
-export {
-  buildBytePlusCodingProvider,
-  buildBytePlusProvider,
-} from "../../extensions/byteplus/provider-catalog.js";
+export { buildBytePlusCodingProvider, buildBytePlusProvider } from "../../extensions/byteplus/provider-catalog.js";
 export { buildHuggingfaceProvider } from "../../extensions/huggingface/provider-catalog.js";
 export { buildKimiCodingProvider } from "../../extensions/kimi-coding/provider-catalog.js";
 export {
   buildKilocodeProvider,
   buildKilocodeProviderWithDiscovery,
 } from "../../extensions/kilocode/provider-catalog.js";
-export {
-  buildMinimaxPortalProvider,
-  buildMinimaxProvider,
-} from "../../extensions/minimax/provider-catalog.js";
+export { buildMinimaxPortalProvider, buildMinimaxProvider } from "../../extensions/minimax/provider-catalog.js";
 export {
   MODELSTUDIO_BASE_URL,
   MODELSTUDIO_DEFAULT_MODEL_ID,
@@ -44,11 +38,5 @@ export { buildSyntheticProvider } from "../../extensions/synthetic/provider-cata
 export { buildTogetherProvider } from "../../extensions/together/provider-catalog.js";
 export { buildVeniceProvider } from "../../extensions/venice/provider-catalog.js";
 export { buildVercelAiGatewayProvider } from "../../extensions/vercel-ai-gateway/provider-catalog.js";
-export {
-  buildDoubaoCodingProvider,
-  buildDoubaoProvider,
-} from "../../extensions/volcengine/provider-catalog.js";
-export {
-  XIAOMI_DEFAULT_MODEL_ID,
-  buildXiaomiProvider,
-} from "../../extensions/xiaomi/provider-catalog.js";
+export { buildDoubaoCodingProvider, buildDoubaoProvider } from "../../extensions/volcengine/provider-catalog.js";
+export { XIAOMI_DEFAULT_MODEL_ID, buildXiaomiProvider } from "../../extensions/xiaomi/provider-catalog.js";

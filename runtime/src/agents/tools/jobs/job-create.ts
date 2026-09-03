@@ -1,20 +1,27 @@
 import { randomUUID } from "crypto";
 import * as path from "path";
-import { JobCreateInput, COORDINATOR_AGENT_ID } from "../registry/tool-schemas.js";
-import { listJobs, persistJobRecord, publishJobSaved, saveJob } from "../../../jobs/store/jobs.js";
-import { appendJobRunId, insertRun, updateRun } from "../../../jobs/store/runs.js";
-import { initLocalWorkspace, jobDirInWorkspace } from "../../../workspaces/files.js";
-import { resolveWorkspaceIdForLocalPathSync } from "../../../jobs/model/coordination-context.js";
-import { findWorkspaceRefInputProblems } from "../../../orchestration/types.js";
-import type { FlowdownCompileWorkflow, FlowdownCompileWorkflowRequest, Job, Run, SandboxConfig, WorkspaceRef } from "../../../orchestration/types.js";
-import { linkEntity } from "../../../projects/store.js";
-import { resolveProjectDefaultWorkspace } from "../../../projects/setup.js";
-import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../../../workspaces/access.js";
-import { FLOWDOWN_COMPILER_AGENT_ID } from "../../../flowdown/builds/operator-preflight.js";
 import { consumeIssuedFlowdownJobDispatchPermit } from "../../../flowdown/builds/dispatch-permit-registry.js";
+import { FLOWDOWN_COMPILER_AGENT_ID } from "../../../flowdown/builds/operator-preflight.js";
 import { findFlowdownRevisionResumeTarget } from "../../../flowdown/builds/revision.js";
 import { verifyFlowdownWorkflowRequest } from "../../../jobs/flowdown/workflow-verification.js";
+import { resolveWorkspaceIdForLocalPathSync } from "../../../jobs/model/coordination-context.js";
+import { listJobs, persistJobRecord, publishJobSaved, saveJob } from "../../../jobs/store/jobs.js";
+import { appendJobRunId, insertRun, updateRun } from "../../../jobs/store/runs.js";
+import { findWorkspaceRefInputProblems } from "../../../orchestration/types.js";
+import type {
+  FlowdownCompileWorkflow,
+  FlowdownCompileWorkflowRequest,
+  Job,
+  Run,
+  SandboxConfig,
+  WorkspaceRef,
+} from "../../../orchestration/types.js";
+import { resolveProjectDefaultWorkspace } from "../../../projects/setup.js";
+import { linkEntity } from "../../../projects/store.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
+import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../../../workspaces/access.js";
+import { initLocalWorkspace, jobDirInWorkspace } from "../../../workspaces/files.js";
+import { JobCreateInput, COORDINATOR_AGENT_ID } from "../registry/tool-schemas.js";
 
 function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
@@ -46,9 +53,7 @@ function toTitleCase(value: string): string {
 }
 
 function humanTitleFromSlug(slug: string): string {
-  const parts = slug
-    .split("-")
-    .filter((part) => part.length > 0 && !/^\d{8,}$/.test(part));
+  const parts = slug.split("-").filter((part) => part.length > 0 && !/^\d{8,}$/.test(part));
   if (parts.length === 0) return "Untitled Job";
   return toTitleCase(parts.slice(0, 8).join(" "));
 }
@@ -172,16 +177,18 @@ export function createJobCreateTool(
       // the mistake only surfaces when someone reads the output.
       if (metadata.descriptionMissing) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "description_required",
-              message:
-                "`description` is required and was empty -- it becomes the coordinator's entire brief. " +
-                "Pass the full task in `description` (`shortDescription` is only a one-line label for lists, " +
-                "and there is no `instruction` parameter). No job was created.",
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "description_required",
+                message:
+                  "`description` is required and was empty -- it becomes the coordinator's entire brief. " +
+                  "Pass the full task in `description` (`shortDescription` is only a one-line label for lists, " +
+                  "and there is no `instruction` parameter). No job was created.",
+              }),
+            },
+          ],
         };
       }
       // A declared Workspace is checked for SHAPE here, with the other
@@ -195,43 +202,47 @@ export function createJobCreateTool(
       const workspaceProblems = findWorkspaceRefInputProblems(input.workspaces ?? []);
       if (workspaceProblems.length > 0) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "workspace_ref_invalid",
-              message:
-                `Every entry in \`workspaces\` needs \`provider\` and \`uri\`: ` +
-                workspaceProblems
-                  .map((problem) => `workspaces[${problem.index}] ${problem.message}`)
-                  .join("; ") +
-                ". No job was created.",
-              problems: workspaceProblems,
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "workspace_ref_invalid",
+                message:
+                  `Every entry in \`workspaces\` needs \`provider\` and \`uri\`: ` +
+                  workspaceProblems.map((problem) => `workspaces[${problem.index}] ${problem.message}`).join("; ") +
+                  ". No job was created.",
+                problems: workspaceProblems,
+              }),
+            },
+          ],
         };
       }
       const autoRun = input.autoRun !== false;
       const MIN_SPAWN_DEPTH = 2;
       if (autoRun && maxSpawnDepth !== undefined && maxSpawnDepth < MIN_SPAWN_DEPTH) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "coordinator_spawn_depth_unavailable",
-              message: `Job delegation requires agents.defaults.subagents.maxSpawnDepth >= ${MIN_SPAWN_DEPTH} in the gateway config (currently ${maxSpawnDepth}). No job was created.`,
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "coordinator_spawn_depth_unavailable",
+                message: `Job delegation requires agents.defaults.subagents.maxSpawnDepth >= ${MIN_SPAWN_DEPTH} in the gateway config (currently ${maxSpawnDepth}). No job was created.`,
+              }),
+            },
+          ],
         };
       }
       if (autoRun && (!callerSessionKey || !startCoordinator)) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "coordinator_start_unavailable",
-              message: "The coordinator runtime is unavailable, so no job was created.",
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "coordinator_start_unavailable",
+                message: "The coordinator runtime is unavailable, so no job was created.",
+              }),
+            },
+          ],
         };
       }
       let projectIds: string[];
@@ -249,49 +260,58 @@ export function createJobCreateTool(
         projectIds = resolveCreationProjectIds({ sessionKey: callerSessionKey });
       } catch (error) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "project_not_found", message: (error as Error).message }) }],
+          content: [
+            { type: "text", text: JSON.stringify({ error: "project_not_found", message: (error as Error).message }) },
+          ],
         };
       }
       if (projectIds.length !== 1) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "job_requires_single_project",
-              message: "A job must resolve to exactly one Project before its Workspace access can be checked.",
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "job_requires_single_project",
+                message: "A job must resolve to exactly one Project before its Workspace access can be checked.",
+              }),
+            },
+          ],
         };
       }
 
-      const hasFlowdownCompilerMember = (input.members ?? [])
-        .some((member) => member.agentId.trim() === FLOWDOWN_COMPILER_AGENT_ID);
+      const hasFlowdownCompilerMember = (input.members ?? []).some(
+        (member) => member.agentId.trim() === FLOWDOWN_COMPILER_AGENT_ID,
+      );
       const requestsFlowdownWorkflow = input.workflow !== undefined;
       let verifiedWorkflow: FlowdownCompileWorkflow | undefined;
       let verifiedFlowName: string | undefined;
       if (hasFlowdownCompilerMember || requestsFlowdownWorkflow) {
         if (!input.workflow || input.workflow.kind !== "flowdown-compile") {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "flowdown_preflight_required",
-                message:
-                  "A Flowdown compiler job requires a structured workflow permit from flowdown_check_capabilities. Complete operator pre-flight interactively in the build chat before creating the job.",
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "flowdown_preflight_required",
+                  message:
+                    "A Flowdown compiler job requires a structured workflow permit from flowdown_check_capabilities. Complete operator pre-flight interactively in the build chat before creating the job.",
+                }),
+              },
+            ],
           };
         }
         if ((input.workflow.operation ?? "compile") !== "compile") {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "flowdown_revision_requires_resume",
-                message:
-                  "A correction to an accepted flow must resume its existing job and run with job_run(resumeRunId, workflow). No new job was created.",
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "flowdown_revision_requires_resume",
+                  message:
+                    "A correction to an accepted flow must resume its existing job and run with job_run(resumeRunId, workflow). No new job was created.",
+                }),
+              },
+            ],
           };
         }
 
@@ -303,16 +323,18 @@ export function createJobCreateTool(
         });
         if (!workflowVerification.ok) {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: workflowVerification.error,
-                message: `${workflowVerification.message} No job was created.`,
-                ...(workflowVerification.preflightStatus
-                  ? { preflightStatus: workflowVerification.preflightStatus }
-                  : {}),
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: workflowVerification.error,
+                  message: `${workflowVerification.message} No job was created.`,
+                  ...(workflowVerification.preflightStatus
+                    ? { preflightStatus: workflowVerification.preflightStatus }
+                    : {}),
+                }),
+              },
+            ],
           };
         }
         verifiedWorkflow = workflowVerification.workflow;
@@ -329,22 +351,31 @@ export function createJobCreateTool(
         });
         if (revisionTarget) {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "flowdown_revision_requires_resume",
-                message:
-                  `This flow already has an accepted build. Resume job ${revisionTarget.jobId}, run ${revisionTarget.resumeRunId}, with job_run and operation revise against base build ${revisionTarget.baseBuildId}. No new job was created.`,
-                ...revisionTarget,
-                nextTool: "job_run",
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "flowdown_revision_requires_resume",
+                  message: `This flow already has an accepted build. Resume job ${revisionTarget.jobId}, run ${revisionTarget.resumeRunId}, with job_run and operation revise against base build ${revisionTarget.baseBuildId}. No new job was created.`,
+                  ...revisionTarget,
+                  nextTool: "job_run",
+                }),
+              },
+            ],
           };
         }
       }
       if (existing.some((j) => (j.slug ?? toSlug(j.title)) === metadata.slug)) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "job_exists", message: `A job with slug "${metadata.slug}" already exists.` }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "job_exists",
+                message: `A job with slug "${metadata.slug}" already exists.`,
+              }),
+            },
+          ],
         };
       }
 
@@ -360,15 +391,17 @@ export function createJobCreateTool(
           projectDefaultWorkspace = await resolveProjectDefaultWorkspace(projectIds[0]);
         } catch (error) {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "project_default_workspace_unavailable",
-                message: error instanceof Error ? error.message : String(error),
-                projectId: projectIds[0],
-                repair: "Run project_admin with action set_default_workspace, or choose an explicit Workspace.",
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "project_default_workspace_unavailable",
+                  message: error instanceof Error ? error.message : String(error),
+                  projectId: projectIds[0],
+                  repair: "Run project_admin with action set_default_workspace, or choose an explicit Workspace.",
+                }),
+              },
+            ],
           };
         }
       }
@@ -393,13 +426,15 @@ export function createJobCreateTool(
         const matchedWorkspaceId = resolveWorkspaceIdForLocalPathSync(item.uri);
         if (!matchedWorkspaceId) {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "workspace_not_registered",
-                message: "Register the local path as a Workspace before assigning it to a Project Job.",
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "workspace_not_registered",
+                  message: "Register the local path as a Workspace before assigning it to a Project Job.",
+                }),
+              },
+            ],
           };
         }
         try {
@@ -415,14 +450,16 @@ export function createJobCreateTool(
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: message.split(":", 1)[0],
-                message,
-                workspaceId: matchedWorkspaceId,
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: message.split(":", 1)[0],
+                  message,
+                  workspaceId: matchedWorkspaceId,
+                }),
+              },
+            ],
           };
         }
         explicitWorkspaceIds.set(index, matchedWorkspaceId);
@@ -433,34 +470,34 @@ export function createJobCreateTool(
       // same Workspace. Check every agent before mkdir, persistence, or spawn.
       // This rejects private agent Workspaces while allowing standalone
       // Workspaces connected to the job Project with manage access.
-      const jobAgentIds = [...new Set([
-        COORDINATOR_AGENT_ID,
-        ...(input.members ?? []).map((member) => member.agentId.trim()).filter(Boolean),
-      ])];
+      const jobAgentIds = [
+        ...new Set([
+          COORDINATOR_AGENT_ID,
+          ...(input.members ?? []).map((member) => member.agentId.trim()).filter(Boolean),
+        ]),
+      ];
       for (const [workspaceIndex, workspaceId] of workspaceIdsByIndex) {
         for (const agentId of jobAgentIds) {
           try {
-            await requireWorkspaceAccess(
-              workspaceId,
-              { agentId, projectId: projectIds[0] },
-              "manage",
-            );
+            await requireWorkspaceAccess(workspaceId, { agentId, projectId: projectIds[0] }, "manage");
           } catch (error) {
             const cause = error instanceof Error ? error.message : String(error);
             return {
-              content: [{
-                type: "text",
-                text: JSON.stringify({
-                  error: "job_workspace_agent_manage_access_required",
-                  message: `Job agent "${agentId}" needs write access to Workspace ${workspaceId} before this job can start. Use a standalone Workspace linked to the job Project with manage access, or grant the required write access first. Owner-bound agent Workspaces cannot be shared with a job team.`,
-                  cause,
-                  agentId,
-                  workspaceId,
-                  workspaceIndex,
-                  projectId: projectIds[0],
-                  requiredAccess: "manage",
-                }),
-              }],
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    error: "job_workspace_agent_manage_access_required",
+                    message: `Job agent "${agentId}" needs write access to Workspace ${workspaceId} before this job can start. Use a standalone Workspace linked to the job Project with manage access, or grant the required write access first. Owner-bound agent Workspaces cannot be shared with a job team.`,
+                    cause,
+                    agentId,
+                    workspaceId,
+                    workspaceIndex,
+                    projectId: projectIds[0],
+                    requiredAccess: "manage",
+                  }),
+                },
+              ],
             };
           }
         }
@@ -569,29 +606,35 @@ export function createJobCreateTool(
           });
         } catch {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "flowdown_job_persistence_failed",
-                message: "The Flowdown job could not be persisted. Its dispatch permit was not consumed, so the same reviewed request can be retried.",
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "flowdown_job_persistence_failed",
+                  message:
+                    "The Flowdown job could not be persisted. Its dispatch permit was not consumed, so the same reviewed request can be retried.",
+                }),
+              },
+            ],
           };
         }
         if (!consumption.ok) {
-          const error = consumption.reason === "dispatch_permit_consumed"
-            ? "flowdown_dispatch_permit_consumed"
-            : consumption.reason === "dispatch_permit_expired"
-              ? "flowdown_dispatch_permit_expired"
-              : "flowdown_dispatch_permit_not_issued";
+          const error =
+            consumption.reason === "dispatch_permit_consumed"
+              ? "flowdown_dispatch_permit_consumed"
+              : consumption.reason === "dispatch_permit_expired"
+                ? "flowdown_dispatch_permit_expired"
+                : "flowdown_dispatch_permit_not_issued";
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error,
-                message: `${consumption.message} Re-run flowdown_check_capabilities in the build chat. No job was created.`,
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error,
+                  message: `${consumption.message} Re-run flowdown_check_capabilities in the build chat. No job was created.`,
+                }),
+              },
+            ],
           };
         }
         publishJobSaved(job.id);

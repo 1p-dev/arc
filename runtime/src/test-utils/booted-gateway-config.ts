@@ -25,21 +25,13 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { AGENT_FILE_SCHEMA_VERSION } from "../config/agent-files.js";
-import {
-  clearConfigCache,
-  clearRuntimeConfigSnapshot,
-  setRuntimeConfigSnapshot,
-} from "../config/config.js";
+import { clearConfigCache, clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../config/config.js";
 import { clearConfigSnapshotCache, setRuntimeConfigSnapshotRefreshHandler } from "../config/io.js";
 import type { EasyConfig } from "../config/types.js";
 import { withEnvAsync } from "./env.js";
 
 /** The nine-key registration mai's `main` carried, in its exact shape. */
-export function bootedGatewayAgentEntry(
-  id: string,
-  name: string,
-  stateDir: string,
-): Record<string, unknown> {
+export function bootedGatewayAgentEntry(id: string, name: string, stateDir: string): Record<string, unknown> {
   return {
     id,
     ...(id === "main" ? { default: true } : {}),

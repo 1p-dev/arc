@@ -15,19 +15,13 @@ vi.mock("../../agents/subagent-registry.js", async (importOriginal) => ({
 describe("matchesMessagingToolDeliveryTarget", () => {
   it("matches when channel and to agree", () => {
     expect(
-      matchesMessagingToolDeliveryTarget(
-        { provider: "telegram", to: "123456" },
-        { channel: "telegram", to: "123456" },
-      ),
+      matchesMessagingToolDeliveryTarget({ provider: "telegram", to: "123456" }, { channel: "telegram", to: "123456" }),
     ).toBe(true);
   });
 
   it("rejects when channel differs", () => {
     expect(
-      matchesMessagingToolDeliveryTarget(
-        { provider: "whatsapp", to: "123456" },
-        { channel: "telegram", to: "123456" },
-      ),
+      matchesMessagingToolDeliveryTarget({ provider: "whatsapp", to: "123456" }, { channel: "telegram", to: "123456" }),
     ).toBe(false);
   });
 
@@ -42,10 +36,7 @@ describe("matchesMessagingToolDeliveryTarget", () => {
 
   it("rejects when channel is missing from delivery", () => {
     expect(
-      matchesMessagingToolDeliveryTarget(
-        { provider: "telegram", to: "123456" },
-        { channel: undefined, to: "123456" },
-      ),
+      matchesMessagingToolDeliveryTarget({ provider: "telegram", to: "123456" }, { channel: undefined, to: "123456" }),
     ).toBe(false);
   });
 
@@ -60,10 +51,7 @@ describe("matchesMessagingToolDeliveryTarget", () => {
 
   it("matches when provider is 'message' (generic)", () => {
     expect(
-      matchesMessagingToolDeliveryTarget(
-        { provider: "message", to: "123456" },
-        { channel: "telegram", to: "123456" },
-      ),
+      matchesMessagingToolDeliveryTarget({ provider: "message", to: "123456" }, { channel: "telegram", to: "123456" }),
     ).toBe(true);
   });
 
@@ -111,8 +99,7 @@ describe("resolveCronDeliveryBestEffort", () => {
 });
 
 describe("resolveCronDeliverWhenQuiet", () => {
-  const makeJob = (delivery: Record<string, unknown>) =>
-    ({ delivery, payload: { kind: "agentTurn" } }) as never;
+  const makeJob = (delivery: Record<string, unknown>) => ({ delivery, payload: { kind: "agentTurn" } }) as never;
 
   it("defaults to delivering for a scheduled cron job", async () => {
     const { resolveCronDeliverWhenQuiet } = await import("./delivery-dispatch.js");
@@ -126,28 +113,20 @@ describe("resolveCronDeliverWhenQuiet", () => {
 
   it("honours an explicit opt-out on a scheduled job", async () => {
     const { resolveCronDeliverWhenQuiet } = await import("./delivery-dispatch.js");
-    expect(
-      resolveCronDeliverWhenQuiet(
-        makeJob({ mode: "announce", deliverWhenQuiet: false }),
-        "cron-owned",
-      ),
-    ).toBe(false);
+    expect(resolveCronDeliverWhenQuiet(makeJob({ mode: "announce", deliverWhenQuiet: false }), "cron-owned")).toBe(
+      false,
+    );
   });
 
   it("honours an explicit opt-in on a shared run", async () => {
     const { resolveCronDeliverWhenQuiet } = await import("./delivery-dispatch.js");
-    expect(
-      resolveCronDeliverWhenQuiet(makeJob({ mode: "announce", deliverWhenQuiet: true }), "shared"),
-    ).toBe(true);
+    expect(resolveCronDeliverWhenQuiet(makeJob({ mode: "announce", deliverWhenQuiet: true }), "shared")).toBe(true);
   });
 
   it("ignores a non-boolean flag from an older store", async () => {
     const { resolveCronDeliverWhenQuiet } = await import("./delivery-dispatch.js");
-    expect(
-      resolveCronDeliverWhenQuiet(
-        makeJob({ mode: "announce", deliverWhenQuiet: "yes" }),
-        "cron-owned",
-      ),
-    ).toBe(true);
+    expect(resolveCronDeliverWhenQuiet(makeJob({ mode: "announce", deliverWhenQuiet: "yes" }), "cron-owned")).toBe(
+      true,
+    );
   });
 });

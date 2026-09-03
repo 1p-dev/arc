@@ -97,10 +97,7 @@ describe("enforceTelegramDmAccess", () => {
     const sendMessage = vi.fn(async () => undefined);
     const logger = { info: vi.fn() };
     createChannelPairingChallengeIssuerMock.mockReturnValueOnce(
-      ({
-        sendPairingReply,
-        onCreated,
-      }: Parameters<ReturnType<typeof createChannelPairingChallengeIssuer>>[0]) =>
+      ({ sendPairingReply, onCreated }: Parameters<ReturnType<typeof createChannelPairingChallengeIssuer>>[0]) =>
         (async () => {
           onCreated?.({ code: "123456" });
           await sendPairingReply("Pairing code: 123456");

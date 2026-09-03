@@ -101,11 +101,7 @@ export async function writeDefinition(def: DynamicToolDefinition): Promise<void>
     throw new Error(`definition invalid: ${msg}`);
   }
   await fsp.mkdir(toolDir(def.name), { recursive: true });
-  await fsp.writeFile(
-    definitionPath(def.name),
-    JSON.stringify(def, null, 2) + "\n",
-    "utf-8",
-  );
+  await fsp.writeFile(definitionPath(def.name), JSON.stringify(def, null, 2) + "\n", "utf-8");
 }
 
 /**

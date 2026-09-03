@@ -137,15 +137,11 @@ export function createApplyPatchTool(
   };
 }
 
-export async function applyPatch(
-  input: string,
-  options: ApplyPatchOptions,
-): Promise<ApplyPatchResult> {
+export async function applyPatch(input: string, options: ApplyPatchOptions): Promise<ApplyPatchResult> {
   const resolvedOptions: ResolvedApplyPatchOptions = {
     ...options,
     protectedPathPolicy:
-      options.protectedPathPolicy ??
-      createAgentProtectedPathPolicy({ capabilityRoots: [options.cwd] }),
+      options.protectedPathPolicy ?? createAgentProtectedPathPolicy({ capabilityRoots: [options.cwd] }),
   };
   const parsed = parsePatchText(input);
   if (parsed.hunks.length === 0) {
@@ -180,11 +176,7 @@ export async function applyPatch(
     }
 
     if (hunk.kind === "delete") {
-      const target = await resolvePatchPath(
-        hunk.path,
-        resolvedOptions,
-        PATH_ALIAS_POLICIES.unlinkTarget,
-      );
+      const target = await resolvePatchPath(hunk.path, resolvedOptions, PATH_ALIAS_POLICIES.unlinkTarget);
       await fileOps.remove(target.resolved, "delete");
       recordSummary(summary, seen, "deleted", target.display);
       continue;
@@ -298,9 +290,7 @@ function resolvePatchFileOps(options: ResolvedApplyPatchOptions): PatchFileOps {
   return {
     readFile: async (filePath, operation) => {
       if (!workspaceOnly) {
-        return (await options.protectedPathPolicy.readFile({ path: filePath, operation })).toString(
-          "utf8",
-        );
+        return (await options.protectedPathPolicy.readFile({ path: filePath, operation })).toString("utf8");
       }
       const opened = await openBoundaryFile({
         absolutePath: filePath,
@@ -561,9 +551,7 @@ function parseOneHunk(lines: string[], lineNumber: number): { hunk: Hunk; consum
     }
 
     if (chunks.length === 0) {
-      throw new Error(
-        `Invalid patch hunk at line ${lineNumber}: Update file hunk for path '${targetPath}' is empty`,
-      );
+      throw new Error(`Invalid patch hunk at line ${lineNumber}: Update file hunk for path '${targetPath}' is empty`);
     }
 
     return {
@@ -588,9 +576,7 @@ function parseUpdateFileChunk(
   allowMissingContext: boolean,
 ): { chunk: UpdateFileChunk; consumed: number } {
   if (lines.length === 0) {
-    throw new Error(
-      `Invalid patch hunk at line ${lineNumber}: Update hunk does not contain any lines`,
-    );
+    throw new Error(`Invalid patch hunk at line ${lineNumber}: Update hunk does not contain any lines`);
   }
 
   let changeContext: string | undefined;
@@ -607,9 +593,7 @@ function parseUpdateFileChunk(
   }
 
   if (startIndex >= lines.length) {
-    throw new Error(
-      `Invalid patch hunk at line ${lineNumber + 1}: Update hunk does not contain any lines`,
-    );
+    throw new Error(`Invalid patch hunk at line ${lineNumber + 1}: Update hunk does not contain any lines`);
   }
 
   const chunk: UpdateFileChunk = {
@@ -623,9 +607,7 @@ function parseUpdateFileChunk(
   for (const line of lines.slice(startIndex)) {
     if (line === EOF_MARKER) {
       if (parsedLines === 0) {
-        throw new Error(
-          `Invalid patch hunk at line ${lineNumber + 1}: Update hunk does not contain any lines`,
-        );
+        throw new Error(`Invalid patch hunk at line ${lineNumber + 1}: Update hunk does not contain any lines`);
       }
       chunk.isEndOfFile = true;
       parsedLines += 1;

@@ -15,11 +15,7 @@ export type CompletedAudioSegment = {
 };
 
 export interface AudioTranscriptCheckpointStore {
-  beginAttachment(params: {
-    deliveryId: string;
-    attachmentIndex: number;
-    sourceFingerprint: string;
-  }): void;
+  beginAttachment(params: { deliveryId: string; attachmentIndex: number; sourceFingerprint: string }): void;
   getCompletedSegment(key: AudioTranscriptCheckpointKey): CompletedAudioSegment | undefined;
   saveCompletedSegment(
     key: AudioTranscriptCheckpointKey & {
@@ -56,11 +52,7 @@ export class SqliteAudioTranscriptCheckpointStore implements AudioTranscriptChec
     `);
   }
 
-  beginAttachment(params: {
-    deliveryId: string;
-    attachmentIndex: number;
-    sourceFingerprint: string;
-  }): void {
+  beginAttachment(params: { deliveryId: string; attachmentIndex: number; sourceFingerprint: string }): void {
     this.db
       .prepare(
         `DELETE FROM media_audio_transcript_checkpoints
@@ -81,9 +73,7 @@ export class SqliteAudioTranscriptCheckpointStore implements AudioTranscriptChec
             AND source_fingerprint = ?
             AND segment_index = ?`,
       )
-      .get(key.deliveryId, key.attachmentIndex, key.sourceFingerprint, key.segmentIndex) as
-      | CheckpointRow
-      | undefined;
+      .get(key.deliveryId, key.attachmentIndex, key.sourceFingerprint, key.segmentIndex) as CheckpointRow | undefined;
     if (!row) {
       return undefined;
     }
@@ -126,9 +116,7 @@ export class SqliteAudioTranscriptCheckpointStore implements AudioTranscriptChec
   }
 
   deleteDelivery(deliveryId: string): void {
-    this.db
-      .prepare("DELETE FROM media_audio_transcript_checkpoints WHERE delivery_id = ?")
-      .run(deliveryId);
+    this.db.prepare("DELETE FROM media_audio_transcript_checkpoints WHERE delivery_id = ?").run(deliveryId);
   }
 }
 

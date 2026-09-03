@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AuthProfileStore } from "./types.js";
 import { resolveChainCapacity, resolveProviderCapacity } from "./availability.js";
+import type { AuthProfileStore } from "./types.js";
 
 const NOW = 1_700_000_000_000;
 

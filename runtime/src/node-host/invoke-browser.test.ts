@@ -145,8 +145,7 @@ describe("runBrowserProxyCommand", () => {
           running: true,
           cdpHttp: true,
           cdpReady: false,
-          cdpUrl:
-            "https://alice:supersecretpasswordvalue1234@example.com/chrome?token=supersecrettokenvalue1234567890",
+          cdpUrl: "https://alice:supersecretpasswordvalue1234@example.com/chrome?token=supersecrettokenvalue1234567890",
         },
       });
 

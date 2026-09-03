@@ -1,8 +1,5 @@
 import type { AgentAcpBinding, AgentRouteBinding } from "../../config/types.js";
-import type {
-  ConversationRef,
-  SessionBindingRecord,
-} from "../../infra/outbound/session-binding-service.js";
+import type { ConversationRef, SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
 import type {
   ChannelConfiguredBindingConversationRef,
   ChannelConfiguredBindingMatch,

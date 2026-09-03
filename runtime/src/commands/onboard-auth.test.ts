@@ -3,49 +3,23 @@ import os from "node:os";
 import path from "node:path";
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import {
-  applyMinimaxApiConfig,
-  applyMinimaxApiProviderConfig,
-} from "../../extensions/minimax/onboard.js";
+import { applyMinimaxApiConfig, applyMinimaxApiProviderConfig } from "../../extensions/minimax/onboard.js";
 import { buildMistralModelDefinition as buildBundledMistralModelDefinition } from "../../extensions/mistral/model-definitions.js";
-import {
-  applyMistralConfig,
-  applyMistralProviderConfig,
-} from "../../extensions/mistral/onboard.js";
-import {
-  applyOpencodeGoConfig,
-  applyOpencodeGoProviderConfig,
-} from "../../extensions/opencode-go/onboard.js";
-import {
-  applyOpencodeZenConfig,
-  applyOpencodeZenProviderConfig,
-} from "../../extensions/opencode/onboard.js";
-import {
-  applyOpenrouterConfig,
-  applyOpenrouterProviderConfig,
-} from "../../extensions/openrouter/onboard.js";
+import { applyMistralConfig, applyMistralProviderConfig } from "../../extensions/mistral/onboard.js";
+import { applyOpencodeGoConfig, applyOpencodeGoProviderConfig } from "../../extensions/opencode-go/onboard.js";
+import { applyOpencodeZenConfig, applyOpencodeZenProviderConfig } from "../../extensions/opencode/onboard.js";
+import { applyOpenrouterConfig, applyOpenrouterProviderConfig } from "../../extensions/openrouter/onboard.js";
 import {
   applySyntheticConfig,
   applySyntheticProviderConfig,
   SYNTHETIC_DEFAULT_MODEL_REF,
 } from "../../extensions/synthetic/onboard.js";
-import {
-  applyXaiConfig,
-  applyXaiProviderConfig,
-  XAI_DEFAULT_MODEL_REF,
-} from "../../extensions/xai/onboard.js";
+import { applyXaiConfig, applyXaiProviderConfig, XAI_DEFAULT_MODEL_REF } from "../../extensions/xai/onboard.js";
 import { applyXiaomiConfig, applyXiaomiProviderConfig } from "../../extensions/xiaomi/onboard.js";
-import {
-  applyZaiConfig,
-  applyZaiProviderConfig,
-  ZAI_DEFAULT_MODEL_REF,
-} from "../../extensions/zai/onboard.js";
+import { applyZaiConfig, applyZaiProviderConfig, ZAI_DEFAULT_MODEL_REF } from "../../extensions/zai/onboard.js";
 import { SYNTHETIC_DEFAULT_MODEL_ID } from "../agents/synthetic-models.js";
 import type { EasyConfig } from "../config/config.js";
-import {
-  resolveAgentModelFallbackValues,
-  resolveAgentModelPrimaryValue,
-} from "../config/model-input.js";
+import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { ModelApi } from "../config/types.models.js";
 import { applyAuthProfileConfig } from "../plugins/provider-auth-helpers.js";
 import {
@@ -60,11 +34,7 @@ import {
   ZAI_GLOBAL_BASE_URL,
 } from "../plugins/provider-model-definitions.js";
 import { applyLitellmProviderConfig } from "./onboard-auth.config-litellm.js";
-import {
-  createAuthTestLifecycle,
-  readAuthProfilesForAgent,
-  setupAuthTestEnv,
-} from "./test-wizard-helpers.js";
+import { createAuthTestLifecycle, readAuthProfilesForAgent, setupAuthTestEnv } from "./test-wizard-helpers.js";
 
 type StoredOAuthCredentials = OAuthCredentials & {
   type?: string;
@@ -128,30 +98,19 @@ function createConfigWithFallbacks() {
 }
 
 function expectFallbacksPreserved(cfg: ReturnType<typeof applyMinimaxApiConfig>) {
-  expect(resolveAgentModelFallbackValues(cfg.agents?.defaults?.model)).toEqual([
-    ...EXPECTED_FALLBACKS,
-  ]);
+  expect(resolveAgentModelFallbackValues(cfg.agents?.defaults?.model)).toEqual([...EXPECTED_FALLBACKS]);
 }
 
 function expectPrimaryModelPreserved(cfg: ReturnType<typeof applyMinimaxApiProviderConfig>) {
-  expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(
-    "anthropic/claude-opus-4-5",
-  );
+  expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe("anthropic/claude-opus-4-5");
 }
 
-function expectAllowlistContains(
-  cfg: ReturnType<typeof applyOpenrouterProviderConfig>,
-  key: string,
-) {
+function expectAllowlistContains(cfg: ReturnType<typeof applyOpenrouterProviderConfig>, key: string) {
   const models = cfg.agents?.defaults?.models ?? {};
   expect(Object.keys(models)).toContain(key);
 }
 
-function expectAliasPreserved(
-  cfg: ReturnType<typeof applyOpenrouterProviderConfig>,
-  key: string,
-  alias: string,
-) {
+function expectAliasPreserved(cfg: ReturnType<typeof applyOpenrouterProviderConfig>, key: string, alias: string) {
   expect(cfg.agents?.defaults?.models?.[key]?.alias).toBe(alias);
 }
 
@@ -309,11 +268,7 @@ describe("writeOAuthCredentials", () => {
 });
 
 describe("setMinimaxApiKey", () => {
-  const lifecycle = createAuthTestLifecycle([
-    "EASY_STATE_DIR",
-    "EASY_AGENT_DIR",
-    "PI_CODING_AGENT_DIR",
-  ]);
+  const lifecycle = createAuthTestLifecycle(["EASY_STATE_DIR", "EASY_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
 
   afterEach(async () => {
     await lifecycle.cleanup();
@@ -455,10 +410,7 @@ describe("applyMinimaxApiConfig", () => {
     expect(cfg.models?.providers?.minimax?.api).toBe("anthropic-messages");
     expect(cfg.models?.providers?.minimax?.authHeader).toBe(true);
     expect(cfg.models?.providers?.minimax?.apiKey).toBe("old-key");
-    expect(cfg.models?.providers?.minimax?.models.map((m) => m.id)).toEqual([
-      "old-model",
-      "MiniMax-M2.7",
-    ]);
+    expect(cfg.models?.providers?.minimax?.models.map((m) => m.id)).toEqual(["old-model", "MiniMax-M2.7"]);
   });
 
   it("preserves other providers when adding minimax", () => {
@@ -665,9 +617,7 @@ describe("applyMistralConfig", () => {
       baseUrl: "https://api.mistral.ai/v1",
       api: "openai-completions",
     });
-    expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(
-      MISTRAL_DEFAULT_MODEL_REF,
-    );
+    expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(MISTRAL_DEFAULT_MODEL_REF);
   });
 });
 
@@ -685,13 +635,8 @@ describe("applyMistralProviderConfig", () => {
     expect(cfg.models?.providers?.mistral?.baseUrl).toBe("https://api.mistral.ai/v1");
     expect(cfg.models?.providers?.mistral?.api).toBe("openai-completions");
     expect(cfg.models?.providers?.mistral?.apiKey).toBe("old-key");
-    expect(cfg.models?.providers?.mistral?.models.map((m) => m.id)).toEqual([
-      "custom-model",
-      "mistral-large-latest",
-    ]);
-    const mistralDefault = cfg.models?.providers?.mistral?.models.find(
-      (model) => model.id === "mistral-large-latest",
-    );
+    expect(cfg.models?.providers?.mistral?.models.map((m) => m.id)).toEqual(["custom-model", "mistral-large-latest"]);
+    const mistralDefault = cfg.models?.providers?.mistral?.models.find((model) => model.id === "mistral-large-latest");
     expect(mistralDefault?.contextWindow).toBe(262144);
     expect(mistralDefault?.maxTokens).toBe(16384);
   });
@@ -797,10 +742,7 @@ describe("applyLitellmProviderConfig", () => {
     expect(cfg.models?.providers?.litellm?.baseUrl).toBe("https://litellm.example/v1");
     expect(cfg.models?.providers?.litellm?.api).toBe("openai-completions");
     expect(cfg.models?.providers?.litellm?.apiKey).toBe("old-key");
-    expect(cfg.models?.providers?.litellm?.models.map((m) => m.id)).toEqual([
-      "custom-model",
-      "claude-opus-4-6",
-    ]);
+    expect(cfg.models?.providers?.litellm?.models.map((m) => m.id)).toEqual(["custom-model", "claude-opus-4-6"]);
   });
 });
 

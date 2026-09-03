@@ -3,10 +3,7 @@ import { resolveAgentConfig } from "./agent-scope.js";
 
 const DEFAULT_ACK_REACTION = "👀";
 
-export function resolveAgentIdentity(
-  cfg: EasyConfig,
-  agentId: string,
-): IdentityConfig | undefined {
+export function resolveAgentIdentity(cfg: EasyConfig, agentId: string): IdentityConfig | undefined {
   return resolveAgentConfig(cfg, agentId)?.identity;
 }
 
@@ -45,10 +42,7 @@ export function resolveAckReaction(
   return emoji || DEFAULT_ACK_REACTION;
 }
 
-export function resolveIdentityNamePrefix(
-  cfg: EasyConfig,
-  agentId: string,
-): string | undefined {
+export function resolveIdentityNamePrefix(cfg: EasyConfig, agentId: string): string | undefined {
   const name = resolveAgentIdentity(cfg, agentId)?.name?.trim();
   if (!name) {
     return undefined;
@@ -80,15 +74,10 @@ export function resolveMessagePrefix(
 }
 
 /** Helper to extract a channel config value by dynamic key. */
-function getChannelConfig(
-  cfg: EasyConfig,
-  channel: string,
-): Record<string, unknown> | undefined {
+function getChannelConfig(cfg: EasyConfig, channel: string): Record<string, unknown> | undefined {
   const channels = cfg.channels as Record<string, unknown> | undefined;
   const value = channels?.[channel];
-  return typeof value === "object" && value !== null
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
 }
 
 export function resolveResponsePrefix(
@@ -154,10 +143,7 @@ export function resolveEffectiveMessagesConfig(
   };
 }
 
-export function resolveHumanDelayConfig(
-  cfg: EasyConfig,
-  agentId: string,
-): HumanDelayConfig | undefined {
+export function resolveHumanDelayConfig(cfg: EasyConfig, agentId: string): HumanDelayConfig | undefined {
   const defaults = cfg.agents?.defaults?.humanDelay;
   const overrides = resolveAgentConfig(cfg, agentId)?.humanDelay;
   if (!defaults && !overrides) {

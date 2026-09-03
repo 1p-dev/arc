@@ -44,11 +44,7 @@ describe("runCronIsolatedAgentTurn — skill filter", () => {
   function mockCliFallbackInvocation(runOptions?: { signal?: AbortSignal }) {
     runWithModelFallbackMock.mockImplementationOnce(
       async (params: {
-        run: (
-          provider: string,
-          model: string,
-          options?: { signal?: AbortSignal },
-        ) => Promise<unknown>;
+        run: (provider: string, model: string, options?: { signal?: AbortSignal }) => Promise<unknown>;
       }) => {
         const result = await params.run("claude-cli", "claude-opus-4-6", runOptions);
         return { result, provider: "claude-cli", model: "claude-opus-4-6", attempts: [] };
@@ -64,10 +60,7 @@ describe("runCronIsolatedAgentTurn — skill filter", () => {
       agentId: "scout",
     });
     expect(buildWorkspaceSkillSnapshotMock).toHaveBeenCalledOnce();
-    expect(buildWorkspaceSkillSnapshotMock.mock.calls[0][1]).toHaveProperty("skillFilter", [
-      "meme-factory",
-      "weather",
-    ]);
+    expect(buildWorkspaceSkillSnapshotMock.mock.calls[0][1]).toHaveProperty("skillFilter", ["meme-factory", "weather"]);
   });
 
   it("omits skillFilter when agent has no skills config", async () => {
@@ -118,9 +111,7 @@ describe("runCronIsolatedAgentTurn — skill filter", () => {
       agentId: "weather-bot",
     });
     expect(buildWorkspaceSkillSnapshotMock).toHaveBeenCalledOnce();
-    expect(buildWorkspaceSkillSnapshotMock.mock.calls[0][1]).toHaveProperty("skillFilter", [
-      "weather",
-    ]);
+    expect(buildWorkspaceSkillSnapshotMock.mock.calls[0][1]).toHaveProperty("skillFilter", ["weather"]);
   });
 
   it("forces a fresh session for isolated cron runs", async () => {
@@ -276,8 +267,7 @@ describe("runCronIsolatedAgentTurn — skill filter", () => {
 
       await runCronIsolatedAgentTurn(makeSkillParams({ abortSignal: caller.signal }));
 
-      const cliSignal = (runCliAgentMock.mock.calls[0]?.[0] as { abortSignal?: AbortSignal })
-        ?.abortSignal;
+      const cliSignal = (runCliAgentMock.mock.calls[0]?.[0] as { abortSignal?: AbortSignal })?.abortSignal;
       candidate.abort("candidate_timeout");
       expect(cliSignal).toBeDefined();
       expect(cliSignal).not.toBe(caller.signal);
@@ -346,10 +336,7 @@ describe("runCronIsolatedAgentTurn — skill filter", () => {
 
       expect(runCliAgentMock).toHaveBeenCalledOnce();
       // Continuation: cliSessionId should be passed through for session resume.
-      expect(runCliAgentMock.mock.calls[0][0]).toHaveProperty(
-        "cliSessionId",
-        "existing-cli-session-def",
-      );
+      expect(runCliAgentMock.mock.calls[0][0]).toHaveProperty("cliSessionId", "existing-cli-session-def");
     });
   });
 });

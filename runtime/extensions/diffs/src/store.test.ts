@@ -10,11 +10,7 @@ describe("DiffArtifactStore", () => {
   let cleanupRootDir: () => Promise<void>;
 
   beforeEach(async () => {
-    ({
-      rootDir,
-      store,
-      cleanup: cleanupRootDir,
-    } = await createDiffStoreHarness("openclaw-diffs-store-"));
+    ({ rootDir, store, cleanup: cleanupRootDir } = await createDiffStoreHarness("openclaw-diffs-store-"));
   });
 
   afterEach(async () => {
@@ -87,9 +83,7 @@ describe("DiffArtifactStore", () => {
       fileCount: 1,
     });
 
-    await expect(store.updateFilePath(artifact.id, "../outside.png")).rejects.toThrow(
-      "escapes store root",
-    );
+    await expect(store.updateFilePath(artifact.id, "../outside.png")).rejects.toThrow("escapes store root");
   });
 
   it("rejects tampered html metadata paths outside the store root", async () => {

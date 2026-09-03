@@ -1,18 +1,17 @@
 import { randomUUID } from "crypto";
-import { TaskApprovePlanInput } from "../registry/tool-schemas.js";
+import { planLifecycleRejection } from "../../../jobs/model/plan-routing.js";
 import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
 import { getJob } from "../../../jobs/store/jobs.js";
 import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
 import { listTasks, updateTaskFields } from "../../../jobs/store/tasks.js";
-import { planLifecycleRejection } from "../../../jobs/model/plan-routing.js";
 import type { MailboxMessage } from "../../../orchestration/types.js";
+import { TaskApprovePlanInput } from "../registry/tool-schemas.js";
 
 export function createTaskApprovePlanTool(agentId?: string) {
   return {
     name: "task_approve_plan",
     label: "Approve Plan",
-    description:
-      "Approve a submitted plan so the agent can claim and execute the task. Coordinator only.",
+    description: "Approve a submitted plan so the agent can claim and execute the task. Coordinator only.",
     parameters: TaskApprovePlanInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { taskId, jobId, notes } = params as {
@@ -32,7 +31,9 @@ export function createTaskApprovePlanTool(agentId?: string) {
       const task = tasks.find((candidate) => candidate.id === taskId);
       if (!task) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) }],
+          content: [
+            { type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) },
+          ],
         };
       }
 
@@ -66,10 +67,12 @@ export function createTaskApprovePlanTool(agentId?: string) {
       }
 
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({ approved: true, taskId, assignedTo: task.assignedTo }),
-        }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ approved: true, taskId, assignedTo: task.assignedTo }),
+          },
+        ],
       };
     },
   };

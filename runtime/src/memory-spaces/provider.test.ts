@@ -70,9 +70,7 @@ describe("Memory Space provider registry", () => {
   it("accepts only the exact loader-selected plugin instance", () => {
     const selected = provider("selected");
     const trusted = createPluginScopedMemorySpacesRuntime(getPluginInstanceIdentity(trustedRecord));
-    const impostor = createPluginScopedMemorySpacesRuntime(
-      getPluginInstanceIdentity(sameIdImpostorRecord),
-    );
+    const impostor = createPluginScopedMemorySpacesRuntime(getPluginInstanceIdentity(sameIdImpostorRecord));
 
     expect(() => impostor.registerProvider(provider("impostor"))).toThrow(
       "memory_space_provider_plugin_not_authorized",
@@ -85,9 +83,7 @@ describe("Memory Space provider registry", () => {
 
   it("makes a registration unavailable when the selected instance changes", () => {
     const firstIdentity = getPluginInstanceIdentity(trustedRecord);
-    cleanups.push(
-      createPluginScopedMemorySpacesRuntime(firstIdentity).registerProvider(provider("first")),
-    );
+    cleanups.push(createPluginScopedMemorySpacesRuntime(firstIdentity).registerProvider(provider("first")));
 
     const replacementRecord = {
       id: TRUSTED_MEMORY_SPACE_PROVIDER_PLUGIN_ID,
@@ -100,9 +96,7 @@ describe("Memory Space provider registry", () => {
     expect(() => getMemorySpaceProvider()).toThrow(MemorySpaceProviderUnavailableError);
 
     const replacement = provider("replacement");
-    cleanups.push(
-      createPluginScopedMemorySpacesRuntime(replacementIdentity).registerProvider(replacement),
-    );
+    cleanups.push(createPluginScopedMemorySpacesRuntime(replacementIdentity).registerProvider(replacement));
     expect(getMemorySpaceProvider()).toBe(replacement);
   });
 

@@ -1,7 +1,6 @@
 import type { EmbeddedRunAttemptResult } from "./run/types.js";
 
-export const DEFAULT_OVERFLOW_ERROR_MESSAGE =
-  "request_too_large: Request size exceeds model context window";
+export const DEFAULT_OVERFLOW_ERROR_MESSAGE = "request_too_large: Request size exceeds model context window";
 
 export function makeOverflowError(message: string = DEFAULT_OVERFLOW_ERROR_MESSAGE): Error {
   return new Error(message);
@@ -25,9 +24,7 @@ export function makeCompactionSuccess(params: {
   };
 }
 
-export function makeAttemptResult(
-  overrides: Partial<EmbeddedRunAttemptResult> = {},
-): EmbeddedRunAttemptResult {
+export function makeAttemptResult(overrides: Partial<EmbeddedRunAttemptResult> = {}): EmbeddedRunAttemptResult {
   return {
     aborted: false,
     timedOut: false,
@@ -71,9 +68,7 @@ export function mockOverflowRetrySuccess(params: {
 }) {
   const overflowError = makeOverflowError(params.overflowMessage);
 
-  params.runEmbeddedAttempt.mockResolvedValueOnce(
-    makeAttemptResult({ promptError: overflowError }),
-  );
+  params.runEmbeddedAttempt.mockResolvedValueOnce(makeAttemptResult({ promptError: overflowError }));
   params.runEmbeddedAttempt.mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
 
   params.compactDirect.mockResolvedValueOnce(

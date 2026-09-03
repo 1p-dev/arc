@@ -58,12 +58,7 @@ interface MediaRef {
   contentType?: string;
 }
 
-const LINE_DOWNLOADABLE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
-  "image",
-  "video",
-  "audio",
-  "file",
-]);
+const LINE_DOWNLOADABLE_MESSAGE_TYPES: ReadonlySet<string> = new Set(["image", "video", "audio", "file"]);
 
 function isDownloadableLineMessageType(
   messageType: MessageEvent["message"]["type"],
@@ -120,10 +115,7 @@ function pruneLineWebhookReplayCache(cache: LineWebhookReplayCache, nowMs: numbe
   }
 }
 
-function buildLineWebhookReplayKey(
-  event: WebhookEvent,
-  accountId: string,
-): { key: string; eventId: string } | null {
+function buildLineWebhookReplayKey(event: WebhookEvent, accountId: string): { key: string; eventId: string } | null {
   if (event.type === "message") {
     const messageId = event.message?.id?.trim();
     if (messageId) {
@@ -165,10 +157,7 @@ type LineInFlightReplayResult = {
   reject: (err: unknown) => void;
 };
 
-function getLineReplayCandidate(
-  event: WebhookEvent,
-  context: LineHandlerContext,
-): LineReplayCandidate | null {
+function getLineReplayCandidate(event: WebhookEvent, context: LineHandlerContext): LineReplayCandidate | null {
   const replay = buildLineWebhookReplayKey(event, context.account.accountId);
   const cache = context.replayCache;
   if (!replay || !cache) {
@@ -294,11 +283,7 @@ async function shouldProcessLineEvent(
   const senderId = userId ?? "";
   const dmPolicy = account.config.dmPolicy ?? "pairing";
 
-  const storeAllowFrom = await readChannelAllowFromStore(
-    "line",
-    undefined,
-    account.accountId,
-  ).catch(() => []);
+  const storeAllowFrom = await readChannelAllowFromStore("line", undefined, account.accountId).catch(() => []);
   const effectiveDmAllow = normalizeDmAllowFromWithStore({
     allowFrom: account.config.allowFrom,
     storeAllowFrom,
@@ -306,22 +291,15 @@ async function shouldProcessLineEvent(
   });
   const groupConfig = resolveLineGroupConfig({ config: account.config, groupId, roomId });
   const groupAllowOverride = groupConfig?.allowFrom;
-  const fallbackGroupAllowFrom = account.config.allowFrom?.length
-    ? account.config.allowFrom
-    : undefined;
-  const groupAllowFrom = firstDefined(
-    groupAllowOverride,
-    account.config.groupAllowFrom,
-    fallbackGroupAllowFrom,
-  );
+  const fallbackGroupAllowFrom = account.config.allowFrom?.length ? account.config.allowFrom : undefined;
+  const groupAllowFrom = firstDefined(groupAllowOverride, account.config.groupAllowFrom, fallbackGroupAllowFrom);
   const effectiveGroupAllow = normalizeAllowFrom(groupAllowFrom);
   const defaultGroupPolicy = resolveDefaultGroupPolicy(cfg);
-  const { groupPolicy, providerMissingFallbackApplied } =
-    resolveAllowlistProviderRuntimeGroupPolicy({
-      providerConfigPresent: cfg.channels?.line !== undefined,
-      groupPolicy: account.config.groupPolicy,
-      defaultGroupPolicy,
-    });
+  const { groupPolicy, providerMissingFallbackApplied } = resolveAllowlistProviderRuntimeGroupPolicy({
+    providerConfigPresent: cfg.channels?.line !== undefined,
+    groupPolicy: account.config.groupPolicy,
+    defaultGroupPolicy,
+  });
   warnMissingProviderGroupPolicyFallbackOnce({
     providerMissingFallbackApplied,
     providerKey: "line",
@@ -417,9 +395,7 @@ async function shouldProcessLineEvent(
   };
 }
 
-function getLineMentionees(
-  message: MessageEvent["message"],
-): Array<{ type?: string; isSelf?: boolean }> {
+function getLineMentionees(message: MessageEvent["message"]): Array<{ type?: string; isSelf?: boolean }> {
   if (message.type !== "text") {
     return [];
   }
@@ -497,8 +473,7 @@ async function handleMessageEvent(event: MessageEvent, context: LineHandlerConte
     });
     const mentionRegexes = buildMentionRegexes(cfg, agentId);
     const wasMentionedByNative = isLineBotMentioned(message);
-    const wasMentionedByPattern =
-      message.type === "text" ? matchesMentionPatterns(rawText, mentionRegexes) : false;
+    const wasMentionedByPattern = message.type === "text" ? matchesMentionPatterns(rawText, mentionRegexes) : false;
     const wasMentioned = wasMentionedByNative || wasMentionedByPattern;
     const mentionGate = resolveMentionGatingWithBypass({
       isGroup: true,
@@ -514,9 +489,7 @@ async function handleMessageEvent(event: MessageEvent, context: LineHandlerConte
       logVerbose(`line: skipping group message (requireMention, not mentioned)`);
       const historyKey = groupId ?? roomId;
       const senderId =
-        event.source.type === "group" || event.source.type === "room"
-          ? (event.source.userId ?? "unknown")
-          : "unknown";
+        event.source.type === "group" || event.source.type === "room" ? (event.source.userId ?? "unknown") : "unknown";
       if (historyKey && context.groupHistories) {
         recordPendingHistoryEntryIfEnabled({
           historyMap: context.groupHistories,
@@ -586,10 +559,7 @@ async function handleFollowEvent(event: FollowEvent, _context: LineHandlerContex
   logVerbose(`line: user ${userId ?? "unknown"} followed`);
 }
 
-async function handleUnfollowEvent(
-  event: UnfollowEvent,
-  _context: LineHandlerContext,
-): Promise<void> {
+async function handleUnfollowEvent(event: UnfollowEvent, _context: LineHandlerContext): Promise<void> {
   const userId = event.source.type === "user" ? event.source.userId : undefined;
   logVerbose(`line: user ${userId ?? "unknown"} unfollowed`);
 }
@@ -606,10 +576,7 @@ async function handleLeaveEvent(event: LeaveEvent, _context: LineHandlerContext)
   logVerbose(`line: bot left ${groupId ? `group ${groupId}` : `room ${roomId}`}`);
 }
 
-async function handlePostbackEvent(
-  event: PostbackEvent,
-  context: LineHandlerContext,
-): Promise<void> {
+async function handlePostbackEvent(event: PostbackEvent, context: LineHandlerContext): Promise<void> {
   const data = event.postback.data;
   logVerbose(`line: received postback: ${data}`);
 
@@ -631,10 +598,7 @@ async function handlePostbackEvent(
   await context.processMessage(postbackContext);
 }
 
-export async function handleLineWebhookEvents(
-  events: WebhookEvent[],
-  context: LineHandlerContext,
-): Promise<void> {
+export async function handleLineWebhookEvents(events: WebhookEvent[], context: LineHandlerContext): Promise<void> {
   let firstError: unknown;
   for (const event of events) {
     const replayCandidate = getLineReplayCandidate(event, context);
@@ -650,9 +614,7 @@ export async function handleLineWebhookEvents(
       }
       continue;
     }
-    const inFlightReservation = replayCandidate
-      ? markLineReplayEventInFlight(replayCandidate)
-      : null;
+    const inFlightReservation = replayCandidate ? markLineReplayEventInFlight(replayCandidate) : null;
     try {
       switch (event.type) {
         case "message":

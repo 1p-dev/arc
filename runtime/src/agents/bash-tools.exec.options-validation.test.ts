@@ -31,8 +31,6 @@ describe("exec option validation", () => {
         command: "echo should-not-run",
         [name]: value,
       }),
-    ).rejects.toThrow(
-      `Invalid exec ${name} ${JSON.stringify(value)}. Expected one of: ${allowed}.`,
-    );
+    ).rejects.toThrow(`Invalid exec ${name} ${JSON.stringify(value)}. Expected one of: ${allowed}.`);
   });
 });

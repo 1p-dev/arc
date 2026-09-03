@@ -1,9 +1,5 @@
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import {
-  resolveReactionLevel,
-  type ReactionLevel,
-  type ResolvedReactionLevel,
-} from "easy/plugin-sdk/text-runtime";
+import { resolveReactionLevel, type ReactionLevel, type ResolvedReactionLevel } from "easy/plugin-sdk/text-runtime";
 import { resolveSignalAccount } from "./accounts.js";
 
 export type SignalReactionLevel = ReactionLevel;

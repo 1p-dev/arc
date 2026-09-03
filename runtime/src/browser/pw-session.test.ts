@@ -1,11 +1,6 @@
 import type { Page } from "playwright-core";
 import { describe, expect, it, vi } from "vitest";
-import {
-  ensurePageState,
-  refLocator,
-  rememberRoleRefsForTarget,
-  restoreRoleRefsForTarget,
-} from "./pw-session.js";
+import { ensurePageState, refLocator, rememberRoleRefsForTarget, restoreRoleRefsForTarget } from "./pw-session.js";
 
 function fakePage(): {
   page: Page;
@@ -75,9 +70,7 @@ describe("pw-session refLocator", () => {
   it("rejects raw accessibility node ids without waiting for a locator timeout", () => {
     const { page, mocks } = fakePage();
 
-    expect(() => refLocator(page, "ax189")).toThrow(
-      /snapshotFormat="aria".*snapshotFormat="ai".*refs="aria"/,
-    );
+    expect(() => refLocator(page, "ax189")).toThrow(/snapshotFormat="aria".*snapshotFormat="ai".*refs="aria"/);
     expect(mocks.locator).not.toHaveBeenCalled();
   });
 });

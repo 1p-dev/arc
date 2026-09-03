@@ -261,17 +261,13 @@ describe("nostr-profile-http", () => {
     }
 
     it("validates profile and publishes", async () => {
-      const { ctx, res, run } = createProfileHttpHarness(
-        "PUT",
-        "/api/channels/nostr/default/profile",
-        {
-          body: {
-            name: "satoshi",
-            displayName: "Satoshi Nakamoto",
-            about: "Creator of Bitcoin",
-          },
+      const { ctx, res, run } = createProfileHttpHarness("PUT", "/api/channels/nostr/default/profile", {
+        body: {
+          name: "satoshi",
+          displayName: "Satoshi Nakamoto",
+          about: "Creator of Bitcoin",
         },
-      );
+      });
 
       mockPublishSuccess();
 
@@ -350,15 +346,11 @@ describe("nostr-profile-http", () => {
     });
 
     it("does not persist if all relays fail", async () => {
-      const { ctx, res, run } = createProfileHttpHarness(
-        "PUT",
-        "/api/channels/nostr/default/profile",
-        {
-          body: {
-            name: "test",
-          },
+      const { ctx, res, run } = createProfileHttpHarness("PUT", "/api/channels/nostr/default/profile", {
+        body: {
+          name: "test",
         },
-      );
+      });
 
       vi.mocked(publishNostrProfile).mockResolvedValue({
         eventId: "event123",
@@ -380,15 +372,11 @@ describe("nostr-profile-http", () => {
 
       // Make 6 requests (limit is 5/min)
       for (let i = 0; i < 6; i++) {
-        const { res, run } = createProfileHttpHarness(
-          "PUT",
-          "/api/channels/nostr/rate-test/profile",
-          {
-            body: {
-              name: `user${i}`,
-            },
+        const { res, run } = createProfileHttpHarness("PUT", "/api/channels/nostr/rate-test/profile", {
+          body: {
+            name: `user${i}`,
           },
-        );
+        });
         await run();
 
         if (i < 5) {
@@ -429,11 +417,7 @@ describe("nostr-profile-http", () => {
     }
 
     it("imports profile from relays", async () => {
-      const { res, run } = createProfileHttpHarness(
-        "POST",
-        "/api/channels/nostr/default/profile/import",
-        { body: {} },
-      );
+      const { res, run } = createProfileHttpHarness("POST", "/api/channels/nostr/default/profile/import", { body: {} });
 
       mockSuccessfulProfileImport();
 
@@ -444,58 +428,42 @@ describe("nostr-profile-http", () => {
     });
 
     it("rejects import mutation from non-loopback remote address", async () => {
-      const { res, run } = createProfileHttpHarness(
-        "POST",
-        "/api/channels/nostr/default/profile/import",
-        {
-          body: {},
-          req: { remoteAddress: "203.0.113.10" },
-        },
-      );
+      const { res, run } = createProfileHttpHarness("POST", "/api/channels/nostr/default/profile/import", {
+        body: {},
+        req: { remoteAddress: "203.0.113.10" },
+      });
 
       await run();
       expect(res._getStatusCode()).toBe(403);
     });
 
     it("rejects cross-origin import mutation attempts", async () => {
-      const { res, run } = createProfileHttpHarness(
-        "POST",
-        "/api/channels/nostr/default/profile/import",
-        {
-          body: {},
-          req: { headers: { origin: "https://evil.example" } },
-        },
-      );
+      const { res, run } = createProfileHttpHarness("POST", "/api/channels/nostr/default/profile/import", {
+        body: {},
+        req: { headers: { origin: "https://evil.example" } },
+      });
 
       await run();
       expect(res._getStatusCode()).toBe(403);
     });
 
     it("rejects import mutation when x-real-ip is non-loopback", async () => {
-      const { res, run } = createProfileHttpHarness(
-        "POST",
-        "/api/channels/nostr/default/profile/import",
-        {
-          body: {},
-          req: { headers: { "x-real-ip": "198.51.100.55" } },
-        },
-      );
+      const { res, run } = createProfileHttpHarness("POST", "/api/channels/nostr/default/profile/import", {
+        body: {},
+        req: { headers: { "x-real-ip": "198.51.100.55" } },
+      });
 
       await run();
       expect(res._getStatusCode()).toBe(403);
     });
 
     it("auto-merges when requested", async () => {
-      const { ctx, res, run } = createProfileHttpHarness(
-        "POST",
-        "/api/channels/nostr/default/profile/import",
-        {
-          body: { autoMerge: true },
-          ctx: {
-            getConfigProfile: vi.fn().mockReturnValue({ about: "local bio" }),
-          },
+      const { ctx, res, run } = createProfileHttpHarness("POST", "/api/channels/nostr/default/profile/import", {
+        body: { autoMerge: true },
+        ctx: {
+          getConfigProfile: vi.fn().mockReturnValue({ about: "local bio" }),
         },
-      );
+      });
 
       mockSuccessfulProfileImport();
 
@@ -507,16 +475,12 @@ describe("nostr-profile-http", () => {
     });
 
     it("returns error when account not found", async () => {
-      const { res, run } = createProfileHttpHarness(
-        "POST",
-        "/api/channels/nostr/unknown/profile/import",
-        {
-          body: {},
-          ctx: {
-            getAccountInfo: vi.fn().mockReturnValue(null),
-          },
+      const { res, run } = createProfileHttpHarness("POST", "/api/channels/nostr/unknown/profile/import", {
+        body: {},
+        ctx: {
+          getAccountInfo: vi.fn().mockReturnValue(null),
         },
-      );
+      });
 
       await run();
 

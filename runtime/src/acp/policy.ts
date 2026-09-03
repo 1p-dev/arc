@@ -3,8 +3,7 @@ import { normalizeAgentId } from "../routing/session-key.js";
 import { AcpRuntimeError } from "./runtime/errors.js";
 
 const ACP_DISABLED_MESSAGE = "ACP is disabled by policy (`acp.enabled=false`).";
-const ACP_DISPATCH_DISABLED_MESSAGE =
-  "ACP dispatch is disabled by policy (`acp.dispatch.enabled=false`).";
+const ACP_DISPATCH_DISABLED_MESSAGE = "ACP dispatch is disabled by policy (`acp.dispatch.enabled=false`).";
 
 export type AcpDispatchPolicyState = "enabled" | "acp_disabled" | "dispatch_disabled";
 
@@ -47,19 +46,14 @@ export function resolveAcpDispatchPolicyError(cfg: EasyConfig): AcpRuntimeError 
 }
 
 export function isAcpAgentAllowedByPolicy(cfg: EasyConfig, agentId: string): boolean {
-  const allowed = (cfg.acp?.allowedAgents ?? [])
-    .map((entry) => normalizeAgentId(entry))
-    .filter(Boolean);
+  const allowed = (cfg.acp?.allowedAgents ?? []).map((entry) => normalizeAgentId(entry)).filter(Boolean);
   if (allowed.length === 0) {
     return true;
   }
   return allowed.includes(normalizeAgentId(agentId));
 }
 
-export function resolveAcpAgentPolicyError(
-  cfg: EasyConfig,
-  agentId: string,
-): AcpRuntimeError | null {
+export function resolveAcpAgentPolicyError(cfg: EasyConfig, agentId: string): AcpRuntimeError | null {
   if (isAcpAgentAllowedByPolicy(cfg, agentId)) {
     return null;
   }

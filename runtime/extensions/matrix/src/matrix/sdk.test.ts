@@ -1376,12 +1376,8 @@ describe("MatrixClient crypto bootstrapping", () => {
   });
 
   it("does not overwrite the stored recovery key when recovery-key verification fails", async () => {
-    const previousEncoded = encodeRecoveryKey(
-      new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 5)),
-    );
-    const attemptedEncoded = encodeRecoveryKey(
-      new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 55)),
-    );
+    const previousEncoded = encodeRecoveryKey(new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 5)));
+    const attemptedEncoded = encodeRecoveryKey(new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 55)));
 
     matrixJsClient.getUserId = vi.fn(() => "@bot:example.org");
     matrixJsClient.getDeviceId = vi.fn(() => "DEVICE123");
@@ -1414,9 +1410,7 @@ describe("MatrixClient crypto bootstrapping", () => {
         createdAt: new Date().toISOString(),
         keyId: "SSSSKEY",
         encodedPrivateKey: previousEncoded,
-        privateKeyBase64: Buffer.from(
-          new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 5)),
-        ).toString("base64"),
+        privateKeyBase64: Buffer.from(new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 5))).toString("base64"),
       }),
       "utf8",
     );
@@ -1478,10 +1472,7 @@ describe("MatrixClient crypto bootstrapping", () => {
   });
 
   it("tries loading backup keys from secret storage when key is missing from cache", async () => {
-    const getActiveSessionBackupVersion = vi
-      .fn()
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce("9");
+    const getActiveSessionBackupVersion = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce("9");
     const getSessionBackupPrivateKey = vi
       .fn()
       .mockResolvedValueOnce(null)
@@ -1801,9 +1792,7 @@ describe("MatrixClient crypto bootstrapping", () => {
     expect(result.previousVersion).toBe("21868");
     expect(result.deletedVersion).toBe("21868");
     expect(result.createdVersion).toBe("21869");
-    expect(bootstrapSecretStorage).toHaveBeenCalledWith(
-      expect.objectContaining({ setupNewKeyBackup: true }),
-    );
+    expect(bootstrapSecretStorage).toHaveBeenCalledWith(expect.objectContaining({ setupNewKeyBackup: true }));
     expect(checkKeyBackupAndEnable).toHaveBeenCalledTimes(1);
   });
 
@@ -1928,9 +1917,7 @@ describe("MatrixClient crypto bootstrapping", () => {
 
     const result = await client.bootstrapOwnDeviceVerification();
     expect(result.success).toBe(false);
-    expect(result.error).toContain(
-      "Cross-signing bootstrap finished but server keys are still not published",
-    );
+    expect(result.error).toContain("Cross-signing bootstrap finished but server keys are still not published");
     expect(matrixJsClient.startClient).toHaveBeenCalledTimes(1);
   });
 
@@ -2071,9 +2058,7 @@ describe("MatrixClient crypto bootstrapping", () => {
 
     expect(result.success).toBe(true);
     expect(result.verification.backupVersion).toBe("7");
-    expect(bootstrapSecretStorage).toHaveBeenCalledWith(
-      expect.objectContaining({ setupNewKeyBackup: true }),
-    );
+    expect(bootstrapSecretStorage).toHaveBeenCalledWith(expect.objectContaining({ setupNewKeyBackup: true }));
   });
 
   it("does not recreate key backup during bootstrap when one already exists", async () => {

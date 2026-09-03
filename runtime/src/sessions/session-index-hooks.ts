@@ -1,5 +1,4 @@
-import type { EasyPluginApi } from "../plugins/types.js";
-
+import { invalidateContextUsageCache } from "../agents/tools/sessions/context-usage.js";
 import {
   SESSION_USAGE_SCHEMA_VERSION,
   sessionIndexAddTokens,
@@ -11,19 +10,16 @@ import {
   sessionIndexSetModelProvider,
 } from "../chat-catalog/session-index.js";
 import {
-  reconcileAuthoritativeSessionTitle,
-  setAuthoritativeSessionTitle,
-} from "./session-title-authority.js";
-import { recordSessionCompactionPolicy } from "./context-usage.js";
-import { invalidateContextUsageCache } from "../agents/tools/sessions/context-usage.js";
-import { loadSessionMeta, loadSessionMetaPoint } from "./session-files.js";
-import { hasDynamicSurface } from "./surface-presence.js";
-import {
   emitChatCompactionEnd,
   emitChatCompactionStart,
   emitSessionIndexUpdated,
 } from "../infra/domain-events/publishers.js";
+import type { EasyPluginApi } from "../plugins/types.js";
+import { recordSessionCompactionPolicy } from "./context-usage.js";
 import { derivePromptTokensFromRawUsage } from "./last-call-usage.js";
+import { loadSessionMeta, loadSessionMetaPoint } from "./session-files.js";
+import { reconcileAuthoritativeSessionTitle, setAuthoritativeSessionTitle } from "./session-title-authority.js";
+import { hasDynamicSurface } from "./surface-presence.js";
 
 const MAX_UNSUPPORTED_USAGE_MEMO = 512;
 const unsupportedUsageSessions = new Map<string, string>();
@@ -42,10 +38,7 @@ async function selfHealUsageTracking(params: {
   agentId?: string;
 }): Promise<void> {
   const indexed = sessionIndexGetUsage(params.sessionKey);
-  if (
-    indexed?.sessionId === params.sessionId &&
-    indexed.usageSchemaVersion === SESSION_USAGE_SCHEMA_VERSION
-  ) {
+  if (indexed?.sessionId === params.sessionId && indexed.usageSchemaVersion === SESSION_USAGE_SCHEMA_VERSION) {
     return;
   }
   if (unsupportedUsageSessions.get(params.sessionKey) === params.sessionId) return;
@@ -100,8 +93,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
         sessionKey,
         sessionId,
         agentId: ctx.agentId,
-        easySessionVersion:
-          typeof _event.easySessionVersion === "number" ? _event.easySessionVersion : undefined,
+        easySessionVersion: typeof _event.easySessionVersion === "number" ? _event.easySessionVersion : undefined,
       });
       const reconciled = await reconcileAuthoritativeSessionTitle(sessionKey, ctx.agentId);
       if (titleCandidate && !reconciled.current?.title) {
@@ -135,9 +127,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
   });
 
   api.on("subagent_spawned", async (_event: any) => {
-    const sessionKey = typeof _event.childSessionKey === "string"
-      ? _event.childSessionKey
-      : "";
+    const sessionKey = typeof _event.childSessionKey === "string" ? _event.childSessionKey : "";
     const label = typeof _event.label === "string" ? _event.label.trim() : "";
     if (!sessionKey || !label) return;
     try {
@@ -177,9 +167,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
       // An assistant reply makes an unattended thread unread. Presence is an
       // in-memory point lookup; the decision is folded into the existing
       // session-index UPDATE, so this adds no database call to the turn path.
-      const unread = role === "assistant"
-        ? !hasDynamicSurface(sessionKey, "webchat")
-        : undefined;
+      const unread = role === "assistant" ? !hasDynamicSurface(sessionKey, "webchat") : undefined;
       const titleCandidate = sessionIndexOnMessage({
         sessionKey,
         text,
@@ -254,7 +242,8 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
         ? _event.lastCallPromptTokens
         : 0;
     if (lastTurnPromptTokens === 0) {
-      lastTurnPromptTokens = derivePromptTokensFromRawUsage( // secret-scan-ok (function call, not a secret)
+      lastTurnPromptTokens = derivePromptTokensFromRawUsage(
+        // secret-scan-ok (function call, not a secret)
         (_event.lastAssistant as { usage?: unknown } | undefined)?.usage,
       );
     }
@@ -274,17 +263,9 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
     // missing from current occupancy. Adding the summed output instead would
     // re-count every earlier sub-call reply, which the prompt already contains.
     const lastTurnOutput = typeof lastCall?.output === "number" ? lastCall.output : undefined;
-    const lastTurnCacheRead =
-      typeof lastCall?.cacheRead === "number" ? lastCall.cacheRead : undefined;
-    const lastTurnCacheWrite =
-      typeof lastCall?.cacheWrite === "number" ? lastCall.cacheWrite : undefined;
-    if (
-      input === 0 &&
-      output === 0 &&
-      cacheRead === 0 &&
-      cacheWrite === 0 &&
-      lastTurnPromptTokens === 0
-    ) return;
+    const lastTurnCacheRead = typeof lastCall?.cacheRead === "number" ? lastCall.cacheRead : undefined;
+    const lastTurnCacheWrite = typeof lastCall?.cacheWrite === "number" ? lastCall.cacheWrite : undefined;
+    if (input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0 && lastTurnPromptTokens === 0) return;
     try {
       await selfHealUsageTracking({ sessionKey, sessionId, agentId: ctx.agentId });
     } catch (err) {
@@ -311,18 +292,11 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
         sessionId,
         provider: typeof _event.provider === "string" ? _event.provider : undefined,
         model: typeof _event.model === "string" ? _event.model : undefined,
-        contextWindowTokens:
-          typeof _event.contextWindowTokens === "number"
-            ? _event.contextWindowTokens
-            : undefined,
+        contextWindowTokens: typeof _event.contextWindowTokens === "number" ? _event.contextWindowTokens : undefined,
         warningBoundaryTokens:
-          typeof _event.warningBoundaryTokens === "number"
-            ? _event.warningBoundaryTokens
-            : undefined,
+          typeof _event.warningBoundaryTokens === "number" ? _event.warningBoundaryTokens : undefined,
         compactionTriggerTokens:
-          typeof _event.compactionTriggerTokens === "number"
-            ? _event.compactionTriggerTokens
-            : undefined,
+          typeof _event.compactionTriggerTokens === "number" ? _event.compactionTriggerTokens : undefined,
         suppression: _event.suppression === "openai_server" ? "openai_server" : undefined,
       });
       invalidateContextUsageCache(sessionKey);
@@ -363,8 +337,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     if (!sessionKey) return;
     const tokenCount = typeof _event.tokenCount === "number" ? _event.tokenCount : null;
-    const tokenCountValid =
-      tokenCount != null && Number.isFinite(tokenCount) && tokenCount >= 0;
+    const tokenCountValid = tokenCount != null && Number.isFinite(tokenCount) && tokenCount >= 0;
     try {
       // Always broadcast the end signal even when no usable tokenCount is
       // available -- the overflow recovery path in run.ts doesn't always have
@@ -376,8 +349,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
       emitChatCompactionEnd(sessionKey, {
         agentId: ctx.agentId,
         tokensAfter: tokenCountValid ? tokenCount : undefined,
-        compactedCount:
-          typeof _event.compactedCount === "number" ? _event.compactedCount : undefined,
+        compactedCount: typeof _event.compactedCount === "number" ? _event.compactedCount : undefined,
       });
       sessionIndexOnCompaction(sessionKey, tokenCountValid ? (tokenCount as number) : undefined);
       invalidateContextUsageCache(sessionKey);

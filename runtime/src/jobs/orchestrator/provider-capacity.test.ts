@@ -27,9 +27,7 @@ vi.mock("../../config/io.js", () => ({
   loadConfig: (...args: unknown[]) => sdk.loadConfig(...(args as [])),
 }));
 
-const { providerCapacityHold, chainCapacityHold, _resetProviderCapacityCache } = await import(
-  "./provider-capacity.js"
-);
+const { providerCapacityHold, chainCapacityHold, _resetProviderCapacityCache } = await import("./provider-capacity.js");
 
 beforeEach(() => {
   _resetProviderCapacityCache();
@@ -153,9 +151,7 @@ describe("chainCapacityHold", () => {
 
   it("passes a missing sessionKey through as null rather than dropping it", async () => {
     await chainCapacityHold({ agentId: "worker" });
-    expect(sdk.chain).toHaveBeenCalledWith(
-      expect.objectContaining({ agentId: "worker", sessionKey: null }),
-    );
+    expect(sdk.chain).toHaveBeenCalledWith(expect.objectContaining({ agentId: "worker", sessionKey: null }));
   });
 
   it("returns null when the chain has capacity", async () => {

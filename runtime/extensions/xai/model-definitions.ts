@@ -282,11 +282,7 @@ export function resolveXaiCatalogEntry(modelId: string): ModelDefinitionConfig |
       cost: legacyCost,
     });
   }
-  if (
-    lower.startsWith("grok-4.20") ||
-    lower.startsWith("grok-4-1") ||
-    lower.startsWith("grok-4-fast")
-  ) {
+  if (lower.startsWith("grok-4.20") || lower.startsWith("grok-4-1") || lower.startsWith("grok-4-fast")) {
     return toModelDefinition({
       id: modelId.trim(),
       name: modelId.trim(),

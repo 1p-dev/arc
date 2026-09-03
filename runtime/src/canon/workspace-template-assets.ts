@@ -56,9 +56,7 @@ export function workspaceTemplateAssetRelativePaths(): { source: string; dist: s
  * carries only one. The returned directory is one that EXISTS -- a caller that
  * gets an answer can read from it, which is the whole point of the fact.
  */
-export function resolveWorkspaceTemplatesDir(
-  options: { packageRoot?: string; preferDist?: boolean } = {},
-): string {
+export function resolveWorkspaceTemplatesDir(options: { packageRoot?: string; preferDist?: boolean } = {}): string {
   const packageRoot =
     options.packageRoot ??
     resolveEasyPackageRootSync({

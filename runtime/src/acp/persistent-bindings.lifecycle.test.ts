@@ -29,8 +29,7 @@ vi.mock("./runtime/session-meta.js", () => ({
 }));
 
 vi.mock("./persistent-bindings.resolve.js", () => ({
-  resolveConfiguredAcpBindingSpecBySessionKey:
-    resolveMocks.resolveConfiguredAcpBindingSpecBySessionKey,
+  resolveConfiguredAcpBindingSpecBySessionKey: resolveMocks.resolveConfiguredAcpBindingSpecBySessionKey,
 }));
 type BindingTargetsModule = typeof import("../channels/plugins/binding-targets.js");
 let bindingTargets: BindingTargetsModule;

@@ -54,8 +54,7 @@ export function registerBrowserFilesAndDownloadsCommands(
 ) {
   const resolveTimeoutAndTarget = (opts: { timeoutMs?: unknown; targetId?: unknown }) => {
     const timeoutMs = Number.isFinite(opts.timeoutMs) ? Number(opts.timeoutMs) : undefined;
-    const targetId =
-      typeof opts.targetId === "string" ? opts.targetId.trim() || undefined : undefined;
+    const targetId = typeof opts.targetId === "string" ? opts.targetId.trim() || undefined : undefined;
     return { timeoutMs, targetId };
   };
 
@@ -91,10 +90,8 @@ export function registerBrowserFilesAndDownloadsCommands(
     .option("--input-ref <ref>", "Ref id for <input type=file> to set directly")
     .option("--element <selector>", "CSS selector for <input type=file>")
     .option("--target-id <id>", "CDP target id (or unique prefix)")
-    .option(
-      "--timeout-ms <ms>",
-      "How long to wait for the next file chooser (default: 120000)",
-      (v: string) => Number(v),
+    .option("--timeout-ms <ms>", "How long to wait for the next file chooser (default: 120000)", (v: string) =>
+      Number(v),
     )
     .action(async (paths: string[], opts, cmd) => {
       const { parent, profile } = resolveBrowserActionContext(cmd, parentOpts);
@@ -125,11 +122,7 @@ export function registerBrowserFilesAndDownloadsCommands(
       "Save path within the Easy temp downloads dir (default: /tmp/easy/downloads/...; fallback: os.tmpdir()/easy/downloads/...)",
     )
     .option("--target-id <id>", "CDP target id (or unique prefix)")
-    .option(
-      "--timeout-ms <ms>",
-      "How long to wait for the next download (default: 120000)",
-      (v: string) => Number(v),
-    )
+    .option("--timeout-ms <ms>", "How long to wait for the next download (default: 120000)", (v: string) => Number(v))
     .action(async (outPath: string | undefined, opts, cmd) => {
       await runDownloadCommand(cmd, opts, {
         path: "/wait/download",
@@ -148,10 +141,8 @@ export function registerBrowserFilesAndDownloadsCommands(
       "Save path within the Easy temp downloads dir (e.g. report.pdf or /tmp/easy/downloads/report.pdf)",
     )
     .option("--target-id <id>", "CDP target id (or unique prefix)")
-    .option(
-      "--timeout-ms <ms>",
-      "How long to wait for the download to start (default: 120000)",
-      (v: string) => Number(v),
+    .option("--timeout-ms <ms>", "How long to wait for the download to start (default: 120000)", (v: string) =>
+      Number(v),
     )
     .action(async (ref: string, outPath: string, opts, cmd) => {
       await runDownloadCommand(cmd, opts, {
@@ -170,11 +161,7 @@ export function registerBrowserFilesAndDownloadsCommands(
     .option("--dismiss", "Dismiss the dialog", false)
     .option("--prompt <text>", "Prompt response text")
     .option("--target-id <id>", "CDP target id (or unique prefix)")
-    .option(
-      "--timeout-ms <ms>",
-      "How long to wait for the next dialog (default: 120000)",
-      (v: string) => Number(v),
-    )
+    .option("--timeout-ms <ms>", "How long to wait for the next dialog (default: 120000)", (v: string) => Number(v))
     .action(async (opts, cmd) => {
       const { parent, profile } = resolveBrowserActionContext(cmd, parentOpts);
       const accept = opts.accept ? true : opts.dismiss ? false : undefined;

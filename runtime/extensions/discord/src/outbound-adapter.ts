@@ -13,20 +13,12 @@ import {
 import type { DiscordComponentMessageSpec } from "./components.js";
 import { getThreadBindingManager, type ThreadBindingRecord } from "./monitor/thread-bindings.js";
 import { normalizeDiscordOutboundTarget } from "./normalize.js";
-import {
-  sendDiscordComponentMessage,
-  sendMessageDiscord,
-  sendPollDiscord,
-  sendWebhookMessageDiscord,
-} from "./send.js";
+import { sendDiscordComponentMessage, sendMessageDiscord, sendPollDiscord, sendWebhookMessageDiscord } from "./send.js";
 import { buildDiscordInteractiveComponents } from "./shared-interactive.js";
 
 export const DISCORD_TEXT_CHUNK_LIMIT = 2000;
 
-function resolveDiscordOutboundTarget(params: {
-  to: string;
-  threadId?: string | number | null;
-}): string {
+function resolveDiscordOutboundTarget(params: { to: string; threadId?: string | number | null }): string {
   if (params.threadId == null) {
     return params.to;
   }
@@ -37,10 +29,10 @@ function resolveDiscordOutboundTarget(params: {
   return `channel:${threadId}`;
 }
 
-function resolveDiscordWebhookIdentity(params: {
-  identity?: OutboundIdentity;
-  binding: ThreadBindingRecord;
-}): { username?: string; avatarUrl?: string } {
+function resolveDiscordWebhookIdentity(params: { identity?: OutboundIdentity; binding: ThreadBindingRecord }): {
+  username?: string;
+  avatarUrl?: string;
+} {
   const usernameRaw = params.identity?.name?.trim();
   const fallbackUsername = params.binding.label?.trim() || params.binding.agentId;
   const username = (usernameRaw || fallbackUsername || "").slice(0, 80) || undefined;
@@ -99,11 +91,8 @@ export const discordOutbound: ChannelOutboundAdapter = {
       ...ctx.payload,
       text: ctx.payload.text ?? "",
     };
-    const discordData = payload.channelData?.discord as
-      | { components?: DiscordComponentMessageSpec }
-      | undefined;
-    const rawComponentSpec =
-      discordData?.components ?? buildDiscordInteractiveComponents(payload.interactive);
+    const discordData = payload.channelData?.discord as { components?: DiscordComponentMessageSpec } | undefined;
+    const rawComponentSpec = discordData?.components ?? buildDiscordInteractiveComponents(payload.interactive);
     const componentSpec = rawComponentSpec
       ? rawComponentSpec.text
         ? rawComponentSpec
@@ -122,8 +111,7 @@ export const discordOutbound: ChannelOutboundAdapter = {
         adapter: discordOutbound,
       });
     }
-    const send =
-      resolveOutboundSendDep<typeof sendMessageDiscord>(ctx.deps, "discord") ?? sendMessageDiscord;
+    const send = resolveOutboundSendDep<typeof sendMessageDiscord>(ctx.deps, "discord") ?? sendMessageDiscord;
     const target = resolveDiscordOutboundTarget({ to: ctx.to, threadId: ctx.threadId });
     const mediaUrls = resolvePayloadMediaUrls(payload);
     const result = await sendPayloadMediaSequenceOrFallback({
@@ -177,8 +165,7 @@ export const discordOutbound: ChannelOutboundAdapter = {
           return webhookResult;
         }
       }
-      const send =
-        resolveOutboundSendDep<typeof sendMessageDiscord>(deps, "discord") ?? sendMessageDiscord;
+      const send = resolveOutboundSendDep<typeof sendMessageDiscord>(deps, "discord") ?? sendMessageDiscord;
       return await send(resolveDiscordOutboundTarget({ to, threadId }), text, {
         verbose: false,
         replyTo: replyToId ?? undefined,
@@ -187,20 +174,8 @@ export const discordOutbound: ChannelOutboundAdapter = {
         cfg,
       });
     },
-    sendMedia: async ({
-      cfg,
-      to,
-      text,
-      mediaUrl,
-      mediaLocalRoots,
-      accountId,
-      deps,
-      replyToId,
-      threadId,
-      silent,
-    }) => {
-      const send =
-        resolveOutboundSendDep<typeof sendMessageDiscord>(deps, "discord") ?? sendMessageDiscord;
+    sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, accountId, deps, replyToId, threadId, silent }) => {
+      const send = resolveOutboundSendDep<typeof sendMessageDiscord>(deps, "discord") ?? sendMessageDiscord;
       return await send(resolveDiscordOutboundTarget({ to, threadId }), text, {
         verbose: false,
         mediaUrl,

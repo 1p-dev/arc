@@ -38,10 +38,7 @@ export function resetSchtasksBaseMocks() {
   killProcessTree.mockReset();
 }
 
-export async function writeGatewayScript(
-  env: Record<string, string>,
-  port = Number(env.EASY_GATEWAY_PORT || "18789"),
-) {
+export async function writeGatewayScript(env: Record<string, string>, port = Number(env.EASY_GATEWAY_PORT || "18789")) {
   const scriptPath = resolveTaskScriptPath(env);
   await fs.mkdir(path.dirname(scriptPath), { recursive: true });
   await fs.writeFile(

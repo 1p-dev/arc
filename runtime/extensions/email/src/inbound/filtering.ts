@@ -10,8 +10,8 @@
 // straight to the operator inbox before this pipeline runs.
 
 import { extname } from "node:path";
-import { canonicaliseSenders, checkAllowList } from "../security/sender-canonical.js";
 import { enforceDmarc } from "../security/header-auth.js";
+import { canonicaliseSenders, checkAllowList } from "../security/sender-canonical.js";
 import type { EmailFilterConfig, FilterDecision, NormalisedInboundEmail } from "../types.js";
 
 export type RateLimiterSnapshot = Record<string, { count: number; resetAt: number }>;

@@ -36,9 +36,7 @@ describe("provider env vars", () => {
         "XI_API_KEY",
       ]),
     );
-    expect(listKnownProviderAuthEnvVarNames()).toEqual(
-      expect.arrayContaining(["MINIMAX_CODE_PLAN_KEY"]),
-    );
+    expect(listKnownProviderAuthEnvVarNames()).toEqual(expect.arrayContaining(["MINIMAX_CODE_PLAN_KEY"]));
     expect(listKnownSecretEnvVarNames()).not.toContain("EASY_API_KEY");
   });
 
@@ -74,8 +72,6 @@ describe("provider env vars", () => {
       expect.arrayContaining(["OPENAI_API_KEYS", "OPENAI_API_KEY_3"]),
     );
     expect(listKnownProviderAuthEnvVarNames(env)).not.toContain("UNRELATED_API_KEY_3");
-    expect(listKnownSecretEnvVarNames(env)).toEqual(
-      expect.arrayContaining(["OPENAI_API_KEYS", "OPENAI_API_KEY_3"]),
-    );
+    expect(listKnownSecretEnvVarNames(env)).toEqual(expect.arrayContaining(["OPENAI_API_KEYS", "OPENAI_API_KEY_3"]));
   });
 });

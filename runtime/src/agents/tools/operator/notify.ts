@@ -11,11 +11,7 @@
  * registrar.
  */
 
-import {
-  askOperator,
-  cancelOperatorRequest,
-  type Urgency,
-} from "../../../channels/operator/registry.js";
+import { askOperator, cancelOperatorRequest, type Urgency } from "../../../channels/operator/registry.js";
 
 const OperatorNotifyInput = {
   type: "object",

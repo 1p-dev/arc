@@ -94,24 +94,15 @@ describe("derivePeer", () => {
       inReplyTo: "root@h",
       headers: { "list-id": "<list.example.com>" },
     };
-    const alice = derivePeer(
-      msg({ ...shared, from: { address: "alice@example.com", name: null } }),
-      account(),
-    );
-    const bob = derivePeer(
-      msg({ ...shared, from: { address: "bob@example.com", name: null } }),
-      account(),
-    );
+    const alice = derivePeer(msg({ ...shared, from: { address: "alice@example.com", name: null } }), account());
+    const bob = derivePeer(msg({ ...shared, from: { address: "bob@example.com", name: null } }), account());
     expect(alice).toEqual({ kind: "dm", id: "alice@example.com", address: "alice@example.com" });
     expect(bob).toEqual({ kind: "dm", id: "bob@example.com", address: "bob@example.com" });
   });
 
   it("keeps the same sender stable independently of authentication assurance", () => {
     const passing = derivePeer(msg({}), account());
-    const failing = derivePeer(
-      msg({ authResults: { spf: "fail", dkim: "fail", dmarc: "fail" } }),
-      account(),
-    );
+    const failing = derivePeer(msg({ authResults: { spf: "fail", dkim: "fail", dmarc: "fail" } }), account());
     expect(passing.id).toBe("alice@customer.com");
     expect(failing).toEqual(passing);
   });

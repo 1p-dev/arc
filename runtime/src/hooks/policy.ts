@@ -58,10 +58,7 @@ export function getHookSourcePolicy(source: HookSource): HookSourcePolicy {
   return HOOK_SOURCE_POLICIES[source];
 }
 
-export function resolveHookConfig(
-  config: EasyConfig | undefined,
-  hookKey: string,
-): HookConfig | undefined {
+export function resolveHookConfig(config: EasyConfig | undefined, hookKey: string): HookConfig | undefined {
   const hooks = config?.hooks?.internal?.entries;
   if (!hooks || typeof hooks !== "object") {
     return undefined;
@@ -116,8 +113,7 @@ export function resolveHookEntries(
     .map((entry, index) => ({ entry, index }))
     .toSorted((a, b) => {
       const precedenceDelta =
-        getHookSourcePolicy(a.entry.hook.source).precedence -
-        getHookSourcePolicy(b.entry.hook.source).precedence;
+        getHookSourcePolicy(a.entry.hook.source).precedence - getHookSourcePolicy(b.entry.hook.source).precedence;
       return precedenceDelta !== 0 ? precedenceDelta : a.index - b.index;
     });
 

@@ -28,9 +28,7 @@ describe("createDetectedBinaryStatus", () => {
       "Signal: configured",
       "signal-cli: found (/usr/local/bin/signal-cli)",
     ]);
-    expect(await status.resolveSelectionHint?.({ cfg: {}, configured: true })).toBe(
-      "signal-cli found",
-    );
+    expect(await status.resolveSelectionHint?.({ cfg: {}, configured: true })).toBe("signal-cli found");
     expect(await status.resolveQuickstartScore?.({ cfg: {}, configured: true })).toBe(1);
   });
 });
@@ -46,12 +44,8 @@ describe("createCliPathTextInput", () => {
       helpLines: ["help"],
     });
 
-    expect(
-      await textInput.currentValue?.({ cfg: {}, accountId: "default", credentialValues: {} }),
-    ).toBe("imsg");
-    expect(
-      await textInput.initialValue?.({ cfg: {}, accountId: "default", credentialValues: {} }),
-    ).toBe("imsg");
+    expect(await textInput.currentValue?.({ cfg: {}, accountId: "default", credentialValues: {} })).toBe("imsg");
+    expect(await textInput.initialValue?.({ cfg: {}, accountId: "default", credentialValues: {} })).toBe("imsg");
     expect(textInput.helpTitle).toBe("iMessage");
     expect(textInput.helpLines).toEqual(["help"]);
   });

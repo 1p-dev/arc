@@ -24,10 +24,7 @@ function resolveMatrixStringSourceValue(value: string | undefined): string {
 }
 
 function shouldAllowBaseAuthFallback(accountId: string, field: MatrixResolvedStringField): boolean {
-  return (
-    normalizeAccountId(accountId) === DEFAULT_ACCOUNT_ID ||
-    !MATRIX_DEFAULT_ACCOUNT_AUTH_ONLY_FIELDS.has(field)
-  );
+  return normalizeAccountId(accountId) === DEFAULT_ACCOUNT_ID || !MATRIX_DEFAULT_ACCOUNT_AUTH_ONLY_FIELDS.has(field);
 }
 
 export function resolveMatrixAccountStringValues(params: {

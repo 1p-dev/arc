@@ -86,25 +86,13 @@ type WrapperResolutionParityFixture = {
 };
 
 export function loadShellParserParityFixtureCases(): ShellParserParityFixtureCase[] {
-  const fixturePath = path.join(
-    process.cwd(),
-    "test",
-    "fixtures",
-    "exec-allowlist-shell-parser-parity.json",
-  );
+  const fixturePath = path.join(process.cwd(), "test", "fixtures", "exec-allowlist-shell-parser-parity.json");
   const fixture = JSON.parse(fs.readFileSync(fixturePath, "utf8")) as ShellParserParityFixture;
   return fixture.cases;
 }
 
 export function loadWrapperResolutionParityFixtureCases(): WrapperResolutionParityFixtureCase[] {
-  const fixturePath = path.join(
-    process.cwd(),
-    "test",
-    "fixtures",
-    "exec-wrapper-resolution-parity.json",
-  );
-  const fixture = JSON.parse(
-    fs.readFileSync(fixturePath, "utf8"),
-  ) as WrapperResolutionParityFixture;
+  const fixturePath = path.join(process.cwd(), "test", "fixtures", "exec-wrapper-resolution-parity.json");
+  const fixture = JSON.parse(fs.readFileSync(fixturePath, "utf8")) as WrapperResolutionParityFixture;
   return fixture.cases;
 }

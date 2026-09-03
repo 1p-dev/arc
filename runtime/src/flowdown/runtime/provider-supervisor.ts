@@ -2,13 +2,6 @@ import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from "node:ch
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveGlobalMap, resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { flowdownCliCandidates, flowdownCliFallbackPath } from "./shipped-paths.js";
-import {
-  issueLocalRuntimeGatewayCapability,
-  revokeLocalRuntimeGatewayCapability,
-} from "../../gateway/local-runtime-capability.js";
-import { secureAgentRuntimePrincipalId } from "../../runtime-principals/identity.js";
 import {
   buildCleanAgentChildEnvironment,
   prepareAgentChildLaunch,
@@ -16,18 +9,11 @@ import {
   type PreparedAgentChildLaunch,
 } from "../../agents/child-runtime.js";
 import {
-  createFlowProviderGrant,
-  FLOW_PROVIDER_ALLOWED_METHODS,
-  revokeFlowProviderGrant,
-} from "./provider-grants.js";
-import { FLOWDOWN_VAULT_BINDINGS_ENV } from "./artifact-runner.js";
-import { getFlowRuntimeLocalBridgeEndpoint } from "./local-bridge.js";
-import {
-  flowProviderRuntimePrincipalId,
-  openFlowProviderVaultInvocation,
-  resolveFlowProviderProjectId,
-  type OpenedFlowProviderVaultInvocation,
-} from "./provider-vault.js";
+  issueLocalRuntimeGatewayCapability,
+  revokeLocalRuntimeGatewayCapability,
+} from "../../gateway/local-runtime-capability.js";
+import { secureAgentRuntimePrincipalId } from "../../runtime-principals/identity.js";
+import { resolveGlobalMap, resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   appendFlowProviderRunOutput,
   createFlowProviderRun,
@@ -39,6 +25,16 @@ import {
   type FlowProvider,
   type FlowProviderRun,
 } from "../store/provider-registry.js";
+import { FLOWDOWN_VAULT_BINDINGS_ENV } from "./artifact-runner.js";
+import { getFlowRuntimeLocalBridgeEndpoint } from "./local-bridge.js";
+import { createFlowProviderGrant, FLOW_PROVIDER_ALLOWED_METHODS, revokeFlowProviderGrant } from "./provider-grants.js";
+import {
+  flowProviderRuntimePrincipalId,
+  openFlowProviderVaultInvocation,
+  resolveFlowProviderProjectId,
+  type OpenedFlowProviderVaultInvocation,
+} from "./provider-vault.js";
+import { flowdownCliCandidates, flowdownCliFallbackPath } from "./shipped-paths.js";
 
 export interface StartFlowProviderParams {
   providerId: string;
@@ -127,10 +123,7 @@ function runtimeDependencies(): FlowProviderSupervisorRuntimeDependencies {
  * path (including across the loader's two graphs) can be exercised without
  * spawning a provider. Returns a record of what was killed.
  */
-export function registerActiveProviderRunForTests(params: {
-  runId: string;
-  onKill?: () => void;
-}): void {
+export function registerActiveProviderRunForTests(params: { runId: string; onKill?: () => void }): void {
   let killed = false;
   activeRuns().set(params.runId, {
     child: {
@@ -185,8 +178,7 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
       },
     });
     const hasNativeBindings =
-      Array.isArray(provider.manifest.credentialBindings) &&
-      provider.manifest.credentialBindings.length > 0;
+      Array.isArray(provider.manifest.credentialBindings) && provider.manifest.credentialBindings.length > 0;
     const env = buildCleanAgentChildEnvironment({
       installationProfile: hasNativeBindings ? "vault-native" : undefined,
       requestedEnv: { ...artifact.env, ...params.env },
@@ -365,26 +357,17 @@ function releaseProviderAuthority(active: ActiveProviderRun): Promise<void> {
 function resolveLocalGatewayUrl(): string {
   const rawPort = process.env.EASY_GATEWAY_PORT?.trim();
   const parsedPort = rawPort && /^\d{1,5}$/u.test(rawPort) ? Number(rawPort) : 18789;
-  const port =
-    Number.isSafeInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65_535 ? parsedPort : 18789;
+  const port = Number.isSafeInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65_535 ? parsedPort : 18789;
   return `ws://127.0.0.1:${port}`;
 }
 
-function resolveProviderArtifact(
-  provider: FlowProvider,
-  params: StartFlowProviderParams,
-): ProviderArtifact {
+function resolveProviderArtifact(provider: FlowProvider, params: StartFlowProviderParams): ProviderArtifact {
   const manifestArtifact = isPlainObject(provider.artifact) ? provider.artifact : {};
   const providerDir = nodePath.dirname(provider.path);
   const defaultScript = nodePath.join(providerDir, "provider.mjs");
   const command = stringValue(manifestArtifact.command) || process.execPath;
   const manifestArgs = stringArray(manifestArtifact.args);
-  const args =
-    manifestArgs.length > 0
-      ? manifestArgs
-      : nodeFs.existsSync(defaultScript)
-        ? [defaultScript]
-        : [];
+  const args = manifestArgs.length > 0 ? manifestArgs : nodeFs.existsSync(defaultScript) ? [defaultScript] : [];
   if (args.length === 0) {
     throw new Error(`provider ${provider.name} has no artifact command or provider.mjs`);
   }

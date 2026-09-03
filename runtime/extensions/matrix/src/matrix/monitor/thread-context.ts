@@ -1,8 +1,4 @@
-import {
-  formatMatrixMessageText,
-  resolveMatrixMessageAttachment,
-  resolveMatrixMessageBody,
-} from "../media-text.js";
+import { formatMatrixMessageText, resolveMatrixMessageAttachment, resolveMatrixMessageBody } from "../media-text.js";
 import type { MatrixClient } from "../sdk.js";
 import type { MatrixRawEvent } from "./types.js";
 
@@ -92,14 +88,12 @@ export function createMatrixThreadContextResolver(params: {
       return cached;
     }
 
-    const rootEvent = await params.client
-      .getEvent(input.roomId, input.threadRootId)
-      .catch((err) => {
-        params.logVerboseMessage(
-          `matrix: failed resolving thread root room=${input.roomId} id=${input.threadRootId}: ${String(err)}`,
-        );
-        return null;
-      });
+    const rootEvent = await params.client.getEvent(input.roomId, input.threadRootId).catch((err) => {
+      params.logVerboseMessage(
+        `matrix: failed resolving thread root room=${input.roomId} id=${input.threadRootId}: ${String(err)}`,
+      );
+      return null;
+    });
     if (!rootEvent) {
       return {
         threadStarterBody: `Matrix thread root ${input.threadRootId}`,
@@ -108,9 +102,7 @@ export function createMatrixThreadContextResolver(params: {
 
     const rawEvent = rootEvent as MatrixRawEvent;
     const senderId = trimMaybeString(rawEvent.sender);
-    const senderName =
-      senderId &&
-      (await params.getMemberDisplayName(input.roomId, senderId).catch(() => undefined));
+    const senderName = senderId && (await params.getMemberDisplayName(input.roomId, senderId).catch(() => undefined));
     return remember(cacheKey, {
       threadStarterBody: formatMatrixThreadStarterBody({
         threadRootId: input.threadRootId,

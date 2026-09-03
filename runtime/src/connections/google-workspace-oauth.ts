@@ -1,8 +1,4 @@
-import type {
-  VaultAuthorizationContext,
-  VaultUseBinding,
-  VaultUseSession,
-} from "../vault/types.js";
+import type { VaultAuthorizationContext, VaultUseBinding, VaultUseSession } from "../vault/types.js";
 
 export type GoogleWorkspaceMaterialProjectionInput = {
   material: Buffer; // secret-scan-ok
@@ -154,9 +150,7 @@ export function parseGoogleWorkspaceOAuthBundle(material: Uint8Array): GoogleWor
   };
 }
 
-export function serializeGoogleWorkspaceOAuthBundle(
-  input: GoogleWorkspaceOAuthBundleInput,
-): Buffer {
+export function serializeGoogleWorkspaceOAuthBundle(input: GoogleWorkspaceOAuthBundleInput): Buffer {
   const clientId = requiredSecret(input.clientId); // secret-scan-ok
   const clientSecret = requiredSecret(input.clientSecret); // secret-scan-ok
   const refreshToken = requiredSecret(input.refreshToken); // secret-scan-ok
@@ -208,8 +202,7 @@ function validateProjectionBinding(input: GoogleWorkspaceMaterialProjectionInput
     policy.port !== 443 ||
     !isGoogleApiHost(policy.host) ||
     policy.injection.type !== "bearer" ||
-    (policy.injection.header !== undefined &&
-      policy.injection.header.toLowerCase() !== "authorization") ||
+    (policy.injection.header !== undefined && policy.injection.header.toLowerCase() !== "authorization") ||
     (proxyTransport && !policy.envAliases.includes(GOOGLE_WORKSPACE_TOKEN_ENV)) ||
     (structuredTransport && policy.envAliases.length > 0) ||
     policy.pathPrefixes.length === 0 ||
@@ -336,10 +329,7 @@ export class GoogleWorkspaceAccessTokenProjector {
   #prune(itemId: string, itemVersion: number): void {
     const now = this.#now();
     for (const [key, cached] of this.#cache) {
-      if (
-        cached.expiresAt > now &&
-        (cached.itemId !== itemId || cached.itemVersion === itemVersion)
-      ) {
+      if (cached.expiresAt > now && (cached.itemId !== itemId || cached.itemVersion === itemVersion)) {
         continue;
       }
       this.#discard(cached);
@@ -347,11 +337,7 @@ export class GoogleWorkspaceAccessTokenProjector {
     }
   }
 
-  async #refresh(
-    material: Uint8Array,
-    itemId: string,
-    itemVersion: number,
-  ): Promise<CachedAccessToken> {
+  async #refresh(material: Uint8Array, itemId: string, itemVersion: number): Promise<CachedAccessToken> {
     const bundle = parseGoogleWorkspaceOAuthBundle(material);
     const body = new URLSearchParams({
       client_id: bundle.clientId,

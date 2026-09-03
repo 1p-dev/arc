@@ -3,10 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
 import { rawDataToString } from "../infra/ws.js";
-import {
-  startVisualBrowserPageWatcher,
-  type VisualBrowserPageWatcher,
-} from "./visual-browser-page-watcher.js";
+import { startVisualBrowserPageWatcher, type VisualBrowserPageWatcher } from "./visual-browser-page-watcher.js";
 
 type TargetInfo = {
   targetId: string;

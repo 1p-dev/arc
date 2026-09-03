@@ -2,10 +2,7 @@ import * as fs from "node:fs";
 import { backup, DatabaseSync } from "node:sqlite";
 
 /** Produce and validate a consistent SQLite snapshot while the runtime remains online. */
-export async function createVaultDatabaseSnapshot(
-  sourcePath: string,
-  destinationPath: string,
-): Promise<number> {
+export async function createVaultDatabaseSnapshot(sourcePath: string, destinationPath: string): Promise<number> {
   const source = new DatabaseSync(sourcePath, { readOnly: true, timeout: 5_000 });
   try {
     const pages = await backup(source, destinationPath, { rate: 128 });

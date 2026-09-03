@@ -62,9 +62,7 @@ describe("team-chat model context", () => {
       replyGuidance: false,
     });
 
-    expect(firstText(annotated[0])).toContain(
-      '[Team chat: message from agent "main", not the operator]',
-    );
+    expect(firstText(annotated[0])).toContain('[Team chat: message from agent "main", not the operator]');
     expect(firstText(messages[0])).toBe("Second teammate message");
   });
 
@@ -89,9 +87,7 @@ describe("team-chat model context", () => {
     await Promise.resolve(wrapped({} as never, { messages } as never, {} as never));
 
     const context = baseFn.mock.calls[0]?.[1] as { messages: AgentMessage[] };
-    expect(firstText(context.messages[0])).toContain(
-      '[Team chat: message from agent "main", not the operator]',
-    );
+    expect(firstText(context.messages[0])).toContain('[Team chat: message from agent "main", not the operator]');
     expect(firstText(messages[0])).toBe("Provider-bound teammate message");
   });
 });

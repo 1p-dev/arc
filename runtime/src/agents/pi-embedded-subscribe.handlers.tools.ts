@@ -1,20 +1,17 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
+import { resolveGenericPluginHookRunner } from "../engram/runtime-policy.js";
 import { appendSystemEntry } from "../gateway/system-entry.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import {
   buildExecApprovalPendingReplyPayload,
   buildExecApprovalUnavailableReplyPayload,
 } from "../infra/exec-approval-reply.js";
-import { resolveGenericPluginHookRunner } from "../engram/runtime-policy.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import type { PluginHookAfterToolCallEvent } from "../plugins/types.js";
 import { normalizeTextForComparison } from "./pi-embedded-helpers.js";
 import { isMessagingTool, isMessagingToolSendAction } from "./pi-embedded-messaging.js";
 import { abortEmbeddedPiRun } from "./pi-embedded-runner/runs.js";
-import type {
-  ToolCallSummary,
-  ToolHandlerContext,
-} from "./pi-embedded-subscribe.handlers.types.js";
+import type { ToolCallSummary, ToolHandlerContext } from "./pi-embedded-subscribe.handlers.types.js";
 import {
   extractToolResultMediaArtifact,
   extractMessagingToolSend,
@@ -28,10 +25,7 @@ import {
 import { inferToolMetaFromArgs } from "./pi-embedded-utils.js";
 import { consumeAdjustedParamsForToolCall } from "./pi-tools.before-tool-call.js";
 import { redactSensitiveToolResult } from "./sensitive-tool-result.js";
-import {
-  createToolFailureBreakerState,
-  recordToolFailureForAbort,
-} from "./tool-failure-circuit-breaker.js";
+import { createToolFailureBreakerState, recordToolFailureForAbort } from "./tool-failure-circuit-breaker.js";
 import { buildToolMutationState, isSameToolMutationAction } from "./tool-mutation.js";
 import { normalizeToolName } from "./tool-policy.js";
 import { classifyToolError } from "./tools/tool-error-context.js";
@@ -153,10 +147,7 @@ function collectMessagingMediaUrlsFromToolResult(result: unknown): string[] {
   return urls;
 }
 
-function queuePendingToolMedia(
-  ctx: ToolHandlerContext,
-  mediaReply: { mediaUrls: string[]; audioAsVoice?: boolean },
-) {
+function queuePendingToolMedia(ctx: ToolHandlerContext, mediaReply: { mediaUrls: string[]; audioAsVoice?: boolean }) {
   const seen = new Set(ctx.state.pendingToolMediaUrls);
   for (const mediaUrl of mediaReply.mediaUrls) {
     if (seen.has(mediaUrl)) {
@@ -259,8 +250,7 @@ async function emitToolResultOutput(params: {
     (result as { details?: unknown }).details &&
     typeof (result as { details?: unknown }).details === "object" &&
     !Array.isArray((result as { details?: unknown }).details) &&
-    typeof ((result as { details?: { media?: unknown } }).details?.media ?? undefined) ===
-      "object" &&
+    typeof ((result as { details?: { media?: unknown } }).details?.media ?? undefined) === "object" &&
     !Array.isArray((result as { details?: { media?: unknown } }).details?.media);
   const approvalPending = readExecApprovalPendingDetails(result);
   if (!isToolError && approvalPending) {
@@ -358,11 +348,7 @@ export async function handleToolExecutionStart(
   if (toolName === "read") {
     const record = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
     const filePathValue =
-      typeof record.path === "string"
-        ? record.path
-        : typeof record.file_path === "string"
-          ? record.file_path
-          : "";
+      typeof record.path === "string" ? record.path : typeof record.file_path === "string" ? record.file_path : "";
     const filePath = filePathValue.trim();
     if (!filePath) {
       const argsPreview = typeof args === "string" ? args.slice(0, 200) : undefined;
@@ -374,9 +360,7 @@ export async function handleToolExecutionStart(
 
   const meta = extendExecMeta(toolName, args, inferToolMetaFromArgs(toolName, args));
   ctx.state.toolMetaById.set(toolCallId, buildToolCallSummary(toolName, args, meta));
-  ctx.log.debug(
-    `embedded run tool start: runId=${ctx.params.runId} tool=${toolName} toolCallId=${toolCallId}`,
-  );
+  ctx.log.debug(`embedded run tool start: runId=${ctx.params.runId} tool=${toolName} toolCallId=${toolCallId}`);
 
   const shouldEmitToolEvents = ctx.shouldEmitToolResult();
   emitAgentEvent({
@@ -395,11 +379,7 @@ export async function handleToolExecutionStart(
     data: { phase: "start", name: toolName, toolCallId },
   });
 
-  if (
-    ctx.params.onToolResult &&
-    shouldEmitToolEvents &&
-    !ctx.state.toolSummaryById.has(toolCallId)
-  ) {
+  if (ctx.params.onToolResult && shouldEmitToolEvents && !ctx.state.toolSummaryById.has(toolCallId)) {
     ctx.state.toolSummaryById.add(toolCallId);
     ctx.emitToolSummary(toolName, meta);
   }
@@ -491,8 +471,7 @@ export async function handleToolExecutionEnd(
     // Carry the structured failure kind: prefer one the tool set explicitly,
     // else best-effort classify the message. Additive — consumers read it in
     // phase 2. See tools/tool-error-context.ts.
-    const errorContext =
-      extractToolErrorContext(sanitizedResult) ?? classifyToolError(errorMessage);
+    const errorContext = extractToolErrorContext(sanitizedResult) ?? classifyToolError(errorMessage);
     ctx.state.lastToolError = {
       toolName,
       meta,
@@ -620,22 +599,14 @@ export async function handleToolExecutionEnd(
   const pendingMediaUrls = ctx.state.pendingMessagingMediaUrls.get(toolCallId) ?? [];
   ctx.state.pendingMessagingMediaUrls.delete(toolCallId);
   const startArgs =
-    startData?.args && typeof startData.args === "object"
-      ? (startData.args as Record<string, unknown>)
-      : {};
+    startData?.args && typeof startData.args === "object" ? (startData.args as Record<string, unknown>) : {};
   const adjustedArgs = consumeAdjustedParamsForToolCall(toolCallId, runId);
   const afterToolCallArgs =
-    adjustedArgs && typeof adjustedArgs === "object"
-      ? (adjustedArgs as Record<string, unknown>)
-      : startArgs;
+    adjustedArgs && typeof adjustedArgs === "object" ? (adjustedArgs as Record<string, unknown>) : startArgs;
   const isMessagingSend =
-    pendingMediaUrls.length > 0 ||
-    (isMessagingTool(toolName) && isMessagingToolSendAction(toolName, startArgs));
+    pendingMediaUrls.length > 0 || (isMessagingTool(toolName) && isMessagingToolSendAction(toolName, startArgs));
   if (!isToolError && isMessagingSend) {
-    const committedMediaUrls = [
-      ...pendingMediaUrls,
-      ...collectMessagingMediaUrlsFromToolResult(result),
-    ];
+    const committedMediaUrls = [...pendingMediaUrls, ...collectMessagingMediaUrlsFromToolResult(result)];
     if (committedMediaUrls.length > 0) {
       ctx.state.messagingToolSentMediaUrls.push(...committedMediaUrls);
       ctx.trimMessagingToolSent();
@@ -670,9 +641,7 @@ export async function handleToolExecutionEnd(
     },
   });
 
-  ctx.log.debug(
-    `embedded run tool end: runId=${ctx.params.runId} tool=${toolName} toolCallId=${toolCallId}`,
-  );
+  ctx.log.debug(`embedded run tool end: runId=${ctx.params.runId} tool=${toolName} toolCallId=${toolCallId}`);
 
   await emitToolResultOutput({
     ctx,

@@ -93,9 +93,7 @@ describe("resolveRunWorkspaceDir", () => {
 
     expect(result.agentId).toBe("research");
     expect(result.agentIdSource).toBe("explicit");
-    expect(result.workspaceDir).toBe(
-      path.resolve(resolveStateDir(process.env), "workspace-research"),
-    );
+    expect(result.workspaceDir).toBe(path.resolve(resolveStateDir(process.env), "workspace-research"));
   });
 
   it("throws for malformed agent session keys even when config has a default agent", () => {

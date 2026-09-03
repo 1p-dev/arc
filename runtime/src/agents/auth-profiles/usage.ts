@@ -56,10 +56,7 @@ function isAuthCooldownBypassedForProvider(provider: string | undefined): boolea
 // exclusion rationale, which moved there with the data). This wrapper keeps
 // the historical name and signature for existing consumers.
 export function resolveProfileUnusableUntil(
-  stats: Pick<
-    ProfileUsageStats,
-    "cooldownUntil" | "disabledUntil" | "usageCooldownUntil" | "oauthRefreshFailure"
-  >,
+  stats: Pick<ProfileUsageStats, "cooldownUntil" | "disabledUntil" | "usageCooldownUntil" | "oauthRefreshFailure">,
 ): number | null {
   return resolveUnusableUntil(stats);
 }
@@ -67,11 +64,7 @@ export function resolveProfileUnusableUntil(
 /**
  * Check if a profile is currently in cooldown (due to rate limits, overload, or other transient failures).
  */
-export function isProfileInCooldown(
-  store: AuthProfileStore,
-  profileId: string,
-  now?: number,
-): boolean {
+export function isProfileInCooldown(store: AuthProfileStore, profileId: string, now?: number): boolean {
   // Canon availability: one verdict answers usability — operator disable
   // outranks all, deliberate usage cooldowns apply even to bypass providers
   // (operator decision B), the aggregator bypass hides only failure windows,
@@ -111,11 +104,7 @@ function isActiveUnusableWindow(until: number | undefined, now: number): boolean
  * would never be written. This asks the narrower question the coordinator means:
  * "has a usage cooldown already been set for this account?"
  */
-export function isProfileInUsageCooldown(
-  store: AuthProfileStore,
-  profileId: string,
-  now?: number,
-): boolean {
+export function isProfileInUsageCooldown(store: AuthProfileStore, profileId: string, now?: number): boolean {
   // Deliberately the NARROW canon check, not the verdict: an operator disable
   // outranks the usage arm in the verdict and would mask the coordinator's
   // "has a usage cooldown already been written" pre-check.
@@ -270,9 +259,7 @@ export function listActiveUsageCooldowns(
     }
     const slotName = profileId.split(":").slice(1).join(":");
     const accountLabel =
-      authProfileDisplayName(store.profiles[profileId]) ??
-      accounts[profileId]?.email ??
-      (slotName || profileId);
+      authProfileDisplayName(store.profiles[profileId]) ?? accounts[profileId]?.email ?? (slotName || profileId);
     rows.push({
       profileId,
       accountLabel,
@@ -294,7 +281,6 @@ const USAGE_COOLDOWN_REASON_LABELS: Record<string, string> = {
 function usageCooldownReasonLabel(reason: string | undefined): string {
   return (reason && USAGE_COOLDOWN_REASON_LABELS[reason]) || "usage limit";
 }
-
 
 /**
  * One user-facing sentence naming WHO is usage-limited and WHEN it resets,
@@ -360,11 +346,7 @@ export function getSoonestProbeFloor(store: AuthProfileStore, profileIds: string
  * point is to find the account that came back early, and the answer to "may I
  * ask?" defaults to yes.
  */
-export function everyProfileInsideProbeFloor(
-  store: AuthProfileStore,
-  profileIds: string[],
-  now?: number,
-): boolean {
+export function everyProfileInsideProbeFloor(store: AuthProfileStore, profileIds: string[], now?: number): boolean {
   if (profileIds.length === 0) {
     return false;
   }
@@ -452,9 +434,7 @@ export function everyProfileUnderProviderStatedUsageWindow(
     return false;
   }
   const ts = now ?? Date.now();
-  return profileIds.every((profileId) =>
-    isProviderStatedUsageCooldownActive(store.usageStats?.[profileId], ts),
-  );
+  return profileIds.every((profileId) => isProviderStatedUsageCooldownActive(store.usageStats?.[profileId], ts));
 }
 
 /**
@@ -462,10 +442,7 @@ export function everyProfileUnderProviderStatedUsageWindow(
  * profiles, or `null` when no profile has a recorded cooldown. Note: the
  * returned timestamp may be in the past if the cooldown has already expired.
  */
-export function getSoonestCooldownExpiry(
-  store: AuthProfileStore,
-  profileIds: string[],
-): number | null {
+export function getSoonestCooldownExpiry(store: AuthProfileStore, profileIds: string[]): number | null {
   let soonest: number | null = null;
   for (const id of profileIds) {
     const stats = store.usageStats?.[id];
@@ -596,9 +573,7 @@ export async function markAuthProfileUsed(params: {
       if (!freshStore.profiles[profileId]) {
         return false;
       }
-      updateUsageStatsEntry(freshStore, profileId, (existing) =>
-        resetUsageStats(existing, { lastUsed: Date.now() }),
-      );
+      updateUsageStatsEntry(freshStore, profileId, (existing) => resetUsageStats(existing, { lastUsed: Date.now() }));
       return true;
     },
   });
@@ -610,9 +585,7 @@ export async function markAuthProfileUsed(params: {
     return;
   }
 
-  updateUsageStatsEntry(store, profileId, (existing) =>
-    resetUsageStats(existing, { lastUsed: Date.now() }),
-  );
+  updateUsageStatsEntry(store, profileId, (existing) => resetUsageStats(existing, { lastUsed: Date.now() }));
   // Keep the caller's local view useful, but never write this stale snapshot
   // after lock acquisition failed: it may contain a pre-rotation credential.
 }
@@ -631,10 +604,7 @@ type ResolvedAuthCooldownConfig = {
   failureWindowMs: number;
 };
 
-function resolveAuthCooldownConfig(params: {
-  cfg?: EasyConfig;
-  providerId: string;
-}): ResolvedAuthCooldownConfig {
+function resolveAuthCooldownConfig(params: { cfg?: EasyConfig; providerId: string }): ResolvedAuthCooldownConfig {
   const defaults = {
     billingBackoffHours: 5,
     billingMaxHours: 24,
@@ -663,10 +633,7 @@ function resolveAuthCooldownConfig(params: {
     defaults.billingBackoffHours,
   );
   const billingMaxHours = resolveHours(cooldowns?.billingMaxHours, defaults.billingMaxHours);
-  const failureWindowHours = resolveHours(
-    cooldowns?.failureWindowHours,
-    defaults.failureWindowHours,
-  );
+  const failureWindowHours = resolveHours(cooldowns?.failureWindowHours, defaults.failureWindowHours);
 
   return {
     billingBackoffMs: billingBackoffHours * 60 * 60 * 1000,
@@ -692,18 +659,13 @@ function calculateAuthProfileBillingDisableMsWithConfig(params: {
 // canon primitives (the bypass vocabulary and the unusable-horizon
 // derivation) with one display-only choice — aggregators hide their
 // transient failure windows but surface deliberate usage cooldowns.
-export function resolveProfileUnusableUntilForDisplay(
-  store: AuthProfileStore,
-  profileId: string,
-): number | null {
+export function resolveProfileUnusableUntilForDisplay(store: AuthProfileStore, profileId: string): number | null {
   const stats = store.usageStats?.[profileId];
   if (isAuthCooldownBypassedForProvider(store.profiles[profileId]?.provider)) {
     // Transient backoff is hidden for aggregators, but a deliberate usage
     // cooldown still applies to them and should be surfaced.
     const usageUntil = stats?.usageCooldownUntil;
-    return typeof usageUntil === "number" && Number.isFinite(usageUntil) && usageUntil > 0
-      ? usageUntil
-      : null;
+    return typeof usageUntil === "number" && Number.isFinite(usageUntil) && usageUntil > 0 ? usageUntil : null;
   }
   if (!stats) {
     return null;
@@ -749,8 +711,7 @@ function keepActiveWindowOrRecompute(params: {
   recomputedUntil: number;
 }): number {
   const { existingUntil, now, recomputedUntil } = params;
-  const hasActiveWindow =
-    typeof existingUntil === "number" && Number.isFinite(existingUntil) && existingUntil > now;
+  const hasActiveWindow = typeof existingUntil === "number" && Number.isFinite(existingUntil) && existingUntil > now;
   return hasActiveWindow ? existingUntil : recomputedUntil;
 }
 

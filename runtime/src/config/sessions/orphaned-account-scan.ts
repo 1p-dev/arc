@@ -6,8 +6,8 @@ import {
   findOrphanedAccountSessions,
   type OrphanedAccountSession,
 } from "../../routing/orphaned-account-sessions.js";
-import { dbListKeys } from "./sessions-db.js";
 import { resolveDefaultSessionStorePath } from "./paths.js";
+import { dbListKeys } from "./sessions-db.js";
 
 /**
  * Reads the session stores so #566's detection has keys to look at.
@@ -46,9 +46,7 @@ async function readJsonSessionKeys(sessionsDir: string): Promise<string[]> {
   try {
     const raw = await fs.readFile(path.join(sessionsDir, "sessions.json"), "utf8");
     const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? Object.keys(parsed)
-      : [];
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? Object.keys(parsed) : [];
   } catch {
     return [];
   }

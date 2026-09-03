@@ -10,11 +10,7 @@ type SpawnTarget = {
   windowsHide?: boolean;
 };
 
-export function resolveWindowsLobsterSpawn(
-  execPath: string,
-  argv: string[],
-  env: NodeJS.ProcessEnv,
-): SpawnTarget {
+export function resolveWindowsLobsterSpawn(execPath: string, argv: string[], env: NodeJS.ProcessEnv): SpawnTarget {
   const candidate = resolveWindowsSpawnProgramCandidate({
     command: execPath,
     env,

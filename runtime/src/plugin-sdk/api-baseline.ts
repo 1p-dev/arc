@@ -102,11 +102,7 @@ function normalizeDeclarationText(repoRoot: string, value: string): string {
 }
 
 function createCompilerContext(repoRoot: string) {
-  const configPath = ts.findConfigFile(
-    repoRoot,
-    (filePath) => ts.sys.fileExists(filePath),
-    "tsconfig.json",
-  );
+  const configPath = ts.findConfigFile(repoRoot, (filePath) => ts.sys.fileExists(filePath), "tsconfig.json");
   assert(configPath, "Could not find tsconfig.json");
   const configFile = ts.readConfigFile(configPath, (filePath) => ts.sys.readFile(filePath));
   if (configFile.error) {
@@ -136,10 +132,7 @@ function buildSourceLink(
   };
 }
 
-function inferExportKind(
-  symbol: ts.Symbol,
-  declaration: ts.Declaration | undefined,
-): PluginSdkApiExportKind {
+function inferExportKind(symbol: ts.Symbol, declaration: ts.Declaration | undefined): PluginSdkApiExportKind {
   if (declaration) {
     switch (declaration.kind) {
       case ts.SyntaxKind.ClassDeclaration:
@@ -201,8 +194,7 @@ function resolveSymbolAndDeclaration(
   declaration: ts.Declaration | undefined;
   resolvedSymbol: ts.Symbol;
 } {
-  const resolvedSymbol =
-    symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+  const resolvedSymbol = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
   const declarations = resolvedSymbol.getDeclarations() ?? symbol.getDeclarations() ?? [];
   const declaration = declarations.find((candidate) => candidate.kind !== ts.SyntaxKind.SourceFile);
   return { declaration, resolvedSymbol };
@@ -234,9 +226,7 @@ function printNode(
     const name = declaration.name.getText();
     const type = checker.getTypeAtLocation(declaration);
     const prefix =
-      declaration.parent && (ts.getCombinedNodeFlags(declaration.parent) & ts.NodeFlags.Const) !== 0
-        ? "const"
-        : "let";
+      declaration.parent && (ts.getCombinedNodeFlags(declaration.parent) & ts.NodeFlags.Const) !== 0 ? "const" : "let";
     return normalizeDeclarationText(
       repoRoot,
       `export ${prefix} ${name}: ${checker.typeToString(type, declaration, ts.TypeFormatFlags.NoTruncation)};`,
@@ -275,9 +265,7 @@ function printNode(
     return rendered;
   }
 
-  const text = printer
-    .printNode(ts.EmitHint.Unspecified, declaration, declaration.getSourceFile())
-    .trim();
+  const text = printer.printNode(ts.EmitHint.Unspecified, declaration, declaration.getSourceFile()).trim();
   if (!text) {
     return null;
   }
@@ -301,12 +289,7 @@ function buildExportSurface(params: {
     exportName: symbol.getName(),
     kind: inferExportKind(resolvedSymbol, declaration),
     source: declaration
-      ? buildSourceLink(
-          repoRoot,
-          program,
-          declaration.getSourceFile().fileName,
-          declaration.getStart(),
-        )
+      ? buildSourceLink(repoRoot, program, declaration.getSourceFile().fileName, declaration.getStart())
       : null,
   };
 }
@@ -405,9 +388,7 @@ function buildJsonlLines(baseline: PluginSdkApiBaseline): string[] {
   return lines;
 }
 
-export async function renderPluginSdkApiBaseline(params?: {
-  repoRoot?: string;
-}): Promise<PluginSdkApiBaselineRender> {
+export async function renderPluginSdkApiBaseline(params?: { repoRoot?: string }): Promise<PluginSdkApiBaselineRender> {
   const repoRoot = params?.repoRoot ?? resolveRepoRoot();
   validateMetadata();
   const { checker, printer, program } = createCompilerContext(repoRoot);

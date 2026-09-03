@@ -31,10 +31,7 @@ import type { SandboxConfig, WorkspaceRef } from "./types.js";
  *     native strategies -- the coordinator's spawn prompt includes
  *     exec wrapper instructions that the runtime applies.
  */
-export function buildSandboxConstraints(
-  sandbox: SandboxConfig,
-  workspaces: WorkspaceRef[],
-): string {
+export function buildSandboxConstraints(sandbox: SandboxConfig, workspaces: WorkspaceRef[]): string {
   if (!sandbox.enabled) return "";
 
   const strategy = sandbox.strategy ?? "gateway";
@@ -58,9 +55,7 @@ export function buildSandboxConstraints(
       lines.push(`- \`${p}\``);
     }
     lines.push("");
-    lines.push(
-      "Do NOT attempt to access files outside these paths. Any path traversal (../) is forbidden.",
-    );
+    lines.push("Do NOT attempt to access files outside these paths. Any path traversal (../) is forbidden.");
     lines.push("");
   }
 
@@ -90,12 +85,8 @@ export function buildSandboxConstraints(
     case "sudo":
       lines.push("### Execution context");
       lines.push("");
-      lines.push(
-        `All commands run as OS user \`${sandbox.runAsUser ?? "agent-sandbox"}\` via \`sudo -u\`.`,
-      );
-      lines.push(
-        "You do not have root privileges. You can only access files owned by or readable to this user.",
-      );
+      lines.push(`All commands run as OS user \`${sandbox.runAsUser ?? "agent-sandbox"}\` via \`sudo -u\`.`);
+      lines.push("You do not have root privileges. You can only access files owned by or readable to this user.");
       lines.push("");
       break;
 
@@ -118,9 +109,7 @@ export function buildSandboxConstraints(
     case "chroot":
       lines.push("### Execution context");
       lines.push("");
-      lines.push(
-        `All commands run inside a chroot jail at \`${sandbox.chrootPath ?? "/srv/agent-jail"}\`.`,
-      );
+      lines.push(`All commands run inside a chroot jail at \`${sandbox.chrootPath ?? "/srv/agent-jail"}\`.`);
       lines.push("The root filesystem is the jail -- there is no path to the host filesystem.");
       if (sandbox.runAsUser) {
         lines.push(`Commands execute as user \`${sandbox.runAsUser}\`.`);
@@ -223,9 +212,7 @@ export function buildGatewayAgentSandboxConfig(
   const strategy = sandbox.strategy ?? "gateway";
   if (strategy !== "gateway") return undefined;
 
-  const localPaths = workspaces
-    .filter((w) => w.provider === "local" && w.uri.trim())
-    .map((w) => w.uri);
+  const localPaths = workspaces.filter((w) => w.provider === "local" && w.uri.trim()).map((w) => w.uri);
 
   const config: Record<string, unknown> = {
     sandbox: {

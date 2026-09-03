@@ -39,9 +39,7 @@ describe("exec memory admission", () => {
       return;
     }
     expect(admission.budget.memoryLimitBytes).toBe(Math.floor(6 * GIB * 0.4));
-    expect(admission.budget.nodeHeapMiB).toBe(
-      Math.floor(admission.budget.memoryLimitBytes / MIB) - 256,
-    );
+    expect(admission.budget.nodeHeapMiB).toBe(Math.floor(admission.budget.memoryLimitBytes / MIB) - 256);
     expect(admission.budget.sampleMilliseconds).toBe(500);
 
     const large = decide({
@@ -54,9 +52,7 @@ describe("exec memory admission", () => {
   it("keeps all command reservations inside a 50% shared pool", () => {
     const firstLimit = Math.floor(6 * GIB * 0.4);
     const second = decide({ activeReservedBytes: firstLimit });
-    expect(second.allowed && second.budget?.memoryLimitBytes).toBe(
-      Math.floor(6 * GIB * 0.5) - firstLimit,
-    );
+    expect(second.allowed && second.budget?.memoryLimitBytes).toBe(Math.floor(6 * GIB * 0.5) - firstLimit);
 
     const exhausted = decide({ activeReservedBytes: Math.floor(6 * GIB * 0.5) });
     expect(exhausted.allowed).toBe(false);
@@ -74,9 +70,7 @@ describe("exec memory admission", () => {
     expect(!measured.allowed && measured.constraint).toBe("measured-memory");
 
     const reservations = decide({ activeReservedBytes: Math.floor(6 * GIB * 0.5) });
-    expect(!reservations.allowed && reservations.reason).toContain(
-      "Active protected-exec reservations",
-    );
+    expect(!reservations.allowed && reservations.reason).toContain("Active protected-exec reservations");
     expect(!reservations.allowed && reservations.constraint).toBe("reservations");
 
     const both = decide({
@@ -431,12 +425,9 @@ describe("exec memory admission", () => {
 
     const createdAtMs = getExecMemoryReservationDiagnostics({
       nowMs: Date.now(),
-      getRunRecord: (runId) =>
-        runId === "settled-run" || runId === "orphaned-run" ? { state: "running" } : undefined,
+      getRunRecord: (runId) => (runId === "settled-run" || runId === "orphaned-run" ? { state: "running" } : undefined),
       isProcessAlive: () => true,
-    }).reservations.find(
-      (reservation) => reservation.reservationId === invalid.reservationId,
-    )?.createdAtMs;
+    }).reservations.find((reservation) => reservation.reservationId === invalid.reservationId)?.createdAtMs;
     expect(createdAtMs).toBeTypeOf("number");
     const result = reconcileExecMemoryReservations({
       nowMs: (createdAtMs ?? 0) + EXEC_MEMORY_RESERVATION_PENDING_TTL_MS,

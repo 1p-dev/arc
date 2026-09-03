@@ -39,9 +39,7 @@ const STYLE_ORDER: MarkdownStyle[] = [
   "spoiler",
 ];
 
-const STYLE_RANK = new Map<MarkdownStyle, number>(
-  STYLE_ORDER.map((style, index) => [style, index]),
-);
+const STYLE_RANK = new Map<MarkdownStyle, number>(STYLE_ORDER.map((style, index) => [style, index]));
 
 function sortStyleSpans(spans: MarkdownStyleSpan[]): MarkdownStyleSpan[] {
   return [...spans].toSorted((a, b) => {

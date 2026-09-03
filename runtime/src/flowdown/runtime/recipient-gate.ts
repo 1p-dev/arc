@@ -48,11 +48,11 @@ export function validateRecipientShapes(params: { flowPath: string; artifactCwd?
   // session targets, so these shapes are unrunnable regardless of the flow.
   if (/kind:\s*["']contact-list["']/.test(source)) {
     throw new Error(
-      "Flowdown build acceptance failed: artifact.mjs uses target:{kind:\"contact-list\"}, " +
-      "but the runtime resolver has no contact-list target (it returns invalid_target). " +
-      "Enumerate the list with rt.contacts.find({listId, all:true}) and send each member as " +
-      "target:{kind:\"contact\", id} (Fanout per member for ask-and-collect). See the " +
-      "flowdown-compiler-contacts contract.",
+      'Flowdown build acceptance failed: artifact.mjs uses target:{kind:"contact-list"}, ' +
+        "but the runtime resolver has no contact-list target (it returns invalid_target). " +
+        "Enumerate the list with rt.contacts.find({listId, all:true}) and send each member as " +
+        'target:{kind:"contact", id} (Fanout per member for ask-and-collect). See the ' +
+        "flowdown-compiler-contacts contract.",
     );
   }
   // listId on an operator target — the resolver ignores target.listId (it reads
@@ -65,22 +65,24 @@ export function validateRecipientShapes(params: { flowPath: string; artifactCwd?
   // an incidental listId (observed: it blocked a slot-count revise of
   // group-meeting-scheduler, whose operator target is correct). Warn and proceed;
   // the compiler contract steers new flows to find()+fanout for real list sends.
-  if (/\{[^{}]*kind:\s*["']operator["'][^{}]*listId\s*:/.test(source)
-    || /\{[^{}]*listId\s*:[^{}]*kind:\s*["']operator["']/.test(source)) {
+  if (
+    /\{[^{}]*kind:\s*["']operator["'][^{}]*listId\s*:/.test(source) ||
+    /\{[^{}]*listId\s*:[^{}]*kind:\s*["']operator["']/.test(source)
+  ) {
     console.warn(
       `[flow.build] recipient-shape: ${artifactPath} uses target:{kind:"operator", listId:...}. ` +
-      "The resolver ignores listId on an operator target (the operator still resolves). If you meant to " +
-      "address a whole LIST, enumerate it with rt.contacts.find({listId, all:true}) and target each member " +
-      "as {kind:\"contact\", id}. Not failing the build — operator targets resolve fine.",
+        "The resolver ignores listId on an operator target (the operator still resolves). If you meant to " +
+        "address a whole LIST, enumerate it with rt.contacts.find({listId, all:true}) and target each member " +
+        'as {kind:"contact", id}. Not failing the build — operator targets resolve fine.',
     );
   }
   // list id passed as a contact kind: rt.contacts.primary({ kind: <…ListId> }).
   if (/contacts\.primary\s*\(\s*\{[^{}]*kind:\s*[^,}]*([Ll]ist[Ii]d|contactList)/.test(source)) {
     throw new Error(
       "Flowdown build acceptance failed: artifact.mjs calls rt.contacts.primary({kind: <a listId>}). " +
-      "A contact list id is not a contact kind. Pass the list via listId " +
-      "(rt.contacts.primary({listId, kind:\"operator\"}) for a representative, or " +
-      "rt.contacts.find({listId, all:true}) to enumerate the whole list).",
+        "A contact list id is not a contact kind. Pass the list via listId " +
+        '(rt.contacts.primary({listId, kind:"operator"}) for a representative, or ' +
+        "rt.contacts.find({listId, all:true}) to enumerate the whole list).",
     );
   }
 
@@ -93,9 +95,9 @@ export function validateRecipientShapes(params: { flowPath: string; artifactCwd?
     if (!enumeratesList) {
       throw new Error(
         "Flowdown build acceptance failed: the FLOW.md addresses a contact-list, but artifact.mjs never " +
-        "enumerates one with rt.contacts.find({listId, ...}). Address a whole list by enumerating its " +
-        "members (find({listId, all:true})) then targeting each as {kind:\"contact\", id}. See the " +
-        "flowdown-compiler-contacts contract.",
+          "enumerates one with rt.contacts.find({listId, ...}). Address a whole list by enumerating its " +
+          'members (find({listId, all:true})) then targeting each as {kind:"contact", id}. See the ' +
+          "flowdown-compiler-contacts contract.",
       );
     }
   }
@@ -120,9 +122,7 @@ export function collectDeclaredListIds(params: RecipientGatePaths): string[] {
   // config would skip recipient-resolution.
   const files = ["artifact.mjs", "business-logic.mjs", "bindings.json"];
   for (const name of files) {
-    let p = name === "bindings.json" && params.bindingsPath
-      ? params.bindingsPath
-      : join(flowDir, name);
+    let p = name === "bindings.json" && params.bindingsPath ? params.bindingsPath : join(flowDir, name);
     if (!existsSync(p) && params.artifactCwd && isAbsolute(params.artifactCwd)) {
       const alt = join(params.artifactCwd, name);
       if (existsSync(alt)) p = alt;
@@ -157,22 +157,25 @@ export function validateRecipientResolution(params: RecipientGatePaths): void {
   const empty: string[] = [];
   for (const id of listIds) {
     const list = getContactList(id);
-    if (!list) { missing.push(id); continue; }
+    if (!list) {
+      missing.push(id);
+      continue;
+    }
     if (countContacts({ listId: id }) === 0) empty.push(id);
   }
   if (missing.length > 0 && addressesContactList) {
     throw new Error(
       `Flowdown build acceptance failed: the flow names contact list(s) that do not exist in the ` +
-      `directory: ${missing.join(", ")}. A real run would fail to resolve recipients. Create the list ` +
-      `(contact_lists_manage) and add members, or resolve the dependency in REVIEW.md to an existing list. ` +
-      (empty.length ? `(Also empty: ${empty.join(", ")}.)` : ""),
+        `directory: ${missing.join(", ")}. A real run would fail to resolve recipients. Create the list ` +
+        `(contact_lists_manage) and add members, or resolve the dependency in REVIEW.md to an existing list. ` +
+        (empty.length ? `(Also empty: ${empty.join(", ")}.)` : ""),
     );
   }
   if (missing.length > 0 && !addressesContactList) {
     console.warn(
       `[flow.build] recipient-resolution: named id(s) not found as contact lists: ${missing.join(", ")} ` +
-      `(flow=${params.flowPath}). Not failing — the FLOW.md does not reference a contact-list, so these may ` +
-      `not be contacts directory ids.`,
+        `(flow=${params.flowPath}). Not failing — the FLOW.md does not reference a contact-list, so these may ` +
+        `not be contacts directory ids.`,
     );
   }
   // Empty (exists but no members) is a warning, not a hard fail — the operator
@@ -180,7 +183,7 @@ export function validateRecipientResolution(params: RecipientGatePaths): void {
   if (empty.length > 0) {
     console.warn(
       `[flow.build] recipient-resolution: contact list(s) exist but are empty: ${empty.join(", ")} ` +
-      `(flow=${params.flowPath}). The flow will have no recipients until they are populated.`,
+        `(flow=${params.flowPath}). The flow will have no recipients until they are populated.`,
     );
   }
 }
@@ -219,15 +222,18 @@ export function readEntryPointFromManifest(flowDir: string): Record<string, unkn
   return null;
 }
 
-export function validateEntryPointSchema(params: { flowPath: string; entryPointInputSchema: Record<string, unknown> | null }): void {
+export function validateEntryPointSchema(params: {
+  flowPath: string;
+  entryPointInputSchema: Record<string, unknown> | null;
+}): void {
   const flowSrc = existsSync(params.flowPath) ? readFileSync(params.flowPath, "utf8") : "";
   const declaresEntryPoint = /^\s*##\s+Entry\s+Point\s*$/im.test(flowSrc);
   if (declaresEntryPoint && !params.entryPointInputSchema) {
     throw new Error(
       "Flowdown build acceptance failed: the FLOW.md declares an `## Entry Point` section but the manifest " +
-      "carries no entryPoint.inputSchema, so the build would be not_direct_callable (nothing could start it). " +
-      "Emit the entry-point input schema in the manifest under entryPoint.inputSchema (a contactId-array arg " +
-      "types as string with description \"contact id\"). See flowdown-compiler-contacts § Entry Point.",
+        "carries no entryPoint.inputSchema, so the build would be not_direct_callable (nothing could start it). " +
+        "Emit the entry-point input schema in the manifest under entryPoint.inputSchema (a contactId-array arg " +
+        'types as string with description "contact id"). See flowdown-compiler-contacts § Entry Point.',
     );
   }
 }
@@ -255,12 +261,20 @@ export function collectRecipientWarnings(params: RecipientGatePaths): string[] {
   const flowSrc = existsSync(params.flowPath) ? readFileSync(params.flowPath, "utf8") : "";
   if (!/contact-list:/.test(flowSrc)) return warnings;
   for (const id of collectDeclaredListIds(params)) {
-    if (!getContactList(id)) { warnings.push(`recipient list "${id}" does not exist in the directory`); continue; }
+    if (!getContactList(id)) {
+      warnings.push(`recipient list "${id}" does not exist in the directory`);
+      continue;
+    }
     const members = listContacts({ listId: id });
-    if (members.length === 0) { warnings.push(`recipient list "${id}" is EMPTY — the flow would contact no-one`); continue; }
+    if (members.length === 0) {
+      warnings.push(`recipient list "${id}" is EMPTY — the flow would contact no-one`);
+      continue;
+    }
     const reachable = members.filter((m) => Array.isArray(m.channels) && m.channels.length > 0);
     if (reachable.length === 0) {
-      warnings.push(`recipient list "${id}" has ${members.length} member(s) but NONE has a reachable channel (email/telegram/...)`);
+      warnings.push(
+        `recipient list "${id}" has ${members.length} member(s) but NONE has a reachable channel (email/telegram/...)`,
+      );
     }
   }
   return warnings;
@@ -292,7 +306,11 @@ export function collectGroundingWarnings(params: RecipientGatePaths): string[] {
   const bindingsPath = params.bindingsPath ?? join(flowDir, "bindings.json");
   if (!existsSync(bindingsPath)) return warnings;
   let bindings: Record<string, unknown>;
-  try { bindings = JSON.parse(readFileSync(bindingsPath, "utf8")) as Record<string, unknown>; } catch { return warnings; }
+  try {
+    bindings = JSON.parse(readFileSync(bindingsPath, "utf8")) as Record<string, unknown>;
+  } catch {
+    return warnings;
+  }
   // workspace root: a flow dir is conventionally <wsRoot>/flows/<flow>.
   const wsRoot = dirname(dirname(flowDir));
   for (const [key, value] of Object.entries(bindings)) {
@@ -300,7 +318,9 @@ export function collectGroundingWarnings(params: RecipientGatePaths): string[] {
     if (!namesGroundingFile(value)) continue;
     const candidates = [join(wsRoot, value), join(flowDir, value), value];
     if (!candidates.some((p) => existsSync(p))) {
-      warnings.push(`grounding source "${key}" = "${value}" not found — the flow reads it at run time, so its decisions would run on nothing`);
+      warnings.push(
+        `grounding source "${key}" = "${value}" not found — the flow reads it at run time, so its decisions would run on nothing`,
+      );
     }
   }
   return warnings;

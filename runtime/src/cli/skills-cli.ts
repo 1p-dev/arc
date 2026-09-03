@@ -12,11 +12,7 @@ import { formatDocsLink } from "../terminal/links.js";
 import { theme } from "../terminal/theme.js";
 import { formatSkillInfo, formatSkillsCheck, formatSkillsList } from "./skills-cli.format.js";
 
-export type {
-  SkillInfoOptions,
-  SkillsCheckOptions,
-  SkillsListOptions,
-} from "./skills-cli.format.js";
+export type { SkillInfoOptions, SkillsCheckOptions, SkillsListOptions } from "./skills-cli.format.js";
 export { formatSkillInfo, formatSkillsCheck, formatSkillsList } from "./skills-cli.format.js";
 
 type SkillStatusReport = Awaited<
@@ -54,8 +50,7 @@ export function registerSkillsCli(program: Command) {
     .description("List and inspect available skills")
     .addHelpText(
       "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/skills", "docs.openclaw.ai/cli/skills")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/skills", "docs.openclaw.ai/cli/skills")}\n`,
     );
 
   skills
@@ -155,9 +150,7 @@ export function registerSkillsCli(program: Command) {
             continue;
           }
           if (result.changed) {
-            defaultRuntime.log(
-              `Updated ${result.slug}: ${result.previousVersion ?? "unknown"} -> ${result.version}`,
-            );
+            defaultRuntime.log(`Updated ${result.slug}: ${result.previousVersion ?? "unknown"} -> ${result.version}`);
             continue;
           }
           defaultRuntime.log(`${result.slug} already at ${result.version}`);

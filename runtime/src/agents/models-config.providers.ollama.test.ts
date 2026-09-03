@@ -42,10 +42,7 @@ describe("Ollama provider", () => {
   const fetchCallUrls = (fetchMock: ReturnType<typeof vi.fn>): string[] =>
     fetchMock.mock.calls.map(([input]) => String(input));
 
-  const expectDiscoveryCallCounts = (
-    fetchMock: ReturnType<typeof vi.fn>,
-    params: { tags: number; show: number },
-  ) => {
+  const expectDiscoveryCallCounts = (fetchMock: ReturnType<typeof vi.fn>, params: { tags: number; show: number }) => {
     const urls = fetchCallUrls(fetchMock);
     expect(urls.filter((url) => url.endsWith("/api/tags"))).toHaveLength(params.tags);
     expect(urls.filter((url) => url.endsWith("/api/show"))).toHaveLength(params.show);

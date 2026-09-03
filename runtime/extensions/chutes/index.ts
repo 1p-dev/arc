@@ -7,19 +7,14 @@ import {
 } from "easy/plugin-sdk/provider-auth";
 import { buildOauthProviderAuthResult } from "easy/plugin-sdk/provider-auth";
 import { loginChutes } from "easy/plugin-sdk/provider-auth-login";
-import {
-  CHUTES_DEFAULT_MODEL_REF,
-  applyChutesApiKeyConfig,
-  applyChutesProviderConfig,
-} from "./onboard.js";
+import { CHUTES_DEFAULT_MODEL_REF, applyChutesApiKeyConfig, applyChutesProviderConfig } from "./onboard.js";
 import { buildChutesProvider } from "./provider-catalog.js";
 
 const PROVIDER_ID = "chutes";
 
 async function runChutesOAuth(ctx: ProviderAuthContext): Promise<ProviderAuthResult> {
   const isRemote = ctx.isRemote;
-  const redirectUri =
-    process.env.CHUTES_OAUTH_REDIRECT_URI?.trim() || "http://127.0.0.1:1456/oauth-callback";
+  const redirectUri = process.env.CHUTES_OAUTH_REDIRECT_URI?.trim() || "http://127.0.0.1:1456/oauth-callback";
   const scopes = process.env.CHUTES_OAUTH_SCOPES?.trim() || "openid profile chutes:invoke";
   const clientId =
     process.env.CHUTES_CLIENT_ID?.trim() ||
@@ -86,9 +81,7 @@ async function runChutesOAuth(ctx: ProviderAuthContext): Promise<ProviderAuthRes
       credentialExtra: {
         clientId,
         ...(clientSecret ? { clientSecret } : {}),
-        ...("accountId" in creds && typeof creds.accountId === "string"
-          ? { accountId: creds.accountId }
-          : {}),
+        ...("accountId" in creds && typeof creds.accountId === "string" ? { accountId: creds.accountId } : {}),
       },
       configPatch: applyChutesProviderConfig({}),
       notes: [

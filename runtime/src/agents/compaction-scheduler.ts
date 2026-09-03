@@ -1,8 +1,5 @@
 import type { CompactionBoundaries } from "./compaction-boundaries.js";
-import {
-  isCompactionImpossibleFitReason,
-  type CompactionImpossibleFitReason,
-} from "./compaction-policy.js";
+import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "./compaction-policy.js";
 
 export type EasyCompactionRequestCause = "estimated_threshold" | "output_allowance_exhausted";
 
@@ -41,8 +38,7 @@ export type EasyCompactionContinuationGate = {
   consumeThresholdSuppression: () => boolean;
 };
 
-export const EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE =
-  "Easy compaction is pending at the next pre-call safe seam";
+export const EASY_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE = "Easy compaction is pending at the next pre-call safe seam";
 
 export function createEasyCompactionContinuationGate(): EasyCompactionContinuationGate {
   let thresholdSuppressionPending = false;
@@ -52,11 +48,7 @@ export function createEasyCompactionContinuationGate(): EasyCompactionContinuati
       if (result.ok && result.compacted) {
         return { action: "resume_after_compaction" };
       }
-      if (
-        result.ok &&
-        result.reason === "no_real_history" &&
-        result.cause !== "output_allowance_exhausted"
-      ) {
+      if (result.ok && result.reason === "no_real_history" && result.cause !== "output_allowance_exhausted") {
         thresholdSuppressionPending = true;
         return { action: "retry_once_without_threshold", reason: "no_real_history" };
       }
@@ -95,9 +87,7 @@ export function pauseForPendingEasyCompaction(
   }
 }
 
-export function isEasyCompactionSafeSeamPause(
-  value: unknown,
-): value is EasyCompactionSafeSeamPause {
+export function isEasyCompactionSafeSeamPause(value: unknown): value is EasyCompactionSafeSeamPause {
   return value instanceof EasyCompactionSafeSeamPause;
 }
 
@@ -161,11 +151,7 @@ export function createEasyCompactionScheduler(params: {
     },
     requestImmediateCompaction(cause, nextBoundaries) {
       const boundaries = nextBoundaries ?? params.boundaries;
-      if (
-        !enabled ||
-        boundaries.suppression !== undefined ||
-        boundaries.impossibleFitReason !== undefined
-      ) {
+      if (!enabled || boundaries.suppression !== undefined || boundaries.impossibleFitReason !== undefined) {
         return undefined;
       }
       if (pendingRequest?.cause === cause && pendingRequest.boundaries === boundaries) {

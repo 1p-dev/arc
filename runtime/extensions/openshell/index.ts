@@ -1,9 +1,6 @@
 import type { EasyPluginApi } from "easy/plugin-sdk/core";
 import { registerSandboxBackend } from "easy/plugin-sdk/sandbox";
-import {
-  createOpenShellSandboxBackendFactory,
-  createOpenShellSandboxBackendManager,
-} from "./src/backend.js";
+import { createOpenShellSandboxBackendFactory, createOpenShellSandboxBackendManager } from "./src/backend.js";
 import { createOpenShellPluginConfigSchema, resolveOpenShellPluginConfig } from "./src/config.js";
 
 const plugin = {

@@ -111,9 +111,12 @@ function isApplied(filename: string, type: UpdateType, agentId: string): boolean
 
 function recordApplied(filename: string, type: UpdateType, agentId: string): void {
   const db = getDb();
-  db.prepare(
-    "INSERT OR IGNORE INTO applied_updates (filename, type, agentId, appliedAt) VALUES (?, ?, ?, ?)",
-  ).run(filename, type, agentId, new Date().toISOString());
+  db.prepare("INSERT OR IGNORE INTO applied_updates (filename, type, agentId, appliedAt) VALUES (?, ?, ?, ?)").run(
+    filename,
+    type,
+    agentId,
+    new Date().toISOString(),
+  );
 }
 
 // ── Scanning ─────────────────────────────────────────────────────────
@@ -206,16 +209,12 @@ export async function initUpdates(
   // Filter system updates: only those not yet applied to "main"
   // (system updates target main agent only, so we check against "main")
   const mainAgentId = "main";
-  state.pendingSystemUpdates = allSystemUpdates.filter(
-    (u) => !isApplied(u.filename, "system", mainAgentId),
-  );
+  state.pendingSystemUpdates = allSystemUpdates.filter((u) => !isApplied(u.filename, "system", mainAgentId));
 
   // Filter agent updates per-agent: each agent only gets updates it hasn't received yet
   pendingAgentUpdates.clear();
   for (const agentId of agentIds) {
-    const pending = allAgentUpdates.filter(
-      (u) => !isApplied(u.filename, "agent", agentId),
-    );
+    const pending = allAgentUpdates.filter((u) => !isApplied(u.filename, "agent", agentId));
     if (pending.length > 0) {
       pendingAgentUpdates.set(agentId, pending);
     }
@@ -276,8 +275,8 @@ export async function consumeUpdatesForAgent(agentId: string, isMainAgent: boole
       recordApplied(update.filename, "agent", agentId);
 
       // Move file to completed/ once all agents have received it (or no agents are left waiting)
-      const anyAgentStillPending = [...pendingAgentUpdates.values()].some(
-        (queue) => queue.some((u) => u.filename === update.filename),
+      const anyAgentStillPending = [...pendingAgentUpdates.values()].some((queue) =>
+        queue.some((u) => u.filename === update.filename),
       );
       if (!anyAgentStillPending) {
         await moveToCompleted(update);

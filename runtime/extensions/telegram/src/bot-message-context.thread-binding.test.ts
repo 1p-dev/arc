@@ -31,8 +31,7 @@ describe("buildTelegramMessageContext bound conversation override", () => {
     vi.resetModules();
     hoisted.resolveByConversationMock.mockReset().mockReturnValue(null);
     hoisted.touchMock.mockReset();
-    ({ buildTelegramMessageContextForTest } =
-      await import("./bot-message-context.test-harness.js"));
+    ({ buildTelegramMessageContextForTest } = await import("./bot-message-context.test-harness.js"));
   });
 
   it("routes forum topic messages to the bound session", async () => {

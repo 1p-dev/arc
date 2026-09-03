@@ -31,9 +31,7 @@ function resolveMatrixRoomIdFromTarget(raw: string): string | undefined {
   return undefined;
 }
 
-export function resolveMatrixParentConversationId(
-  params: MatrixConversationParams,
-): string | undefined {
+export function resolveMatrixParentConversationId(params: MatrixConversationParams): string | undefined {
   const targets = [params.ctx.OriginatingTo, params.command.to, params.ctx.To];
   for (const candidate of targets) {
     const roomId = resolveMatrixRoomIdFromTarget(candidate ?? "");
@@ -45,8 +43,7 @@ export function resolveMatrixParentConversationId(
 }
 
 export function resolveMatrixConversationId(params: MatrixConversationParams): string | undefined {
-  const threadId =
-    params.ctx.MessageThreadId != null ? String(params.ctx.MessageThreadId).trim() : "";
+  const threadId = params.ctx.MessageThreadId != null ? String(params.ctx.MessageThreadId).trim() : "";
   if (threadId) {
     return threadId;
   }

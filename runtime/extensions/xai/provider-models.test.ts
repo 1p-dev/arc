@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildXaiCatalogModels,
-  resolveXaiCatalogEntry,
-  XAI_DEFAULT_MODEL_ID,
-} from "./model-definitions.js";
+import { buildXaiCatalogModels, resolveXaiCatalogEntry, XAI_DEFAULT_MODEL_ID } from "./model-definitions.js";
 import { isModernXaiModel, resolveXaiForwardCompatModel } from "./provider-models.js";
 
 describe("xai provider models", () => {

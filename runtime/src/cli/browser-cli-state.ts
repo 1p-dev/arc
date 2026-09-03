@@ -45,10 +45,7 @@ async function runBrowserSetRequest(params: {
   });
 }
 
-export function registerBrowserStateCommands(
-  browser: Command,
-  parentOpts: (cmd: Command) => BrowserParentOpts,
-) {
+export function registerBrowserStateCommands(browser: Command, parentOpts: (cmd: Command) => BrowserParentOpts) {
   registerBrowserCookiesAndStorageCommands(browser, parentOpts);
 
   const set = browser.command("set").description("Browser environment settings");
@@ -202,8 +199,7 @@ export function registerBrowserStateCommands(
     .action(async (value: string, opts, cmd) => {
       const parent = parentOpts(cmd);
       const v = value.trim().toLowerCase();
-      const colorScheme =
-        v === "dark" ? "dark" : v === "light" ? "light" : v === "none" ? "none" : null;
+      const colorScheme = v === "dark" ? "dark" : v === "light" ? "light" : v === "none" ? "none" : null;
       if (!colorScheme) {
         defaultRuntime.error(danger("Expected dark|light|none"));
         defaultRuntime.exit(1);

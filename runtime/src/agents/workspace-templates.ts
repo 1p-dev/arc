@@ -9,10 +9,7 @@ const TEMPLATE_DIR_NAME = "bootstrap-templates";
 // src/agents/, so the sibling is src/agents/bootstrap-templates; in the bundled
 // dist tree, scripts/copy-bootstrap-templates.ts stages the templates to
 // dist/bootstrap-templates, the sibling of the bundled chunk.
-const SIBLING_TEMPLATE_DIR = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  TEMPLATE_DIR_NAME,
-);
+const SIBLING_TEMPLATE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), TEMPLATE_DIR_NAME);
 
 let cachedTemplateDir: string | undefined;
 let resolvingTemplateDir: Promise<string> | undefined;

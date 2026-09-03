@@ -9,8 +9,7 @@ export function registerDaemonCli(program: Command) {
     .description("Manage the Gateway service (launchd/systemd/schtasks)")
     .addHelpText(
       "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/gateway", "docs.openclaw.ai/cli/gateway")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/gateway", "docs.openclaw.ai/cli/gateway")}\n`,
     );
 
   addGatewayServiceCommands(daemon, {

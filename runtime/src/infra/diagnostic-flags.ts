@@ -41,10 +41,7 @@ function uniqueFlags(flags: string[]): string[] {
   return out;
 }
 
-export function resolveDiagnosticFlags(
-  cfg?: EasyConfig,
-  env: NodeJS.ProcessEnv = process.env,
-): string[] {
+export function resolveDiagnosticFlags(cfg?: EasyConfig, env: NodeJS.ProcessEnv = process.env): string[] {
   const configFlags = Array.isArray(cfg?.diagnostics?.flags) ? cfg?.diagnostics?.flags : [];
   const envFlags = parseEnvFlags(env[DIAGNOSTICS_ENV]);
   return uniqueFlags([...configFlags, ...envFlags]);
@@ -82,11 +79,7 @@ export function matchesDiagnosticFlag(flag: string, enabledFlags: string[]): boo
   return false;
 }
 
-export function isDiagnosticFlagEnabled(
-  flag: string,
-  cfg?: EasyConfig,
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
+export function isDiagnosticFlagEnabled(flag: string, cfg?: EasyConfig, env: NodeJS.ProcessEnv = process.env): boolean {
   const flags = resolveDiagnosticFlags(cfg, env);
   return matchesDiagnosticFlag(flag, flags);
 }

@@ -79,9 +79,7 @@ function normalizedScopes(value: unknown): string[] | undefined {
   return [...new Set(scopes)].sort();
 }
 
-export function resolveEasyTestServiceReceiverUrl(
-  env: EasyTestServiceEnvironment = process.env,
-): URL | undefined {
+export function resolveEasyTestServiceReceiverUrl(env: EasyTestServiceEnvironment = process.env): URL | undefined {
   const raw = env[EASY_TEST_CONNECTION_RECEIVER_URL_ENV];
   if (raw === undefined || raw.trim() === "") return undefined;
   const normalized = raw.trim();
@@ -129,14 +127,7 @@ function parseBundle(material: Uint8Array): EasyTestServiceOAuthBundle {
     throw new Error("Easy test service OAuth bundle is invalid");
   }
   const record = parsed as Record<string, unknown>;
-  const allowedKeys = new Set([
-    "version",
-    "provider",
-    "clientId",
-    "clientSecret",
-    "refreshToken",
-    "scopes",
-  ]);
+  const allowedKeys = new Set(["version", "provider", "clientId", "clientSecret", "refreshToken", "scopes"]);
   if (Object.keys(record).some((key) => !allowedKeys.has(key))) {
     throw new Error("Easy test service OAuth bundle is invalid");
   }
@@ -219,8 +210,7 @@ export function serializeEasyTestServiceOAuthBundle(
 }
 
 function isExpectedPolicy(policy: VaultHttpUsePolicy, receiver: URL): boolean {
-  const header =
-    policy.injection.type === "bearer" ? policy.injection.header?.toLowerCase() : undefined;
+  const header = policy.injection.type === "bearer" ? policy.injection.header?.toLowerCase() : undefined;
   return (
     policy.transport === "structured" &&
     policy.scheme === "http" &&
@@ -238,10 +228,7 @@ function isExpectedPolicy(policy: VaultHttpUsePolicy, receiver: URL): boolean {
   );
 }
 
-function validateProjectionBinding(
-  input: EasyTestServiceMaterialProjectionInput,
-  receiver: URL,
-): void {
+function validateProjectionBinding(input: EasyTestServiceMaterialProjectionInput, receiver: URL): void {
   const policy = input.binding.policy;
   if (
     input.binding.consumer !== EASY_TEST_SERVICE_BROKER_CONSUMER ||
@@ -335,12 +322,7 @@ export class EasyTestServiceAccessTokenProjector {
 
     let refresh = this.#pending.get(key);
     if (!refresh) {
-      refresh = this.#refresh(
-        input.material,
-        receiver,
-        input.session.itemId,
-        input.session.itemVersion,
-      );
+      refresh = this.#refresh(input.material, receiver, input.session.itemId, input.session.itemVersion);
       this.#pending.set(key, refresh);
       void refresh.then(
         () => {
@@ -380,12 +362,7 @@ export class EasyTestServiceAccessTokenProjector {
     }
   }
 
-  async #refresh(
-    material: Uint8Array,
-    receiver: URL,
-    itemId: string,
-    itemVersion: number,
-  ): Promise<CachedAccessToken> {
+  async #refresh(material: Uint8Array, receiver: URL, itemId: string, itemVersion: number): Promise<CachedAccessToken> {
     const bundle = parseBundle(material);
     const body = new URLSearchParams({
       client_id: bundle.clientId,

@@ -33,11 +33,7 @@ function buildMinimaxModel(params: {
   };
 }
 
-function buildMinimaxTextModel(params: {
-  id: string;
-  name: string;
-  reasoning: boolean;
-}): ModelDefinitionConfig {
+function buildMinimaxTextModel(params: { id: string; name: string; reasoning: boolean }): ModelDefinitionConfig {
   return buildMinimaxModel({ ...params, input: ["text"] });
 }
 

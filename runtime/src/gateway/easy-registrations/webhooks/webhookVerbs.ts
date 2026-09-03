@@ -20,16 +20,16 @@
 // recoverable issues (feature unavailable, invalid input). Only
 // programmer errors throw.
 
-import type { EasyPluginApi } from "../../../plugins/types.js";
+import { listSubscriptions, unregisterSubscription } from "../../../flowdown/ingress/subscriptions.js";
+import { listActiveWebhooks, registerWebhook, revokeWebhook } from "../../../flowdown/ingress/webhook-registry.js";
+import { getPublicBaseUrl, getRuntimeCapabilities } from "../../../flowdown/runtime/capabilities.js";
 // The unified-endpoint registry is runtime-owned (Plan 04); we read it via the
 // plugin-sdk re-export (plugin -> runtime, the allowed direction). webhook.list
 // surfaces it; the lifecycle RPCs manage it.
 import { listEndpoints, revokeEndpoint, setEndpointEnabled } from "../../../infra/webhook-endpoints.js";
-import { registerRuntimeMethod } from "../runtime/registerRuntimeMethod.js";
-import { getPublicBaseUrl, getRuntimeCapabilities } from "../../../flowdown/runtime/capabilities.js";
-import { listActiveWebhooks, registerWebhook, revokeWebhook } from "../../../flowdown/ingress/webhook-registry.js";
-import { listSubscriptions, unregisterSubscription } from "../../../flowdown/ingress/subscriptions.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 import { getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
+import { registerRuntimeMethod } from "../runtime/registerRuntimeMethod.js";
 
 export function registerWebhookVerbs(api: EasyPluginApi): void {
   registerRuntimeMethod(api, "webhook.register", async (params) => {
@@ -122,16 +122,17 @@ export function registerWebhookVerbs(api: EasyPluginApi): void {
     }));
 
     const flowTriggers = (await getAllFlowTriggerSubscriptions())
-      .filter((s) =>
-        s.state === "active" &&
-        s.type === "event" &&
-        (s.declaration as { eventType?: unknown }).eventType === "webhook.fired",
+      .filter(
+        (s) =>
+          s.state === "active" &&
+          s.type === "event" &&
+          (s.declaration as { eventType?: unknown }).eventType === "webhook.fired",
       )
       .map((s) => {
         const decl = s.declaration as Record<string, unknown>;
         const filter = (decl.filter && typeof decl.filter === "object" ? decl.filter : {}) as Record<string, unknown>;
-        const name = typeof filter.name === "string" ? filter.name
-          : typeof decl.name === "string" ? decl.name : "(unnamed)";
+        const name =
+          typeof filter.name === "string" ? filter.name : typeof decl.name === "string" ? decl.name : "(unnamed)";
         return {
           kind: "flow_trigger" as const,
           name,
@@ -141,40 +142,37 @@ export function registerWebhookVerbs(api: EasyPluginApi): void {
           workspaceId: s.workspaceId,
           subscriptionId: s.id,
           signingSecretRef:
-            decl.signingSecretRef && typeof decl.signingSecretRef === "object"
-              ? decl.signingSecretRef
-              : null,
+            decl.signingSecretRef && typeof decl.signingSecretRef === "object" ? decl.signingSecretRef : null,
           signingHeader: typeof decl.signingHeader === "string" ? decl.signingHeader : null,
           signingAlgorithm: typeof decl.signingAlgorithm === "string" ? decl.signingAlgorithm : null,
           createdAt: s.registeredAt,
           lastFiredAt: s.lastFiredAt ?? null,
           fireCount: s.fireCount,
           signed: Boolean(decl.signingSecretRef),
-          migrationRequired:
-            typeof decl.signingSecretEnv === "string" && !decl.signingSecretRef,
+          migrationRequired: typeof decl.signingSecretEnv === "string" && !decl.signingSecretRef,
           revocable: false, // owned by flow.build lifecycle; operator removes the flow to revoke
         };
       });
 
-    const consumers = listSubscriptions({ eventType: "webhook.fired", enabledOnly: true })
-      .map((row) => {
-        const name = typeof (row.filter as { name?: unknown }).name === "string"
+    const consumers = listSubscriptions({ eventType: "webhook.fired", enabledOnly: true }).map((row) => {
+      const name =
+        typeof (row.filter as { name?: unknown }).name === "string"
           ? (row.filter as { name: string }).name
           : "(unnamed)";
-        return {
-          kind: "consumer" as const,
-          name,
-          url: urlFor(name),
-          subscriptionId: row.id,
-          consumer: row.consumer,
-          ownerTag: row.ownerTag,
-          createdAt: row.createdAt,
-          lastFiredAt: row.lastFiredAt,
-          fireCount: row.fireCount,
-          signed: false,
-          revocable: true,
-        };
-      });
+      return {
+        kind: "consumer" as const,
+        name,
+        url: urlFor(name),
+        subscriptionId: row.id,
+        consumer: row.consumer,
+        ownerTag: row.ownerTag,
+        createdAt: row.createdAt,
+        lastFiredAt: row.lastFiredAt,
+        fireCount: row.fireCount,
+        signed: false,
+        revocable: true,
+      };
+    });
 
     // Unified registry view (Plan 04): every inbound endpoint as one trackable
     // row, including the runtime `/hooks` ones the legacy arrays above cannot see.
@@ -222,7 +220,6 @@ export function registerWebhookVerbs(api: EasyPluginApi): void {
       endpoints,
     };
   });
-
 }
 
 function requiredString(v: unknown, name: string): string {

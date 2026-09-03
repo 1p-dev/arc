@@ -43,10 +43,7 @@ async function expectExecCwdResolvesTo(
       ? (result.details as { cwd?: string }).cwd
       : undefined;
   expect(cwd).toBeTruthy();
-  const [resolvedOutput, resolvedExpected] = await Promise.all([
-    fs.realpath(String(cwd)),
-    fs.realpath(expectedDir),
-  ]);
+  const [resolvedOutput, resolvedExpected] = await Promise.all([fs.realpath(String(cwd)), fs.realpath(expectedDir)]);
   expect(resolvedOutput).toBe(resolvedExpected);
 }
 
@@ -69,9 +66,7 @@ describe("workspace path resolution", () => {
             path: writeFile,
             content: "workspace write ok",
           });
-          expect(await fs.readFile(path.join(workspaceDir, writeFile), "utf8")).toBe(
-            "workspace write ok",
-          );
+          expect(await fs.readFile(path.join(workspaceDir, writeFile), "utf8")).toBe("workspace write ok");
 
           const editFile = "edit.txt";
           await fs.writeFile(path.join(workspaceDir, editFile), "hello world", "utf8");
@@ -80,9 +75,7 @@ describe("workspace path resolution", () => {
             oldText: "world",
             newText: "openclaw",
           });
-          expect(await fs.readFile(path.join(workspaceDir, editFile), "utf8")).toBe(
-            "hello openclaw",
-          );
+          expect(await fs.readFile(path.join(workspaceDir, editFile), "utf8")).toBe("hello openclaw");
         } finally {
           cwdSpy.mockRestore();
         }
@@ -143,9 +136,9 @@ describe("workspace path resolution", () => {
       const { readTool } = expectReadWriteEditTools(tools);
 
       const outsideAbsolute = path.resolve(path.parse(workspaceDir).root, "outside-openclaw.txt");
-      await expect(
-        readTool.execute("ws-read-at-prefix", { path: `@${outsideAbsolute}` }),
-      ).rejects.toThrow(/Path escapes sandbox root/i);
+      await expect(readTool.execute("ws-read-at-prefix", { path: `@${outsideAbsolute}` })).rejects.toThrow(
+        /Path escapes sandbox root/i,
+      );
     });
   });
 
@@ -157,10 +150,7 @@ describe("workspace path resolution", () => {
       const cfg: EasyConfig = { tools: { fs: { workspaceOnly: true } } };
       const tools = createEasyCodingTools({ workspaceDir, config: cfg });
       const { readTool, writeTool } = expectReadWriteEditTools(tools);
-      const outsidePath = path.join(
-        path.dirname(workspaceDir),
-        `outside-hardlink-${process.pid}-${Date.now()}.txt`,
-      );
+      const outsidePath = path.join(path.dirname(workspaceDir), `outside-hardlink-${process.pid}-${Date.now()}.txt`);
       const hardlinkPath = path.join(workspaceDir, "linked.txt");
       await fs.writeFile(outsidePath, "top-secret", "utf8");
       try {
@@ -172,9 +162,7 @@ describe("workspace path resolution", () => {
           }
           throw err;
         }
-        await expect(readTool.execute("ws-read-hardlink", { path: "linked.txt" })).rejects.toThrow(
-          /hardlink|sandbox/i,
-        );
+        await expect(readTool.execute("ws-read-hardlink", { path: "linked.txt" })).rejects.toThrow(/hardlink|sandbox/i);
         await expect(
           writeTool.execute("ws-write-hardlink", {
             path: "linked.txt",

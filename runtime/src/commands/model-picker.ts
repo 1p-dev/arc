@@ -2,7 +2,6 @@ import { ensureAuthProfileStore, listProfilesForProvider } from "../agents/auth-
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { hasUsableCustomProviderApiKey, resolveEnvApiKey } from "../agents/model-auth.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
-import { setRuntimeConfigSnapshot } from "../config/config.js";
 import {
   buildAllowedModelSet,
   buildModelAliasIndex,
@@ -10,6 +9,7 @@ import {
   normalizeProviderId,
   resolveConfiguredModelRef,
 } from "../agents/model-selection.js";
+import { setRuntimeConfigSnapshot } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import { applyPrimaryModel } from "../plugins/provider-model-primary.js";
@@ -56,11 +56,7 @@ const loadResolvedModelPickerRuntime = createLazyRuntimeSurface(
   ({ modelPickerRuntime }) => modelPickerRuntime,
 );
 
-function hasAuthForProvider(
-  provider: string,
-  cfg: EasyConfig,
-  store: ReturnType<typeof ensureAuthProfileStore>,
-) {
+function hasAuthForProvider(provider: string, cfg: EasyConfig, store: ReturnType<typeof ensureAuthProfileStore>) {
   if (listProfilesForProvider(store, provider).length > 0) {
     return true;
   }
@@ -73,10 +69,7 @@ function hasAuthForProvider(
   return false;
 }
 
-function createProviderAuthChecker(params: {
-  cfg: EasyConfig;
-  agentDir?: string;
-}): (provider: string) => boolean {
+function createProviderAuthChecker(params: { cfg: EasyConfig; agentDir?: string }): (provider: string) => boolean {
   const authStore = ensureAuthProfileStore(params.agentDir, {
     allowKeychainPrompt: false,
   });
@@ -191,18 +184,14 @@ async function promptManualModel(params: {
   return { model };
 }
 
-export async function promptDefaultModel(
-  params: PromptDefaultModelParams,
-): Promise<PromptDefaultModelResult> {
+export async function promptDefaultModel(params: PromptDefaultModelParams): Promise<PromptDefaultModelResult> {
   const cfg = params.config;
   const allowKeep = params.allowKeep ?? true;
   const includeManual = params.includeManual ?? true;
   const includeProviderPluginSetups = params.includeProviderPluginSetups ?? false;
   const ignoreAllowlist = params.ignoreAllowlist ?? false;
   const preferredProviderRaw = params.preferredProvider?.trim();
-  const preferredProvider = preferredProviderRaw
-    ? normalizeProviderId(preferredProviderRaw)
-    : undefined;
+  const preferredProvider = preferredProviderRaw ? normalizeProviderId(preferredProviderRaw) : undefined;
   const configuredRaw = resolveConfiguredModelRaw(cfg);
 
   const resolved = resolveConfiguredModelRef({
@@ -251,9 +240,7 @@ export async function promptDefaultModel(
     });
   }
 
-  const providerIds = Array.from(new Set(models.map((entry) => entry.provider))).toSorted((a, b) =>
-    a.localeCompare(b),
-  );
+  const providerIds = Array.from(new Set(models.map((entry) => entry.provider))).toSorted((a, b) => a.localeCompare(b));
 
   const hasPreferredProvider = preferredProvider ? providerIds.includes(preferredProvider) : false;
   const shouldPromptProvider =
@@ -289,11 +276,8 @@ export async function promptDefaultModel(
   if (allowKeep) {
     options.push({
       value: KEEP_VALUE,
-      label: configuredRaw
-        ? `Keep current (${configuredRaw})`
-        : `Keep current (default: ${resolvedKey})`,
-      hint:
-        configuredRaw && configuredRaw !== resolvedKey ? `resolves to ${resolvedKey}` : undefined,
+      label: configuredRaw ? `Keep current (${configuredRaw})` : `Keep current (default: ${resolvedKey})`,
+      hint: configuredRaw && configuredRaw !== resolvedKey ? `resolves to ${resolvedKey}` : undefined,
     });
   }
   if (includeManual) {
@@ -325,12 +309,7 @@ export async function promptDefaultModel(
   }
 
   let initialValue: string | undefined = allowKeep ? KEEP_VALUE : configuredKey || undefined;
-  if (
-    allowKeep &&
-    hasPreferredProvider &&
-    preferredProvider &&
-    resolved.provider !== preferredProvider
-  ) {
+  if (allowKeep && hasPreferredProvider && preferredProvider && resolved.provider !== preferredProvider) {
     const firstModel = models[0];
     if (firstModel) {
       initialValue = modelKey(firstModel.provider, firstModel.id);
@@ -373,10 +352,7 @@ export async function promptDefaultModel(
   }
   if (pluginResolution) {
     if (!agentDir || !params.runtime) {
-      await params.prompter.note(
-        "Provider setup requires agent and runtime context.",
-        "Provider setup unavailable",
-      );
+      await params.prompter.note("Provider setup requires agent and runtime context.", "Provider setup unavailable");
       return {};
     }
     const {
@@ -446,23 +422,15 @@ export async function promptModelAllowlist(params: {
   const allowedKeys = normalizeModelKeys(params.allowedKeys ?? []);
   const allowedKeySet = allowedKeys.length > 0 ? new Set(allowedKeys) : null;
   const preferredProviderRaw = params.preferredProvider?.trim();
-  const preferredProvider = preferredProviderRaw
-    ? normalizeProviderId(preferredProviderRaw)
-    : undefined;
+  const preferredProvider = preferredProviderRaw ? normalizeProviderId(preferredProviderRaw) : undefined;
   const resolved = resolveConfiguredModelRef({
     cfg,
     defaultProvider: DEFAULT_PROVIDER,
     defaultModel: DEFAULT_MODEL,
   });
   const resolvedKey = modelKey(resolved.provider, resolved.model);
-  const initialSeeds = normalizeModelKeys([
-    ...existingKeys,
-    resolvedKey,
-    ...(params.initialSelections ?? []),
-  ]);
-  const initialKeys = allowedKeySet
-    ? initialSeeds.filter((key) => allowedKeySet.has(key))
-    : initialSeeds;
+  const initialSeeds = normalizeModelKeys([...existingKeys, resolvedKey, ...(params.initialSelections ?? [])]);
+  const initialKeys = allowedKeySet ? initialSeeds.filter((key) => allowedKeySet.has(key)) : initialSeeds;
 
   // Pin the runtime config snapshot before the catalogue is built. Curated
   // registration reads the operator's cloud-ollama key from the snapshot as its
@@ -474,9 +442,7 @@ export async function promptModelAllowlist(params: {
   const catalog = await loadModelCatalog({ config: cfg, useCache: false });
   if (catalog.length === 0 && allowedKeys.length === 0) {
     const raw = await params.prompter.text({
-      message:
-        params.message ??
-        "Allowlist models (comma-separated provider/model; blank to keep current)",
+      message: params.message ?? "Allowlist models (comma-separated provider/model; blank to keep current)",
       initialValue: existingKeys.join(", "),
       placeholder: "provider/model, other-provider/model",
     });
@@ -503,11 +469,8 @@ export async function promptModelAllowlist(params: {
     ? catalog.filter((entry) => allowedKeySet.has(modelKey(entry.provider, entry.id)))
     : catalog;
   const filteredCatalog =
-    preferredProvider &&
-    allowedCatalog.some((entry) => matchesPreferredProvider(entry.provider, preferredProvider))
-      ? allowedCatalog.filter((entry) =>
-          matchesPreferredProvider(entry.provider, preferredProvider),
-        )
+    preferredProvider && allowedCatalog.some((entry) => matchesPreferredProvider(entry.provider, preferredProvider))
+      ? allowedCatalog.filter((entry) => matchesPreferredProvider(entry.provider, preferredProvider))
       : allowedCatalog;
 
   for (const entry of filteredCatalog) {
@@ -589,10 +552,7 @@ export function applyModelAllowlist(cfg: EasyConfig, models: string[]): EasyConf
   };
 }
 
-export function applyModelFallbacksFromSelection(
-  cfg: EasyConfig,
-  selection: string[],
-): EasyConfig {
+export function applyModelFallbacksFromSelection(cfg: EasyConfig, selection: string[]): EasyConfig {
   const normalized = normalizeModelKeys(selection);
   if (normalized.length <= 1) {
     return cfg;

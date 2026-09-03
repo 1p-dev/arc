@@ -53,10 +53,7 @@ function readPsProcessTable(): ProcessParent[] {
       .map((line) => line.trim().split(/\s+/).map(Number))
       .filter(
         (values): values is [number, number] =>
-          Number.isInteger(values[0]) &&
-          values[0] > 0 &&
-          Number.isInteger(values[1]) &&
-          values[1] >= 0,
+          Number.isInteger(values[0]) && values[0] > 0 && Number.isInteger(values[1]) && values[1] >= 0,
       )
       .map(([pid, ppid]) => ({ pid, ppid }));
   } catch {
@@ -68,17 +65,12 @@ function readPsProcessTable(): ProcessParent[] {
  * Return every descendant of a Unix process, deepest children first. Linux
  * reads /proc directly; other Unix hosts use the standard ps process table.
  */
-export function listUnixProcessTreePids(
-  rootPid: number,
-  options: { procRoot?: string } = {},
-): number[] {
+export function listUnixProcessTreePids(rootPid: number, options: { procRoot?: string } = {}): number[] {
   if (!Number.isInteger(rootPid) || rootPid <= 0 || process.platform === "win32") {
     return [];
   }
   const table =
-    process.platform === "linux"
-      ? readLinuxProcessTable(options.procRoot ?? "/proc")
-      : readPsProcessTable();
+    process.platform === "linux" ? readLinuxProcessTable(options.procRoot ?? "/proc") : readPsProcessTable();
   const children = new Map<number, number[]>();
   for (const entry of table) {
     const entries = children.get(entry.ppid) ?? [];

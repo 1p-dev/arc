@@ -14,10 +14,8 @@ import {
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
-const MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION =
-  BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION + 1;
-const EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION =
-  MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION + 1;
+const MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION = BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION + 1;
+const EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION = MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION + 1;
 const SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION = EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION + 1;
 const SESSION_ARCHIVED_SCHEMA_VERSION = SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION + 1;
 const UI_PREFERENCES_SCHEMA_VERSION = SESSION_ARCHIVED_SCHEMA_VERSION + 1;
@@ -25,8 +23,7 @@ const SESSION_LOCATOR_SCHEMA_VERSION = UI_PREFERENCES_SCHEMA_VERSION + 1;
 const SESSION_REPORT_REPAIR_SCHEMA_VERSION = SESSION_LOCATOR_SCHEMA_VERSION + 1;
 const SESSION_REPORT_PRUNE_SCHEMA_VERSION = SESSION_REPORT_REPAIR_SCHEMA_VERSION + 1;
 const SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION = SESSION_REPORT_PRUNE_SCHEMA_VERSION + 1;
-const AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION =
-  SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION + 1;
+const AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION = SESSION_CONTEXT_PROJECTION_SOURCE_SCHEMA_VERSION + 1;
 const EASY_DB_SCHEMA_VERSION = AUDIO_TRANSCRIPT_CHECKPOINT_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
@@ -52,9 +49,7 @@ function normalizeFoldProjectId(value: unknown): string | null {
 function foldSourceConfig(value: string): Record<string, unknown> {
   try {
     const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
   } catch {
     return {};
   }
@@ -69,9 +64,7 @@ function ensureFoldSourceIdentityColumns(db: DatabaseSync): void {
     db.exec("ALTER TABLE fold_sources ADD COLUMN fold_project_id TEXT");
   }
   if (!columns.some((column) => column.name === "is_manual")) {
-    db.exec(
-      "ALTER TABLE fold_sources ADD COLUMN is_manual INTEGER NOT NULL DEFAULT 0 CHECK (is_manual IN (0, 1))",
-    );
+    db.exec("ALTER TABLE fold_sources ADD COLUMN is_manual INTEGER NOT NULL DEFAULT 0 CHECK (is_manual IN (0, 1))");
   }
 }
 
@@ -81,9 +74,7 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
     db.exec("ALTER TABLE session_index ADD COLUMN lastExternalUserAt TEXT");
   }
   if (!columns.some((column) => column.name === "isArchived")) {
-    db.exec(
-      "ALTER TABLE session_index ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0 CHECK (isArchived IN (0, 1))",
-    );
+    db.exec("ALTER TABLE session_index ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0 CHECK (isArchived IN (0, 1))");
   }
   if (!columns.some((column) => column.name === "contextProjectionSource")) {
     db.exec(
@@ -100,9 +91,7 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
  */
 function reconcileFoldSourceIdentities(db: DatabaseSync): void {
   const index = db
-    .prepare(
-      "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_fold_sources_endpoint_project'",
-    )
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_fold_sources_endpoint_project'")
     .get();
   if (index) return;
 
@@ -135,15 +124,11 @@ function reconcileFoldSourceIdentities(db: DatabaseSync): void {
           ORDER BY id`,
       )
       .all() as SourceRow[];
-    const updateIdentity = db.prepare(
-      "UPDATE fold_sources SET endpoint_url = ?, fold_project_id = ? WHERE id = ?",
-    );
+    const updateIdentity = db.prepare("UPDATE fold_sources SET endpoint_url = ?, fold_project_id = ? WHERE id = ?");
     const normalizedRows = rows.map((row) => {
       const config = foldSourceConfig(row.config_json);
-      const endpointUrl =
-        normalizeFoldEndpointUrl(row.endpoint_url) ?? normalizeFoldEndpointUrl(config.url);
-      const foldProjectId =
-        normalizeFoldProjectId(row.fold_project_id) ?? normalizeFoldProjectId(config.projectId);
+      const endpointUrl = normalizeFoldEndpointUrl(row.endpoint_url) ?? normalizeFoldEndpointUrl(config.url);
+      const foldProjectId = normalizeFoldProjectId(row.fold_project_id) ?? normalizeFoldProjectId(config.projectId);
       updateIdentity.run(endpointUrl, foldProjectId, row.id);
       return { ...row, endpoint_url: endpointUrl, fold_project_id: foldProjectId };
     });
@@ -251,18 +236,14 @@ function ensureApiKeyStorePreviewColumn(db: DatabaseSync): void {
     // On by default: an Easy tenant is the operator's own machine reading its
     // own traffic, and a log of bare numbers cannot be matched to anything they
     // remember doing. Keys that front someone else's data turn it off (#430).
-    db.exec(
-      "ALTER TABLE api_keys ADD COLUMN store_preview INTEGER NOT NULL DEFAULT 1 CHECK (store_preview IN (0, 1))",
-    );
+    db.exec("ALTER TABLE api_keys ADD COLUMN store_preview INTEGER NOT NULL DEFAULT 1 CHECK (store_preview IN (0, 1))");
   }
 }
 
 function ensureProjectPinnedColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "is_pinned")) {
-    db.exec(
-      "ALTER TABLE projects ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1))",
-    );
+    db.exec("ALTER TABLE projects ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1))");
   }
 }
 
@@ -305,12 +286,7 @@ function ensureChatHistoryColumns(db: DatabaseSync): void {
   ensureColumn("chat_history_index", headerColumns, "usageInput", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("chat_history_index", headerColumns, "usageOutput", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("chat_history_index", headerColumns, "usageCacheRead", "INTEGER NOT NULL DEFAULT 0");
-  ensureColumn(
-    "chat_history_index",
-    headerColumns,
-    "usageCacheWrite",
-    "INTEGER NOT NULL DEFAULT 0",
-  );
+  ensureColumn("chat_history_index", headerColumns, "usageCacheWrite", "INTEGER NOT NULL DEFAULT 0");
 
   ensureColumn("chat_history_offsets", offsetColumns, "usageEpoch", "INTEGER");
   ensureColumn("chat_history_offsets", offsetColumns, "usageInput", "INTEGER");
@@ -364,11 +340,7 @@ function ensureEngramTargetBindingColumns(db: DatabaseSync): void {
 }
 
 function ensureEngramFailureColumns(db: DatabaseSync): void {
-  const ensureColumn = (
-    table: "engram_memory_settings" | "engram_runs",
-    name: string,
-    definition: string,
-  ) => {
+  const ensureColumn = (table: "engram_memory_settings" | "engram_runs", name: string, definition: string) => {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
     if (!columns.some((column) => column.name === name)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
@@ -409,10 +381,7 @@ function ensureEngramRunHistory(db: DatabaseSync): void {
     }
   };
 
-  ensureColumn(
-    "inbox_items_admitted_json",
-    "TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(inbox_items_admitted_json))",
-  );
+  ensureColumn("inbox_items_admitted_json", "TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(inbox_items_admitted_json))");
   ensureColumn(
     "inbox_items_cleared_json",
     "TEXT CHECK (inbox_items_cleared_json IS NULL OR json_valid(inbox_items_cleared_json))",
@@ -429,18 +398,12 @@ function ensureEngramRunHistory(db: DatabaseSync): void {
     "organize_once_items_cleared_json",
     "TEXT CHECK (organize_once_items_cleared_json IS NULL OR json_valid(organize_once_items_cleared_json))",
   );
-  ensureColumn(
-    "cleanup_pending_before",
-    "INTEGER NOT NULL DEFAULT 0 CHECK (cleanup_pending_before IN (0, 1))",
-  );
+  ensureColumn("cleanup_pending_before", "INTEGER NOT NULL DEFAULT 0 CHECK (cleanup_pending_before IN (0, 1))");
   ensureColumn(
     "cleanup_pending_after",
     "INTEGER CHECK (cleanup_pending_after IS NULL OR cleanup_pending_after IN (0, 1))",
   );
-  ensureColumn(
-    "history_aggregated",
-    "INTEGER NOT NULL DEFAULT 0 CHECK (history_aggregated IN (0, 1))",
-  );
+  ensureColumn("history_aggregated", "INTEGER NOT NULL DEFAULT 0 CHECK (history_aggregated IN (0, 1))");
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS engram_run_history_daily (
@@ -546,11 +509,7 @@ function ensureEngramRunHistory(db: DatabaseSync): void {
 }
 
 function ensureEngramCleanupCadence(db: DatabaseSync): void {
-  const ensureColumn = (
-    table: "engram_memory_settings" | "engram_runs",
-    name: string,
-    definition: string,
-  ) => {
+  const ensureColumn = (table: "engram_memory_settings" | "engram_runs", name: string, definition: string) => {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
     if (!columns.some((column) => column.name === name)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
@@ -611,14 +570,8 @@ function ensureEngramBaselineMaintenanceColumns(db: DatabaseSync): void {
     }
   };
 
-  ensureColumn(
-    "baseline_maintenance_version",
-    "INTEGER NOT NULL DEFAULT 0 CHECK (baseline_maintenance_version >= 0)",
-  );
-  ensureColumn(
-    "baseline_checked_version",
-    "INTEGER NOT NULL DEFAULT 0 CHECK (baseline_checked_version >= 0)",
-  );
+  ensureColumn("baseline_maintenance_version", "INTEGER NOT NULL DEFAULT 0 CHECK (baseline_maintenance_version >= 0)");
+  ensureColumn("baseline_checked_version", "INTEGER NOT NULL DEFAULT 0 CHECK (baseline_checked_version >= 0)");
   ensureColumn("baseline_memory_id", "TEXT");
   ensureColumn("baseline_binding_version", "INTEGER");
   ensureColumn("baseline_root_fingerprint", "TEXT");
@@ -1339,9 +1292,9 @@ export function migrateEasyDb(db: DatabaseSync): void {
   }
 
   const now = new Date().toISOString();
-  const schemaVersionRow = db
-    .prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'")
-    .get() as { value: string } | undefined;
+  const schemaVersionRow = db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get() as
+    | { value: string }
+    | undefined;
   const previousSchemaVersion = Number(schemaVersionRow?.value ?? 0);
   db.prepare(
     `INSERT OR IGNORE INTO projects (id, name, description, created_at, updated_at)
@@ -1375,14 +1328,11 @@ export function migrateEasyDb(db: DatabaseSync): void {
   try {
     // Re-read after taking the write lock so two rolling processes cannot
     // both apply a one-time reset around an intervening operator edit.
-    const lockedVersionRow = db
-      .prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'")
-      .get() as { value: string } | undefined;
+    const lockedVersionRow = db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get() as
+      | { value: string }
+      | undefined;
     const lockedSchemaVersion = Number(lockedVersionRow?.value ?? 0);
-    if (
-      !Number.isFinite(lockedSchemaVersion) ||
-      lockedSchemaVersion < EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION
-    ) {
+    if (!Number.isFinite(lockedSchemaVersion) || lockedSchemaVersion < EASY_BROWSER_PROFILE_RENAME_SCHEMA_VERSION) {
       db.exec(`
         DELETE FROM project_browser_profiles
          WHERE lower(trim(profile_name)) = 'easy'

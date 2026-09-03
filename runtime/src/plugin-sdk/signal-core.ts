@@ -12,10 +12,7 @@ export {
   setAccountEnabledInConfigSection,
 } from "./channel-plugin-common.js";
 export { SignalConfigSchema } from "../config/zod-schema.providers-core.js";
-export {
-  looksLikeSignalTargetId,
-  normalizeSignalMessagingTarget,
-} from "../channels/plugins/normalize/signal.js";
+export { looksLikeSignalTargetId, normalizeSignalMessagingTarget } from "../channels/plugins/normalize/signal.js";
 export { resolveChannelMediaMaxBytes } from "../channels/plugins/media-limits.js";
 export { normalizeE164 } from "../utils.js";
 export {

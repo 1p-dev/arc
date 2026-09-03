@@ -16,12 +16,8 @@ import type {
   PluginInteractiveTelegramHandlerContext,
 } from "./types.js";
 
-let requestPluginConversationBindingMock: MockInstance<
-  typeof conversationBinding.requestPluginConversationBinding
->;
-let detachPluginConversationBindingMock: MockInstance<
-  typeof conversationBinding.detachPluginConversationBinding
->;
+let requestPluginConversationBindingMock: MockInstance<typeof conversationBinding.requestPluginConversationBinding>;
+let detachPluginConversationBindingMock: MockInstance<typeof conversationBinding.detachPluginConversationBinding>;
 let getCurrentPluginConversationBindingMock: MockInstance<
   typeof conversationBinding.getCurrentPluginConversationBinding
 >;
@@ -571,9 +567,7 @@ describe("plugin interactive handlers", () => {
     getCurrentPluginConversationBindingMock.mockResolvedValueOnce(currentBinding);
 
     const handler = vi.fn(async (ctx) => {
-      await expect(ctx.requestConversationBinding({ summary: "Bind Discord" })).resolves.toEqual(
-        requestResult,
-      );
+      await expect(ctx.requestConversationBinding({ summary: "Bind Discord" })).resolves.toEqual(requestResult);
       await expect(ctx.detachConversationBinding()).resolves.toEqual({ removed: true });
       await expect(ctx.getCurrentConversationBinding()).resolves.toEqual(currentBinding);
       return { handled: true };
@@ -683,9 +677,7 @@ describe("plugin interactive handlers", () => {
     getCurrentPluginConversationBindingMock.mockResolvedValueOnce(currentBinding);
 
     const handler = vi.fn(async (ctx) => {
-      await expect(ctx.requestConversationBinding({ summary: "Bind Slack" })).resolves.toEqual(
-        requestResult,
-      );
+      await expect(ctx.requestConversationBinding({ summary: "Bind Slack" })).resolves.toEqual(requestResult);
       await expect(ctx.detachConversationBinding()).resolves.toEqual({ removed: true });
       await expect(ctx.getCurrentConversationBinding()).resolves.toEqual(currentBinding);
       return { handled: true };

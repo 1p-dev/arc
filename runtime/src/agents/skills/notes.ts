@@ -37,21 +37,19 @@
  */
 
 import * as fs from "fs/promises";
-import * as path from "path";
 import { StringDecoder } from "node:string_decoder";
-import {
-  SKILL_NOTES_MAX_BYTES,
-  checkSkillNotesLimit,
-  type SkillNotesLimitExceeded,
-} from "../../projects/skill-notes-limit.js";
-import {
-  writeFileAtomic,
-} from "../../infra/atomic-write.js";
+import * as path from "path";
 import {
   easyStatePath as statePath,
   resolveEasyConfigHome as getConfigHome,
   resolveEasyCustomSkillsDir as getCustomSkillsDir,
 } from "../../canon/paths.js";
+import { writeFileAtomic } from "../../infra/atomic-write.js";
+import {
+  SKILL_NOTES_MAX_BYTES,
+  checkSkillNotesLimit,
+  type SkillNotesLimitExceeded,
+} from "../../projects/skill-notes-limit.js";
 
 /** Notes read from the applicable homes. A project body is exclusive. */
 export interface SkillNoteSources {
@@ -78,10 +76,7 @@ export interface LimitedSkillNote {
  * recent guidance. StringDecoder withholds an incomplete trailing UTF-8 code
  * point instead of inserting a replacement character.
  */
-export function limitSkillNoteForLoad(
-  content: string,
-  limitBytes = SKILL_NOTES_MAX_BYTES,
-): LimitedSkillNote {
+export function limitSkillNoteForLoad(content: string, limitBytes = SKILL_NOTES_MAX_BYTES): LimitedSkillNote {
   const source = Buffer.from(content, "utf8");
   if (source.byteLength <= limitBytes) {
     return {
@@ -133,11 +128,7 @@ export function sharedSkillNotesDir(skillName: string): string {
  * workspace-locally, notes sit next to that SKILL.md; otherwise the
  * conventional `<workspace>/skills/<name>/` is used (created on save).
  */
-export function userSkillNotesDir(
-  skillName: string,
-  workspaceDir: string,
-  workspaceSkillDir?: string,
-): string {
+export function userSkillNotesDir(skillName: string, workspaceDir: string, workspaceSkillDir?: string): string {
   return workspaceSkillDir ?? path.join(workspaceDir, "skills", skillName);
 }
 
@@ -168,13 +159,10 @@ export async function readSkillNoteSources(
   const includeShared = opts.includeShared !== false;
   let user: string | null = null;
   if (opts.workspaceDir || opts.workspaceSkillDir) {
-    const dir = opts.workspaceSkillDir
-      ?? path.join(opts.workspaceDir as string, "skills", skillName);
+    const dir = opts.workspaceSkillDir ?? path.join(opts.workspaceDir as string, "skills", skillName);
     user = await readIfExists(path.join(dir, "NOTES.md"));
   }
-  const shared = includeShared
-    ? await readIfExists(path.join(sharedSkillNotesDir(skillName), "NOTES.md"))
-    : null;
+  const shared = includeShared ? await readIfExists(path.join(sharedSkillNotesDir(skillName), "NOTES.md")) : null;
   return {
     project: null,
     user: user && user.trim() ? user : null,
@@ -199,8 +187,7 @@ export function extractLessonBody(line: string): string | null {
 
 /** Rough Jaccard similarity over tokens. 1.0 = identical, 0.0 = no overlap. */
 export function lessonOverlap(a: string, b: string): number {
-  const tokenise = (s: string) =>
-    new Set(s.split(/[^a-z0-9_]+/i).filter((t) => t.length >= 3));
+  const tokenise = (s: string) => new Set(s.split(/[^a-z0-9_]+/i).filter((t) => t.length >= 3));
   const setA = tokenise(a);
   const setB = tokenise(b);
   if (setA.size === 0 || setB.size === 0) return 0;
@@ -280,10 +267,7 @@ export async function appendSkillNote(
  * the file. Only NOTES.md is touched: the folder stays, because the
  * agent-workspace home can sit beside a workspace-local SKILL.md.
  */
-export async function replaceSkillNotes(
-  dir: string,
-  content: string,
-): Promise<SkillNotesReplaceResult> {
+export async function replaceSkillNotes(dir: string, content: string): Promise<SkillNotesReplaceResult> {
   const notesPath = path.join(dir, "NOTES.md");
   return withFileLock(notesPath, async () => {
     const existing = await readIfExists(notesPath);
@@ -325,8 +309,12 @@ function withFileLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   // Store a swallowed tail so a rejection here never poisons the next waiter,
   // and drop the entry once this is the last writer to bound the map.
   const tail = run.then(
-    () => { if (fileLocks.get(key) === tail) fileLocks.delete(key); },
-    () => { if (fileLocks.get(key) === tail) fileLocks.delete(key); },
+    () => {
+      if (fileLocks.get(key) === tail) fileLocks.delete(key);
+    },
+    () => {
+      if (fileLocks.get(key) === tail) fileLocks.delete(key);
+    },
   );
   fileLocks.set(key, tail);
   return run;
@@ -347,8 +335,18 @@ interface NoteEntry {
 const ENTRY_DATE_PREFIX = /^(?:[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?\s+\d{4}|\d{4}-\d{2}-\d{2})\s*/;
 
 const MONTH_NUMBER: Record<string, string> = {
-  jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
-  jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12",
+  jan: "01",
+  feb: "02",
+  mar: "03",
+  apr: "04",
+  may: "05",
+  jun: "06",
+  jul: "07",
+  aug: "08",
+  sep: "09",
+  oct: "10",
+  nov: "11",
+  dec: "12",
 };
 
 /**
@@ -410,9 +408,7 @@ function parseNoteEntries(content: string): NoteEntry[] {
  */
 export function mergeNoteContents(existing: string, incoming: string): string {
   const existingEntries = parseNoteEntries(existing);
-  const incomingEntries = parseNoteEntries(incoming).filter(
-    (e) => !isDuplicateLesson(e.text.trimStart(), [existing]),
-  );
+  const incomingEntries = parseNoteEntries(incoming).filter((e) => !isDuplicateLesson(e.text.trimStart(), [existing]));
   const combined = [...existingEntries, ...incomingEntries];
   // Stable sort: dated entries newest-first, undated ones after them.
   const sorted = combined

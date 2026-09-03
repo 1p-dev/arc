@@ -33,17 +33,10 @@ export function isToolReachableBySandboxAgent(
 
   const sandboxAllow = agentCfg?.tools?.sandbox?.tools?.allow;
   const mainAllow = agentCfg?.tools?.allow;
-  const allow = Array.isArray(sandboxAllow)
-    ? sandboxAllow
-    : Array.isArray(mainAllow)
-      ? mainAllow
-      : [];
+  const allow = Array.isArray(sandboxAllow) ? sandboxAllow : Array.isArray(mainAllow) ? mainAllow : [];
   const sandboxDeny = agentCfg?.tools?.sandbox?.tools?.deny;
   const mainDeny = agentCfg?.tools?.deny;
-  const deny = [
-    ...(Array.isArray(sandboxDeny) ? sandboxDeny : []),
-    ...(Array.isArray(mainDeny) ? mainDeny : []),
-  ];
+  const deny = [...(Array.isArray(sandboxDeny) ? sandboxDeny : []), ...(Array.isArray(mainDeny) ? mainDeny : [])];
 
   // Ceiling first: the persisted allowlist can narrow the jail floor, never
   // widen past it. Provisioning regenerates that allowlist from the floor, so

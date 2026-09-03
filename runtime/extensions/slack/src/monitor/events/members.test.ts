@@ -69,8 +69,7 @@ describe("registerSlackMemberEvents", () => {
     vi.resetModules();
     memberMocks.enqueue.mockClear();
     ({ registerSlackMemberEvents } = await import("./members.js"));
-    ({ createSlackSystemEventTestHarness: initSlackHarness } =
-      await import("./system-event-test-harness.js"));
+    ({ createSlackSystemEventTestHarness: initSlackHarness } = await import("./system-event-test-harness.js"));
   });
 
   const cases: Array<{ name: string; args: MemberCaseArgs; calls: number }> = [

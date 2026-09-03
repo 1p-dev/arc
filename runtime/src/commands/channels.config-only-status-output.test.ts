@@ -155,10 +155,7 @@ function makeUnavailableHttpSlackPlugin(): ChannelPlugin {
   });
 }
 
-function expectResolvedTokenStatusSummary(
-  summary: string,
-  options?: { includeUnavailableTokenLine?: boolean },
-) {
+function expectResolvedTokenStatusSummary(summary: string, options?: { includeUnavailableTokenLine?: boolean }) {
   expect(summary).toContain("TokenOnly");
   expect(summary).toContain("configured");
   expect(summary).toContain("token:config");

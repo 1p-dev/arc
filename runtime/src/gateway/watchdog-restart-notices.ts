@@ -1,7 +1,4 @@
-import {
-  consumeWatchdogRestartMarker,
-  type WatchdogRestartMarker,
-} from "../infra/systemd-watchdog.js";
+import { consumeWatchdogRestartMarker, type WatchdogRestartMarker } from "../infra/systemd-watchdog.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
 const log = createSubsystemLogger("gateway/liveness");
@@ -25,10 +22,7 @@ const log = createSubsystemLogger("gateway/liveness");
 // the safe-mode command notices, which are the same shape: "the previous
 // instance died, say why".
 
-export function formatWatchdogRestartLogLine(
-  marker: WatchdogRestartMarker,
-  windowSeconds?: number,
-): string {
+export function formatWatchdogRestartLogLine(marker: WatchdogRestartMarker, windowSeconds?: number): string {
   return (
     `gateway restarted itself: event loop blocked >${windowSeconds ? `${windowSeconds}s` : "watchdog window"}; ` +
     `systemd watchdog killed the previous process at ${marker.at}` +

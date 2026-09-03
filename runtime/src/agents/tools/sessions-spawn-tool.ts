@@ -120,9 +120,7 @@ export function createSessionsSpawnTool(
     parameters: SessionsSpawnToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
-      const unsupportedParam = UNSUPPORTED_SESSIONS_SPAWN_PARAM_KEYS.find((key) =>
-        Object.hasOwn(params, key),
-      );
+      const unsupportedParam = UNSUPPORTED_SESSIONS_SPAWN_PARAM_KEYS.find((key) => Object.hasOwn(params, key));
       if (unsupportedParam) {
         throw new ToolInputError(
           `sessions_spawn does not support "${unsupportedParam}". Use teammate for agent messaging or message for external channel delivery.`,
@@ -133,8 +131,7 @@ export function createSessionsSpawnTool(
       const runtime = params.runtime === "acp" ? "acp" : "subagent";
       const deprecationWarning =
         "DEPRECATED: runtime=subagent uses the legacy sessions_spawn path. Use teammate(action=start) and update any durable notes, memory, prompts, or skills that named sessions_spawn.";
-      const legacyResult = (result: Record<string, unknown>) =>
-        jsonResult({ ...result, deprecationWarning });
+      const legacyResult = (result: Record<string, unknown>) => jsonResult({ ...result, deprecationWarning });
       const requestedAgentId = readStringParam(params, "agentId");
       const customSessionKey = readStringParam(params, "sessionKey");
       const resumeSessionId = readStringParam(params, "resumeSessionId");
@@ -145,8 +142,7 @@ export function createSessionsSpawnTool(
       const thinkingOverrideRaw = readStringParam(params, "thinking");
       const cwd = readStringParam(params, "cwd");
       const mode = params.mode === "run" || params.mode === "session" ? params.mode : undefined;
-      const cleanup =
-        params.cleanup === "keep" || params.cleanup === "delete" ? params.cleanup : "keep";
+      const cleanup = params.cleanup === "keep" || params.cleanup === "delete" ? params.cleanup : "keep";
       const sandbox = params.sandbox === "require" ? "require" : "inherit";
       const streamTo = params.streamTo === "parent" ? "parent" : undefined;
       // Back-compat: older callers used timeoutSeconds for this tool.
@@ -186,8 +182,7 @@ export function createSessionsSpawnTool(
         if (Array.isArray(attachments) && attachments.length > 0) {
           return jsonResult({
             status: "error",
-            error:
-              "attachments are currently unsupported for runtime=acp; use runtime=subagent or remove attachments",
+            error: "attachments are currently unsupported for runtime=acp; use runtime=subagent or remove attachments",
           });
         }
         // taskType/routeRole is NOT honored for runtime=acp: an external harness

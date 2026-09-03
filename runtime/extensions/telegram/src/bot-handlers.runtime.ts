@@ -14,11 +14,7 @@ import {
 import { writeConfigFile } from "easy/plugin-sdk/config-runtime";
 import { loadSessionStore, SessionStore, updateSessionStore } from "easy/plugin-sdk/config-runtime";
 import type { DmPolicy } from "easy/plugin-sdk/config-runtime";
-import type {
-  TelegramDirectConfig,
-  TelegramGroupConfig,
-  TelegramTopicConfig,
-} from "easy/plugin-sdk/config-runtime";
+import type { TelegramDirectConfig, TelegramGroupConfig, TelegramTopicConfig } from "easy/plugin-sdk/config-runtime";
 import { applyModelOverrideToSessionEntry } from "easy/plugin-sdk/config-runtime";
 import {
   buildPluginBindingResolvedText,
@@ -31,11 +27,7 @@ import { resolveAgentRoute } from "easy/plugin-sdk/routing";
 import { resolveThreadSessionKeys } from "easy/plugin-sdk/routing";
 import { danger, logVerbose, warn } from "easy/plugin-sdk/runtime-env";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
-import {
-  isSenderAllowed,
-  normalizeDmAllowFromWithStore,
-  type NormalizedAllowFrom,
-} from "./bot-access.js";
+import { isSenderAllowed, normalizeDmAllowFromWithStore, type NormalizedAllowFrom } from "./bot-access.js";
 import { defaultTelegramBotDeps } from "./bot-deps.js";
 import {
   APPROVE_CALLBACK_DATA_RE,
@@ -47,11 +39,7 @@ import {
 } from "./bot-handlers.media.js";
 import type { TelegramMediaRef } from "./bot-message-context.js";
 import { RegisterTelegramHandlerParams } from "./bot-native-commands.js";
-import {
-  MEDIA_GROUP_TIMEOUT_MS,
-  type MediaGroupEntry,
-  type TelegramUpdateKeyContext,
-} from "./bot-updates.js";
+import { MEDIA_GROUP_TIMEOUT_MS, type MediaGroupEntry, type TelegramUpdateKeyContext } from "./bot-updates.js";
 import { resolveMedia } from "./bot/delivery.js";
 import {
   getTelegramTextParts,
@@ -62,20 +50,14 @@ import {
   resolveTelegramGroupAllowFromContext,
 } from "./bot/helpers.js";
 import type { TelegramContext } from "./bot/types.js";
-import {
-  resolveTelegramConversationBaseSessionKey,
-  resolveTelegramConversationRoute,
-} from "./conversation-route.js";
+import { resolveTelegramConversationBaseSessionKey, resolveTelegramConversationRoute } from "./conversation-route.js";
 import { enforceTelegramDmAccess } from "./dm-access.js";
 import {
   isTelegramExecApprovalApprover,
   isTelegramExecApprovalClientEnabled,
   shouldEnableTelegramExecApprovalButtons,
 } from "./exec-approvals.js";
-import {
-  evaluateTelegramGroupBaseAccess,
-  evaluateTelegramGroupPolicyAccess,
-} from "./group-access.js";
+import { evaluateTelegramGroupBaseAccess, evaluateTelegramGroupPolicyAccess } from "./group-access.js";
 import { migrateTelegramGroupConfig } from "./group-migration.js";
 import { resolveTelegramInlineButtonsScope } from "./inline-buttons.js";
 import {
@@ -110,16 +92,14 @@ export const registerTelegramHandlers = ({
   const DEFAULT_TEXT_FRAGMENT_MAX_GAP_MS = 1500;
   const TELEGRAM_TEXT_FRAGMENT_START_THRESHOLD_CHARS = 4000;
   const TELEGRAM_TEXT_FRAGMENT_MAX_GAP_MS =
-    typeof opts.testTimings?.textFragmentGapMs === "number" &&
-    Number.isFinite(opts.testTimings.textFragmentGapMs)
+    typeof opts.testTimings?.textFragmentGapMs === "number" && Number.isFinite(opts.testTimings.textFragmentGapMs)
       ? Math.max(10, Math.floor(opts.testTimings.textFragmentGapMs))
       : DEFAULT_TEXT_FRAGMENT_MAX_GAP_MS;
   const TELEGRAM_TEXT_FRAGMENT_MAX_ID_GAP = 1;
   const TELEGRAM_TEXT_FRAGMENT_MAX_PARTS = 12;
   const TELEGRAM_TEXT_FRAGMENT_MAX_TOTAL_CHARS = 50_000;
   const mediaGroupTimeoutMs =
-    typeof opts.testTimings?.mediaGroupFlushMs === "number" &&
-    Number.isFinite(opts.testTimings.mediaGroupFlushMs)
+    typeof opts.testTimings?.mediaGroupFlushMs === "number" && Number.isFinite(opts.testTimings.mediaGroupFlushMs)
       ? Math.max(10, Math.floor(opts.testTimings.mediaGroupFlushMs))
       : MEDIA_GROUP_TIMEOUT_MS;
 
@@ -189,8 +169,7 @@ export const registerTelegramHandlers = ({
   };
   const inboundDebouncer = createInboundDebouncer<TelegramDebounceEntry>({
     debounceMs,
-    resolveDebounceMs: (entry) =>
-      entry.debounceLane === "forward" ? FORWARD_BURST_DEBOUNCE_MS : debounceMs,
+    resolveDebounceMs: (entry) => (entry.debounceLane === "forward" ? FORWARD_BURST_DEBOUNCE_MS : debounceMs),
     buildKey: (entry) => entry.debounceKey,
     shouldDebounce: (entry) => {
       const text = entry.msg.text ?? entry.msg.caption ?? "";
@@ -349,9 +328,7 @@ export const registerTelegramHandlers = ({
         sessionKey,
         sessionId: entry?.sessionId,
         runtimeCfg,
-        model: storedOverride.provider
-          ? `${storedOverride.provider}/${storedOverride.model}`
-          : storedOverride.model,
+        model: storedOverride.provider ? `${storedOverride.provider}/${storedOverride.model}` : storedOverride.model,
       };
     }
     const provider = entry?.modelProvider?.trim();
@@ -446,20 +423,12 @@ export const registerTelegramHandlers = ({
       for (const { ctx } of entry.messages) {
         let media;
         try {
-          media = await resolveMedia(
-            ctx,
-            mediaMaxBytes,
-            opts.token,
-            telegramTransport,
-            telegramCfg.apiRoot,
-          );
+          media = await resolveMedia(ctx, mediaMaxBytes, opts.token, telegramTransport, telegramCfg.apiRoot);
         } catch (mediaErr) {
           if (!isRecoverableMediaGroupError(mediaErr)) {
             throw mediaErr;
           }
-          runtime.log?.(
-            warn(`media group: skipping photo that failed to fetch: ${String(mediaErr)}`),
-          );
+          runtime.log?.(warn(`media group: skipping photo that failed to fetch: ${String(mediaErr)}`));
           continue;
         }
         if (media) {
@@ -537,10 +506,7 @@ export const registerTelegramHandlers = ({
   const loadStoreAllowFrom = async () =>
     telegramDeps.readChannelAllowFromStore("telegram", process.env, accountId).catch(() => []);
 
-  const resolveReplyMediaForMessage = async (
-    ctx: TelegramContext,
-    msg: Message,
-  ): Promise<TelegramMediaRef[]> => {
+  const resolveReplyMediaForMessage = async (ctx: TelegramContext, msg: Message): Promise<TelegramMediaRef[]> => {
     const replyMessage = msg.reply_to_message;
     if (!replyMessage || !hasInboundMedia(replyMessage)) {
       return [];
@@ -577,11 +543,7 @@ export const registerTelegramHandlers = ({
     }
   };
 
-  const isAllowlistAuthorized = (
-    allow: NormalizedAllowFrom,
-    senderId: string,
-    senderUsername: string,
-  ) =>
+  const isAllowlistAuthorized = (allow: NormalizedAllowFrom, senderId: string, senderUsername: string) =>
     allow.hasWildcard ||
     (allow.hasEntries &&
       isSenderAllowed({
@@ -631,14 +593,10 @@ export const registerTelegramHandlers = ({
         return true;
       }
       if (baseAccess.reason === "topic-disabled") {
-        logVerbose(
-          `Blocked telegram topic ${chatId} (${resolvedThreadId ?? "unknown"}) (topic disabled)`,
-        );
+        logVerbose(`Blocked telegram topic ${chatId} (${resolvedThreadId ?? "unknown"}) (topic disabled)`);
         return true;
       }
-      logVerbose(
-        `Blocked telegram group sender ${senderId || "unknown"} (group allowFrom override)`,
-      );
+      logVerbose(`Blocked telegram group sender ${senderId || "unknown"} (group allowFrom override)`);
       return true;
     }
     if (!isGroup) {
@@ -672,9 +630,7 @@ export const registerTelegramHandlers = ({
         return true;
       }
       if (policyAccess.reason === "group-policy-allowlist-empty") {
-        logVerbose(
-          "Blocked telegram group message (groupPolicy: allowlist, no group allowlist entries)",
-        );
+        logVerbose("Blocked telegram group message (groupPolicy: allowlist, no group allowlist entries)");
         return true;
       }
       if (policyAccess.reason === "group-policy-allowlist-unauthorized") {
@@ -744,9 +700,7 @@ export const registerTelegramHandlers = ({
       }));
     // Use direct config dmPolicy override if available for DMs
     const effectiveDmPolicy =
-      !params.isGroup &&
-      groupAllowContext.groupConfig &&
-      "dmPolicy" in groupAllowContext.groupConfig
+      !params.isGroup && groupAllowContext.groupConfig && "dmPolicy" in groupAllowContext.groupConfig
         ? (groupAllowContext.groupConfig.dmPolicy ?? telegramCfg.dmPolicy ?? "pairing")
         : (telegramCfg.dmPolicy ?? "pairing");
     return { dmPolicy: effectiveDmPolicy, ...groupAllowContext };
@@ -773,12 +727,8 @@ export const registerTelegramHandlers = ({
       hasGroupAllowOverride,
     } = context;
     const authRules = TELEGRAM_EVENT_AUTH_RULES[mode];
-    const {
-      enforceDirectAuthorization,
-      enforceGroupAllowlistAuthorization,
-      deniedDmReason,
-      deniedGroupReason,
-    } = authRules;
+    const { enforceDirectAuthorization, enforceGroupAllowlistAuthorization, deniedDmReason, deniedGroupReason } =
+      authRules;
     if (
       shouldSkipGroupMessage({
         isGroup,
@@ -798,9 +748,7 @@ export const registerTelegramHandlers = ({
 
     if (!isGroup && enforceDirectAuthorization) {
       if (dmPolicy === "disabled") {
-        logVerbose(
-          `Blocked telegram direct event from ${senderId || "unknown"} (${deniedDmReason})`,
-        );
+        logVerbose(`Blocked telegram direct event from ${senderId || "unknown"} (${deniedDmReason})`);
         return { allowed: false, reason: "direct-disabled" };
       }
       if (dmPolicy !== "open") {
@@ -878,21 +826,16 @@ export const registerTelegramHandlers = ({
       // for reactions, we cannot determine if the reaction came from a topic, so block all
       // reactions if requireTopic is enabled for this DM.
       if (!isGroup) {
-        const requireTopic = (eventAuthContext.groupConfig as TelegramDirectConfig | undefined)
-          ?.requireTopic;
+        const requireTopic = (eventAuthContext.groupConfig as TelegramDirectConfig | undefined)?.requireTopic;
         if (requireTopic === true) {
-          logVerbose(
-            `Blocked telegram reaction in DM ${chatId}: requireTopic=true but topic unknown for reactions`,
-          );
+          logVerbose(`Blocked telegram reaction in DM ${chatId}: requireTopic=true but topic unknown for reactions`);
           return;
         }
       }
 
       // Detect added reactions.
       const oldEmojis = new Set(
-        reaction.old_reaction
-          .filter((r): r is ReactionTypeEmoji => r.type === "emoji")
-          .map((r) => r.emoji),
+        reaction.old_reaction.filter((r): r is ReactionTypeEmoji => r.type === "emoji").map((r) => r.emoji),
       );
       const addedReactions = reaction.new_reaction
         .filter((r): r is ReactionTypeEmoji => r.type === "emoji")
@@ -964,16 +907,8 @@ export const registerTelegramHandlers = ({
     sendOversizeWarning: boolean;
     oversizeLogMessage: string;
   }) => {
-    const {
-      ctx,
-      msg,
-      chatId,
-      resolvedThreadId,
-      dmThreadId,
-      storeAllowFrom,
-      sendOversizeWarning,
-      oversizeLogMessage,
-    } = params;
+    const { ctx, msg, chatId, resolvedThreadId, dmThreadId, storeAllowFrom, sendOversizeWarning, oversizeLogMessage } =
+      params;
 
     // Text fragment handling - Telegram splits long pastes into multiple inbound messages (~4096 chars).
     // We buffer “near-limit” messages and append immediately-following parts.
@@ -1000,10 +935,7 @@ export const registerTelegramHandlers = ({
           timeGapMs <= TELEGRAM_TEXT_FRAGMENT_MAX_GAP_MS;
 
         if (canAppend) {
-          const currentTotalChars = existing.messages.reduce(
-            (sum, m) => sum + (m.msg.text?.length ?? 0),
-            0,
-          );
+          const currentTotalChars = existing.messages.reduce((sum, m) => sum + (m.msg.text?.length ?? 0), 0);
           const nextTotalChars = currentTotalChars + text.length;
           if (
             existing.messages.length + 1 <= TELEGRAM_TEXT_FRAGMENT_MAX_PARTS &&
@@ -1075,13 +1007,7 @@ export const registerTelegramHandlers = ({
 
     let media: Awaited<ReturnType<typeof resolveMedia>> = null;
     try {
-      media = await resolveMedia(
-        ctx,
-        mediaMaxBytes,
-        opts.token,
-        telegramTransport,
-        telegramCfg.apiRoot,
-      );
+      media = await resolveMedia(ctx, mediaMaxBytes, opts.token, telegramTransport, telegramCfg.apiRoot);
     } catch (mediaErr) {
       if (isMediaSizeLimitError(mediaErr)) {
         if (sendOversizeWarning) {
@@ -1135,8 +1061,7 @@ export const registerTelegramHandlers = ({
       : [];
     const senderId = msg.from?.id ? String(msg.from.id) : "";
     const conversationThreadId = resolvedThreadId ?? dmThreadId;
-    const conversationKey =
-      conversationThreadId != null ? `${chatId}:topic:${conversationThreadId}` : String(chatId);
+    const conversationKey = conversationThreadId != null ? `${chatId}:topic:${conversationThreadId}` : String(chatId);
     const debounceLane = resolveTelegramDebounceLane(msg);
     const debounceKey = senderId
       ? `telegram:${accountId ?? "default"}:${conversationKey}:${senderId}:${debounceLane}`
@@ -1176,37 +1101,23 @@ export const registerTelegramHandlers = ({
       if (!data || !callbackMessage) {
         return;
       }
-      const editCallbackMessage = async (
-        text: string,
-        params?: Parameters<typeof bot.api.editMessageText>[3],
-      ) => {
+      const editCallbackMessage = async (text: string, params?: Parameters<typeof bot.api.editMessageText>[3]) => {
         const editTextFn = (ctx as { editMessageText?: unknown }).editMessageText;
         if (typeof editTextFn === "function") {
           return await ctx.editMessageText(text, params);
         }
-        return await bot.api.editMessageText(
-          callbackMessage.chat.id,
-          callbackMessage.message_id,
-          text,
-          params,
-        );
+        return await bot.api.editMessageText(callbackMessage.chat.id, callbackMessage.message_id, text, params);
       };
       const clearCallbackButtons = async () => {
         const emptyKeyboard = { inline_keyboard: [] };
         const replyMarkup = { reply_markup: emptyKeyboard };
-        const editReplyMarkupFn = (ctx as { editMessageReplyMarkup?: unknown })
-          .editMessageReplyMarkup;
+        const editReplyMarkupFn = (ctx as { editMessageReplyMarkup?: unknown }).editMessageReplyMarkup;
         if (typeof editReplyMarkupFn === "function") {
           return await ctx.editMessageReplyMarkup(replyMarkup);
         }
-        const apiEditReplyMarkupFn = (bot.api as { editMessageReplyMarkup?: unknown })
-          .editMessageReplyMarkup;
+        const apiEditReplyMarkupFn = (bot.api as { editMessageReplyMarkup?: unknown }).editMessageReplyMarkup;
         if (typeof apiEditReplyMarkupFn === "function") {
-          return await bot.api.editMessageReplyMarkup(
-            callbackMessage.chat.id,
-            callbackMessage.message_id,
-            replyMarkup,
-          );
+          return await bot.api.editMessageReplyMarkup(callbackMessage.chat.id, callbackMessage.message_id, replyMarkup);
         }
         // Fallback path for older clients that do not expose editMessageReplyMarkup.
         const messageText = callbackMessage.text ?? callbackMessage.caption;
@@ -1216,22 +1127,15 @@ export const registerTelegramHandlers = ({
         return await editCallbackMessage(messageText, replyMarkup);
       };
       const editCallbackButtons = async (
-        buttons: Array<
-          Array<{ text: string; callback_data: string; style?: "danger" | "success" | "primary" }>
-        >,
+        buttons: Array<Array<{ text: string; callback_data: string; style?: "danger" | "success" | "primary" }>>,
       ) => {
         const keyboard = buildInlineKeyboard(buttons) ?? { inline_keyboard: [] };
         const replyMarkup = { reply_markup: keyboard };
-        const editReplyMarkupFn = (ctx as { editMessageReplyMarkup?: unknown })
-          .editMessageReplyMarkup;
+        const editReplyMarkupFn = (ctx as { editMessageReplyMarkup?: unknown }).editMessageReplyMarkup;
         if (typeof editReplyMarkupFn === "function") {
           return await ctx.editMessageReplyMarkup(replyMarkup);
         }
-        return await bot.api.editMessageReplyMarkup(
-          callbackMessage.chat.id,
-          callbackMessage.message_id,
-          replyMarkup,
-        );
+        return await bot.api.editMessageReplyMarkup(callbackMessage.chat.id, callbackMessage.message_id, replyMarkup);
       };
       const deleteCallbackMessage = async () => {
         const deleteFn = (ctx as { deleteMessage?: unknown }).deleteMessage;
@@ -1240,10 +1144,7 @@ export const registerTelegramHandlers = ({
         }
         return await bot.api.deleteMessage(callbackMessage.chat.id, callbackMessage.message_id);
       };
-      const replyToCallbackChat = async (
-        text: string,
-        params?: Parameters<typeof bot.api.sendMessage>[2],
-      ) => {
+      const replyToCallbackChat = async (text: string, params?: Parameters<typeof bot.api.sendMessage>[2]) => {
         const replyFn = (ctx as { reply?: unknown }).reply;
         if (typeof replyFn === "function") {
           return await ctx.reply(text, params);
@@ -1252,8 +1153,7 @@ export const registerTelegramHandlers = ({
       };
 
       const chatId = callbackMessage.chat.id;
-      const isGroup =
-        callbackMessage.chat.type === "group" || callbackMessage.chat.type === "supergroup";
+      const isGroup = callbackMessage.chat.type === "group" || callbackMessage.chat.type === "supergroup";
       const isApprovalCallback = APPROVE_CALLBACK_DATA_RE.test(data);
       const inlineButtonsScope = resolveTelegramInlineButtonsScope({
         cfg,
@@ -1289,17 +1189,13 @@ export const registerTelegramHandlers = ({
       const { resolvedThreadId, dmThreadId, storeAllowFrom, groupConfig } = eventAuthContext;
       const requireTopic = (groupConfig as { requireTopic?: boolean } | undefined)?.requireTopic;
       if (!isGroup && requireTopic === true && dmThreadId == null) {
-        logVerbose(
-          `Blocked telegram callback in DM ${chatId}: requireTopic=true but no topic present`,
-        );
+        logVerbose(`Blocked telegram callback in DM ${chatId}: requireTopic=true but no topic present`);
         return;
       }
       const senderId = callback.from?.id ? String(callback.from.id) : "";
       const senderUsername = callback.from?.username ?? "";
       const authorizationMode: TelegramEventAuthorizationMode =
-        !execApprovalButtonsEnabled && inlineButtonsScope === "allowlist"
-          ? "callback-allowlist"
-          : "callback-scope";
+        !execApprovalButtonsEnabled && inlineButtonsScope === "allowlist" ? "callback-allowlist" : "callback-scope";
       const senderAuthorization = authorizeTelegramEventSender({
         chatId,
         chatTitle: callbackMessage.chat.title,
@@ -1313,8 +1209,7 @@ export const registerTelegramHandlers = ({
         return;
       }
 
-      const callbackConversationId =
-        messageThreadId != null ? `${chatId}:topic:${messageThreadId}` : String(chatId);
+      const callbackConversationId = messageThreadId != null ? `${chatId}:topic:${messageThreadId}` : String(chatId);
       const pluginBindingApproval = parsePluginBindingApprovalCustomId(data);
       if (pluginBindingApproval) {
         const resolved = await resolvePluginConversationBindingApproval({
@@ -1351,16 +1246,10 @@ export const registerTelegramHandlers = ({
         },
         respond: {
           reply: async ({ text, buttons }) => {
-            await replyToCallbackChat(
-              text,
-              buttons ? { reply_markup: buildInlineKeyboard(buttons) } : undefined,
-            );
+            await replyToCallbackChat(text, buttons ? { reply_markup: buildInlineKeyboard(buttons) } : undefined);
           },
           editMessage: async ({ text, buttons }) => {
-            await editCallbackMessage(
-              text,
-              buttons ? { reply_markup: buildInlineKeyboard(buttons) } : undefined,
-            );
+            await editCallbackMessage(text, buttons ? { reply_markup: buildInlineKeyboard(buttons) } : undefined);
           },
           editButtons: async ({ buttons }) => {
             await editCallbackButtons(buttons);
@@ -1383,9 +1272,7 @@ export const registerTelegramHandlers = ({
           !isTelegramExecApprovalClientEnabled({ cfg: runtimeCfg, accountId }) ||
           !isTelegramExecApprovalApprover({ cfg: runtimeCfg, accountId, senderId })
         ) {
-          logVerbose(
-            `Blocked telegram exec approval callback from ${senderId || "unknown"} (not an approver)`,
-          );
+          logVerbose(`Blocked telegram exec approval callback from ${senderId || "unknown"} (not an approver)`);
           return;
         }
         try {
@@ -1425,9 +1312,7 @@ export const registerTelegramHandlers = ({
 
         const keyboard =
           result.totalPages > 1
-            ? buildInlineKeyboard(
-                buildCommandsPaginationKeyboard(result.currentPage, result.totalPages, agentId),
-              )
+            ? buildInlineKeyboard(buildCommandsPaginationKeyboard(result.currentPage, result.totalPages, agentId))
             : undefined;
 
         try {
@@ -1452,16 +1337,10 @@ export const registerTelegramHandlers = ({
           resolvedThreadId,
           senderId,
         });
-        const modelData = await telegramDeps.buildModelsProviderData(
-          runtimeCfg,
-          sessionState.agentId,
-        );
+        const modelData = await telegramDeps.buildModelsProviderData(runtimeCfg, sessionState.agentId);
         const { byProvider, providers } = modelData;
 
-        const editMessageWithButtons = async (
-          text: string,
-          buttons: ReturnType<typeof buildProviderKeyboard>,
-        ) => {
+        const editMessageWithButtons = async (text: string, buttons: ReturnType<typeof buildProviderKeyboard>) => {
           const keyboard = buildInlineKeyboard(buttons);
           try {
             await editCallbackMessage(text, keyboard ? { reply_markup: keyboard } : undefined);
@@ -1502,10 +1381,7 @@ export const registerTelegramHandlers = ({
               count: byProvider.get(p)?.size ?? 0,
             }));
             const buttons = buildProviderKeyboard(providerInfos);
-            await editMessageWithButtons(
-              `Unknown provider: ${provider}\n\nSelect a provider:`,
-              buttons,
-            );
+            await editMessageWithButtons(`Unknown provider: ${provider}\n\nSelect a provider:`, buttons);
             return;
           }
           const models = [...modelSet].toSorted();
@@ -1564,10 +1440,7 @@ export const registerTelegramHandlers = ({
 
           const modelSet = byProvider.get(selection.provider);
           if (!modelSet?.has(selection.model)) {
-            await editMessageWithButtons(
-              `❌ Model "${selection.provider}/${selection.model}" is not allowed.`,
-              [],
-            );
+            await editMessageWithButtons(`❌ Model "${selection.provider}/${selection.model}" is not allowed.`, []);
             return;
           }
 
@@ -1583,8 +1456,7 @@ export const registerTelegramHandlers = ({
               agentId: sessionState.agentId,
             });
             const isDefaultSelection =
-              selection.provider === resolvedDefault.provider &&
-              selection.model === resolvedDefault.model;
+              selection.provider === resolvedDefault.provider && selection.model === resolvedDefault.model;
 
             await updateSessionStore(storePath, (store) => {
               const sessionKey = sessionState.sessionKey;
@@ -1668,15 +1540,9 @@ export const registerTelegramHandlers = ({
         await writeConfigFile(currentConfig);
         runtime.log?.(warn(`[telegram] Group config migrated and saved successfully`));
       } else if (migration.skippedExisting) {
-        runtime.log?.(
-          warn(
-            `[telegram] Group config already exists for ${newChatId}; leaving ${oldChatId} unchanged`,
-          ),
-        );
+        runtime.log?.(warn(`[telegram] Group config already exists for ${newChatId}; leaving ${oldChatId} unchanged`));
       } else {
-        runtime.log?.(
-          warn(`[telegram] No config found for old group ID ${oldChatId}, migration logged only`),
-        );
+        runtime.log?.(warn(`[telegram] No config found for old group ID ${oldChatId}, migration logged only`));
       }
     } catch (err) {
       runtime.error?.(danger(`[telegram] Group migration handler failed: ${String(err)}`));
@@ -1845,11 +1711,7 @@ export const registerTelegramHandlers = ({
       isGroup: true,
       isForum: false,
       senderId:
-        post.sender_chat?.id != null
-          ? String(post.sender_chat.id)
-          : post.from?.id != null
-            ? String(post.from.id)
-            : "",
+        post.sender_chat?.id != null ? String(post.sender_chat.id) : post.from?.id != null ? String(post.from.id) : "",
       senderUsername: post.sender_chat?.username ?? post.from?.username ?? "",
       requireConfiguredGroup: true,
       sendOversizeWarning: false,

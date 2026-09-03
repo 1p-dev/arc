@@ -1,13 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
-import {
-  easyBundledTemplatesDirCandidates,
-  resolveEasyBundledTemplatesDir,
-} from "./bundled-templates.js";
+import { easyBundledTemplatesDirCandidates, resolveEasyBundledTemplatesDir } from "./bundled-templates.js";
 
 /**
  * The gallery used to live in three different places depending on how the
@@ -44,9 +39,7 @@ describe("where the bundled template gallery is", () => {
     make("pkg", "team-orchestration", "templates");
     make("home", ".openclaw", "extensions", "team-orchestration", "templates");
 
-    expect(easyBundledTemplatesDirCandidates(packageRoot)).toEqual([
-      path.resolve(assetsTemplates),
-    ]);
+    expect(easyBundledTemplatesDirCandidates(packageRoot)).toEqual([path.resolve(assetsTemplates)]);
   });
 
   it("is pure over the filesystem: the same shape whether or not it exists", () => {

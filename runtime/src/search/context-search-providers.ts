@@ -14,59 +14,22 @@ import {
   renderTemplateSection,
   searchForgeTemplates,
 } from "../agents/forge/template-search.js";
-import {
-  arePromptCataloguesHidden,
-} from "../agents/prompt-config/config.js";
-import {
-  type AgentProfile,
-} from "../agents/registry/builtin-profiles.js";
-import {
-  getAllAgentProfiles,
-} from "../agents/registry/profiles.js";
-import {
-  resolveAgentSkillRole,
-} from "../agents/skills/agent-skill-role.js";
-import {
-  formatSearchableSkillLocation,
-} from "../agents/skills/output.js";
-import {
-  searchSkills,
-  type SearchableSkill,
-} from "../agents/skills/sync.js";
-import {
-  searchTools,
-} from "../agents/tools/registry/catalog.js";
-import {
-  searchToolsets,
-} from "../agents/tools/registry/toolsets.js";
-import {
-  getClientForSource,
-  type ContextSource,
-} from "../context-sources/service.js";
-import {
-  searchFlowRuntime,
-  type FlowRuntimeHit,
-} from "../flowdown/runtime-search.js";
-import {
-  searchFlows,
-  type SearchableFlow,
-} from "../flowdown/search.js";
-import {
-  type GateRunOptions,
-} from "../infra/request-gate.js";
-import {
-  type FoldSearchResult,
-} from "../knowledge/fold-client.js";
-import {
-  toChatReference,
-} from "../sessions/chat-reference.js";
-import {
-  getAgentWorkspaceIdSync,
-  workspaceGetDefault,
-} from "../workspaces/manager.js";
-import {
-  allocateGroupedSessionResults,
-} from "./context-search-rank.js";
+import { arePromptCataloguesHidden } from "../agents/prompt-config/config.js";
+import { type AgentProfile } from "../agents/registry/builtin-profiles.js";
+import { getAllAgentProfiles } from "../agents/registry/profiles.js";
+import { resolveAgentSkillRole } from "../agents/skills/agent-skill-role.js";
+import { formatSearchableSkillLocation } from "../agents/skills/output.js";
+import { searchSkills, type SearchableSkill } from "../agents/skills/sync.js";
+import { searchTools } from "../agents/tools/registry/catalog.js";
+import { searchToolsets } from "../agents/tools/registry/toolsets.js";
+import { getClientForSource, type ContextSource } from "../context-sources/service.js";
+import { searchFlowRuntime, type FlowRuntimeHit } from "../flowdown/runtime-search.js";
+import { searchFlows, type SearchableFlow } from "../flowdown/search.js";
+import { type GateRunOptions } from "../infra/request-gate.js";
+import { type FoldSearchResult } from "../knowledge/fold-client.js";
+import { toChatReference } from "../sessions/chat-reference.js";
+import { getAgentWorkspaceIdSync, workspaceGetDefault } from "../workspaces/manager.js";
+import { allocateGroupedSessionResults } from "./context-search-rank.js";
 import {
   filterProjectSkillShadows,
   projectScopeIncludesFlow,
@@ -84,13 +47,8 @@ import {
   projectScopeIncludesRuntimeHit,
   truncate,
 } from "./context-search-shared.js";
-import {
-  filterSearchHitsForProject,
-} from "./project-membership.js";
-import {
-  querySearchIndex,
-  type SearchQueryResult,
-} from "./search-indexer.js";
+import { filterSearchHitsForProject } from "./project-membership.js";
+import { querySearchIndex, type SearchQueryResult } from "./search-indexer.js";
 
 // ---------------------------------------------------------------------------
 // Provider implementations
@@ -127,21 +85,19 @@ export async function searchFts5(
       limit: Math.min(Math.max(limit * MAX_SESSION_RESULTS_PER_CHAT, limit), 200),
       ...(projectScope
         ? {
-          membership: {
-            sessions: [...projectScope.sessions],
-            workspaces: [...projectScope.workspaces],
-            jobs: [...projectScope.jobs],
-            agents: [...projectScope.agents],
-          },
-        }
+            membership: {
+              sessions: [...projectScope.sessions],
+              workspaces: [...projectScope.workspaces],
+              jobs: [...projectScope.jobs],
+              agents: [...projectScope.agents],
+            },
+          }
         : {}),
     },
     gateOpts,
   );
 
-  const projectHits = projectScope
-    ? filterSearchHitsForProject(result.hits, projectScope)
-    : result.hits;
+  const projectHits = projectScope ? filterSearchHitsForProject(result.hits, projectScope) : result.hits;
   const unshadowedHits = filterProjectSkillShadows(projectHits, projectSkillNames);
 
   const mappedHits = unshadowedHits
@@ -176,14 +132,11 @@ export async function searchSkillsProvider(
   projectId?: string,
   agentId?: string,
 ): Promise<UnifiedResult[]> {
-  const results = await searchSkills(
-    keywords,
-    limit,
+  const results = await searchSkills(keywords, limit, workspaceDir, agentRole ?? undefined, hintedSkills, {
+    projectId,
     workspaceDir,
-    agentRole ?? undefined,
-    hintedSkills,
-    { projectId, workspaceDir, agentId },
-  );
+    agentId,
+  });
   return results.map((s: SearchableSkill) => ({
     provider: "skills",
     path: formatSearchableSkillLocation(s),
@@ -222,16 +175,11 @@ export function toolsetResults(keywords: string): UnifiedResult[] {
     // get skimmed past.
     snippet:
       `TOOLSET ${set.id}, ${set.tools.length} tools -- ${truncate(set.description, 180)}` +
-      (i === 0
-        ? " (A toolset attaches every schema it holds. Need one tool? Load that tool by name instead.)"
-        : ""),
+      (i === 0 ? " (A toolset attaches every schema it holds. Need one tool? Load that tool by name instead.)" : ""),
   }));
 }
 
-export async function searchToolsProvider(
-  keywords: string,
-  limit: number,
-): Promise<UnifiedResult[]> {
+export async function searchToolsProvider(keywords: string, limit: number): Promise<UnifiedResult[]> {
   const results = searchTools(keywords, limit);
   return [
     ...results.map((t) => ({
@@ -277,29 +225,25 @@ export async function searchFlowsProvider(
   );
 
   return results
-    .filter((flow) => !projectScope || projectScopeIncludesFlow(
-      projectScope,
-      flow.workspaceId,
-      flow.name,
-    ))
+    .filter((flow) => !projectScope || projectScopeIncludesFlow(projectScope, flow.workspaceId, flow.name))
     .map((f: SearchableFlow) => {
-    const scope = f.isAgentLocal ? "agent" : "global";
-    // Direct-callable flows: surface the call signature in the path
-    // so a consuming agent reading the result sees both the flow name
-    // AND how to invoke it (no separate flow_describe round-trip just
-    // to learn whether it's callable). See runtime/assets/skills/flowdown-invoke
-    // for the discover-then-call pattern.
-    const callTag = f.entryPointSummary ? ` ▶${f.entryPointSummary}` : "";
-    const wsTag = f.workspaceId ? `|ws:${f.workspaceId}` : "";
-    const fallbackSnippet = f.entryPointSummary
-      ? `direct-callable; use flow_runs_start({flowName, input}) or see flow_describe + flowdown-invoke`
-      : `(flow with ${f.stepNames.length} steps; run via Flowdown v2 compile/accept/run)`;
-    return {
-      provider: "flows",
-      type: "flow",
-      path: `${f.name}${callTag} [${scope}${wsTag}] -> ${f.path}`,
-      snippet: truncate(f.description || fallbackSnippet, 220),
-    };
+      const scope = f.isAgentLocal ? "agent" : "global";
+      // Direct-callable flows: surface the call signature in the path
+      // so a consuming agent reading the result sees both the flow name
+      // AND how to invoke it (no separate flow_describe round-trip just
+      // to learn whether it's callable). See runtime/assets/skills/flowdown-invoke
+      // for the discover-then-call pattern.
+      const callTag = f.entryPointSummary ? ` ▶${f.entryPointSummary}` : "";
+      const wsTag = f.workspaceId ? `|ws:${f.workspaceId}` : "";
+      const fallbackSnippet = f.entryPointSummary
+        ? `direct-callable; use flow_runs_start({flowName, input}) or see flow_describe + flowdown-invoke`
+        : `(flow with ${f.stepNames.length} steps; run via Flowdown v2 compile/accept/run)`;
+      return {
+        provider: "flows",
+        type: "flow",
+        path: `${f.name}${callTag} [${scope}${wsTag}] -> ${f.path}`,
+        snippet: truncate(f.description || fallbackSnippet, 220),
+      };
     });
 }
 
@@ -313,10 +257,12 @@ export async function searchTriggersProvider(
     {},
     projectScope ? Math.min(Math.max(limit * 4, limit), 200) : limit,
   );
-  const hits = rawHits.filter((hit) => {
-    if (!projectScope) return true;
-    return projectScopeIncludesRuntimeHit(projectScope, hit);
-  }).slice(0, limit);
+  const hits = rawHits
+    .filter((hit) => {
+      if (!projectScope) return true;
+      return projectScopeIncludesRuntimeHit(projectScope, hit);
+    })
+    .slice(0, limit);
   return hits.map((h: FlowRuntimeHit) => {
     // Full workspaceId rather than an 8-char prefix -- agents reading the
     // hit often need it verbatim for follow-up calls (flow_describe,
@@ -325,10 +271,7 @@ export async function searchTriggersProvider(
     const wsTag = h.workspaceId === "*" ? "ws:*" : `ws:${h.workspaceId}`;
     if (h.kind === "provider") {
       const errTag = h.lastError ? ` ⚠ ${truncate(h.lastError, 60)}` : "";
-      const snippet = truncate(
-        h.description || `(${h.providerKind} provider, ${h.state}, no description)`,
-        220,
-      );
+      const snippet = truncate(h.description || `(${h.providerKind} provider, ${h.state}, no description)`, 220);
       return {
         provider: "triggers",
         type: "provider",
@@ -438,7 +381,7 @@ export async function searchForgeTemplatesProvider(
   }
 
   return results.map(({ template: t, score }) => {
-    const namePart = t.name && t.name !== t.title ? `${t.name}, ${t.title}` : (t.title || t.name);
+    const namePart = t.name && t.name !== t.title ? `${t.name}, ${t.title}` : t.title || t.name;
     const path = t.category ? `${namePart} (${t.category.toLowerCase()})` : namePart;
 
     // Verbose: the full catalogue section (multi-line markdown) -- the Forge
@@ -457,10 +400,7 @@ export async function searchForgeTemplatesProvider(
     const sentence = firstSentence(t.description || "");
     const body = truncate(`${domainPrefix}${sentence}`, 220);
 
-    const topSkills = [
-      ...(t.skills?.forceLoaded ?? []),
-      ...(t.skills?.hinted ?? []),
-    ].slice(0, 3);
+    const topSkills = [...(t.skills?.forceLoaded ?? []), ...(t.skills?.hinted ?? [])].slice(0, 3);
     const payload = { id: t.id, category: t.category, topSkills };
 
     const snippet = `${body} | ${JSON.stringify(payload)}`;
@@ -488,13 +428,14 @@ export function toRfc3339(value?: string): string | undefined {
   if (!value) return undefined;
   const v = value.trim();
   if (!v) return undefined;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return `${v}T00:00:00Z`;                    // date-only -> start of day UTC
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return `${v}T00:00:00Z`; // date-only -> start of day UTC
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v)) return `${v}Z`; // datetime without tz -> assume UTC
-  if (/^\d+$/.test(v)) {                                                          // unix epoch (seconds or ms)
+  if (/^\d+$/.test(v)) {
+    // unix epoch (seconds or ms)
     const n = Number(v);
     return new Date(v.length > 10 ? n : n * 1000).toISOString();
   }
-  return v;                                                                       // already RFC 3339 (or unknown) -> pass through
+  return v; // already RFC 3339 (or unknown) -> pass through
 }
 
 export function firstSentence(text: string): string {
@@ -549,15 +490,8 @@ export async function searchFoldSource(
     const filePath = (r.metadata?.file_path as string) ?? "";
     // Non-file memories fall back to the title but keep any line span Fold
     // returned, so a ranged hit is never silently flattened.
-    const path = filePath
-      ? `${filePath}${foldLineRange(r)}`
-      : r.title
-        ? `${r.title}${foldLineRange(r)}`
-        : "";
-    const snippet = truncate(
-      r.content || r.snippet || r.title || "",
-      FOLD_SNIPPET_LENGTH,
-    );
+    const path = filePath ? `${filePath}${foldLineRange(r)}` : r.title ? `${r.title}${foldLineRange(r)}` : "";
+    const snippet = truncate(r.content || r.snippet || r.title || "", FOLD_SNIPPET_LENGTH);
 
     // Same-file sibling sections the server grouped under this best hit
     // (Fold >= 0.5.24). Don't dedupe them away -- surface each span so the
@@ -659,9 +593,7 @@ export function buildFts5Path(hit: Record<string, unknown>, docType: string): st
       const sessionKey = (hit.session_key as string) ?? "";
       const sessionTitle = (hit.session_title as string) ?? title;
       const ref = sessionKey ? toChatReference(sessionKey) : "chat";
-      const labels = [agentId, sessionTitle ? `"${sessionTitle.slice(0, 40)}"` : ""]
-        .filter(Boolean)
-        .join(", ");
+      const labels = [agentId, sessionTitle ? `"${sessionTitle.slice(0, 40)}"` : ""].filter(Boolean).join(", ");
       return labels ? `${ref} (${labels})` : ref;
     }
     case "session_message": {
@@ -670,12 +602,8 @@ export function buildFts5Path(hit: Record<string, unknown>, docType: string): st
       const entryId = (hit.entry_id as string) ?? "";
       const role = (hit.message_role as string) ?? "";
       const hasLocator = Boolean(sessionKey && entryId);
-      const ref = sessionKey
-        ? toChatReference(sessionKey, hasLocator ? entryId : undefined)
-        : "chat";
-      const labels = [!hasLocator ? "no entry locator" : "", agentId, role]
-        .filter(Boolean)
-        .join("|");
+      const ref = sessionKey ? toChatReference(sessionKey, hasLocator ? entryId : undefined) : "chat";
+      const labels = [!hasLocator ? "no entry locator" : "", agentId, role].filter(Boolean).join("|");
       return labels ? `${ref} (${labels})` : ref;
     }
     case "compaction_report": {
@@ -753,7 +681,6 @@ export function buildFts5Snippet(hit: Record<string, unknown>, docType: string):
       return truncate(title || hlBody || body, 180);
   }
 }
-
 
 // ---------------------------------------------------------------------------
 // Score banding -- dynamic result trimming based on score distribution

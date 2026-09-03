@@ -14,18 +14,25 @@
 //
 // rt.asks.list is also here as it's the read-side for the same table.
 
-import type { EasyPluginApi } from "../../../plugins/types.js";
-import type { FlowShape } from "../../../flowdown/lib/types.js";
 import { randomUUID } from "node:crypto";
-import { createAsk, listAsks as listPendingAsks, markTimedOut, markCompleted, markFailed } from "../../../flowdown/runtime/pending-asks.js";
-import { FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV, FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV } from "../../../flowdown/builds/acceptance.js";
+import {
+  FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
+  FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
+} from "../../../flowdown/builds/acceptance.js";
 import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
-import { publishEvent } from "../../../flowdown/runtime/event-bus.js";
+import type { FlowShape } from "../../../flowdown/lib/types.js";
 import { startArtifactRun } from "../../../flowdown/runtime/artifact-runner.js";
+import { publishEvent } from "../../../flowdown/runtime/event-bus.js";
+import {
+  createAsk,
+  listAsks as listPendingAsks,
+  markTimedOut,
+  markCompleted,
+  markFailed,
+} from "../../../flowdown/runtime/pending-asks.js";
 import type { PendingAskStatus } from "../../../flowdown/runtime/types.js";
-import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
-import { parseSkillNames } from "./skills-injection.js";
-
+import { truncateForModel } from "../../../infra/truncate-for-model.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 // rt.ask_agent invokes the same `callAgent` helper that backs the
 // `flow.runtime.callAgent` gateway method. We import the function
 // directly rather than going through gateway-internal dispatch — the
@@ -38,7 +45,8 @@ import { parseSkillNames } from "./skills-injection.js";
 // For ask_flow we delegate to startArtifactRun directly because the parent run
 // needs to set parentRunId on the child for correlation.
 import { callAgent, validateJsonSchema } from "../flowRuntimeGateway.js";
-import { truncateForModel } from "../../../infra/truncate-for-model.js";
+import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
+import { parseSkillNames } from "./skills-injection.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -72,21 +80,15 @@ export function registerAskVerbs(api: EasyPluginApi): void {
 // ask_agent
 // ---------------------------------------------------------------------------
 
-async function askAgent(
-  api: EasyPluginApi,
-  params: Record<string, unknown>,
-): Promise<{ correlationId: string }> {
+async function askAgent(api: EasyPluginApi, params: Record<string, unknown>): Promise<{ correlationId: string }> {
   const ownerRunId = requiredString(params.runId, "runId");
   const prompt = requiredString(params.prompt, "prompt");
   const schema = requireObject(params.schema, "schema");
-  const agent =
-    typeof params.agent === "string" && params.agent.trim() ? params.agent.trim() : "passthrough";
+  const agent = typeof params.agent === "string" && params.agent.trim() ? params.agent.trim() : "passthrough";
   const hardTimeoutMs = numberOrDefault(params.hardTimeoutMs, DEFAULT_AGENT_HARD_MS);
   const metadata = isPlainObject(params.metadata) ? params.metadata : null;
   const idempotencyKey =
-    typeof params.idempotencyKey === "string" && params.idempotencyKey
-      ? params.idempotencyKey
-      : undefined;
+    typeof params.idempotencyKey === "string" && params.idempotencyKey ? params.idempotencyKey : undefined;
   // skills: passed through to callAgent which auto-prepends bodies.
   // Same pattern as the rt.callAgentText option. Replaces the v3
   // skillPreamble shape. See engram/2026-05-18-skills-as-runtime-injection.md.
@@ -241,10 +243,7 @@ async function invokeCallAgent(
 // ask_flow
 // ---------------------------------------------------------------------------
 
-export async function askFlow(
-  api: EasyPluginApi,
-  params: Record<string, unknown>,
-): Promise<{ correlationId: string }> {
+export async function askFlow(api: EasyPluginApi, params: Record<string, unknown>): Promise<{ correlationId: string }> {
   const parentRunId = requiredString(params.runId, "runId");
   const flowName = requiredString(params.flowName, "flowName");
   const input = isPlainObject(params.input) ? params.input : {};
@@ -253,9 +252,7 @@ export async function askFlow(
   const metadata = isPlainObject(params.metadata) ? params.metadata : null;
   const callerStep = typeof params.callerStep === "string" ? params.callerStep : null;
   const idempotencyKey =
-    typeof params.idempotencyKey === "string" && params.idempotencyKey
-      ? params.idempotencyKey
-      : undefined;
+    typeof params.idempotencyKey === "string" && params.idempotencyKey ? params.idempotencyKey : undefined;
 
   const parentRun = await getRunBrief(api, parentRunId);
   const workspaceId = parentRun?.workspaceId;
@@ -288,10 +285,8 @@ export async function askFlow(
   // Only the legacy/live path looks up and validates the executable child.
   const build = acceptancePayload ? null : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
   if (!acceptancePayload) {
-    if (!build)
-      throw new Error(`no accepted build for flow "${flowName}" in workspace ${workspaceId}`);
-    if (!build.artifactAvailable)
-      throw new Error(`accepted build ${build.id} has no artifact files`);
+    if (!build) throw new Error(`no accepted build for flow "${flowName}" in workspace ${workspaceId}`);
+    if (!build.artifactAvailable) throw new Error(`accepted build ${build.id} has no artifact files`);
     if (!build.entryPointInputSchema) {
       throw new Error(
         `flow "${flowName}" is not direct-callable — its source has no '## Entry Point' section. ` +
@@ -392,9 +387,7 @@ async function startSubFlow(params: {
 }): Promise<void> {
   const artifactEnv = isPlainObject(params.artifact.env)
     ? Object.fromEntries(
-        Object.entries(params.artifact.env).filter(
-          (entry): entry is [string, string] => typeof entry[1] === "string",
-        ),
+        Object.entries(params.artifact.env).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
       )
     : {};
   const childRun = await startArtifactRun({
@@ -403,9 +396,7 @@ async function startSubFlow(params: {
     flowPath: params.flowPath,
     artifact: {
       ...params.artifact,
-      ...(params.acceptanceEnvironment
-        ? { env: { ...artifactEnv, ...params.acceptanceEnvironment } }
-        : {}),
+      ...(params.acceptanceEnvironment ? { env: { ...artifactEnv, ...params.acceptanceEnvironment } } : {}),
     } as unknown as Parameters<typeof startArtifactRun>[0]["artifact"],
     shape: params.shape,
     input: params.input,
@@ -459,9 +450,7 @@ async function pollChildToCompletion(
     const status = child.status;
     if (status === "completed") {
       const data = (child as any).result ?? null;
-      const payload: Record<string, unknown> = isPlainObject(data)
-        ? { ...data, metadata }
-        : { result: data, metadata };
+      const payload: Record<string, unknown> = isPlainObject(data) ? { ...data, metadata } : { result: data, metadata };
       markCompleted(correlationId, payload);
       publishEvent({
         type: "ask.completed",
@@ -557,16 +546,12 @@ function resolveAcceptanceAskFlowFixture(params: {
   flowName: string;
   callerStep: string | null;
 }): AcceptanceAskFlowFixture {
-  const triggeredBy = isPlainObject(params.parentRun.triggeredBy)
-    ? params.parentRun.triggeredBy
-    : null;
+  const triggeredBy = isPlainObject(params.parentRun.triggeredBy) ? params.parentRun.triggeredBy : null;
   if (triggeredBy?.kind !== "validation" || triggeredBy.ref !== "flow.build.acceptance_smoke") {
     return { enabled: false, marker: `ask_flow:flowName=${params.flowName}` };
   }
 
-  const artifact = isPlainObject(params.parentRun.artifactSnapshot)
-    ? params.parentRun.artifactSnapshot
-    : null;
+  const artifact = isPlainObject(params.parentRun.artifactSnapshot) ? params.parentRun.artifactSnapshot : null;
   const env = artifact && isPlainObject(artifact.env) ? artifact.env : null;
   const required = env?.[FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV] === "1";
   const raw = env?.[FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV];
@@ -576,11 +561,7 @@ function resolveAcceptanceAskFlowFixture(params: {
       const parsed = JSON.parse(raw) as unknown;
       if (!Array.isArray(parsed)) throw new Error("expected an array");
       fixtures = parsed.map((value, index) => {
-        if (
-          !isPlainObject(value) ||
-          typeof value.marker !== "string" ||
-          !Object.hasOwn(value, "payload")
-        ) {
+        if (!isPlainObject(value) || typeof value.marker !== "string" || !Object.hasOwn(value, "payload")) {
           throw new Error(`fixture ${index + 1} is invalid`);
         }
         return { marker: value.marker, payload: value.payload };
@@ -640,15 +621,16 @@ async function deliverAcceptanceAskFlowFixture(params: {
 }): Promise<void> {
   // Both names now come from one module: the run store and the run-wait store
   // are both behind the seam, so the Promise.all that fetched two is one await.
-  const [{ getRun }, { listOpenWaits }] = await Promise.all([import("../../../flowdown/store/runs.js"), import("../../../flowdown/runtime/run-waits.js")]);
+  const [{ getRun }, { listOpenWaits }] = await Promise.all([
+    import("../../../flowdown/store/runs.js"),
+    import("../../../flowdown/runtime/run-waits.js"),
+  ]);
   const started = Date.now();
   while (Date.now() - started < ACCEPTANCE_FIXTURE_DELIVERY_TIMEOUT_MS) {
     const run = getRun(params.ownerRunId);
     if (!run) throw new Error(`acceptance owner run not found: ${params.ownerRunId}`);
     if (["completed", "failed", "stopped", "cancelled"].includes(run.status)) {
-      throw new Error(
-        `acceptance owner run ended before awaiting sub-flow fixture ${params.correlationId}`,
-      );
+      throw new Error(`acceptance owner run ended before awaiting sub-flow fixture ${params.correlationId}`);
     }
     const waitReady =
       run.status === "suspended" &&
@@ -667,9 +649,7 @@ async function deliverAcceptanceAskFlowFixture(params: {
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  throw new Error(
-    `acceptance owner run did not register and suspend on sub-flow fixture ${params.correlationId}`,
-  );
+  throw new Error(`acceptance owner run did not register and suspend on sub-flow fixture ${params.correlationId}`);
 }
 
 function matcherContainsCorrelation(matcher: unknown, correlationId: string): boolean {
@@ -689,9 +669,7 @@ function validateInputAgainstEpSchema(
   schema: Record<string, unknown>,
 ): { ok: true } | { ok: false; errors: string[] } {
   const errors: string[] = [];
-  const properties = isPlainObject(schema.properties)
-    ? (schema.properties as Record<string, unknown>)
-    : {};
+  const properties = isPlainObject(schema.properties) ? (schema.properties as Record<string, unknown>) : {};
   const required = Array.isArray(schema.required)
     ? ((schema.required as unknown[]).filter((r) => typeof r === "string") as string[])
     : [];

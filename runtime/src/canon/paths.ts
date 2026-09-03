@@ -99,10 +99,7 @@ export function resolveEasyConfigPath(env: Env = process.env): string {
  * resolvePreferredConfigHome). NOT the state dir: on a k8s tenant the two
  * diverge, and mixing them up stays invisible until it reaches one.
  */
-export function resolveEasyConfigHome(
-  env: Env = process.env,
-  homedir: () => string = os.homedir,
-): string {
+export function resolveEasyConfigHome(env: Env = process.env, homedir: () => string = os.homedir): string {
   return resolvePreferredConfigHome(() => resolveRequiredHomeDir(env, homedir), env);
 }
 
@@ -280,11 +277,7 @@ export function toFoldPath(localPath: string, env: Env = process.env): string {
  * ------------------------------------------------------------------------- */
 
 /** Every dirname the config home has ever had, Easy first. */
-const STATE_DIRNAMES: readonly string[] = [
-  EASY_STATE_DIRNAME,
-  NEW_STATE_DIRNAME,
-  ...LEGACY_STATE_DIRNAMES,
-];
+const STATE_DIRNAMES: readonly string[] = [EASY_STATE_DIRNAME, NEW_STATE_DIRNAME, ...LEGACY_STATE_DIRNAMES];
 
 /**
  * The same path written under each spelling of the config home, the given one
@@ -305,9 +298,7 @@ export function homeSpellingVariants(
     const rest = target.slice(root.length);
     return [
       target,
-      ...STATE_DIRNAMES.filter((other) => other !== dirname).map(
-        (other) => path.join(home, other) + rest,
-      ),
+      ...STATE_DIRNAMES.filter((other) => other !== dirname).map((other) => path.join(home, other) + rest),
     ];
   }
   return [target];
@@ -353,16 +344,12 @@ const comparingOnWindows = process.platform === "win32";
 
 /** Resolve for comparison; case-folded and separator-normalised on Windows. */
 function comparablePath(value: string): string {
-  return comparingOnWindows
-    ? normalizeWindowsPathForComparison(path.win32.resolve(value))
-    : path.resolve(value);
+  return comparingOnWindows ? normalizeWindowsPathForComparison(path.win32.resolve(value)) : path.resolve(value);
 }
 
 /** The remainder of `candidate` under `base`, or null when it is not under it. */
 function lexicalRelative(base: string, candidate: string): string | null {
-  const relative = comparingOnWindows
-    ? path.win32.relative(base, candidate)
-    : path.relative(base, candidate);
+  const relative = comparingOnWindows ? path.win32.relative(base, candidate) : path.relative(base, candidate);
   if (relative === "") {
     return "";
   }
@@ -379,11 +366,7 @@ function lexicalRelative(base: string, candidate: string): string | null {
  * config home and, failing that, through the filesystem. `""` means the
  * candidate IS the base; `null` means it is not inside it.
  */
-export function relativeWithin(
-  base: string,
-  candidate: string,
-  options: PathCompareOptions = {},
-): string | null {
+export function relativeWithin(base: string, candidate: string, options: PathCompareOptions = {}): string | null {
   const env = options.env ?? process.env;
   const homedir = options.homedir ?? os.homedir;
   const target = comparablePath(candidate);
@@ -409,11 +392,7 @@ export function relativeWithin(
 }
 
 /** Is `candidate` `base` itself, or inside it? */
-export function isWithin(
-  base: string,
-  candidate: string,
-  options: PathCompareOptions = {},
-): boolean {
+export function isWithin(base: string, candidate: string, options: PathCompareOptions = {}): boolean {
   return relativeWithin(base, candidate, options) !== null;
 }
 

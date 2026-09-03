@@ -185,9 +185,7 @@ export function deleteGateIfIdle(key: string): boolean {
  * un-wrapped.
  */
 export function abortReasonError(signal: AbortSignal): Error {
-  return signal.reason instanceof Error
-    ? signal.reason
-    : new Error(String(signal.reason ?? "aborted"));
+  return signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? "aborted"));
 }
 
 /** Parse a concurrency width from an env var: unset/blank -> fallback, <= 0 -> unbounded. */

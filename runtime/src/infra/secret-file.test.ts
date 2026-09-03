@@ -18,9 +18,7 @@ afterEach(async () => {
 
 describe("readSecretFileSync", () => {
   it("rejects blank file paths", () => {
-    expect(() => readSecretFileSync("   ", "Gateway password")).toThrow(
-      "Gateway password file path is empty.",
-    );
+    expect(() => readSecretFileSync("   ", "Gateway password")).toThrow("Gateway password file path is empty.");
   });
 
   it("reads and trims a regular secret file", async () => {
@@ -99,9 +97,7 @@ describe("readSecretFileSync", () => {
     const file = path.join(dir, "secret.txt");
     await writeFile(file, " \n\t ", "utf8");
 
-    expect(() => readSecretFileSync(file, "Gateway password")).toThrow(
-      `Gateway password file at ${file} is empty.`,
-    );
+    expect(() => readSecretFileSync(file, "Gateway password")).toThrow(`Gateway password file at ${file} is empty.`);
   });
 
   it("exposes resolvedPath on non-throwing read failures", async () => {
@@ -123,9 +119,7 @@ describe("readSecretFileSync", () => {
     await writeFile(target, "top-secret\n", "utf8");
     await symlink(target, link);
 
-    expect(tryReadSecretFileSync(link, "Telegram bot token", { rejectSymlink: true })).toBe(
-      undefined,
-    );
+    expect(tryReadSecretFileSync(link, "Telegram bot token", { rejectSymlink: true })).toBe(undefined);
   });
 
   it("returns undefined from the non-throwing helper for blank file paths", () => {

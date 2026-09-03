@@ -9,11 +9,7 @@ import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
-import {
-  getIndexHeadersBySessionIds,
-  missingHistoryRev,
-  readHistoryPage,
-} from "./chat-history-index.js";
+import { getIndexHeadersBySessionIds, missingHistoryRev, readHistoryPage } from "./chat-history-index.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import {
   EMPTY_REPORT_REV,
@@ -96,9 +92,7 @@ function encodeSessionCatalogCursor(cursor: SessionCatalogCursor): string {
 function decodeSessionCatalogCursor(value: string | undefined): SessionCatalogCursor | null {
   if (value === undefined) return { version: 1, agentId: "", offset: 0 };
   try {
-    const parsed = JSON.parse(
-      Buffer.from(value, "base64url").toString("utf8"),
-    ) as Partial<SessionCatalogCursor>;
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Partial<SessionCatalogCursor>;
     if (
       parsed.version !== 1 ||
       typeof parsed.agentId !== "string" ||
@@ -122,10 +116,7 @@ function getRequestUrl(req: IncomingMessage): URL {
   return new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
 }
 
-function resolveLimit(
-  req: IncomingMessage,
-  maximum = MAX_SESSION_HISTORY_LIMIT,
-): number | undefined {
+function resolveLimit(req: IncomingMessage, maximum = MAX_SESSION_HISTORY_LIMIT): number | undefined {
   const raw = getRequestUrl(req).searchParams.get("limit");
   if (raw == null || raw.trim() === "") {
     return undefined;
@@ -199,9 +190,7 @@ function paginateSessionMessages(
     totalCount: page.totalCount,
     latestSeq: page.latestSeq,
     ...(page.resolvedEntryId ? { resolvedEntryId: page.resolvedEntryId } : {}),
-    ...(after === undefined && page.hasMore && page.oldestSeq !== null
-      ? { nextCursor: String(page.oldestSeq) }
-      : {}),
+    ...(after === undefined && page.hasMore && page.oldestSeq !== null ? { nextCursor: String(page.oldestSeq) } : {}),
   };
 }
 
@@ -265,16 +254,15 @@ function isCurrentGenerationTrashed(sessionKey: string, sessionId: string): bool
 
 function buildSessionCatalogRows(candidates: readonly SessionCatalogCandidate[]): unknown[] {
   const storedHeaders = new Map(
-    getIndexHeadersBySessionIds(candidates.map((candidate) => candidate.sessionId)).map(
-      (header) => [header.sessionId, header],
-    ),
+    getIndexHeadersBySessionIds(candidates.map((candidate) => candidate.sessionId)).map((header) => [
+      header.sessionId,
+      header,
+    ]),
   );
   // One grouped query for the whole page, so a consumer can decide per session
   // whether the reports are worth fetching. Without it the indexer must GET
   // /sessions/<key>/reports for every session on every pass (#518).
-  const reportRevs = getReportRevsBySessionKeys(
-    candidates.map((candidate) => candidate.sessionKey),
-  );
+  const reportRevs = getReportRevsBySessionKeys(candidates.map((candidate) => candidate.sessionKey));
   return candidates.map((candidate) => {
     const header = storedHeaders.get(candidate.sessionId);
     return {
@@ -304,9 +292,7 @@ function readExactSessionCatalog(sessionKey: string): { sessions: unknown[] } {
     key: sessionKey,
     scanLegacyKeys: false,
   });
-  const entry = target.storeKeys
-    .map((key) => SessionStore.get(target.storePath, key))
-    .find(Boolean);
+  const entry = target.storeKeys.map((key) => SessionStore.get(target.storePath, key)).find(Boolean);
   const sessionId = entry?.sessionId?.trim();
   if (!entry || !sessionId) return { sessions: [] };
   const candidate: SessionCatalogCandidate = {
@@ -324,9 +310,7 @@ function readExactSessionCatalog(sessionKey: string): { sessions: unknown[] } {
 
 function readSessionCatalog(
   req: IncomingMessage,
-):
-  | { ok: true; payload: { sessions: unknown[]; nextCursor?: string } }
-  | { ok: false; message: string } {
+): { ok: true; payload: { sessions: unknown[]; nextCursor?: string } } | { ok: false; message: string } {
   const requestUrl = getRequestUrl(req);
   const exactSessionKey = requestUrl.searchParams.get("sessionKey");
   if (exactSessionKey !== null) {
@@ -374,10 +358,7 @@ function readSessionCatalog(
         sessionKey,
         sessionId,
         updatedAt: row.entry.updatedAt ?? 0,
-        title:
-          typeof row.entry.title === "string" && row.entry.title.trim()
-            ? row.entry.title.trim()
-            : null,
+        title: typeof row.entry.title === "string" && row.entry.title.trim() ? row.entry.title.trim() : null,
         excluded: isCurrentGenerationTrashed(sessionKey, sessionId),
         storePath,
         agentId,
@@ -482,9 +463,7 @@ export async function handleSessionHistoryHttpRequest(
   const sessionKey = route.sessionKey;
 
   const target = resolveGatewaySessionStoreTarget({ cfg, key: sessionKey });
-  const entry = target.storeKeys
-    .map((key) => SessionStore.get(target.storePath, key))
-    .find(Boolean);
+  const entry = target.storeKeys.map((key) => SessionStore.get(target.storePath, key)).find(Boolean);
   if (!entry?.sessionId) {
     sendJson(res, 404, {
       ok: false,
@@ -516,23 +495,15 @@ export async function handleSessionHistoryHttpRequest(
     return true;
   }
   const resolveTranscriptPath = () =>
-    resolveSessionTranscriptCandidates(
-      entry.sessionId,
-      target.storePath,
-      entry.sessionFile,
-      target.agentId,
-    ).find((candidate) => fs.existsSync(candidate));
+    resolveSessionTranscriptCandidates(entry.sessionId, target.storePath, entry.sessionFile, target.agentId).find(
+      (candidate) => fs.existsSync(candidate),
+    );
   const readCurrentHistory = () =>
     paginateSessionMessages(entry.sessionId, resolveTranscriptPath(), limit, cursor, after);
   const history = readCurrentHistory();
 
   const transcriptCandidates = new Set(
-    resolveSessionTranscriptCandidates(
-      entry.sessionId,
-      target.storePath,
-      entry.sessionFile,
-      target.agentId,
-    )
+    resolveSessionTranscriptCandidates(entry.sessionId, target.storePath, entry.sessionFile, target.agentId)
       .map((candidate) => canonicalizePath(candidate))
       .filter((candidate): candidate is string => typeof candidate === "string"),
   );
@@ -567,15 +538,9 @@ export async function handleSessionHistoryHttpRequest(
     if (!updatePath || !transcriptCandidates.has(updatePath)) {
       return;
     }
-    if (
-      update.message !== undefined &&
-      typeof update.messageId === "string" &&
-      update.messageId.trim()
-    ) {
+    if (update.message !== undefined && typeof update.messageId === "string" && update.messageId.trim()) {
       const messageSeq =
-        typeof update.messageSeq === "number" &&
-        Number.isSafeInteger(update.messageSeq) &&
-        update.messageSeq > 0
+        typeof update.messageSeq === "number" && Number.isSafeInteger(update.messageSeq) && update.messageSeq > 0
           ? update.messageSeq
           : undefined;
       const nextMessage = attachEasyTranscriptMeta(stripEnvelopeFromMessage(update.message), {

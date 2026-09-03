@@ -1,10 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { analyzeShellCommand } from "../infra/exec-approvals-analysis.js";
-import {
-  GOOGLE_WORKSPACE_API_TARGETS,
-  type GoogleWorkspaceApiCapability,
-} from "./google-workspace-api-targets.js";
+import { GOOGLE_WORKSPACE_API_TARGETS, type GoogleWorkspaceApiCapability } from "./google-workspace-api-targets.js";
 import { GOOGLE_WORKSPACE_BROKER_CONSUMER } from "./google-workspace-oauth.js";
 
 export const GOOGLE_WORKSPACE_CONFIG_DIR_ENV = "GOOGLE_WORKSPACE_CLI_CONFIG_DIR";
@@ -41,9 +38,7 @@ const READ_ONLY_METHODS = new Set([
 
 const READ_ONLY_COMPOSITES = new Set(["calendar:+agenda", "sheets:+read"]);
 
-export function parseGoogleWorkspaceSchemaCommand(
-  command: string,
-): GoogleWorkspaceSchemaCommand | undefined {
+export function parseGoogleWorkspaceSchemaCommand(command: string): GoogleWorkspaceSchemaCommand | undefined {
   const match = command.match(GWS_SCHEMA_COMMAND_PATTERN);
   const target = match?.[1];
   if (!target) return undefined;
@@ -51,9 +46,7 @@ export function parseGoogleWorkspaceSchemaCommand(
 }
 
 /** Resolve a direct GWS API command to the connection capability Easy owns. */
-export function parseGoogleWorkspaceApiCommand(
-  command: string,
-): GoogleWorkspaceApiCommand | undefined {
+export function parseGoogleWorkspaceApiCommand(command: string): GoogleWorkspaceApiCommand | undefined {
   const analysis = analyzeShellCommand({ command, platform: "linux" });
   if (!analysis.ok || analysis.chains || analysis.segments.length !== 1) return undefined;
   const segment = analysis.segments[0];
@@ -84,10 +77,7 @@ export function isGoogleWorkspaceConnection(context: GoogleWorkspaceConnectionCo
 }
 
 /** Resolve opaque, connection-scoped GWS state inside the isolated runtime home. */
-export function resolveGoogleWorkspaceConfigDir(params: {
-  homeDir: string;
-  itemId: string;
-}): string {
+export function resolveGoogleWorkspaceConfigDir(params: { homeDir: string; itemId: string }): string {
   const homeDir = path.posix.resolve(params.homeDir);
   if (homeDir === "/" || !homeDir.startsWith("/home/")) {
     throw new Error("Google Workspace runtime home is invalid");

@@ -3,10 +3,7 @@ import { describe, expect, it } from "vitest";
 import { validateConfigObjectRaw } from "../config/validation.js";
 import { SecretRefSchema as GatewaySecretRefSchema } from "../gateway/protocol/schema/primitives.js";
 import { buildSecretInputSchema } from "../plugin-sdk/secret-input-schema.js";
-import {
-  INVALID_EXEC_SECRET_REF_IDS,
-  VALID_EXEC_SECRET_REF_IDS,
-} from "../test-utils/secret-ref-test-vectors.js";
+import { INVALID_EXEC_SECRET_REF_IDS, VALID_EXEC_SECRET_REF_IDS } from "../test-utils/secret-ref-test-vectors.js";
 import { isSecretsApplyPlan } from "./plan.js";
 import { isValidExecSecretRefId } from "./ref-contract.js";
 import { materializePathTokens, parsePathPattern } from "./target-registry-pattern.js";
@@ -56,9 +53,7 @@ describe("exec SecretRef id parity", () => {
       expect(configAcceptsExecRef(id)).toBe(expected);
       expect(planAcceptsExecRef(id)).toBe(expected);
       expect(validateGatewaySecretRef({ source: "exec", provider: "vault", id })).toBe(expected);
-      expect(
-        pluginSdkSecretInput.safeParse({ source: "exec", provider: "vault", id }).success,
-      ).toBe(expected);
+      expect(pluginSdkSecretInput.safeParse({ source: "exec", provider: "vault", id }).success).toBe(expected);
     });
   }
 
@@ -132,15 +127,11 @@ describe("exec SecretRef id parity", () => {
     return segments;
   }
 
-  const registryPlanTargets = listSecretTargetRegistryEntries().filter(
-    (entry) => entry.includeInPlan,
-  );
+  const registryPlanTargets = listSecretTargetRegistryEntries().filter((entry) => entry.includeInPlan);
   const unclassifiedTargetIds = registryPlanTargets
     .filter((entry) => classifyTargetClass(entry.id) === "unclassified")
     .map((entry) => entry.id);
-  const sampledTargetsByClass = [
-    ...new Set(registryPlanTargets.map((entry) => classifyTargetClass(entry.id))),
-  ]
+  const sampledTargetsByClass = [...new Set(registryPlanTargets.map((entry) => classifyTargetClass(entry.id)))]
     .toSorted((a, b) => a.localeCompare(b))
     .map((className) => {
       const candidates = registryPlanTargets

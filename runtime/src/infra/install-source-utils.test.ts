@@ -2,11 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  packNpmSpecToArchive,
-  resolveArchiveSourcePath,
-  withTempDir,
-} from "./install-source-utils.js";
+import { packNpmSpecToArchive, resolveArchiveSourcePath, withTempDir } from "./install-source-utils.js";
 
 const runCommandWithTimeoutMock = vi.fn();
 const TEMP_DIR_PREFIX = "easy-install-source-utils-";
@@ -137,18 +133,15 @@ describe("resolveArchiveSourcePath", () => {
     }
   });
 
-  it.each(["plugin.zip", "plugin.tgz", "plugin.tar.gz"])(
-    "accepts supported archive extension %s",
-    async (fileName) => {
-      const { filePath } = await createFixtureFile({
-        fileName,
-        contents: "",
-      });
+  it.each(["plugin.zip", "plugin.tgz", "plugin.tar.gz"])("accepts supported archive extension %s", async (fileName) => {
+    const { filePath } = await createFixtureFile({
+      fileName,
+      contents: "",
+    });
 
-      const result = await resolveArchiveSourcePath(filePath);
-      expect(result).toEqual({ ok: true, path: filePath });
-    },
-  );
+    const result = await resolveArchiveSourcePath(filePath);
+    expect(result).toEqual({ ok: true, path: filePath });
+  });
 });
 
 describe("packNpmSpecToArchive", () => {

@@ -33,8 +33,5 @@ export function applyOpencodeGoProviderConfig(cfg: EasyConfig): EasyConfig {
 }
 
 export function applyOpencodeGoConfig(cfg: EasyConfig): EasyConfig {
-  return applyAgentDefaultModelPrimary(
-    applyOpencodeGoProviderConfig(cfg),
-    OPENCODE_GO_DEFAULT_MODEL_REF,
-  );
+  return applyAgentDefaultModelPrimary(applyOpencodeGoProviderConfig(cfg), OPENCODE_GO_DEFAULT_MODEL_REF);
 }

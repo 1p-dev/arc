@@ -31,19 +31,13 @@ vi.mock("../agents/agent-paths.js", async (importOriginal) => ({
 
 vi.mock("../agents/models-config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/models-config.js")>()),
-  ensureEasyModelsJson: (config: unknown, agentDir: unknown) =>
-    ensureEasyModelsJsonMock(config, agentDir),
+  ensureEasyModelsJson: (config: unknown, agentDir: unknown) => ensureEasyModelsJsonMock(config, agentDir),
 }));
 
 vi.mock("../agents/pi-embedded-runner/model.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/pi-embedded-runner/model.js")>()),
-  resolveModelAsync: (
-    provider: unknown,
-    modelId: unknown,
-    agentDir: unknown,
-    cfg: unknown,
-    options?: unknown,
-  ) => resolveModelAsyncMock(provider, modelId, agentDir, cfg, options),
+  resolveModelAsync: (provider: unknown, modelId: unknown, agentDir: unknown, cfg: unknown, options?: unknown) =>
+    resolveModelAsyncMock(provider, modelId, agentDir, cfg, options),
 }));
 
 describe("gateway startup primary model warmup", () => {
@@ -78,15 +72,9 @@ describe("gateway startup primary model warmup", () => {
     });
 
     expect(ensureEasyModelsJsonMock).toHaveBeenCalledWith(cfg, "/tmp/agent");
-    expect(resolveModelAsyncMock).toHaveBeenCalledWith(
-      "openai-codex",
-      "gpt-5.4",
-      "/tmp/agent",
-      cfg,
-      {
-        retryTransientProviderRuntimeMiss: true,
-      },
-    );
+    expect(resolveModelAsyncMock).toHaveBeenCalledWith("openai-codex", "gpt-5.4", "/tmp/agent", cfg, {
+      retryTransientProviderRuntimeMiss: true,
+    });
   });
 
   it("skips warmup when no explicit primary model is configured", async () => {

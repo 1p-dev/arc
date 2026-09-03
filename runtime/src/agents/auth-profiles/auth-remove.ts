@@ -14,44 +14,22 @@
  * an empty array says "no account is acceptable here".
  */
 
-import * as path from "node:path";
 import * as fs from "node:fs";
+import * as path from "node:path";
 import {
   resolveEasyCanonicalAuthDir as getCanonicalAuthDir,
   resolveEasyConfigPath as getConfigPath,
 } from "../../canon/paths.js";
-import {
-  writeLegacyConfigCopySync,
-} from "../../config/legacy-config-copy.js";
-import {
-  SKIP_WRITE,
-  mutateConfigFile,
-} from "../../config/mutate.js";
-import {
-  deleteProviderVaultCredentials,
-} from "../../vault/provider-credentials.js";
-import {
-  accountBackfillAttempts,
-} from "./account-identity.js";
-import type {
-  Logger,
-} from "./account-identity.js";
-import {
-  findLegacyConfigFiles,
-  flushAuthCaches,
-} from "./auth-config-patch.js";
-import {
-  listAgentDirs,
-} from "./onboard-status.js";
-import {
-  deleteAuthProfile,
-} from "./profiles.js";
-import {
-  repairAuthProfileStoreReferences,
-} from "./store.js";
-import {
-  isAuthSingleStore,
-} from "./symlinks.js";
+import { writeLegacyConfigCopySync } from "../../config/legacy-config-copy.js";
+import { SKIP_WRITE, mutateConfigFile } from "../../config/mutate.js";
+import { deleteProviderVaultCredentials } from "../../vault/provider-credentials.js";
+import { accountBackfillAttempts } from "./account-identity.js";
+import type { Logger } from "./account-identity.js";
+import { findLegacyConfigFiles, flushAuthCaches } from "./auth-config-patch.js";
+import { listAgentDirs } from "./onboard-status.js";
+import { deleteAuthProfile } from "./profiles.js";
+import { repairAuthProfileStoreReferences } from "./store.js";
+import { isAuthSingleStore } from "./symlinks.js";
 
 function removeProfileReferencesFromConfig(config: any, profileId: string): boolean {
   let changed = false;
@@ -107,11 +85,14 @@ export async function handleOnboardAuthRemove(params: {
     // could resurrect the deleted credential on disk.
     const canonicalPath = getConfigPath();
     try {
-      const outcome = await mutateConfigFile((config) => {
-        if (!config.env?.vars?.[envVar]) return SKIP_WRITE;
-        delete config.env.vars[envVar];
-        return true;
-      }, { label: "auth-remove-env-var" });
+      const outcome = await mutateConfigFile(
+        (config) => {
+          if (!config.env?.vars?.[envVar]) return SKIP_WRITE;
+          delete config.env.vars[envVar];
+          return true;
+        },
+        { label: "auth-remove-env-var" },
+      );
       if (outcome !== SKIP_WRITE) {
         log.info(`Removed env var ${envVar} from ${path.basename(canonicalPath)}`);
       }
@@ -205,9 +186,12 @@ export async function handleOnboardAuthRemove(params: {
   // resurrect the deleted profile entry on disk.
   const canonicalConfigPath = getConfigPath();
   try {
-    const outcome = await mutateConfigFile((config) => {
-      return removeProfileReferencesFromConfig(config, profileId) ? true : SKIP_WRITE;
-    }, { label: "auth-profile-remove" });
+    const outcome = await mutateConfigFile(
+      (config) => {
+        return removeProfileReferencesFromConfig(config, profileId) ? true : SKIP_WRITE;
+      },
+      { label: "auth-profile-remove" },
+    );
     if (outcome !== SKIP_WRITE) {
       log.info(`Removed profile ${profileId} from ${path.basename(canonicalConfigPath)}`);
     }

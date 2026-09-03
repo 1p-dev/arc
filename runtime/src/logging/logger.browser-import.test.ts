@@ -8,13 +8,10 @@ type LoggerModule = typeof import("./logger.js");
 // whatever the directory happened to be called when the test was written.
 const BROWSER_SAFE_LOG_FILE = `${POSIX_EASY_TMP_DIR}/openclaw.log`;
 
-const originalGetBuiltinModule = (
-  process as NodeJS.Process & { getBuiltinModule?: (id: string) => unknown }
-).getBuiltinModule;
+const originalGetBuiltinModule = (process as NodeJS.Process & { getBuiltinModule?: (id: string) => unknown })
+  .getBuiltinModule;
 
-async function importBrowserSafeLogger(params?: {
-  resolvePreferredEasyTmpDir?: ReturnType<typeof vi.fn>;
-}): Promise<{
+async function importBrowserSafeLogger(params?: { resolvePreferredEasyTmpDir?: ReturnType<typeof vi.fn> }): Promise<{
   module: LoggerModule;
   resolvePreferredEasyTmpDir: ReturnType<typeof vi.fn>;
 }> {
@@ -26,9 +23,7 @@ async function importBrowserSafeLogger(params?: {
     });
 
   vi.doMock("../infra/tmp-easy-dir.js", async () => {
-    const actual = await vi.importActual<typeof import("../infra/tmp-easy-dir.js")>(
-      "../infra/tmp-easy-dir.js",
-    );
+    const actual = await vi.importActual<typeof import("../infra/tmp-easy-dir.js")>("../infra/tmp-easy-dir.js");
     return {
       ...actual,
       resolvePreferredEasyTmpDir,

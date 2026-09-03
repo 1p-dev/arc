@@ -18,11 +18,7 @@
  */
 import { readBrandingIndex } from "../../branding/materialise.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
-import {
-  readSiteSettings,
-  toClientSettings,
-  writeSiteSettings,
-} from "../../platform/site-settings.js";
+import { readSiteSettings, toClientSettings, writeSiteSettings } from "../../platform/site-settings.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export const siteSettingsHandlers: GatewayRequestHandlers = {

@@ -89,10 +89,7 @@ export function normalizeServePath(raw?: string): string {
   return withSlash.replace(/\/+$/, "");
 }
 
-export function buildDefaultHookUrl(
-  hooksPath?: string,
-  port: number = DEFAULT_GATEWAY_PORT,
-): string {
+export function buildDefaultHookUrl(hooksPath?: string, port: number = DEFAULT_GATEWAY_PORT): string {
   const basePath = normalizeHooksPath(hooksPath);
   const baseUrl = `http://127.0.0.1:${port}`;
   return joinUrl(baseUrl, `${basePath}/gmail`);
@@ -133,10 +130,7 @@ export function resolveGmailHookRuntimeConfig(
     return { ok: false, error: "gmail push token required" };
   }
 
-  const hookUrl =
-    overrides.hookUrl ??
-    gmail?.hookUrl ??
-    buildDefaultHookUrl(hooks?.path, resolveGatewayPort(cfg));
+  const hookUrl = overrides.hookUrl ?? gmail?.hookUrl ?? buildDefaultHookUrl(hooks?.path, resolveGatewayPort(cfg));
 
   const includeBody = overrides.includeBody ?? gmail?.includeBody ?? true;
 
@@ -148,9 +142,7 @@ export function resolveGmailHookRuntimeConfig(
 
   const renewEveryMinutesRaw = overrides.renewEveryMinutes ?? gmail?.renewEveryMinutes;
   const renewEveryMinutes =
-    typeof renewEveryMinutesRaw === "number" &&
-    Number.isFinite(renewEveryMinutesRaw) &&
-    renewEveryMinutesRaw > 0
+    typeof renewEveryMinutesRaw === "number" && Number.isFinite(renewEveryMinutesRaw) && renewEveryMinutesRaw > 0
       ? Math.floor(renewEveryMinutesRaw)
       : DEFAULT_GMAIL_RENEW_MINUTES;
 
@@ -169,21 +161,15 @@ export function resolveGmailHookRuntimeConfig(
 
   const tailscaleMode = overrides.tailscaleMode ?? gmail?.tailscale?.mode ?? "off";
   const tailscaleTarget =
-    tailscaleMode !== "off" &&
-    typeof tailscaleTargetRaw === "string" &&
-    tailscaleTargetRaw.trim().length > 0
+    tailscaleMode !== "off" && typeof tailscaleTargetRaw === "string" && tailscaleTargetRaw.trim().length > 0
       ? tailscaleTargetRaw.trim()
       : undefined;
   // Tailscale strips the public path before proxying, so listen on "/" when on.
-  const servePath = normalizeServePath(
-    tailscaleMode !== "off" && !tailscaleTarget ? "/" : normalizedServePathRaw,
-  );
+  const servePath = normalizeServePath(tailscaleMode !== "off" && !tailscaleTarget ? "/" : normalizedServePathRaw);
 
   const tailscalePathRaw = overrides.tailscalePath ?? gmail?.tailscale?.path;
   const tailscalePath = normalizeServePath(
-    tailscaleMode !== "off"
-      ? (tailscalePathRaw ?? normalizedServePathRaw)
-      : (tailscalePathRaw ?? servePath),
+    tailscaleMode !== "off" ? (tailscalePathRaw ?? normalizedServePathRaw) : (tailscalePathRaw ?? servePath),
   );
 
   return {
@@ -213,20 +199,8 @@ export function resolveGmailHookRuntimeConfig(
   };
 }
 
-export function buildGogWatchStartArgs(
-  cfg: Pick<GmailHookRuntimeConfig, "account" | "label" | "topic">,
-): string[] {
-  return [
-    "gmail",
-    "watch",
-    "start",
-    "--account",
-    cfg.account,
-    "--label",
-    cfg.label,
-    "--topic",
-    cfg.topic,
-  ];
+export function buildGogWatchStartArgs(cfg: Pick<GmailHookRuntimeConfig, "account" | "label" | "topic">): string[] {
+  return ["gmail", "watch", "start", "--account", cfg.account, "--label", cfg.label, "--topic", cfg.topic];
 }
 
 export function buildGogWatchServeArgs(cfg: GmailHookRuntimeConfig): string[] {

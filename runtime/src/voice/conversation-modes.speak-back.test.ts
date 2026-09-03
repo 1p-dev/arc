@@ -82,9 +82,7 @@ describe("conversation Speak back mode", () => {
         }),
       }),
     );
-    expect(buildConversationModeContext("main", sessionKey)).toContain(
-      "Active conversation mode: Speak back",
-    );
+    expect(buildConversationModeContext("main", sessionKey)).toContain("Active conversation mode: Speak back");
     expect(getSpeakBackMode("main", sessionKey).enabled).toBe(true);
   });
 
@@ -130,16 +128,12 @@ describe("conversation Speak back mode", () => {
 
     expect(getSpeakBackMode("main", sessionKey).enabled).toBe(true);
     expect(shouldUseSpeakBackMode("main", sessionKey)).toBe(false);
-    expect(buildConversationModeContext("main", sessionKey)).toContain(
-      "Live voice is active; Speak back is paused",
-    );
+    expect(buildConversationModeContext("main", sessionKey)).toContain("Live voice is active; Speak back is paused");
     expect(buildConversationModeContext("main", sessionKey)).toContain("Do not call audio_say");
 
     hasActiveVoiceCall.mockReturnValue(false);
     expect(shouldUseSpeakBackMode("main", sessionKey)).toBe(true);
-    expect(buildConversationModeContext("main", sessionKey)).toContain(
-      "Active conversation mode: Speak back",
-    );
+    expect(buildConversationModeContext("main", sessionKey)).toContain("Active conversation mode: Speak back");
   });
 
   it("bridges a new chat until its session row can store the mode", async () => {
@@ -159,9 +153,7 @@ describe("conversation Speak back mode", () => {
         changed: true,
         activationId: "activation-new-chat",
       });
-      expect(buildConversationModeContext("main", sessionKey)).toContain(
-        "Active conversation mode: Speak back",
-      );
+      expect(buildConversationModeContext("main", sessionKey)).toContain("Active conversation mode: Speak back");
       expect(appendSystemEntry).not.toHaveBeenCalled();
 
       entries.set(sessionKey, { sessionId: "session-new-chat", updatedAt: 1 });

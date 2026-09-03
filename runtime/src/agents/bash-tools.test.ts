@@ -45,13 +45,9 @@ type ProcessToolArgs = Parameters<ProcessToolInstance["execute"]>[1];
 type ExecToolConfig = Exclude<Parameters<typeof createExecTool>[0], undefined>;
 type ExecToolRunOptions = Omit<ExecToolArgs, "command">;
 type LabeledCase = { label: string };
-const createTestExecTool = (
-  defaults?: Parameters<typeof createExecTool>[0],
-): ReturnType<typeof createExecTool> => createExecTool({ ...TEST_EXEC_DEFAULTS, ...defaults });
-const createDisallowedElevatedExecTool = (
-  defaultLevel: "off" | "on",
-  overrides: Partial<ExecToolConfig> = {},
-) =>
+const createTestExecTool = (defaults?: Parameters<typeof createExecTool>[0]): ReturnType<typeof createExecTool> =>
+  createExecTool({ ...TEST_EXEC_DEFAULTS, ...defaults });
+const createDisallowedElevatedExecTool = (defaultLevel: "off" | "on", overrides: Partial<ExecToolConfig> = {}) =>
   createTestExecTool({
     elevated: { enabled: true, allowed: false, defaultLevel },
     ...overrides,
@@ -87,21 +83,14 @@ const normalizeText = (value?: string) =>
     .join("\n")
     .trim();
 type ToolTextContent = Array<{ type: string; text?: string }>;
-const readTextContent = (content: ToolTextContent) =>
-  content.find((part) => part.type === "text")?.text;
-const readNormalizedTextContent = (content: ToolTextContent) =>
-  normalizeText(readTextContent(content));
+const readTextContent = (content: ToolTextContent) => content.find((part) => part.type === "text")?.text;
+const readNormalizedTextContent = (content: ToolTextContent) => normalizeText(readTextContent(content));
 const readTrimmedLines = (content: ToolTextContent) =>
   (readTextContent(content) ?? "").split("\n").map((line) => line.trim());
 const readTotalLines = (details: unknown) => (details as { totalLines?: number }).totalLines;
 const readProcessStatus = (details: unknown) => (details as { status?: string }).status;
-const readProcessStatusOrRunning = (details: unknown) =>
-  readProcessStatus(details) ?? PROCESS_STATUS_RUNNING;
-const expectTextContainsValues = (
-  text: string,
-  values: string[] | undefined,
-  shouldContain: boolean,
-) => {
+const readProcessStatusOrRunning = (details: unknown) => readProcessStatus(details) ?? PROCESS_STATUS_RUNNING;
+const expectTextContainsValues = (text: string, values: string[] | undefined, shouldContain: boolean) => {
   if (!values) {
     return;
   }
@@ -116,15 +105,10 @@ const expectTextContainsValues = (
 type ProcessSessionSummary = { sessionId: string; name?: string };
 const hasSession = (sessions: ProcessSessionSummary[], sessionId: string) =>
   sessions.some((session) => session.sessionId === sessionId);
-const executeExecTool = (tool: ExecToolInstance, params: ExecToolArgs) =>
-  tool.execute(nextCallId(), params);
-const executeExecCommand = (
-  tool: ExecToolInstance,
-  command: string,
-  options: ExecToolRunOptions = {},
-) => executeExecTool(tool, { command, ...options });
-const executeProcessTool = (tool: ProcessToolInstance, params: ProcessToolArgs) =>
-  tool.execute(nextCallId(), params);
+const executeExecTool = (tool: ExecToolInstance, params: ExecToolArgs) => tool.execute(nextCallId(), params);
+const executeExecCommand = (tool: ExecToolInstance, command: string, options: ExecToolRunOptions = {}) =>
+  executeExecTool(tool, { command, ...options });
+const executeProcessTool = (tool: ProcessToolInstance, params: ProcessToolArgs) => tool.execute(nextCallId(), params);
 type ProcessPollResult = { status: string; output?: string };
 async function listProcessSessions(tool: ProcessToolInstance) {
   const list = await executeProcessTool(tool, { action: "list" });
@@ -285,9 +269,9 @@ const runDisallowedElevationCase = async ({
 }: DisallowedElevationCase) => {
   const customBash = createDisallowedElevatedExecTool(defaultLevel, overrides);
   if (expectedError) {
-    await expect(
-      executeExecCommand(customBash, ECHO_HI_COMMAND, { elevated: requestElevated }),
-    ).rejects.toThrow(expectedError);
+    await expect(executeExecCommand(customBash, ECHO_HI_COMMAND, { elevated: requestElevated })).rejects.toThrow(
+      expectedError,
+    );
     return;
   }
 
@@ -350,11 +334,9 @@ describe("exec tool backgrounding", () => {
   it(
     "backgrounds after yield and can be polled",
     async () => {
-      const result = await executeExecCommand(
-        execTool,
-        joinCommands([yieldDelayCmd, shellEcho(OUTPUT_DONE)]),
-        { yieldMs: 10 },
-      );
+      const result = await executeExecCommand(execTool, joinCommands([yieldDelayCmd, shellEcho(OUTPUT_DONE)]), {
+        yieldMs: 10,
+      });
 
       // Timing can race here: command may already be complete before the first response.
       if (result.details.status === PROCESS_STATUS_COMPLETED) {
@@ -386,15 +368,9 @@ describe("exec tool backgrounding", () => {
     expect(sessions.find((s) => s.sessionId === sessionId)?.name).toBe(COMMAND_ECHO_HELLO);
   });
 
-  it.each<DisallowedElevationCase>(DISALLOWED_ELEVATION_CASES)(
-    "$label",
-    runDisallowedElevationCase,
-  );
+  it.each<DisallowedElevationCase>(DISALLOWED_ELEVATION_CASES)("$label", runDisallowedElevationCase);
 
-  it.each<ShortLogExpectationCase>(SHORT_LOG_EXPECTATION_CASES)(
-    "$label",
-    runShortLogExpectationCase,
-  );
+  it.each<ShortLogExpectationCase>(SHORT_LOG_EXPECTATION_CASES)("$label", runShortLogExpectationCase);
 
   it.each<LongLogExpectationCase>(LONG_LOG_EXPECTATION_CASES)("$label", runLongLogExpectationCase);
   it("scopes process sessions by scopeKey", async () => {
@@ -449,10 +425,7 @@ describe("exec notifyOnExit", () => {
 
   it.each([
     ["scheduled task", "agent:main:cron:job-1"],
-    [
-      "orchestrated worker",
-      "agent:general:subagent:job-6a7043f5-8980-4b36-a0a2-4ac49fc2ac21-run-1-worker-1",
-    ],
+    ["orchestrated worker", "agent:general:subagent:job-6a7043f5-8980-4b36-a0a2-4ac49fc2ac21-run-1-worker-1"],
   ])("does not register the interactive callback for a %s", async (_label, sessionKey) => {
     const tool = createNotifyOnExitExecTool({ sessionKey });
 

@@ -24,10 +24,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
   writeSessionMeta: (params: {
     cfg: EasyConfig;
     sessionKey: string;
-    mutate: (
-      current: SessionAcpMeta | undefined,
-      entry: SessionEntry | undefined,
-    ) => SessionAcpMeta | null | undefined;
+    mutate: (current: SessionAcpMeta | undefined, entry: SessionEntry | undefined) => SessionAcpMeta | null | undefined;
     failOnError?: boolean;
   }) => Promise<SessionEntry | null>;
 }): Promise<{
@@ -50,9 +47,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
       if (params.failOnStatusError) {
         throw error;
       }
-      logVerbose(
-        `acp-manager: failed to refresh ACP runtime status for ${params.sessionKey}: ${String(error)}`,
-      );
+      logVerbose(`acp-manager: failed to refresh ACP runtime status for ${params.sessionKey}: ${String(error)}`);
       return {
         handle: params.handle,
         meta: params.meta,
@@ -79,20 +74,15 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
   const nextHandle: AcpRuntimeHandle = handleChanged
     ? {
         ...params.handle,
-        ...(handleIdentifiers.backendSessionId
-          ? { backendSessionId: handleIdentifiers.backendSessionId }
-          : {}),
-        ...(handleIdentifiers.agentSessionId
-          ? { agentSessionId: handleIdentifiers.agentSessionId }
-          : {}),
+        ...(handleIdentifiers.backendSessionId ? { backendSessionId: handleIdentifiers.backendSessionId } : {}),
+        ...(handleIdentifiers.agentSessionId ? { agentSessionId: handleIdentifiers.agentSessionId } : {}),
       }
     : params.handle;
   if (handleChanged) {
     params.setCachedHandle(params.sessionKey, nextHandle);
   }
 
-  const metaChanged =
-    !identityEquals(currentIdentity, nextIdentity) || hasLegacyAcpIdentityProjection(params.meta);
+  const metaChanged = !identityEquals(currentIdentity, nextIdentity) || hasLegacyAcpIdentityProjection(params.meta);
   if (!metaChanged) {
     return {
       handle: nextHandle,

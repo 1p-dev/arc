@@ -6,10 +6,7 @@ import {
   type VaultProjectIdResolver,
   type VaultToolContext,
 } from "../../vault/access.js";
-import {
-  getVaultBrokerControl,
-  type VaultBrokerControlClient,
-} from "../../vault/broker-control.js";
+import { getVaultBrokerControl, type VaultBrokerControlClient } from "../../vault/broker-control.js";
 import { getVaultInstallationProfile } from "../../vault/installation-profile.js";
 import { AUTOMATIC_VAULT_BOOT_MIGRATION_ID } from "../../vault/migration/ids.js";
 // By NAME, never by import: naming `vault/migration/{config,import}.js` here
@@ -59,10 +56,7 @@ type OcVaultManageDependencies = {
   resolveProjectId?: VaultProjectIdResolver;
 };
 
-export function createOcVaultManageTool(
-  context: VaultToolContext,
-  dependencies: OcVaultManageDependencies = {},
-) {
+export function createOcVaultManageTool(context: VaultToolContext, dependencies: OcVaultManageDependencies = {}) {
   // The plugin registry probes factories with this reserved identity to index
   // schemas. Execution still performs the real owner/default-agent check.
   const registryProbe = context.agentId === "__registry_probe__";
@@ -145,8 +139,7 @@ export function createOcVaultManageTool(
         query: {
           type: "string",
           maxLength: 500,
-          description:
-            "Metadata search for item names, descriptions, tags, aliases and provenance.",
+          description: "Metadata search for item names, descriptions, tags, aliases and provenance.",
         },
         kind: { type: "string", enum: [...VAULT_ITEM_KINDS] },
         cursor: {
@@ -157,8 +150,7 @@ export function createOcVaultManageTool(
         limit: { type: "integer", minimum: 1, maximum: 100 },
         force: {
           type: "boolean",
-          description:
-            "Delete even when durable references remain. Requires force-delete:<item-id>.",
+          description: "Delete even when durable references remain. Requires force-delete:<item-id>.",
         },
         confirm: {
           type: "string",
@@ -272,10 +264,7 @@ export function createOcVaultManageTool(
         }
 
         if (action === "migration_import") {
-          if (
-            raw.confirm !== "import-legacy-credentials" &&
-            raw.confirm !== "import-provider-environment"
-          ) {
+          if (raw.confirm !== "import-legacy-credentials" && raw.confirm !== "import-provider-environment") {
             return errorResult("invalid_request");
           }
           const providerEnvironment = await importProviderEnvironmentMigration({
@@ -409,13 +398,12 @@ export function createOcVaultManageTool(
 
         if (action === "access_request_decide") {
           const requestId = nonEmptyString(raw.requestId);
-          const decision =
-            raw.decision === "approve" || raw.decision === "deny" ? raw.decision : undefined;
+          const decision = raw.decision === "approve" || raw.decision === "deny" ? raw.decision : undefined;
           if (!requestId || !decision) return errorResult("invalid_request");
           if (decision === "approve") {
-            const pending = (
-              await service.listAccessRequests(authorization, { status: "pending" })
-            ).find((request) => request.id === requestId);
+            const pending = (await service.listAccessRequests(authorization, { status: "pending" })).find(
+              (request) => request.id === requestId,
+            );
             if (pending) {
               const validation = validateVaultAccessRequestIdentities(
                 context.config,
@@ -492,10 +480,7 @@ export function createOcVaultManageTool(
         }
 
         if (action === "audit") {
-          const records = await service.listAudit(
-            authorization,
-            typeof raw.limit === "number" ? raw.limit : undefined,
-          );
+          const records = await service.listAudit(authorization, typeof raw.limit === "number" ? raw.limit : undefined);
           return jsonResult({ ok: true, records });
         }
 

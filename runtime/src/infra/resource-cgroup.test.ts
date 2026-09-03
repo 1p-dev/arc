@@ -25,10 +25,7 @@ function v2Fixture() {
   write("cgroup/memory.current", "1073741824\n");
   write("cgroup/memory.max", "4294967296\n");
   write("cgroup/memory.stat", "anon 805306368\nfile 268435456\ninactive_file 134217728\n");
-  write(
-    "cgroup/cpu.stat",
-    "usage_usec 5000000\nuser_usec 4000000\nsystem_usec 1000000\nthrottled_usec 250000\n",
-  );
+  write("cgroup/cpu.stat", "usage_usec 5000000\nuser_usec 4000000\nsystem_usec 1000000\nthrottled_usec 250000\n");
   write("cgroup/cpu.max", "200000 100000\n");
   write("cgroup/cgroup.procs", "1\n42\n");
   write("proc/self/cgroup", "0::/\n");
@@ -126,8 +123,7 @@ describe("CgroupReader v2", () => {
     const reader = v2Fixture();
     write(
       "cgroup/memory.pressure",
-      "some avg10=12.34 avg60=8.00 avg300=2.00 total=123456\n" +
-        "full avg10=5.67 avg60=3.00 avg300=1.00 total=65432\n",
+      "some avg10=12.34 avg60=8.00 avg300=2.00 total=123456\n" + "full avg10=5.67 avg60=3.00 avg300=1.00 total=65432\n",
     );
     expect(reader.readMemoryPressure()).toEqual({ someAvg10: 12.34, fullAvg10: 5.67 });
   });

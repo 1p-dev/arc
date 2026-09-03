@@ -44,10 +44,7 @@ function createDb(): DatabaseSync {
 
 function prepareLaunch(db: DatabaseSync) {
   const owner = "coordinator:test";
-  const queued = enqueueEngram(
-    { slug: "test-memory", triggerKind: "automatic", reason: "files", priority: 1 },
-    db,
-  );
+  const queued = enqueueEngram({ slug: "test-memory", triggerKind: "automatic", reason: "files", priority: 1 }, db);
   const claimed = claimNextEngram(2, owner, 5 * 60_000, BASE_TIME, db);
   if (!claimed) throw new Error("test claim failed");
   const sessionKey = `agent:engram:sleep:test-memory:${queued.id}`;
@@ -126,10 +123,7 @@ describe("Engram coordinator admission", () => {
     ).resolves.toBe("admitted");
 
     await expect(
-      withEngramRunAdmission(
-        { agentId: "engram", sessionKey: prepared.sessionKey, capability },
-        async () => "reused",
-      ),
+      withEngramRunAdmission({ agentId: "engram", sessionKey: prepared.sessionKey, capability }, async () => "reused"),
     ).rejects.toThrow(ENGRAM_ADMISSION_REQUIRED_ERROR);
   });
 
@@ -238,16 +232,13 @@ describe("Engram coordinator admission", () => {
     });
 
     await expect(
-      withEngramRunAdmission(
-        { agentId: "engram", sessionKey: prepared.sessionKey, capability: reserved },
-        async () => {
-          assertEngramExecutionAdmission({
-            agentId: "engram",
-            sessionKey: prepared.sessionKey,
-          });
-          return "health-admitted";
-        },
-      ),
+      withEngramRunAdmission({ agentId: "engram", sessionKey: prepared.sessionKey, capability: reserved }, async () => {
+        assertEngramExecutionAdmission({
+          agentId: "engram",
+          sessionKey: prepared.sessionKey,
+        });
+        return "health-admitted";
+      }),
     ).resolves.toBe("health-admitted");
   });
 });

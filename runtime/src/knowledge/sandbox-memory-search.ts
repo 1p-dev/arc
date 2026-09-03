@@ -35,22 +35,12 @@
  */
 import * as fs from "fs/promises";
 import * as path from "path";
-
-import {
-  listMemorySystems,
-  getMemorySystem,
-  inboxPath,
-  type MemorySystemRow,
-} from "./memory-systems.js";
-import {
-  FoldClient,
-  getFoldClient,
-  type FoldSearchResult,
-} from "./fold-client.js";
-import { resolveFoldEndpointCredential } from "./fold-endpoint-credentials.js";
-import { listSharesForAgent, getShare } from "../workspaces/sandbox.js";
-import { workspaceGet } from "../workspaces/manager.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
+import { workspaceGet } from "../workspaces/manager.js";
+import { listSharesForAgent, getShare } from "../workspaces/sandbox.js";
+import { FoldClient, getFoldClient, type FoldSearchResult } from "./fold-client.js";
+import { resolveFoldEndpointCredential } from "./fold-endpoint-credentials.js";
+import { listMemorySystems, getMemorySystem, inboxPath, type MemorySystemRow } from "./memory-systems.js";
 
 // ── Limits ───────────────────────────────────────────────────────────
 
@@ -102,9 +92,7 @@ export function jailReadAccess(row: MemorySystemRow, agentId: string | undefined
 }
 
 /** Every memory system the calling agent may read through the jail. */
-export function grantedMemorySystems(
-  agentId: string | undefined,
-): Array<{ row: MemorySystemRow; via: JailGrant }> {
+export function grantedMemorySystems(agentId: string | undefined): Array<{ row: MemorySystemRow; via: JailGrant }> {
   let systems: MemorySystemRow[];
   try {
     systems = listMemorySystems();
@@ -148,9 +136,7 @@ async function clientForSystem(row: MemorySystemRow): Promise<FoldClient | null>
 
 // ── Path resolution: THE jail boundary for KB reads ──────────────────
 
-export type ResolvedFile =
-  | { ok: true; absPath: string; size: number }
-  | { ok: false; error: string; message: string };
+export type ResolvedFile = { ok: true; absPath: string; size: number } | { ok: false; error: string; message: string };
 
 /**
  * Resolve a caller-supplied relative path under a granted root. This is the
@@ -188,7 +174,11 @@ export async function resolveFileUnderRoot(root: string, relPath: string): Promi
     return { ok: false, error: "bad_path", message: "backslashes are not allowed in paths -- use forward slashes" };
   }
   if (path.isAbsolute(relPath) || /^[A-Za-z]:/.test(relPath) || relPath.startsWith("~")) {
-    return { ok: false, error: "bad_path", message: "absolute paths are not allowed -- pass a path relative to the granted root" };
+    return {
+      ok: false,
+      error: "bad_path",
+      message: "absolute paths are not allowed -- pass a path relative to the granted root",
+    };
   }
   if (relPath.split("/").some((seg) => seg === "..")) {
     return { ok: false, error: "bad_path", message: "'..' segments are not allowed" };
@@ -347,11 +337,7 @@ export type LineByteSpan = {
  * found, so search hits like `lines: "120-160"` from sandbox_memory_search
  * can be fetched directly without paging byte windows from 0.
  */
-export async function byteRangeForLines(
-  absPath: string,
-  lineStart: number,
-  lineEnd?: number,
-): Promise<LineByteSpan> {
+export async function byteRangeForLines(absPath: string, lineStart: number, lineEnd?: number): Promise<LineByteSpan> {
   const CHUNK = 64 * 1024;
   const buf = Buffer.alloc(CHUNK);
   let handle: fs.FileHandle | null = null;
@@ -482,11 +468,7 @@ function truncateSectionSnippet(s: string): string {
   return clean.length > SECTION_SNIPPET_MAX ? `${clean.slice(0, SECTION_SNIPPET_MAX - 1)}…` : clean;
 }
 
-async function searchOneSystem(
-  row: MemorySystemRow,
-  query: string,
-  limit: number,
-): Promise<SystemSearchOutcome> {
+async function searchOneSystem(row: MemorySystemRow, query: string, limit: number): Promise<SystemSearchOutcome> {
   const base: SystemSearchOutcome = {
     system: row.slug,
     title: row.title,
@@ -550,9 +532,7 @@ async function searchOneSystem(
             ...(sectionLines ? { lines: sectionLines } : {}),
             // Rangeless sections (non-file memories) keep their title rather
             // than being dropped; `lines` stays parseable for get_file.
-            ...(!sectionLines && s.title
-              ? { title: truncateForModel(s.title, 60, { what: "title" }) }
-              : {}),
+            ...(!sectionLines && s.title ? { title: truncateForModel(s.title, 60, { what: "title" }) } : {}),
             score: s.combined_score ?? s.score,
             ...(sectionSnippet ? { snippet: sectionSnippet } : {}),
           };
@@ -659,9 +639,7 @@ export function createSandboxMemorySearchTool(callerAgentId: string) {
           targets = targets.slice(0, MAX_SYSTEMS_PER_SEARCH);
         }
 
-        const settled = await Promise.allSettled(
-          targets.map(({ row }) => searchOneSystem(row, query, limit)),
-        );
+        const settled = await Promise.allSettled(targets.map(({ row }) => searchOneSystem(row, query, limit)));
         const systems: SystemSearchOutcome[] = [];
         for (let i = 0; i < settled.length; i++) {
           const outcome = settled[i];
@@ -686,9 +664,12 @@ export function createSandboxMemorySearchTool(callerAgentId: string) {
           systems,
           total_hits: totalHits,
           ...(skippedSystems.length > 0
-            ? { skipped_systems: skippedSystems, skipped_note: `more than ${MAX_SYSTEMS_PER_SEARCH} granted systems; pass system: "<slug>" to search a skipped one` }
+            ? {
+                skipped_systems: skippedSystems,
+                skipped_note: `more than ${MAX_SYSTEMS_PER_SEARCH} granted systems; pass system: "<slug>" to search a skipped one`,
+              }
             : {}),
-          hint: "Fetch a hit's content with sandbox_search_get_file({ memory_system: \"<system>\", path: \"<path>\", lines: \"<lines>\" }) -- pass the hit's `lines` (or a `sections[].lines`) value to jump straight to that span of a big file; use offset/length (bytes) to page instead.",
+          hint: 'Fetch a hit\'s content with sandbox_search_get_file({ memory_system: "<system>", path: "<path>", lines: "<lines>" }) -- pass the hit\'s `lines` (or a `sections[].lines`) value to jump straight to that span of a big file; use offset/length (bytes) to page instead.',
         });
       } catch (e) {
         return err("search_failed", e instanceof Error ? e.message : String(e));
@@ -706,7 +687,7 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
     description:
       "Read a file from a memory system or shared workspace you have been granted access to. " +
       "Pass the path exactly as returned by sandbox_memory_search. To jump straight to the section a search hit " +
-      "pointed at, pass its `lines` value (e.g. lines: \"120-160\") -- exactly those lines come back. Otherwise reads " +
+      'pointed at, pass its `lines` value (e.g. lines: "120-160") -- exactly those lines come back. Otherwise reads ' +
       "a byte window: default 10KB from `offset`; the response always tells you the total size and where the window " +
       "ended (`next_offset`) so you can continue. Omit `path` to list the readable files of a source.",
     parameters: {
@@ -714,7 +695,8 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
       properties: {
         memory_system: {
           type: "string",
-          description: "Memory-system slug to read from (as listed by sandbox_memory_search). Pass this OR `workspace`.",
+          description:
+            "Memory-system slug to read from (as listed by sandbox_memory_search). Pass this OR `workspace`.",
         },
         workspace: {
           type: "string",
@@ -722,12 +704,13 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
         },
         path: {
           type: "string",
-          description: "Relative path within the source (as returned by sandbox_memory_search or the listing). Omit to list files.",
+          description:
+            "Relative path within the source (as returned by sandbox_memory_search or the listing). Omit to list files.",
         },
         lines: {
           type: "string",
           description:
-            "1-indexed inclusive line range to read, e.g. \"120-160\" or \"120\" -- pass a search hit's `lines` (or a `sections[].lines`) value verbatim. Not combinable with offset/length.",
+            '1-indexed inclusive line range to read, e.g. "120-160" or "120" -- pass a search hit\'s `lines` (or a `sections[].lines`) value verbatim. Not combinable with offset/length.',
         },
         line_start: {
           type: "number",
@@ -735,7 +718,8 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
         },
         line_end: {
           type: "number",
-          description: "1-indexed last line to read, inclusive (requires line_start; defaults to reading a window from line_start).",
+          description:
+            "1-indexed last line to read, inclusive (requires line_start; defaults to reading a window from line_start).",
         },
         offset: {
           type: "number",
@@ -781,9 +765,7 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
           const ws = await workspaceGet(workspaceRef);
           // Grants are keyed by the workspace UUID (normalised on write), but
           // tolerate a legacy row keyed by the raw ref (slug or id) too.
-          const share = ws
-            ? (getShare(callerAgentId, ws.id) ?? getShare(callerAgentId, workspaceRef))
-            : null;
+          const share = ws ? (getShare(callerAgentId, ws.id) ?? getShare(callerAgentId, workspaceRef)) : null;
           if (!ws || !share) {
             return err(
               "not_granted",
@@ -811,7 +793,7 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
             ...(listing.files.length === 0
               ? { note: "this source currently has no readable files -- it exists but is empty" }
               : {}),
-            hint: "Read one with sandbox_search_get_file({ ..., path: \"<path>\" }).",
+            hint: 'Read one with sandbox_search_get_file({ ..., path: "<path>" }).',
           });
         }
 
@@ -835,7 +817,7 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
           lineStart = Math.floor(params.line_start);
           lineEnd = typeof params.line_end === "number" ? Math.floor(params.line_end) : undefined;
         } else if (typeof params.line_end === "number") {
-          return err("bad_lines", "line_end requires line_start (or pass lines: \"start-end\")");
+          return err("bad_lines", 'line_end requires line_start (or pass lines: "start-end")');
         }
 
         let byteOpts: { offset?: number; length?: number };
@@ -846,7 +828,10 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
             return err("bad_lines", "line range must be 1-indexed with line_end >= line_start");
           }
           if (typeof params.offset === "number" || typeof params.length === "number") {
-            return err("bad_params", "pass either a line range (lines / line_start) or a byte window (offset / length), not both");
+            return err(
+              "bad_params",
+              "pass either a line range (lines / line_start) or a byte window (offset / length), not both",
+            );
           }
           const span = await byteRangeForLines(resolved.absPath, lineStart, lineEnd);
           if (span.startBeyondEof) {
@@ -881,7 +866,8 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
         // Line mode: flag when the requested span itself was cut by the byte
         // caps (trimmed alone only says the FILE continues past the window).
         if (requestedSpanBytes != null && window.bytes_returned < requestedSpanBytes) {
-          const cut = "line range larger than the returned window; continue from next_offset (bytes) or pass allow_large";
+          const cut =
+            "line range larger than the returned window; continue from next_offset (bytes) or pass allow_large";
           window.note = window.note ? `${window.note} -- ${cut}` : cut;
         }
 

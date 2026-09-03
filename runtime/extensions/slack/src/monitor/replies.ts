@@ -1,8 +1,5 @@
 import type { MarkdownTableMode } from "easy/plugin-sdk/config-runtime";
-import {
-  deliverTextOrMediaReply,
-  resolveSendableOutboundReplyParts,
-} from "easy/plugin-sdk/reply-payload";
+import { deliverTextOrMediaReply, resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
 import type { ChunkMode } from "easy/plugin-sdk/reply-runtime";
 import { chunkMarkdownTextWithMode } from "easy/plugin-sdk/reply-runtime";
 import { createReplyReferencePlanner } from "easy/plugin-sdk/reply-runtime";
@@ -193,18 +190,14 @@ export async function deliverSlackSlashReplies(params: {
   for (const payload of params.replies) {
     const reply = resolveSendableOutboundReplyParts(payload);
     const text =
-      reply.hasText && !isSilentReplyText(reply.trimmedText, SILENT_REPLY_TOKEN)
-        ? reply.trimmedText
-        : undefined;
+      reply.hasText && !isSilentReplyText(reply.trimmedText, SILENT_REPLY_TOKEN) ? reply.trimmedText : undefined;
     const combined = [text ?? "", ...reply.mediaUrls].filter(Boolean).join("\n");
     if (!combined) {
       continue;
     }
     const chunkMode = params.chunkMode ?? "length";
     const markdownChunks =
-      chunkMode === "newline"
-        ? chunkMarkdownTextWithMode(combined, chunkLimit, chunkMode)
-        : [combined];
+      chunkMode === "newline" ? chunkMarkdownTextWithMode(combined, chunkLimit, chunkMode) : [combined];
     const chunks = markdownChunks.flatMap((markdown) =>
       markdownToSlackMrkdwnChunks(markdown, chunkLimit, { tableMode: params.tableMode }),
     );

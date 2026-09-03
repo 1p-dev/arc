@@ -4,9 +4,7 @@ import { msteamsSetupAdapter } from "./setup-core.js";
 
 describe("msteams setup core", () => {
   it("always resolves to the default account", () => {
-    expect(msteamsSetupAdapter.resolveAccountId?.({ accountId: "work" } as never)).toBe(
-      DEFAULT_ACCOUNT_ID,
-    );
+    expect(msteamsSetupAdapter.resolveAccountId?.({ accountId: "work" } as never)).toBe(DEFAULT_ACCOUNT_ID);
   });
 
   it("enables the msteams channel without dropping existing config", () => {

@@ -51,9 +51,7 @@ export function reserveFlowdownCompileDispatch(input: {
   taskId: string;
   sourceHash: string;
   planHash?: string;
-}):
-  | { ok: true; dispatch: FlowdownCompileDispatch }
-  | { ok: false; existing: FlowdownCompileDispatch } {
+}): { ok: true; dispatch: FlowdownCompileDispatch } | { ok: false; existing: FlowdownCompileDispatch } {
   const reservedAt = Date.now();
   const result = getDb()
     .prepare(
@@ -62,16 +60,7 @@ export function reserveFlowdownCompileDispatch(input: {
      ) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(jobId, stage) DO NOTHING`,
     )
-    .run(
-      ...sqlParams(
-        input.jobId,
-        input.stage,
-        input.taskId,
-        input.sourceHash,
-        input.planHash ?? null,
-        reservedAt,
-      ),
-    );
+    .run(...sqlParams(input.jobId, input.stage, input.taskId, input.sourceHash, input.planHash ?? null, reservedAt));
   if (Number(result.changes) === 1) {
     return {
       ok: true,
@@ -167,13 +156,8 @@ const REQUIRED_PLAN_SECTIONS = [
 ] as const;
 const MAX_COMPILE_CONTEXT_SAFETY_BYTES = 32 * 1024;
 
-export function verifyFlowdownCompileContext(
-  job: Job,
-  sourceHash: string,
-): FlowdownCompileContextVerification {
-  const workspace = job.workspaces.find(
-    (candidate) => candidate.provider === "local" && Boolean(candidate.uri),
-  );
+export function verifyFlowdownCompileContext(job: Job, sourceHash: string): FlowdownCompileContextVerification {
+  const workspace = job.workspaces.find((candidate) => candidate.provider === "local" && Boolean(candidate.uri));
   if (!workspace?.uri) {
     return {
       ok: false,
@@ -213,9 +197,7 @@ export function verifyFlowdownCompileContext(
     };
   }
   const recordedSourceHash = plan
-    .match(
-      /(?:^|\n)\s*(?:[-*]\s*)?(?:(?:source\s+)?sha-?256|sourceHash)\s*:\s*`?([a-f0-9]{64})`?/iu,
-    )?.[1]
+    .match(/(?:^|\n)\s*(?:[-*]\s*)?(?:(?:source\s+)?sha-?256|sourceHash)\s*:\s*`?([a-f0-9]{64})`?/iu)?.[1]
     ?.toLowerCase();
   if (recordedSourceHash !== sourceHash.toLowerCase()) {
     return {

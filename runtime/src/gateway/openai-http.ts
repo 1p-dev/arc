@@ -21,19 +21,12 @@ import {
   type InputImageLimits,
   type InputImageSource,
 } from "../media/input-files.js";
-import {
-  GatewayDrainingError,
-  getGatewayDrainCause,
-  isGatewayDraining,
-} from "../process/command-queue.js";
+import { GatewayDrainingError, getGatewayDrainCause, isGatewayDraining } from "../process/command-queue.js";
 import { buildAgentMainSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
-import {
-  buildAgentMessageFromConversationEntries,
-  type ConversationEntry,
-} from "./agent-prompt.js";
+import { buildAgentMessageFromConversationEntries, type ConversationEntry } from "./agent-prompt.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import { peekAutoContinuationPending } from "./auto-continuation.js";
@@ -186,10 +179,7 @@ const RETRY_AFTER_STATUSES = new Set([402, 429, 503]);
 // hard failure the operator sees than as a socket held open against a hint.
 const MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60;
 
-function resolveRetryAfterSeconds(
-  status: number,
-  retryAfterMs: number | undefined,
-): number | undefined {
+function resolveRetryAfterSeconds(status: number, retryAfterMs: number | undefined): number | undefined {
   if (!RETRY_AFTER_STATUSES.has(status)) {
     return undefined;
   }
@@ -296,8 +286,7 @@ function buildAgentCommandInput(params: {
     images: params.prompt.images,
     // Proxy mode forwards client tool definitions; the runner returns them as
     // pendingToolCalls (stopReason "tool_calls") instead of executing them.
-    clientTools:
-      params.clientTools && params.clientTools.length > 0 ? params.clientTools : undefined,
+    clientTools: params.clientTools && params.clientTools.length > 0 ? params.clientTools : undefined,
     sessionKey: params.sessionKey,
     runId: params.runId,
     deliver: false as const,
@@ -383,8 +372,7 @@ function extractAgentUsage(result: unknown): { input: number; output: number; to
   const meta = (result as { meta?: unknown } | null)?.meta;
   const agentMeta =
     meta && typeof meta === "object"
-      ? (meta as { agentMeta?: { usage?: { input?: number; output?: number; total?: number } } })
-          .agentMeta
+      ? (meta as { agentMeta?: { usage?: { input?: number; output?: number; total?: number } } }).agentMeta
       : undefined;
   const usage = agentMeta?.usage ?? {};
   const input = Math.max(0, usage.input ?? 0);
@@ -450,9 +438,7 @@ export function resolveOpenAiRequestExecutionContext(params: {
   // #562: one derivation, shared with /v1/responses. The bare slash split this
   // replaces also mis-read `openclaw/beta`, which names an AGENT, as provider
   // "openclaw" model "beta".
-  const qualified = legacyProxyModel
-    ? undefined
-    : resolveQualifiedModelOverride(params.requestedModel);
+  const qualified = legacyProxyModel ? undefined : resolveQualifiedModelOverride(params.requestedModel);
   const qualifiedProvider = qualified?.provider;
   const qualifiedModel = qualified?.model;
   const qualifiedOverride = Boolean(qualified);
@@ -460,8 +446,7 @@ export function resolveOpenAiRequestExecutionContext(params: {
   const model =
     capability && !requestedProxyMode
       ? `agent:${capability.agentId}`
-      : (params.requestedModel ??
-        (capability ? `agent:${capability.agentId}` : `agent:${FALLBACK_AGENT_ID}`));
+      : (params.requestedModel ?? (capability ? `agent:${capability.agentId}` : `agent:${FALLBACK_AGENT_ID}`));
   const proxyMode = requestedProxyMode;
   const routingModel = proxyMode || qualifiedOverride ? `agent:${FALLBACK_AGENT_ID}` : model;
 
@@ -763,9 +748,7 @@ async function resolveImagesForRequest(
     const image = await extractImageContentFromSource(source, limits.images);
     totalBytes += estimateBase64DecodedBytes(image.data);
     if (totalBytes > limits.maxTotalImageBytes) {
-      throw new Error(
-        `Total image payload too large (${totalBytes}; limit ${limits.maxTotalImageBytes})`,
-      );
+      throw new Error(`Total image payload too large (${totalBytes}; limit ${limits.maxTotalImageBytes})`);
     }
     images.push(image);
   }
@@ -892,8 +875,7 @@ export async function handleOpenAiHttpRequest(
   // For shared-auth callers, a blank/omitted model means "defer to the runtime"
   // and routes to passthrough, never main. A local runtime capability instead
   // pins non-proxy requests to its issued agent below.
-  const requestedModel =
-    typeof payload.model === "string" && payload.model.trim() ? payload.model : undefined;
+  const requestedModel = typeof payload.model === "string" && payload.model.trim() ? payload.model : undefined;
   const user = typeof payload.user === "string" ? payload.user : undefined;
   // Tag for per-client usage attribution (Fold's memory indexer, claw CLI, etc).
   const clientTag = resolveClientUsageTag(req);
@@ -996,11 +978,7 @@ export async function handleOpenAiHttpRequest(
           object: "chat.completion",
           created: Math.floor(Date.now() / 1000),
           model: responseModel,
-          ...emptyTurnField(
-            hasToolCalls
-              ? undefined
-              : resolveEmptyTurnReason({ result, producedText: proxy.content }),
-          ),
+          ...emptyTurnField(hasToolCalls ? undefined : resolveEmptyTurnReason({ result, producedText: proxy.content })),
           choices: [
             {
               index: 0,
@@ -1108,8 +1086,7 @@ export async function handleOpenAiHttpRequest(
   // continuation run's lifecycle start, so it is reliably readable at end
   // time and gone by the continuation's own end (unless re-armed by a
   // chained load).
-  const transportHeader =
-    readWireHeader(wireHeaderReader(req), TRANSPORT_HEADER)?.toLowerCase() ?? "";
+  const transportHeader = readWireHeader(wireHeaderReader(req), TRANSPORT_HEADER)?.toLowerCase() ?? "";
   const spanContinuations = transportHeader === "voice" && !proxyMode;
   if (spanContinuations) {
     logWarn(`openai-compat: voice stream open for ${sessionKey} (continuation spanning armed)`);

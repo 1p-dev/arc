@@ -57,15 +57,11 @@ function findFatalUnresolvedImport(lines) {
   return null;
 }
 
-const result = spawnSync(
-  "pnpm",
-  ["exec", "tsdown", "--config-loader", "unrun", "--logLevel", logLevel, ...extraArgs],
-  {
-    encoding: "utf8",
-    stdio: "pipe",
-    shell: process.platform === "win32",
-  },
-);
+const result = spawnSync("pnpm", ["exec", "tsdown", "--config-loader", "unrun", "--logLevel", logLevel, ...extraArgs], {
+  encoding: "utf8",
+  stdio: "pipe",
+  shell: process.platform === "win32",
+});
 
 const stdout = result.stdout ?? "";
 const stderr = result.stderr ?? "";

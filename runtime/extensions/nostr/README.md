@@ -50,14 +50,14 @@ openclaw plugins install @openclaw/nostr
 
 ## Configuration
 
-| Key          | Type     | Default                                     | Description                                                |
-| ------------ | -------- | ------------------------------------------- | ---------------------------------------------------------- |
-| `privateKey` | string   | required                                    | Bot's private key (nsec or hex format)                     |
-| `relays`     | string[] | `["wss://relay.damus.io", "wss://nos.lol"]` | WebSocket relay URLs                                       |
-| `dmPolicy`   | string   | `"pairing"`                                 | Access control: `pairing`, `allowlist`, `open`, `disabled` |
-| `allowFrom`  | string[] | `[]`                                        | Allowed sender pubkeys (npub or hex)                       |
-| `enabled`    | boolean  | `true`                                      | Enable/disable the channel                                 |
-| `name`       | string   | -                                           | Display name for the account                               |
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `privateKey` | string | required | Bot's private key (nsec or hex format) |
+| `relays` | string[] | `["wss://relay.damus.io", "wss://nos.lol"]` | WebSocket relay URLs |
+| `dmPolicy` | string | `"pairing"` | Access control: `pairing`, `allowlist`, `open`, `disabled` |
+| `allowFrom` | string[] | `[]` | Allowed sender pubkeys (npub or hex) |
+| `enabled` | boolean | `true` | Enable/disable the channel |
+| `name` | string | - | Display name for the account |
 
 ## Access Control
 
@@ -68,9 +68,7 @@ openclaw plugins install @openclaw/nostr
 - **open**: Anyone can message the bot (use with caution)
 - **disabled**: DMs are disabled
 
-Policy enforcement happens before signature verification and NIP-04 decryption.
-Unknown senders in `pairing` mode can receive a pairing reply, but their original DM body is not
-processed unless approved.
+Policy enforcement happens before signature verification and NIP-04 decryption. Unknown senders in `pairing` mode can receive a pairing reply, but their original DM body is not processed unless approved.
 
 ### Example: Allowlist Mode
 

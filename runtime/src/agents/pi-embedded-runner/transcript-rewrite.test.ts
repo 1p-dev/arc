@@ -97,16 +97,9 @@ describe("rewriteTranscriptEntriesInSessionManager", () => {
     expect(result.bytesFreed).toBeGreaterThan(0);
 
     const branchMessages = getBranchMessages(sessionManager);
-    expect(branchMessages.map((message) => message.role)).toEqual([
-      "user",
-      "assistant",
-      "toolResult",
-      "assistant",
-    ]);
+    expect(branchMessages.map((message) => message.role)).toEqual(["user", "assistant", "toolResult", "assistant"]);
     const rewrittenToolResult = branchMessages[2] as Extract<AgentMessage, { role: "toolResult" }>;
-    expect(rewrittenToolResult.content).toEqual([
-      { type: "text", text: "[externalized file_123]" },
-    ]);
+    expect(rewrittenToolResult.content).toEqual([{ type: "text", text: "[externalized file_123]" }]);
   });
 
   it("preserves active-branch labels after rewritten entries are re-appended", () => {
@@ -287,8 +280,7 @@ describe("rewriteTranscriptEntriesInSessionManager", () => {
         ...(message as Extract<AgentMessage, { role: "toolResult" }>),
         content: [{ type: "text", text: "[hook transformed]" }],
       }),
-      beforeMessageWriteHook: ({ message }) =>
-        message.role === "assistant" ? { block: true } : undefined,
+      beforeMessageWriteHook: ({ message }) => (message.role === "assistant" ? { block: true } : undefined),
     });
 
     const result = rewriteTranscriptEntriesInSessionManager({
@@ -310,11 +302,7 @@ describe("rewriteTranscriptEntriesInSessionManager", () => {
 
     expect(result.changed).toBe(true);
     const branchMessages = getBranchMessages(sessionManager);
-    expect(branchMessages.map((message) => message.role)).toEqual([
-      "user",
-      "toolResult",
-      "assistant",
-    ]);
+    expect(branchMessages.map((message) => message.role)).toEqual(["user", "toolResult", "assistant"]);
     expect((branchMessages[1] as Extract<AgentMessage, { role: "toolResult" }>).content).toEqual([
       { type: "text", text: "[exact replacement]" },
     ]);
@@ -327,9 +315,7 @@ describe("rewriteTranscriptEntriesInSessionManager", () => {
   it("publishes the complete suffix entry-id remap after replay", () => {
     const sessionFile = "/tmp/rewrite-remap.jsonl";
     const sessionManager = SessionManager.inMemory();
-    sessionManager.appendMessage(
-      asAppendMessage({ role: "user", content: "run tool", timestamp: 1 }),
-    );
+    sessionManager.appendMessage(asAppendMessage({ role: "user", content: "run tool", timestamp: 1 }));
     const oldEntryId = sessionManager.appendMessage(
       asAppendMessage({
         role: "toolResult",
@@ -379,10 +365,8 @@ describe("rewriteTranscriptEntriesInSessionManager", () => {
 describe("rewriteTranscriptEntriesInSessionFile", () => {
   it("emits transcript updates when the active branch changes", async () => {
     vi.resetModules();
-    const { rewriteTranscriptEntriesInSessionFile: rewriteSessionFile } =
-      await import("./transcript-rewrite.js");
-    const { onSessionTranscriptUpdate: onTranscriptUpdate } =
-      await import("../../sessions/transcript-events.js");
+    const { rewriteTranscriptEntriesInSessionFile: rewriteSessionFile } = await import("./transcript-rewrite.js");
+    const { onSessionTranscriptUpdate: onTranscriptUpdate } = await import("../../sessions/transcript-events.js");
     const sessionFile = "/tmp/session.jsonl";
     const sessionManager = SessionManager.inMemory();
     sessionManager.appendMessage(
@@ -442,10 +426,7 @@ describe("rewriteTranscriptEntriesInSessionFile", () => {
       expect(acquireSessionWriteLockReleaseMock).toHaveBeenCalledTimes(1);
       expect(listener).toHaveBeenCalledWith({ sessionFile });
 
-      const rewrittenToolResult = getBranchMessages(sessionManager)[1] as Extract<
-        AgentMessage,
-        { role: "toolResult" }
-      >;
+      const rewrittenToolResult = getBranchMessages(sessionManager)[1] as Extract<AgentMessage, { role: "toolResult" }>;
       expect(rewrittenToolResult.content).toEqual([{ type: "text", text: "[file_ref:file_abc]" }]);
     } finally {
       cleanup();

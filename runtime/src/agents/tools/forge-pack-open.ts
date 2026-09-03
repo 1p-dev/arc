@@ -1,7 +1,7 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { ForgePackOpenInput } from "./registry/tool-schemas.js";
 import { materialisePack } from "../forge/pack-source.js";
+import { ForgePackOpenInput } from "./registry/tool-schemas.js";
 
 function toolText(obj: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(obj) }] };
@@ -38,7 +38,7 @@ export function createForgePackOpenTool() {
       "Open a BUNDLED PEK pack for reading/distilling (the 'hybrid' = synthesise-with-pack-inputs flow). Returns the pack's on-disk dir + a manifest (ROLE body, skill slugs + descriptions, welcome-pek presence). Read the skill bodies under <dir>/skills/<slug>/SKILL.md to seed `synthesise-peks` from an existing pack. Read-only: installs nothing, creates no agent. (A synthesised pack you just made is already a dir you can read directly -- use this for catalogue packs.)",
     parameters: ForgePackOpenInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const packId = String((params?.packId ?? "")).trim();
+      const packId = String(params?.packId ?? "").trim();
       if (!packId) {
         return toolText({ ok: false, error: "missing_packId", message: "forge_pack_open requires a `packId`." });
       }
@@ -51,11 +51,19 @@ export function createForgePackOpenTool() {
       try {
         await fs.access(nodePath.join(dir, "template.yaml"));
       } catch {
-        return toolText({ ok: false, error: "pack_not_found", message: `No pack (template.yaml) for '${packId}' at ${dir}.` });
+        return toolText({
+          ok: false,
+          error: "pack_not_found",
+          message: `No pack (template.yaml) for '${packId}' at ${dir}.`,
+        });
       }
 
       let role = "";
-      try { role = (await fs.readFile(nodePath.join(dir, "ROLE.md"), "utf-8")).trim(); } catch { /* optional */ }
+      try {
+        role = (await fs.readFile(nodePath.join(dir, "ROLE.md"), "utf-8")).trim();
+      } catch {
+        /* optional */
+      }
 
       const skills: Array<{ slug: string; description: string }> = [];
       try {
@@ -66,13 +74,22 @@ export function createForgePackOpenTool() {
           try {
             const md = await fs.readFile(nodePath.join(skillsDir, e.name, "SKILL.md"), "utf-8");
             description = skillDescription(md);
-          } catch { /* skill without a readable SKILL.md -- still list the slug */ }
+          } catch {
+            /* skill without a readable SKILL.md -- still list the slug */
+          }
           skills.push({ slug: e.name, description });
         }
-      } catch { /* no skills/ dir -- thin pack */ }
+      } catch {
+        /* no skills/ dir -- thin pack */
+      }
 
       let welcomePek = false;
-      try { await fs.access(nodePath.join(dir, "welcome-pek.md")); welcomePek = true; } catch { /* none */ }
+      try {
+        await fs.access(nodePath.join(dir, "welcome-pek.md"));
+        welcomePek = true;
+      } catch {
+        /* none */
+      }
 
       return toolText({
         ok: true,

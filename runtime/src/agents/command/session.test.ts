@@ -3,10 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
-import {
-  clearSessionStoreCacheForTest,
-  CURRENT_EASY_SESSION_VERSION,
-} from "../../config/sessions.js";
+import { clearSessionStoreCacheForTest, CURRENT_EASY_SESSION_VERSION } from "../../config/sessions.js";
 import { resolveSession } from "./session.js";
 
 describe("resolveSession Easy metadata", () => {

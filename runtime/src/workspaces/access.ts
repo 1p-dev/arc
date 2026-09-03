@@ -1,6 +1,14 @@
-import type { Workspace } from "../orchestration/types.js";
 import path from "node:path";
+import { ENGRAM_AGENT_ID, isRequiredSystemAgentId, isSystemAgentTag } from "../agents/policy/system-agents.js";
+import { isAgentSandboxed } from "../agents/sandbox/sandboxed-agents.js";
+import { getAgentTags } from "../agents/tags/store.js";
 import { isWithin, relativeWithin } from "../canon/paths.js";
+import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
+import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
+import { listMemorySystems } from "../knowledge/memory-systems.js";
+import type { Workspace } from "../orchestration/types.js";
+import { resolveProjectResourceAccess, type EffectiveProjectResourceAccess } from "../projects/resource-access.js";
 import {
   getGlobalLink,
   getProject,
@@ -11,42 +19,8 @@ import {
   resolveEntityLinks,
   type ResolvedEntityLink,
 } from "../projects/store.js";
-import {
-  resolveProjectResourceAccess,
-  type EffectiveProjectResourceAccess,
-} from "../projects/resource-access.js";
-import {
-  workspaceGet,
-  workspaceList,
-} from "./manager.js";
-import {
-  getOrchestrationDb as getDb,
-} from "../easy-db/orchestration-store.js";
-import {
-  listMemorySystems,
-} from "../knowledge/memory-systems.js";
-import {
-  resolveMemorySystemAccess,
-} from "../knowledge/memory-system-access.js";
-import {
-  memorySystemScopePolicy,
-  resolveMemorySystemScopePolicies,
-} from "../knowledge/memory-system-access-store.js";
-import {
-  isStandaloneProjectWorkspaceId,
-  projectWorkspaceOwnershipById,
-} from "../projects/workspace-scope.js";
-import {
-  getAgentTags,
-} from "../agents/tags/store.js";
-import {
-  ENGRAM_AGENT_ID,
-  isRequiredSystemAgentId,
-  isSystemAgentTag,
-} from "../agents/policy/system-agents.js";
-import {
-  isAgentSandboxed,
-} from "../agents/sandbox/sandboxed-agents.js";
+import { isStandaloneProjectWorkspaceId, projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import { workspaceGet, workspaceList } from "./manager.js";
 export type WorkspaceAccessRequirement = "use" | "manage";
 
 /**
@@ -98,11 +72,7 @@ export function resolveWorkspaceCallerProjectId(context: WorkspaceCallerContext)
 }
 
 function inheritedProjectIds(context: WorkspaceCallerContext): string[] {
-  return [...new Set(
-    (context.inheritedProjectIds ?? [])
-      .map((projectId) => projectId.trim())
-      .filter(Boolean),
-  )];
+  return [...new Set((context.inheritedProjectIds ?? []).map((projectId) => projectId.trim()).filter(Boolean))];
 }
 
 /**
@@ -150,12 +120,7 @@ function normaliseBasePath(value: string | undefined): string | undefined {
     throw new Error("invalid_workspace_base_path");
   }
   const normalised = path.posix.normalize(slashPath);
-  if (
-    normalised === "." ||
-    normalised === ".." ||
-    normalised.startsWith("../") ||
-    path.posix.isAbsolute(normalised)
-  ) {
+  if (normalised === "." || normalised === ".." || normalised.startsWith("../") || path.posix.isAbsolute(normalised)) {
     throw new Error("invalid_workspace_base_path");
   }
   return normalised;
@@ -216,11 +181,7 @@ function workspaceConnectionMap(context: WorkspaceCallerContext): Map<string, Re
 
 function isCanonicalOwner(workspace: Workspace, context: WorkspaceCallerContext): boolean {
   const agentId = clean(context.agentId);
-  return Boolean(
-    agentId &&
-      workspace.kind === "agent" &&
-      workspace.agentId === agentId,
-  );
+  return Boolean(agentId && workspace.kind === "agent" && workspace.agentId === agentId);
 }
 
 export function resolveWorkspaceCallerAccess(input: {
@@ -234,9 +195,7 @@ export function resolveWorkspaceCallerAccess(input: {
   });
 }
 
-export async function listAccessibleWorkspaces(
-  context: WorkspaceCallerContext,
-): Promise<AccessibleWorkspace[]> {
+export async function listAccessibleWorkspaces(context: WorkspaceCallerContext): Promise<AccessibleWorkspace[]> {
   const workspaces = await workspaceList();
   const connections = workspaceConnectionMap(context);
   return workspaces.flatMap((workspace) => {
@@ -259,26 +218,21 @@ export async function listAccessibleWorkspaces(
  * Project and then deleted from sessions in another one. The access decision
  * is unchanged here; only the wording is.
  */
-function describeInaccessibleWorkspace(
-  workspace: Workspace,
-  context: WorkspaceCallerContext,
-): string {
+function describeInaccessibleWorkspace(workspace: Workspace, context: WorkspaceCallerContext): string {
   const label = workspace.name || workspace.slug || workspace.id;
   if (workspace.kind === "agent" && workspace.agentId) {
     return `workspace_owned_by_another_agent: '${label}' is agent ${workspace.agentId}'s private workspace`;
   }
   const callerProjectId = resolveWorkspaceCallerProjectId(context);
   const callerProject = callerProjectId ? getProject(callerProjectId) : null;
-  const here = callerProject
-    ? `this chat is in project ${callerProject.name}`
-    : "this caller has no project context";
+  const here = callerProject ? `this chat is in project ${callerProject.name}` : "this caller has no project context";
   const owners = listProjectsForEntity("workspace", workspace.id);
   if (owners.length === 0) {
     return `workspace_in_another_project: '${label}' is linked to no project, and ${here}`;
   }
-  return `workspace_in_another_project: '${label}' belongs to project ${
-    owners.map((project) => project.name).join(", ")
-  }; ${here}`;
+  return `workspace_in_another_project: '${label}' belongs to project ${owners
+    .map((project) => project.name)
+    .join(", ")}; ${here}`;
 }
 
 /**
@@ -430,11 +384,7 @@ export async function requireWorkspaceBasePathAccess(
 ): Promise<AccessibleWorkspace> {
   const basePath = normaliseBasePath(basePathValue);
   try {
-    const workspaceAccess = await requireWorkspaceAccess(
-      workspaceIdOrSlug,
-      context,
-      requirement,
-    );
+    const workspaceAccess = await requireWorkspaceAccess(workspaceIdOrSlug, context, requirement);
     return { ...workspaceAccess, basePath, entitlement: "workspace" };
   } catch (workspaceError) {
     if (!basePath) throw workspaceError;
@@ -480,18 +430,10 @@ export async function requireWorkspacePathAccess(
   // which of the two things actually happened -- reading the bare code, the
   // caller cannot tell a bad Workspace id from a path outside every Workspace.
   if (!workspace) {
-    throw new Error(
-      `workspace_not_found_or_inaccessible: '${target}' is not inside any Workspace`,
-    );
+    throw new Error(`workspace_not_found_or_inaccessible: '${target}' is not inside any Workspace`);
   }
   const relative = (match as { relative: string }).relative.replaceAll("\\", "/");
-  return requireWorkspaceFileAccess(
-    workspace.id,
-    undefined,
-    relative || ".",
-    context,
-    requirement,
-  );
+  return requireWorkspaceFileAccess(workspace.id, undefined, relative || ".", context, requirement);
 }
 
 function memoryAccessForPath(
@@ -523,11 +465,7 @@ function memoryAccessForPath(
     matched: true,
     read: access.read,
     write: access.write,
-    scope: access.scope === "primary"
-      ? "owner"
-      : access.scope === "global"
-        ? "global"
-        : "project",
+    scope: access.scope === "primary" ? "owner" : access.scope === "global" ? "global" : "project",
   };
 }
 
@@ -546,12 +484,8 @@ export async function requireWorkspaceFileAccess(
   const workspace = await workspaceGet(workspaceIdOrSlug.trim());
   if (!workspace) throw new Error("workspace_not_found_or_inaccessible");
   const basePath = normaliseBasePath(basePathValue);
-  const root = basePath
-    ? path.resolve(workspace.localPath, basePath)
-    : path.resolve(workspace.localPath);
-  const target = relativePathValue
-    ? path.resolve(root, relativePathValue)
-    : root;
+  const root = basePath ? path.resolve(workspace.localPath, basePath) : path.resolve(workspace.localPath);
+  const target = relativePathValue ? path.resolve(root, relativePathValue) : root;
   if (!pathIsWithin(root, target)) throw new Error("invalid_workspace_path");
 
   const memoryAccess = memoryAccessForPath(target, context);
@@ -573,12 +507,7 @@ export async function requireWorkspaceFileAccess(
       },
     };
   }
-  return requireWorkspaceBasePathAccess(
-    workspace.id,
-    basePath,
-    context,
-    requirement,
-  );
+  return requireWorkspaceBasePathAccess(workspace.id, basePath, context, requirement);
 }
 
 export function isPathWithinWorkspace(root: string, target: string): boolean {

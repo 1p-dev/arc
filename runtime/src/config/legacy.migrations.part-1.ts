@@ -6,13 +6,7 @@ import {
   resolveSlackStreamingMode,
   resolveTelegramPreviewStreamMode,
 } from "./discord-preview-streaming.js";
-import {
-  ensureRecord,
-  getRecord,
-  isRecord,
-  type LegacyConfigMigration,
-  mergeMissing,
-} from "./legacy.shared.js";
+import { ensureRecord, getRecord, isRecord, type LegacyConfigMigration, mergeMissing } from "./legacy.shared.js";
 
 function migrateBindings(
   raw: Record<string, unknown>,
@@ -99,47 +93,36 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_1: LegacyConfigMigration[] = [
     id: "bindings.match.provider->bindings.match.channel",
     describe: "Move bindings[].match.provider to bindings[].match.channel",
     apply: (raw, changes) => {
-      migrateBindings(
-        raw,
-        changes,
-        "Moved bindings[].match.provider → bindings[].match.channel.",
-        (match) => {
-          if (typeof match.channel === "string" && match.channel.trim()) {
-            return false;
-          }
-          const provider = typeof match.provider === "string" ? match.provider.trim() : "";
-          if (!provider) {
-            return false;
-          }
-          match.channel = provider;
-          delete match.provider;
-          return true;
-        },
-      );
+      migrateBindings(raw, changes, "Moved bindings[].match.provider → bindings[].match.channel.", (match) => {
+        if (typeof match.channel === "string" && match.channel.trim()) {
+          return false;
+        }
+        const provider = typeof match.provider === "string" ? match.provider.trim() : "";
+        if (!provider) {
+          return false;
+        }
+        match.channel = provider;
+        delete match.provider;
+        return true;
+      });
     },
   },
   {
     id: "bindings.match.accountID->bindings.match.accountId",
     describe: "Move bindings[].match.accountID to bindings[].match.accountId",
     apply: (raw, changes) => {
-      migrateBindings(
-        raw,
-        changes,
-        "Moved bindings[].match.accountID → bindings[].match.accountId.",
-        (match) => {
-          if (match.accountId !== undefined) {
-            return false;
-          }
-          const accountID =
-            typeof match.accountID === "string" ? match.accountID.trim() : match.accountID;
-          if (!accountID) {
-            return false;
-          }
-          match.accountId = accountID;
-          delete match.accountID;
-          return true;
-        },
-      );
+      migrateBindings(raw, changes, "Moved bindings[].match.accountID → bindings[].match.accountId.", (match) => {
+        if (match.accountId !== undefined) {
+          return false;
+        }
+        const accountID = typeof match.accountID === "string" ? match.accountID.trim() : match.accountID;
+        if (!accountID) {
+          return false;
+        }
+        match.accountId = accountID;
+        delete match.accountID;
+        return true;
+      });
     },
   },
   {
@@ -219,15 +202,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_1: LegacyConfigMigration[] = [
     id: "providers->channels",
     describe: "Move provider config sections to channels.*",
     apply: (raw, changes) => {
-      const legacyKeys = [
-        "whatsapp",
-        "telegram",
-        "discord",
-        "slack",
-        "signal",
-        "imessage",
-        "msteams",
-      ];
+      const legacyKeys = ["whatsapp", "telegram", "discord", "slack", "signal", "imessage", "msteams"];
       const legacyEntries = legacyKeys.filter((key) => isRecord(raw[key]));
       if (legacyEntries.length === 0) {
         return;
@@ -244,17 +219,14 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_1: LegacyConfigMigration[] = [
         mergeMissing(channelEntry, legacy);
         channels[key] = channelEntry;
         delete raw[key];
-        changes.push(
-          hadEntries ? `Merged ${key} → channels.${key}.` : `Moved ${key} → channels.${key}.`,
-        );
+        changes.push(hadEntries ? `Merged ${key} → channels.${key}.` : `Moved ${key} → channels.${key}.`);
       }
       raw.channels = channels;
     },
   },
   {
     id: "thread-bindings.ttlHours->idleHours",
-    describe:
-      "Move legacy threadBindings.ttlHours keys to threadBindings.idleHours (session + channels.discord)",
+    describe: "Move legacy threadBindings.ttlHours keys to threadBindings.idleHours (session + channels.discord)",
     apply: (raw, changes) => {
       const session = getRecord(raw.session);
       if (session) {
@@ -301,8 +273,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_1: LegacyConfigMigration[] = [
   },
   {
     id: "channels.streaming-keys->channels.streaming",
-    describe:
-      "Normalize legacy streaming keys to channels.<provider>.streaming (Telegram/Discord/Slack)",
+    describe: "Normalize legacy streaming keys to channels.<provider>.streaming (Telegram/Discord/Slack)",
     apply: (raw, changes) => {
       const channels = getRecord(raw.channels);
       if (!channels) {
@@ -314,9 +285,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_1: LegacyConfigMigration[] = [
         entry: Record<string, unknown>;
         pathPrefix: string;
       }) => {
-        const migrateCommonStreamingMode = (
-          resolveMode: (entry: Record<string, unknown>) => string,
-        ) => {
+        const migrateCommonStreamingMode = (resolveMode: (entry: Record<string, unknown>) => string) => {
           const hasLegacyStreamMode = params.entry.streamMode !== undefined;
           const legacyStreaming = params.entry.streaming;
           if (!hasLegacyStreamMode && typeof legacyStreaming !== "boolean") {
@@ -326,9 +295,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_1: LegacyConfigMigration[] = [
           params.entry.streaming = resolved;
           if (hasLegacyStreamMode) {
             delete params.entry.streamMode;
-            changes.push(
-              `Moved ${params.pathPrefix}.streamMode → ${params.pathPrefix}.streaming (${resolved}).`,
-            );
+            changes.push(`Moved ${params.pathPrefix}.streamMode → ${params.pathPrefix}.streaming (${resolved}).`);
           }
           if (typeof legacyStreaming === "boolean") {
             changes.push(`Normalized ${params.pathPrefix}.streaming boolean → enum (${resolved}).`);
@@ -362,9 +329,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_1: LegacyConfigMigration[] = [
           changes.push(formatSlackStreamModeMigrationMessage(params.pathPrefix, resolvedStreaming));
         }
         if (typeof legacyStreaming === "boolean") {
-          changes.push(
-            formatSlackStreamingBooleanMigrationMessage(params.pathPrefix, resolvedNativeStreaming),
-          );
+          changes.push(formatSlackStreamingBooleanMigrationMessage(params.pathPrefix, resolvedNativeStreaming));
         } else if (typeof legacyNativeStreaming !== "boolean" && hasLegacyStreamMode) {
           changes.push(`Set ${params.pathPrefix}.nativeStreaming → ${resolvedNativeStreaming}.`);
         }
@@ -463,17 +428,12 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_1: LegacyConfigMigration[] = [
       }
 
       const channels = ensureRecord(raw, "channels");
-      const applyTo = (
-        key: "whatsapp" | "telegram" | "imessage",
-        options?: { requireExisting?: boolean },
-      ) => {
+      const applyTo = (key: "whatsapp" | "telegram" | "imessage", options?: { requireExisting?: boolean }) => {
         if (options?.requireExisting && !isRecord(channels[key])) {
           return;
         }
         const section =
-          channels[key] && typeof channels[key] === "object"
-            ? (channels[key] as Record<string, unknown>)
-            : {};
+          channels[key] && typeof channels[key] === "object" ? (channels[key] as Record<string, unknown>) : {};
         const { groups, entry } = ensureDefaultGroupEntry(section);
         const defaultKey = "*";
         if (entry.requireMention === undefined) {
@@ -481,13 +441,9 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_1: LegacyConfigMigration[] = [
           groups[defaultKey] = entry;
           section.groups = groups;
           channels[key] = section;
-          changes.push(
-            `Moved routing.groupChat.requireMention → channels.${key}.groups."*".requireMention.`,
-          );
+          changes.push(`Moved routing.groupChat.requireMention → channels.${key}.groups."*".requireMention.`);
         } else {
-          changes.push(
-            `Removed routing.groupChat.requireMention (channels.${key}.groups."*" already set).`,
-          );
+          changes.push(`Removed routing.groupChat.requireMention (channels.${key}.groups."*" already set).`);
         }
       };
 
@@ -520,9 +476,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_1: LegacyConfigMigration[] = [
 
       const gatewayObj = gateway as Record<string, unknown>;
       const auth =
-        gatewayObj.auth && typeof gatewayObj.auth === "object"
-          ? (gatewayObj.auth as Record<string, unknown>)
-          : {};
+        gatewayObj.auth && typeof gatewayObj.auth === "object" ? (gatewayObj.auth as Record<string, unknown>) : {};
       if (auth.token === undefined) {
         auth.token = token;
         if (!auth.mode) {
@@ -554,12 +508,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_1: LegacyConfigMigration[] = [
 
       const normalized = bindRaw.trim().toLowerCase();
       let mapped: "lan" | "loopback" | undefined;
-      if (
-        normalized === "0.0.0.0" ||
-        normalized === "::" ||
-        normalized === "[::]" ||
-        normalized === "*"
-      ) {
+      if (normalized === "0.0.0.0" || normalized === "::" || normalized === "[::]" || normalized === "*") {
         mapped = "lan";
       } else if (
         normalized === "127.0.0.1" ||
@@ -600,9 +549,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_1: LegacyConfigMigration[] = [
         entry.requireMention = requireMention;
         groups[defaultKey] = entry;
         (telegram as Record<string, unknown>).groups = groups;
-        changes.push(
-          'Moved telegram.requireMention → channels.telegram.groups."*".requireMention.',
-        );
+        changes.push('Moved telegram.requireMention → channels.telegram.groups."*".requireMention.');
       } else {
         changes.push('Removed telegram.requireMention (channels.telegram.groups."*" already set).');
       }

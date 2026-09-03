@@ -66,9 +66,7 @@ describe("registerMaintenanceCommands doctor action", () => {
   it("reports that doctor is disabled instead of running it", async () => {
     await runMaintenanceCli(["doctor"]);
 
-    expect(runtime.log).toHaveBeenCalledWith(
-      expect.stringContaining("openclaw doctor is disabled"),
-    );
+    expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining("openclaw doctor is disabled"));
     expect(runtime.error).not.toHaveBeenCalled();
     expect(runtime.exit).not.toHaveBeenCalled();
   });
@@ -79,10 +77,7 @@ describe("registerMaintenanceCommands doctor action", () => {
   // registration does not reference the implementation at all, which is what
   // keeps this a tombstone rather than a re-wiring waiting to happen.
   it("does not import the doctor implementation", async () => {
-    const source = await fs.readFile(
-      path.join(import.meta.dirname, "register.maintenance.ts"),
-      "utf8",
-    );
+    const source = await fs.readFile(path.join(import.meta.dirname, "register.maintenance.ts"), "utf8");
     expect(source).not.toMatch(/["'][^"']*commands\/doctor\.js["']/);
   });
 
@@ -111,14 +106,7 @@ describe("registerMaintenanceCommands doctor action", () => {
   it("passes reset options to reset command", async () => {
     resetCommand.mockResolvedValue(undefined);
 
-    await runMaintenanceCli([
-      "reset",
-      "--scope",
-      "full",
-      "--yes",
-      "--non-interactive",
-      "--dry-run",
-    ]);
+    await runMaintenanceCli(["reset", "--scope", "full", "--yes", "--non-interactive", "--dry-run"]);
 
     expect(resetCommand).toHaveBeenCalledWith(
       runtime,

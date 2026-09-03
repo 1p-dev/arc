@@ -3,10 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it, vi } from "vitest";
-import {
-  getSessionTranscriptSeqForEntry,
-  installSessionTranscriptSeqTracker,
-} from "./transcript-seq.js";
+import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "./transcript-seq.js";
 
 describe("session transcript sequence tracker", () => {
   it("tracks every raw sequence entry kind without rescanning normal appends", () => {
@@ -54,20 +51,12 @@ describe("session transcript sequence tracker", () => {
     const unrelatedCustomId = sessionManager.appendCustomEntry("openclaw:prompt-error", {});
     expect(getSessionTranscriptSeqForEntry(sessionManager, unrelatedCustomId)).toBeUndefined();
 
-    const hiddenMidTurnId = sessionManager.appendCustomMessageEntry(
-      "openclaw.mid_turn_message",
-      "hidden",
-      false,
-      {},
-    );
+    const hiddenMidTurnId = sessionManager.appendCustomMessageEntry("openclaw.mid_turn_message", "hidden", false, {});
     expect(getSessionTranscriptSeqForEntry(sessionManager, hiddenMidTurnId)).toBeUndefined();
 
-    const otherCustomMessageId = sessionManager.appendCustomMessageEntry(
-      "openclaw.other",
-      "other",
-      true,
-      { displayText: "Not a mid-turn message" },
-    );
+    const otherCustomMessageId = sessionManager.appendCustomMessageEntry("openclaw.other", "other", true, {
+      displayText: "Not a mid-turn message",
+    });
     expect(getSessionTranscriptSeqForEntry(sessionManager, otherCustomMessageId)).toBeUndefined();
 
     const sessionInfoId = sessionManager.appendSessionInfo("Test session");

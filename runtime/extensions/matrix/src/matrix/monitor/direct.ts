@@ -112,9 +112,7 @@ export function createDirectRoomTracker(client: MatrixClient, opts: DirectRoomTr
         return true;
       }
 
-      log(
-        `matrix: dm check room=${roomId} result=group members=${joinedMembers?.length ?? "unknown"}`,
-      );
+      log(`matrix: dm check room=${roomId} result=group members=${joinedMembers?.length ?? "unknown"}`);
       return false;
     },
   };

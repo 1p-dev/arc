@@ -56,8 +56,7 @@ vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
   return {
     ...actual,
     resolveConfiguredBindingRoute: (params: unknown) => resolveConfiguredBindingRouteMock(params),
-    ensureConfiguredBindingRouteReady: (params: unknown) =>
-      ensureConfiguredBindingRouteReadyMock(params),
+    ensureConfiguredBindingRouteReady: (params: unknown) => ensureConfiguredBindingRouteReadyMock(params),
     getSessionBindingService: () => ({
       resolveByConversation: resolveBoundConversationMock,
       touch: touchBindingMock,

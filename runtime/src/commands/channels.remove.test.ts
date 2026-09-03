@@ -52,9 +52,7 @@ describe("channelsRemoveCommand", () => {
       installed: true,
     }));
     vi.mocked(loadChannelSetupPluginRegistrySnapshotForChannel).mockClear();
-    vi.mocked(loadChannelSetupPluginRegistrySnapshotForChannel).mockReturnValue(
-      createTestRegistry(),
-    );
+    vi.mocked(loadChannelSetupPluginRegistrySnapshotForChannel).mockReturnValue(createTestRegistry());
     setActivePluginRegistry(createTestRegistry());
   });
 

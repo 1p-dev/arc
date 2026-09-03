@@ -8,9 +8,9 @@
 import { createHash } from "node:crypto";
 import { simpleParser, type ParsedMail } from "mailparser";
 import { resolveThreadRoot, unbracket } from "../outbound/threading.js";
+import type { NormalisedInboundEmail } from "../types.js";
 import { stripQuotedText } from "./quote-strip.js";
 import { stripTrackingLinks } from "./tracking-strip.js";
-import type { NormalisedInboundEmail } from "../types.js";
 
 export type RawInboundSource =
   | { source: "imap"; accountId: string; raw: Buffer | string }
@@ -21,11 +21,7 @@ export async function normaliseInbound(input: RawInboundSource): Promise<Normali
   return mapParsed(parsed, input.source, input.accountId);
 }
 
-export function mapParsed(
-  parsed: ParsedMail,
-  source: "imap" | "webhook",
-  accountId: string,
-): NormalisedInboundEmail {
+export function mapParsed(parsed: ParsedMail, source: "imap" | "webhook", accountId: string): NormalisedInboundEmail {
   const messageId = unbracket(parsed.messageId ?? generatePlaceholderId(parsed));
   const references = toArray(parsed.references).map((r) => unbracket(r));
   const inReplyToRaw = parsed.inReplyTo ?? null;
@@ -93,9 +89,7 @@ function toArray(v: string | string[] | undefined): string[] {
 
 type AddrList = { address: string; name: string | null };
 
-function mapFirstAddress(
-  field: ParsedMail["from"],
-): AddrList {
+function mapFirstAddress(field: ParsedMail["from"]): AddrList {
   if (!field) return { address: "", name: null };
   const val = Array.isArray(field) ? field[0] : field;
   const first = val?.value?.[0];
@@ -159,9 +153,7 @@ function stringify(v: unknown): string {
  * Accepts the common comma/semicolon-separated form emitted by Gmail, Outlook,
  * and most MTAs. Non-present mechanisms default to "none".
  */
-export function parseAuthenticationResults(
-  header: string,
-): NormalisedInboundEmail["authResults"] {
+export function parseAuthenticationResults(header: string): NormalisedInboundEmail["authResults"] {
   const result = { spf: "none", dkim: "none", dmarc: "none" } as NormalisedInboundEmail["authResults"];
   if (!header) return result;
   const mechRegex = /(spf|dkim|dmarc)\s*=\s*([a-z]+)/gi;

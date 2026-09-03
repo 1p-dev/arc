@@ -4,11 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { channelTestPrefixes } from "../vitest.channel-paths.mjs";
 import { isUnitConfigTestFile } from "../vitest.unit-paths.mjs";
-import {
-  getProcessTreeRecords,
-  parseCompletedTestFileLines,
-  sampleProcessTreeRssKb,
-} from "./test-parallel-memory.mjs";
+import { getProcessTreeRecords, parseCompletedTestFileLines, sampleProcessTreeRssKb } from "./test-parallel-memory.mjs";
 import {
   appendCapturedOutput,
   formatCapturedOutputTail,
@@ -29,8 +25,7 @@ import {
 // (especially under GitHub Actions + Git Bash). Use `shell: true` and let the shell resolve pnpm.
 const pnpm = "pnpm";
 const behaviorManifest = loadTestRunnerBehavior();
-const existingFiles = (entries) =>
-  entries.map((entry) => entry.file).filter((file) => fs.existsSync(file));
+const existingFiles = (entries) => entries.map((entry) => entry.file).filter((file) => fs.existsSync(file));
 let tempArtifactDir = null;
 const ensureTempArtifactDir = () => {
   if (tempArtifactDir === null) {
@@ -121,8 +116,7 @@ const parsePoolOverride = (value, fallback) => {
 const shouldSplitUnitRuns = testProfile !== "serial";
 let runs = [];
 const shardOverride = Number.parseInt(process.env.OPENCLAW_TEST_SHARDS ?? "", 10);
-const configuredShardCount =
-  Number.isFinite(shardOverride) && shardOverride > 1 ? shardOverride : null;
+const configuredShardCount = Number.isFinite(shardOverride) && shardOverride > 1 ? shardOverride : null;
 const shardCount = configuredShardCount ?? (isWindowsCi ? 2 : 1);
 const shardIndexOverride = (() => {
   const parsed = Number.parseInt(process.env.OPENCLAW_TEST_SHARD_INDEX ?? "", 10);
@@ -170,9 +164,7 @@ const SINGLE_RUN_ONLY_FLAGS = new Set(["--coverage", "--outputFile", "--mergeRep
 
 if (shardIndexOverride !== null && shardCount <= 1) {
   console.error(
-    `[test-parallel] OPENCLAW_TEST_SHARD_INDEX=${String(
-      shardIndexOverride,
-    )} requires OPENCLAW_TEST_SHARDS>1.`,
+    `[test-parallel] OPENCLAW_TEST_SHARD_INDEX=${String(shardIndexOverride)} requires OPENCLAW_TEST_SHARDS>1.`,
   );
   process.exit(2);
 }
@@ -186,11 +178,9 @@ if (shardIndexOverride !== null && shardIndexOverride > shardCount) {
   process.exit(2);
 }
 const windowsCiArgs = isWindowsCi ? ["--dangerouslyIgnoreUnhandledErrors"] : [];
-const silentArgs =
-  process.env.OPENCLAW_TEST_SHOW_PASSED_LOGS === "1" ? [] : ["--silent=passed-only"];
+const silentArgs = process.env.OPENCLAW_TEST_SHOW_PASSED_LOGS === "1" ? [] : ["--silent=passed-only"];
 const rawPassthroughArgs = process.argv.slice(2);
-const passthroughArgs =
-  rawPassthroughArgs[0] === "--" ? rawPassthroughArgs.slice(1) : rawPassthroughArgs;
+const passthroughArgs = rawPassthroughArgs[0] === "--" ? rawPassthroughArgs.slice(1) : rawPassthroughArgs;
 const parsePassthroughArgs = (args) => {
   const fileFilters = [];
   const optionArgs = [];
@@ -258,11 +248,7 @@ const walkTestFiles = (rootDir) => {
     if (!entry.isFile()) {
       continue;
     }
-    if (
-      fullPath.endsWith(".test.ts") ||
-      fullPath.endsWith(".live.test.ts") ||
-      fullPath.endsWith(".e2e.test.ts")
-    ) {
+    if (fullPath.endsWith(".test.ts") || fullPath.endsWith(".live.test.ts") || fullPath.endsWith(".e2e.test.ts")) {
       files.push(normalizeRepoPath(fullPath));
     }
   }
@@ -278,9 +264,7 @@ const allKnownTestFiles = [
 ];
 const channelIsolatedFiles = dedupeFilesPreserveOrder([
   ...channelIsolatedManifestFiles,
-  ...allKnownTestFiles.filter((file) =>
-    channelIsolatedPrefixes.some((prefix) => file.startsWith(prefix)),
-  ),
+  ...allKnownTestFiles.filter((file) => channelIsolatedPrefixes.some((prefix) => file.startsWith(prefix))),
 ]);
 const channelIsolatedFileSet = new Set(channelIsolatedFiles);
 const defaultUnitPool = parsePoolOverride(process.env.OPENCLAW_TEST_UNIT_DEFAULT_POOL, "threads");
@@ -327,36 +311,13 @@ const allKnownUnitFiles = allKnownTestFiles.filter((file) => {
   return isUnitConfigTestFile(file);
 });
 const defaultHeavyUnitFileLimit =
-  testProfile === "serial"
-    ? 0
-    : isMacMiniProfile
-      ? 90
-      : testProfile === "low"
-        ? 36
-        : highMemLocalHost
-          ? 80
-          : 60;
+  testProfile === "serial" ? 0 : isMacMiniProfile ? 90 : testProfile === "low" ? 36 : highMemLocalHost ? 80 : 60;
 const defaultHeavyUnitLaneCount =
-  testProfile === "serial"
-    ? 0
-    : isMacMiniProfile
-      ? 6
-      : testProfile === "low"
-        ? 4
-        : highMemLocalHost
-          ? 5
-          : 4;
-const heavyUnitFileLimit = parseEnvNumber(
-  "OPENCLAW_TEST_HEAVY_UNIT_FILE_LIMIT",
-  defaultHeavyUnitFileLimit,
-);
-const heavyUnitLaneCount = parseEnvNumber(
-  "OPENCLAW_TEST_HEAVY_UNIT_LANES",
-  defaultHeavyUnitLaneCount,
-);
+  testProfile === "serial" ? 0 : isMacMiniProfile ? 6 : testProfile === "low" ? 4 : highMemLocalHost ? 5 : 4;
+const heavyUnitFileLimit = parseEnvNumber("OPENCLAW_TEST_HEAVY_UNIT_FILE_LIMIT", defaultHeavyUnitFileLimit);
+const heavyUnitLaneCount = parseEnvNumber("OPENCLAW_TEST_HEAVY_UNIT_LANES", defaultHeavyUnitLaneCount);
 const heavyUnitMinDurationMs = parseEnvNumber("OPENCLAW_TEST_HEAVY_UNIT_MIN_MS", 1200);
-const defaultMemoryHeavyUnitFileLimit =
-  testProfile === "serial" ? 0 : isCI ? 64 : testProfile === "low" ? 8 : 16;
+const defaultMemoryHeavyUnitFileLimit = testProfile === "serial" ? 0 : isCI ? 64 : testProfile === "low" ? 8 : 16;
 const memoryHeavyUnitFileLimit = parseEnvNumber(
   "OPENCLAW_TEST_MEMORY_HEAVY_UNIT_FILE_LIMIT",
   defaultMemoryHeavyUnitFileLimit,
@@ -365,26 +326,22 @@ const memoryHeavyUnitMinDeltaKb = parseEnvNumber(
   "OPENCLAW_TEST_MEMORY_HEAVY_UNIT_MIN_KB",
   unitMemoryHotspotManifest.defaultMinDeltaKb,
 );
-const { memoryHeavyFiles: memoryHeavyUnitFiles, timedHeavyFiles: timedHeavyUnitFiles } =
-  shouldSplitUnitRuns
-    ? selectUnitHeavyFileGroups({
-        candidates: allKnownUnitFiles,
-        behaviorOverrides: unitBehaviorOverrideSet,
-        timedLimit: heavyUnitFileLimit,
-        timedMinDurationMs: heavyUnitMinDurationMs,
-        memoryLimit: memoryHeavyUnitFileLimit,
-        memoryMinDeltaKb: memoryHeavyUnitMinDeltaKb,
-        timings: unitTimingManifest,
-        hotspots: unitMemoryHotspotManifest,
-      })
-    : {
-        memoryHeavyFiles: [],
-        timedHeavyFiles: [],
-      };
-const unitMemoryIsolatedFiles = dedupeFilesPreserveOrder(
-  memoryHeavyUnitFiles,
-  unitBehaviorOverrideSet,
-);
+const { memoryHeavyFiles: memoryHeavyUnitFiles, timedHeavyFiles: timedHeavyUnitFiles } = shouldSplitUnitRuns
+  ? selectUnitHeavyFileGroups({
+      candidates: allKnownUnitFiles,
+      behaviorOverrides: unitBehaviorOverrideSet,
+      timedLimit: heavyUnitFileLimit,
+      timedMinDurationMs: heavyUnitMinDurationMs,
+      memoryLimit: memoryHeavyUnitFileLimit,
+      memoryMinDeltaKb: memoryHeavyUnitMinDeltaKb,
+      timings: unitTimingManifest,
+      hotspots: unitMemoryHotspotManifest,
+    })
+  : {
+      memoryHeavyFiles: [],
+      timedHeavyFiles: [],
+    };
+const unitMemoryIsolatedFiles = dedupeFilesPreserveOrder(memoryHeavyUnitFiles, unitBehaviorOverrideSet);
 const unitSchedulingOverrideSet = new Set([...unitBehaviorOverrideSet, ...memoryHeavyUnitFiles]);
 const unitFastExcludedFiles = [
   ...new Set([...unitSchedulingOverrideSet, ...timedHeavyUnitFiles, ...channelIsolatedFiles]),
@@ -418,17 +375,13 @@ const splitFilesByDurationBudget = (files, targetDurationMs, estimateDurationMs)
   return batches;
 };
 const unitFastExcludedFileSet = new Set(unitFastExcludedFiles);
-const unitFastCandidateFiles = allKnownUnitFiles.filter(
-  (file) => !unitFastExcludedFileSet.has(file),
-);
+const unitFastCandidateFiles = allKnownUnitFiles.filter((file) => !unitFastExcludedFileSet.has(file));
 const extensionForkIsolatedFileSet = new Set(extensionForkIsolatedFiles);
 const extensionSharedCandidateFiles = allKnownTestFiles.filter(
   (file) => file.startsWith("extensions/") && !extensionForkIsolatedFileSet.has(file),
 );
 const channelSharedCandidateFiles = allKnownTestFiles.filter(
-  (file) =>
-    channelTestPrefixes.some((prefix) => file.startsWith(prefix)) &&
-    !channelIsolatedFileSet.has(file),
+  (file) => channelTestPrefixes.some((prefix) => file.startsWith(prefix)) && !channelIsolatedFileSet.has(file),
 );
 const extensionIsolatedEntries = extensionForkIsolatedFiles.map((file) => ({
   name: `extensions-${path.basename(file, ".test.ts")}-isolated`,
@@ -439,15 +392,9 @@ const channelIsolatedEntries = channelIsolatedFiles.map((file) => ({
   args: ["vitest", "run", "--config", "vitest.channels.config.ts", "--pool=forks", file],
 }));
 const defaultUnitFastLaneCount = isCI && !isWindows ? 3 : 1;
-const unitFastLaneCount = Math.max(
-  1,
-  parseEnvNumber("OPENCLAW_TEST_UNIT_FAST_LANES", defaultUnitFastLaneCount),
-);
+const unitFastLaneCount = Math.max(1, parseEnvNumber("OPENCLAW_TEST_UNIT_FAST_LANES", defaultUnitFastLaneCount));
 const defaultUnitFastBatchTargetMs = isCI && !isWindows ? 45_000 : 0;
-const unitFastBatchTargetMs = parseEnvNumber(
-  "OPENCLAW_TEST_UNIT_FAST_BATCH_TARGET_MS",
-  defaultUnitFastBatchTargetMs,
-);
+const unitFastBatchTargetMs = parseEnvNumber("OPENCLAW_TEST_UNIT_FAST_BATCH_TARGET_MS", defaultUnitFastBatchTargetMs);
 // Heap snapshots on current main show long-lived unit-fast workers retaining
 // transformed Vitest/Vite module graphs rather than app objects. Multiple
 // bounded unit-fast lanes only help if we also recycle them serially instead
@@ -458,11 +405,7 @@ const unitFastBuckets =
     : [unitFastCandidateFiles];
 const unitFastEntries = unitFastBuckets.flatMap((files, index) => {
   const laneName = unitFastBuckets.length === 1 ? "unit-fast" : `unit-fast-${String(index + 1)}`;
-  const recycledBatches = splitFilesByDurationBudget(
-    files,
-    unitFastBatchTargetMs,
-    estimateUnitDurationMs,
-  );
+  const recycledBatches = splitFilesByDurationBudget(files, unitFastBatchTargetMs, estimateUnitDurationMs);
   return recycledBatches
     .filter((batch) => batch.length > 0)
     .map((batch, batchIndex) => ({
@@ -474,32 +417,13 @@ const unitFastEntries = unitFastBuckets.flatMap((files, index) => {
           batch,
         ),
       },
-      args: [
-        "vitest",
-        "run",
-        "--config",
-        "vitest.unit.config.ts",
-        `--pool=${defaultUnitPool}`,
-        ...noIsolateArgs,
-      ],
+      args: ["vitest", "run", "--config", "vitest.unit.config.ts", `--pool=${defaultUnitPool}`, ...noIsolateArgs],
     }));
 });
-const heavyUnitBuckets = packFilesByDuration(
-  timedHeavyUnitFiles,
-  heavyUnitLaneCount,
-  estimateUnitDurationMs,
-);
+const heavyUnitBuckets = packFilesByDuration(timedHeavyUnitFiles, heavyUnitLaneCount, estimateUnitDurationMs);
 const unitHeavyEntries = heavyUnitBuckets.map((files, index) => ({
   name: `unit-heavy-${String(index + 1)}`,
-  args: [
-    "vitest",
-    "run",
-    "--config",
-    "vitest.unit.config.ts",
-    "--pool=forks",
-    ...noIsolateArgs,
-    ...files,
-  ],
+  args: ["vitest", "run", "--config", "vitest.unit.config.ts", "--pool=forks", ...noIsolateArgs, ...files],
 }));
 const unitThreadEntries =
   unitThreadPinnedFiles.length > 0
@@ -520,15 +444,7 @@ const unitThreadEntries =
     : [];
 const unitIsolatedEntries = unitForkIsolatedFiles.map((file) => ({
   name: `unit-${path.basename(file, ".test.ts")}-isolated`,
-  args: [
-    "vitest",
-    "run",
-    "--config",
-    "vitest.unit.config.ts",
-    "--pool=forks",
-    ...noIsolateArgs,
-    file,
-  ],
+  args: ["vitest", "run", "--config", "vitest.unit.config.ts", "--pool=forks", ...noIsolateArgs, file],
 }));
 const baseRuns = [
   ...(skipDefaultRuns
@@ -540,29 +456,14 @@ const baseRuns = [
           ...unitHeavyEntries,
           ...unitMemoryIsolatedFiles.map((file) => ({
             name: `unit-${path.basename(file, ".test.ts")}-memory-isolated`,
-            args: [
-              "vitest",
-              "run",
-              "--config",
-              "vitest.unit.config.ts",
-              "--pool=forks",
-              ...noIsolateArgs,
-              file,
-            ],
+            args: ["vitest", "run", "--config", "vitest.unit.config.ts", "--pool=forks", ...noIsolateArgs, file],
           })),
           ...unitThreadEntries,
         ]
       : [
           {
             name: "unit",
-            args: [
-              "vitest",
-              "run",
-              "--config",
-              "vitest.unit.config.ts",
-              "--pool=forks",
-              ...noIsolateArgs,
-            ],
+            args: ["vitest", "run", "--config", "vitest.unit.config.ts", "--pool=forks", ...noIsolateArgs],
           },
         ]),
   ...(includeExtensionsSuite
@@ -608,14 +509,7 @@ const baseRuns = [
     ? [
         {
           name: "gateway",
-          args: [
-            "vitest",
-            "run",
-            "--config",
-            "vitest.gateway.config.ts",
-            "--pool=forks",
-            ...noIsolateArgs,
-          ],
+          args: ["vitest", "run", "--config", "vitest.gateway.config.ts", "--pool=forks", ...noIsolateArgs],
         },
       ]
     : []),
@@ -666,29 +560,13 @@ const createTargetedEntry = (owner, isolated, filters) => {
   if (owner === "unit-threads") {
     return {
       name,
-      args: [
-        "vitest",
-        "run",
-        "--config",
-        "vitest.unit.config.ts",
-        "--pool=threads",
-        ...noIsolateArgs,
-        ...filters,
-      ],
+      args: ["vitest", "run", "--config", "vitest.unit.config.ts", "--pool=threads", ...noIsolateArgs, ...filters],
     };
   }
   if (owner === "base-threads") {
     return {
       name,
-      args: [
-        "vitest",
-        "run",
-        "--config",
-        "vitest.config.ts",
-        "--pool=threads",
-        ...noIsolateArgs,
-        ...filters,
-      ],
+      args: ["vitest", "run", "--config", "vitest.config.ts", "--pool=threads", ...noIsolateArgs, ...filters],
     };
   }
   if (owner === "extensions") {
@@ -708,15 +586,7 @@ const createTargetedEntry = (owner, isolated, filters) => {
   if (owner === "gateway") {
     return {
       name,
-      args: [
-        "vitest",
-        "run",
-        "--config",
-        "vitest.gateway.config.ts",
-        "--pool=forks",
-        ...noIsolateArgs,
-        ...filters,
-      ],
+      args: ["vitest", "run", "--config", "vitest.gateway.config.ts", "--pool=forks", ...noIsolateArgs, ...filters],
     };
   }
   if (owner === "channels") {
@@ -856,11 +726,7 @@ const topLevelSingleShardAssignments = (() => {
   });
 
   const assignmentMap = new Map();
-  const buckets = packFilesByDuration(
-    entriesNeedingAssignment,
-    shardCount,
-    estimateTopLevelEntryDurationMs,
-  );
+  const buckets = packFilesByDuration(entriesNeedingAssignment, shardCount, estimateTopLevelEntryDurationMs);
   for (const [bucketIndex, bucket] of buckets.entries()) {
     for (const entry of bucket) {
       assignmentMap.set(entry, bucketIndex + 1);
@@ -871,10 +737,7 @@ const topLevelSingleShardAssignments = (() => {
 // Node 25 local runs still show cross-process worker shutdown contention even
 // after moving the known heavy files into singleton lanes.
 const topLevelParallelEnabled =
-  testProfile !== "low" &&
-  testProfile !== "serial" &&
-  !(!isCI && nodeMajor >= 25) &&
-  !isMacMiniProfile;
+  testProfile !== "low" && testProfile !== "serial" && !(!isCI && nodeMajor >= 25) && !isMacMiniProfile;
 const defaultTopLevelParallelLimit = disableIsolation
   ? isCI
     ? isWindows
@@ -903,11 +766,9 @@ const topLevelParallelLimit = Math.max(
   parseEnvNumber("OPENCLAW_TEST_TOP_LEVEL_CONCURRENCY", defaultTopLevelParallelLimit),
 );
 const overrideWorkers = Number.parseInt(process.env.OPENCLAW_TEST_WORKERS ?? "", 10);
-const resolvedOverride =
-  Number.isFinite(overrideWorkers) && overrideWorkers > 0 ? overrideWorkers : null;
+const resolvedOverride = Number.isFinite(overrideWorkers) && overrideWorkers > 0 ? overrideWorkers : null;
 const parallelGatewayEnabled =
-  !isMacMiniProfile &&
-  (process.env.OPENCLAW_TEST_PARALLEL_GATEWAY === "1" || (!isCI && highMemLocalHost));
+  !isMacMiniProfile && (process.env.OPENCLAW_TEST_PARALLEL_GATEWAY === "1" || (!isCI && highMemLocalHost));
 // Keep runtime serial by default except when explicitly requested or on high-memory local hosts.
 const keepGatewaySerial =
   isWindowsCi ||
@@ -922,9 +783,7 @@ const baseLocalWorkers = Math.max(4, Math.min(16, hostCpuCount));
 const loadAwareDisabledRaw = process.env.OPENCLAW_TEST_LOAD_AWARE?.trim().toLowerCase();
 const loadAwareDisabled = loadAwareDisabledRaw === "0" || loadAwareDisabledRaw === "false";
 const loadRatio =
-  !isCI && !loadAwareDisabled && process.platform !== "win32" && hostCpuCount > 0
-    ? os.loadavg()[0] / hostCpuCount
-    : 0;
+  !isCI && !loadAwareDisabled && process.platform !== "win32" && hostCpuCount > 0 ? os.loadavg()[0] / hostCpuCount : 0;
 // Keep the fast-path unchanged on normal load; only throttle under extreme host pressure.
 const extremeLoadScale = loadRatio >= 1.1 ? 0.75 : loadRatio >= 1 ? 0.85 : 1;
 const localWorkers = Math.max(4, Math.min(16, Math.floor(baseLocalWorkers * extremeLoadScale)));
@@ -1041,8 +900,7 @@ const formatMemoryKb = (rssKb) =>
     : rssKb >= 1024
       ? `${(rssKb / 1024).toFixed(1)}MiB`
       : `${rssKb}KiB`;
-const formatMemoryDeltaKb = (rssKb) =>
-  `${rssKb >= 0 ? "+" : "-"}${formatMemoryKb(Math.abs(rssKb))}`;
+const formatMemoryDeltaKb = (rssKb) => `${rssKb >= 0 ? "+" : "-"}${formatMemoryKb(Math.abs(rssKb))}`;
 const rawMemoryTrace = process.env.OPENCLAW_TEST_MEMORY_TRACE?.trim().toLowerCase();
 const memoryTraceEnabled =
   process.platform !== "win32" &&
@@ -1051,13 +909,9 @@ const memoryTraceEnabled =
     (rawMemoryTrace !== "0" && rawMemoryTrace !== "false" && isCI));
 const memoryTracePollMs = Math.max(250, parseEnvNumber("OPENCLAW_TEST_MEMORY_TRACE_POLL_MS", 1000));
 const memoryTraceTopCount = Math.max(1, parseEnvNumber("OPENCLAW_TEST_MEMORY_TRACE_TOP_COUNT", 6));
-const heapSnapshotIntervalMs = Math.max(
-  0,
-  parseEnvNumber("OPENCLAW_TEST_HEAPSNAPSHOT_INTERVAL_MS", 0),
-);
+const heapSnapshotIntervalMs = Math.max(0, parseEnvNumber("OPENCLAW_TEST_HEAPSNAPSHOT_INTERVAL_MS", 0));
 const heapSnapshotMinIntervalMs = 5000;
-const heapSnapshotEnabled =
-  process.platform !== "win32" && heapSnapshotIntervalMs >= heapSnapshotMinIntervalMs;
+const heapSnapshotEnabled = process.platform !== "win32" && heapSnapshotIntervalMs >= heapSnapshotMinIntervalMs;
 const heapSnapshotSignal = process.env.OPENCLAW_TEST_HEAPSNAPSHOT_SIGNAL?.trim() || "SIGUSR2";
 const heapSnapshotBaseDir = heapSnapshotEnabled
   ? path.resolve(
@@ -1083,14 +937,7 @@ const runOnce = (entry, extraArgs = []) =>
     const entryArgs = entry.args;
     const explicitEntryFilters = getExplicitEntryFilters(entryArgs);
     const args = maxWorkers
-      ? [
-          ...entryArgs,
-          "--maxWorkers",
-          String(maxWorkers),
-          ...silentArgs,
-          ...windowsCiArgs,
-          ...extraArgs,
-        ]
+      ? [...entryArgs, "--maxWorkers", String(maxWorkers), ...silentArgs, ...windowsCiArgs, ...extraArgs]
       : [...entryArgs, ...silentArgs, ...windowsCiArgs, ...extraArgs];
     const shardLabel = getShardLabel(extraArgs);
     const artifactStem = [
@@ -1115,8 +962,7 @@ const runOnce = (entry, extraArgs = []) =>
       (acc, flag) => (acc.includes(flag) ? acc : `${acc} ${flag}`.trim()),
       nodeOptions,
     );
-    const heapSnapshotDir =
-      heapSnapshotBaseDir === null ? null : path.join(heapSnapshotBaseDir, entry.name);
+    const heapSnapshotDir = heapSnapshotBaseDir === null ? null : path.join(heapSnapshotBaseDir, entry.name);
     let resolvedNodeOptions =
       maxOldSpaceSizeMb && !nextNodeOptions.includes("--max-old-space-size=")
         ? `${nextNodeOptions} --max-old-space-size=${maxOldSpaceSizeMb}`.trim()
@@ -1125,9 +971,7 @@ const runOnce = (entry, extraArgs = []) =>
       try {
         fs.mkdirSync(heapSnapshotDir, { recursive: true });
       } catch (err) {
-        console.error(
-          `[test-parallel] failed to create heap snapshot dir ${heapSnapshotDir}: ${String(err)}`,
-        );
+        console.error(`[test-parallel] failed to create heap snapshot dir ${heapSnapshotDir}: ${String(err)}`);
         resolve(1);
         return;
       }
@@ -1246,10 +1090,7 @@ const runOnce = (entry, extraArgs = []) =>
       }
       captureTreeSample("close");
       const fallbackRecord =
-        memoryFileRecords.length === 0 &&
-        explicitEntryFilters.length === 1 &&
-        latestTreeSample &&
-        initialTreeSample
+        memoryFileRecords.length === 0 && explicitEntryFilters.length === 1 && latestTreeSample && initialTreeSample
           ? [
               {
                 file: explicitEntryFilters[0],
@@ -1257,10 +1098,7 @@ const runOnce = (entry, extraArgs = []) =>
               },
             ]
           : [];
-      const totalDeltaKb =
-        initialTreeSample && latestTreeSample
-          ? latestTreeSample.rssKb - initialTreeSample.rssKb
-          : 0;
+      const totalDeltaKb = initialTreeSample && latestTreeSample ? latestTreeSample.rssKb - initialTreeSample.rssKb : 0;
       const topGrowthFiles = [...memoryFileRecords, ...fallbackRecord]
         .filter((record) => record.deltaKb > 0 && typeof record.file === "string")
         .toSorted((left, right) => right.deltaKb - left.deltaKb)
@@ -1351,9 +1189,7 @@ const runOnce = (entry, extraArgs = []) =>
         if (failureTail) {
           console.error(`[test-parallel] failure tail ${entry.name}\n${failureTail}`);
         }
-        console.error(
-          `[test-parallel] failure artifacts ${entry.name} log=${laneLogPath} meta=${failureArtifactPath}`,
-        );
+        console.error(`[test-parallel] failure artifacts ${entry.name} log=${laneLogPath} meta=${failureArtifactPath}`);
       }
       laneLogStream.write(
         `\n[test-parallel] done ${entry.name} code=${String(resolvedCode)} signal=${
@@ -1380,9 +1216,7 @@ const run = async (entry, extraArgs = []) => {
   // Vitest requires the shard count to stay strictly below the number of
   // resolved test files, so explicit-filter lanes need a `< fileCount` cap.
   const effectiveShardCount =
-    explicitFilterCount === null
-      ? shardCount
-      : Math.min(shardCount, Math.max(1, explicitFilterCount - 1));
+    explicitFilterCount === null ? shardCount : Math.min(shardCount, Math.max(1, explicitFilterCount - 1));
 
   if (effectiveShardCount <= 1) {
     if (shardIndexOverride !== null && shardIndexOverride > effectiveShardCount) {
@@ -1394,19 +1228,11 @@ const run = async (entry, extraArgs = []) => {
     if (shardIndexOverride > effectiveShardCount) {
       return 0;
     }
-    return runOnce(entry, [
-      "--shard",
-      `${shardIndexOverride}/${effectiveShardCount}`,
-      ...extraArgs,
-    ]);
+    return runOnce(entry, ["--shard", `${shardIndexOverride}/${effectiveShardCount}`, ...extraArgs]);
   }
   for (let shardIndex = 1; shardIndex <= effectiveShardCount; shardIndex += 1) {
     // eslint-disable-next-line no-await-in-loop
-    const code = await runOnce(entry, [
-      "--shard",
-      `${shardIndex}/${effectiveShardCount}`,
-      ...extraArgs,
-    ]);
+    const code = await runOnce(entry, ["--shard", `${shardIndex}/${effectiveShardCount}`, ...extraArgs]);
     if (code !== 0) {
       return code;
     }
@@ -1505,9 +1331,7 @@ if (targetedEntries.length > 0) {
   const targetedParallelRuns = keepGatewaySerial
     ? targetedEntries.filter((entry) => entry.name !== "gateway")
     : targetedEntries;
-  const targetedSerialRuns = keepGatewaySerial
-    ? targetedEntries.filter((entry) => entry.name === "gateway")
-    : [];
+  const targetedSerialRuns = keepGatewaySerial ? targetedEntries.filter((entry) => entry.name === "gateway") : [];
   const failedTargetedParallel = await runEntries(targetedParallelRuns, passthroughOptionArgs);
   if (failedTargetedParallel !== undefined) {
     process.exit(failedTargetedParallel);
@@ -1538,19 +1362,13 @@ if (serialPrefixRuns.length > 0) {
   const failedDeferredParallel = isMacMiniProfile
     ? await runEntriesWithLimit(deferredParallelRuns, passthroughOptionArgs, deferredRunConcurrency)
     : deferredRunConcurrency
-      ? await runEntriesWithLimit(
-          deferredParallelRuns,
-          passthroughOptionArgs,
-          deferredRunConcurrency,
-        )
+      ? await runEntriesWithLimit(deferredParallelRuns, passthroughOptionArgs, deferredRunConcurrency)
       : await runEntries(deferredParallelRuns, passthroughOptionArgs);
   if (failedDeferredParallel !== undefined) {
     process.exit(failedDeferredParallel);
   }
 } else if (isMacMiniProfile && targetedEntries.length === 0) {
-  const unitFastEntriesForMacMini = parallelRuns.filter((entry) =>
-    entry.name.startsWith("unit-fast"),
-  );
+  const unitFastEntriesForMacMini = parallelRuns.filter((entry) => entry.name.startsWith("unit-fast"));
   for (const entry of unitFastEntriesForMacMini) {
     // eslint-disable-next-line no-await-in-loop
     const unitFastCode = await run(entry, passthroughOptionArgs);
@@ -1559,11 +1377,7 @@ if (serialPrefixRuns.length > 0) {
     }
   }
   const deferredEntries = parallelRuns.filter((entry) => !entry.name.startsWith("unit-fast"));
-  const failedMacMiniParallel = await runEntriesWithLimit(
-    deferredEntries,
-    passthroughOptionArgs,
-    3,
-  );
+  const failedMacMiniParallel = await runEntriesWithLimit(deferredEntries, passthroughOptionArgs, 3);
   if (failedMacMiniParallel !== undefined) {
     process.exit(failedMacMiniParallel);
   }

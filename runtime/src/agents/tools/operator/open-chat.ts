@@ -35,8 +35,7 @@ const OperatorOpenChatInput = {
     },
     agentId: {
       type: "string",
-      description:
-        "Which agent the chat opens with. Omit (or pass 'main') for the default agent.",
+      description: "Which agent the chat opens with. Omit (or pass 'main') for the default agent.",
     },
     buttonLabel: {
       type: "string",

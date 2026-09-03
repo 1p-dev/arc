@@ -1,7 +1,6 @@
 import { shouldSuppressBuiltInModel as shouldSuppressBuiltInModelImpl } from "./model-suppression.js";
 
-type ShouldSuppressBuiltInModel =
-  typeof import("./model-suppression.js").shouldSuppressBuiltInModel;
+type ShouldSuppressBuiltInModel = typeof import("./model-suppression.js").shouldSuppressBuiltInModel;
 
 export function shouldSuppressBuiltInModel(
   ...args: Parameters<ShouldSuppressBuiltInModel>

@@ -1,10 +1,4 @@
-import type {
-  ChannelAccountSnapshot,
-  ChatType,
-  EasyConfig,
-  ReplyPayload,
-  RuntimeEnv,
-} from "../runtime-api.js";
+import type { ChannelAccountSnapshot, ChatType, EasyConfig, ReplyPayload, RuntimeEnv } from "../runtime-api.js";
 import {
   buildAgentMediaPayload,
   buildModelsProviderData,
@@ -62,10 +56,7 @@ import {
   isMattermostSenderAllowed,
   normalizeMattermostAllowList,
 } from "./monitor-auth.js";
-import {
-  evaluateMattermostMentionGate,
-  mapMattermostChannelTypeToChatType,
-} from "./monitor-gating.js";
+import { evaluateMattermostMentionGate, mapMattermostChannelTypeToChatType } from "./monitor-gating.js";
 import {
   createDedupeCache,
   formatInboundFromLabel,
@@ -86,14 +77,8 @@ import { sendMessageMattermost } from "./send.js";
 import { cleanupSlashCommands } from "./slash-commands.js";
 import { deactivateSlashCommands, getSlashCommandState } from "./slash-state.js";
 
-export {
-  evaluateMattermostMentionGate,
-  mapMattermostChannelTypeToChatType,
-} from "./monitor-gating.js";
-export type {
-  MattermostMentionGateInput,
-  MattermostRequireMentionResolverInput,
-} from "./monitor-gating.js";
+export { evaluateMattermostMentionGate, mapMattermostChannelTypeToChatType } from "./monitor-gating.js";
+export type { MattermostMentionGateInput, MattermostRequireMentionResolverInput } from "./monitor-gating.js";
 
 export type MonitorMattermostOpts = {
   botToken?: string;
@@ -292,9 +277,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
     interactions: account.config.interactions,
   });
   setInteractionCallbackUrl(account.accountId, callbackUrl);
-  const allowedInteractionSourceIps = normalizeInteractionSourceIps(
-    account.config.interactions?.allowedSourceIps,
-  );
+  const allowedInteractionSourceIps = normalizeInteractionSourceIps(account.config.interactions?.allowedSourceIps);
 
   try {
     const mmHost = new URL(baseUrl).hostname;
@@ -450,12 +433,9 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
           OriginatingTo: to,
         });
 
-        const textLimit = core.channel.text.resolveTextChunkLimit(
-          cfg,
-          "mattermost",
-          account.accountId,
-          { fallbackLimit: account.textChunkLimit ?? 4000 },
-        );
+        const textLimit = core.channel.text.resolveTextChunkLimit(cfg, "mattermost", account.accountId, {
+          fallbackLimit: account.textChunkLimit ?? 4000,
+        });
         const tableMode = core.channel.text.resolveMarkdownTableMode({
           cfg,
           channel: "mattermost",
@@ -478,33 +458,32 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
             },
           },
         });
-        const { dispatcher, replyOptions, markDispatchIdle } =
-          core.channel.reply.createReplyDispatcherWithTyping({
-            ...replyPipeline,
-            humanDelay: core.channel.reply.resolveHumanDelayConfig(cfg, route.agentId),
-            deliver: async (payload: ReplyPayload) => {
-              await deliverMattermostReplyPayload({
-                core,
-                cfg,
-                payload,
-                to,
-                accountId: account.accountId,
-                agentId: route.agentId,
-                replyToId: resolveMattermostReplyRootId({
-                  threadRootId: threadContext.effectiveReplyToId,
-                  replyToId: payload.replyToId,
-                }),
-                textLimit,
-                tableMode,
-                sendMessage: sendMessageMattermost,
-              });
-              runtime.log?.(`delivered button-click reply to ${to}`);
-            },
-            onError: (err, info) => {
-              runtime.error?.(`mattermost button-click ${info.kind} reply failed: ${String(err)}`);
-            },
-            onReplyStart: typingCallbacks?.onReplyStart,
-          });
+        const { dispatcher, replyOptions, markDispatchIdle } = core.channel.reply.createReplyDispatcherWithTyping({
+          ...replyPipeline,
+          humanDelay: core.channel.reply.resolveHumanDelayConfig(cfg, route.agentId),
+          deliver: async (payload: ReplyPayload) => {
+            await deliverMattermostReplyPayload({
+              core,
+              cfg,
+              payload,
+              to,
+              accountId: account.accountId,
+              agentId: route.agentId,
+              replyToId: resolveMattermostReplyRootId({
+                threadRootId: threadContext.effectiveReplyToId,
+                replyToId: payload.replyToId,
+              }),
+              textLimit,
+              tableMode,
+              sendMessage: sendMessageMattermost,
+            });
+            runtime.log?.(`delivered button-click reply to ${to}`);
+          },
+          onError: (err, info) => {
+            runtime.error?.(`mattermost button-click ${info.kind} reply failed: ${String(err)}`);
+          },
+          onReplyStart: typingCallbacks?.onReplyStart,
+        });
 
         await core.channel.reply.dispatchReplyFromConfig({
           ctx: ctxPayload,
@@ -512,8 +491,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
           dispatcher,
           replyOptions: {
             ...replyOptions,
-            disableBlockStreaming:
-              typeof account.blockStreaming === "boolean" ? !account.blockStreaming : undefined,
+            disableBlockStreaming: typeof account.blockStreaming === "boolean" ? !account.blockStreaming : undefined,
             onModelSelected,
           },
         });
@@ -540,18 +518,14 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
       resolveChannelLimitMb: () => undefined,
       accountId: account.accountId,
     }) ?? 8 * 1024 * 1024;
-  const historyLimit = Math.max(
-    0,
-    cfg.messages?.groupChat?.historyLimit ?? DEFAULT_GROUP_HISTORY_LIMIT,
-  );
+  const historyLimit = Math.max(0, cfg.messages?.groupChat?.historyLimit ?? DEFAULT_GROUP_HISTORY_LIMIT);
   const channelHistories = new Map<string, HistoryEntry[]>();
   const defaultGroupPolicy = resolveDefaultGroupPolicy(cfg);
-  const { groupPolicy, providerMissingFallbackApplied } =
-    resolveAllowlistProviderRuntimeGroupPolicy({
-      providerConfigPresent: cfg.channels?.mattermost !== undefined,
-      groupPolicy: account.config.groupPolicy,
-      defaultGroupPolicy,
-    });
+  const { groupPolicy, providerMissingFallbackApplied } = resolveAllowlistProviderRuntimeGroupPolicy({
+    providerConfigPresent: cfg.channels?.mattermost !== undefined,
+    groupPolicy: account.config.groupPolicy,
+    defaultGroupPolicy,
+  });
   warnMissingProviderGroupPolicyFallbackOnce({
     providerMissingFallbackApplied,
     providerKey: "mattermost",
@@ -559,25 +533,20 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
     log: (message) => logVerboseMessage(message),
   });
 
-  const {
-    resolveMattermostMedia,
-    sendTypingIndicator,
-    resolveChannelInfo,
-    resolveUserInfo,
-    updateModelPickerPost,
-  } = createMattermostMonitorResources({
-    accountId: account.accountId,
-    callbackUrl,
-    client,
-    logger: {
-      debug: (message) => logger.debug?.(String(message)),
-    },
-    mediaMaxBytes,
-    fetchRemoteMedia: (params) => core.channel.media.fetchRemoteMedia(params),
-    saveMediaBuffer: (buffer, contentType, direction, maxBytes) =>
-      core.channel.media.saveMediaBuffer(Buffer.from(buffer), contentType, direction, maxBytes),
-    mediaKindFromMime: (contentType) => core.media.mediaKindFromMime(contentType) as MediaKind,
-  });
+  const { resolveMattermostMedia, sendTypingIndicator, resolveChannelInfo, resolveUserInfo, updateModelPickerPost } =
+    createMattermostMonitorResources({
+      accountId: account.accountId,
+      callbackUrl,
+      client,
+      logger: {
+        debug: (message) => logger.debug?.(String(message)),
+      },
+      mediaMaxBytes,
+      fetchRemoteMedia: (params) => core.channel.media.fetchRemoteMedia(params),
+      saveMediaBuffer: (buffer, contentType, direction, maxBytes) =>
+        core.channel.media.saveMediaBuffer(Buffer.from(buffer), contentType, direction, maxBytes),
+      mediaKindFromMime: (contentType) => core.media.mediaKindFromMime(contentType) as MediaKind,
+    });
 
   const runModelPickerCommand = async (params: {
     commandText: string;
@@ -620,8 +589,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
       AccountId: params.route.accountId,
       ChatType: params.chatType,
       ConversationLabel: fromLabel,
-      GroupSubject:
-        params.kind !== "direct" ? params.channelDisplay || params.roomLabel : undefined,
+      GroupSubject: params.kind !== "direct" ? params.channelDisplay || params.roomLabel : undefined,
       GroupChannel: params.channelName ? `#${params.channelName}` : undefined,
       GroupSpace: params.teamId,
       SenderName: params.senderName,
@@ -644,14 +612,9 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
       channel: "mattermost",
       accountId: account.accountId,
     });
-    const textLimit = core.channel.text.resolveTextChunkLimit(
-      cfg,
-      "mattermost",
-      account.accountId,
-      {
-        fallbackLimit: account.textChunkLimit ?? 4000,
-      },
-    );
+    const textLimit = core.channel.text.resolveTextChunkLimit(cfg, "mattermost", account.accountId, {
+      fallbackLimit: account.textChunkLimit ?? 4000,
+    });
     const shouldDeliverReplies = params.deliverReplies === true;
     const { onModelSelected, typingCallbacks, ...replyPipeline } = createChannelReplyPipeline({
       cfg,
@@ -673,45 +636,44 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
         : undefined,
     });
     const capturedTexts: string[] = [];
-    const { dispatcher, replyOptions, markDispatchIdle } =
-      core.channel.reply.createReplyDispatcherWithTyping({
-        ...replyPipeline,
-        // Picker-triggered confirmations should stay immediate.
-        deliver: async (payload: ReplyPayload) => {
-          const trimmedPayload = {
-            ...payload,
-            text: core.channel.text.convertMarkdownTables(payload.text ?? "", tableMode).trim(),
-          };
+    const { dispatcher, replyOptions, markDispatchIdle } = core.channel.reply.createReplyDispatcherWithTyping({
+      ...replyPipeline,
+      // Picker-triggered confirmations should stay immediate.
+      deliver: async (payload: ReplyPayload) => {
+        const trimmedPayload = {
+          ...payload,
+          text: core.channel.text.convertMarkdownTables(payload.text ?? "", tableMode).trim(),
+        };
 
-          if (!shouldDeliverReplies) {
-            if (trimmedPayload.text) {
-              capturedTexts.push(trimmedPayload.text);
-            }
-            return;
+        if (!shouldDeliverReplies) {
+          if (trimmedPayload.text) {
+            capturedTexts.push(trimmedPayload.text);
           }
+          return;
+        }
 
-          await deliverMattermostReplyPayload({
-            core,
-            cfg,
-            payload: trimmedPayload,
-            to,
-            accountId: account.accountId,
-            agentId: params.route.agentId,
-            replyToId: resolveMattermostReplyRootId({
-              threadRootId: params.effectiveReplyToId,
-              replyToId: trimmedPayload.replyToId,
-            }),
-            textLimit,
-            // The picker path already converts and trims text before capture/delivery.
-            tableMode: "off",
-            sendMessage: sendMessageMattermost,
-          });
-        },
-        onError: (err, info) => {
-          runtime.error?.(`mattermost model picker ${info.kind} reply failed: ${String(err)}`);
-        },
-        onReplyStart: typingCallbacks?.onReplyStart,
-      });
+        await deliverMattermostReplyPayload({
+          core,
+          cfg,
+          payload: trimmedPayload,
+          to,
+          accountId: account.accountId,
+          agentId: params.route.agentId,
+          replyToId: resolveMattermostReplyRootId({
+            threadRootId: params.effectiveReplyToId,
+            replyToId: trimmedPayload.replyToId,
+          }),
+          textLimit,
+          // The picker path already converts and trims text before capture/delivery.
+          tableMode: "off",
+          sendMessage: sendMessageMattermost,
+        });
+      },
+      onError: (err, info) => {
+        runtime.error?.(`mattermost model picker ${info.kind} reply failed: ${String(err)}`);
+      },
+      onReplyStart: typingCallbacks?.onReplyStart,
+    });
 
     await core.channel.reply.withReplyDispatcher({
       dispatcher,
@@ -725,8 +687,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
           dispatcher,
           replyOptions: {
             ...replyOptions,
-            disableBlockStreaming:
-              typeof account.blockStreaming === "boolean" ? !account.blockStreaming : undefined,
+            disableBlockStreaming: typeof account.blockStreaming === "boolean" ? !account.blockStreaming : undefined,
             onModelSelected,
           },
         }),
@@ -951,11 +912,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
     return {};
   }
 
-  const handlePost = async (
-    post: MattermostPost,
-    payload: MattermostEventPayload,
-    messageIds?: string[],
-  ) => {
+  const handlePost = async (post: MattermostPost, payload: MattermostEventPayload, messageIds?: string[]) => {
     const channelId = post.channel_id ?? payload.data?.channel_id ?? payload.broadcast?.channel_id;
     if (!channelId) {
       logVerboseMessage("mattermost: drop post (missing channel id)");
@@ -967,13 +924,9 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
       logVerboseMessage("mattermost: drop post (missing message id)");
       return;
     }
-    const dedupeEntries = allMessageIds.map((id) =>
-      recentInboundMessages.check(`${account.accountId}:${id}`),
-    );
+    const dedupeEntries = allMessageIds.map((id) => recentInboundMessages.check(`${account.accountId}:${id}`));
     if (dedupeEntries.length > 0 && dedupeEntries.every(Boolean)) {
-      logVerboseMessage(
-        `mattermost: drop post (dedupe account=${account.accountId} ids=${allMessageIds.length})`,
-      );
+      logVerboseMessage(`mattermost: drop post (dedupe account=${account.accountId} ids=${allMessageIds.length})`);
       return;
     }
 
@@ -997,15 +950,11 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
     const chatType = channelChatType(kind);
 
     const senderName =
-      payload.data?.sender_name?.trim() ||
-      (await resolveUserInfo(senderId))?.username?.trim() ||
-      senderId;
+      payload.data?.sender_name?.trim() || (await resolveUserInfo(senderId))?.username?.trim() || senderId;
     const rawText = post.message?.trim() || "";
     const dmPolicy = account.config.dmPolicy ?? "pairing";
     const normalizedAllowFrom = normalizeMattermostAllowList(account.config.allowFrom ?? []);
-    const normalizedGroupAllowFrom = normalizeMattermostAllowList(
-      account.config.groupAllowFrom ?? [],
-    );
+    const normalizedGroupAllowFrom = normalizeMattermostAllowList(account.config.groupAllowFrom ?? []);
     const storeAllowFrom = normalizeMattermostAllowList(
       await readStoreAllowFromForDmPolicy({
         provider: "mattermost",
@@ -1110,9 +1059,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
         logVerboseMessage(`mattermost: drop group sender=${senderId} (not in groupAllowFrom)`);
         return;
       }
-      logVerboseMessage(
-        `mattermost: drop group message (groupPolicy=${groupPolicy} reason=${accessDecision.reason})`,
-      );
+      logVerboseMessage(`mattermost: drop group message (groupPolicy=${groupPolicy} reason=${accessDecision.reason})`);
       return;
     }
 
@@ -1128,8 +1075,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
 
     const teamId = payload.data?.team_id ?? channelInfo?.team_id ?? undefined;
     const channelName = payload.data?.channel_name ?? channelInfo?.name ?? "";
-    const channelDisplay =
-      payload.data?.channel_display_name ?? channelInfo?.display_name ?? channelName;
+    const channelDisplay = payload.data?.channel_display_name ?? channelInfo?.display_name ?? channelName;
     const roomLabel = channelName ? `#${channelName}` : channelDisplay || `#${channelId}`;
 
     const route = core.channel.routing.resolveAgentRoute({
@@ -1162,10 +1108,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
       ((botUsername ? rawText.toLowerCase().includes(`@${botUsername.toLowerCase()}`) : false) ||
         core.channel.mentions.matchesMentionPatterns(rawText, mentionRegexes));
     const pendingBody =
-      rawText ||
-      (post.file_ids?.length
-        ? `[Mattermost ${post.file_ids.length === 1 ? "file" : "files"}]`
-        : "");
+      rawText || (post.file_ids?.length ? `[Mattermost ${post.file_ids.length === 1 ? "file" : "files"}]` : "");
     const pendingSender = senderName;
     const recordPendingHistory = () => {
       const trimmed = pendingBody.trim();
@@ -1253,9 +1196,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
 
     const preview = bodyText.replace(/\s+/g, " ").slice(0, 160);
     const inboundLabel =
-      kind === "direct"
-        ? `Mattermost DM from ${senderName}`
-        : `Mattermost message in ${roomLabel} from ${senderName}`;
+      kind === "direct" ? `Mattermost DM from ${senderName}` : `Mattermost message in ${roomLabel} from ${senderName}`;
     core.system.enqueueSystemEvent(`${inboundLabel}: ${preview}`, {
       sessionKey,
       contextKey: `mattermost:message:${channelId}:${post.id ?? "unknown"}`,
@@ -1282,9 +1223,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
             channel: "Mattermost",
             from: fromLabel,
             timestamp: entry.timestamp,
-            body: `${entry.body}${
-              entry.messageId ? ` [id:${entry.messageId} channel:${channelId}]` : ""
-            }`,
+            body: `${entry.body}${entry.messageId ? ` [id:${entry.messageId} channel:${channelId}]` : ""}`,
             chatType,
             senderLabel: entry.sender,
           }),
@@ -1331,8 +1270,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
       MessageSid: post.id ?? undefined,
       MessageSids: allMessageIds.length > 1 ? allMessageIds : undefined,
       MessageSidFirst: allMessageIds.length > 1 ? allMessageIds[0] : undefined,
-      MessageSidLast:
-        allMessageIds.length > 1 ? allMessageIds[allMessageIds.length - 1] : undefined,
+      MessageSidLast: allMessageIds.length > 1 ? allMessageIds[allMessageIds.length - 1] : undefined,
       ReplyToId: effectiveReplyToId,
       MessageThreadId: effectiveReplyToId,
       Timestamp: typeof post.create_at === "number" ? post.create_at : undefined,
@@ -1360,18 +1298,11 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
     }
 
     const previewLine = bodyText.slice(0, 200).replace(/\n/g, "\\n");
-    logVerboseMessage(
-      `mattermost inbound: from=${ctxPayload.From} len=${bodyText.length} preview="${previewLine}"`,
-    );
+    logVerboseMessage(`mattermost inbound: from=${ctxPayload.From} len=${bodyText.length} preview="${previewLine}"`);
 
-    const textLimit = core.channel.text.resolveTextChunkLimit(
-      cfg,
-      "mattermost",
-      account.accountId,
-      {
-        fallbackLimit: account.textChunkLimit ?? 4000,
-      },
-    );
+    const textLimit = core.channel.text.resolveTextChunkLimit(cfg, "mattermost", account.accountId, {
+      fallbackLimit: account.textChunkLimit ?? 4000,
+    });
     const tableMode = core.channel.text.resolveMarkdownTableMode({
       cfg,
       channel: "mattermost",
@@ -1395,33 +1326,32 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
         },
       },
     });
-    const { dispatcher, replyOptions, markDispatchIdle } =
-      core.channel.reply.createReplyDispatcherWithTyping({
-        ...replyPipeline,
-        humanDelay: core.channel.reply.resolveHumanDelayConfig(cfg, route.agentId),
-        typingCallbacks,
-        deliver: async (payload: ReplyPayload) => {
-          await deliverMattermostReplyPayload({
-            core,
-            cfg,
-            payload,
-            to,
-            accountId: account.accountId,
-            agentId: route.agentId,
-            replyToId: resolveMattermostReplyRootId({
-              threadRootId: effectiveReplyToId,
-              replyToId: payload.replyToId,
-            }),
-            textLimit,
-            tableMode,
-            sendMessage: sendMessageMattermost,
-          });
-          runtime.log?.(`delivered reply to ${to}`);
-        },
-        onError: (err, info) => {
-          runtime.error?.(`mattermost ${info.kind} reply failed: ${String(err)}`);
-        },
-      });
+    const { dispatcher, replyOptions, markDispatchIdle } = core.channel.reply.createReplyDispatcherWithTyping({
+      ...replyPipeline,
+      humanDelay: core.channel.reply.resolveHumanDelayConfig(cfg, route.agentId),
+      typingCallbacks,
+      deliver: async (payload: ReplyPayload) => {
+        await deliverMattermostReplyPayload({
+          core,
+          cfg,
+          payload,
+          to,
+          accountId: account.accountId,
+          agentId: route.agentId,
+          replyToId: resolveMattermostReplyRootId({
+            threadRootId: effectiveReplyToId,
+            replyToId: payload.replyToId,
+          }),
+          textLimit,
+          tableMode,
+          sendMessage: sendMessageMattermost,
+        });
+        runtime.log?.(`delivered reply to ${to}`);
+      },
+      onError: (err, info) => {
+        runtime.error?.(`mattermost ${info.kind} reply failed: ${String(err)}`);
+      },
+    });
 
     await core.channel.reply.withReplyDispatcher({
       dispatcher,
@@ -1435,8 +1365,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
           dispatcher,
           replyOptions: {
             ...replyOptions,
-            disableBlockStreaming:
-              typeof account.blockStreaming === "boolean" ? !account.blockStreaming : undefined,
+            disableBlockStreaming: typeof account.blockStreaming === "boolean" ? !account.blockStreaming : undefined,
             onModelSelected,
           },
         }),
@@ -1491,9 +1420,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
     const channelId = payload.broadcast?.channel_id;
     if (!channelId) {
       // Without a channel id we cannot verify DM/group policies — drop to be safe
-      logVerboseMessage(
-        `mattermost: drop reaction (no channel_id in broadcast, cannot enforce policy)`,
-      );
+      logVerboseMessage(`mattermost: drop reaction (no channel_id in broadcast, cannot enforce policy)`);
       return;
     }
     const channelInfo = await resolveChannelInfo(channelId);
@@ -1562,9 +1489,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
       contextKey: `mattermost:reaction:${postId}:${emojiName}:${userId}:${action}`,
     });
 
-    logVerboseMessage(
-      `mattermost reaction: ${action} :${emojiName}: by ${senderName} on ${postId}`,
-    );
+    logVerboseMessage(`mattermost reaction: ${action} :${emojiName}: by ${senderName} on ${postId}`);
   };
 
   const inboundDebounceMs = core.channel.debounce.resolveInboundDebounceMs({
@@ -1577,10 +1502,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
   }>({
     debounceMs: inboundDebounceMs,
     buildKey: (entry) => {
-      const channelId =
-        entry.post.channel_id ??
-        entry.payload.data?.channel_id ??
-        entry.payload.broadcast?.channel_id;
+      const channelId = entry.post.channel_id ?? entry.payload.data?.channel_id ?? entry.payload.broadcast?.channel_id;
       if (!channelId) {
         return null;
       }

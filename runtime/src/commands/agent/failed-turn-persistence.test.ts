@@ -9,9 +9,7 @@ describe("persistFailedUserTurn", () => {
   const tempDirs: string[] = [];
 
   afterEach(async () => {
-    await Promise.all(
-      tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
-    );
+    await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
   });
 
   it("writes an idempotent user turn into a new or empty transcript", async () => {
@@ -108,8 +106,6 @@ describe("persistFailedUserTurn", () => {
     expect(beforeTranscriptWrite).toHaveBeenCalledOnce();
     await expect(fs.stat(sessionFile)).rejects.toMatchObject({ code: "ENOENT" });
     expect(await fs.readFile(archivedFile, "utf8")).not.toContain("must remain absent");
-    expect(await fs.readFile(replacementFile, "utf8")).toBe(
-      '{"type":"session","id":"generation-b"}\n',
-    );
+    expect(await fs.readFile(replacementFile, "utf8")).toBe('{"type":"session","id":"generation-b"}\n');
   });
 });

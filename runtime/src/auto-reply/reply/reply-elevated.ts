@@ -56,11 +56,7 @@ function isApprovedElevatedSender(params: {
   allowFrom?: AgentElevatedAllowFromConfig;
   fallbackAllowFrom?: Array<string | number>;
 }): boolean {
-  const rawAllow = resolveElevatedAllowList(
-    params.allowFrom,
-    params.provider,
-    params.fallbackAllowFrom,
-  );
+  const rawAllow = resolveElevatedAllowList(params.allowFrom, params.provider, params.fallbackAllowFrom);
   if (!rawAllow || rawAllow.length === 0) {
     return false;
   }
@@ -98,11 +94,7 @@ function isApprovedElevatedSender(params: {
       tokens: senderE164Tokens,
     });
   }
-  const senderIdentityTokens = new Set<string>([
-    ...senderIdTokens,
-    ...senderFromTokens,
-    ...senderE164Tokens,
-  ]);
+  const senderIdentityTokens = new Set<string>([...senderIdTokens, ...senderFromTokens, ...senderE164Tokens]);
 
   const senderNameTokens = buildMutableTokens(params.ctx.SenderName);
   const senderUsernameTokens = buildMutableTokens(params.ctx.SenderUsername);

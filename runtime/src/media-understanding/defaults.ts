@@ -3,10 +3,7 @@ import type { MediaUnderstandingCapability } from "./types.js";
 const MB = 1024 * 1024;
 
 export const DEFAULT_MAX_CHARS = 500;
-export const DEFAULT_MAX_CHARS_BY_CAPABILITY: Record<
-  MediaUnderstandingCapability,
-  number | undefined
-> = {
+export const DEFAULT_MAX_CHARS_BY_CAPABILITY: Record<MediaUnderstandingCapability, number | undefined> = {
   image: DEFAULT_MAX_CHARS,
   audio: undefined,
   video: DEFAULT_MAX_CHARS,
@@ -34,13 +31,7 @@ export const DEFAULT_AUDIO_MODELS: Record<string, string> = {
   mistral: "voxtral-mini-latest",
 };
 
-export const AUTO_AUDIO_KEY_PROVIDERS = [
-  "openai",
-  "groq",
-  "deepgram",
-  "google",
-  "mistral",
-] as const;
+export const AUTO_AUDIO_KEY_PROVIDERS = ["openai", "groq", "deepgram", "google", "mistral"] as const;
 export const AUTO_IMAGE_KEY_PROVIDERS = [
   "openai",
   "anthropic",

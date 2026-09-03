@@ -122,17 +122,11 @@ export function resolveExecSafeBinRuntimePolicy(params: {
   const trustedSafeBinDirs = getTrustedSafeBinDirs({
     extraDirs: explicitTrustedSafeBinDirs,
   });
-  const writableTrustedSafeBinDirs = listWritableExplicitTrustedSafeBinDirs(
-    explicitTrustedSafeBinDirs,
-  );
+  const writableTrustedSafeBinDirs = listWritableExplicitTrustedSafeBinDirs(explicitTrustedSafeBinDirs);
   if (params.onWarning) {
     for (const hit of writableTrustedSafeBinDirs) {
       const scope =
-        hit.worldWritable || hit.groupWritable
-          ? hit.worldWritable
-            ? "world-writable"
-            : "group-writable"
-          : "writable";
+        hit.worldWritable || hit.groupWritable ? (hit.worldWritable ? "world-writable" : "group-writable") : "writable";
       params.onWarning(
         `exec: safeBinTrustedDirs includes ${scope} directory '${hit.dir}'; remove trust or tighten permissions (for example chmod 755).`,
       );

@@ -40,20 +40,16 @@ export async function resolveFlowdownCapabilityInventory(
   const relevant = requested ? candidates.filter((candidate) => requested(candidate)) : candidates;
 
   const needsTools = relevant.some((candidate) => candidate.kind === "tool");
-  const toolAllowlist =
-    needsTools && context.agentId ? await readAgentToolAllowlist(context.agentId) : null;
+  const toolAllowlist = needsTools && context.agentId ? await readAgentToolAllowlist(context.agentId) : null;
 
-  const needsProviders = relevant.some(
-    (candidate) => candidate.kind === "channel" || candidate.kind === "provider",
-  );
+  const needsProviders = relevant.some((candidate) => candidate.kind === "channel" || candidate.kind === "provider");
   const providers =
     needsProviders && context.workspaceId
       ? listFlowProviders({ workspaceId: context.workspaceId, state: "active" })
       : [];
 
   const needsFlows = relevant.some((candidate) => candidate.kind === "flow");
-  const flows =
-    needsFlows && context.workspaceId ? await listFlows({ workspaceId: context.workspaceId }) : [];
+  const flows = needsFlows && context.workspaceId ? await listFlows({ workspaceId: context.workspaceId }) : [];
 
   const available: string[] = [];
   for (const candidate of relevant) {
@@ -79,13 +75,10 @@ function capabilityCandidates(flow: ParsedFlow): CapabilityCandidate[] {
   return [...byId.values()];
 }
 
-function requestedFilter(
-  requested: string[] | undefined,
-): ((candidate: CapabilityCandidate) => boolean) | null {
+function requestedFilter(requested: string[] | undefined): ((candidate: CapabilityCandidate) => boolean) | null {
   if (requested === undefined) return null;
   const values = new Set(requested.map((value) => value.trim().toLowerCase()).filter(Boolean));
-  return (candidate) =>
-    values.has(candidate.id.toLowerCase()) || values.has(candidate.name.toLowerCase());
+  return (candidate) => values.has(candidate.id.toLowerCase()) || values.has(candidate.name.toLowerCase());
 }
 
 async function isAuthoritativelyAvailable(
@@ -136,9 +129,7 @@ async function isAuthoritativelyAvailable(
 
   if (kind === "provider") {
     return inventory.providers.some(
-      (provider) =>
-        provider.id.toLowerCase() === normalisedName ||
-        provider.name.toLowerCase() === normalisedName,
+      (provider) => provider.id.toLowerCase() === normalisedName || provider.name.toLowerCase() === normalisedName,
     );
   }
 

@@ -1,15 +1,9 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { WARNING_REARM_WINDOW_RATIO, type CompactionBoundaries } from "./compaction-boundaries.js";
-import {
-  readCompletedCompactionOperationId,
-  readLatestCompletedCompactionMarker,
-} from "./compaction-status.js";
+import { readCompletedCompactionOperationId, readLatestCompletedCompactionMarker } from "./compaction-status.js";
 import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
-import type {
-  DeliverSessionInputParams,
-  DeliverSessionInputResult,
-} from "./session-input/types.js";
+import type { DeliverSessionInputParams, DeliverSessionInputResult } from "./session-input/types.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "./usage.js";
 
 const log = createSubsystemLogger("compaction-warning");
@@ -17,9 +11,7 @@ const log = createSubsystemLogger("compaction-warning");
 export const COMPACTION_WARNING_ROLLUP_KEY = "compaction:warning";
 export const COMPACTION_WARNING_MECHANISM = "local";
 
-type DeliverCompactionWarning = (
-  params: DeliverSessionInputParams,
-) => Promise<DeliverSessionInputResult>;
+type DeliverCompactionWarning = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
 
 type CompactionWarningLogger = (message: string) => void;
 
@@ -29,9 +21,7 @@ export type CompactionWarningGenerationParams = {
   model: string;
 };
 
-export function buildCompactionWarningGeneration(
-  params: CompactionWarningGenerationParams,
-): string {
+export function buildCompactionWarningGeneration(params: CompactionWarningGenerationParams): string {
   const marker = params.compactionMarker.trim() || "none";
   return `${marker}:${params.provider.trim()}/${params.model.trim()}`;
 }
@@ -155,8 +145,7 @@ export function resolveCompactionWarningRuntimeState(params: {
   }
 
   const resolvedCompactionMarker =
-    compactionMarker ??
-    readLatestCompletedCompactionMarker({ transcriptPath: params.transcriptPath });
+    compactionMarker ?? readLatestCompletedCompactionMarker({ transcriptPath: params.transcriptPath });
   if (resolvedCompactionMarker === "none") {
     foundCurrentGenerationStart = true;
   }
@@ -165,9 +154,7 @@ export function resolveCompactionWarningRuntimeState(params: {
     provider: params.provider,
     model: params.model,
   });
-  const result = (
-    initialState: CompactionWarningMonitorInitialState,
-  ): CompactionWarningRuntimeState => ({
+  const result = (initialState: CompactionWarningMonitorInitialState): CompactionWarningRuntimeState => ({
     compactionMarker: resolvedCompactionMarker,
     generation,
     initialState,
@@ -203,9 +190,7 @@ Tell the user only if compaction may interrupt a sensitive operation, requires t
 The platform controls compaction. Do not attempt to start, defer or cancel it.`;
 }
 
-async function defaultDeliver(
-  params: DeliverSessionInputParams,
-): Promise<DeliverSessionInputResult> {
+async function defaultDeliver(params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> {
   const { deliverSystemSessionInput } = await import("./session-input/system-delivery.runtime.js");
   return await deliverSystemSessionInput(params);
 }
@@ -221,10 +206,7 @@ export function emitCompactionWarning(params: {
   logWarn?: CompactionWarningLogger;
 }): void {
   const projectedTokens = Math.max(0, Math.floor(params.projectedTokens));
-  const remainingTokens = Math.max(
-    0,
-    Math.floor(params.boundaries.compactionTriggerTokens - projectedTokens),
-  );
+  const remainingTokens = Math.max(0, Math.floor(params.boundaries.compactionTriggerTokens - projectedTokens));
   const idempotencyKey = `compaction-warning:${params.sessionKey}:${params.generation}`;
   const deliver = params.deliver ?? defaultDeliver;
   const logWarn = params.logWarn ?? ((message: string) => log.warn(message));
@@ -250,8 +232,7 @@ export function emitCompactionWarning(params: {
               compactionTriggerTokens: params.boundaries.compactionTriggerTokens, // secret-scan-ok
               ...(params.boundaries.diagnostics
                 ? {
-                    estimatedImmutablePromptTokens:
-                      params.boundaries.diagnostics.estimatedImmutablePromptTokens, // secret-scan-ok
+                    estimatedImmutablePromptTokens: params.boundaries.diagnostics.estimatedImmutablePromptTokens, // secret-scan-ok
                   }
                 : {}),
               remainingTokens,
@@ -263,9 +244,7 @@ export function emitCompactionWarning(params: {
         }),
     )
     .catch((error) => {
-      logWarn(
-        `compaction warning delivery failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      logWarn(`compaction warning delivery failed: ${error instanceof Error ? error.message : String(error)}`);
     });
 }
 
@@ -309,17 +288,11 @@ export function createCompactionWarningMonitor(params: {
   let aboveBoundary = false;
   let emitted = params.initialState?.emitted ?? false;
   let authoritativeRearmPending = params.initialState?.authoritativeRearmPending ?? false;
-  let estimatedImmutablePromptTokens = Math.max(
-    0,
-    Math.floor(params.estimatedImmutablePromptTokens ?? 0),
-  );
+  let estimatedImmutablePromptTokens = Math.max(0, Math.floor(params.estimatedImmutablePromptTokens ?? 0));
   let hysteresisTokens =
-    /* secret-scan-ok -- token count */ Math.floor(
-      boundaries.contextWindowTokens * WARNING_REARM_WINDOW_RATIO,
-    );
+    /* secret-scan-ok -- token count */ Math.floor(boundaries.contextWindowTokens * WARNING_REARM_WINDOW_RATIO);
   let rearmBoundaryTokens = Math.max(0, boundaries.warningBoundaryTokens - hysteresisTokens);
-  let fixedSuppression =
-    boundaries.suppression !== undefined || boundaries.impossibleFitReason !== undefined;
+  let fixedSuppression = boundaries.suppression !== undefined || boundaries.impossibleFitReason !== undefined;
   let suppressed = fixedSuppression;
 
   const observeProjection = (value: number, authoritative: boolean): number => {
@@ -358,30 +331,20 @@ export function createCompactionWarningMonitor(params: {
     updateBoundaries(nextBoundaries) {
       boundaries = nextBoundaries;
       hysteresisTokens =
-        /* secret-scan-ok -- token count */ Math.floor(
-          boundaries.contextWindowTokens * WARNING_REARM_WINDOW_RATIO,
-        );
+        /* secret-scan-ok -- token count */ Math.floor(boundaries.contextWindowTokens * WARNING_REARM_WINDOW_RATIO);
       rearmBoundaryTokens = Math.max(0, boundaries.warningBoundaryTokens - hysteresisTokens);
-      fixedSuppression =
-        boundaries.suppression !== undefined || boundaries.impossibleFitReason !== undefined;
+      fixedSuppression = boundaries.suppression !== undefined || boundaries.impossibleFitReason !== undefined;
       suppressed = fixedSuppression;
       if (projectedTokens === undefined || projectedTokens < boundaries.warningBoundaryTokens) {
         aboveBoundary = false;
       }
     },
-    observeEstimatedContextChars(
-      nextEstimatedContextChars,
-      nextEstimatedImmutablePromptTokens,
-      suppressWarning,
-    ) {
+    observeEstimatedContextChars(nextEstimatedContextChars, nextEstimatedImmutablePromptTokens, suppressWarning) {
       suppressed = fixedSuppression || suppressWarning === true;
       const normalizedChars = Math.max(0, Math.floor(nextEstimatedContextChars));
       estimatedContextChars = normalizedChars;
       if (nextEstimatedImmutablePromptTokens !== undefined) {
-        estimatedImmutablePromptTokens = Math.max(
-          0,
-          Math.floor(nextEstimatedImmutablePromptTokens),
-        );
+        estimatedImmutablePromptTokens = Math.max(0, Math.floor(nextEstimatedImmutablePromptTokens));
       }
       if (
         observedPromptTokens === undefined ||
@@ -394,25 +357,16 @@ export function createCompactionWarningMonitor(params: {
         );
       }
       const trailingChars = normalizedChars - observedContextChars;
-      const immutableGrowthTokens = Math.max(
-        0,
-        estimatedImmutablePromptTokens - observedImmutablePromptTokens,
-      );
+      const immutableGrowthTokens = Math.max(0, estimatedImmutablePromptTokens - observedImmutablePromptTokens);
       return observeProjection(
-        Math.max(
-          0,
-          observedPromptTokens +
-            Math.ceil(trailingChars / CHARS_PER_TOKEN_ESTIMATE) +
-            immutableGrowthTokens,
-        ),
+        Math.max(0, observedPromptTokens + Math.ceil(trailingChars / CHARS_PER_TOKEN_ESTIMATE) + immutableGrowthTokens),
         false,
       );
     },
     observeAssistantPromptTokens(nextPromptTokens) {
       observedPromptTokens = Math.max(0, Math.floor(nextPromptTokens));
       observedContextChars = estimatedContextChars;
-      observedImmutablePromptTokens =
-        /* secret-scan-ok -- token count */ estimatedImmutablePromptTokens;
+      observedImmutablePromptTokens = /* secret-scan-ok -- token count */ estimatedImmutablePromptTokens;
       return observeProjection(observedPromptTokens, true);
     },
     snapshot() {

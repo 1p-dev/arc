@@ -1,7 +1,4 @@
-import {
-  CHANNEL_MESSAGE_ACTION_NAMES,
-  type ChannelMessageActionName,
-} from "../channels/plugins/types.js";
+import { CHANNEL_MESSAGE_ACTION_NAMES, type ChannelMessageActionName } from "../channels/plugins/types.js";
 import { resolveCommandSecretRefsViaGateway } from "../cli/command-secret-gateway.js";
 import { getScopedChannelsCommandSecretTargets } from "../cli/command-secret-targets.js";
 import { resolveMessageSecretScope } from "../cli/message-secret-scope.js";
@@ -14,11 +11,7 @@ import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
 import { buildMessageCliJson, formatMessageCliText } from "./message-format.js";
 
-export async function messageCommand(
-  opts: Record<string, unknown>,
-  deps: CliDeps,
-  runtime: RuntimeEnv,
-) {
+export async function messageCommand(opts: Record<string, unknown>, deps: CliDeps, runtime: RuntimeEnv) {
   const loadedRaw = loadConfig();
   const scope = resolveMessageSecretScope({
     channel: opts.channel,

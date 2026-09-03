@@ -18,9 +18,7 @@ vi.mock("../agents/pi-api-registry.js", () => {
 });
 
 vi.mock("@earendil-works/pi-ai/oauth", async () => {
-  const actual = await vi.importActual<typeof import("@earendil-works/pi-ai/oauth")>(
-    "@earendil-works/pi-ai/oauth",
-  );
+  const actual = await vi.importActual<typeof import("@earendil-works/pi-ai/oauth")>("@earendil-works/pi-ai/oauth");
   return {
     ...actual,
     getOAuthProviders: () => [],
@@ -47,12 +45,8 @@ function createResolvedModel(provider: string, modelId: string, api = "openai-co
 }
 
 vi.mock("../agents/pi-embedded-runner/model.js", () => ({
-  resolveModel: vi.fn((provider: string, modelId: string) =>
-    createResolvedModel(provider, modelId),
-  ),
-  resolveModelAsync: vi.fn(async (provider: string, modelId: string) =>
-    createResolvedModel(provider, modelId),
-  ),
+  resolveModel: vi.fn((provider: string, modelId: string) => createResolvedModel(provider, modelId)),
+  resolveModelAsync: vi.fn(async (provider: string, modelId: string) => createResolvedModel(provider, modelId)),
 }));
 
 vi.mock("../agents/model-auth.js", () => ({
@@ -135,9 +129,7 @@ describe("tts", () => {
     ];
     setActivePluginRegistry(registry, "tts-test");
     vi.clearAllMocks();
-    vi.mocked(completeSimple).mockResolvedValue(
-      mockAssistantMessage([{ type: "text", text: "Summary" }]),
-    );
+    vi.mocked(completeSimple).mockResolvedValue(mockAssistantMessage([{ type: "text", text: "Summary" }]));
   });
 
   describe("isValidVoiceId", () => {
@@ -216,12 +208,8 @@ describe("tts", () => {
 
   describe("resolveOpenAITtsInstructions", () => {
     it("keeps instructions only for gpt-4o-mini-tts variants", () => {
-      expect(resolveOpenAITtsInstructions("gpt-4o-mini-tts", " Speak warmly ")).toBe(
-        "Speak warmly",
-      );
-      expect(resolveOpenAITtsInstructions("gpt-4o-mini-tts-2025-12-15", "Speak warmly")).toBe(
-        "Speak warmly",
-      );
+      expect(resolveOpenAITtsInstructions("gpt-4o-mini-tts", " Speak warmly ")).toBe("Speak warmly");
+      expect(resolveOpenAITtsInstructions("gpt-4o-mini-tts-2025-12-15", "Speak warmly")).toBe("Speak warmly");
       expect(resolveOpenAITtsInstructions("tts-1", "Speak warmly")).toBeUndefined();
       expect(resolveOpenAITtsInstructions("tts-1-hd", "Speak warmly")).toBeUndefined();
       expect(resolveOpenAITtsInstructions("gpt-4o-mini-tts", "   ")).toBeUndefined();
@@ -407,9 +395,8 @@ describe("tts", () => {
         };
       });
       vi.doMock("@earendil-works/pi-ai/oauth", async () => {
-        const actual = await vi.importActual<typeof import("@earendil-works/pi-ai/oauth")>(
-          "@earendil-works/pi-ai/oauth",
-        );
+        const actual =
+          await vi.importActual<typeof import("@earendil-works/pi-ai/oauth")>("@earendil-works/pi-ai/oauth");
         return {
           ...actual,
           getOAuthProviders: () => [],
@@ -417,12 +404,8 @@ describe("tts", () => {
         };
       });
       vi.doMock("../agents/pi-embedded-runner/model.js", () => ({
-        resolveModel: vi.fn((provider: string, modelId: string) =>
-          createResolvedModel(provider, modelId),
-        ),
-        resolveModelAsync: vi.fn(async (provider: string, modelId: string) =>
-          createResolvedModel(provider, modelId),
-        ),
+        resolveModel: vi.fn((provider: string, modelId: string) => createResolvedModel(provider, modelId)),
+        resolveModelAsync: vi.fn(async (provider: string, modelId: string) => createResolvedModel(provider, modelId)),
       }));
       vi.doMock("../agents/model-auth.js", () => ({
         getApiKeyForModel: vi.fn(async () => ({
@@ -437,24 +420,19 @@ describe("tts", () => {
       }));
       ({ completeSimple: completeSimpleForTest } = await import("../agents/pi-api-registry.js"));
       ({ getApiKeyForModel: getApiKeyForModelForTest } = await import("../agents/model-auth.js"));
-      ({ resolveModelAsync: resolveModelAsyncForTest } =
-        await import("../agents/pi-embedded-runner/model.js"));
+      ({ resolveModelAsync: resolveModelAsyncForTest } = await import("../agents/pi-embedded-runner/model.js"));
       ({ ensureCustomApiRegistered: ensureCustomApiRegisteredForTest } =
         await import("../agents/custom-api-registry.js"));
       const ttsModule = await import("./tts.js");
       summarizeTextForTest = ttsModule._test.summarizeText;
       resolveTtsConfigForTest = ttsModule.resolveTtsConfig;
-      vi.mocked(completeSimpleForTest).mockResolvedValue(
-        mockAssistantMessage([{ type: "text", text: "Summary" }]),
-      );
+      vi.mocked(completeSimpleForTest).mockResolvedValue(mockAssistantMessage([{ type: "text", text: "Summary" }]));
     });
 
     it("summarizes text and returns result with metrics", async () => {
       const mockSummary = "This is a summarized version of the text.";
       const baseConfig = resolveTtsConfigForTest(baseCfg);
-      vi.mocked(completeSimpleForTest).mockResolvedValue(
-        mockAssistantMessage([{ type: "text", text: mockSummary }]),
-      );
+      vi.mocked(completeSimpleForTest).mockResolvedValue(mockAssistantMessage([{ type: "text", text: mockSummary }]));
 
       const longText = "A".repeat(2000);
       const result = await summarizeTextForTest({
@@ -503,12 +481,7 @@ describe("tts", () => {
         timeoutMs: 30_000,
       });
 
-      expect(resolveModelAsyncForTest).toHaveBeenCalledWith(
-        "openai",
-        "gpt-4.1-mini",
-        undefined,
-        cfg,
-      );
+      expect(resolveModelAsyncForTest).toHaveBeenCalledWith("openai", "gpt-4.1-mini", undefined, cfg);
     });
 
     it("registers the Ollama api before direct summarization", async () => {
@@ -707,9 +680,7 @@ describe("tts", () => {
   });
 
   describe("textToSpeechTelephony – openai instructions", () => {
-    const withMockedTelephonyFetch = async (
-      run: (fetchMock: ReturnType<typeof vi.fn>) => Promise<void>,
-    ) => {
+    const withMockedTelephonyFetch = async (run: (fetchMock: ReturnType<typeof vi.fn>) => Promise<void>) => {
       const originalFetch = globalThis.fetch;
       const fetchMock = vi.fn(async () => ({
         ok: true,
@@ -764,9 +735,7 @@ describe("tts", () => {
       },
     };
 
-    const withMockedAutoTtsFetch = async (
-      run: (fetchMock: ReturnType<typeof vi.fn>) => Promise<void>,
-    ) => {
+    const withMockedAutoTtsFetch = async (run: (fetchMock: ReturnType<typeof vi.fn>) => Promise<void>) => {
       const prevPrefs = process.env.EASY_TTS_PREFS;
       process.env.EASY_TTS_PREFS = `/tmp/tts-test-${Date.now()}.json`;
       const originalFetch = globalThis.fetch;

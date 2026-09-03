@@ -53,9 +53,7 @@ export function findCallByDockerArg(position: number, value: string) {
 }
 
 export function findCallsByScriptFragment(fragment: string) {
-  return mockedExecDockerRaw.mock.calls.filter(([args]) =>
-    getDockerScript(args).includes(fragment),
-  );
+  return mockedExecDockerRaw.mock.calls.filter(([args]) => getDockerScript(args).includes(fragment));
 }
 
 export function dockerExecResult(stdout: string) {
@@ -109,10 +107,7 @@ export async function createSeededSandboxFsBridge(
   return { workspaceDir, bridge };
 }
 
-export async function withTempDir<T>(
-  prefix: string,
-  run: (stateDir: string) => Promise<T>,
-): Promise<T> {
+export async function withTempDir<T>(prefix: string, run: (stateDir: string) => Promise<T>): Promise<T> {
   const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   try {
     return await run(stateDir);
@@ -151,9 +146,7 @@ export async function createHostEscapeFixture(stateDir: string) {
   return { workspaceDir, outsideFile };
 }
 
-export async function expectMkdirpAllowsExistingDirectory(params?: {
-  forceBoundaryIoFallback?: boolean;
-}) {
+export async function expectMkdirpAllowsExistingDirectory(params?: { forceBoundaryIoFallback?: boolean }) {
   await withTempDir("easy-fs-bridge-mkdirp-", async (stateDir) => {
     const workspaceDir = path.join(stateDir, "workspace");
     const nestedDir = path.join(workspaceDir, "memory", "kemik");
@@ -177,9 +170,7 @@ export async function expectMkdirpAllowsExistingDirectory(params?: {
     await expect(bridge.mkdirp({ filePath: "memory/kemik" })).resolves.toBeUndefined();
 
     const mkdirCall = mockedExecDockerRaw.mock.calls.find(
-      ([args]) =>
-        getDockerScript(args).includes("operation = sys.argv[1]") &&
-        getDockerArg(args, 1) === "mkdirp",
+      ([args]) => getDockerScript(args).includes("operation = sys.argv[1]") && getDockerArg(args, 1) === "mkdirp",
     );
     expect(mkdirCall).toBeDefined();
     const mountRoot = mkdirCall ? getDockerArg(mkdirCall[0], 2) : "";

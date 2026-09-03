@@ -33,8 +33,7 @@ import {
 
 function resolveGrokApiKey(grok?: Record<string, unknown>): string | undefined {
   return (
-    readConfiguredSecretString(grok?.apiKey, "tools.web.search.grok.apiKey") ??
-    readProviderEnvValue(["XAI_API_KEY"])
+    readConfiguredSecretString(grok?.apiKey, "tools.web.search.grok.apiKey") ?? readProviderEnvValue(["XAI_API_KEY"])
   );
 }
 
@@ -56,9 +55,7 @@ function createGrokSchema() {
   });
 }
 
-function createGrokToolDefinition(
-  searchConfig?: SearchConfigRecord,
-): WebSearchProviderToolDefinition {
+function createGrokToolDefinition(searchConfig?: SearchConfigRecord): WebSearchProviderToolDefinition {
   return {
     description:
       "Search the web using xAI Grok. Returns AI-synthesized answers with citations from real-time web search.",
@@ -82,10 +79,7 @@ function createGrokToolDefinition(
       }
 
       const query = readStringParam(params, "query", { required: true });
-      const count =
-        readNumberParam(params, "count", { integer: true }) ??
-        searchConfig?.maxResults ??
-        undefined;
+      const count = readNumberParam(params, "count", { integer: true }) ?? searchConfig?.maxResults ?? undefined;
       const model = resolveXaiWebSearchModel(searchConfig);
       const inlineCitations = resolveXaiInlineCitations(searchConfig);
       const cacheKey = buildSearchCacheKey([
@@ -137,10 +131,8 @@ export function createGrokWebSearchProvider(): WebSearchProviderPlugin {
     credentialPath: "plugins.entries.xai.config.webSearch.apiKey",
     inactiveSecretPaths: ["plugins.entries.xai.config.webSearch.apiKey"],
     getCredentialValue: (searchConfig) => getScopedCredentialValue(searchConfig, "grok"),
-    setCredentialValue: (searchConfigTarget, value) =>
-      setScopedCredentialValue(searchConfigTarget, "grok", value),
-    getConfiguredCredentialValue: (config) =>
-      resolveProviderWebSearchPluginConfig(config, "xai")?.apiKey,
+    setCredentialValue: (searchConfigTarget, value) => setScopedCredentialValue(searchConfigTarget, "grok", value),
+    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "xai")?.apiKey,
     setConfiguredCredentialValue: (configTarget, value) => {
       setProviderWebSearchPluginConfigValue(configTarget, "xai", "apiKey", value);
     },
@@ -157,8 +149,7 @@ export function createGrokWebSearchProvider(): WebSearchProviderPlugin {
 
 export const __testing = {
   resolveGrokApiKey,
-  resolveGrokModel: (grok?: Record<string, unknown>) =>
-    resolveXaiWebSearchModel(grok ? { grok } : undefined),
+  resolveGrokModel: (grok?: Record<string, unknown>) => resolveXaiWebSearchModel(grok ? { grok } : undefined),
   resolveGrokInlineCitations: (grok?: Record<string, unknown>) =>
     resolveXaiInlineCitations(grok ? { grok } : undefined),
   extractGrokContent: extractXaiWebSearchContent,

@@ -46,10 +46,7 @@ function isWithdrawnReplyError(err: unknown): boolean {
   }
   // AxiosError shape: err.response.data.code
   const response = (err as { response?: { data?: { code?: number; msg?: string } } }).response;
-  if (
-    typeof response?.data?.code === "number" &&
-    WITHDRAWN_REPLY_ERROR_CODES.has(response.data.code)
-  ) {
+  if (typeof response?.data?.code === "number" && WITHDRAWN_REPLY_ERROR_CODES.has(response.data.code)) {
     return true;
   }
   return false;
@@ -252,10 +249,7 @@ function parseFeishuMessageContent(rawContent: string, msgType: string): string 
   return `[${msgType || "unknown"} message]`;
 }
 
-function parseFeishuMessageItem(
-  item: FeishuMessageGetItem,
-  fallbackMessageId?: string,
-): FeishuMessageInfo {
+function parseFeishuMessageItem(item: FeishuMessageGetItem, fallbackMessageId?: string): FeishuMessageInfo {
   const msgType = item.msg_type ?? "text";
   const rawContent = item.body?.content ?? "";
 
@@ -305,8 +299,7 @@ export async function getMessageFeishu(params: {
     // Support both list shape (data.items[0]) and single-object shape (data as message)
     const rawItem = response.data?.items?.[0] ?? response.data;
     const item =
-      rawItem &&
-      (rawItem.body !== undefined || (rawItem as { message_id?: string }).message_id !== undefined)
+      rawItem && (rawItem.body !== undefined || (rawItem as { message_id?: string }).message_id !== undefined)
         ? rawItem
         : null;
     if (!item) {
@@ -374,9 +367,7 @@ export async function listFeishuThreadMessages(params: {
   };
 
   if (response.code !== 0) {
-    throw new Error(
-      `Feishu thread list failed: code=${response.code} msg=${response.msg ?? "unknown"}`,
-    );
+    throw new Error(`Feishu thread list failed: code=${response.code} msg=${response.msg ?? "unknown"}`);
   }
 
   const items = response.data?.items ?? [];
@@ -440,9 +431,7 @@ export function buildFeishuPostMessagePayload(params: { messageText: string }): 
   };
 }
 
-export async function sendMessageFeishu(
-  params: SendFeishuMessageParams,
-): Promise<FeishuSendResult> {
+export async function sendMessageFeishu(params: SendFeishuMessageParams): Promise<FeishuSendResult> {
   const { cfg, to, text, replyToMessageId, replyInThread, mentions, accountId } = params;
   const { client, receiveId, receiveIdType } = resolveFeishuSendTarget({ cfg, to, accountId });
   const tableMode = getFeishuRuntime().channel.text.resolveMarkdownTableMode({
@@ -659,8 +648,7 @@ export async function sendStructuredCardFeishu(params: {
   header?: CardHeaderConfig;
   note?: string;
 }): Promise<FeishuSendResult> {
-  const { cfg, to, text, replyToMessageId, replyInThread, mentions, accountId, header, note } =
-    params;
+  const { cfg, to, text, replyToMessageId, replyInThread, mentions, accountId, header, note } = params;
   let cardText = text;
   if (mentions && mentions.length > 0) {
     cardText = buildMentionedCardContent(mentions, text);

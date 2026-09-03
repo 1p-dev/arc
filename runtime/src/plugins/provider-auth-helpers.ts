@@ -71,18 +71,12 @@ function resolveProviderDefaultEnvSecretRef(provider: string): SecretRef {
   const envVars = getProviderEnvVars(provider);
   const envVar = envVars?.find((candidate) => candidate.trim().length > 0);
   if (!envVar) {
-    throw new Error(
-      `Provider "${provider}" does not have a default env var mapping for secret-input-mode=ref.`,
-    );
+    throw new Error(`Provider "${provider}" does not have a default env var mapping for secret-input-mode=ref.`);
   }
   return buildEnvSecretRef(envVar);
 }
 
-function resolveApiKeySecretInput(
-  provider: string,
-  input: SecretInput,
-  options?: ApiKeyStorageOptions,
-): SecretInput {
+function resolveApiKeySecretInput(provider: string, input: SecretInput, options?: ApiKeyStorageOptions): SecretInput {
   const coercedRef = coerceSecretRef(input);
   if (coercedRef) {
     return coercedRef;
@@ -157,10 +151,7 @@ export function applyAuthProfileConfig(
   const preferProfileFirst = params.preferProfileFirst ?? true;
   const reorderedProviderOrder =
     existingProviderOrder && preferProfileFirst
-      ? [
-          params.profileId,
-          ...existingProviderOrder.filter((profileId) => profileId !== params.profileId),
-        ]
+      ? [params.profileId, ...existingProviderOrder.filter((profileId) => profileId !== params.profileId)]
       : existingProviderOrder;
   const hasMixedConfiguredModes = configuredProviderProfiles.some(
     ({ profileId, mode }) => profileId !== params.profileId && mode !== params.mode,
@@ -214,9 +205,7 @@ function resolveSiblingAgentDirs(primaryAgentDir: string): string[] {
   const looksLikeStandardLayout =
     path.basename(normalized) === "agent" && path.basename(candidateAgentsRoot) === "agents";
 
-  const agentsRoot = looksLikeStandardLayout
-    ? candidateAgentsRoot
-    : path.join(resolveStateDir(), "agents");
+  const agentsRoot = looksLikeStandardLayout ? candidateAgentsRoot : path.join(resolveStateDir(), "agents");
 
   const entries = (() => {
     try {
@@ -247,13 +236,10 @@ export async function writeOAuthCredentials(
   agentDir?: string,
   options?: WriteOAuthCredentialsOptions,
 ): Promise<string> {
-  const email =
-    typeof creds.email === "string" && creds.email.trim() ? creds.email.trim() : "default";
+  const email = typeof creds.email === "string" && creds.email.trim() ? creds.email.trim() : "default";
   const profileId = `${provider}:${email}`;
   const resolvedAgentDir = path.resolve(resolveAuthAgentDir(agentDir));
-  const targetAgentDirs = options?.syncSiblingAgents
-    ? resolveSiblingAgentDirs(resolvedAgentDir)
-    : [resolvedAgentDir];
+  const targetAgentDirs = options?.syncSiblingAgents ? resolveSiblingAgentDirs(resolvedAgentDir) : [resolvedAgentDir];
 
   const credential = {
     type: "oauth" as const,

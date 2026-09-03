@@ -20,9 +20,9 @@
  */
 
 import type { AccessEffect } from "../access-control/types.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { SystemSeverity } from "../sessions/system-entry.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { VaultAccessRequest, VaultActorRef } from "./types.js";
 
 const log = createSubsystemLogger("vault");
@@ -225,9 +225,7 @@ export function registerVaultApprovalEmitters(next: VaultApprovalEntryEmitters):
   };
 }
 
-function resolveEmitters(
-  override?: VaultApprovalEntryEmitters,
-): VaultApprovalEntryEmitters | undefined {
+function resolveEmitters(override?: VaultApprovalEntryEmitters): VaultApprovalEntryEmitters | undefined {
   return override ?? registry.current;
 }
 

@@ -1,10 +1,7 @@
 import fs from "node:fs/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
-import {
-  createBundleMcpTempHarness,
-  createBundleProbePlugin,
-} from "../../plugins/bundle-mcp.test-support.js";
+import { createBundleMcpTempHarness, createBundleProbePlugin } from "../../plugins/bundle-mcp.test-support.js";
 import { captureEnv } from "../../test-utils/env.js";
 import { prepareCliBundleMcpConfig } from "./bundle-mcp.js";
 

@@ -47,10 +47,7 @@ function isBase64Signature(value: string): boolean {
  * Gemini expects thought signatures as base64-encoded bytes, but Claude stores message ids
  * like "msg_abc123...". We only strip "msg_*" to preserve any provider-valid signatures.
  */
-export function stripThoughtSignatures<T>(
-  content: T,
-  options?: ThoughtSignatureSanitizeOptions,
-): T {
+export function stripThoughtSignatures<T>(content: T, options?: ThoughtSignatureSanitizeOptions): T {
   if (!Array.isArray(content)) {
     return content;
   }
@@ -113,9 +110,7 @@ export function resolveBootstrapTotalMaxChars(cfg?: EasyConfig): number {
   return DEFAULT_BOOTSTRAP_TOTAL_MAX_CHARS;
 }
 
-export function resolveBootstrapPromptTruncationWarningMode(
-  cfg?: EasyConfig,
-): "off" | "once" | "always" {
+export function resolveBootstrapPromptTruncationWarningMode(cfg?: EasyConfig): "off" | "once" | "always" {
   const raw = cfg?.agents?.defaults?.bootstrapPromptTruncationWarning;
   if (raw === "off" || raw === "once" || raw === "always") {
     return raw;
@@ -123,11 +118,7 @@ export function resolveBootstrapPromptTruncationWarningMode(
   return DEFAULT_BOOTSTRAP_PROMPT_TRUNCATION_WARNING_MODE;
 }
 
-function trimBootstrapContent(
-  content: string,
-  fileName: string,
-  maxChars: number,
-): TrimBootstrapResult {
+function trimBootstrapContent(content: string, fileName: string, maxChars: number): TrimBootstrapResult {
   const trimmed = content.trimEnd();
   if (trimmed.length <= maxChars) {
     return {
@@ -260,11 +251,7 @@ export function sanitizeGoogleTurnOrdering(messages: AgentMessage[]): AgentMessa
   const first = messages[0] as { role?: unknown; content?: unknown } | undefined;
   const role = first?.role;
   const content = first?.content;
-  if (
-    role === "user" &&
-    typeof content === "string" &&
-    content.trim() === GOOGLE_TURN_ORDER_BOOTSTRAP_TEXT
-  ) {
+  if (role === "user" && typeof content === "string" && content.trim() === GOOGLE_TURN_ORDER_BOOTSTRAP_TEXT) {
     return messages;
   }
   if (role !== "assistant") {

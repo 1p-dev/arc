@@ -2,10 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  copyBundledPluginMetadata,
-  rewritePackageExtensions,
-} from "../../scripts/copy-bundled-plugin-metadata.mjs";
+import { copyBundledPluginMetadata, rewritePackageExtensions } from "../../scripts/copy-bundled-plugin-metadata.mjs";
 
 const tempDirs: string[] = [];
 const excludeOptionalEnv = { OPENCLAW_INCLUDE_OPTIONAL_BUNDLED: "0" } as const;
@@ -33,10 +30,7 @@ afterEach(() => {
 
 describe("rewritePackageExtensions", () => {
   it("rewrites TypeScript extension entries to built JS paths", () => {
-    expect(rewritePackageExtensions(["./index.ts", "./nested/entry.mts"])).toEqual([
-      "./index.js",
-      "./nested/entry.js",
-    ]);
+    expect(rewritePackageExtensions(["./index.ts", "./nested/entry.mts"])).toEqual(["./index.js", "./nested/entry.js"]);
   });
 });
 
@@ -45,11 +39,7 @@ describe("copyBundledPluginMetadata", () => {
     const repoRoot = makeRepoRoot("easy-bundled-plugin-meta-");
     const pluginDir = path.join(repoRoot, "extensions", "acpx");
     fs.mkdirSync(path.join(pluginDir, "skills", "acp-router"), { recursive: true });
-    fs.writeFileSync(
-      path.join(pluginDir, "skills", "acp-router", "SKILL.md"),
-      "# ACP Router\n",
-      "utf8",
-    );
+    fs.writeFileSync(path.join(pluginDir, "skills", "acp-router", "SKILL.md"), "# ACP Router\n", "utf8");
     writeJson(path.join(pluginDir, "openclaw.plugin.json"), {
       id: "acpx",
       configSchema: { type: "object" },
@@ -62,20 +52,12 @@ describe("copyBundledPluginMetadata", () => {
 
     copyBundledPluginMetadata({ repoRoot });
 
+    expect(fs.existsSync(path.join(repoRoot, "dist", "extensions", "acpx", "openclaw.plugin.json"))).toBe(true);
     expect(
-      fs.existsSync(path.join(repoRoot, "dist", "extensions", "acpx", "openclaw.plugin.json")),
-    ).toBe(true);
-    expect(
-      fs.readFileSync(
-        path.join(repoRoot, "dist", "extensions", "acpx", "skills", "acp-router", "SKILL.md"),
-        "utf8",
-      ),
+      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "acpx", "skills", "acp-router", "SKILL.md"), "utf8"),
     ).toContain("ACP Router");
     const bundledManifest = JSON.parse(
-      fs.readFileSync(
-        path.join(repoRoot, "dist", "extensions", "acpx", "openclaw.plugin.json"),
-        "utf8",
-      ),
+      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "acpx", "openclaw.plugin.json"), "utf8"),
     ) as { skills?: string[] };
     expect(bundledManifest.skills).toEqual(["./skills"]);
     const packageJson = JSON.parse(
@@ -99,11 +81,7 @@ describe("copyBundledPluginMetadata", () => {
     fs.mkdirSync(storeSkillDir, { recursive: true });
     fs.writeFileSync(path.join(storeSkillDir, "SKILL.md"), "# Tlon Skill\n", "utf8");
     fs.mkdirSync(path.join(storeSkillDir, "node_modules", ".bin"), { recursive: true });
-    fs.writeFileSync(
-      path.join(storeSkillDir, "node_modules", ".bin", "tlon"),
-      "#!/bin/sh\n",
-      "utf8",
-    );
+    fs.writeFileSync(path.join(storeSkillDir, "node_modules", ".bin", "tlon"), "#!/bin/sh\n", "utf8");
     fs.mkdirSync(path.join(pluginDir, "node_modules", "@tloncorp"), { recursive: true });
     fs.symlinkSync(
       storeSkillDir,
@@ -145,14 +123,9 @@ describe("copyBundledPluginMetadata", () => {
     expect(fs.existsSync(path.join(copiedSkillDir, "SKILL.md"))).toBe(true);
     expect(fs.lstatSync(copiedSkillDir).isSymbolicLink()).toBe(false);
     expect(fs.existsSync(path.join(copiedSkillDir, "node_modules"))).toBe(false);
-    expect(fs.existsSync(path.join(repoRoot, "dist", "extensions", "tlon", "node_modules"))).toBe(
-      false,
-    );
+    expect(fs.existsSync(path.join(repoRoot, "dist", "extensions", "tlon", "node_modules"))).toBe(false);
     const bundledManifest = JSON.parse(
-      fs.readFileSync(
-        path.join(repoRoot, "dist", "extensions", "tlon", "openclaw.plugin.json"),
-        "utf8",
-      ),
+      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "tlon", "openclaw.plugin.json"), "utf8"),
     ) as { skills?: string[] };
     expect(bundledManifest.skills).toEqual(["./bundled-skills/@tloncorp/tlon-skill"]);
   });
@@ -178,24 +151,12 @@ describe("copyBundledPluginMetadata", () => {
 
     expect(
       fs.readFileSync(
-        path.join(
-          repoRoot,
-          "dist",
-          "extensions",
-          "tlon",
-          "bundled-skills",
-          "@tloncorp",
-          "tlon-skill",
-          "SKILL.md",
-        ),
+        path.join(repoRoot, "dist", "extensions", "tlon", "bundled-skills", "@tloncorp", "tlon-skill", "SKILL.md"),
         "utf8",
       ),
     ).toContain("Hoisted Tlon Skill");
     const bundledManifest = JSON.parse(
-      fs.readFileSync(
-        path.join(repoRoot, "dist", "extensions", "tlon", "openclaw.plugin.json"),
-        "utf8",
-      ),
+      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "tlon", "openclaw.plugin.json"), "utf8"),
     ) as { skills?: string[] };
     expect(bundledManifest.skills).toEqual(["./bundled-skills/@tloncorp/tlon-skill"]);
   });
@@ -230,15 +191,10 @@ describe("copyBundledPluginMetadata", () => {
     copyBundledPluginMetadata({ repoRoot });
 
     const bundledManifest = JSON.parse(
-      fs.readFileSync(
-        path.join(repoRoot, "dist", "extensions", "tlon", "openclaw.plugin.json"),
-        "utf8",
-      ),
+      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "tlon", "openclaw.plugin.json"), "utf8"),
     ) as { skills?: string[] };
     expect(bundledManifest.skills).toEqual([]);
-    expect(fs.existsSync(path.join(repoRoot, "dist", "extensions", "tlon", "bundled-skills"))).toBe(
-      false,
-    );
+    expect(fs.existsSync(path.join(repoRoot, "dist", "extensions", "tlon", "bundled-skills"))).toBe(false);
     expect(fs.existsSync(staleNodeModulesDir)).toBe(false);
   });
 
@@ -276,10 +232,7 @@ describe("copyBundledPluginMetadata", () => {
 
     expect(attempts).toBe(2);
     expect(
-      fs.readFileSync(
-        path.join(repoRoot, "dist", "extensions", "diffs", "skills", "diffs", "SKILL.md"),
-        "utf8",
-      ),
+      fs.readFileSync(path.join(repoRoot, "dist", "extensions", "diffs", "skills", "diffs", "SKILL.md"), "utf8"),
     ).toContain("Diffs");
   });
 
@@ -296,13 +249,7 @@ describe("copyBundledPluginMetadata", () => {
     );
     fs.mkdirSync(staleBundledSkillDir, { recursive: true });
     fs.writeFileSync(path.join(staleBundledSkillDir, "SKILL.md"), "# stale\n", "utf8");
-    const staleNodeModulesDir = path.join(
-      repoRoot,
-      "dist",
-      "extensions",
-      "removed-plugin",
-      "node_modules",
-    );
+    const staleNodeModulesDir = path.join(repoRoot, "dist", "extensions", "removed-plugin", "node_modules");
     fs.mkdirSync(staleNodeModulesDir, { recursive: true });
     fs.writeFileSync(
       path.join(repoRoot, "dist", "extensions", "removed-plugin", "index.js"),

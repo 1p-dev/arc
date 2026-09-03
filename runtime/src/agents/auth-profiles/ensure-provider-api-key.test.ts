@@ -112,10 +112,7 @@ describe("ensureProviderApiKeyProfileWithLock", () => {
       ensureProviderApiKeyProfileWithLock({ provider: "custom", key: "sk-second", agentDir }), // pragma: allowlist secret
     ]);
 
-    expect(results.map((result) => result.status).toSorted()).toEqual([
-      "already_present",
-      "created",
-    ]);
+    expect(results.map((result) => result.status).toSorted()).toEqual(["already_present", "created"]);
     expect(Object.keys(readStore().profiles)).toEqual(["custom:default"]);
     expect(readStore().profiles["custom:default"]).toMatchObject({
       type: "api_key",

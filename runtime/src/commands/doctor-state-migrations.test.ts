@@ -86,11 +86,7 @@ function writeLegacySessionsFixture(params: {
   return legacySessionsDir;
 }
 
-async function detectAndRunMigrations(params: {
-  root: string;
-  cfg: EasyConfig;
-  now?: () => number;
-}) {
+async function detectAndRunMigrations(params: { root: string; cfg: EasyConfig; now?: () => number }) {
   const detected = await detectLegacyStateMigrations({
     cfg: params.cfg,
     env: { EASY_STATE_DIR: params.root } as NodeJS.ProcessEnv,
@@ -107,10 +103,7 @@ async function detectAndRunMigrations(params: {
 // written when the DB is available (saveSessionStoreUnlocked in
 // src/config/sessions/store.ts). Read through the store API.
 function readSessionsStore(targetDir: string) {
-  return loadSessionStore(path.join(targetDir, "sessions.json")) as Record<
-    string,
-    { sessionId: string }
-  >;
+  return loadSessionStore(path.join(targetDir, "sessions.json")) as Record<string, { sessionId: string }>;
 }
 
 async function runAndReadSessionsStore(params: {
@@ -152,11 +145,7 @@ async function runStateDirMigration(root: string, env = {} as NodeJS.ProcessEnv)
   });
 }
 
-async function runAutoMigrateLegacyStateWithLog(params: {
-  root: string;
-  cfg: EasyConfig;
-  now?: () => number;
-}) {
+async function runAutoMigrateLegacyStateWithLog(params: { root: string; cfg: EasyConfig; now?: () => number }) {
   const log = { info: vi.fn(), warn: vi.fn() };
   const result = await autoMigrateLegacyState({
     cfg: params.cfg,
@@ -318,9 +307,9 @@ describe("doctor legacy state migrations", () => {
     const { root, cfg } = await makeRootWithEmptyCfg();
     const { oauthDir, detected, result } = await runTelegramAllowFromMigration({ root, cfg });
     expect(detected.pairingAllowFrom.hasLegacyTelegram).toBe(true);
-    expect(
-      detected.pairingAllowFrom.copyPlans.map((plan) => path.basename(plan.targetPath)),
-    ).toEqual(["telegram-default-allowFrom.json"]);
+    expect(detected.pairingAllowFrom.copyPlans.map((plan) => path.basename(plan.targetPath))).toEqual([
+      "telegram-default-allowFrom.json",
+    ]);
     expect(result.warnings).toEqual([]);
 
     const target = path.join(oauthDir, "telegram-default-allowFrom.json");
@@ -345,9 +334,10 @@ describe("doctor legacy state migrations", () => {
     };
     const { oauthDir, detected, result } = await runTelegramAllowFromMigration({ root, cfg });
     expect(detected.pairingAllowFrom.hasLegacyTelegram).toBe(true);
-    expect(
-      detected.pairingAllowFrom.copyPlans.map((plan) => path.basename(plan.targetPath)).toSorted(),
-    ).toEqual(["telegram-bot1-allowFrom.json", "telegram-bot2-allowFrom.json"]);
+    expect(detected.pairingAllowFrom.copyPlans.map((plan) => path.basename(plan.targetPath)).toSorted()).toEqual([
+      "telegram-bot1-allowFrom.json",
+      "telegram-bot2-allowFrom.json",
+    ]);
     expect(result.warnings).toEqual([]);
 
     const bot1Target = path.join(oauthDir, "telegram-bot1-allowFrom.json");
@@ -376,9 +366,9 @@ describe("doctor legacy state migrations", () => {
       env: { EASY_STATE_DIR: root } as NodeJS.ProcessEnv,
     });
 
-    await expect(
-      runLegacyStateMigrations({ detected, env: {} as NodeJS.ProcessEnv }),
-    ).rejects.toThrow(/EASY_STATE_DIR is not set/);
+    await expect(runLegacyStateMigrations({ detected, env: {} as NodeJS.ProcessEnv })).rejects.toThrow(
+      /EASY_STATE_DIR is not set/,
+    );
   });
 
   it("no-ops when nothing detected", async () => {
@@ -538,11 +528,7 @@ describe("doctor legacy state migrations", () => {
     fs.mkdirSync(path.join(targetDir, "sessions"), { recursive: true });
     fs.mkdirSync(path.join(targetDir, "agent"), { recursive: true });
 
-    fs.symlinkSync(
-      path.join(targetDir, "sessions"),
-      path.join(legacyDir, "sessions"),
-      DIR_LINK_TYPE,
-    );
+    fs.symlinkSync(path.join(targetDir, "sessions"), path.join(legacyDir, "sessions"), DIR_LINK_TYPE);
     fs.symlinkSync(path.join(targetDir, "agent"), path.join(legacyDir, "agent"), DIR_LINK_TYPE);
 
     const result = await runStateDirMigration(root);
@@ -572,11 +558,7 @@ describe("doctor legacy state migrations", () => {
     fs.mkdirSync(path.join(targetDir, "agents", "main"), { recursive: true });
     fs.mkdirSync(path.join(legacyDir, "agents"), { recursive: true });
 
-    fs.symlinkSync(
-      path.join(targetDir, "agents", "main"),
-      path.join(legacyDir, "agents", "main"),
-      DIR_LINK_TYPE,
-    );
+    fs.symlinkSync(path.join(targetDir, "agents", "main"), path.join(legacyDir, "agents", "main"), DIR_LINK_TYPE);
 
     const result = await runStateDirMigration(root);
     expectUnmigratedWithoutWarnings(result);

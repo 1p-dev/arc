@@ -67,9 +67,7 @@ describe("routing.get/set diagnostics", () => {
     expect(response(request.respond)[0]).toBe(true);
     const payload = response(request.respond)[1] as { diagnostics?: RoutingDiagnostic[] };
     expect(payload.diagnostics).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: "impossible_predicate_value", ruleId: "compile" }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ code: "impossible_predicate_value", ruleId: "compile" })]),
     );
   });
 
@@ -95,13 +93,9 @@ describe("routing.get/set diagnostics", () => {
     expect(ok).toBe(false);
     expect(error?.code).toBe(ErrorCodes.INVALID_REQUEST);
     expect((payload as { diagnostics?: RoutingDiagnostic[] }).diagnostics).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: "impossible_predicate_value", ruleId: "compile" }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ code: "impossible_predicate_value", ruleId: "compile" })]),
     );
-    expect(
-      ((error?.details as { diagnostics?: RoutingDiagnostic[] })?.diagnostics ?? []).length,
-    ).toBeGreaterThan(0);
+    expect(((error?.details as { diagnostics?: RoutingDiagnostic[] })?.diagnostics ?? []).length).toBeGreaterThan(0);
     expect(readRoutingTable()).toEqual(before);
   });
 
@@ -187,9 +181,7 @@ describe("routing.get/set diagnostics", () => {
       expect(stored.rules?.[0].role).toBe("voice");
       const payload = response(request.respond)[1] as { diagnostics?: RoutingDiagnostic[] };
       expect(payload.diagnostics).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ code: "unknown_role", ruleId: "voice-grok" }),
-        ]),
+        expect.arrayContaining([expect.objectContaining({ code: "unknown_role", ruleId: "voice-grok" })]),
       );
     });
 

@@ -1,8 +1,5 @@
 import { buildBrowseProvidersButton } from "../../../extensions/telegram/api.js";
-import {
-  ensureAuthProfileStore,
-  resolveAuthStorePathForDisplay,
-} from "../../agents/auth-profiles.js";
+import { ensureAuthProfileStore, resolveAuthStorePathForDisplay } from "../../agents/auth-profiles.js";
 import {
   type ModelAliasIndex,
   modelKey,
@@ -25,10 +22,7 @@ import {
   resolveAuthLabel,
   resolveProfileOverride,
 } from "./directive-handling.auth.js";
-import {
-  type ModelPickerCatalogEntry,
-  resolveProviderEndpointLabel,
-} from "./directive-handling.model-picker.js";
+import { type ModelPickerCatalogEntry, resolveProviderEndpointLabel } from "./directive-handling.model-picker.js";
 import type { InlineDirectives } from "./directive-handling.parse.js";
 import { type ModelDirectiveSelection, resolveModelDirectiveSelection } from "./model-selection.js";
 
@@ -104,8 +98,7 @@ function buildModelPickerCatalog(params: {
     pushRef(resolvedDefault);
 
     const modelConfig = params.cfg.agents?.defaults?.model;
-    const modelFallbacks =
-      modelConfig && typeof modelConfig === "object" ? (modelConfig.fallbacks ?? []) : [];
+    const modelFallbacks = modelConfig && typeof modelConfig === "object" ? (modelConfig.fallbacks ?? []) : [];
     for (const fallback of modelFallbacks) {
       pushRaw(String(fallback ?? ""));
     }
@@ -249,9 +242,7 @@ export async function maybeHandleModelDirectiveInfo(params: {
     });
     const current = modelRefs.selected.label;
     const isTelegram = params.surface === "telegram";
-    const activeRuntimeLine = modelRefs.activeDiffers
-      ? `Active: ${modelRefs.active.label} (runtime)`
-      : null;
+    const activeRuntimeLine = modelRefs.activeDiffers ? `Active: ${modelRefs.active.label} (runtime)` : null;
 
     if (isTelegram) {
       const buttons = buildBrowseProvidersButton();
@@ -297,13 +288,7 @@ export async function maybeHandleModelDirectiveInfo(params: {
     if (authByProvider.has(provider)) {
       continue;
     }
-    const auth = await resolveAuthLabel(
-      provider,
-      params.cfg,
-      modelsPath,
-      params.agentDir,
-      authMode,
-    );
+    const auth = await resolveAuthLabel(provider, params.cfg, modelsPath, params.agentDir, authMode);
     authByProvider.set(provider, formatAuthLabel(auth));
   }
 
@@ -343,9 +328,7 @@ export async function maybeHandleModelDirectiveInfo(params: {
     }
     const authLabel = authByProvider.get(provider) ?? "missing";
     const endpoint = resolveProviderEndpointLabel(provider, params.cfg);
-    const endpointSuffix = endpoint.endpoint
-      ? ` endpoint: ${endpoint.endpoint}`
-      : " endpoint: default";
+    const endpointSuffix = endpoint.endpoint ? ` endpoint: ${endpoint.endpoint}` : " endpoint: default";
     const apiSuffix = endpoint.api ? ` api: ${endpoint.api}` : "";
     lines.push("");
     lines.push(`[${provider}]${endpointSuffix}${apiSuffix} auth: ${authLabel}`);
@@ -435,8 +418,7 @@ export function resolveModelSelectionFromDirective(params: {
     Boolean(storedNumericProfileSelection?.selection) &&
     normalizeProviderIdForAuth(storedNumericProfileSelection?.selection?.provider ?? "") ===
       normalizeProviderIdForAuth(storedNumericProfile?.profileProvider ?? "");
-  const modelRaw =
-    useStoredNumericProfile && storedNumericProfile ? storedNumericProfile.modelRaw : raw;
+  const modelRaw = useStoredNumericProfile && storedNumericProfile ? storedNumericProfile.modelRaw : raw;
   let modelSelection: ModelDirectiveSelection | undefined;
 
   if (/^[0-9]+$/.test(raw)) {
@@ -461,9 +443,7 @@ export function resolveModelSelectionFromDirective(params: {
       modelSelection = {
         provider: explicit.ref.provider,
         model: explicit.ref.model,
-        isDefault:
-          explicit.ref.provider === params.defaultProvider &&
-          explicit.ref.model === params.defaultModel,
+        isDefault: explicit.ref.provider === params.defaultProvider && explicit.ref.model === params.defaultModel,
         ...(explicit.alias ? { alias: explicit.alias } : {}),
       };
     }
@@ -516,8 +496,7 @@ export function resolveModelSelectionFromDirective(params: {
 
   let profileOverride: string | undefined;
   const rawProfile =
-    params.directives.rawModelProfile ??
-    (useStoredNumericProfile ? storedNumericProfile?.profileId : undefined);
+    params.directives.rawModelProfile ?? (useStoredNumericProfile ? storedNumericProfile?.profileId : undefined);
   if (modelSelection && rawProfile) {
     const profileResolved = resolveProfileOverride({
       rawProfile,

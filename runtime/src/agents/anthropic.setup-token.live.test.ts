@@ -5,17 +5,10 @@ import path from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
 import { describe, expect, it } from "vitest";
-import {
-  ANTHROPIC_SETUP_TOKEN_PREFIX,
-  validateAnthropicSetupToken,
-} from "../commands/auth-token.js";
+import { ANTHROPIC_SETUP_TOKEN_PREFIX, validateAnthropicSetupToken } from "../commands/auth-token.js";
 import { loadConfig } from "../config/config.js";
 import { resolveEasyCodingAgentDir } from "./agent-paths.js";
-import {
-  type AuthProfileCredential,
-  ensureAuthProfileStore,
-  saveAuthProfileStore,
-} from "./auth-profiles.js";
+import { type AuthProfileCredential, ensureAuthProfileStore, saveAuthProfileStore } from "./auth-profiles.js";
 import { isLiveTestEnabled } from "./live-test-helpers.js";
 import { getApiKeyForModel, requireApiKey } from "./model-auth.js";
 import { normalizeProviderId, parseModelRef } from "./model-selection.js";
@@ -41,9 +34,7 @@ function isSetupToken(value: string): boolean {
   return value.startsWith(ANTHROPIC_SETUP_TOKEN_PREFIX);
 }
 
-function listSetupTokenProfiles(store: {
-  profiles: Record<string, AuthProfileCredential>;
-}): string[] {
+function listSetupTokenProfiles(store: { profiles: Record<string, AuthProfileCredential> }): string[] {
   return Object.entries(store.profiles)
     .filter(([, cred]) => {
       if (cred.type !== "token") {
@@ -68,8 +59,7 @@ function pickSetupTokenProfile(candidates: string[]): string {
 }
 
 async function resolveTokenSource(): Promise<TokenSource> {
-  const explicitToken =
-    (SETUP_TOKEN_RAW && isSetupToken(SETUP_TOKEN_RAW) ? SETUP_TOKEN_RAW : "") || SETUP_TOKEN_VALUE;
+  const explicitToken = (SETUP_TOKEN_RAW && isSetupToken(SETUP_TOKEN_RAW) ? SETUP_TOKEN_RAW : "") || SETUP_TOKEN_VALUE;
 
   if (explicitToken) {
     const error = validateAnthropicSetupToken(explicitToken);
@@ -105,9 +95,7 @@ async function resolveTokenSource(): Promise<TokenSource> {
   if (SETUP_TOKEN_PROFILE) {
     if (!candidates.includes(SETUP_TOKEN_PROFILE)) {
       const available = candidates.length > 0 ? candidates.join(", ") : "(none)";
-      throw new Error(
-        `Setup-token profile "${SETUP_TOKEN_PROFILE}" not found. Available: ${available}.`,
-      );
+      throw new Error(`Setup-token profile "${SETUP_TOKEN_PROFILE}" not found. Available: ${available}.`);
     }
     return { agentDir, profileId: SETUP_TOKEN_PROFILE };
   }
@@ -134,10 +122,8 @@ function pickModel(models: Array<Model<Api>>, raw?: string): Model<Api> | null {
       return null;
     }
     return (
-      models.find(
-        (model) =>
-          normalizeProviderId(model.provider) === parsed.provider && model.id === parsed.model,
-      ) ?? null
+      models.find((model) => normalizeProviderId(model.provider) === parsed.provider && model.id === parsed.model) ??
+      null
     );
   }
 
@@ -163,18 +149,12 @@ function buildTestModel(id: string, provider = "anthropic"): Model<Api> {
 
 describe("pickModel", () => {
   it("resolves sonnet-4.6 aliases to claude-sonnet-4-6", () => {
-    const model = pickModel(
-      [buildTestModel("claude-opus-4-6"), buildTestModel("claude-sonnet-4-6")],
-      "sonnet-4.6",
-    );
+    const model = pickModel([buildTestModel("claude-opus-4-6"), buildTestModel("claude-sonnet-4-6")], "sonnet-4.6");
     expect(model?.id).toBe("claude-sonnet-4-6");
   });
 
   it("resolves opus-4.6 aliases to claude-opus-4-6", () => {
-    const model = pickModel(
-      [buildTestModel("claude-sonnet-4-6"), buildTestModel("claude-opus-4-6")],
-      "opus-4.6",
-    );
+    const model = pickModel([buildTestModel("claude-sonnet-4-6"), buildTestModel("claude-opus-4-6")], "opus-4.6");
     expect(model?.id).toBe("claude-opus-4-6");
   });
 });
@@ -191,17 +171,15 @@ describeLive("live anthropic setup-token", () => {
         const authStorage = discoverAuthStorage(tokenSource.agentDir);
         const modelRegistry = await discoverModels(authStorage, tokenSource.agentDir);
         const all = Array.isArray(modelRegistry) ? modelRegistry : modelRegistry.getAll();
-        const candidates = all.filter(
-          (model) => normalizeProviderId(model.provider) === "anthropic",
-        ) as Array<Model<Api>>;
+        const candidates = all.filter((model) => normalizeProviderId(model.provider) === "anthropic") as Array<
+          Model<Api>
+        >;
         expect(candidates.length).toBeGreaterThan(0);
 
         const model = pickModel(candidates, SETUP_TOKEN_MODEL);
         if (!model) {
           throw new Error(
-            SETUP_TOKEN_MODEL
-              ? `Model not found: ${SETUP_TOKEN_MODEL}`
-              : "No Anthropic models available.",
+            SETUP_TOKEN_MODEL ? `Model not found: ${SETUP_TOKEN_MODEL}` : "No Anthropic models available.",
           );
         }
 

@@ -44,9 +44,7 @@ function isMatrixClient(value: MatrixClient | MatrixClientResolveOpts): value is
   return typeof (value as { sendEvent?: unknown }).sendEvent === "function";
 }
 
-function normalizeMatrixClientResolveOpts(
-  opts?: MatrixClient | MatrixClientResolveOpts,
-): MatrixClientResolveOpts {
+function normalizeMatrixClientResolveOpts(opts?: MatrixClient | MatrixClientResolveOpts): MatrixClientResolveOpts {
   if (!opts) {
     return {};
   }
@@ -85,22 +83,13 @@ export async function sendMessageMatrix(
         channel: "matrix",
         accountId: opts.accountId,
       });
-      const convertedMessage = getCore().channel.text.convertMarkdownTables(
-        trimmedMessage,
-        tableMode,
-      );
+      const convertedMessage = getCore().channel.text.convertMarkdownTables(trimmedMessage, tableMode);
       const textLimit = getCore().channel.text.resolveTextChunkLimit(cfg, "matrix", opts.accountId);
       const chunkLimit = Math.min(textLimit, MATRIX_TEXT_LIMIT);
       const chunkMode = getCore().channel.text.resolveChunkMode(cfg, "matrix", opts.accountId);
-      const chunks = getCore().channel.text.chunkMarkdownTextWithMode(
-        convertedMessage,
-        chunkLimit,
-        chunkMode,
-      );
+      const chunks = getCore().channel.text.chunkMarkdownTextWithMode(convertedMessage, chunkLimit, chunkMode);
       const threadId = normalizeThreadId(opts.threadId);
-      const relation = threadId
-        ? buildThreadRelation(threadId, opts.replyToId)
-        : buildReplyRelation(opts.replyToId);
+      const relation = threadId ? buildThreadRelation(threadId, opts.replyToId) : buildReplyRelation(opts.replyToId);
       const sendContent = async (content: MatrixOutboundContent) => {
         const eventId = await client.sendMessage(roomId, content);
         return eventId;
@@ -210,9 +199,7 @@ export async function sendPollMatrix(
       const roomId = await resolveMatrixRoomId(client, to);
       const pollContent = buildPollStartContent(poll);
       const threadId = normalizeThreadId(opts.threadId);
-      const pollPayload = threadId
-        ? { ...pollContent, "m.relates_to": buildThreadRelation(threadId) }
-        : pollContent;
+      const pollPayload = threadId ? { ...pollContent, "m.relates_to": buildThreadRelation(threadId) } : pollContent;
       const eventId = await client.sendEvent(roomId, M_POLL_START, pollPayload);
 
       return {
@@ -242,11 +229,7 @@ export async function sendTypingMatrix(
   );
 }
 
-export async function sendReadReceiptMatrix(
-  roomId: string,
-  eventId: string,
-  client?: MatrixClient,
-): Promise<void> {
+export async function sendReadReceiptMatrix(roomId: string, eventId: string, client?: MatrixClient): Promise<void> {
   if (!eventId?.trim()) {
     return;
   }

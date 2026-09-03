@@ -91,10 +91,7 @@ describe("retainDatedConfigBackup", () => {
   it("survives the incident it was written for", async () => {
     // A night of restarts. Under the ring alone every slot would hold the
     // damage; the dated copy from the day before is untouched.
-    const { ioFs, copied, unlinked } = fakeFs([
-      "openclaw.json",
-      "openclaw.json.good.2026-08-18",
-    ]);
+    const { ioFs, copied, unlinked } = fakeFs(["openclaw.json", "openclaw.json.good.2026-08-18"]);
     for (let write = 0; write < 25; write += 1) {
       await retainDatedConfigBackup({ configPath: CONFIG, ioFs, now: at("2026-08-19") });
     }
@@ -112,9 +109,7 @@ describe("retainDatedConfigBackup", () => {
       },
       readdir: async () => ["openclaw.json"],
     };
-    await expect(
-      retainDatedConfigBackup({ configPath: CONFIG, ioFs, now: at("2026-08-19") }),
-    ).resolves.toBeUndefined();
+    await expect(retainDatedConfigBackup({ configPath: CONFIG, ioFs, now: at("2026-08-19") })).resolves.toBeUndefined();
   });
 
   it("works when the filesystem cannot list a directory", async () => {
@@ -149,10 +144,7 @@ describe("selectDatedBackupsToKeep", () => {
 
   it("still reaches back months, which a fixed ring never can", () => {
     // The case that matters: a fault that has been quietly wrong for weeks.
-    const keep = selectDatedBackupsToKeep(
-      ["2026-08-19", "2026-08-01", "2026-06-14", "2026-04-02"],
-      now,
-    );
+    const keep = selectDatedBackupsToKeep(["2026-08-19", "2026-08-01", "2026-06-14", "2026-04-02"], now);
     expect(keep.has("2026-06-14")).toBe(true);
     expect(keep.has("2026-04-02")).toBe(true);
   });
@@ -165,9 +157,7 @@ describe("selectDatedBackupsToKeep", () => {
       return `${year}-${String((i % 12) + 1).padStart(2, "0")}-01`;
     });
     const keep = selectDatedBackupsToKeep(stamps, now);
-    expect(keep.size).toBeLessThanOrEqual(
-      CONFIG_GOOD_BACKUP_TIERS.weeks + CONFIG_GOOD_BACKUP_TIERS.months,
-    );
+    expect(keep.size).toBeLessThanOrEqual(CONFIG_GOOD_BACKUP_TIERS.weeks + CONFIG_GOOD_BACKUP_TIERS.months);
     // The newest are always among the survivors.
     expect(keep.has("2025-12-01")).toBe(true);
   });

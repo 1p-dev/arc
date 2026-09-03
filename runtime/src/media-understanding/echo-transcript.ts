@@ -3,8 +3,7 @@ import type { EasyConfig } from "../config/config.js";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
 import { isDeliverableMessageChannel } from "../utils/message-channel.js";
 
-let deliverRuntimePromise: Promise<typeof import("../infra/outbound/deliver-runtime.js")> | null =
-  null;
+let deliverRuntimePromise: Promise<typeof import("../infra/outbound/deliver-runtime.js")> | null = null;
 
 function loadDeliverRuntime() {
   deliverRuntimePromise ??= import("../infra/outbound/deliver-runtime.js");
@@ -41,9 +40,7 @@ export async function sendTranscriptEcho(params: {
   const normalizedChannel = channel.trim().toLowerCase();
   if (!isDeliverableMessageChannel(normalizedChannel)) {
     if (shouldLogVerbose()) {
-      logVerbose(
-        `media: echo-transcript skipped (channel "${String(normalizedChannel)}" is not deliverable)`,
-      );
+      logVerbose(`media: echo-transcript skipped (channel "${String(normalizedChannel)}" is not deliverable)`);
     }
     return;
   }

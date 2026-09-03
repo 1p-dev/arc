@@ -7,8 +7,7 @@ const hoisted = vi.hoisted(() => {
 });
 
 vi.mock("../../agents/agent-scope.js", () => ({
-  resolveRunModelFallbacksOverride: (...args: unknown[]) =>
-    hoisted.resolveRunModelFallbacksOverrideMock(...args),
+  resolveRunModelFallbacksOverride: (...args: unknown[]) => hoisted.resolveRunModelFallbacksOverrideMock(...args),
 }));
 
 const {

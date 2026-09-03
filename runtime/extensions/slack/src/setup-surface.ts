@@ -9,11 +9,7 @@ import {
   type WizardPrompter,
 } from "easy/plugin-sdk/setup";
 import type { ChannelSetupWizard, ChannelSetupWizardAllowFromEntry } from "easy/plugin-sdk/setup";
-import {
-  resolveDefaultSlackAccountId,
-  resolveSlackAccount,
-  type ResolvedSlackAccount,
-} from "./accounts.js";
+import { resolveDefaultSlackAccountId, resolveSlackAccount, type ResolvedSlackAccount } from "./accounts.js";
 import { resolveSlackChannelAllowlist } from "./resolve-channels.js";
 import { resolveSlackUserAllowlist } from "./resolve-users.js";
 import { createSlackSetupWizardBase } from "./setup-core.js";
@@ -66,8 +62,7 @@ async function promptSlackAllowFrom(params: {
     accountId: params.accountId,
     defaultAccountId: resolveDefaultSlackAccountId(params.cfg),
     resolveAccount: adaptScopedAccountAccessor(resolveSlackAccount),
-    resolveExisting: (_account, cfg) =>
-      cfg.channels?.slack?.allowFrom ?? cfg.channels?.slack?.dm?.allowFrom ?? [],
+    resolveExisting: (_account, cfg) => cfg.channels?.slack?.allowFrom ?? cfg.channels?.slack?.dm?.allowFrom ?? [],
     resolveToken: (account) => account.userToken ?? account.botToken ?? "",
     noteTitle: "Slack allowlist",
     noteLines: [
@@ -124,9 +119,7 @@ async function resolveSlackGroupAllowlist(params: {
             entries,
           }),
       });
-      const resolvedKeys = resolved
-        .filter((entry) => entry.resolved && entry.id)
-        .map((entry) => entry.id as string);
+      const resolvedKeys = resolved.filter((entry) => entry.resolved && entry.id).map((entry) => entry.id as string);
       const unresolved = resolved.filter((entry) => !entry.resolved).map((entry) => entry.input);
       keys = [...resolvedKeys, ...unresolved.map((entry) => entry.trim()).filter(Boolean)];
       await noteChannelLookupSummary({

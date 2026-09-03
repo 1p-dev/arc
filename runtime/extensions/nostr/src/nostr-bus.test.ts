@@ -49,9 +49,7 @@ describe("validatePrivateKey", () => {
     });
 
     it("rejects 65-char hex (too long)", () => {
-      expect(() => validatePrivateKey(TEST_HEX_PRIVATE_KEY + "0")).toThrow(
-        "Private key must be 64 hex characters",
-      );
+      expect(() => validatePrivateKey(TEST_HEX_PRIVATE_KEY + "0")).toThrow("Private key must be 64 hex characters");
     });
 
     it("rejects non-hex characters", () => {
@@ -68,9 +66,7 @@ describe("validatePrivateKey", () => {
     });
 
     it("rejects key with 0x prefix", () => {
-      expect(() => validatePrivateKey("0x" + TEST_HEX_PRIVATE_KEY)).toThrow(
-        "Private key must be 64 hex characters",
-      );
+      expect(() => validatePrivateKey("0x" + TEST_HEX_PRIVATE_KEY)).toThrow("Private key must be 64 hex characters");
     });
   });
 

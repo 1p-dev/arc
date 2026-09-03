@@ -29,21 +29,14 @@ export function readLoggingConfig(): LoggingConfig | undefined {
       cached = null;
       return undefined;
     }
-    if (
-      cached &&
-      cached.path === configPath &&
-      cached.mtimeMs === stat.mtimeMs &&
-      cached.size === stat.size
-    ) {
+    if (cached && cached.path === configPath && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
       return cached.value;
     }
     const raw = fs.readFileSync(configPath, "utf-8");
     const parsed = json5.parse(raw);
     const logging = parsed?.logging;
     const value =
-      !logging || typeof logging !== "object" || Array.isArray(logging)
-        ? undefined
-        : (logging as LoggingConfig);
+      !logging || typeof logging !== "object" || Array.isArray(logging) ? undefined : (logging as LoggingConfig);
     cached = { path: configPath, mtimeMs: stat.mtimeMs, size: stat.size, value };
     return value;
   } catch {

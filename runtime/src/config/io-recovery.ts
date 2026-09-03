@@ -169,10 +169,7 @@ function buildBrokenPath(configPath: string, deps: ConfigRecoveryDeps, now: Date
   throw new Error(`unable to allocate unique broken path next to ${configPath}`);
 }
 
-function readConfigRecoverySource(
-  configPath: string,
-  deps: ConfigRecoveryDeps,
-): ConfigRecoverySourceSnapshot {
+function readConfigRecoverySource(configPath: string, deps: ConfigRecoveryDeps): ConfigRecoverySourceSnapshot {
   if (!deps.fs.existsSync(configPath)) {
     return { exists: false, raw: null };
   }

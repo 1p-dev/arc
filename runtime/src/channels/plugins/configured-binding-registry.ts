@@ -1,9 +1,6 @@
 import type { EasyConfig } from "../../config/config.js";
 import type { ConversationRef } from "../../infra/outbound/session-binding-service.js";
-import type {
-  ConfiguredBindingRecordResolution,
-  ConfiguredBindingResolution,
-} from "./binding-types.js";
+import type { ConfiguredBindingRecordResolution, ConfiguredBindingResolution } from "./binding-types.js";
 import {
   countCompiledBindingRegistry,
   primeCompiledBindingRegistry,

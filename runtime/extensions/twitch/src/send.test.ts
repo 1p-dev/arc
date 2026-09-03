@@ -14,11 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 import { getClientManager } from "./client-manager-registry.js";
 import { resolveTwitchAccountContext } from "./config.js";
 import { sendMessageTwitchInternal } from "./send.js";
-import {
-  BASE_TWITCH_TEST_ACCOUNT,
-  installTwitchTestHooks,
-  makeTwitchTestConfig,
-} from "./test-fixtures.js";
+import { BASE_TWITCH_TEST_ACCOUNT, installTwitchTestHooks, makeTwitchTestConfig } from "./test-fixtures.js";
 import { stripMarkdownForTwitch } from "./utils/markdown.js";
 
 // Mock dependencies
@@ -72,10 +68,7 @@ describe("send", () => {
       }));
     }
 
-    async function mockSuccessfulSend(params: {
-      messageId: string;
-      stripMarkdown?: (text: string) => string;
-    }) {
+    async function mockSuccessfulSend(params: { messageId: string; stripMarkdown?: (text: string) => string }) {
       setupAccountContext();
       vi.mocked(getClientManager).mockReturnValue({
         sendMessage: vi.fn().mockResolvedValue({
@@ -83,9 +76,7 @@ describe("send", () => {
           messageId: params.messageId,
         }),
       } as unknown as ReturnType<typeof getClientManager>);
-      vi.mocked(stripMarkdownForTwitch).mockImplementation(
-        params.stripMarkdown ?? ((text) => text),
-      );
+      vi.mocked(stripMarkdownForTwitch).mockImplementation(params.stripMarkdown ?? ((text) => text));
 
       return { stripMarkdownForTwitch };
     }
@@ -241,14 +232,7 @@ describe("send", () => {
         sendMessage: mockSend,
       } as unknown as ReturnType<typeof getClientManager>);
 
-      await sendMessageTwitchInternal(
-        "",
-        "Hello!",
-        mockConfig,
-        "default",
-        false,
-        mockLogger as unknown as Console,
-      );
+      await sendMessageTwitchInternal("", "Hello!", mockConfig, "default", false, mockLogger as unknown as Console);
 
       expect(mockSend).toHaveBeenCalledWith(
         mockAccount,

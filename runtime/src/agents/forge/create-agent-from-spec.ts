@@ -1,11 +1,11 @@
 import * as fs from "fs/promises";
-import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
-import { createAgentCreateTool } from "../registry/create.js";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { createAgentCreateTool } from "../registry/create.js";
+import type { AgentSpec } from "./agent-spec.js";
 import { applyPackToAgent, type ApplyPackResult, type ForgeLogger } from "./apply-pack.js";
 import { materialisePack, specPackSource, PackVerifyError } from "./pack-source.js";
-import type { AgentSpec } from "./agent-spec.js";
 
 /**
  * THE single agent-creation orchestrator. Every creation journey -- the Forge
@@ -76,9 +76,11 @@ export interface CreateAgentFromSpecCtx {
  */
 
 const slugify = (s: string): string =>
-  s.trim().toLowerCase()
-   .replace(/[^a-z0-9]+/g, "-")
-   .replace(/^-+|-+$/g, "");
+  s
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 
 /**
  * The sandbox tag of the pack this spec draws from, or undefined for a
@@ -138,10 +140,7 @@ async function resolveSearchKeywords(spec: AgentSpec): Promise<string[] | undefi
   return undefined;
 }
 
-export async function createAgentFromSpec(
-  spec: AgentSpec,
-  ctx: CreateAgentFromSpecCtx,
-): Promise<CreateAgentOutcome> {
+export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromSpecCtx): Promise<CreateAgentOutcome> {
   const { logger } = ctx;
 
   const draftId = (spec.id ?? "").trim();
@@ -161,12 +160,8 @@ export async function createAgentFromSpec(
     // carries NO agents.list, so a raw read saw an empty registry and every
     // duplicate-named forge targeted the same slug instead of -2/-3 -- the
     // collision then only surfaced as agent_create's "already exists" refusal.
-    const cfg = composeAgentsIntoConfig(
-      JSON.parse(await fs.readFile(cfgPath, "utf-8")) as Record<string, any>,
-    );
-    existingIds = new Set<string>(
-      (cfg.agents?.list ?? []).map((a: any) => a?.id).filter(Boolean),
-    );
+    const cfg = composeAgentsIntoConfig(JSON.parse(await fs.readFile(cfgPath, "utf-8")) as Record<string, any>);
+    existingIds = new Set<string>((cfg.agents?.list ?? []).map((a: any) => a?.id).filter(Boolean));
   } catch {
     // If the config can't be read, fall through; agent_create fails loudly itself.
   }
@@ -179,15 +174,25 @@ export async function createAgentFromSpec(
   if (draftSlug && draftSlug !== nameSlug && draftSlug !== preferredSlug) candidates.push(draftSlug);
   let id = "";
   for (const base of candidates) {
-    if (!existingIds.has(base)) { id = base; break; }
+    if (!existingIds.has(base)) {
+      id = base;
+      break;
+    }
     for (let n = 2; n < 20; n++) {
       const attempt = `${base}-${n}`;
-      if (!existingIds.has(attempt)) { id = attempt; break; }
+      if (!existingIds.has(attempt)) {
+        id = attempt;
+        break;
+      }
     }
     if (id) break;
   }
   if (!id) {
-    return { ok: false, error: "id_unavailable", message: "Could not derive a unique agent id. Pick a different name." };
+    return {
+      ok: false,
+      error: "id_unavailable",
+      message: "Could not derive a unique agent id. Pick a different name.",
+    };
   }
 
   // -1) The pack's sandbox tag is AUTHORITATIVE for the worker-vs-sandbox track.
@@ -201,10 +206,18 @@ export async function createAgentFromSpec(
   const packSandboxTag = await resolvePackSandboxTag(spec);
   const packLabel = spec.sourceTemplateId || (spec.source?.kind === "bundled" ? spec.source.id : "this pack");
   if (packSandboxTag === true && spec.sandbox === false) {
-    return { ok: false, error: "sandbox_tag_conflict", message: `Pack '${packLabel}' is a customer-facing sandbox pack; it must be forged jailed (sandboxed), not as a non-sandboxed agent.` };
+    return {
+      ok: false,
+      error: "sandbox_tag_conflict",
+      message: `Pack '${packLabel}' is a customer-facing sandbox pack; it must be forged jailed (sandboxed), not as a non-sandboxed agent.`,
+    };
   }
   if (packSandboxTag === false && spec.sandbox === true) {
-    return { ok: false, error: "worker_pack_not_sandboxable", message: `Catalogue pack '${packLabel}' is an internal-worker template -- it can't be forged as a sandboxed customer-facing agent. Use a sandbox-tagged pack, or hand-build via the sandboxed-agent skill.` };
+    return {
+      ok: false,
+      error: "worker_pack_not_sandboxable",
+      message: `Catalogue pack '${packLabel}' is an internal-worker template -- it can't be forged as a sandboxed customer-facing agent. Use a sandbox-tagged pack, or hand-build via the sandboxed-agent skill.`,
+    };
   }
   if (packSandboxTag === true) spec.sandbox = true; // a sandbox-tagged pack always forges jailed
 
@@ -259,7 +272,11 @@ export async function createAgentFromSpec(
   const createResult = await tool.execute("create-agent-from-spec", createParams);
   const createText = (createResult as any).content?.[0]?.text;
   let parsed: any = {};
-  try { parsed = JSON.parse(createText ?? "{}"); } catch { /* keep empty */ }
+  try {
+    parsed = JSON.parse(createText ?? "{}");
+  } catch {
+    /* keep empty */
+  }
 
   if (parsed.error || !parsed.created) {
     return { ok: false, error: "create_failed", detail: parsed };

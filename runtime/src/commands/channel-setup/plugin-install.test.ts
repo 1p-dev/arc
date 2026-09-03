@@ -117,9 +117,7 @@ async function runInitialValueForChannel(channel: "dev" | "beta") {
   return call?.[0]?.initialValue;
 }
 
-function expectPluginLoadedFromLocalPath(
-  result: Awaited<ReturnType<typeof ensureChannelSetupPluginInstalled>>,
-) {
+function expectPluginLoadedFromLocalPath(result: Awaited<ReturnType<typeof ensureChannelSetupPluginInstalled>>) {
   const expectedPath = path.resolve(process.cwd(), "extensions/zalo");
   expect(result.installed).toBe(true);
   expect(result.cfg.plugins?.load?.paths).toContain(expectedPath);
@@ -153,9 +151,7 @@ describe("ensureChannelSetupPluginInstalled", () => {
     expect(result.cfg.plugins?.installs?.zalo?.source).toBe("npm");
     expect(result.cfg.plugins?.installs?.zalo?.spec).toBe("@openclaw/zalo");
     expect(result.cfg.plugins?.installs?.zalo?.installPath).toBe("/tmp/zalo");
-    expect(installPluginFromNpmSpec).toHaveBeenCalledWith(
-      expect.objectContaining({ spec: "@openclaw/zalo" }),
-    );
+    expect(installPluginFromNpmSpec).toHaveBeenCalledWith(expect.objectContaining({ spec: "@openclaw/zalo" }));
   });
 
   it("uses local path when selected", async () => {

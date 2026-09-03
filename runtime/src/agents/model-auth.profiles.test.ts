@@ -51,10 +51,7 @@ async function resolveBedrockProvider() {
   });
 }
 
-async function expectBedrockAuthSource(params: {
-  env: Record<string, string | undefined>;
-  expectedSource: string;
-}) {
+async function expectBedrockAuthSource(params: { env: Record<string, string | undefined>; expectedSource: string }) {
   await withEnvAsync(params.env, async () => {
     const resolved = await resolveBedrockProvider();
     expect(resolved.mode).toBe("aws-sdk");
@@ -121,10 +118,7 @@ describe("getApiKeyForModel", () => {
             agentDir: process.env.EASY_AGENT_DIR,
           });
 
-          const authProfiles = await fs.readFile(
-            path.join(tempDir, "agent", "auth-profiles.json"),
-            "utf8",
-          );
+          const authProfiles = await fs.readFile(path.join(tempDir, "agent", "auth-profiles.json"), "utf8");
           const authData = JSON.parse(authProfiles) as Record<string, unknown>;
           expect(authData.profiles).toMatchObject({
             "openai-codex:default": {
@@ -293,18 +287,15 @@ describe("getApiKeyForModel", () => {
   });
 
   it("resolves Model Studio API key from env", async () => {
-    await withEnvAsync(
-      { [envVar("MODELSTUDIO", "API", "KEY")]: "modelstudio-test-key" },
-      async () => {
-        // pragma: allowlist secret
-        const resolved = await resolveApiKeyForProvider({
-          provider: "modelstudio",
-          store: { version: 1, profiles: {} },
-        });
-        expect(resolved.apiKey).toBe("modelstudio-test-key");
-        expect(resolved.source).toContain("MODELSTUDIO_API_KEY");
-      },
-    );
+    await withEnvAsync({ [envVar("MODELSTUDIO", "API", "KEY")]: "modelstudio-test-key" }, async () => {
+      // pragma: allowlist secret
+      const resolved = await resolveApiKeyForProvider({
+        provider: "modelstudio",
+        store: { version: 1, profiles: {} },
+      });
+      expect(resolved.apiKey).toBe("modelstudio-test-key");
+      expect(resolved.source).toContain("MODELSTUDIO_API_KEY");
+    });
   });
 
   it("resolves synthetic local auth key for configured ollama provider without apiKey", async () => {

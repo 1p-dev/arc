@@ -42,11 +42,7 @@ const WINDOWS_ABS_PATH_PATTERN = /^[A-Za-z]:[\\/]/;
 const WINDOWS_UNC_PATH_PATTERN = /^\\\\[^\\]+\\[^\\]+/;
 
 function isAbsolutePathValue(value: string): boolean {
-  return (
-    path.isAbsolute(value) ||
-    WINDOWS_ABS_PATH_PATTERN.test(value) ||
-    WINDOWS_UNC_PATH_PATTERN.test(value)
-  );
+  return path.isAbsolute(value) || WINDOWS_ABS_PATH_PATTERN.test(value) || WINDOWS_UNC_PATH_PATTERN.test(value);
 }
 
 function parseCsv(value: string): string[] {
@@ -78,11 +74,7 @@ function getSecretProviders(config: EasyConfig): Record<string, SecretProviderCo
   return config.secrets.providers;
 }
 
-function setSecretProvider(
-  config: EasyConfig,
-  providerAlias: string,
-  providerConfig: SecretProviderConfig,
-): void {
+function setSecretProvider(config: EasyConfig, providerAlias: string, providerConfig: SecretProviderConfig): void {
   config.secrets ??= {};
   if (!isRecord(config.secrets.providers)) {
     config.secrets.providers = {};
@@ -114,12 +106,7 @@ function removeSecretProvider(config: EasyConfig, providerAlias: string): boolea
     if (defaults?.exec === providerAlias) {
       delete defaults.exec;
     }
-    if (
-      defaults &&
-      defaults.env === undefined &&
-      defaults.file === undefined &&
-      defaults.exec === undefined
-    ) {
+    if (defaults && defaults.env === undefined && defaults.file === undefined && defaults.exec === undefined) {
       delete config.secrets?.defaults;
     }
   }
@@ -173,10 +160,7 @@ function validateEnvNameCsv(value: string): string | undefined {
   return undefined;
 }
 
-async function promptEnvNameCsv(params: {
-  message: string;
-  initialValue: string;
-}): Promise<string[]> {
+async function promptEnvNameCsv(params: { message: string; initialValue: string }): Promise<string[]> {
   const raw = assertNoCancel(
     await text({
       message: params.message,
@@ -265,15 +249,10 @@ function resolveConfigureAgentId(config: EasyConfig, explicitAgentId?: string): 
     return normalized;
   }
   const known = [...knownAgentIds].toSorted().join(", ");
-  throw new Error(
-    `Unknown agent id "${explicitAgentId}". Known agents: ${known || "none configured"}.`,
-  );
+  throw new Error(`Unknown agent id "${explicitAgentId}". Known agents: ${known || "none configured"}.`);
 }
 
-function normalizeAuthStoreForConfigure(
-  raw: Record<string, unknown> | null,
-  storePath: string,
-): AuthProfileStore {
+function normalizeAuthStoreForConfigure(raw: Record<string, unknown> | null, storePath: string): AuthProfileStore {
   if (!raw) {
     return {
       version: AUTH_STORE_VERSION,
@@ -291,23 +270,16 @@ function normalizeAuthStoreForConfigure(
     profiles: raw.profiles as AuthProfileStore["profiles"],
     ...(isRecord(raw.order) ? { order: raw.order as AuthProfileStore["order"] } : {}),
     ...(isRecord(raw.lastGood) ? { lastGood: raw.lastGood as AuthProfileStore["lastGood"] } : {}),
-    ...(isRecord(raw.usageStats)
-      ? { usageStats: raw.usageStats as AuthProfileStore["usageStats"] }
-      : {}),
+    ...(isRecord(raw.usageStats) ? { usageStats: raw.usageStats as AuthProfileStore["usageStats"] } : {}),
   };
 }
 
-function loadAuthProfileStoreForConfigure(params: {
-  config: EasyConfig;
-  agentId: string;
-}): AuthProfileStore {
+function loadAuthProfileStoreForConfigure(params: { config: EasyConfig; agentId: string }): AuthProfileStore {
   const agentDir = resolveAgentDir(params.config, params.agentId);
   const storePath = resolveAuthStorePath(agentDir);
   const parsed = readJsonObjectIfExists(storePath);
   if (parsed.error) {
-    throw new Error(
-      `Cannot run interactive secrets configure because ${storePath} could not be read: ${parsed.error}`,
-    );
+    throw new Error(`Cannot run interactive secrets configure because ${storePath} could not be read: ${parsed.error}`);
   }
   return normalizeAuthStoreForConfigure(parsed.value, storePath);
 }
@@ -638,9 +610,7 @@ async function promptProviderConfig(
 async function configureProvidersInteractive(config: EasyConfig): Promise<void> {
   while (true) {
     const providers = getSecretProviders(config);
-    const providerEntries = Object.entries(providers).toSorted(([left], [right]) =>
-      left.localeCompare(right),
-    );
+    const providerEntries = Object.entries(providers).toSorted(([left], [right]) => left.localeCompare(right));
 
     const actionOptions: Array<{ value: string; label: string; hint?: string }> = [
       {
@@ -863,9 +833,7 @@ export async function runSecretsConfigureInteractive(
         continue;
       }
 
-      const candidate = visibleCandidates.find(
-        (entry) => configureCandidateKey(entry) === selectedPath,
-      );
+      const candidate = visibleCandidates.find((entry) => configureCandidateKey(entry) === selectedPath);
       if (!candidate) {
         throw new Error(`Unknown configure target: ${selectedPath}`);
       }
@@ -873,9 +841,7 @@ export async function runSecretsConfigureInteractive(
       const priorSelection = selectedByPath.get(candidateKey);
       const existingRef = priorSelection?.ref ?? candidate.existingRef;
       const sourceInitialValue =
-        existingRef && hasSourceChoice(sourceChoices, existingRef.source)
-          ? existingRef.source
-          : undefined;
+        existingRef && hasSourceChoice(sourceChoices, existingRef.source) ? existingRef.source : undefined;
 
       const source = assertNoCancel(
         await select({
@@ -889,8 +855,7 @@ export async function runSecretsConfigureInteractive(
       const defaultAlias = resolveDefaultSecretProviderAlias(stagedConfig, source, {
         preferFirstProviderForSource: true,
       });
-      const providerInitialValue =
-        existingRef?.source === source ? existingRef.provider : defaultAlias;
+      const providerInitialValue = existingRef?.source === source ? existingRef.provider : defaultAlias;
       const provider = assertNoCancel(
         await text({
           message: "Provider alias",
@@ -909,8 +874,7 @@ export async function runSecretsConfigureInteractive(
         "Secrets configure cancelled.",
       );
       const providerAlias = String(provider).trim();
-      const suggestedIdFromExistingRef =
-        existingRef?.source === source ? existingRef.id : undefined;
+      const suggestedIdFromExistingRef = existingRef?.source === source ? existingRef.id : undefined;
       let suggestedId = suggestedIdFromExistingRef;
       if (!suggestedId && source === "env") {
         suggestedId = resolveSuggestedEnvSecretId(candidate);

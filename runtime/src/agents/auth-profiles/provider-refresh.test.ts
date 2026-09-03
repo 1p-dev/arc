@@ -103,9 +103,7 @@ describe("refreshProviderOAuthProfile", () => {
         freshIdToken: "example-fresh-id-token",
       });
 
-      const serializedDiagnostics = JSON.stringify(
-        diagnostics.writeOAuthDiagnosticEvent.mock.calls,
-      );
+      const serializedDiagnostics = JSON.stringify(diagnostics.writeOAuthDiagnosticEvent.mock.calls);
       expect(serializedDiagnostics).not.toContain("old-refresh-private");
       expect(serializedDiagnostics).not.toContain("fresh-refresh-private");
       expect(serializedDiagnostics).not.toContain("fresh-access-private");
@@ -194,10 +192,10 @@ describe("refreshProviderOAuthProfile", () => {
   });
 
   it("returns a redacted gateway diagnostic and performs no post-persist work on exchange failure", async () => {
-    const providerFailure = Object.assign(
-      new Error("invalid_grant prose with secret-provider-body"),
-      { oauthErrorCode: "temporarily_unavailable", status: 503 },
-    );
+    const providerFailure = Object.assign(new Error("invalid_grant prose with secret-provider-body"), {
+      oauthErrorCode: "temporarily_unavailable",
+      status: 503,
+    });
     exchange.exchangeProviderOAuthCredential.mockRejectedValue(providerFailure);
     profiles.refreshOAuthProfileWithLock.mockImplementation(async (input) => {
       try {
@@ -219,16 +217,12 @@ describe("refreshProviderOAuthProfile", () => {
       diagnostic: { code: "temporarily_unavailable", httpStatus: 503 },
     });
     if (result.status !== "exchange_failed") throw new Error("expected exchange failure");
-    expect(result.message).toBe(
-      "OAuth refresh request failed (HTTP 503, code temporarily_unavailable)",
-    );
+    expect(result.message).toBe("OAuth refresh request failed (HTTP 503, code temporarily_unavailable)");
     expect(result.message).not.toContain("secret-provider-body");
     expect(result.message).not.toContain("invalid_grant");
     expect(cli.provisionCliFromCanonical).not.toHaveBeenCalled();
     expect(killSpy).not.toHaveBeenCalled();
-    expect(JSON.stringify(diagnostics.writeOAuthDiagnosticEvent.mock.calls)).not.toContain(
-      "secret-provider-body",
-    );
+    expect(JSON.stringify(diagnostics.writeOAuthDiagnosticEvent.mock.calls)).not.toContain("secret-provider-body");
   });
 
   it.each([

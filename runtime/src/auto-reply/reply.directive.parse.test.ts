@@ -137,9 +137,7 @@ describe("directive parsing", () => {
   });
 
   it("matches exec directive with options", () => {
-    const res = extractExecDirective(
-      "please /exec host=gateway security=allowlist ask=on-miss node=mac-mini now",
-    );
+    const res = extractExecDirective("please /exec host=gateway security=allowlist ask=on-miss node=mac-mini now");
     expect(res.hasDirective).toBe(true);
     expect(res.execHost).toBe("gateway");
     expect(res.execSecurity).toBe("allowlist");
@@ -195,9 +193,7 @@ describe("directive parsing", () => {
   });
 
   it("parses queue options and modes", () => {
-    const res = extractQueueDirective(
-      "please /queue steer+backlog debounce:2s cap:5 drop:summarize now",
-    );
+    const res = extractQueueDirective("please /queue steer+backlog debounce:2s cap:5 drop:summarize now");
     expect(res.hasDirective).toBe(true);
     expect(res.queueMode).toBe("steer-backlog");
     expect(res.debounceMs).toBe(2000);

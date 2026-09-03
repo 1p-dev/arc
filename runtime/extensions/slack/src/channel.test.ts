@@ -459,11 +459,7 @@ describe("slackPlugin outbound new targets", () => {
       deps: { sendSlack },
     });
 
-    expect(sendSlack).toHaveBeenCalledWith(
-      "user:U99NEW",
-      "hello new user",
-      expect.objectContaining({ cfg }),
-    );
+    expect(sendSlack).toHaveBeenCalledWith("user:U99NEW", "hello new user", expect.objectContaining({ cfg }));
     expect(result).toEqual({ channel: "slack", messageId: "m-new-user", channelId: "D999" });
   });
 
@@ -479,11 +475,7 @@ describe("slackPlugin outbound new targets", () => {
       deps: { sendSlack },
     });
 
-    expect(sendSlack).toHaveBeenCalledWith(
-      "channel:C555NEW",
-      "hello channel",
-      expect.objectContaining({ cfg }),
-    );
+    expect(sendSlack).toHaveBeenCalledWith("channel:C555NEW", "hello channel", expect.objectContaining({ cfg }));
     expect(result).toEqual({ channel: "slack", messageId: "m-new-chan", channelId: "C555" });
   });
 

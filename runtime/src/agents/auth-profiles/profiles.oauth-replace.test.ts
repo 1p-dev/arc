@@ -13,10 +13,7 @@ import {
   markOAuthRefreshCredentialTerminal,
   resolveOAuthRefreshFailureGate,
 } from "./oauth-refresh-failure.js";
-import {
-  __testing as terminalEventsTesting,
-  onOAuthTerminalCredential,
-} from "./oauth-terminal-events.js";
+import { __testing as terminalEventsTesting, onOAuthTerminalCredential } from "./oauth-terminal-events.js";
 import type { AuthProfileStore, OAuthCredential, ResolvedOAuthCredential } from "./types.js";
 
 const mocks = vi.hoisted(() => ({
@@ -41,12 +38,8 @@ vi.mock("./external-cli-sync.js", () => ({
 const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
 process.env.EASY_AUTH_SINGLE_STORE = "0";
 
-const {
-  deleteAuthProfile,
-  OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS,
-  refreshOAuthProfileWithLock,
-  upsertAuthProfile,
-} = await import("./profiles.js");
+const { deleteAuthProfile, OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS, refreshOAuthProfileWithLock, upsertAuthProfile } =
+  await import("./profiles.js");
 const {
   clearRuntimeAuthProfileStoreSnapshots,
   loadAuthProfileStore,
@@ -119,9 +112,7 @@ describe("OAuth refresh exchange failure classification", () => {
     new Error("access token expired"),
     new Error("401 invalid_token"),
     new Error("Kimi Code token refresh unauthorized (status 401)"),
-    new Error(
-      'OAuth token refresh failed: 400 {"error":"invalid_grant","error_description":"Refresh token expired"}',
-    ),
+    new Error('OAuth token refresh failed: 400 {"error":"invalid_grant","error_description":"Refresh token expired"}'),
     "The refresh token has expired",
     "OAuth credential has no refresh token",
     "The already-used refresh-token was rejected",
@@ -141,9 +132,7 @@ describe("OAuth refresh exchange failure classification", () => {
 
   it("does not promote provider prose into a durable OAuth code", () => {
     const diagnostic = describeOAuthRefreshExchangeError(
-      new Error(
-        'OAuth token refresh failed: HTTP 400 {"error":"invalid_grant","refresh_token":"DO-NOT-LOG"}',
-      ),
+      new Error('OAuth token refresh failed: HTTP 400 {"error":"invalid_grant","refresh_token":"DO-NOT-LOG"}'),
     );
 
     expect(diagnostic).toEqual({ code: "provider_rejected", httpStatus: 400 });
@@ -166,11 +155,7 @@ describe("OAuth refresh exchange failure classification", () => {
   });
 
   it.each([
-    [
-      "pre_exchange",
-      "none",
-      "discovery failed because a cached response says refresh token expired",
-    ],
+    ["pre_exchange", "none", "discovery failed because a cached response says refresh token expired"],
     ["post_exchange", "rejected", "models request returned invalid_grant (HTTP 401)"],
   ] as const)(
     "treats validated Pi %s evidence as non-terminal despite terminal-looking prose",
@@ -457,9 +442,7 @@ describe("refreshOAuthProfileWithLock", () => {
         refresh: "canonical-refresh",
       });
       expect(mocks.syncExternalCliCredentials).not.toHaveBeenCalled();
-      expect(
-        JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"],
-      ).toMatchObject({
+      expect(JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"]).toMatchObject({
         access: "canonical-access",
         refresh: "canonical-refresh",
       });
@@ -508,9 +491,7 @@ describe("refreshOAuthProfileWithLock", () => {
 
     expect(result.status).toBe("updated");
     expect(exchange).toHaveBeenCalledOnce();
-    expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"],
-    ).toMatchObject({
+    expect(JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"]).toMatchObject({
       access: "rotated-access",
       refresh: "rotated-refresh",
       email: "cli@example.com",
@@ -553,9 +534,7 @@ describe("refreshOAuthProfileWithLock", () => {
 
     expect(result.status).toBe("exchange_failed");
     expect(exchange).toHaveBeenCalledOnce();
-    const state = JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats[
-      "openai-codex:default"
-    ].oauthRefreshFailure;
+    const state = JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"].oauthRefreshFailure;
     expect(state.kind).toBe("transient");
     expect(state.attemptCount).toBe(1);
     expect(state.retryAt - Date.now()).toBeLessThanOrEqual(61_000);
@@ -637,9 +616,7 @@ describe("refreshOAuthProfileWithLock", () => {
 
     expect(result).toEqual({ status: "terminal_suppressed", attemptCount: 1, failedAt: 1 });
     expect(exchange).not.toHaveBeenCalled();
-    expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"],
-    ).toMatchObject(bootstrap);
+    expect(JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"]).toMatchObject(bootstrap);
   });
 
   it.each([
@@ -751,9 +728,7 @@ describe("refreshOAuthProfileWithLock", () => {
     releaseLock();
     await lockOwner;
     expect((await refresh).status).toBe("updated");
-    expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"],
-    ).toMatchObject({
+    expect(JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"]).toMatchObject({
       access: "rotated-appeared-access",
       refresh: "rotated-appeared-refresh",
     });
@@ -874,9 +849,7 @@ describe("refreshOAuthProfileWithLock", () => {
     expect(result.status).toBe("updated");
     expect(exchange).toHaveBeenCalledTimes(1);
     expect(mocks.syncExternalCliCredentials).not.toHaveBeenCalled();
-    expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"],
-    ).toMatchObject({
+    expect(JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"]).toMatchObject({
       access: "rotated-access",
       refresh: "rotated-refresh",
       expires: rotatedExpires,
@@ -1056,8 +1029,7 @@ describe("refreshOAuthProfileWithLock", () => {
         agentDir,
       }),
     ).toMatchObject({ status: "exchange_failed" });
-    let state = JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"]
-      .oauthRefreshFailure;
+    let state = JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"].oauthRefreshFailure;
     expect(state).toMatchObject({
       kind: "transient",
       attemptCount: 1,
@@ -1096,8 +1068,7 @@ describe("refreshOAuthProfileWithLock", () => {
         agentDir,
       }),
     ).toMatchObject({ status: "exchange_failed" });
-    state = JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"]
-      .oauthRefreshFailure;
+    state = JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"].oauthRefreshFailure;
     expect(state).toMatchObject({
       kind: "transient",
       attemptCount: 2,
@@ -1139,8 +1110,7 @@ describe("refreshOAuthProfileWithLock", () => {
     expect(result.status).toBe("updated");
     expect(exchange).toHaveBeenCalledTimes(1);
     expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"]
-        .oauthRefreshFailure,
+      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"].oauthRefreshFailure,
     ).toBeUndefined();
   });
 
@@ -1148,8 +1118,7 @@ describe("refreshOAuthProfileWithLock", () => {
     writeOAuthProfile();
     const exchange = vi.fn(async () => {
       expect(
-        JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"]
-          .oauthRefreshFailure,
+        JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"].oauthRefreshFailure,
       ).toMatchObject({ kind: "in_flight", attemptCount: 1 });
       return {
         access: "rotated-access",
@@ -1168,8 +1137,7 @@ describe("refreshOAuthProfileWithLock", () => {
     expect(result.status).toBe("updated");
     expect(exchange).toHaveBeenCalledOnce();
     expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"]
-        .oauthRefreshFailure,
+      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"].oauthRefreshFailure,
     ).toBeUndefined();
   });
 
@@ -1189,8 +1157,7 @@ describe("refreshOAuthProfileWithLock", () => {
 
     expect(result.status).toBe("exchange_failed");
     expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"]
-        .oauthRefreshFailure,
+      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"].oauthRefreshFailure,
     ).toMatchObject({ kind: "terminal", attemptCount: 1 });
   });
 
@@ -1218,8 +1185,7 @@ describe("refreshOAuthProfileWithLock", () => {
     });
 
     expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"]
-        .oauthRefreshFailure,
+      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"].oauthRefreshFailure,
     ).toBeUndefined();
   });
 
@@ -1357,9 +1323,10 @@ describe("refreshOAuthProfileWithLock", () => {
 
     expect(result.status).toBe("updated");
     expect(exchange).toHaveBeenCalledTimes(1);
-    expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"],
-    ).toMatchObject({ access: "freshest-access", refresh: "freshest-refresh" });
+    expect(JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"]).toMatchObject({
+      access: "freshest-access",
+      refresh: "freshest-refresh",
+    });
   });
 
   it("does not let a second provider exchange enter before the first one leaves", async () => {
@@ -1398,9 +1365,9 @@ describe("refreshOAuthProfileWithLock", () => {
       provider: "openai-codex",
       profileIds: ["openai-codex:default"],
       onUpdate: (update) => {
-        const persisted = JSON.parse(fs.readFileSync(authPath, "utf8")).profiles[
-          "openai-codex:default"
-        ] as { access?: string };
+        const persisted = JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"] as {
+          access?: string;
+        };
         expect(persisted.access).toBe(update.credential.access);
         publishedAccessTokens.push(update.credential.access);
       },
@@ -1460,9 +1427,10 @@ describe("refreshOAuthProfileWithLock", () => {
     expect(secondResult.status).toBe("updated");
     expect(secondExchange).toHaveBeenCalledTimes(1);
     expect(publishedAccessTokens).toEqual(["first-access", "second-access"]);
-    expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"],
-    ).toMatchObject({ access: "second-access", refresh: "second-refresh" });
+    expect(JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"]).toMatchObject({
+      access: "second-access",
+      refresh: "second-refresh",
+    });
     unsubscribe();
   });
 
@@ -1513,12 +1481,12 @@ describe("refreshOAuthProfileWithLock", () => {
       });
     }
     expect(exchangeSignal?.aborted).toBe(true);
+    expect(JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"]).toMatchObject({
+      access: "initial-access",
+      refresh: "initial-refresh",
+    });
     expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"],
-    ).toMatchObject({ access: "initial-access", refresh: "initial-refresh" });
-    expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"]
-        .oauthRefreshFailure,
+      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"].oauthRefreshFailure,
     ).toMatchObject({ kind: "terminal", attemptCount: 1 });
 
     const replay = vi.fn(async () => ({
@@ -1594,9 +1562,10 @@ describe("refreshOAuthProfileWithLock", () => {
         },
       }),
     ).resolves.not.toBeNull();
-    expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["anthropic:unrelated"],
-    ).toMatchObject({ type: "token", token: "example-unrelated-token" });
+    expect(JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["anthropic:unrelated"]).toMatchObject({
+      type: "token",
+      token: "example-unrelated-token",
+    });
 
     await vi.advanceTimersByTimeAsync(OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS + 5_000);
     const timedOut = await refresh;
@@ -1609,8 +1578,7 @@ describe("refreshOAuthProfileWithLock", () => {
     }
     expect(exchangeSignal?.aborted).toBe(true);
     expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"]
-        .oauthRefreshFailure,
+      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"].oauthRefreshFailure,
     ).toMatchObject({ kind: "in_flight", attemptId: expect.any(String), attemptCount: 1 });
 
     const replay = vi.fn(async () => ({
@@ -1635,12 +1603,12 @@ describe("refreshOAuthProfileWithLock", () => {
     await vi.waitFor(() => {
       expect(refreshFailureTesting.activeOwnerCount()).toBe(0);
     });
+    expect(JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"]).toMatchObject({
+      access: "late-access",
+      refresh: "late-refresh",
+    });
     expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).profiles["openai-codex:default"],
-    ).toMatchObject({ access: "late-access", refresh: "late-refresh" });
-    expect(
-      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"]
-        .oauthRefreshFailure,
+      JSON.parse(fs.readFileSync(authPath, "utf8")).usageStats["openai-codex:default"].oauthRefreshFailure,
     ).toBeUndefined();
     expect(onPersisted).toHaveBeenCalledTimes(1);
     expect(onPersisted).toHaveBeenCalledWith(
@@ -1681,9 +1649,9 @@ describe("refreshOAuthProfileWithLock", () => {
     });
     await exchangeEntered;
 
-    await expect(
-      deleteAuthProfile({ profileId: "openai-codex:default", agentDir }),
-    ).resolves.toMatchObject({ status: "deleted" });
+    await expect(deleteAuthProfile({ profileId: "openai-codex:default", agentDir })).resolves.toMatchObject({
+      status: "deleted",
+    });
     releaseExchange();
 
     await expect(refresh).resolves.toMatchObject({ status: "exchange_failed" });

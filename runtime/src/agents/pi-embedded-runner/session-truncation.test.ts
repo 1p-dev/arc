@@ -90,9 +90,7 @@ describe("truncateSessionAfterCompaction", () => {
     expect(compaction?.type).toBe("compaction");
     if (compaction?.type !== "compaction") throw new Error("missing compaction fixture");
     const firstKeptIndex = before.findIndex((entry) => entry.id === compaction.firstKeptEntryId);
-    const removedMessages = before
-      .slice(0, firstKeptIndex)
-      .filter((entry) => entry.type === "message");
+    const removedMessages = before.slice(0, firstKeptIndex).filter((entry) => entry.type === "message");
     const mutations: unknown[] = [];
     const unsubscribe = onSessionTranscriptMutation((mutation) => mutations.push(mutation));
 
@@ -213,9 +211,7 @@ describe("truncateSessionAfterCompaction", () => {
     const latestCompIdx = branchAfter.findIndex(
       (e) => e.type === "compaction" && e === compactionEntries[compactionEntries.length - 1],
     );
-    const messagesBeforeLatest = branchAfter
-      .slice(0, latestCompIdx)
-      .filter((e) => e.type === "message");
+    const messagesBeforeLatest = branchAfter.slice(0, latestCompIdx).filter((e) => e.type === "message");
     expect(messagesBeforeLatest).toHaveLength(1);
   });
 
@@ -287,12 +283,7 @@ describe("truncateSessionAfterCompaction", () => {
     sm.appendMessage(makeAssistant("second answer", 4));
     const branch = sm.getBranch();
     const firstKeptEntryId = branch[branch.length - 1].id;
-    const compactionEntryId = sm.appendCompaction(
-      "Conversation checkpoint.",
-      firstKeptEntryId,
-      5000,
-      { operationId },
-    );
+    const compactionEntryId = sm.appendCompaction("Conversation checkpoint.", firstKeptEntryId, 5000, { operationId });
     const reportEntryId = sm.appendCustomEntry("openclaw.compaction_report", {
       operationId,
       compactionEntryId,

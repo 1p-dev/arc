@@ -97,10 +97,7 @@ describe("nostr inbound gateway path", () => {
     )) as { stop: () => void };
 
     const options = mocks.startNostrBus.mock.calls[0]?.[0] as {
-      authorizeSender: (params: {
-        senderPubkey: string;
-        reply: (text: string) => Promise<void>;
-      }) => Promise<string>;
+      authorizeSender: (params: { senderPubkey: string; reply: (text: string) => Promise<void> }) => Promise<string>;
     };
     const sendPairingReply = vi.fn(async (_text: string) => {});
 

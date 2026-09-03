@@ -71,14 +71,8 @@ function setZalouserGroupPolicy(
   });
 }
 
-function setZalouserGroupAllowlist(
-  cfg: EasyConfig,
-  accountId: string,
-  groupKeys: string[],
-): EasyConfig {
-  const groups = Object.fromEntries(
-    groupKeys.map((key) => [key, { allow: true, requireMention: true }]),
-  );
+function setZalouserGroupAllowlist(cfg: EasyConfig, accountId: string, groupKeys: string[]): EasyConfig {
+  const groups = Object.fromEntries(groupKeys.map((key) => [key, { allow: true, requireMention: true }]));
   return setZalouserAccountScopedConfig(cfg, accountId, {
     groups,
   });
@@ -170,9 +164,7 @@ async function promptZalouserAllowFrom(params: {
       continue;
     }
 
-    const resolvedIds = resolvedEntries
-      .filter((item) => item.resolved && item.id)
-      .map((item) => item.id as string);
+    const resolvedIds = resolvedEntries.filter((item) => item.resolved && item.id).map((item) => item.id as string);
     const unique = mergeAllowFromEntries(existingAllowFrom, resolvedIds);
 
     const notes = resolvedEntries
@@ -336,9 +328,7 @@ export const zalouserSetupWizard: ChannelSetupWizard = {
         if (start.qrDataUrl) {
           const qrPath = await writeQrDataUrlToTempFile(start.qrDataUrl, account.profile);
           await prompter.note(
-            [start.message, qrPath ? `QR image saved to: ${qrPath}` : undefined]
-              .filter(Boolean)
-              .join("\n"),
+            [start.message, qrPath ? `QR image saved to: ${qrPath}` : undefined].filter(Boolean).join("\n"),
             "QR Login",
           );
           const waited = await waitForZaloQrLogin({ profile: account.profile, timeoutMs: 120_000 });
@@ -372,10 +362,8 @@ export const zalouserSetupWizard: ChannelSetupWizard = {
       resolveZalouserAccountSync({ cfg, accountId }).config.groupPolicy ?? "allowlist",
     currentEntries: ({ cfg, accountId }) =>
       Object.keys(resolveZalouserAccountSync({ cfg, accountId }).config.groups ?? {}),
-    updatePrompt: ({ cfg, accountId }) =>
-      Boolean(resolveZalouserAccountSync({ cfg, accountId }).config.groups),
-    setPolicy: ({ cfg, accountId, policy }) =>
-      setZalouserGroupPolicy(cfg as EasyConfig, accountId, policy),
+    updatePrompt: ({ cfg, accountId }) => Boolean(resolveZalouserAccountSync({ cfg, accountId }).config.groups),
+    setPolicy: ({ cfg, accountId, policy }) => setZalouserGroupPolicy(cfg as EasyConfig, accountId, policy),
     resolveAllowlist: async ({ cfg, accountId, entries, prompter }) => {
       if (entries.length === 0) {
         await prompter.note(
@@ -395,9 +383,7 @@ export const zalouserSetupWizard: ChannelSetupWizard = {
           profile: updatedAccount.profile,
           entries,
         });
-        const resolvedIds = resolved
-          .filter((entry) => entry.resolved && entry.id)
-          .map((entry) => entry.id as string);
+        const resolvedIds = resolved.filter((entry) => entry.resolved && entry.id).map((entry) => entry.id as string);
         const unresolved = resolved.filter((entry) => !entry.resolved).map((entry) => entry.input);
         const keys = [...resolvedIds, ...unresolved.map((entry) => entry.trim()).filter(Boolean)];
         const resolution = formatResolvedUnresolvedNote({
@@ -409,10 +395,7 @@ export const zalouserSetupWizard: ChannelSetupWizard = {
         }
         return keys;
       } catch (err) {
-        await prompter.note(
-          `Group lookup failed; keeping entries as typed. ${String(err)}`,
-          ZALOUSER_GROUPS_TITLE,
-        );
+        await prompter.note(`Group lookup failed; keeping entries as typed. ${String(err)}`, ZALOUSER_GROUPS_TITLE);
         return entries.map((entry) => entry.trim()).filter(Boolean);
       }
     },

@@ -19,8 +19,7 @@ const refLocator = vi.fn(() => {
 });
 const forceDisconnectPlaywrightForTarget = vi.fn(async () => {});
 
-const resolveStrictExistingPathsWithinRoot =
-  vi.fn<typeof import("./paths.js").resolveStrictExistingPathsWithinRoot>();
+const resolveStrictExistingPathsWithinRoot = vi.fn<typeof import("./paths.js").resolveStrictExistingPathsWithinRoot>();
 
 vi.mock("./pw-session.js", () => {
   return {

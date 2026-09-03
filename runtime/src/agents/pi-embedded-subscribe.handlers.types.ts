@@ -6,10 +6,7 @@ import type { HookRunner } from "../plugins/hooks.js";
 import type { EmbeddedBlockChunker } from "./pi-embedded-block-chunker.js";
 import type { MessagingToolSend } from "./pi-embedded-messaging.js";
 import type { BlockReplyPayload } from "./pi-embedded-payloads.js";
-import type {
-  BlockReplyChunking,
-  SubscribeEmbeddedPiSessionParams,
-} from "./pi-embedded-subscribe.types.js";
+import type { BlockReplyChunking, SubscribeEmbeddedPiSessionParams } from "./pi-embedded-subscribe.types.js";
 import type { ToolFailureBreakerState } from "./tool-failure-circuit-breaker.js";
 import type { ToolErrorContext } from "./tools/tool-error-context.js";
 import type { NormalizedUsage } from "./usage.js";
@@ -108,28 +105,15 @@ export type EmbeddedPiSubscribeContext = {
   shouldEmitToolOutput: () => boolean;
   emitToolSummary: (toolName?: string, meta?: string) => void;
   emitToolOutput: (toolName?: string, meta?: string, output?: string, result?: unknown) => void;
-  stripBlockTags: (
-    text: string,
-    state: { thinking: boolean; final: boolean; inlineCode?: InlineCodeState },
-  ) => string;
+  stripBlockTags: (text: string, state: { thinking: boolean; final: boolean; inlineCode?: InlineCodeState }) => string;
   emitBlockChunk: (text: string) => void;
   flushBlockReplyBuffer: () => void;
   emitReasoningStream: (text: string) => void;
-  consumeReplyDirectives: (
-    text: string,
-    options?: { final?: boolean },
-  ) => ReplyDirectiveParseResult | null;
-  consumePartialReplyDirectives: (
-    text: string,
-    options?: { final?: boolean },
-  ) => ReplyDirectiveParseResult | null;
+  consumeReplyDirectives: (text: string, options?: { final?: boolean }) => ReplyDirectiveParseResult | null;
+  consumePartialReplyDirectives: (text: string, options?: { final?: boolean }) => ReplyDirectiveParseResult | null;
   resetAssistantMessageState: (nextAssistantTextBaseline: number) => void;
   resetForCompactionRetry: () => void;
-  finalizeAssistantTexts: (args: {
-    text: string;
-    addedDuringMessage: boolean;
-    chunkerHasBuffered: boolean;
-  }) => void;
+  finalizeAssistantTexts: (args: { text: string; addedDuringMessage: boolean; chunkerHasBuffered: boolean }) => void;
   trimMessagingToolSent: () => void;
   ensureCompactionPromise: () => void;
   noteCompactionRetry: () => void;
@@ -149,13 +133,7 @@ export type EmbeddedPiSubscribeContext = {
  */
 export type ToolHandlerParams = Pick<
   SubscribeEmbeddedPiSessionParams,
-  | "runId"
-  | "onBlockReplyFlush"
-  | "onAgentEvent"
-  | "onToolResult"
-  | "sessionKey"
-  | "sessionId"
-  | "agentId"
+  "runId" | "onBlockReplyFlush" | "onAgentEvent" | "onToolResult" | "sessionKey" | "sessionId" | "agentId"
 >;
 
 export type ToolHandlerState = Pick<

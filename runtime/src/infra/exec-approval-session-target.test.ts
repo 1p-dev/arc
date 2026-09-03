@@ -31,10 +31,7 @@ function createTempDir(): string {
   return dir;
 }
 
-function writeStoreFile(
-  storePath: string,
-  entries: Record<string, Partial<SessionEntry>>,
-): EasyConfig {
+function writeStoreFile(storePath: string, entries: Record<string, Partial<SessionEntry>>): EasyConfig {
   fs.mkdirSync(path.dirname(storePath), { recursive: true });
   fs.writeFileSync(storePath, JSON.stringify(entries), "utf-8");
   return {

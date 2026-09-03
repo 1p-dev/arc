@@ -27,13 +27,11 @@
 import * as fs from "fs/promises";
 import { existsSync } from "node:fs";
 import * as path from "path";
-import { easyConfigHomePath as configHomePath } from "../canon/paths.js";
-import { resolveEasyBundledTemplatesDir } from "../canon/bundled-templates.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { parse as parseYaml } from "yaml";
-import {
-  truncateForModel,
-} from "../infra/truncate-for-model.js";
+import { resolveEasyBundledTemplatesDir } from "../canon/bundled-templates.js";
+import { easyConfigHomePath as configHomePath } from "../canon/paths.js";
+import { truncateForModel } from "../infra/truncate-for-model.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -385,10 +383,7 @@ async function loadTemplatesFromDir(
  * and skips anything that isn't plain text (UTF-8 decode failures are silently
  * dropped). Safety ignore: dotfiles and dotdirs are skipped.
  */
-async function walkTextFiles(
-  root: string,
-  relPrefix = "",
-): Promise<Array<{ path: string; content: string }>> {
+async function walkTextFiles(root: string, relPrefix = ""): Promise<Array<{ path: string; content: string }>> {
   const out: Array<{ path: string; content: string }> = [];
   let entries: { name: string; isDirectory: () => boolean; isFile: () => boolean }[];
   try {
@@ -454,9 +449,7 @@ async function walkFilePaths(root: string, relPrefix = ""): Promise<string[]> {
  * Round-trippable: `renderRoleSections(sections, order) === body.trim()`
  * up to whitespace.
  */
-export function parseRoleSections(
-  body: string,
-): { sections: Record<string, string>; order: string[] } {
+export function parseRoleSections(body: string): { sections: Record<string, string>; order: string[] } {
   const lines = body.split(/\r?\n/);
   const sections: Record<string, string> = {};
   const order: string[] = [];
@@ -491,10 +484,7 @@ export function parseRoleSections(
  * Inverse of `parseRoleSections`: compose a ROLE.md body back from its
  * named sections + order. Missing sections are silently dropped.
  */
-export function renderRoleSections(
-  sections: Record<string, string>,
-  order: string[],
-): string {
+export function renderRoleSections(sections: Record<string, string>, order: string[]): string {
   const out: string[] = [];
   for (const key of order) {
     const content = sections[key];
@@ -597,16 +587,12 @@ async function loadPack(
       const meta: Record<string, { name?: string; description?: string; emoji?: string }> = {};
       for (const slug of [...forceLoaded, ...hinted]) {
         try {
-          const skillMd = await fs.readFile(
-            path.join(packDir, "skills", slug, "SKILL.md"),
-            "utf-8",
-          );
+          const skillMd = await fs.readFile(path.join(packDir, "skills", slug, "SKILL.md"), "utf-8");
           const { meta: fm } = parseFrontmatter(skillMd);
           const name = typeof fm.name === "string" ? fm.name : undefined;
           const description = typeof fm.description === "string" ? fm.description : undefined;
           // v1 skills stash emoji under metadata.openclaw.emoji; v2 use top-level `emoji`.
-          let emoji: string | undefined =
-            typeof fm.emoji === "string" ? fm.emoji : undefined;
+          let emoji: string | undefined = typeof fm.emoji === "string" ? fm.emoji : undefined;
           if (!emoji && typeof fm.metadata === "string") {
             const m = /"emoji"\s*:\s*"([^"]+)"/.exec(fm.metadata);
             if (m) emoji = m[1];
@@ -657,13 +643,14 @@ async function loadPack(
   const sandboxFlag = meta.sandbox === true || meta.sandbox === "true";
   const category = String(meta.category ?? (sandboxFlag ? "customer-facing" : "general"));
   const credit = meta.credit
-    ? (typeof meta.credit === "object" && meta.credit !== null
-        ? String((meta.credit as { author?: string }).author ?? "")
-        : String(meta.credit))
+    ? typeof meta.credit === "object" && meta.credit !== null
+      ? String((meta.credit as { author?: string }).author ?? "")
+      : String(meta.credit)
     : undefined;
-  const creditObj = meta.credit && typeof meta.credit === "object" && meta.credit !== null
-    ? (meta.credit as { sourceUrl?: string; source_url?: string; sourceProject?: string; source_project?: string })
-    : undefined;
+  const creditObj =
+    meta.credit && typeof meta.credit === "object" && meta.credit !== null
+      ? (meta.credit as { sourceUrl?: string; source_url?: string; sourceProject?: string; source_project?: string })
+      : undefined;
 
   // Packs prefer an explicit `title` (structural role label). Fall back
   // to `name` if a pack only has the old-style single field. The friendly
@@ -685,7 +672,10 @@ async function loadPack(
     format: "pack",
     body,
     sourceUrl: creditObj?.sourceUrl ?? creditObj?.source_url ?? (meta.source_url ? String(meta.source_url) : undefined),
-    sourceProject: creditObj?.sourceProject ?? creditObj?.source_project ?? (meta.source_project ? String(meta.source_project) : undefined),
+    sourceProject:
+      creditObj?.sourceProject ??
+      creditObj?.source_project ??
+      (meta.source_project ? String(meta.source_project) : undefined),
     credit,
     searchKeywords: (() => {
       const kw = toStringArray(meta.searchKeywords ?? meta.search_keywords);
@@ -752,10 +742,11 @@ type TemplateCacheState = {
   lite: { path: string; mtimeMs: number; entries: ForgeTemplateLite[] } | null;
 };
 
-const cache = resolveGlobalSingleton<TemplateCacheState>(
-  Symbol.for("easy.agents.template-registry.cache"),
-  () => ({ templates: null, summaries: null, lite: null }),
-);
+const cache = resolveGlobalSingleton<TemplateCacheState>(Symbol.for("easy.agents.template-registry.cache"), () => ({
+  templates: null,
+  summaries: null,
+  lite: null,
+}));
 
 /** Path to the pre-built bundled-gallery index. Produced at build time by
  * `runtime/scripts/build-gallery-index.mjs` (a gateway build step since chunk 23). Lives next to the bundled
@@ -1065,7 +1056,9 @@ export async function listTemplatesLite(): Promise<ForgeTemplateLite[]> {
       } catch (err) {
         // Index exists but is unreadable/corrupt this call (likely a torn read
         // mid-rewrite). Serve last-good if any; never warm the heavy cache.
-        console.warn(`[template-registry] gallery-index.json unreadable this call: ${err instanceof Error ? err.message : String(err)}`);
+        console.warn(
+          `[template-registry] gallery-index.json unreadable this call: ${err instanceof Error ? err.message : String(err)}`,
+        );
         bundled = cache.lite?.entries ?? [];
       }
     }
@@ -1138,11 +1131,7 @@ export async function saveUserTemplate(
     .filter(Boolean)
     .join("\n");
 
-  await fs.writeFile(
-    path.join(dir, `${id}.md`),
-    frontmatter + "\n" + body + "\n",
-    "utf-8",
-  );
+  await fs.writeFile(path.join(dir, `${id}.md`), frontmatter + "\n" + body + "\n", "utf-8");
 
   // Invalidate caches (summaries too -- gallery tiles would go stale after
   // an in-process template save otherwise; lite entries rescan the user dir

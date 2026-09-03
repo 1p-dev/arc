@@ -1,12 +1,4 @@
-import type {
-  Browser,
-  BrowserContext,
-  CDPSession,
-  ConsoleMessage,
-  Page,
-  Request,
-  Response,
-} from "playwright-core";
+import type { Browser, BrowserContext, CDPSession, ConsoleMessage, Page, Request, Response } from "playwright-core";
 import { chromium } from "playwright-core";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
@@ -45,10 +37,7 @@ import {
   withBrowserNavigationPolicy,
 } from "./navigation-guard.js";
 import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
-import {
-  getVisualBrowserBackendForCdpUrl,
-  type VisualBrowserBackend,
-} from "./visual-browser-registry.js";
+import { getVisualBrowserBackendForCdpUrl, type VisualBrowserBackend } from "./visual-browser-registry.js";
 
 const log = createSubsystemLogger("browser").child("attach");
 
@@ -101,10 +90,7 @@ export function findRecoveryClosedTarget(
   if (!wanted) {
     return null;
   }
-  return (
-    liveRecoveryClosed(normalizeCdpUrl(cdpUrl), nowMs).find((entry) => entry.targetId === wanted) ??
-    null
-  );
+  return liveRecoveryClosed(normalizeCdpUrl(cdpUrl), nowMs).find((entry) => entry.targetId === wanted) ?? null;
 }
 
 export function isCdpAttachTimeoutError(error: unknown): boolean {
@@ -277,11 +263,7 @@ export function storeRoleRefsForTarget(opts: {
   });
 }
 
-export function restoreRoleRefsForTarget(opts: {
-  cdpUrl: string;
-  targetId?: string;
-  page: Page;
-}): void {
+export function restoreRoleRefsForTarget(opts: { cdpUrl: string; targetId?: string; page: Page }): void {
   const targetId = opts.targetId?.trim() || "";
   if (!targetId) {
     return;
@@ -505,9 +487,7 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
       }
       recoveryAttempted = true;
       const found = await findUnresponsivePageTargets({ wsUrl: browserWsUrl }).catch((err) => {
-        log.warn(
-          `evt=browser.attach.probe_failed cdpUrl=${normalized} error=${formatErrorMessage(err)}`,
-        );
+        log.warn(`evt=browser.attach.probe_failed cdpUrl=${normalized} error=${formatErrorMessage(err)}`);
         return null;
       });
       if (!found) {
@@ -734,11 +714,7 @@ function matchPageByTargetList(
   return null;
 }
 
-async function findPageByTargetIdViaTargetList(
-  pages: Page[],
-  targetId: string,
-  cdpUrl: string,
-): Promise<Page | null> {
+async function findPageByTargetIdViaTargetList(pages: Page[], targetId: string, cdpUrl: string): Promise<Page | null> {
   const cdpHttpBase = normalizeCdpHttpBaseForJsonEndpoints(cdpUrl);
   const targets = await fetchJson<
     Array<{
@@ -750,11 +726,7 @@ async function findPageByTargetIdViaTargetList(
   return matchPageByTargetList(pages, targets, targetId);
 }
 
-async function findPageByTargetId(
-  browser: Browser,
-  targetId: string,
-  cdpUrl?: string,
-): Promise<Page | null> {
+async function findPageByTargetId(browser: Browser, targetId: string, cdpUrl?: string): Promise<Page | null> {
   const pages = await getAllPages(browser);
   let resolvedViaCdp = false;
   for (const page of pages) {
@@ -782,10 +754,7 @@ async function findPageByTargetId(
   return null;
 }
 
-async function resolvePageByTargetIdOrThrow(opts: {
-  cdpUrl: string;
-  targetId: string;
-}): Promise<Page> {
+async function resolvePageByTargetIdOrThrow(opts: { cdpUrl: string; targetId: string }): Promise<Page> {
   const { browser } = await connectBrowser(opts.cdpUrl);
   const page = await findPageByTargetId(browser, opts.targetId, opts.cdpUrl);
   if (!page) {
@@ -796,15 +765,10 @@ async function resolvePageByTargetIdOrThrow(opts: {
 
 function tabNotFoundForTarget(cdpUrl: string, targetId: string): BrowserTabNotFoundError {
   const closed = findRecoveryClosedTarget(cdpUrl, targetId);
-  return closed
-    ? new BrowserTabNotFoundError(describeRecoveryClosedTab(closed))
-    : new BrowserTabNotFoundError();
+  return closed ? new BrowserTabNotFoundError(describeRecoveryClosedTab(closed)) : new BrowserTabNotFoundError();
 }
 
-export async function getPageForTargetId(opts: {
-  cdpUrl: string;
-  targetId?: string;
-}): Promise<Page> {
+export async function getPageForTargetId(opts: { cdpUrl: string; targetId?: string }): Promise<Page> {
   const { browser } = await connectBrowser(opts.cdpUrl);
   const pages = await getAllPages(browser);
   if (!pages.length) {
@@ -831,11 +795,7 @@ export async function getPageForTargetId(opts: {
 }
 
 export function refLocator(page: Page, ref: string) {
-  const normalized = ref.startsWith("@")
-    ? ref.slice(1)
-    : ref.startsWith("ref=")
-      ? ref.slice(4)
-      : ref;
+  const normalized = ref.startsWith("@") ? ref.slice(1) : ref.startsWith("ref=") ? ref.slice(4) : ref;
 
   if (/^ax\d+$/i.test(normalized)) {
     throw new Error(
@@ -846,25 +806,16 @@ export function refLocator(page: Page, ref: string) {
   if (/^e\d+$/.test(normalized)) {
     const state = pageStates.get(page);
     if (state?.roleRefsMode === "aria") {
-      const scope = state.roleRefsFrameSelector
-        ? page.frameLocator(state.roleRefsFrameSelector)
-        : page;
+      const scope = state.roleRefsFrameSelector ? page.frameLocator(state.roleRefsFrameSelector) : page;
       return scope.locator(`aria-ref=${normalized}`);
     }
     const info = state?.roleRefs?.[normalized];
     if (!info) {
-      throw new Error(
-        `Unknown ref "${normalized}". Run a new snapshot and use a ref from that snapshot.`,
-      );
+      throw new Error(`Unknown ref "${normalized}". Run a new snapshot and use a ref from that snapshot.`);
     }
-    const scope = state?.roleRefsFrameSelector
-      ? page.frameLocator(state.roleRefsFrameSelector)
-      : page;
+    const scope = state?.roleRefsFrameSelector ? page.frameLocator(state.roleRefsFrameSelector) : page;
     const locAny = scope as unknown as {
-      getByRole: (
-        role: never,
-        opts?: { name?: string; exact?: boolean },
-      ) => ReturnType<Page["getByRole"]>;
+      getByRole: (role: never, opts?: { name?: string; exact?: boolean }) => ReturnType<Page["getByRole"]>;
     };
     const locator = info.name
       ? locAny.getByRole(info.role as never, { name: info.name, exact: true })
@@ -908,18 +859,13 @@ export async function closePlaywrightBrowserConnection(opts?: { cdpUrl?: string 
 function cdpSocketNeedsAttach(wsUrl: string): boolean {
   try {
     const pathname = new URL(wsUrl).pathname;
-    return (
-      pathname === "/cdp" || pathname.endsWith("/cdp") || pathname.includes("/devtools/browser/")
-    );
+    return pathname === "/cdp" || pathname.endsWith("/cdp") || pathname.includes("/devtools/browser/");
   } catch {
     return false;
   }
 }
 
-async function tryTerminateExecutionViaCdp(opts: {
-  cdpUrl: string;
-  targetId: string;
-}): Promise<void> {
+async function tryTerminateExecutionViaCdp(opts: { cdpUrl: string; targetId: string }): Promise<void> {
   const cdpHttpBase = normalizeCdpHttpBaseForJsonEndpoints(opts.cdpUrl);
   const listUrl = appendCdpPath(cdpHttpBase, "/json/list");
 
@@ -1074,11 +1020,7 @@ export async function listPagesViaPlaywright(opts: { cdpUrl: string }): Promise<
  * Used for remote profiles where HTTP-based /json/new is ephemeral.
  * Returns the new page's targetId and metadata.
  */
-export async function createPageViaPlaywright(opts: {
-  cdpUrl: string;
-  url: string;
-  ssrfPolicy?: SsrFPolicy;
-}): Promise<{
+export async function createPageViaPlaywright(opts: { cdpUrl: string; url: string; ssrfPolicy?: SsrFPolicy }): Promise<{
   targetId: string;
   title: string;
   url: string;
@@ -1131,10 +1073,7 @@ export async function createPageViaPlaywright(opts: {
  * Close a page/tab by targetId using the persistent Playwright connection.
  * Used for remote profiles where HTTP-based /json/close is ephemeral.
  */
-export async function closePageByTargetIdViaPlaywright(opts: {
-  cdpUrl: string;
-  targetId: string;
-}): Promise<void> {
+export async function closePageByTargetIdViaPlaywright(opts: { cdpUrl: string; targetId: string }): Promise<void> {
   const page = await resolvePageByTargetIdOrThrow(opts);
   await page.close();
 }
@@ -1143,10 +1082,7 @@ export async function closePageByTargetIdViaPlaywright(opts: {
  * Focus a page/tab by targetId using the persistent Playwright connection.
  * Used for remote profiles where HTTP-based /json/activate can be ephemeral.
  */
-export async function focusPageByTargetIdViaPlaywright(opts: {
-  cdpUrl: string;
-  targetId: string;
-}): Promise<void> {
+export async function focusPageByTargetIdViaPlaywright(opts: { cdpUrl: string; targetId: string }): Promise<void> {
   const page = await resolvePageByTargetIdOrThrow(opts);
   try {
     await page.bringToFront();

@@ -302,9 +302,7 @@ const DISPATCH_WRAPPER_SPECS: readonly DispatchWrapperSpec[] = [
   { name: "timeout", unwrap: unwrapTimeoutInvocation, transparentUsage: true },
 ];
 
-const DISPATCH_WRAPPER_SPEC_BY_NAME = new Map(
-  DISPATCH_WRAPPER_SPECS.map((spec) => [spec.name, spec] as const),
-);
+const DISPATCH_WRAPPER_SPEC_BY_NAME = new Map(DISPATCH_WRAPPER_SPECS.map((spec) => [spec.name, spec] as const));
 
 export const DISPATCH_WRAPPER_EXECUTABLES = new Set(
   withWindowsExeAliases(DISPATCH_WRAPPER_SPECS.map((spec) => spec.name)),
@@ -326,13 +324,8 @@ function blockDispatchWrapper(wrapper: string): DispatchWrapperUnwrapResult {
   return { kind: "blocked", wrapper };
 }
 
-function unwrapDispatchWrapper(
-  wrapper: string,
-  unwrapped: string[] | null,
-): DispatchWrapperUnwrapResult {
-  return unwrapped
-    ? { kind: "unwrapped", wrapper, argv: unwrapped }
-    : blockDispatchWrapper(wrapper);
+function unwrapDispatchWrapper(wrapper: string, unwrapped: string[] | null): DispatchWrapperUnwrapResult {
+  return unwrapped ? { kind: "unwrapped", wrapper, argv: unwrapped } : blockDispatchWrapper(wrapper);
 }
 
 export function isDispatchWrapperExecutable(token: string): boolean {
@@ -349,15 +342,10 @@ export function unwrapKnownDispatchWrapperInvocation(argv: string[]): DispatchWr
   if (!spec) {
     return { kind: "not-wrapper" };
   }
-  return spec.unwrap
-    ? unwrapDispatchWrapper(wrapper, spec.unwrap(argv))
-    : blockDispatchWrapper(wrapper);
+  return spec.unwrap ? unwrapDispatchWrapper(wrapper, spec.unwrap(argv)) : blockDispatchWrapper(wrapper);
 }
 
-export function unwrapDispatchWrappersForResolution(
-  argv: string[],
-  maxDepth = MAX_DISPATCH_WRAPPER_DEPTH,
-): string[] {
+export function unwrapDispatchWrappersForResolution(argv: string[], maxDepth = MAX_DISPATCH_WRAPPER_DEPTH): string[] {
   const plan = resolveDispatchWrapperTrustPlan(argv, maxDepth);
   return plan.argv;
 }
@@ -430,7 +418,5 @@ export function resolveDispatchWrapperTrustPlan(
 
 export function hasDispatchEnvManipulation(argv: string[]): boolean {
   const unwrap = unwrapKnownDispatchWrapperInvocation(argv);
-  return (
-    unwrap.kind === "unwrapped" && unwrap.wrapper === "env" && envInvocationUsesModifiers(argv)
-  );
+  return unwrap.kind === "unwrapped" && unwrap.wrapper === "env" && envInvocationUsesModifiers(argv);
 }

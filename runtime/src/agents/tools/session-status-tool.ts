@@ -4,12 +4,7 @@ import { getFollowupQueueDepth, resolveQueueSettings } from "../../auto-reply/re
 import { buildStatusMessage } from "../../auto-reply/status.js";
 import type { EasyConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
-import {
-  loadSessionStore,
-  resolveStorePath,
-  type SessionEntry,
-  updateSessionStore,
-} from "../../config/sessions.js";
+import { loadSessionStore, resolveStorePath, type SessionEntry, updateSessionStore } from "../../config/sessions.js";
 import { loadCombinedSessionStoreForGateway } from "../../gateway/session-utils.js";
 import {
   formatUsageWindowSummary,
@@ -122,17 +117,12 @@ function resolveSessionKeyFromSessionId(params: {
   const { store } = loadCombinedSessionStoreForGateway(params.cfg);
   const matches = Object.entries(store).filter(
     (entry): entry is [string, SessionEntry] =>
-      entry[1]?.sessionId === trimmed &&
-      (!params.agentId || resolveAgentIdFromSessionKey(entry[0]) === params.agentId),
+      entry[1]?.sessionId === trimmed && (!params.agentId || resolveAgentIdFromSessionKey(entry[0]) === params.agentId),
   );
   return resolvePreferredSessionKeyForSessionIdMatches(matches, trimmed) ?? null;
 }
 
-function resolveStoreScopedRequesterKey(params: {
-  requesterKey: string;
-  agentId: string;
-  mainKey: string;
-}) {
+function resolveStoreScopedRequesterKey(params: { requesterKey: string; agentId: string; mainKey: string }) {
   const parsed = parseAgentSessionKey(params.requesterKey);
   if (!parsed || parsed.agentId !== params.agentId) {
     return params.requesterKey;
@@ -194,8 +184,7 @@ async function resolveModelOverride(params: {
   if (allowed.allowedKeys.size > 0 && !allowed.allowedKeys.has(key)) {
     throw new Error(`Model "${key}" is not allowed.`);
   }
-  const isDefault =
-    resolved.ref.provider === configDefault.provider && resolved.ref.model === configDefault.model;
+  const isDefault = resolved.ref.provider === configDefault.provider && resolved.ref.model === configDefault.model;
   return {
     kind: "set",
     provider: resolved.ref.provider,
@@ -218,18 +207,15 @@ export function createSessionStatusTool(opts?: {
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
       const cfg = opts?.config ?? loadConfig();
-      const { mainKey, alias, mainSessionKey, effectiveRequesterKey } =
-        resolveSandboxedSessionToolContext({
-          cfg,
-          agentSessionKey: opts?.agentSessionKey,
-          sandboxed: opts?.sandboxed,
-        });
+      const { mainKey, alias, mainSessionKey, effectiveRequesterKey } = resolveSandboxedSessionToolContext({
+        cfg,
+        agentSessionKey: opts?.agentSessionKey,
+        sandboxed: opts?.sandboxed,
+      });
       const a2aPolicy = createAgentToAgentPolicy(cfg, {
         requesterSandboxed: opts?.sandboxed === true,
       });
-      const requesterAgentId = resolveAgentIdFromSessionKey(
-        opts?.agentSessionKey ?? effectiveRequesterKey,
-      );
+      const requesterAgentId = resolveAgentIdFromSessionKey(opts?.agentSessionKey ?? effectiveRequesterKey);
       const visibilityRequesterKey = effectiveRequesterKey.trim();
       const usesLegacyMainAlias = alias === mainKey;
       const isLegacyMainVisibilityKey = (sessionKey: string) => {
@@ -307,18 +293,14 @@ export function createSessionStatusTool(opts?: {
       if (requestedKeyRaw.startsWith("agent:")) {
         const requestedAgentId = resolveAgentIdFromSessionKey(requestedKeyRaw);
         ensureAgentAccess(requestedAgentId);
-        const access = visibilityGuard?.check(
-          normalizeVisibilityTargetSessionKey(requestedKeyRaw, requestedAgentId),
-        );
+        const access = visibilityGuard?.check(normalizeVisibilityTargetSessionKey(requestedKeyRaw, requestedAgentId));
         if (access && !access.allowed) {
           throw new Error(access.error);
         }
       }
 
       const isExplicitAgentKey = requestedKeyRaw.startsWith("agent:");
-      let agentId = isExplicitAgentKey
-        ? resolveAgentIdFromSessionKey(requestedKeyRaw)
-        : requesterAgentId;
+      let agentId = isExplicitAgentKey ? resolveAgentIdFromSessionKey(requestedKeyRaw) : requesterAgentId;
       let storePath = resolveStorePath(cfg.session?.store, { agentId });
       let store = loadSessionStore(storePath);
       let storeScopedRequesterKey = resolveStoreScopedRequesterKey({
@@ -338,10 +320,7 @@ export function createSessionStatusTool(opts?: {
         mainTargetKey: mainSessionKey,
       });
 
-      if (
-        !resolved &&
-        (requestedKeyRaw === "current" || shouldResolveSessionIdInput(requestedKeyRaw))
-      ) {
+      if (!resolved && (requestedKeyRaw === "current" || shouldResolveSessionIdInput(requestedKeyRaw))) {
         const resolvedKey = resolveSessionKeyFromSessionId({
           cfg,
           sessionId: requestedKeyRaw,
@@ -388,9 +367,7 @@ export function createSessionStatusTool(opts?: {
       }
 
       if (visibilityGuard && !requestedKeyRaw.startsWith("agent:")) {
-        const access = visibilityGuard.check(
-          normalizeVisibilityTargetSessionKey(resolved.key, agentId),
-        );
+        const access = visibilityGuard.check(normalizeVisibilityTargetSessionKey(resolved.key, agentId));
         if (!access.allowed) {
           throw new Error(access.error);
         }
@@ -482,9 +459,7 @@ export function createSessionStatusTool(opts?: {
       const userTimezone = resolveUserTimezone(cfg.agents?.defaults?.userTimezone);
       const userTimeFormat = resolveUserTimeFormat(cfg.agents?.defaults?.timeFormat);
       const userTime = formatUserTime(new Date(), userTimezone, userTimeFormat);
-      const timeLine = userTime
-        ? `🕒 Time: ${userTime} (${userTimezone})`
-        : `🕒 Time zone: ${userTimezone}`;
+      const timeLine = userTime ? `🕒 Time: ${userTime} (${userTimezone})` : `🕒 Time zone: ${userTimezone}`;
 
       const agentDefaults = cfg.agents?.defaults ?? {};
       const defaultLabel = `${configured.provider}/${configured.model}`;

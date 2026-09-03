@@ -4,11 +4,7 @@ import type { SpeechProviderPlugin } from "easy/plugin-sdk/core";
 import { createManagedTempDirSync } from "easy/plugin-sdk/infra-runtime";
 import { isVoiceCompatibleAudio } from "easy/plugin-sdk/media-runtime";
 import { edgeTTS, inferEdgeExtension, type SpeechVoiceOption } from "easy/plugin-sdk/speech";
-import {
-  CHROMIUM_FULL_VERSION,
-  TRUSTED_CLIENT_TOKEN,
-  generateSecMsGecToken,
-} from "node-edge-tts/dist/drm.js";
+import { CHROMIUM_FULL_VERSION, TRUSTED_CLIENT_TOKEN, generateSecMsGecToken } from "node-edge-tts/dist/drm.js";
 
 const DEFAULT_EDGE_OUTPUT_FORMAT = "audio-24khz-48kbitrate-mono-mp3";
 
@@ -81,8 +77,7 @@ export function buildMicrosoftSpeechProvider(): SpeechProviderPlugin {
     synthesize: async (req) => {
       const tempDir = createManagedTempDirSync("tts-microsoft");
       let outputFormat = req.overrides?.microsoft?.outputFormat ?? req.config.edge.outputFormat;
-      const fallbackOutputFormat =
-        outputFormat !== DEFAULT_EDGE_OUTPUT_FORMAT ? DEFAULT_EDGE_OUTPUT_FORMAT : undefined;
+      const fallbackOutputFormat = outputFormat !== DEFAULT_EDGE_OUTPUT_FORMAT ? DEFAULT_EDGE_OUTPUT_FORMAT : undefined;
 
       try {
         const runEdge = async (format: string) => {

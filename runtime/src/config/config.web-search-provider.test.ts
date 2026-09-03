@@ -9,11 +9,8 @@ vi.mock("../plugins/web-search-providers.js", () => {
   const getScoped = (key: string) => (search?: Record<string, unknown>) =>
     (search?.[key] as { apiKey?: unknown } | undefined)?.apiKey;
   const getConfigured = (pluginId: string) => (config?: Record<string, unknown>) =>
-    (
-      config?.plugins as
-        | { entries?: Record<string, { config?: { webSearch?: { apiKey?: unknown } } }> }
-        | undefined
-    )?.entries?.[pluginId]?.config?.webSearch?.apiKey;
+    (config?.plugins as { entries?: Record<string, { config?: { webSearch?: { apiKey?: unknown } } }> } | undefined)
+      ?.entries?.[pluginId]?.config?.webSearch?.apiKey;
   return {
     resolveBundledPluginWebSearchProviders: () => [
       {
@@ -131,14 +128,9 @@ beforeEach(async () => {
   } = await import("../agents/tools/web-search.js"));
 });
 
-function pluginWebSearchApiKey(
-  config: Record<string, unknown> | undefined,
-  pluginId: string,
-): unknown {
+function pluginWebSearchApiKey(config: Record<string, unknown> | undefined, pluginId: string): unknown {
   return (
-    config?.plugins as
-      | { entries?: Record<string, { config?: { webSearch?: { apiKey?: unknown } } }> }
-      | undefined
+    config?.plugins as { entries?: Record<string, { config?: { webSearch?: { apiKey?: unknown } } }> } | undefined
   )?.entries?.[pluginId]?.config?.webSearch?.apiKey;
 }
 
@@ -165,9 +157,7 @@ describe("web search provider config", () => {
     expect(res.warnings).not.toContainEqual(
       expect.objectContaining({
         path: "plugins.entries.brave",
-        message: expect.stringContaining(
-          "plugin disabled (not in allowlist) but config is present",
-        ),
+        message: expect.stringContaining("plugin disabled (not in allowlist) but config is present"),
       }),
     );
   });
@@ -256,9 +246,7 @@ describe("web search provider config", () => {
       return;
     }
     expect(res.config.tools?.web?.search?.provider).toBe("tavily");
-    expect((res.config.tools?.web?.search as Record<string, unknown> | undefined)?.tavily).toBe(
-      undefined,
-    );
+    expect((res.config.tools?.web?.search as Record<string, unknown> | undefined)?.tavily).toBe(undefined);
     expect(pluginWebSearchApiKey(res.config as Record<string, unknown>, "tavily")).toBe(undefined);
   });
 
@@ -395,9 +383,7 @@ describe("web search provider auto-detection", () => {
   it("explicit provider always wins regardless of keys", () => {
     process.env.BRAVE_API_KEY = "test-brave-key"; // pragma: allowlist secret
     expect(
-      resolveSearchProvider({ provider: "gemini" } as unknown as Parameters<
-        typeof resolveSearchProvider
-      >[0]),
+      resolveSearchProvider({ provider: "gemini" } as unknown as Parameters<typeof resolveSearchProvider>[0]),
     ).toBe("gemini");
   });
 });

@@ -9,10 +9,7 @@ import { logVerbose } from "../../globals.js";
 import { copyFileWithinRoot, SafeOpenError } from "../../infra/fs-safe.js";
 import { createManagedTempDir } from "../../infra/managed-temp.js";
 import { normalizeScpRemoteHost, normalizeScpRemotePath } from "../../infra/scp-host.js";
-import {
-  isInboundPathAllowed,
-  resolveIMessageRemoteAttachmentRoots,
-} from "../../media/inbound-path-policy.js";
+import { isInboundPathAllowed, resolveIMessageRemoteAttachmentRoots } from "../../media/inbound-path-policy.js";
 import { getMediaDir, MEDIA_MAX_BYTES } from "../../media/store.js";
 import { CONFIG_DIR } from "../../utils.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
@@ -40,9 +37,7 @@ export async function stageSandboxMedia(params: {
   });
 
   // For remote attachments without sandbox, use ~/.openclaw/media (not agent workspace for privacy)
-  const remoteMediaCacheDir = ctx.MediaRemoteHost
-    ? path.join(CONFIG_DIR, "media", "remote-cache", sessionKey)
-    : null;
+  const remoteMediaCacheDir = ctx.MediaRemoteHost ? path.join(CONFIG_DIR, "media", "remote-cache", sessionKey) : null;
   const effectiveWorkspaceDir = sandbox?.workspaceDir ?? remoteMediaCacheDir;
   if (!effectiveWorkspaceDir) {
     return;
@@ -96,9 +91,7 @@ export async function stageSandboxMedia(params: {
       }
     } catch (err) {
       if (err instanceof SafeOpenError && err.code === "too-large") {
-        logVerbose(
-          `Blocking inbound media staging above ${STAGED_MEDIA_MAX_BYTES} bytes: ${source}`,
-        );
+        logVerbose(`Blocking inbound media staging above ${STAGED_MEDIA_MAX_BYTES} bytes: ${source}`);
       } else {
         logVerbose(`Failed to stage inbound media path ${source}: ${String(err)}`);
       }
@@ -258,9 +251,7 @@ function rewriteStagedMediaPaths(params: {
     return mapped ?? value;
   };
 
-  const nextMediaPaths = params.hasPathsArray
-    ? params.rawPaths.map((p) => rewriteIfStaged(p) ?? p)
-    : undefined;
+  const nextMediaPaths = params.hasPathsArray ? params.rawPaths.map((p) => rewriteIfStaged(p) ?? p) : undefined;
   if (nextMediaPaths) {
     params.ctx.MediaPaths = nextMediaPaths;
     params.sessionCtx.MediaPaths = nextMediaPaths;

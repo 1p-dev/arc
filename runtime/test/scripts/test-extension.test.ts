@@ -75,9 +75,7 @@ describe("scripts/test-extension.mjs", () => {
 
     expect(extensionIds).toContain("slack");
     expect(extensionIds).toContain("firecrawl");
-    expect(extensionIds).toEqual(
-      [...extensionIds].toSorted((left, right) => left.localeCompare(right)),
-    );
+    expect(extensionIds).toEqual([...extensionIds].toSorted((left, right) => left.localeCompare(right)));
   });
 
   it("can fail safe to all extensions when the base revision is unavailable", () => {

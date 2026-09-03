@@ -12,12 +12,7 @@ export async function detectBinary(name: string): Promise<boolean> {
     return false;
   }
   const resolved = name.startsWith("~") ? resolveUserPath(name) : name;
-  if (
-    path.isAbsolute(resolved) ||
-    resolved.startsWith(".") ||
-    resolved.includes("/") ||
-    resolved.includes("\\")
-  ) {
+  if (path.isAbsolute(resolved) || resolved.startsWith(".") || resolved.includes("/") || resolved.includes("\\")) {
     try {
       await fs.access(resolved);
       return true;

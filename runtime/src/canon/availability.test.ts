@@ -70,9 +70,7 @@ describe("availability parity with the pre-canon predicates", () => {
               const profileId = `${provider}:default`;
               const verdict = resolveAccountAvailability({ stats, provider, now: NOW });
 
-              expect(!isAccountUsable(verdict), label).toBe(
-                isProfileInCooldown(store, profileId, NOW),
-              );
+              expect(!isAccountUsable(verdict), label).toBe(isProfileInCooldown(store, profileId, NOW));
               expect(verdict.state === "cooled" && verdict.kind === "usage", label).toBe(
                 isProfileInUsageCooldown(store, profileId, NOW),
               );
@@ -178,10 +176,7 @@ describe("the class-P injection seam (W5)", () => {
 describe("provider-level aggregation over account verdicts (ruling 23)", () => {
   it("is available while any account is", () => {
     expect(
-      aggregateProviderAvailability([
-        { state: "cooled", kind: "transient", until: FUTURE },
-        { state: "available" },
-      ]),
+      aggregateProviderAvailability([{ state: "cooled", kind: "transient", until: FUTURE }, { state: "available" }]),
     ).toEqual({ state: "available" });
     expect(aggregateProviderAvailability([])).toEqual({ state: "available" });
   });

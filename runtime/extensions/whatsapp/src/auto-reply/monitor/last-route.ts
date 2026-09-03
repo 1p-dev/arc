@@ -3,10 +3,7 @@ import { resolveStorePath, updateLastRoute } from "easy/plugin-sdk/config-runtim
 import type { MsgContext } from "easy/plugin-sdk/reply-runtime";
 import { formatError } from "../../session.js";
 
-export function trackBackgroundTask(
-  backgroundTasks: Set<Promise<unknown>>,
-  task: Promise<unknown>,
-) {
+export function trackBackgroundTask(backgroundTasks: Set<Promise<unknown>>, task: Promise<unknown>) {
   backgroundTasks.add(task);
   void task.finally(() => {
     backgroundTasks.delete(task);

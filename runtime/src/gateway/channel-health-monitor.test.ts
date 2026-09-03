@@ -91,9 +91,7 @@ function managedStoppedAccount(lastError: string): Partial<ChannelAccountSnapsho
   };
 }
 
-function runningConnectedAccount(
-  overrides: Partial<ChannelAccountSnapshot>,
-): Partial<ChannelAccountSnapshot> {
+function runningConnectedAccount(overrides: Partial<ChannelAccountSnapshot>): Partial<ChannelAccountSnapshot> {
   return {
     running: true,
     connected: true,
@@ -136,11 +134,7 @@ function createBusyDisconnectedManager(lastRunActivityAt: number): ChannelManage
   });
 }
 
-async function expectRestartedChannel(
-  manager: ChannelManager,
-  channel: ChannelId,
-  accountId = "default",
-) {
+async function expectRestartedChannel(manager: ChannelManager, channel: ChannelId, accountId = "default") {
   const monitor = await startAndRunCheck(manager);
   expect(manager.stopChannel).toHaveBeenCalledWith(channel, accountId);
   expect(manager.startChannel).toHaveBeenCalledWith(channel, accountId);
@@ -526,9 +520,7 @@ describe("channel-health-monitor", () => {
     await vi.advanceTimersByTimeAsync(61 * 60_000);
     expect(manager.markChannelRestartExhausted).toHaveBeenCalledTimes(1);
     expect(manager.startChannel).not.toHaveBeenCalled();
-    expect(
-      logger.warn.mock.calls.filter(([message]) => String(message).includes("reason: gave-up")),
-    ).toHaveLength(1);
+    expect(logger.warn.mock.calls.filter(([message]) => String(message).includes("reason: gave-up"))).toHaveLength(1);
     monitor.stop();
   });
 

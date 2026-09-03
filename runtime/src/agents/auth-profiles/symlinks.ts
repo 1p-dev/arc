@@ -18,22 +18,22 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { resolveAgentDir } from "../agent-scope.js";
-import { loadConfig } from "../../config/config.js";
 import {
   isAuthSingleStoreConfigured as gatewayAuthSingleStoreConfigured,
   isAuthSingleStoreEnabled,
 } from "easy/plugin-sdk/provider-auth";
 import {
-  centraliseAuthProfileFile,
-  normaliseCanonicalAuthProfileStore,
-  reconcileCanonicalAuthProfileStore,
-} from "../../migrations/filesystem-migrations.js";
-import {
   easyConfigHomePath as configHomePath,
   easyStatePath as statePath,
   resolveEasyCanonicalAuthDir,
 } from "../../canon/paths.js";
+import { loadConfig } from "../../config/config.js";
+import {
+  centraliseAuthProfileFile,
+  normaliseCanonicalAuthProfileStore,
+  reconcileCanonicalAuthProfileStore,
+} from "../../migrations/filesystem-migrations.js";
+import { resolveAgentDir } from "../agent-scope.js";
 
 /** The plugin reached this through the seam's zero-arg alias; keep the shape. */
 const getCanonicalAuthDir = (): string => resolveEasyCanonicalAuthDir();
@@ -128,9 +128,7 @@ export function discoverAuthProfileStorePaths(
       for (const entry of agents) {
         if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
         for (const sub of subdirs) {
-          const dir = sub
-            ? path.join(agentsRoot, entry.name, sub)
-            : path.join(agentsRoot, entry.name);
+          const dir = sub ? path.join(agentsRoot, entry.name, sub) : path.join(agentsRoot, entry.name);
           try {
             fs.lstatSync(dir);
           } catch (error) {
@@ -185,9 +183,7 @@ export function ensureAuthProfileSymlinks(
   try {
     normaliseCanonicalAuthProfileStore(target);
   } catch (err) {
-    log?.warn(
-      `[auth-profiles-link] canonical store is unavailable; existing auth paths were left untouched: ${err}`,
-    );
+    log?.warn(`[auth-profiles-link] canonical store is unavailable; existing auth paths were left untouched: ${err}`);
     return { status: "deferred", reason: "canonical_unavailable" };
   }
 
@@ -225,9 +221,7 @@ export function ensureAuthProfileSymlinks(
   }
 
   if (linked > 0 || log) {
-    log?.info(
-      `[auth-profiles-link] ${linked} file(s) symlinked, ${skipped} already linked (canonical: ${target})`,
-    );
+    log?.info(`[auth-profiles-link] ${linked} file(s) symlinked, ${skipped} already linked (canonical: ${target})`);
   }
   if (failed > 0) {
     return { status: "deferred", reason: "source_unavailable", failedStores: failed };
@@ -318,9 +312,7 @@ export function migrateAuthProfilesToSingleStore(
     fs.mkdirSync(agentsRoot, { recursive: true });
     fs.writeFileSync(marker, `migrated ${new Date().toISOString()}\n`, "utf-8");
   } catch (err) {
-    log?.warn(
-      `[auth-single-store] migration done but marker write failed (will retry next boot): ${err}`,
-    );
+    log?.warn(`[auth-single-store] migration done but marker write failed (will retry next boot): ${err}`);
     return { status: "deferred", reason: "marker_unavailable" };
   }
   log?.info(

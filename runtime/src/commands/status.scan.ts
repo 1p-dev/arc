@@ -11,10 +11,7 @@ import { callGateway } from "../gateway/call.js";
 import type { collectChannelStatusIssues as collectChannelStatusIssuesFn } from "../infra/channels-status-issues.js";
 import { resolveOsSummary } from "../infra/os-summary.js";
 import { loggingState } from "../logging/state.js";
-import {
-  buildPluginCompatibilityNotices,
-  type PluginCompatibilityNotice,
-} from "../plugins/status.js";
+import { buildPluginCompatibilityNotices, type PluginCompatibilityNotice } from "../plugins/status.js";
 import { runExec } from "../process/exec.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { createLazyRuntimeSurface } from "../shared/lazy-runtime.js";
@@ -36,9 +33,7 @@ import { getUpdateCheckResult } from "./status.update.js";
 type DeferredResult<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
 let pluginRegistryModulePromise: Promise<typeof import("../cli/plugin-registry.js")> | undefined;
-let statusScanDepsRuntimeModulePromise:
-  | Promise<typeof import("./status.scan.deps.runtime.js")>
-  | undefined;
+let statusScanDepsRuntimeModulePromise: Promise<typeof import("./status.scan.deps.runtime.js")> | undefined;
 
 function loadPluginRegistryModule() {
   pluginRegistryModulePromise ??= import("../cli/plugin-registry.js");
@@ -144,19 +139,15 @@ async function resolveMemoryStatusSnapshot(params: {
   });
 }
 
-async function scanStatusJsonFast(opts: {
-  timeoutMs?: number;
-  all?: boolean;
-}): Promise<StatusScanResult> {
+async function scanStatusJsonFast(opts: { timeoutMs?: number; all?: boolean }): Promise<StatusScanResult> {
   const coldStart = isMissingConfigColdStart();
   const loadedRaw = await readBestEffortConfig();
-  const { resolvedConfig: cfg, diagnostics: secretDiagnostics } =
-    await resolveCommandSecretRefsViaGateway({
-      config: loadedRaw,
-      commandName: "status --json",
-      targetIds: getStatusCommandSecretTargetIds(),
-      mode: "read_only_status",
-    });
+  const { resolvedConfig: cfg, diagnostics: secretDiagnostics } = await resolveCommandSecretRefsViaGateway({
+    config: loadedRaw,
+    commandName: "status --json",
+    targetIds: getStatusCommandSecretTargetIds(),
+    mode: "read_only_status",
+  });
   const hasConfiguredChannels = hasPotentialConfiguredChannels(cfg);
   if (hasConfiguredChannels) {
     const { ensurePluginRegistryLoaded } = await loadPluginRegistryModule();
@@ -188,9 +179,7 @@ async function scanStatusJsonFast(opts: {
       ? Promise.resolve<string | null>(null)
       : loadStatusScanDepsRuntimeModule()
           .then(({ getTailnetHostname }) =>
-            getTailnetHostname((cmd, args) =>
-              runExec(cmd, args, { timeoutMs: 1200, maxBuffer: 200_000 }),
-            ),
+            getTailnetHostname((cmd, args) => runExec(cmd, args, { timeoutMs: 1200, maxBuffer: 200_000 })),
           )
           .catch(() => null);
 
@@ -215,18 +204,10 @@ async function scanStatusJsonFast(opts: {
     controlUiBasePath: cfg.gateway?.controlUi?.basePath,
   });
 
-  const {
-    gatewayConnection,
-    remoteUrlMissing,
-    gatewayMode,
-    gatewayProbeAuth,
-    gatewayProbeAuthWarning,
-    gatewayProbe,
-  } = gatewaySnapshot;
+  const { gatewayConnection, remoteUrlMissing, gatewayMode, gatewayProbeAuth, gatewayProbeAuthWarning, gatewayProbe } =
+    gatewaySnapshot;
   const gatewayReachable = gatewayProbe?.ok === true;
-  const gatewaySelf = gatewayProbe?.presence
-    ? pickGatewaySelfPresence(gatewayProbe.presence)
-    : null;
+  const gatewaySelf = gatewayProbe?.presence ? pickGatewaySelfPresence(gatewayProbe.presence) : null;
   const memoryPlugin = resolveMemoryPluginStatus(cfg);
   const memoryPromise = resolveMemoryStatusSnapshot({ cfg, agentStatus, memoryPlugin });
   const memory = await memoryPromise;
@@ -282,13 +263,12 @@ export async function scanStatus(
       const coldStart = isMissingConfigColdStart();
       progress.setLabel("Loading config…");
       const loadedRaw = await readBestEffortConfig();
-      const { resolvedConfig: cfg, diagnostics: secretDiagnostics } =
-        await resolveCommandSecretRefsViaGateway({
-          config: loadedRaw,
-          commandName: "status",
-          targetIds: getStatusCommandSecretTargetIds(),
-          mode: "read_only_status",
-        });
+      const { resolvedConfig: cfg, diagnostics: secretDiagnostics } = await resolveCommandSecretRefsViaGateway({
+        config: loadedRaw,
+        commandName: "status",
+        targetIds: getStatusCommandSecretTargetIds(),
+        mode: "read_only_status",
+      });
       const hasConfiguredChannels = hasPotentialConfiguredChannels(cfg);
       const skipColdStartNetworkChecks = coldStart && !hasConfiguredChannels && opts.all !== true;
       const osSummary = resolveOsSummary();
@@ -298,9 +278,7 @@ export async function scanStatus(
           ? Promise.resolve<string | null>(null)
           : loadStatusScanDepsRuntimeModule()
               .then(({ getTailnetHostname }) =>
-                getTailnetHostname((cmd, args) =>
-                  runExec(cmd, args, { timeoutMs: 1200, maxBuffer: 200_000 }),
-                ),
+                getTailnetHostname((cmd, args) => runExec(cmd, args, { timeoutMs: 1200, maxBuffer: 200_000 })),
               )
               .catch(() => null);
       const updateTimeoutMs = opts.all ? 6500 : 2500;
@@ -314,9 +292,7 @@ export async function scanStatus(
             }),
       );
       const agentStatusPromise = deferResult(getAgentLocalStatuses(cfg));
-      const summaryPromise = deferResult(
-        getStatusSummary({ config: cfg, sourceConfig: loadedRaw }),
-      );
+      const summaryPromise = deferResult(getStatusSummary({ config: cfg, sourceConfig: loadedRaw }));
       progress.tick();
 
       progress.setLabel("Checking Tailscale…");
@@ -352,15 +328,12 @@ export async function scanStatus(
         },
       });
       const gatewayReachable = gatewayProbe?.ok === true;
-      const gatewaySelf = gatewayProbe?.presence
-        ? pickGatewaySelfPresence(gatewayProbe.presence)
-        : null;
+      const gatewaySelf = gatewayProbe?.presence ? pickGatewaySelfPresence(gatewayProbe.presence) : null;
       progress.tick();
 
       progress.setLabel("Querying channel status…");
       const channelsStatus = await resolveChannelsStatus({ cfg, gatewayReachable, opts });
-      const { collectChannelStatusIssues, buildChannelsTable } =
-        await loadStatusScanRuntimeModule();
+      const { collectChannelStatusIssues, buildChannelsTable } = await loadStatusScanRuntimeModule();
       const channelIssues = channelsStatus ? collectChannelStatusIssues(channelsStatus) : [];
       progress.tick();
 

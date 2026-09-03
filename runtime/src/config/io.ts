@@ -57,11 +57,7 @@ import {
   resolveConfigEnvVars,
 } from "./env-substitution.js";
 import { applyConfigEnvVars } from "./env-vars.js";
-import {
-  ConfigIncludeError,
-  readConfigIncludeFileWithGuards,
-  resolveConfigIncludes,
-} from "./includes.js";
+import { ConfigIncludeError, readConfigIncludeFileWithGuards, resolveConfigIncludes } from "./includes.js";
 import {
   clearConfigRecoveryAttempted,
   ConfigRecoveryConflictError,
@@ -75,15 +71,9 @@ import { normalizeConfigPaths } from "./normalize-paths.js";
 import { resolveConfigPath, resolveDefaultConfigCandidates, resolveStateDir } from "./paths.js";
 import { isBlockedObjectKey } from "./prototype-keys.js";
 import { applyConfigOverrides } from "./runtime-overrides.js";
+import { RedactedSecretRefWriteError, restoreRedactedSecretRefs } from "./secret-ref-guard.js";
 import type { EasyConfig, ConfigFileSnapshot, LegacyConfigIssue } from "./types.js";
-import {
-  RedactedSecretRefWriteError,
-  restoreRedactedSecretRefs,
-} from "./secret-ref-guard.js";
-import {
-  validateConfigObjectRawWithPlugins,
-  validateConfigObjectWithPlugins,
-} from "./validation.js";
+import { validateConfigObjectRawWithPlugins, validateConfigObjectWithPlugins } from "./validation.js";
 import { shouldWarnOnTouchedVersion } from "./version.js";
 import {
   assertConfigWriteLeaseForPath,
@@ -104,11 +94,7 @@ import {
 // Re-export for backwards compatibility
 export { CircularIncludeError, ConfigIncludeError } from "./includes.js";
 export { MissingEnvVarError } from "./env-substitution.js";
-export {
-  ConfigWriteConflictError,
-  isConfigWriteConflictError,
-  withConfigWriteLease,
-} from "./write-transaction.js";
+export { ConfigWriteConflictError, isConfigWriteConflictError, withConfigWriteLease } from "./write-transaction.js";
 export type { ConfigSourceIdentity, ConfigWriteLease } from "./write-transaction.js";
 
 const SHELL_ENV_EXPECTED_KEYS = [
@@ -264,9 +250,7 @@ export type RawConfigStructuralTransactionOptions<T> = {
   configWriteLease?: ConfigWriteLease;
 };
 
-type RawConfigPostCommitArtifact = NonNullable<
-  RawConfigStructuralWritePlan<unknown>["postCommitArtifact"]
->;
+type RawConfigPostCommitArtifact = NonNullable<RawConfigStructuralWritePlan<unknown>["postCommitArtifact"]>;
 
 type ConfigWriteCommitResult = {
   sourceIdentity: ConfigSourceIdentity;
@@ -402,11 +386,7 @@ type UnsetPathWriteResult = {
   value: unknown;
 };
 
-function unsetPathForWriteAt(
-  value: unknown,
-  pathSegments: string[],
-  depth: number,
-): UnsetPathWriteResult {
+function unsetPathForWriteAt(value: unknown, pathSegments: string[], depth: number): UnsetPathWriteResult {
   if (depth >= pathSegments.length) {
     return { changed: false, value };
   }
@@ -439,11 +419,7 @@ function unsetPathForWriteAt(
     return { changed: true, value: next };
   }
 
-  if (
-    isBlockedObjectKey(segment) ||
-    !isWritePlainObject(value) ||
-    !hasOwnObjectKey(value, segment)
-  ) {
+  if (isBlockedObjectKey(segment) || !isWritePlainObject(value) || !hasOwnObjectKey(value, segment)) {
     return { changed: false, value };
   }
   if (isLeaf) {
@@ -471,10 +447,7 @@ function unsetPathForWriteAt(
   };
 }
 
-function unsetPathForWrite(
-  root: EasyConfig,
-  pathSegments: string[],
-): { changed: boolean; next: EasyConfig } {
+function unsetPathForWrite(root: EasyConfig, pathSegments: string[]): { changed: boolean; next: EasyConfig } {
   if (pathSegments.length === 0) {
     return { changed: false, next: root };
   }
@@ -491,10 +464,7 @@ function unsetPathForWrite(
   return { changed: false, next: root };
 }
 
-export function resolveConfigSnapshotHash(snapshot: {
-  hash?: string;
-  raw?: string | null;
-}): string | null {
+export function resolveConfigSnapshotHash(snapshot: { hash?: string; raw?: string | null }): string | null {
   if (typeof snapshot.hash === "string") {
     const trimmed = snapshot.hash.trim();
     if (trimmed) {
@@ -598,12 +568,7 @@ function collectEnvRefPaths(value: unknown, path: string, output: Map<string, st
   }
 }
 
-function collectChangedPaths(
-  base: unknown,
-  target: unknown,
-  path: string,
-  output: Set<string>,
-): void {
+function collectChangedPaths(base: unknown, target: unknown, path: string, output: Set<string>): void {
   if (Array.isArray(base) && Array.isArray(target)) {
     const max = Math.max(base.length, target.length);
     for (let index = 0; index < max; index += 1) {
@@ -771,10 +736,7 @@ async function maintainConfigBackupsFromRaw(params: {
   }
   const ioFs = params.deps.fs.promises;
   const dir = path.dirname(params.configPath);
-  const tmp = path.join(
-    dir,
-    `.${path.basename(params.configPath)}.previous.${process.pid}.${crypto.randomUUID()}.tmp`,
-  );
+  const tmp = path.join(dir, `.${path.basename(params.configPath)}.previous.${process.pid}.${crypto.randomUUID()}.tmp`);
   try {
     // Backup maintenance happens only after the root commit. The bytes copied
     // are the exact validated predecessor, not the newly committed root.
@@ -949,9 +911,7 @@ async function prepareRawConfigPostCommitArtifact(params: {
       await handle.close().catch(() => undefined);
     }
     if (deps.fs.existsSync(stagedPath)) {
-      throw new ConfigWriteConflictError(
-        "A prior config migration artifact is still staged; recover it and retry.",
-      );
+      throw new ConfigWriteConflictError("A prior config migration artifact is still staged; recover it and retry.");
     }
     await deps.fs.promises.rename(tmp, stagedPath);
     staged = true;
@@ -1026,9 +986,7 @@ function warnOnConfigMiskeys(raw: unknown, logger: Pick<typeof console, "warn">)
     return;
   }
   if ("token" in (gateway as Record<string, unknown>)) {
-    logger.warn(
-      'Config uses "gateway.token". This key is ignored; use "gateway.auth.token" instead.',
-    );
+    logger.warn('Config uses "gateway.token". This key is ignored; use "gateway.auth.token" instead.');
   }
 }
 
@@ -1050,9 +1008,7 @@ function warnIfConfigFromFuture(cfg: EasyConfig, logger: Pick<typeof console, "w
     return;
   }
   if (shouldWarnOnTouchedVersion(VERSION, touched)) {
-    logger.warn(
-      `Config was last written by a newer Easy (${touched}); current version is ${VERSION}.`,
-    );
+    logger.warn(`Config was last written by a newer Easy (${touched}); current version is ${VERSION}.`);
   }
 }
 
@@ -1068,8 +1024,7 @@ function normalizeDeps(overrides: ConfigIoDeps = {}): Required<ConfigIoDeps> {
     fs: overrides.fs ?? fs,
     json5: overrides.json5 ?? JSON5,
     env: overrides.env ?? process.env,
-    homedir:
-      overrides.homedir ?? (() => resolveRequiredHomeDir(overrides.env ?? process.env, os.homedir)),
+    homedir: overrides.homedir ?? (() => resolveRequiredHomeDir(overrides.env ?? process.env, os.homedir)),
     configPath: overrides.configPath ?? "",
     logger: overrides.logger ?? console,
   };
@@ -1165,10 +1120,7 @@ function resolveConfigIncludesForRead(
   });
 }
 
-function resolveConfigForRead(
-  resolvedIncludes: unknown,
-  env: NodeJS.ProcessEnv,
-): ConfigReadResolution {
+function resolveConfigForRead(resolvedIncludes: unknown, env: NodeJS.ProcessEnv): ConfigReadResolution {
   // Apply config.env to process.env BEFORE substitution so ${VAR} can reference config-defined vars.
   if (resolvedIncludes && typeof resolvedIncludes === "object" && "env" in resolvedIncludes) {
     applyConfigEnvVars(resolvedIncludes as EasyConfig, env);
@@ -1215,9 +1167,7 @@ function finalizeSnapshotConfig(validatedConfig: EasyConfig): EasyConfig {
     applyTalkApiKey(
       applyTalkConfigNormalization(
         applyModelDefaults(
-          applyAgentDefaults(
-            applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(validatedConfig))),
-          ),
+          applyAgentDefaults(applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(validatedConfig)))),
         ),
       ),
     ),
@@ -1238,8 +1188,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
   const candidatePaths = deps.configPath
     ? [requestedConfigPath]
     : resolveDefaultConfigCandidates(deps.env, deps.homedir);
-  const configPath =
-    candidatePaths.find((candidate) => deps.fs.existsSync(candidate)) ?? requestedConfigPath;
+  const configPath = candidatePaths.find((candidate) => deps.fs.existsSync(candidate)) ?? requestedConfigPath;
 
   let configRecoveryAttempted = false;
 
@@ -1326,10 +1275,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       const validated = validateConfigObjectWithPlugins(resolvedConfig);
       if (!validated.ok) {
         const details = validated.issues
-          .map(
-            (iss) =>
-              `- ${sanitizeTerminalText(iss.path || "<root>")}: ${sanitizeTerminalText(iss.message)}`,
-          )
+          .map((iss) => `- ${sanitizeTerminalText(iss.path || "<root>")}: ${sanitizeTerminalText(iss.message)}`)
           .join("\n");
         if (!loggedInvalidConfigs.has(configPath)) {
           loggedInvalidConfigs.add(configPath);
@@ -1342,10 +1288,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       }
       if (validated.warnings.length > 0) {
         const details = validated.warnings
-          .map(
-            (iss) =>
-              `- ${sanitizeTerminalText(iss.path || "<root>")}: ${sanitizeTerminalText(iss.message)}`,
-          )
+          .map((iss) => `- ${sanitizeTerminalText(iss.path || "<root>")}: ${sanitizeTerminalText(iss.message)}`)
           .join("\n");
         deps.logger.warn(`Config warnings:\\n${details}`);
       }
@@ -1362,9 +1305,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
         applyModelDefaults(
           applyCompactionDefaults(
             applyContextPruningDefaults(
-              applyAgentDefaults(
-                applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(composedConfig))),
-              ),
+              applyAgentDefaults(applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(composedConfig)))),
             ),
           ),
         ),
@@ -1409,10 +1350,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
         cfgWithOwnerDisplaySecret,
       );
       if (ownerDisplaySecretResolution.generatedSecret) {
-        AUTO_OWNER_DISPLAY_SECRET_BY_PATH.set(
-          configPath,
-          ownerDisplaySecretResolution.generatedSecret,
-        );
+        AUTO_OWNER_DISPLAY_SECRET_BY_PATH.set(configPath, ownerDisplaySecretResolution.generatedSecret);
         if (!AUTO_OWNER_DISPLAY_SECRET_PERSIST_IN_FLIGHT.has(configPath)) {
           // Kept, not discarded: `writeConfigFile` goes on writing into the
           // state directory after the config file itself is visible -- the
@@ -1479,9 +1417,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     // file (same path+mtime+size) skips the whole read+parse+validate pipeline.
     // Disabled for test fakes without statSync and via EASY_DISABLE_CONFIG_CACHE.
     const snapshotCacheEnabled =
-      !options?.bypassCache &&
-      !deps.env.EASY_DISABLE_CONFIG_CACHE?.trim() &&
-      typeof deps.fs.statSync === "function";
+      !options?.bypassCache && !deps.env.EASY_DISABLE_CONFIG_CACHE?.trim() && typeof deps.fs.statSync === "function";
     let statForCache: { mtimeMs: number; size: number } | null = null;
     let agentsFingerprintForCache: string | null = null;
     if (snapshotCacheEnabled) {
@@ -1517,9 +1453,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
         applyTalkConfigNormalization(
           applyModelDefaults(
             applyCompactionDefaults(
-              applyContextPruningDefaults(
-                applyAgentDefaults(applySessionDefaults(applyMessageDefaults({}))),
-              ),
+              applyContextPruningDefaults(applyAgentDefaults(applySessionDefaults(applyMessageDefaults({})))),
             ),
           ),
         ),
@@ -1556,11 +1490,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       const hash = hashConfigRaw(raw);
       const parsedRes = parseConfigJson5(raw, deps.json5);
       if (!parsedRes.ok) {
-        if (
-          options?.allowRecovery === true &&
-          !configRecoveryAttempted &&
-          isConfigRecoveryEnabled(deps.env)
-        ) {
+        if (options?.allowRecovery === true && !configRecoveryAttempted && isConfigRecoveryEnabled(deps.env)) {
           configRecoveryAttempted = true;
           const reason = `parse: ${parsedRes.error}`;
           const recovery = recoverConfigFromBackupRing(
@@ -1614,17 +1544,9 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       // Resolve $include directives
       let resolved: unknown;
       try {
-        resolved = resolveConfigIncludesForRead(
-          parsedRes.parsed,
-          configPath,
-          deps,
-          includeIdentities,
-        );
+        resolved = resolveConfigIncludesForRead(parsedRes.parsed, configPath, deps, includeIdentities);
       } catch (err) {
-        const message =
-          err instanceof ConfigIncludeError
-            ? err.message
-            : `Include resolution failed: ${String(err)}`;
+        const message = err instanceof ConfigIncludeError ? err.message : `Include resolution failed: ${String(err)}`;
         return {
           snapshot: {
             path: configPath,
@@ -1666,11 +1588,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
 
       const validated = validateConfigObjectWithPlugins(resolvedConfigRaw);
       if (!validated.ok) {
-        if (
-          options?.allowRecovery === true &&
-          !configRecoveryAttempted &&
-          isConfigRecoveryEnabled(deps.env)
-        ) {
+        if (options?.allowRecovery === true && !configRecoveryAttempted && isConfigRecoveryEnabled(deps.env)) {
           configRecoveryAttempted = true;
           const firstIssue = validated.issues[0];
           const reason = firstIssue
@@ -1972,9 +1890,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     });
   }
 
-  async function writeRawConfigStructuralTransaction<T>(
-    options: RawConfigStructuralTransactionOptions<T>,
-  ): Promise<T> {
+  async function writeRawConfigStructuralTransaction<T>(options: RawConfigStructuralTransactionOptions<T>): Promise<T> {
     const persistedState: { commit: ConfigWriteCommitResult | null } = { commit: null };
     try {
       return await withConfigWriteLease(
@@ -2007,9 +1923,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
 
           const parsedCandidate = parseConfigJson5(plan.raw, deps.json5);
           if (!parsedCandidate.ok) {
-            throw new Error(
-              `Config structural transaction produced invalid JSON5: ${parsedCandidate.error}`,
-            );
+            throw new Error(`Config structural transaction produced invalid JSON5: ${parsedCandidate.error}`);
           }
           if (
             typeof parsedCandidate.parsed !== "object" ||
@@ -2029,15 +1943,12 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             ),
             candidateEnv,
           );
-          const candidateValidated = validateConfigObjectWithPlugins(
-            candidateReadResolution.resolvedConfigRaw,
-            { env: candidateEnv },
-          );
+          const candidateValidated = validateConfigObjectWithPlugins(candidateReadResolution.resolvedConfigRaw, {
+            env: candidateEnv,
+          });
           if (!candidateValidated.ok) {
             const issue = candidateValidated.issues[0];
-            throw new Error(
-              formatConfigValidationFailure(issue?.path || "<root>", issue?.message ?? "invalid"),
-            );
+            throw new Error(formatConfigValidationFailure(issue?.path || "<root>", issue?.message ?? "invalid"));
           }
           if (candidateValidated.warnings.length > 0) {
             const details = candidateValidated.warnings
@@ -2052,9 +1963,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           });
           if (!agentCandidateValidated.ok) {
             const issue = agentCandidateValidated.issues[0];
-            throw new Error(
-              formatConfigValidationFailure(issue?.path || "<root>", issue?.message ?? "invalid"),
-            );
+            throw new Error(formatConfigValidationFailure(issue?.path || "<root>", issue?.message ?? "invalid"));
           }
           const agentCandidate = agentCandidateValidated.config;
           const duplicateAgentDirs = findDuplicateAgentDirs(agentCandidate, {
@@ -2109,10 +2018,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           let rootPersisted = false;
           let stageCommitted = false;
           const tmp = rootChanged
-            ? path.join(
-                dir,
-                `${path.basename(writePath)}.${process.pid}.${crypto.randomUUID()}.tmp`,
-              )
+            ? path.join(dir, `${path.basename(writePath)}.${process.pid}.${crypto.randomUUID()}.tmp`)
             : null;
           try {
             const immediatelyBeforeStage = readConfigSourceIdentityNow();
@@ -2147,9 +2053,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               if (listed.issues.length > 0) {
                 throw new Error(`Agent file verification failed: ${listed.issues.join("; ")}`);
               }
-              const byId = new Map(
-                listed.entries.map((entry) => [normalizeAgentId(entry.id), entry] as const),
-              );
+              const byId = new Map(listed.entries.map((entry) => [normalizeAgentId(entry.id), entry] as const));
               for (const required of plan.requiredAgentFileEntries) {
                 const id = normalizeAgentId(required.id);
                 if (id !== required.id || !isDeepStrictEqual(byId.get(id), required)) {
@@ -2181,12 +2085,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               });
               await syncConfigFilePath(tmp, deps.fs.promises);
               const candidateIncludesNow: ConfigIncludeIdentityCollector = new Map();
-              resolveConfigIncludesForRead(
-                parsedCandidate.parsed,
-                configPath,
-                deps,
-                candidateIncludesNow,
-              );
+              resolveConfigIncludesForRead(parsedCandidate.parsed, configPath, deps, candidateIncludesNow);
               const candidateIdentityNow: ConfigSourceIdentity = {
                 ...createConfigSourceIdentity({
                   configPath,
@@ -2351,9 +2250,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           const expectedIdentity = requestedBaseline ?? firstIdentity;
           if (
             !requestedBaseline &&
-            (firstIdentity.exists ||
-              firstIdentity.agentFilesPresent ||
-              firstIdentity.includes.length > 0)
+            (firstIdentity.exists || firstIdentity.agentFilesPresent || firstIdentity.includes.length > 0)
           ) {
             throw new ConfigWriteConflictError(
               "Config write candidate has no authoritative read baseline; reload the config and retry.",
@@ -2413,9 +2310,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             throw new Error(formatConfigValidationFailure(pathLabel, issueMessage));
           }
           if (validated.warnings.length > 0) {
-            const details = validated.warnings
-              .map((warning) => `- ${warning.path}: ${warning.message}`)
-              .join("\n");
+            const details = validated.warnings.map((warning) => `- ${warning.path}: ${warning.message}`).join("\n");
             deps.logger.warn(`Config warnings:\n${details}`);
           }
 
@@ -2451,11 +2346,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
                 // TOCTOU issues where env changes between load and write. Falls back to
                 // live env if no snapshot exists (e.g., first write before any load).
                 const envForRestore = options.envSnapshotForRestore ?? deps.env;
-                cfgToWrite = restoreEnvVarRefs(
-                  cfgToWrite,
-                  parsedRes.parsed,
-                  envForRestore,
-                ) as EasyConfig;
+                cfgToWrite = restoreEnvVarRefs(cfgToWrite, parsedRes.parsed, envForRestore) as EasyConfig;
               }
             }
           } catch {
@@ -2481,10 +2372,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           }
           // Do NOT apply runtime defaults when writing — user config should only contain
           // explicitly set values. Runtime defaults are applied when loading (issue #6070).
-          let stampedConfigWithAgents = stampConfigVersion(
-            outputConfig,
-            snapshot.resolved.meta?.lastTouchedAt,
-          );
+          let stampedConfigWithAgents = stampConfigVersion(outputConfig, snapshot.resolved.meta?.lastTouchedAt);
           let stampedOutputConfig = stripAgentsListForDisk(stampedConfigWithAgents, deps.env);
           // A write carrying the redaction placeholder came from a redacted
           // snapshot (config.get), not from the real config. Persisting it
@@ -2506,9 +2394,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           const diskValidated = validateConfigObjectRawWithPlugins(stampedOutputConfig);
           if (!diskValidated.ok) {
             const issue = diskValidated.issues[0];
-            throw new Error(
-              formatConfigValidationFailure(issue?.path || "<root>", issue?.message ?? "invalid"),
-            );
+            throw new Error(formatConfigValidationFailure(issue?.path || "<root>", issue?.message ?? "invalid"));
           }
           let json = JSON.stringify(stampedOutputConfig, null, 2).trimEnd().concat("\n");
           // A mutation whose canonical content is unchanged must not rewrite the
@@ -2532,9 +2418,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             if (diskMeta) {
               const carryingDiskStamp = { ...outputConfig, meta: diskMeta } as EasyConfig;
               const withDiskStamp = stripAgentsListForDisk(carryingDiskStamp, deps.env);
-              const withDiskStampJson = JSON.stringify(withDiskStamp, null, 2)
-                .trimEnd()
-                .concat("\n");
+              const withDiskStampJson = JSON.stringify(withDiskStamp, null, 2).trimEnd().concat("\n");
               if (withDiskStampJson === snapshot.raw) {
                 stampedConfigWithAgents = carryingDiskStamp;
                 stampedOutputConfig = withDiskStamp;
@@ -2551,12 +2435,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             committedParsed: stampedOutputConfig,
           });
           const nextIncludeIdentities: ConfigIncludeIdentityCollector = new Map();
-          resolveConfigIncludesForRead(
-            stampedOutputConfig,
-            configPath,
-            deps,
-            nextIncludeIdentities,
-          );
+          resolveConfigIncludesForRead(stampedOutputConfig, configPath, deps, nextIncludeIdentities);
           const committedRootIdentity = createConfigSourceIdentity({
             configPath,
             exists: true,
@@ -2567,8 +2446,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           const nextHash = hashConfigRaw(json);
           const previousHash = resolveConfigSnapshotHash(snapshot);
           const changedPathCount = changedPaths?.size;
-          const previousBytes =
-            typeof snapshot.raw === "string" ? Buffer.byteLength(snapshot.raw, "utf-8") : null;
+          const previousBytes = typeof snapshot.raw === "string" ? Buffer.byteLength(snapshot.raw, "utf-8") : null;
           const nextBytes = Buffer.byteLength(json, "utf-8");
           const hasMetaBefore = hasConfigMeta(snapshot.parsed);
           const hasMetaAfter = hasConfigMeta(stampedOutputConfig);
@@ -2591,8 +2469,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             if (isVitest && !shouldLogInVitest) {
               return;
             }
-            const changeSummary =
-              typeof changedPathCount === "number" ? `, changedPaths=${changedPathCount}` : "";
+            const changeSummary = typeof changedPathCount === "number" ? `, changedPaths=${changedPathCount}` : "";
             // `writer=` is the whole point of this line for a boot: three
             // separate attempts to attribute an unexpected boot write went by
             // log adjacency and two of them named the wrong code.
@@ -2611,9 +2488,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             if (isVitest && !shouldLogInVitest) {
               return;
             }
-            deps.logger.warn(
-              `Config write anomaly: ${configPath} (${suspiciousReasons.join(", ")})`,
-            );
+            deps.logger.warn(`Config write anomaly: ${configPath} (${suspiciousReasons.join(", ")})`);
           };
           // Filled in by the agent-file stage below, before any audit record or
           // log line is emitted. Declared out here so both see the same list.
@@ -2628,19 +2503,14 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             if (isVitest && deps.env.EASY_TEST_CONFIG_OVERWRITE_LOG !== "1") {
               return;
             }
-            const writer = options.writerLabel
-              ? `writer=${options.writerLabel}`
-              : "writer=unlabelled";
+            const writer = options.writerLabel ? `writer=${options.writerLabel}` : "writer=unlabelled";
             for (const record of agentFileMutations) {
               const detail = [
                 record.removedKeys.length > 0 ? `removed=${record.removedKeys.join(",")}` : null,
-                record.preservedKeys.length > 0
-                  ? `preserved=${record.preservedKeys.join(",")}`
-                  : null,
+                record.preservedKeys.length > 0 ? `preserved=${record.preservedKeys.join(",")}` : null,
               ].filter(Boolean);
               deps.logger.warn(
-                `agent-files: ${record.action} agents/${record.id}/agent.json ` +
-                  `(${[writer, ...detail].join(", ")})`,
+                `agent-files: ${record.action} agents/${record.id}/agent.json ` + `(${[writer, ...detail].join(", ")})`,
               );
             }
           };
@@ -2656,13 +2526,11 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             execArgv: process.execArgv.slice(0, 8),
             watchMode: deps.env.EASY_WATCH_MODE === "1",
             watchSession:
-              typeof deps.env.EASY_WATCH_SESSION === "string" &&
-              deps.env.EASY_WATCH_SESSION.trim().length > 0
+              typeof deps.env.EASY_WATCH_SESSION === "string" && deps.env.EASY_WATCH_SESSION.trim().length > 0
                 ? deps.env.EASY_WATCH_SESSION.trim()
                 : null,
             watchCommand:
-              typeof deps.env.EASY_WATCH_COMMAND === "string" &&
-              deps.env.EASY_WATCH_COMMAND.trim().length > 0
+              typeof deps.env.EASY_WATCH_COMMAND === "string" && deps.env.EASY_WATCH_COMMAND.trim().length > 0
                 ? deps.env.EASY_WATCH_COMMAND.trim()
                 : null,
             existsBefore: snapshot.exists,
@@ -2679,9 +2547,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           };
           const appendWriteAudit = async (result: ConfigWriteAuditResult, err?: unknown) => {
             const errorCode =
-              err && typeof err === "object" && "code" in err && typeof err.code === "string"
-                ? err.code
-                : undefined;
+              err && typeof err === "object" && "code" in err && typeof err.code === "string" ? err.code : undefined;
             const errorMessage =
               err && typeof err === "object" && "message" in err && typeof err.message === "string"
                 ? err.message
@@ -2697,10 +2563,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             });
           };
 
-          const tmp = path.join(
-            dir,
-            `${path.basename(writePath)}.${process.pid}.${crypto.randomUUID()}.tmp`,
-          );
+          const tmp = path.join(dir, `${path.basename(writePath)}.${process.pid}.${crypto.randomUUID()}.tmp`);
           // Only ever created when `rootChanged`; the unlink paths below are
           // no-ops otherwise.
           const preStageIdentity = readConfigSourceIdentityNow();
@@ -2776,12 +2639,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               }
 
               const candidateIncludesNow: ConfigIncludeIdentityCollector = new Map();
-              resolveConfigIncludesForRead(
-                stampedOutputConfig,
-                configPath,
-                deps,
-                candidateIncludesNow,
-              );
+              resolveConfigIncludesForRead(stampedOutputConfig, configPath, deps, candidateIncludesNow);
               const candidateIdentityNow: ConfigSourceIdentity = {
                 ...createConfigSourceIdentity({
                   configPath,
@@ -2865,11 +2723,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             // provenance and invalidate byte caches before any runtime refresh can fail.
             clearConfigCache();
             clearConfigSnapshotCache();
-            registerConfigSourceLineage(
-              committedIdentity,
-              stampedConfigWithAgents,
-              stampedOutputConfig,
-            );
+            registerConfigSourceLineage(committedIdentity, stampedConfigWithAgents, stampedOutputConfig);
             stagedAgentFiles.commit();
             stageCommitted = true;
             // An agent-file-only commit still PERSISTED something. Without this
@@ -2971,10 +2825,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     }
   }
 
-  async function writeConfigFile(
-    cfg: EasyConfig,
-    options: ConfigWriteOptions = {},
-  ): Promise<void> {
+  async function writeConfigFile(cfg: EasyConfig, options: ConfigWriteOptions = {}): Promise<void> {
     await writeConfigFileWithCommit(cfg, options);
   }
 
@@ -3103,10 +2954,7 @@ export function clearConfigSnapshotCache(): void {
 }
 
 /** Carry opaque read authority only across an explicit in-process derivation. */
-export function inheritConfigSourceLineage(
-  source: EasyConfig,
-  ...targets: EasyConfig[]
-): ConfigSourceIdentity | null {
+export function inheritConfigSourceLineage(source: EasyConfig, ...targets: EasyConfig[]): ConfigSourceIdentity | null {
   const identity = resolveConfigWriteBaseline({
     canonicalPath: canonicalizeConfigPathSync(resolveConfigPath()),
     candidate: source,
@@ -3140,11 +2988,7 @@ export function setRuntimeConfigSnapshot(
       })
     : inheritConfigSourceLineage(sourceConfig ?? config);
   if (inheritedIdentity) {
-    registerConfigSourceLineage(
-      inheritedIdentity,
-      runtimeConfigSnapshot,
-      runtimeConfigSourceSnapshot,
-    );
+    registerConfigSourceLineage(inheritedIdentity, runtimeConfigSnapshot, runtimeConfigSourceSnapshot);
   }
   clearConfigCache();
 }
@@ -3175,11 +3019,7 @@ function isCompatibleTopLevelRuntimeProjectionShape(params: {
     }
     const runtimeValue = runtime[key];
     const candidateValue = candidate[key];
-    const runtimeType = Array.isArray(runtimeValue)
-      ? "array"
-      : runtimeValue === null
-        ? "null"
-        : typeof runtimeValue;
+    const runtimeType = Array.isArray(runtimeValue) ? "array" : runtimeValue === null ? "null" : typeof runtimeValue;
     const candidateType = Array.isArray(candidateValue)
       ? "array"
       : candidateValue === null
@@ -3328,10 +3168,7 @@ export async function writeRawConfigStructuralTransaction<T>(params: {
   });
 }
 
-export async function writeConfigFile(
-  cfg: EasyConfig,
-  options: ConfigWriteOptions = {},
-): Promise<void> {
+export async function writeConfigFile(cfg: EasyConfig, options: ConfigWriteOptions = {}): Promise<void> {
   const io = createConfigIO();
   /** Is there a persisted source a candidate could be stale against? */
   const hasPersistedConfigSource = (): boolean => {
@@ -3363,10 +3200,7 @@ export async function writeConfigFile(
           }
           if (
             current.writeOptions.expectedConfigSource &&
-            configSourceIdentitiesEqual(
-              retryReceipt.committedSource,
-              current.writeOptions.expectedConfigSource,
-            )
+            configSourceIdentitiesEqual(retryReceipt.committedSource, current.writeOptions.expectedConfigSource)
           ) {
             // The prior call committed successfully and failed only while
             // refreshing runtime state. Retry that refresh without rewriting.
@@ -3375,17 +3209,14 @@ export async function writeConfigFile(
             persistedReceipt = retryReceipt;
           } else {
             configRefreshRetryReceipts.delete(options);
-            throw new ConfigWriteConflictError(
-              "Config changed after the persisted refresh failure; reload and retry.",
-            );
+            throw new ConfigWriteConflictError("Config changed after the persisted refresh failure; reload and retry.");
           }
         } else {
           configRefreshRetryReceipts.delete(options);
           let persistedWriteError: ConfigPersistedWriteError | null = null;
           let expectedConfigSource = options.expectedConfigSource;
           if (!expectedConfigSource) {
-            expectedConfigSource =
-              resolveConfigWriteBaseline({ canonicalPath, candidate: cfg }) ?? undefined;
+            expectedConfigSource = resolveConfigWriteBaseline({ canonicalPath, candidate: cfg }) ?? undefined;
           }
           if (!expectedConfigSource && hadBothSnapshots && hasPersistedConfigSource()) {
             // Runtime projection is a shape conversion, not write authority.
@@ -3409,8 +3240,7 @@ export async function writeConfigFile(
             nextCfg = coerceConfig(applyMergePatch(runtimeConfigSourceSnapshot!, runtimePatch));
           }
           const sameConfigPath =
-            options.expectedConfigPath === undefined ||
-            options.expectedConfigPath === io.configPath;
+            options.expectedConfigPath === undefined || options.expectedConfigPath === io.configPath;
           let committed: ConfigWriteCommitResult;
           try {
             committed = await io.writeConfigFileWithCommit(nextCfg, {

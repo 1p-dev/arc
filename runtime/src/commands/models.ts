@@ -1,9 +1,5 @@
 export { githubCopilotLoginCommand } from "../plugin-sdk/provider-auth-login.js";
-export {
-  modelsAliasesAddCommand,
-  modelsAliasesListCommand,
-  modelsAliasesRemoveCommand,
-} from "./models/aliases.js";
+export { modelsAliasesAddCommand, modelsAliasesListCommand, modelsAliasesRemoveCommand } from "./models/aliases.js";
 export {
   modelsAuthAddCommand,
   modelsAuthLoginCommand,

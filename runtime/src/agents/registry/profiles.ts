@@ -103,8 +103,7 @@ function composeProfile(record: AgentRegistryRecord): AgentProfile | undefined {
   };
   // The model override lives in openclaw.json and is runtime-only; it is
   // deliberately never persisted into profile.json.
-  const modelPrimary = (record.entry as { model?: { primary?: string } } | undefined)?.model
-    ?.primary;
+  const modelPrimary = (record.entry as { model?: { primary?: string } } | undefined)?.model?.primary;
   if (modelPrimary) merged.model = modelPrimary;
   return merged;
 }
@@ -192,13 +191,8 @@ export async function loadPreloadSkillsFromConfig(
  * Build a structured text block listing all agent profiles for injection
  * into the coordinator's system prompt.
  */
-export function buildAgentSelectionBlock(
-  allowedAgentIds: ReadonlySet<string>,
-  unavailableReason?: string,
-): string {
-  const profiles = getAllAgentProfiles().filter(
-    (p) => p.role === "worker" && allowedAgentIds.has(p.agentId),
-  );
+export function buildAgentSelectionBlock(allowedAgentIds: ReadonlySet<string>, unavailableReason?: string): string {
+  const profiles = getAllAgentProfiles().filter((p) => p.role === "worker" && allowedAgentIds.has(p.agentId));
   const lines: string[] = ["### Available Agents", ""];
 
   if (profiles.length === 0) {

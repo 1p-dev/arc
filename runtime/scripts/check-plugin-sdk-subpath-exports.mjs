@@ -5,11 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { pluginSdkSubpaths } from "./lib/plugin-sdk-entries.mjs";
-import {
-  collectTypeScriptFilesFromRoots,
-  resolveSourceRoots,
-  toLine,
-} from "./lib/ts-guard-utils.mjs";
+import { collectTypeScriptFilesFromRoots, resolveSourceRoots, toLine } from "./lib/ts-guard-utils.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const scanRoots = resolveSourceRoots(repoRoot, ["src", "extensions", "scripts", "test"]);
@@ -58,8 +54,8 @@ function compareEntries(left, right) {
 async function collectViolations() {
   const entrypoints = readEntrypoints();
   const exports = readPackageExports();
-  const files = (await collectTypeScriptFilesFromRoots(scanRoots, { includeTests: true })).toSorted(
-    (left, right) => normalizePath(left).localeCompare(normalizePath(right)),
+  const files = (await collectTypeScriptFilesFromRoots(scanRoots, { includeTests: true })).toSorted((left, right) =>
+    normalizePath(left).localeCompare(normalizePath(right)),
   );
   const violations = [];
 
@@ -103,11 +99,7 @@ async function collectViolations() {
     function visit(node) {
       if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
         push("import", node.moduleSpecifier, node.moduleSpecifier.text);
-      } else if (
-        ts.isExportDeclaration(node) &&
-        node.moduleSpecifier &&
-        ts.isStringLiteral(node.moduleSpecifier)
-      ) {
+      } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
         push("export", node.moduleSpecifier, node.moduleSpecifier.text);
       } else if (
         ts.isCallExpression(node) &&

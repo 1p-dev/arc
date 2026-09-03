@@ -17,11 +17,7 @@ vi.mock("../../infra/domain-events/publishers.js", async (importOriginal) => ({
   emitSessionIndexUpdated: publish,
 }));
 
-import {
-  dbImportTitleIfUntouched,
-  dbUpsertEntry,
-  setSessionsDbPathForTests,
-} from "./sessions-db.js";
+import { dbImportTitleIfUntouched, dbUpsertEntry, setSessionsDbPathForTests } from "./sessions-db.js";
 import { clearSessionStoreCacheForTest, reconcileSessionTitleCacheBatch } from "./store.js";
 import type { SessionEntry } from "./types.js";
 
@@ -77,23 +73,13 @@ describe("sessions.db title authority", () => {
     const key = "agent:main:provenance";
     await SessionStore.upsert(storePath, key, sessionEntry("sid", 10));
 
-    expect((await SessionStore.setTitle(storePath, key, "Derived", "derived")).state).toBe(
-      "changed",
-    );
+    expect((await SessionStore.setTitle(storePath, key, "Derived", "derived")).state).toBe("changed");
     expect((await SessionStore.setTitle(storePath, key, "System", "system")).state).toBe("changed");
-    expect((await SessionStore.setTitle(storePath, key, "Automatic", "auto")).state).toBe(
-      "changed",
-    );
-    expect((await SessionStore.setTitle(storePath, key, "Second auto", "auto")).state).toBe(
-      "unchanged",
-    );
-    expect((await SessionStore.setTitle(storePath, key, "Derived again", "derived")).state).toBe(
-      "unchanged",
-    );
+    expect((await SessionStore.setTitle(storePath, key, "Automatic", "auto")).state).toBe("changed");
+    expect((await SessionStore.setTitle(storePath, key, "Second auto", "auto")).state).toBe("unchanged");
+    expect((await SessionStore.setTitle(storePath, key, "Derived again", "derived")).state).toBe("unchanged");
     expect((await SessionStore.setTitle(storePath, key, "Human", "user")).state).toBe("changed");
-    expect((await SessionStore.setTitle(storePath, key, "Machine", "system")).state).toBe(
-      "unchanged",
-    );
+    expect((await SessionStore.setTitle(storePath, key, "Machine", "system")).state).toBe("unchanged");
 
     expect((await SessionStore.setTitle(storePath, key, "  ", "user")).state).toBe("changed");
     expect(SessionStore.get(storePath, key)).toMatchObject({
@@ -114,16 +100,12 @@ describe("sessions.db title authority", () => {
       titleSource: null,
     });
 
-    expect((await SessionStore.setTitle(storePath, key, "Machine", "system")).state).toBe(
-      "unchanged",
-    );
+    expect((await SessionStore.setTitle(storePath, key, "Machine", "system")).state).toBe("unchanged");
     expect(SessionStore.get(storePath, key)).toMatchObject({
       title: "Legacy human title",
       titleSource: null,
     });
-    expect((await SessionStore.setTitle(storePath, key, "Confirmed", "user")).state).toBe(
-      "changed",
-    );
+    expect((await SessionStore.setTitle(storePath, key, "Confirmed", "user")).state).toBe("changed");
   });
 
   it("rolls authority back exactly when the cache mirror fails", async () => {
@@ -135,9 +117,7 @@ describe("sessions.db title authority", () => {
       throw new Error("injected mirror failure");
     });
 
-    await expect(SessionStore.setTitle(storePath, key, "After", "user")).rejects.toThrow(
-      "injected mirror failure",
-    );
+    await expect(SessionStore.setTitle(storePath, key, "After", "user")).rejects.toThrow("injected mirror failure");
     expect(SessionStore.get(storePath, key)).toMatchObject({
       title: before?.title,
       titleSource: before?.titleSource,
@@ -167,9 +147,7 @@ describe("sessions.db title authority", () => {
     await SessionStore.setTitle(storePath, key, "Refused machine", "system");
 
     const row = getChatCatalogDb()
-      .prepare(
-        `SELECT title, titleSource, pinLabel, updatedAt FROM session_index WHERE sessionKey = ?`,
-      )
+      .prepare(`SELECT title, titleSource, pinLabel, updatedAt FROM session_index WHERE sessionKey = ?`)
       .get(key);
     expect(row).toMatchObject({
       title: "Pinned human",
@@ -207,9 +185,7 @@ describe("sessions.db title authority", () => {
       titleSource: null,
     });
     getChatCatalogDb()
-      .prepare(
-        `UPDATE session_index SET title = 'Stale', titleSource = 'system' WHERE sessionKey = ?`,
-      )
+      .prepare(`UPDATE session_index SET title = 'Stale', titleSource = 'system' WHERE sessionKey = ?`)
       .run(key);
 
     const result = reconcileSessionTitleCacheBatch(storePath, 1);

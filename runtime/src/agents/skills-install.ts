@@ -43,15 +43,10 @@ function withWarnings(result: SkillInstallResult, warnings: string[]): SkillInst
   };
 }
 
-function formatScanFindingDetail(
-  rootDir: string,
-  finding: { message: string; file: string; line: number },
-): string {
+function formatScanFindingDetail(rootDir: string, finding: { message: string; file: string; line: number }): string {
   const relativePath = path.relative(rootDir, finding.file);
   const filePath =
-    relativePath && relativePath !== "." && !relativePath.startsWith("..")
-      ? relativePath
-      : path.basename(finding.file);
+    relativePath && relativePath !== "." && !relativePath.startsWith("..") ? relativePath : path.basename(finding.file);
   return `${finding.message} (${filePath}:${finding.line})`;
 }
 
@@ -67,9 +62,7 @@ async function collectSkillInstallScanWarnings(entry: SkillEntry): Promise<strin
         .filter((finding) => finding.severity === "critical")
         .map((finding) => formatScanFindingDetail(skillDir, finding))
         .join("; ");
-      warnings.push(
-        `WARNING: Skill "${skillName}" contains dangerous code patterns: ${criticalDetails}`,
-      );
+      warnings.push(`WARNING: Skill "${skillName}" contains dangerous code patterns: ${criticalDetails}`);
     } else if (summary.warn > 0) {
       warnings.push(
         `Skill "${skillName}" has ${summary.warn} suspicious code pattern(s). Run "openclaw security audit --deep" for details.`,
@@ -217,10 +210,7 @@ function createInstallSuccess(result: CommandResult): SkillInstallResult {
   };
 }
 
-async function runCommandSafely(
-  argv: string[],
-  optionsOrTimeout: number | CommandOptions,
-): Promise<CommandResult> {
+async function runCommandSafely(argv: string[], optionsOrTimeout: number | CommandOptions): Promise<CommandResult> {
   try {
     const result = await runCommandWithTimeout(argv, optionsOrTimeout);
     return {
@@ -237,10 +227,7 @@ async function runCommandSafely(
   }
 }
 
-async function runBestEffortCommand(
-  argv: string[],
-  optionsOrTimeout: number | CommandOptions,
-): Promise<void> {
+async function runBestEffortCommand(argv: string[], optionsOrTimeout: number | CommandOptions): Promise<void> {
   await runCommandSafely(argv, optionsOrTimeout);
 }
 
@@ -264,8 +251,7 @@ async function ensureUvInstalled(params: {
 
   if (!params.brewExe) {
     return createInstallFailure({
-      message:
-        "uv not installed — install manually: https://docs.astral.sh/uv/getting-started/installation/",
+      message: "uv not installed — install manually: https://docs.astral.sh/uv/getting-started/installation/",
     });
   }
 

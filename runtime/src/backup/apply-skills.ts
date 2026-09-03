@@ -4,9 +4,8 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../canon/paths.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { mergeNoteContents } from "../agents/skills/notes.js";
+import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../canon/paths.js";
 import {
   createProjectSkill,
   deleteProjectSkillPermanently,
@@ -19,9 +18,10 @@ import {
   type ProjectSkillRef,
   type ProjectSkillVisibility,
 } from "../projects/skills-store.js";
-import type { ManifestEntity } from "./manifest.js";
-import type { ApplyContext, EntityApplier } from "./apply-types.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { assertUnder, listFilesRel, mergeDirWithUndo } from "./apply-fs.js";
+import type { ApplyContext, EntityApplier } from "./apply-types.js";
+import type { ManifestEntity } from "./manifest.js";
 import { projectSkillArchiveBase } from "./pack.js";
 
 // ---------------------------------------------------------------------------
@@ -61,12 +61,7 @@ export function effectiveSkillApplyRoot(): string {
 
 /** The bundled system-skill trees, used only to check a skill exists here. */
 export function effectiveSystemNoteApplyRoots(): string[] {
-  return (
-    applyRootsState().systemNoteApplyRoots ?? [
-      easyConfigHomePath("skills"),
-      easyConfigHomePath("skill-data"),
-    ]
-  );
+  return applyRootsState().systemNoteApplyRoots ?? [easyConfigHomePath("skills"), easyConfigHomePath("skill-data")];
 }
 
 /** Where an imported shared skill lands. The canon's answer unless overridden. */
@@ -236,10 +231,7 @@ export const systemNoteApplier: EntityApplier = {
   async apply(entity, ctx) {
     if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
     // assertUnder validates the (untrusted) id can't escape the staging dir.
-    const srcFile = join(
-      assertUnder(join(ctx.stagingDir, "system-notes"), entity.id),
-      "NOTES.md",
-    );
+    const srcFile = join(assertUnder(join(ctx.stagingDir, "system-notes"), entity.id), "NOTES.md");
     if (!existsSync(srcFile)) return false;
     // Only attach notes for a bundled system skill that exists on this instance.
     if (!findSystemSkillDirForApply(entity.id)) return false;
@@ -266,4 +258,3 @@ export const systemNoteApplier: EntityApplier = {
     return true;
   },
 };
-

@@ -17,11 +17,7 @@ describe("sanitizeSystemRunParamsForForwarding", () => {
     },
   };
 
-  function makeRecord(
-    command: string,
-    commandArgv?: string[],
-    bindingArgv?: string[],
-  ): ExecApprovalRecord {
+  function makeRecord(command: string, commandArgv?: string[], bindingArgv?: string[]): ExecApprovalRecord {
     const effectiveBindingArgv = bindingArgv ?? commandArgv ?? [command];
     return {
       id: "approval-1",
@@ -66,9 +62,7 @@ describe("sanitizeSystemRunParamsForForwarding", () => {
     };
   }
 
-  function expectAllowOnceForwardingResult(
-    result: ReturnType<typeof sanitizeSystemRunParamsForForwarding>,
-  ) {
+  function expectAllowOnceForwardingResult(result: ReturnType<typeof sanitizeSystemRunParamsForForwarding>) {
     expect(result.ok).toBe(true);
     if (!result.ok) {
       throw new Error("unreachable");
@@ -107,11 +101,7 @@ describe("sanitizeSystemRunParamsForForwarding", () => {
       execApprovalManager: manager(makeRecord("echo")),
       nowMs: now,
     });
-    expectRejectedForwardingResult(
-      result,
-      "RAW_COMMAND_MISMATCH",
-      "rawCommand does not match command",
-    );
+    expectRejectedForwardingResult(result, "RAW_COMMAND_MISMATCH", "rawCommand does not match command");
   });
 
   test("accepts matching cmd.exe /c command text for approval binding", () => {
@@ -126,14 +116,7 @@ describe("sanitizeSystemRunParamsForForwarding", () => {
       nodeId: "node-1",
       client,
       execApprovalManager: manager(
-        makeRecord("echo SAFE&&whoami", undefined, [
-          "cmd.exe",
-          "/d",
-          "/s",
-          "/c",
-          "echo",
-          "SAFE&&whoami",
-        ]),
+        makeRecord("echo SAFE&&whoami", undefined, ["cmd.exe", "/d", "/s", "/c", "echo", "SAFE&&whoami"]),
       ),
       nowMs: now,
     });
@@ -153,11 +136,7 @@ describe("sanitizeSystemRunParamsForForwarding", () => {
       execApprovalManager: manager(makeRecord("echo SAFE")),
       nowMs: now,
     });
-    expectRejectedForwardingResult(
-      result,
-      "APPROVAL_REQUEST_MISMATCH",
-      "approval id does not match request",
-    );
+    expectRejectedForwardingResult(result, "APPROVAL_REQUEST_MISMATCH", "approval id does not match request");
   });
 
   test("accepts env-assignment shell wrapper only when approval command matches full argv text", () => {
@@ -197,11 +176,7 @@ describe("sanitizeSystemRunParamsForForwarding", () => {
       execApprovalManager: manager(makeRecord("runner")),
       nowMs: now,
     });
-    expectRejectedForwardingResult(
-      result,
-      "APPROVAL_REQUEST_MISMATCH",
-      "approval id does not match request",
-    );
+    expectRejectedForwardingResult(result, "APPROVAL_REQUEST_MISMATCH", "approval id does not match request");
   });
 
   test("enforces commandArgv identity when approval includes argv binding", () => {
@@ -217,11 +192,7 @@ describe("sanitizeSystemRunParamsForForwarding", () => {
       execApprovalManager: manager(makeRecord("echo SAFE", ["echo SAFE"])),
       nowMs: now,
     });
-    expectRejectedForwardingResult(
-      result,
-      "APPROVAL_REQUEST_MISMATCH",
-      "approval id does not match request",
-    );
+    expectRejectedForwardingResult(result, "APPROVAL_REQUEST_MISMATCH", "approval id does not match request");
   });
 
   test("accepts matching commandArgv binding for trailing-space argv", () => {

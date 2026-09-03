@@ -2,11 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { CANVAS_HOST_PATH, CANVAS_WS_PATH } from "../../canvas-host/surface.js";
 import { safeEqualSecret } from "../../security/secret-equal.js";
 import type { AuthRateLimiter } from "../auth-rate-limit.js";
-import {
-  authorizeHttpGatewayConnect,
-  type GatewayAuthResult,
-  type ResolvedGatewayAuth,
-} from "../auth.js";
+import { authorizeHttpGatewayConnect, type GatewayAuthResult, type ResolvedGatewayAuth } from "../auth.js";
 import { CANVAS_CAPABILITY_TTL_MS } from "../canvas-capability.js";
 import { authorizeGatewayBearerRequestOrReply } from "../http-auth-helpers.js";
 import { getBearerToken } from "../http-utils.js";
@@ -14,11 +10,7 @@ import { GATEWAY_CLIENT_MODES, normalizeGatewayClientMode } from "../protocol/cl
 import type { GatewayWsClient } from "./ws-types.js";
 
 export function isCanvasPath(pathname: string): boolean {
-  return (
-    pathname === CANVAS_HOST_PATH ||
-    pathname.startsWith(`${CANVAS_HOST_PATH}/`) ||
-    pathname === CANVAS_WS_PATH
-  );
+  return pathname === CANVAS_HOST_PATH || pathname.startsWith(`${CANVAS_HOST_PATH}/`) || pathname === CANVAS_WS_PATH;
 }
 
 function isNodeWsClient(client: GatewayWsClient): boolean {
@@ -28,10 +20,7 @@ function isNodeWsClient(client: GatewayWsClient): boolean {
   return normalizeGatewayClientMode(client.connect.client.mode) === GATEWAY_CLIENT_MODES.NODE;
 }
 
-function hasAuthorizedNodeWsClientForCanvasCapability(
-  clients: Set<GatewayWsClient>,
-  capability: string,
-): boolean {
+function hasAuthorizedNodeWsClientForCanvasCapability(clients: Set<GatewayWsClient>, capability: string): boolean {
   const nowMs = Date.now();
   for (const client of clients) {
     if (!isNodeWsClient(client)) {

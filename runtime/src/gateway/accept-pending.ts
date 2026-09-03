@@ -45,10 +45,7 @@ export const ACCEPT_PENDING_TTL_MS = 20_000;
 const ACCEPT_PENDING_KEY = Symbol.for("g1.gateway.acceptPending");
 
 function store(): Map<string, AcceptPendingEntry> {
-  return resolveGlobalSingleton(
-    ACCEPT_PENDING_KEY,
-    () => new Map<string, AcceptPendingEntry>(),
-  );
+  return resolveGlobalSingleton(ACCEPT_PENDING_KEY, () => new Map<string, AcceptPendingEntry>());
 }
 
 /**
@@ -57,20 +54,13 @@ function store(): Map<string, AcceptPendingEntry> {
  * an older marker. The run-id-guarded `clearAcceptPending` below ensures the
  * older run's lifecycle clear cannot then wipe this newer marker.
  */
-export function markAcceptPending(params: {
-  sessionKey: string;
-  runId: string;
-  ttlMs?: number;
-}): void {
+export function markAcceptPending(params: { sessionKey: string; runId: string; ttlMs?: number }): void {
   const sessionKey = params.sessionKey?.trim();
   const runId = params.runId?.trim();
   if (!sessionKey || !runId) {
     return;
   }
-  const ttl =
-    typeof params.ttlMs === "number" && params.ttlMs > 0
-      ? params.ttlMs
-      : ACCEPT_PENDING_TTL_MS;
+  const ttl = typeof params.ttlMs === "number" && params.ttlMs > 0 ? params.ttlMs : ACCEPT_PENDING_TTL_MS;
   const now = Date.now();
   store().set(sessionKey, { runId, acceptedAt: now, expiresAt: now + ttl });
 }

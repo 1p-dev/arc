@@ -203,14 +203,9 @@ async function validateHookDir(hookDir: string): Promise<void> {
   }
 }
 
-async function installHookPackageFromDir(
-  params: HookPackageInstallParams,
-): Promise<InstallHooksResult> {
+async function installHookPackageFromDir(params: HookPackageInstallParams): Promise<InstallHooksResult> {
   const runtime = await loadHookInstallRuntime();
-  const { logger, timeoutMs, mode, dryRun } = runtime.resolveTimedInstallModeOptions(
-    params,
-    defaultLogger,
-  );
+  const { logger, timeoutMs, mode, dryRun } = runtime.resolveTimedInstallModeOptions(params, defaultLogger);
 
   const manifestPath = path.join(params.packageDir, "package.json");
   if (!(await runtime.fileExists(manifestPath))) {
@@ -369,9 +364,7 @@ async function installHookFromDir(params: {
   return { ok: true, hookPackId: hookName, hooks: [hookName], targetDir };
 }
 
-export async function installHooksFromArchive(
-  params: HookArchiveInstallParams,
-): Promise<InstallHooksResult> {
+export async function installHooksFromArchive(params: HookArchiveInstallParams): Promise<InstallHooksResult> {
   const runtime = await loadHookInstallRuntime();
   const logger = params.logger ?? defaultLogger;
   const timeoutMs = params.timeoutMs ?? 120_000;
@@ -413,10 +406,7 @@ export async function installHooksFromNpmSpec(params: {
   onIntegrityDrift?: (params: HookNpmIntegrityDriftParams) => boolean | Promise<boolean>;
 }): Promise<InstallHooksResult> {
   const runtime = await loadHookInstallRuntime();
-  const { logger, timeoutMs, mode, dryRun } = runtime.resolveTimedInstallModeOptions(
-    params,
-    defaultLogger,
-  );
+  const { logger, timeoutMs, mode, dryRun } = runtime.resolveTimedInstallModeOptions(params, defaultLogger);
   const expectedHookPackId = params.expectedHookPackId;
   const spec = params.spec;
 
@@ -442,9 +432,7 @@ export async function installHooksFromNpmSpec(params: {
   });
 }
 
-export async function installHooksFromPath(
-  params: HookPathInstallParams,
-): Promise<InstallHooksResult> {
+export async function installHooksFromPath(params: HookPathInstallParams): Promise<InstallHooksResult> {
   const runtime = await loadHookInstallRuntime();
   const pathResult = await runtime.resolveExistingInstallPath(params.path);
   if (!pathResult.ok) {

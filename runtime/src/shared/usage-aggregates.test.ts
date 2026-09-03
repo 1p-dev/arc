@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildUsageAggregateTail,
-  mergeUsageDailyLatency,
-  mergeUsageLatency,
-} from "./usage-aggregates.js";
+import { buildUsageAggregateTail, mergeUsageDailyLatency, mergeUsageLatency } from "./usage-aggregates.js";
 
 describe("shared/usage-aggregates", () => {
   it("merges latency totals and ignores empty inputs", () => {
@@ -152,8 +148,6 @@ describe("shared/usage-aggregates", () => {
       dailyMap: new Map(),
     });
 
-    expect(tail.dailyLatency).toEqual([
-      { date: "2026-03-12", count: 0, avgMs: 0, minMs: 0, maxMs: 0, p95Ms: 0 },
-    ]);
+    expect(tail.dailyLatency).toEqual([{ date: "2026-03-12", count: 0, avgMs: 0, minMs: 0, maxMs: 0, p95Ms: 0 }]);
   });
 });

@@ -89,15 +89,15 @@ describe("web outbound", () => {
 
   it("throws a helpful error when no active listener exists", async () => {
     setActiveWebListener(null);
-    await expect(
-      sendMessageWhatsApp("+1555", "hi", { verbose: false, accountId: "work" }),
-    ).rejects.toThrow(/No active WhatsApp Web listener/);
-    await expect(
-      sendMessageWhatsApp("+1555", "hi", { verbose: false, accountId: "work" }),
-    ).rejects.toThrow(/channels login/);
-    await expect(
-      sendMessageWhatsApp("+1555", "hi", { verbose: false, accountId: "work" }),
-    ).rejects.toThrow(/account: work/);
+    await expect(sendMessageWhatsApp("+1555", "hi", { verbose: false, accountId: "work" })).rejects.toThrow(
+      /No active WhatsApp Web listener/,
+    );
+    await expect(sendMessageWhatsApp("+1555", "hi", { verbose: false, accountId: "work" })).rejects.toThrow(
+      /channels login/,
+    );
+    await expect(sendMessageWhatsApp("+1555", "hi", { verbose: false, accountId: "work" })).rejects.toThrow(
+      /account: work/,
+    );
   });
 
   it("maps audio to PTT with opus mime when ogg", async () => {
@@ -111,12 +111,7 @@ describe("web outbound", () => {
       verbose: false,
       mediaUrl: "/tmp/voice.ogg",
     });
-    expect(sendMessage).toHaveBeenLastCalledWith(
-      "+1555",
-      "voice note",
-      buf,
-      "audio/ogg; codecs=opus",
-    );
+    expect(sendMessage).toHaveBeenLastCalledWith("+1555", "voice note", buf, "audio/ogg; codecs=opus");
   });
 
   it("maps video with caption", async () => {
@@ -270,12 +265,6 @@ describe("web outbound", () => {
       verbose: false,
       fromMe: false,
     });
-    expect(sendReaction).toHaveBeenCalledWith(
-      "1555@s.whatsapp.net",
-      "msg123",
-      "✅",
-      false,
-      undefined,
-    );
+    expect(sendReaction).toHaveBeenCalledWith("1555@s.whatsapp.net", "msg123", "✅", false, undefined);
   });
 });

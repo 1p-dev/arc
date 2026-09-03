@@ -10,9 +10,7 @@ describe("createMatrixRoomMessageHandler thread root media", () => {
     installMatrixMonitorTestRuntime();
 
     const recordInboundSession = vi.fn().mockResolvedValue(undefined);
-    const formatAgentEnvelope = vi
-      .fn()
-      .mockImplementation((params: { body: string }) => params.body);
+    const formatAgentEnvelope = vi.fn().mockImplementation((params: { body: string }) => params.body);
 
     const core = {
       channel: {

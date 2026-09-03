@@ -2,31 +2,18 @@ import path from "node:path";
 import { EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 import { resolveStateDir } from "../config/paths.js";
 import { loadDeviceAuthToken } from "./device-auth-store.js";
-import {
-  loadOrCreateDeviceIdentity,
-  publicKeyRawBase64UrlFromPem,
-  type DeviceIdentity,
-} from "./device-identity.js";
-import {
-  reconcileReservedDevicePairing,
-  type ReconcileReservedDevicePairingResult,
-} from "./device-pairing.js";
+import { loadOrCreateDeviceIdentity, publicKeyRawBase64UrlFromPem, type DeviceIdentity } from "./device-identity.js";
+import { reconcileReservedDevicePairing, type ReconcileReservedDevicePairingResult } from "./device-pairing.js";
 
 export const EASY_INTERNAL_NETWORK_DEVICE_NAME = "Easy Internal Network";
 export const CANONICAL_GATEWAY_DEVICE_ROLE = "operator";
-export const CANONICAL_GATEWAY_DEVICE_SCOPES = [
-  "operator.admin",
-  "operator.approvals",
-  "operator.pairing",
-] as const;
+export const CANONICAL_GATEWAY_DEVICE_SCOPES = ["operator.admin", "operator.approvals", "operator.pairing"] as const;
 
 function readCachedCredential(params: Parameters<typeof loadDeviceAuthToken>[0]) {
   return loadDeviceAuthToken(params); // secret-scan-ok -- local credential lookup
 }
 
-export function resolveCanonicalGatewayDeviceIdentity(
-  stateDir = resolveStateDir(),
-): DeviceIdentity {
+export function resolveCanonicalGatewayDeviceIdentity(stateDir = resolveStateDir()): DeviceIdentity {
   return loadOrCreateDeviceIdentity(path.join(stateDir, "identity", "device.json"));
 }
 

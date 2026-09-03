@@ -53,7 +53,11 @@ describe("#502 c1: task_spawn_worker refuses to spawn into a closed door", () =>
     const { tool, spawn } = toolWithSpy();
 
     const result: any = await tool.execute("id", {
-      jobId: "job-1", taskId: "task-1", agentId: "worker", brief: "do it", taskType: "build",
+      jobId: "job-1",
+      taskId: "task-1",
+      agentId: "worker",
+      brief: "do it",
+      taskType: "build",
     });
     const body = JSON.parse(result.content[0].text);
 
@@ -69,7 +73,11 @@ describe("#502 c1: task_spawn_worker refuses to spawn into a closed door", () =>
     const { tool } = toolWithSpy();
 
     const result: any = await tool.execute("id", {
-      jobId: "job-1", taskId: "task-1", agentId: "worker", brief: "do it", taskType: "build",
+      jobId: "job-1",
+      taskId: "task-1",
+      agentId: "worker",
+      brief: "do it",
+      taskType: "build",
     });
     const body = JSON.parse(result.content[0].text);
 
@@ -83,7 +91,11 @@ describe("#502 c1: task_spawn_worker refuses to spawn into a closed door", () =>
     const { tool } = toolWithSpy();
 
     const result: any = await tool.execute("id", {
-      jobId: "job-1", taskId: "task-1", agentId: "worker", brief: "do it", taskType: "build",
+      jobId: "job-1",
+      taskId: "task-1",
+      agentId: "worker",
+      brief: "do it",
+      taskType: "build",
     });
     const body = JSON.parse(result.content[0].text);
     expect(body.error).not.toBe("provider_capacity");

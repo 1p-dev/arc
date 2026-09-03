@@ -46,12 +46,7 @@ const VAULT_RUNTIME_STATE_KEY = Symbol.for("openclaw.vault.runtimeState");
 
 const state = resolveGlobalSingleton<VaultRuntimeGlobalState>(VAULT_RUNTIME_STATE_KEY, () => ({}));
 
-function nativeReferences(
-  source: string,
-  consumer: string,
-  root: unknown,
-  itemId: string,
-): VaultItemReference[] {
+function nativeReferences(source: string, consumer: string, root: unknown, itemId: string): VaultItemReference[] {
   try {
     return findNativeEasyVaultReferencePaths(root, itemId).map((location) => ({
       referenceId: `${source}:${location}`,
@@ -119,10 +114,7 @@ export async function getVaultRuntimeStatus(): Promise<VaultStoreStatus> {
   return await getRuntime().store.getStatus();
 }
 
-export type VaultMigrationClaim =
-  | { status: "acquired"; token: string }
-  | { status: "complete" }
-  | { status: "busy" };
+export type VaultMigrationClaim = { status: "acquired"; token: string } | { status: "complete" } | { status: "busy" };
 
 export async function isVaultMigrationComplete(id: string): Promise<boolean> {
   return getRuntime().store.isMigrationComplete(id);
@@ -178,9 +170,7 @@ export async function getVaultService(): Promise<VaultService> {
  * Produces a request-bound resolver. The caller supplies the integration,
  * project, consumer and purpose context; no authority is inferred from the ref.
  */
-export function createVaultSecretRefResolver(
-  context: VaultAuthorizationContext,
-): VaultSecretRefResolver {
+export function createVaultSecretRefResolver(context: VaultAuthorizationContext): VaultSecretRefResolver {
   if (context.principalType !== "integration") {
     throw new Error("Native VaultRef resolution requires an integration principal");
   }

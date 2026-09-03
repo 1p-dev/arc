@@ -3,20 +3,13 @@ import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channel
 import type { ChannelAccountSnapshot } from "../channels/plugins/types.js";
 import type { EasyConfig } from "../config/config.js";
 import { type BackoffPolicy, computeBackoff, sleepWithAbort } from "../infra/backoff.js";
-import {
-  type ChannelErrorOrigin,
-  withChannelErrorBoundary,
-} from "../infra/channel-error-boundary.js";
+import { type ChannelErrorOrigin, withChannelErrorBoundary } from "../infra/channel-error-boundary.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { resetDirectoryCache } from "../infra/outbound/target-resolver.js";
 import type { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
 import { resolveAccountEntry, resolveNormalizedAccountEntry } from "../routing/account-lookup.js";
-import {
-  DEFAULT_ACCOUNT_ID,
-  normalizeAccountId,
-  normalizeOptionalAccountId,
-} from "../routing/session-key.js";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId, normalizeOptionalAccountId } from "../routing/session-key.js";
 import type { RuntimeEnv } from "../runtime.js";
 import {
   CHANNEL_PLUGIN_ERROR_HEALTH_STATE,
@@ -73,11 +66,7 @@ function isAccountEnabled(account: unknown): boolean {
   return enabled !== false;
 }
 
-function isRawAccountEnabled(
-  cfg: EasyConfig,
-  channelId: ChannelId,
-  accountId: string,
-): boolean {
+function isRawAccountEnabled(cfg: EasyConfig, channelId: ChannelId, accountId: string): boolean {
   const channelConfig = cfg.channels?.[channelId] as
     | { enabled?: boolean; accounts?: Record<string, { enabled?: boolean }> }
     | undefined;
@@ -86,11 +75,7 @@ function isRawAccountEnabled(
   const accountConfig =
     directAccountConfig ??
     (normalizedAccountId
-      ? resolveNormalizedAccountEntry(
-          channelConfig?.accounts,
-          normalizedAccountId,
-          normalizeAccountId,
-        )
+      ? resolveNormalizedAccountEntry(channelConfig?.accounts, normalizedAccountId, normalizeAccountId)
       : undefined);
   return channelConfig?.enabled !== false && accountConfig?.enabled !== false;
 }
@@ -160,18 +145,13 @@ export type ChannelManager = {
   stopChannel: (channel: ChannelId, accountId?: string) => Promise<void>;
   markChannelLoggedOut: (channelId: ChannelId, cleared: boolean, accountId?: string) => void;
   isManuallyStopped: (channelId: ChannelId, accountId: string) => boolean;
-  markChannelRestartExhausted: (
-    channelId: ChannelId,
-    accountId: string,
-    diagnostic?: string,
-  ) => void;
+  markChannelRestartExhausted: (channelId: ChannelId, accountId: string, diagnostic?: string) => void;
   isHealthMonitorEnabled: (channelId: ChannelId, accountId: string) => boolean;
 };
 
 // Channel docking: lifecycle hooks (`plugin.gateway`) flow through this manager.
 export function createChannelManager(opts: ChannelManagerOptions): ChannelManager {
-  const { loadConfig, channelLogs, channelRuntimeEnvs, channelRuntime, resolveChannelRuntime } =
-    opts;
+  const { loadConfig, channelLogs, channelRuntimeEnvs, channelRuntime, resolveChannelRuntime } = opts;
 
   const channelStores = new Map<ChannelId, ChannelRuntimeStore>();
   // Tracks restart attempts per channel:account. Reset on successful start.
@@ -197,11 +177,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
     if (!normalizedAccountId) {
       return undefined;
     }
-    const match = resolveNormalizedAccountEntry(
-      channelConfig.accounts,
-      normalizedAccountId,
-      normalizeAccountId,
-    );
+    const match = resolveNormalizedAccountEntry(channelConfig.accounts, normalizedAccountId, normalizeAccountId);
     if (typeof match?.healthMonitor?.enabled !== "boolean") {
       return undefined;
     }
@@ -267,17 +243,11 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
     return next;
   };
 
-  const markChannelRestartExhausted = (
-    channelId: ChannelId,
-    accountId: string,
-    diagnostic?: string,
-  ): void => {
+  const markChannelRestartExhausted = (channelId: ChannelId, accountId: string, diagnostic?: string): void => {
     const rKey = restartKey(channelId, accountId);
     const current = getRuntime(channelId, accountId);
     const currentDiagnostic =
-      typeof current.lastError === "string" && current.lastError.trim()
-        ? current.lastError
-        : undefined;
+      typeof current.lastError === "string" && current.lastError.trim() ? current.lastError : undefined;
     restartAttempts.set(rKey, MAX_CHANNEL_RESTART_ATTEMPTS);
     setRuntime(channelId, accountId, {
       accountId,
@@ -295,11 +265,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
     return channelRuntime ?? resolveChannelRuntime?.();
   };
 
-  const startChannelInternal = async (
-    channelId: ChannelId,
-    accountId?: string,
-    opts: StartChannelOptions = {},
-  ) => {
+  const startChannelInternal = async (channelId: ChannelId, accountId?: string, opts: StartChannelOptions = {}) => {
     const plugin = getChannelPlugin(channelId);
     const startAccount = plugin?.gateway?.startAccount;
     if (!startAccount) {
@@ -339,9 +305,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
 
         try {
           const account = plugin.config.resolveAccount(cfg, id);
-          const enabled = plugin.config.isEnabled
-            ? plugin.config.isEnabled(account, cfg)
-            : isAccountEnabled(account);
+          const enabled = plugin.config.isEnabled ? plugin.config.isEnabled(account, cfg) : isAccountEnabled(account);
           if (!enabled) {
             setRuntime(channelId, id, {
               accountId: id,
@@ -439,22 +403,20 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
             signalEscapedError(new Error(message));
             abort.abort(reason);
           };
-          const task = withChannelErrorBoundary(
-            { channelId, accountId: id, onError: handleEscapedError },
-            () =>
-              Promise.resolve().then(() =>
-                startAccount({
-                  cfg,
-                  accountId: id,
-                  account,
-                  runtime: channelRuntimeEnvs[channelId],
-                  abortSignal: abort.signal,
-                  log,
-                  getStatus: () => getRuntime(channelId, id),
-                  setStatus: (next) => setRuntime(channelId, id, next),
-                  ...(resolvedChannelRuntime ? { channelRuntime: resolvedChannelRuntime } : {}),
-                }),
-              ),
+          const task = withChannelErrorBoundary({ channelId, accountId: id, onError: handleEscapedError }, () =>
+            Promise.resolve().then(() =>
+              startAccount({
+                cfg,
+                accountId: id,
+                account,
+                runtime: channelRuntimeEnvs[channelId],
+                abortSignal: abort.signal,
+                log,
+                getStatus: () => getRuntime(channelId, id),
+                setStatus: (next) => setRuntime(channelId, id, next),
+                ...(resolvedChannelRuntime ? { channelRuntime: resolvedChannelRuntime } : {}),
+              }),
+            ),
           );
           const trackedPromise = Promise.race([
             task,
@@ -469,9 +431,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
                 }
                 const current = getRuntime(channelId, id);
                 const reportedError =
-                  typeof current.lastError === "string" && current.lastError.trim()
-                    ? current.lastError
-                    : undefined;
+                  typeof current.lastError === "string" && current.lastError.trim() ? current.lastError : undefined;
                 const diagnostic = reportedError ?? "channel stopped without reporting an error";
                 if (!reportedError) {
                   setRuntime(channelId, id, { accountId: id, lastError: diagnostic });
@@ -609,9 +569,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
         abort?.abort();
         let stopHookFailure: { error: unknown } | null = null;
         if (plugin?.gateway?.stopAccount) {
-          let accountResolution:
-            | { ok: true; account: ReturnType<typeof plugin.config.resolveAccount> }
-            | { ok: false };
+          let accountResolution: { ok: true; account: ReturnType<typeof plugin.config.resolveAccount> } | { ok: false };
           try {
             accountResolution = { ok: true, account: plugin.config.resolveAccount(cfg, id) };
           } catch (err) {
@@ -619,9 +577,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
             // A config reload may have removed this account before shutdown.
             // The aborted long-lived task is still awaited below, so its
             // resources can settle even when no current account object exists.
-            channelLogs[channelId].warn?.(
-              `[${id}] account stop hook skipped: ${formatErrorMessage(err)}`,
-            );
+            channelLogs[channelId].warn?.(`[${id}] account stop hook skipped: ${formatErrorMessage(err)}`);
           }
           if (accountResolution.ok) {
             try {
@@ -718,9 +674,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
         const next = { ...current, accountId: id };
         try {
           const account = plugin.config.resolveAccount(cfg, id);
-          const enabled = plugin.config.isEnabled
-            ? plugin.config.isEnabled(account, cfg)
-            : isAccountEnabled(account);
+          const enabled = plugin.config.isEnabled ? plugin.config.isEnabled(account, cfg) : isAccountEnabled(account);
           const described = plugin.config.describeAccount?.(account, cfg);
           const configured = described?.configured;
           next.enabled = enabled;
@@ -734,8 +688,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
             if (!enabled) {
               next.lastError ??= plugin.config.disabledReason?.(account, cfg) ?? "disabled";
             } else if (configured === false) {
-              next.lastError ??=
-                plugin.config.unconfiguredReason?.(account, cfg) ?? "not configured";
+              next.lastError ??= plugin.config.unconfiguredReason?.(account, cfg) ?? "not configured";
             }
           }
         } catch (err) {
@@ -745,8 +698,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
         }
         accounts[id] = next;
       }
-      const defaultAccount =
-        accounts[defaultAccountId] ?? cloneDefaultRuntime(plugin.id, defaultAccountId);
+      const defaultAccount = accounts[defaultAccountId] ?? cloneDefaultRuntime(plugin.id, defaultAccountId);
       channels[plugin.id] = defaultAccount;
       channelAccounts[plugin.id] = accounts;
     }

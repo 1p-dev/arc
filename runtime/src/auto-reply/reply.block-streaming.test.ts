@@ -145,9 +145,7 @@ describe("block streaming", () => {
       expect(seen).toEqual(["first\n\nsecond"]);
 
       const onBlockReplyStreamMode = vi.fn().mockResolvedValue(undefined);
-      piEmbeddedMock.runEmbeddedPiAgent.mockImplementation(async () =>
-        createEmbeddedReply("final"),
-      );
+      piEmbeddedMock.runEmbeddedPiAgent.mockImplementation(async () => createEmbeddedReply("final"));
 
       const resStreamMode = await runTelegramReply({
         home,
@@ -169,12 +167,10 @@ describe("block streaming", () => {
         seen.push(payload.text ?? "");
       });
 
-      piEmbeddedMock.runEmbeddedPiAgent.mockImplementation(
-        async (params: RunEmbeddedPiAgentParams) => {
-          void params.onBlockReply?.({ text: "\n\n  Hello from stream" });
-          return createEmbeddedReply("\n\n  Hello from stream");
-        },
-      );
+      piEmbeddedMock.runEmbeddedPiAgent.mockImplementation(async (params: RunEmbeddedPiAgentParams) => {
+        void params.onBlockReply?.({ text: "\n\n  Hello from stream" });
+        return createEmbeddedReply("\n\n  Hello from stream");
+      });
 
       const res = await runTelegramReply({
         home,
@@ -193,12 +189,10 @@ describe("block streaming", () => {
     await withTempHome(async (home) => {
       const onBlockReply = vi.fn();
 
-      piEmbeddedMock.runEmbeddedPiAgent.mockImplementation(
-        async (params: RunEmbeddedPiAgentParams) => {
-          void params.onBlockReply?.({ text: "Result\nMEDIA: ./image.png" });
-          return createEmbeddedReply("Result\nMEDIA: ./image.png");
-        },
-      );
+      piEmbeddedMock.runEmbeddedPiAgent.mockImplementation(async (params: RunEmbeddedPiAgentParams) => {
+        void params.onBlockReply?.({ text: "Result\nMEDIA: ./image.png" });
+        return createEmbeddedReply("Result\nMEDIA: ./image.png");
+      });
 
       const res = await runTelegramReply({
         home,

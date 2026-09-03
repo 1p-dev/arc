@@ -73,9 +73,7 @@ describe("maybeRestoreLegacyMatrixBackup", () => {
         total: 8,
         localOnlyKeys: 2,
       });
-      const state = JSON.parse(
-        fs.readFileSync(path.join(rootDir, "legacy-crypto-migration.json"), "utf8"),
-      ) as {
+      const state = JSON.parse(fs.readFileSync(path.join(rootDir, "legacy-crypto-migration.json"), "utf8")) as {
         restoreStatus: string;
         importedCount: number;
         totalCount: number;
@@ -135,9 +133,7 @@ describe("maybeRestoreLegacyMatrixBackup", () => {
         error: "backup unavailable",
         localOnlyKeys: 0,
       });
-      const state = JSON.parse(
-        fs.readFileSync(path.join(rootDir, "legacy-crypto-migration.json"), "utf8"),
-      ) as {
+      const state = JSON.parse(fs.readFileSync(path.join(rootDir, "legacy-crypto-migration.json"), "utf8")) as {
         restoreStatus: string;
         lastError: string;
       };
@@ -204,9 +200,7 @@ describe("maybeRestoreLegacyMatrixBackup", () => {
         total: 3,
         localOnlyKeys: 0,
       });
-      const oldState = JSON.parse(
-        fs.readFileSync(path.join(oldRootDir, "legacy-crypto-migration.json"), "utf8"),
-      ) as {
+      const oldState = JSON.parse(fs.readFileSync(path.join(oldRootDir, "legacy-crypto-migration.json"), "utf8")) as {
         restoreStatus: string;
       };
       expect(oldState.restoreStatus).toBe("completed");

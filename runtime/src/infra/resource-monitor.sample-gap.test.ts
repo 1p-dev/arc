@@ -2,8 +2,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { resetResourceGovernorForTests } from "./resource-governor.js";
 import type { CgroupReader } from "./resource-cgroup.js";
+import { resetResourceGovernorForTests } from "./resource-governor.js";
 import {
   getResourceMonitorSnapshot,
   resetResourceMonitorForTests,
@@ -101,10 +101,7 @@ async function makeStateDir(): Promise<string> {
 }
 
 /** Poll rather than sleep a fixed span, so a slow box does not flake it. */
-async function waitFor(
-  predicate: () => boolean,
-  timeoutMs: number,
-): Promise<boolean> {
+async function waitFor(predicate: () => boolean, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return true;
@@ -120,9 +117,7 @@ afterEach(async () => {
   resetResourceGovernorForTests();
   setResourceDbPathForTests(null);
   await Promise.all(
-    tempDirs
-      .splice(0)
-      .map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 })),
+    tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 })),
   );
 });
 

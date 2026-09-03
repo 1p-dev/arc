@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  resolveExecApprovalCommandDisplay,
-  sanitizeExecApprovalDisplayText,
-} from "./exec-approval-command-display.js";
+import { resolveExecApprovalCommandDisplay, sanitizeExecApprovalDisplayText } from "./exec-approval-command-display.js";
 
 describe("sanitizeExecApprovalDisplayText", () => {
   it("escapes unicode format characters but leaves other text intact", () => {

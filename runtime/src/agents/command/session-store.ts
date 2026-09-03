@@ -1,9 +1,5 @@
 import type { EasyConfig } from "../../config/config.js";
-import {
-  mutateSessionStoreEntry,
-  setSessionRuntimeModel,
-  type SessionEntry,
-} from "../../config/sessions.js";
+import { mutateSessionStoreEntry, setSessionRuntimeModel, type SessionEntry } from "../../config/sessions.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import { setCliSessionId } from "../cli-session.js";
@@ -28,9 +24,7 @@ type SessionSelectionSnapshot = {
   [Key in SessionSelectionField]: SessionEntry[Key] | undefined;
 };
 
-export function captureSessionSelectionSnapshot(
-  entry: SessionEntry | undefined,
-): SessionSelectionSnapshot {
+export function captureSessionSelectionSnapshot(entry: SessionEntry | undefined): SessionSelectionSnapshot {
   return {
     sessionId: entry?.sessionId,
     providerOverride: entry?.providerOverride,
@@ -40,10 +34,7 @@ export function captureSessionSelectionSnapshot(
   };
 }
 
-function selectionMatchesSnapshot(
-  entry: SessionEntry,
-  expected: SessionSelectionSnapshot,
-): boolean {
+function selectionMatchesSnapshot(entry: SessionEntry, expected: SessionSelectionSnapshot): boolean {
   return (
     entry.sessionId === expected.sessionId &&
     entry.providerOverride === expected.providerOverride &&
@@ -153,9 +144,7 @@ export async function updateSessionStoreAfterAgentRun(params: {
     }) ?? DEFAULT_CONTEXT_TOKENS;
 
   const updatedAt = Date.now();
-  const cliSessionId = isCliProvider(providerUsed, cfg)
-    ? result.meta.agentMeta?.sessionId?.trim()
-    : undefined;
+  const cliSessionId = isCliProvider(providerUsed, cfg) ? result.meta.agentMeta?.sessionId?.trim() : undefined;
   const tokenSnapshot = deriveSessionTokenUsageSnapshot({
     usage,
     lastCallUsage,
@@ -213,16 +202,14 @@ export async function updateSessionStoreAfterAgentRun(params: {
       if (tokenSnapshot) {
         Object.assign(next, tokenSnapshot);
         if (runEstimatedCostUsd !== undefined) {
-          next.estimatedCostUsd =
-            (resolveNonNegativeNumber(base.estimatedCostUsd) ?? 0) + runEstimatedCostUsd;
+          next.estimatedCostUsd = (resolveNonNegativeNumber(base.estimatedCostUsd) ?? 0) + runEstimatedCostUsd;
         }
       }
       if (compactionsThisRun > 0) {
         next.compactionCount = (base.compactionCount ?? 0) + compactionsThisRun;
       }
       if (params.incrementMemoryReminderReply) {
-        next.memoryReminderReplyCount =
-          Math.floor(resolveNonNegativeNumber(base.memoryReminderReplyCount) ?? 0) + 1;
+        next.memoryReminderReplyCount = Math.floor(resolveNonNegativeNumber(base.memoryReminderReplyCount) ?? 0) + 1;
       }
       if (params.senderIsOwner === true) {
         next.ownerAuthority = true;

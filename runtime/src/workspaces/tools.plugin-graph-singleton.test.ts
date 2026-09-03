@@ -69,7 +69,9 @@ describe("the workspace file lock is one across the plugin loader's second graph
     const key = "/srv/ws/two-graph-probe.md";
     const order: string[] = [];
     let release!: () => void;
-    const held = new Promise<void>((resolve) => { release = resolve; });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
 
     const first = core.withWorkspaceFileLocks([key], async () => {
       order.push("gateway-in");
@@ -83,7 +85,9 @@ describe("the workspace file lock is one across the plugin loader's second graph
     // that COULD run has run by the time this resolves, so the second body
     // staying quiet is the queue holding it rather than the scheduler not
     // having got there yet.
-    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
     // The slot's lock is the same object the runtime's wrapper uses -- so the
     // second body waits. Two locks would let it run immediately, which is
     // exactly the lost update this guards.

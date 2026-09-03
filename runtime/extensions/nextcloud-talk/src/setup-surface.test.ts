@@ -4,9 +4,7 @@ import { nextcloudTalkSetupAdapter, nextcloudTalkSetupWizard } from "./setup-sur
 
 describe("nextcloudTalk setup surface", () => {
   it("clears stored bot secret fields when switching the default account to env", () => {
-    type ApplyAccountConfigContext = Parameters<
-      typeof nextcloudTalkSetupAdapter.applyAccountConfig
-    >[0];
+    type ApplyAccountConfigContext = Parameters<typeof nextcloudTalkSetupAdapter.applyAccountConfig>[0];
 
     const next = nextcloudTalkSetupAdapter.applyAccountConfig({
       cfg: {

@@ -88,9 +88,7 @@ async function resolveOutputPath(params: {
   if (!rawOutput) {
     const cwd = path.resolve(process.cwd());
     const canonicalCwd = await fs.realpath(cwd).catch(() => cwd);
-    const cwdInsideSource = params.includedAssets.some((asset) =>
-      isPathWithin(canonicalCwd, asset.sourcePath),
-    );
+    const cwdInsideSource = params.includedAssets.some((asset) => isPathWithin(canonicalCwd, asset.sourcePath));
     const defaultDir = cwdInsideSource ? (resolveHomeDir() ?? path.dirname(params.stateDir)) : cwd;
     return path.resolve(defaultDir, basename);
   }
@@ -133,10 +131,7 @@ function isLinkUnsupportedError(code: string | undefined): boolean {
   return code === "ENOTSUP" || code === "EOPNOTSUPP" || code === "EPERM";
 }
 
-async function publishTempArchive(params: {
-  tempArchivePath: string;
-  outputPath: string;
-}): Promise<void> {
+async function publishTempArchive(params: { tempArchivePath: string; outputPath: string }): Promise<void> {
   try {
     await fs.link(params.tempArchivePath, params.outputPath);
   } catch (err) {
@@ -281,11 +276,7 @@ export function formatBackupCreateSummary(result: BackupCreateResult): string[] 
   return lines;
 }
 
-function remapArchiveEntryPath(params: {
-  entryPath: string;
-  manifestPath: string;
-  archiveRoot: string;
-}): string {
+function remapArchiveEntryPath(params: { entryPath: string; manifestPath: string; archiveRoot: string }): string {
   const normalizedEntry = path.resolve(params.entryPath);
   if (normalizedEntry === params.manifestPath) {
     return path.posix.join(params.archiveRoot, "manifest.json");
@@ -293,9 +284,7 @@ function remapArchiveEntryPath(params: {
   return buildBackupArchivePath(params.archiveRoot, normalizedEntry);
 }
 
-export async function createBackupArchive(
-  opts: BackupCreateOptions = {},
-): Promise<BackupCreateResult> {
+export async function createBackupArchive(opts: BackupCreateOptions = {}): Promise<BackupCreateResult> {
   const nowMs = opts.nowMs ?? Date.now();
   const archiveRoot = buildBackupArchiveRoot(nowMs);
   const onlyConfig = Boolean(opts.onlyConfig);
@@ -310,16 +299,12 @@ export async function createBackupArchive(
 
   if (plan.included.length === 0) {
     throw new Error(
-      onlyConfig
-        ? "No Easy config file was found to back up."
-        : "No local Easy state was found to back up.",
+      onlyConfig ? "No Easy config file was found to back up." : "No local Easy state was found to back up.",
     );
   }
 
   const canonicalOutputPath = await canonicalizePathForContainment(outputPath);
-  const overlappingAsset = plan.included.find((asset) =>
-    isPathWithin(canonicalOutputPath, asset.sourcePath),
-  );
+  const overlappingAsset = plan.included.find((asset) => isPathWithin(canonicalOutputPath, asset.sourcePath));
   if (overlappingAsset) {
     throw new Error(
       `Backup output must not be written inside a source path: ${outputPath} is inside ${overlappingAsset.sourcePath}`,
@@ -370,9 +355,7 @@ export async function createBackupArchive(
     }
   }
   const configuredKeyPath = process.env.EASY_VAULT_KEY_FILE?.trim();
-  excludedSourcePaths.add(
-    canonicalizePathForArchiveFilter(resolveDefaultVaultKeyRingPath(plan.stateDir)),
-  );
+  excludedSourcePaths.add(canonicalizePathForArchiveFilter(resolveDefaultVaultKeyRingPath(plan.stateDir)));
   if (configuredKeyPath) {
     excludedSourcePaths.add(canonicalizePathForArchiveFilter(configuredKeyPath));
   }
@@ -400,8 +383,7 @@ export async function createBackupArchive(
         gzip: true,
         portable: true,
         preservePaths: true,
-        filter: (entryPath) =>
-          !excludedSourcePaths.has(canonicalizePathForArchiveFilter(entryPath)),
+        filter: (entryPath) => !excludedSourcePaths.has(canonicalizePathForArchiveFilter(entryPath)),
         onWriteEntry: (entry) => {
           entry.path =
             vaultSnapshotPath && path.resolve(entry.path) === path.resolve(vaultSnapshotPath)

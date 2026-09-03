@@ -1,17 +1,13 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import {
-  buildTeamChatGuidanceSystemEntry,
-  buildTeamChatTranscriptMessage,
-} from "../../sessions/team-chat.js";
+import { buildTeamChatGuidanceSystemEntry, buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
 import { acknowledgeTeamChatPost, listPendingTeamChatPosts } from "./thread-store.js";
 
 function collectPersistedPostIds(sessionManager: SessionManager): Set<string> {
   const ids = new Set<string>();
   for (const entry of sessionManager.getEntries()) {
     if (entry.type === "message") {
-      const idempotencyKey = (entry.message as unknown as { idempotencyKey?: unknown })
-        .idempotencyKey;
+      const idempotencyKey = (entry.message as unknown as { idempotencyKey?: unknown }).idempotencyKey;
       if (typeof idempotencyKey === "string") {
         ids.add(idempotencyKey);
       }
@@ -37,10 +33,7 @@ export function drainPendingTeamChatPostsIntoSessionManager(
     try {
       if (!persisted.has(idempotencyKey)) {
         const message = {
-          ...(buildTeamChatTranscriptMessage(post.descriptor) as unknown as Record<
-            string,
-            unknown
-          >),
+          ...(buildTeamChatTranscriptMessage(post.descriptor) as unknown as Record<string, unknown>),
           idempotencyKey,
         } as unknown as AgentMessage;
         sessionManager.appendMessage(message as never);

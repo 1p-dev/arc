@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { CooldownContext } from "../types.js";
 import {
   GENERIC_COOLDOWN_MS,
   GENERIC_RATE_LIMIT_THRESHOLD,
   GENERIC_RATE_LIMIT_WINDOW_MS,
   genericStrategy,
 } from "./generic.js";
-import type { CooldownContext } from "../types.js";
 
 const NOW = 1_000_000_000_000;
 

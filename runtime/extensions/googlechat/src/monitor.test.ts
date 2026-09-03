@@ -9,9 +9,7 @@ describe("isSenderAllowed", () => {
   });
 
   it("does not treat users/<email> entries as email allowlist (deprecated form)", () => {
-    expect(isSenderAllowed("users/123", "Jane@Example.com", ["users/jane@example.com"])).toBe(
-      false,
-    );
+    expect(isSenderAllowed("users/123", "Jane@Example.com", ["users/jane@example.com"])).toBe(false);
   });
 
   it("still matches user id entries", () => {
@@ -19,9 +17,7 @@ describe("isSenderAllowed", () => {
   });
 
   it("rejects non-matching raw email entries", () => {
-    expect(isSenderAllowed("users/123", "jane@example.com", ["other@example.com"], true)).toBe(
-      false,
-    );
+    expect(isSenderAllowed("users/123", "jane@example.com", ["other@example.com"], true)).toBe(false);
   });
 });
 
@@ -52,9 +48,7 @@ describe("resolveGoogleChatRoutePeer", () => {
     const first = resolveRoute({ spaceId: "spaces/one" });
     const second = resolveRoute({ spaceId: "spaces/one" });
 
-    expect(first.sessionKey).toMatch(
-      /^agent:main:googlechat:default:direct:unidentified-[0-9a-f-]{36}$/,
-    );
+    expect(first.sessionKey).toMatch(/^agent:main:googlechat:default:direct:unidentified-[0-9a-f-]{36}$/);
     expect(second.sessionKey).not.toBe(first.sessionKey);
   });
 

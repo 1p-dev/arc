@@ -22,12 +22,7 @@ export const ENGRAM_DEFAULT_THRESHOLD_FILES = 15;
 export const ENGRAM_DEFAULT_THRESHOLD_MINUTES = 48 * 60;
 export const ENGRAM_BASELINE_MAINTENANCE_RECHECK_MS = 24 * 60 * 60 * 1_000;
 
-export type EngramBaselineMaintenanceStatus =
-  | "healthy"
-  | "repaired"
-  | "deferred"
-  | "unsupported"
-  | "failed";
+export type EngramBaselineMaintenanceStatus = "healthy" | "repaired" | "deferred" | "unsupported" | "failed";
 
 export type EngramCoordinatorSettings = {
   enabled: boolean;
@@ -269,15 +264,7 @@ export type EngramSleepTriggerResult = {
 
 export type EngramMemoryQueueState = Pick<
   EngramQueueItem,
-  | "id"
-  | "triggerKind"
-  | "reason"
-  | "status"
-  | "queuedAt"
-  | "notBeforeAt"
-  | "startedAt"
-  | "sessionKey"
-  | "agentRunId"
+  "id" | "triggerKind" | "reason" | "status" | "queuedAt" | "notBeforeAt" | "startedAt" | "sessionKey" | "agentRunId"
 >;
 
 export type EngramMemoryCoordinatorState = {
@@ -375,10 +362,7 @@ export type EngramRuntimeAdapter = {
     | null
     | Promise<import("../memory-spaces/provider.js").MemorySpaceBaselineMaintenanceResult | null>;
   resolveTargetBinding: (slug: string) => EngramTargetBinding | Promise<EngramTargetBinding>;
-  inspectPending: (
-    slug: string,
-    targetBinding?: EngramTargetBinding,
-  ) => EngramPendingWork | Promise<EngramPendingWork>;
+  inspectPending: (slug: string, targetBinding?: EngramTargetBinding) => EngramPendingWork | Promise<EngramPendingWork>;
   launch: (request: EngramLaunchRequest) => Promise<{ agentRunId: string }>;
   injectHealthCheck: (params: {
     sessionKey: string;

@@ -92,14 +92,10 @@ describe("resource store", () => {
     recordResourceSample(sample(minute + 10_000));
     // "now" is inside the same minute: nothing complete yet.
     maintainResourceStore({ nowMs: minute + 30_000 });
-    expect(
-      queryResourceSamples({ fromMs: 0, toMs: 10 * minute, resolution: RESOLUTION_MINUTE }),
-    ).toHaveLength(0);
+    expect(queryResourceSamples({ fromMs: 0, toMs: 10 * minute, resolution: RESOLUTION_MINUTE })).toHaveLength(0);
     // Later the bucket completes.
     maintainResourceStore({ nowMs: 2 * minute + 1000 });
-    expect(
-      queryResourceSamples({ fromMs: 0, toMs: 10 * minute, resolution: RESOLUTION_MINUTE }),
-    ).toHaveLength(1);
+    expect(queryResourceSamples({ fromMs: 0, toMs: 10 * minute, resolution: RESOLUTION_MINUTE })).toHaveLength(1);
   });
 
   it("rolls minute buckets into ten-minute buckets", () => {

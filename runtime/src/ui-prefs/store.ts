@@ -27,8 +27,7 @@ function writeUiPref(key: string, value: unknown, updatedAt: string, db: Databas
     return;
   }
   const valueJson = JSON.stringify(value);
-  if (valueJson === undefined)
-    throw new Error(`ui prefs value for ${key} is not JSON serializable`);
+  if (valueJson === undefined) throw new Error(`ui prefs value for ${key} is not JSON serializable`);
   db.prepare(
     `INSERT INTO ui_preferences (key, value_json, updated_at)
      VALUES (?, ?, ?)
@@ -39,9 +38,7 @@ function writeUiPref(key: string, value: unknown, updatedAt: string, db: Databas
 }
 
 export function readUiPrefs(db: DatabaseSync = getEasyDb()): UiPrefs {
-  const rows = db
-    .prepare("SELECT key, value_json FROM ui_preferences ORDER BY key")
-    .all() as UiPreferenceRow[];
+  const rows = db.prepare("SELECT key, value_json FROM ui_preferences ORDER BY key").all() as UiPreferenceRow[];
   const prefs: UiPrefs = {};
   for (const row of rows) {
     prefs[row.key] = JSON.parse(row.value_json) as unknown;
@@ -83,11 +80,7 @@ export function patchUiPrefs(
   return next;
 }
 
-export function updateUiPref<T>(
-  keyValue: string,
-  update: (current: unknown) => T,
-  db: DatabaseSync = getEasyDb(),
-): T {
+export function updateUiPref<T>(keyValue: string, update: (current: unknown) => T, db: DatabaseSync = getEasyDb()): T {
   const key = keyValue.trim();
   if (!key) throw new Error("ui prefs key must not be empty");
 

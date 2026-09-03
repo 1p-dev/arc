@@ -28,8 +28,7 @@ const emailAccount = (pass: unknown): EmailAccountRecord => ({
   },
 });
 
-const emailChannelConfig = (accounts: Record<string, unknown>) =>
-  asConfig({ channels: { email: { accounts } } });
+const emailChannelConfig = (accounts: Record<string, unknown>) => asConfig({ channels: { email: { accounts } } });
 
 describe("email channel secret runtime (#501)", () => {
   afterEach(() => {

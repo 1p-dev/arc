@@ -103,13 +103,10 @@ describe("sendMessageMSTeams", () => {
       mediaLocalRoots: ["/tmp/agent-workspace"],
     });
 
-    expect(mockState.loadOutboundMediaFromUrl).toHaveBeenCalledWith(
-      "file:///tmp/agent-workspace/inline.png",
-      {
-        maxBytes: 8 * 1024,
-        mediaLocalRoots: ["/tmp/agent-workspace"],
-      },
-    );
+    expect(mockState.loadOutboundMediaFromUrl).toHaveBeenCalledWith("file:///tmp/agent-workspace/inline.png", {
+      maxBytes: 8 * 1024,
+      mediaLocalRoots: ["/tmp/agent-workspace"],
+    });
 
     expect(mockState.sendMSTeamsMessages).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -132,11 +129,8 @@ describe("sendMessageMSTeams", () => {
     mockState.resolveMSTeamsSendContext.mockResolvedValue({
       adapter: {
         continueConversation: vi.fn(
-          async (
-            _id: string,
-            _ref: unknown,
-            fn: (ctx: { sendActivity: () => { id: "msg-1" } }) => Promise<void>,
-          ) => fn({ sendActivity: () => ({ id: "msg-1" }) }),
+          async (_id: string, _ref: unknown, fn: (ctx: { sendActivity: () => { id: "msg-1" } }) => Promise<void>) =>
+            fn({ sendActivity: () => ({ id: "msg-1" }) }),
         ),
       },
       appId: "app-id",
@@ -198,11 +192,8 @@ describe("sendMessageMSTeams", () => {
     mockState.resolveMSTeamsSendContext.mockResolvedValue({
       adapter: {
         continueConversation: vi.fn(
-          async (
-            _id: string,
-            _ref: unknown,
-            fn: (ctx: { sendActivity: () => { id: "msg-1" } }) => Promise<void>,
-          ) => fn({ sendActivity: () => ({ id: "msg-1" }) }),
+          async (_id: string, _ref: unknown, fn: (ctx: { sendActivity: () => { id: "msg-1" } }) => Promise<void>) =>
+            fn({ sendActivity: () => ({ id: "msg-1" }) }),
         ),
       },
       appId: "app-id",

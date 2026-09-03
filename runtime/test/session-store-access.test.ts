@@ -28,7 +28,8 @@ const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const STORE_OWNED_PREFIXES = ["src/config/sessions/"];
 
 /** Raw filesystem reads. `existsSync` is fine: probing for the file is not parsing it. */
-const RAW_READ_CALL = /\b(?:fs\.)?(?:promises\.)?readFileSync\s*\(|\b(?:fs\.)?promises\.readFile\s*\(|\bawait\s+(?:fs\.)?readFile\s*\(/;
+const RAW_READ_CALL =
+  /\b(?:fs\.)?(?:promises\.)?readFileSync\s*\(|\b(?:fs\.)?promises\.readFile\s*\(|\bawait\s+(?:fs\.)?readFile\s*\(/;
 
 /** Reviewed exceptions. Empty on purpose: the tree is clean, so it must stay clean. */
 const ALLOWED_RAW_SESSION_READERS = new Set<string>();
@@ -89,9 +90,7 @@ function findRawSessionReaders(): string[] {
 
 describe("session store access", () => {
   it("never reads sessions.json directly outside the store implementation", () => {
-    const offenders = findRawSessionReaders().filter(
-      (rel) => !ALLOWED_RAW_SESSION_READERS.has(rel),
-    );
+    const offenders = findRawSessionReaders().filter((rel) => !ALLOWED_RAW_SESSION_READERS.has(rel));
     expect(offenders).toEqual([]);
   });
 
@@ -100,7 +99,7 @@ describe("session store access", () => {
     // vacuously the way the defect itself did.
     const sample = [
       'const storePath = path.join(dir, "sessions.json");',
-      "const raw = fs.readFileSync(storePath, \"utf8\");",
+      'const raw = fs.readFileSync(storePath, "utf8");',
       "const store = JSON.parse(raw);",
     ].join("\n");
     const lines = sample.split("\n");

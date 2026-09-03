@@ -21,9 +21,7 @@ export const resolveDefaultIMessageAccountId = resolveDefaultAccountId;
 function mergeIMessageAccountConfig(cfg: EasyConfig, accountId: string): IMessageAccountConfig {
   return resolveMergedAccountConfig<IMessageAccountConfig>({
     channelConfig: cfg.channels?.imessage as IMessageAccountConfig | undefined,
-    accounts: cfg.channels?.imessage?.accounts as
-      | Record<string, Partial<IMessageAccountConfig>>
-      | undefined,
+    accounts: cfg.channels?.imessage?.accounts as Record<string, Partial<IMessageAccountConfig>> | undefined,
     accountId,
   });
 }

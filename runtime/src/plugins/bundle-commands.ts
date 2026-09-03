@@ -59,9 +59,7 @@ function readClaudeBundleManifest(rootDir: string): Record<string, unknown> {
   }
   try {
     const raw = JSON.parse(fs.readFileSync(opened.fd, "utf-8")) as unknown;
-    return raw && typeof raw === "object" && !Array.isArray(raw)
-      ? (raw as Record<string, unknown>)
-      : {};
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   } catch {
     return {};
   } finally {
@@ -121,10 +119,7 @@ function toDefaultDescription(rawName: string, promptTemplate: string): string {
   return firstLine || rawName;
 }
 
-function loadBundleCommandsFromRoot(params: {
-  pluginId: string;
-  commandRoot: string;
-}): ClaudeBundleCommandSpec[] {
+function loadBundleCommandsFromRoot(params: { pluginId: string; commandRoot: string }): ClaudeBundleCommandSpec[] {
   const entries: ClaudeBundleCommandSpec[] = [];
   for (const filePath of listMarkdownFilesRecursive(params.commandRoot)) {
     let raw: string;
@@ -141,14 +136,11 @@ function loadBundleCommandsFromRoot(params: {
     if (!promptTemplate) {
       continue;
     }
-    const rawName = (
-      frontmatter.name?.trim() || toDefaultCommandName(params.commandRoot, filePath)
-    ).trim();
+    const rawName = (frontmatter.name?.trim() || toDefaultCommandName(params.commandRoot, filePath)).trim();
     if (!rawName) {
       continue;
     }
-    const description =
-      frontmatter.description?.trim() || toDefaultDescription(rawName, promptTemplate);
+    const description = frontmatter.description?.trim() || toDefaultDescription(rawName, promptTemplate);
     entries.push({
       pluginId: params.pluginId,
       rawName,

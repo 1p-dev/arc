@@ -4,10 +4,7 @@ import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
 import type { HealthSummary, SlimHealthSummary } from "../commands/health.js";
 import { resolveStateDir } from "../config/paths.js";
 import { SessionStore } from "../config/sessions/session-store.js";
-import {
-  MANAGED_EASY_TMP_SWEEP_INTERVAL_MS,
-  reapStaleManagedTempEntries,
-} from "../infra/managed-temp.js";
+import { MANAGED_EASY_TMP_SWEEP_INTERVAL_MS, reapStaleManagedTempEntries } from "../infra/managed-temp.js";
 import { cleanOldMedia } from "../media/store.js";
 import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js";
 import { runOrphanIndexSweep } from "./chat-history-index.js";
@@ -45,11 +42,7 @@ export function startGatewayMaintenanceTimers(params: {
   chatRunBuffers: Map<string, string>;
   chatDeltaSentAt: Map<string, number>;
   chatDeltaLastBroadcastLen: Map<string, number>;
-  removeChatRun: (
-    sessionId: string,
-    clientRunId: string,
-    sessionKey?: string,
-  ) => ChatRunEntry | undefined;
+  removeChatRun: (sessionId: string, clientRunId: string, sessionKey?: string) => ChatRunEntry | undefined;
   agentRunSeq: Map<string, number>;
   nodeSendToSession: (sessionKey: string, event: string, payload: unknown) => void;
   mediaCleanupTtlMs?: number;

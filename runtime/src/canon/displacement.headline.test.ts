@@ -41,8 +41,7 @@ const ROWS: Row[] = [
     reason: "context_too_small",
     outcome: "skipped",
     note: "context window 400k can't hold this thread (~620k tokens)",
-    phrase:
-      "too large for its context window (compaction) — context window 400k can't hold this thread (~620k tokens)",
+    phrase: "too large for its context window (compaction) — context window 400k can't hold this thread (~620k tokens)",
     remedy: "compact the conversation or start a new chat",
   },
   {
@@ -191,9 +190,7 @@ describe("every displacement reason: Fallen back to <served>, WHY names the fail
       cause: true,
     });
     expect(explained.errors[1]).toMatchObject({ ref: "kimi/k3", cause: false });
-    expect(explained.why).toContain(
-      `Why: ${CHOSEN}: ${row.phrase}; kimi/k3: not in the model catalogue.`,
-    );
+    expect(explained.why).toContain(`Why: ${CHOSEN}: ${row.phrase}; kimi/k3: not in the model catalogue.`);
     // TO WHAT: the chain in walk order, ending in the served model.
     expect(explained.chain).toBe(`kimi/k3 → ${CHOSEN} → ${SERVED} (serving)`);
     expect(explained.why).toContain(`To: kimi/k3 → ${CHOSEN} → ${SERVED} (serving).`);

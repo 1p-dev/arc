@@ -18,10 +18,7 @@ export function selectRefsForExecPolicy(params: { refs: SecretRef[]; allowExec: 
   return { refsToResolve, skippedExecRefs };
 }
 
-export function getSkippedExecRefStaticError(params: {
-  ref: SecretRef;
-  config: EasyConfig;
-}): string | null {
+export function getSkippedExecRefStaticError(params: { ref: SecretRef; config: EasyConfig }): string | null {
   const id = params.ref.id.trim();
   const refLabel = `${params.ref.source}:${params.ref.provider}:${id}`;
   if (!id) {

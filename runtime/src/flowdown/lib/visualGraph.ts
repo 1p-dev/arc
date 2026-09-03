@@ -482,13 +482,7 @@ function inlineHandlers(cards: FlowCard[]): FlowCard[] {
   return cards.filter((c) => !drop.has(c.id));
 }
 
-function mkCard(
-  step: FlowStep,
-  line: number,
-  text: string,
-  kind: FlowCardKind,
-  indent: number,
-): FlowCard {
+function mkCard(step: FlowStep, line: number, text: string, kind: FlowCardKind, indent: number): FlowCard {
   return {
     id: `s${step.index}:l${line}`,
     stepName: step.name,
@@ -764,11 +758,7 @@ function findStepGroupByName(allCards: FlowCard[], name: string): FlowStepGroup 
 // Step-exit detection
 // ---------------------------------------------------------------------------
 
-function findMainExit(
-  group: FlowStepGroup,
-  _allCards: FlowCard[],
-  cardById: Map<string, FlowCard>,
-): FlowCard | null {
+function findMainExit(group: FlowStepGroup, _allCards: FlowCard[], cardById: Map<string, FlowCard>): FlowCard | null {
   // The last non-error, non-timeout, non-branch-item card in the step.
   // This is the card whose sequential flow (if any) leaves the step.
   for (let i = group.cardIds.length - 1; i >= 0; i--) {
@@ -817,9 +807,7 @@ function mainExitTerminates(
   // exists) reaches a terminator. Otherwise there is a fall-through path
   // to the next step in document order, and the visualiser must draw
   // that edge.
-  const groupCards = group.cardIds
-    .map((id) => cardById.get(id))
-    .filter((c): c is FlowCard => Boolean(c));
+  const groupCards = group.cardIds.map((id) => cardById.get(id)).filter((c): c is FlowCard => Boolean(c));
 
   if (exit.kind === "if") {
     // IF alone always has an implicit FALSE fall-through, so only a

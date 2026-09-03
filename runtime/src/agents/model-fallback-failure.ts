@@ -1,8 +1,4 @@
-import {
-  type DisplacementError,
-  explainTerminalWalk,
-  type TraceStep,
-} from "../canon/displacement.js";
+import { type DisplacementError, explainTerminalWalk, type TraceStep } from "../canon/displacement.js";
 import type { ProviderIssue } from "../shared/provider-issue.js";
 import { FailoverError, isFailoverError, resolveFailoverStatus } from "./failover-error.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
@@ -146,19 +142,13 @@ export function isModelFallbackFailureError(error: unknown): error is ModelFallb
  */
 function attemptReason(attempt: FallbackAttempt): FailoverReason {
   const reason = attempt.reason ?? "unknown";
-  if (
-    reason === "rate_limit" &&
-    attempt.dispatched &&
-    isTransientProviderLimitMessage(attempt.error)
-  ) {
+  if (reason === "rate_limit" && attempt.dispatched && isTransientProviderLimitMessage(attempt.error)) {
     return "overloaded";
   }
   return reason;
 }
 
-export function resolveTerminalModelFailureReason(
-  attempts: readonly FallbackAttempt[],
-): FailoverReason {
+export function resolveTerminalModelFailureReason(attempts: readonly FallbackAttempt[]): FailoverReason {
   const reasons = attempts.map(attemptReason);
   if (reasons.length === 0) {
     return "unknown";
@@ -236,9 +226,7 @@ function availabilityHint(providers: readonly AvailableFallbackProvider[]): stri
     return undefined;
   }
   const additional =
-    providers.length > 1
-      ? ` ${providers.length - 1} other connected providers are also available.`
-      : "";
+    providers.length > 1 ? ` ${providers.length - 1} other connected providers are also available.` : "";
   return `${first.label} is connected but is not in this agent's model chain. Switch to it or add it under Settings → Models.${additional}`;
 }
 
@@ -278,9 +266,7 @@ export function presentTerminalModelFailure(params: {
   const provider = providers.length === 1 ? providers[0] : undefined;
   const providerIssue = providerIssueForSingleProvider({ provider, reason });
   const availableProviders = Array.from(
-    new Set(
-      (params.availableProviderIds ?? []).map((candidate) => candidate.trim()).filter(Boolean),
-    ),
+    new Set((params.availableProviderIds ?? []).map((candidate) => candidate.trim()).filter(Boolean)),
   ).map((candidate) => ({
     provider: candidate,
     label: providerDisplayName(candidate),
@@ -293,8 +279,7 @@ export function presentTerminalModelFailure(params: {
       provider,
       title: providerIssue?.title ?? "Provider connections need attention",
       message: appendHint(
-        providerIssue?.message ??
-          `Reconnect ${formatProviderList(providers)} under Settings → Providers.`,
+        providerIssue?.message ?? `Reconnect ${formatProviderList(providers)} under Settings → Providers.`,
         hint,
       ),
       action: { label: "Reconnect provider", path: "/admin/providers" },
@@ -351,10 +336,7 @@ export function presentTerminalModelFailure(params: {
       reason,
       provider,
       title: providerIssue?.title ?? "Every configured provider is busy",
-      message: appendHint(
-        "The providers are temporarily unavailable. Try again shortly or switch models.",
-        hint,
-      ),
+      message: appendHint("The providers are temporarily unavailable. Try again shortly or switch models.", hint),
       action: { label: "Review model routing", path: "/admin/models" },
       attempts,
       availableProviders,
@@ -458,10 +440,7 @@ export function presentTerminalModelFailure(params: {
       reason,
       provider,
       title: "The provider did not respond in time",
-      message: appendHint(
-        "Every attempt timed out. This usually clears on its own; retry in a moment.",
-        hint,
-      ),
+      message: appendHint("Every attempt timed out. This usually clears on its own; retry in a moment.", hint),
       action: { label: "Review model routing", path: "/admin/models" },
       attempts,
       availableProviders,
@@ -513,9 +492,7 @@ export function presentTerminalModelFailure(params: {
     // generic per-provider title ("<Provider> request failed") is true but
     // drops the one fact this arm exists to carry -- that the failure could not
     // be classified, so the customer is not being asked to fix a config fault.
-    title: provider
-      ? unclassifiedFailureHeadlineFor(providerDisplayName(provider))
-      : UNCLASSIFIED_FAILURE_HEADLINE,
+    title: provider ? unclassifiedFailureHeadlineFor(providerDisplayName(provider)) : UNCLASSIFIED_FAILURE_HEADLINE,
     message: appendHint(
       "The account is paused briefly as a precaution. Try again in a moment, or switch to another connected provider under Settings → Models.",
       hint,
@@ -569,9 +546,7 @@ export function formatTerminalModelFailureForUser(error: ModelFallbackFailureErr
   return `⚠️ ${error.presentation.title}. ${error.presentation.message}`;
 }
 
-export function serializeTerminalModelFailure(
-  error: ModelFallbackFailureError,
-): TerminalModelFailurePresentation {
+export function serializeTerminalModelFailure(error: ModelFallbackFailureError): TerminalModelFailurePresentation {
   return {
     ...error.presentation,
     attempts: error.presentation.attempts.map((attempt) => ({ ...attempt })),

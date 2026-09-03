@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveOutboundTarget } from "../../infra/outbound/targets.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
-import {
-  createChannelTestPluginBase,
-  createTestRegistry,
-} from "../../test-utils/channel-plugins.js";
+import { createChannelTestPluginBase, createTestRegistry } from "../../test-utils/channel-plugins.js";
 import { sendHandlers } from "./send.js";
 import type { GatewayRequestContext } from "./types.js";
 
@@ -22,8 +19,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../config/config.js", async () => {
-  const actual =
-    await vi.importActual<typeof import("../../config/config.js")>("../../config/config.js");
+  const actual = await vi.importActual<typeof import("../../config/config.js")>("../../config/config.js");
   return {
     ...actual,
     loadConfig: () => ({}),
@@ -52,13 +48,8 @@ function passthroughPluginAutoEnable(config: unknown) {
 }
 
 vi.mock("../../agents/agent-scope.js", () => ({
-  resolveSessionAgentId: ({
-    sessionKey,
-  }: {
-    sessionKey?: string;
-    config?: unknown;
-    agentId?: string;
-  }) => resolveAgentIdFromSessionKeyForTests({ sessionKey }),
+  resolveSessionAgentId: ({ sessionKey }: { sessionKey?: string; config?: unknown; agentId?: string }) =>
+    resolveAgentIdFromSessionKeyForTests({ sessionKey }),
   resolveDefaultAgentId: () => "main",
   resolveAgentWorkspaceDir: () => TEST_AGENT_WORKSPACE,
 }));
@@ -89,9 +80,7 @@ vi.mock("../../infra/outbound/outbound-session.js", () => ({
 }));
 
 vi.mock("../../config/sessions.js", async () => {
-  const actual = await vi.importActual<typeof import("../../config/sessions.js")>(
-    "../../config/sessions.js",
-  );
+  const actual = await vi.importActual<typeof import("../../config/sessions.js")>("../../config/sessions.js");
   return {
     ...actual,
     appendAssistantMessageToSessionTranscript: mocks.appendAssistantMessageToSessionTranscript,
@@ -572,9 +561,7 @@ describe("gateway send mirroring", () => {
 
   it("uses the canonical Telegram session for threaded sends", async () => {
     mocks.resolveOutboundTarget.mockReturnValue({ ok: true, to: "123" });
-    mocks.deliverOutboundPayloads.mockResolvedValue([
-      { messageId: "m-telegram", channel: "telegram" },
-    ]);
+    mocks.deliverOutboundPayloads.mockResolvedValue([{ messageId: "m-telegram", channel: "telegram" }]);
     const telegramPlugin = {
       ...createChannelTestPluginBase({ id: "telegram" }),
       outbound: { sendPoll: mocks.sendPoll },

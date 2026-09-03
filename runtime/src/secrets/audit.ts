@@ -1,10 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {
-  isNonSecretApiKeyMarker,
-  isSecretRefHeaderValueMarker,
-} from "../agents/model-auth-markers.js";
+import { isNonSecretApiKeyMarker, isSecretRefHeaderValueMarker } from "../agents/model-auth-markers.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { resolveStateDir, type EasyConfig } from "../config/config.js";
 import { coerceSecretRef } from "../config/types.secrets.js";
@@ -22,10 +19,7 @@ import {
   resolveSecretRefValues,
   type SecretRefResolveCache,
 } from "./resolve.js";
-import {
-  hasConfiguredPlaintextSecretValue,
-  isExpectedResolvedSecretValue,
-} from "./secret-value.js";
+import { hasConfiguredPlaintextSecretValue, isExpectedResolvedSecretValue } from "./secret-value.js";
 import { isNonEmptyString, isRecord } from "./shared.js";
 import { describeUnknownError } from "./shared.js";
 import {
@@ -37,11 +31,7 @@ import {
 } from "./storage-scan.js";
 import { discoverConfigSecretTargets } from "./target-registry.js";
 
-export type SecretsAuditCode =
-  | "PLAINTEXT_FOUND"
-  | "REF_UNRESOLVED"
-  | "REF_SHADOWED"
-  | "LEGACY_RESIDUE";
+export type SecretsAuditCode = "PLAINTEXT_FOUND" | "REF_UNRESOLVED" | "REF_SHADOWED" | "LEGACY_RESIDUE";
 
 export type SecretsAuditSeverity = "info" | "warn" | "error"; // pragma: allowlist secret
 
@@ -134,20 +124,14 @@ function isLikelySensitiveModelProviderHeaderName(value: string): boolean {
   if (ALWAYS_SENSITIVE_MODEL_PROVIDER_HEADER_NAMES.has(normalized)) {
     return true;
   }
-  return SENSITIVE_MODEL_PROVIDER_HEADER_NAME_FRAGMENTS.some((fragment) =>
-    normalized.includes(fragment),
-  );
+  return SENSITIVE_MODEL_PROVIDER_HEADER_NAME_FRAGMENTS.some((fragment) => normalized.includes(fragment));
 }
 
 function addFinding(collector: AuditCollector, finding: SecretsAuditFinding): void {
   collector.findings.push(finding);
 }
 
-function collectProviderRefPath(
-  collector: AuditCollector,
-  providerId: string,
-  configPath: string,
-): void {
+function collectProviderRefPath(collector: AuditCollector, providerId: string, configPath: string): void {
   const key = normalizeProviderId(providerId);
   const existing = collector.configProviderRefPaths.get(key);
   if (existing) {
@@ -206,11 +190,7 @@ function collectEnvPlaintext(params: { envPath: string; collector: AuditCollecto
   }
 }
 
-function collectConfigSecrets(params: {
-  config: EasyConfig;
-  configPath: string;
-  collector: AuditCollector;
-}): void {
+function collectConfigSecrets(params: { config: EasyConfig; configPath: string; collector: AuditCollector }): void {
   const defaults = params.config.secrets?.defaults;
   for (const target of discoverConfigSecretTargets(params.config)) {
     if (!target.entry.includeInAudit) {
@@ -235,10 +215,7 @@ function collectConfigSecrets(params: {
       continue;
     }
 
-    const hasPlaintext = hasConfiguredPlaintextSecretValue(
-      target.value,
-      target.entry.expectedResolvedValue,
-    );
+    const hasPlaintext = hasConfiguredPlaintextSecretValue(target.value, target.entry.expectedResolvedValue);
     if (
       target.entry.id === "models.providers.*.headers.*" &&
       !isLikelySensitiveModelProviderHeaderName(target.pathSegments.at(-1) ?? "")
@@ -368,10 +345,7 @@ function collectAuthJsonResidue(params: { stateDir: string; collector: AuditColl
   }
 }
 
-function collectModelsJsonSecrets(params: {
-  modelsJsonPath: string;
-  collector: AuditCollector;
-}): void {
+function collectModelsJsonSecrets(params: { modelsJsonPath: string; collector: AuditCollector }): void {
   if (!fs.existsSync(params.modelsJsonPath)) {
     return;
   }
@@ -431,8 +405,7 @@ function collectModelsJsonSecrets(params: {
           severity: "error",
           file: params.modelsJsonPath,
           jsonPath: headerPath,
-          message:
-            "models.json contains an unresolved SecretRef object for provider headers; regenerate models.json.",
+          message: "models.json contains an unresolved SecretRef object for provider headers; regenerate models.json.",
           provider: providerId,
         });
         continue;
@@ -718,11 +691,7 @@ export async function runSecretsAudit(
 
   const summary = summarizeFindings(collector.findings);
   const status: SecretsAuditStatus =
-    summary.unresolvedRefCount > 0
-      ? "unresolved"
-      : collector.findings.length > 0
-        ? "findings"
-        : "clean";
+    summary.unresolvedRefCount > 0 ? "unresolved" : collector.findings.length > 0 ? "findings" : "clean";
 
   return {
     version: 1,

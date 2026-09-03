@@ -6,10 +6,7 @@ import type { MatrixClient } from "../sdk.js";
 
 const getCore = () => getMatrixRuntime();
 
-export function resolveMediaMaxBytes(
-  accountId?: string | null,
-  cfg?: CoreConfig,
-): number | undefined {
+export function resolveMediaMaxBytes(accountId?: string | null, cfg?: CoreConfig): number | undefined {
   const resolvedCfg = cfg ?? (getCore().config.loadConfig() as CoreConfig);
   const matrixCfg = resolveMatrixAccountConfig({ cfg: resolvedCfg, accountId });
   const mediaMaxMb = typeof matrixCfg.mediaMaxMb === "number" ? matrixCfg.mediaMaxMb : undefined;

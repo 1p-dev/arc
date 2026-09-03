@@ -22,38 +22,22 @@ import {
  */
 describe("shouldAnnounceDisplacement (ruling 25)", () => {
   it("is silent for an operator-ignored model on a default selection", () => {
-    expect(shouldAnnounceDisplacement({ reason: "operator_ignored", selection: "default" })).toBe(
-      false,
-    );
-    expect(shouldAnnounceDisplacement({ reason: "model_ignored", selection: "default" })).toBe(
-      false,
-    );
+    expect(shouldAnnounceDisplacement({ reason: "operator_ignored", selection: "default" })).toBe(false);
+    expect(shouldAnnounceDisplacement({ reason: "model_ignored", selection: "default" })).toBe(false);
   });
 
   it("is silent for a switched-off provider on a default selection too (operator: provider-off joins ignore)", () => {
-    expect(shouldAnnounceDisplacement({ reason: "provider_disabled", selection: "default" })).toBe(
-      false,
-    );
-    expect(
-      shouldAnnounceDisplacement({ reason: "provider_switched_off", selection: "default" }),
-    ).toBe(false);
+    expect(shouldAnnounceDisplacement({ reason: "provider_disabled", selection: "default" })).toBe(false);
+    expect(shouldAnnounceDisplacement({ reason: "provider_switched_off", selection: "default" })).toBe(false);
     // Pinned and explicit keep warning (ruling 24).
-    expect(
-      shouldAnnounceDisplacement({ reason: "provider_switched_off", selection: "pinned" }),
-    ).toBe(true);
-    expect(shouldAnnounceDisplacement({ reason: "provider_disabled", selection: "explicit" })).toBe(
-      true,
-    );
+    expect(shouldAnnounceDisplacement({ reason: "provider_switched_off", selection: "pinned" })).toBe(true);
+    expect(shouldAnnounceDisplacement({ reason: "provider_disabled", selection: "explicit" })).toBe(true);
   });
 
   it("announces an ignored model that the user pinned or explicitly picked, every time", () => {
     expect(shouldAnnounceDisplacement({ reason: "model_ignored", selection: "pinned" })).toBe(true);
-    expect(shouldAnnounceDisplacement({ reason: "model_ignored", selection: "explicit" })).toBe(
-      true,
-    );
-    expect(shouldAnnounceDisplacement({ reason: "operator_ignored", selection: "pinned" })).toBe(
-      true,
-    );
+    expect(shouldAnnounceDisplacement({ reason: "model_ignored", selection: "explicit" })).toBe(true);
+    expect(shouldAnnounceDisplacement({ reason: "operator_ignored", selection: "pinned" })).toBe(true);
   });
 
   it("keeps every fault displacement announced on a default selection", () => {
@@ -76,12 +60,8 @@ describe("the explainer: trace rows, phrases, remedy, why", () => {
     expect(describeTraceReason("provider_disabled")).toBe("provider switched off by you");
     expect(describeTraceReason("operator_ignored")).toBe("ignored by you");
     expect(describeTraceReason("model_not_found")).toBe("model not found");
-    expect(describeTraceReason("auth")).toBe(
-      "signed out on every usable account, needs reconnecting",
-    );
-    expect(describeTraceReason("auth_permanent")).toBe(
-      "every usable account was rejected, needs reconnecting",
-    );
+    expect(describeTraceReason("auth")).toBe("signed out on every usable account, needs reconnecting");
+    expect(describeTraceReason("auth_permanent")).toBe("every usable account was rejected, needs reconnecting");
     expect(describeTraceReason("rate_limit", { until: NOW + 12 * 60_000, now: NOW })).toBe(
       "rate-limited, about 12 minutes to go",
     );
@@ -186,15 +166,15 @@ describe("the explainer: trace rows, phrases, remedy, why", () => {
 
 describe("formatDisplacementDetail", () => {
   it("owns the complete, capitalised second line for operator intent, no trailing stop", () => {
-    expect(
-      formatDisplacementDetail({ reason: "operator_ignored", from: "openai-codex/gpt-5.6-terra" }),
-    ).toBe("You've ignored openai-codex/gpt-5.6-terra");
-    expect(
-      formatDisplacementDetail({ reason: "model_ignored", from: "anthropic/claude-opus-5" }),
-    ).toBe("You've ignored anthropic/claude-opus-5");
-    expect(
-      formatDisplacementDetail({ reason: "provider_disabled", from: "openai-codex/gpt-5.6-terra" }),
-    ).toBe("You've switched off the provider of openai-codex/gpt-5.6-terra");
+    expect(formatDisplacementDetail({ reason: "operator_ignored", from: "openai-codex/gpt-5.6-terra" })).toBe(
+      "You've ignored openai-codex/gpt-5.6-terra",
+    );
+    expect(formatDisplacementDetail({ reason: "model_ignored", from: "anthropic/claude-opus-5" })).toBe(
+      "You've ignored anthropic/claude-opus-5",
+    );
+    expect(formatDisplacementDetail({ reason: "provider_disabled", from: "openai-codex/gpt-5.6-terra" })).toBe(
+      "You've switched off the provider of openai-codex/gpt-5.6-terra",
+    );
     expect(
       formatDisplacementDetail({
         reason: "provider_switched_off",

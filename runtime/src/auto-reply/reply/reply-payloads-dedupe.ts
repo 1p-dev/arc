@@ -89,10 +89,7 @@ function normalizeThreadIdForComparison(value?: string): string | undefined {
   return trimmed.toLowerCase();
 }
 
-function resolveTargetProviderForComparison(params: {
-  currentProvider: string;
-  targetProvider?: string;
-}): string {
+function resolveTargetProviderForComparison(params: { currentProvider: string; targetProvider?: string }): string {
   const targetProvider = normalizeProviderForComparison(params.targetProvider);
   if (!targetProvider || targetProvider === "message") {
     return params.currentProvider;
@@ -116,8 +113,7 @@ function targetsMatchForSuppression(params: {
     return params.targetKey === params.originTarget;
   }
   const explicitTargetThreadId = normalizeThreadIdForComparison(params.targetThreadId);
-  const targetThreadId =
-    explicitTargetThreadId ?? (target.threadId != null ? String(target.threadId) : undefined);
+  const targetThreadId = explicitTargetThreadId ?? (target.threadId != null ? String(target.threadId) : undefined);
   const originThreadId = origin.threadId != null ? String(origin.threadId) : undefined;
   if (origin.to.trim().toLowerCase() !== target.to.trim().toLowerCase()) {
     return false;

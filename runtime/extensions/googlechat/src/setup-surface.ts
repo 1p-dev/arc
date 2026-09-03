@@ -12,11 +12,7 @@ import {
   type ChannelSetupWizard,
   type EasyConfig,
 } from "easy/plugin-sdk/setup";
-import {
-  listGoogleChatAccountIds,
-  resolveDefaultGoogleChatAccountId,
-  resolveGoogleChatAccount,
-} from "./accounts.js";
+import { listGoogleChatAccountIds, resolveDefaultGoogleChatAccountId, resolveGoogleChatAccount } from "./accounts.js";
 import { googlechatSetupAdapter } from "./setup-core.js";
 
 const channel = "googlechat" as const;
@@ -165,8 +161,7 @@ export const googlechatSetupWizard: ChannelSetupWizard = {
     });
     const audience = await prompter.text({
       message: audienceType === "project-number" ? "Project number" : "App URL",
-      placeholder:
-        audienceType === "project-number" ? "1234567890" : "https://your.host/googlechat",
+      placeholder: audienceType === "project-number" ? "1234567890" : "https://your.host/googlechat",
       initialValue: account.config.audience || undefined,
       validate: (value) => (String(value ?? "").trim() ? undefined : "Required"),
     });

@@ -140,9 +140,7 @@ describe("whatsapp processMessage message_received hook", () => {
       }),
     );
     // The hook must fire before the reply pipeline runs, mirroring Telegram.
-    expect(runMessageReceived.mock.invocationCallOrder[0]).toBeLessThan(
-      dispatchReplyMock.mock.invocationCallOrder[0],
-    );
+    expect(runMessageReceived.mock.invocationCallOrder[0]).toBeLessThan(dispatchReplyMock.mock.invocationCallOrder[0]);
   });
 
   it("does not emit when no message_received hooks are registered", async () => {

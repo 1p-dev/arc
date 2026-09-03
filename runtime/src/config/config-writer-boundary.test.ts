@@ -187,8 +187,7 @@ function expressionCanResolveToCanonicalConfig(
     return current.properties.some((property) => {
       if (!ts.isPropertyAssignment(property)) return false;
       const name = property.name;
-      const propertyName =
-        ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
+      const propertyName = ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
       return (
         (propertyName === "configPath" || propertyName === "configFile") &&
         expressionCanResolveToCanonicalConfig(property.initializer, canonicalAliases)
@@ -226,10 +225,7 @@ function findRawCanonicalConfigWrites(
     true,
     ts.ScriptKind.TS,
   );
-  const rawFunctionNames = new Set([
-    ...RAW_FS_MUTATION_NAMES,
-    ...(options.additionalRawWriterNames ?? []),
-  ]);
+  const rawFunctionNames = new Set([...RAW_FS_MUTATION_NAMES, ...(options.additionalRawWriterNames ?? [])]);
   const aliasCandidates: Array<{ name: string; expression: ts.Expression }> = [];
   const functionBodies = new Map<string, ts.ConciseBody>();
   const canonicalAliasSeeds = new Set<string>();
@@ -336,9 +332,7 @@ function findRawCanonicalConfigWrites(
       if (
         name &&
         rawFunctionNames.has(name) &&
-        node.arguments.some((argument) =>
-          expressionCanResolveToCanonicalConfig(argument, canonicalAliases),
-        )
+        node.arguments.some((argument) => expressionCanResolveToCanonicalConfig(argument, canonicalAliases))
       ) {
         const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
         matches.push(`${line + 1}:${name}`);
@@ -400,17 +394,12 @@ describe("production config writer boundary", () => {
     for (const caller of callers) {
       const source = await readRuntimeSource(caller);
       expect(source, caller).toMatch(/\bwriteConfigFile\b/u);
-      expect(source, caller).not.toMatch(
-        /\b(?:writeConfigFileAtomic|withConfigWriteLock|acquireFileLock)\b/u,
-      );
+      expect(source, caller).not.toMatch(/\b(?:writeConfigFileAtomic|withConfigWriteLock|acquireFileLock)\b/u);
     }
   });
 
   it("keeps agent-file deletion inside the central transaction", async () => {
-    for (const caller of [
-      "src/commands/agents.commands.delete.ts",
-      "src/gateway/server-methods/agents.ts",
-    ]) {
+    for (const caller of ["src/commands/agents.commands.delete.ts", "src/gateway/server-methods/agents.ts"]) {
       const source = await readRuntimeSource(caller);
       expect(source, caller).not.toMatch(/\bdeleteAgentEntryFile\b/u);
       expect(source, caller).toMatch(/agentFileDeleteIds\s*:/u);
@@ -418,10 +407,7 @@ describe("production config writer boundary", () => {
   });
 
   it("keeps intentional agent-id revival inside the central transaction", async () => {
-    for (const caller of [
-      "src/commands/agents.commands.add.ts",
-      "src/gateway/server-methods/agents.ts",
-    ]) {
+    for (const caller of ["src/commands/agents.commands.add.ts", "src/gateway/server-methods/agents.ts"]) {
       const source = await readRuntimeSource(caller);
       expect(source, caller).not.toMatch(/\bclearAgentDeletionTombstone\b/u);
       expect(source, caller).toMatch(/agentFileReviveIds\s*:/u);
@@ -431,10 +417,7 @@ describe("production config writer boundary", () => {
   it("has no direct agent-file tombstone mutation outside config internals", async () => {
     // plugin/src retired with THE FLIP (chunk 23): the moved wiring lives
     // under runtime/src/gateway/easy-registrations and is scanned there.
-    const roots = [
-      path.join(RUNTIME_ROOT, "src"),
-      path.join(RUNTIME_ROOT, "extensions"),
-    ];
+    const roots = [path.join(RUNTIME_ROOT, "src"), path.join(RUNTIME_ROOT, "extensions")];
     const offenders: string[] = [];
     for (const root of roots) {
       for (const filePath of await listProductionCodeFiles(root)) {
@@ -463,9 +446,7 @@ describe("production config writer boundary", () => {
     for (const [method, expectedWriteCount] of expectedWriteCounts) {
       const block = handlerBlock(source, method);
       expect(block, method).toMatch(/readConfigFileSnapshotForWrite\(\)/u);
-      const writeCalls = [...block.matchAll(/writeConfigOrRespond\(([\s\S]*?)\)\)/gu)].map(
-        (match) => match[1] ?? "",
-      );
+      const writeCalls = [...block.matchAll(/writeConfigOrRespond\(([\s\S]*?)\)\)/gu)].map((match) => match[1] ?? "");
       expect(writeCalls, method).toHaveLength(expectedWriteCount);
       for (const call of writeCalls) {
         expect(call, `${method} write`).toMatch(/,\s*writeOptions,\s*respond\s*$/u);
@@ -489,9 +470,7 @@ describe("production config writer boundary", () => {
 
   it("keeps the doctor legacy config copy strictly missing-only", async () => {
     const source = await readRuntimeSource("src/commands/doctor-config-preflight.ts");
-    const copyCalls = [...source.matchAll(/\bfs\.copyFile\s*\(([^)]*)\)/gu)].map(
-      (match) => match[1] ?? "",
-    );
+    const copyCalls = [...source.matchAll(/\bfs\.copyFile\s*\(([^)]*)\)/gu)].map((match) => match[1] ?? "");
 
     expect(copyCalls).toEqual(["legacyPath, targetPath, fs.constants.COPYFILE_EXCL"]);
     expect(source).toMatch(/await fs\.access\(targetPath\);\s*return changes;/u);
@@ -734,17 +713,13 @@ describe("production config writer boundary", () => {
       path.join(RUNTIME_ROOT, "src", "config", "legacy-config-copy.ts"),
     ]);
     const offenders: string[] = [];
-    const scriptRoots = [
-      path.join(RUNTIME_ROOT, "scripts"),
-      path.join(REPO_ROOT, "plugin", "scripts"),
-    ];
+    const scriptRoots = [path.join(RUNTIME_ROOT, "scripts"), path.join(REPO_ROOT, "plugin", "scripts")];
     for (const root of roots) {
       for (const filePath of await listProductionCodeFiles(root)) {
         if (approvedCentralFiles.has(filePath)) continue;
         const source = await fs.readFile(filePath, "utf8");
         const isScript = scriptRoots.some(
-          (scriptRoot) =>
-            filePath === scriptRoot || filePath.startsWith(`${scriptRoot}${path.sep}`),
+          (scriptRoot) => filePath === scriptRoot || filePath.startsWith(`${scriptRoot}${path.sep}`),
         );
         for (const match of findRawCanonicalConfigWrites(source, {
           assumeConfigNamesCanonical: isScript,
@@ -767,11 +742,7 @@ describe("production config writer boundary", () => {
 
     const offenders: string[] = [];
     for (const [label, source, pattern] of [
-      [
-        "plugin/scripts/docker-setup.mjs: raw canonical writer",
-        dockerSetup,
-        /\bwriteConfigFileAtomic\(CONFIG_FILE\b/u,
-      ],
+      ["plugin/scripts/docker-setup.mjs: raw canonical writer", dockerSetup, /\bwriteConfigFileAtomic\(CONFIG_FILE\b/u],
       [
         "plugin/scripts/docker-setup.mjs: non-exclusive seed",
         dockerSetup,
@@ -782,27 +753,11 @@ describe("production config writer boundary", () => {
         pinBundled,
         /\bfs\.writeFileSync\(configFile\b/u,
       ],
-      [
-        "plugin/scripts/sandbox-agent.sh: root create mutation",
-        sandboxAgent,
-        /\bwrite_openclaw_entry\s*\(\)/u,
-      ],
+      ["plugin/scripts/sandbox-agent.sh: root create mutation", sandboxAgent, /\bwrite_openclaw_entry\s*\(\)/u],
       ["plugin/scripts/sandbox-agent.sh: Python root write", sandboxAgent, /\bp\.write_text\(/u],
-      [
-        "plugin/scripts/sandbox-agent.sh: Python root replacement",
-        sandboxAgent,
-        /\bos\.replace\(tmp,\s*p\)/u,
-      ],
-      [
-        "plugin/scripts/sandbox-agent.sh: direct agent-file unlink",
-        sandboxAgent,
-        /\baf\.unlink\(\)/u,
-      ],
-      [
-        "plugin/scripts/sandbox-agent.sh: inline registration rewrite",
-        sandboxAgent,
-        /c\["agents"\]\["list"\]/u,
-      ],
+      ["plugin/scripts/sandbox-agent.sh: Python root replacement", sandboxAgent, /\bos\.replace\(tmp,\s*p\)/u],
+      ["plugin/scripts/sandbox-agent.sh: direct agent-file unlink", sandboxAgent, /\baf\.unlink\(\)/u],
+      ["plugin/scripts/sandbox-agent.sh: inline registration rewrite", sandboxAgent, /c\["agents"\]\["list"\]/u],
       [
         "runtime/scripts/podman/setup.sh: non-exclusive first create",
         podmanSetup,
@@ -820,10 +775,7 @@ describe("production config writer boundary", () => {
   });
 
   it("publishes missing-only podman configs with complete durable bytes and hard-link exclusivity", async () => {
-    for (const caller of [
-      "runtime/scripts/podman/setup.sh",
-      "runtime/scripts/run-openclaw-podman.sh",
-    ]) {
+    for (const caller of ["runtime/scripts/podman/setup.sh", "runtime/scripts/run-openclaw-podman.sh"]) {
       const source = await readRepoSource(caller);
       expect(source, caller).toMatch(/mktemp ["']?\$\{?target\}?\.candidate\./u);
       expect(source, caller).toMatch(/sync -f ["']?\$candidate["']?/u);
@@ -871,17 +823,11 @@ describe("production config writer boundary", () => {
   // Control: the finder is looking at the right thing. Without this, the sweep
   // above would read clean against a detector that had stopped matching.
   it("the writer-label finder sees a bare call and an empty label", () => {
-    const bare = findMutateConfigFileCalls(
-      "await mutateConfigFile((config) => { return true; });\n",
-      "probe.ts",
-    );
+    const bare = findMutateConfigFileCalls("await mutateConfigFile((config) => { return true; });\n", "probe.ts");
     expect(bare).toHaveLength(1);
     expect(optionsCarryWriterLabel(bare[0]!.options)).toBe(false);
 
-    const empty = findMutateConfigFileCalls(
-      'await mutateConfigFile((config) => true, { label: "" });\n',
-      "probe.ts",
-    );
+    const empty = findMutateConfigFileCalls('await mutateConfigFile((config) => true, { label: "" });\n', "probe.ts");
     expect(optionsCarryWriterLabel(empty[0]!.options)).toBe(false);
 
     const named = findMutateConfigFileCalls(
@@ -897,9 +843,7 @@ describe("production config writer boundary", () => {
     expect(source).toMatch(/--no-register\)\s+shift/u);
     expect(source).toMatch(/--no-unregister\)\s+shift/u);
     expect(source).not.toMatch(/--name\|--emoji\|--tool-profile\)/u);
-    expect(source).not.toMatch(
-      /\b(?:write_openclaw_entry|remove_openclaw_entry|clearAgentDeletionTombstone)\b/u,
-    );
+    expect(source).not.toMatch(/\b(?:write_openclaw_entry|remove_openclaw_entry|clearAgentDeletionTombstone)\b/u);
     expect(source).toMatch(/owned-by-runtime/u);
   });
 });

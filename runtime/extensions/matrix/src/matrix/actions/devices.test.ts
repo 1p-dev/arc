@@ -30,10 +30,7 @@ describe("matrix device actions", () => {
 
     const result = await listMatrixOwnDevices({ accountId: "poe" });
 
-    expect(withStartedActionClientMock).toHaveBeenCalledWith(
-      { accountId: "poe" },
-      expect.any(Function),
-    );
+    expect(withStartedActionClientMock).toHaveBeenCalledWith({ accountId: "poe" }, expect.any(Function));
     expect(result).toEqual([
       expect.objectContaining({
         deviceId: "A7hWrQ70ea",

@@ -1,9 +1,4 @@
-import type {
-  ChannelAccountSnapshot,
-  ChannelGatewayContext,
-  EasyConfig,
-  RuntimeEnv,
-} from "easy/plugin-sdk/testing";
+import type { ChannelAccountSnapshot, ChannelGatewayContext, EasyConfig, RuntimeEnv } from "easy/plugin-sdk/testing";
 import { vi } from "vitest";
 import { createRuntimeEnv } from "./runtime-env.js";
 

@@ -1,20 +1,27 @@
 import { randomUUID } from "crypto";
-import { RunCompleteInput } from "../registry/tool-schemas.js";
+import {
+  describeOutstandingPlanItems,
+  MAX_LISTED_PLAN_ITEMS,
+  readJobPlanProgress,
+} from "../../../jobs/model/plan-progress.js";
+import { classifyTerminal, clearOperatorAttention, hasPendingOperatorWork } from "../../../jobs/model/safety.js";
+import {
+  queueJobCompletionTurn,
+  type JobCompletionTurnResult,
+  type SessionInputDeliver,
+} from "../../../jobs/orchestrator/completion-turn.js";
+import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
 import { listRuns, updateRun } from "../../../jobs/store/runs.js";
 import { listTasks } from "../../../jobs/store/tasks.js";
-import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
-import { describeOutstandingPlanItems, MAX_LISTED_PLAN_ITEMS, readJobPlanProgress } from "../../../jobs/model/plan-progress.js";
-import { classifyTerminal, clearOperatorAttention, hasPendingOperatorWork } from "../../../jobs/model/safety.js";
-import { queueJobCompletionTurn, type JobCompletionTurnResult, type SessionInputDeliver } from "../../../jobs/orchestrator/completion-turn.js";
+import { RunCompleteInput } from "../registry/tool-schemas.js";
 
 export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
   return {
     name: "run_complete",
     label: "Complete Run",
-    description:
-      "Mark a run as done with a summary and report downstream runs unblocked by completion.",
+    description: "Mark a run as done with a summary and report downstream runs unblocked by completion.",
     parameters: RunCompleteInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { jobId, runId, summary, planStagesResolved, planStagesResolvedReason } = params as {
@@ -49,9 +56,7 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
         // arrive after the coordinator has retried or added work. Never let
         // stale completion prose close a run out from under a live worker.
         const activeTasks = (await listTasks(jobId)).filter(
-          (task) =>
-            task.runId === runId &&
-            ["pending", "approved", "claimed", "planning"].includes(task.status),
+          (task) => task.runId === runId && ["pending", "approved", "claimed", "planning"].includes(task.status),
         );
         if (activeTasks.length > 0) {
           return {
@@ -71,9 +76,7 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
         // last run standing; a mid-pipeline run legitimately finishes with later
         // phases still unchecked, and blocking it would stall every pipeline job.
         const wouldCompleteJob = classifyTerminal(
-          runs.map((candidate) =>
-            candidate.id === runId ? { ...candidate, status: "done" as const } : candidate,
-          ),
+          runs.map((candidate) => (candidate.id === runId ? { ...candidate, status: "done" as const } : candidate)),
         ).allTerminal;
         if (wouldCompleteJob && !planStagesResolved) {
           const progress = await readJobPlanProgress(job);
@@ -117,9 +120,7 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
 
         // Compute which downstream runs become unblocked
         const doneRunIds = new Set(
-          runs
-            .filter((candidate) => candidate.status === "done")
-            .map((candidate) => candidate.id),
+          runs.filter((candidate) => candidate.status === "done").map((candidate) => candidate.id),
         );
 
         const unblockedRuns: string[] = [];
@@ -240,7 +241,11 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
           body: cleanlyComplete
             ? [`Job "${job.title}" has finished. All runs are complete.`, `Final run summary:\n${summary}`].join("\n\n")
             : dirtyClose
-              ? [`Job "${job.title}" has finished, but some runs failed, so it is not marked complete.`, `Latest run summary:\n${summary}`, `Review the failed runs and either retry them or close the job.`].join("\n\n")
+              ? [
+                  `Job "${job.title}" has finished, but some runs failed, so it is not marked complete.`,
+                  `Latest run summary:\n${summary}`,
+                  `Review the failed runs and either retry them or close the job.`,
+                ].join("\n\n")
               : body,
           sentAt: new Date().toISOString(),
           readBy: [],
@@ -269,28 +274,35 @@ export function createRunCompleteTool(completionDeliver?: SessionInputDeliver) {
       }
 
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            completed: true,
-            runId: run.id,
-            summary: run.summary,
-            unblockedRuns,
-            jobStatus: job.status,
-            jobCompleted: job.status === "completed",
-            completionTurn,
-            hint:
-              `${job.status === "completed"
-                ? "The job auto-completed with this final run. Do not call job_close."
-                : "The job remains open because other runs or review work remain."
-              } Now present deliverables to the operator. For EVERY output file, show both: ` +
-              "(a) the full workspace location -- workspace name and relative path, e.g. `main / haikus.md` -- and " +
-              "(b) a `workspace://workspaceId/path` link using the `workspaceLink` returned by `workspace_write_file`. " +
-              "The workspaceId is the UUID from the tool result; never substitute the workspace name, slug, or agent ID. " +
-              "If you delegated and have no tool-returned link, say so in words rather than inventing one. Include inline " +
-              "previews for small files. Replace every bare filename with a link before sending.",
-          }, null, 2),
-        }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                completed: true,
+                runId: run.id,
+                summary: run.summary,
+                unblockedRuns,
+                jobStatus: job.status,
+                jobCompleted: job.status === "completed",
+                completionTurn,
+                hint:
+                  `${
+                    job.status === "completed"
+                      ? "The job auto-completed with this final run. Do not call job_close."
+                      : "The job remains open because other runs or review work remain."
+                  } Now present deliverables to the operator. For EVERY output file, show both: ` +
+                  "(a) the full workspace location -- workspace name and relative path, e.g. `main / haikus.md` -- and " +
+                  "(b) a `workspace://workspaceId/path` link using the `workspaceLink` returned by `workspace_write_file`. " +
+                  "The workspaceId is the UUID from the tool result; never substitute the workspace name, slug, or agent ID. " +
+                  "If you delegated and have no tool-returned link, say so in words rather than inventing one. Include inline " +
+                  "previews for small files. Replace every bare filename with a link before sending.",
+              },
+              null,
+              2,
+            ),
+          },
+        ],
       };
     },
   };

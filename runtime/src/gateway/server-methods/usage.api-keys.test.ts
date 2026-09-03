@@ -96,9 +96,7 @@ describe("usage.apiKeys", () => {
 
     const result = await invoke({ days: 7 });
 
-    expect(result.keys).toMatchObject([
-      { id: record.id, name: "Unused app", totals: { calls: 0, costUsd: 0 } },
-    ]);
+    expect(result.keys).toMatchObject([{ id: record.id, name: "Unused app", totals: { calls: 0, costUsd: 0 } }]);
   });
 
   it("keeps a revoked key's spend rather than dropping it from the totals", async () => {
@@ -108,9 +106,7 @@ describe("usage.apiKeys", () => {
 
     const result = await invoke({ days: 7 });
 
-    expect(result.keys).toMatchObject([
-      { id: record.id, name: "Retired app", totals: { calls: 1, costUsd: 0.5 } },
-    ]);
+    expect(result.keys).toMatchObject([{ id: record.id, name: "Retired app", totals: { calls: 1, costUsd: 0.5 } }]);
     expect(result.keys[0]?.revokedAt).toEqual(expect.any(Number));
   });
 

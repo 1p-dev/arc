@@ -17,10 +17,7 @@
 // (terminal_suppressed / retry_deferred) -- these pre-gates keep the cheap
 // path cheap and make the bound assertable without lock churn.
 
-import {
-  hasActiveOAuthRefreshBackoff,
-  hasTerminalOAuthRefreshEvidence,
-} from "../../canon/availability.js";
+import { hasActiveOAuthRefreshBackoff, hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import type { ProviderResultAssessment } from "../../canon/provider-result.js";
 import { isOAuthRefreshRescueReason } from "../../canon/reason-policy.js";
 import { refreshProviderOAuthProfile } from "./provider-refresh.js";
@@ -79,8 +76,7 @@ export async function attemptOAuthRefreshRescue(params: {
   now?: number;
 }): Promise<OAuthRefreshRescueOutcome> {
   const { assessment } = params;
-  const reason =
-    assessment.profileFailureReason ?? (assessment.verdict === "ok" ? null : assessment.verdict);
+  const reason = assessment.profileFailureReason ?? (assessment.verdict === "ok" ? null : assessment.verdict);
   if (!isOAuthRefreshRescueReason(reason)) {
     return { outcome: "skipped", reason: "policy" };
   }

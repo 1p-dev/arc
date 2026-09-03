@@ -10,10 +10,7 @@ export {
   resolveRuntimePlatform,
   resolveSkillConfig,
 } from "./skills/config.js";
-export {
-  applySkillEnvOverrides,
-  applySkillEnvOverridesFromSnapshot,
-} from "./skills/env-overrides.js";
+export { applySkillEnvOverrides, applySkillEnvOverridesFromSnapshot } from "./skills/env-overrides.js";
 export type {
   EasySkillMetadata,
   SkillEligibilityContext,
@@ -39,8 +36,6 @@ export function resolveSkillsInstallPreferences(config?: EasyConfig): SkillsInst
   const managerRaw = typeof raw?.nodeManager === "string" ? raw.nodeManager.trim() : "";
   const manager = managerRaw.toLowerCase();
   const nodeManager: SkillsInstallPreferences["nodeManager"] =
-    manager === "pnpm" || manager === "yarn" || manager === "bun" || manager === "npm"
-      ? manager
-      : "npm";
+    manager === "pnpm" || manager === "yarn" || manager === "bun" || manager === "npm" ? manager : "npm";
   return { preferBrew, nodeManager };
 }

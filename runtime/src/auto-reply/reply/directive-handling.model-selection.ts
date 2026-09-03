@@ -86,8 +86,7 @@ export function resolveModelSelectionFromDirective(params: {
     Boolean(storedNumericProfileSelection?.selection) &&
     normalizeProviderIdForAuth(storedNumericProfileSelection?.selection?.provider ?? "") ===
       normalizeProviderIdForAuth(storedNumericProfile?.profileProvider ?? "");
-  const modelRaw =
-    useStoredNumericProfile && storedNumericProfile ? storedNumericProfile.modelRaw : raw;
+  const modelRaw = useStoredNumericProfile && storedNumericProfile ? storedNumericProfile.modelRaw : raw;
   let modelSelection: ModelDirectiveSelection | undefined;
 
   if (/^[0-9]+$/.test(raw)) {
@@ -112,9 +111,7 @@ export function resolveModelSelectionFromDirective(params: {
       modelSelection = {
         provider: explicit.ref.provider,
         model: explicit.ref.model,
-        isDefault:
-          explicit.ref.provider === params.defaultProvider &&
-          explicit.ref.model === params.defaultModel,
+        isDefault: explicit.ref.provider === params.defaultProvider && explicit.ref.model === params.defaultModel,
         ...(explicit.alias ? { alias: explicit.alias } : {}),
       };
     }
@@ -140,8 +137,7 @@ export function resolveModelSelectionFromDirective(params: {
 
   let profileOverride: string | undefined;
   const rawProfile =
-    params.directives.rawModelProfile ??
-    (useStoredNumericProfile ? storedNumericProfile?.profileId : undefined);
+    params.directives.rawModelProfile ?? (useStoredNumericProfile ? storedNumericProfile?.profileId : undefined);
   if (modelSelection && rawProfile) {
     const profileResolved = resolveProfileOverride({
       rawProfile,

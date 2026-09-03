@@ -570,9 +570,7 @@ describe("Legacy sessionKey compatibility", () => {
 
   it("does not treat 'Unknown sessionKey' runtime failures as schema-compat errors", async () => {
     const engineId = `sessionkey-unknown-runtime-${Date.now().toString(36)}`;
-    const runtimeErrorEngine = new SessionKeyRuntimeErrorEngine(
-      'Unknown sessionKey "agent:main:missing"',
-    );
+    const runtimeErrorEngine = new SessionKeyRuntimeErrorEngine('Unknown sessionKey "agent:main:missing"');
     registerContextEngine(engineId, () => runtimeErrorEngine);
 
     const engine = await resolveContextEngine(configWithSlot(engineId));
@@ -895,10 +893,7 @@ describe("Bundle chunk isolation (#40096)", () => {
 
     // Load 5 "chunks" in parallel
     const chunks = await Promise.all(
-      Array.from(
-        { length: 5 },
-        (_, i) => import(/* @vite-ignore */ `${registryUrl}?concurrent-${ts}-${i}`),
-      ),
+      Array.from({ length: 5 }, (_, i) => import(/* @vite-ignore */ `${registryUrl}?concurrent-${ts}-${i}`)),
     );
 
     const ids = chunks.map((_, i) => `concurrent-${ts}-${i}`);

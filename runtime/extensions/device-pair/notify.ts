@@ -97,9 +97,7 @@ function normalizeNotifyState(raw: unknown): NotifyStateFile {
       continue;
     }
     const accountId =
-      typeof record.accountId === "string" && record.accountId.trim()
-        ? record.accountId.trim()
-        : undefined;
+      typeof record.accountId === "string" && record.accountId.trim() ? record.accountId.trim() : undefined;
     const messageThreadId =
       typeof record.messageThreadId === "string"
         ? record.messageThreadId.trim() || undefined
@@ -234,10 +232,7 @@ function requestTimestampMs(request: PendingPairingRequest): number | null {
   return ts > 0 ? ts : null;
 }
 
-function shouldNotifySubscriberForRequest(
-  subscriber: NotifySubscription,
-  request: PendingPairingRequest,
-): boolean {
+function shouldNotifySubscriberForRequest(subscriber: NotifySubscription, request: PendingPairingRequest): boolean {
   if (subscriber.mode !== "once") {
     return true;
   }
@@ -278,10 +273,7 @@ async function notifySubscriber(params: {
   }
 }
 
-async function notifyPendingPairingRequests(params: {
-  api: EasyPluginApi;
-  statePath: string;
-}): Promise<void> {
+async function notifyPendingPairingRequests(params: { api: EasyPluginApi; statePath: string }): Promise<void> {
   const state = await readNotifyState(params.statePath);
   const pairing = await listDevicePairing();
   const pending = pairing.pending as PendingPairingRequest[];
@@ -414,9 +406,7 @@ export async function handleNotifyCommand(params: {
   }
 
   if (params.action === "off" || params.action === "disable") {
-    const currentIndex = state.subscribers.findIndex(
-      (entry) => notifySubscriberKey(entry) === targetKey,
-    );
+    const currentIndex = state.subscribers.findIndex((entry) => notifySubscriberKey(entry) === targetKey);
     if (currentIndex !== -1) {
       state.subscribers.splice(currentIndex, 1);
       await writeNotifyState(statePath, state);
@@ -467,16 +457,12 @@ export function registerPairingNotifierService(api: EasyPluginApi): void {
       };
 
       await tick().catch((err) => {
-        api.logger.warn(
-          `device-pair: initial notify poll failed: ${String((err as Error)?.message ?? err)}`,
-        );
+        api.logger.warn(`device-pair: initial notify poll failed: ${String((err as Error)?.message ?? err)}`);
       });
 
       notifyInterval = setInterval(() => {
         tick().catch((err) => {
-          api.logger.warn(
-            `device-pair: notify poll failed: ${String((err as Error)?.message ?? err)}`,
-          );
+          api.logger.warn(`device-pair: notify poll failed: ${String((err as Error)?.message ?? err)}`);
         });
       }, NOTIFY_POLL_INTERVAL_MS);
       notifyInterval.unref?.();

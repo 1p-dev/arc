@@ -7,10 +7,7 @@ import type {
 } from "../../channels/plugins/types.js";
 import type { EasyConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
-import {
-  createChannelTestPluginBase,
-  createTestRegistry,
-} from "../../test-utils/channel-plugins.js";
+import { createChannelTestPluginBase, createTestRegistry } from "../../test-utils/channel-plugins.js";
 import { runMessageAction } from "./message-action-runner.js";
 
 const slackConfig = {
@@ -101,8 +98,7 @@ function createConfiguredTestPlugin(params: {
         return resolved ? { ...resolved, source: "normalized" } : null;
       },
     },
-    inferTargetChatType: (inferParams) =>
-      params.resolveTarget(inferParams.to)?.kind === "user" ? "direct" : "group",
+    inferTargetChatType: (inferParams) => (params.resolveTarget(inferParams.to)?.kind === "user" ? "direct" : "group"),
   };
   return {
     ...createChannelTestPluginBase({
@@ -462,9 +458,7 @@ describe("runMessageAction context isolation", () => {
       },
       toolContext: {
         currentChannelId: testCase.currentChannelId,
-        ...(testCase.currentChannelProvider
-          ? { currentChannelProvider: testCase.currentChannelProvider }
-          : {}),
+        ...(testCase.currentChannelProvider ? { currentChannelProvider: testCase.currentChannelProvider } : {}),
       },
     });
 

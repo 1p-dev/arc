@@ -14,11 +14,7 @@ const CANVAS_HOST_VERBS = [
   "canvas.snapshot",
 ] as const;
 
-const CANVAS_A2UI_VERBS = [
-  "canvas.a2ui.push",
-  "canvas.a2ui.pushJSONL",
-  "canvas.a2ui.reset",
-] as const;
+const CANVAS_A2UI_VERBS = ["canvas.a2ui.push", "canvas.a2ui.pushJSONL", "canvas.a2ui.reset"] as const;
 
 const CANVAS_PLATFORMS = [
   { platform: "ios 26.0", deviceFamily: "iPhone" },

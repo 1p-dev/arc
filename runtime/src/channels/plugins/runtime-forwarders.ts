@@ -6,9 +6,7 @@ type DirectoryListMethod = "listPeersLive" | "listGroupsLive" | "listGroupMember
 type OutboundMethod = "sendText" | "sendMedia" | "sendPoll";
 
 type DirectoryListParams = Parameters<NonNullable<ChannelDirectoryAdapter["listPeersLive"]>>[0];
-type DirectoryGroupMembersParams = Parameters<
-  NonNullable<ChannelDirectoryAdapter["listGroupMembers"]>
->[0];
+type DirectoryGroupMembersParams = Parameters<NonNullable<ChannelDirectoryAdapter["listGroupMembers"]>>[0];
 type SendTextParams = Parameters<NonNullable<ChannelOutboundAdapter["sendText"]>>[0];
 type SendMediaParams = Parameters<NonNullable<ChannelOutboundAdapter["sendMedia"]>>[0];
 type SendPollParams = Parameters<NonNullable<ChannelOutboundAdapter["sendPoll"]>>[0];
@@ -31,12 +29,8 @@ async function resolveForwardedMethod<Runtime, Fn>(params: {
 export function createRuntimeDirectoryLiveAdapter<Runtime>(params: {
   getRuntime: () => MaybePromise<Runtime>;
   listPeersLive?: (runtime: Runtime) => ChannelDirectoryAdapter["listPeersLive"] | null | undefined;
-  listGroupsLive?: (
-    runtime: Runtime,
-  ) => ChannelDirectoryAdapter["listGroupsLive"] | null | undefined;
-  listGroupMembers?: (
-    runtime: Runtime,
-  ) => ChannelDirectoryAdapter["listGroupMembers"] | null | undefined;
+  listGroupsLive?: (runtime: Runtime) => ChannelDirectoryAdapter["listGroupsLive"] | null | undefined;
+  listGroupMembers?: (runtime: Runtime) => ChannelDirectoryAdapter["listGroupMembers"] | null | undefined;
 }): Pick<ChannelDirectoryAdapter, DirectoryListMethod> {
   return {
     listPeersLive: params.listPeersLive

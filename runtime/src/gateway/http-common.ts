@@ -8,10 +8,7 @@ import { readJsonBody } from "./hooks.js";
  * Content-Security-Policy are intentionally omitted here because some handlers
  * (the canvas host) serve content that may be loaded inside frames.
  */
-export function setDefaultSecurityHeaders(
-  res: ServerResponse,
-  opts?: { strictTransportSecurity?: string },
-) {
+export function setDefaultSecurityHeaders(res: ServerResponse, opts?: { strictTransportSecurity?: string }) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
   // microphone=(self): allow the control UI to access the mic for audio recording

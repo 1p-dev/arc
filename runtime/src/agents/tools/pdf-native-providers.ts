@@ -5,11 +5,7 @@
 
 import { isRecord } from "../../utils.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
-import {
-  ANTHROPIC_OAUTH_PREAMBLE,
-  buildAnthropicMessagesHeaders,
-  isAnthropicOAuthApiKey,
-} from "../anthropic-oauth.js";
+import { ANTHROPIC_OAUTH_PREAMBLE, buildAnthropicMessagesHeaders, isAnthropicOAuthApiKey } from "../anthropic-oauth.js";
 
 type PdfInput = {
   base64: string;
@@ -76,9 +72,7 @@ export async function anthropicAnalyzePdf(params: {
       messages: [{ role: "user", content }],
       // Subscription credentials are gated on a first system block arriving
       // as the first system block; without it Anthropic bounces the request.
-      ...(isAnthropicOAuthApiKey(apiKey)
-        ? { system: [{ type: "text", text: ANTHROPIC_OAUTH_PREAMBLE }] }
-        : {}),
+      ...(isAnthropicOAuthApiKey(apiKey) ? { system: [{ type: "text", text: ANTHROPIC_OAUTH_PREAMBLE }] } : {}),
     }),
   });
 

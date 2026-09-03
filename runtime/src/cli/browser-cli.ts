@@ -27,16 +27,11 @@ export function registerBrowserCli(program: Command) {
         `\n${theme.heading("Examples:")}\n${formatHelpExamples(
           [...browserCoreExamples, ...browserActionExamples].map((cmd) => [cmd, ""]),
           true,
-        )}\n\n${theme.muted("Docs:")} ${formatDocsLink(
-          "/cli/browser",
-          "docs.openclaw.ai/cli/browser",
-        )}\n`,
+        )}\n\n${theme.muted("Docs:")} ${formatDocsLink("/cli/browser", "docs.openclaw.ai/cli/browser")}\n`,
     )
     .action(() => {
       browser.outputHelp();
-      defaultRuntime.error(
-        danger(`Missing subcommand. Try: "${formatCliCommand("openclaw browser status")}"`),
-      );
+      defaultRuntime.error(danger(`Missing subcommand. Try: "${formatCliCommand("openclaw browser status")}"`));
       defaultRuntime.exit(1);
     });
 

@@ -3,10 +3,7 @@ import { CONFIG_DIR } from "../utils.js";
 import { getBrowserAgentActivity } from "./agent-activity.js";
 import { isInsideDirectory } from "./chrome-mcp-orphans.js";
 import { createBrowserControlContext, getBrowserControlState } from "./control-service.js";
-import {
-  readBrowserResourceDiagnostics,
-  type BrowserResourceDiagnostics,
-} from "./resource-diagnostics.js";
+import { readBrowserResourceDiagnostics, type BrowserResourceDiagnostics } from "./resource-diagnostics.js";
 import type { NativeBrowserRuntimeInfo, ProfileStatus } from "./server-context.js";
 
 type RuntimeProfileStatusReader = () => Promise<ProfileStatus[]>;
@@ -70,15 +67,10 @@ async function readCachedRuntimeProfileStatuses(fresh = false): Promise<ProfileS
 }
 
 function localProfileIdentity(status: ProfileStatus): string {
-  return typeof status.cdpPort === "number"
-    ? `cdp-port:${status.cdpPort}`
-    : `profile:${status.name}`;
+  return typeof status.cdpPort === "number" ? `cdp-port:${status.cdpPort}` : `profile:${status.name}`;
 }
 
-function preferredStatus(
-  statuses: ProfileStatus[],
-  existingProfileNames: ReadonlySet<string>,
-): ProfileStatus {
+function preferredStatus(statuses: ProfileStatus[], existingProfileNames: ReadonlySet<string>): ProfileStatus {
   return (
     statuses.find((status) => status.isDefault) ??
     statuses.find((status) => existingProfileNames.has(status.name)) ??
@@ -118,11 +110,7 @@ export function mergeBrowserRuntimeProfileStatuses(
   const existingProfileNames = new Set(profiles.map((profile) => profile.profile));
   let hasUnmeasuredRunningProfile = false;
   const runningLocalProfiles = statuses.filter(
-    (status) =>
-      status.running &&
-      !status.isRemote &&
-      status.driver === "openclaw" &&
-      status.transport === "cdp",
+    (status) => status.running && !status.isRemote && status.driver === "openclaw" && status.transport === "cdp",
   );
   const statusesByIdentity = new Map<string, ProfileStatus[]>();
   for (const status of runningLocalProfiles) {
@@ -180,17 +168,11 @@ export function mergeBrowserRuntimeProfileStatuses(
   const managedRoot = path.join(CONFIG_DIR, "browser");
   let hasInactiveOwnedSession = diagnostics.hasInactiveOwnedSession;
   for (const runtime of nativeRuntimes) {
-    const row = profiles.find(
-      (profile) => profile.transport === "cdp" && profile.profile === runtime.profile,
-    );
+    const row = profiles.find((profile) => profile.transport === "cdp" && profile.profile === runtime.profile);
     if (row) {
       row.idleMs = row.idleMs === null ? runtime.idleMs : Math.min(row.idleMs, runtime.idleMs);
     }
-    if (
-      runtime.activeCalls === 0 &&
-      !runtime.visualBackend &&
-      isInsideDirectory(managedRoot, runtime.userDataDir)
-    ) {
+    if (runtime.activeCalls === 0 && !runtime.visualBackend && isInsideDirectory(managedRoot, runtime.userDataDir)) {
       hasInactiveOwnedSession = true;
     }
   }

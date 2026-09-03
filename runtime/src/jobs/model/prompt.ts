@@ -54,8 +54,7 @@ export async function readJobPromptAssetFromRoot(
   options: { preferDist?: boolean } = {},
 ): Promise<string> {
   const paths = assetRelativePaths(name);
-  const order =
-    options.preferDist === true ? [paths.dist, paths.source] : [paths.source, paths.dist];
+  const order = options.preferDist === true ? [paths.dist, paths.source] : [paths.source, paths.dist];
   for (const relativePath of order) {
     try {
       return await fs.readFile(path.join(packageRoot, relativePath), "utf-8");
@@ -160,9 +159,7 @@ function buildCoordinatorSandboxSection(job: Job): string {
   }
 
   if (strategy === "gateway") {
-    lines.push(
-      "The gateway sandbox is active for all spawned sessions. Task agents run inside isolated containers.",
-    );
+    lines.push("The gateway sandbox is active for all spawned sessions. Task agents run inside isolated containers.");
     lines.push("");
   }
 
@@ -184,16 +181,11 @@ function buildCoordinatorSandboxSection(job: Job): string {
   }
 
   if (sandbox.deniedCommands?.length) {
-    lines.push(
-      "Task agents must NOT run these commands: " +
-        sandbox.deniedCommands.map((c) => `\`${c}\``).join(", "),
-    );
+    lines.push("Task agents must NOT run these commands: " + sandbox.deniedCommands.map((c) => `\`${c}\``).join(", "));
     lines.push("");
   }
 
-  lines.push(
-    "Include the sandbox constraints in every spawn prompt so the task agent knows its boundaries.",
-  );
+  lines.push("Include the sandbox constraints in every spawn prompt so the task agent knows its boundaries.");
 
   return lines.join("\n");
 }
@@ -203,10 +195,7 @@ function formatMemberList(job: Job): string {
     return "(no team members assigned -- assign agents to tasks as needed)";
   }
   return job.team.members
-    .map(
-      (m) =>
-        `- ${m.agentId} (${m.role})${m.capabilities?.length ? `: ${m.capabilities.join(", ")}` : ""}`,
-    )
+    .map((m) => `- ${m.agentId} (${m.role})${m.capabilities?.length ? `: ${m.capabilities.join(", ")}` : ""}`)
     .join("\n");
 }
 
@@ -277,8 +266,7 @@ export async function buildJobSystemPrompt(
     // will not go and read the file.
     const capped = truncateForModel(excerpt, 600, {
       what: "excerpt",
-      howToGetTheRest:
-        "`workspace_read_file` on `plan.md` in the workspace returns the whole plan.",
+      howToGetTheRest: "`workspace_read_file` on `plan.md` in the workspace returns the whole plan.",
     });
     if (capped) {
       sections.push("", "## Living Plan (current)", "", capped);
@@ -317,12 +305,7 @@ export async function buildJobSystemPrompt(
   }
 
   if (job.team.config.planApproval) {
-    sections.push(
-      "",
-      "## Plan Approval",
-      "",
-      "This job requires plan approval before tasks can be claimed.",
-    );
+    sections.push("", "## Plan Approval", "", "This job requires plan approval before tasks can be claimed.");
   }
 
   if (job.team.config.sandbox?.enabled) {
@@ -363,9 +346,7 @@ export async function buildJobResumePrompt(
       // recognise the task and can fetch the rest on demand -- see the line
       // under "Pending Tasks" below.
       if (t.description) {
-        parts.push(
-          `  Description: ${truncateForModel(t.description, 200, { what: "description" })}`,
-        );
+        parts.push(`  Description: ${truncateForModel(t.description, 200, { what: "description" })}`);
       }
       if (t.plan) {
         parts.push(`  Approved plan: ${truncateForModel(t.plan, 200, { what: "plan" })}`);
@@ -417,9 +398,7 @@ export async function buildJobResumePrompt(
     // Only when there is something above to be clipped. On a board with no
     // pending tasks the sentence refers to nothing.
     ...(taskLines
-      ? [
-          "Descriptions above are clipped. `job_status({ jobId, taskId })` returns any one task in full.",
-        ]
+      ? ["Descriptions above are clipped. `job_status({ jobId, taskId })` returns any one task in full."]
       : []),
     "Check `job_status` and `worker_list({ jobId, runId, includeTerminal: true })` before acting. Prefer resuming an existing worker session over spawning a replacement.",
   );

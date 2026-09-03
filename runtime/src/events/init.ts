@@ -1,27 +1,24 @@
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import chokidar, { type FSWatcher as ChokidarWatcher } from "chokidar";
-import type { EasyPluginApi } from "../plugins/types.js";
-import { initializeDomainEventBus, registerDomainEventSink } from "../infra/domain-events/bus.js";
-import { startWorkspaceWatcher, type WorkspaceWatcherStats } from "./workspace-watcher.js";
-import { createSearchIndexerSink } from "../search/search-indexer.js";
-import { createDomainEventStoreSink } from "../infra/domain-events/store.js";
-import { createWorkspaceSyncSink } from "./workspace-sync.js";
-import { emitAgentsUpdated, emitSkillsUpdated } from "../infra/domain-events/publishers.js";
-import { bootTimeSync } from "../infra/boot-profiler.js";
 import { resolveEasyBundledSkillsDir } from "../canon/bundled-content-dir.js";
 import { easyConfigHomePath, resolveEasyConfigPath } from "../canon/paths.js";
+import { bootTimeSync } from "../infra/boot-profiler.js";
+import { initializeDomainEventBus, registerDomainEventSink } from "../infra/domain-events/bus.js";
+import { emitAgentsUpdated, emitSkillsUpdated } from "../infra/domain-events/publishers.js";
+import { createDomainEventStoreSink } from "../infra/domain-events/store.js";
+import type { EasyPluginApi } from "../plugins/types.js";
+import { createSearchIndexerSink } from "../search/search-indexer.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { createWorkspaceSyncSink } from "./workspace-sync.js";
+import { startWorkspaceWatcher, type WorkspaceWatcherStats } from "./workspace-watcher.js";
 
 // Recursive watchers on skill / session trees consume one kernel inotify
 // watch per subdirectory. Without filtering, descending into `.git/`,
 // `node_modules/`, etc. exhausts the per-uid `max_user_watches` budget
 // (shared across containers running as the same uid on the same node).
 // Same ignore set as workspace-watcher.ts.
-const WATCH_IGNORED: RegExp[] = [
-  /(^|[/\\])\../,
-  /(^|[/\\])node_modules([/\\]|$)/,
-];
+const WATCH_IGNORED: RegExp[] = [/(^|[/\\])\../, /(^|[/\\])node_modules([/\\]|$)/];
 
 /**
  * Boot state, on a `resolveGlobalSingleton` slot rather than in module scope.
@@ -105,7 +102,6 @@ export function initializePluginEvents(api: Pick<EasyPluginApi, "logger">): void
 
   // Watch agent config for changes
   bootTimeSync("events:agent-config-watcher", () => startAgentConfigWatcher(api.logger));
-
 }
 export function getReindexSchedulerStats(): WorkspaceWatcherStats | null {
   return state.watcherInstance?.stats() ?? null;
@@ -169,7 +165,9 @@ function startSkillWatchers(logger?: EasyPluginApi["logger"]): void {
       state.skillWatchers.push(watcher);
       logger?.info?.(`[events] watching skills root=${root}`);
     } catch (err) {
-      logger?.warn?.(`[events] failed to watch skills root=${root}: ${err instanceof Error ? err.message : String(err)}`);
+      logger?.warn?.(
+        `[events] failed to watch skills root=${root}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 }

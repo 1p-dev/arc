@@ -8,9 +8,7 @@ This directory contains hooks that ship with Easy. These hooks are automatically
 
 Automatically saves session context to memory when you issue `/new` or `/reset`.
 
-**Events**: `command:new`, `command:reset`
-**What it does**: Creates a dated memory file with LLM-generated slug based on conversation content.
-**Output**: `<workspace>/memory/YYYY-MM-DD-slug.md` (defaults to `~/.openclaw/workspace`)
+**Events**: `command:new`, `command:reset` **What it does**: Creates a dated memory file with LLM-generated slug based on conversation content. **Output**: `<workspace>/memory/YYYY-MM-DD-slug.md` (defaults to `~/.openclaw/workspace`)
 
 **Enable**:
 
@@ -22,9 +20,7 @@ openclaw hooks enable session-memory
 
 Injects extra bootstrap files (for example monorepo `AGENTS.md`/`TOOLS.md`) during prompt assembly.
 
-**Events**: `agent:bootstrap`
-**What it does**: Expands configured workspace glob/path patterns and appends matching bootstrap files to injected context.
-**Output**: No files written; context is modified in-memory only.
+**Events**: `agent:bootstrap` **What it does**: Expands configured workspace glob/path patterns and appends matching bootstrap files to injected context. **Output**: No files written; context is modified in-memory only.
 
 **Enable**:
 
@@ -36,9 +32,7 @@ openclaw hooks enable bootstrap-extra-files
 
 Logs all command events to a centralized audit file.
 
-**Events**: `command` (all commands)
-**What it does**: Appends JSONL entries to command log file.
-**Output**: `~/.openclaw/logs/commands.log`
+**Events**: `command` (all commands) **What it does**: Appends JSONL entries to command log file. **Output**: `~/.openclaw/logs/commands.log`
 
 **Enable**:
 
@@ -50,9 +44,7 @@ openclaw hooks enable command-logger
 
 Runs `BOOT.md` whenever the runtime starts (after channels start).
 
-**Events**: `gateway:startup`
-**What it does**: Executes BOOT.md instructions via the agent runner.
-**Output**: Whatever the instructions request (for example, outbound messages).
+**Events**: `gateway:startup` **What it does**: Executes BOOT.md instructions via the agent runner. **Output**: Whatever the instructions request (for example, outbound messages).
 
 **Enable**:
 
@@ -82,8 +74,7 @@ session-memory/
 name: my-hook
 description: "Short description"
 homepage: https://docs.openclaw.ai/automation/hooks#my-hook
-metadata:
-  { "openclaw": { "emoji": "🔗", "events": ["command:new"], "requires": { "bins": ["node"] } } }
+metadata: { "openclaw": { "emoji": "🔗", "events": ["command:new"], "requires": { "bins": ["node"] } } }
 ---
 # Hook Title
 

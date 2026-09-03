@@ -12,10 +12,7 @@ export function notifyListeners<T>(
   }
 }
 
-export function registerListener<T>(
-  listeners: Set<(event: T) => void>,
-  listener: (event: T) => void,
-): () => void {
+export function registerListener<T>(listeners: Set<(event: T) => void>, listener: (event: T) => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }

@@ -66,10 +66,7 @@ export function resolveSandboxBrowserDockerCreateConfig(params: {
   return params.browser.binds !== undefined ? { ...base, binds: params.browser.binds } : base;
 }
 
-export function resolveSandboxScope(params: {
-  scope?: SandboxScope;
-  perSession?: boolean;
-}): SandboxScope {
+export function resolveSandboxScope(params: { scope?: SandboxScope; perSession?: boolean }): SandboxScope {
   if (params.scope) {
     return params.scope;
   }
@@ -91,18 +88,13 @@ export function resolveSandboxDockerConfig(params: {
     ? { ...(globalDocker?.env ?? { LANG: "C.UTF-8" }), ...agentDocker.env }
     : (globalDocker?.env ?? { LANG: "C.UTF-8" });
 
-  const ulimits = agentDocker?.ulimits
-    ? { ...globalDocker?.ulimits, ...agentDocker.ulimits }
-    : globalDocker?.ulimits;
+  const ulimits = agentDocker?.ulimits ? { ...globalDocker?.ulimits, ...agentDocker.ulimits } : globalDocker?.ulimits;
 
   const binds = [...(globalDocker?.binds ?? []), ...(agentDocker?.binds ?? [])];
 
   return {
     image: agentDocker?.image ?? globalDocker?.image ?? DEFAULT_SANDBOX_IMAGE,
-    containerPrefix:
-      agentDocker?.containerPrefix ??
-      globalDocker?.containerPrefix ??
-      DEFAULT_SANDBOX_CONTAINER_PREFIX,
+    containerPrefix: agentDocker?.containerPrefix ?? globalDocker?.containerPrefix ?? DEFAULT_SANDBOX_CONTAINER_PREFIX,
     workdir: agentDocker?.workdir ?? globalDocker?.workdir ?? DEFAULT_SANDBOX_WORKDIR,
     readOnlyRoot: agentDocker?.readOnlyRoot ?? globalDocker?.readOnlyRoot ?? true,
     tmpfs: agentDocker?.tmpfs ?? globalDocker?.tmpfs ?? ["/tmp", "/var/tmp", "/run"],
@@ -138,16 +130,12 @@ export function resolveSandboxBrowserConfig(params: {
   return {
     enabled: agentBrowser?.enabled ?? globalBrowser?.enabled ?? false,
     image: agentBrowser?.image ?? globalBrowser?.image ?? DEFAULT_SANDBOX_BROWSER_IMAGE,
-    containerPrefix:
-      agentBrowser?.containerPrefix ??
-      globalBrowser?.containerPrefix ??
-      DEFAULT_SANDBOX_BROWSER_PREFIX,
+    containerPrefix: agentBrowser?.containerPrefix ?? globalBrowser?.containerPrefix ?? DEFAULT_SANDBOX_BROWSER_PREFIX,
     network: agentBrowser?.network ?? globalBrowser?.network ?? DEFAULT_SANDBOX_BROWSER_NETWORK,
     cdpPort: agentBrowser?.cdpPort ?? globalBrowser?.cdpPort ?? DEFAULT_SANDBOX_BROWSER_CDP_PORT,
     cdpSourceRange: agentBrowser?.cdpSourceRange ?? globalBrowser?.cdpSourceRange,
     vncPort: agentBrowser?.vncPort ?? globalBrowser?.vncPort ?? DEFAULT_SANDBOX_BROWSER_VNC_PORT,
-    noVncPort:
-      agentBrowser?.noVncPort ?? globalBrowser?.noVncPort ?? DEFAULT_SANDBOX_BROWSER_NOVNC_PORT,
+    noVncPort: agentBrowser?.noVncPort ?? globalBrowser?.noVncPort ?? DEFAULT_SANDBOX_BROWSER_NOVNC_PORT,
     headless: agentBrowser?.headless ?? globalBrowser?.headless ?? false,
     enableNoVnc: agentBrowser?.enableNoVnc ?? globalBrowser?.enableNoVnc ?? true,
     allowHostControl: agentBrowser?.allowHostControl ?? globalBrowser?.allowHostControl ?? false,
@@ -196,35 +184,23 @@ export function resolveSandboxSshConfig(params: {
   const globalSsh = params.globalSsh;
   return {
     target: normalizeOptionalString(agentSsh?.target ?? globalSsh?.target),
-    command:
-      normalizeOptionalString(agentSsh?.command ?? globalSsh?.command) ??
-      DEFAULT_SANDBOX_SSH_COMMAND,
+    command: normalizeOptionalString(agentSsh?.command ?? globalSsh?.command) ?? DEFAULT_SANDBOX_SSH_COMMAND,
     workspaceRoot: normalizeRemoteRoot(
       agentSsh?.workspaceRoot ?? globalSsh?.workspaceRoot,
       DEFAULT_SANDBOX_SSH_WORKSPACE_ROOT,
     ),
-    strictHostKeyChecking:
-      agentSsh?.strictHostKeyChecking ?? globalSsh?.strictHostKeyChecking ?? true,
+    strictHostKeyChecking: agentSsh?.strictHostKeyChecking ?? globalSsh?.strictHostKeyChecking ?? true,
     updateHostKeys: agentSsh?.updateHostKeys ?? globalSsh?.updateHostKeys ?? true,
     identityFile: normalizeOptionalString(agentSsh?.identityFile ?? globalSsh?.identityFile),
-    certificateFile: normalizeOptionalString(
-      agentSsh?.certificateFile ?? globalSsh?.certificateFile,
-    ),
+    certificateFile: normalizeOptionalString(agentSsh?.certificateFile ?? globalSsh?.certificateFile),
     knownHostsFile: normalizeOptionalString(agentSsh?.knownHostsFile ?? globalSsh?.knownHostsFile),
     identityData: normalizeSecretInputString(agentSsh?.identityData ?? globalSsh?.identityData),
-    certificateData: normalizeSecretInputString(
-      agentSsh?.certificateData ?? globalSsh?.certificateData,
-    ),
-    knownHostsData: normalizeSecretInputString(
-      agentSsh?.knownHostsData ?? globalSsh?.knownHostsData,
-    ),
+    certificateData: normalizeSecretInputString(agentSsh?.certificateData ?? globalSsh?.certificateData),
+    knownHostsData: normalizeSecretInputString(agentSsh?.knownHostsData ?? globalSsh?.knownHostsData),
   };
 }
 
-export function resolveSandboxConfigForAgent(
-  cfg?: EasyConfig,
-  agentId?: string,
-): SandboxConfig {
+export function resolveSandboxConfigForAgent(cfg?: EasyConfig, agentId?: string): SandboxConfig {
   const agent = cfg?.agents?.defaults?.sandbox;
 
   // Agent-specific sandbox config overrides global
@@ -246,8 +222,7 @@ export function resolveSandboxConfigForAgent(
     backend: agentSandbox?.backend?.trim() || agent?.backend?.trim() || "docker",
     scope,
     workspaceAccess: agentSandbox?.workspaceAccess ?? agent?.workspaceAccess ?? "none",
-    workspaceRoot:
-      agentSandbox?.workspaceRoot ?? agent?.workspaceRoot ?? DEFAULT_SANDBOX_WORKSPACE_ROOT,
+    workspaceRoot: agentSandbox?.workspaceRoot ?? agent?.workspaceRoot ?? DEFAULT_SANDBOX_WORKSPACE_ROOT,
     docker: resolveSandboxDockerConfig({
       scope,
       globalDocker: agent?.docker,

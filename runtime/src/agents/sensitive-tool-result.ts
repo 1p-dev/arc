@@ -16,9 +16,7 @@ export type SensitiveDetails = Record<PropertyKey, unknown> & {
   [SENSITIVE_TOOL_RESULT]: SensitiveMarker;
 };
 
-export function createSensitiveToolResultDetails(
-  details: Record<string, unknown> = {},
-): SensitiveDetails {
+export function createSensitiveToolResultDetails(details: Record<string, unknown> = {}): SensitiveDetails {
   const marked = { ...details } as SensitiveDetails;
   Object.defineProperty(marked, SENSITIVE_TOOL_RESULT, {
     value: { version: 1 } satisfies SensitiveMarker,

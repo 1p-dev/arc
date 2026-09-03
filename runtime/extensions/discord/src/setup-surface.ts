@@ -1,25 +1,15 @@
-import {
-  type EasyConfig,
-  type WizardPrompter,
-  type ChannelSetupWizard,
-} from "easy/plugin-sdk/setup-runtime";
+import { type EasyConfig, type WizardPrompter, type ChannelSetupWizard } from "easy/plugin-sdk/setup-runtime";
 import { formatDocsLink } from "easy/plugin-sdk/setup-tools";
 import { resolveDiscordChannelAllowlist } from "./resolve-channels.js";
 import { resolveDiscordUserAllowlist } from "./resolve-users.js";
-import {
-  resolveDefaultDiscordSetupAccountId,
-  resolveDiscordSetupAccountConfig,
-} from "./setup-account-state.js";
+import { resolveDefaultDiscordSetupAccountId, resolveDiscordSetupAccountConfig } from "./setup-account-state.js";
 import {
   createDiscordSetupWizardBase,
   DISCORD_TOKEN_HELP_LINES,
   parseDiscordAllowFromId,
   setDiscordGuildChannelAllowlist,
 } from "./setup-core.js";
-import {
-  promptLegacyChannelAllowFromForAccount,
-  resolveEntriesWithOptionalToken,
-} from "./setup-runtime-helpers.js";
+import { promptLegacyChannelAllowFromForAccount, resolveEntriesWithOptionalToken } from "./setup-runtime-helpers.js";
 import { resolveDiscordToken } from "./token.js";
 
 const channel = "discord" as const;

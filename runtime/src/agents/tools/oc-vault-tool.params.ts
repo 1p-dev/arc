@@ -2,12 +2,7 @@
 // Bodies are the original lines, unchanged.
 
 import type { VaultSearchResult } from "../../vault/service.js";
-import type {
-  VaultAction,
-  VaultHttpInjection,
-  VaultRef,
-  VaultUsePolicy,
-} from "../../vault/types.js";
+import type { VaultAction, VaultHttpInjection, VaultRef, VaultUsePolicy } from "../../vault/types.js";
 
 export const VAULT_REF_SCHEMA = {
   type: "object",
@@ -122,10 +117,7 @@ export function parseUsePolicy(value: unknown): VaultUsePolicy | undefined {
       allowSameOriginRedirects: boolean(policy.allowSameOriginRedirects),
       maxRequestBytes: positiveInteger(policy.maxRequestBytes, 1024 * 1024),
       maxResponseBytes: positiveInteger(policy.maxResponseBytes, 4 * 1024 * 1024),
-      responseMode:
-        policy.responseMode === "metadata" || policy.responseMode === "none"
-          ? policy.responseMode
-          : "full",
+      responseMode: policy.responseMode === "metadata" || policy.responseMode === "none" ? policy.responseMode : "full",
     };
   }
   if (policy.protocol === "ssh-sign") {

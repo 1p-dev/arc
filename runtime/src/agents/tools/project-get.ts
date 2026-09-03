@@ -1,4 +1,10 @@
-import { assertProjectEntityType, getProject, getSessionProjectId, listLinksForProject, resolveProjectIdByIdOrName } from "../../projects/store.js";
+import {
+  assertProjectEntityType,
+  getProject,
+  getSessionProjectId,
+  listLinksForProject,
+  resolveProjectIdByIdOrName,
+} from "../../projects/store.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 
 export function createProjectGetTool(sessionKey?: string) {
@@ -20,32 +26,40 @@ export function createProjectGetTool(sessionKey?: string) {
     },
     async execute(_id: string, raw: Record<string, unknown>) {
       try {
-        const value = typeof raw.project === "string" && raw.project.trim()
-          ? raw.project.trim()
-          : sessionKey
-            ? getSessionProjectId(sessionKey)
-            : "";
+        const value =
+          typeof raw.project === "string" && raw.project.trim()
+            ? raw.project.trim()
+            : sessionKey
+              ? getSessionProjectId(sessionKey)
+              : "";
         const projectId = resolveProjectIdByIdOrName(value);
         const project = getProject(projectId);
-        const defaultWorkspace = project?.defaultWorkspaceId
-          ? await workspaceGet(project.defaultWorkspaceId)
-          : null;
-        const entityType = raw.entity_type === undefined
-          ? undefined
-          : assertProjectEntityType(raw.entity_type);
+        const defaultWorkspace = project?.defaultWorkspaceId ? await workspaceGet(project.defaultWorkspaceId) : null;
+        const entityType = raw.entity_type === undefined ? undefined : assertProjectEntityType(raw.entity_type);
         return {
-          content: [{
-            type: "text" as const,
-            text: JSON.stringify({
-              project,
-              defaultWorkspace,
-              members: listLinksForProject(projectId, entityType),
-            }, null, 2),
-          }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                {
+                  project,
+                  defaultWorkspace,
+                  members: listLinksForProject(projectId, entityType),
+                },
+                null,
+                2,
+              ),
+            },
+          ],
         };
       } catch (error) {
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }) }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }),
+            },
+          ],
           isError: true,
         };
       }

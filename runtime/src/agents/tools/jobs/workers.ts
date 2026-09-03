@@ -1,6 +1,11 @@
-import type { WorkerRun, WorkerRunStatus } from "../../../orchestration/types.js";
-import { getWorkerRunBySession, listWorkerRuns, markWorkerTerminal, type ListWorkerRunsParams } from "../../../jobs/store/worker-ledger.js";
 import { terminationStateFromStops } from "../../../jobs/model/termination-state.js";
+import {
+  getWorkerRunBySession,
+  listWorkerRuns,
+  markWorkerTerminal,
+  type ListWorkerRunsParams,
+} from "../../../jobs/store/worker-ledger.js";
+import type { WorkerRun, WorkerRunStatus } from "../../../orchestration/types.js";
 
 type SubagentRunFn = (params: {
   sessionKey: string;
@@ -31,7 +36,10 @@ const WorkerListInput = {
     jobId: { type: "string", description: "Optional job ID to filter workers." },
     runId: { type: "string", description: "Optional run ID to filter workers." },
     taskId: { type: "string", description: "Optional task ID to filter workers." },
-    includeTerminal: { type: "boolean", description: "Include done/failed/cancelled/retired/stale workers. Defaults to false." },
+    includeTerminal: {
+      type: "boolean",
+      description: "Include done/failed/cancelled/retired/stale workers. Defaults to false.",
+    },
     onlyMine: { type: "boolean", description: "Only list workers started by this session. Defaults to false." },
     limit: { type: "number", description: "Maximum rows to return, 1-500. Defaults to 100." },
   },
@@ -178,9 +186,7 @@ export function createWorkerCancelTool(callerSessionKey?: string, subagentRun?: 
         // worker was actually told. A queued stop message cannot confirm the
         // worker stopped, so it is never "confirmed" (#390).
         termination: terminationStateFromStops([
-          stopMessageRunId !== undefined
-            ? {}
-            : { error: stopMessageError ?? "no stop signal was sent" },
+          stopMessageRunId !== undefined ? {} : { error: stopMessageError ?? "no stop signal was sent" },
         ]),
         controlMode: "cooperative_stop_message",
         worker: updated ? projectWorker(updated) : projectWorker(before),

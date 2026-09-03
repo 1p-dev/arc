@@ -40,9 +40,7 @@ export function buildChatRequestFailureMessage(message: string, attachments: unk
       return "Attachment";
     }
     const fileName = (attachment as { fileName?: unknown }).fileName;
-    return typeof fileName === "string" && fileName.trim()
-      ? fileName.trim().slice(0, 160)
-      : "Attachment";
+    return typeof fileName === "string" && fileName.trim() ? fileName.trim().slice(0, 160) : "Attachment";
   });
   if (attachments.length > names.length) {
     names.push(`${attachments.length - names.length} more`);
@@ -178,8 +176,7 @@ function admitChatFailureGeneration(sessionKey: string):
         storePath: loaded.storePath,
         sessionFile: loaded.entry?.sessionFile,
         easySessionVersion:
-          loaded.entry?.easySessionVersion ??
-          (createGeneration ? CURRENT_EASY_SESSION_VERSION : undefined),
+          loaded.entry?.easySessionVersion ?? (createGeneration ? CURRENT_EASY_SESSION_VERSION : undefined),
       }),
     };
   } catch (error) {
@@ -218,9 +215,7 @@ async function materializeAdmittedChatFailureGeneration(params: {
           sessionFile: next.sessionFile,
           easySessionVersion: next.easySessionVersion,
         });
-        if (
-          path.resolve(nextIdentity.transcriptPath) !== path.resolve(params.identity.transcriptPath)
-        ) {
+        if (path.resolve(nextIdentity.transcriptPath) !== path.resolve(params.identity.transcriptPath)) {
           transcriptConflict = true;
           return undefined;
         }
@@ -244,9 +239,7 @@ async function materializeAdmittedChatFailureGeneration(params: {
   }
 }
 
-export function persistChatRequestFailure(
-  params: PersistChatRequestFailureParams,
-): PersistChatRequestFailureResult {
+export function persistChatRequestFailure(params: PersistChatRequestFailureParams): PersistChatRequestFailureResult {
   const admitted = admitChatFailureGeneration(params.sessionKey);
   if (!admitted.ok) {
     return admitted;

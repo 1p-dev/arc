@@ -49,9 +49,7 @@ describe("parseDiscordTarget", () => {
       { input: "@bob", expectedMessage: /Discord DMs require a user id/ },
     ] as const;
     for (const testCase of cases) {
-      expect(() => parseDiscordTarget(testCase.input), testCase.input).toThrow(
-        testCase.expectedMessage,
-      );
+      expect(() => parseDiscordTarget(testCase.input), testCase.input).toThrow(testCase.expectedMessage);
     }
   });
 });
@@ -79,23 +77,27 @@ describe("resolveDiscordTarget", () => {
       { kind: "user", id: "user:999", name: "Jane" } as const,
     ]);
 
-    await expect(
-      resolveDiscordTarget("jane", { cfg, accountId: "default" }),
-    ).resolves.toMatchObject({ kind: "user", id: "999", normalized: "user:999" });
+    await expect(resolveDiscordTarget("jane", { cfg, accountId: "default" })).resolves.toMatchObject({
+      kind: "user",
+      id: "999",
+      normalized: "user:999",
+    });
   });
 
   it("falls back to parsing when lookup misses", async () => {
     vi.spyOn(directoryLive, "listDiscordDirectoryPeersLive").mockResolvedValueOnce([]);
-    await expect(
-      resolveDiscordTarget("general", { cfg, accountId: "default" }),
-    ).resolves.toMatchObject({ kind: "channel", id: "general" });
+    await expect(resolveDiscordTarget("general", { cfg, accountId: "default" })).resolves.toMatchObject({
+      kind: "channel",
+      id: "general",
+    });
   });
 
   it("does not call directory lookup for explicit user ids", async () => {
     const listPeers = vi.spyOn(directoryLive, "listDiscordDirectoryPeersLive");
-    await expect(
-      resolveDiscordTarget("user:123", { cfg, accountId: "default" }),
-    ).resolves.toMatchObject({ kind: "user", id: "123" });
+    await expect(resolveDiscordTarget("user:123", { cfg, accountId: "default" })).resolves.toMatchObject({
+      kind: "user",
+      id: "123",
+    });
     expect(listPeers).not.toHaveBeenCalled();
   });
 });

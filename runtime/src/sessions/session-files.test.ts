@@ -34,11 +34,7 @@ function storePath(agentId: string): string {
   return path.join(agentSessionsDir(agentId), "sessions.json");
 }
 
-async function seed(
-  agentId: string,
-  sessionKey: string,
-  entry: Record<string, unknown>,
-): Promise<void> {
+async function seed(agentId: string, sessionKey: string, entry: Record<string, unknown>): Promise<void> {
   fs.mkdirSync(agentSessionsDir(agentId), { recursive: true });
   await SessionStore.upsert(storePath(agentId), sessionKey, {
     sessionId: `${agentId}-${sessionKey.replaceAll(":", "-")}`,
@@ -47,11 +43,7 @@ async function seed(
   } as never);
 }
 
-function writeTranscript(
-  agentId: string,
-  fileName: string,
-  header: Record<string, unknown>,
-): string {
+function writeTranscript(agentId: string, fileName: string, header: Record<string, unknown>): string {
   fs.mkdirSync(agentSessionsDir(agentId), { recursive: true });
   const filePath = path.join(agentSessionsDir(agentId), fileName);
   fs.writeFileSync(filePath, `${JSON.stringify(header)}\n{"type":"message"}\n`, "utf-8");
@@ -146,9 +138,7 @@ describe("the session store, per agent", () => {
     ]);
     expect(all[1]).toMatchObject({ agentId: "scout", loadedTools: ["x"] });
 
-    expect((await listSessionKeys({ agentId: "scout" })).map((s) => s.sessionKey)).toEqual([
-      "agent:scout:direct:mid",
-    ]);
+    expect((await listSessionKeys({ agentId: "scout" })).map((s) => s.sessionKey)).toEqual(["agent:scout:direct:mid"]);
     expect((await listSessionKeys({ labelContains: "report" })).map((s) => s.sessionKey)).toEqual([
       "agent:main:direct:new",
       "agent:main:direct:old",
@@ -163,13 +153,11 @@ describe("the session store, per agent", () => {
 describe("resolveSessionFile", () => {
   it("honours an explicit sessionFile, absolute or relative to the state dir, when it exists", async () => {
     const absolute = writeTranscript("main", "explicit.jsonl", { id: "x" });
-    expect(
-      await resolveSessionFile({ sessionId: "x", updatedAt: 1, sessionFile: absolute }, "main"),
-    ).toBe(absolute);
+    expect(await resolveSessionFile({ sessionId: "x", updatedAt: 1, sessionFile: absolute }, "main")).toBe(absolute);
     const relative = path.relative(stateDir, absolute);
-    expect(
-      await resolveSessionFile({ sessionId: "x", updatedAt: 1, sessionFile: relative }, "main"),
-    ).toBe(path.join(stateDir, relative));
+    expect(await resolveSessionFile({ sessionId: "x", updatedAt: 1, sessionFile: relative }, "main")).toBe(
+      path.join(stateDir, relative),
+    );
   });
 
   it("falls back to the tagged agent dir, then the key's agent, then null", async () => {
@@ -183,16 +171,10 @@ describe("resolveSessionFile", () => {
     expect(await resolveSessionFile(meta, "agent:main:direct:s1")).toBe(scoutFile);
 
     const mainFile = writeTranscript("main", "s2.jsonl", { id: "s2" });
-    expect(
-      await resolveSessionFile({ sessionId: "s2", updatedAt: 1 }, "agent:main:direct:s2"),
-    ).toBe(mainFile);
+    expect(await resolveSessionFile({ sessionId: "s2", updatedAt: 1 }, "agent:main:direct:s2")).toBe(mainFile);
 
-    expect(
-      await resolveSessionFile({ sessionId: "s3", updatedAt: 1 }, "agent:main:direct:s3"),
-    ).toBeNull();
-    expect(
-      await resolveSessionFile({ sessionId: "s3", updatedAt: 1 }, "telegram:group:1"),
-    ).toBeNull();
+    expect(await resolveSessionFile({ sessionId: "s3", updatedAt: 1 }, "agent:main:direct:s3")).toBeNull();
+    expect(await resolveSessionFile({ sessionId: "s3", updatedAt: 1 }, "telegram:group:1")).toBeNull();
   });
 });
 

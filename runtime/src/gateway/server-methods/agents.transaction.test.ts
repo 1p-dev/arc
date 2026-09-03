@@ -41,10 +41,7 @@ import {
   writeAgentDeletionTombstone,
 } from "../../config/agent-files.js";
 import { clearConfigCache, clearRuntimeConfigSnapshot } from "../../config/config.js";
-import {
-  clearConfigSnapshotCache,
-  setRuntimeConfigSnapshotRefreshHandler,
-} from "../../config/io.js";
+import { clearConfigSnapshotCache, setRuntimeConfigSnapshotRefreshHandler } from "../../config/io.js";
 import { resolveSessionTranscriptsDirForAgent } from "../../config/sessions/paths.js";
 import { agentsHandlers } from "./agents.js";
 
@@ -156,11 +153,7 @@ describe("gateway agent create transaction", () => {
 
       await promise;
 
-      expect(respond).toHaveBeenCalledWith(
-        true,
-        expect.objectContaining({ ok: true, agentId: "work" }),
-        undefined,
-      );
+      expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true, agentId: "work" }), undefined);
       await expect(fs.readFile(agentDeletionTombstonePath("work"))).rejects.toMatchObject({
         code: "ENOENT",
       });
@@ -252,11 +245,7 @@ describe("gateway agent delete transaction", () => {
 
       await promise;
 
-      expect(respond).toHaveBeenCalledWith(
-        true,
-        expect.objectContaining({ ok: true, agentId: "work" }),
-        undefined,
-      );
+      expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true, agentId: "work" }), undefined);
       await expect(fs.readFile(agentFilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
       await expect(fs.readFile(agentProfilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
       expect(hasAgentDeletionTombstone("work")).toBe(true);
@@ -276,11 +265,7 @@ describe("gateway agent delete transaction", () => {
       await promise;
 
       expect(respond).toHaveBeenCalledTimes(1);
-      expect(respond).toHaveBeenCalledWith(
-        true,
-        expect.objectContaining({ ok: true, agentId: "work" }),
-        undefined,
-      );
+      expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true, agentId: "work" }), undefined);
       await expect(fs.readFile(agentFilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
       await expect(fs.readFile(agentProfilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
       expect(hasAgentDeletionTombstone("work")).toBe(true);

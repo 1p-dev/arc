@@ -124,9 +124,7 @@ describe("cron tool list/runs filtering", () => {
   });
 
   it('requires jobId when runs scope is "job"', async () => {
-    await expect(runAction({ action: "runs", scope: "job" })).rejects.toThrow(
-      'jobId required when scope is "job"',
-    );
+    await expect(runAction({ action: "runs", scope: "job" })).rejects.toThrow('jobId required when scope is "job"');
     expect(callGatewayToolMock).not.toHaveBeenCalled();
   });
 });

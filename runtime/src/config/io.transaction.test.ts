@@ -7,11 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  acquireFileLock,
-  resetFileLockStateForTest,
-  resolveFileLockPath,
-} from "../plugin-sdk/file-lock.js";
+import { acquireFileLock, resetFileLockStateForTest, resolveFileLockPath } from "../plugin-sdk/file-lock.js";
 import {
   activateSecretsRuntimeSnapshot,
   clearSecretsRuntimeSnapshot,
@@ -81,10 +77,7 @@ function jsonRaw(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-async function withFixture<T>(
-  options: FixtureOptions,
-  run: (fixture: Fixture) => Promise<T>,
-): Promise<T> {
+async function withFixture<T>(options: FixtureOptions, run: (fixture: Fixture) => Promise<T>): Promise<T> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-config-transaction-"));
   const configPath = path.join(root, "openclaw.json");
   if (options.initialRaw !== null) {
@@ -216,10 +209,7 @@ function expectEventsInOrder(events: readonly string[], expected: readonly strin
   let cursor = -1;
   for (const event of expected) {
     const next = events.indexOf(event, cursor + 1);
-    expect(
-      next,
-      `expected ${event} after event ${cursor}; observed ${events.join(", ")}`,
-    ).toBeGreaterThan(cursor);
+    expect(next, `expected ${event} after event ${cursor}; observed ${events.join(", ")}`).toBeGreaterThan(cursor);
     cursor = next;
   }
 }
@@ -247,11 +237,7 @@ async function fileIdentity(filePath: string): Promise<{
   return { ino: stat.ino, mtimeNs: stat.mtimeNs, size: stat.size };
 }
 
-async function writeAgentFile(
-  root: string,
-  agentId: string,
-  name: string,
-): Promise<{ path: string; raw: string }> {
+async function writeAgentFile(root: string, agentId: string, name: string): Promise<{ path: string; raw: string }> {
   const agentDir = path.join(root, "agents", agentId);
   const agentPath = path.join(agentDir, "agent.json");
   const raw = jsonRaw({
@@ -457,8 +443,7 @@ function createFsWithRecoveryTempHook(params: { configPath: string; repairedRaw:
             const result = target.writeFileSync(...args);
             if (
               !injected &&
-              path.resolve(String(args[0])) ===
-                path.resolve(`${params.configPath}.${process.pid}.recover.tmp`)
+              path.resolve(String(args[0])) === path.resolve(`${params.configPath}.${process.pid}.recover.tmp`)
             ) {
               injected = true;
               target.writeFileSync(params.configPath, params.repairedRaw, "utf-8");
@@ -545,10 +530,7 @@ describe("config transaction revision identity", () => {
 
       await io.writeConfigFile(withGatewayPort(first.snapshot.config, 18790), first.writeOptions);
       await expectConfigConflict(
-        io.writeConfigFile(
-          { ...second.snapshot.config, logging: { level: "debug" } },
-          second.writeOptions,
-        ),
+        io.writeConfigFile({ ...second.snapshot.config, logging: { level: "debug" } }, second.writeOptions),
       );
 
       const persisted = await readPersistedConfig(configPath);
@@ -622,13 +604,9 @@ describe("config transaction revision identity", () => {
       });
       const read = await io.readConfigFileSnapshotForWrite();
       const otherRead = await otherIo.readConfigFileSnapshotForWrite();
-      expect(otherRead.snapshot.config.meta?.lastTouchedAt).toBe(
-        read.snapshot.config.meta?.lastTouchedAt,
-      );
+      expect(otherRead.snapshot.config.meta?.lastTouchedAt).toBe(read.snapshot.config.meta?.lastTouchedAt);
 
-      await expectConfigConflict(
-        otherIo.writeConfigFile(currentCandidate(read), read.writeOptions),
-      );
+      await expectConfigConflict(otherIo.writeConfigFile(currentCandidate(read), read.writeOptions));
       await otherIo.writeConfigFile(currentCandidate(otherRead), otherRead.writeOptions);
       expect((await readPersistedConfig(otherPath)).gateway?.port).toBe(18790);
     });
@@ -647,9 +625,7 @@ describe("config transaction revision identity", () => {
       const firstRead = await io.readConfigFileSnapshotForWrite();
       await fs.writeFile(configPath, externalRaw, "utf-8");
       const secondRead = await io.readConfigFileSnapshotForWrite();
-      expect(secondRead.snapshot.config.meta?.lastTouchedAt).toBe(
-        firstRead.snapshot.config.meta?.lastTouchedAt,
-      );
+      expect(secondRead.snapshot.config.meta?.lastTouchedAt).toBe(firstRead.snapshot.config.meta?.lastTouchedAt);
 
       await expectConfigConflict(io.writeConfigFile(currentCandidate(secondRead)));
       await io.writeConfigFile(currentCandidate(secondRead), secondRead.writeOptions);
@@ -717,35 +693,29 @@ describe("config transaction revision identity", () => {
     },
   ];
 
-  it.each(transformations)(
-    "accepts an explicitly authorized $name candidate",
-    async ({ transform }) => {
-      await withFixture({ initialRaw: "{}\n" }, async ({ io, configPath }) => {
-        const read = await io.readConfigFileSnapshotForWrite();
-        const candidate = withGatewayPort(transform(read.snapshot.config), 18790);
+  it.each(transformations)("accepts an explicitly authorized $name candidate", async ({ transform }) => {
+    await withFixture({ initialRaw: "{}\n" }, async ({ io, configPath }) => {
+      const read = await io.readConfigFileSnapshotForWrite();
+      const candidate = withGatewayPort(transform(read.snapshot.config), 18790);
 
-        await io.writeConfigFile(candidate, read.writeOptions);
+      await io.writeConfigFile(candidate, read.writeOptions);
 
-        expect((await readPersistedConfig(configPath)).gateway?.port).toBe(18790);
-      });
-    },
-  );
+      expect((await readPersistedConfig(configPath)).gateway?.port).toBe(18790);
+    });
+  });
 
   it("retains attached provenance through a cached plain snapshot clone", async () => {
     const countedFs = createFsWithReadCounter();
-    await withFixture(
-      { initialRaw: "{}\n", cache: true, fsModule: countedFs.fsModule },
-      async ({ io, configPath }) => {
-        await io.readConfigFileSnapshot();
-        const readsAfterFirstSnapshot = countedFs.readFileSyncCount();
-        const cachedRead = await io.readConfigFileSnapshot();
-        expect(countedFs.readFileSyncCount()).toBe(readsAfterFirstSnapshot);
+    await withFixture({ initialRaw: "{}\n", cache: true, fsModule: countedFs.fsModule }, async ({ io, configPath }) => {
+      await io.readConfigFileSnapshot();
+      const readsAfterFirstSnapshot = countedFs.readFileSyncCount();
+      const cachedRead = await io.readConfigFileSnapshot();
+      expect(countedFs.readFileSyncCount()).toBe(readsAfterFirstSnapshot);
 
-        await io.writeConfigFile(withGatewayPort(cachedRead.config, 18790));
+      await io.writeConfigFile(withGatewayPort(cachedRead.config, 18790));
 
-        expect((await readPersistedConfig(configPath)).gateway?.port).toBe(18790);
-      },
-    );
+      expect((await readPersistedConfig(configPath)).gateway?.port).toBe(18790);
+    });
   });
 
   it("carries a legitimate legacy source through the secrets runtime clones", async () => {
@@ -779,36 +749,30 @@ describe("config transaction revision identity", () => {
       let queuedEntered = false;
       let queued: Promise<void> | undefined;
 
-      await graphA.withConfigWriteLease(
-        { configPath, label: "graph-a", timeoutMs: 1_000 },
-        async (lease) => {
-          const nestedResult = await graphB.withConfigWriteLease(
-            { configPath, label: "graph-b-nested", lease },
-            async (nestedLease) => {
-              expect(nestedLease).toBe(lease);
-              return "nested";
-            },
-          );
-          expect(nestedResult).toBe("nested");
+      await graphA.withConfigWriteLease({ configPath, label: "graph-a", timeoutMs: 1_000 }, async (lease) => {
+        const nestedResult = await graphB.withConfigWriteLease(
+          { configPath, label: "graph-b-nested", lease },
+          async (nestedLease) => {
+            expect(nestedLease).toBe(lease);
+            return "nested";
+          },
+        );
+        expect(nestedResult).toBe("nested");
 
-          const forgedLease = { ...lease } as typeof lease;
-          await expect(
-            graphB.withConfigWriteLease(
-              { configPath, label: "graph-b-forged", lease: forgedLease },
-              async () => undefined,
-            ),
-          ).rejects.toThrow(/invalid|expired/iu);
+        const forgedLease = { ...lease } as typeof lease;
+        await expect(
+          graphB.withConfigWriteLease(
+            { configPath, label: "graph-b-forged", lease: forgedLease },
+            async () => undefined,
+          ),
+        ).rejects.toThrow(/invalid|expired/iu);
 
-          queued = graphB.withConfigWriteLease(
-            { configPath, label: "graph-b-queued", timeoutMs: 1_000 },
-            async () => {
-              queuedEntered = true;
-            },
-          );
-          await Promise.resolve();
-          expect(queuedEntered).toBe(false);
-        },
-      );
+        queued = graphB.withConfigWriteLease({ configPath, label: "graph-b-queued", timeoutMs: 1_000 }, async () => {
+          queuedEntered = true;
+        });
+        await Promise.resolve();
+        expect(queuedEntered).toBe(false);
+      });
 
       expect(queued).toBeDefined();
       await queued;
@@ -882,9 +846,9 @@ describe("config transaction locking", () => {
         }),
       ).rejects.toBe(sentinel);
 
-      await expect(
-        withConfigWriteLease({ configPath, timeoutMs: 100 }, async () => "reacquired"),
-      ).resolves.toBe("reacquired");
+      await expect(withConfigWriteLease({ configPath, timeoutMs: 100 }, async () => "reacquired")).resolves.toBe(
+        "reacquired",
+      );
     });
   });
 
@@ -895,9 +859,9 @@ describe("config transaction locking", () => {
       const successor = await acquireFileLock(configPath, noRetryFileLockOptions);
 
       await first.release();
-      await expect(
-        acquireFileLock(configPath, { ...noRetryFileLockOptions, reentrant: false }),
-      ).rejects.toMatchObject({ code: "ELOCKED" });
+      await expect(acquireFileLock(configPath, { ...noRetryFileLockOptions, reentrant: false })).rejects.toMatchObject({
+        code: "ELOCKED",
+      });
 
       await successor.release();
       const contender = await acquireFileLock(configPath, noRetryFileLockOptions);
@@ -1053,16 +1017,7 @@ describe("config transaction locking", () => {
         const children = ["a", "b"].map((role) => {
           const child = spawn(
             process.execPath,
-            [
-              "--import",
-              "tsx",
-              "--input-type=module",
-              "-e",
-              childScript,
-              role,
-              canonicalPath,
-              lockPath,
-            ],
+            ["--import", "tsx", "--input-type=module", "-e", childScript, role, canonicalPath, lockPath],
             { cwd: process.cwd(), stdio: ["ignore", "ignore", "pipe", "ipc"] },
           );
           return { child, messages: childMessages(child), exit: once(child, "exit") };
@@ -1169,15 +1124,7 @@ describe("config transaction locking", () => {
         `;
         const child = spawn(
           process.execPath,
-          [
-            "--import",
-            "tsx",
-            "--input-type=module",
-            "-e",
-            childScript,
-            canonicalPath,
-            lock.lockPath,
-          ],
+          ["--import", "tsx", "--input-type=module", "-e", childScript, canonicalPath, lock.lockPath],
           { cwd: process.cwd(), stdio: ["ignore", "ignore", "pipe", "ipc"] },
         );
         const childExit = once(child, "exit");
@@ -1203,44 +1150,41 @@ describe("config transaction locking", () => {
   );
 
   for (const barrierState of ["main-and-barrier", "barrier-only"] as const) {
-    it.skipIf(process.platform === "win32")(
-      `recovers a stale dead-owner ${barrierState} reclaim state`,
-      async () => {
-        await withFixture({ initialRaw: "{}\n" }, async ({ configPath }) => {
-          const canonicalPath = await fs.realpath(configPath);
-          const lockPath = resolveFileLockPath(canonicalPath);
-          const barrierPath = `${lockPath}.reclaim`;
-          const staleOwner = {
-            version: 2,
-            generation: crypto.randomUUID(),
-            hostname: os.hostname(),
-            pid: 2_147_483_647,
-            processStartTime: null,
-            createdAt: 0,
-          };
-          await fs.writeFile(lockPath, JSON.stringify(staleOwner), {
-            encoding: "utf-8",
-            flag: "wx",
-          });
-          await fs.link(lockPath, barrierPath);
-          if (barrierState === "barrier-only") {
-            await fs.unlink(lockPath);
-          }
-          const futureNow = Date.now() + 60_000;
-          vi.spyOn(Date, "now").mockReturnValue(futureNow);
-
-          const lock = await acquireFileLock(configPath, {
-            retries: { retries: 2, factor: 1, minTimeout: 1, maxTimeout: 1 },
-            stale: 1_000,
-          });
-
-          expect(lock.lockPath).toBe(lockPath);
-          expect((await fs.stat(lockPath)).isFile()).toBe(true);
-          await expect(fs.stat(barrierPath)).rejects.toThrow();
-          await lock.release();
+    it.skipIf(process.platform === "win32")(`recovers a stale dead-owner ${barrierState} reclaim state`, async () => {
+      await withFixture({ initialRaw: "{}\n" }, async ({ configPath }) => {
+        const canonicalPath = await fs.realpath(configPath);
+        const lockPath = resolveFileLockPath(canonicalPath);
+        const barrierPath = `${lockPath}.reclaim`;
+        const staleOwner = {
+          version: 2,
+          generation: crypto.randomUUID(),
+          hostname: os.hostname(),
+          pid: 2_147_483_647,
+          processStartTime: null,
+          createdAt: 0,
+        };
+        await fs.writeFile(lockPath, JSON.stringify(staleOwner), {
+          encoding: "utf-8",
+          flag: "wx",
         });
-      },
-    );
+        await fs.link(lockPath, barrierPath);
+        if (barrierState === "barrier-only") {
+          await fs.unlink(lockPath);
+        }
+        const futureNow = Date.now() + 60_000;
+        vi.spyOn(Date, "now").mockReturnValue(futureNow);
+
+        const lock = await acquireFileLock(configPath, {
+          retries: { retries: 2, factor: 1, minTimeout: 1, maxTimeout: 1 },
+          stale: 1_000,
+        });
+
+        expect(lock.lockPath).toBe(lockPath);
+        expect((await fs.stat(lockPath)).isFile()).toBe(true);
+        await expect(fs.stat(barrierPath)).rejects.toThrow();
+        await lock.release();
+      });
+    });
   }
 
   it.skipIf(process.platform === "win32")(
@@ -1701,28 +1645,25 @@ describe("config transaction source graph", () => {
   });
 
   it("detects an authoritative agent-file-only edit", async () => {
-    await withFixture(
-      { initialRaw: "{}\n", agentFilesMode: "only" },
-      async ({ root, configPath, io }) => {
-        const original = await writeAgentFile(root, "helper", "Alpha");
-        const fixedTime = new Date("2026-08-19T00:00:00.000Z");
-        await fs.utimes(original.path, fixedTime, fixedTime);
-        const read = await io.readConfigFileSnapshotForWrite();
-        const candidate = withGatewayPort(io.loadConfig(), 18790);
-        const externalRaw = original.raw.replace("Alpha", "Bravo");
-        expect(Buffer.byteLength(externalRaw)).toBe(Buffer.byteLength(original.raw));
+    await withFixture({ initialRaw: "{}\n", agentFilesMode: "only" }, async ({ root, configPath, io }) => {
+      const original = await writeAgentFile(root, "helper", "Alpha");
+      const fixedTime = new Date("2026-08-19T00:00:00.000Z");
+      await fs.utimes(original.path, fixedTime, fixedTime);
+      const read = await io.readConfigFileSnapshotForWrite();
+      const candidate = withGatewayPort(io.loadConfig(), 18790);
+      const externalRaw = original.raw.replace("Alpha", "Bravo");
+      expect(Buffer.byteLength(externalRaw)).toBe(Buffer.byteLength(original.raw));
 
-        await fs.writeFile(original.path, externalRaw, "utf-8");
-        await fs.utimes(original.path, fixedTime, fixedTime);
-        const stat = await fs.stat(original.path);
-        expect(stat.size).toBe(Buffer.byteLength(original.raw));
-        expect(Math.abs(stat.mtimeMs - fixedTime.getTime())).toBeLessThan(2);
-        await expectConfigConflict(io.writeConfigFile(candidate, read.writeOptions));
+      await fs.writeFile(original.path, externalRaw, "utf-8");
+      await fs.utimes(original.path, fixedTime, fixedTime);
+      const stat = await fs.stat(original.path);
+      expect(stat.size).toBe(Buffer.byteLength(original.raw));
+      expect(Math.abs(stat.mtimeMs - fixedTime.getTime())).toBeLessThan(2);
+      await expectConfigConflict(io.writeConfigFile(candidate, read.writeOptions));
 
-        expect(await fs.readFile(configPath, "utf-8")).toBe("{}\n");
-        expect(await fs.readFile(original.path, "utf-8")).toBe(externalRaw);
-      },
-    );
+      expect(await fs.readFile(configPath, "utf-8")).toBe("{}\n");
+      expect(await fs.readFile(original.path, "utf-8")).toBe(externalRaw);
+    });
   });
 
   it("detects an external agent edit between the stage check and first mutation", async () => {
@@ -1761,9 +1702,7 @@ describe("config transaction source graph", () => {
       expect(injected).toBe(true);
       expect(await fs.readFile(configPath, "utf-8")).toBe(initialRaw);
       expect(await fs.readFile(originalAgent.path, "utf-8")).toBe(externalRaw);
-      expect(Object.keys(await snapshotArtifacts(root)).some((name) => name.endsWith(".tmp"))).toBe(
-        false,
-      );
+      expect(Object.keys(await snapshotArtifacts(root)).some((name) => name.endsWith(".tmp"))).toBe(false);
     });
   });
 
@@ -1829,9 +1768,7 @@ describe("config transaction source graph", () => {
       expect(await fs.readFile(alphaFile.path, "utf-8")).toBe(alphaFile.raw);
       expect(await fs.readFile(bravoFile.path, "utf-8")).toBe(externalBravoRaw);
       expect(await fileIdentity(bravoFile.path)).toEqual(externalBravoIdentity);
-      expect(Object.keys(await snapshotArtifacts(root)).some((name) => name.endsWith(".tmp"))).toBe(
-        false,
-      );
+      expect(Object.keys(await snapshotArtifacts(root)).some((name) => name.endsWith(".tmp"))).toBe(false);
     });
   });
 
@@ -1858,22 +1795,17 @@ describe("config transaction source graph", () => {
   });
 
   it("detects a new agent deletion tombstone in the source identity", async () => {
-    await withFixture(
-      { initialRaw: "{}\n", agentFilesMode: "only" },
-      async ({ root, configPath, env, io }) => {
-        await writeAgentFile(root, "helper", "Helper");
-        const read = await io.readConfigFileSnapshotForWrite();
-        const candidate = withGatewayPort(io.loadConfig(), 18790);
+    await withFixture({ initialRaw: "{}\n", agentFilesMode: "only" }, async ({ root, configPath, env, io }) => {
+      await writeAgentFile(root, "helper", "Helper");
+      const read = await io.readConfigFileSnapshotForWrite();
+      const candidate = withGatewayPort(io.loadConfig(), 18790);
 
-        writeAgentDeletionTombstone("helper", env);
-        await expectConfigConflict(io.writeConfigFile(candidate, read.writeOptions));
+      writeAgentDeletionTombstone("helper", env);
+      await expectConfigConflict(io.writeConfigFile(candidate, read.writeOptions));
 
-        expect(await fs.readFile(configPath, "utf-8")).toBe("{}\n");
-        await expect(
-          fs.stat(path.join(root, "agents", "helper", ".deleted")),
-        ).resolves.toBeTruthy();
-      },
-    );
+      expect(await fs.readFile(configPath, "utf-8")).toBe("{}\n");
+      await expect(fs.stat(path.join(root, "agents", "helper", ".deleted"))).resolves.toBeTruthy();
+    });
   });
 });
 
@@ -2002,9 +1934,7 @@ describe("config transaction side-effect boundary", () => {
       expect((await readPersistedConfig(configPath)).logging?.level).toBe("debug");
       expect(await fs.readFile(`${configPath}.bak`, "utf-8")).toBe(primaryBackup);
       expect(await fs.readFile(`${configPath}.bak.1`, "utf-8")).toBe(olderBackup);
-      expect(
-        Object.keys(await snapshotArtifacts(root)).some((name) => name.includes(".previous.")),
-      ).toBe(false);
+      expect(Object.keys(await snapshotArtifacts(root)).some((name) => name.includes(".previous."))).toBe(false);
     });
   });
 
@@ -2102,9 +2032,7 @@ describe("config transaction side-effect boundary", () => {
       expect(await fs.readFile(originalAgent.path, "utf-8")).toBe(originalAgent.raw);
       expect(await fs.readFile(profilePath, "utf-8")).toBe(profileRaw);
       await expect(fs.stat(tombstonePath)).rejects.toThrow();
-      expect(Object.keys(await snapshotArtifacts(root)).some((name) => name.endsWith(".tmp"))).toBe(
-        false,
-      );
+      expect(Object.keys(await snapshotArtifacts(root)).some((name) => name.endsWith(".tmp"))).toBe(false);
     });
   });
 
@@ -2302,10 +2230,7 @@ describe("config transaction side-effect boundary", () => {
         let injected = false;
         const mkdirSpy = vi.spyOn(fsSync.promises, "mkdir").mockImplementation(async (...args) => {
           const result = await realMkdir(...args);
-          if (
-            !injected &&
-            path.resolve(String(args[0])) === path.resolve(path.dirname(configPath))
-          ) {
+          if (!injected && path.resolve(String(args[0])) === path.resolve(path.dirname(configPath))) {
             injected = true;
             fsSync.rmSync(lockPath, { recursive: true, force: true });
           }
@@ -2340,33 +2265,28 @@ describe("config transaction side-effect boundary", () => {
         }
         helper.name = "Bravo";
         candidate.logging = { level: "debug" };
-        const originalAgent = await fs.readFile(
-          path.join(root, "agents", "helper", "agent.json"),
-          "utf-8",
-        );
+        const originalAgent = await fs.readFile(path.join(root, "agents", "helper", "agent.json"), "utf-8");
         const refresh = vi.fn(async () => true);
         setRuntimeConfigSnapshotRefreshHandler({ refresh });
         const lockPath = resolveFileLockPath(await fs.realpath(configPath));
         let successorOwnerRaw: string | undefined;
         const realWriteFile = fsSync.promises.writeFile.bind(fsSync.promises);
         let injected = false;
-        const writeSpy = vi
-          .spyOn(fsSync.promises, "writeFile")
-          .mockImplementation(async (...args) => {
-            const result = await realWriteFile(...args);
-            const destination = String(args[0]);
-            const base = path.basename(destination);
-            if (
-              !injected &&
-              path.dirname(destination) === path.dirname(configPath) &&
-              base.startsWith(`${path.basename(configPath)}.`) &&
-              base.endsWith(".tmp")
-            ) {
-              injected = true;
-              successorOwnerRaw = replacePhysicalLockOwner(lockPath);
-            }
-            return result;
-          });
+        const writeSpy = vi.spyOn(fsSync.promises, "writeFile").mockImplementation(async (...args) => {
+          const result = await realWriteFile(...args);
+          const destination = String(args[0]);
+          const base = path.basename(destination);
+          if (
+            !injected &&
+            path.dirname(destination) === path.dirname(configPath) &&
+            base.startsWith(`${path.basename(configPath)}.`) &&
+            base.endsWith(".tmp")
+          ) {
+            injected = true;
+            successorOwnerRaw = replacePhysicalLockOwner(lockPath);
+          }
+          return result;
+        });
 
         await expect(writeConfigFile(candidate, read.writeOptions)).rejects.toMatchObject({
           code: "ECOMPROMISED",
@@ -2375,14 +2295,10 @@ describe("config transaction side-effect boundary", () => {
         expect(injected).toBe(true);
         expect(successorOwnerRaw).toBeDefined();
         expect(await fs.readFile(configPath, "utf-8")).toBe(initialRaw);
-        expect(await fs.readFile(path.join(root, "agents", "helper", "agent.json"), "utf-8")).toBe(
-          originalAgent,
-        );
+        expect(await fs.readFile(path.join(root, "agents", "helper", "agent.json"), "utf-8")).toBe(originalAgent);
         expect(await fs.readFile(lockPath, "utf-8")).toBe(successorOwnerRaw);
         expect(
-          Object.keys(await snapshotArtifacts(root)).some(
-            (name) => name.endsWith(".tmp") || name.includes("backup"),
-          ),
+          Object.keys(await snapshotArtifacts(root)).some((name) => name.endsWith(".tmp") || name.includes("backup")),
         ).toBe(false);
         expect(refresh).not.toHaveBeenCalled();
         writeSpy.mockRestore();
@@ -2414,15 +2330,13 @@ describe("config transaction side-effect boundary", () => {
         let successorOwnerRaw: string | undefined;
         const realRename = fsSync.promises.rename.bind(fsSync.promises);
         let rootRenames = 0;
-        const renameSpy = vi
-          .spyOn(fsSync.promises, "rename")
-          .mockImplementation(async (...args) => {
-            await realRename(...args);
-            if (path.resolve(String(args[1])) === path.resolve(configPath)) {
-              rootRenames += 1;
-              successorOwnerRaw = replacePhysicalLockOwner(lockPath);
-            }
-          });
+        const renameSpy = vi.spyOn(fsSync.promises, "rename").mockImplementation(async (...args) => {
+          await realRename(...args);
+          if (path.resolve(String(args[1])) === path.resolve(configPath)) {
+            rootRenames += 1;
+            successorOwnerRaw = replacePhysicalLockOwner(lockPath);
+          }
+        });
 
         let persistedFailure: unknown;
         try {
@@ -2575,21 +2489,18 @@ describe("config transaction side-effect boundary", () => {
         let nestedFailure: unknown;
 
         try {
-          await withConfigWriteLease(
-            { configPath, label: "plugin-style-holder" },
-            async (lease) => {
-              try {
-                await writeConfigFile(candidate, {
-                  ...read.writeOptions,
-                  configWriteLease: lease,
-                });
-                nestedReturned = true;
-              } catch (error) {
-                nestedFailure = error;
-                throw error;
-              }
-            },
-          );
+          await withConfigWriteLease({ configPath, label: "plugin-style-holder" }, async (lease) => {
+            try {
+              await writeConfigFile(candidate, {
+                ...read.writeOptions,
+                configWriteLease: lease,
+              });
+              nestedReturned = true;
+            } catch (error) {
+              nestedFailure = error;
+              throw error;
+            }
+          });
         } catch {
           // The nested writer's persisted classification is asserted below.
         }
@@ -2625,20 +2536,14 @@ describe("config transaction side-effect boundary", () => {
         const realReadFileSync = fsSync.readFileSync.bind(fsSync);
         let rootCommitted = false;
         let rereadFaults = 0;
-        const renameSpy = vi
-          .spyOn(fsSync.promises, "rename")
-          .mockImplementation(async (...args) => {
-            await realRename(...args);
-            if (path.resolve(String(args[1])) === path.resolve(configPath)) {
-              rootCommitted = true;
-            }
-          });
+        const renameSpy = vi.spyOn(fsSync.promises, "rename").mockImplementation(async (...args) => {
+          await realRename(...args);
+          if (path.resolve(String(args[1])) === path.resolve(configPath)) {
+            rootCommitted = true;
+          }
+        });
         const readSpy = vi.spyOn(fsSync, "readFileSync").mockImplementation((...args) => {
-          if (
-            rootCommitted &&
-            rereadFaults === 0 &&
-            path.resolve(String(args[0])) === path.resolve(configPath)
-          ) {
+          if (rootCommitted && rereadFaults === 0 && path.resolve(String(args[0])) === path.resolve(configPath)) {
             rereadFaults += 1;
             throw new Error("post-commit reread fixture failure");
           }

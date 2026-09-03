@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import * as crypto from "crypto";
 /**
  * Pre-build the bundled-skill index at `runtime/assets/skills-index.json`.
  *
@@ -20,7 +21,6 @@
  * they are dynamic and stay live-scanned at runtime. This index is bundled-only.
  */
 import * as fs from "fs/promises";
-import * as crypto from "crypto";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
@@ -41,37 +41,37 @@ const ROLES = ["main", "worker", "coordinator", "sandbox"];
 // place to maintain when you rename/move one of OUR bundled universal skills.
 // Emitted into skills-index.json; the runtime reads it from there.
 const RETIRED_UNIVERSAL = [
-  "task-worker",              // -> merged into job-worker (worker-contract consolidation, 2026-06-23)
+  "task-worker", // -> merged into job-worker (worker-contract consolidation, 2026-06-23)
   "universal-skills-manager", // -> skill-marketplace (child)
-  "refactor-skill",           // -> skill-refactor (child)
-  "skill-learning",           // -> moved to child; stale top-level shadows it
-  "west-first-principles",    // -> skill-first-principles (child)
-  "skill-create",             // -> merged into skill-learning/CREATING.md
-  "agent-core",               // -> split into the nano-* skills (commit d405648b)
-  "who-am-i",                 // -> moved to child of models-providers router
-  "sandboxed-agent",          // -> agent-sandboxed, moved universal -> main role (2026-08-18)
-  "sandbox-tune",             // -> agent-tune-sandboxed, moved universal -> main role (2026-08-18)
-  "sandboxed-agent-explain",  // -> agent-sandboxed-explain, moved child -> universal (2026-08-18)
-  "manage-sandbox-tools",     // -> agent-tools-sandboxed, moved universal -> main role (2026-08-19)
+  "refactor-skill", // -> skill-refactor (child)
+  "skill-learning", // -> moved to child; stale top-level shadows it
+  "west-first-principles", // -> skill-first-principles (child)
+  "skill-create", // -> merged into skill-learning/CREATING.md
+  "agent-core", // -> split into the nano-* skills (commit d405648b)
+  "who-am-i", // -> moved to child of models-providers router
+  "sandboxed-agent", // -> agent-sandboxed, moved universal -> main role (2026-08-18)
+  "sandbox-tune", // -> agent-tune-sandboxed, moved universal -> main role (2026-08-18)
+  "sandboxed-agent-explain", // -> agent-sandboxed-explain, moved child -> universal (2026-08-18)
+  "manage-sandbox-tools", // -> agent-tools-sandboxed, moved universal -> main role (2026-08-19)
   // A pre-role-split UNIVERSAL copy of create-agent (April) survived on
   // instances: RETIRED_ROLE only prunes the role dir, so the shadow in
   // ~/.openclaw/skills stayed loadable and agents could read a months-stale
   // router instead of agent-router. Retired on both lists.
-  "create-agent",             // -> agent-router (2026-08-18)
-  "fold-search",              // -> fold-api router + fold-api-* / fold-tools children
-  "fold-manage",              // -> fold-api router + fold-tools child
-  "nano-handoff",             // -> nano-delegate (handoff removal, 2026-06-29)
-  "agent-security",           // -> nano-agent-security (nano-* rename, 2026-07-01)
-  "fact-checker",             // -> removed 2026-07-02: script hardwired to a nonexistent private project; verification lives in web-tools / jina-reader
-  "troubleshooting",          // -> heal-troubleshooting (child; heal router consolidation, 2026-07-16)
-  "sidecar",                  // -> gateway-hosting (sidecar runtime removal, 2026-07-16)
-  "pandoc",                   // -> child behind the pdf/editing-document routers (2026-07-17)
-  "markitdown",               // -> child behind the document format routers (2026-07-17)
-  "nano-pdf",                 // -> replaced by the pdf router and deterministic pdf-edit child (2026-07-17)
-  "pitch-deck-writing",       // -> child behind the presentations router (2026-07-17)
-  "context-search",           // -> search-router (advanced search routing and tuning, 2026-07-29)
-  "context-sources",          // -> child behind search-router (source-access management, 2026-07-29)
-  "work-router",              // -> child behind nano-common-router (execution-shape detail, 2026-07-29)
+  "create-agent", // -> agent-router (2026-08-18)
+  "fold-search", // -> fold-api router + fold-api-* / fold-tools children
+  "fold-manage", // -> fold-api router + fold-tools child
+  "nano-handoff", // -> nano-delegate (handoff removal, 2026-06-29)
+  "agent-security", // -> nano-agent-security (nano-* rename, 2026-07-01)
+  "fact-checker", // -> removed 2026-07-02: script hardwired to a nonexistent private project; verification lives in web-tools / jina-reader
+  "troubleshooting", // -> heal-troubleshooting (child; heal router consolidation, 2026-07-16)
+  "sidecar", // -> gateway-hosting (sidecar runtime removal, 2026-07-16)
+  "pandoc", // -> child behind the pdf/editing-document routers (2026-07-17)
+  "markitdown", // -> child behind the document format routers (2026-07-17)
+  "nano-pdf", // -> replaced by the pdf router and deterministic pdf-edit child (2026-07-17)
+  "pitch-deck-writing", // -> child behind the presentations router (2026-07-17)
+  "context-search", // -> search-router (advanced search routing and tuning, 2026-07-29)
+  "context-sources", // -> child behind search-router (source-access management, 2026-07-29)
+  "work-router", // -> child behind nano-common-router (execution-shape detail, 2026-07-29)
 ];
 
 // Retired ROLE skills -- names the bundle USED to carry under
@@ -83,9 +83,9 @@ const RETIRED_UNIVERSAL = [
 // rename ships, NOT before, or the live role skill would be deleted).
 // Emitted into skills-index.json; the runtime reads it from there.
 const RETIRED_ROLE = [
-  "nano-main-flow",         // -> nano-main-router (nano-router-reorg, 2026-06-22)
+  "nano-main-flow", // -> nano-main-router (nano-router-reorg, 2026-06-22)
   "nano-main-silent-reply", // -> nano-silent-reply, moved main -> universal (2026-06-23)
-  "create-agent",           // -> agent-router + create-agent-{worker,sandboxed} / agent-{memory-setup,verify,delete} (2026-08-18)
+  "create-agent", // -> agent-router + create-agent-{worker,sandboxed} / agent-{memory-setup,verify,delete} (2026-08-18)
 ];
 
 function md5(s) {
@@ -109,7 +109,11 @@ function arrayField(content, name) {
   const raw = field(content, name);
   if (!raw) return [];
   const arr = raw.match(/^\[([^\]]+)\]$/);
-  if (arr) return arr[1].split(",").map((s) => s.trim()).filter(Boolean);
+  if (arr)
+    return arr[1]
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
   return raw ? [raw] : [];
 }
 function emoji(content) {
@@ -117,7 +121,12 @@ function emoji(content) {
   if (e) return e;
   const meta = field(content, "metadata");
   if (meta) {
-    try { const j = JSON.parse(meta)?.openclaw?.emoji; if (j) return j; } catch { /* multi-line / json5 */ }
+    try {
+      const j = JSON.parse(meta)?.openclaw?.emoji;
+      if (j) return j;
+    } catch {
+      /* multi-line / json5 */
+    }
   }
   // Fallback for multi-line or JSON5 metadata blocks (trailing commas, etc.):
   // pull the emoji straight out of the frontmatter.
@@ -128,9 +137,7 @@ function emoji(content) {
 
 async function readDirs(dir) {
   try {
-    return (await fs.readdir(dir, { withFileTypes: true }))
-      .filter((e) => e.isDirectory())
-      .map((e) => e.name);
+    return (await fs.readdir(dir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
   } catch {
     return [];
   }
@@ -180,5 +187,7 @@ await fs.writeFile(outputPath, JSON.stringify(index, null, 2) + "\n", "utf8");
 
 const counts = skills.reduce((m, s) => ((m[s.kind] = (m[s.kind] || 0) + 1), m), {});
 const sizeKb = (JSON.stringify(index).length / 1024).toFixed(1);
-console.log(`Skills index built: ${skills.length} bundled skills -> ${path.relative(contentRoot, outputPath)} (${sizeKb} KB)`);
+console.log(
+  `Skills index built: ${skills.length} bundled skills -> ${path.relative(contentRoot, outputPath)} (${sizeKb} KB)`,
+);
 console.log(`  universal=${counts.universal || 0} child=${counts.child || 0} role=${counts.role || 0}`);

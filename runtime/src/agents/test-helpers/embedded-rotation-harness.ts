@@ -10,21 +10,21 @@
  * store with `writeAuthStore`, read it back with `readUsageStats`.
  */
 
-import fs from "node:fs/promises";
 import { mkdtempSync } from "node:fs";
+import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { vi } from "vitest";
+import type { EasyConfig } from "../../config/config.js";
+import type { AuthProfileFailureReason } from "../auth-profiles.js";
+import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
 import type { buildMigratedRoutingTable as BuildMigratedRoutingTable } from "../routing/migrate.js";
 import type { flushRouterCaches as FlushRouterCaches } from "../routing/router.js";
 import type {
   closeRoutingStore as CloseRoutingStore,
   writeRoutingTable as WriteRoutingTable,
 } from "../routing/store.js";
-import type { EasyConfig } from "../../config/config.js";
-import type { AuthProfileFailureReason } from "../auth-profiles.js";
-import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
 
 // The rotation suites exercise the per-agent store file, not the single store.
 process.env.EASY_AUTH_SINGLE_STORE = "0";
@@ -97,18 +97,12 @@ export function seedLegacyModelRouting(cfg: EasyConfig): EasyConfig {
   return cfg;
 }
 
-export const runEmbeddedAttemptMock =
-  vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
+export const runEmbeddedAttemptMock = vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
 export const resolveCopilotApiTokenMock = vi.fn();
 export const computeBackoffMock = vi.fn(
-  (
-    _policy: { initialMs: number; maxMs: number; factor: number; jitter: number },
-    _attempt: number,
-  ) => 321,
+  (_policy: { initialMs: number; maxMs: number; factor: number; jitter: number }, _attempt: number) => 321,
 );
-export const sleepWithAbortMock = vi.fn(
-  async (_ms: number, _abortSignal?: AbortSignal) => undefined,
-);
+export const sleepWithAbortMock = vi.fn(async (_ms: number, _abortSignal?: AbortSignal) => undefined);
 
 /** Install the module mocks the runner needs; call after `vi.resetModules()`. */
 export const installRunEmbeddedMocks = () => {
@@ -131,8 +125,7 @@ export const installRunEmbeddedMocks = () => {
         name: modelId,
         api: "openai-responses",
         provider,
-        baseUrl:
-          provider === "github-copilot" ? "https://api.copilot.example" : "https://example.com",
+        baseUrl: provider === "github-copilot" ? "https://api.copilot.example" : "https://example.com",
         reasoning: false,
         input: ["text"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -153,10 +146,7 @@ export const installRunEmbeddedMocks = () => {
     const actual = await importOriginal<typeof import("../../plugins/provider-runtime.js")>();
     return {
       ...actual,
-      prepareProviderRuntimeAuth: async (params: {
-        provider: string;
-        context: { apiKey: string };
-      }) => {
+      prepareProviderRuntimeAuth: async (params: { provider: string; context: { apiKey: string } }) => {
         if (params.provider !== "github-copilot") {
           return undefined;
         }
@@ -170,10 +160,8 @@ export const installRunEmbeddedMocks = () => {
     };
   });
   vi.doMock("../../infra/backoff.js", () => ({
-    computeBackoff: (
-      policy: { initialMs: number; maxMs: number; factor: number; jitter: number },
-      attempt: number,
-    ) => computeBackoffMock(policy, attempt),
+    computeBackoff: (policy: { initialMs: number; maxMs: number; factor: number; jitter: number }, attempt: number) =>
+      computeBackoffMock(policy, attempt),
     sleepWithAbort: (ms: number, abortSignal?: AbortSignal) => sleepWithAbortMock(ms, abortSignal),
   }));
   vi.doMock("../pi-embedded-runner/compact.js", () => ({
@@ -278,9 +266,7 @@ export const buildAssistant = (overrides: Partial<AssistantMessage>): AssistantM
   ...overrides,
 });
 
-export const makeAttempt = (
-  overrides: Partial<EmbeddedRunAttemptResult>,
-): EmbeddedRunAttemptResult => ({
+export const makeAttempt = (overrides: Partial<EmbeddedRunAttemptResult>): EmbeddedRunAttemptResult => ({
   aborted: false,
   timedOut: false,
   timedOutDuringCompaction: false,
@@ -381,9 +367,7 @@ export const writeAuthStore = async (
   await fs.writeFile(authPath, JSON.stringify(payload));
 };
 
-export async function withAgentWorkspace<T>(
-  run: (ctx: { agentDir: string; workspaceDir: string }) => Promise<T>,
-) {
+export async function withAgentWorkspace<T>(run: (ctx: { agentDir: string; workspaceDir: string }) => Promise<T>) {
   const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-agent-"));
   const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-workspace-"));
   try {
@@ -424,9 +408,7 @@ export async function runAutoPinnedOpenAiTurn(params: {
 
 /** The store after a turn: the falsifying measurement for "was it tried". */
 export async function readUsageStats(agentDir: string) {
-  const stored = JSON.parse(
-    await fs.readFile(path.join(agentDir, "auth-profiles.json"), "utf-8"),
-  ) as {
+  const stored = JSON.parse(await fs.readFile(path.join(agentDir, "auth-profiles.json"), "utf-8")) as {
     usageStats?: Record<
       string,
       {

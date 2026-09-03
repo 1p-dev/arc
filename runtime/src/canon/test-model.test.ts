@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  FAULT_INJECTION_MODEL_FLAG,
-  isFaultInjectionModel,
-  selectProviderTestModel,
-} from "./test-model.js";
+import { FAULT_INJECTION_MODEL_FLAG, isFaultInjectionModel, selectProviderTestModel } from "./test-model.js";
 
 type Candidate = Parameters<typeof selectProviderTestModel>[0][number];
 
@@ -101,10 +97,7 @@ describe("selectProviderTestModel", () => {
     // Newest ids are the ones a subscription may not have been granted yet;
     // picking them made GPT/Grok tests fail with "model does not exist".
     const pick = selectProviderTestModel(
-      [
-        candidate({ id: "grok-4-2", tokenUsage: "low" }),
-        candidate({ id: "grok-3-5", tokenUsage: "low" }),
-      ],
+      [candidate({ id: "grok-4-2", tokenUsage: "low" }), candidate({ id: "grok-3-5", tokenUsage: "low" })],
       "acme",
     );
     expect(pick?.id).toBe("grok-3-5");
@@ -140,19 +133,13 @@ describe("selectProviderTestModel", () => {
   });
 
   it("is deterministic on a full tie, by id", () => {
-    const pick = selectProviderTestModel(
-      [candidate({ id: "b-model" }), candidate({ id: "a-model" })],
-      "acme",
-    );
+    const pick = selectProviderTestModel([candidate({ id: "b-model" }), candidate({ id: "a-model" })], "acme");
     expect(pick?.id).toBe("a-model");
   });
 
   it("matches the provider case-insensitively and ignores other providers", () => {
     const pick = selectProviderTestModel(
-      [
-        candidate({ id: "other", provider: "different" }),
-        candidate({ id: "mine", provider: "Acme" }),
-      ],
+      [candidate({ id: "other", provider: "different" }), candidate({ id: "mine", provider: "Acme" })],
       "acme",
     );
     expect(pick?.id).toBe("mine");

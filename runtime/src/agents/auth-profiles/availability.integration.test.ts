@@ -4,12 +4,7 @@ import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { captureEnv } from "../../test-utils/env.js";
 
-const envSnapshot = captureEnv([
-  "EASY_AUTH_SINGLE_STORE",
-  "EASY_STATE_DIR",
-  "EASY_AGENT_DIR",
-  "PI_CODING_AGENT_DIR",
-]);
+const envSnapshot = captureEnv(["EASY_AUTH_SINGLE_STORE", "EASY_STATE_DIR", "EASY_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
 process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 // Imported through the PUBLIC plugin-sdk barrel, not the implementation module,
@@ -19,9 +14,7 @@ process.env.EASY_AUTH_SINGLE_STORE = "0";
 // the shape it returns, the gate would silently stop holding and the outage
 // behaviour would come back with every unit test still green. This test is the
 // thing that fails instead.
-const { loadAuthProfileStore, resolveProviderCapacity } = await import(
-  "../../plugin-sdk/provider-auth.js"
-);
+const { loadAuthProfileStore, resolveProviderCapacity } = await import("../../plugin-sdk/provider-auth.js");
 
 const NOW = 1_700_000_000_000;
 

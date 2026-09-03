@@ -1,4 +1,3 @@
-import { easyWorkspaceDir, resolveEasyConfigHome } from "../../canon/paths.js";
 import {
   AVATAR_POOL_CACHE_CONTROL,
   AVATAR_VERSION_PARAM,
@@ -12,6 +11,7 @@ import { serveFileHttpHandler } from "../../agents/tools/serve-file.js";
 import { createBrandingHttpHandler } from "../../branding/http-handler.js";
 import { readBrandingIndex } from "../../branding/materialise.js";
 import { resolveAvatarAssetsDir, resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
+import { easyWorkspaceDir, resolveEasyConfigHome } from "../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { registerEasyAdminCompatibilityRoute } from "../../platform/easy-admin/compat-http.js";
 import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
@@ -23,11 +23,10 @@ const getConfigHome = (): string => resolveEasyConfigHome();
 const resolveWorkspaceDir = easyWorkspaceDir;
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-
-import { jobsHttpHandler } from "./handler.js";
-import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
+import { jobsHttpHandler } from "./handler.js";
 
 /**
  * Register every HTTP route the plugin owns:
@@ -90,9 +89,7 @@ export function installEasyHttpRoutes(): void {
         if (r.total > 0) api.logger.info(`[host_site] autostart: launched ${r.launched}/${r.total} permanent app(s)`);
       })
       .catch((err) =>
-        api.logger.warn(
-          `[host_site] boot autostart failed: ${err instanceof Error ? err.message : String(err)}`,
-        ),
+        api.logger.warn(`[host_site] boot autostart failed: ${err instanceof Error ? err.message : String(err)}`),
       );
   }
   api.registerHttpRoute({
@@ -185,10 +182,7 @@ export function installEasyHttpRoutes(): void {
  * these routes implement (#659) is a wire contract with the URL builder in
  * `session-utils`, and only an end-to-end pin proves the two agree.
  */
-export function createAgentAvatarHttpHandler(deps: {
-  stateDir: string;
-  logger: { warn: (message: string) => void };
-}) {
+export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: { warn: (message: string) => void } }) {
   return async (req: any, res: any) => {
     try {
       if (await handleProjectAvatarHttpRequest(deps, req, res)) return;
@@ -213,9 +207,7 @@ export function createAgentAvatarHttpHandler(deps: {
       // Retain the historical HOME copy as a read-only fallback so a failed
       // one-time reconciliation cannot make existing avatars disappear.
       const easyHome = getConfigHome();
-      const configCandidates = [
-        process.env.EASY_CONFIG_PATH?.trim() || nodePath.join(deps.stateDir, "openclaw.json"),
-      ];
+      const configCandidates = [process.env.EASY_CONFIG_PATH?.trim() || nodePath.join(deps.stateDir, "openclaw.json")];
       const homeConfig = nodePath.join(easyHome, "openclaw.json");
       if (homeConfig !== configCandidates[0]) configCandidates.push(homeConfig);
       let avatarFilename = "avatar.webp";
@@ -231,20 +223,18 @@ export function createAgentAvatarHttpHandler(deps: {
       // gateway runtime and is the reliable root; this read also picks up a
       // custom identity.avatar filename that a compose miss would drop.
       try {
-        const raw = await fs.readFile(
-          nodePath.join(deps.stateDir, "agents", agentId, "agent.json"),
-          "utf-8",
-        );
+        const raw = await fs.readFile(nodePath.join(deps.stateDir, "agents", agentId, "agent.json"), "utf-8");
         const entry = (JSON.parse(raw) as { agent?: Record<string, any> })?.agent;
         if (entry) {
           if (typeof entry.workspace === "string" && entry.workspace) {
             workspaceDir = entry.workspace;
           }
-          const configured =
-            typeof entry.identity?.avatar === "string" ? entry.identity.avatar.trim() : "";
+          const configured = typeof entry.identity?.avatar === "string" ? entry.identity.avatar.trim() : "";
           if (configured) avatarFilename = configured;
         }
-      } catch { /* no registration file (legacy array mode) — use the config read below */ }
+      } catch {
+        /* no registration file (legacy array mode) — use the config read below */
+      }
       if (!workspaceDir) {
         for (const configPath of configCandidates) {
           try {
@@ -254,11 +244,12 @@ export function createAgentAvatarHttpHandler(deps: {
             );
             if (!agent) continue;
             if (agent.workspace) workspaceDir = agent.workspace;
-            const configured =
-              typeof agent.identity?.avatar === "string" ? agent.identity.avatar.trim() : "";
+            const configured = typeof agent.identity?.avatar === "string" ? agent.identity.avatar.trim() : "";
             if (configured) avatarFilename = configured;
             if (workspaceDir) break;
-          } catch { /* try next candidate */ }
+          } catch {
+            /* try next candidate */
+          }
         }
       }
 
@@ -301,10 +292,14 @@ export function createAgentAvatarHttpHandler(deps: {
                 });
                 res.end(asset.data);
                 return;
-              } catch { /* asset not on disk, continue to default workspace fallback */ }
+              } catch {
+                /* asset not on disk, continue to default workspace fallback */
+              }
             }
           }
-        } catch { /* no per-agent profile, continue */ }
+        } catch {
+          /* no per-agent profile, continue */
+        }
       }
 
       if (!workspaceDir) {
@@ -391,20 +386,18 @@ export function createAgentAvatarHttpHandler(deps: {
       });
       res.end(image.data);
     } catch (err) {
-      deps.logger.warn(
-        `[__avatars__] handler error: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      deps.logger.warn(`[__avatars__] handler error: ${err instanceof Error ? err.message : String(err)}`);
       try {
         res.writeHead(500, { "Content-Type": "text/plain" });
         res.end("server error");
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
   };
 }
 
-export function createAvatarPoolHttpHandler(deps: {
-  logger: { warn: (message: string) => void };
-}) {
+export function createAvatarPoolHttpHandler(deps: { logger: { warn: (message: string) => void } }) {
   return async (req: any, res: any) => {
     try {
       const parsedUrl = new URL(req.url ?? "/", "http://localhost");
@@ -460,13 +453,13 @@ export function createAvatarPoolHttpHandler(deps: {
       });
       res.end(data);
     } catch (err) {
-      deps.logger.warn(
-        `[__avatar-pool__] handler error: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      deps.logger.warn(`[__avatar-pool__] handler error: ${err instanceof Error ? err.message : String(err)}`);
       try {
         res.writeHead(500, { "Content-Type": "text/plain" });
         res.end("server error");
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
   };
 }

@@ -49,8 +49,7 @@ export function registerSecretsCli(program: Command) {
     .description("Secrets runtime controls")
     .addHelpText(
       "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/gateway/security", "docs.openclaw.ai/gateway/security")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/gateway/security", "docs.openclaw.ai/gateway/security")}\n`,
     );
 
   addGatewayClientOptions(
@@ -67,9 +66,7 @@ export function registerSecretsCli(program: Command) {
         defaultRuntime.writeJson(result);
         return;
       }
-      const warningCount = Number(
-        (result as { warningCount?: unknown } | undefined)?.warningCount ?? 0,
-      );
+      const warningCount = Number((result as { warningCount?: unknown } | undefined)?.warningCount ?? 0);
       if (Number.isFinite(warningCount) && warningCount > 0) {
         defaultRuntime.log(`Secrets reloaded with ${warningCount} warning(s).`);
         return;
@@ -85,11 +82,7 @@ export function registerSecretsCli(program: Command) {
     .command("audit")
     .description("Audit plaintext secrets, unresolved refs, and precedence drift")
     .option("--check", "Exit non-zero when findings are present", false)
-    .option(
-      "--allow-exec",
-      "Allow exec SecretRef resolution during audit (may execute provider commands)",
-      false,
-    )
+    .option("--allow-exec", "Allow exec SecretRef resolution during audit (may execute provider commands)", false)
     .option("--json", "Output JSON", false)
     .action(async (opts: SecretsAuditOptions) => {
       try {
@@ -104,9 +97,7 @@ export function registerSecretsCli(program: Command) {
           );
           if (report.findings.length > 0) {
             for (const finding of report.findings.slice(0, 20)) {
-              defaultRuntime.log(
-                `- [${finding.code}] ${finding.file}:${finding.jsonPath} ${finding.message}`,
-              );
+              defaultRuntime.log(`- [${finding.code}] ${finding.file}:${finding.jsonPath} ${finding.message}`);
             }
             if (report.findings.length > 20) {
               defaultRuntime.log(`... ${report.findings.length - 20} more finding(s).`);
@@ -134,20 +125,9 @@ export function registerSecretsCli(program: Command) {
     .option("--apply", "Apply changes immediately after preflight", false)
     .option("--yes", "Skip apply confirmation prompt", false)
     .option("--providers-only", "Configure secrets.providers only, skip credential mapping", false)
-    .option(
-      "--skip-provider-setup",
-      "Skip provider setup and only map credential fields to existing providers",
-      false,
-    )
-    .option(
-      "--agent <id>",
-      "Agent id for auth-profiles targets (default: configured default agent)",
-    )
-    .option(
-      "--allow-exec",
-      "Allow exec SecretRef preflight checks (may execute provider commands)",
-      false,
-    )
+    .option("--skip-provider-setup", "Skip provider setup and only map credential fields to existing providers", false)
+    .option("--agent <id>", "Agent id for auth-profiles targets (default: configured default agent)")
+    .option("--allow-exec", "Allow exec SecretRef preflight checks (may execute provider commands)", false)
     .option("--plan-out <path>", "Write generated plan JSON to a file")
     .option("--json", "Output JSON", false)
     .action(async (opts: SecretsConfigureOptions) => {
@@ -175,10 +155,7 @@ export function registerSecretsCli(program: Command) {
               defaultRuntime.log(`- warning: ${warning}`);
             }
           }
-          if (
-            !configured.preflight.checks.resolvabilityComplete &&
-            configured.preflight.skippedExecRefs > 0
-          ) {
+          if (!configured.preflight.checks.resolvabilityComplete && configured.preflight.skippedExecRefs > 0) {
             defaultRuntime.log(
               `Preflight note: skipped ${configured.preflight.skippedExecRefs} exec SecretRef resolvability check(s). Re-run with --allow-exec to execute exec providers during preflight.`,
             );
@@ -207,8 +184,7 @@ export function registerSecretsCli(program: Command) {
           const needsIrreversiblePrompt = Boolean(opts.apply);
           if (needsIrreversiblePrompt && !opts.yes && !opts.json) {
             const confirmed = await confirm({
-              message:
-                "This migration is one-way for migrated plaintext values. Continue with apply?",
+              message: "This migration is one-way for migrated plaintext values. Continue with apply?",
               initialValue: true,
             });
             if (confirmed !== true) {

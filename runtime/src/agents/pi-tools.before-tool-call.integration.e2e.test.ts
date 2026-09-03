@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetDiagnosticSessionStateForTest } from "../logging/diagnostic-session-state.js";
-import {
-  initializeGlobalHookRunner,
-  resetGlobalHookRunner,
-} from "../plugins/hook-runner-global.js";
+import { initializeGlobalHookRunner, resetGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
 
 type ToolDefinitionAdapterModule = typeof import("./pi-tool-definition-adapter.js");
@@ -26,8 +23,7 @@ let wrapToolWithBeforeToolCallHook!: WrapToolWithBeforeToolCallHook;
 
 beforeEach(async () => {
   if (!wrapToolWithBeforeToolCallHook) {
-    ({ toClientToolDefinitions, toToolDefinitions } =
-      await import("./pi-tool-definition-adapter.js"));
+    ({ toClientToolDefinitions, toToolDefinitions } = await import("./pi-tool-definition-adapter.js"));
     ({ wrapToolWithAbortSignal } = await import("./pi-tools.abort.js"));
     ({
       __testing: beforeToolCallTesting,
@@ -44,9 +40,7 @@ function installBeforeToolCallHook(params?: {
   runBeforeToolCallImpl?: (...args: unknown[]) => unknown;
 }): BeforeToolCallHandlerMock {
   resetGlobalHookRunner();
-  const handler = params?.runBeforeToolCallImpl
-    ? vi.fn(params.runBeforeToolCallImpl)
-    : vi.fn(async () => undefined);
+  const handler = params?.runBeforeToolCallImpl ? vi.fn(params.runBeforeToolCallImpl) : vi.fn(async () => undefined);
   if (params?.enabled === false) {
     return handler;
   }
@@ -77,12 +71,7 @@ describe("before_tool_call hook integration", () => {
     await tool.execute("call-1", { path: "/tmp/file" }, undefined, extensionContext);
 
     expect(beforeToolCallHook).not.toHaveBeenCalled();
-    expect(execute).toHaveBeenCalledWith(
-      "call-1",
-      { path: "/tmp/file" },
-      undefined,
-      extensionContext,
-    );
+    expect(execute).toHaveBeenCalledWith("call-1", { path: "/tmp/file" }, undefined, extensionContext);
   });
 
   it("allows hook to modify parameters", async () => {
@@ -96,12 +85,7 @@ describe("before_tool_call hook integration", () => {
 
     await tool.execute("call-2", { cmd: "ls" }, undefined, extensionContext);
 
-    expect(execute).toHaveBeenCalledWith(
-      "call-2",
-      { cmd: "ls", mode: "safe" },
-      undefined,
-      extensionContext,
-    );
+    expect(execute).toHaveBeenCalledWith("call-2", { cmd: "ls", mode: "safe" }, undefined, extensionContext);
   });
 
   it("blocks tool execution when hook returns block=true", async () => {
@@ -116,9 +100,7 @@ describe("before_tool_call hook integration", () => {
     const tool = wrapToolWithBeforeToolCallHook({ name: "exec", execute } as any);
     const extensionContext = {} as Parameters<typeof tool.execute>[3];
 
-    await expect(
-      tool.execute("call-3", { cmd: "rm -rf /" }, undefined, extensionContext),
-    ).rejects.toThrow("blocked");
+    await expect(tool.execute("call-3", { cmd: "rm -rf /" }, undefined, extensionContext)).rejects.toThrow("blocked");
     expect(execute).not.toHaveBeenCalled();
   });
 
@@ -135,12 +117,7 @@ describe("before_tool_call hook integration", () => {
 
     await tool.execute("call-4", { path: "/tmp/file" }, undefined, extensionContext);
 
-    expect(execute).toHaveBeenCalledWith(
-      "call-4",
-      { path: "/tmp/file" },
-      undefined,
-      extensionContext,
-    );
+    expect(execute).toHaveBeenCalledWith("call-4", { path: "/tmp/file" }, undefined, extensionContext);
   });
 
   it("normalizes non-object params for hook contract", async () => {
@@ -234,13 +211,7 @@ describe("before_tool_call hook deduplication (#15502)", () => {
     });
     const [def] = toToolDefinitions([wrapped]);
     const extensionContext = {} as Parameters<typeof def.execute>[4];
-    await def.execute(
-      "call-dedup",
-      { url: "https://example.com" },
-      undefined,
-      undefined,
-      extensionContext,
-    );
+    await def.execute("call-dedup", { url: "https://example.com" }, undefined, undefined, extensionContext);
 
     expect(beforeToolCallHook).toHaveBeenCalledTimes(1);
   });
@@ -259,13 +230,7 @@ describe("before_tool_call hook deduplication (#15502)", () => {
     const [def] = toToolDefinitions([withAbort]);
     const extensionContext = {} as Parameters<typeof def.execute>[4];
 
-    await def.execute(
-      "call-abort-dedup",
-      { command: "ls" },
-      undefined,
-      undefined,
-      extensionContext,
-    );
+    await def.execute("call-abort-dedup", { command: "ls" }, undefined, undefined, extensionContext);
 
     expect(beforeToolCallHook).toHaveBeenCalledTimes(1);
   });

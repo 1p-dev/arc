@@ -1,8 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  OAUTH_REFRESH_RECOGNIZED_CODES,
-  OAUTH_REFRESH_TERMINAL_CODES,
-} from "../../canon/oauth-refresh-codes.js";
+import { OAUTH_REFRESH_RECOGNIZED_CODES, OAUTH_REFRESH_TERMINAL_CODES } from "../../canon/oauth-refresh-codes.js";
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
 import {
   isTerminalPiOAuthRefreshFailureMetadata,
@@ -77,8 +74,7 @@ export function markOAuthRefreshCredentialTerminal(params: {
 }): void {
   const key = terminalBlockKey(params.scope);
   const existing = terminalBlocks.get(key);
-  const previousAttempts =
-    existing?.credentialHash === params.credentialHash ? existing.attemptCount : 0;
+  const previousAttempts = existing?.credentialHash === params.credentialHash ? existing.attemptCount : 0;
   terminalBlocks.set(key, {
     credentialHash: params.credentialHash,
     kind: "terminal",
@@ -116,11 +112,7 @@ function normalizeStructuredOAuthRefreshErrorCode(value: unknown): string | unde
 }
 
 /** Read only exact typed/code fields; provider prose is never credential-death evidence. */
-function readStructuredOAuthRefreshErrorCode(
-  value: unknown,
-  seen: Set<object>,
-  depth: number,
-): string | undefined {
+function readStructuredOAuthRefreshErrorCode(value: unknown, seen: Set<object>, depth: number): string | undefined {
   if (depth > 5 || value === null || typeof value !== "object" || seen.has(value)) {
     return undefined;
   }
@@ -146,12 +138,7 @@ function readStructuredOAuthRefreshErrorCode(
   return undefined;
 }
 
-function collectRefreshErrorText(
-  value: unknown,
-  parts: string[],
-  seen: Set<object>,
-  depth: number,
-): void {
+function collectRefreshErrorText(value: unknown, parts: string[], seen: Set<object>, depth: number): void {
   if (depth > 5 || value === null || value === undefined) {
     return;
   }
@@ -180,11 +167,7 @@ function collectRefreshErrorText(
   }
 }
 
-function resolveRefreshHttpStatus(
-  value: unknown,
-  seen: Set<object>,
-  depth: number,
-): number | undefined {
+function resolveRefreshHttpStatus(value: unknown, seen: Set<object>, depth: number): number | undefined {
   if (depth > 5 || value === null || value === undefined) {
     return undefined;
   }
@@ -199,12 +182,7 @@ function resolveRefreshHttpStatus(
   const record = value as Record<string, unknown>;
   for (const key of ["status", "statusCode"]) {
     const candidate = record[key];
-    if (
-      typeof candidate === "number" &&
-      Number.isInteger(candidate) &&
-      candidate >= 100 &&
-      candidate <= 599
-    ) {
+    if (typeof candidate === "number" && Number.isInteger(candidate) && candidate >= 100 && candidate <= 599) {
       return candidate;
     }
   }
@@ -252,8 +230,7 @@ export type OAuthRefreshFailureDiagnostic = {
  */
 export function describeOAuthRefreshExchangeError(error: unknown): OAuthRefreshFailureDiagnostic {
   const piEvidence = readPiOAuthRefreshFailureMetadata(error);
-  const structuredCode =
-    piEvidence?.oauthErrorCode ?? readStructuredOAuthRefreshErrorCode(error, new Set(), 0);
+  const structuredCode = piEvidence?.oauthErrorCode ?? readStructuredOAuthRefreshErrorCode(error, new Set(), 0);
   const parts: string[] = [];
   collectRefreshErrorText(error, parts, new Set(), 0);
   const text = parts.join("\n");
@@ -317,9 +294,7 @@ export function resolveOAuthRefreshFailureGate(params: {
     return { status: "allowed" };
   }
   const attemptCount =
-    Number.isFinite(state.attemptCount) && state.attemptCount > 0
-      ? Math.floor(state.attemptCount)
-      : 1;
+    Number.isFinite(state.attemptCount) && state.attemptCount > 0 ? Math.floor(state.attemptCount) : 1;
   // An in-flight checkpoint is proof that another owner may still spend, or
   // already have spent, this exact rotating credential. Even an operator-forced
   // retry must reconnect instead of replaying an ambiguous one-time token.
@@ -340,11 +315,7 @@ export function resolveOAuthRefreshFailureGate(params: {
       failedAt: state.failedAt,
     };
   }
-  if (
-    typeof state.retryAt === "number" &&
-    Number.isFinite(state.retryAt) &&
-    state.retryAt > params.now
-  ) {
+  if (typeof state.retryAt === "number" && Number.isFinite(state.retryAt) && state.retryAt > params.now) {
     return {
       status: "retry_deferred",
       attemptCount,
@@ -368,12 +339,9 @@ export function computeOAuthRefreshInFlightState(params: {
 }): OAuthRefreshFailureState {
   const sameCredential = params.existing?.credentialHash === params.credentialHash; // secret-scan-ok: hashes only
   const terminalBeforeAttempt =
-    sameCredential &&
-    (params.existing?.kind === "terminal" || params.existing?.terminalBeforeAttempt === true);
+    sameCredential && (params.existing?.kind === "terminal" || params.existing?.terminalBeforeAttempt === true);
   const previousAttempts =
-    sameCredential &&
-    Number.isFinite(params.existing?.attemptCount) &&
-    (params.existing?.attemptCount ?? 0) > 0
+    sameCredential && Number.isFinite(params.existing?.attemptCount) && (params.existing?.attemptCount ?? 0) > 0
       ? Math.floor(params.existing!.attemptCount)
       : 0;
   return {
@@ -398,23 +366,18 @@ export function computeOAuthRefreshFailureState(params: {
 }): OAuthRefreshFailureState {
   const sameCredential = params.existing?.credentialHash === params.credentialHash; // secret-scan-ok: hashes only
   const previousAttempts =
-    sameCredential &&
-    Number.isFinite(params.existing?.attemptCount) &&
-    (params.existing?.attemptCount ?? 0) > 0
+    sameCredential && Number.isFinite(params.existing?.attemptCount) && (params.existing?.attemptCount ?? 0) > 0
       ? Math.floor(params.existing!.attemptCount)
       : 0;
   // The in-flight checkpoint already counted this exchange attempt.
   const attemptCount =
-    sameCredential && params.existing?.kind === "in_flight"
-      ? Math.max(1, previousAttempts)
-      : previousAttempts + 1;
+    sameCredential && params.existing?.kind === "in_flight" ? Math.max(1, previousAttempts) : previousAttempts + 1;
   // Once a provider says the credential is dead, a forced attempt that happens
   // to hit a network error must not reopen automatic retries for the same token.
   const terminal =
     params.forceTerminal ||
     isTerminalOAuthRefreshExchangeError(params.error) ||
-    (sameCredential &&
-      (params.existing?.kind === "terminal" || params.existing?.terminalBeforeAttempt === true));
+    (sameCredential && (params.existing?.kind === "terminal" || params.existing?.terminalBeforeAttempt === true));
   const code = params.code ?? (terminal && sameCredential ? params.existing?.code : undefined);
 
   return {

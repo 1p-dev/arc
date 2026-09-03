@@ -57,9 +57,7 @@ const resolved = {
   stream: vi.fn(),
 };
 
-function assistant(
-  content: AssistantMessage["content"] = [{ type: "text", text: "raw answer" }],
-): AssistantMessage {
+function assistant(content: AssistantMessage["content"] = [{ type: "text", text: "raw answer" }]): AssistantMessage {
   return {
     role: "assistant",
     content,
@@ -212,9 +210,7 @@ describe("raw OpenAI protocol translation", () => {
       messages: [{ role: "user", content: "fold-marker", timestamp: expect.any(Number) }],
     });
     expect(call.options).toMatchObject({ maxTokens: 120, temperature: 0.3, maxRetries: 0 });
-    expect(JSON.stringify(call.context)).not.toMatch(
-      /workspace|AGENTS\.md|Easy|owner|session|plugin/i,
-    );
+    expect(JSON.stringify(call.context)).not.toMatch(/workspace|AGENTS\.md|Easy|owner|session|plugin/i);
   });
 
   it("passes caller tool schemas only and returns every tool call unexecuted", async () => {
@@ -453,19 +449,13 @@ describe("raw OpenAI protocol translation", () => {
           {
             type: "toolcall_end",
             contentIndex: 1,
-            toolCall: final.content[1] as Extract<
-              AssistantMessage["content"][number],
-              { type: "toolCall" }
-            >,
+            toolCall: final.content[1] as Extract<AssistantMessage["content"][number], { type: "toolCall" }>,
             partial: final,
           },
           {
             type: "toolcall_end",
             contentIndex: 2,
-            toolCall: final.content[2] as Extract<
-              AssistantMessage["content"][number],
-              { type: "toolCall" }
-            >,
+            toolCall: final.content[2] as Extract<AssistantMessage["content"][number], { type: "toolCall" }>,
             partial: final,
           },
           { type: "done", reason: "toolUse", message: final },
@@ -486,13 +476,8 @@ describe("raw OpenAI protocol translation", () => {
     expect(res.bodyText()).toContain('"prompt_tokens":7');
     expect(res.bodyText()).toContain("data: [DONE]");
     const toolIndexes = parseSseData(res.bodyText()).flatMap((event) => {
-      const choices = event.choices as
-        | Array<{ delta?: { tool_calls?: Array<{ index: number }> } }>
-        | undefined;
-      return (
-        choices?.flatMap((choice) => choice.delta?.tool_calls?.map((call) => call.index) ?? []) ??
-        []
-      );
+      const choices = event.choices as Array<{ delta?: { tool_calls?: Array<{ index: number }> } }> | undefined;
+      return choices?.flatMap((choice) => choice.delta?.tool_calls?.map((call) => call.index) ?? []) ?? [];
     });
     expect(toolIndexes).toEqual([0, 1]);
   });
@@ -509,10 +494,7 @@ describe("raw OpenAI protocol translation", () => {
           {
             type: "toolcall_end",
             contentIndex: 0,
-            toolCall: final.content[0] as Extract<
-              AssistantMessage["content"][number],
-              { type: "toolCall" }
-            >,
+            toolCall: final.content[0] as Extract<AssistantMessage["content"][number], { type: "toolCall" }>,
             partial: final,
           },
           { type: "text_delta", contentIndex: 1, delta: "after tool", partial: final },
@@ -528,29 +510,21 @@ describe("raw OpenAI protocol translation", () => {
     });
 
     const events = parseSseData(res.bodyText());
-    expect(events.map((event) => event.sequence_number)).toEqual(
-      events.map((_event, index) => index + 1),
-    );
+    expect(events.map((event) => event.sequence_number)).toEqual(events.map((_event, index) => index + 1));
     expect(
-      events
-        .filter((event) => event.type === "response.output_item.added")
-        .map((event) => event.output_index),
+      events.filter((event) => event.type === "response.output_item.added").map((event) => event.output_index),
     ).toEqual([0, 1]);
     expect(
-      events.find(
-        (event) => event.type === "response.output_item.added" && event.output_index === 0,
-      ),
+      events.find((event) => event.type === "response.output_item.added" && event.output_index === 0),
     ).toMatchObject({ item: { type: "function_call", arguments: "" } });
-    expect(
-      events.find((event) => event.type === "response.function_call_arguments.done"),
-    ).toMatchObject({ output_index: 0, name: "lookup" });
+    expect(events.find((event) => event.type === "response.function_call_arguments.done")).toMatchObject({
+      output_index: 0,
+      name: "lookup",
+    });
     const completed = events.find((event) => event.type === "response.completed") as {
       response?: { output?: Array<{ type: string }> };
     };
-    expect(completed.response?.output?.map((item) => item.type)).toEqual([
-      "function_call",
-      "message",
-    ]);
+    expect(completed.response?.output?.map((item) => item.type)).toEqual(["function_call", "message"]);
   });
 
   it("keeps one timestamp and emits response.incomplete at a streamed length limit", async () => {
@@ -682,9 +656,7 @@ describe("raw OpenAI protocol translation", () => {
     expect(unavailable.res.bodyText()).not.toContain("/test/agent");
 
     inference.resolve.mockResolvedValue(resolved);
-    inference.run.mockReturnValue(
-      eventStream({ error: new Error("secret provider detail /data/auth-profiles.json") }),
-    );
+    inference.run.mockReturnValue(eventStream({ error: new Error("secret provider detail /data/auth-profiles.json") }));
     const failed = await runChat({
       model: resolved.id,
       messages: [{ role: "user", content: "hi" }],
@@ -915,11 +887,10 @@ describe("raw proxy spend attribution", () => {
   it("keeps the counts but drops the excerpt for a key with previews turned off", async () => {
     inference.run.mockReturnValue(eventStream({ result: priced() }));
 
-    await runChat(
-      { model: resolved.id, messages: [{ role: "user", content: "confidential request" }] },
-      undefined,
-      { ...key, storePreview: false },
-    );
+    await runChat({ model: resolved.id, messages: [{ role: "user", content: "confidential request" }] }, undefined, {
+      ...key,
+      storePreview: false,
+    });
 
     const [event] = await loggedEvents();
     expect(event?.preview).toBeNull();

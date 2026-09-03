@@ -137,12 +137,9 @@ describe("hasOutboundReplyContent", () => {
 
   it("can ignore whitespace-only text unless media exists", () => {
     expect(hasOutboundReplyContent({ text: "   " }, { trimText: true })).toBe(false);
-    expect(
-      hasOutboundReplyContent(
-        { text: "   ", mediaUrls: ["https://example.com/a.png"] },
-        { trimText: true },
-      ),
-    ).toBe(true);
+    expect(hasOutboundReplyContent({ text: "   ", mediaUrls: ["https://example.com/a.png"] }, { trimText: true })).toBe(
+      true,
+    );
   });
 });
 

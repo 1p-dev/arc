@@ -169,35 +169,32 @@ describe("version resolution", () => {
     expect(resolveUsableRuntimeVersion(" 2026.3.2 ")).toBe("2026.3.2");
   });
 
-  it.skipIf(!STAMPED_BUILD)(
-    "prefers runtime VERSION over service/package markers and ignores blank env values",
-    () => {
-      expect(
-        resolveRuntimeServiceVersion({
-          EASY_VERSION: "   ",
-          EASY_SERVICE_VERSION: "  2.0.0  ",
-          npm_package_version: "1.0.0",
-        }),
-      ).toBe(VERSION);
+  it.skipIf(!STAMPED_BUILD)("prefers runtime VERSION over service/package markers and ignores blank env values", () => {
+    expect(
+      resolveRuntimeServiceVersion({
+        EASY_VERSION: "   ",
+        EASY_SERVICE_VERSION: "  2.0.0  ",
+        npm_package_version: "1.0.0",
+      }),
+    ).toBe(VERSION);
 
-      expect(
-        resolveRuntimeServiceVersion({
-          EASY_VERSION: " ",
-          EASY_SERVICE_VERSION: "\t",
-          npm_package_version: " 1.0.0-package ",
-        }),
-      ).toBe(VERSION);
+    expect(
+      resolveRuntimeServiceVersion({
+        EASY_VERSION: " ",
+        EASY_SERVICE_VERSION: "\t",
+        npm_package_version: " 1.0.0-package ",
+      }),
+    ).toBe(VERSION);
 
-      expect(
-        resolveRuntimeServiceVersion(
-          {
-            EASY_VERSION: "",
-            EASY_SERVICE_VERSION: " ",
-            npm_package_version: "",
-          },
-          "fallback",
-        ),
-      ).toBe(VERSION);
-    },
-  );
+    expect(
+      resolveRuntimeServiceVersion(
+        {
+          EASY_VERSION: "",
+          EASY_SERVICE_VERSION: " ",
+          npm_package_version: "",
+        },
+        "fallback",
+      ),
+    ).toBe(VERSION);
+  });
 });

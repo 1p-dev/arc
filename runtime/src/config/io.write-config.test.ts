@@ -3,9 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createConfigIO } from "./io.js";
-import { isConfigWriteConflictError } from "./write-transaction.js";
 import { REDACTED_SENTINEL } from "./redact-snapshot.js";
 import type { EasyConfig } from "./types.js";
+import { isConfigWriteConflictError } from "./write-transaction.js";
 
 describe("config io write", () => {
   let fixtureRoot = "";
@@ -58,7 +58,6 @@ describe("config io write", () => {
   type FixtureWriteOptions = Awaited<
     ReturnType<ReturnType<typeof createConfigIO>["readConfigFileSnapshotForWrite"]>
   >["writeOptions"];
-
 
   // The transaction contract itself. Without these two, every other case in
   // this file could pass while the writer silently accepted a stale document
@@ -159,28 +158,20 @@ describe("config io write", () => {
       next.channels = {
         slack: { botToken: { source: "vault", provider: "easy", id: REDACTED_SENTINEL } },
       };
-      await expect(io.writeConfigFile(next, baseline.writeOptions)).rejects.toThrow(
-        /redaction placeholder/i,
-      );
+      await expect(io.writeConfigFile(next, baseline.writeOptions)).rejects.toThrow(/redaction placeholder/i);
     });
   });
 
   async function writeTokenAuthAndReadConfig(params: {
     io: {
-      writeConfigFile: (
-        config: Record<string, unknown>,
-        options?: FixtureWriteOptions,
-      ) => Promise<void>;
+      writeConfigFile: (config: Record<string, unknown>, options?: FixtureWriteOptions) => Promise<void>;
     };
     snapshot: { config: Record<string, unknown> };
     writeOptions: FixtureWriteOptions;
     configPath: string;
   }) {
     const next = structuredClone(params.snapshot.config);
-    const gateway =
-      next.gateway && typeof next.gateway === "object"
-        ? (next.gateway as Record<string, unknown>)
-        : {};
+    const gateway = next.gateway && typeof next.gateway === "object" ? (next.gateway as Record<string, unknown>) : {};
     next.gateway = {
       ...gateway,
       auth: { mode: "token" },
@@ -206,10 +197,7 @@ describe("config io write", () => {
     });
     const auditPath = path.join(params.home, ".openclaw", "logs", "config-audit.jsonl");
     const next = structuredClone(snapshot.config);
-    const gateway =
-      next.gateway && typeof next.gateway === "object"
-        ? (next.gateway as Record<string, unknown>)
-        : {};
+    const gateway = next.gateway && typeof next.gateway === "object" ? (next.gateway as Record<string, unknown>) : {};
     next.gateway = {
       ...gateway,
       ...params.gatewayPatch,
@@ -482,9 +470,7 @@ describe("config io write", () => {
         agents: { defaults: { cliBackends: { codex: { env: { OPENAI_API_KEY: string } } } } };
         gateway: { port: number; auth: { mode: string } };
       };
-      expect(persisted.agents.defaults.cliBackends.codex.env.OPENAI_API_KEY).toBe(
-        "${OPENAI_API_KEY}",
-      );
+      expect(persisted.agents.defaults.cliBackends.codex.env.OPENAI_API_KEY).toBe("${OPENAI_API_KEY}");
       expect(persisted.gateway).toEqual({
         port: 18789,
         auth: { mode: "token" },
@@ -603,11 +589,7 @@ describe("config io write", () => {
           };
         };
       };
-      expect(persisted.agents.defaults.cliBackends.codex.args).toEqual([
-        "${DISCORD_USER_ID}",
-        "123",
-        "456",
-      ]);
+      expect(persisted.agents.defaults.cliBackends.codex.args).toEqual(["${DISCORD_USER_ID}", "123", "456"]);
     });
   });
 
@@ -697,12 +679,8 @@ describe("config io write", () => {
         } as NodeJS.ProcessEnv,
       });
       expect(lines.length).toBeGreaterThan(0);
-      await expect(
-        fs.stat(path.join(home, ".openclaw", "logs", "config-audit.jsonl")),
-      ).resolves.toBeDefined();
-      await expect(
-        fs.stat(path.resolve("undefined", ".openclaw", "logs", "config-audit.jsonl")),
-      ).rejects.toThrow();
+      await expect(fs.stat(path.join(home, ".openclaw", "logs", "config-audit.jsonl"))).resolves.toBeDefined();
+      await expect(fs.stat(path.resolve("undefined", ".openclaw", "logs", "config-audit.jsonl"))).rejects.toThrow();
     });
   });
 

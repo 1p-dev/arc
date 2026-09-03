@@ -1,9 +1,5 @@
 import { afterEach, expect, test } from "vitest";
-import {
-  getFinishedSession,
-  getSession,
-  resetProcessRegistryForTests,
-} from "./bash-process-registry.js";
+import { getFinishedSession, getSession, resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { createExecTool } from "./bash-tools.exec.js";
 import { killProcessTree } from "./shell-utils.js";
 
@@ -18,9 +14,8 @@ const TEST_EXEC_DEFAULTS = {
   ask: "off" as const,
 };
 
-const createTestExecTool = (
-  defaults?: Parameters<typeof createExecTool>[0],
-): ReturnType<typeof createExecTool> => createExecTool({ ...TEST_EXEC_DEFAULTS, ...defaults });
+const createTestExecTool = (defaults?: Parameters<typeof createExecTool>[0]): ReturnType<typeof createExecTool> =>
+  createExecTool({ ...TEST_EXEC_DEFAULTS, ...defaults });
 
 afterEach(() => {
   resetProcessRegistryForTests();
@@ -57,11 +52,7 @@ async function expectBackgroundSessionSurvivesAbort(params: {
   executeParams: Record<string, unknown>;
 }) {
   const abortController = new AbortController();
-  const result = await params.tool.execute(
-    "toolcall",
-    params.executeParams,
-    abortController.signal,
-  );
+  const result = await params.tool.execute("toolcall", params.executeParams, abortController.signal);
   expect(result.details.status).toBe("running");
   const sessionId = (result.details as { sessionId: string }).sessionId;
 

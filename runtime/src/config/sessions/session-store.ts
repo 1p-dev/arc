@@ -1,11 +1,6 @@
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
-import type {
-  SessionDbEntryReadResult,
-  SessionDbListPage,
-  SessionDbRow,
-  SessionListOptions,
-} from "./sessions-db.js";
+import type { SessionDbEntryReadResult, SessionDbListPage, SessionDbRow, SessionListOptions } from "./sessions-db.js";
 import {
   countSessionEntries,
   deleteCorruptSessionStoreEntryExact,
@@ -74,10 +69,7 @@ export const SessionStore = {
   },
 
   /** Indexed reverse lookup of persisted child sessions across agent stores. */
-  findChildren(
-    targets: readonly { agentId: string; storePath: string }[],
-    parentSessionKey: string,
-  ) {
+  findChildren(targets: readonly { agentId: string; storePath: string }[], parentSessionKey: string) {
     return findSessionEntriesByParent(targets, parentSessionKey);
   },
 
@@ -113,10 +105,7 @@ export const SessionStore = {
   },
 
   /** Import a pristine cache-only title once the authoritative row exists. */
-  reconcileTitle(
-    storePath: string,
-    sessionKey: string,
-  ): ReturnType<typeof reconcileSessionStoreTitle> {
+  reconcileTitle(storePath: string, sessionKey: string): ReturnType<typeof reconcileSessionStoreTitle> {
     return reconcileSessionStoreTitle(storePath, sessionKey);
   },
 

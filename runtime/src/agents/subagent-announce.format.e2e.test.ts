@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
-import {
-  clearRuntimeConfigSnapshot,
-  setRuntimeConfigSnapshot,
-  type EasyConfig,
-} from "../config/config.js";
+import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type EasyConfig } from "../config/config.js";
 import * as configSessions from "../config/sessions.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import * as gatewayCall from "../gateway/call.js";
@@ -77,12 +73,8 @@ const waitForEmbeddedPiRunEndSpy = vi.spyOn(piEmbedded, "waitForEmbeddedPiRunEnd
 const readLatestAssistantReplyMock = vi.fn(
   async (_sessionKey?: string): Promise<string | undefined> => "raw subagent reply",
 );
-const embeddedPiRunActiveMock = vi.fn<typeof piEmbedded.isEmbeddedPiRunActive>(
-  (_sessionId: string) => false,
-);
-const embeddedPiRunStreamingMock = vi.fn<typeof piEmbedded.isEmbeddedPiRunStreaming>(
-  (_sessionId: string) => false,
-);
+const embeddedPiRunActiveMock = vi.fn<typeof piEmbedded.isEmbeddedPiRunActive>((_sessionId: string) => false);
+const embeddedPiRunStreamingMock = vi.fn<typeof piEmbedded.isEmbeddedPiRunStreaming>((_sessionId: string) => false);
 const steerCustomEmbeddedPiMessageMock = vi.fn<typeof piEmbeddedRuns.steerCustomEmbeddedPiMessage>(
   (_sessionId, _message) => null,
 );
@@ -105,9 +97,7 @@ const { subagentRegistryMock } = vi.hoisted(() => ({
     listSubagentRunsForRequester: vi.fn(
       (_sessionKey: string, _scope?: { requesterRunId?: string }): MockSubagentRun[] => [],
     ),
-    replaceSubagentRunAfterSteer: vi.fn(
-      (_params: { previousRunId: string; nextRunId: string }) => true,
-    ),
+    replaceSubagentRunAfterSteer: vi.fn((_params: { previousRunId: string; nextRunId: string }) => true),
     resolveRequesterForChildSession: vi.fn((_sessionKey: string): RequesterResolution => null),
     // Newer imports on the announce path; this suite formats announces and
     // never lists controller runs or terminates bookkeeping.
@@ -116,8 +106,7 @@ const { subagentRegistryMock } = vi.hoisted(() => ({
   },
 }));
 const subagentDeliveryTargetHookMock = vi.fn(
-  async (_event?: unknown, _ctx?: unknown): Promise<SubagentDeliveryTargetResult | undefined> =>
-    undefined,
+  async (_event?: unknown, _ctx?: unknown): Promise<SubagentDeliveryTargetResult | undefined> => undefined,
 );
 let hasSubagentDeliveryTargetHook = false;
 const hookHasHooksMock = vi.fn<HookRunner["hasHooks"]>(
@@ -161,10 +150,7 @@ function setConfigOverride(next: EasyConfig): void {
   setRuntimeConfigSnapshot(configOverride);
 }
 
-function toSessionEntry(
-  sessionKey: string,
-  entry?: Partial<SessionEntry>,
-): SessionEntry | undefined {
+function toSessionEntry(sessionKey: string, entry?: Partial<SessionEntry>): SessionEntry | undefined {
   if (!entry) {
     return undefined;
   }
@@ -224,12 +210,8 @@ describe("subagent announce formatting", () => {
   beforeEach(() => {
     // EASY_TEST_FAST is set in beforeAll before module import
     // to ensure the module-level constant picks it up.
-    agentSpy
-      .mockClear()
-      .mockImplementation(async (_req: AgentCallRequest) => ({ runId: "run-main", status: "ok" }));
-    sendSpy
-      .mockClear()
-      .mockImplementation(async (_req: AgentCallRequest) => ({ runId: "send-main", status: "ok" }));
+    agentSpy.mockClear().mockImplementation(async (_req: AgentCallRequest) => ({ runId: "run-main", status: "ok" }));
+    sendSpy.mockClear().mockImplementation(async (_req: AgentCallRequest) => ({ runId: "send-main", status: "ok" }));
     sessionsDeleteSpy.mockClear().mockImplementation((_req: AgentCallRequest) => undefined);
     callGatewaySpy.mockReset().mockImplementation(async (req: unknown) => {
       const typed = req as { method?: string; params?: { message?: string; sessionKey?: string } };
@@ -266,9 +248,7 @@ describe("subagent announce formatting", () => {
       );
     getGlobalHookRunnerSpy
       .mockReset()
-      .mockImplementation(
-        () => hookRunnerMock as unknown as ReturnType<typeof hookRunnerGlobal.getGlobalHookRunner>,
-      );
+      .mockImplementation(() => hookRunnerMock as unknown as ReturnType<typeof hookRunnerGlobal.getGlobalHookRunner>);
     readLatestAssistantReplySpy
       .mockReset()
       .mockImplementation(async (params) => await readLatestAssistantReplyMock(params?.sessionKey));
@@ -280,29 +260,22 @@ describe("subagent announce formatting", () => {
       .mockImplementation((sessionId) => embeddedRunMock.isEmbeddedPiRunStreaming(sessionId));
     steerCustomEmbeddedPiMessageSpy
       .mockReset()
-      .mockImplementation((sessionId, message) =>
-        embeddedRunMock.steerCustomEmbeddedPiMessage(sessionId, message),
-      );
+      .mockImplementation((sessionId, message) => embeddedRunMock.steerCustomEmbeddedPiMessage(sessionId, message));
     waitForEmbeddedPiRunEndSpy
       .mockReset()
       .mockImplementation(
-        async (sessionId, timeoutMs) =>
-          await embeddedRunMock.waitForEmbeddedPiRunEnd(sessionId, timeoutMs),
+        async (sessionId, timeoutMs) => await embeddedRunMock.waitForEmbeddedPiRunEnd(sessionId, timeoutMs),
       );
     embeddedRunMock.isEmbeddedPiRunActive.mockClear().mockReturnValue(false);
     embeddedRunMock.isEmbeddedPiRunStreaming.mockClear().mockReturnValue(false);
     embeddedRunMock.steerCustomEmbeddedPiMessage.mockClear().mockReturnValue(null);
     embeddedRunMock.waitForEmbeddedPiRunEnd.mockClear().mockResolvedValue(true);
     subagentRegistryMock.isSubagentSessionRunActive.mockClear().mockReturnValue(true);
-    subagentRegistryMock.shouldIgnorePostCompletionAnnounceForSession
-      .mockClear()
-      .mockReturnValue(false);
+    subagentRegistryMock.shouldIgnorePostCompletionAnnounceForSession.mockClear().mockReturnValue(false);
     subagentRegistryMock.countActiveDescendantRuns.mockClear().mockReturnValue(0);
     subagentRegistryMock.countPendingDescendantRuns
       .mockClear()
-      .mockImplementation((sessionKey: string) =>
-        subagentRegistryMock.countActiveDescendantRuns(sessionKey),
-      );
+      .mockImplementation((sessionKey: string) => subagentRegistryMock.countActiveDescendantRuns(sessionKey));
     subagentRegistryMock.countPendingDescendantRunsExcludingRun
       .mockClear()
       .mockImplementation((sessionKey: string, _runId: string) =>
@@ -327,9 +300,7 @@ describe("subagent announce formatting", () => {
     });
     sessionStore = {};
     sessionBindingServiceTesting.resetSessionBindingAdaptersForTests();
-    setActivePluginRegistry(
-      createTestRegistry([{ pluginId: "matrix", plugin: matrixPlugin, source: "test" }]),
-    );
+    setActivePluginRegistry(createTestRegistry([{ pluginId: "matrix", plugin: matrixPlugin, source: "test" }]));
     setConfigOverride({
       session: {
         mainKey: "main",
@@ -468,45 +439,40 @@ describe("subagent announce formatting", () => {
     });
 
     const call = agentSpy.mock.calls[0]?.[0] as { params?: Record<string, unknown> };
-    expect(call?.params?.idempotencyKey).toBe(
-      "announce:v1:agent:main:subagent:worker:run-direct-idem",
-    );
+    expect(call?.params?.idempotencyKey).toBe("announce:v1:agent:main:subagent:worker:run-direct-idem");
   });
 
   it.each([
     { role: "toolResult", toolOutput: "tool output line 1", childRunId: "run-tool-fallback-1" },
     { role: "tool", toolOutput: "tool output line 2", childRunId: "run-tool-fallback-2" },
-  ] as const)(
-    "falls back to latest $role output when assistant reply is empty",
-    async (testCase) => {
-      chatHistoryMock.mockResolvedValueOnce({
-        messages: [
-          {
-            role: "assistant",
-            content: [{ type: "text", text: "" }],
-          },
-          {
-            role: testCase.role,
-            content: [{ type: "text", text: testCase.toolOutput }],
-          },
-        ],
-      });
-      readLatestAssistantReplyMock.mockResolvedValue("");
+  ] as const)("falls back to latest $role output when assistant reply is empty", async (testCase) => {
+    chatHistoryMock.mockResolvedValueOnce({
+      messages: [
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "" }],
+        },
+        {
+          role: testCase.role,
+          content: [{ type: "text", text: testCase.toolOutput }],
+        },
+      ],
+    });
+    readLatestAssistantReplyMock.mockResolvedValue("");
 
-      await runSubagentAnnounceFlow({
-        childSessionKey: "agent:main:subagent:worker",
-        childRunId: testCase.childRunId,
-        requesterSessionKey: "agent:main:main",
-        requesterDisplayKey: "main",
-        ...defaultOutcomeAnnounce,
-        waitForCompletion: false,
-      });
+    await runSubagentAnnounceFlow({
+      childSessionKey: "agent:main:subagent:worker",
+      childRunId: testCase.childRunId,
+      requesterSessionKey: "agent:main:main",
+      requesterDisplayKey: "main",
+      ...defaultOutcomeAnnounce,
+      waitForCompletion: false,
+    });
 
-      const call = agentSpy.mock.calls[0]?.[0] as { params?: { message?: string } };
-      const msg = call?.params?.message as string;
-      expect(msg).toContain(testCase.toolOutput);
-    },
-  );
+    const call = agentSpy.mock.calls[0]?.[0] as { params?: { message?: string } };
+    const msg = call?.params?.message as string;
+    expect(msg).toContain(testCase.toolOutput);
+  });
 
   it("uses latest assistant text when it appears after a tool output", async () => {
     chatHistoryMock.mockResolvedValueOnce({
@@ -981,12 +947,8 @@ describe("subagent announce formatting", () => {
     expect(sendSpy).not.toHaveBeenCalled();
     expect(agentSpy).toHaveBeenCalledTimes(2);
 
-    const directTargets = agentSpy.mock.calls.map(
-      (call) => (call?.[0] as { params?: { to?: string } })?.params?.to,
-    );
-    expect(directTargets).toEqual(
-      expect.arrayContaining(["channel:thread-child-a", "channel:thread-child-b"]),
-    );
+    const directTargets = agentSpy.mock.calls.map((call) => (call?.[0] as { params?: { to?: string } })?.params?.to);
+    expect(directTargets).toEqual(expect.arrayContaining(["channel:thread-child-a", "channel:thread-child-b"]));
     expect(directTargets).not.toContain("channel:main-parent-channel");
   });
 
@@ -1989,9 +1951,7 @@ describe("subagent announce formatting", () => {
   it("retries reading subagent output when early lifecycle completion had no text", async () => {
     embeddedRunMock.isEmbeddedPiRunActive.mockReturnValueOnce(true).mockReturnValue(false);
     embeddedRunMock.waitForEmbeddedPiRunEnd.mockResolvedValue(true);
-    readLatestAssistantReplyMock
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce("Read #12 complete.");
+    readLatestAssistantReplyMock.mockResolvedValueOnce(undefined).mockResolvedValueOnce("Read #12 complete.");
     sessionStore = {
       "agent:main:subagent:test": {
         sessionId: "child-session-1",
@@ -2038,9 +1998,7 @@ describe("subagent announce formatting", () => {
     const msg = call?.params?.message as string;
     expect(msg).not.toContain("There are still");
     expect(msg).not.toContain("wait for the remaining results");
-    expect(msg).not.toContain(
-      "If they are unrelated, respond normally using only the result above.",
-    );
+    expect(msg).not.toContain("If they are unrelated, respond normally using only the result above.");
   });
 
   it("defers announces while any descendant runs remain pending", async () => {
@@ -2202,10 +2160,9 @@ describe("subagent announce formatting", () => {
     });
 
     expect(didAnnounce).toBe(true);
-    expect(subagentRegistryMock.listSubagentRunsForRequester).toHaveBeenCalledWith(
-      "agent:main:subagent:parent",
-      { requesterRunId: "run-parent-settled" },
-    );
+    expect(subagentRegistryMock.listSubagentRunsForRequester).toHaveBeenCalledWith("agent:main:subagent:parent", {
+      requesterRunId: "run-parent-settled",
+    });
     expect(agentSpy).toHaveBeenCalledTimes(1);
     const call = agentSpy.mock.calls[0]?.[0] as { params?: { message?: string } };
     const msg = call?.params?.message ?? "";
@@ -3104,9 +3061,7 @@ describe("subagent announce formatting", () => {
         expectsCompletionMessage: true,
       });
       expect(second).toBe(true);
-      expect(subagentRegistryMock.countPendingDescendantRuns).toHaveBeenCalledWith(
-        "agent:main:subagent:parent-gated",
-      );
+      expect(subagentRegistryMock.countPendingDescendantRuns).toHaveBeenCalledWith("agent:main:subagent:parent-gated");
       expect(agentSpy).toHaveBeenCalledTimes(1);
     });
 

@@ -84,9 +84,7 @@ function hasVisibleAssistantText(message: Record<string, unknown>): boolean {
   });
 }
 
-function currentTranscriptPath(
-  entries: readonly OnboardingTranscriptEntry[],
-): OnboardingTranscriptEntry[] {
+function currentTranscriptPath(entries: readonly OnboardingTranscriptEntry[]): OnboardingTranscriptEntry[] {
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const path: OnboardingTranscriptEntry[] = [];
   const seen = new Set<string>();
@@ -105,9 +103,7 @@ export function resolveOnboardingKickoffDecision(params: {
   transcriptRevision: string;
 }): OnboardingKickoffDecision {
   const path = currentTranscriptPath(params.entries);
-  const kickoffIndexes = path.flatMap((entry, index) =>
-    entry.systemType === ONBOARDING_KICKOFF_TYPE ? [index] : [],
-  );
+  const kickoffIndexes = path.flatMap((entry, index) => (entry.systemType === ONBOARDING_KICKOFF_TYPE ? [index] : []));
   const latestKickoffIndex = kickoffIndexes.at(-1);
 
   if (latestKickoffIndex === undefined) {
@@ -208,10 +204,7 @@ type EnsureOnboardingKickoffDependencies = {
 
 export async function ensureOnboardingKickoff(
   dependencies: EnsureOnboardingKickoffDependencies = {},
-): Promise<
-  | { ensured: true; status: SessionInputReceiptStatus }
-  | { ensured: false; reason: "pending" | "responded" }
-> {
+): Promise<{ ensured: true; status: SessionInputReceiptStatus } | { ensured: false; reason: "pending" | "responded" }> {
   const ensureSession = dependencies.ensureSession ?? defaultEnsureSession;
   const inspectTranscript = dependencies.inspectTranscript ?? inspectOnboardingTranscript;
   const deliver = dependencies.deliver ?? deliverSystemSessionInput;

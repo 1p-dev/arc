@@ -104,11 +104,7 @@ export function charsPerTokenForFamily(family: string): number {
  * same quantity the estimator consumes -- history text characters -- so the
  * ratio stays per-character rather than absorbing a fixed prompt overhead.
  */
-export function recordCalibrationObservation(params: {
-  family: string;
-  chars: number;
-  tokens: number;
-}): void {
+export function recordCalibrationObservation(params: { family: string; chars: number; tokens: number }): void {
   const { family, chars, tokens } = params;
   if (!family || !isPositiveFinite(chars) || !isPositiveFinite(tokens)) {
     return;
@@ -156,9 +152,5 @@ function isPositiveFinite(value: number): boolean {
 }
 
 function isPlausibleRatio(ratio: number): boolean {
-  return (
-    Number.isFinite(ratio) &&
-    ratio >= MIN_PLAUSIBLE_CHARS_PER_TOKEN &&
-    ratio <= MAX_PLAUSIBLE_CHARS_PER_TOKEN
-  );
+  return Number.isFinite(ratio) && ratio >= MIN_PLAUSIBLE_CHARS_PER_TOKEN && ratio <= MAX_PLAUSIBLE_CHARS_PER_TOKEN;
 }

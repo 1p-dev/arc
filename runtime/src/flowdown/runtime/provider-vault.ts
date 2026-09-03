@@ -1,17 +1,17 @@
+import { getProject, listProjectsForEntity } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { resolveGlobalMap, resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { getVaultBrokerControl } from "../../vault/broker-control.js";
 import { getVaultService } from "../../vault/runtime.js";
 import type { VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext } from "../../vault/types.js";
+import type { FlowProvider, FlowProviderRun } from "../store/provider-registry.js";
 import {
   parseFlowVaultBindingDefinitions,
   resolveFlowVaultBindingDefinition,
   serialiseFlowVaultChildMetadata,
   type FlowVaultInvocationBinding,
 } from "./artifact-runner.js";
-import type { FlowProvider, FlowProviderRun } from "../store/provider-registry.js";
-import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
-import { getProject, listProjectsForEntity } from "../../projects/store.js";
-import { getVaultBrokerControl } from "../../vault/broker-control.js";
 
 type VaultBroker = ReturnType<typeof getVaultBrokerControl>;
 
@@ -49,10 +49,7 @@ function invocationMap(): Map<string, FlowProviderVaultInvocation> {
 
 /** The test seam is process-wide for the same reason the sessions are. */
 function overrideSlot(): { current?: Partial<FlowProviderVaultDependencies> } {
-  return resolveGlobalSingleton<{ current?: Partial<FlowProviderVaultDependencies> }>(
-    OVERRIDES_KEY,
-    () => ({}),
-  );
+  return resolveGlobalSingleton<{ current?: Partial<FlowProviderVaultDependencies> }>(OVERRIDES_KEY, () => ({}));
 }
 
 function dependencies(): FlowProviderVaultDependencies {
@@ -74,8 +71,7 @@ export function flowProviderRuntimePrincipalId(provider: FlowProvider): string {
 }
 
 export function resolveFlowProviderProjectId(provider: FlowProvider): string {
-  const declared =
-    typeof provider.manifest.projectId === "string" ? provider.manifest.projectId.trim() : "";
+  const declared = typeof provider.manifest.projectId === "string" ? provider.manifest.projectId.trim() : "";
   if (declared) {
     if (!getProject(declared)) throw new Error("provider_project_not_found");
     return declared;
@@ -86,19 +82,13 @@ export function resolveFlowProviderProjectId(provider: FlowProvider): string {
   return DEFAULT_PROJECT_ID;
 }
 
-export function getFlowProviderVaultBinding(
-  runId: string,
-  name: string,
-): FlowVaultInvocationBinding | undefined {
+export function getFlowProviderVaultBinding(runId: string, name: string): FlowVaultInvocationBinding | undefined {
   const binding = invocationMap().get(runId)?.bindings.get(name);
   if (!binding || binding.expiresAt <= Date.now()) return undefined;
   return binding;
 }
 
-export async function releaseFlowProviderVaultBinding(
-  runId: string,
-  name: string,
-): Promise<boolean> {
+export async function releaseFlowProviderVaultBinding(runId: string, name: string): Promise<boolean> {
   const invocation = invocationMap().get(runId);
   if (!invocation?.bindings.has(name)) return false;
   await invocation.release(name);
@@ -173,13 +163,8 @@ export async function openFlowProviderVaultInvocation(params: {
         passthrough: false,
       };
       const opened = await service.openUseSession(context, { bindingId: resolved.bindingId });
-      if (
-        opened.binding.policy.protocol !== "http" ||
-        opened.binding.policy.transport !== "structured"
-      ) {
-        throw new Error(
-          `Flow provider vault binding '${definition.name}' must use structured HTTP`,
-        );
+      if (opened.binding.policy.protocol !== "http" || opened.binding.policy.transport !== "structured") {
+        throw new Error(`Flow provider vault binding '${definition.name}' must use structured HTTP`);
       }
       await broker.register(opened, context);
       const entry: FlowVaultInvocationBinding = {

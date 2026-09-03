@@ -148,9 +148,7 @@ describe("createAllowlistSetupWizardProxy", () => {
       fallbackResolvedGroupAllowlist: (entries) => entries.map((input) => ({ input })),
     });
 
-    expect(
-      await promptSetupWizardAllowFrom({ promptAllowFrom: wizard.dmPolicy?.promptAllowFrom }),
-    ).toEqual({});
+    expect(await promptSetupWizardAllowFrom({ promptAllowFrom: wizard.dmPolicy?.promptAllowFrom })).toEqual({});
     expect(
       await resolveSetupWizardAllowFromEntries({
         resolveEntries: wizard.allowFrom?.resolveEntries,
@@ -209,9 +207,7 @@ describe("createDelegatedSetupWizardProxy", () => {
     });
 
     expect(await wizard.status.resolveConfigured({ cfg: {} })).toBe(false);
-    expect(await wizard.status.resolveStatusLines?.({ cfg: {}, configured: false })).toEqual([
-      "line",
-    ]);
+    expect(await wizard.status.resolveStatusLines?.({ cfg: {}, configured: false })).toEqual(["line"]);
     expect(await runSetupWizardPrepare({ prepare: wizard.prepare })).toEqual({
       cfg: {
         channels: {

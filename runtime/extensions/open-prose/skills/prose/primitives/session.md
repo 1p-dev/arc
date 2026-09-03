@@ -125,10 +125,10 @@ If you're a persistent agent, you maintain state across sessions via a memory fi
 
 Persistent agents have **two separate outputs** that must not be confused:
 
-| Output      | What It Is                 | Where It Goes                         | Purpose                                    |
-| ----------- | -------------------------- | ------------------------------------- | ------------------------------------------ |
-| **Binding** | The result of THIS task    | `bindings/{name}.md` or database      | Passed to other sessions via `context:`    |
-| **Memory**  | Your accumulated knowledge | `agents/{name}/memory.md` or database | Carried forward to YOUR future invocations |
+| Output | What It Is | Where It Goes | Purpose |
+| --- | --- | --- | --- |
+| **Binding** | The result of THIS task | `bindings/{name}.md` or database | Passed to other sessions via `context:` |
+| **Memory** | Your accumulated knowledge | `agents/{name}/memory.md` or database | Carried forward to YOUR future invocations |
 
 **The binding is task-specific.** If you're asked to "review the plan," the binding contains your review.
 
@@ -357,8 +357,7 @@ For regular sessions with output capture (`let x = session "..."`), write to the
 ````markdown
 # {name}
 
-kind: {let|const|output|input}
-execution_id: {id} # Include if inside a block invocation (omit for root scope)
+kind: {let|const|output|input} execution_id: {id} # Include if inside a block invocation (omit for root scope)
 
 source:
 
@@ -460,8 +459,7 @@ If you are a persistent agent (invoked with `resume:`), you have additional resp
 ```markdown
 # Segment {NNN}
 
-timestamp: {ISO8601}
-prompt: "{the prompt for this session}"
+timestamp: {ISO8601} prompt: "{the prompt for this session}"
 
 ## Summary
 

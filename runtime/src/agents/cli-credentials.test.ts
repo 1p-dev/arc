@@ -47,8 +47,7 @@ async function readCachedClaudeCliCredentials(allowKeychainPrompt: boolean) {
 }
 
 function createJwtWithExp(expSeconds: number): string {
-  const encode = (value: Record<string, unknown>) =>
-    Buffer.from(JSON.stringify(value)).toString("base64url");
+  const encode = (value: Record<string, unknown>) => Buffer.from(JSON.stringify(value)).toString("base64url");
   return `${encode({ alg: "RS256", typ: "JWT" })}.${encode({ exp: expSeconds })}.signature`;
 }
 

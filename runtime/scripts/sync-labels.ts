@@ -19,9 +19,7 @@ const COLOR_BY_PREFIX = new Map<string, string>([
 
 const configPath = resolve(".github/labeler.yml");
 const EXTRA_LABELS = ["size: XS", "size: S", "size: M", "size: L", "size: XL"] as const;
-const labelNames = [
-  ...new Set([...extractLabelNames(readFileSync(configPath, "utf8")), ...EXTRA_LABELS]),
-];
+const labelNames = [...new Set([...extractLabelNames(readFileSync(configPath, "utf8")), ...EXTRA_LABELS])];
 
 if (!labelNames.length) {
   throw new Error("labeler.yml must declare at least one label.");
@@ -38,11 +36,9 @@ if (!missing.length) {
 
 for (const label of missing) {
   const color = pickColor(label);
-  execFileSync(
-    "gh",
-    ["api", "-X", "POST", `repos/${repo}/labels`, "-f", `name=${label}`, "-f", `color=${color}`],
-    { stdio: "inherit" },
-  );
+  execFileSync("gh", ["api", "-X", "POST", `repos/${repo}/labels`, "-f", `name=${label}`, "-f", `color=${color}`], {
+    stdio: "inherit",
+  });
   console.log(`Created label: ${label}`);
 }
 

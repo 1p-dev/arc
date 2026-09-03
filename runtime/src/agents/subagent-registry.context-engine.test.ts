@@ -47,11 +47,7 @@ vi.mock("./timeout.js", () => ({
   resolveAgentTimeoutMs: vi.fn(() => 1_000),
 }));
 
-import {
-  registerSubagentRun,
-  releaseSubagentRun,
-  resetSubagentRegistryForTests,
-} from "./subagent-registry.js";
+import { registerSubagentRun, releaseSubagentRun, resetSubagentRegistryForTests } from "./subagent-registry.js";
 
 describe("subagent-registry context-engine bootstrap", () => {
   beforeEach(() => {

@@ -43,7 +43,6 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   claimConversationForRun,
   clearAllConversationLocks,
@@ -51,26 +50,19 @@ import {
   releaseConversationLock,
   releaseConversationLocksByRunId,
 } from "../../channels/flow-conversation-locks.js";
-import {
-  askOperator,
-  cancelOperatorRequest,
-  type Urgency,
-} from "../../channels/operator/registry.js";
-import {
-  resolveDefaultEmailAccountId,
-  sendRuntimeChannelMessage,
-} from "../../channels/runtime-channel-send.js";
+import { askOperator, cancelOperatorRequest, type Urgency } from "../../channels/operator/registry.js";
+import { resolveDefaultEmailAccountId, sendRuntimeChannelMessage } from "../../channels/runtime-channel-send.js";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
 } from "../../gateway/loopback/subagent-backend.js";
-import {
-  listRuns,
-} from "../../jobs/store/runs.js";
-import {
-  type EasyPluginApi,
-} from "../../plugins/types.js";
+import { listRuns } from "../../jobs/store/runs.js";
+import { type EasyPluginApi } from "../../plugins/types.js";
+import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
+import { DEFAULT_PROJECT_ID, flowProjectEntityId, projectMembershipSet } from "../../projects/store.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   type AcceptanceSmokeCase,
   type AcceptanceSmokeResult,
@@ -82,12 +74,8 @@ import {
   resolveAcceptanceSmokeCases,
   summariseAcceptanceResult,
 } from "../builds/acceptance.js";
-import {
-  cleanupFlowBuildArtifacts,
-} from "../builds/artifact-cleanup.js";
-import {
-  type FlowArtifactSpec,
-} from "../builds/artifact-spec.js";
+import { cleanupFlowBuildArtifacts } from "../builds/artifact-cleanup.js";
+import { type FlowArtifactSpec } from "../builds/artifact-spec.js";
 import {
   assertFlowBuildArtifactIntegrity,
   makeFlowBuildArtifactTreeWritable,
@@ -95,9 +83,7 @@ import {
   type StagedFlowBuildArtifact,
   stageFlowBuildArtifact,
 } from "../builds/artifacts.js";
-import {
-  commitAcceptedFlowBuild,
-} from "../builds/commit.js";
+import { commitAcceptedFlowBuild } from "../builds/commit.js";
 import {
   computeFlowSourceHash,
   createFlowBuild,
@@ -105,6 +91,8 @@ import {
   getLatestSuccessfulFlowBuild,
   listFlowBuilds,
 } from "../builds/registry.js";
+import { parseFlow } from "../lib/parser.js";
+import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../lib/types.js";
 import {
   appendRuntimeEvent,
   applyTransition,
@@ -123,6 +111,15 @@ import {
   type FlowTriggerSubscription,
 } from "../store/trigger-registry.js";
 import {
+  attachFlowVaultBindings,
+  mergeCompileReportFromManifest,
+  resolveEntryPointInputSchema,
+  resolveFlowVaultBindings,
+  resolveSmokeTimeoutMs,
+  runAcceptanceSmokeSuite,
+  validateBuildAcceptanceInputs,
+} from "./acceptance-smoke.js";
+import {
   cleanupFlowdownAcceptanceAppData,
   configureFlowConnectionRuntime,
   dryOpenFlowVaultBindings,
@@ -140,64 +137,8 @@ import {
   stopArtifactRun,
   vendorRuntimeIntoFlow,
 } from "./artifact-runner.js";
-import {
-  publishEvent,
-} from "./event-bus.js";
-import {
-  validateFlowRuntimeGrant,
-} from "./grants.js";
-import {
-  requestFlowRunHealing,
-} from "./healing.js";
-import {
-  type FlowRuntimeMethodHandler,
-  startFlowRuntimeLocalBridge,
-} from "./local-bridge.js";
-import {
-  listAsks,
-} from "./pending-asks.js";
-import {
-  collectGroundedAcceptanceWarnings,
-  readEntryPointFromManifest,
-  validateEntryPointSchema,
-  validateRecipientResolution,
-  validateRecipientShapes,
-} from "./recipient-gate.js";
-import {
-  listOpenWaits,
-} from "./run-waits.js";
-import {
-  extractLastAssistantText,
-} from "./subagent-messages.js";
 import { completeAskWithReply } from "./ask-reply.js";
-
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
-import {
-  DEFAULT_FLOW_SHAPE,
-  type FlowRun,
-  type FlowShape,
-} from "../lib/types.js";
-import { parseFlow } from "../lib/parser.js";
-import {
-  DEFAULT_PROJECT_ID,
-  flowProjectEntityId,
-  projectMembershipSet,
-} from "../../projects/store.js";
-import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
-
-import {
-  attachFlowVaultBindings,
-  mergeCompileReportFromManifest,
-  resolveEntryPointInputSchema,
-  resolveFlowVaultBindings,
-  resolveSmokeTimeoutMs,
-  runAcceptanceSmokeSuite,
-  validateBuildAcceptanceInputs,
-} from "./acceptance-smoke.js";
-import {
-  FLOWDOWN_BUILD_ADMISSION_MARKER,
-  FlowdownBuildAdmission,
-} from "./build-admission.js";
+import { FLOWDOWN_BUILD_ADMISSION_MARKER, FlowdownBuildAdmission } from "./build-admission.js";
 import {
   assertFlowSourceHash,
   validateCoverageContract,
@@ -205,20 +146,28 @@ import {
   validateEntryInvocation,
   writeFlowBuildInfo,
 } from "./build-inputs.js";
-import {
-  snapshotFlowMdIfChanged,
-} from "./build-patch.js";
+import { snapshotFlowMdIfChanged } from "./build-patch.js";
 import {
   validateAgentSafeFlowArtifact,
   validateDeclaredCredentialsAreUsed,
   validatePrimitiveUsage,
   validateScenarios,
 } from "./build-security.js";
+import { isPlainObject, requiredString, resolveAcceptedBuildTriggerState } from "./build-shared.js";
+import { publishEvent } from "./event-bus.js";
+import { validateFlowRuntimeGrant } from "./grants.js";
+import { requestFlowRunHealing } from "./healing.js";
+import { type FlowRuntimeMethodHandler, startFlowRuntimeLocalBridge } from "./local-bridge.js";
+import { listAsks } from "./pending-asks.js";
 import {
-  isPlainObject,
-  requiredString,
-  resolveAcceptedBuildTriggerState,
-} from "./build-shared.js";
+  collectGroundedAcceptanceWarnings,
+  readEntryPointFromManifest,
+  validateEntryPointSchema,
+  validateRecipientResolution,
+  validateRecipientShapes,
+} from "./recipient-gate.js";
+import { listOpenWaits } from "./run-waits.js";
+import { extractLastAssistantText } from "./subagent-messages.js";
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -300,9 +249,7 @@ export async function runFlowBuild(
     assertCompiledTriggerRowsAcceptable(effectiveCompileReport?.triggerSubscriptions);
   }
   let buildTriggerState =
-    status === "built"
-      ? resolveAcceptedBuildTriggerState(params.triggerState, effectiveCompileReport)
-      : undefined;
+    status === "built" ? resolveAcceptedBuildTriggerState(params.triggerState, effectiveCompileReport) : undefined;
   let credentialProbe: FlowVaultDryOpenOutcome[] = [];
   let acceptanceSmoke: AcceptanceSmokeResult | null = null;
   // Pin the build: copy (vendor) the runtime into the flow dir so the accepted
@@ -368,9 +315,7 @@ export async function runFlowBuild(
           flowPath,
           artifact: acceptanceArtifact,
           shape,
-          directCallable: Boolean(
-            agentEntryPoint ?? resolveEntryPointInputSchema(params, artifact.cwd),
-          ),
+          directCallable: Boolean(agentEntryPoint ?? resolveEntryPointInputSchema(params, artifact.cwd)),
           cases: smokeCasesUsed,
           smokeTimeoutMs: resolveSmokeTimeoutMs(params),
         }),
@@ -423,9 +368,7 @@ export async function runFlowBuild(
       validatePrimitiveUsage({
         flowPath,
         artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
-        triggerSubscriptions: Array.isArray(params.triggerSubscriptions)
-          ? params.triggerSubscriptions
-          : [],
+        triggerSubscriptions: Array.isArray(params.triggerSubscriptions) ? params.triggerSubscriptions : [],
       });
       // Recipient gate teeth: the smoke stubs the contact boundary, so enforce
       // the canonical recipient shape + that named lists actually resolve.
@@ -538,9 +481,7 @@ export async function runFlowBuild(
       artifact,
       compileReport: effectiveCompileReport,
       acceptance: acceptanceSmoke,
-      specHashes: isPlainObject(params.specHashes)
-        ? (params.specHashes as Record<string, string>)
-        : undefined,
+      specHashes: isPlainObject(params.specHashes) ? (params.specHashes as Record<string, string>) : undefined,
       status,
       entryPointInputSchema: agentEntryPoint ?? resolveEntryPointInputSchema(params, artifact?.cwd),
     };
@@ -582,10 +523,7 @@ export async function runFlowBuild(
 }
 
 export function assertFlowdownBuildAdmission(admission: FlowdownBuildAdmission | undefined): void {
-  if (
-    admission?.marker !== FLOWDOWN_BUILD_ADMISSION_MARKER ||
-    admission.acceptanceMode !== "modern"
-  ) {
+  if (admission?.marker !== FLOWDOWN_BUILD_ADMISSION_MARKER || admission.acceptanceMode !== "modern") {
     throw new Error(
       "flowdown_preflight_required: an accepted Flowdown build requires a live, server-verified compiler job admission.",
     );
@@ -609,8 +547,7 @@ export function assertFlowdownModernBuildAcceptance(
   if (options.requireExpectedResultCode) {
     for (let index = 0; index < params.smokeRuns.length; index += 1) {
       const smokeCase = isPlainObject(params.smokeRuns[index]) ? params.smokeRuns[index] : null;
-      const expected =
-        smokeCase && isPlainObject(smokeCase.expectedResult) ? smokeCase.expectedResult : null;
+      const expected = smokeCase && isPlainObject(smokeCase.expectedResult) ? smokeCase.expectedResult : null;
       if (typeof expected?.code !== "string" || !expected.code.trim()) {
         throw new Error(
           `Flowdown build acceptance failed: smokeRuns[${index}].expectedResult.code is required for state-machine builds so acceptance can prove the intended business branch.`,

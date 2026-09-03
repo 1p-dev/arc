@@ -181,13 +181,7 @@ describe("exec approvals store helpers", () => {
     fs.mkdirSync(path.dirname(approvalsFilePath(dir)), { recursive: true });
     fs.writeFileSync(approvalsFilePath(dir), JSON.stringify(approvals, null, 2), "utf8");
 
-    recordAllowlistUse(
-      approvals,
-      undefined,
-      { pattern: "/usr/bin/rg" },
-      "rg needle",
-      "/opt/homebrew/bin/rg",
-    );
+    recordAllowlistUse(approvals, undefined, { pattern: "/usr/bin/rg" }, "rg needle", "/opt/homebrew/bin/rg");
 
     expect(readApprovalsFile(dir).agents?.main?.allowlist).toEqual([
       expect.objectContaining({

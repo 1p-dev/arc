@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { authorizeVaultAction } from "./policy.js";
 import type { VaultAuthorizationContext, VaultGrant } from "./types.js";
 
-const context = (
-  overrides: Partial<VaultAuthorizationContext> = {},
-): VaultAuthorizationContext => ({
+const context = (overrides: Partial<VaultAuthorizationContext> = {}): VaultAuthorizationContext => ({
   principalType: "agent",
   principalId: "worker-a",
   agentId: "worker-a",
@@ -43,43 +41,29 @@ describe("vault policy: a run is judged by the Project it carries", () => {
   });
 
   it("allows use when the caller carries the Project the item is shared to", () => {
-    expect(authorizeVaultAction([projectGrant], "use", context({ projectId: "project-flow" }))).toBe(
-      true,
-    );
+    expect(authorizeVaultAction([projectGrant], "use", context({ projectId: "project-flow" }))).toBe(true);
   });
 
   it("still refuses use when the item is not shared to the Project the caller carries", () => {
     // The half that shows binding the session widened nothing: a bound run is
     // judged by its own Project, and a grant to some other Project still fails.
-    expect(authorizeVaultAction([projectGrant], "use", context({ projectId: "project-other" }))).toBe(
-      false,
-    );
+    expect(authorizeVaultAction([projectGrant], "use", context({ projectId: "project-other" }))).toBe(false);
     expect(
-      authorizeVaultAction(
-        [projectGrant],
-        "use",
-        context({ projectId: "00000000-0000-0000-0000-000000000000" }),
-      ),
+      authorizeVaultAction([projectGrant], "use", context({ projectId: "00000000-0000-0000-0000-000000000000" })),
     ).toBe(false);
-    expect(authorizeVaultAction([projectGrant], "use", context({ projectId: undefined }))).toBe(
-      false,
-    );
+    expect(authorizeVaultAction([projectGrant], "use", context({ projectId: undefined }))).toBe(false);
   });
 });
 
 describe("vault policy", () => {
   it("requires an explicit scoped grant for ordinary-agent discovery and use", () => {
     expect(authorizeVaultAction([], "discover", context())).toBe(false);
-    expect(authorizeVaultAction([grant({ actions: ["discover"] })], "discover", context())).toBe(
-      true,
-    );
+    expect(authorizeVaultAction([grant({ actions: ["discover"] })], "discover", context())).toBe(true);
     expect(authorizeVaultAction([], "use", context())).toBe(false);
   });
 
   it("gives the operator and main agent central management authority", () => {
-    expect(
-      authorizeVaultAction([], "delete", context({ principalType: "operator", operator: true })),
-    ).toBe(true);
+    expect(authorizeVaultAction([], "delete", context({ principalType: "operator", operator: true }))).toBe(true);
     expect(authorizeVaultAction([], "discover", context({ mainAgent: true }))).toBe(true);
     expect(authorizeVaultAction([], "manage", context({ mainAgent: true }))).toBe(false);
     expect(authorizeVaultAction([], "use", context({ mainAgent: true }))).toBe(false);
@@ -111,23 +95,15 @@ describe("vault policy", () => {
       projectId: undefined,
     });
     expect(
-      authorizeVaultAction(
-        [audience],
-        "use",
-        context({ principalId: "future-worker", agentId: "future-worker" }),
-      ),
+      authorizeVaultAction([audience], "use", context({ principalId: "future-worker", agentId: "future-worker" })),
     ).toBe(true);
   });
 
   it("hard-denies sandboxed and passthrough agents despite broad grants", () => {
     const audience = grant({ principalType: "trusted-agents", principalId: undefined });
     expect(authorizeVaultAction([audience], "use", context({ sandboxed: true }))).toBe(false);
-    expect(authorizeVaultAction([audience], "discover", context({ passthrough: true }))).toBe(
-      false,
-    );
-    expect(authorizeVaultAction([], "manage", context({ mainAgent: true, sandboxed: true }))).toBe(
-      false,
-    );
+    expect(authorizeVaultAction([audience], "discover", context({ passthrough: true }))).toBe(false);
+    expect(authorizeVaultAction([], "manage", context({ mainAgent: true, sandboxed: true }))).toBe(false);
   });
 
   it("keeps integration use separate from agent discovery and reading", () => {
@@ -166,8 +142,6 @@ describe("vault policy", () => {
   });
 
   it("ignores expired grants", () => {
-    expect(authorizeVaultAction([grant({ expiresAt: 99 })], "use", context(), { now: 100 })).toBe(
-      false,
-    );
+    expect(authorizeVaultAction([grant({ expiresAt: 99 })], "use", context(), { now: 100 })).toBe(false);
   });
 });

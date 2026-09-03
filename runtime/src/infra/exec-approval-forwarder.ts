@@ -2,10 +2,7 @@ import type { ReplyPayload } from "../auto-reply/types.js";
 import { getChannelPlugin } from "../channels/plugins/index.js";
 import type { EasyConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
-import type {
-  ExecApprovalForwardingConfig,
-  ExecApprovalForwardTarget,
-} from "../config/types.approvals.js";
+import type { ExecApprovalForwardingConfig, ExecApprovalForwardTarget } from "../config/types.approvals.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
 import { compileConfigRegex } from "../security/config-regex.js";
@@ -17,11 +14,7 @@ import {
 } from "../utils/message-channel.js";
 import { resolveExecApprovalCommandDisplay } from "./exec-approval-command-display.js";
 import { resolveExecApprovalSessionTarget } from "./exec-approval-session-target.js";
-import type {
-  ExecApprovalDecision,
-  ExecApprovalRequest,
-  ExecApprovalResolved,
-} from "./exec-approvals.js";
+import type { ExecApprovalDecision, ExecApprovalRequest, ExecApprovalResolved } from "./exec-approvals.js";
 import { deliverOutboundPayloads } from "./outbound/deliver.js";
 
 const log = createSubsystemLogger("gateway/exec-approvals");
@@ -80,9 +73,7 @@ function shouldForward(params: {
     return false;
   }
   if (config.agentFilter?.length) {
-    const agentId =
-      params.request.request.agentId ??
-      parseAgentSessionKey(params.request.request.sessionKey)?.agentId;
+    const agentId = params.request.request.agentId ?? parseAgentSessionKey(params.request.request.sessionKey)?.agentId;
     if (!agentId) {
       return false;
     }
@@ -142,9 +133,7 @@ function formatApprovalCommand(command: string): { inline: boolean; text: string
 
 function buildRequestMessage(request: ExecApprovalRequest, nowMs: number) {
   const lines: string[] = ["🔒 Exec approval required", `ID: ${request.id}`];
-  const command = formatApprovalCommand(
-    resolveExecApprovalCommandDisplay(request.request).commandText,
-  );
+  const command = formatApprovalCommand(resolveExecApprovalCommandDisplay(request.request).commandText);
   if (command.inline) {
     lines.push(`Command: ${command.text}`);
   } else {
@@ -312,10 +301,7 @@ function resolveForwardTargets(params: {
   cfg: EasyConfig;
   config?: ExecApprovalForwardingConfig;
   request: ExecApprovalRequest;
-  resolveSessionTarget: (params: {
-    cfg: EasyConfig;
-    request: ExecApprovalRequest;
-  }) => ExecApprovalForwardTarget | null;
+  resolveSessionTarget: (params: { cfg: EasyConfig; request: ExecApprovalRequest }) => ExecApprovalForwardTarget | null;
 }): ForwardTarget[] {
   const mode = normalizeMode(params.config?.mode);
   const targets: ForwardTarget[] = [];
@@ -350,9 +336,7 @@ function resolveForwardTargets(params: {
   return targets;
 }
 
-export function createExecApprovalForwarder(
-  deps: ExecApprovalForwarderDeps = {},
-): ExecApprovalForwarder {
+export function createExecApprovalForwarder(deps: ExecApprovalForwarderDeps = {}): ExecApprovalForwarder {
   const getConfig = deps.getConfig ?? loadConfig;
   const deliver = deps.deliver ?? deliverOutboundPayloads;
   const nowMs = deps.nowMs ?? Date.now;

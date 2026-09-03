@@ -31,9 +31,7 @@ describe("buildApiErrorObservationFields", () => {
   });
 
   it("forces token redaction for observation previews", () => {
-    const observed = buildApiErrorObservationFields(
-      `Authorization: Bearer ${OBSERVATION_BEARER_TOKEN}`,
-    );
+    const observed = buildApiErrorObservationFields(`Authorization: Bearer ${OBSERVATION_BEARER_TOKEN}`);
 
     expect(observed.rawErrorPreview).not.toContain(OBSERVATION_BEARER_TOKEN);
     expect(observed.rawErrorPreview).toContain(OBSERVATION_BEARER_TOKEN.slice(0, 6));
@@ -164,11 +162,7 @@ describe("buildApiErrorObservationFields", () => {
 
   it("ignores non-string configured redact patterns", () => {
     vi.spyOn(loggingConfigModule, "readLoggingConfig").mockReturnValue({
-      redactPatterns: [
-        123 as never,
-        { bad: true } as never,
-        String.raw`\bcustom-secret-[A-Za-z0-9]+\b`,
-      ],
+      redactPatterns: [123 as never, { bad: true } as never, String.raw`\bcustom-secret-[A-Za-z0-9]+\b`],
     });
 
     const observed = buildApiErrorObservationFields("custom-secret-abc123");

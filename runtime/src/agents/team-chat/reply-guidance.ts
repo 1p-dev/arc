@@ -37,18 +37,13 @@ function createPolicy(
 // buildTeamChatInboundSystemContext), so this number trades context cost
 // against how often the standing rules are restated, never against a worker
 // knowing where to send its answer.
-const POLICIES: Record<
-  TeamChatReplyGuidanceClass,
-  InboundTurnCadencePolicy<TeamChatReplyGuidanceContext>
-> = {
+const POLICIES: Record<TeamChatReplyGuidanceClass, InboundTurnCadencePolicy<TeamChatReplyGuidanceContext>> = {
   pair: createPolicy("pair", 3),
   explicit: createPolicy("explicit", 3),
   "job-task": createPolicy("job-task", 3),
 };
 
-export function resolveTeamChatReplyGuidanceClass(
-  context: TeamChatReplyGuidanceContext,
-): TeamChatReplyGuidanceClass {
+export function resolveTeamChatReplyGuidanceClass(context: TeamChatReplyGuidanceContext): TeamChatReplyGuidanceClass {
   return context.jobId && context.taskId ? "job-task" : context.threadKind;
 }
 

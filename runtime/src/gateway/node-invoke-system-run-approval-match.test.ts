@@ -19,11 +19,7 @@ function expectMismatch(
   expect(result.code).toBe(code);
 }
 
-function expectV1BindingMatch(params: {
-  argv: string[];
-  requestCommand: string;
-  commandArgv?: string[];
-}) {
+function expectV1BindingMatch(params: { argv: string[]; requestCommand: string; commandArgv?: string[] }) {
   const result = evaluateSystemRunApprovalMatch({
     argv: params.argv,
     request: {

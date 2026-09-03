@@ -199,13 +199,7 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
     expect(page.totalCount).toBe(5);
     expect(page.messages).toHaveLength(5);
     expect(seqs(page.messages)).toEqual([1, 2, 3, 4, 5]);
-    expect(roles(page.messages)).toEqual([
-      "user",
-      "assistant",
-      "toolResult",
-      "system",
-      "assistant",
-    ]);
+    expect(roles(page.messages)).toEqual(["user", "assistant", "toolResult", "system", "assistant"]);
     // The compaction item is the synthetic system divider at seq 4.
     const compaction = page.messages[3] as {
       role: string;
@@ -436,11 +430,7 @@ describe("gateway chat history index seq-equivalence with readSessionMessages", 
     expect(page.totalCount).toBe(2);
 
     // Append a new turn -> file grows -> append fast-path.
-    nodeFs.appendFileSync(
-      transcriptPath,
-      JSON.stringify(msg("e3", "e2", "user", "three")) + "\n",
-      "utf8",
-    );
+    nodeFs.appendFileSync(transcriptPath, JSON.stringify(msg("e3", "e2", "user", "three")) + "\n", "utf8");
     page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
     expect(page.totalCount).toBe(3);
     expect(seqs(page.messages)).toEqual([1, 2, 3]);
@@ -477,11 +467,7 @@ describe("gateway chat history index forward cursor lineage", () => {
 
     nodeFs.appendFileSync(
       transcriptPath,
-      [
-        msg("e3", "e2", "user", "three"),
-        msg("e4", "e3", "assistant", "four"),
-        msg("e5", "e4", "user", "five"),
-      ]
+      [msg("e3", "e2", "user", "three"), msg("e4", "e3", "assistant", "four"), msg("e5", "e4", "user", "five")]
         .map((entry) => JSON.stringify(entry))
         .join("\n") + "\n",
       "utf8",
@@ -675,12 +661,7 @@ describe("gateway chat history index forward cursor lineage", () => {
 
     // "one" -> "six" preserves every old byte offset and the old final line.
     // The extra row makes the file look like growth to a stat-only detector.
-    writeTranscript([
-      msg("e1", null, "user", "six"),
-      original[1],
-      original[2],
-      msg("e4", "e3", "assistant", "four"),
-    ]);
+    writeTranscript([msg("e1", null, "user", "six"), original[1], original[2], msg("e4", "e3", "assistant", "four")]);
     expect(nodeFs.statSync(transcriptPath).size).toBeGreaterThan(oldSize);
 
     const reset = readHistoryPage(SESSION, transcriptPath, {
@@ -701,11 +682,7 @@ describe("gateway chat history index forward cursor lineage", () => {
     expect(initial.latestSeq).toBe(0);
     expect(initial.lineage).toEqual(expect.any(String));
 
-    nodeFs.appendFileSync(
-      transcriptPath,
-      JSON.stringify(msg("e1", null, "user", "one")) + "\n",
-      "utf8",
-    );
+    nodeFs.appendFileSync(transcriptPath, JSON.stringify(msg("e1", null, "user", "one")) + "\n", "utf8");
     const delta = readHistoryPage(SESSION, transcriptPath, {
       limit: 100,
       after: 0,
@@ -788,11 +765,7 @@ describe("gateway chat history index forward cursor lineage", () => {
   it("rotates lineage when growth ends in an incomplete JSONL record", () => {
     writeTranscript([msg("e1", null, "user", "one"), msg("e2", "e1", "assistant", "two")]);
     const initial = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
-    nodeFs.appendFileSync(
-      transcriptPath,
-      JSON.stringify(msg("e3", "e2", "user", "incomplete")),
-      "utf8",
-    );
+    nodeFs.appendFileSync(transcriptPath, JSON.stringify(msg("e3", "e2", "user", "incomplete")), "utf8");
 
     const reset = readHistoryPage(SESSION, transcriptPath, {
       limit: 100,
@@ -909,11 +882,7 @@ describe("gateway chat history locator windows", () => {
       generation: 1,
       remaps: [{ oldEntryId: "e2", newEntryId: "e2-new" }],
     });
-    nodeFs.appendFileSync(
-      transcriptPath,
-      `${JSON.stringify(msg("e2-new", "e1", "assistant", "rewritten"))}\n`,
-      "utf8",
-    );
+    nodeFs.appendFileSync(transcriptPath, `${JSON.stringify(msg("e2-new", "e1", "assistant", "rewritten"))}\n`, "utf8");
     dropIndex(SESSION);
 
     const page = readHistoryPage(SESSION, transcriptPath, {
@@ -967,9 +936,7 @@ describe("gateway chat history locator windows", () => {
     );
     writeTranscript(entries);
     readHistoryPage(SESSION, transcriptPath, { limit: 100 });
-    getEasyDb()
-      .prepare(`UPDATE chat_history_offsets SET entryId = NULL WHERE sessionId = ?`)
-      .run(SESSION);
+    getEasyDb().prepare(`UPDATE chat_history_offsets SET entryId = NULL WHERE sessionId = ?`).run(SESSION);
 
     const page = readHistoryPage(SESSION, transcriptPath, {
       limit: 1,
@@ -983,9 +950,7 @@ describe("gateway chat history locator windows", () => {
       reason: "locator_index_incomplete",
     });
     expect(
-      getEasyDb()
-        .prepare(`SELECT state FROM session_locator_state WHERE sessionKey = ?`)
-        .get("agent:main:main"),
+      getEasyDb().prepare(`SELECT state FROM session_locator_state WHERE sessionKey = ?`).get("agent:main:main"),
     ).toEqual({ state: "stale" });
   });
 
@@ -1141,12 +1106,7 @@ describe("gateway chat history locator windows", () => {
     __setMaxChatHistoryMessagesBytesForTest(1_200);
     writeTranscript(
       Array.from({ length: 7 }, (_, index) =>
-        msg(
-          `e${index + 1}`,
-          index === 0 ? null : `e${index}`,
-          "user",
-          `${index + 1}:${"x".repeat(420)}`,
-        ),
+        msg(`e${index + 1}`, index === 0 ? null : `e${index}`, "user", `${index + 1}:${"x".repeat(420)}`),
       ),
     );
 
@@ -1171,14 +1131,10 @@ describe("gateway chat history locator windows", () => {
     const first = listIndexHeaders(undefined, 1);
     const second = listIndexHeaders(first.nextCursor, 1);
 
-    expect(first.headers).toEqual([
-      expect.objectContaining({ sessionId: "a-session", lineage: expect.any(String) }),
-    ]);
+    expect(first.headers).toEqual([expect.objectContaining({ sessionId: "a-session", lineage: expect.any(String) })]);
     expect(first.headers[0]?.rev).toEqual(expect.any(String));
     expect(first.nextCursor).toBe("a-session");
-    expect(second.headers).toEqual([
-      expect.objectContaining({ sessionId: "b-session", lineage: expect.any(String) }),
-    ]);
+    expect(second.headers).toEqual([expect.objectContaining({ sessionId: "b-session", lineage: expect.any(String) })]);
     expect(second.nextCursor).toBeUndefined();
   });
 
@@ -1198,13 +1154,7 @@ describe("gateway chat history locator windows", () => {
     nodeFs.rmSync(transcriptPath);
     nodeFs.rmSync(otherPath);
 
-    const headers = getIndexHeadersBySessionIds([
-      "b-session",
-      "missing-session",
-      "a-session",
-      "b-session",
-      " ",
-    ]);
+    const headers = getIndexHeadersBySessionIds(["b-session", "missing-session", "a-session", "b-session", " "]);
 
     expect(headers).toEqual([
       {
@@ -1238,9 +1188,7 @@ describe("gateway chat history locator windows", () => {
     // silently. Lineage being unknown says nothing about the revision.
     writeTranscript([msg("e1", null, "user", "one")]);
     readHistoryPage("lineage-less", transcriptPath, { limit: 1 });
-    getEasyDb()
-      .prepare(`UPDATE chat_history_index SET lineage = NULL WHERE sessionId = ?`)
-      .run("lineage-less");
+    getEasyDb().prepare(`UPDATE chat_history_index SET lineage = NULL WHERE sessionId = ?`).run("lineage-less");
 
     const headers = getIndexHeadersBySessionIds(["lineage-less"]);
 
@@ -1278,9 +1226,7 @@ describe("gateway chat history index certified append fast path", () => {
       { seq: 2, entryId: "e2", turnNo: 8 },
     ]);
     expect(
-      getEasyDb()
-        .prepare(`SELECT schemaVersion FROM chat_history_index WHERE sessionId = ?`)
-        .get(SESSION),
+      getEasyDb().prepare(`SELECT schemaVersion FROM chat_history_index WHERE sessionId = ?`).get(SESSION),
     ).toEqual({ schemaVersion: 7 });
   });
 
@@ -1414,9 +1360,7 @@ describe("gateway chat history index certified append fast path", () => {
     const persisted = getEasyDb()
       .prepare(`SELECT prefixDigest FROM chat_history_index WHERE sessionId = ?`)
       .get(SESSION) as { prefixDigest: string };
-    expect(persisted.prefixDigest).toBe(
-      createHash("sha256").update(nodeFs.readFileSync(transcriptPath)).digest("hex"),
-    );
+    expect(persisted.prefixDigest).toBe(createHash("sha256").update(nodeFs.readFileSync(transcriptPath)).digest("hex"));
   });
 
   it("carries the certified Hash state forward across separate reads", () => {
@@ -1444,9 +1388,7 @@ describe("gateway chat history index certified append fast path", () => {
     expect(statsAfterFirst.certifiedAppendHits).toBe(statsBefore.certifiedAppendHits + 1);
     expect(statsAfterSecond.certifiedAppendHits).toBe(statsAfterFirst.certifiedAppendHits + 1);
     expect(statsAfterFirst.fallbackPrefixBytesHashed).toBe(statsBefore.fallbackPrefixBytesHashed);
-    expect(statsAfterSecond.fallbackPrefixBytesHashed).toBe(
-      statsAfterFirst.fallbackPrefixBytesHashed,
-    );
+    expect(statsAfterSecond.fallbackPrefixBytesHashed).toBe(statsAfterFirst.fallbackPrefixBytesHashed);
   });
 
   it("falls back to the complete prefix proof when a suffix hash is wrong", () => {
@@ -1468,9 +1410,7 @@ describe("gateway chat history index certified append fast path", () => {
     expect(seqs(delta.messages)).toEqual([3]);
     expect(delta.lineage).toBe(initial.lineage);
     expect(statsAfter.certifiedAppendHits).toBe(statsBefore.certifiedAppendHits);
-    expect(statsAfter.fallbackPrefixBytesHashed).toBe(
-      statsBefore.fallbackPrefixBytesHashed + initialSize,
-    );
+    expect(statsAfter.fallbackPrefixBytesHashed).toBe(statsBefore.fallbackPrefixBytesHashed + initialSize);
   });
 
   it("rotates lineage when a corrupt suffix certificate accompanies a rewritten prefix", () => {
@@ -1530,9 +1470,7 @@ describe("gateway chat history index certified append fast path", () => {
     expect(seqs(delta.messages)).toEqual([3, 4]);
     expect(delta.lineage).toBe(initial.lineage);
     expect(statsAfter.certifiedAppendHits).toBe(statsBefore.certifiedAppendHits);
-    expect(statsAfter.fallbackPrefixBytesHashed).toBe(
-      statsBefore.fallbackPrefixBytesHashed + initialSize,
-    );
+    expect(statsAfter.fallbackPrefixBytesHashed).toBe(statsBefore.fallbackPrefixBytesHashed + initialSize);
   });
 
   it("drops the persisted lineage after an explicit mutation invalidation", () => {
@@ -1548,9 +1486,7 @@ describe("gateway chat history index certified append fast path", () => {
       reason: "reset",
     });
     expect(
-      getEasyDb()
-        .prepare(`SELECT lineage FROM chat_history_index WHERE sessionId = ?`)
-        .get(SESSION),
+      getEasyDb().prepare(`SELECT lineage FROM chat_history_index WHERE sessionId = ?`).get(SESSION),
     ).toBeUndefined();
 
     appendWithCertificate(msg("e3", "e2", "user", "three"), 2);
@@ -1576,11 +1512,7 @@ describe("gateway chat history index certified append fast path", () => {
 
     for (let index = 0; index < 65; index += 1) {
       const path = nodePath.join(tmpDir, `evict-hash-${index}.jsonl`);
-      nodeFs.writeFileSync(
-        path,
-        `${JSON.stringify(msg(`evict-${index}`, null, "user", "one"))}\n`,
-        "utf8",
-      );
+      nodeFs.writeFileSync(path, `${JSON.stringify(msg(`evict-${index}`, null, "user", "one"))}\n`, "utf8");
       readHistoryPage(`evict-session-${index}`, path, { limit: 1 });
     }
     const statsBefore = getMessageOffsetIndexCacheStatsForTests();
@@ -1595,9 +1527,7 @@ describe("gateway chat history index certified append fast path", () => {
     expect(seqs(delta.messages)).toEqual([3]);
     expect(delta.lineage).toBe(initial.lineage);
     expect(statsAfter.certifiedAppendHits).toBe(statsBefore.certifiedAppendHits);
-    expect(statsAfter.fallbackPrefixBytesHashed).toBe(
-      statsBefore.fallbackPrefixBytesHashed + initialSize,
-    );
+    expect(statsAfter.fallbackPrefixBytesHashed).toBe(statsBefore.fallbackPrefixBytesHashed + initialSize);
   });
 
   it("does not let a later valid append certificate hide an out-of-band rewrite", () => {
@@ -1624,11 +1554,7 @@ describe("gateway chat history index certified append fast path", () => {
   it("bounds both the Hash-state LRU and mutation rings", () => {
     for (let index = 0; index < 72; index += 1) {
       const path = nodePath.join(tmpDir, `hash-lru-${index}.jsonl`);
-      nodeFs.writeFileSync(
-        path,
-        `${JSON.stringify(msg(`lru-${index}`, null, "user", "one"))}\n`,
-        "utf8",
-      );
+      nodeFs.writeFileSync(path, `${JSON.stringify(msg(`lru-${index}`, null, "user", "one"))}\n`, "utf8");
       readHistoryPage(`lru-session-${index}`, path, { limit: 1 });
     }
     expect(getMessageOffsetIndexCacheStatsForTests().hashStates).toBeLessThanOrEqual(64);
@@ -1703,12 +1629,7 @@ describe("gateway chat history index switch-marker rendering", () => {
     thinkingLevel,
     timestamp: "2026-06-01T09:59:00.000Z",
   });
-  const snapModel = (
-    provider: string,
-    modelId: string,
-    credentialType?: string,
-    initiatedBy?: "agent",
-  ): Entry => ({
+  const snapModel = (provider: string, modelId: string, credentialType?: string, initiatedBy?: "agent"): Entry => ({
     type: "custom",
     customType: "model-snapshot",
     data: {
@@ -1768,12 +1689,7 @@ describe("gateway chat history index switch-marker rendering", () => {
       msg("e3", "e2", "user", "three"),
     ]);
     const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
-    expect(kinds(page.messages)).toEqual([
-      undefined,
-      undefined,
-      "thinking_level_change",
-      undefined,
-    ]);
+    expect(kinds(page.messages)).toEqual([undefined, undefined, "thinking_level_change", undefined]);
     const divider = page.messages[2] as {
       content: { text: string }[];
       __openclaw?: { thinkingLevel?: string };
@@ -1794,13 +1710,7 @@ describe("gateway chat history index switch-marker rendering", () => {
       msg("e4", "e3", "assistant", "four"),
     ]);
     const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
-    expect(kinds(page.messages)).toEqual([
-      undefined,
-      undefined,
-      "model_change",
-      undefined,
-      undefined,
-    ]);
+    expect(kinds(page.messages)).toEqual([undefined, undefined, "model_change", undefined, undefined]);
     const divider = page.messages[2] as {
       content: { text: string }[];
       __openclaw?: { modelId?: string; credentialType?: string; thinkingLevel?: string };
@@ -1830,9 +1740,7 @@ describe("gateway chat history index switch-marker rendering", () => {
     // from its adjacent absorbed partner.
     const mid = readHistoryPage(SESSION, transcriptPath, { limit: 2, before: 7 });
     expect(kinds(mid.messages)).toEqual(["model_change"]);
-    expect(
-      (mid.messages[0] as { __openclaw?: { thinkingLevel?: string } }).__openclaw?.thinkingLevel,
-    ).toBe("high");
+    expect((mid.messages[0] as { __openclaw?: { thinkingLevel?: string } }).__openclaw?.thinkingLevel).toBe("high");
   });
 
   it("stamps a model-only switch with the level already in effect", () => {
@@ -1872,9 +1780,7 @@ describe("gateway chat history index switch-marker rendering", () => {
       __openclaw?: { initiatedBy?: string };
     };
     expect(divider.__openclaw?.initiatedBy).toBe("agent");
-    expect(divider.content[0].text).toBe(
-      "Switched to deepseek-v4-flash · effort medium · by the agent",
-    );
+    expect(divider.content[0].text).toBe("Switched to deepseek-v4-flash · effort medium · by the agent");
   });
 
   it("leaves an operator switch unattributed", () => {
@@ -1952,10 +1858,7 @@ describe("gateway chat history index switch-marker rendering", () => {
       const page = readHistoryPage(SESSION, transcriptPath, { limit: 2, before });
       const pageTexts = page.messages
         .map((m) => (m as { content?: { text?: string }[] }).content?.[0]?.text)
-        .filter(
-          (t): t is string =>
-            typeof t === "string" && !t.startsWith("Effort") && !t.startsWith("Switched"),
-        );
+        .filter((t): t is string => typeof t === "string" && !t.startsWith("Effort") && !t.startsWith("Switched"));
       seen = [...pageTexts, ...seen];
       if (!page.hasMore || page.oldestSeq == null) break;
       before = page.oldestSeq;
@@ -2026,11 +1929,7 @@ describe("gateway chat history index", () => {
     writeTranscript([msg("one", null, "user", "one"), msg("two", "one", "assistant", "two")]);
     const initial = readHistoryPage(SESSION, transcriptPath, { limit: 50 });
     const replacement = nodePath.join(tmpDir, "replacement.jsonl");
-    nodeFs.writeFileSync(
-      replacement,
-      `${JSON.stringify(msg("new", null, "user", "replacement"))}\n`,
-      "utf8",
-    );
+    nodeFs.writeFileSync(replacement, `${JSON.stringify(msg("new", null, "user", "replacement"))}\n`, "utf8");
     nodeFs.renameSync(replacement, transcriptPath);
 
     const delta = readHistoryPage(SESSION, transcriptPath, {
@@ -2050,11 +1949,7 @@ describe("gateway chat history index", () => {
     writeTranscript([msg("one", null, "user", "one"), msg("two", "one", "assistant", "two")]);
     const initial = readHistoryPage(SESSION, transcriptPath, { limit: 50 });
     const replacement = nodePath.join(tmpDir, "replacement-backward.jsonl");
-    nodeFs.writeFileSync(
-      replacement,
-      `${JSON.stringify(msg("new", null, "user", "replacement"))}\n`,
-      "utf8",
-    );
+    nodeFs.writeFileSync(replacement, `${JSON.stringify(msg("new", null, "user", "replacement"))}\n`, "utf8");
     nodeFs.renameSync(replacement, transcriptPath);
 
     const page = readHistoryPage(SESSION, transcriptPath, {
@@ -2104,9 +1999,7 @@ describe("gateway chat history index", () => {
   });
 
   it("returns a bounded placeholder instead of reading an oversized row body", () => {
-    writeTranscript([
-      msg("large", null, "assistant", "x".repeat(CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES + 1024)),
-    ]);
+    writeTranscript([msg("large", null, "assistant", "x".repeat(CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES + 1024))]);
 
     const page = readHistoryPage(SESSION, transcriptPath, { limit: 50 });
     expect(page.messages).toHaveLength(1);
@@ -2154,10 +2047,7 @@ describe("gateway chat history usage ledger", () => {
     const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
     const ledgers = page.messages
       .filter((message) => (message as { role?: string }).role === "assistant")
-      .map(
-        (message) =>
-          (message as { __openclaw?: { usageLedger?: unknown } }).__openclaw?.usageLedger,
-      );
+      .map((message) => (message as { __openclaw?: { usageLedger?: unknown } }).__openclaw?.usageLedger);
 
     expect(page.easySessionVersion).toBe(1);
     expect(ledgers).toEqual([
@@ -2269,8 +2159,7 @@ describe("gateway chat history usage ledger", () => {
     );
 
     const appended = readHistoryPage(SESSION, transcriptPath, { limit: 1 });
-    const appendedLedger = (appended.messages[0] as { __openclaw?: { usageLedger?: unknown } })
-      .__openclaw?.usageLedger;
+    const appendedLedger = (appended.messages[0] as { __openclaw?: { usageLedger?: unknown } }).__openclaw?.usageLedger;
     expect(appendedLedger).toEqual({
       version: 1,
       epoch: 0,
@@ -2306,8 +2195,8 @@ describe("gateway chat history usage ledger", () => {
 
     dropIndex(SESSION);
     const rebuilt = readHistoryPage(SESSION, transcriptPath, { limit: 1 });
-    expect(
-      (rebuilt.messages[0] as { __openclaw?: { usageLedger?: unknown } }).__openclaw?.usageLedger,
-    ).toEqual(appendedAfterCompactionLedger);
+    expect((rebuilt.messages[0] as { __openclaw?: { usageLedger?: unknown } }).__openclaw?.usageLedger).toEqual(
+      appendedAfterCompactionLedger,
+    );
   });
 });

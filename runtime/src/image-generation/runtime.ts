@@ -5,10 +5,7 @@ import type { FallbackAttempt } from "../agents/model-fallback.types.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { curatedImageGenerationChain } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
-import {
-  resolveAgentModelFallbackValues,
-  resolveAgentModelPrimaryValue,
-} from "../config/model-input.js";
+import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getProviderEnvVars } from "../secrets/provider-env-vars.js";
 import {
@@ -230,13 +227,8 @@ export function resolveImageGenerationSelectionPlan(params: {
   };
 
   addAndAssess(params.modelOverride, "chain");
-  addAndAssess(
-    resolveAgentModelPrimaryValue(params.cfg.agents?.defaults?.imageGenerationModel),
-    "chain",
-  );
-  for (const fallback of resolveAgentModelFallbackValues(
-    params.cfg.agents?.defaults?.imageGenerationModel,
-  )) {
+  addAndAssess(resolveAgentModelPrimaryValue(params.cfg.agents?.defaults?.imageGenerationModel), "chain");
+  for (const fallback of resolveAgentModelFallbackValues(params.cfg.agents?.defaults?.imageGenerationModel)) {
     addAndAssess(fallback, "chain");
   }
 
@@ -302,18 +294,13 @@ export function resolveImageGenerationSelectionPlan(params: {
   return { candidates, excluded, pinned: false, connectedProviders };
 }
 
-function throwImageGenerationFailure(params: {
-  attempts: FallbackAttempt[];
-  lastError: unknown;
-}): never {
+function throwImageGenerationFailure(params: { attempts: FallbackAttempt[]; lastError: unknown }): never {
   if (params.attempts.length <= 1 && params.lastError) {
     throw params.lastError;
   }
   const summary =
     params.attempts.length > 0
-      ? params.attempts
-          .map((attempt) => `${attempt.provider}/${attempt.model}: ${attempt.error}`)
-          .join(" | ")
+      ? params.attempts.map((attempt) => `${attempt.provider}/${attempt.model}: ${attempt.error}`).join(" | ")
       : "unknown";
   throw new Error(`All image generation models failed (${params.attempts.length}): ${summary}`, {
     cause: params.lastError instanceof Error ? params.lastError : undefined,
@@ -351,10 +338,7 @@ export function listRuntimeImageGenerationProviders(params?: { config?: EasyConf
  * never have to fix a parameter to discover a missing key, so the parameter
  * angle is only raised when at least one provider is actually connected.
  */
-function buildEmptySelectionPlanMessage(params: {
-  cfg: EasyConfig;
-  plan: ImageGenerationSelectionPlan;
-}): string {
+function buildEmptySelectionPlanMessage(params: { cfg: EasyConfig; plan: ImageGenerationSelectionPlan }): string {
   const { plan } = params;
   if (plan.excluded.length === 0) {
     return buildNoImageGenerationModelConfiguredMessage(params.cfg);
@@ -387,9 +371,7 @@ function buildEmptySelectionPlanMessage(params: {
       "Adjust the request parameters or connect a provider that supports them.",
     ].join(" ");
   }
-  const unknown = plan.excluded
-    .filter((entry) => entry.reason === "unknown-provider")
-    .map((entry) => entry.provider);
+  const unknown = plan.excluded.filter((entry) => entry.reason === "unknown-provider").map((entry) => entry.provider);
   const authHints = listImageGenerationProviders(params.cfg)
     .flatMap((provider) => {
       const envVars = getProviderEnvVars(provider.id);
@@ -398,16 +380,12 @@ function buildEmptySelectionPlanMessage(params: {
     .slice(0, 4);
   return [
     "No image-generation provider has a usable API key for this request.",
-    ...(unknown.length > 0
-      ? [`Unregistered providers in the configured chain: ${unknown.join(", ")}.`]
-      : []),
+    ...(unknown.length > 0 ? [`Unregistered providers in the configured chain: ${unknown.join(", ")}.`] : []),
     `Connect a provider with the \`providers\` tool${authHints.length > 0 ? ` or set a key (${authHints.join("; ")})` : ""}.`,
   ].join(" ");
 }
 
-export async function generateImage(
-  params: GenerateImageParams,
-): Promise<GenerateImageRuntimeResult> {
+export async function generateImage(params: GenerateImageParams): Promise<GenerateImageRuntimeResult> {
   const request: ImageGenerationRequestShape = {
     count: params.count ?? 1,
     inputImageCount: params.inputImages?.length ?? 0,

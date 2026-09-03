@@ -52,8 +52,7 @@ export function createEngramFoldSearchTool(
         release = active.release;
         await active.assertActive();
 
-        const requestedSlug =
-          typeof params.memory_space === "string" ? params.memory_space.trim() : "";
+        const requestedSlug = typeof params.memory_space === "string" ? params.memory_space.trim() : "";
         const selectedId = requestedSlug
           ? (await active.provider.listSpaces()).find((space) => space.slug === requestedSlug)?.id
           : active.snapshot.id;
@@ -65,9 +64,7 @@ export function createEngramFoldSearchTool(
             : 5;
         const result = await active.provider.searchContext(selector, {
           query,
-          ...(typeof params.query2 === "string" && params.query2.trim()
-            ? { query2: params.query2.trim() }
-            : {}),
+          ...(typeof params.query2 === "string" && params.query2.trim() ? { query2: params.query2.trim() } : {}),
           limit,
         });
         await active.assertActive();

@@ -2,10 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type Context, type Model } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import type { CompactionBoundaries } from "../compaction-boundaries.js";
-import {
-  EasyCompactionSafeSeamPause,
-  createEasyCompactionScheduler,
-} from "../compaction-scheduler.js";
+import { EasyCompactionSafeSeamPause, createEasyCompactionScheduler } from "../compaction-scheduler.js";
 import { wrapStreamFnOutputAllowanceGuard } from "./output-allowance-guard.js";
 
 const model: Model<"openai-completions"> = {
@@ -69,9 +66,7 @@ describe("output allowance guard", () => {
   it("does not compact at Pi's former 4,096-token reserve boundary", () => {
     const harness = createHarness();
 
-    expect(() =>
-      harness.wrapped(model, contextInsidePhysicalWindow, { maxTokens: 2_048 }),
-    ).not.toThrow();
+    expect(() => harness.wrapped(model, contextInsidePhysicalWindow, { maxTokens: 2_048 })).not.toThrow();
     expect(harness.providerCall).toHaveBeenCalledOnce();
     expect(harness.scheduler.getPendingRequest()).toBeUndefined();
   });
@@ -92,9 +87,7 @@ describe("output allowance guard", () => {
     const harness = createHarness();
     const nearlyFull: Context = { systemPrompt: "x".repeat(26_000), messages: [] };
 
-    expect(() => harness.wrapped(model, nearlyFull, { maxTokens: 2_048 })).toThrowError(
-      EasyCompactionSafeSeamPause,
-    );
+    expect(() => harness.wrapped(model, nearlyFull, { maxTokens: 2_048 })).toThrowError(EasyCompactionSafeSeamPause);
     expect(harness.providerCall).not.toHaveBeenCalled();
     expect(harness.scheduler.getPendingRequest()).toMatchObject({
       cause: "output_allowance_exhausted",
@@ -107,9 +100,7 @@ describe("output allowance guard", () => {
     // occupancy trigger. Only an unusable allowance may compact.
     const harness = createHarness();
 
-    expect(() =>
-      harness.wrapped(model, contextInsidePhysicalWindow, { maxTokens: 8_000 }),
-    ).not.toThrow();
+    expect(() => harness.wrapped(model, contextInsidePhysicalWindow, { maxTokens: 8_000 })).not.toThrow();
     expect(harness.providerCall).toHaveBeenCalledOnce();
     expect(harness.scheduler.getPendingRequest()).toBeUndefined();
   });

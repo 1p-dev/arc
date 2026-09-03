@@ -16,9 +16,7 @@ function createFakeFileSystem(
   userDataDir: string,
   entries: Record<string, string> = {},
 ): ChromiumProcessSingletonFileSystem & { deleted: string[] } {
-  const files = new Map(
-    Object.entries(entries).map(([name, value]) => [path.join(userDataDir, name), value]),
-  );
+  const files = new Map(Object.entries(entries).map(([name, value]) => [path.join(userDataDir, name), value]));
   const deleted: string[] = [];
   return {
     deleted,
@@ -167,11 +165,7 @@ describe("Chromium ProcessSingleton cleanup", () => {
         fileSystem: ownedFileSystem,
       }),
     ).toBe(true);
-    expect(ownedFileSystem.deleted).toEqual([
-      "SingletonSocket",
-      "SingletonCookie",
-      "SingletonLock",
-    ]);
+    expect(ownedFileSystem.deleted).toEqual(["SingletonSocket", "SingletonCookie", "SingletonLock"]);
     expect(
       removeOwnedChromiumProcessSingleton(userDataDir, {
         hostname: "current-pod",

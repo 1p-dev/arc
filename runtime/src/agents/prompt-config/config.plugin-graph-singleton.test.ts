@@ -4,11 +4,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-
-import {
-  buildPluginLoaderAliasMap,
-  buildPluginLoaderJitiOptions,
-} from "../../plugins/sdk-alias.js";
+import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import {
   clearPromptConfigCache,
   getDefaultConfig,
@@ -94,53 +90,37 @@ describe("the prompt-config read cache across the plugin loader's second graph",
   it("serves the plugin graph what the gateway cached, and the gateway's invalidate clears it", async () => {
     const workspace = makeWorkspace("gateway-first");
     writeBehindTheCache(workspace, "cached-by-gateway");
-    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual([
-      "cached-by-gateway",
-    ]);
+    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["cached-by-gateway"]);
 
     // Same path, new content, no invalidation: a second cache of its own would
     // be empty here and would read the new marker off disk.
     writeBehindTheCache(workspace, "changed-on-disk");
-    expect((await pluginGraph.getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual([
-      "cached-by-gateway",
-    ]);
+    expect((await pluginGraph.getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["cached-by-gateway"]);
 
     invalidatePromptConfigCache(workspace);
-    expect((await pluginGraph.getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual([
-      "changed-on-disk",
-    ]);
+    expect((await pluginGraph.getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["changed-on-disk"]);
   });
 
   it("serves the gateway what the plugin graph cached, and a plugin write clears it", async () => {
     const workspace = makeWorkspace("plugin-first");
     writeBehindTheCache(workspace, "cached-by-plugin");
-    expect((await pluginGraph.getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual([
-      "cached-by-plugin",
-    ]);
+    expect((await pluginGraph.getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["cached-by-plugin"]);
 
     writeBehindTheCache(workspace, "changed-again");
-    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual([
-      "cached-by-plugin",
-    ]);
+    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["cached-by-plugin"]);
 
     // `writePromptConfig` deletes the entry as part of writing. Through the
     // seam, that has to reach the runtime's own reader.
     await pluginGraph.writePromptConfig(workspace, configWith("written-by-plugin"));
-    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual([
-      "written-by-plugin",
-    ]);
+    expect((await getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["written-by-plugin"]);
   });
 
   it("the gateway's wholesale clear empties the plugin graph's view too", async () => {
     const workspace = makeWorkspace("wholesale");
     writeBehindTheCache(workspace, "before-clear");
-    expect((await pluginGraph.getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual([
-      "before-clear",
-    ]);
+    expect((await pluginGraph.getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["before-clear"]);
     writeBehindTheCache(workspace, "after-clear");
     clearPromptConfigCache();
-    expect((await pluginGraph.getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual([
-      "after-clear",
-    ]);
+    expect((await pluginGraph.getPromptConfigCached(workspace)).skills?.forceLoaded).toEqual(["after-clear"]);
   });
 });

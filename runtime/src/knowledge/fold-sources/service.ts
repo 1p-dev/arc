@@ -1,7 +1,6 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import type { VaultRef } from "../../vault/types.js";
-
 import type { FoldProject } from "../fold-client.js";
 import {
   FoldSourcesError,
@@ -57,10 +56,7 @@ export type FoldSourcesServiceDependencies = {
   listManualSources(input: ManualFoldSourcePageRequest): Awaitable<ManualFoldSourcePageResult>;
   getManualSource(id: string): Awaitable<ManualFoldSourceRecord | null>;
   findSourceByIdentity(endpointUrl: string, foldProjectId: string): Awaitable<ManualFoldSourceRecord | null>;
-  createOrPromoteManualSource(
-    source: ManualFoldSourceWrite,
-    linkProjectId?: string,
-  ): Awaitable<void>;
+  createOrPromoteManualSource(source: ManualFoldSourceWrite, linkProjectId?: string): Awaitable<void>;
   upsertManualSource(source: ManualFoldSourceWrite): Awaitable<void>;
   setSourceLinkedToProject(sourceId: string, projectId: string, linked: boolean): Awaitable<void>;
   listSourceProjectIds(sourceId: string): Awaitable<string[]>;
@@ -69,11 +65,7 @@ export type FoldSourcesServiceDependencies = {
   isResourceDerivedSource(sourceId: string): Awaitable<boolean>;
   hasCredential(sourceId: string): Awaitable<boolean>;
   listCredentialSourceIds(sourceIds: readonly string[]): Awaitable<ReadonlySet<string>>;
-  linkCredential(
-    sourceId: string,
-    credentialRef: VaultRef,
-    projectId: string,
-  ): Awaitable<{ grantCreated: boolean }>;
+  linkCredential(sourceId: string, credentialRef: VaultRef, projectId: string): Awaitable<{ grantCreated: boolean }>;
   unlinkCredential(sourceId: string, credentialRef: VaultRef): Awaitable<void>;
   deleteLegacyCredential(sourceId: string): Awaitable<void>;
   probeFoldProject(input: {
@@ -172,11 +164,7 @@ function decodeCursor(cursor: string | undefined, signature: string): number {
       offset?: unknown;
       signature?: unknown;
     };
-    if (
-      decoded.signature !== signature ||
-      !Number.isInteger(decoded.offset) ||
-      (decoded.offset as number) < 0
-    ) {
+    if (decoded.signature !== signature || !Number.isInteger(decoded.offset) || (decoded.offset as number) < 0) {
       throw new Error("invalid");
     }
     return decoded.offset as number;
@@ -186,15 +174,13 @@ function decodeCursor(cursor: string | undefined, signature: string): number {
 }
 
 export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): FoldSourcesService {
-  async function openFoldProject(
-    input: {
-      sourceId: string;
-      endpointUrl: string;
-      foldProjectId: string;
-      credentialRef?: VaultRef;
-      projectId: string;
-    },
-  ): Promise<FoldProject> {
+  async function openFoldProject(input: {
+    sourceId: string;
+    endpointUrl: string;
+    foldProjectId: string;
+    credentialRef?: VaultRef;
+    projectId: string;
+  }): Promise<FoldProject> {
     let foldProject: FoldProject;
     try {
       foldProject = await deps.probeFoldProject(input);
@@ -233,10 +219,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     return project;
   }
 
-  async function requireSourceAccess(
-    sourceId: string,
-    context: FoldSourcesCallContext,
-  ): Promise<string[]> {
+  async function requireSourceAccess(sourceId: string, context: FoldSourcesCallContext): Promise<string[]> {
     const projectIds = await deps.listSourceProjectIds(sourceId);
     if (!context.requireProjectAccess) return projectIds;
     const caller = context.callerAgentId?.trim();
@@ -250,17 +233,14 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     return projectIds;
   }
 
-  async function toItem(
-    source: ManualFoldSourceRecord,
-    projectId: string,
-  ): Promise<ManualFoldSourceItem> {
+  async function toItem(source: ManualFoldSourceRecord, projectId: string): Promise<ManualFoldSourceItem> {
     const projectIds = await deps.listSourceProjectIds(source.id);
     return {
       id: source.id,
       displayName: source.displayName,
       endpointUrl: source.endpointUrl,
       foldProjectId: source.foldProjectId,
-      hasApiKey: Boolean(source.credentialRef) || await deps.hasCredential(source.id),
+      hasApiKey: Boolean(source.credentialRef) || (await deps.hasCredential(source.id)),
       linkedToProject: projectIds.includes(projectId),
       linkedProjectCount: projectIds.length,
       updatedAt: source.updatedAt,
@@ -304,10 +284,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     };
   }
 
-  async function list(
-    input: FoldSourcesListInput,
-    context: FoldSourcesCallContext,
-  ): Promise<FoldSourcesListResult> {
+  async function list(input: FoldSourcesListInput, context: FoldSourcesCallContext): Promise<FoldSourcesListResult> {
     const project = await resolveProject(input.project, context);
     const requestedLimit = Number(input.limit);
     const limit = Number.isFinite(requestedLimit)
@@ -329,29 +306,18 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
       ...(context.requireProjectAccess ? { linkedProjectId: project.id } : {}),
       excludeSourceIds: [...resourceDerivedSourceIds],
     });
-    const nativeCredentialSourceIds = page.items
-      .filter((source) => source.credentialRef)
-      .map((source) => source.id);
+    const nativeCredentialSourceIds = page.items.filter((source) => source.credentialRef).map((source) => source.id);
     const legacyCredentialSourceIds = await deps.listCredentialSourceIds(
       page.items.filter((source) => !source.credentialRef).map((source) => source.id),
     );
-    const credentialSourceIds = new Set([
-      ...nativeCredentialSourceIds,
-      ...legacyCredentialSourceIds,
-    ]);
+    const credentialSourceIds = new Set([...nativeCredentialSourceIds, ...legacyCredentialSourceIds]);
     return {
       project,
       items: page.items.map((source) =>
-        toListItem(
-          source,
-          project.id,
-          page.projectIdsBySourceId.get(source.id) ?? [],
-          credentialSourceIds,
-        )),
+        toListItem(source, project.id, page.projectIdsBySourceId.get(source.id) ?? [], credentialSourceIds),
+      ),
       total: page.total,
-      nextCursor: offset + page.items.length < page.total
-        ? encodeCursor(offset + page.items.length, signature)
-        : null,
+      nextCursor: offset + page.items.length < page.total ? encodeCursor(offset + page.items.length, signature) : null,
     };
   }
 
@@ -387,16 +353,19 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
         credentialRef,
         projectId: project.id,
       });
-      await deps.createOrPromoteManualSource({
-        id,
-        displayName,
-        endpointUrl,
-        foldProjectId,
-        slug: foldProject.slug,
-        provider: foldProject.provider,
-        rootPath: foldProject.root_path,
-        credentialRef,
-      }, input.linkToProject === false ? undefined : project.id);
+      await deps.createOrPromoteManualSource(
+        {
+          id,
+          displayName,
+          endpointUrl,
+          foldProjectId,
+          slug: foldProject.slug,
+          provider: foldProject.provider,
+          rootPath: foldProject.root_path,
+          credentialRef,
+        },
+        input.linkToProject === false ? undefined : project.id,
+      );
       source = await deps.getManualSource(id);
       if (!source) {
         throw new FoldSourcesError("source_write_failed", "The Fold Source was not saved.");
@@ -430,12 +399,10 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     await requireCustomStandaloneSource(current);
     await requireSourceAccess(id, context);
     const displayName = input.displayName === undefined ? current.displayName : cleanName(input.displayName);
-    const endpointUrl = input.endpointUrl === undefined
-      ? current.endpointUrl
-      : normaliseFoldEndpoint(input.endpointUrl);
-    const foldProjectId = input.foldProjectId === undefined
-      ? current.foldProjectId
-      : cleanProjectId(input.foldProjectId);
+    const endpointUrl =
+      input.endpointUrl === undefined ? current.endpointUrl : normaliseFoldEndpoint(input.endpointUrl);
+    const foldProjectId =
+      input.foldProjectId === undefined ? current.foldProjectId : cleanProjectId(input.foldProjectId);
     const identityChanged = endpointUrl !== current.endpointUrl || foldProjectId !== current.foldProjectId;
     const incomingCredentialRef = mutationCredentialRef(input);
     const credentialRef = incomingCredentialRef ?? current.credentialRef;
@@ -502,10 +469,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     await requireCustomStandaloneSource(source);
     const projectIds = await requireSourceAccess(id, context);
     if (input.confirm !== id) {
-      throw new FoldSourcesError(
-        "delete_confirmation_required",
-        "Confirm deletion with the exact Fold Source id.",
-      );
+      throw new FoldSourcesError("delete_confirmation_required", "Confirm deletion with the exact Fold Source id.");
     }
     for (const projectId of projectIds) {
       await deps.setSourceLinkedToProject(id, projectId, false);
@@ -513,9 +477,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     try {
       await deps.deleteManualSource(id);
     } catch (error) {
-      await Promise.allSettled(
-        projectIds.map((projectId) => deps.setSourceLinkedToProject(id, projectId, true)),
-      );
+      await Promise.allSettled(projectIds.map((projectId) => deps.setSourceLinkedToProject(id, projectId, true)));
       throw error;
     }
     if (source.credentialRef) await deps.unlinkCredential(id, source.credentialRef);

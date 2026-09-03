@@ -66,9 +66,7 @@ export function readInlineUserTurnRejection(
   }
   return {
     message:
-      typeof record.message === "string" && record.message.trim()
-        ? record.message
-        : "Inline user text is too large.",
+      typeof record.message === "string" && record.message.trim() ? record.message : "Inline user text is too large.",
     attemptedBytes,
     limitBytes,
   };

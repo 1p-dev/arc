@@ -107,9 +107,7 @@ type PluginBindingResolveResult =
 
 const PLUGIN_BINDING_PENDING_REQUESTS_KEY = Symbol.for("openclaw.pluginBindingPendingRequests");
 
-const pendingRequests = resolveGlobalMap<string, PendingPluginBindingRequest>(
-  PLUGIN_BINDING_PENDING_REQUESTS_KEY,
-);
+const pendingRequests = resolveGlobalMap<string, PendingPluginBindingRequest>(PLUGIN_BINDING_PENDING_REQUESTS_KEY);
 
 type PluginBindingGlobalState = {
   fallbackNoticeBindingIds: Set<string>;
@@ -118,14 +116,11 @@ type PluginBindingGlobalState = {
 };
 
 const pluginBindingGlobalStateKey = Symbol.for("openclaw.plugins.binding.global-state");
-const pluginBindingGlobalState = resolveGlobalSingleton<PluginBindingGlobalState>(
-  pluginBindingGlobalStateKey,
-  () => ({
-    fallbackNoticeBindingIds: new Set<string>(),
-    approvalsCache: null,
-    approvalsLoaded: false,
-  }),
-);
+const pluginBindingGlobalState = resolveGlobalSingleton<PluginBindingGlobalState>(pluginBindingGlobalStateKey, () => ({
+  fallbackNoticeBindingIds: new Set<string>(),
+  approvalsCache: null,
+  approvalsLoaded: false,
+}));
 
 function getPluginBindingGlobalState(): PluginBindingGlobalState {
   return pluginBindingGlobalState;
@@ -172,22 +167,12 @@ function toConversationRef(params: PluginBindingConversation): ConversationRef {
     channel: normalized.channel,
     accountId: normalized.accountId,
     conversationId: normalized.conversationId,
-    ...(normalized.parentConversationId
-      ? { parentConversationId: normalized.parentConversationId }
-      : {}),
+    ...(normalized.parentConversationId ? { parentConversationId: normalized.parentConversationId } : {}),
   };
 }
 
-function buildApprovalScopeKey(params: {
-  pluginRoot: string;
-  channel: string;
-  accountId: string;
-}): string {
-  return [
-    params.pluginRoot,
-    normalizeChannel(params.channel),
-    params.accountId.trim() || "default",
-  ].join("::");
+function buildApprovalScopeKey(params: { pluginRoot: string; channel: string; accountId: string }): string {
+  return [params.pluginRoot, normalizeChannel(params.channel), params.accountId.trim() || "default"].join("::");
 }
 
 function buildPluginBindingSessionKey(params: {
@@ -230,9 +215,7 @@ function isLegacyPluginBindingRecord(params: {
   );
 }
 
-function buildApprovalInteractiveReply(
-  approvalId: string,
-): NonNullable<ReplyPayload["interactive"]> {
+function buildApprovalInteractiveReply(approvalId: string): NonNullable<ReplyPayload["interactive"]> {
   return {
     blocks: [
       {
@@ -278,16 +261,13 @@ function loadApprovalsFromDisk(): PluginBindingApprovalsFile {
     return {
       version: 1,
       approvals: parsed.approvals
-        .filter((entry): entry is PluginBindingApprovalEntry =>
-          Boolean(entry && typeof entry === "object"),
-        )
+        .filter((entry): entry is PluginBindingApprovalEntry => Boolean(entry && typeof entry === "object"))
         .map((entry) => ({
           pluginRoot: typeof entry.pluginRoot === "string" ? entry.pluginRoot : "",
           pluginId: typeof entry.pluginId === "string" ? entry.pluginId : "",
           pluginName: typeof entry.pluginName === "string" ? entry.pluginName : undefined,
           channel: typeof entry.channel === "string" ? normalizeChannel(entry.channel) : "",
-          accountId:
-            typeof entry.accountId === "string" ? entry.accountId.trim() || "default" : "default",
+          accountId: typeof entry.accountId === "string" ? entry.accountId.trim() || "default" : "default",
           approvedAt:
             typeof entry.approvedAt === "number" && Number.isFinite(entry.approvedAt)
               ? Math.floor(entry.approvedAt)
@@ -322,11 +302,7 @@ function getApprovals(): PluginBindingApprovalsFile {
   return state.approvalsCache;
 }
 
-function hasPersistentApproval(params: {
-  pluginRoot: string;
-  channel: string;
-  accountId: string;
-}): boolean {
+function hasPersistentApproval(params: { pluginRoot: string; channel: string; accountId: string }): boolean {
   const key = buildApprovalScopeKey(params);
   return getApprovals().approvals.some(
     (entry) =>
@@ -479,10 +455,7 @@ function buildApprovalMessage(request: PendingPluginBindingRequest): string {
   return lines.join("\n");
 }
 
-function resolvePluginBindingDisplayName(binding: {
-  pluginId: string;
-  pluginName?: string;
-}): string {
+function resolvePluginBindingDisplayName(binding: { pluginId: string; pluginName?: string }): string {
   return binding.pluginName?.trim() || binding.pluginId;
 }
 
@@ -546,9 +519,7 @@ export function buildPluginBindingApprovalCustomId(
   return `${PLUGIN_BINDING_CUSTOM_ID_PREFIX}:${encodeCustomIdValue(approvalId)}:${decisionCode}`;
 }
 
-export function parsePluginBindingApprovalCustomId(
-  value: string,
-): PluginBindingApprovalAction | null {
+export function parsePluginBindingApprovalCustomId(value: string): PluginBindingApprovalAction | null {
   const trimmed = value.trim();
   if (!trimmed.startsWith(`${PLUGIN_BINDING_CUSTOM_ID_PREFIX}:`)) {
     return null;
@@ -603,8 +574,7 @@ export async function requestPluginConversationBinding(params: {
     } else {
       return {
         status: "error",
-        message:
-          "This conversation is already bound by core routing and cannot be claimed by a plugin.",
+        message: "This conversation is already bound by core routing and cannot be claimed by a plugin.",
       };
     }
   }

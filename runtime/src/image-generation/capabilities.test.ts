@@ -7,9 +7,7 @@ import {
 } from "./capabilities.js";
 import type { ImageGenerationProvider } from "./types.js";
 
-function makeProvider(
-  capabilities: ImageGenerationProvider["capabilities"],
-): ImageGenerationProvider {
+function makeProvider(capabilities: ImageGenerationProvider["capabilities"]): ImageGenerationProvider {
   return {
     id: "test-provider",
     capabilities,
@@ -31,9 +29,7 @@ describe("findImageGenerationCapabilityIssue", () => {
   });
 
   it("accepts a bare request", () => {
-    expect(
-      findImageGenerationCapabilityIssue(sizeOnly, { count: 1, inputImageCount: 0 }),
-    ).toBeNull();
+    expect(findImageGenerationCapabilityIssue(sizeOnly, { count: 1, inputImageCount: 0 })).toBeNull();
   });
 
   it("rejects aspectRatio on a size-only provider", () => {
@@ -95,27 +91,15 @@ describe("per-model geometry overrides", () => {
   });
 
   it("keeps the provider-wide geometry for unlisted models", () => {
-    expect(resolveImageGenerationGeometry(perModel, "base-model")?.resolutions).toEqual([
-      "1K",
-      "2K",
-      "4K",
-    ]);
+    expect(resolveImageGenerationGeometry(perModel, "base-model")?.resolutions).toEqual(["1K", "2K", "4K"]);
     expect(
-      findImageGenerationCapabilityIssue(
-        perModel,
-        { count: 1, inputImageCount: 0, resolution: "2K" },
-        "base-model",
-      ),
+      findImageGenerationCapabilityIssue(perModel, { count: 1, inputImageCount: 0, resolution: "2K" }, "base-model"),
     ).toBeNull();
   });
 
   it("rejects an explicit resolution outside the model's own geometry", () => {
     expect(
-      findImageGenerationCapabilityIssue(
-        perModel,
-        { count: 1, inputImageCount: 0, resolution: "2K" },
-        "lite-model",
-      ),
+      findImageGenerationCapabilityIssue(perModel, { count: 1, inputImageCount: 0, resolution: "2K" }, "lite-model"),
     ).toBe("test-provider generate resolution must be one of 1K.");
   });
 });
@@ -196,8 +180,6 @@ describe("describeImageGenerationGeometrySupport", () => {
       generate: { supportsSize: true },
       edit: { enabled: false },
     });
-    expect(describeImageGenerationGeometrySupport(provider, { inputImageCount: 1 })).toBe(
-      "no reference-image edits",
-    );
+    expect(describeImageGenerationGeometrySupport(provider, { inputImageCount: 1 })).toBe("no reference-image edits");
   });
 });

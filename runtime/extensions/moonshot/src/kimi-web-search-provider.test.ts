@@ -6,9 +6,7 @@ describe("kimi web search provider", () => {
     expect(__testing.resolveKimiModel()).toBe("kimi-k2.7-code");
     expect(__testing.resolveKimiModel({ model: "kimi-k2" })).toBe("kimi-k2");
     expect(__testing.resolveKimiBaseUrl()).toBe("https://api.moonshot.ai/v1");
-    expect(__testing.resolveKimiBaseUrl({ baseUrl: "https://kimi.example/v1" })).toBe(
-      "https://kimi.example/v1",
-    );
+    expect(__testing.resolveKimiBaseUrl({ baseUrl: "https://kimi.example/v1" })).toBe("https://kimi.example/v1");
   });
 
   it("extracts unique citations from search results and tool call arguments", () => {

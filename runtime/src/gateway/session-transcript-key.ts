@@ -107,12 +107,9 @@ function sessionKeyMatchesTranscriptPath(params: {
     store: params.store,
   });
   const sessionAgentId = normalizeAgentId(target.agentId);
-  return resolveSessionTranscriptCandidates(
-    entry.sessionId,
-    target.storePath,
-    entry.sessionFile,
-    sessionAgentId,
-  ).some((candidate) => resolveTranscriptPathForComparison(candidate) === params.targetPath);
+  return resolveSessionTranscriptCandidates(entry.sessionId, target.storePath, entry.sessionFile, sessionAgentId).some(
+    (candidate) => resolveTranscriptPathForComparison(candidate) === params.targetPath,
+  );
 }
 
 /**

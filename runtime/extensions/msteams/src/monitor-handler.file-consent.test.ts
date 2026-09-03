@@ -91,11 +91,10 @@ function createActivityHandler(): MSTeamsActivityHandler {
   return handler;
 }
 
-function createInvokeContext(params: {
-  conversationId: string;
-  uploadId: string;
-  action: "accept" | "decline";
-}): { context: MSTeamsTurnContext; sendActivity: ReturnType<typeof vi.fn> } {
+function createInvokeContext(params: { conversationId: string; uploadId: string; action: "accept" | "decline" }): {
+  context: MSTeamsTurnContext;
+  sendActivity: ReturnType<typeof vi.fn>;
+} {
   const sendActivity = vi.fn(async () => ({ id: "activity-id" }));
   const uploadInfo =
     params.action === "accept"
@@ -138,10 +137,7 @@ function createConsentInvokeHarness(params: {
     contentType: "text/plain",
     conversationId: params.pendingConversationId ?? "19:victim@thread.v2",
   });
-  const handler = registerMSTeamsHandlers(
-    createActivityHandler(),
-    createDeps(),
-  ) as MSTeamsActivityHandler & {
+  const handler = registerMSTeamsHandlers(createActivityHandler(), createDeps()) as MSTeamsActivityHandler & {
     run: NonNullable<MSTeamsActivityHandler["run"]>;
   };
   const { context, sendActivity } = createInvokeContext({

@@ -79,10 +79,7 @@ const PROVIDERS: Record<string, ProviderInfo> = {
   },
 };
 
-type ReplacementDecision =
-  | { kind: "fresh" }
-  | { kind: "not-curated" }
-  | { kind: "stale"; replacement: string | null };
+type ReplacementDecision = { kind: "fresh" } | { kind: "not-curated" } | { kind: "stale"; replacement: string | null };
 
 function classify(modelRef: string): ReplacementDecision {
   const slashIdx = modelRef.indexOf("/");
@@ -202,26 +199,23 @@ export async function checkAndFixModelRouting(params: {
   // boot.
   const edits: Edit[] = [];
   try {
-    const outcome = await mutateConfigFile((config) => {
-      walk(config, "", edits);
-      if (edits.length === 0 || !apply) return SKIP_WRITE;
-      return true;
-      // Generous lock budget: boot writers queue on the shared config lock.
-    }, { lockTimeoutMs: 60_000, label: "model-routing-check" });
+    const outcome = await mutateConfigFile(
+      (config) => {
+        walk(config, "", edits);
+        if (edits.length === 0 || !apply) return SKIP_WRITE;
+        return true;
+        // Generous lock budget: boot writers queue on the shared config lock.
+      },
+      { lockTimeoutMs: 60_000, label: "model-routing-check" },
+    );
 
     for (const edit of edits) {
       if (edit.action === "replace") {
-        params.logger.warn(
-          `[model-routing] stale pin ${edit.path}: ${edit.before} -> ${edit.after}`,
-        );
+        params.logger.warn(`[model-routing] stale pin ${edit.path}: ${edit.before} -> ${edit.after}`);
       } else if (edit.reason === "removed") {
-        params.logger.warn(
-          `[model-routing] withdrawn model ${edit.path}: ${edit.before} (dropped)`,
-        );
+        params.logger.warn(`[model-routing] withdrawn model ${edit.path}: ${edit.before} (dropped)`);
       } else {
-        params.logger.warn(
-          `[model-routing] stale pin ${edit.path}: ${edit.before} (dropped, no flagship available)`,
-        );
+        params.logger.warn(`[model-routing] stale pin ${edit.path}: ${edit.before} (dropped, no flagship available)`);
       }
     }
 

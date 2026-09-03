@@ -5,10 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import {
-  buildPluginLoaderAliasMap,
-  buildPluginLoaderJitiOptions,
-} from "../../../plugins/sdk-alias.js";
+import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../../plugins/sdk-alias.js";
 import {
   deleteAgentToolConfig,
   getAgentToolConfig,
@@ -33,10 +30,8 @@ import { getTool, listTools, recordPluginTool } from "./catalog.js";
  * `let` turns these red rather than silent.
  */
 
-type PluginSdkToolRegistry = 
-  typeof import("../../../agents/tools/registry/agent-tool-config.js") &
-  typeof import("../../../agents/tools/registry/catalog.js")
-;
+type PluginSdkToolRegistry = typeof import("../../../agents/tools/registry/agent-tool-config.js") &
+  typeof import("../../../agents/tools/registry/catalog.js");
 
 let pluginGraph: PluginSdkToolRegistry;
 let directory = "";
@@ -56,8 +51,21 @@ beforeAll(async () => {
   });
   pluginGraph = Object.assign(
     {},
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "agents", "tools", "registry", "agent-tool-config.ts"))) as object,
-    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "agents", "tools", "registry", "catalog.ts"))) as object,
+    (await jiti.import(
+      join(
+        dirname(fileURLToPath(import.meta.url)),
+        "..",
+        "..",
+        "..",
+        "agents",
+        "tools",
+        "registry",
+        "agent-tool-config.ts",
+      ),
+    )) as object,
+    (await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "agents", "tools", "registry", "catalog.ts"),
+    )) as object,
   ) as PluginSdkToolRegistry;
 });
 

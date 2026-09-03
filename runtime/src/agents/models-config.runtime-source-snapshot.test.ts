@@ -7,10 +7,7 @@ import {
   setRuntimeConfigSnapshot,
 } from "../config/config.js";
 import { NON_ENV_SECRETREF_MARKER } from "./model-auth-markers.js";
-import {
-  installModelsConfigTestHooks,
-  withModelsTempHome as withTempHome,
-} from "./models-config.e2e-harness.js";
+import { installModelsConfigTestHooks, withModelsTempHome as withTempHome } from "./models-config.e2e-harness.js";
 import { ensureEasyModelsJson, resetModelsJsonReadyCacheForTest } from "./models-config.js";
 import { readGeneratedModelsJson } from "./models-config.test-utils.js";
 

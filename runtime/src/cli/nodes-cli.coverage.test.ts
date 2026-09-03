@@ -98,9 +98,7 @@ vi.mock("../config/config.js", () => ({
 }));
 
 vi.mock("../infra/exec-approvals.js", async () => {
-  const actual = await vi.importActual<typeof import("../infra/exec-approvals.js")>(
-    "../infra/exec-approvals.js",
-  );
+  const actual = await vi.importActual<typeof import("../infra/exec-approvals.js")>("../infra/exec-approvals.js");
   return {
     ...actual,
     loadExecApprovals: () => localExecApprovalsFile,
@@ -198,16 +196,7 @@ describe("nodes-cli coverage", () => {
   });
 
   it("invokes system.run with raw command", async () => {
-    const invoke = await runNodesCommand([
-      "nodes",
-      "run",
-      "--agent",
-      "main",
-      "--node",
-      "mac-1",
-      "--raw",
-      "echo hi",
-    ]);
+    const invoke = await runNodesCommand(["nodes", "run", "--agent", "main", "--node", "mac-1", "--raw", "echo hi"]);
 
     expect(invoke).toBeTruthy();
     expect(invoke?.params?.idempotencyKey).toBe("rk_test");

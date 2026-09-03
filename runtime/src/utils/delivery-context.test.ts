@@ -55,10 +55,7 @@ describe("delivery context helpers", () => {
   });
 
   it("uses fallback route fields when fallback has no channel", () => {
-    const merged = mergeDeliveryContext(
-      { channel: "telegram" },
-      { to: "123", accountId: "acct", threadId: "99" },
-    );
+    const merged = mergeDeliveryContext({ channel: "telegram" }, { to: "123", accountId: "acct", threadId: "99" });
 
     expect(merged).toEqual({
       channel: "telegram",
@@ -80,12 +77,8 @@ describe("delivery context helpers", () => {
   });
 
   it("formats channel-aware conversation targets", () => {
-    expect(formatConversationTarget({ channel: "discord", conversationId: "123" })).toBe(
-      "channel:123",
-    );
-    expect(formatConversationTarget({ channel: "matrix", conversationId: "!room:example" })).toBe(
-      "room:!room:example",
-    );
+    expect(formatConversationTarget({ channel: "discord", conversationId: "123" })).toBe("channel:123");
+    expect(formatConversationTarget({ channel: "matrix", conversationId: "!room:example" })).toBe("room:!room:example");
     expect(
       formatConversationTarget({
         channel: "matrix",

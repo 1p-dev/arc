@@ -33,8 +33,7 @@ describe("telegramMessageActions", () => {
       content: [],
       details: {},
     });
-    telegramMessageActionRuntime.handleTelegramAction = (...args) =>
-      handleTelegramActionMock(...args);
+    telegramMessageActionRuntime.handleTelegramAction = (...args) => handleTelegramActionMock(...args);
   });
 
   afterEach(() => {

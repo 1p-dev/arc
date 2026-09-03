@@ -17,13 +17,7 @@ export type VaultItemExposure = "secure-only" | "legacy-exposed";
 export type VaultItemStatus = "active" | "disabled" | "deleted";
 export type VaultAccessMode = "owner-managed" | "operator-managed";
 export type VaultAction = "discover" | "use" | "read" | "manage" | "share" | "delete";
-export type VaultPrincipalType =
-  | "operator"
-  | "main-agent"
-  | "agent"
-  | "project"
-  | "trusted-agents"
-  | "integration";
+export type VaultPrincipalType = "operator" | "main-agent" | "agent" | "project" | "trusted-agents" | "integration";
 
 export interface VaultRef {
   source: "vault";

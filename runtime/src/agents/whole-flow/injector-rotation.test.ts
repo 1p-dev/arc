@@ -25,13 +25,10 @@ import {
   installDispatchFaultHook,
   setFault,
 } from "../../faults/injection-store.js";
-import {
-  runWithAuthProfileRotation,
-  type AuthProfileRotationEvent,
-} from "../auth-profile-rotation.js";
-import { __testing as rescueTesting } from "../auth-profiles/oauth-refresh-rescue.js";
+import { runWithAuthProfileRotation, type AuthProfileRotationEvent } from "../auth-profile-rotation.js";
 import { saveAuthProfileStore, type AuthProfileStore } from "../auth-profiles.js";
 import { AUTH_STORE_VERSION } from "../auth-profiles/constants.js";
+import { __testing as rescueTesting } from "../auth-profiles/oauth-refresh-rescue.js";
 import { resolveAuthStorePath } from "../auth-profiles/paths.js";
 
 const PROVIDER = "easy-test-harness";
@@ -277,12 +274,18 @@ describe("combination: oauth refresh rescue in the real walk (#498)", () => {
       profiles: {
         // The lie shape: a week of claimed validity, a provider that says 401.
         [`${PROVIDER}:a`]: {
-          provider: PROVIDER, type: "oauth",
-          access: "stale-a", refresh: "alive-a", expires: Date.now() + WEEK,
+          provider: PROVIDER,
+          type: "oauth",
+          access: "stale-a",
+          refresh: "alive-a",
+          expires: Date.now() + WEEK,
         },
         [`${PROVIDER}:b`]: {
-          provider: PROVIDER, type: "oauth",
-          access: "ok-b", refresh: "alive-b", expires: Date.now() + WEEK,
+          provider: PROVIDER,
+          type: "oauth",
+          access: "ok-b",
+          refresh: "alive-b",
+          expires: Date.now() + WEEK,
         },
       },
       order: { [PROVIDER]: [`${PROVIDER}:a`, `${PROVIDER}:b`] },
@@ -336,9 +339,7 @@ describe("combination: oauth refresh rescue in the real walk (#498)", () => {
     expect(bindings.map((b) => b.profileId)).toEqual([`${PROVIDER}:a`, `${PROVIDER}:a`]);
     expect(bindings[0]?.apiKey).toBe("stale-a");
     expect(bindings[1]?.apiKey).toBe("fresh-a");
-    expect(events).toEqual([
-      { kind: "refresh_rescue", profileId: `${PROVIDER}:a`, outcome: "refreshed" },
-    ]);
+    expect(events).toEqual([{ kind: "refresh_rescue", profileId: `${PROVIDER}:a`, outcome: "refreshed" }]);
   });
 
   it("terminal half: a failed refresh benches and rotates, exactly as pre-rescue", async () => {
@@ -398,9 +399,7 @@ describe("combination C2: group exhaustion tells its story", () => {
     // own binding rather than failing without having asked anything.
     expect(result).toBe("served-on-fallback-binding");
     expect(bindings).toEqual([undefined]);
-    const exhausted = events.find((e) => e.kind === "exhausted") as
-      | { kind: "exhausted"; tried: number }
-      | undefined;
+    const exhausted = events.find((e) => e.kind === "exhausted") as { kind: "exhausted"; tried: number } | undefined;
     expect(exhausted, "exhaustion must be reported, not silent").toBeTruthy();
     expect(exhausted?.tried).toBe(0);
   });

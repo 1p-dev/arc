@@ -23,12 +23,7 @@ function secureDirStat(uid = 501) {
   };
 }
 
-function makeDirStat(params?: {
-  isDirectory?: boolean;
-  isSymbolicLink?: boolean;
-  uid?: number;
-  mode?: number;
-}) {
+function makeDirStat(params?: { isDirectory?: boolean; isSymbolicLink?: boolean; uid?: number; mode?: number }) {
   return {
     isDirectory: () => params?.isDirectory ?? true,
     isSymbolicLink: () => params?.isSymbolicLink ?? false,

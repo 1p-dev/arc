@@ -3,11 +3,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import { createEasyCodingTools } from "./pi-tools.js";
-import {
-  expectReadWriteEditTools,
-  expectReadWriteTools,
-  getTextContent,
-} from "./test-helpers/pi-tools-fs-helpers.js";
+import { expectReadWriteEditTools, expectReadWriteTools, getTextContent } from "./test-helpers/pi-tools-fs-helpers.js";
 import { withUnsafeMountedSandboxHarness } from "./test-helpers/unsafe-mounted-sandbox.js";
 
 vi.mock("../infra/shell-env.js", async (importOriginal) => {
@@ -70,9 +66,9 @@ describe("tools.fs.workspaceOnly", () => {
         /Path escapes sandbox root/i,
       );
 
-      await expect(
-        writeTool?.execute("t2", { path: "/agent/owned.txt", content: "x" }),
-      ).rejects.toThrow(/Path escapes sandbox root/i);
+      await expect(writeTool?.execute("t2", { path: "/agent/owned.txt", content: "x" })).rejects.toThrow(
+        /Path escapes sandbox root/i,
+      );
       await expect(fs.stat(path.join(agentRoot, "owned.txt"))).rejects.toMatchObject({
         code: "ENOENT",
       });
@@ -120,9 +116,7 @@ describe("tools.fs.workspaceOnly", () => {
       });
 
       await applyPatchTool.execute("t2", { input: APPLY_PATCH_PAYLOAD });
-      expect(await fs.readFile(path.join(agentRoot, "pwned.txt"), "utf8")).toBe(
-        "owned-by-apply-patch\n",
-      );
+      expect(await fs.readFile(path.join(agentRoot, "pwned.txt"), "utf8")).toBe("owned-by-apply-patch\n");
     });
   });
 });

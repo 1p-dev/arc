@@ -7,13 +7,7 @@ import {
   type ExecApprovalInitiatingSurfaceState,
   resolveExecApprovalInitiatingSurfaceState,
 } from "../infra/exec-approval-surface.js";
-import {
-  maxAsk,
-  minSecurity,
-  resolveExecApprovals,
-  type ExecAsk,
-  type ExecSecurity,
-} from "../infra/exec-approvals.js";
+import { maxAsk, minSecurity, resolveExecApprovals, type ExecAsk, type ExecSecurity } from "../infra/exec-approvals.js";
 import { sendExecApprovalFollowup } from "./bash-tools.exec-approval-followup.js";
 import type { ExecApprovalFollowupResult } from "./bash-tools.exec-approval-followup.js";
 import {
@@ -261,12 +255,11 @@ export async function createAndRegisterDefaultExecApprovalRequest(params: {
   });
   const registration = await params.register(approvalId);
   const preResolvedDecision = registration.finalDecision;
-  const { initiatingSurface, sentApproverDms, unavailableReason } =
-    resolveExecApprovalUnavailableState({
-      turnSourceChannel: params.turnSourceChannel,
-      turnSourceAccountId: params.turnSourceAccountId,
-      preResolvedDecision,
-    });
+  const { initiatingSurface, sentApproverDms, unavailableReason } = resolveExecApprovalUnavailableState({
+    turnSourceChannel: params.turnSourceChannel,
+    turnSourceAccountId: params.turnSourceAccountId,
+    preResolvedDecision,
+  });
 
   return {
     approvalId,
@@ -274,9 +267,7 @@ export async function createAndRegisterDefaultExecApprovalRequest(params: {
     warningText,
     expiresAtMs: registration.expiresAtMs ?? defaultExpiresAtMs,
     preResolvedDecision:
-      registration.finalDecision === undefined
-        ? defaultPreResolvedDecision
-        : registration.finalDecision,
+      registration.finalDecision === undefined ? defaultPreResolvedDecision : registration.finalDecision,
     initiatingSurface,
     sentApproverDms,
     unavailableReason,
@@ -295,9 +286,7 @@ export function buildDefaultExecApprovalRequestArgs(
   };
 }
 
-export function buildExecApprovalFollowupTarget(
-  params: ExecApprovalFollowupTarget,
-): ExecApprovalFollowupTarget {
+export function buildExecApprovalFollowupTarget(params: ExecApprovalFollowupTarget): ExecApprovalFollowupTarget {
   return {
     approvalId: params.approvalId,
     command: params.command,

@@ -5,11 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
-import {
-  closeOrchestrationDb,
-  getOrchestrationDb,
-  setOrchestrationDbPathForTests,
-} from "./orchestration-store.js";
+import { closeOrchestrationDb, getOrchestrationDb, setOrchestrationDbPathForTests } from "./orchestration-store.js";
 
 /**
  * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
@@ -39,8 +35,8 @@ describe("orchestration store across plugin loader module graphs", () => {
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-    join(dirname(fileURLToPath(import.meta.url)), "..", "easy-db", "orchestration-store.ts"),
-  )) as PluginSdkOrchestrationDb;
+      join(dirname(fileURLToPath(import.meta.url)), "..", "easy-db", "orchestration-store.ts"),
+    )) as PluginSdkOrchestrationDb;
   });
 
   afterEach(() => {
@@ -72,9 +68,7 @@ describe("orchestration store across plugin loader module graphs", () => {
     // same file would also pass this, so the identity check above is the one
     // that matters.
     fromPlugin
-      .prepare(
-        "INSERT INTO jobs (id, title, description, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)",
-      )
+      .prepare("INSERT INTO jobs (id, title, description, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)")
       .run("shared", "t", "d", "2026-08-29", "2026-08-29");
     expect(fromCore.prepare("SELECT id FROM jobs").all()).toEqual([{ id: "shared" }]);
   });

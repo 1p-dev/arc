@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  INVALID_EXEC_SECRET_REF_IDS,
-  VALID_EXEC_SECRET_REF_IDS,
-} from "../test-utils/secret-ref-test-vectors.js";
+import { INVALID_EXEC_SECRET_REF_IDS, VALID_EXEC_SECRET_REF_IDS } from "../test-utils/secret-ref-test-vectors.js";
 import { isSecretsApplyPlan, resolveValidatedPlanTarget } from "./plan.js";
 
 describe("secrets plan validation", () => {
@@ -32,13 +29,7 @@ describe("secrets plan validation", () => {
       pathSegments: ["models", "providers", "openai", "headers", "x-api-key"],
       providerId: "openai",
     });
-    expect(resolved?.pathSegments).toEqual([
-      "models",
-      "providers",
-      "openai",
-      "headers",
-      "x-api-key",
-    ]);
+    expect(resolved?.pathSegments).toEqual(["models", "providers", "openai", "headers", "x-api-key"]);
   });
 
   it("rejects target paths that do not match the registered shape", () => {

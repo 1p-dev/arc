@@ -25,11 +25,9 @@ function expectClearedTimeoutState(onTimeout: TimeoutCallbackMock, timedOut: boo
 }
 
 function buildAggregateTimeoutParams(
-  overrides: Partial<AggregateTimeoutParams> &
-    Pick<AggregateTimeoutParams, "waitForCompactionRetry">,
+  overrides: Partial<AggregateTimeoutParams> & Pick<AggregateTimeoutParams, "waitForCompactionRetry">,
 ): AggregateTimeoutParams & { onTimeout: TimeoutCallbackMock } {
-  const onTimeout =
-    (overrides.onTimeout as TimeoutCallbackMock | undefined) ?? vi.fn<TimeoutCallback>();
+  const onTimeout = (overrides.onTimeout as TimeoutCallbackMock | undefined) ?? vi.fn<TimeoutCallback>();
   return {
     waitForCompactionRetry: overrides.waitForCompactionRetry,
     abortable: overrides.abortable ?? (async (promise) => await promise),

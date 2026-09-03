@@ -1,8 +1,4 @@
-import {
-  createConnectionService,
-  type ConnectionService,
-  type ConnectionServiceDependencies,
-} from "./service.js";
+import { createConnectionService, type ConnectionService, type ConnectionServiceDependencies } from "./service.js";
 import type { ConnectionRuntime } from "./types.js";
 
 type ConnectionRuntimeLogger = {
@@ -36,9 +32,7 @@ export function initializeGatewayConnectionService(input: {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     try {
-      input.logger?.warn(
-        `[connections] service disabled for this gateway process: ${message || "unknown error"}`,
-      );
+      input.logger?.warn(`[connections] service disabled for this gateway process: ${message || "unknown error"}`);
     } catch {
       // Connection setup is fail-open for runtime boot, including logger failures.
     }

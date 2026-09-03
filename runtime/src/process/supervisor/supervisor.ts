@@ -5,14 +5,7 @@ import { measureProcessTreeMemory, type ProcessTreeMemory } from "../process-tre
 import { createChildAdapter } from "./adapters/child.js";
 import { createPtyAdapter } from "./adapters/pty.js";
 import { createRunRegistry } from "./registry.js";
-import type {
-  ManagedRun,
-  ProcessSupervisor,
-  RunExit,
-  RunRecord,
-  SpawnInput,
-  TerminationReason,
-} from "./types.js";
+import type { ManagedRun, ProcessSupervisor, RunExit, RunRecord, SpawnInput, TerminationReason } from "./types.js";
 
 const log = createSubsystemLogger("process/supervisor");
 

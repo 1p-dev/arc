@@ -4,12 +4,7 @@ type AssistantContentBlock = Extract<AgentMessage, { role: "assistant" }>["conte
 type AssistantMessage = Extract<AgentMessage, { role: "assistant" }>;
 
 export function isAssistantMessageWithContent(message: AgentMessage): message is AssistantMessage {
-  return (
-    !!message &&
-    typeof message === "object" &&
-    message.role === "assistant" &&
-    Array.isArray(message.content)
-  );
+  return !!message && typeof message === "object" && message.role === "assistant" && Array.isArray(message.content);
 }
 
 /**
@@ -45,8 +40,7 @@ export function dropThinkingBlocks(messages: AgentMessage[]): AgentMessage[] {
       continue;
     }
     // Preserve the assistant turn even if all blocks were thinking-only.
-    const content =
-      nextContent.length > 0 ? nextContent : [{ type: "text", text: "" } as AssistantContentBlock];
+    const content = nextContent.length > 0 ? nextContent : [{ type: "text", text: "" } as AssistantContentBlock];
     out.push({ ...msg, content });
   }
   return touched ? out : messages;

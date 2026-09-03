@@ -1,14 +1,7 @@
 import type { EasyConfig } from "../../config/config.js";
-import {
-  canonicalizeMainSessionAlias,
-  resolveMainSessionKey,
-} from "../../config/sessions/main-session.js";
+import { canonicalizeMainSessionAlias, resolveMainSessionKey } from "../../config/sessions/main-session.js";
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
-import {
-  normalizeAgentId,
-  normalizeMainKey,
-  parseAgentSessionKey,
-} from "../../routing/session-key.js";
+import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../../routing/session-key.js";
 import { ACP_ERROR_CODES, AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpSessionResolution } from "./manager.types.js";
 
@@ -24,19 +17,14 @@ export function resolveMissingMetaError(sessionKey: string): AcpRuntimeError {
   );
 }
 
-export function resolveAcpSessionResolutionError(
-  resolution: AcpSessionResolution,
-): AcpRuntimeError | null {
+export function resolveAcpSessionResolutionError(resolution: AcpSessionResolution): AcpRuntimeError | null {
   if (resolution.kind === "ready") {
     return null;
   }
   if (resolution.kind === "stale") {
     return resolution.error;
   }
-  return new AcpRuntimeError(
-    "ACP_SESSION_INIT_FAILED",
-    `Session is not ACP-enabled: ${resolution.sessionKey}`,
-  );
+  return new AcpRuntimeError("ACP_SESSION_INIT_FAILED", `Session is not ACP-enabled: ${resolution.sessionKey}`);
 }
 
 export function requireReadySessionMeta(resolution: AcpSessionResolution): SessionAcpMeta {
@@ -50,10 +38,7 @@ export function normalizeSessionKey(sessionKey: string): string {
   return sessionKey.trim();
 }
 
-export function canonicalizeAcpSessionKey(params: {
-  cfg: EasyConfig;
-  sessionKey: string;
-}): string {
+export function canonicalizeAcpSessionKey(params: { cfg: EasyConfig; sessionKey: string }): string {
   const normalized = normalizeSessionKey(params.sessionKey);
   if (!normalized) {
     return "";
@@ -94,10 +79,7 @@ export function normalizeAcpErrorCode(code: string | undefined): AcpRuntimeError
   return "ACP_TURN_FAILED";
 }
 
-export function createUnsupportedControlError(params: {
-  backend: string;
-  control: string;
-}): AcpRuntimeError {
+export function createUnsupportedControlError(params: { backend: string; control: string }): AcpRuntimeError {
   return new AcpRuntimeError(
     "ACP_BACKEND_UNSUPPORTED_CONTROL",
     `ACP backend "${params.backend}" does not support ${params.control}.`,

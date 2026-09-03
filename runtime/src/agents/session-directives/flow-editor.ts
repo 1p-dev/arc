@@ -9,8 +9,8 @@
 
 import * as nodePath from "path";
 import { resolveEasyConfigHome } from "../../canon/paths.js";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 export interface FlowEditorSessionState {
   workspaceId: string;

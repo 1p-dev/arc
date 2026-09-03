@@ -103,9 +103,7 @@ describe("loadExtraBootstrapFiles", () => {
     const payload = "x".repeat(2 * 1024 * 1024 + 1);
     await fs.writeFile(path.join(workspaceDir, "AGENTS.md"), payload, "utf-8");
 
-    const { files, diagnostics } = await loadExtraBootstrapFilesWithDiagnostics(workspaceDir, [
-      "AGENTS.md",
-    ]);
+    const { files, diagnostics } = await loadExtraBootstrapFilesWithDiagnostics(workspaceDir, ["AGENTS.md"]);
 
     expect(files).toHaveLength(0);
     expect(diagnostics.some((d) => d.reason === "security")).toBe(true);

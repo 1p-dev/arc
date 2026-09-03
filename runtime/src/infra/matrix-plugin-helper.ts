@@ -3,10 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createJiti } from "jiti";
 import type { EasyConfig } from "../config/config.js";
-import {
-  loadPluginManifestRegistry,
-  type PluginManifestRecord,
-} from "../plugins/manifest-registry.js";
+import { loadPluginManifestRegistry, type PluginManifestRecord } from "../plugins/manifest-registry.js";
 import { shouldPreferNativeJiti } from "../plugins/sdk-alias.js";
 import { openBoundaryFileSync } from "./boundary-file-read.js";
 
@@ -140,9 +137,7 @@ function resolveInspectorExport(loaded: unknown): MatrixLegacyCryptoInspector | 
     return null;
   }
   const nestedInspector = directDefault.inspectLegacyMatrixCryptoStore;
-  return typeof nestedInspector === "function"
-    ? (nestedInspector as MatrixLegacyCryptoInspector)
-    : null;
+  return typeof nestedInspector === "function" ? (nestedInspector as MatrixLegacyCryptoInspector) : null;
 }
 
 export async function loadMatrixLegacyCryptoInspector(params: {

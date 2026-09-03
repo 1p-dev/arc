@@ -80,10 +80,7 @@ describe("applyProvidersOverlay", () => {
   });
 
   it("does not add a disabled store provider", () => {
-    upsertProvider(
-      { id: "bedrock", type: "bedrock", enabled: false, discovery: false },
-      "operator",
-    );
+    upsertProvider({ id: "bedrock", type: "bedrock", enabled: false, discovery: false }, "operator");
     const merged = applyProvidersOverlay(cfgWith({}));
     expect(merged.models?.providers?.bedrock).toBeUndefined();
   });

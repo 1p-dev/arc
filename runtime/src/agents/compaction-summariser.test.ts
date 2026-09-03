@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  summariseSource,
-  truncateOversizedUnit,
-  type SummariseCall,
-} from "./compaction-summariser.js";
+import { summariseSource, truncateOversizedUnit, type SummariseCall } from "./compaction-summariser.js";
 
 const signal = new AbortController().signal;
 
@@ -85,9 +81,7 @@ describe("summariseSource", () => {
       throw new Refused("will never fit");
     });
 
-    await expect(summariseSource({ ...base(call, ["only"]), isOverflow })).rejects.toBeInstanceOf(
-      Refused,
-    );
+    await expect(summariseSource({ ...base(call, ["only"]), isOverflow })).rejects.toBeInstanceOf(Refused);
     // Nothing left to divide, so it must not retry the identical request.
     expect(call).toHaveBeenCalledTimes(1);
   });
@@ -106,9 +100,7 @@ describe("summariseSource", () => {
       throw new Error("provider is down");
     });
 
-    await expect(summariseSource({ ...base(call, ["a", "b"]), isOverflow })).rejects.toThrow(
-      "provider is down",
-    );
+    await expect(summariseSource({ ...base(call, ["a", "b"]), isOverflow })).rejects.toThrow("provider is down");
     expect(call).toHaveBeenCalledTimes(1);
   });
 
@@ -294,9 +286,7 @@ describe("oversized single unit", () => {
       throw new Refused("still will not fit");
     });
 
-    await expect(summariseSource({ ...base(call, [huge]), isOverflow })).rejects.toBeInstanceOf(
-      Refused,
-    );
+    await expect(summariseSource({ ...base(call, [huge]), isOverflow })).rejects.toBeInstanceOf(Refused);
     // Original attempt plus one truncated retry. No unbounded shrink loop.
     expect(call).toHaveBeenCalledTimes(2);
   });

@@ -1,15 +1,11 @@
-import { coreToolFactories } from "./core-registrations.js";
 import { normalizeToolName } from "../agents/tool-policy.js";
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { applyTestPluginDefaults, normalizePluginsConfig } from "./config-state.js";
+import { coreToolFactories } from "./core-registrations.js";
 import { loadEasyPlugins } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
-import {
-  getActivePluginRegistry,
-  getActivePluginRegistryKey,
-  getGatewayPluginToolRegistry,
-} from "./runtime.js";
+import { getActivePluginRegistry, getActivePluginRegistryKey, getGatewayPluginToolRegistry } from "./runtime.js";
 import { setPluginToolMeta } from "./tool-provenance.js";
 import type { EasyPluginToolContext } from "./types.js";
 
@@ -21,11 +17,7 @@ function normalizeAllowlist(list?: string[]) {
   return new Set((list ?? []).map(normalizeToolName).filter(Boolean));
 }
 
-function isOptionalToolAllowed(params: {
-  toolName: string;
-  pluginId: string;
-  allowlist: Set<string>;
-}): boolean {
+function isOptionalToolAllowed(params: { toolName: string; pluginId: string; allowlist: Set<string> }): boolean {
   if (params.allowlist.size === 0) {
     return false;
   }
@@ -58,9 +50,7 @@ export function resolvePluginTools(params: {
   }
 
   const activeRegistry = getActivePluginRegistry();
-  const gatewayRegistry = params.allowGatewaySubagentBinding
-    ? getGatewayPluginToolRegistry()
-    : null;
+  const gatewayRegistry = params.allowGatewaySubagentBinding ? getGatewayPluginToolRegistry() : null;
   const registry = gatewayRegistry
     ? gatewayRegistry
     : !params.allowGatewaySubagentBinding && getActivePluginRegistryKey() && activeRegistry
@@ -125,9 +115,7 @@ export function resolvePluginTools(params: {
     }
     if (!resolved) {
       if (entry.names.length > 0) {
-        log.debug(
-          `plugin tool factory returned null (${entry.pluginId}): [${entry.names.join(", ")}]`,
-        );
+        log.debug(`plugin tool factory returned null (${entry.pluginId}): [${entry.names.join(", ")}]`);
       }
       continue;
     }

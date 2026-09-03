@@ -16,9 +16,7 @@ import {
 const cfg = {} as EasyConfig;
 const maybeIt = process.platform === "win32" ? it.skip : it;
 
-function createToolContext(
-  overrides: Partial<ChannelThreadingToolContext> = {},
-): ChannelThreadingToolContext {
+function createToolContext(overrides: Partial<ChannelThreadingToolContext> = {}): ChannelThreadingToolContext {
   return {
     currentChannelId: "C123",
     currentThreadTs: "thread-1",

@@ -1,11 +1,9 @@
 import type { EasyConfig } from "../api.js";
 import type { ResolvedNostrAccount } from "./types.js";
 
-export const TEST_HEX_PRIVATE_KEY =
-  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+export const TEST_HEX_PRIVATE_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-export const TEST_HEX_PUBLIC_KEY =
-  "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+export const TEST_HEX_PUBLIC_KEY = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
 
 export const TEST_NSEC = "nsec1qypqxpq9qtpqscx7peytzfwtdjmcv0mrz5rjpej8vjppfkqfqy8skqfv3l";
 
@@ -30,9 +28,7 @@ export function createConfiguredNostrCfg(overrides: Record<string, unknown> = {}
   };
 }
 
-export function buildResolvedNostrAccount(
-  overrides: Partial<ResolvedNostrAccount> = {},
-): ResolvedNostrAccount {
+export function buildResolvedNostrAccount(overrides: Partial<ResolvedNostrAccount> = {}): ResolvedNostrAccount {
   return {
     accountId: "default",
     enabled: true,

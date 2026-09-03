@@ -6,19 +6,10 @@
  */
 
 import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import {
-  createLoggedPairingApprovalNotifier,
-  createPairingPrefixStripper,
-} from "easy/plugin-sdk/channel-pairing";
+import { createLoggedPairingApprovalNotifier, createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
 import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import {
-  buildPassiveProbedChannelStatusSummary,
-  runStoppablePassiveMonitor,
-} from "easy/plugin-sdk/extension-shared";
-import {
-  createComputedAccountStatusAdapter,
-  createDefaultChannelRuntimeState,
-} from "easy/plugin-sdk/status-helpers";
+import { buildPassiveProbedChannelStatusSummary, runStoppablePassiveMonitor } from "easy/plugin-sdk/extension-shared";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
 import type { EasyConfig } from "../api.js";
 import { buildChannelConfigSchema } from "../api.js";
 import { twitchMessageActions } from "./actions.js";
@@ -46,10 +37,7 @@ import type {
 
 type ResolvedTwitchAccount = TwitchAccountConfig & { accountId?: string | null };
 
-function isResolvedTwitchAccountConfigured(
-  account: ResolvedTwitchAccount,
-  cfg: EasyConfig,
-): boolean {
+function isResolvedTwitchAccountConfigured(account: ResolvedTwitchAccount, cfg: EasyConfig): boolean {
   const accountId = account.accountId ?? resolveTwitchSnapshotAccountId(cfg, account);
   return resolveTwitchAccountContext(cfg, accountId).configured;
 }
@@ -61,161 +49,158 @@ function isResolvedTwitchAccountConfigured(
  * for OpenClaw. Supports message sending, receiving, access control, and
  * status monitoring.
  */
-export const twitchPlugin: ChannelPlugin<ResolvedTwitchAccount> =
-  createChatChannelPlugin<ResolvedTwitchAccount>({
-    pairing: {
-      idLabel: "twitchUserId",
-      normalizeAllowEntry: createPairingPrefixStripper(/^(twitch:)?user:?/i),
-      notifyApproval: createLoggedPairingApprovalNotifier(
-        ({ id }) => `Pairing approved for user ${id} (notification sent via chat if possible)`,
-        console.warn,
-      ),
-    },
-    outbound: twitchOutbound,
-    base: {
+export const twitchPlugin: ChannelPlugin<ResolvedTwitchAccount> = createChatChannelPlugin<ResolvedTwitchAccount>({
+  pairing: {
+    idLabel: "twitchUserId",
+    normalizeAllowEntry: createPairingPrefixStripper(/^(twitch:)?user:?/i),
+    notifyApproval: createLoggedPairingApprovalNotifier(
+      ({ id }) => `Pairing approved for user ${id} (notification sent via chat if possible)`,
+      console.warn,
+    ),
+  },
+  outbound: twitchOutbound,
+  base: {
+    id: "twitch",
+    meta: {
       id: "twitch",
-      meta: {
-        id: "twitch",
-        label: "Twitch",
-        selectionLabel: "Twitch (Chat)",
-        docsPath: "/channels/twitch",
-        blurb: "Twitch chat integration",
-        aliases: ["twitch-chat"],
+      label: "Twitch",
+      selectionLabel: "Twitch (Chat)",
+      docsPath: "/channels/twitch",
+      blurb: "Twitch chat integration",
+      aliases: ["twitch-chat"],
+    },
+    setup: twitchSetupAdapter,
+    setupWizard: twitchSetupWizard,
+    capabilities: {
+      chatTypes: ["group"],
+    },
+    configSchema: buildChannelConfigSchema(TwitchConfigSchema),
+    config: {
+      listAccountIds: (cfg: EasyConfig): string[] => listAccountIds(cfg),
+      resolveAccount: (cfg: EasyConfig, accountId?: string | null): ResolvedTwitchAccount => {
+        const resolvedAccountId = accountId ?? DEFAULT_ACCOUNT_ID;
+        const account = getAccountConfig(cfg, resolvedAccountId);
+        if (!account) {
+          return {
+            accountId: resolvedAccountId,
+            channel: "",
+            username: "",
+            accessToken: "",
+            clientId: "",
+            enabled: false,
+          };
+        }
+        return {
+          accountId: resolvedAccountId,
+          ...account,
+        };
       },
-      setup: twitchSetupAdapter,
-      setupWizard: twitchSetupWizard,
-      capabilities: {
-        chatTypes: ["group"],
-      },
-      configSchema: buildChannelConfigSchema(TwitchConfigSchema),
-      config: {
-        listAccountIds: (cfg: EasyConfig): string[] => listAccountIds(cfg),
-        resolveAccount: (cfg: EasyConfig, accountId?: string | null): ResolvedTwitchAccount => {
-          const resolvedAccountId = accountId ?? DEFAULT_ACCOUNT_ID;
-          const account = getAccountConfig(cfg, resolvedAccountId);
-          if (!account) {
-            return {
-              accountId: resolvedAccountId,
-              channel: "",
-              username: "",
-              accessToken: "",
-              clientId: "",
+      defaultAccountId: (): string => DEFAULT_ACCOUNT_ID,
+      isConfigured: (account: ResolvedTwitchAccount, cfg: EasyConfig): boolean =>
+        isResolvedTwitchAccountConfigured(account, cfg),
+      isEnabled: (account: ResolvedTwitchAccount | undefined): boolean => account?.enabled !== false,
+      describeAccount: (account: ResolvedTwitchAccount | undefined, cfg: EasyConfig) =>
+        account
+          ? describeAccountSnapshot({
+              account,
+              configured: isResolvedTwitchAccountConfigured(account, cfg),
+            })
+          : {
+              accountId: DEFAULT_ACCOUNT_ID,
               enabled: false,
-            };
-          }
-          return {
-            accountId: resolvedAccountId,
-            ...account,
-          };
-        },
-        defaultAccountId: (): string => DEFAULT_ACCOUNT_ID,
-        isConfigured: (account: ResolvedTwitchAccount, cfg: EasyConfig): boolean =>
-          isResolvedTwitchAccountConfigured(account, cfg),
-        isEnabled: (account: ResolvedTwitchAccount | undefined): boolean =>
-          account?.enabled !== false,
-        describeAccount: (account: ResolvedTwitchAccount | undefined, cfg: EasyConfig) =>
-          account
-            ? describeAccountSnapshot({
-                account,
-                configured: isResolvedTwitchAccountConfigured(account, cfg),
-              })
-            : {
-                accountId: DEFAULT_ACCOUNT_ID,
-                enabled: false,
-                configured: false,
-              },
-      },
-      actions: twitchMessageActions,
-      resolver: {
-        resolveTargets: async ({
-          cfg,
-          accountId,
-          inputs,
-          kind,
-          runtime,
-        }: {
-          cfg: EasyConfig;
-          accountId?: string | null;
-          inputs: string[];
-          kind: ChannelResolveKind;
-          runtime: import("easy/plugin-sdk/runtime-env").RuntimeEnv;
-        }): Promise<ChannelResolveResult[]> => {
-          const account = getAccountConfig(cfg, accountId ?? DEFAULT_ACCOUNT_ID);
-          if (!account) {
-            return inputs.map((input) => ({
-              input,
-              resolved: false,
-              note: "account not configured",
-            }));
-          }
+              configured: false,
+            },
+    },
+    actions: twitchMessageActions,
+    resolver: {
+      resolveTargets: async ({
+        cfg,
+        accountId,
+        inputs,
+        kind,
+        runtime,
+      }: {
+        cfg: EasyConfig;
+        accountId?: string | null;
+        inputs: string[];
+        kind: ChannelResolveKind;
+        runtime: import("easy/plugin-sdk/runtime-env").RuntimeEnv;
+      }): Promise<ChannelResolveResult[]> => {
+        const account = getAccountConfig(cfg, accountId ?? DEFAULT_ACCOUNT_ID);
+        if (!account) {
+          return inputs.map((input) => ({
+            input,
+            resolved: false,
+            note: "account not configured",
+          }));
+        }
 
-          const log: ChannelLogSink = {
-            info: (msg) => runtime.log(msg),
-            warn: (msg) => runtime.log(msg),
-            error: (msg) => runtime.error(msg),
-            debug: (msg) => runtime.log(msg),
-          };
-          return await resolveTwitchTargets(inputs, account, kind, log);
-        },
-      },
-      status: createComputedAccountStatusAdapter<ResolvedTwitchAccount>({
-        defaultRuntime: createDefaultChannelRuntimeState(DEFAULT_ACCOUNT_ID),
-        buildChannelSummary: ({ snapshot }) => buildPassiveProbedChannelStatusSummary(snapshot),
-        probeAccount: async ({ account, timeoutMs }) => await probeTwitch(account, timeoutMs),
-        collectStatusIssues: collectTwitchStatusIssues,
-        resolveAccountSnapshot: ({ account, cfg }) => {
-          const resolvedAccountId =
-            account.accountId || resolveTwitchSnapshotAccountId(cfg, account);
-          const { configured } = resolveTwitchAccountContext(cfg, resolvedAccountId);
-          return {
-            accountId: resolvedAccountId,
-            enabled: account.enabled !== false,
-            configured,
-          };
-        },
-      }),
-      gateway: {
-        startAccount: async (ctx): Promise<void> => {
-          const account = ctx.account;
-          const accountId = ctx.accountId;
-
-          ctx.setStatus?.({
-            accountId,
-            running: true,
-            lastStartAt: Date.now(),
-            lastError: null,
-          });
-
-          ctx.log?.info(`Starting Twitch connection for ${account.username}`);
-
-          // Lazy import: the monitor pulls the reply pipeline; avoid ESM init cycles.
-          const { monitorTwitchProvider } = await import("./monitor.js");
-          await runStoppablePassiveMonitor({
-            abortSignal: ctx.abortSignal,
-            start: async () =>
-              await monitorTwitchProvider({
-                account,
-                accountId,
-                config: ctx.cfg,
-                runtime: ctx.runtime,
-                abortSignal: ctx.abortSignal,
-              }),
-          });
-        },
-        stopAccount: async (ctx): Promise<void> => {
-          const account = ctx.account;
-          const accountId = ctx.accountId;
-
-          await removeClientManager(accountId);
-
-          ctx.setStatus?.({
-            accountId,
-            running: false,
-            lastStopAt: Date.now(),
-          });
-
-          ctx.log?.info(`Stopped Twitch connection for ${account.username}`);
-        },
+        const log: ChannelLogSink = {
+          info: (msg) => runtime.log(msg),
+          warn: (msg) => runtime.log(msg),
+          error: (msg) => runtime.error(msg),
+          debug: (msg) => runtime.log(msg),
+        };
+        return await resolveTwitchTargets(inputs, account, kind, log);
       },
     },
-  });
+    status: createComputedAccountStatusAdapter<ResolvedTwitchAccount>({
+      defaultRuntime: createDefaultChannelRuntimeState(DEFAULT_ACCOUNT_ID),
+      buildChannelSummary: ({ snapshot }) => buildPassiveProbedChannelStatusSummary(snapshot),
+      probeAccount: async ({ account, timeoutMs }) => await probeTwitch(account, timeoutMs),
+      collectStatusIssues: collectTwitchStatusIssues,
+      resolveAccountSnapshot: ({ account, cfg }) => {
+        const resolvedAccountId = account.accountId || resolveTwitchSnapshotAccountId(cfg, account);
+        const { configured } = resolveTwitchAccountContext(cfg, resolvedAccountId);
+        return {
+          accountId: resolvedAccountId,
+          enabled: account.enabled !== false,
+          configured,
+        };
+      },
+    }),
+    gateway: {
+      startAccount: async (ctx): Promise<void> => {
+        const account = ctx.account;
+        const accountId = ctx.accountId;
+
+        ctx.setStatus?.({
+          accountId,
+          running: true,
+          lastStartAt: Date.now(),
+          lastError: null,
+        });
+
+        ctx.log?.info(`Starting Twitch connection for ${account.username}`);
+
+        // Lazy import: the monitor pulls the reply pipeline; avoid ESM init cycles.
+        const { monitorTwitchProvider } = await import("./monitor.js");
+        await runStoppablePassiveMonitor({
+          abortSignal: ctx.abortSignal,
+          start: async () =>
+            await monitorTwitchProvider({
+              account,
+              accountId,
+              config: ctx.cfg,
+              runtime: ctx.runtime,
+              abortSignal: ctx.abortSignal,
+            }),
+        });
+      },
+      stopAccount: async (ctx): Promise<void> => {
+        const account = ctx.account;
+        const accountId = ctx.accountId;
+
+        await removeClientManager(accountId);
+
+        ctx.setStatus?.({
+          accountId,
+          running: false,
+          lastStopAt: Date.now(),
+        });
+
+        ctx.log?.info(`Stopped Twitch connection for ${account.username}`);
+      },
+    },
+  },
+});

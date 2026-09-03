@@ -62,10 +62,7 @@ export function listBoundAccountIds(cfg: EasyConfig, channelId: string): string[
   return Array.from(ids).toSorted((a, b) => a.localeCompare(b));
 }
 
-export function resolveDefaultAgentBoundAccountId(
-  cfg: EasyConfig,
-  channelId: string,
-): string | null {
+export function resolveDefaultAgentBoundAccountId(cfg: EasyConfig, channelId: string): string | null {
   const normalizedChannel = normalizeBindingChannelId(channelId);
   if (!normalizedChannel) {
     return null;
@@ -73,11 +70,7 @@ export function resolveDefaultAgentBoundAccountId(
   const defaultAgentId = normalizeAgentId(resolveDefaultAgentId(cfg));
   for (const binding of listBindings(cfg)) {
     const resolved = resolveNormalizedBindingMatch(binding);
-    if (
-      !resolved ||
-      resolved.channelId !== normalizedChannel ||
-      resolved.agentId !== defaultAgentId
-    ) {
+    if (!resolved || resolved.channelId !== normalizedChannel || resolved.agentId !== defaultAgentId) {
       continue;
     }
     return resolved.accountId;

@@ -28,11 +28,7 @@ describe("registerTelegramNativeCommands skill allowlist integration", () => {
   afterEach(async () => {
     resetNativeCommandMenuMocks();
     resetPluginCommandMocks();
-    await Promise.all(
-      tempDirs
-        .splice(0, tempDirs.length)
-        .map((dir) => fs.rm(dir, { recursive: true, force: true })),
-    );
+    await Promise.all(tempDirs.splice(0, tempDirs.length).map((dir) => fs.rm(dir, { recursive: true, force: true })));
   });
 
   it("registers only allowlisted skills for the bound agent menu", async () => {
@@ -77,9 +73,7 @@ describe("registerTelegramNativeCommands skill allowlist integration", () => {
           },
           command: vi.fn(),
         } as unknown as Parameters<typeof registerTelegramNativeCommands>[0]["bot"],
-        runtime: { log: vi.fn() } as unknown as Parameters<
-          typeof registerTelegramNativeCommands
-        >[0]["runtime"],
+        runtime: { log: vi.fn() } as unknown as Parameters<typeof registerTelegramNativeCommands>[0]["runtime"],
         accountId: "bot-a",
       }),
     });

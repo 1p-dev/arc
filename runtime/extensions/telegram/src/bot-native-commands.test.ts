@@ -43,9 +43,7 @@ function createNativeCommandTestParams(
   cfg: EasyConfig,
   params: Partial<Parameters<typeof registerTelegramNativeCommands>[0]> = {},
 ) {
-  const dispatchResult: Awaited<
-    ReturnType<TelegramBotDeps["dispatchReplyWithBufferedBlockDispatcher"]>
-  > = {
+  const dispatchResult: Awaited<ReturnType<TelegramBotDeps["dispatchReplyWithBufferedBlockDispatcher"]>> = {
     queuedFinal: false,
     counts: { block: 0, final: 0, tool: 0 },
   };
@@ -54,9 +52,7 @@ function createNativeCommandTestParams(
     resolveStorePath: vi.fn(
       (storePath?: string) => storePath ?? "/tmp/sessions.json",
     ) as TelegramBotDeps["resolveStorePath"],
-    readChannelAllowFromStore: vi.fn(
-      async () => [],
-    ) as TelegramBotDeps["readChannelAllowFromStore"],
+    readChannelAllowFromStore: vi.fn(async () => []) as TelegramBotDeps["readChannelAllowFromStore"],
     upsertChannelPairingRequest: vi.fn(async () => ({
       code: "PAIRCODE",
       created: true,
@@ -278,9 +274,7 @@ describe("registerTelegramNativeCommands", () => {
     const firstDeliverRepliesCall = resolveDeliverRepliesCalls().at(0) as [unknown] | undefined;
     expect(firstDeliverRepliesCall?.[0]).toEqual(
       expect.objectContaining({
-        mediaLocalRoots: expect.arrayContaining([
-          expect.stringMatching(/[\\/]\.openclaw[\\/]workspace-work$/),
-        ]),
+        mediaLocalRoots: expect.arrayContaining([expect.stringMatching(/[\\/]\.openclaw[\\/]workspace-work$/)]),
       }),
     );
     expect(sendMessage).not.toHaveBeenCalledWith(123, "Command not found.");

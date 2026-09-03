@@ -44,12 +44,7 @@ function coordinatorPatch(value: unknown): CoordinatorPatch {
     throw new Error("engram_health_watchdog_is_fixed");
   }
   const patch: CoordinatorPatch = {};
-  for (const key of [
-    "enabled",
-    "operatorPaused",
-    "pauseOnResourcePressure",
-    "pauseOnLowCapacity",
-  ] as const) {
+  for (const key of ["enabled", "operatorPaused", "pauseOnResourcePressure", "pauseOnLowCapacity"] as const) {
     if (raw[key] === undefined) continue;
     if (typeof raw[key] !== "boolean") throw new Error(`${key}_must_be_boolean`);
     patch[key] = raw[key];
@@ -74,9 +69,7 @@ function memoryPatch(
     throw new Error("patch_required");
   }
   const raw = value as Record<string, unknown>;
-  const patch: Partial<
-    Pick<EngramMemorySettings, "sleepEnabled" | "thresholdFiles" | "thresholdMinutes">
-  > = {};
+  const patch: Partial<Pick<EngramMemorySettings, "sleepEnabled" | "thresholdFiles" | "thresholdMinutes">> = {};
   if (raw.sleepEnabled !== undefined) {
     if (typeof raw.sleepEnabled !== "boolean") throw new Error("sleepEnabled_must_be_boolean");
     patch.sleepEnabled = raw.sleepEnabled;
@@ -133,10 +126,7 @@ export const engramHandlers: GatewayRequestHandlers = {
   "engram.memory.settings.update": ({ params, respond }) => {
     try {
       respond(true, {
-        settings: getEngramCoordinator().updateMemorySettings(
-          text(params.slug, "slug"),
-          memoryPatch(params.patch),
-        ),
+        settings: getEngramCoordinator().updateMemorySettings(text(params.slug, "slug"), memoryPatch(params.patch)),
       });
     } catch (error) {
       fail(respond, error);
@@ -175,8 +165,7 @@ export const engramHandlers: GatewayRequestHandlers = {
         getEngramCoordinator().listRuns({
           limit: optionalInteger(params.limit, "limit"),
           offset: optionalInteger(params.offset, "offset"),
-          slug:
-            typeof params.slug === "string" && params.slug.trim() ? params.slug.trim() : undefined,
+          slug: typeof params.slug === "string" && params.slug.trim() ? params.slug.trim() : undefined,
         }),
       );
     } catch (error) {

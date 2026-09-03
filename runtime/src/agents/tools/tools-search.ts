@@ -7,7 +7,12 @@
  * Easy built-ins.
  */
 
-import { getDefaultConfig, getEffectiveToolsConfig, inferPromptConfigRoleHint, readPromptConfig } from "../../agents/prompt-config/config.js";
+import {
+  getDefaultConfig,
+  getEffectiveToolsConfig,
+  inferPromptConfigRoleHint,
+  readPromptConfig,
+} from "../../agents/prompt-config/config.js";
 import type { PromptConfig } from "../../agents/prompt-config/config.js";
 import { readAgentToolAllowlist } from "../../agents/tools/policy/allowlist.js";
 import { policyDeniedRemedy } from "../../agents/tools/policy/not-found.js";
@@ -75,7 +80,11 @@ function trimEntry(entry: ToolEntry, includeSchema: boolean, attached: Set<strin
  * `loaded` flag on each result then reads false, which is the safe
  * answer (callers should treat unknown as not-loaded and re-load).
  */
-async function computeAttachedSet(workspaceDir: string | undefined, agentId: string, sessionKey: string): Promise<Set<string>> {
+async function computeAttachedSet(
+  workspaceDir: string | undefined,
+  agentId: string,
+  sessionKey: string,
+): Promise<Set<string>> {
   if (!agentId) return new Set();
   try {
     const config: PromptConfig = workspaceDir
@@ -112,8 +121,7 @@ export function createToolsSearchTool(
         },
         name: {
           type: "string",
-          description:
-            "Exact tool name. Returns the full schema for that one tool, or null if not registered.",
+          description: "Exact tool name. Returns the full schema for that one tool, or null if not registered.",
         },
         limit: {
           type: "number",
@@ -153,7 +161,9 @@ export function createToolsSearchTool(
           const entry = getTool(exactName);
           if (!entry) {
             // Surface close matches the agent can actually load.
-            const fallback = searchTools(exactName, 20).filter((e) => visible(e.name)).slice(0, 5);
+            const fallback = searchTools(exactName, 20)
+              .filter((e) => visible(e.name))
+              .slice(0, 5);
             return ok({
               found: false,
               name: exactName,

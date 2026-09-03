@@ -57,15 +57,12 @@ describe("createEasyCodingTools", () => {
       };
       expect(writeTool?.prepareArguments?.(args)).toEqual({
         path: "structured-write.js",
-        content:
-          "const path = require('path');\nconst root = path.join(process.env.HOME, 'clawd');\n",
+        content: "const path = require('path');\nconst root = path.join(process.env.HOME, 'clawd');\n",
       });
       await writeTool?.execute("tool-structured-write", args);
 
       const written = await fs.readFile(path.join(tmpDir, "structured-write.js"), "utf8");
-      expect(written).toBe(
-        "const path = require('path');\nconst root = path.join(process.env.HOME, 'clawd');\n",
-      );
+      expect(written).toBe("const path = require('path');\nconst root = path.join(process.env.HOME, 'clawd');\n");
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }

@@ -249,9 +249,7 @@ describe("setup surface helpers", () => {
       };
 
       mockPromptConfirm.mockResolvedValue(true);
-      mockPromptText
-        .mockResolvedValueOnce("existing-secret")
-        .mockResolvedValueOnce("existing-refresh");
+      mockPromptText.mockResolvedValueOnce("existing-secret").mockResolvedValueOnce("existing-refresh");
 
       await promptRefreshTokenSetup(mockPrompter, accountWithRefresh);
 

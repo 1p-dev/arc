@@ -1,3 +1,5 @@
+import { sessionIndexProjectMembershipSet } from "../../chat-catalog/session-index.js";
+import { getReindexSchedulerStats } from "../../events/init.js";
 /**
  * `orchestration.events.*` and `search.index.*` / `search.query`: the domain
  * event tail and the control + read surface for the FTS5 search indexer.
@@ -16,24 +18,16 @@
  * authorised set, and the over-fetch and post-filter below it stay as the
  * safety net for an older indexer that fell back to an unscoped GET.
  */
-import {
-  getLatestDomainEventSeq,
-  listDomainEventsSince,
-} from "../../infra/domain-events/store.js";
+import { getLatestDomainEventSeq, listDomainEventsSince } from "../../infra/domain-events/store.js";
 import type { DomainEventType } from "../../infra/domain-events/types.js";
 import { projectMembershipSet } from "../../projects/store.js";
-import { sessionIndexProjectMembershipSet } from "../../chat-catalog/session-index.js";
-import { getReindexSchedulerStats } from "../../events/init.js";
+import { filterSearchHitsForProject, type ProjectSearchMembership } from "../../search/project-membership.js";
 import {
   getSearchIndexerStatus,
   querySearchIndex,
   triggerSearchIndexerFullReindex,
   type SearchQueryParams,
 } from "../../search/search-indexer.js";
-import {
-  filterSearchHitsForProject,
-  type ProjectSearchMembership,
-} from "../../search/project-membership.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 export const searchEventsHandlers: GatewayRequestHandlers = {
@@ -49,7 +43,7 @@ export const searchEventsHandlers: GatewayRequestHandlers = {
         limit,
         types: Array.isArray(types) ? types : undefined,
       });
-      const nextCursor = events.length > 0 ? events[events.length - 1]?.seq ?? (cursor ?? 0) : (cursor ?? 0);
+      const nextCursor = events.length > 0 ? (events[events.length - 1]?.seq ?? cursor ?? 0) : (cursor ?? 0);
       respond(true, { events, nextCursor });
     } catch (error) {
       respond(false, { error: "events_read_failed", message: error instanceof Error ? error.message : String(error) });
@@ -61,7 +55,10 @@ export const searchEventsHandlers: GatewayRequestHandlers = {
       const cursor = await getLatestDomainEventSeq();
       respond(true, { cursor });
     } catch (error) {
-      respond(false, { error: "events_cursor_failed", message: error instanceof Error ? error.message : String(error) });
+      respond(false, {
+        error: "events_cursor_failed",
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
   },
 
@@ -71,7 +68,10 @@ export const searchEventsHandlers: GatewayRequestHandlers = {
       const schedulerStats = getReindexSchedulerStats();
       respond(true, { ...result, watchers: schedulerStats });
     } catch (error) {
-      respond(false, { error: "search_index_status_failed", message: error instanceof Error ? error.message : String(error) });
+      respond(false, {
+        error: "search_index_status_failed",
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
   },
 
@@ -84,7 +84,10 @@ export const searchEventsHandlers: GatewayRequestHandlers = {
       }
       respond(true, result);
     } catch (error) {
-      respond(false, { error: "search_index_reindex_failed", message: error instanceof Error ? error.message : String(error) });
+      respond(false, {
+        error: "search_index_reindex_failed",
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
   },
 
@@ -95,7 +98,10 @@ export const searchEventsHandlers: GatewayRequestHandlers = {
       if (!projectId) {
         // Interactive UI path: shed fast when the shared indexer gate is
         // saturated rather than parking the user's request behind agent traffic.
-        respond(true, await querySearchIndex({ q: q || "", type, filter, limit, offset, sort }, { admitWithinMs: 4_000 }));
+        respond(
+          true,
+          await querySearchIndex({ q: q || "", type, filter, limit, offset, sort }, { admitWithinMs: 4_000 }),
+        );
         return;
       }
       const membership: ProjectSearchMembership = {

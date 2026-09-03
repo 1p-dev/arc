@@ -1,7 +1,18 @@
-import { DebugSessionReadInput } from "./registry/tool-schemas.js";
-import { loadSessionMeta, resolveSessionFile, parseAgentIdFromKey, findDeletedTranscriptById } from "../../sessions/session-files.js";
-import { readTranscript, readSystemPrompt, analyseTranscriptTokens, estimateTokens, mapTranscriptEntryForDebug } from "../../sessions/transcript-read.js";
 import * as fs from "fs/promises";
+import {
+  loadSessionMeta,
+  resolveSessionFile,
+  parseAgentIdFromKey,
+  findDeletedTranscriptById,
+} from "../../sessions/session-files.js";
+import {
+  readTranscript,
+  readSystemPrompt,
+  analyseTranscriptTokens,
+  estimateTokens,
+  mapTranscriptEntryForDebug,
+} from "../../sessions/transcript-read.js";
+import { DebugSessionReadInput } from "./registry/tool-schemas.js";
 
 export function createDebugSessionReadTool() {
   return {
@@ -34,9 +45,7 @@ export function createDebugSessionReadTool() {
       // Forgive the common mistake of pasting the lane id ("session:agent:...")
       // from search-indexer logs as the sessionKey. The canonical sessionKey
       // does not include the "session:" prefix.
-      const sessionKey = rawSessionKey?.startsWith("session:")
-        ? rawSessionKey.slice("session:".length)
-        : rawSessionKey;
+      const sessionKey = rawSessionKey?.startsWith("session:") ? rawSessionKey.slice("session:".length) : rawSessionKey;
 
       let filePath: string | null = null;
       let meta: Record<string, unknown> | null = null;
@@ -126,9 +135,7 @@ export function createDebugSessionReadTool() {
       // One shared mapper with the debug.session.read runtime RPC -- surfaces
       // compaction summaries, system entries (openclawSystem), real per-message
       // usage, and metadata. See mapTranscriptEntryForDebug in the runtime (sessions/transcript-read.ts).
-      result.messages = entries.map((entry, idx) =>
-        mapTranscriptEntryForDebug(entry, (offset ?? 0) + idx),
-      );
+      result.messages = entries.map((entry, idx) => mapTranscriptEntryForDebug(entry, (offset ?? 0) + idx));
 
       if (fullSystemPrompt) {
         const sysPrompt = await readSystemPrompt(filePath);
@@ -153,9 +160,7 @@ export function createDebugSessionReadTool() {
           contextTokens: (meta as any).contextTokens,
           spawnedBy: (meta as any).spawnedBy,
           spawnDepth: (meta as any).spawnDepth,
-          updatedAt: (meta as any).updatedAt
-            ? new Date((meta as any).updatedAt).toISOString()
-            : undefined,
+          updatedAt: (meta as any).updatedAt ? new Date((meta as any).updatedAt).toISOString() : undefined,
         };
       }
 

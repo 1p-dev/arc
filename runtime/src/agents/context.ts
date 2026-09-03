@@ -32,16 +32,12 @@ const CONFIG_LOAD_RETRY_POLICY: BackoffPolicy = {
   jitter: 0,
 };
 
-export function applyDiscoveredContextWindows(params: {
-  cache: Map<string, number>;
-  models: ModelEntry[];
-}) {
+export function applyDiscoveredContextWindows(params: { cache: Map<string, number>; models: ModelEntry[] }) {
   for (const model of params.models) {
     if (!model?.id) {
       continue;
     }
-    const contextWindow =
-      typeof model.contextWindow === "number" ? Math.trunc(model.contextWindow) : undefined;
+    const contextWindow = typeof model.contextWindow === "number" ? Math.trunc(model.contextWindow) : undefined;
     if (!contextWindow || contextWindow <= 0) {
       continue;
     }
@@ -72,8 +68,7 @@ export function applyConfiguredContextWindows(params: {
     }
     for (const model of provider.models) {
       const modelId = typeof model?.id === "string" ? model.id : undefined;
-      const contextWindow =
-        typeof model?.contextWindow === "number" ? model.contextWindow : undefined;
+      const contextWindow = typeof model?.contextWindow === "number" ? model.contextWindow : undefined;
       if (!modelId || !contextWindow || contextWindow <= 0) {
         continue;
       }
@@ -206,20 +201,14 @@ function ensureContextWindowCacheLoaded(): Promise<void> {
     }
 
     try {
-      const { discoverAuthStorage, discoverModels } =
-        await import("./pi-model-discovery-runtime.js");
+      const { discoverAuthStorage, discoverModels } = await import("./pi-model-discovery-runtime.js");
       const agentDir = resolveEasyCodingAgentDir();
       const authStorage = discoverAuthStorage(agentDir);
       // discoverModels is async under pi 0.8x; without the await the cast hid
       // a Promise and the catch silently dropped discovered context windows.
-      const modelRegistry = (await discoverModels(
-        authStorage,
-        agentDir,
-      )) as unknown as ModelRegistryLike;
+      const modelRegistry = (await discoverModels(authStorage, agentDir)) as unknown as ModelRegistryLike;
       const models =
-        typeof modelRegistry.getAvailable === "function"
-          ? modelRegistry.getAvailable()
-          : modelRegistry.getAll();
+        typeof modelRegistry.getAvailable === "function" ? modelRegistry.getAvailable() : modelRegistry.getAll();
       applyDiscoveredContextWindows({
         cache: MODEL_CONTEXT_TOKEN_CACHE,
         models,
@@ -247,10 +236,7 @@ export function resetContextWindowCacheForTest(): void {
   MODEL_CONTEXT_TOKEN_CACHE.clear();
 }
 
-export function lookupContextTokens(
-  modelId?: string,
-  options?: { allowAsyncLoad?: boolean },
-): number | undefined {
+export function lookupContextTokens(modelId?: string, options?: { allowAsyncLoad?: boolean }): number | undefined {
   if (!modelId) {
     return undefined;
   }
@@ -373,9 +359,7 @@ function isAnthropic1MModel(provider: string, model: string): boolean {
     return false;
   }
   const normalized = model.trim().toLowerCase();
-  const modelId = normalized.includes("/")
-    ? (normalized.split("/").at(-1) ?? normalized)
-    : normalized;
+  const modelId = normalized.includes("/") ? (normalized.split("/").at(-1) ?? normalized) : normalized;
   return ANTHROPIC_1M_MODEL_PREFIXES.some((prefix) => modelId.startsWith(prefix));
 }
 
@@ -405,9 +389,7 @@ export function resolveContextTokensForModel(params: {
 }): number | undefined {
   const resolved = resolveContextTokensForModelInner(params);
   const cap = params.contextTokensCap;
-  return resolved !== undefined && typeof cap === "number" && cap > 0 && cap < resolved
-    ? cap
-    : resolved;
+  return resolved !== undefined && typeof cap === "number" && cap > 0 && cap < resolved ? cap : resolved;
 }
 
 function resolveContextTokensForModelInner(params: {
@@ -441,11 +423,7 @@ function resolveContextTokensForModelInner(params: {
     // window and misreport context limits for the OpenRouter session.
     // See status.ts log-usage fallback which calls with only { model } set.
     if (params.provider) {
-      const configuredWindow = resolveConfiguredProviderContextWindow(
-        params.cfg,
-        ref.provider,
-        ref.model,
-      );
+      const configuredWindow = resolveConfiguredProviderContextWindow(params.cfg, ref.provider, ref.model);
       if (configuredWindow !== undefined) {
         return configuredWindow;
       }
@@ -486,10 +464,9 @@ function resolveContextTokensForModelInner(params: {
   // construct "google/gemini-2.5-pro" as the qualified key which accidentally
   // matches OpenRouter's raw discovery entry — the bare lookup is correct there.
   if (params.provider && ref && !ref.model.includes("/")) {
-    const qualifiedResult = lookupContextTokens(
-      `${normalizeProviderId(ref.provider)}/${ref.model}`,
-      { allowAsyncLoad: params.allowAsyncLoad },
-    );
+    const qualifiedResult = lookupContextTokens(`${normalizeProviderId(ref.provider)}/${ref.model}`, {
+      allowAsyncLoad: params.allowAsyncLoad,
+    });
     if (qualifiedResult !== undefined) {
       return qualifiedResult;
     }
@@ -508,10 +485,9 @@ function resolveContextTokensForModelInner(params: {
   // provider/model pairs (e.g. model="google-gemini-cli/gemini-3.1-pro")
   // still find discovery entries stored under that qualified ID.
   if (!params.provider && ref && !ref.model.includes("/")) {
-    const qualifiedResult = lookupContextTokens(
-      `${normalizeProviderId(ref.provider)}/${ref.model}`,
-      { allowAsyncLoad: params.allowAsyncLoad },
-    );
+    const qualifiedResult = lookupContextTokens(`${normalizeProviderId(ref.provider)}/${ref.model}`, {
+      allowAsyncLoad: params.allowAsyncLoad,
+    });
     if (qualifiedResult !== undefined) {
       return qualifiedResult;
     }

@@ -3,12 +3,7 @@ import {
   createStandardChannelSetupStatus,
   createTopLevelChannelDmPolicy,
 } from "easy/plugin-sdk/setup";
-import {
-  isLineConfigured,
-  listLineAccountIds,
-  parseLineAllowFromId,
-  patchLineAccountConfig,
-} from "./setup-core.js";
+import { isLineConfigured, listLineAccountIds, parseLineAllowFromId, patchLineAccountConfig } from "./setup-core.js";
 import {
   DEFAULT_ACCOUNT_ID,
   formatDocsLink,
@@ -60,8 +55,7 @@ export const lineSetupWizard: ChannelSetupWizard = {
     configuredScore: 1,
     unconfiguredScore: 0,
     includeStatusLine: true,
-    resolveConfigured: ({ cfg }) =>
-      listLineAccountIds(cfg).some((accountId) => isLineConfigured(cfg, accountId)),
+    resolveConfigured: ({ cfg }) => listLineAccountIds(cfg).some((accountId) => isLineConfigured(cfg, accountId)),
     resolveExtraStatusLines: ({ cfg }) => [`Accounts: ${listLineAccountIds(cfg).length || 0}`],
   }),
   introNote: {
@@ -84,17 +78,11 @@ export const lineSetupWizard: ChannelSetupWizard = {
       inspect: ({ cfg, accountId }) => {
         const resolved = resolveLineAccount({ cfg, accountId });
         return {
-          accountConfigured: Boolean(
-            resolved.channelAccessToken.trim() && resolved.channelSecret.trim(),
-          ),
-          hasConfiguredValue: Boolean(
-            resolved.config.channelAccessToken?.trim() || resolved.config.tokenFile?.trim(),
-          ),
+          accountConfigured: Boolean(resolved.channelAccessToken.trim() && resolved.channelSecret.trim()),
+          hasConfiguredValue: Boolean(resolved.config.channelAccessToken?.trim() || resolved.config.tokenFile?.trim()),
           resolvedValue: resolved.channelAccessToken.trim() || undefined,
           envValue:
-            accountId === DEFAULT_ACCOUNT_ID
-              ? process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim() || undefined
-              : undefined,
+            accountId === DEFAULT_ACCOUNT_ID ? process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim() || undefined : undefined,
         };
       },
       applyUseEnv: ({ cfg, accountId }) =>
@@ -128,17 +116,10 @@ export const lineSetupWizard: ChannelSetupWizard = {
       inspect: ({ cfg, accountId }) => {
         const resolved = resolveLineAccount({ cfg, accountId });
         return {
-          accountConfigured: Boolean(
-            resolved.channelAccessToken.trim() && resolved.channelSecret.trim(),
-          ),
-          hasConfiguredValue: Boolean(
-            resolved.config.channelSecret?.trim() || resolved.config.secretFile?.trim(),
-          ),
+          accountConfigured: Boolean(resolved.channelAccessToken.trim() && resolved.channelSecret.trim()),
+          hasConfiguredValue: Boolean(resolved.config.channelSecret?.trim() || resolved.config.secretFile?.trim()),
           resolvedValue: resolved.channelSecret.trim() || undefined,
-          envValue:
-            accountId === DEFAULT_ACCOUNT_ID
-              ? process.env.LINE_CHANNEL_SECRET?.trim() || undefined
-              : undefined,
+          envValue: accountId === DEFAULT_ACCOUNT_ID ? process.env.LINE_CHANNEL_SECRET?.trim() || undefined : undefined,
         };
       },
       applyUseEnv: ({ cfg, accountId }) =>
@@ -164,8 +145,7 @@ export const lineSetupWizard: ChannelSetupWizard = {
     helpLines: LINE_ALLOW_FROM_HELP_LINES,
     message: "LINE allowFrom (user id)",
     placeholder: "U1234567890abcdef1234567890abcdef",
-    invalidWithoutCredentialNote:
-      "LINE allowFrom requires raw user ids like U1234567890abcdef1234567890abcdef.",
+    invalidWithoutCredentialNote: "LINE allowFrom requires raw user ids like U1234567890abcdef1234567890abcdef.",
     parseInputs: splitSetupEntries,
     parseId: parseLineAllowFromId,
     apply: ({ cfg, accountId, allowFrom }) =>

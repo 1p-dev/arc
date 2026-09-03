@@ -1,16 +1,13 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { requireEasyEnvAlias } from "../canon/env-names.js";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
+import { requireEasyEnvAlias } from "../canon/env-names.js";
 import { type ExecHost } from "../infra/exec-approvals.js";
 import type { ExecMemoryClass } from "../infra/exec-memory-class.js";
 import { isDangerousHostEnvVarName } from "../infra/host-env-security.js";
 import { findPathKey, mergePathPrepend } from "../infra/path-prepend.js";
-import {
-  DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB,
-  type ExecMemoryBudget,
-} from "../infra/resource-exec-budget.js";
+import { DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB, type ExecMemoryBudget } from "../infra/resource-exec-budget.js";
 import { extractCronJobIdFromSessionKey } from "../routing/session-key.js";
 import type { ProcessSession } from "./bash-process-registry.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
@@ -18,29 +15,14 @@ import type { BashSandboxConfig } from "./bash-tools.shared.js";
 import { optionalStringEnum } from "./schema/typebox.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
 export { applyPathPrepend, findPathKey, normalizePathPrepend } from "../infra/path-prepend.js";
-export {
-  normalizeExecAsk,
-  normalizeExecHost,
-  normalizeExecSecurity,
-} from "../infra/exec-approvals.js";
+export { normalizeExecAsk, normalizeExecHost, normalizeExecSecurity } from "../infra/exec-approvals.js";
 import { logWarn } from "../logger.js";
 import type { ManagedRun } from "../process/supervisor/index.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import type { RunExit, TerminationReason } from "../process/supervisor/types.js";
 import { VAULT_ITEM_KINDS } from "../vault/types.js";
-import {
-  addSession,
-  appendOutput,
-  createSessionSlug,
-  markExited,
-  tail,
-} from "./bash-process-registry.js";
-import {
-  buildDockerExecArgs,
-  chunkString,
-  clampWithDefault,
-  readEnvInt,
-} from "./bash-tools.shared.js";
+import { addSession, appendOutput, createSessionSlug, markExited, tail } from "./bash-process-registry.js";
+import { buildDockerExecArgs, chunkString, clampWithDefault, readEnvInt } from "./bash-tools.shared.js";
 import { buildCursorPositionResponse, stripDsrRequests } from "./pty-dsr.js";
 import { getShellConfig, sanitizeBinaryOutput } from "./shell-utils.js";
 
@@ -69,34 +51,24 @@ export function validateHostEnv(env: Record<string, string>): void {
 
     // 1. Block known dangerous variables (Fail Closed)
     if (isDangerousHostEnvVarName(upperKey)) {
-      throw new Error(
-        `Security Violation: Environment variable '${key}' is forbidden during host execution.`,
-      );
+      throw new Error(`Security Violation: Environment variable '${key}' is forbidden during host execution.`);
     }
 
     // 2. Strictly block PATH modification on host
     // Allowing custom PATH on the gateway/node can lead to binary hijacking.
     if (upperKey === "PATH") {
-      throw new Error(
-        "Security Violation: Custom 'PATH' variable is forbidden during host execution.",
-      );
+      throw new Error("Security Violation: Custom 'PATH' variable is forbidden during host execution.");
     }
   }
 }
-export const DEFAULT_MAX_OUTPUT = clampWithDefault(
-  readEnvInt("PI_BASH_MAX_OUTPUT_CHARS"),
-  200_000,
-  1_000,
-  200_000,
-);
+export const DEFAULT_MAX_OUTPUT = clampWithDefault(readEnvInt("PI_BASH_MAX_OUTPUT_CHARS"), 200_000, 1_000, 200_000);
 export const DEFAULT_PENDING_MAX_OUTPUT = clampWithDefault(
   readEnvInt("EASY_BASH_PENDING_MAX_OUTPUT_CHARS"),
   30_000,
   1_000,
   200_000,
 );
-export const DEFAULT_PATH =
-  process.env.PATH ?? "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+export const DEFAULT_PATH = process.env.PATH ?? "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 export const DEFAULT_NOTIFY_TAIL_CHARS = 400;
 const DEFAULT_NOTIFY_SNIPPET_CHARS = 180;
 export const DEFAULT_APPROVAL_TIMEOUT_MS = 120_000;
@@ -169,12 +141,8 @@ export const execSchema = Type.Object({
         title: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
         description: Type.Optional(Type.String({ minLength: 1, maxLength: 2_000 })),
         kind: Type.Optional(Type.Union(VAULT_ITEM_KINDS.map((kind) => Type.Literal(kind)))),
-        tags: Type.Optional(
-          Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 64 }),
-        ),
-        aliases: Type.Optional(
-          Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 64 }),
-        ),
+        tags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 64 })),
+        aliases: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 64 })),
       },
       {
         additionalProperties: false,
@@ -212,8 +180,7 @@ export const execSchema = Type.Object({
   ),
   pty: Type.Optional(
     Type.Boolean({
-      description:
-        "Run in a pseudo-terminal (PTY) when available (TTY-required CLIs, coding agents)",
+      description: "Run in a pseudo-terminal (PTY) when available (TTY-required CLIs, coding agents)",
     }),
   ),
   elevated: Type.Optional(
@@ -322,12 +289,7 @@ export function registerExecCompletionCallback(opts: {
 }): boolean {
   const { session } = opts;
   const sessionKey = session.sessionKey?.trim();
-  if (
-    !session.backgrounded ||
-    !session.notifyOnExit ||
-    session.completionCallbackRegistered ||
-    !sessionKey
-  ) {
+  if (!session.backgrounded || !session.notifyOnExit || session.completionCallbackRegistered || !sessionKey) {
     return false;
   }
 
@@ -335,12 +297,8 @@ export function registerExecCompletionCallback(opts: {
   const deliver = opts.deliver ?? deliverSystemSessionInput;
   void opts.completion
     .then(async (outcome) => {
-      const exitLabel = outcome.exitSignal
-        ? `signal ${outcome.exitSignal}`
-        : `code ${outcome.exitCode ?? 0}`;
-      const output = compactNotifyOutput(
-        tail(outcome.aggregated || session.tail || "", DEFAULT_NOTIFY_TAIL_CHARS),
-      );
+      const exitLabel = outcome.exitSignal ? `signal ${outcome.exitSignal}` : `code ${outcome.exitCode ?? 0}`;
+      const output = compactNotifyOutput(tail(outcome.aggregated || session.tail || "", DEFAULT_NOTIFY_TAIL_CHARS));
       const summary = output
         ? `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel}) :: ${output}`
         : `Exec ${outcome.status} (${session.id.slice(0, 8)}, ${exitLabel})`;
@@ -367,18 +325,14 @@ export function registerExecCompletionCallback(opts: {
               exitSignal: outcome.exitSignal,
               durationMs: outcome.durationMs,
               output,
-              ...(outcome.status === "failed"
-                ? { failureKind: outcome.failureKind, reason: outcome.reason }
-                : {}),
+              ...(outcome.status === "failed" ? { failureKind: outcome.failureKind, reason: outcome.reason } : {}),
             },
           },
         },
       });
     })
     .catch((error) => {
-      logWarn(
-        `exec completion callback failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      logWarn(`exec completion callback failed: ${error instanceof Error ? error.message : String(error)}`);
     });
   return true;
 }
@@ -462,9 +416,7 @@ export function emitExecSystemEvent(
       },
     },
   }).catch((error) => {
-    logWarn(
-      `exec event delivery failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    logWarn(`exec event delivery failed: ${error instanceof Error ? error.message : String(error)}`);
   });
 }
 
@@ -558,8 +510,7 @@ export function buildExecExitOutcome(params: {
   const exitCode = params.exit.exitCode ?? 0;
   const isNormalExit = params.exit.reason === "exit";
   const isShellFailure = exitCode === 126 || exitCode === 127;
-  const status: ExecProcessOutcome["status"] =
-    isNormalExit && !isShellFailure ? "completed" : "failed";
+  const status: ExecProcessOutcome["status"] = isNormalExit && !isShellFailure ? "completed" : "failed";
   if (status === "completed") {
     const exitMsg = exitCode !== 0 ? `\n\n(Command exited with code ${exitCode})` : "";
     return {
@@ -730,9 +681,7 @@ export async function runExecProcess(opts: {
   };
 
   const timeoutMs =
-    typeof opts.timeoutSec === "number" && opts.timeoutSec > 0
-      ? Math.floor(opts.timeoutSec * 1000)
-      : undefined;
+    typeof opts.timeoutSec === "number" && opts.timeoutSec > 0 ? Math.floor(opts.timeoutSec * 1000) : undefined;
   let sandboxFinalizeToken: unknown;
 
   const spawnSpec:
@@ -770,9 +719,7 @@ export async function runExecProcess(opts: {
           }),
         ],
         env: backendExecSpec?.env ?? process.env,
-        stdinMode:
-          backendExecSpec?.stdinMode ??
-          (opts.usePty ? ("pipe-open" as const) : ("pipe-closed" as const)),
+        stdinMode: backendExecSpec?.stdinMode ?? (opts.usePty ? ("pipe-open" as const) : ("pipe-closed" as const)),
       };
     }
     const { shell, args: shellArgs } = getShellConfig();
@@ -844,9 +791,7 @@ export async function runExecProcess(opts: {
   } catch (err) {
     if (spawnSpec.mode === "pty") {
       const warning = `Warning: PTY spawn failed (${String(err)}); retrying without PTY for \`${opts.command}\`.`;
-      logWarn(
-        `exec: PTY spawn failed (${String(err)}); retrying without PTY for "${opts.command}".`,
-      );
+      logWarn(`exec: PTY spawn failed (${String(err)}); retrying without PTY for "${opts.command}".`);
       opts.warnings.push(warning);
       usingPty = false;
       try {

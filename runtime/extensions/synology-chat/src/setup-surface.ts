@@ -72,10 +72,7 @@ function patchSynologyChatAccountConfig(params: {
     };
   }
 
-  const nextAccounts = { ...(channelConfig.accounts ?? {}) } as Record<
-    string,
-    Record<string, unknown>
-  >;
+  const nextAccounts = { ...(channelConfig.accounts ?? {}) } as Record<string, Record<string, unknown>>;
   const nextAccountConfig = { ...(nextAccounts[params.accountId] ?? {}) };
   for (const field of params.clearFields ?? []) {
     delete nextAccountConfig[field];
@@ -186,8 +183,7 @@ export const synologyChatSetupWizard: ChannelSetupWizard = {
     configuredScore: 1,
     unconfiguredScore: 0,
     includeStatusLine: true,
-    resolveConfigured: ({ cfg }) =>
-      listAccountIds(cfg).some((accountId) => isSynologyChatConfigured(cfg, accountId)),
+    resolveConfigured: ({ cfg }) => listAccountIds(cfg).some((accountId) => isSynologyChatConfigured(cfg, accountId)),
     resolveExtraStatusLines: ({ cfg }) => [`Accounts: ${listAccountIds(cfg).length || 0}`],
   }),
   introNote: {
@@ -213,10 +209,7 @@ export const synologyChatSetupWizard: ChannelSetupWizard = {
           accountConfigured: isSynologyChatConfigured(cfg, accountId),
           hasConfiguredValue: Boolean(raw.token?.trim()),
           resolvedValue: account.token.trim() || undefined,
-          envValue:
-            accountId === DEFAULT_ACCOUNT_ID
-              ? process.env.SYNOLOGY_CHAT_TOKEN?.trim() || undefined
-              : undefined,
+          envValue: accountId === DEFAULT_ACCOUNT_ID ? process.env.SYNOLOGY_CHAT_TOKEN?.trim() || undefined : undefined,
         };
       },
       applyUseEnv: async ({ cfg, accountId }) =>
@@ -240,8 +233,7 @@ export const synologyChatSetupWizard: ChannelSetupWizard = {
     {
       inputKey: "url",
       message: "Incoming webhook URL",
-      placeholder:
-        "https://nas.example.com/webapi/entry.cgi?api=SYNO.Chat.External&method=incoming...",
+      placeholder: "https://nas.example.com/webapi/entry.cgi?api=SYNO.Chat.External&method=incoming...",
       helpTitle: "Synology Chat incoming webhook",
       helpLines: [
         "Use the incoming webhook URL from Synology Chat integrations.",
@@ -297,10 +289,7 @@ export const synologyChatSetupWizard: ChannelSetupWizard = {
         enabled: true,
         patch: {
           dmPolicy: "allowlist",
-          allowedUserIds: mergeAllowFromEntries(
-            resolveExistingAllowedUserIds(cfg, accountId),
-            allowFrom,
-          ),
+          allowedUserIds: mergeAllowFromEntries(resolveExistingAllowedUserIds(cfg, accountId), allowFrom),
         },
       }),
   }),

@@ -16,10 +16,7 @@ describe("workspace bootstrap file caching", () => {
     return result.find((f) => f.name === DEFAULT_AGENTS_FILENAME);
   };
 
-  const expectAgentsContent = (
-    agentsFile: Awaited<ReturnType<typeof loadAgentsFile>>,
-    content: string,
-  ) => {
+  const expectAgentsContent = (agentsFile: Awaited<ReturnType<typeof loadAgentsFile>>, content: string) => {
     expect(agentsFile?.content).toBe(content);
     expect(agentsFile?.missing).toBe(false);
   };

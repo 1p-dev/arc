@@ -85,10 +85,8 @@ export function resolveFeishuGroupSession(params: {
   const normalizedRootId = rootId?.trim();
   const threadReply = Boolean(normalizedThreadId || normalizedRootId);
   const replyInThread =
-    (groupConfig?.replyInThread ?? feishuCfg?.replyInThread ?? "disabled") === "enabled" ||
-    threadReply;
-  const legacyTopicSessionMode =
-    groupConfig?.topicSessionMode ?? feishuCfg?.topicSessionMode ?? "disabled";
+    (groupConfig?.replyInThread ?? feishuCfg?.replyInThread ?? "disabled") === "enabled" || threadReply;
+  const legacyTopicSessionMode = groupConfig?.topicSessionMode ?? feishuCfg?.topicSessionMode ?? "disabled";
   const groupSessionScope: GroupSessionScope =
     groupConfig?.groupSessionScope ??
     feishuCfg?.groupSessionScope ??
@@ -104,9 +102,7 @@ export function resolveFeishuGroupSession(params: {
       peerId = buildFeishuConversationId({ chatId, scope: "group_sender", senderOpenId });
       break;
     case "group_topic":
-      peerId = topicScope
-        ? buildFeishuConversationId({ chatId, scope: "group_topic", topicId: topicScope })
-        : chatId;
+      peerId = topicScope ? buildFeishuConversationId({ chatId, scope: "group_topic", topicId: topicScope }) : chatId;
       break;
     case "group_topic_sender":
       peerId = topicScope
@@ -127,8 +123,7 @@ export function resolveFeishuGroupSession(params: {
   return {
     peerId,
     parentPeer:
-      topicScope &&
-      (groupSessionScope === "group_topic" || groupSessionScope === "group_topic_sender")
+      topicScope && (groupSessionScope === "group_topic" || groupSessionScope === "group_topic_sender")
         ? { kind: "group", id: chatId }
         : null,
     groupSessionScope,
@@ -199,10 +194,7 @@ function formatSubMessageContent(content: string, contentType: string): string {
   }
 }
 
-export function parseMergeForwardContent(params: {
-  content: string;
-  log?: (...args: any[]) => void;
-}): string {
+export function parseMergeForwardContent(params: { content: string; log?: (...args: any[]) => void }): string {
   const { content, log } = params;
   const maxMessages = 50;
   log?.("feishu: parsing merge_forward sub-messages from API response");
@@ -230,9 +222,7 @@ export function parseMergeForwardContent(params: {
   }
 
   log?.(`feishu: merge_forward contains ${subMessages.length} sub-messages`);
-  subMessages.sort(
-    (a, b) => parseInt(a.create_time || "0", 10) - parseInt(b.create_time || "0", 10),
-  );
+  subMessages.sort((a, b) => parseInt(a.create_time || "0", 10) - parseInt(b.create_time || "0", 10));
 
   const lines = ["[Merged and Forwarded Messages]"];
   for (const item of subMessages.slice(0, maxMessages)) {
@@ -261,11 +251,7 @@ export function checkBotMentioned(event: FeishuMessageLike, botOpenId?: string):
   return false;
 }
 
-export function normalizeMentions(
-  text: string,
-  mentions?: FeishuMention[],
-  botStripId?: string,
-): string {
+export function normalizeMentions(text: string, mentions?: FeishuMention[], botStripId?: string): string {
   if (!mentions || mentions.length === 0) {
     return text;
   }
@@ -383,14 +369,8 @@ export async function resolveFeishuMediaList(params: {
           type: "image",
           accountId,
         });
-        const contentType =
-          result.contentType ?? (await core.media.detectMime({ buffer: result.buffer }));
-        const saved = await core.channel.media.saveMediaBuffer(
-          result.buffer,
-          contentType,
-          "inbound",
-          maxBytes,
-        );
+        const contentType = result.contentType ?? (await core.media.detectMime({ buffer: result.buffer }));
+        const saved = await core.channel.media.saveMediaBuffer(result.buffer, contentType, "inbound", maxBytes);
         out.push({
           path: saved.path,
           contentType: saved.contentType,
@@ -411,14 +391,8 @@ export async function resolveFeishuMediaList(params: {
           type: "file",
           accountId,
         });
-        const contentType =
-          result.contentType ?? (await core.media.detectMime({ buffer: result.buffer }));
-        const saved = await core.channel.media.saveMediaBuffer(
-          result.buffer,
-          contentType,
-          "inbound",
-          maxBytes,
-        );
+        const contentType = result.contentType ?? (await core.media.detectMime({ buffer: result.buffer }));
+        const saved = await core.channel.media.saveMediaBuffer(result.buffer, contentType, "inbound", maxBytes);
         out.push({
           path: saved.path,
           contentType: saved.contentType,
@@ -449,8 +423,7 @@ export async function resolveFeishuMediaList(params: {
       type: toMessageResourceType(messageType),
       accountId,
     });
-    const contentType =
-      result.contentType ?? (await core.media.detectMime({ buffer: result.buffer }));
+    const contentType = result.contentType ?? (await core.media.detectMime({ buffer: result.buffer }));
     const saved = await core.channel.media.saveMediaBuffer(
       result.buffer,
       contentType,

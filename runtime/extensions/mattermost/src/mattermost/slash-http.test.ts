@@ -61,11 +61,7 @@ const accountFixture: ResolvedMattermostAccount = {
   config: {},
 };
 
-async function runSlashRequest(params: {
-  commandTokens: Set<string>;
-  body: string;
-  method?: string;
-}) {
+async function runSlashRequest(params: { commandTokens: Set<string>; body: string; method?: string }) {
   const handler = createSlashCommandHttpHandler({
     account: accountFixture,
     cfg: {} as EasyConfig,

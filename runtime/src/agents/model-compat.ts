@@ -17,16 +17,11 @@ function extractModelCompat(
   return modelOrCompat as ModelCompatConfig;
 }
 
-export function applyModelCompatPatch<T extends { compat?: ModelCompatConfig }>(
-  model: T,
-  patch: ModelCompatConfig,
-): T {
+export function applyModelCompatPatch<T extends { compat?: ModelCompatConfig }>(model: T, patch: ModelCompatConfig): T {
   const nextCompat = { ...model.compat, ...patch };
   if (
     model.compat &&
-    Object.entries(patch).every(
-      ([key, value]) => model.compat?.[key as keyof ModelCompatConfig] === value,
-    )
+    Object.entries(patch).every(([key, value]) => model.compat?.[key as keyof ModelCompatConfig] === value)
   ) {
     return model;
   }
@@ -52,15 +47,11 @@ export function applyXaiModelCompat<T extends { compat?: ModelCompatConfig }>(mo
   });
 }
 
-export function usesXaiToolSchemaProfile(
-  modelOrCompat: { compat?: unknown } | ModelCompatConfig | undefined,
-): boolean {
+export function usesXaiToolSchemaProfile(modelOrCompat: { compat?: unknown } | ModelCompatConfig | undefined): boolean {
   return extractModelCompat(modelOrCompat)?.toolSchemaProfile === XAI_TOOL_SCHEMA_PROFILE;
 }
 
-export function hasNativeWebSearchTool(
-  modelOrCompat: { compat?: unknown } | ModelCompatConfig | undefined,
-): boolean {
+export function hasNativeWebSearchTool(modelOrCompat: { compat?: unknown } | ModelCompatConfig | undefined): boolean {
   return extractModelCompat(modelOrCompat)?.nativeWebSearchTool === true;
 }
 

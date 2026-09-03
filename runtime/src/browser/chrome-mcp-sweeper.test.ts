@@ -237,11 +237,10 @@ describe("Chrome MCP sweep execution", () => {
       nowMs: NOW_MS,
     });
 
-    expect(sweeperMocks.closeSession).toHaveBeenCalledWith(
-      abandoned.profile,
-      abandoned.userDataDir,
-      { expectedLastUsedAtMs: abandoned.lastUsedAtMs, requireInactive: true },
-    );
+    expect(sweeperMocks.closeSession).toHaveBeenCalledWith(abandoned.profile, abandoned.userDataDir, {
+      expectedLastUsedAtMs: abandoned.lastUsedAtMs,
+      requireInactive: true,
+    });
     expect(result.releases).toEqual([
       {
         atMs: NOW_MS,
@@ -251,10 +250,7 @@ describe("Chrome MCP sweep execution", () => {
       },
     ]);
     expect(listRecentBrowserSessionReleases(NOW_MS)).toEqual(result.releases);
-    expect(sweeperMocks.recordResourceEvent).toHaveBeenCalledWith(
-      "browser-session-release",
-      result.releases[0],
-    );
+    expect(sweeperMocks.recordResourceEvent).toHaveBeenCalledWith("browser-session-release", result.releases[0]);
   });
 
   it("does not add a Tier 2 release after Tier 1 closes against the same reading", async () => {
@@ -270,11 +266,7 @@ describe("Chrome MCP sweep execution", () => {
     });
 
     expect(sweeperMocks.closeSession).toHaveBeenCalledTimes(1);
-    expect(sweeperMocks.closeSession).toHaveBeenCalledWith(
-      tier1.profile,
-      tier1.userDataDir,
-      expect.any(Object),
-    );
+    expect(sweeperMocks.closeSession).toHaveBeenCalledWith(tier1.profile, tier1.userDataDir, expect.any(Object));
     expect(result.releases.map((release) => release.tier)).toEqual([1]);
   });
 
@@ -298,10 +290,7 @@ describe("Chrome MCP sweep execution", () => {
 
   it("releases at most one longest-idle Tier 2 session per tick", async () => {
     const longest = session({ profile: "longest", idleMs: 2 * HOUR_MS });
-    sweeperMocks.listSessions.mockReturnValue([
-      session({ profile: "shorter", idleMs: HOUR_MS }),
-      longest,
-    ]);
+    sweeperMocks.listSessions.mockReturnValue([session({ profile: "shorter", idleMs: HOUR_MS }), longest]);
     sweeperMocks.getGovernorStatus.mockReturnValue(governor({ posture: "shed" }));
 
     const result = await runSweep({
@@ -311,11 +300,7 @@ describe("Chrome MCP sweep execution", () => {
     });
 
     expect(sweeperMocks.closeSession).toHaveBeenCalledTimes(1);
-    expect(sweeperMocks.closeSession).toHaveBeenCalledWith(
-      longest.profile,
-      longest.userDataDir,
-      expect.any(Object),
-    );
+    expect(sweeperMocks.closeSession).toHaveBeenCalledWith(longest.profile, longest.userDataDir, expect.any(Object));
     expect(result.releases.map((release) => release.tier)).toEqual([2]);
   });
 
@@ -414,10 +399,7 @@ describe("Managed browser idle lifecycle (#621)", () => {
     ]);
     expect(result.releases[0]?.note).toContain("logins kept, relaunches on the next browser call");
     expect(listRecentBrowserSessionReleases(NOW_MS)).toEqual(result.releases);
-    expect(sweeperMocks.recordResourceEvent).toHaveBeenCalledWith(
-      "browser-session-release",
-      result.releases[0],
-    );
+    expect(sweeperMocks.recordResourceEvent).toHaveBeenCalledWith("browser-session-release", result.releases[0]);
   });
 
   it("never selects a managed browser that is busy, watched, foreign or still fresh", () => {
@@ -461,28 +443,25 @@ describe("Managed browser idle lifecycle (#621)", () => {
     [governor({ mode: "dark", posture: "halt" }), false],
     [governor({ posture: "shed" }), true],
     [governor({ posture: "halt" }), true],
-  ] as const)(
-    "releases a 30-minute-idle managed browser only under enforced pressure",
-    async (status, expected) => {
-      nativeMocks.listRuntimes.mockReturnValue([runtime({ idleMs: CHROME_MCP_PRESSURE_IDLE_MS })]);
-      sweeperMocks.getGovernorStatus.mockReturnValue(status);
+  ] as const)("releases a 30-minute-idle managed browser only under enforced pressure", async (status, expected) => {
+    nativeMocks.listRuntimes.mockReturnValue([runtime({ idleMs: CHROME_MCP_PRESSURE_IDLE_MS })]);
+    sweeperMocks.getGovernorStatus.mockReturnValue(status);
 
-      const result = await runSweepWithManagedBrowsers({
-        resolved: resolved(),
-        onWarn: vi.fn(),
-        nowMs: NOW_MS,
-      });
+    const result = await runSweepWithManagedBrowsers({
+      resolved: resolved(),
+      onWarn: vi.fn(),
+      nowMs: NOW_MS,
+    });
 
-      expect(nativeMocks.stopRuntime).toHaveBeenCalledTimes(expected ? 1 : 0);
-      if (expected) {
-        expect(nativeMocks.stopRuntime).toHaveBeenCalledWith(
-          "easy",
-          expect.objectContaining({ reason: "memory-pressure" }),
-        );
-      }
-      expect(result.releases.map((release) => release.tier)).toEqual(expected ? [2] : []);
-    },
-  );
+    expect(nativeMocks.stopRuntime).toHaveBeenCalledTimes(expected ? 1 : 0);
+    if (expected) {
+      expect(nativeMocks.stopRuntime).toHaveBeenCalledWith(
+        "easy",
+        expect.objectContaining({ reason: "memory-pressure" }),
+      );
+    }
+    expect(result.releases.map((release) => release.tier)).toEqual(expected ? [2] : []);
+  });
 
   it("releases one Tier 2 browser per tick, the longest idle of either kind", async () => {
     sweeperMocks.getGovernorStatus.mockReturnValue(governor({ posture: "shed" }));
@@ -502,9 +481,7 @@ describe("Managed browser idle lifecycle (#621)", () => {
 
     vi.clearAllMocks();
     sweeperMocks.getGovernorStatus.mockReturnValue(governor({ posture: "shed" }));
-    sweeperMocks.listSessions.mockReturnValue([
-      session({ profile: "parked", idleMs: 3 * HOUR_MS }),
-    ]);
+    sweeperMocks.listSessions.mockReturnValue([session({ profile: "parked", idleMs: 3 * HOUR_MS })]);
     nativeMocks.listRuntimes.mockReturnValue([runtime({ idleMs: 2 * HOUR_MS })]);
     sweeperMocks.closeSession.mockResolvedValue({
       closed: true,
@@ -521,9 +498,7 @@ describe("Managed browser idle lifecycle (#621)", () => {
 
     expect(sweeperMocks.closeSession).toHaveBeenCalledOnce();
     expect(nativeMocks.stopRuntime).not.toHaveBeenCalled();
-    expect(second.releases.map((release) => [release.profile, release.tier])).toEqual([
-      ["parked", 2],
-    ]);
+    expect(second.releases.map((release) => [release.profile, release.tier])).toEqual([["parked", 2]]);
   });
 
   it("releases every Tier 1 browser of both kinds in one tick", async () => {

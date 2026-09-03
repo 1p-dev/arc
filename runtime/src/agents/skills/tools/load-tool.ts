@@ -7,9 +7,9 @@
  * chunk 13), plus the bundle roots. Signature unchanged.
  */
 
-import { createSkillsLoadTool as createWithDeps } from "./load.js";
 import { resolveEffectiveHintedSkills } from "../../prompt-config/config.js";
 import { limitSkillNoteForLoad, readSkillNoteSources } from "../notes.js";
+import { createSkillsLoadTool as createWithDeps } from "./load.js";
 
 export { classifySkillChangeRoute, type SkillChangeRoute } from "./load.js";
 

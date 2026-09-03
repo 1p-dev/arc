@@ -44,11 +44,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { clearPluginCommands } from "./command-registration.js";
 import { getGlobalHookRunner, resetGlobalHookRunner } from "./hook-runner-global.js";
 import { clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
-import { startPluginServices } from "./services.js";
-import { clearPluginCommands } from "./command-registration.js";
 import { getActivePluginRegistry, resetPluginRuntimeStateForTest } from "./runtime.js";
+import { startPluginServices } from "./services.js";
 
 const EMPTY_PLUGIN_SCHEMA = { type: "object", additionalProperties: false, properties: {} };
 
@@ -103,10 +103,7 @@ function registers(counter: string): number {
  * service in `plugin/index.ts` (moved there from `boot/init.ts` when the boot
  * sequence became runtime boot, chunk 23).
  */
-function writeServicePlugin(
-  dir: string,
-  id: string,
-): { file: string; counter: string; startCounter: string } {
+function writeServicePlugin(dir: string, id: string): { file: string; counter: string; startCounter: string } {
   fs.mkdirSync(dir, { recursive: true });
   const counter = path.join(dir, "register-count.txt");
   const startCounter = path.join(dir, "service-start-count.txt");
@@ -247,9 +244,7 @@ describe("the plugin loader registers each plugin once per process", () => {
       coreGatewayHandlers: { health: () => undefined },
     });
     expect(Object.keys(gateway.gatewayHandlers)).toEqual(["shadow.ping"]);
-    expect(gateway.diagnostics.map((entry) => entry.message)).toContain(
-      "gateway method already registered: health",
-    );
+    expect(gateway.diagnostics.map((entry) => entry.message)).toContain("gateway method already registered: health");
   });
 
   it("scopes a view to the plugins asked for without registering the others again", () => {
@@ -275,13 +270,9 @@ describe("the plugin loader registers each plugin once per process", () => {
     // refused by name at registration, exactly as one registry always did,
     // and the refusal is a diagnostic of the second plugin, so the scoped
     // view carries it too.
-    expect(full.diagnostics.map((entry) => entry.message)).toContain(
-      "gateway method already registered: health",
-    );
+    expect(full.diagnostics.map((entry) => entry.message)).toContain("gateway method already registered: health");
     expect(scoped.gatewayHandlers.health).toBeUndefined();
-    expect(scoped.diagnostics.map((entry) => entry.message)).toContain(
-      "gateway method already registered: health",
-    );
+    expect(scoped.diagnostics.map((entry) => entry.message)).toContain("gateway method already registered: health");
     expect(registers(first.counter)).toBe(1);
     expect(registers(second.counter)).toBe(1);
   });

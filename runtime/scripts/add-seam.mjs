@@ -48,7 +48,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
 import { withSortedPluginSdkExports } from "./lib/plugin-sdk-entries.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -74,8 +73,7 @@ const ROOT = path.resolve(args.flags.root ?? path.resolve(HERE, "..", ".."));
 const paths = {
   seamModule: (name) => path.join(ROOT, "runtime/src/plugin-sdk", `${name}.ts`),
   entrypointsDir: path.join(ROOT, "runtime/scripts/lib/plugin-sdk-entrypoints"),
-  entrypointFile: (name) =>
-    path.join(ROOT, "runtime/scripts/lib/plugin-sdk-entrypoints", `${name}.json`),
+  entrypointFile: (name) => path.join(ROOT, "runtime/scripts/lib/plugin-sdk-entrypoints", `${name}.json`),
   packageJson: path.join(ROOT, "runtime/package.json"),
   testsVitest: path.join(ROOT, "platform-tests/vitest.config.ts"),
   budgetDir: path.join(ROOT, "runtime/src/plugin-sdk/budgets"),
@@ -120,9 +118,7 @@ function addEntrypoint(name, changed) {
   if (fs.existsSync(file)) return;
   fs.mkdirSync(paths.entrypointsDir, { recursive: true });
   write(file, `${JSON.stringify({ subpath: name }, null, 2)}\n`);
-  changed.push(
-    `entrypoint: wrote ${path.relative(ROOT, file)} (${readEntrypoints().length} entries)`,
-  );
+  changed.push(`entrypoint: wrote ${path.relative(ROOT, file)} (${readEntrypoints().length} entries)`);
 }
 
 // DERIVED, sorted, from the entrypoint files -- never appended to.
@@ -169,8 +165,7 @@ function aliasCoverage(name) {
  * The guard's own method, copied from plugin-graph-budget.test.ts so the number
  * this writes and the number that test measures are produced the same way.
  */
-const CHANNEL_EXTENSION =
-  /^extensions\/(whatsapp|discord|slack|telegram|signal|matrix|irc|line|msteams|email)\//;
+const CHANNEL_EXTENSION = /^extensions\/(whatsapp|discord|slack|telegram|signal|matrix|irc|line|msteams|email)\//;
 
 async function measure(name) {
   const { build } = await import("esbuild");
@@ -190,9 +185,7 @@ async function measure(name) {
     external: ["@node-llama-cpp/*", "chromium-bidi/*"],
   });
   const inputs = result.metafile.inputs;
-  const entryKey =
-    Object.keys(inputs).find((n) => n === entry) ??
-    Object.keys(inputs).find((n) => n.endsWith(entry));
+  const entryKey = Object.keys(inputs).find((n) => n === entry) ?? Object.keys(inputs).find((n) => n.endsWith(entry));
   if (!entryKey) throw new Error(`entry ${entry} missing from metafile`);
   const edges = new Map(
     Object.entries(inputs).map(([n, info]) => [n, info.imports.map((i) => i.path).filter((p) => inputs[p])]),
@@ -275,7 +268,8 @@ function checkSeam(name, context) {
   const exportKey = `./plugin-sdk/${name}`;
   const exported = context.pkgExports[exportKey];
   if (!exported) gaps.push(`package.json has no "${exportKey}" export`);
-  else if (exported.default !== `./dist/plugin-sdk/${name}.js`) gaps.push(`package.json export for ${name} points at ${exported.default}`);
+  else if (exported.default !== `./dist/plugin-sdk/${name}.js`)
+    gaps.push(`package.json export for ${name} points at ${exported.default}`);
 
   // The ambient-mirror and harness-mock gaps retired with the plugin (THE
   // FLIP): there is no plugin type-check to mirror for and no harness to mock.
@@ -370,7 +364,9 @@ async function main() {
     process.exit(2);
   }
   if (!fs.existsSync(paths.seamModule(name))) {
-    console.error(`add-seam: write runtime/src/plugin-sdk/${name}.ts first -- this registers a seam, it does not invent one`);
+    console.error(
+      `add-seam: write runtime/src/plugin-sdk/${name}.ts first -- this registers a seam, it does not invent one`,
+    );
     process.exit(2);
   }
 

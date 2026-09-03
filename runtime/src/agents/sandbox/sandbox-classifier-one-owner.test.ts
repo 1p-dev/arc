@@ -53,7 +53,7 @@ const FORBIDDEN = [
     pattern: /(?:if\s*\(|\|\||&&|^\s*)!\s*[A-Za-z_$][\w$]*\??\.sandbox\b(?!\s*\??\.)/m,
   },
   {
-    name: "a locally rewritten mode test (`.sandbox.mode !== \"off\"`)",
+    name: 'a locally rewritten mode test (`.sandbox.mode !== "off"`)',
     pattern: /\.sandbox\s*\??\.\s*mode\s*!==\s*["']off["']/,
   },
 ] as const;
@@ -97,9 +97,7 @@ describe("the sandbox classifier has one owner", () => {
   });
 
   it("keeps every classifying reader importing the shared predicate", () => {
-    const missing = CLASSIFYING_READERS.filter(
-      (relative) => !readReader(relative).includes("isActiveSandboxMode"),
-    );
+    const missing = CLASSIFYING_READERS.filter((relative) => !readReader(relative).includes("isActiveSandboxMode"));
     expect(missing).toEqual([]);
   });
 });

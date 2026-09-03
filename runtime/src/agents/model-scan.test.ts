@@ -51,10 +51,7 @@ describe("scanOpenRouterModels", () => {
       probe: false,
     });
 
-    expect(results.map((entry) => entry.id)).toEqual([
-      "acme/free-by-pricing",
-      "acme/free-by-suffix:free",
-    ]);
+    expect(results.map((entry) => entry.id)).toEqual(["acme/free-by-pricing", "acme/free-by-suffix:free"]);
 
     const [byPricing] = results;
     expect(byPricing).toBeTruthy();

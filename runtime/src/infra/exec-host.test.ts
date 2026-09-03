@@ -102,8 +102,6 @@ describe("requestExecHostViaSocket", () => {
       }),
     ).resolves.toBeNull();
 
-    expect(
-      (requestJsonlSocketMock.mock.calls[0]?.[0] as { timeoutMs?: number } | undefined)?.timeoutMs,
-    ).toBe(123);
+    expect((requestJsonlSocketMock.mock.calls[0]?.[0] as { timeoutMs?: number } | undefined)?.timeoutMs).toBe(123);
   });
 });

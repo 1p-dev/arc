@@ -14,10 +14,7 @@ import { buildModelAliasLines } from "../model-alias-lines.js";
 import { isSecretRefHeaderValueMarker } from "../model-auth-markers.js";
 import { normalizeModelCompat } from "../model-compat.js";
 import { findNormalizedProviderValue, normalizeProviderId } from "../model-selection.js";
-import {
-  buildSuppressedBuiltInModelError,
-  shouldSuppressBuiltInModel,
-} from "../model-suppression.js";
+import { buildSuppressedBuiltInModelError, shouldSuppressBuiltInModel } from "../model-suppression.js";
 import {
   discoverAuthStorage,
   discoverModels,
@@ -39,9 +36,7 @@ type InlineProviderConfig = {
 };
 
 type ProviderRuntimeHooks = {
-  prepareProviderDynamicModel: (
-    params: Parameters<typeof prepareProviderDynamicModel>[0],
-  ) => Promise<void>;
+  prepareProviderDynamicModel: (params: Parameters<typeof prepareProviderDynamicModel>[0]) => Promise<void>;
   runProviderDynamicModel: (params: Parameters<typeof runProviderDynamicModel>[0]) => unknown;
   normalizeProviderResolvedModelWithPlugin: (
     params: Parameters<typeof normalizeProviderResolvedModelWithPlugin>[0],
@@ -115,16 +110,13 @@ function findInlineModelMatch(params: {
   modelId: string;
 }) {
   const inlineModels = buildInlineProviderModels(params.providers);
-  const exact = inlineModels.find(
-    (entry) => entry.provider === params.provider && entry.id === params.modelId,
-  );
+  const exact = inlineModels.find((entry) => entry.provider === params.provider && entry.id === params.modelId);
   if (exact) {
     return exact;
   }
   const normalizedProvider = normalizeProviderId(params.provider);
   return inlineModels.find(
-    (entry) =>
-      normalizeProviderId(entry.provider) === normalizedProvider && entry.id === params.modelId,
+    (entry) => normalizeProviderId(entry.provider) === normalizedProvider && entry.id === params.modelId,
   );
 }
 
@@ -201,9 +193,7 @@ function applyConfiguredProviderOverrides(params: {
   };
 }
 
-export function buildInlineProviderModels(
-  providers: Record<string, InlineProviderConfig>,
-): InlineModelEntry[] {
+export function buildInlineProviderModels(providers: Record<string, InlineProviderConfig>): InlineModelEntry[] {
   return Object.entries(providers).flatMap(([providerId, entry]) => {
     const trimmed = providerId.trim();
     if (!trimmed) {
@@ -377,15 +367,9 @@ function resolveConfiguredFallbackModel(params: {
       input: ["text"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow:
-        configuredModel?.contextWindow ??
-        providerConfig?.models?.[0]?.contextWindow ??
-        DEFAULT_CONTEXT_TOKENS,
-      maxTokens:
-        configuredModel?.maxTokens ??
-        providerConfig?.models?.[0]?.maxTokens ??
-        DEFAULT_CONTEXT_TOKENS,
-      headers:
-        providerHeaders || modelHeaders ? { ...providerHeaders, ...modelHeaders } : undefined,
+        configuredModel?.contextWindow ?? providerConfig?.models?.[0]?.contextWindow ?? DEFAULT_CONTEXT_TOKENS,
+      maxTokens: configuredModel?.maxTokens ?? providerConfig?.models?.[0]?.maxTokens ?? DEFAULT_CONTEXT_TOKENS,
+      headers: providerHeaders || modelHeaders ? { ...providerHeaders, ...modelHeaders } : undefined,
     } as Model<Api>,
     runtimeHooks,
   });
@@ -483,8 +467,7 @@ export async function resolveModelAsync(
 }> {
   const resolvedAgentDir = agentDir ?? resolveEasyCodingAgentDir();
   const authStorage = options?.authStorage ?? discoverAuthStorage(resolvedAgentDir);
-  const modelRegistry =
-    options?.modelRegistry ?? (await discoverModels(authStorage, resolvedAgentDir));
+  const modelRegistry = options?.modelRegistry ?? (await discoverModels(authStorage, resolvedAgentDir));
   const explicitModel = resolveExplicitModelWithRegistry({
     provider,
     modelId,
@@ -527,8 +510,7 @@ export async function resolveModelAsync(
       runtimeHooks: options?.runtimeHooks,
     });
   };
-  let model =
-    explicitModel?.kind === "resolved" ? explicitModel.model : await resolveDynamicAttempt();
+  let model = explicitModel?.kind === "resolved" ? explicitModel.model : await resolveDynamicAttempt();
   if (!model && !explicitModel && options?.retryTransientProviderRuntimeMiss) {
     // Startup can race the first provider-runtime snapshot load on a fresh
     // runtime boot. Retry once with a cleared hook cache before surfacing a

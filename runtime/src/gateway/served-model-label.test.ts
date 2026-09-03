@@ -53,9 +53,7 @@ describe("resolveServedModelLabel", () => {
   });
 
   it("echoes the request in proxy mode", () => {
-    expect(
-      resolveServedModelLabel({ requested: "proxy", proxyMode: true, result: servedByOpus }),
-    ).toBe("proxy");
+    expect(resolveServedModelLabel({ requested: "proxy", proxyMode: true, result: servedByOpus })).toBe("proxy");
     expect(
       resolveServedModelLabel({
         requested: "openai/proxy",
@@ -96,12 +94,8 @@ describe("resolveServedModelLabel", () => {
     // entirely, so echoing it claimed a model that never ran. This is the
     // widest-blast-radius case -- bare ids are how most off-the-shelf clients
     // address us -- so it is pinned deliberately rather than left implied.
-    expect(resolveServedModelLabel({ requested: "gpt-4", result: servedByOpus })).toBe(
-      "anthropic/claude-opus-5",
-    );
-    expect(resolveServedModelLabel({ requested: "openclaw", result: servedByOpus })).toBe(
-      "anthropic/claude-opus-5",
-    );
+    expect(resolveServedModelLabel({ requested: "gpt-4", result: servedByOpus })).toBe("anthropic/claude-opus-5");
+    expect(resolveServedModelLabel({ requested: "openclaw", result: servedByOpus })).toBe("anthropic/claude-opus-5");
   });
 });
 
@@ -114,9 +108,10 @@ describe("readServedModelIdentity", () => {
   });
 
   it("trims and drops empty values rather than reporting blanks", () => {
-    expect(readServedModelIdentity({ meta: { agentMeta: { provider: " ", model: " x " } } })).toEqual(
-      { provider: undefined, model: "x" },
-    );
+    expect(readServedModelIdentity({ meta: { agentMeta: { provider: " ", model: " x " } } })).toEqual({
+      provider: undefined,
+      model: "x",
+    });
   });
 
   it("survives every shape the plugin boundary can hand it", () => {
@@ -128,9 +123,7 @@ describe("readServedModelIdentity", () => {
 
 describe("formatServedModelLabel", () => {
   it("composes, or returns undefined when there is no model to report", () => {
-    expect(formatServedModelLabel({ provider: "anthropic", model: "claude-opus-5" })).toBe(
-      "anthropic/claude-opus-5",
-    );
+    expect(formatServedModelLabel({ provider: "anthropic", model: "claude-opus-5" })).toBe("anthropic/claude-opus-5");
     expect(formatServedModelLabel({ model: "claude-opus-5" })).toBe("claude-opus-5");
     expect(formatServedModelLabel({ provider: "anthropic" })).toBeUndefined();
     expect(formatServedModelLabel({})).toBeUndefined();
@@ -161,9 +154,9 @@ describe("resolveActiveModelLabel", () => {
   const dispatched = { activeProvider: "anthropic", activeModel: "claude-opus-5" };
 
   it("names the dispatch producing this chunk, composed", () => {
-    expect(
-      resolveActiveModelLabel({ requested: "openai-codex/gpt-5.6-luna", context: dispatched }),
-    ).toBe("anthropic/claude-opus-5");
+    expect(resolveActiveModelLabel({ requested: "openai-codex/gpt-5.6-luna", context: dispatched })).toBe(
+      "anthropic/claude-opus-5",
+    );
   });
 
   it("follows a mid-stream switch: the same request, two labels", () => {
@@ -191,22 +184,20 @@ describe("resolveActiveModelLabel", () => {
   });
 
   it("uses the bare id when the dispatch recorded no provider", () => {
-    expect(
-      resolveActiveModelLabel({ requested: "a/b", context: { activeModel: "claude-opus-5" } }),
-    ).toBe("claude-opus-5");
+    expect(resolveActiveModelLabel({ requested: "a/b", context: { activeModel: "claude-opus-5" } })).toBe(
+      "claude-opus-5",
+    );
   });
 
   it("keeps the agent namespace and proxy mode untouched, as the completed-run path does", () => {
     for (const alias of ["agent:main", "openclaw:main", "openclaw/main"]) {
       expect(resolveActiveModelLabel({ requested: alias, context: dispatched })).toBe(alias);
     }
-    expect(
-      resolveActiveModelLabel({ requested: "openai/proxy", proxyMode: true, context: dispatched }),
-    ).toBe("openai/proxy");
+    expect(resolveActiveModelLabel({ requested: "openai/proxy", proxyMode: true, context: dispatched })).toBe(
+      "openai/proxy",
+    );
     // A bare id is NOT in that group: it names a model, so it is answered with
     // the canonical form, streaming included.
-    expect(resolveActiveModelLabel({ requested: "gpt-4", context: dispatched })).toBe(
-      "anthropic/claude-opus-5",
-    );
+    expect(resolveActiveModelLabel({ requested: "gpt-4", context: dispatched })).toBe("anthropic/claude-opus-5");
   });
 });

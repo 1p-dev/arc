@@ -52,11 +52,7 @@ export const discordGuildActionRuntime = {
   uploadStickerDiscord,
 };
 
-type DiscordRoleMutation = (params: {
-  guildId: string;
-  userId: string;
-  roleId: string;
-}) => Promise<unknown>;
+type DiscordRoleMutation = (params: { guildId: string; userId: string; roleId: string }) => Promise<unknown>;
 type DiscordRoleMutationWithAccount = (
   params: {
     guildId: string;

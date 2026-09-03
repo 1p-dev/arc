@@ -44,9 +44,7 @@ describe("prepareSecretsRuntimeSnapshot - optional model-provider secrets", () =
     });
 
     const warning = snapshot.warnings.find(
-      (entry) =>
-        entry.code === MODEL_PROVIDER_DEGRADED &&
-        entry.path === "models.providers.unavailable.apiKey",
+      (entry) => entry.code === MODEL_PROVIDER_DEGRADED && entry.path === "models.providers.unavailable.apiKey",
     );
     expect(warning?.message).toContain("MISSING_PROVIDER_API_KEY");
     expect(snapshot.config.models?.providers?.unavailable?.apiKey).toBeUndefined();

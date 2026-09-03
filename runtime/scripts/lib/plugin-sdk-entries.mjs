@@ -22,10 +22,7 @@ import { fileURLToPath } from "node:url";
  * which is why a directory read is safe here where a static JSON import was
  * required before.
  */
-const ENTRY_DIR = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "plugin-sdk-entrypoints",
-);
+const ENTRY_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "plugin-sdk-entrypoints");
 
 export function readPluginSdkEntrypointNames(dir = ENTRY_DIR) {
   return fs
@@ -40,15 +37,11 @@ export const pluginSdkEntrypoints = readPluginSdkEntrypointNames();
 export const pluginSdkSubpaths = pluginSdkEntrypoints.filter((entry) => entry !== "index");
 
 export function buildPluginSdkEntrySources() {
-  return Object.fromEntries(
-    pluginSdkEntrypoints.map((entry) => [entry, `src/plugin-sdk/${entry}.ts`]),
-  );
+  return Object.fromEntries(pluginSdkEntrypoints.map((entry) => [entry, `src/plugin-sdk/${entry}.ts`]));
 }
 
 export function buildPluginSdkSpecifiers() {
-  return pluginSdkEntrypoints.map((entry) =>
-    entry === "index" ? "easy/plugin-sdk" : `easy/plugin-sdk/${entry}`,
-  );
+  return pluginSdkEntrypoints.map((entry) => (entry === "index" ? "easy/plugin-sdk" : `easy/plugin-sdk/${entry}`));
 }
 
 export function buildPluginSdkPackageExports(entries = pluginSdkEntrypoints) {
@@ -103,8 +96,5 @@ export function withSortedPluginSdkExports(currentExports, entries = pluginSdkEn
 }
 
 export function listPluginSdkDistArtifacts() {
-  return pluginSdkEntrypoints.flatMap((entry) => [
-    `dist/plugin-sdk/${entry}.js`,
-    `dist/plugin-sdk/${entry}.d.ts`,
-  ]);
+  return pluginSdkEntrypoints.flatMap((entry) => [`dist/plugin-sdk/${entry}.js`, `dist/plugin-sdk/${entry}.d.ts`]);
 }

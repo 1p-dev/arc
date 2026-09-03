@@ -104,6 +104,10 @@
  * this one does, through the shared `quarantineRun` in `run-quarantine.ts`.
  */
 
+import { waitForBootWindowToClear, type BootWindowWait } from "../../infra/boot-window.js";
+import { markStartupDegraded } from "../../infra/startup-degraded.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import type { FlowRun } from "../lib/types.js";
 import {
   getActiveRuns,
   applyTransition,
@@ -112,13 +116,9 @@ import {
   listEvents,
   appendRuntimeEvent,
 } from "../store/runs.js";
-import { listWaitsForRun, createWait } from "./run-waits.js";
-import { quarantineRun as quarantineRunTerminally } from "./run-quarantine.js";
 import { listAsks } from "./pending-asks.js";
-import { waitForBootWindowToClear, type BootWindowWait } from "../../infra/boot-window.js";
-import { markStartupDegraded } from "../../infra/startup-degraded.js";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import type { FlowRun } from "../lib/types.js";
+import { quarantineRun as quarantineRunTerminally } from "./run-quarantine.js";
+import { listWaitsForRun, createWait } from "./run-waits.js";
 
 const TERMINAL_STATUSES = new Set(["completed", "failed", "stopped", "cancelled"]);
 
@@ -129,10 +129,10 @@ const TERMINAL_STATUSES = new Set(["completed", "failed", "stopped", "cancelled"
  * twice. Scheduling and doing are gated separately so the extra contexts do not
  * each sit through the boot-window wait before finding the work already done.
  */
-const gate = resolveGlobalSingleton(
-  Symbol.for("easy.flowdown.run-rehydration"),
-  () => ({ done: false, scheduled: false }),
-) as { done: boolean; scheduled: boolean };
+const gate = resolveGlobalSingleton(Symbol.for("easy.flowdown.run-rehydration"), () => ({
+  done: false,
+  scheduled: false,
+})) as { done: boolean; scheduled: boolean };
 
 /**
  * Reopen the gate. `vi.resetModules()` hands a test a fresh module but the SAME
@@ -191,8 +191,7 @@ export const MAX_REHYDRATION_ATTEMPTS = 3;
 export function priorRehydrationFailures(runId: string): number {
   try {
     return listEvents({ runId, kinds: ["run_interrupted"], limit: 200 }).filter(
-      (e) =>
-        (e.payload as { interruption?: unknown } | null)?.interruption === "rehydration_failed",
+      (e) => (e.payload as { interruption?: unknown } | null)?.interruption === "rehydration_failed",
     ).length;
   } catch {
     return 0;
@@ -293,9 +292,7 @@ export function classifyRunOnBoot(
   // wait before it calls resume -- so re-arming one for a run that cannot be
   // spawned would take the loud failure below and turn it into the silent
   // strand this whole module exists to end.
-  const openAsk = run.artifactSnapshot
-    ? listAsks({ ownerRunId: run.id, status: "open" })[0]
-    : undefined;
+  const openAsk = run.artifactSnapshot ? listAsks({ ownerRunId: run.id, status: "open" })[0] : undefined;
   if (openAsk) {
     return { action: "rehydrate", reason: "open_ask", rearmAsk: openAsk.correlationId };
   }
@@ -330,9 +327,7 @@ export function classifyRunOnBoot(
  * Classify and settle every non-terminal run. Best-effort per run: one bad row
  * must never abort recovery of the rest, which is why each run is its own try.
  */
-export async function rehydrateFlowRunsOnBoot(
-  deps: RehydrationDeps = {},
-): Promise<RehydrationResult> {
+export async function rehydrateFlowRunsOnBoot(deps: RehydrationDeps = {}): Promise<RehydrationResult> {
   const result: RehydrationResult = {
     rehydrated: [],
     failed: [],

@@ -9,9 +9,7 @@ import { normalizeNonEmptyString, normalizeStringArray } from "./system-run-norm
 
 type NormalizedSystemRunEnvEntry = [key: string, value: string];
 
-function normalizeSystemRunApprovalFileOperand(
-  value: unknown,
-): SystemRunApprovalFileOperand | null | undefined {
+function normalizeSystemRunApprovalFileOperand(value: unknown): SystemRunApprovalFileOperand | null | undefined {
   if (value === undefined) {
     return undefined;
   }
@@ -20,9 +18,7 @@ function normalizeSystemRunApprovalFileOperand(
   }
   const candidate = value as Record<string, unknown>;
   const argvIndex =
-    typeof candidate.argvIndex === "number" &&
-    Number.isInteger(candidate.argvIndex) &&
-    candidate.argvIndex >= 0
+    typeof candidate.argvIndex === "number" && Number.isInteger(candidate.argvIndex) && candidate.argvIndex >= 0
       ? candidate.argvIndex
       : null;
   const filePath = normalizeNonEmptyString(candidate.path);
@@ -50,8 +46,7 @@ export function normalizeSystemRunApprovalPlan(value: unknown): SystemRunApprova
   if (candidate.mutableFileOperand !== undefined && mutableFileOperand === null) {
     return null;
   }
-  const commandText =
-    normalizeNonEmptyString(candidate.commandText) ?? normalizeNonEmptyString(candidate.rawCommand);
+  const commandText = normalizeNonEmptyString(candidate.commandText) ?? normalizeNonEmptyString(candidate.rawCommand);
   if (!commandText) {
     return null;
   }
@@ -212,18 +207,17 @@ export function matchSystemRunApprovalBinding(params: {
   });
 }
 
-export function missingSystemRunApprovalBinding(params: {
-  actualEnvKeys: string[];
-}): SystemRunApprovalMatchResult {
+export function missingSystemRunApprovalBinding(params: { actualEnvKeys: string[] }): SystemRunApprovalMatchResult {
   return requestMismatch({
     envKeys: params.actualEnvKeys,
   });
 }
 
-export function toSystemRunApprovalMismatchError(params: {
-  runId: string;
-  match: SystemRunApprovalMismatch;
-}): { ok: false; message: string; details: Record<string, unknown> } {
+export function toSystemRunApprovalMismatchError(params: { runId: string; match: SystemRunApprovalMismatch }): {
+  ok: false;
+  message: string;
+  details: Record<string, unknown>;
+} {
   const details: Record<string, unknown> = {
     code: params.match.code,
     runId: params.runId,

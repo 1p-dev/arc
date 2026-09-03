@@ -34,8 +34,7 @@ vi.mock("../../plugins/runtime/index.js", async () => {
           threadBindings: {
             getManager: hoisted.getThreadBindingManagerMock,
             resolveIdleTimeoutMs: discordThreadBindings.resolveThreadBindingIdleTimeoutMs,
-            resolveInactivityExpiresAt:
-              discordThreadBindings.resolveThreadBindingInactivityExpiresAt,
+            resolveInactivityExpiresAt: discordThreadBindings.resolveThreadBindingInactivityExpiresAt,
             resolveMaxAgeMs: discordThreadBindings.resolveThreadBindingMaxAgeMs,
             resolveMaxAgeExpiresAt: discordThreadBindings.resolveThreadBindingMaxAgeExpiresAt,
             setIdleTimeoutBySessionKey: hoisted.setThreadBindingIdleTimeoutBySessionKeyMock,
@@ -61,8 +60,7 @@ vi.mock("../../plugins/runtime/index.js", async () => {
 });
 
 vi.mock("../../infra/outbound/session-binding-service.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../../infra/outbound/session-binding-service.js")>();
+  const actual = await importOriginal<typeof import("../../infra/outbound/session-binding-service.js")>();
   return {
     ...actual,
     getSessionBindingService: () => ({
@@ -258,12 +256,7 @@ describe("/session idle and /session max-age", () => {
     const result = await handleSessionCommand(createDiscordCommandParams("/session idle 2h"), true);
     const text = result?.reply?.text ?? "";
 
-    expectIdleTimeoutSetReply(
-      hoisted.setThreadBindingIdleTimeoutBySessionKeyMock,
-      text,
-      2 * 60 * 60 * 1000,
-      "2h",
-    );
+    expectIdleTimeoutSetReply(hoisted.setThreadBindingIdleTimeoutBySessionKeyMock, text, 2 * 60 * 60 * 1000, "2h");
   });
 
   it("shows active idle timeout when no value is provided", async () => {
@@ -295,10 +288,7 @@ describe("/session idle and /session max-age", () => {
       },
     ]);
 
-    const result = await handleSessionCommand(
-      createDiscordCommandParams("/session max-age 3h"),
-      true,
-    );
+    const result = await handleSessionCommand(createDiscordCommandParams("/session max-age 3h"), true);
     const text = result?.reply?.text ?? "";
 
     expect(hoisted.setThreadBindingMaxAgeBySessionKeyMock).toHaveBeenCalledWith({
@@ -324,10 +314,7 @@ describe("/session idle and /session max-age", () => {
       },
     ]);
 
-    const result = await handleSessionCommand(
-      createTelegramCommandParams("/session idle 2h"),
-      true,
-    );
+    const result = await handleSessionCommand(createTelegramCommandParams("/session idle 2h"), true);
     const text = result?.reply?.text ?? "";
 
     expectIdleTimeoutSetReply(
@@ -352,10 +339,7 @@ describe("/session idle and /session max-age", () => {
       },
     ]);
 
-    const result = await handleSessionCommand(
-      createMatrixThreadCommandParams("/session idle 2h"),
-      true,
-    );
+    const result = await handleSessionCommand(createMatrixThreadCommandParams("/session idle 2h"), true);
     const text = result?.reply?.text ?? "";
 
     expectIdleTimeoutSetReply(
@@ -371,9 +355,7 @@ describe("/session idle and /session max-age", () => {
     vi.setSystemTime(new Date("2026-02-20T00:00:00.000Z"));
 
     const boundAt = Date.parse("2026-02-19T22:00:00.000Z");
-    hoisted.sessionBindingResolveByConversationMock.mockReturnValue(
-      createMatrixBinding({ boundAt }),
-    );
+    hoisted.sessionBindingResolveByConversationMock.mockReturnValue(createMatrixBinding({ boundAt }));
     hoisted.setMatrixThreadBindingMaxAgeBySessionKeyMock.mockReturnValue([
       {
         targetSessionKey: "agent:main:subagent:child",
@@ -383,10 +365,7 @@ describe("/session idle and /session max-age", () => {
       },
     ]);
 
-    const result = await handleSessionCommand(
-      createMatrixThreadCommandParams("/session max-age 3h"),
-      true,
-    );
+    const result = await handleSessionCommand(createMatrixThreadCommandParams("/session max-age 3h"), true);
     const text = result?.reply?.text ?? "";
 
     expect(hoisted.setMatrixThreadBindingMaxAgeBySessionKeyMock).toHaveBeenCalledWith({
@@ -403,9 +382,7 @@ describe("/session idle and /session max-age", () => {
     vi.setSystemTime(new Date("2026-02-20T00:00:00.000Z"));
 
     const boundAt = Date.parse("2026-02-19T22:00:00.000Z");
-    hoisted.sessionBindingResolveByConversationMock.mockReturnValue(
-      createTelegramBinding({ boundAt }),
-    );
+    hoisted.sessionBindingResolveByConversationMock.mockReturnValue(createTelegramBinding({ boundAt }));
     hoisted.setTelegramThreadBindingMaxAgeBySessionKeyMock.mockReturnValue([
       {
         targetSessionKey: "agent:main:subagent:child",
@@ -415,10 +392,7 @@ describe("/session idle and /session max-age", () => {
       },
     ]);
 
-    const result = await handleSessionCommand(
-      createTelegramCommandParams("/session max-age 3h"),
-      true,
-    );
+    const result = await handleSessionCommand(createTelegramCommandParams("/session max-age 3h"), true);
     const text = result?.reply?.text ?? "";
 
     expect(hoisted.setTelegramThreadBindingMaxAgeBySessionKeyMock).toHaveBeenCalledWith({
@@ -435,10 +409,7 @@ describe("/session idle and /session max-age", () => {
     hoisted.getThreadBindingManagerMock.mockReturnValue(createFakeThreadBindingManager(binding));
     hoisted.setThreadBindingMaxAgeBySessionKeyMock.mockReturnValue([{ ...binding, maxAgeMs: 0 }]);
 
-    const result = await handleSessionCommand(
-      createDiscordCommandParams("/session max-age off"),
-      true,
-    );
+    const result = await handleSessionCommand(createDiscordCommandParams("/session max-age off"), true);
 
     expect(hoisted.setThreadBindingMaxAgeBySessionKeyMock).toHaveBeenCalledWith({
       targetSessionKey: "agent:main:subagent:child",
@@ -451,16 +422,11 @@ describe("/session idle and /session max-age", () => {
   it("is unavailable outside discord and telegram", async () => {
     const params = buildCommandTestParams("/session idle 2h", baseCfg);
     const result = await handleSessionCommand(params, true);
-    expect(result?.reply?.text).toContain(
-      "currently available for Discord, Matrix, and Telegram bound sessions",
-    );
+    expect(result?.reply?.text).toContain("currently available for Discord, Matrix, and Telegram bound sessions");
   });
 
   it("requires a focused Matrix thread for lifecycle updates", async () => {
-    const result = await handleSessionCommand(
-      createMatrixRoomCommandParams("/session idle 2h"),
-      true,
-    );
+    const result = await handleSessionCommand(createMatrixRoomCommandParams("/session idle 2h"), true);
 
     expect(result?.reply?.text).toContain("must be run inside a focused Matrix thread");
     expect(hoisted.setMatrixThreadBindingIdleTimeoutBySessionKeyMock).not.toHaveBeenCalled();

@@ -8,10 +8,7 @@ export type EmbeddedPiMcpConfig = {
   diagnostics: BundleMcpDiagnostic[];
 };
 
-export function loadEmbeddedPiMcpConfig(params: {
-  workspaceDir: string;
-  cfg?: EasyConfig;
-}): EmbeddedPiMcpConfig {
+export function loadEmbeddedPiMcpConfig(params: { workspaceDir: string; cfg?: EasyConfig }): EmbeddedPiMcpConfig {
   const bundleMcp = loadEnabledBundleMcpConfig({
     workspaceDir: params.workspaceDir,
     cfg: params.cfg,

@@ -4,10 +4,7 @@ import {
   type GlobalMemoryConnection,
   type ResolvedMemoryConnection,
 } from "../projects/memory-connections.js";
-import {
-  NO_MEMORY_SYSTEM_SCOPE,
-  type MemorySystemScopePolicy,
-} from "./memory-system-access.js";
+import { NO_MEMORY_SYSTEM_SCOPE, type MemorySystemScopePolicy } from "./memory-system-access.js";
 
 /** Resolve project and global shared-Memory policy once for a runtime call. */
 export function resolveMemorySystemScopePolicies(
@@ -43,11 +40,16 @@ export function memorySystemScopePoliciesFromConnections(
 export function globalMemorySystemScopePolicies(
   connections: readonly GlobalMemoryConnection[],
 ): Map<string, MemorySystemScopePolicy> {
-  return new Map(connections.map((connection) => [connection.memoryId, {
-    ...NO_MEMORY_SYSTEM_SCOPE,
-    global: true,
-    globalWrite: connection.access === "knowledge_write",
-  }]));
+  return new Map(
+    connections.map((connection) => [
+      connection.memoryId,
+      {
+        ...NO_MEMORY_SYSTEM_SCOPE,
+        global: true,
+        globalWrite: connection.access === "knowledge_write",
+      },
+    ]),
+  );
 }
 
 export function memorySystemScopePolicy(

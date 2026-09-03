@@ -52,8 +52,7 @@ export function formatText(
 }
 
 function formatResultLine(r: LintResult, showFix?: boolean): string {
-  const icon =
-    r.status === "pass" ? TICK : r.status === "warning" ? WARN : r.status === "skip" ? "-" : CROSS;
+  const icon = r.status === "pass" ? TICK : r.status === "warning" ? WARN : r.status === "skip" ? "-" : CROSS;
   const desc = RULE_MAP[r.rule]?.description ?? r.rule;
   let detail = "";
   if (r.status !== "pass" && r.message && r.message !== desc) detail = " - " + r.message;
@@ -125,9 +124,7 @@ function serialise(r: LintResult): SerializedResult {
 // Summary (directory mode)
 // ---------------------------------------------------------------------------
 
-export function formatSummary(
-  fileResults: { file: string; errors: number; warnings: number }[],
-): string {
+export function formatSummary(fileResults: { file: string; errors: number; warnings: number }[]): string {
   const lines: string[] = [];
   lines.push(`SUMMARY: ${fileResults.length} flow${fileResults.length === 1 ? "" : "s"} checked`);
   for (const fr of fileResults) {

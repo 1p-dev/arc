@@ -126,9 +126,7 @@ export function createEasyTools(
   const injectedConfig = easyToolsDeps.config;
   const loadTeamChatConfig = injectedConfig ? () => injectedConfig : easyToolsDeps.loadConfig;
   const workspaceDir = resolveWorkspaceRoot(options?.workspaceDir);
-  const spawnWorkspaceDir = resolveWorkspaceRoot(
-    options?.spawnWorkspaceDir ?? options?.workspaceDir,
-  );
+  const spawnWorkspaceDir = resolveWorkspaceRoot(options?.spawnWorkspaceDir ?? options?.workspaceDir);
   const runtimeWebTools = getActiveRuntimeWebToolsMetadata();
   const sandbox =
     options?.sandboxRoot && options?.sandboxFsBridge
@@ -219,9 +217,7 @@ export function createEasyTools(
     agentId: options?.requesterAgentIdOverride,
   });
   const channelPairingTool =
-    channelPairingAgentIds.sessionAgentId === channelPairingAgentIds.defaultAgentId
-      ? createChannelPairingTool()
-      : null;
+    channelPairingAgentIds.sessionAgentId === channelPairingAgentIds.defaultAgentId ? createChannelPairingTool() : null;
   const tools: AnyAgentTool[] = [
     ...(chatFoldersTool ? [chatFoldersTool] : []),
     createBrowserTool({

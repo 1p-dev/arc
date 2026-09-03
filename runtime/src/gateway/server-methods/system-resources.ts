@@ -1,6 +1,6 @@
-import { readBrowserResourceDiagnosticsWithRuntime } from "../../browser/resource-diagnostics-runtime.js";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { deliverSystemSessionInput } from "../../agents/session-input/system-delivery.js";
+import { readBrowserResourceDiagnosticsWithRuntime } from "../../browser/resource-diagnostics-runtime.js";
 import { loadConfig } from "../../config/config.js";
 import {
   clearCpuTestOverride,
@@ -46,10 +46,8 @@ function formatGb(bytes: number): string {
 }
 
 function readTimeRange(params: Record<string, unknown>): { fromMs: number; toMs: number } | null {
-  const fromMs =
-    typeof params.fromMs === "number" && Number.isFinite(params.fromMs) ? params.fromMs : null;
-  const toMs =
-    typeof params.toMs === "number" && Number.isFinite(params.toMs) ? params.toMs : Date.now();
+  const fromMs = typeof params.fromMs === "number" && Number.isFinite(params.fromMs) ? params.fromMs : null;
+  const toMs = typeof params.toMs === "number" && Number.isFinite(params.toMs) ? params.toMs : Date.now();
   if (fromMs === null || fromMs < 0 || toMs < fromMs) {
     return null;
   }
@@ -99,9 +97,7 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
   "system.resources.cleanup.request": async ({ params, respond }) => {
     const cfg = loadConfig();
     const agentId =
-      typeof params.agentId === "string" && params.agentId.trim()
-        ? params.agentId.trim()
-        : resolveDefaultAgentId(cfg);
+      typeof params.agentId === "string" && params.agentId.trim() ? params.agentId.trim() : resolveDefaultAgentId(cfg);
     const sessionKey =
       typeof params.sessionKey === "string" && params.sessionKey.trim()
         ? params.sessionKey.trim()
@@ -113,9 +109,7 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
     const disk = snapshot?.disk;
     const mountLines = (disk?.mounts ?? [])
       .map((mount) => {
-        const usedPct = Math.round(
-          ((mount.totalBytes - mount.freeBytes) / Math.max(1, mount.totalBytes)) * 100,
-        );
+        const usedPct = Math.round(((mount.totalBytes - mount.freeBytes) / Math.max(1, mount.totalBytes)) * 100);
         return `${mount.label}: ${usedPct}% used, ${formatGb(mount.freeBytes)} free of ${formatGb(mount.totalBytes)}`;
       })
       .join("; ");
@@ -162,19 +156,11 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
   // full real mount.
   "system.resources.diskTestOverride.set": async ({ params, respond }) => {
     const freePercent = params.freePercent;
-    if (
-      typeof freePercent !== "number" ||
-      !Number.isFinite(freePercent) ||
-      freePercent < 0 ||
-      freePercent > 100
-    ) {
+    if (typeof freePercent !== "number" || !Number.isFinite(freePercent) || freePercent < 0 || freePercent > 100) {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "invalid freePercent: expected a finite number from 0 to 100",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "invalid freePercent: expected a finite number from 0 to 100"),
       );
       return;
     }
@@ -208,10 +194,7 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "invalid throttledPercent: expected a finite number from 0 to 100",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "invalid throttledPercent: expected a finite number from 0 to 100"),
       );
       return;
     }
@@ -277,17 +260,12 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "invalid resolution: use 0 (raw), 60 (minute) or 600 (ten minutes)",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "invalid resolution: use 0 (raw), 60 (minute) or 600 (ten minutes)"),
       );
       return;
     }
     const limit =
-      typeof params.limit === "number" && Number.isFinite(params.limit)
-        ? Math.floor(params.limit)
-        : undefined;
+      typeof params.limit === "number" && Number.isFinite(params.limit) ? Math.floor(params.limit) : undefined;
     const samples = queryResourceSamples({ ...range, resolution, limit }).map((row) => ({
       ...row,
       state: pressureStateForLevel(row.stateLevel),
@@ -308,9 +286,7 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
       return;
     }
     const limit =
-      typeof params.limit === "number" && Number.isFinite(params.limit)
-        ? Math.floor(params.limit)
-        : undefined;
+      typeof params.limit === "number" && Number.isFinite(params.limit) ? Math.floor(params.limit) : undefined;
     respond(true, { events: queryResourceEvents({ ...range, limit }) }, undefined);
   },
 };

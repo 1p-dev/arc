@@ -26,18 +26,13 @@
  * jails exist only on bare-metal dev hosts, where users persist anyway).
  */
 import { execFile as execFileCb } from "child_process";
-import { promisify } from "util";
 import * as fs from "fs/promises";
-
-import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { promisify } from "util";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { waitForBootWindowToClear, type BootWindowOptions, type BootWindowWait } from "../../infra/boot-window.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { isActiveSandboxMode } from "./sandboxed-agents.js";
-import {
-  waitForBootWindowToClear,
-  type BootWindowOptions,
-  type BootWindowWait,
-} from "../../infra/boot-window.js";
 
 const execFile = promisify(execFileCb);
 
@@ -53,12 +48,14 @@ async function listSandboxedAgentIds(): Promise<string[]> {
   const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
   const config = composeAgentsIntoConfig(JSON.parse(raw));
   const list: AgentEntry[] = Array.isArray(config?.agents?.list) ? config.agents.list : [];
-  return list
-    // Only "off" was recognised as an opt-out here, so an agent that had
-    // opted out with "none" or "disabled" still had a jail user provisioned
-    // for it on every boot (#649).
-    .filter((a) => typeof a?.id === "string" && isActiveSandboxMode(a.sandbox))
-    .map((a) => a.id as string);
+  return (
+    list
+      // Only "off" was recognised as an opt-out here, so an agent that had
+      // opted out with "none" or "disabled" still had a jail user provisioned
+      // for it on every boot (#649).
+      .filter((a) => typeof a?.id === "string" && isActiveSandboxMode(a.sandbox))
+      .map((a) => a.id as string)
+  );
 }
 
 /**
@@ -69,10 +66,10 @@ async function listSandboxedAgentIds(): Promise<string[]> {
  * agent for nothing. Idempotent, so the cost is boot latency rather than
  * damage, which is exactly why it would never be noticed.
  */
-const gate = resolveGlobalSingleton(
-  Symbol.for("easy.agents.sandbox-users-reconciled"),
-  () => ({ done: false, scheduled: false }),
-) as { done: boolean; scheduled?: boolean };
+const gate = resolveGlobalSingleton(Symbol.for("easy.agents.sandbox-users-reconciled"), () => ({
+  done: false,
+  scheduled: false,
+})) as { done: boolean; scheduled?: boolean };
 
 /**
  * Reopen the gate. `vi.resetModules()` hands a test a fresh module but the SAME
@@ -121,11 +118,7 @@ async function ensureAgentViaCli(agentId: string): Promise<void> {
   // Idempotent: existing user/home/keys are kept, missing artifacts are
   // recreated. --no-register leaves openclaw.json alone (it is already
   // the source we read the agent from).
-  await execFile(
-    "sudo",
-    ["-n", SANDBOX_AGENT_CLI, "agent", "create", agentId, "--no-register"],
-    { timeout: 60_000 },
-  );
+  await execFile("sudo", ["-n", SANDBOX_AGENT_CLI, "agent", "create", agentId, "--no-register"], { timeout: 60_000 });
 }
 
 /**

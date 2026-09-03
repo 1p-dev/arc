@@ -29,10 +29,7 @@ export function evalJsonPath(value: unknown, expression: string): unknown[] {
   return applyTokens([value], tokens);
 }
 
-type Token =
-  | { kind: "key"; name: string }
-  | { kind: "index"; index: number }
-  | { kind: "wildcard" };
+type Token = { kind: "key"; name: string } | { kind: "index"; index: number } | { kind: "wildcard" };
 
 function tokenise(path: string): Token[] {
   const out: Token[] = [];
@@ -56,8 +53,7 @@ function tokenise(path: string): Token[] {
         out.push({ kind: "wildcard" });
       } else {
         const n = parseInt(inner, 10);
-        if (!Number.isFinite(n))
-          throw new Error(`invalid JSONPath: '[${inner}]' is not an index or '*'`);
+        if (!Number.isFinite(n)) throw new Error(`invalid JSONPath: '[${inner}]' is not an index or '*'`);
         out.push({ kind: "index", index: n });
       }
       i = closeIdx + 1;
@@ -122,10 +118,6 @@ function canonicalJson(v: unknown): string {
   if (Array.isArray(v)) return "[" + v.map(canonicalJson).join(",") + "]";
   const keys = Object.keys(v as Record<string, unknown>).sort();
   return (
-    "{" +
-    keys
-      .map((k) => JSON.stringify(k) + ":" + canonicalJson((v as Record<string, unknown>)[k]))
-      .join(",") +
-    "}"
+    "{" + keys.map((k) => JSON.stringify(k) + ":" + canonicalJson((v as Record<string, unknown>)[k])).join(",") + "}"
   );
 }

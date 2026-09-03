@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  parseRequiredStorageMutationRequest,
-  parseStorageKind,
-  parseStorageMutationRequest,
-} from "./agent.storage.js";
+import { parseRequiredStorageMutationRequest, parseStorageKind, parseStorageMutationRequest } from "./agent.storage.js";
 
 describe("browser storage route parsing", () => {
   describe("parseStorageKind", () => {

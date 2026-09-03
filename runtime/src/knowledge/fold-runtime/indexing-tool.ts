@@ -1,9 +1,12 @@
 import { FoldReindexActionError } from "./reindex.js";
-import { FoldRuntimeServiceError, getFoldRuntimeService, sanitiseFoldRuntimeError, type FoldRuntimeService } from "./service.js";
+import {
+  FoldRuntimeServiceError,
+  getFoldRuntimeService,
+  sanitiseFoldRuntimeError,
+  type FoldRuntimeService,
+} from "./service.js";
 
-type ServiceProvider =
-  | FoldRuntimeService
-  | (() => FoldRuntimeService | Promise<FoldRuntimeService>);
+type ServiceProvider = FoldRuntimeService | (() => FoldRuntimeService | Promise<FoldRuntimeService>);
 
 async function resolveService(provider?: ServiceProvider): Promise<FoldRuntimeService> {
   if (!provider) return getFoldRuntimeService();
@@ -19,12 +22,15 @@ function result(data: unknown, isError = false) {
 
 function errorResult(error: unknown) {
   if (error instanceof FoldRuntimeServiceError || error instanceof FoldReindexActionError) {
-    return result({
-      ok: false,
-      error: error.code,
-      message: error.message,
-      ...(error.details ? { details: error.details } : {}),
-    }, true);
+    return result(
+      {
+        ok: false,
+        error: error.code,
+        message: error.message,
+        ...(error.details ? { details: error.details } : {}),
+      },
+      true,
+    );
   }
   const safe = sanitiseFoldRuntimeError(error);
   return result({ ok: false, error: safe.code, message: safe.message }, true);
@@ -72,13 +78,11 @@ export function createFoldIndexingTool(serviceProvider?: ServiceProvider) {
     async execute(_id: string, raw: Record<string, unknown>) {
       try {
         const action =
-          raw.action === "pause" ||
-          raw.action === "resume" ||
-          raw.action === "index" ||
-          raw.action === "full_reindex"
+          raw.action === "pause" || raw.action === "resume" || raw.action === "index" || raw.action === "full_reindex"
             ? raw.action
             : "";
-        if (!action) throw new FoldRuntimeServiceError("invalid_action", "Choose pause, resume, index or full_reindex.");
+        if (!action)
+          throw new FoldRuntimeServiceError("invalid_action", "Choose pause, resume, index or full_reindex.");
         const scope = raw.scope === "all" ? "all" : raw.scope === "one" ? "one" : "";
         if (!scope) throw new FoldRuntimeServiceError("invalid_scope", "scope must be one or all.");
         const runtimeId = typeof raw.runtime_id === "string" ? raw.runtime_id.trim() : "";
@@ -94,11 +98,7 @@ export function createFoldIndexingTool(serviceProvider?: ServiceProvider) {
             "Confirm that every accessible Fold search index should be changed, then retry with confirm_all true.",
           );
         }
-        if (
-          Object.prototype.hasOwnProperty.call(raw, "until") &&
-          raw.until !== null &&
-          typeof raw.until !== "string"
-        ) {
+        if (Object.prototype.hasOwnProperty.call(raw, "until") && raw.until !== null && typeof raw.until !== "string") {
           throw new FoldRuntimeServiceError("invalid_until", "until must be an RFC 3339 timestamp or null.");
         }
 
@@ -106,23 +106,18 @@ export function createFoldIndexingTool(serviceProvider?: ServiceProvider) {
         if (action === "pause") {
           const response = await service.pause({
             ...(scope === "all" ? { all: true } : { runtime_ids: [runtimeId] }),
-            ...(Object.prototype.hasOwnProperty.call(raw, "until")
-              ? { until: raw.until as string | null }
-              : {}),
+            ...(Object.prototype.hasOwnProperty.call(raw, "until") ? { until: raw.until as string | null } : {}),
           });
           return result({
             ok: response.totals.failed === 0 && response.totals.unavailable === 0,
             action,
             scope,
             ...response,
-            note:
-              "Search and recall still work while indexing is paused. Stop synchronous Fold searches and context requests too if the goal is no further token use.",
+            note: "Search and recall still work while indexing is paused. Stop synchronous Fold searches and context requests too if the goal is no further token use.",
           });
         }
         if (action === "resume") {
-          const response = await service.resume(
-            scope === "all" ? { all: true } : { runtime_ids: [runtimeId] },
-          );
+          const response = await service.resume(scope === "all" ? { all: true } : { runtime_ids: [runtimeId] });
           return result({ ok: response.totals.failed === 0, action, scope, ...response });
         }
 

@@ -98,15 +98,13 @@ describe("resolveCompactionTimeoutMs", () => {
   });
 
   it("returns default when compaction config is missing", () => {
-    expect(resolveCompactionTimeoutMs({ agents: { defaults: {} } })).toBe(
-      EMBEDDED_COMPACTION_TIMEOUT_MS,
-    );
+    expect(resolveCompactionTimeoutMs({ agents: { defaults: {} } })).toBe(EMBEDDED_COMPACTION_TIMEOUT_MS);
   });
 
   it("returns default when timeoutSeconds is not set", () => {
-    expect(
-      resolveCompactionTimeoutMs({ agents: { defaults: { compaction: { mode: "safeguard" } } } }),
-    ).toBe(EMBEDDED_COMPACTION_TIMEOUT_MS);
+    expect(resolveCompactionTimeoutMs({ agents: { defaults: { compaction: { mode: "safeguard" } } } })).toBe(
+      EMBEDDED_COMPACTION_TIMEOUT_MS,
+    );
   });
 
   it("converts timeoutSeconds to milliseconds", () => {
@@ -126,15 +124,15 @@ describe("resolveCompactionTimeoutMs", () => {
   });
 
   it("returns default for zero", () => {
-    expect(
-      resolveCompactionTimeoutMs({ agents: { defaults: { compaction: { timeoutSeconds: 0 } } } }),
-    ).toBe(EMBEDDED_COMPACTION_TIMEOUT_MS);
+    expect(resolveCompactionTimeoutMs({ agents: { defaults: { compaction: { timeoutSeconds: 0 } } } })).toBe(
+      EMBEDDED_COMPACTION_TIMEOUT_MS,
+    );
   });
 
   it("returns default for negative values", () => {
-    expect(
-      resolveCompactionTimeoutMs({ agents: { defaults: { compaction: { timeoutSeconds: -5 } } } }),
-    ).toBe(EMBEDDED_COMPACTION_TIMEOUT_MS);
+    expect(resolveCompactionTimeoutMs({ agents: { defaults: { compaction: { timeoutSeconds: -5 } } } })).toBe(
+      EMBEDDED_COMPACTION_TIMEOUT_MS,
+    );
   });
 
   it("returns default for NaN", () => {

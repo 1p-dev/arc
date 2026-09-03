@@ -90,9 +90,7 @@ export type ContextEngineRuntimeContext = Record<string, unknown> & {
    * Engines decide what is safe to rewrite; the runtime owns how the session
    * DAG is updated on disk.
    */
-  rewriteTranscriptEntries?: (
-    request: TranscriptRewriteRequest,
-  ) => Promise<TranscriptRewriteResult>;
+  rewriteTranscriptEntries?: (request: TranscriptRewriteRequest) => Promise<TranscriptRewriteResult>;
 };
 
 /**
@@ -108,11 +106,7 @@ export interface ContextEngine {
   /**
    * Initialize engine state for a session, optionally importing historical context.
    */
-  bootstrap?(params: {
-    sessionId: string;
-    sessionKey?: string;
-    sessionFile: string;
-  }): Promise<BootstrapResult>;
+  bootstrap?(params: { sessionId: string; sessionKey?: string; sessionFile: string }): Promise<BootstrapResult>;
 
   /**
    * Run transcript maintenance after bootstrap, successful turns, or compaction.

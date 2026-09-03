@@ -4,10 +4,7 @@ import type { NativeCommandSpec } from "../../../../src/auto-reply/commands-regi
 import { setDefaultChannelPluginRegistryForTests } from "../../../../src/commands/channel-test-helpers.js";
 import type { EasyConfig } from "../../../../src/config/config.js";
 import { clearPluginCommands, registerPluginCommand } from "../../../../src/plugins/commands.js";
-import {
-  createMockCommandInteraction,
-  type MockCommandInteraction,
-} from "./native-command.test-helpers.js";
+import { createMockCommandInteraction, type MockCommandInteraction } from "./native-command.test-helpers.js";
 import { createNoopThreadBindingManager } from "./thread-bindings.js";
 
 type EnsureConfiguredBindingRouteReadyFn =
@@ -29,9 +26,7 @@ vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
   return {
     ...actual,
     ensureConfiguredBindingRouteReady: (...args: unknown[]) =>
-      ensureConfiguredBindingRouteReadyMock(
-        ...(args as Parameters<EnsureConfiguredBindingRouteReadyFn>),
-      ),
+      ensureConfiguredBindingRouteReadyMock(...(args as Parameters<EnsureConfiguredBindingRouteReadyFn>)),
   };
 });
 
@@ -48,8 +43,7 @@ vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("easy/plugin-sdk/reply-runtime")>();
   return {
     ...actual,
-    dispatchReplyWithDispatcher: (...args: unknown[]) =>
-      runtimeModuleMocks.dispatchReplyWithDispatcher(...args),
+    dispatchReplyWithDispatcher: (...args: unknown[]) => runtimeModuleMocks.dispatchReplyWithDispatcher(...args),
   };
 });
 
@@ -158,9 +152,7 @@ async function expectPairCommandReply(params: {
   );
 
   expect(dispatchSpy).not.toHaveBeenCalled();
-  expect(params.interaction.reply).toHaveBeenCalledWith(
-    expect.objectContaining({ content: "paired:now" }),
-  );
+  expect(params.interaction.reply).toHaveBeenCalledWith(expect.objectContaining({ content: "paired:now" }));
 }
 
 async function createStatusCommand(cfg: EasyConfig) {
@@ -181,10 +173,7 @@ function createDispatchSpy() {
   } as never);
 }
 
-function expectBoundSessionDispatch(
-  dispatchSpy: ReturnType<typeof createDispatchSpy>,
-  expectedPattern: RegExp,
-) {
+function expectBoundSessionDispatch(dispatchSpy: ReturnType<typeof createDispatchSpy>, expectedPattern: RegExp) {
   expect(dispatchSpy).toHaveBeenCalledTimes(1);
   const dispatchCall = dispatchSpy.mock.calls[0]?.[0] as {
     ctx?: { SessionKey?: string; CommandTargetSessionKey?: string };
@@ -206,9 +195,7 @@ async function expectBoundStatusCommandDispatch(params: {
   const dispatchSpy = createDispatchSpy();
   const command = await createStatusCommand(params.cfg);
 
-  await (command as { run: (interaction: unknown) => Promise<void> }).run(
-    params.interaction as unknown,
-  );
+  await (command as { run: (interaction: unknown) => Promise<void> }).run(params.interaction as unknown);
 
   expectBoundSessionDispatch(dispatchSpy, params.expectedPattern);
 }
@@ -222,17 +209,13 @@ describe("Discord native plugin command dispatch", () => {
     ensureConfiguredBindingRouteReadyMock.mockResolvedValue({
       ok: true,
     });
-    const actualPluginRuntime = await vi.importActual<
-      typeof import("easy/plugin-sdk/plugin-runtime")
-    >("easy/plugin-sdk/plugin-runtime");
+    const actualPluginRuntime = await vi.importActual<typeof import("easy/plugin-sdk/plugin-runtime")>(
+      "easy/plugin-sdk/plugin-runtime",
+    );
     runtimeModuleMocks.matchPluginCommand.mockReset();
-    runtimeModuleMocks.matchPluginCommand.mockImplementation(
-      actualPluginRuntime.matchPluginCommand,
-    );
+    runtimeModuleMocks.matchPluginCommand.mockImplementation(actualPluginRuntime.matchPluginCommand);
     runtimeModuleMocks.executePluginCommand.mockReset();
-    runtimeModuleMocks.executePluginCommand.mockImplementation(
-      actualPluginRuntime.executePluginCommand,
-    );
+    runtimeModuleMocks.executePluginCommand.mockImplementation(actualPluginRuntime.executePluginCommand);
     runtimeModuleMocks.dispatchReplyWithDispatcher.mockReset();
     runtimeModuleMocks.dispatchReplyWithDispatcher.mockResolvedValue({
       counts: {
@@ -316,9 +299,7 @@ describe("Discord native plugin command dispatch", () => {
     ).toEqual({ ok: true });
 
     const executeSpy = runtimeModuleMocks.executePluginCommand;
-    const dispatchSpy = runtimeModuleMocks.dispatchReplyWithDispatcher.mockResolvedValue(
-      {} as never,
-    );
+    const dispatchSpy = runtimeModuleMocks.dispatchReplyWithDispatcher.mockResolvedValue({} as never);
 
     await (command as { run: (interaction: unknown) => Promise<void> }).run(interaction as unknown);
 
@@ -355,18 +336,14 @@ describe("Discord native plugin command dispatch", () => {
     const executeSpy = runtimeModuleMocks.executePluginCommand.mockResolvedValue({
       text: "direct plugin output",
     });
-    const dispatchSpy = runtimeModuleMocks.dispatchReplyWithDispatcher.mockResolvedValue(
-      {} as never,
-    );
+    const dispatchSpy = runtimeModuleMocks.dispatchReplyWithDispatcher.mockResolvedValue({} as never);
     const command = await createNativeCommand(cfg, commandSpec);
 
     await (command as { run: (interaction: unknown) => Promise<void> }).run(interaction as unknown);
 
     expect(executeSpy).toHaveBeenCalledTimes(1);
     expect(dispatchSpy).not.toHaveBeenCalled();
-    expect(interaction.reply).toHaveBeenCalledWith(
-      expect.objectContaining({ content: "direct plugin output" }),
-    );
+    expect(interaction.reply).toHaveBeenCalledWith(expect.objectContaining({ content: "direct plugin output" }));
   });
 
   it("routes native slash commands through configured ACP Discord channel bindings", async () => {
@@ -464,9 +441,7 @@ describe("Discord native plugin command dispatch", () => {
       ctx?: { SessionKey?: string; CommandTargetSessionKey?: string };
     };
     expect(dispatchCall.ctx?.SessionKey).toBe("agent:qwen:discord:slash:owner");
-    expect(dispatchCall.ctx?.CommandTargetSessionKey).toBe(
-      "agent:qwen:discord:channel:1478836151241412759",
-    );
+    expect(dispatchCall.ctx?.CommandTargetSessionKey).toBe("agent:qwen:discord:channel:1478836151241412759");
     expect(ensureConfiguredBindingRouteReadyMock).not.toHaveBeenCalled();
   });
 
@@ -555,9 +530,7 @@ describe("Discord native plugin command dispatch", () => {
       ctx?: { SessionKey?: string; CommandTargetSessionKey?: string };
     };
     expect(dispatchCall.ctx?.SessionKey).toMatch(/^agent:codex:acp:binding:discord:default:/);
-    expect(dispatchCall.ctx?.CommandTargetSessionKey).toMatch(
-      /^agent:codex:acp:binding:discord:default:/,
-    );
+    expect(dispatchCall.ctx?.CommandTargetSessionKey).toMatch(/^agent:codex:acp:binding:discord:default:/);
     expect(ensureConfiguredBindingRouteReadyMock).not.toHaveBeenCalled();
     expect(interaction.reply).not.toHaveBeenCalledWith(
       expect.objectContaining({

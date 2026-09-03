@@ -72,10 +72,7 @@ export function mockCopilotTokenExchangeSuccess(): MockFn {
   return fetchMock;
 }
 
-export async function withCopilotGithubToken<T>(
-  token: string,
-  fn: (fetchMock: MockFn) => Promise<T>,
-): Promise<T> {
+export async function withCopilotGithubToken<T>(token: string, fn: (fetchMock: MockFn) => Promise<T>): Promise<T> {
   return withTempEnv(["COPILOT_GITHUB_TOKEN"], async () => {
     process.env.COPILOT_GITHUB_TOKEN = token;
     const fetchMock = mockCopilotTokenExchangeSuccess();
@@ -147,9 +144,7 @@ export function snapshotImplicitProviderEnv(env?: NodeJS.ProcessEnv): NodeJS.Pro
   return snapshot;
 }
 
-export async function resolveImplicitProvidersForTest(
-  params: Parameters<typeof resolveImplicitProviders>[0],
-) {
+export async function resolveImplicitProvidersForTest(params: Parameters<typeof resolveImplicitProviders>[0]) {
   return await resolveImplicitProviders({
     ...params,
     env: snapshotImplicitProviderEnv(params.env),

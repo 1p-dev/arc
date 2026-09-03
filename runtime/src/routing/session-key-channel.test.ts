@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import {
   extractGatewayChannelFromSessionKey,
   isKnownGatewayChannel,
@@ -108,9 +107,7 @@ describe("extractGatewayChannelFromSessionKey", () => {
 
   it("rejects the session prefixes that are not channels", () => {
     for (const prefix of ["aa", "cron", "fresh", "subagent"]) {
-      expect(
-        extractGatewayChannelFromSessionKey(`agent:main:${prefix}:whatever`),
-      ).toBeUndefined();
+      expect(extractGatewayChannelFromSessionKey(`agent:main:${prefix}:whatever`)).toBeUndefined();
     }
   });
 

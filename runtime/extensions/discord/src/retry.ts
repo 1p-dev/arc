@@ -1,9 +1,5 @@
 import { RateLimitError } from "@buape/carbon";
-import {
-  createRateLimitRetryRunner,
-  type RetryConfig,
-  type RetryRunner,
-} from "easy/plugin-sdk/infra-runtime";
+import { createRateLimitRetryRunner, type RetryConfig, type RetryRunner } from "easy/plugin-sdk/infra-runtime";
 
 export const DISCORD_RETRY_DEFAULTS = {
   attempts: 3,

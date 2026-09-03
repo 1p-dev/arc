@@ -14,11 +14,7 @@ function createPrompter(params?: {
     options: Array<{ value: string; label: string }>;
     initialValue?: string;
   }) => Promise<string>;
-  text?: (options: {
-    message: string;
-    placeholder?: string;
-    initialValue?: string;
-  }) => Promise<string>;
+  text?: (options: { message: string; placeholder?: string; initialValue?: string }) => Promise<string>;
 }) {
   return {
     confirm: vi.fn(params?.confirm ?? (async () => true)),
@@ -29,12 +25,7 @@ function createPrompter(params?: {
 
 describe("parseAllowlistEntries", () => {
   it("splits comma/newline/semicolon-separated entries", () => {
-    expect(parseAllowlistEntries("alpha, beta\n gamma;delta")).toEqual([
-      "alpha",
-      "beta",
-      "gamma",
-      "delta",
-    ]);
+    expect(parseAllowlistEntries("alpha, beta\n gamma;delta")).toEqual(["alpha", "beta", "gamma", "delta"]);
   });
 });
 

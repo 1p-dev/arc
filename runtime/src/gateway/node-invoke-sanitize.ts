@@ -8,9 +8,7 @@ export function sanitizeNodeInvokeParamsForForwarding(opts: {
   rawParams: unknown;
   client: GatewayClient | null;
   execApprovalManager?: ExecApprovalManager;
-}):
-  | { ok: true; params: unknown }
-  | { ok: false; message: string; details?: Record<string, unknown> } {
+}): { ok: true; params: unknown } | { ok: false; message: string; details?: Record<string, unknown> } {
   if (opts.command === "system.run") {
     return sanitizeSystemRunParamsForForwarding({
       nodeId: opts.nodeId,

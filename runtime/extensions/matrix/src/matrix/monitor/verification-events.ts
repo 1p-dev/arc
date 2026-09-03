@@ -118,15 +118,11 @@ function formatVerificationSasNotice(summary: MatrixVerificationSummaryLike): st
   const emojiLine =
     Array.isArray(sas.emoji) && sas.emoji.length > 0
       ? `SAS emoji: ${sas.emoji
-          .map(
-            ([emoji, name]) => `${trimMaybeString(emoji) ?? "?"} ${trimMaybeString(name) ?? "?"}`,
-          )
+          .map(([emoji, name]) => `${trimMaybeString(emoji) ?? "?"} ${trimMaybeString(name) ?? "?"}`)
           .join(" | ")}`
       : null;
   const decimalLine =
-    Array.isArray(sas.decimal) && sas.decimal.length === 3
-      ? `SAS decimal: ${sas.decimal.join(" ")}`
-      : null;
+    Array.isArray(sas.decimal) && sas.decimal.length === 3 ? `SAS decimal: ${sas.decimal.join(" ")}` : null;
   if (!emojiLine && !decimalLine) {
     return null;
   }
@@ -141,10 +137,7 @@ function formatVerificationSasNotice(summary: MatrixVerificationSummaryLike): st
   return lines.join("\n");
 }
 
-function resolveVerificationFlowCandidates(params: {
-  event: MatrixRawEvent;
-  flowId: string | null;
-}): string[] {
+function resolveVerificationFlowCandidates(params: { event: MatrixRawEvent; flowId: string | null }): string[] {
   const { event, flowId } = params;
   const content = event.content as {
     transaction_id?: unknown;
@@ -208,9 +201,7 @@ async function resolveVerificationSummaryForSignal(
     event: params.event,
     flowId: params.flowId,
   });
-  const byTransactionId = list.find((entry) =>
-    candidates.some((candidate) => entry.transactionId === candidate),
-  );
+  const byTransactionId = list.find((entry) => candidates.some((candidate) => entry.transactionId === candidate));
   if (byTransactionId) {
     return byTransactionId;
   }
@@ -253,8 +244,7 @@ async function resolveVerificationSasNoticeForSignal(
   },
 ): Promise<{ summary: MatrixVerificationSummaryLike | null; sasNotice: string | null }> {
   const summary = await resolveVerificationSummaryForSignal(client, params);
-  const immediateNotice =
-    summary && isActiveVerificationSummary(summary) ? formatVerificationSasNotice(summary) : null;
+  const immediateNotice = summary && isActiveVerificationSummary(summary) ? formatVerificationSasNotice(summary) : null;
   if (immediateNotice || (params.stage !== "ready" && params.stage !== "start")) {
     return {
       summary,
@@ -303,9 +293,7 @@ async function sendVerificationNotice(params: {
       body: params.body,
     });
   } catch (err) {
-    params.logVerboseMessage(
-      `matrix: failed sending verification notice room=${roomId}: ${String(err)}`,
-    );
+    params.logVerboseMessage(`matrix: failed sending verification notice room=${roomId}: ${String(err)}`);
   }
 }
 
@@ -359,14 +347,10 @@ export function createMatrixVerificationEventRouter(params: {
     }
   }
 
-  async function resolveSummaryRoomId(
-    summary: MatrixVerificationSummaryLike,
-  ): Promise<string | null> {
+  async function resolveSummaryRoomId(summary: MatrixVerificationSummaryLike): Promise<string | null> {
     const mappedRoomId =
       trimMaybeString(summary.roomId) ??
-      trimMaybeString(
-        summary.transactionId ? verificationFlowRooms.get(summary.transactionId) : null,
-      ) ??
+      trimMaybeString(summary.transactionId ? verificationFlowRooms.get(summary.transactionId) : null) ??
       trimMaybeString(verificationFlowRooms.get(summary.id));
     if (mappedRoomId) {
       return mappedRoomId;

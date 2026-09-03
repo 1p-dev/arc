@@ -10,9 +10,7 @@ const ROOT_MOUNTED_GATEWAY_PROBE_PATHS = new Set(["/health", "/healthz", "/ready
 const ROOT_MOUNTED_NON_UI_PREFIXES = ["/api", "/oauth", "/plugins"] as const;
 
 function isRootMountedNonUiPath(pathname: string): boolean {
-  return ROOT_MOUNTED_NON_UI_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
+  return ROOT_MOUNTED_NON_UI_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
 export function classifyControlUiRequest(params: {

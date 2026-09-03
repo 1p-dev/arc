@@ -23,10 +23,7 @@ import { isRecord } from "../utils.js";
 import { findDuplicateAgentDirs, formatDuplicateAgentDirError } from "./agent-dirs.js";
 import { appendAllowedValuesHint, summarizeAllowedValues } from "./allowed-values.js";
 import { applyAgentDefaults, applyModelDefaults, applySessionDefaults } from "./defaults.js";
-import {
-  listLegacyWebSearchConfigPaths,
-  normalizeLegacyWebSearchConfig,
-} from "./legacy-web-search.js";
+import { listLegacyWebSearchConfigPaths, normalizeLegacyWebSearchConfig } from "./legacy-web-search.js";
 import { findLegacyConfigIssues } from "./legacy.js";
 import type { EasyConfig, ConfigValidationIssue } from "./types.js";
 import { EasySchema } from "./zod-schema.js";
@@ -94,9 +91,7 @@ function collectAllowedValuesFromIssue(issue: unknown): AllowedValuesCollection 
   return { values: collected, incomplete: false, hasValues: collected.length > 0 };
 }
 
-function collectAllowedValuesFromIssueList(
-  issues: ReadonlyArray<unknown>,
-): AllowedValuesCollection {
+function collectAllowedValuesFromIssueList(issues: ReadonlyArray<unknown>): AllowedValuesCollection {
   const collected: unknown[] = [];
   let hasValues = false;
   for (const issue of issues) {
@@ -188,10 +183,7 @@ function validateIdentityAvatar(config: EasyConfig): ConfigValidationIssue[] {
       });
       continue;
     }
-    const workspaceDir = resolveAgentWorkspaceDir(
-      config,
-      entry.id ?? resolveDefaultAgentId(config),
-    );
+    const workspaceDir = resolveAgentWorkspaceDir(config, entry.id ?? resolveDefaultAgentId(config));
     if (!isWorkspaceAvatarPath(avatar, workspaceDir)) {
       issues.push({
         path: `agents.list.${index}.identity.avatar`,
@@ -212,11 +204,7 @@ function validateGatewayTailscaleBind(config: EasyConfig): ConfigValidationIssue
     return [];
   }
   const customBindHost = config.gateway?.customBindHost;
-  if (
-    bindMode === "custom" &&
-    isCanonicalDottedDecimalIPv4(customBindHost) &&
-    isLoopbackIpAddress(customBindHost)
-  ) {
+  if (bindMode === "custom" && isCanonicalDottedDecimalIPv4(customBindHost) && isLoopbackIpAddress(customBindHost)) {
     return [];
   }
   return [
@@ -336,8 +324,7 @@ function validateConfigObjectWithPluginsBase(
       `${path} is deprecated for web search provider config. ` +
       "Move it under plugins.entries.<plugin>.config.webSearch.*; Easy mapped it automatically for compatibility.",
   }));
-  const hasExplicitPluginsConfig =
-    isRecord(raw) && Object.prototype.hasOwnProperty.call(raw, "plugins");
+  const hasExplicitPluginsConfig = isRecord(raw) && Object.prototype.hasOwnProperty.call(raw, "plugins");
 
   const resolvePluginConfigIssuePath = (pluginId: string, errorPath: string): string => {
     const base = `plugins.entries.${pluginId}.config`;
@@ -398,10 +385,7 @@ function validateConfigObjectWithPluginsBase(
     }
 
     const effectiveConfig = ensureCompatConfig();
-    const workspaceDir = resolveAgentWorkspaceDir(
-      effectiveConfig,
-      resolveDefaultAgentId(effectiveConfig),
-    );
+    const workspaceDir = resolveAgentWorkspaceDir(effectiveConfig, resolveDefaultAgentId(effectiveConfig));
     const registry = loadPluginManifestRegistry({
       config: effectiveConfig,
       workspaceDir: workspaceDir ?? undefined,
@@ -505,10 +489,7 @@ function validateConfigObjectWithPluginsBase(
     issues.push({ path, message: `unknown sentry target: ${target}` });
   };
 
-  validateHeartbeatTarget(
-    config.agents?.defaults?.sentry?.target,
-    "agents.defaults.sentry.target",
-  );
+  validateHeartbeatTarget(config.agents?.defaults?.sentry?.target, "agents.defaults.sentry.target");
   if (Array.isArray(config.agents?.list)) {
     for (const [index, entry] of config.agents.list.entries()) {
       validateHeartbeatTarget(entry?.sentry?.target, `agents.list.${index}.sentry.target`);
@@ -525,11 +506,7 @@ function validateConfigObjectWithPluginsBase(
   const { registry } = ensureRegistry();
   const knownIds = ensureKnownIds();
   const normalizedPlugins = ensureNormalizedPlugins();
-  const pushMissingPluginIssue = (
-    path: string,
-    pluginId: string,
-    opts?: { warnOnly?: boolean },
-  ) => {
+  const pushMissingPluginIssue = (path: string, pluginId: string, opts?: { warnOnly?: boolean }) => {
     if (LEGACY_REMOVED_PLUGIN_IDS.has(pluginId)) {
       warnings.push({
         path,
@@ -587,12 +564,7 @@ function validateConfigObjectWithPluginsBase(
   const hasExplicitMemorySlot =
     pluginSlots !== undefined && Object.prototype.hasOwnProperty.call(pluginSlots, "memory");
   const memorySlot = normalizedPlugins.slots.memory;
-  if (
-    hasExplicitMemorySlot &&
-    typeof memorySlot === "string" &&
-    memorySlot.trim() &&
-    !knownIds.has(memorySlot)
-  ) {
+  if (hasExplicitMemorySlot && typeof memorySlot === "string" && memorySlot.trim() && !knownIds.has(memorySlot)) {
     pushMissingPluginIssue("plugins.slots.memory", memorySlot);
   }
 

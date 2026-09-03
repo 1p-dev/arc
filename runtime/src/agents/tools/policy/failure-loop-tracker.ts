@@ -40,11 +40,7 @@
  */
 
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
-import {
-  policyDeniedRemedy,
-  TOOL_NOT_FOUND_CAPTURE_REGEX,
-  type NotFoundCase,
-} from "./not-found.js";
+import { policyDeniedRemedy, TOOL_NOT_FOUND_CAPTURE_REGEX, type NotFoundCase } from "./not-found.js";
 
 type FailureKind = "not_found" | "generic";
 
@@ -81,10 +77,9 @@ interface FailureLoopStore {
 // is the same guarantee with a name that cannot collide;
 // failure-loop-tracker.plugin-graph-singleton.test.ts proves the two graphs
 // share it.
-const store: FailureLoopStore = resolveGlobalSingleton(
-  Symbol.for("easy.tool-policy.failure-loop-tracker"),
-  () => ({ map: new Map<string, FailureLoopEntry>() }),
-);
+const store: FailureLoopStore = resolveGlobalSingleton(Symbol.for("easy.tool-policy.failure-loop-tracker"), () => ({
+  map: new Map<string, FailureLoopEntry>(),
+}));
 
 /**
  * After this many consecutive `not found` failures of the same tool, the tool
@@ -174,8 +169,7 @@ export function recordToolCallOutcome(params: {
 
   const text = params.resultText ?? "";
   const notFound = text.match(TOOL_NOT_FOUND_CAPTURE_REGEX);
-  const toolName =
-    (params.toolName && params.toolName.trim()) || (notFound ? notFound[1] : "") || "tool";
+  const toolName = (params.toolName && params.toolName.trim()) || (notFound ? notFound[1] : "") || "tool";
 
   const kind: FailureKind = notFound ? "not_found" : "generic";
   // The case is part of the not-found fingerprint, so a re-classification (e.g.

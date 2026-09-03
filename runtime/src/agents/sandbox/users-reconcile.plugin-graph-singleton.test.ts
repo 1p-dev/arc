@@ -2,14 +2,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  buildPluginLoaderAliasMap,
-  buildPluginLoaderJitiOptions,
-} from "../../plugins/sdk-alias.js";
-import {
-  reconcileSandboxUsersOnStartup,
-  resetSandboxUsersGateForTests,
-} from "./users-reconcile.js";
+import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
+import { reconcileSandboxUsersOnStartup, resetSandboxUsersGateForTests } from "./users-reconcile.js";
 
 /**
  * The boot sweep must run AT MOST ONCE per process.
@@ -41,8 +35,8 @@ describe("the sandbox-user boot gate across plugin loader module graphs", () => 
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-    join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "users-reconcile.ts"),
-  )) as PluginSdkSandboxBoot;
+      join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "users-reconcile.ts"),
+    )) as PluginSdkSandboxBoot;
   }, 120_000);
 
   it("is a second evaluation, not the same module object", () => {

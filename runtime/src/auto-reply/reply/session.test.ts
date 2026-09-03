@@ -154,9 +154,7 @@ describe("initSessionState thread forking", () => {
       parentSession?: string;
     };
     const expectedParentSession = await fs.realpath(parentSessionFile);
-    const actualParentSession = parsedHeader.parentSession
-      ? await fs.realpath(parsedHeader.parentSession)
-      : undefined;
+    const actualParentSession = parsedHeader.parentSession ? await fs.realpath(parsedHeader.parentSession) : undefined;
     expect(actualParentSession).toBe(expectedParentSession);
     warn.mockRestore();
   });
@@ -392,9 +390,7 @@ describe("initSessionState thread forking", () => {
     const [headerLine] = forkedContent.split(/\r?\n/).filter((line) => line.trim().length > 0);
     const parsedHeader = JSON.parse(headerLine) as { parentSession?: string };
     const expectedParentSession = await fs.realpath(parentSessionFile);
-    const actualParentSession = parsedHeader.parentSession
-      ? await fs.realpath(parsedHeader.parentSession)
-      : undefined;
+    const actualParentSession = parsedHeader.parentSession ? await fs.realpath(parsedHeader.parentSession) : undefined;
     expect(actualParentSession).toBe(expectedParentSession);
   });
 
@@ -418,9 +414,7 @@ describe("initSessionState thread forking", () => {
 
     const sessionFile = result.sessionEntry.sessionFile;
     expect(sessionFile).toBeTruthy();
-    expect(path.basename(sessionFile ?? "")).toBe(
-      `${result.sessionEntry.sessionId}-topic-456.jsonl`,
-    );
+    expect(path.basename(sessionFile ?? "")).toBe(`${result.sessionEntry.sessionId}-topic-456.jsonl`);
   });
 });
 
@@ -878,10 +872,7 @@ describe("initSessionState reset policy", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    clearBootstrapSnapshotOnSessionRolloverSpy = vi.spyOn(
-      bootstrapCache,
-      "clearBootstrapSnapshotOnSessionRollover",
-    );
+    clearBootstrapSnapshotOnSessionRolloverSpy = vi.spyOn(bootstrapCache, "clearBootstrapSnapshotOnSessionRollover");
   });
 
   afterEach(() => {
@@ -1205,11 +1196,7 @@ describe("initSessionState channel reset overrides", () => {
 });
 
 describe("initSessionState reset triggers in WhatsApp groups", () => {
-  async function seedSessionStore(params: {
-    storePath: string;
-    sessionKey: string;
-    sessionId: string;
-  }): Promise<void> {
+  async function seedSessionStore(params: { storePath: string; sessionKey: string; sessionId: string }): Promise<void> {
     await writeSessionStoreFast(params.storePath, {
       [params.sessionKey]: {
         sessionId: params.sessionId,
@@ -1302,11 +1289,7 @@ describe("initSessionState reset triggers in WhatsApp groups", () => {
 });
 
 describe("initSessionState reset triggers in Slack channels", () => {
-  async function seedSessionStore(params: {
-    storePath: string;
-    sessionKey: string;
-    sessionId: string;
-  }): Promise<void> {
+  async function seedSessionStore(params: { storePath: string; sessionKey: string; sessionId: string }): Promise<void> {
     await writeSessionStoreFast(params.storePath, {
       [params.sessionKey]: {
         sessionId: params.sessionId,
@@ -1636,17 +1619,9 @@ describe("drainFormattedSystemEvents", () => {
 });
 
 describe("persistSessionUsageUpdate", () => {
-  async function seedSessionStore(params: {
-    storePath: string;
-    sessionKey: string;
-    entry: Record<string, unknown>;
-  }) {
+  async function seedSessionStore(params: { storePath: string; sessionKey: string; entry: Record<string, unknown> }) {
     await fs.mkdir(path.dirname(params.storePath), { recursive: true });
-    await fs.writeFile(
-      params.storePath,
-      JSON.stringify({ [params.sessionKey]: params.entry }, null, 2),
-      "utf-8",
-    );
+    await fs.writeFile(params.storePath, JSON.stringify({ [params.sessionKey]: params.entry }, null, 2), "utf-8");
   }
 
   it("uses lastCallUsage for totalTokens when provided", async () => {

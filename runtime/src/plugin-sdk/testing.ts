@@ -32,11 +32,7 @@ type ResolveTargetResult = {
   error?: unknown;
 };
 
-type ResolveTargetFn = (params: {
-  to?: string;
-  mode: ResolveTargetMode;
-  allowFrom: string[];
-}) => ResolveTargetResult;
+type ResolveTargetFn = (params: { to?: string; mode: ResolveTargetMode; allowFrom: string[] }) => ResolveTargetResult;
 
 /** Install a shared test matrix for target-resolution error handling. */
 export function installCommonResolveTargetErrorCases(params: {

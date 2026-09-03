@@ -6,24 +6,18 @@
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import {
-  getOrchestrationDb as getDb,
-  sqlParams,
-} from "../easy-db/orchestration-store.js";
-import { listFlows, type FlowSummary } from "../flowdown/list.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { assertFlowBuildArtifactIntegrity } from "../flowdown/builds/artifacts.js";
 import { getLatestSuccessfulFlowBuild } from "../flowdown/builds/registry.js";
+import { listFlows, type FlowSummary } from "../flowdown/list.js";
+import { getFlowProvider, listFlowProviders } from "../flowdown/store/provider-registry.js";
 import type { FlowTriggerRuntimeState } from "../flowdown/store/trigger-registry.js";
-import {
-  getFlowProvider,
-  listFlowProviders,
-} from "../flowdown/store/provider-registry.js";
-import { redactSecrets } from "./redact.js";
 import { depId } from "./manifest.js";
-import { sha256Buffer } from "./zip-stream.js";
-import { isSecretPath, walkFilesAsync } from "./pack-files.js";
 import { loadWorkspace } from "./pack-entities.js";
+import { isSecretPath, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker, ListContext, ListedEntity, PackContext } from "./pack-types.js";
+import { redactSecrets } from "./redact.js";
+import { sha256Buffer } from "./zip-stream.js";
 
 // ---------------------------------------------------------------------------
 // Flow packer: authored flow source dir (FLOW.md + siblings + vendored runtime)
@@ -67,9 +61,9 @@ export function assertPortableFlowSourceRoot(flowDir: string, workspaceDir: stri
   const canonicalFlowDir = realpathSync(flowDir);
   const canonicalFlowRelative = relative(canonicalWorkspaceDir, canonicalFlowDir);
   if (
-    canonicalFlowRelative === ".."
-    || canonicalFlowRelative.startsWith(`..${sep}`)
-    || isAbsolute(canonicalFlowRelative)
+    canonicalFlowRelative === ".." ||
+    canonicalFlowRelative.startsWith(`..${sep}`) ||
+    isAbsolute(canonicalFlowRelative)
   ) {
     throw new Error(`flow source root escapes its workspace: ${flowDir}`);
   }
@@ -96,9 +90,7 @@ export async function allFlows(): Promise<FlowSummary[]> {
 export async function findFlow(id: string): Promise<FlowSummary | null> {
   const { workspaceId, flowName } = splitFlowId(id);
   const flows = await allFlows();
-  return (
-    flows.find((f) => f.workspaceId === workspaceId && f.name === flowName) ?? null
-  );
+  return flows.find((f) => f.workspaceId === workspaceId && f.name === flowName) ?? null;
 }
 
 export const flowPacker: EntityPacker = {
@@ -176,17 +168,16 @@ export const flowPacker: EntityPacker = {
     if (build?.artifactAvailable) {
       const artifactDir = build.artifact.cwd?.trim();
       if (!artifactDir || !existsSync(artifactDir) || !statSync(artifactDir).isDirectory()) {
-        throw new Error(
-          `accepted flow build ${build.id} is marked available but its artifact snapshot is missing`,
-        );
+        throw new Error(`accepted flow build ${build.id} is marked available but its artifact snapshot is missing`);
       }
       assertFlowBuildArtifactIntegrity(build.artifact);
       const artifactFiles: Array<{ absPath: string; relPath: string }> = [];
       for await (const f of walkFilesAsync(artifactDir)) {
         artifactFiles.push(f);
       }
-      artifactOmittedForSecrets = !ctx.includeSecrets // secret-scan-ok: boolean policy result, not a credential.
-        && artifactFiles.some((file) => isSecretPath(file.relPath));
+      artifactOmittedForSecrets =
+        !ctx.includeSecrets && // secret-scan-ok: boolean policy result, not a credential.
+        artifactFiles.some((file) => isSecretPath(file.relPath));
       if (!artifactOmittedForSecrets) {
         for (const file of artifactFiles) {
           await ctx.writer.appendFile(file.absPath, `${base}/artifact/${file.relPath}`);
@@ -198,9 +189,9 @@ export const flowPacker: EntityPacker = {
     //    stripped unless secrets were requested.
     const db = getDb();
     if (build) {
-      const rawBuild = db
-        .prepare(`SELECT * FROM flow_builds WHERE id = ?`)
-        .get(...sqlParams(build.id)) as Record<string, unknown> | undefined;
+      const rawBuild = db.prepare(`SELECT * FROM flow_builds WHERE id = ?`).get(...sqlParams(build.id)) as
+        | Record<string, unknown>
+        | undefined;
       if (rawBuild) {
         if (artifactOmittedForSecrets) {
           // Removing individual files would invalidate the accepted snapshot's
@@ -219,10 +210,7 @@ export const flowPacker: EntityPacker = {
             // leave artifact as-is if it doesn't parse
           }
         }
-        await ctx.writer.append(
-          `${base}/build.json`,
-          Buffer.from(JSON.stringify(rawBuild, null, 2), "utf-8"),
-        );
+        await ctx.writer.append(`${base}/build.json`, Buffer.from(JSON.stringify(rawBuild, null, 2), "utf-8"));
       }
     }
 
@@ -232,16 +220,14 @@ export const flowPacker: EntityPacker = {
     // exact snapshot of every hydrated declaration, including active defaults
     // with no row yet, and rebuild target ids during import. lastRunId is not
     // portable, and lastError can contain provider data, so neither is exported.
-    const triggerStates: PortableFlowTriggerState[] = flow.triggers.map(
-      (trigger, subscriptionIndex) => ({
-        subscriptionIndex,
-        triggerType: trigger.type,
-        state: trigger.state,
-        fireCount: trigger.fireCount,
-        lastFiredAt: trigger.lastFiredAt ?? null,
-        registeredAt: trigger.registeredAt,
-      }),
-    );
+    const triggerStates: PortableFlowTriggerState[] = flow.triggers.map((trigger, subscriptionIndex) => ({
+      subscriptionIndex,
+      triggerType: trigger.type,
+      state: trigger.state,
+      fireCount: trigger.fireCount,
+      lastFiredAt: trigger.lastFiredAt ?? null,
+      registeredAt: trigger.registeredAt,
+    }));
 
     // 3. Primary meta file (the manifest-indexed entry).
     const meta = {
@@ -294,9 +280,9 @@ export const flowProviderPacker: EntityPacker = {
   },
   async pack(id, ctx) {
     const db = getDb();
-    const row = db
-      .prepare(`SELECT * FROM flow_providers WHERE id = ?`)
-      .get(...sqlParams(id)) as Record<string, unknown> | undefined;
+    const row = db.prepare(`SELECT * FROM flow_providers WHERE id = ?`).get(...sqlParams(id)) as
+      | Record<string, unknown>
+      | undefined;
     if (!row) throw new Error(`flow provider not found: ${id}`);
     if (!ctx.includeSecrets) {
       for (const col of ["manifestJson", "artifactJson"]) {
@@ -325,4 +311,3 @@ export const flowProviderPacker: EntityPacker = {
     };
   },
 };
-

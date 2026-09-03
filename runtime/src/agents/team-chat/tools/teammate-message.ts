@@ -1,23 +1,15 @@
 import { randomUUID } from "crypto";
-import { TeammateMessageInput } from "../../tools/registry/tool-schemas.js";
 import { getJob } from "../../../jobs/store/jobs.js";
 import { appendMessage } from "../../../jobs/store/mailbox.js";
 import { listTasks } from "../../../jobs/store/tasks.js";
-import {
-  formatTeammatePost,
-  resolveJobAgentSession,
-  type TeamChatSendFn,
-} from "../teammate-post.js";
 import type { MailboxMessage } from "../../../orchestration/types.js";
+import { TeammateMessageInput } from "../../tools/registry/tool-schemas.js";
+import { formatTeammatePost, resolveJobAgentSession, type TeamChatSendFn } from "../teammate-post.js";
 
 const DEPRECATION_WARNING =
   "DEPRECATED: use teammate(action=send) with the recipient sessionKey. Update any durable notes, memory, prompts, or skills that told you to call teammate_message.";
 
-export function createTeammateMessageTool(
-  agentId?: string,
-  callerSessionKey?: string,
-  send?: TeamChatSendFn,
-) {
+export function createTeammateMessageTool(agentId?: string, callerSessionKey?: string, send?: TeamChatSendFn) {
   return {
     name: "teammate_message",
     label: "Send Message",
@@ -34,44 +26,53 @@ export function createTeammateMessageTool(
 
       if (!callerSessionKey || !send) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "not_available",
-              message: "Typed teammate send delivery is unavailable in this runtime context.",
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "not_available",
+                message: "Typed teammate send delivery is unavailable in this runtime context.",
+              }),
+            },
+          ],
         };
       }
 
       if (input.toAgentId === "operator") {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "use_operator_channel",
-              message: "teammate_message no longer targets the operator. Use operator_ask (two-way, waits for reply) or operator_notify (one-way alert) instead.",
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "use_operator_channel",
+                message:
+                  "teammate_message no longer targets the operator. Use operator_ask (two-way, waits for reply) or operator_notify (one-way alert) instead.",
+              }),
+            },
+          ],
         };
       }
 
       if (input.toAgentId === agentId) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "self_target",
-              message: "teammate_message cannot target the sending agent.",
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "self_target",
+                message: "teammate_message cannot target the sending agent.",
+              }),
+            },
+          ],
         };
       }
 
       const job = await getJob(input.jobId);
       if (!job) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${input.jobId} not found.` }) }],
+          content: [
+            { type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${input.jobId} not found.` }) },
+          ],
         };
       }
 
@@ -81,7 +82,15 @@ export function createTeammateMessageTool(
         const assignedToJob = tasks.some((task) => task.assignedTo === input.toAgentId);
         if (!assignedToJob) {
           return {
-            content: [{ type: "text", text: JSON.stringify({ error: "not_member", message: `${input.toAgentId} is not a member of this job.` }) }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "not_member",
+                  message: `${input.toAgentId} is not a member of this job.`,
+                }),
+              },
+            ],
           };
         }
       }
@@ -101,24 +110,28 @@ export function createTeammateMessageTool(
       const targetSessionKey = await resolveJobAgentSession(input.jobId, input.toAgentId);
       if (!targetSessionKey) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "no_session",
-              message: `${input.toAgentId} has no job session to receive this message.`,
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "no_session",
+                message: `${input.toAgentId} has no job session to receive this message.`,
+              }),
+            },
+          ],
         };
       }
       if (targetSessionKey === callerSessionKey) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "self_target",
-              message: "teammate_message cannot target the sending agent.",
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "self_target",
+                message: "teammate_message cannot target the sending agent.",
+              }),
+            },
+          ],
         };
       }
 
@@ -145,10 +158,12 @@ export function createTeammateMessageTool(
           deliveryMode: "wake",
         };
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify(payload),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(payload),
+            },
+          ],
           details: {
             ...payload,
             ...(sent.teamChatMessages ? { teamChatMessages: sent.teamChatMessages } : {}),
@@ -156,15 +171,17 @@ export function createTeammateMessageTool(
         };
       } catch (error) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "send_failed",
-              message: error instanceof Error ? error.message : String(error),
-              messageId: msg.id,
-              mailboxStored: true,
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "send_failed",
+                message: error instanceof Error ? error.message : String(error),
+                messageId: msg.id,
+                mailboxStored: true,
+              }),
+            },
+          ],
         };
       }
     },

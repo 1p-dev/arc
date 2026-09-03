@@ -6,10 +6,7 @@ import { WizardCancelledError } from "../wizard/prompts.js";
 import { runSetupWizard } from "../wizard/setup.js";
 import type { OnboardOptions } from "./onboard-types.js";
 
-export async function runInteractiveSetup(
-  opts: OnboardOptions,
-  runtime: RuntimeEnv = defaultRuntime,
-) {
+export async function runInteractiveSetup(opts: OnboardOptions, runtime: RuntimeEnv = defaultRuntime) {
   const prompter = createClackPrompter();
   let exitCode: number | null = null;
   try {

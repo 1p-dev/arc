@@ -2,9 +2,7 @@ import type { loadConfig } from "../config/config.js";
 import { resolveGatewayProbeAuthSafeWithSecretInputs } from "../gateway/probe-auth.js";
 export { pickGatewaySelfPresence } from "./gateway-presence.js";
 
-export async function resolveGatewayProbeAuthResolution(
-  cfg: ReturnType<typeof loadConfig>,
-): Promise<{
+export async function resolveGatewayProbeAuthResolution(cfg: ReturnType<typeof loadConfig>): Promise<{
   auth: {
     token?: string;
     password?: string;

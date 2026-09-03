@@ -1,11 +1,7 @@
 import path from "node:path";
 import { resolveApiKeyForProvider } from "easy/plugin-sdk/agent-runtime";
 import type { ModelCatalogEntry } from "easy/plugin-sdk/agent-runtime";
-import {
-  findModelInCatalog,
-  loadModelCatalog,
-  modelSupportsVision,
-} from "easy/plugin-sdk/agent-runtime";
+import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "easy/plugin-sdk/agent-runtime";
 import { resolveDefaultModelForAgent } from "easy/plugin-sdk/agent-runtime";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { loadJsonFile, saveJsonFile } from "easy/plugin-sdk/json-store";
@@ -131,9 +127,7 @@ export function getCacheStats(): { count: number; oldestAt?: string; newestAt?: 
   if (stickers.length === 0) {
     return { count: 0 };
   }
-  const sorted = [...stickers].toSorted(
-    (a, b) => new Date(a.cachedAt).getTime() - new Date(b.cachedAt).getTime(),
-  );
+  const sorted = [...stickers].toSorted((a, b) => new Date(a.cachedAt).getTime() - new Date(b.cachedAt).getTime());
   return {
     count: stickers.length,
     oldestAt: sorted[0]?.cachedAt,
@@ -184,8 +178,7 @@ export async function describeStickerImage(params: DescribeStickerParams): Promi
 
   const selectCatalogModel = (provider: string) => {
     const entries = catalog.filter(
-      (entry) =>
-        entry.provider.toLowerCase() === provider.toLowerCase() && modelSupportsVision(entry),
+      (entry) => entry.provider.toLowerCase() === provider.toLowerCase() && modelSupportsVision(entry),
     );
     if (entries.length === 0) {
       return undefined;
@@ -198,9 +191,7 @@ export async function describeStickerImage(params: DescribeStickerParams): Promi
   let resolved = null as { provider: string; model?: string } | null;
   if (
     activeModel &&
-    AUTO_IMAGE_KEY_PROVIDERS.includes(
-      activeModel.provider as (typeof AUTO_IMAGE_KEY_PROVIDERS)[number],
-    ) &&
+    AUTO_IMAGE_KEY_PROVIDERS.includes(activeModel.provider as (typeof AUTO_IMAGE_KEY_PROVIDERS)[number]) &&
     (await hasProviderKey(activeModel.provider))
   ) {
     resolved = activeModel;

@@ -1,16 +1,19 @@
 import { randomUUID } from "crypto";
-import { TaskFailInput } from "../registry/tool-schemas.js";
+import { authoriseTaskMutation, refusedContent } from "../../../jobs/model/task-authorise.js";
+import {
+  type SessionInputDeliverFn,
+  wakeCoordinatorForTaskEvent,
+} from "../../../jobs/orchestrator/coordinator-wake.js";
 import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
 import { recordTaskSession } from "../../../jobs/store/task-sessions.js";
 import { listTasks, updateTaskFields } from "../../../jobs/store/tasks.js";
-import type { MailboxMessage } from "../../../orchestration/types.js";
-import { getTaggedLogger } from "../../../logging/tagged-log.js";
-import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../../../jobs/orchestrator/coordinator-wake.js";
-import { authoriseTaskMutation, refusedContent } from "../../../jobs/model/task-authorise.js";
-import { clearWorkerInFlight } from "../../announce-suppression/worker-inflight.js";
 import { markWorkerTerminal, workerCancellationRequested } from "../../../jobs/store/worker-ledger.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import type { MailboxMessage } from "../../../orchestration/types.js";
+import { clearWorkerInFlight } from "../../announce-suppression/worker-inflight.js";
+import { TaskFailInput } from "../registry/tool-schemas.js";
 
 const log = getTaggedLogger("task-fail");
 
@@ -27,7 +30,11 @@ const log = getTaggedLogger("task-fail");
  */
 export const OPERATOR_INPUT_BUBBLE_MARKER = "OPERATOR INPUT NEEDED";
 
-export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, sessionInputDeliver?: SessionInputDeliverFn) {
+export function createTaskFailTool(
+  agentId?: string,
+  ctxSessionKey?: string,
+  sessionInputDeliver?: SessionInputDeliverFn,
+) {
   return {
     name: "task_fail",
     label: "Fail Task",
@@ -44,14 +51,23 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, ses
       const task = tasks.find((t) => t.id === taskId);
       if (!task) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) }],
+          content: [
+            { type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) },
+          ],
         };
       }
 
       const auth = await authoriseTaskMutation(task, ctxSessionKey);
       if (!auth.ok) {
         log.warn(
-          { evt: "task-mutation-refused", tool: "task_fail", job: jobId, task: taskId, session: ctxSessionKey, run: auth.run?.id },
+          {
+            evt: "task-mutation-refused",
+            tool: "task_fail",
+            job: jobId,
+            task: taskId,
+            session: ctxSessionKey,
+            run: auth.run?.id,
+          },
           auth.reason ?? "cross-lane mutation",
         );
         return refusedContent(auth);
@@ -59,13 +75,15 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, ses
 
       if (workerCancellationRequested(ctxSessionKey)) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "worker_cancelled",
-              message: "This worker has a cancellation request recorded; late task_fail ignored.",
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "worker_cancelled",
+                message: "This worker has a cancellation request recorded; late task_fail ignored.",
+              }),
+            },
+          ],
         };
       }
 
@@ -75,8 +93,18 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, ses
       // Atomic single-row update (in-memory copy mutated for the response body).
       await updateTaskFields(jobId, taskId, { status: "failed", completedAt: task.completedAt, result: reason });
       const reporter = agentId ?? task.assignedTo ?? "unknown";
-      await appendActivity(jobId, buildActivity(jobId, taskId, "failed", reporter, reason.slice(0, 120), ctxSessionKey));
-      recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "fail", agentId: reporter, message: reason.slice(0, 200) });
+      await appendActivity(
+        jobId,
+        buildActivity(jobId, taskId, "failed", reporter, reason.slice(0, 120), ctxSessionKey),
+      );
+      recordTaskSession({
+        jobId,
+        taskId,
+        sessionKey: ctxSessionKey,
+        role: "fail",
+        agentId: reporter,
+        message: reason.slice(0, 200),
+      });
       markWorkerTerminal({ workerSessionKey: ctxSessionKey, status: "failed", error: reason.slice(0, 500) });
       // Worker is done (failed) -- stop suppressing its coordinator's run-end announce.
       clearWorkerInFlight(ctxSessionKey);
@@ -122,11 +150,7 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, ses
           inputNeeded: true,
           alertKind: "task_failure",
           subject: `Task failed: ${task.title}`,
-          body: [
-            `Task "${task.title}" (${taskId}) failed.`,
-            `Run: ${task.runId}`,
-            `Reason: ${reason}`,
-          ].join("\n\n"),
+          body: [`Task "${task.title}" (${taskId}) failed.`, `Run: ${task.runId}`, `Reason: ${reason}`].join("\n\n"),
           sentAt: new Date().toISOString(),
           readBy: [],
         };

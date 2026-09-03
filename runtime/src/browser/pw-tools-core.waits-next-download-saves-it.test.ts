@@ -36,10 +36,7 @@ describe("pw-tools-core", () => {
     }
   }
 
-  async function waitForImplicitDownloadOutput(params: {
-    downloadUrl: string;
-    suggestedFilename: string;
-  }) {
+  async function waitForImplicitDownloadOutput(params: { downloadUrl: string; suggestedFilename: string }) {
     const harness = createDownloadEventHarness();
     const saveAs = vi.fn(async () => {});
 
@@ -208,9 +205,7 @@ describe("pw-tools-core", () => {
       suggestedFilename: "file.bin",
     });
     expect(typeof outPath).toBe("string");
-    const expectedRootedDownloadsDir = path.resolve(
-      path.join(path.sep, "tmp", "openclaw-preferred", "downloads"),
-    );
+    const expectedRootedDownloadsDir = path.resolve(path.join(path.sep, "tmp", "openclaw-preferred", "downloads"));
     const expectedDownloadsTail = `${path.join("tmp", "openclaw-preferred", "downloads")}${path.sep}`;
     expect(path.dirname(String(outPath))).toBe(expectedRootedDownloadsDir);
     expect(path.basename(String(outPath))).toMatch(/-file\.bin$/);

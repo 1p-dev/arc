@@ -1,16 +1,9 @@
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { listChannelPluginCatalogEntries } from "../channels/plugins/catalog.js";
 import { resolveChannelDefaultAccountId } from "../channels/plugins/helpers.js";
-import {
-  getChannelSetupPlugin,
-  listChannelSetupPlugins,
-} from "../channels/plugins/setup-registry.js";
+import { getChannelSetupPlugin, listChannelSetupPlugins } from "../channels/plugins/setup-registry.js";
 import type { ChannelSetupPlugin } from "../channels/plugins/setup-wizard-types.js";
-import {
-  formatChannelPrimerLine,
-  formatChannelSelectionLine,
-  listChatChannels,
-} from "../channels/registry.js";
+import { formatChannelPrimerLine, formatChannelSelectionLine, listChatChannels } from "../channels/registry.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { isChannelConfigured } from "../config/channel-configured.js";
 import type { EasyConfig } from "../config/config.js";
@@ -71,9 +64,7 @@ export async function runCollectedChannelOnboardingPostWriteHooks(params: {
       await hook.run({ cfg: params.cfg, runtime: params.runtime });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      params.runtime.error(
-        `Channel ${hook.channel} post-setup warning for "${hook.accountId}": ${message}`,
-      );
+      params.runtime.error(`Channel ${hook.channel} post-setup warning for "${hook.accountId}": ${message}`);
     }
   }
 }
@@ -163,9 +154,7 @@ async function collectChannelStatus(params: {
   const resolveAdapter =
     params.resolveAdapter ??
     ((channel: ChannelChoice) =>
-      resolveChannelSetupWizardAdapterForPlugin(
-        installedPlugins.find((plugin) => plugin.id === channel),
-      ));
+      resolveChannelSetupWizardAdapterForPlugin(installedPlugins.find((plugin) => plugin.id === channel)));
   const statusEntries = await Promise.all(
     installedPlugins.flatMap((plugin) => {
       const adapter = resolveAdapter(plugin.id);
@@ -197,8 +186,7 @@ async function collectChannelStatus(params: {
     .filter((entry) => !statusByChannel.has(entry.id as ChannelChoice))
     .map((entry) => {
       const configured = isChannelConfigured(params.cfg, entry.id);
-      const pluginEnabled =
-        params.cfg.plugins?.entries?.[entry.pluginId ?? entry.id]?.enabled !== false;
+      const pluginEnabled = params.cfg.plugins?.entries?.[entry.pluginId ?? entry.id]?.enabled !== false;
       const statusLabel = configured
         ? pluginEnabled
           ? "configured"
@@ -221,12 +209,7 @@ async function collectChannelStatus(params: {
     selectionHint: "plugin · install",
     quickstartScore: 0,
   }));
-  const combinedStatuses = [
-    ...statusEntries,
-    ...fallbackStatuses,
-    ...discoveredPluginStatuses,
-    ...catalogStatuses,
-  ];
+  const combinedStatuses = [...statusEntries, ...fallbackStatuses, ...discoveredPluginStatuses, ...catalogStatuses];
   const mergedStatusByChannel = new Map(combinedStatuses.map((entry) => [entry.channel, entry]));
   const statusLines = combinedStatuses.flatMap((entry) => entry.statusLines);
   return {
@@ -305,9 +288,7 @@ async function maybeConfigureDmPolicies(params: {
 }): Promise<EasyConfig> {
   const { selection, prompter, accountIdsByChannel } = params;
   const resolve = params.resolveAdapter ?? (() => undefined);
-  const dmPolicies = selection
-    .map((channel) => resolve(channel)?.dmPolicy)
-    .filter(Boolean) as ChannelSetupDmPolicy[];
+  const dmPolicies = selection.map((channel) => resolve(channel)?.dmPolicy).filter(Boolean) as ChannelSetupDmPolicy[];
   if (dmPolicies.length === 0) {
     return params.cfg;
   }
@@ -441,8 +422,7 @@ export async function setupChannels(
       if (getVisibleChannelPlugin(channel)) {
         continue;
       }
-      const explicitlyEnabled =
-        next.plugins?.entries?.[entry.pluginId ?? channel]?.enabled === true;
+      const explicitlyEnabled = next.plugins?.entries?.[entry.pluginId ?? channel]?.enabled === true;
       if (!explicitlyEnabled && !isChannelConfigured(next, channel)) {
         continue;
       }
@@ -454,19 +434,14 @@ export async function setupChannels(
   }
   preloadConfiguredExternalPlugins();
 
-  const {
-    installedPlugins,
-    catalogEntries,
-    installedCatalogEntries,
-    statusByChannel,
-    statusLines,
-  } = await collectChannelStatus({
-    cfg: next,
-    options,
-    accountOverrides,
-    installedPlugins: listVisibleInstalledPlugins(),
-    resolveAdapter: getVisibleSetupFlowAdapter,
-  });
+  const { installedPlugins, catalogEntries, installedCatalogEntries, statusByChannel, statusLines } =
+    await collectChannelStatus({
+      cfg: next,
+      options,
+      accountOverrides,
+      installedPlugins: listVisibleInstalledPlugins(),
+      resolveAdapter: getVisibleSetupFlowAdapter,
+    });
   if (!options?.skipStatusNote && statusLines.length > 0) {
     await prompter.note(statusLines.join("\n"), "Channel status");
   }
@@ -513,8 +488,7 @@ export async function setupChannels(
   ];
   await noteChannelPrimer(prompter, primerChannels);
 
-  const quickstartDefault =
-    options?.initialSelection?.[0] ?? resolveQuickstartDefault(statusByChannel);
+  const quickstartDefault = options?.initialSelection?.[0] ?? resolveQuickstartDefault(statusByChannel);
 
   const shouldPromptAccountIds = options?.promptAccountIds === true;
   const accountIdsByChannel = new Map<ChannelChoice, string>();
@@ -533,10 +507,7 @@ export async function setupChannels(
   };
 
   const resolveDisabledHint = (channel: ChannelChoice): string | undefined => {
-    if (
-      typeof (next.channels as Record<string, { enabled?: boolean }> | undefined)?.[channel]
-        ?.enabled === "boolean"
-    ) {
+    if (typeof (next.channels as Record<string, { enabled?: boolean }> | undefined)?.[channel]?.enabled === "boolean") {
       return (next.channels as Record<string, { enabled?: boolean }>)[channel]?.enabled === false
         ? "disabled"
         : undefined;
@@ -609,10 +580,7 @@ export async function setupChannels(
     const result = enablePluginInConfig(next, channel);
     next = result.config;
     if (!result.enabled) {
-      await prompter.note(
-        `Cannot enable ${channel}: ${result.reason ?? "plugin disabled"}.`,
-        "Channel setup",
-      );
+      await prompter.note(`Cannot enable ${channel}: ${result.reason ?? "plugin disabled"}.`, "Channel setup");
       return false;
     }
     const plugin = await loadScopedChannelPlugin(channel);
@@ -659,10 +627,7 @@ export async function setupChannels(
     await refreshStatus(channel);
   };
 
-  const applyCustomSetupResult = async (
-    channel: ChannelChoice,
-    result: ChannelSetupConfiguredResult,
-  ) => {
+  const applyCustomSetupResult = async (channel: ChannelChoice, result: ChannelSetupConfiguredResult) => {
     if (result === "skip") {
       return false;
     }
@@ -708,9 +673,7 @@ export async function setupChannels(
       }
       return;
     }
-    const supportsDisable = Boolean(
-      options?.allowDisable && (plugin?.config.setAccountEnabled || adapter?.disable),
-    );
+    const supportsDisable = Boolean(options?.allowDisable && (plugin?.config.setAccountEnabled || adapter?.disable));
     const supportsDelete = Boolean(options?.allowDisable && plugin?.config.deleteAccount);
     const action = await promptConfiguredAction({
       prompter,
@@ -736,9 +699,7 @@ export async function setupChannels(
     }
 
     const shouldPromptAccount =
-      action === "delete"
-        ? Boolean(plugin?.config.deleteAccount)
-        : Boolean(plugin?.config.setAccountEnabled);
+      action === "delete" ? Boolean(plugin?.config.deleteAccount) : Boolean(plugin?.config.setAccountEnabled);
     const accountId = shouldPromptAccount
       ? await promptRemovalAccountId({
           cfg: next,

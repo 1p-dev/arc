@@ -18,10 +18,7 @@ import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
 import { upsertChannelPairingRequest } from "easy/plugin-sdk/conversation-runtime";
 import { resolveAgentRoute } from "easy/plugin-sdk/routing";
 import { logVerbose } from "easy/plugin-sdk/runtime-env";
-import {
-  readStoreAllowFromForDmPolicy,
-  resolvePinnedMainDmOwnerFromAllowlist,
-} from "easy/plugin-sdk/security-runtime";
+import { readStoreAllowFromForDmPolicy, resolvePinnedMainDmOwnerFromAllowlist } from "easy/plugin-sdk/security-runtime";
 import { logError } from "easy/plugin-sdk/text-runtime";
 import {
   createDiscordFormModal,
@@ -78,9 +75,7 @@ export type AgentComponentContext = {
   dmPolicy?: "open" | "pairing" | "allowlist" | "disabled";
 };
 
-export type ComponentInteractionContext = NonNullable<
-  Awaited<ReturnType<typeof resolveComponentInteractionContext>>
->;
+export type ComponentInteractionContext = NonNullable<Awaited<ReturnType<typeof resolveComponentInteractionContext>>>;
 
 function formatUsername(user: { username: string; discriminator?: string | null }): string {
   if (user.discriminator && user.discriminator !== "0") {
@@ -101,9 +96,7 @@ function readParsedComponentId(data: ComponentData): unknown {
   if (!data || typeof data !== "object") {
     return undefined;
   }
-  return "cid" in data
-    ? (data as Record<string, unknown>).cid
-    : (data as Record<string, unknown>).componentId;
+  return "cid" in data ? (data as Record<string, unknown>).cid : (data as Record<string, unknown>).componentId;
 }
 
 function normalizeComponentId(value: unknown): string | undefined {
@@ -117,10 +110,7 @@ function normalizeComponentId(value: unknown): string | undefined {
   return undefined;
 }
 
-function mapOptionLabels(
-  options: Array<{ value: string; label: string }> | undefined,
-  values: string[],
-) {
+function mapOptionLabels(options: Array<{ value: string; label: string }> | undefined, values: string[]) {
   if (!options || options.length === 0) {
     return values;
   }
@@ -178,9 +168,7 @@ export async function ackComponentInteraction(params: {
   }
 }
 
-export function resolveDiscordChannelContext(
-  interaction: AgentComponentInteraction,
-): DiscordChannelContext {
+export function resolveDiscordChannelContext(interaction: AgentComponentInteraction): DiscordChannelContext {
   const channel = interaction.channel;
   const channelName = channel && "name" in channel ? (channel.name as string) : undefined;
   const channelSlug = channelName ? normalizeDiscordSlug(channelName) : "";
@@ -329,11 +317,7 @@ export async function ensureComponentUserAllowed(params: {
   unauthorizedReply: string;
   allowNameMatching: boolean;
 }) {
-  const allowList = normalizeDiscordAllowList(params.entry.allowedUsers, [
-    "discord:",
-    "user:",
-    "pk:",
-  ]);
+  const allowList = normalizeDiscordAllowList(params.entry.allowedUsers, ["discord:", "user:", "pk:"]);
   if (!allowList) {
     return true;
   }
@@ -350,9 +334,7 @@ export async function ensureComponentUserAllowed(params: {
     return true;
   }
 
-  logVerbose(
-    `discord component ${params.componentLabel}: blocked user ${params.user.id} (not in allowedUsers)`,
-  );
+  logVerbose(`discord component ${params.componentLabel}: blocked user ${params.user.id} (not in allowedUsers)`);
   try {
     await params.interaction.reply({
       content: params.unauthorizedReply,
@@ -413,8 +395,7 @@ export function parseAgentComponentData(data: ComponentData): { componentId: str
       return value;
     }
   };
-  const componentId =
-    typeof raw === "string" ? decodeSafe(raw) : typeof raw === "number" ? String(raw) : null;
+  const componentId = typeof raw === "string" ? decodeSafe(raw) : typeof raw === "number" ? String(raw) : null;
   if (!componentId) {
     return null;
   }
@@ -567,8 +548,7 @@ export function parseDiscordComponentData(
     return null;
   }
   const rawComponentId = readParsedComponentId(data);
-  const rawModalId =
-    "mid" in data ? (data as { mid?: unknown }).mid : (data as { modalId?: unknown }).modalId;
+  const rawModalId = "mid" in data ? (data as { mid?: unknown }).mid : (data as { modalId?: unknown }).modalId;
   let componentId = normalizeComponentId(rawComponentId);
   let modalId = normalizeComponentId(rawModalId);
   if (!componentId && customId) {
@@ -586,8 +566,7 @@ export function parseDiscordComponentData(
 
 export function parseDiscordModalId(data: ComponentData, customId?: string): string | null {
   if (data && typeof data === "object") {
-    const rawModalId =
-      "mid" in data ? (data as { mid?: unknown }).mid : (data as { modalId?: unknown }).modalId;
+    const rawModalId = "mid" in data ? (data as { mid?: unknown }).mid : (data as { modalId?: unknown }).modalId;
     const modalId = normalizeComponentId(rawModalId);
     if (modalId) {
       return modalId;
@@ -599,9 +578,7 @@ export function parseDiscordModalId(data: ComponentData, customId?: string): str
   return null;
 }
 
-export function resolveInteractionCustomId(
-  interaction: AgentComponentInteraction,
-): string | undefined {
+export function resolveInteractionCustomId(interaction: AgentComponentInteraction): string | undefined {
   if (!interaction?.rawData || typeof interaction.rawData !== "object") {
     return undefined;
   }
@@ -655,28 +632,20 @@ export function resolveModalFieldValues(
       case "select":
       case "checkbox":
       case "radio": {
-        const values = required
-          ? fields.getStringSelect(field.id, true)
-          : (fields.getStringSelect(field.id) ?? []);
+        const values = required ? fields.getStringSelect(field.id, true) : (fields.getStringSelect(field.id) ?? []);
         return mapOptionLabels(optionLabels, values);
       }
       case "role-select": {
         try {
-          const roles = required
-            ? fields.getRoleSelect(field.id, true)
-            : (fields.getRoleSelect(field.id) ?? []);
+          const roles = required ? fields.getRoleSelect(field.id, true) : (fields.getRoleSelect(field.id) ?? []);
           return roles.map((role) => role.name ?? role.id);
         } catch {
-          const values = required
-            ? fields.getStringSelect(field.id, true)
-            : (fields.getStringSelect(field.id) ?? []);
+          const values = required ? fields.getStringSelect(field.id, true) : (fields.getStringSelect(field.id) ?? []);
           return values;
         }
       }
       case "user-select": {
-        const users = required
-          ? fields.getUserSelect(field.id, true)
-          : (fields.getUserSelect(field.id) ?? []);
+        const users = required ? fields.getUserSelect(field.id, true) : (fields.getUserSelect(field.id) ?? []);
         return users.map((user) => formatDiscordUserTag(user));
       }
       default:
@@ -688,10 +657,7 @@ export function resolveModalFieldValues(
   }
 }
 
-export function formatModalSubmissionText(
-  entry: DiscordModalEntry,
-  interaction: ModalInteraction,
-): string {
+export function formatModalSubmissionText(entry: DiscordModalEntry, interaction: ModalInteraction): string {
   const lines: string[] = [`Form "${entry.title}" submitted.`];
   for (const field of entry.fields) {
     const values = resolveModalFieldValues(field, interaction);

@@ -6,8 +6,8 @@ import { Type } from "@sinclair/typebox";
 import { describe, expect, it, vi } from "vitest";
 import { XAI_UNSUPPORTED_SCHEMA_KEYWORDS } from "../plugin-sdk/provider-tools.js";
 import "./test-helpers/fast-coding-tools.js";
-import { applyXaiModelCompat } from "./model-compat.js";
 import { createEasyTools } from "./easy-tools.js";
+import { applyXaiModelCompat } from "./model-compat.js";
 import { findUnsupportedSchemaKeywords } from "./pi-embedded-runner/google.js";
 import { __testing, createEasyCodingTools } from "./pi-tools.js";
 import { createEasyReadTool, createSandboxedReadTool } from "./pi-tools.read.js";
@@ -125,16 +125,9 @@ describe("createEasyCodingTools", () => {
       ]);
 
       await wrapped.execute("tool-1", { file_path: "foo.txt", content: "x" });
-      expect(execute).toHaveBeenCalledWith(
-        "tool-1",
-        { path: "foo.txt", content: "x" },
-        undefined,
-        undefined,
-      );
+      expect(execute).toHaveBeenCalledWith("tool-1", { path: "foo.txt", content: "x" }, undefined, undefined);
 
-      await expect(wrapped.execute("tool-2", { content: "x" })).rejects.toThrow(
-        /Missing required parameter/,
-      );
+      await expect(wrapped.execute("tool-2", { content: "x" })).rejects.toThrow(/Missing required parameter/);
       await expect(wrapped.execute("tool-2", { content: "x" })).rejects.toThrow(
         /Supply correct parameters before retrying\./,
       );
@@ -147,9 +140,7 @@ describe("createEasyCodingTools", () => {
       await expect(wrapped.execute("tool-4", {})).rejects.toThrow(
         /Missing required parameters: path \(path or file_path\), content/,
       );
-      await expect(wrapped.execute("tool-4", {})).rejects.toThrow(
-        /Supply correct parameters before retrying\./,
-      );
+      await expect(wrapped.execute("tool-4", {})).rejects.toThrow(/Supply correct parameters before retrying\./);
     });
   });
 
@@ -178,9 +169,7 @@ describe("createEasyCodingTools", () => {
     expect(parameters.required ?? []).toContain("action");
   });
   it("exposes raw for gateway config.apply tool calls", () => {
-    const gateway = createEasyCodingTools({ senderIsOwner: true }).find(
-      (tool) => tool.name === "gateway",
-    );
+    const gateway = createEasyCodingTools({ senderIsOwner: true }).find((tool) => tool.name === "gateway");
     expect(gateway).toBeDefined();
 
     const parameters = gateway?.parameters as {
@@ -279,12 +268,8 @@ describe("createEasyCodingTools", () => {
       properties?: Record<string, unknown>;
     };
 
-    const parentId = cleaned.properties?.parentId as
-      | { type?: unknown; anyOf?: unknown; oneOf?: unknown }
-      | undefined;
-    const count = cleaned.properties?.count as
-      | { type?: unknown; anyOf?: unknown; oneOf?: unknown }
-      | undefined;
+    const parentId = cleaned.properties?.parentId as { type?: unknown; anyOf?: unknown; oneOf?: unknown } | undefined;
+    const count = cleaned.properties?.count as { type?: unknown; anyOf?: unknown; oneOf?: unknown } | undefined;
 
     expect(parentId?.type).toBe("string");
     expect(parentId?.anyOf).toBeUndefined();
@@ -504,9 +489,7 @@ describe("createEasyCodingTools", () => {
         root: tmpDir,
         bridge: createHostSandboxFsBridge(tmpDir),
       });
-      await expect(readTool.execute("sandbox-1", { file_path: outsidePath })).rejects.toThrow(
-        /sandbox root/i,
-      );
+      await expect(readTool.execute("sandbox-1", { file_path: outsidePath })).rejects.toThrow(/sandbox root/i);
     } finally {
       await fs.rm(outsidePath, { force: true });
       await fs.rm(tmpDir, { recursive: true, force: true });
@@ -516,10 +499,7 @@ describe("createEasyCodingTools", () => {
   it("auto-pages read output across chunks when context window budget allows", async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-read-autopage-"));
     const filePath = path.join(tmpDir, "big.txt");
-    const lines = Array.from(
-      { length: 5000 },
-      (_unused, i) => `line-${String(i + 1).padStart(4, "0")}`,
-    );
+    const lines = Array.from({ length: 5000 }, (_unused, i) => `line-${String(i + 1).padStart(4, "0")}`);
     await fs.writeFile(filePath, lines.join("\n"), "utf8");
     try {
       const readTool = createSandboxedReadTool({
@@ -585,9 +565,7 @@ describe("createEasyCodingTools", () => {
       execute: vi.fn(async () => readResult),
     };
 
-    const wrapped = createEasyReadTool(
-      baseRead as unknown as Parameters<typeof createEasyReadTool>[0],
-    );
+    const wrapped = createEasyReadTool(baseRead as unknown as Parameters<typeof createEasyReadTool>[0]);
     const result = await wrapped.execute("read-strip-1", { path: "demo.txt", limit: 1 });
 
     const details = (result as { details?: { truncation?: Record<string, unknown> } }).details;

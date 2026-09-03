@@ -38,12 +38,11 @@ function listBundledWebSearchPluginRegistrations() {
 
 function loadBundledWebSearchProviders(): BundledWebSearchProviderEntry[] {
   if (!bundledWebSearchProvidersCache) {
-    bundledWebSearchProvidersCache = listBundledWebSearchPluginRegistrations().flatMap(
-      ({ plugin }) =>
-        capturePluginRegistration(plugin).webSearchProviders.map((provider) => ({
-          ...provider,
-          pluginId: plugin.id,
-        })),
+    bundledWebSearchProvidersCache = listBundledWebSearchPluginRegistrations().flatMap(({ plugin }) =>
+      capturePluginRegistration(plugin).webSearchProviders.map((provider) => ({
+        ...provider,
+        pluginId: plugin.id,
+      })),
     );
   }
   return bundledWebSearchProvidersCache;
@@ -74,8 +73,6 @@ export function listBundledWebSearchProviders(): PluginWebSearchProviderEntry[] 
   return loadBundledWebSearchProviders();
 }
 
-export function resolveBundledWebSearchPluginId(
-  providerId: string | undefined,
-): string | undefined {
+export function resolveBundledWebSearchPluginId(providerId: string | undefined): string | undefined {
   return resolveBundledWebSearchPluginIdFromMap(providerId);
 }

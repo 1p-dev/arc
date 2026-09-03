@@ -4,9 +4,7 @@ import type { EasyConfig } from "../config/config.js";
 import { createCliRuntimeCapture } from "./test-runtime-capture.js";
 
 export const loadConfig = vi.fn<() => EasyConfig>(() => ({}) as EasyConfig);
-export const writeConfigFile = vi.fn<(config: EasyConfig) => Promise<void>>(
-  async () => undefined,
-);
+export const writeConfigFile = vi.fn<(config: EasyConfig) => Promise<void>>(async () => undefined);
 export const resolveStateDir = vi.fn(() => "/tmp/openclaw-state");
 export const installPluginFromMarketplace = vi.fn();
 export const listMarketplacePlugins = vi.fn();
@@ -28,8 +26,7 @@ export const installHooksFromNpmSpec = vi.fn();
 export const installHooksFromPath = vi.fn();
 export const recordHookInstall = vi.fn();
 
-const { defaultRuntime, runtimeLogs, runtimeErrors, resetRuntimeCapture } =
-  createCliRuntimeCapture();
+const { defaultRuntime, runtimeLogs, runtimeErrors, resetRuntimeCapture } = createCliRuntimeCapture();
 
 export { runtimeErrors, runtimeLogs };
 
@@ -49,8 +46,7 @@ vi.mock("../config/paths.js", () => ({
 vi.mock("../plugins/marketplace.js", () => ({
   installPluginFromMarketplace: (...args: unknown[]) => installPluginFromMarketplace(...args),
   listMarketplacePlugins: (...args: unknown[]) => listMarketplacePlugins(...args),
-  resolveMarketplaceInstallShortcut: (...args: unknown[]) =>
-    resolveMarketplaceInstallShortcut(...args),
+  resolveMarketplaceInstallShortcut: (...args: unknown[]) => resolveMarketplaceInstallShortcut(...args),
 }));
 
 vi.mock("../plugins/enable.js", () => ({

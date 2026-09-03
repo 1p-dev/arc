@@ -23,10 +23,7 @@ describe("sanitizeToolsForGoogle", () => {
       },
     });
 
-  const expectFormatRemoved = (
-    sanitized: AgentTool,
-    key: "additionalProperties" | "patternProperties",
-  ) => {
+  const expectFormatRemoved = (sanitized: AgentTool, key: "additionalProperties" | "patternProperties") => {
     const params = sanitized.parameters as {
       additionalProperties?: unknown;
       patternProperties?: unknown;

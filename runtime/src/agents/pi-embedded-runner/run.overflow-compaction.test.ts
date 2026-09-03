@@ -103,9 +103,7 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
       modelOverride: "legacy-model",
       prependContext: "legacy context",
     };
-    mockedGlobalHookRunner.hasHooks.mockImplementation(
-      (hookName) => hookName === "before_agent_start",
-    );
+    mockedGlobalHookRunner.hasHooks.mockImplementation((hookName) => hookName === "before_agent_start");
     mockedGlobalHookRunner.runBeforeAgentStart.mockResolvedValueOnce(legacyResult);
     mockedRunEmbeddedAttempt.mockResolvedValueOnce(makeAttemptResult({ promptError: null }));
 
@@ -269,10 +267,7 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
   });
 
   it("does not reset compaction attempt budget after successful tool-result truncation", async () => {
-    const overflowError = queueOverflowAttemptWithOversizedToolOutput(
-      mockedRunEmbeddedAttempt,
-      makeOverflowError(),
-    );
+    const overflowError = queueOverflowAttemptWithOversizedToolOutput(mockedRunEmbeddedAttempt, makeOverflowError());
     mockedRunEmbeddedAttempt
       .mockResolvedValueOnce(makeAttemptResult({ promptError: overflowError }))
       .mockResolvedValueOnce(makeAttemptResult({ promptError: overflowError }))
@@ -425,9 +420,7 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
     mockedGlobalHookRunner.hasHooks.mockImplementation(
       (hookName) => hookName === "before_compaction" || hookName === "after_compaction",
     );
-    mockedRunEmbeddedAttempt.mockResolvedValueOnce(
-      makeAttemptResult({ promptError: makeOverflowError() }),
-    );
+    mockedRunEmbeddedAttempt.mockResolvedValueOnce(makeAttemptResult({ promptError: makeOverflowError() }));
     mockedCompactDirect.mockRejectedValueOnce(new Error("engine boom"));
 
     const result = await runEmbeddedPiAgent(overflowBaseRunParams);

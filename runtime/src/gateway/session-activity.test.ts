@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import { resolveSessionActivity } from "./session-activity.js";
 
 describe("session activity resolver", () => {

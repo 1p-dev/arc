@@ -50,8 +50,7 @@ Patch:
 
 Useful options:
 
-- `mode`: `view`, `file`, or `both`
-  Deprecated alias: `image` behaves like `file` and is still accepted for backward compatibility.
+- `mode`: `view`, `file`, or `both` Deprecated alias: `image` behaves like `file` and is still accepted for backward compatibility.
 - `layout`: `unified` or `split`
 - `theme`: `light` or `dark` (default: `dark`)
 - `fileFormat`: `png` or `pdf` (default: `png`)

@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  SYSTEM_ENTRY_TYPE_VALUES,
-  normalizeSystemEntryMeta,
-  systemForwardingPolicy,
-} from "./system-entry.js";
+import { SYSTEM_ENTRY_TYPE_VALUES, normalizeSystemEntryMeta, systemForwardingPolicy } from "./system-entry.js";
 
 /**
  * The `tool-guard` system entry surfaces a tool-failure guard intervention

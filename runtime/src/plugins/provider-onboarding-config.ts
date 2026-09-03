@@ -1,11 +1,7 @@
 import { findNormalizedProviderKey } from "../agents/provider-id.js";
 import type { EasyConfig } from "../config/config.js";
 import type { AgentModelEntryConfig } from "../config/types.agent-defaults.js";
-import type {
-  ModelApi,
-  ModelDefinitionConfig,
-  ModelProviderConfig,
-} from "../config/types.models.js";
+import type { ModelApi, ModelDefinitionConfig, ModelProviderConfig } from "../config/types.models.js";
 
 function extractAgentDefaultModelFallbacks(model: unknown): string[] | undefined {
   if (!model || typeof model !== "object") {
@@ -73,10 +69,7 @@ export function applyOnboardAuthAgentModelsAndProviders(
   };
 }
 
-export function applyAgentDefaultModelPrimary(
-  cfg: EasyConfig,
-  primary: string,
-): EasyConfig {
+export function applyAgentDefaultModelPrimary(cfg: EasyConfig, primary: string): EasyConfig {
   const existingFallbacks = extractAgentDefaultModelFallbacks(cfg.agents?.defaults?.model);
   return {
     ...cfg,
@@ -169,9 +162,7 @@ export function applyProviderConfigWithDefaultModelPreset(
     defaultModel: params.defaultModel,
     defaultModelId: params.defaultModelId,
   });
-  return params.primaryModelRef
-    ? applyAgentDefaultModelPrimary(next, params.primaryModelRef)
-    : next;
+  return params.primaryModelRef ? applyAgentDefaultModelPrimary(next, params.primaryModelRef) : next;
 }
 
 export type ProviderOnboardPresetAppliers<TArgs extends unknown[]> = {
@@ -185,10 +176,7 @@ function createProviderPresetAppliers<
     primaryModelRef?: string;
   },
 >(params: {
-  resolveParams: (
-    cfg: EasyConfig,
-    ...args: TArgs
-  ) => Omit<TParams, "primaryModelRef"> | null | undefined;
+  resolveParams: (cfg: EasyConfig, ...args: TArgs) => Omit<TParams, "primaryModelRef"> | null | undefined;
   applyPreset: (cfg: EasyConfig, preset: TParams) => EasyConfig;
   primaryModelRef: string;
 }): ProviderOnboardPresetAppliers<TArgs> {
@@ -214,10 +202,7 @@ export function createDefaultModelPresetAppliers<TArgs extends unknown[]>(params
   resolveParams: (
     cfg: EasyConfig,
     ...args: TArgs
-  ) =>
-    | Omit<Parameters<typeof applyProviderConfigWithDefaultModelPreset>[1], "primaryModelRef">
-    | null
-    | undefined;
+  ) => Omit<Parameters<typeof applyProviderConfigWithDefaultModelPreset>[1], "primaryModelRef"> | null | undefined;
   primaryModelRef: string;
 }): ProviderOnboardPresetAppliers<TArgs> {
   return createProviderPresetAppliers({
@@ -247,19 +232,14 @@ export function applyProviderConfigWithDefaultModelsPreset(
     defaultModels: params.defaultModels,
     defaultModelId: params.defaultModelId,
   });
-  return params.primaryModelRef
-    ? applyAgentDefaultModelPrimary(next, params.primaryModelRef)
-    : next;
+  return params.primaryModelRef ? applyAgentDefaultModelPrimary(next, params.primaryModelRef) : next;
 }
 
 export function createDefaultModelsPresetAppliers<TArgs extends unknown[]>(params: {
   resolveParams: (
     cfg: EasyConfig,
     ...args: TArgs
-  ) =>
-    | Omit<Parameters<typeof applyProviderConfigWithDefaultModelsPreset>[1], "primaryModelRef">
-    | null
-    | undefined;
+  ) => Omit<Parameters<typeof applyProviderConfigWithDefaultModelsPreset>[1], "primaryModelRef"> | null | undefined;
   primaryModelRef: string;
 }): ProviderOnboardPresetAppliers<TArgs> {
   return createProviderPresetAppliers({
@@ -319,19 +299,14 @@ export function applyProviderConfigWithModelCatalogPreset(
     baseUrl: params.baseUrl,
     catalogModels: params.catalogModels,
   });
-  return params.primaryModelRef
-    ? applyAgentDefaultModelPrimary(next, params.primaryModelRef)
-    : next;
+  return params.primaryModelRef ? applyAgentDefaultModelPrimary(next, params.primaryModelRef) : next;
 }
 
 export function createModelCatalogPresetAppliers<TArgs extends unknown[]>(params: {
   resolveParams: (
     cfg: EasyConfig,
     ...args: TArgs
-  ) =>
-    | Omit<Parameters<typeof applyProviderConfigWithModelCatalogPreset>[1], "primaryModelRef">
-    | null
-    | undefined;
+  ) => Omit<Parameters<typeof applyProviderConfigWithModelCatalogPreset>[1], "primaryModelRef"> | null | undefined;
   primaryModelRef: string;
 }): ProviderOnboardPresetAppliers<TArgs> {
   return createProviderPresetAppliers({
@@ -347,16 +322,11 @@ type ProviderModelMergeState = {
   existingModels: ModelDefinitionConfig[];
 };
 
-function resolveProviderModelMergeState(
-  cfg: EasyConfig,
-  providerId: string,
-): ProviderModelMergeState {
+function resolveProviderModelMergeState(cfg: EasyConfig, providerId: string): ProviderModelMergeState {
   const providers = { ...cfg.models?.providers } as Record<string, ModelProviderConfig>;
   const existingProviderKey = findNormalizedProviderKey(providers, providerId);
   const existingProvider =
-    existingProviderKey !== undefined
-      ? (providers[existingProviderKey] as ModelProviderConfig | undefined)
-      : undefined;
+    existingProviderKey !== undefined ? (providers[existingProviderKey] as ModelProviderConfig | undefined) : undefined;
   const existingModels: ModelDefinitionConfig[] = Array.isArray(existingProvider?.models)
     ? existingProvider.models
     : [];

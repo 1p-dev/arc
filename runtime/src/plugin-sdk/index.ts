@@ -33,10 +33,7 @@ export type {
   StatefulBindingTargetResetResult,
   StatefulBindingTargetSessionResult,
 } from "../channels/plugins/stateful-target-drivers.js";
-export type {
-  ChannelSetupWizard,
-  ChannelSetupWizardAllowFromEntry,
-} from "../channels/plugins/setup-wizard.js";
+export type { ChannelSetupWizard, ChannelSetupWizardAllowFromEntry } from "../channels/plugins/setup-wizard.js";
 export type {
   AnyAgentTool,
   MediaUnderstandingProviderPlugin,
@@ -48,12 +45,7 @@ export type {
   ProviderRuntimeModel,
   SpeechProviderPlugin,
 } from "../plugins/types.js";
-export type {
-  PluginRuntime,
-  RuntimeLogger,
-  SubagentRunParams,
-  SubagentRunResult,
-} from "../plugins/runtime/types.js";
+export type { PluginRuntime, RuntimeLogger, SubagentRunParams, SubagentRunResult } from "../plugins/runtime/types.js";
 export type { EasyConfig } from "../config/config.js";
 /** @deprecated Use EasyConfig instead */
 export type { EasyConfig as ClawdbotConfig } from "../config/config.js";

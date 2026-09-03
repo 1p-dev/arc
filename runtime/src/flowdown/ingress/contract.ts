@@ -104,8 +104,7 @@ export function parseFlowdownIngressContract(value: unknown): FlowdownIngressExp
     const id = requiredString(raw.id, `ingress[${index}].id`);
     if (raw.kind === "channel") {
       const senderIds = [optionalString(raw.senderId), ...stringArray(raw.senderIds)].filter(
-        (entry, senderIndex, entries): entry is string =>
-          Boolean(entry) && entries.indexOf(entry) === senderIndex,
+        (entry, senderIndex, entries): entry is string => Boolean(entry) && entries.indexOf(entry) === senderIndex,
       );
       if (senderIds.length === 0) {
         throw new Error(`ingress[${index}] requires senderId or a non-empty senderIds array`);

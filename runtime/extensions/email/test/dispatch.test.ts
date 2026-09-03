@@ -36,16 +36,14 @@ function fakeRuntime(route: { agentId: string; accountId: string; dropped?: bool
   };
   const finalizeInboundContext = vi.fn((ctx) => ctx);
   const dispatchReplyFromConfig = vi.fn(async () => ({ queuedFinal: false, counts: {} }));
-  const resolveAgentRoute = vi.fn(
-    (input: { accountId?: string | null; peer?: { id?: string } }) => ({
-      ...route,
-      channel: "email",
-      sessionKey: `central:${input.accountId}:${input.peer?.id ?? "unidentified"}`,
-      mainSessionKey: `agent:${route.agentId}:main`,
-      lastRoutePolicy: "session" as const,
-      matchedBy: "binding.account" as const,
-    }),
-  );
+  const resolveAgentRoute = vi.fn((input: { accountId?: string | null; peer?: { id?: string } }) => ({
+    ...route,
+    channel: "email",
+    sessionKey: `central:${input.accountId}:${input.peer?.id ?? "unidentified"}`,
+    mainSessionKey: `agent:${route.agentId}:main`,
+    lastRoutePolicy: "session" as const,
+    matchedBy: "binding.account" as const,
+  }));
   const runtime = {
     config: { loadConfig: vi.fn(async () => cfg) },
     channel: {

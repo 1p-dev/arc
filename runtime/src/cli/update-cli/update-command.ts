@@ -1,14 +1,7 @@
 import path from "node:path";
 import { confirm, isCancel } from "@clack/prompts";
-import {
-  checkShellCompletionStatus,
-  ensureCompletionCacheExists,
-} from "../../commands/doctor-completion.js";
-import {
-  readConfigFileSnapshot,
-  resolveGatewayPort,
-  writeConfigFile,
-} from "../../config/config.js";
+import { checkShellCompletionStatus, ensureCompletionCacheExists } from "../../commands/doctor-completion.js";
+import { readConfigFileSnapshot, resolveGatewayPort, writeConfigFile } from "../../config/config.js";
 import { formatConfigIssueLines } from "../../config/issue-format.js";
 import { resolveGatewayService } from "../../daemon/service.js";
 import {
@@ -17,11 +10,7 @@ import {
   DEFAULT_PACKAGE_CHANNEL,
   normalizeUpdateChannel,
 } from "../../infra/update-channels.js";
-import {
-  compareSemverStrings,
-  resolveNpmChannelTag,
-  checkUpdateStatus,
-} from "../../infra/update-check.js";
+import { compareSemverStrings, resolveNpmChannelTag, checkUpdateStatus } from "../../infra/update-check.js";
 import {
   canResolveRegistryVersionForPackageTarget,
   createGlobalInstallEnv,
@@ -69,11 +58,7 @@ import { suppressDeprecations } from "./suppress-deprecations.js";
 
 const CLI_NAME = resolveCliName();
 const SERVICE_REFRESH_TIMEOUT_MS = 60_000;
-const SERVICE_REFRESH_PATH_ENV_KEYS = [
-  "EASY_HOME",
-  "EASY_STATE_DIR",
-  "EASY_CONFIG_PATH",
-] as const;
+const SERVICE_REFRESH_PATH_ENV_KEYS = ["EASY_HOME", "EASY_STATE_DIR", "EASY_CONFIG_PATH"] as const;
 
 const UPDATE_QUIPS = [
   "Leveled up! New skills unlocked. You're welcome.",
@@ -130,10 +115,7 @@ function tryResolveInvocationCwd(): string | undefined {
   }
 }
 
-function resolveServiceRefreshEnv(
-  env: NodeJS.ProcessEnv,
-  invocationCwd?: string,
-): NodeJS.ProcessEnv {
+function resolveServiceRefreshEnv(env: NodeJS.ProcessEnv, invocationCwd?: string): NodeJS.ProcessEnv {
   const resolvedEnv: NodeJS.ProcessEnv = { ...env };
   for (const key of SERVICE_REFRESH_PATH_ENV_KEYS) {
     const rawValue = resolvedEnv[key]?.trim();
@@ -234,18 +216,13 @@ async function refreshGatewayServiceEnv(params: {
     if (res.code === 0) {
       return;
     }
-    throw new Error(
-      `updated install refresh failed (${candidate}): ${formatCommandFailure(res.stdout, res.stderr)}`,
-    );
+    throw new Error(`updated install refresh failed (${candidate}): ${formatCommandFailure(res.stdout, res.stderr)}`);
   }
 
   await runDaemonInstall({ force: true, json: params.jsonMode || undefined });
 }
 
-async function tryInstallShellCompletion(opts: {
-  jsonMode: boolean;
-  skipPrompt: boolean;
-}): Promise<void> {
+async function tryInstallShellCompletion(opts: { jsonMode: boolean; skipPrompt: boolean }): Promise<void> {
   if (opts.jsonMode || !process.stdin.isTTY) {
     return;
   }
@@ -315,8 +292,7 @@ async function runPackageInstallUpdate(params: {
 
   const pkgRoot = await resolveGlobalPackageRoot(manager, runCommand, params.timeoutMs);
   const packageName =
-    (pkgRoot ? await readPackageName(pkgRoot) : await readPackageName(params.root)) ??
-    DEFAULT_PACKAGE_NAME;
+    (pkgRoot ? await readPackageName(pkgRoot) : await readPackageName(params.root)) ?? DEFAULT_PACKAGE_NAME;
   const installSpec = resolveGlobalInstallSpec({
     packageName,
     tag: params.tag,
@@ -500,15 +476,11 @@ async function updatePluginsAfterCoreUpdate(params: {
 
   if (syncResult.summary.switchedToBundled.length > 0) {
     defaultRuntime.log(
-      theme.muted(
-        `Switched to bundled plugins: ${summarizeList(syncResult.summary.switchedToBundled)}.`,
-      ),
+      theme.muted(`Switched to bundled plugins: ${summarizeList(syncResult.summary.switchedToBundled)}.`),
     );
   }
   if (syncResult.summary.switchedToNpm.length > 0) {
-    defaultRuntime.log(
-      theme.muted(`Restored npm plugins: ${summarizeList(syncResult.summary.switchedToNpm)}.`),
-    );
+    defaultRuntime.log(theme.muted(`Restored npm plugins: ${summarizeList(syncResult.summary.switchedToNpm)}.`));
   }
   for (const warning of syncResult.summary.warnings) {
     defaultRuntime.log(theme.warn(warning));
@@ -571,9 +543,7 @@ async function maybeRestartService(params: {
         } catch (err) {
           if (!params.opts.json) {
             defaultRuntime.log(
-              theme.warn(
-                `Failed to refresh gateway service environment from updated install: ${String(err)}`,
-              ),
+              theme.warn(`Failed to refresh gateway service environment from updated install: ${String(err)}`),
             );
           }
         }
@@ -677,9 +647,7 @@ export async function updateCommand(opts: UpdateCommandOptions): Promise<void> {
   });
 
   const configSnapshot = await readConfigFileSnapshot();
-  const storedChannel = configSnapshot.valid
-    ? normalizeUpdateChannel(configSnapshot.config.update?.channel)
-    : null;
+  const storedChannel = configSnapshot.valid ? normalizeUpdateChannel(configSnapshot.config.update?.channel) : null;
 
   const requestedChannel = normalizeUpdateChannel(opts.channel);
   if (opts.channel && !requestedChannel) {
@@ -696,11 +664,9 @@ export async function updateCommand(opts: UpdateCommandOptions): Promise<void> {
 
   const installKind = updateStatus.installKind;
   const switchToGit = requestedChannel === "dev" && installKind !== "git";
-  const switchToPackage =
-    requestedChannel !== null && requestedChannel !== "dev" && installKind === "git";
+  const switchToPackage = requestedChannel !== null && requestedChannel !== "dev" && installKind === "git";
   const updateInstallKind = switchToGit ? "git" : switchToPackage ? "package" : installKind;
-  const defaultChannel =
-    updateInstallKind === "git" ? DEFAULT_GIT_CHANNEL : DEFAULT_PACKAGE_CHANNEL;
+  const defaultChannel = updateInstallKind === "git" ? DEFAULT_GIT_CHANNEL : DEFAULT_PACKAGE_CHANNEL;
   const channel = requestedChannel ?? storedChannel ?? defaultChannel;
 
   const explicitTag = normalizeTag(opts.tag);
@@ -722,8 +688,7 @@ export async function updateCommand(opts: UpdateCommandOptions): Promise<void> {
         return resolved.version;
       });
     }
-    const cmp =
-      currentVersion && targetVersion ? compareSemverStrings(currentVersion, targetVersion) : null;
+    const cmp = currentVersion && targetVersion ? compareSemverStrings(currentVersion, targetVersion) : null;
     downgradeRisk =
       canResolveRegistryVersionForPackageTarget(tag) &&
       !fallbackToLatest &&
@@ -763,11 +728,7 @@ export async function updateCommand(opts: UpdateCommandOptions): Promise<void> {
     }
     actions.push("Run plugin update sync after core update");
     actions.push("Refresh shell completion cache (if needed)");
-    actions.push(
-      shouldRestart
-        ? "Restart gateway service"
-        : "Skip restart (because --no-restart is set)",
-    );
+    actions.push(shouldRestart ? "Restart gateway service" : "Skip restart (because --no-restart is set)");
 
     const notes: string[] = [];
     if (opts.tag && updateInstallKind === "git") {
@@ -808,10 +769,9 @@ export async function updateCommand(opts: UpdateCommandOptions): Promise<void> {
   if (downgradeRisk && !opts.yes) {
     if (!process.stdin.isTTY || opts.json) {
       defaultRuntime.error(
-        [
-          "Downgrade confirmation required.",
-          "Downgrading can break configuration. Re-run in a TTY to confirm.",
-        ].join("\n"),
+        ["Downgrade confirmation required.", "Downgrading can break configuration. Re-run in a TTY to confirm."].join(
+          "\n",
+        ),
       );
       defaultRuntime.exit(1);
       return;
@@ -833,9 +793,7 @@ export async function updateCommand(opts: UpdateCommandOptions): Promise<void> {
   }
 
   if (updateInstallKind === "git" && opts.tag && !opts.json) {
-    defaultRuntime.log(
-      theme.muted("Note: --tag applies to npm installs only; git updates ignore it."),
-    );
+    defaultRuntime.log(theme.muted("Note: --tag applies to npm installs only; git updates ignore it."));
   }
 
   const showProgress = !opts.json && process.stdout.isTTY;
@@ -849,10 +807,7 @@ export async function updateCommand(opts: UpdateCommandOptions): Promise<void> {
 
   let restartScriptPath: string | null = null;
   let refreshGatewayServiceEnv = false;
-  const gatewayPort = resolveGatewayPort(
-    configSnapshot.valid ? configSnapshot.config : undefined,
-    process.env,
-  );
+  const gatewayPort = resolveGatewayPort(configSnapshot.valid ? configSnapshot.config : undefined, process.env);
   if (shouldRestart) {
     try {
       const loaded = await resolveGatewayService().isLoaded({ env: process.env });
@@ -899,11 +854,7 @@ export async function updateCommand(opts: UpdateCommandOptions): Promise<void> {
 
   if (result.status === "skipped") {
     if (result.reason === "dirty") {
-      defaultRuntime.log(
-        theme.warn(
-          "Skipped: working directory has uncommitted changes. Commit or stash them first.",
-        ),
-      );
+      defaultRuntime.log(theme.warn("Skipped: working directory has uncommitted changes. Commit or stash them first."));
     }
     if (result.reason === "not-git-install") {
       defaultRuntime.log(

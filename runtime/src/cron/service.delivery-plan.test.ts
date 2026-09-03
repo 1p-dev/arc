@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChannelId } from "../channels/plugins/types.js";
 import { CronService, type CronServiceDeps } from "./service.js";
-import {
-  createCronStoreHarness,
-  createNoopLogger,
-  withCronServiceForTest,
-} from "./service.test-harness.js";
+import { createCronStoreHarness, createNoopLogger, withCronServiceForTest } from "./service.test-harness.js";
 
 const noopLogger = createNoopLogger();
 const { makeStorePath } = createCronStoreHarness({ prefix: "easy-cron-delivery-" });

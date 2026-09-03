@@ -43,14 +43,8 @@ function shouldUseProviderWizardCache(env: NodeJS.ProcessEnv): boolean {
 }
 
 function resolveProviderWizardCacheTtlMs(env: NodeJS.ProcessEnv): number {
-  const discoveryCacheMs = resolveCacheMs(
-    env.EASY_PLUGIN_DISCOVERY_CACHE_MS,
-    DEFAULT_DISCOVERY_CACHE_MS,
-  );
-  const manifestCacheMs = resolveCacheMs(
-    env.EASY_PLUGIN_MANIFEST_CACHE_MS,
-    DEFAULT_MANIFEST_CACHE_MS,
-  );
+  const discoveryCacheMs = resolveCacheMs(env.EASY_PLUGIN_DISCOVERY_CACHE_MS, DEFAULT_DISCOVERY_CACHE_MS);
+  const manifestCacheMs = resolveCacheMs(env.EASY_PLUGIN_MANIFEST_CACHE_MS, DEFAULT_MANIFEST_CACHE_MS);
   return Math.min(discoveryCacheMs, manifestCacheMs);
 }
 
@@ -79,10 +73,8 @@ function buildProviderWizardCacheKey(params: {
     config: params.config,
     env: {
       EASY_BUNDLED_PLUGINS_DIR: params.env.EASY_BUNDLED_PLUGINS_DIR ?? "",
-      EASY_DISABLE_PLUGIN_DISCOVERY_CACHE:
-        params.env.EASY_DISABLE_PLUGIN_DISCOVERY_CACHE ?? "",
-      EASY_DISABLE_PLUGIN_MANIFEST_CACHE:
-        params.env.EASY_DISABLE_PLUGIN_MANIFEST_CACHE ?? "",
+      EASY_DISABLE_PLUGIN_DISCOVERY_CACHE: params.env.EASY_DISABLE_PLUGIN_DISCOVERY_CACHE ?? "",
+      EASY_DISABLE_PLUGIN_MANIFEST_CACHE: params.env.EASY_DISABLE_PLUGIN_MANIFEST_CACHE ?? "",
       EASY_PLUGIN_DISCOVERY_CACHE_MS: params.env.EASY_PLUGIN_DISCOVERY_CACHE_MS ?? "",
       EASY_PLUGIN_MANIFEST_CACHE_MS: params.env.EASY_PLUGIN_MANIFEST_CACHE_MS ?? "",
       EASY_HOME: params.env.EASY_HOME ?? "",
@@ -115,10 +107,7 @@ function normalizeChoiceId(choiceId: string): string {
   return choiceId.trim();
 }
 
-function resolveWizardSetupChoiceId(
-  provider: ProviderPlugin,
-  wizard: ProviderPluginWizardSetup,
-): string {
+function resolveWizardSetupChoiceId(provider: ProviderPlugin, wizard: ProviderPluginWizardSetup): string {
   const explicit = wizard.choiceId?.trim();
   if (explicit) {
     return explicit;
@@ -133,10 +122,7 @@ function resolveWizardSetupChoiceId(
   return buildProviderPluginMethodChoice(provider.id, provider.auth[0]?.id ?? "default");
 }
 
-function resolveMethodById(
-  provider: ProviderPlugin,
-  methodId?: string,
-): ProviderAuthMethod | undefined {
+function resolveMethodById(provider: ProviderPlugin, methodId?: string): ProviderAuthMethod | undefined {
   const normalizedMethodId = methodId?.trim().toLowerCase();
   if (!normalizedMethodId) {
     return provider.auth[0];
@@ -150,9 +136,7 @@ function listMethodWizardSetups(provider: ProviderPlugin): Array<{
 }> {
   return provider.auth
     .map((method) => (method.wizard ? { method, wizard: method.wizard } : null))
-    .filter((entry): entry is { method: ProviderAuthMethod; wizard: ProviderPluginWizardSetup } =>
-      Boolean(entry),
-    );
+    .filter((entry): entry is { method: ProviderAuthMethod; wizard: ProviderPluginWizardSetup } => Boolean(entry));
 }
 
 function buildSetupOptionForMethod(params: {
@@ -284,10 +268,7 @@ export function resolveProviderWizardOptions(params: {
   return options;
 }
 
-function resolveModelPickerChoiceValue(
-  provider: ProviderPlugin,
-  modelPicker: ProviderPluginWizardModelPicker,
-): string {
+function resolveModelPickerChoiceValue(provider: ProviderPlugin, modelPicker: ProviderPluginWizardModelPicker): string {
   const explicitMethodId = modelPicker.methodId?.trim();
   if (explicitMethodId) {
     return buildProviderPluginMethodChoice(provider.id, explicitMethodId);
@@ -321,10 +302,7 @@ export function resolveProviderModelPickerEntries(params: {
   return entries;
 }
 
-export function resolveProviderPluginChoice(params: {
-  providers: ProviderPlugin[];
-  choice: string;
-}): {
+export function resolveProviderPluginChoice(params: { providers: ProviderPlugin[]; choice: string }): {
   provider: ProviderPlugin;
   method: ProviderAuthMethod;
   wizard?: ProviderPluginWizardSetup;
@@ -351,8 +329,7 @@ export function resolveProviderPluginChoice(params: {
 
   for (const provider of params.providers) {
     for (const { method, wizard } of listMethodWizardSetups(provider)) {
-      const choiceId =
-        wizard.choiceId?.trim() || buildProviderPluginMethodChoice(provider.id, method.id);
+      const choiceId = wizard.choiceId?.trim() || buildProviderPluginMethodChoice(provider.id, method.id);
       if (normalizeChoiceId(choiceId) === choice) {
         return { provider, method, wizard };
       }
@@ -367,10 +344,7 @@ export function resolveProviderPluginChoice(params: {
         }
       }
     }
-    if (
-      normalizeProviderId(provider.id) === normalizeProviderId(choice) &&
-      provider.auth.length > 0
-    ) {
+    if (normalizeProviderId(provider.id) === normalizeProviderId(choice) && provider.auth.length > 0) {
       return { provider, method: provider.auth[0] };
     }
   }
@@ -396,9 +370,7 @@ export async function runProviderModelSelectedHook(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  const provider = providers.find(
-    (entry) => normalizeProviderId(entry.id) === normalizeProviderId(parsed.provider),
-  );
+  const provider = providers.find((entry) => normalizeProviderId(entry.id) === normalizeProviderId(parsed.provider));
   if (!provider?.onModelSelected) {
     return;
   }

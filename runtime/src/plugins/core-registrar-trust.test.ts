@@ -23,8 +23,6 @@
  *     `team-orchestration`, and the muzzle must still claim their inbounds.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { createPluginRuntime } from "./runtime/index.js";
-import { getCoreRegistrarIdentity, getPluginInstanceIdentity } from "./plugin-instance.js";
 import { createPluginScopedEngramRuntime } from "../engram/adapter-registry.js";
 import {
   clearEngramCoreBridgeForTest,
@@ -33,7 +31,9 @@ import {
 } from "../engram/adapter-registry.js";
 import { createPluginScopedMemorySpacesRuntime } from "../memory-spaces/provider.js";
 import { createHookRunner } from "./hooks.js";
+import { getCoreRegistrarIdentity, getPluginInstanceIdentity } from "./plugin-instance.js";
 import { createEmptyPluginRegistry } from "./registry.js";
+import { createPluginRuntime } from "./runtime/index.js";
 import type { PluginHookRegistration } from "./types.js";
 
 const foreignRecord = { id: "some-marketplace-plugin", source: "path" };
@@ -71,9 +71,7 @@ describe("the core registrar is the trusted identity (THE FLIP)", () => {
   it("still refuses a foreign plugin identity at both gates", async () => {
     const foreign = getPluginInstanceIdentity(foreignRecord);
     const engram = createPluginScopedEngramRuntime(foreign);
-    expect(() => engram.getMemoryStates([])).toThrow(
-      "engram_runtime_plugin_not_authorized",
-    );
+    expect(() => engram.getMemoryStates([])).toThrow("engram_runtime_plugin_not_authorized");
     const memorySpaces = createPluginScopedMemorySpacesRuntime(foreign);
     expect(() => memorySpaces.registerProvider({ id: "x" } as never)).toThrow(
       "memory_space_provider_plugin_not_authorized",

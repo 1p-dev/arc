@@ -187,10 +187,7 @@ describe("ensureSandboxContainer config-hash recreation", () => {
     expect(containerName).toBe("oc-test-shared");
     const dockerCalls = spawnState.calls.filter((call) => call.command === "docker");
     expect(
-      dockerCalls.some(
-        (call) =>
-          call.args[0] === "rm" && call.args[1] === "-f" && call.args[2] === "oc-test-shared",
-      ),
+      dockerCalls.some((call) => call.args[0] === "rm" && call.args[1] === "-f" && call.args[2] === "oc-test-shared"),
     ).toBe(true);
     const createCall = dockerCalls.find((call) => call.args[0] === "create");
     expect(createCall).toBeDefined();
@@ -205,10 +202,7 @@ describe("ensureSandboxContainer config-hash recreation", () => {
 
   it("applies custom binds after workspace mounts so overlapping binds can override", async () => {
     const workspaceDir = "/tmp/workspace";
-    const cfg = createSandboxConfig(
-      ["1.1.1.1"],
-      ["/tmp/workspace-shared/USER.md:/workspace/USER.md:ro"],
-    );
+    const cfg = createSandboxConfig(["1.1.1.1"], ["/tmp/workspace-shared/USER.md:/workspace/USER.md:ro"]);
     cfg.docker.dangerouslyAllowExternalBindSources = true;
     const expectedHash = computeSandboxConfigHash({
       docker: cfg.docker,
@@ -239,9 +233,7 @@ describe("ensureSandboxContainer config-hash recreation", () => {
       cfg,
     });
 
-    const createCall = spawnState.calls.find(
-      (call) => call.command === "docker" && call.args[0] === "create",
-    );
+    const createCall = spawnState.calls.find((call) => call.command === "docker" && call.args[0] === "create");
     expect(createCall).toBeDefined();
     expect(createCall?.args).toContain(`openclaw.configHash=${expectedHash}`);
 
@@ -274,9 +266,7 @@ describe("ensureSandboxContainer config-hash recreation", () => {
         cfg,
       });
 
-      const createCall = spawnState.calls.find(
-        (call) => call.command === "docker" && call.args[0] === "create",
-      );
+      const createCall = spawnState.calls.find((call) => call.command === "docker" && call.args[0] === "create");
       expect(createCall).toBeDefined();
 
       const bindArgs = collectDockerFlagValues(createCall?.args ?? [], "-v");

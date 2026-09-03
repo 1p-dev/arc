@@ -46,8 +46,7 @@ export function resolvePluginCacheInputs(params: {
   // scan. On the 23-agent OVH tenant those per-workspace misses cost ~600ms
   // each under boot starvation -- a 13s main-thread stall (#234). A workspace
   // WITH an extensions dir keeps its own key and its old behavior.
-  const workspace =
-    roots.workspace && fs.existsSync(roots.workspace) ? roots.workspace : undefined;
+  const workspace = roots.workspace && fs.existsSync(roots.workspace) ? roots.workspace : undefined;
   // Preserve caller order because load-path precedence follows input order.
   const loadPaths = (params.loadPaths ?? [])
     .filter((entry): entry is string => typeof entry === "string")

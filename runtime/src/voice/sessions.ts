@@ -9,7 +9,6 @@
  * which is what the prompt builder asks every turn.
  */
 import { randomUUID } from "node:crypto";
-
 import { beginVoiceRoutingSession, endVoiceRoutingSession } from "../agents/routing/voice-session.js";
 import { appendSystemEntryInSessionLane } from "../gateway/system-entry.js";
 import { attachSurface, detachSurface } from "../sessions/surface-presence.js";
@@ -94,23 +93,23 @@ type VoiceSessionState = {
   sessionKeyByCallId: Map<string, string>;
   primeRuns: VoicePrimeRun[];
   preferredPrimeRun?: VoicePrimeRun;
-  preparationLeases: Map<string, {
-    instanceId: string;
-    timer: ReturnType<typeof setTimeout>;
-  }>;
+  preparationLeases: Map<
+    string,
+    {
+      instanceId: string;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >;
   endedMarkerRetries: Map<string, Array<ReturnType<typeof setTimeout>>>;
 };
 
-const voiceState = resolveGlobalSingleton<VoiceSessionState>(
-  Symbol.for("easy.voice.session-state"),
-  () => ({
-    sessionsBySessionKey: new Map<string, VoiceSessionRecord>(),
-    sessionKeyByCallId: new Map<string, string>(),
-    primeRuns: [],
-    preparationLeases: new Map(),
-    endedMarkerRetries: new Map(),
-  }),
-);
+const voiceState = resolveGlobalSingleton<VoiceSessionState>(Symbol.for("easy.voice.session-state"), () => ({
+  sessionsBySessionKey: new Map<string, VoiceSessionRecord>(),
+  sessionKeyByCallId: new Map<string, string>(),
+  primeRuns: [],
+  preparationLeases: new Map(),
+  endedMarkerRetries: new Map(),
+}));
 
 const sessionsBySessionKey = voiceState.sessionsBySessionKey;
 const sessionKeyByCallId = voiceState.sessionKeyByCallId;
@@ -160,9 +159,7 @@ function isUnavailableVoicePrimeRuntime(error: unknown): boolean {
   );
 }
 
-async function runVoicePrime(
-  params: Parameters<VoicePrimeRun>[0],
-): Promise<{ runId: string }> {
+async function runVoicePrime(params: Parameters<VoicePrimeRun>[0]): Promise<{ runId: string }> {
   const candidates = [
     ...voiceState.primeRuns,
     ...(voiceState.preferredPrimeRun ? [voiceState.preferredPrimeRun] : []),
@@ -342,17 +339,13 @@ export function startVoiceSession(input: VoiceSessionStartInput): VoiceSessionRe
   const requestedSessionKey = cleanString(input.sessionKey);
 
   const agentId = cleanString(input.agentId) ?? "main";
-  const existing = requestedSessionKey
-    ? sessionsBySessionKey.get(requestedSessionKey)
-    : undefined;
+  const existing = requestedSessionKey ? sessionsBySessionKey.get(requestedSessionKey) : undefined;
   const requestedCallId = cleanString(input.callId);
   const requestedInstanceId = cleanString(input.instanceId);
   if (
     existing &&
-    (
-      (requestedCallId && requestedCallId !== existing.callId) ||
-      (requestedInstanceId && requestedInstanceId !== existing.instanceId)
-    )
+    ((requestedCallId && requestedCallId !== existing.callId) ||
+      (requestedInstanceId && requestedInstanceId !== existing.instanceId))
   ) {
     throw new Error("Voice session was replaced by a newer call.");
   }
@@ -422,10 +415,7 @@ export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord |
  * validation succeeds; otherwise the lease ends the call and writes the off
  * marker through the same path as an explicit hang-up.
  */
-export function armVoiceSessionPreparationLease(
-  session: VoiceSessionRecord,
-  delayMs = 120_000,
-): void {
+export function armVoiceSessionPreparationLease(session: VoiceSessionRecord, delayMs = 120_000): void {
   const previousLease = preparationLeases.get(session.sessionKey);
   if (previousLease) {
     clearTimeout(previousLease.timer);
@@ -450,9 +440,7 @@ export function armVoiceSessionPreparationLease(
 }
 
 /** Confirm voice-bot accepted this exact prepared call instance. */
-export function acknowledgeVoiceSessionPreparation(
-  input: VoiceSessionLookup,
-): VoiceSessionRecord | undefined {
+export function acknowledgeVoiceSessionPreparation(input: VoiceSessionLookup): VoiceSessionRecord | undefined {
   const session = getVoiceSession(input);
   if (!session) return undefined;
   if (session.instanceIdRequired && !cleanString(input.instanceId)) return undefined;
@@ -547,25 +535,25 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
   // No skill to unpin: ending the call removes it from the registry
   // (endVoiceSession), so hasActiveVoiceCall goes false and the prompt builder
   // simply stops force-loading channel-voice on the next turn.
-  const appendEndedMarker = () => appendSystemEntryInSessionLane({
-    sessionKey: session.sessionKey,
-    text:
-      "Voice call ended: replies are written text again. The channel-voice speech rules no longer apply.",
-    type: "mode-change",
-    severity: "info",
-    rollupKey: "voice:call-state",
-    modelContextLimit: 1,
-    data: {
-      source: "conversation-mode",
-      surface: "voice",
-      instanceId: session.instanceId,
-      mode: "live-voice",
-      enabled: false,
-      event: "call-ended",
-      callId: session.callId,
-    },
-    idempotencyKey: `voice-end:${session.instanceId}`,
-  });
+  const appendEndedMarker = () =>
+    appendSystemEntryInSessionLane({
+      sessionKey: session.sessionKey,
+      text: "Voice call ended: replies are written text again. The channel-voice speech rules no longer apply.",
+      type: "mode-change",
+      severity: "info",
+      rollupKey: "voice:call-state",
+      modelContextLimit: 1,
+      data: {
+        source: "conversation-mode",
+        surface: "voice",
+        instanceId: session.instanceId,
+        mode: "live-voice",
+        enabled: false,
+        event: "call-ended",
+        callId: session.callId,
+      },
+      idempotencyKey: `voice-end:${session.instanceId}`,
+    });
 
   // The append sits behind any in-flight speech turn on the same session lane.
   // If a call failed before its prime created a transcript, retry after the UI's

@@ -16,17 +16,9 @@ import { shouldMigrateStateFromPath } from "../argv.js";
 // `getCommandPathWithRootOptions` knows only the ROOT options -- it reads `lan`
 // as the subcommand. Every other command stays fail-closed, and strict config
 // reads and writes are unchanged.
-const ALLOWED_INVALID_COMMANDS = new Set([
-  "doctor",
-  "logs",
-  "health",
-  "help",
-  "status",
-  "gateway",
-]);
+const ALLOWED_INVALID_COMMANDS = new Set(["doctor", "logs", "health", "help", "status", "gateway"]);
 let didRunDoctorConfigFlow = false;
-let configSnapshotPromise: Promise<Awaited<ReturnType<typeof readConfigFileSnapshot>>> | null =
-  null;
+let configSnapshotPromise: Promise<Awaited<ReturnType<typeof readConfigFileSnapshot>>> | null = null;
 
 function resetConfigGuardStateForTests() {
   didRunDoctorConfigFlow = false;
@@ -83,23 +75,19 @@ export async function ensureConfigReady(params: {
   const allowInvalid = commandName ? ALLOWED_INVALID_COMMANDS.has(commandName) : false;
   const { formatConfigIssueLines } = await import("../../config/issue-format.js");
   const issues =
-    snapshot.exists && !snapshot.valid
-      ? formatConfigIssueLines(snapshot.issues, "-", { normalizeRoot: true })
-      : [];
-  const legacyIssues =
-    snapshot.legacyIssues.length > 0 ? formatConfigIssueLines(snapshot.legacyIssues, "-") : [];
+    snapshot.exists && !snapshot.valid ? formatConfigIssueLines(snapshot.issues, "-", { normalizeRoot: true }) : [];
+  const legacyIssues = snapshot.legacyIssues.length > 0 ? formatConfigIssueLines(snapshot.legacyIssues, "-") : [];
 
   const invalid = snapshot.exists && !snapshot.valid;
   if (!invalid) {
     return;
   }
 
-  const [{ colorize, isRich, theme }, { shortenHomePath }, { formatCliCommand }] =
-    await Promise.all([
-      import("../../terminal/theme.js"),
-      import("../../utils.js"),
-      import("../command-format.js"),
-    ]);
+  const [{ colorize, isRich, theme }, { shortenHomePath }, { formatCliCommand }] = await Promise.all([
+    import("../../terminal/theme.js"),
+    import("../../utils.js"),
+    import("../command-format.js"),
+  ]);
   const rich = isRich();
   const muted = (value: string) => colorize(rich, theme.muted, value);
   const error = (value: string) => colorize(rich, theme.error, value);

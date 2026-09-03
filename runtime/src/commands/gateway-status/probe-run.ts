@@ -1,9 +1,6 @@
 import type { EasyConfig } from "../../config/types.js";
 import { probeGateway } from "../../gateway/probe.js";
-import {
-  discoverGatewayBeacons,
-  type GatewayBonjourBeacon,
-} from "../../infra/bonjour-discovery.js";
+import { discoverGatewayBeacons, type GatewayBonjourBeacon } from "../../infra/bonjour-discovery.js";
 import { pickAutoSshTargetFromDiscovery } from "./discovery.js";
 import {
   extractConfigSummary,
@@ -87,9 +84,7 @@ export async function runGatewayStatusProbePass(params: {
     });
   }
 
-  const tunnel =
-    tunnelFirst ||
-    (sshTarget && !sshTunnelStarted && !sshTunnelError ? await tryStartTunnel() : null);
+  const tunnel = tunnelFirst || (sshTarget && !sshTunnelStarted && !sshTunnelError ? await tryStartTunnel() : null);
 
   const tunnelTarget: GatewayStatusTarget | null = tunnel
     ? {

@@ -228,31 +228,29 @@ describe("runConfigureWizard", () => {
     mocks.resolveExistingKey.mockReturnValue(undefined);
     mocks.hasExistingKey.mockReturnValue(false);
     mocks.hasKeyInEnv.mockReturnValue(false);
-    mocks.applySearchKey.mockImplementation(
-      (cfg: EasyConfig, provider: string, key: string) => ({
-        ...cfg,
-        tools: {
-          ...cfg.tools,
-          web: {
-            ...cfg.tools?.web,
-            search: {
-              provider,
-              enabled: true,
-            },
+    mocks.applySearchKey.mockImplementation((cfg: EasyConfig, provider: string, key: string) => ({
+      ...cfg,
+      tools: {
+        ...cfg.tools,
+        web: {
+          ...cfg.tools?.web,
+          search: {
+            provider,
+            enabled: true,
           },
         },
-        plugins: {
-          ...cfg.plugins,
-          entries: {
-            ...cfg.plugins?.entries,
-            firecrawl: {
-              enabled: true,
-              config: { webSearch: { apiKey: key } },
-            },
+      },
+      plugins: {
+        ...cfg.plugins,
+        entries: {
+          ...cfg.plugins?.entries,
+          firecrawl: {
+            enabled: true,
+            config: { webSearch: { apiKey: key } },
           },
         },
-      }),
-    );
+      },
+    }));
 
     const selectQueue = ["local", "firecrawl"];
     const confirmQueue = [true, false];
@@ -318,30 +316,28 @@ describe("runConfigureWizard", () => {
     mocks.resolveExistingKey.mockReturnValue(undefined);
     mocks.hasExistingKey.mockReturnValue(true);
     mocks.hasKeyInEnv.mockReturnValue(false);
-    mocks.applySearchProviderSelection.mockImplementation(
-      (cfg: EasyConfig, provider: string) => ({
-        ...cfg,
-        tools: {
-          ...cfg.tools,
-          web: {
-            ...cfg.tools?.web,
-            search: {
-              provider,
-              enabled: true,
-            },
+    mocks.applySearchProviderSelection.mockImplementation((cfg: EasyConfig, provider: string) => ({
+      ...cfg,
+      tools: {
+        ...cfg.tools,
+        web: {
+          ...cfg.tools?.web,
+          search: {
+            provider,
+            enabled: true,
           },
         },
-        plugins: {
-          ...cfg.plugins,
-          entries: {
-            ...cfg.plugins?.entries,
-            firecrawl: {
-              enabled: true,
-            },
+      },
+      plugins: {
+        ...cfg.plugins,
+        entries: {
+          ...cfg.plugins?.entries,
+          firecrawl: {
+            enabled: true,
           },
         },
-      }),
-    );
+      },
+    }));
 
     const selectQueue = ["local", "firecrawl"];
     const confirmQueue = [true, false];
@@ -481,9 +477,7 @@ describe("runConfigureWizard", () => {
     ).resolves.toBeUndefined();
 
     expect(mocks.note).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "No web search providers are currently available under this plugin policy.",
-      ),
+      expect.stringContaining("No web search providers are currently available under this plugin policy."),
       "Web search",
     );
     expect(mocks.writeConfigFile).toHaveBeenCalledWith(
@@ -524,30 +518,28 @@ describe("runConfigureWizard", () => {
         credentialPath: "",
       },
     ]);
-    mocks.applySearchProviderSelection.mockImplementation(
-      (cfg: EasyConfig, provider: string) => ({
-        ...cfg,
-        tools: {
-          ...cfg.tools,
-          web: {
-            ...cfg.tools?.web,
-            search: {
-              provider,
-              enabled: true,
-            },
+    mocks.applySearchProviderSelection.mockImplementation((cfg: EasyConfig, provider: string) => ({
+      ...cfg,
+      tools: {
+        ...cfg.tools,
+        web: {
+          ...cfg.tools?.web,
+          search: {
+            provider,
+            enabled: true,
           },
         },
-        plugins: {
-          ...cfg.plugins,
-          entries: {
-            ...cfg.plugins?.entries,
-            duckduckgo: {
-              enabled: true,
-            },
+      },
+      plugins: {
+        ...cfg.plugins,
+        entries: {
+          ...cfg.plugins?.entries,
+          duckduckgo: {
+            enabled: true,
           },
         },
-      }),
-    );
+      },
+    }));
 
     const selectQueue = ["local", "duckduckgo"];
     const confirmQueue = [true, false];
@@ -572,9 +564,6 @@ describe("runConfigureWizard", () => {
       }),
       "duckduckgo",
     );
-    expect(mocks.note).toHaveBeenCalledWith(
-      expect.stringContaining("works without an API key"),
-      "Web search",
-    );
+    expect(mocks.note).toHaveBeenCalledWith(expect.stringContaining("works without an API key"), "Web search");
   });
 });

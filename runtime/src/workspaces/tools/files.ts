@@ -4,20 +4,8 @@
  * consumer and no seam entry changed.
  */
 
-import {
-  flowdownCompilePlanLockMessage,
-  lockKeyFor,
-  resolveAccessibleRef,
-  revalidateWorkspaceCommit,
-  rewriteScope,
-  withWorkspaceFileLocks,
-  workspaceFileLock,
-} from "./shared.js";
 import * as path from "path";
 import { resolveSessionProjectWorkspace } from "../../agents/session-project-workspace.js";
-import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
-import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "../../jobs/store/jobs.js";
-import type { WorkspaceRef } from "../../orchestration/types.js";
 import {
   jsonToolResult as ok,
   jsonToolResultWithBlocks as okWithBlocks,
@@ -34,6 +22,10 @@ import {
   WorkspaceShowInput,
   WorkspaceWriteFileInput,
 } from "../../agents/tools/registry/tool-schemas.js";
+import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
+import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "../../jobs/store/jobs.js";
+import type { WorkspaceRef } from "../../orchestration/types.js";
+import { buildFileToolContent, isTextMime } from "../../plugin-sdk/tool-file-content.js";
 import {
   buildToolPayloadWarning,
   classifyToolPayload,
@@ -41,7 +33,6 @@ import {
   formatPayloadBytes as formatBytes,
   recordFullRewrite,
 } from "../../plugin-sdk/tool-payload-bounds.js";
-import { buildFileToolContent, isTextMime } from "../../plugin-sdk/tool-file-content.js";
 import {
   listAccessibleWorkspaces,
   isPathWithinWorkspace,
@@ -62,13 +53,17 @@ import {
   writeWorkspaceFileFromText,
   WORKSPACE_TOOL_INLINE_BYTE_LIMIT,
 } from "../files.js";
-import {
-  ensureDefaultWorkspace,
-  workspaceDelete,
-  workspaceMountList,
-  workspaceUpdate,
-} from "../manager.js";
+import { ensureDefaultWorkspace, workspaceDelete, workspaceMountList, workspaceUpdate } from "../manager.js";
 import { mountShadowConflict } from "../mount-shadow.js";
+import {
+  flowdownCompilePlanLockMessage,
+  lockKeyFor,
+  resolveAccessibleRef,
+  revalidateWorkspaceCommit,
+  rewriteScope,
+  withWorkspaceFileLocks,
+  workspaceFileLock,
+} from "./shared.js";
 
 // ---------------------------------------------------------------------------
 // workspace_list_files — list directory contents
@@ -81,15 +76,13 @@ export function createWorkspaceListFilesTool(context: WorkspaceCallerContext = {
     description: "List files and directories in a workspace.",
     parameters: WorkspaceListFilesInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path?: string };
+      const {
+        workspaceId,
+        basePath,
+        path: relPath,
+      } = params as { workspaceId: string; basePath?: string; path?: string };
       try {
-        const resolved = await resolveAccessibleRef(
-          workspaceId,
-          basePath,
-          context,
-          "use",
-          relPath ?? ".",
-        );
+        const resolved = await resolveAccessibleRef(workspaceId, basePath, context, "use", relPath ?? ".");
         const result = await listWorkspaceDirectory(resolved.ref, relPath, false);
         return ok(result.entries);
       } catch (error) {
@@ -153,15 +146,13 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
       "Read a file from a workspace. Text comes back as text, an image comes back as an image you can see, and any other binary as base64.",
     parameters: WorkspaceReadFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspaceId, basePath, path: relPath } = params as { workspaceId: string; basePath?: string; path: string };
+      const {
+        workspaceId,
+        basePath,
+        path: relPath,
+      } = params as { workspaceId: string; basePath?: string; path: string };
       try {
-        const resolved = await resolveAccessibleRef(
-          workspaceId,
-          basePath,
-          context,
-          "use",
-          relPath,
-        );
+        const resolved = await resolveAccessibleRef(workspaceId, basePath, context, "use", relPath);
         const ref = resolved.ref;
         const result = await readWorkspaceFileBounded(ref, relPath);
 
@@ -184,9 +175,7 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
             encoding: "reference",
             truncated: true,
             workspaceLink,
-            preview: isText
-              ? result.bytes.toString("utf-8")
-              : result.bytes.toString("base64"),
+            preview: isText ? result.bytes.toString("utf-8") : result.bytes.toString("base64"),
             message:
               `File is ${formatBytes(result.size)}, above the ${formatBytes(WORKSPACE_TOOL_INLINE_BYTE_LIMIT)} inline limit, ` +
               "so a reference and a short preview are returned instead of the content.",
@@ -229,15 +218,10 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
           ...(readWarning ? { payloadNote: readWarning } : {}),
           content: fileContent.payloadText,
         };
-        if (
-          fileContent.kind === "text" &&
-          detectLlmSteppedFlowMd(linkPath, fileContent.payloadText)
-        ) {
+        if (fileContent.kind === "text" && detectLlmSteppedFlowMd(linkPath, fileContent.payloadText)) {
           response.harnessReminder = buildHarnessReminder(flowNameFromPath(linkPath));
         }
-        return fileContent.blocks.length > 0
-          ? okWithBlocks(response, fileContent.blocks)
-          : ok(response);
+        return fileContent.blocks.length > 0 ? okWithBlocks(response, fileContent.blocks) : ok(response);
       } catch (error) {
         return err("workspace_read_file_failed", (error as Error).message);
       }
@@ -270,7 +254,14 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
       "Write a file to a workspace and get a workspace:// link to share with the user. Use this to CREATE a new file or for total rewrites of an existing file. For partial changes to an existing file (renaming an identifier, tweaking one section, fixing a line), use `workspace_edit_file` instead -- it sends only the substring you're changing, which is far cheaper in tokens and bandwidth than re-sending the whole file. The UI renders workspace:// links as clickable cards that open a full viewer with video player, audio player, PDF viewer, etc. Creates parent directories automatically.",
     parameters: WorkspaceWriteFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspaceId: rawWsId, basePath: rawBasePath, path: relPath, content, source_path: sourcePath, temp } = params as {
+      const {
+        workspaceId: rawWsId,
+        basePath: rawBasePath,
+        path: relPath,
+        content,
+        source_path: sourcePath,
+        temp,
+      } = params as {
         workspaceId?: string;
         basePath?: string;
         path: string;
@@ -321,26 +312,16 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
             ? undefined
             : resolveSessionProjectWorkspace(context.sessionKey ?? "")?.workspaceId;
           const chosenWsId = rawWsId || sessionWorkspaceId;
-          if (!chosenWsId)
-            return err("missing_workspace_id", "workspaceId is required when temp is not set.");
+          if (!chosenWsId) return err("missing_workspace_id", "workspaceId is required when temp is not set.");
           effectiveWsId = chosenWsId;
           effectiveBasePath = rawBasePath;
         }
 
-        const resolved = await resolveAccessibleRef(
-          effectiveWsId,
-          effectiveBasePath,
-          context,
-          "manage",
-          relPath,
-        );
+        const resolved = await resolveAccessibleRef(effectiveWsId, effectiveBasePath, context, "manage", relPath);
         effectiveWsId = resolved.workspaceId;
         effectiveBasePath = resolved.basePath;
         const ref = resolved.ref;
-        const planLockMessage = await flowdownCompilePlanLockMessage(
-          context,
-          [{ ref, relPath }],
-        );
+        const planLockMessage = await flowdownCompilePlanLockMessage(context, [{ ref, relPath }]);
         if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
 
         // A job-scoped write whose path names a mounted folder would land beside
@@ -375,26 +356,14 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           // kernel-side, so the cost is now independent of file size. This is
           // the path an agent uses to save a large generated asset.
           result = await workspaceFileLock.enqueue(lockKey, () =>
-            writeWorkspaceFileFromPath(
-              ref,
-              relPath,
-              sourcePath,
-              true,
-              revalidateWorkspaceCommit,
-            ),
+            writeWorkspaceFileFromPath(ref, relPath, sourcePath, true, revalidateWorkspaceCommit),
           );
         } else {
           // Write the string straight through as UTF-8. The old path went
           // string -> Buffer -> base64 string -> Buffer, roughly 3.3x the
           // payload in transient off-heap allocation for an identical result.
           result = await workspaceFileLock.enqueue(lockKey, () =>
-            writeWorkspaceFileFromText(
-              ref,
-              relPath,
-              content!,
-              true,
-              revalidateWorkspaceCommit,
-            ),
+            writeWorkspaceFileFromText(ref, relPath, content!, true, revalidateWorkspaceCommit),
           );
         }
 
@@ -410,9 +379,12 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
             provider: "local",
             uri: resolved.workspaceRoot,
           };
-          const planBasePath = relPath === "plan.md"
-            ? (effectiveBasePath ?? "")
-            : (effectiveBasePath ? `${effectiveBasePath}/${relPath.slice(0, -"/plan.md".length)}` : relPath.slice(0, -"/plan.md".length));
+          const planBasePath =
+            relPath === "plan.md"
+              ? (effectiveBasePath ?? "")
+              : effectiveBasePath
+                ? `${effectiveBasePath}/${relPath.slice(0, -"/plan.md".length)}`
+                : relPath.slice(0, -"/plan.md".length);
           updatePlanTimestampForWorkspace(baseRef.uri, planBasePath).catch(() => {});
         }
 
@@ -439,7 +411,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           workspaceLink,
           ...(payloadWarning ? { payloadNote: payloadWarning } : {}),
           message: `File written: ${result.path}`,
-          hint: "ALWAYS use the workspaceLink above when referencing this file in messages -- it renders as a clickable card in the UI. For media files (video, audio, images), also add an inline player using <video controls src=\"workspace://WORKSPACE_ID/PATH\"> or <audio controls src=\"workspace://WORKSPACE_ID/PATH\">. Before sending any message, check for bare file names (e.g. 'report.md') and replace them with workspace links.",
+          hint: 'ALWAYS use the workspaceLink above when referencing this file in messages -- it renders as a clickable card in the UI. For media files (video, audio, images), also add an inline player using <video controls src="workspace://WORKSPACE_ID/PATH"> or <audio controls src="workspace://WORKSPACE_ID/PATH">. Before sending any message, check for bare file names (e.g. \'report.md\') and replace them with workspace links.',
         });
       } catch (error) {
         return err("workspace_write_file_failed", (error as Error).message);
@@ -479,8 +451,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
       // Same default as workspace_write_file: the file an agent just wrote
       // into its project workspace must be editable without it having to go
       // and find an id, or it will reach for the one it knows -- its own (#615).
-      const chosenWsId =
-        rawWsId || resolveSessionProjectWorkspace(context.sessionKey ?? "")?.workspaceId;
+      const chosenWsId = rawWsId || resolveSessionProjectWorkspace(context.sessionKey ?? "")?.workspaceId;
       if (!chosenWsId) return err("missing_workspace_id", "workspaceId is required.");
       if (!relPath) return err("missing_path", "path is required.");
       if (typeof oldString !== "string") return err("missing_old_string", "old_string is required.");
@@ -504,7 +475,9 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
               `'${relPath}' is owner-maintained. Use suggestion_record to note things you'd like changed.`,
             );
           }
-        } catch { /* fail open, same as write */ }
+        } catch {
+          /* fail open, same as write */
+        }
       }
 
       // Resolve the ref BEFORE taking the lock so the key is the canonical
@@ -513,20 +486,11 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
       let effectiveWorkspaceId: string;
       let effectiveBasePath: string | undefined;
       try {
-        const resolved = await resolveAccessibleRef(
-          chosenWsId,
-          rawBasePath,
-          context,
-          "manage",
-          relPath,
-        );
+        const resolved = await resolveAccessibleRef(chosenWsId, rawBasePath, context, "manage", relPath);
         ref = resolved.ref;
         effectiveWorkspaceId = resolved.workspaceId;
         effectiveBasePath = resolved.basePath;
-        const planLockMessage = await flowdownCompilePlanLockMessage(
-          context,
-          [{ ref, relPath }],
-        );
+        const planLockMessage = await flowdownCompilePlanLockMessage(context, [{ ref, relPath }]);
         if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
       } catch (error) {
         return err("workspace_edit_file_failed", (error as Error).message);
@@ -585,19 +549,11 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
             );
           }
 
-          const updated = replaceAll
-            ? current.split(oldString).join(newString)
-            : current.replace(oldString, newString);
+          const updated = replaceAll ? current.split(oldString).join(newString) : current.replace(oldString, newString);
 
           const replacements = replaceAll ? count : 1;
 
-          const result = await writeWorkspaceFileFromText(
-            ref,
-            relPath,
-            updated,
-            true,
-            revalidateWorkspaceCommit,
-          );
+          const result = await writeWorkspaceFileFromText(ref, relPath, updated, true, revalidateWorkspaceCommit);
 
           const linkPath = effectiveBasePath ? `${effectiveBasePath}/${relPath}` : relPath;
           emitWorkspaceFilesUpdated(effectiveWorkspaceId, { action: "write", path: linkPath });
@@ -635,46 +591,31 @@ export function createWorkspaceMoveFileTool(context: WorkspaceCallerContext = {}
       "Move or rename one regular file inside the same guarded Workspace subtree. The destination is an exact relative file path; existing files, directories and symlinks are refused.",
     parameters: WorkspaceMoveFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspaceId, basePath, path: relPath, destinationPath } = params as {
+      const {
+        workspaceId,
+        basePath,
+        path: relPath,
+        destinationPath,
+      } = params as {
         workspaceId: string;
         basePath?: string;
         path: string;
         destinationPath: string;
       };
       try {
-        const source = await resolveAccessibleRef(
-          workspaceId,
-          basePath,
-          context,
-          "manage",
-          relPath,
-        );
-        const destination = await resolveAccessibleRef(
-          workspaceId,
-          basePath,
-          context,
-          "manage",
-          destinationPath,
-        );
+        const source = await resolveAccessibleRef(workspaceId, basePath, context, "manage", relPath);
+        const destination = await resolveAccessibleRef(workspaceId, basePath, context, "manage", destinationPath);
         if (source.workspaceId !== destination.workspaceId || source.ref.uri !== destination.ref.uri) {
           throw new Error("workspace_move_must_stay_in_guarded_subtree");
         }
-        const planLockMessage = await flowdownCompilePlanLockMessage(
-          context,
-          [
-            { ref: source.ref, relPath },
-            { ref: destination.ref, relPath: destinationPath },
-          ],
-        );
+        const planLockMessage = await flowdownCompilePlanLockMessage(context, [
+          { ref: source.ref, relPath },
+          { ref: destination.ref, relPath: destinationPath },
+        ]);
         if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
         const result = await withWorkspaceFileLocks(
           [lockKeyFor(source.ref, relPath), lockKeyFor(source.ref, destinationPath)],
-          () => moveWorkspaceFile(
-            source.ref,
-            relPath,
-            destinationPath,
-            revalidateWorkspaceCommit,
-          ),
+          () => moveWorkspaceFile(source.ref, relPath, destinationPath, revalidateWorkspaceCommit),
         );
         const from = source.basePath ? `${source.basePath}/${result.from}` : result.from;
         const movedTo = source.basePath ? `${source.basePath}/${result.path}` : result.path;
@@ -708,30 +649,23 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
       "Delete one regular file from a guarded Workspace subtree. Directories and symlinks are refused. Use only after the file's useful content has been preserved elsewhere.",
     parameters: WorkspaceDeleteFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspaceId, basePath, path: relPath } = params as {
+      const {
+        workspaceId,
+        basePath,
+        path: relPath,
+      } = params as {
         workspaceId: string;
         basePath?: string;
         path: string;
       };
       try {
-        const resolved = await resolveAccessibleRef(
-          workspaceId,
-          basePath,
-          context,
-          "manage",
-          relPath,
-        );
-        const planLockMessage = await flowdownCompilePlanLockMessage(
-          context,
-          [{ ref: resolved.ref, relPath }],
-        );
+        const resolved = await resolveAccessibleRef(workspaceId, basePath, context, "manage", relPath);
+        const planLockMessage = await flowdownCompilePlanLockMessage(context, [{ ref: resolved.ref, relPath }]);
         if (planLockMessage) return err("flowdown_compile_plan_locked", planLockMessage);
         const result = await workspaceFileLock.enqueue(lockKeyFor(resolved.ref, relPath), () =>
           deleteWorkspaceFile(resolved.ref, relPath, revalidateWorkspaceCommit),
         );
-        const deletedPath = resolved.basePath
-          ? `${resolved.basePath}/${result.path}`
-          : result.path;
+        const deletedPath = resolved.basePath ? `${resolved.basePath}/${result.path}` : result.path;
         emitWorkspaceFilesUpdated(resolved.workspaceId, {
           action: "delete",
           path: deletedPath,
@@ -756,24 +690,22 @@ export function createWorkspaceSearchTool(context: WorkspaceCallerContext = {}) 
   return {
     name: "workspace_search",
     label: "Search Workspace",
-    description:
-      "Search for files by name or content within a workspace. Returns matching file paths with snippets.",
+    description: "Search for files by name or content within a workspace. Returns matching file paths with snippets.",
     parameters: WorkspaceSearchInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { workspaceId, basePath, query, path: relPath } = params as {
+      const {
+        workspaceId,
+        basePath,
+        query,
+        path: relPath,
+      } = params as {
         workspaceId: string;
         basePath?: string;
         query: string;
         path?: string;
       };
       try {
-        const resolved = await resolveAccessibleRef(
-          workspaceId,
-          basePath,
-          context,
-          "use",
-          relPath ?? ".",
-        );
+        const resolved = await resolveAccessibleRef(workspaceId, basePath, context, "use", relPath ?? ".");
         const result = await searchWorkspace(resolved.ref, query, relPath, 50);
         return ok(result.hits);
       } catch (error) {

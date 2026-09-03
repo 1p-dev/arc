@@ -25,9 +25,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   resetCpuTestOverrideForTests();
-  await Promise.all(
-    dirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 5 })),
-  );
+  await Promise.all(dirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 5 })));
 });
 
 describe("cpu test override (#432)", () => {

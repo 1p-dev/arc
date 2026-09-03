@@ -17,11 +17,7 @@ import type { AnyAgentTool } from "../agents/tools/common.js";
 import type { ToolVisibilityTurnInputs } from "../agents/tools/policy/turn-allow-list.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
-import type {
-  ChannelId,
-  ChannelPlugin,
-  ChannelStructuredComponents,
-} from "../channels/plugins/types.js";
+import type { ChannelId, ChannelPlugin, ChannelStructuredComponents } from "../channels/plugins/types.js";
 import type { EasyConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.js";
 import type { GatewayRequestHandler } from "../gateway/server-methods/types.js";
@@ -77,9 +73,7 @@ export type PluginConfigUiHint = {
 
 export type PluginKind = "memory" | "context-engine";
 
-export type PluginConfigValidation =
-  | { ok: true; value?: unknown }
-  | { ok: false; errors: string[] };
+export type PluginConfigValidation = { ok: true; value?: unknown } | { ok: false; errors: string[] };
 
 /**
  * Config schema contract accepted by plugin manifests and runtime registration.
@@ -133,9 +127,7 @@ export type EasyPluginToolContext = {
   sandboxed?: boolean;
 };
 
-export type EasyPluginToolFactory = (
-  ctx: EasyPluginToolContext,
-) => AnyAgentTool | AnyAgentTool[] | null | undefined;
+export type EasyPluginToolFactory = (ctx: EasyPluginToolContext) => AnyAgentTool | AnyAgentTool[] | null | undefined;
 
 export type EasyPluginToolOptions = {
   name?: string;
@@ -241,9 +233,7 @@ export type ProviderAuthMethodNonInteractiveContext = {
   resolveApiKey: (
     params: ProviderResolveNonInteractiveApiKeyParams,
   ) => Promise<ProviderNonInteractiveApiKeyResult | null>;
-  toApiKeyCredential: (
-    params: ProviderNonInteractiveApiKeyCredentialParams,
-  ) => ApiKeyCredential | null;
+  toApiKeyCredential: (params: ProviderNonInteractiveApiKeyCredentialParams) => ApiKeyCredential | null;
 };
 
 export type ProviderAuthMethod = {
@@ -260,9 +250,7 @@ export type ProviderAuthMethod = {
    */
   wizard?: ProviderPluginWizardSetup;
   run: (ctx: ProviderAuthContext) => Promise<ProviderAuthResult>;
-  runNonInteractive?: (
-    ctx: ProviderAuthMethodNonInteractiveContext,
-  ) => Promise<EasyConfig | null>;
+  runNonInteractive?: (ctx: ProviderAuthMethodNonInteractiveContext) => Promise<EasyConfig | null>;
 };
 
 export type ProviderCatalogOrder = "simple" | "profile" | "paired" | "late";
@@ -697,9 +685,7 @@ export type ProviderPlugin = {
    * Keep this hook cheap and deterministic. If you need network I/O first, use
    * `prepareDynamicModel` to prime state for the async retry path.
    */
-  resolveDynamicModel?: (
-    ctx: ProviderResolveDynamicModelContext,
-  ) => ProviderRuntimeModel | null | undefined;
+  resolveDynamicModel?: (ctx: ProviderResolveDynamicModelContext) => ProviderRuntimeModel | null | undefined;
   /**
    * Optional async prefetch for dynamic model resolution.
    *
@@ -714,9 +700,7 @@ export type ProviderPlugin = {
    * swap API ids, update base URLs, or adjust compat flags for a provider's
    * transport quirks.
    */
-  normalizeResolvedModel?: (
-    ctx: ProviderNormalizeResolvedModelContext,
-  ) => ProviderRuntimeModel | null | undefined;
+  normalizeResolvedModel?: (ctx: ProviderNormalizeResolvedModelContext) => ProviderRuntimeModel | null | undefined;
   /**
    * Static provider capability overrides consumed by shared transcript/tooling
    * logic.
@@ -733,9 +717,7 @@ export type ProviderPlugin = {
    * config aliases, or inject extra request metadata sourced from
    * `agents.defaults.models.<provider>/<model>.params`.
    */
-  prepareExtraParams?: (
-    ctx: ProviderPrepareExtraParamsContext,
-  ) => Record<string, unknown> | null | undefined;
+  prepareExtraParams?: (ctx: ProviderPrepareExtraParamsContext) => Record<string, unknown> | null | undefined;
   /**
    * Provider-owned stream wrapper applied after generic Easy wrappers.
    *
@@ -764,11 +746,7 @@ export type ProviderPlugin = {
    */
   resolveUsageAuth?: (
     ctx: ProviderResolveUsageAuthContext,
-  ) =>
-    | Promise<ProviderResolvedUsageAuth | null | undefined>
-    | ProviderResolvedUsageAuth
-    | null
-    | undefined;
+  ) => Promise<ProviderResolvedUsageAuth | null | undefined> | ProviderResolvedUsageAuth | null | undefined;
   /**
    * Usage/quota snapshot fetch hook.
    *
@@ -793,9 +771,7 @@ export type ProviderPlugin = {
    * Return a custom message when the provider wants a more specific recovery
    * hint than Easy's generic auth-store guidance.
    */
-  buildMissingAuthMessage?: (
-    ctx: ProviderBuildMissingAuthMessageContext,
-  ) => string | null | undefined;
+  buildMissingAuthMessage?: (ctx: ProviderBuildMissingAuthMessageContext) => string | null | undefined;
   /**
    * Provider-owned built-in model suppression.
    *
@@ -842,17 +818,7 @@ export type ProviderPlugin = {
    */
   resolveDefaultThinkingLevel?: (
     ctx: ProviderDefaultThinkingPolicyContext,
-  ) =>
-    | "off"
-    | "minimal"
-    | "low"
-    | "medium"
-    | "high"
-    | "xhigh"
-    | "max"
-    | "adaptive"
-    | null
-    | undefined;
+  ) => "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "adaptive" | null | undefined;
   /**
    * Provider-owned "modern model" matcher used by live profile/smoke filters.
    *
@@ -886,10 +852,7 @@ export type ProviderPlugin = {
    * the provider needs custom refresh-failure behavior that should stay out of
    * core auth-profile code.
    */
-  refreshOAuth?: (
-    cred: ResolvedOAuthCredential,
-    signal?: AbortSignal,
-  ) => Promise<ResolvedOAuthCredential>;
+  refreshOAuth?: (cred: ResolvedOAuthCredential, signal?: AbortSignal) => Promise<ResolvedOAuthCredential>;
   /**
    * Provider-owned auth-doctor hint.
    *
@@ -967,9 +930,7 @@ export type SpeechProviderPlugin = {
   voices?: readonly string[];
   isConfigured: (ctx: SpeechProviderConfiguredContext) => boolean;
   synthesize: (req: SpeechSynthesisRequest) => Promise<SpeechSynthesisResult>;
-  synthesizeTelephony?: (
-    req: SpeechTelephonySynthesisRequest,
-  ) => Promise<SpeechTelephonySynthesisResult>;
+  synthesizeTelephony?: (req: SpeechTelephonySynthesisRequest) => Promise<SpeechTelephonySynthesisResult>;
   listVoices?: (req: SpeechListVoicesRequest) => Promise<SpeechVoiceOption[]>;
 };
 
@@ -1087,9 +1048,7 @@ export type PluginCommandResult = ReplyPayload;
 /**
  * Handler function for plugin commands.
  */
-export type PluginCommandHandler = (
-  ctx: PluginCommandContext,
-) => PluginCommandResult | Promise<PluginCommandResult>;
+export type PluginCommandHandler = (ctx: PluginCommandContext) => PluginCommandResult | Promise<PluginCommandResult>;
 
 /**
  * Definition for a plugin-registered command.
@@ -1188,10 +1147,7 @@ export type PluginInteractiveDiscordHandlerContext = {
     acknowledge: () => Promise<void>;
     reply: (params: { text: string; ephemeral?: boolean }) => Promise<void>;
     followUp: (params: { text: string; ephemeral?: boolean }) => Promise<void>;
-    editMessage: (params: {
-      text?: string;
-      components?: ChannelStructuredComponents;
-    }) => Promise<void>;
+    editMessage: (params: { text?: string; components?: ChannelStructuredComponents }) => Promise<void>;
     clearComponents: (params?: { text?: string }) => Promise<void>;
   };
   requestConversationBinding: (
@@ -1235,10 +1191,7 @@ export type PluginInteractiveSlackHandlerContext = {
   respond: {
     acknowledge: () => Promise<void>;
     reply: (params: { text: string; responseType?: "ephemeral" | "in_channel" }) => Promise<void>;
-    followUp: (params: {
-      text: string;
-      responseType?: "ephemeral" | "in_channel";
-    }) => Promise<void>;
+    followUp: (params: { text: string; responseType?: "ephemeral" | "in_channel" }) => Promise<void>;
     editMessage: (params: { text?: string; blocks?: unknown[] }) => Promise<void>;
   };
   requestConversationBinding: (
@@ -1333,9 +1286,7 @@ export type EasyPluginDefinition = {
   activate?: (api: EasyPluginApi) => void | Promise<void>;
 };
 
-export type EasyPluginModule =
-  | EasyPluginDefinition
-  | ((api: EasyPluginApi) => void | Promise<void>);
+export type EasyPluginModule = EasyPluginDefinition | ((api: EasyPluginApi) => void | Promise<void>);
 
 export type PluginRegistrationMode = "full" | "setup-only" | "setup-runtime";
 
@@ -1358,15 +1309,8 @@ export type EasyPluginApi = {
    */
   runtime: PluginRuntime;
   logger: PluginLogger;
-  registerTool: (
-    tool: AnyAgentTool | EasyPluginToolFactory,
-    opts?: EasyPluginToolOptions,
-  ) => void;
-  registerHook: (
-    events: string | string[],
-    handler: InternalHookHandler,
-    opts?: EasyPluginHookOptions,
-  ) => void;
+  registerTool: (tool: AnyAgentTool | EasyPluginToolFactory, opts?: EasyPluginToolOptions) => void;
+  registerHook: (events: string | string[], handler: InternalHookHandler, opts?: EasyPluginHookOptions) => void;
   registerHttpRoute: (params: EasyPluginHttpRouteParams) => void;
   /** Register a native messaging channel plugin (channel capability). */
   registerChannel: (registration: EasyPluginChannelRegistration | ChannelPlugin) => void;
@@ -1394,21 +1338,12 @@ export type EasyPluginApi = {
    */
   registerCommand: (command: EasyPluginCommandDefinition) => void;
   /** Register a context engine implementation (exclusive slot — only one active at a time). */
-  registerContextEngine: (
-    id: string,
-    factory: import("../context-engine/registry.js").ContextEngineFactory,
-  ) => void;
+  registerContextEngine: (id: string, factory: import("../context-engine/registry.js").ContextEngineFactory) => void;
   /** Register the system prompt section builder for this memory plugin (exclusive slot). */
-  registerMemoryPromptSection: (
-    builder: import("../memory/prompt-section.js").MemoryPromptSectionBuilder,
-  ) => void;
+  registerMemoryPromptSection: (builder: import("../memory/prompt-section.js").MemoryPromptSectionBuilder) => void;
   resolvePath: (input: string) => string;
   /** Register a lifecycle hook handler */
-  on: <K extends PluginHookName>(
-    hookName: K,
-    handler: PluginHookHandlerMap[K],
-    opts?: { priority?: number },
-  ) => void;
+  on: <K extends PluginHookName>(hookName: K, handler: PluginHookHandlerMap[K], opts?: { priority?: number }) => void;
 };
 
 export type PluginOrigin = "bundled" | "global" | "workspace" | "config";
@@ -1631,8 +1566,9 @@ type MissingPluginPromptMutationResultFields = Exclude<
   keyof PluginHookBeforePromptBuildResult,
   (typeof PLUGIN_PROMPT_MUTATION_RESULT_FIELDS)[number]
 >;
-type AssertAllPluginPromptMutationResultFieldsListed =
-  MissingPluginPromptMutationResultFields extends never ? true : never;
+type AssertAllPluginPromptMutationResultFieldsListed = MissingPluginPromptMutationResultFields extends never
+  ? true
+  : never;
 const assertAllPluginPromptMutationResultFieldsListed: AssertAllPluginPromptMutationResultFieldsListed = true;
 void assertAllPluginPromptMutationResultFieldsListed;
 
@@ -1643,8 +1579,7 @@ export type PluginHookBeforeAgentStartEvent = {
   messages?: unknown[];
 };
 
-export type PluginHookBeforeAgentStartResult = PluginHookBeforePromptBuildResult &
-  PluginHookBeforeModelResolveResult;
+export type PluginHookBeforeAgentStartResult = PluginHookBeforePromptBuildResult & PluginHookBeforeModelResolveResult;
 
 export type PluginHookBeforeAgentStartOverrideResult = Omit<
   PluginHookBeforeAgentStartResult,
@@ -1661,9 +1596,7 @@ export const stripPromptMutationFieldsFromLegacyHookResult = (
   for (const field of PLUGIN_PROMPT_MUTATION_RESULT_FIELDS) {
     delete remaining[field];
   }
-  return Object.keys(remaining).length > 0
-    ? (remaining as PluginHookBeforeAgentStartOverrideResult)
-    : undefined;
+  return Object.keys(remaining).length > 0 ? (remaining as PluginHookBeforeAgentStartOverrideResult) : undefined;
 };
 
 // llm_input hook
@@ -2052,10 +1985,7 @@ export type PluginHookHandlerMap = {
   before_model_resolve: (
     event: PluginHookBeforeModelResolveEvent,
     ctx: PluginHookAgentContext,
-  ) =>
-    | Promise<PluginHookBeforeModelResolveResult | void>
-    | PluginHookBeforeModelResolveResult
-    | void;
+  ) => Promise<PluginHookBeforeModelResolveResult | void> | PluginHookBeforeModelResolveResult | void;
   before_prompt_build: (
     event: PluginHookBeforePromptBuildEvent,
     ctx: PluginHookAgentContext,
@@ -2065,47 +1995,26 @@ export type PluginHookHandlerMap = {
     ctx: PluginHookAgentContext,
   ) => Promise<PluginHookBeforeAgentStartResult | void> | PluginHookBeforeAgentStartResult | void;
   llm_input: (event: PluginHookLlmInputEvent, ctx: PluginHookAgentContext) => Promise<void> | void;
-  llm_output: (
-    event: PluginHookLlmOutputEvent,
-    ctx: PluginHookAgentContext,
-  ) => Promise<void> | void;
+  llm_output: (event: PluginHookLlmOutputEvent, ctx: PluginHookAgentContext) => Promise<void> | void;
   agent_end: (event: PluginHookAgentEndEvent, ctx: PluginHookAgentContext) => Promise<void> | void;
-  before_compaction: (
-    event: PluginHookBeforeCompactionEvent,
-    ctx: PluginHookAgentContext,
-  ) => Promise<void> | void;
-  after_compaction: (
-    event: PluginHookAfterCompactionEvent,
-    ctx: PluginHookAgentContext,
-  ) => Promise<void> | void;
-  before_reset: (
-    event: PluginHookBeforeResetEvent,
-    ctx: PluginHookAgentContext,
-  ) => Promise<void> | void;
+  before_compaction: (event: PluginHookBeforeCompactionEvent, ctx: PluginHookAgentContext) => Promise<void> | void;
+  after_compaction: (event: PluginHookAfterCompactionEvent, ctx: PluginHookAgentContext) => Promise<void> | void;
+  before_reset: (event: PluginHookBeforeResetEvent, ctx: PluginHookAgentContext) => Promise<void> | void;
   inbound_claim: (
     event: PluginHookInboundClaimEvent,
     ctx: PluginHookInboundClaimContext,
   ) => Promise<PluginHookInboundClaimResult | void> | PluginHookInboundClaimResult | void;
-  message_received: (
-    event: PluginHookMessageReceivedEvent,
-    ctx: PluginHookMessageContext,
-  ) => Promise<void> | void;
+  message_received: (event: PluginHookMessageReceivedEvent, ctx: PluginHookMessageContext) => Promise<void> | void;
   message_sending: (
     event: PluginHookMessageSendingEvent,
     ctx: PluginHookMessageContext,
   ) => Promise<PluginHookMessageSendingResult | void> | PluginHookMessageSendingResult | void;
-  message_sent: (
-    event: PluginHookMessageSentEvent,
-    ctx: PluginHookMessageContext,
-  ) => Promise<void> | void;
+  message_sent: (event: PluginHookMessageSentEvent, ctx: PluginHookMessageContext) => Promise<void> | void;
   before_tool_call: (
     event: PluginHookBeforeToolCallEvent,
     ctx: PluginHookToolContext,
   ) => Promise<PluginHookBeforeToolCallResult | void> | PluginHookBeforeToolCallResult | void;
-  after_tool_call: (
-    event: PluginHookAfterToolCallEvent,
-    ctx: PluginHookToolContext,
-  ) => Promise<void> | void;
+  after_tool_call: (event: PluginHookAfterToolCallEvent, ctx: PluginHookToolContext) => Promise<void> | void;
   tool_result_persist: (
     event: PluginHookToolResultPersistEvent,
     ctx: PluginHookToolResultPersistContext,
@@ -2114,14 +2023,8 @@ export type PluginHookHandlerMap = {
     event: PluginHookBeforeMessageWriteEvent,
     ctx: { agentId?: string; sessionKey?: string },
   ) => PluginHookBeforeMessageWriteResult | void;
-  session_start: (
-    event: PluginHookSessionStartEvent,
-    ctx: PluginHookSessionContext,
-  ) => Promise<void> | void;
-  session_end: (
-    event: PluginHookSessionEndEvent,
-    ctx: PluginHookSessionContext,
-  ) => Promise<void> | void;
+  session_start: (event: PluginHookSessionStartEvent, ctx: PluginHookSessionContext) => Promise<void> | void;
+  session_end: (event: PluginHookSessionEndEvent, ctx: PluginHookSessionContext) => Promise<void> | void;
   subagent_spawning: (
     event: PluginHookSubagentSpawningEvent,
     ctx: PluginHookSubagentContext,
@@ -2129,26 +2032,11 @@ export type PluginHookHandlerMap = {
   subagent_delivery_target: (
     event: PluginHookSubagentDeliveryTargetEvent,
     ctx: PluginHookSubagentContext,
-  ) =>
-    | Promise<PluginHookSubagentDeliveryTargetResult | void>
-    | PluginHookSubagentDeliveryTargetResult
-    | void;
-  subagent_spawned: (
-    event: PluginHookSubagentSpawnedEvent,
-    ctx: PluginHookSubagentContext,
-  ) => Promise<void> | void;
-  subagent_ended: (
-    event: PluginHookSubagentEndedEvent,
-    ctx: PluginHookSubagentContext,
-  ) => Promise<void> | void;
-  gateway_start: (
-    event: PluginHookGatewayStartEvent,
-    ctx: PluginHookGatewayContext,
-  ) => Promise<void> | void;
-  gateway_stop: (
-    event: PluginHookGatewayStopEvent,
-    ctx: PluginHookGatewayContext,
-  ) => Promise<void> | void;
+  ) => Promise<PluginHookSubagentDeliveryTargetResult | void> | PluginHookSubagentDeliveryTargetResult | void;
+  subagent_spawned: (event: PluginHookSubagentSpawnedEvent, ctx: PluginHookSubagentContext) => Promise<void> | void;
+  subagent_ended: (event: PluginHookSubagentEndedEvent, ctx: PluginHookSubagentContext) => Promise<void> | void;
+  gateway_start: (event: PluginHookGatewayStartEvent, ctx: PluginHookGatewayContext) => Promise<void> | void;
+  gateway_stop: (event: PluginHookGatewayStopEvent, ctx: PluginHookGatewayContext) => Promise<void> | void;
 };
 
 export type PluginHookRegistration<K extends PluginHookName = PluginHookName> = {

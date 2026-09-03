@@ -52,11 +52,7 @@ function boundedInteger(value: number, label: string, maximum: number): number {
   return value;
 }
 
-function optionalBoundedInteger(
-  value: number | undefined,
-  label: string,
-  maximum: number,
-): number | undefined {
+function optionalBoundedInteger(value: number | undefined, label: string, maximum: number): number | undefined {
   return value === undefined ? undefined : boundedInteger(value, label, maximum);
 }
 
@@ -67,11 +63,7 @@ function normalizeHost(value: string): string {
   }
   if (isIP(host)) return host;
   const ascii = domainToASCII(host);
-  if (
-    !ascii ||
-    ascii.length > 253 ||
-    ascii.split(".").some((label) => !label || label.length > 63)
-  ) {
+  if (!ascii || ascii.length > 253 || ascii.split(".").some((label) => !label || label.length > 63)) {
     throw new Error("Vault use policy host is invalid");
   }
   return ascii;
@@ -117,13 +109,8 @@ function normalizeInjection(value: VaultHttpInjection): VaultHttpInjection {
 
 /** The public lane forwards no credential, so it stays read-only regardless of the main policy. */
 function normalizePublicTarget(target: VaultHttpPublicTarget): VaultHttpPublicTarget {
-  const methods = [
-    ...new Set(uniqueStrings(target.methods, "public target methods", 8).map((m) => m.toUpperCase())),
-  ];
-  if (
-    methods.length === 0 ||
-    methods.some((method) => !PUBLIC_TARGET_METHODS.includes(method as "GET" | "HEAD"))
-  ) {
+  const methods = [...new Set(uniqueStrings(target.methods, "public target methods", 8).map((m) => m.toUpperCase()))];
+  if (methods.length === 0 || methods.some((method) => !PUBLIC_TARGET_METHODS.includes(method as "GET" | "HEAD"))) {
     throw new Error("Vault use policy public targets allow only GET and HEAD");
   }
   const pathPrefixes = uniqueStrings(target.pathPrefixes, "public target path prefixes", 2048);
@@ -149,9 +136,7 @@ function normalizeHttpPolicy(policy: VaultHttpUsePolicy): VaultHttpUsePolicy {
   if (policy.scheme !== "http" && policy.scheme !== "https") {
     throw new Error("Vault use policy HTTP scheme is invalid");
   }
-  const methods = [
-    ...new Set(uniqueStrings(policy.methods, "methods", 32).map((method) => method.toUpperCase())),
-  ];
+  const methods = [...new Set(uniqueStrings(policy.methods, "methods", 32).map((method) => method.toUpperCase()))];
   if (methods.length === 0 || methods.some((method) => !HTTP_TOKEN.test(method))) {
     throw new Error("Vault use policy must allow at least one valid HTTP method");
   }
@@ -194,11 +179,7 @@ function normalizeHttpPolicy(policy: VaultHttpUsePolicy): VaultHttpUsePolicy {
 function normalizeSshPolicy(policy: VaultSshSignUsePolicy): VaultSshSignUsePolicy {
   const hosts = uniqueStrings(policy.hosts, "SSH hosts", 253).map(normalizeHost);
   const users = uniqueStrings(policy.users, "SSH users", 128);
-  const hostKeyFingerprints = uniqueStrings(
-    policy.hostKeyFingerprints,
-    "SSH host-key fingerprints",
-    512,
-  );
+  const hostKeyFingerprints = uniqueStrings(policy.hostKeyFingerprints, "SSH host-key fingerprints", 512);
   if (hosts.length === 0 || users.length === 0) {
     throw new Error("Vault SSH signing policy requires at least one host and user");
   }
@@ -228,11 +209,7 @@ export function normalizeVaultUsePolicy(policy: VaultUsePolicy): VaultUsePolicy 
 
 export function normalizeVaultUseLimits(limits: Partial<VaultUseLimits> = {}): VaultUseLimits {
   return {
-    maxRequests: optionalBoundedInteger(
-      limits.maxRequests,
-      "maximum request count",
-      MAX_USE_REQUESTS,
-    ),
+    maxRequests: optionalBoundedInteger(limits.maxRequests, "maximum request count", MAX_USE_REQUESTS),
     requestsPerMinute: optionalBoundedInteger(
       limits.requestsPerMinute,
       "requests per minute",
@@ -246,10 +223,10 @@ export function normalizeVaultUseLimits(limits: Partial<VaultUseLimits> = {}): V
   };
 }
 
-export function normalizeVaultUseTimeouts(input: {
-  idleTimeoutMs?: number;
-  absoluteTimeoutMs?: number;
-}): { idleTimeoutMs: number; absoluteTimeoutMs: number } {
+export function normalizeVaultUseTimeouts(input: { idleTimeoutMs?: number; absoluteTimeoutMs?: number }): {
+  idleTimeoutMs: number;
+  absoluteTimeoutMs: number;
+} {
   const absoluteTimeoutMs = boundedInteger(
     input.absoluteTimeoutMs ?? DEFAULT_VAULT_USE_ABSOLUTE_TIMEOUT_MS,
     "absolute timeout",

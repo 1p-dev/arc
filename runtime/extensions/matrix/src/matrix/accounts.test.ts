@@ -10,9 +10,7 @@ import {
 import type { MatrixStoredCredentials } from "./credentials-read.js";
 
 const loadMatrixCredentialsMock = vi.hoisted(() =>
-  vi.fn<(env?: NodeJS.ProcessEnv, accountId?: string | null) => MatrixStoredCredentials | null>(
-    () => null,
-  ),
+  vi.fn<(env?: NodeJS.ProcessEnv, accountId?: string | null) => MatrixStoredCredentials | null>(() => null),
 );
 
 vi.mock("./credentials-read.js", () => ({
@@ -229,22 +227,22 @@ describe("resolveMatrixAccount", () => {
       },
     };
 
-    expect(
-      Array.from(resolveConfiguredMatrixBotUserIds({ cfg, accountId: "ops" })).toSorted(),
-    ).toEqual(["@alerts:example.org", "@main:example.org"]);
+    expect(Array.from(resolveConfiguredMatrixBotUserIds({ cfg, accountId: "ops" })).toSorted()).toEqual([
+      "@alerts:example.org",
+      "@main:example.org",
+    ]);
   });
 
   it("falls back to stored credentials when an access-token-only account omits userId", () => {
-    loadMatrixCredentialsMock.mockImplementation(
-      (env?: NodeJS.ProcessEnv, accountId?: string | null) =>
-        accountId === "ops"
-          ? {
-              homeserver: "https://matrix.example.org",
-              userId: "@ops:example.org",
-              accessToken: "ops-token",
-              createdAt: "2026-03-19T00:00:00.000Z",
-            }
-          : null,
+    loadMatrixCredentialsMock.mockImplementation((env?: NodeJS.ProcessEnv, accountId?: string | null) =>
+      accountId === "ops"
+        ? {
+            homeserver: "https://matrix.example.org",
+            userId: "@ops:example.org",
+            accessToken: "ops-token",
+            createdAt: "2026-03-19T00:00:00.000Z",
+          }
+        : null,
     );
 
     const cfg: CoreConfig = {
@@ -263,9 +261,7 @@ describe("resolveMatrixAccount", () => {
       },
     };
 
-    expect(Array.from(resolveConfiguredMatrixBotUserIds({ cfg, accountId: "default" }))).toEqual([
-      "@ops:example.org",
-    ]);
+    expect(Array.from(resolveConfiguredMatrixBotUserIds({ cfg, accountId: "default" }))).toEqual(["@ops:example.org"]);
   });
 
   it("preserves shared nested dm and actions config when an account overrides one field", () => {

@@ -1,16 +1,11 @@
 type ProviderRuntimeModule = typeof import("./provider-runtime.js");
 
-type AugmentModelCatalogWithProviderPlugins =
-  ProviderRuntimeModule["augmentModelCatalogWithProviderPlugins"];
-type BuildProviderAuthDoctorHintWithPlugin =
-  ProviderRuntimeModule["buildProviderAuthDoctorHintWithPlugin"];
-type BuildProviderMissingAuthMessageWithPlugin =
-  ProviderRuntimeModule["buildProviderMissingAuthMessageWithPlugin"];
-type FormatProviderAuthProfileApiKeyWithPlugin =
-  ProviderRuntimeModule["formatProviderAuthProfileApiKeyWithPlugin"];
+type AugmentModelCatalogWithProviderPlugins = ProviderRuntimeModule["augmentModelCatalogWithProviderPlugins"];
+type BuildProviderAuthDoctorHintWithPlugin = ProviderRuntimeModule["buildProviderAuthDoctorHintWithPlugin"];
+type BuildProviderMissingAuthMessageWithPlugin = ProviderRuntimeModule["buildProviderMissingAuthMessageWithPlugin"];
+type FormatProviderAuthProfileApiKeyWithPlugin = ProviderRuntimeModule["formatProviderAuthProfileApiKeyWithPlugin"];
 type PrepareProviderRuntimeAuth = ProviderRuntimeModule["prepareProviderRuntimeAuth"];
-type RefreshProviderOAuthCredentialWithPlugin =
-  ProviderRuntimeModule["refreshProviderOAuthCredentialWithPlugin"];
+type RefreshProviderOAuthCredentialWithPlugin = ProviderRuntimeModule["refreshProviderOAuthCredentialWithPlugin"];
 
 let providerRuntimePromise: Promise<ProviderRuntimeModule> | undefined;
 

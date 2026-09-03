@@ -38,11 +38,7 @@ async function runLocalShell(params: {
 }) {
   const translatedArgs = (params.args ?? []).map((arg) => translateRemotePath(arg, params.roots));
   const stdinBuffer =
-    params.stdin === undefined
-      ? undefined
-      : Buffer.isBuffer(params.stdin)
-        ? params.stdin
-        : Buffer.from(params.stdin);
+    params.stdin === undefined ? undefined : Buffer.isBuffer(params.stdin) ? params.stdin : Buffer.from(params.stdin);
   const result = await emulateRemoteShell({
     script: params.script,
     args: translatedArgs,
@@ -93,9 +89,7 @@ async function emulateRemoteShell(params: {
       return { stdout: await fs.readFile(params.args[0] ?? ""), stderr: Buffer.alloc(0), code: 0 };
     }
 
-    if (
-      params.script === 'if [ -e "$1" ] || [ -L "$1" ]; then printf "1\\n"; else printf "0\\n"; fi'
-    ) {
+    if (params.script === 'if [ -e "$1" ] || [ -L "$1" ]; then printf "1\\n"; else printf "0\\n"; fi') {
       const target = params.args[0] ?? "";
       const exists = await pathExistsOrSymlink(target);
       return { stdout: Buffer.from(exists ? "1\n" : "0\n"), stderr: Buffer.alloc(0), code: 0 };
@@ -253,9 +247,7 @@ describe("openshell remote fs bridge", () => {
       mkdir: true,
     });
 
-    expect(await fs.readFile(path.join(remoteWorkspaceRealDir, "nested", "file.txt"), "utf8")).toBe(
-      "hello",
-    );
+    expect(await fs.readFile(path.join(remoteWorkspaceRealDir, "nested", "file.txt"), "utf8")).toBe("hello");
     expect(await fs.readdir(workspaceDir)).toEqual([]);
 
     const resolved = bridge.resolvePath({ filePath: "nested/file.txt" });
@@ -273,18 +265,12 @@ describe("openshell remote fs bridge", () => {
       from: "nested/file.txt",
       to: "nested/renamed.txt",
     });
-    await expect(
-      fs.readFile(path.join(remoteWorkspaceRealDir, "nested", "file.txt"), "utf8"),
-    ).rejects.toBeDefined();
-    expect(
-      await fs.readFile(path.join(remoteWorkspaceRealDir, "nested", "renamed.txt"), "utf8"),
-    ).toBe("hello");
+    await expect(fs.readFile(path.join(remoteWorkspaceRealDir, "nested", "file.txt"), "utf8")).rejects.toBeDefined();
+    expect(await fs.readFile(path.join(remoteWorkspaceRealDir, "nested", "renamed.txt"), "utf8")).toBe("hello");
 
     await bridge.remove({
       filePath: "nested/renamed.txt",
     });
-    await expect(
-      fs.readFile(path.join(remoteWorkspaceRealDir, "nested", "renamed.txt"), "utf8"),
-    ).rejects.toBeDefined();
+    await expect(fs.readFile(path.join(remoteWorkspaceRealDir, "nested", "renamed.txt"), "utf8")).rejects.toBeDefined();
   });
 });

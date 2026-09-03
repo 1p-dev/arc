@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-
+import { copyWorkspaceTemplateAssets, getAvatarAssetRoots } from "../../scripts/copy-workspace-template-assets.js";
 import {
   AVATAR_ASSET_DIR,
   AVATAR_POOL_DIRNAME,
@@ -10,10 +10,6 @@ import {
   resolveAvatarAssetsDir,
   resolveAvatarPoolDir,
 } from "./avatar-assets.js";
-import {
-  copyWorkspaceTemplateAssets,
-  getAvatarAssetRoots,
-} from "../../scripts/copy-workspace-template-assets.js";
 
 /**
  * The avatar assets are located by ONE fact, and shipped by the build.
@@ -65,17 +61,11 @@ describe("the avatar asset fact", () => {
     const paths = avatarAssetRelativePaths();
     fs.mkdirSync(path.join(root, paths.dist), { recursive: true });
     // Only dist exists: a source-preferring caller must still find it.
-    expect(resolveAvatarAssetsDir({ packageRoot: root, preferDist: false })).toBe(
-      path.join(root, paths.dist),
-    );
+    expect(resolveAvatarAssetsDir({ packageRoot: root, preferDist: false })).toBe(path.join(root, paths.dist));
     fs.mkdirSync(path.join(root, paths.source), { recursive: true });
     // Now both exist and each preference gets its own.
-    expect(resolveAvatarAssetsDir({ packageRoot: root, preferDist: true })).toBe(
-      path.join(root, paths.dist),
-    );
-    expect(resolveAvatarAssetsDir({ packageRoot: root, preferDist: false })).toBe(
-      path.join(root, paths.source),
-    );
+    expect(resolveAvatarAssetsDir({ packageRoot: root, preferDist: true })).toBe(path.join(root, paths.dist));
+    expect(resolveAvatarAssetsDir({ packageRoot: root, preferDist: false })).toBe(path.join(root, paths.source));
   });
 
   it("the build step stages what the resolver then finds", () => {
@@ -90,9 +80,7 @@ describe("the avatar asset fact", () => {
       expect(resolveAvatarAssetsDir({ packageRoot: root, preferDist: true })).toBe(
         path.join(root, "dist", AVATAR_ASSET_DIR),
       );
-      expect(
-        fs.existsSync(path.join(root, "dist", AVATAR_ASSET_DIR, AVATAR_POOL_DIRNAME, "index.json")),
-      ).toBe(true);
+      expect(fs.existsSync(path.join(root, "dist", AVATAR_ASSET_DIR, AVATAR_POOL_DIRNAME, "index.json"))).toBe(true);
     });
   });
 

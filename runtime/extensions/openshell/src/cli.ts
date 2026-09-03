@@ -40,11 +40,8 @@ function resolveBundledOpenShellCommand(): string | null {
     const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8")) as {
       bin?: string | Record<string, string>;
     };
-    const relativeBin =
-      typeof packageJson.bin === "string" ? packageJson.bin : packageJson.bin?.openshell;
-    cachedBundledOpenShellCommand = relativeBin
-      ? path.resolve(path.dirname(packageJsonPath), relativeBin)
-      : null;
+    const relativeBin = typeof packageJson.bin === "string" ? packageJson.bin : packageJson.bin?.openshell;
+    cachedBundledOpenShellCommand = relativeBin ? path.resolve(path.dirname(packageJsonPath), relativeBin) : null;
   } catch {
     cachedBundledOpenShellCommand = null;
   }
@@ -87,9 +84,7 @@ export async function runOpenShellCli(params: {
   });
 }
 
-export async function createOpenShellSshSession(params: {
-  context: OpenShellExecContext;
-}): Promise<SshSandboxSession> {
+export async function createOpenShellSshSession(params: { context: OpenShellExecContext }): Promise<SshSandboxSession> {
   const result = await runOpenShellCli({
     context: params.context,
     args: ["sandbox", "ssh-config", params.context.sandboxName],

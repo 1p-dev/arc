@@ -19,10 +19,7 @@ import {
 import type { APIStringSelectComponent } from "discord-api-types/v10";
 import { ButtonStyle, ChannelType } from "discord-api-types/v10";
 import { resolveHumanDelayConfig } from "easy/plugin-sdk/agent-runtime";
-import {
-  formatInboundEnvelope,
-  resolveEnvelopeFormatOptions,
-} from "easy/plugin-sdk/channel-inbound";
+import { formatInboundEnvelope, resolveEnvelopeFormatOptions } from "easy/plugin-sdk/channel-inbound";
 import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
@@ -96,10 +93,7 @@ import {
   resolveDiscordGuildEntry,
 } from "./allow-list.js";
 import { formatDiscordUserTag } from "./format.js";
-import {
-  buildDiscordInboundAccessContext,
-  buildDiscordGroupSystemPrompt,
-} from "./inbound-context.js";
+import { buildDiscordInboundAccessContext, buildDiscordGroupSystemPrompt } from "./inbound-context.js";
 import { buildDirectLabel, buildGuildLabel } from "./reply-context.js";
 import { deliverDiscordReply } from "./reply-delivery.js";
 import { sendTyping } from "./typing.js";
@@ -122,10 +116,7 @@ async function dispatchPluginDiscordInteractiveEvent(params: {
       : `user:${params.interactionCtx.userId}`;
   let responded = false;
   let acknowledged = false;
-  const updateOriginalMessage = async (input: {
-    text?: string;
-    components?: TopLevelComponents[];
-  }) => {
+  const updateOriginalMessage = async (input: { text?: string; components?: TopLevelComponents[] }) => {
     const payload = {
       ...(input.text !== undefined ? { content: input.text } : {}),
       ...(input.components !== undefined ? { components: input.components } : {}),
@@ -305,9 +296,7 @@ async function dispatchDiscordComponentEvent(params: {
   const senderUsername = interactionCtx.user.username;
   const senderTag = formatDiscordUserTag(interactionCtx.user);
   const groupChannel =
-    !interactionCtx.isDirectMessage && channelCtx.channelSlug
-      ? `#${channelCtx.channelSlug}`
-      : undefined;
+    !interactionCtx.isDirectMessage && channelCtx.channelSlug ? `#${channelCtx.channelSlug}` : undefined;
   const groupSubject = interactionCtx.isDirectMessage ? undefined : groupChannel;
   const channelConfig = resolveDiscordChannelConfigWithFallback({
     guildInfo,
@@ -443,8 +432,7 @@ async function dispatchDiscordComponentEvent(params: {
   });
   const token = ctx.token ?? "";
   const mediaLocalRoots = getAgentScopedMediaLocalRoots(ctx.cfg, agentId);
-  const replyToMode =
-    ctx.discordConfig?.replyToMode ?? ctx.cfg.channels?.discord?.replyToMode ?? "off";
+  const replyToMode = ctx.discordConfig?.replyToMode ?? ctx.cfg.channels?.discord?.replyToMode ?? "off";
   const replyReference = createReplyReferencePlanner({
     replyToMode,
     startId: params.replyToId,
@@ -503,10 +491,7 @@ async function handleDiscordComponentEvent(params: {
   values?: string[];
   label: string;
 }): Promise<void> {
-  const parsed = parseDiscordComponentData(
-    params.data,
-    resolveInteractionCustomId(params.interaction),
-  );
+  const parsed = parseDiscordComponentData(params.data, resolveInteractionCustomId(params.interaction));
   if (!parsed) {
     logError(`${params.label}: failed to parse component data`);
     try {
@@ -683,10 +668,7 @@ async function handleDiscordModalTrigger(params: {
   data: ComponentData;
   label: string;
 }): Promise<void> {
-  const parsed = parseDiscordComponentData(
-    params.data,
-    resolveInteractionCustomId(params.interaction),
-  );
+  const parsed = parseDiscordComponentData(params.data, resolveInteractionCustomId(params.interaction));
   if (!parsed) {
     logError(`${params.label}: failed to parse modal trigger data`);
     try {
@@ -849,16 +831,7 @@ export class AgentComponentButton extends Button {
     if (!interactionCtx) {
       return;
     }
-    const {
-      channelId,
-      user,
-      username,
-      userId,
-      replyOpts,
-      rawGuildId,
-      isDirectMessage,
-      memberRoleIds,
-    } = interactionCtx;
+    const { channelId, user, username, userId, replyOpts, rawGuildId, isDirectMessage, memberRoleIds } = interactionCtx;
 
     // Check user allowlist before processing component interaction
     // This prevents unauthorized users from injecting system events.
@@ -939,16 +912,7 @@ export class AgentSelectMenu extends StringSelectMenu {
     if (!interactionCtx) {
       return;
     }
-    const {
-      channelId,
-      user,
-      username,
-      userId,
-      replyOpts,
-      rawGuildId,
-      isDirectMessage,
-      memberRoleIds,
-    } = interactionCtx;
+    const { channelId, user, username, userId, replyOpts, rawGuildId, isDirectMessage, memberRoleIds } = interactionCtx;
 
     // Check user allowlist before processing component interaction.
     const allowed = await ensureAgentComponentInteractionAllowed({
@@ -1334,9 +1298,7 @@ export function createDiscordComponentRoleSelect(ctx: AgentComponentContext): Ro
   return new DiscordComponentRoleSelect(ctx);
 }
 
-export function createDiscordComponentMentionableSelect(
-  ctx: AgentComponentContext,
-): MentionableSelectMenu {
+export function createDiscordComponentMentionableSelect(ctx: AgentComponentContext): MentionableSelectMenu {
   return new DiscordComponentMentionableSelect(ctx);
 }
 

@@ -2,10 +2,7 @@ import type { MatrixClient } from "./sdk.js";
 
 export const MATRIX_PROFILE_AVATAR_MAX_BYTES = 10 * 1024 * 1024;
 
-type MatrixProfileClient = Pick<
-  MatrixClient,
-  "getUserProfile" | "setDisplayName" | "setAvatarUrl" | "uploadContent"
->;
+type MatrixProfileClient = Pick<MatrixClient, "getUserProfile" | "setDisplayName" | "setAvatarUrl" | "uploadContent">;
 
 type MatrixProfileLoadResult = {
   buffer: Buffer;
@@ -50,11 +47,7 @@ async function uploadAvatarMedia(params: {
   loadAvatar: (source: string, maxBytes: number) => Promise<MatrixProfileLoadResult>;
 }): Promise<string> {
   const media = await params.loadAvatar(params.avatarSource, params.avatarMaxBytes);
-  return await params.client.uploadContent(
-    media.buffer,
-    media.contentType,
-    media.fileName || "avatar",
-  );
+  return await params.client.uploadContent(media.buffer, media.contentType, media.fileName || "avatar");
 }
 
 async function resolveAvatarUrl(params: {

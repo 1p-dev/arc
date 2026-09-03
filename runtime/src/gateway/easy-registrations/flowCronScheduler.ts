@@ -20,11 +20,11 @@
  */
 
 import { Cron } from "croner";
-import type { EasyPluginApi } from "../../plugins/types.js";
+import { getAllFlowTriggerSubscriptions } from "../../flowdown/list.js";
 import { fireCompiledTrigger } from "../../flowdown/runtime/trigger-fire.js";
 import { flowScheduleFromDeclaration, setFlowTriggerState } from "../../flowdown/store/trigger-registry.js";
 import type { FlowTriggerSubscription } from "../../flowdown/store/trigger-registry.js";
-import { getAllFlowTriggerSubscriptions } from "../../flowdown/list.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 
 const TICK_INTERVAL_MS = 30_000;
 
@@ -62,11 +62,7 @@ function parseSchedule(expression: string, timezone: string | undefined): { job:
  * to catch up multiple missed fires from long downtime; the next tick
  * will pick up the slot after that.
  */
-function findDueSlot(
-  job: Cron,
-  previousFireAt: number,
-  now: number,
-): Date | null {
+function findDueSlot(job: Cron, previousFireAt: number, now: number): Date | null {
   try {
     const fromDate = previousFireAt > 0 ? new Date(previousFireAt) : new Date(now - 60_000);
     const slot = job.nextRun(fromDate);
@@ -127,9 +123,9 @@ async function tick(api: EasyPluginApi): Promise<void> {
           // accepting a new build re-registers the flow's trigger rows
           // active, so this self-heals on the next compile.
           if (
-            outcome.code === "no_build"
-            || outcome.code === "artifact_missing"
-            || outcome.code === "execution_project_invalid"
+            outcome.code === "no_build" ||
+            outcome.code === "artifact_missing" ||
+            outcome.code === "execution_project_invalid"
           ) {
             setFlowTriggerState({ subscription, state: "disabled" });
             api.logger.warn(
@@ -157,8 +153,12 @@ export function startFlowCronScheduler(api: EasyPluginApi): void {
   if (_timer) return;
   // Run once shortly after startup so a freshly-restarted runtime
   // picks up missed slots without waiting for the first interval.
-  setTimeout(() => { void tick(api); }, 5_000).unref?.();
-  _timer = setInterval(() => { void tick(api); }, TICK_INTERVAL_MS);
+  setTimeout(() => {
+    void tick(api);
+  }, 5_000).unref?.();
+  _timer = setInterval(() => {
+    void tick(api);
+  }, TICK_INTERVAL_MS);
   if (typeof _timer.unref === "function") _timer.unref();
   api.logger.info(`[flow-cron] scheduler started (tick=${TICK_INTERVAL_MS}ms)`);
 }

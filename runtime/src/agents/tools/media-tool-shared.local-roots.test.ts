@@ -2,10 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  MANAGED_EASY_TMP_SUBDIRECTORY,
-  resolveManagedEasyTmpDir,
-} from "../../infra/managed-temp.js";
+import { MANAGED_EASY_TMP_SUBDIRECTORY, resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
 import { getMediaScratchRoot } from "../../media/local-roots.js";
 import { describeMediaToolLocalRoots } from "./media-tool-shared.js";
 

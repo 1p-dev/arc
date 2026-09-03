@@ -64,9 +64,7 @@ describe("browser chrome launch args", () => {
     // Chromium takes the last value of a repeated switch, so the caller's own
     // size has to be appended after the default rather than dropped.
     expect(args).toContain("--window-size=1920,1080");
-    expect(args.lastIndexOf("--window-size=1280,720")).toBeGreaterThan(
-      args.lastIndexOf("--window-size=1920,1080"),
-    );
+    expect(args.lastIndexOf("--window-size=1280,720")).toBeGreaterThan(args.lastIndexOf("--window-size=1920,1080"));
   });
 
   it("does not force an about:blank tab at startup", () => {
@@ -133,14 +131,10 @@ describe("browser chrome launch args", () => {
     const headedArgsEnd = entrypoint.indexOf("\n  )", headedArgsStart);
 
     expect(entrypoint.slice(headedArgsStart, headedArgsEnd)).toContain('"--no-startup-window"');
-    expect(entrypoint.slice(headedArgsStart, headedArgsEnd)).not.toContain(
-      '"--keep-alive-for-test"',
-    );
+    expect(entrypoint.slice(headedArgsStart, headedArgsEnd)).not.toContain('"--keep-alive-for-test"');
     expect(entrypoint).toContain(
       'if [[ "${HEADLESS}" == "1" ]]; then\n  "${BROWSER_EXECUTABLE}" "${CHROME_ARGS[@]}" -- "${START_URL}" &',
     );
-    expect(entrypoint).toContain(
-      'else\n  "${BROWSER_EXECUTABLE}" "${CHROME_ARGS[@]}" &\nfi\nCHROME_PID="$!"',
-    );
+    expect(entrypoint).toContain('else\n  "${BROWSER_EXECUTABLE}" "${CHROME_ARGS[@]}" &\nfi\nCHROME_PID="$!"');
   });
 });

@@ -64,9 +64,7 @@ export function resolveSubagentTargetFromRuns(params: {
   const recentCutoff = Date.now() - params.recentWindowMinutes * 60_000;
   const numericOrder = [
     ...sorted.filter((entry) => isActive(entry)),
-    ...sorted.filter(
-      (entry) => !isActive(entry) && !!entry.endedAt && (entry.endedAt ?? 0) >= recentCutoff,
-    ),
+    ...sorted.filter((entry) => !isActive(entry) && !!entry.endedAt && (entry.endedAt ?? 0) >= recentCutoff),
   ];
   if (/^\d+$/.test(trimmed)) {
     const idx = Number.parseInt(trimmed, 10);
@@ -77,9 +75,7 @@ export function resolveSubagentTargetFromRuns(params: {
   }
   if (trimmed.includes(":")) {
     const bySessionKey = sorted.find((entry) => entry.childSessionKey === trimmed);
-    return bySessionKey
-      ? { entry: bySessionKey }
-      : { error: params.errors.unknownSession(trimmed) };
+    return bySessionKey ? { entry: bySessionKey } : { error: params.errors.unknownSession(trimmed) };
   }
   const lowered = trimmed.toLowerCase();
   const byExactLabel = sorted.filter((entry) => params.label(entry).toLowerCase() === lowered);
@@ -89,9 +85,7 @@ export function resolveSubagentTargetFromRuns(params: {
   if (byExactLabel.length > 1) {
     return { error: params.errors.ambiguousLabel(trimmed) };
   }
-  const byLabelPrefix = sorted.filter((entry) =>
-    params.label(entry).toLowerCase().startsWith(lowered),
-  );
+  const byLabelPrefix = sorted.filter((entry) => params.label(entry).toLowerCase().startsWith(lowered));
   if (byLabelPrefix.length === 1) {
     return { entry: byLabelPrefix[0] };
   }

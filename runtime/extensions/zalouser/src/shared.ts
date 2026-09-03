@@ -1,8 +1,5 @@
 import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
-import {
-  adaptScopedAccountAccessor,
-  createScopedChannelConfigAdapter,
-} from "easy/plugin-sdk/channel-config-helpers";
+import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
 import type { ChannelPlugin } from "../runtime-api.js";
 import { buildChannelConfigSchema, formatAllowFromLowercase } from "../runtime-api.js";
 import {
@@ -43,8 +40,7 @@ const zalouserConfigAdapter = createScopedChannelConfigAdapter<ResolvedZalouserA
     "messagePrefix",
   ],
   resolveAllowFrom: (account) => account.config.allowFrom,
-  formatAllowFrom: (allowFrom) =>
-    formatAllowFromLowercase({ allowFrom, stripPrefixRe: /^(zalouser|zlu):/i }),
+  formatAllowFrom: (allowFrom) => formatAllowFromLowercase({ allowFrom, stripPrefixRe: /^(zalouser|zlu):/i }),
 });
 
 export function createZalouserPluginBase(params: {

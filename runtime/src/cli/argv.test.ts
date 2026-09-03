@@ -164,10 +164,7 @@ describe("argv helpers", () => {
 
   it("extracts command path while skipping known root option values", () => {
     expect(
-      getCommandPathWithRootOptions(
-        ["node", "openclaw", "--profile", "work", "--no-color", "config", "validate"],
-        2,
-      ),
+      getCommandPathWithRootOptions(["node", "openclaw", "--profile", "work", "--no-color", "config", "validate"], 2),
     ).toEqual(["config", "validate"]);
   });
 
@@ -276,9 +273,7 @@ describe("argv helpers", () => {
   it("parses verbose flags", () => {
     expect(getVerboseFlag(["node", "openclaw", "status", "--verbose"])).toBe(true);
     expect(getVerboseFlag(["node", "openclaw", "status", "--debug"])).toBe(false);
-    expect(getVerboseFlag(["node", "openclaw", "status", "--debug"], { includeDebug: true })).toBe(
-      true,
-    );
+    expect(getVerboseFlag(["node", "openclaw", "status", "--debug"], { includeDebug: true })).toBe(true);
   });
 
   it.each([

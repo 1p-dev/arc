@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { jsonResponse, requestBodyText, requestUrl } from "../test-helpers/http.js";
-import {
-  enrichOllamaModelsWithContext,
-  resolveOllamaApiBase,
-  type OllamaTagModel,
-} from "./ollama-models.js";
+import { enrichOllamaModelsWithContext, resolveOllamaApiBase, type OllamaTagModel } from "./ollama-models.js";
 
 describe("ollama-models", () => {
   afterEach(() => {

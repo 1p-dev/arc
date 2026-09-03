@@ -119,11 +119,7 @@ function readVoiceCallArchiveBuffer(version: string): Buffer {
   return fs.readFileSync(path.join(pluginFixturesDir, `voice-call-${version}.tgz`));
 }
 
-function getArchiveFixturePath(params: {
-  cacheKey: string;
-  outName: string;
-  buffer: Buffer;
-}): string {
+function getArchiveFixturePath(params: { cacheKey: string; outName: string; buffer: Buffer }): string {
   const hit = archiveFixturePathCache.get(params.cacheKey);
   if (hit) {
     return hit;
@@ -168,9 +164,7 @@ async function setupVoiceCallArchiveInstall(params: { outName: string; version: 
 }
 
 function expectPluginFiles(result: { targetDir: string }, stateDir: string, pluginId: string) {
-  expect(result.targetDir).toBe(
-    resolvePluginInstallDir(pluginId, path.join(stateDir, "extensions")),
-  );
+  expect(result.targetDir).toBe(resolvePluginInstallDir(pluginId, path.join(stateDir, "extensions")));
   expect(fs.existsSync(path.join(result.targetDir, "package.json"))).toBe(true);
   expect(fs.existsSync(path.join(result.targetDir, "dist", "index.js"))).toBe(true);
 }
@@ -244,10 +238,7 @@ function setupManifestInstallFixture(params: { manifestId: string }) {
   return { pluginDir, extensionsDir: path.join(stateDir, "extensions") };
 }
 
-function setupBundleInstallFixture(params: {
-  bundleFormat: "codex" | "claude" | "cursor";
-  name: string;
-}) {
+function setupBundleInstallFixture(params: { bundleFormat: "codex" | "claude" | "cursor"; name: string }) {
   const caseDir = makeTempDir();
   const stateDir = path.join(caseDir, "state");
   const pluginDir = path.join(caseDir, "plugin-src");
@@ -279,11 +270,7 @@ function setupBundleInstallFixture(params: {
       "utf-8",
     );
   }
-  fs.writeFileSync(
-    path.join(pluginDir, "skills", "SKILL.md"),
-    "---\ndescription: fixture\n---\n",
-    "utf-8",
-  );
+  fs.writeFileSync(path.join(pluginDir, "skills", "SKILL.md"), "---\ndescription: fixture\n---\n", "utf-8");
   return { pluginDir, extensionsDir: path.join(stateDir, "extensions") };
 }
 
@@ -293,11 +280,7 @@ function setupManifestlessClaudeInstallFixture() {
   const pluginDir = path.join(caseDir, "claude-manifestless");
   fs.mkdirSync(stateDir, { recursive: true });
   fs.mkdirSync(path.join(pluginDir, "commands"), { recursive: true });
-  fs.writeFileSync(
-    path.join(pluginDir, "commands", "review.md"),
-    "---\ndescription: fixture\n---\n",
-    "utf-8",
-  );
+  fs.writeFileSync(path.join(pluginDir, "commands", "review.md"), "---\ndescription: fixture\n---\n", "utf-8");
   fs.writeFileSync(path.join(pluginDir, "settings.json"), '{"hideThinkingBlock":true}', "utf-8");
   return { pluginDir, extensionsDir: path.join(stateDir, "extensions") };
 }
@@ -308,10 +291,7 @@ function setupDualFormatInstallFixture(params: { bundleFormat: "codex" | "claude
   const pluginDir = path.join(caseDir, "plugin-src");
   fs.mkdirSync(path.join(pluginDir, "dist"), { recursive: true });
   fs.mkdirSync(path.join(pluginDir, "skills"), { recursive: true });
-  const manifestDir = path.join(
-    pluginDir,
-    params.bundleFormat === "codex" ? ".codex-plugin" : ".claude-plugin",
-  );
+  const manifestDir = path.join(pluginDir, params.bundleFormat === "codex" ? ".codex-plugin" : ".claude-plugin");
   fs.mkdirSync(manifestDir, { recursive: true });
   fs.writeFileSync(
     path.join(pluginDir, "package.json"),
@@ -345,10 +325,7 @@ function setupDualFormatInstallFixture(params: { bundleFormat: "codex" | "claude
   return { pluginDir, extensionsDir: path.join(stateDir, "extensions") };
 }
 
-async function expectArchiveInstallReservedSegmentRejection(params: {
-  packageName: string;
-  outName: string;
-}) {
+async function expectArchiveInstallReservedSegmentRejection(params: { packageName: string; outName: string }) {
   const result = await installArchivePackageAndReturnResult({
     packageJson: {
       name: params.packageName,
@@ -446,10 +423,7 @@ afterAll(() => {
 });
 
 beforeAll(async () => {
-  installPluginFromDirTemplateDir = path.join(
-    ensureSuiteFixtureRoot(),
-    "install-from-dir-template",
-  );
+  installPluginFromDirTemplateDir = path.join(ensureSuiteFixtureRoot(), "install-from-dir-template");
   fs.mkdirSync(path.join(installPluginFromDirTemplateDir, "dist"), { recursive: true });
   fs.writeFileSync(
     path.join(installPluginFromDirTemplateDir, "package.json"),
@@ -461,11 +435,7 @@ beforeAll(async () => {
     }),
     "utf-8",
   );
-  fs.writeFileSync(
-    path.join(installPluginFromDirTemplateDir, "dist", "index.js"),
-    "export {};",
-    "utf-8",
-  );
+  fs.writeFileSync(path.join(installPluginFromDirTemplateDir, "dist", "index.js"), "export {};", "utf-8");
 
   manifestInstallTemplateDir = path.join(ensureSuiteFixtureRoot(), "manifest-install-template");
   fs.mkdirSync(path.join(manifestInstallTemplateDir, "dist"), { recursive: true });
@@ -478,11 +448,7 @@ beforeAll(async () => {
     }),
     "utf-8",
   );
-  fs.writeFileSync(
-    path.join(manifestInstallTemplateDir, "dist", "index.js"),
-    "export {};",
-    "utf-8",
-  );
+  fs.writeFileSync(path.join(manifestInstallTemplateDir, "dist", "index.js"), "export {};", "utf-8");
   fs.writeFileSync(
     path.join(manifestInstallTemplateDir, "openclaw.plugin.json"),
     JSON.stringify({
@@ -546,9 +512,9 @@ describe("installPluginFromArchive", () => {
     if (!updated.ok) {
       return;
     }
-    const manifest = JSON.parse(
-      fs.readFileSync(path.join(updated.targetDir, "package.json"), "utf-8"),
-    ) as { version?: string };
+    const manifest = JSON.parse(fs.readFileSync(path.join(updated.targetDir, "package.json"), "utf-8")) as {
+      version?: string;
+    };
     expect(manifest.version).toBe("0.0.2");
   });
 
@@ -771,9 +737,7 @@ describe("installPluginFromDir", () => {
       return;
     }
 
-    const manifest = JSON.parse(
-      fs.readFileSync(path.join(res.targetDir, "package.json"), "utf-8"),
-    ) as {
+    const manifest = JSON.parse(fs.readFileSync(path.join(res.targetDir, "package.json"), "utf-8")) as {
       devDependencies?: Record<string, string>;
     };
     expect(manifest.devDependencies?.openclaw).toBeUndefined();
@@ -800,9 +764,7 @@ describe("installPluginFromDir", () => {
     expectInstalledWithPluginId(res, extensionsDir, "memory-cognee");
     expect(
       infoMessages.some((msg) =>
-        msg.includes(
-          'Plugin manifest id "memory-cognee" differs from npm package name "@openclaw/cognee-openclaw"',
-        ),
+        msg.includes('Plugin manifest id "memory-cognee" differs from npm package name "@openclaw/cognee-openclaw"'),
       ),
     ).toBe(true);
   });

@@ -26,10 +26,7 @@ export type ProcessToolDefaults = {
 };
 
 export type ProcessToolDeps = {
-  supervisor?: Pick<
-    ReturnType<typeof getProcessSupervisor>,
-    "cancel" | "getRecord" | "listRecords"
-  >;
+  supervisor?: Pick<ReturnType<typeof getProcessSupervisor>, "cancel" | "getRecord" | "listRecords">;
   killProcessTree?: typeof killProcessTree;
 };
 
@@ -58,11 +55,7 @@ type ProcessAction = (typeof PROCESS_ACTIONS)[number];
 function resolveLogSliceWindow(offset?: number, limit?: number) {
   const usingDefaultTail = offset === undefined && limit === undefined;
   const effectiveLimit =
-    typeof limit === "number" && Number.isFinite(limit)
-      ? limit
-      : usingDefaultTail
-        ? DEFAULT_LOG_TAIL_LINES
-        : undefined;
+    typeof limit === "number" && Number.isFinite(limit) ? limit : usingDefaultTail ? DEFAULT_LOG_TAIL_LINES : undefined;
   return { effectiveOffset: offset, effectiveLimit, usingDefaultTail };
 }
 
@@ -77,9 +70,7 @@ const processSchema = Type.Object({
   action: stringEnum(PROCESS_ACTIONS, { description: "Process action" }),
   sessionId: Type.Optional(Type.String({ description: "Session id for actions other than list" })),
   data: Type.Optional(Type.String({ description: "Data to write for write" })),
-  keys: Type.Optional(
-    Type.Array(Type.String(), { description: "Key tokens to send for send-keys" }),
-  ),
+  keys: Type.Optional(Type.Array(Type.String(), { description: "Key tokens to send for send-keys" })),
   hex: Type.Optional(Type.Array(Type.String(), { description: "Hex bytes to send for send-keys" })),
   literal: Type.Optional(Type.String({ description: "Literal string for send-keys" })),
   text: Type.Optional(Type.String({ description: "Text to paste for paste" })),
@@ -151,12 +142,9 @@ export function createProcessTool(
   const scopeKey = defaults?.scopeKey;
   const supervisor = deps.supervisor ?? getProcessSupervisor();
   const terminateProcessTree = deps.killProcessTree ?? killProcessTree;
-  const isInScope = (session?: { scopeKey?: string } | null) =>
-    !scopeKey || session?.scopeKey === scopeKey;
+  const isInScope = (session?: { scopeKey?: string } | null) => !scopeKey || session?.scopeKey === scopeKey;
 
-  const cancelManagedSession = async (
-    sessionId: string,
-  ): Promise<"not-managed" | "confirmed" | "pending"> => {
+  const cancelManagedSession = async (sessionId: string): Promise<"not-managed" | "confirmed" | "pending"> => {
     const record = supervisor.getRecord(sessionId);
     if (!record || record.state === "exited") {
       return "not-managed";
@@ -241,10 +229,7 @@ export function createProcessTool(
         const registeredIds = new Set(registeredRunning.map((session) => session.sessionId));
         const recoveredManaged = supervisor
           .listRecords()
-          .filter(
-            (record) =>
-              record.state !== "exited" && isInScope(record) && !registeredIds.has(record.runId),
-          )
+          .filter((record) => record.state !== "exited" && isInScope(record) && !registeredIds.has(record.runId))
           .map((record) => ({
             sessionId: record.runId,
             status: record.state,
@@ -253,9 +238,7 @@ export function createProcessTool(
             runtimeMs: Date.now() - record.startedAtMs,
             cwd: undefined,
             command: record.commandLabel ?? "",
-            name: record.commandLabel
-              ? deriveSessionName(record.commandLabel)
-              : "managed exec process",
+            name: record.commandLabel ? deriveSessionName(record.commandLabel) : "managed exec process",
             tail: "",
             truncated: false,
             recovered: true,
@@ -307,9 +290,7 @@ export function createProcessTool(
       const scopedFinished = isInScope(finished) ? finished : undefined;
       const managedRecord = supervisor.getRecord(params.sessionId);
       const scopedManagedRecord =
-        managedRecord && managedRecord.state !== "exited" && isInScope(managedRecord)
-          ? managedRecord
-          : undefined;
+        managedRecord && managedRecord.state !== "exited" && isInScope(managedRecord) ? managedRecord : undefined;
 
       const failedResult = (text: string): AgentToolResult<unknown> => ({
         content: [{ type: "text", text }],
@@ -351,10 +332,7 @@ export function createProcessTool(
         });
       };
 
-      const runningSessionResult = (
-        session: ProcessSession,
-        text: string,
-      ): AgentToolResult<unknown> => ({
+      const runningSessionResult = (session: ProcessSession, text: string): AgentToolResult<unknown> => ({
         content: [{ type: "text", text }],
         details: {
           status: "running",
@@ -374,9 +352,7 @@ export function createProcessTool(
                     type: "text",
                     text:
                       (scopedFinished.tail ||
-                        `(no output recorded${
-                          scopedFinished.truncated ? " — truncated to cap" : ""
-                        })`) +
+                        `(no output recorded${scopedFinished.truncated ? " — truncated to cap" : ""})`) +
                       `\n\nProcess exited with ${
                         scopedFinished.exitSignal
                           ? `signal ${scopedFinished.exitSignal}`
@@ -403,9 +379,7 @@ export function createProcessTool(
           if (pollWaitMs > 0 && !scopedSession.exited) {
             const deadline = Date.now() + pollWaitMs;
             while (!scopedSession.exited && Date.now() < deadline) {
-              await new Promise((resolve) =>
-                setTimeout(resolve, Math.max(0, Math.min(250, deadline - Date.now()))),
-              );
+              await new Promise((resolve) => setTimeout(resolve, Math.max(0, Math.min(250, deadline - Date.now()))));
             }
           }
           const { stdout, stderr } = drainSession(scopedSession);
@@ -414,23 +388,12 @@ export function createProcessTool(
           const exitSignal = scopedSession.exitSignal ?? undefined;
           if (exited) {
             const status = exitCode === 0 && exitSignal == null ? "completed" : "failed";
-            markExited(
-              scopedSession,
-              scopedSession.exitCode ?? null,
-              scopedSession.exitSignal ?? null,
-              status,
-            );
+            markExited(scopedSession, scopedSession.exitCode ?? null, scopedSession.exitSignal ?? null, status);
           }
-          const status = exited
-            ? exitCode === 0 && exitSignal == null
-              ? "completed"
-              : "failed"
-            : "running";
+          const status = exited ? (exitCode === 0 && exitSignal == null ? "completed" : "failed") : "running";
           const output = [stdout.trimEnd(), stderr.trimEnd()].filter(Boolean).join("\n").trim();
           const hasNewOutput = output.length > 0;
-          const retryInMs = exited
-            ? undefined
-            : recordPollRetrySuggestion(params.sessionId, hasNewOutput);
+          const retryInMs = exited ? undefined : recordPollRetrySuggestion(params.sessionId, hasNewOutput);
           if (exited) {
             resetPollRetrySuggestion(params.sessionId);
           }
@@ -441,9 +404,7 @@ export function createProcessTool(
                 text:
                   (output || "(no new output)") +
                   (exited
-                    ? `\n\nProcess exited with ${
-                        exitSignal ? `signal ${exitSignal}` : `code ${exitCode}`
-                      }.`
+                    ? `\n\nProcess exited with ${exitSignal ? `signal ${exitSignal}` : `code ${exitCode}`}.`
                     : "\n\nProcess still running."),
               },
             ],
@@ -501,9 +462,7 @@ export function createProcessTool(
             const status = scopedFinished.status === "completed" ? "completed" : "failed";
             const logDefaultTailNote = defaultTailNote(totalLines, window.usingDefaultTail);
             return {
-              content: [
-                { type: "text", text: (slice || "(no output recorded)") + logDefaultTailNote },
-              ],
+              content: [{ type: "text", text: (slice || "(no output recorded)") + logDefaultTailNote }],
               details: {
                 status,
                 sessionId: params.sessionId,
@@ -580,10 +539,7 @@ export function createProcessTool(
             return resolved.result;
           }
           await writeToStdin(resolved.stdin, "\r");
-          return runningSessionResult(
-            resolved.session,
-            `Submitted session ${params.sessionId} (sent CR).`,
-          );
+          return runningSessionResult(resolved.session, `Submitted session ${params.sessionId} (sent CR).`);
         }
 
         case "paste": {
@@ -681,9 +637,7 @@ export function createProcessTool(
             if (scopedManagedRecord) {
               const cancellation = await cancelManagedSession(params.sessionId);
               if (cancellation !== "confirmed") {
-                return failText(
-                  `Unable to remove session ${params.sessionId}: termination was not confirmed.`,
-                );
+                return failText(`Unable to remove session ${params.sessionId}: termination was not confirmed.`);
               }
             } else if (scopedSession) {
               const pid = terminateSessionFallback(scopedSession);
@@ -693,9 +647,7 @@ export function createProcessTool(
                 );
               }
               if (!(await waitForProcessExit(pid))) {
-                return failText(
-                  `Unable to remove session ${params.sessionId}: termination was not confirmed.`,
-                );
+                return failText(`Unable to remove session ${params.sessionId}: termination was not confirmed.`);
               }
               markExited(scopedSession, null, "SIGKILL", "failed");
             }

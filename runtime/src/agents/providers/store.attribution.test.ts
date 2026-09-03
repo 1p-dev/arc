@@ -80,10 +80,7 @@ describe("provider enabled attribution", () => {
   });
 
   it("distinguishes the connect path from a seed", () => {
-    upsertProvider(
-      { id: "moonshot", type: "moonshot", enabled: true, discovery: false },
-      "connect",
-    );
+    upsertProvider({ id: "moonshot", type: "moonshot", enabled: true, discovery: false }, "connect");
     expect(getProvider("moonshot")?.updatedBy).toBe("connect");
   });
 });
@@ -118,12 +115,8 @@ describe("providers.db schema 1 -> 2 migration", () => {
       );
       CREATE TABLE providers_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
     `);
-    db.prepare(
-      `INSERT INTO providers (id, type, enabled, discovery, position) VALUES ('legacy','openai',0,0,0)`,
-    ).run();
-    db.prepare(
-      `INSERT INTO providers_settings (key, value_json) VALUES ('schema_version', '1')`,
-    ).run();
+    db.prepare(`INSERT INTO providers (id, type, enabled, discovery, position) VALUES ('legacy','openai',0,0,0)`).run();
+    db.prepare(`INSERT INTO providers_settings (key, value_json) VALUES ('schema_version', '1')`).run();
     db.close();
   }
 
@@ -140,12 +133,10 @@ describe("providers.db schema 1 -> 2 migration", () => {
 
     closeProvidersStore();
     const db = new DatabaseSync(dbPath);
-    const version = db
-      .prepare(`SELECT value_json FROM providers_settings WHERE key = 'schema_version'`)
-      .get() as { value_json: string };
-    const columns = (
-      db.prepare(`PRAGMA table_info(providers)`).all() as Array<{ name: string }>
-    ).map((c) => c.name);
+    const version = db.prepare(`SELECT value_json FROM providers_settings WHERE key = 'schema_version'`).get() as {
+      value_json: string;
+    };
+    const columns = (db.prepare(`PRAGMA table_info(providers)`).all() as Array<{ name: string }>).map((c) => c.name);
     db.close();
 
     expect(JSON.parse(version.value_json)).toBe(2);

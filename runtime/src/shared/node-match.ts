@@ -20,10 +20,7 @@ function listKnownNodes(nodes: NodeMatchCandidate[]): string {
     .join(", ");
 }
 
-export function resolveNodeMatches(
-  nodes: NodeMatchCandidate[],
-  query: string,
-): NodeMatchCandidate[] {
+export function resolveNodeMatches(nodes: NodeMatchCandidate[], query: string): NodeMatchCandidate[] {
   const q = query.trim();
   if (!q) {
     return [];
@@ -72,8 +69,6 @@ export function resolveNodeIdFromCandidates(nodes: NodeMatchCandidate[], query: 
   }
 
   throw new Error(
-    `ambiguous node: ${q} (matches: ${matches
-      .map((n) => n.displayName || n.remoteIp || n.nodeId)
-      .join(", ")})`,
+    `ambiguous node: ${q} (matches: ${matches.map((n) => n.displayName || n.remoteIp || n.nodeId).join(", ")})`,
   );
 }

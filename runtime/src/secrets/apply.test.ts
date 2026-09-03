@@ -72,9 +72,7 @@ function buildFixturePaths(rootDir: string) {
 }
 
 async function createApplyFixture(): Promise<ApplyFixture> {
-  const paths = buildFixturePaths(
-    await fs.mkdtemp(path.join(os.tmpdir(), "easy-secrets-apply-")),
-  );
+  const paths = buildFixturePaths(await fs.mkdtemp(path.join(os.tmpdir(), "easy-secrets-apply-")));
   await fs.mkdir(path.dirname(paths.configPath), { recursive: true });
   await fs.mkdir(path.dirname(paths.authStorePath), { recursive: true });
   return {
@@ -119,10 +117,7 @@ async function seedDefaultApplyFixture(fixture: ApplyFixture): Promise<void> {
   );
 }
 
-async function applyPlanAndReadConfig<T>(
-  fixture: ApplyFixture,
-  plan: SecretsApplyPlan,
-): Promise<T> {
+async function applyPlanAndReadConfig<T>(fixture: ApplyFixture, plan: SecretsApplyPlan): Promise<T> {
   const result = await runSecretsApply({ plan, env: fixture.env, write: true });
   expect(result.changed).toBe(true);
   return JSON.parse(await fs.readFile(fixture.configPath, "utf8")) as T;
@@ -222,10 +217,7 @@ describe("secrets apply", () => {
     expect(nextAuthStore.profiles["openai:default"].key).toBeUndefined();
     expect(nextAuthStore.profiles["openai:default"].keyRef).toBeUndefined();
 
-    const nextAuthJson = JSON.parse(await fs.readFile(fixture.authJsonPath, "utf8")) as Record<
-      string,
-      unknown
-    >;
+    const nextAuthJson = JSON.parse(await fs.readFile(fixture.authJsonPath, "utf8")) as Record<string, unknown>;
     expect(nextAuthJson.openai).toBeUndefined();
 
     const nextEnv = await fs.readFile(fixture.envPath, "utf8");
@@ -262,9 +254,7 @@ describe("secrets apply", () => {
     });
     let sawDiscoveryRead = false;
     const originalReadFileSync = fsSync.readFileSync;
-    vi.spyOn(fsSync, "readFileSync").mockImplementation(((
-      ...args: Parameters<typeof fsSync.readFileSync>
-    ) => {
+    vi.spyOn(fsSync, "readFileSync").mockImplementation(((...args: Parameters<typeof fsSync.readFileSync>) => {
       const result = originalReadFileSync(...args);
       if (
         !sawDiscoveryRead &&
@@ -612,9 +602,7 @@ describe("secrets apply", () => {
     const second = await runSecretsApply({ plan, env: fixture.env, write: true });
     expect(second.mode).toBe("write");
     const configAfterSecond = await fs.readFile(fixture.configPath, "utf8");
-    expect(stripVolatileConfigMeta(configAfterSecond)).toEqual(
-      stripVolatileConfigMeta(configAfterFirst),
-    );
+    expect(stripVolatileConfigMeta(configAfterSecond)).toEqual(stripVolatileConfigMeta(configAfterFirst));
     await expect(fs.readFile(fixture.authStorePath, "utf8")).resolves.toBe(authStoreAfterFirst);
     await expect(fs.readFile(fixture.authJsonPath, "utf8")).resolves.toBe(authJsonAfterFirst);
     await expect(fs.readFile(fixture.envPath, "utf8")).resolves.toBe(envAfterFirst);
@@ -869,9 +857,7 @@ describe("secrets apply", () => {
         };
       };
     }>(fixture, plan);
-    expect(nextConfig.models?.providers?.openai?.headers?.["x-api-key"]).toEqual(
-      OPENAI_API_KEY_ENV_REF,
-    );
+    expect(nextConfig.models?.providers?.openai?.headers?.["x-api-key"]).toEqual(OPENAI_API_KEY_ENV_REF);
   });
 
   it("applies array-indexed targets for agent memory search", async () => {
@@ -957,9 +943,7 @@ describe("secrets apply", () => {
       ],
     };
 
-    await expect(runSecretsApply({ plan, env: fixture.env, write: false })).rejects.toThrow(
-      "Invalid plan target path",
-    );
+    await expect(runSecretsApply({ plan, env: fixture.env, write: false })).rejects.toThrow("Invalid plan target path");
   });
 
   it("rejects plan targets with forbidden prototype-like path segments", async () => {
@@ -978,9 +962,7 @@ describe("secrets apply", () => {
       ],
     };
 
-    await expect(runSecretsApply({ plan, env: fixture.env, write: false })).rejects.toThrow(
-      "Invalid plan target path",
-    );
+    await expect(runSecretsApply({ plan, env: fixture.env, write: false })).rejects.toThrow("Invalid plan target path");
   });
 
   it("applies provider upserts and deletes from plan", async () => {

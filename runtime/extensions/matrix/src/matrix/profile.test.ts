@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  isSupportedMatrixAvatarSource,
-  syncMatrixOwnProfile,
-  type MatrixProfileSyncResult,
-} from "./profile.js";
+import { isSupportedMatrixAvatarSource, syncMatrixOwnProfile, type MatrixProfileSyncResult } from "./profile.js";
 
 function createClientStub() {
   return {
@@ -98,10 +94,7 @@ describe("matrix profile sync", () => {
     expect(result.uploadedAvatarSource).toBe("http");
     expect(result.resolvedAvatarUrl).toBe("mxc://example/new-avatar");
     expect(result.avatarUpdated).toBe(true);
-    expect(loadAvatarFromUrl).toHaveBeenCalledWith(
-      "https://cdn.example.org/avatar.png",
-      10 * 1024 * 1024,
-    );
+    expect(loadAvatarFromUrl).toHaveBeenCalledWith("https://cdn.example.org/avatar.png", 10 * 1024 * 1024);
     expect(client.setAvatarUrl).toHaveBeenCalledWith("mxc://example/new-avatar");
   });
 

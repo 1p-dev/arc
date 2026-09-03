@@ -84,10 +84,7 @@ function isUsableTokenCount(value: unknown): value is number {
  * which is a first-class answer rather than a failure: consumers must treat it
  * leniently instead of substituting zero or a guess.
  */
-export function resolveThreadSize(params: {
-  measurement?: ThreadMeasurement | null;
-  target: ModelRef;
-}): ThreadSize {
+export function resolveThreadSize(params: { measurement?: ThreadMeasurement | null; target: ModelRef }): ThreadSize {
   const targetFamily = curatedTokenizerFamily(params.target.provider, params.target.model);
   const measurement = params.measurement;
 
@@ -145,11 +142,7 @@ export function describeThreadSize(size: ThreadSize): string {
   if (size.kind === "measured") {
     return `measured ${size.tokens} tokens on ${size.measuredOn.provider}/${size.measuredOn.model} (${size.family})`;
   }
-  const measured =
-    size.measuredTokens !== undefined ? `, measured ${size.measuredTokens}` : "";
-  const families =
-    size.measuredFamily && size.targetFamily
-      ? ` (${size.measuredFamily} -> ${size.targetFamily})`
-      : "";
+  const measured = size.measuredTokens !== undefined ? `, measured ${size.measuredTokens}` : "";
+  const families = size.measuredFamily && size.targetFamily ? ` (${size.measuredFamily} -> ${size.targetFamily})` : "";
   return `unknown: ${size.reason}${measured}${families}`;
 }

@@ -1,15 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ClawdbotConfig } from "../runtime-api.js";
-import {
-  resolveReactionSyntheticEvent,
-  type FeishuReactionCreatedEvent,
-} from "./monitor.account.js";
+import { resolveReactionSyntheticEvent, type FeishuReactionCreatedEvent } from "./monitor.account.js";
 
 const cfg = {} as ClawdbotConfig;
 
-function makeReactionEvent(
-  overrides: Partial<FeishuReactionCreatedEvent> = {},
-): FeishuReactionCreatedEvent {
+function makeReactionEvent(overrides: Partial<FeishuReactionCreatedEvent> = {}): FeishuReactionCreatedEvent {
   return {
     message_id: "om_msg1",
     reaction_type: { emoji_type: "THUMBSUP" },
@@ -60,8 +55,6 @@ describe("Feishu reaction lifecycle", () => {
       action: "deleted",
     });
 
-    expect(result?.message.content).toBe(
-      '{"text":"[removed reaction THUMBSUP from message om_msg1]"}',
-    );
+    expect(result?.message.content).toBe('{"text":"[removed reaction THUMBSUP from message om_msg1]"}');
   });
 });

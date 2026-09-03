@@ -25,9 +25,7 @@ vi.mock("../agents/skills.js", () => {
     return name;
   }
 
-  function resolveWorkspaceSkills(
-    workspaceDir: string,
-  ): Array<{ skillName: string; description: string }> {
+  function resolveWorkspaceSkills(workspaceDir: string): Array<{ skillName: string; description: string }> {
     const dirName = path.basename(workspaceDir);
     if (dirName === "main") {
       return [{ skillName: "demo-skill", description: "Demo skill" }];
@@ -124,9 +122,7 @@ describe("listSkillCommandsForAgents", () => {
     return dir;
   };
   afterAll(async () => {
-    await Promise.all(
-      tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
-    );
+    await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
   });
 
   it("deduplicates by skillName across agents, keeping the first registration", async () => {

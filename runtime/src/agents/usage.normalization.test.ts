@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  derivePromptTokens,
-  deriveSessionTotalTokens,
-  hasNonzeroUsage,
-  normalizeUsage,
-} from "./usage.js";
+import { derivePromptTokens, deriveSessionTotalTokens, hasNonzeroUsage, normalizeUsage } from "./usage.js";
 
 describe("normalizeUsage", () => {
   it("normalizes Anthropic-style snake_case usage", () => {

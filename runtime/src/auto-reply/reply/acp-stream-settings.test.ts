@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  isAcpTagVisible,
-  resolveAcpProjectionSettings,
-  resolveAcpStreamingConfig,
-} from "./acp-stream-settings.js";
+import { isAcpTagVisible, resolveAcpProjectionSettings, resolveAcpStreamingConfig } from "./acp-stream-settings.js";
 import { createAcpTestConfig } from "./test-fixtures/acp-runtime.js";
 
 describe("acp stream settings", () => {

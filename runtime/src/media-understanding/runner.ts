@@ -3,26 +3,13 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
-import {
-  findModelInCatalog,
-  loadModelCatalog,
-  modelSupportsVision,
-} from "../agents/model-catalog.js";
+import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "../agents/model-catalog.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { EasyConfig } from "../config/config.js";
-import {
-  resolveAgentModelFallbackValues,
-  resolveAgentModelPrimaryValue,
-} from "../config/model-input.js";
-import type {
-  MediaUnderstandingConfig,
-  MediaUnderstandingModelConfig,
-} from "../config/types.tools.js";
+import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
+import type { MediaUnderstandingConfig, MediaUnderstandingModelConfig } from "../config/types.tools.js";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
-import {
-  mergeInboundPathRoots,
-  resolveIMessageAttachmentRoots,
-} from "../media/inbound-path-policy.js";
+import { mergeInboundPathRoots, resolveIMessageAttachmentRoots } from "../media/inbound-path-policy.js";
 import { getDefaultMediaLocalRoots } from "../media/local-roots.js";
 import { runExec } from "../process/exec.js";
 import {
@@ -46,12 +33,7 @@ import {
   normalizeMediaProviderId,
 } from "./provider-registry.js";
 import { resolveModelEntries, resolveScopeDecision } from "./resolve.js";
-import {
-  buildModelDecision,
-  formatDecisionSummary,
-  runCliEntry,
-  runProviderEntry,
-} from "./runner.entries.js";
+import { buildModelDecision, formatDecisionSummary, runCliEntry, runProviderEntry } from "./runner.entries.js";
 import type {
   MediaAttachment,
   MediaUnderstandingCapability,
@@ -84,10 +66,7 @@ export function normalizeMediaAttachments(ctx: MsgContext): MediaAttachment[] {
   return normalizeAttachments(ctx);
 }
 
-export function resolveMediaAttachmentLocalRoots(params: {
-  cfg: EasyConfig;
-  ctx: MsgContext;
-}): readonly string[] {
+export function resolveMediaAttachmentLocalRoots(params: { cfg: EasyConfig; ctx: MsgContext }): readonly string[] {
   return mergeInboundPathRoots(
     getDefaultMediaLocalRoots(),
     resolveIMessageAttachmentRoots({
@@ -294,13 +273,7 @@ async function resolveSherpaOnnxEntry(): Promise<MediaUnderstandingModelConfig |
   return {
     type: "cli",
     command: "sherpa-onnx-offline",
-    args: [
-      `--tokens=${tokens}`,
-      `--encoder=${encoder}`,
-      `--decoder=${decoder}`,
-      `--joiner=${joiner}`,
-      "{{MediaPath}}",
-    ],
+    args: [`--tokens=${tokens}`, `--encoder=${encoder}`, `--decoder=${decoder}`, `--joiner=${joiner}`, "{{MediaPath}}"],
   };
 }
 
@@ -346,10 +319,7 @@ async function resolveKeyEntry(params: {
   activeModel?: ActiveMediaModel;
 }): Promise<MediaUnderstandingModelConfig | null> {
   const { cfg, agentDir, providerRegistry, capability } = params;
-  const checkProvider = async (
-    providerId: string,
-    model?: string,
-  ): Promise<MediaUnderstandingModelConfig | null> => {
+  const checkProvider = async (providerId: string, model?: string): Promise<MediaUnderstandingModelConfig | null> => {
     const provider = getMediaUnderstandingProvider(providerId, providerRegistry);
     if (!provider) {
       return null;
@@ -625,9 +595,7 @@ async function runAttachmentEntries(params: {
         attempts.push(decision);
         return { output: result, attempts };
       }
-      attempts.push(
-        buildModelDecision({ entry, entryType, outcome: "skipped", reason: "empty output" }),
-      );
+      attempts.push(buildModelDecision({ entry, entryType, outcome: "skipped", reason: "empty output" }));
     } catch (err) {
       if (isMediaUnderstandingSkipError(err)) {
         attempts.push(

@@ -29,12 +29,9 @@ const PROVIDER_API_KEY_ENV_KEYS = [
  * temp home. The pair table is the canon's; this file states no legacy
  * literal of its own.
  */
-const SCRUBBED_OVERRIDE_NAMES = [
-  "EASY_STATE_DIR",
-  "EASY_CONFIG_PATH",
-  "EASY_GATEWAY_PORT",
-  "EASY_BRIDGE_PORT",
-].flatMap(easyEnvNamesToClear);
+const SCRUBBED_OVERRIDE_NAMES = ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_GATEWAY_PORT", "EASY_BRIDGE_PORT"].flatMap(
+  easyEnvNamesToClear,
+);
 
 function restoreEnv(entries: RestoreEntry[]): void {
   for (const { key, value } of entries) {
@@ -52,11 +49,9 @@ function loadProfileEnv(): void {
     return;
   }
   try {
-    const output = execFileSync(
-      "/bin/bash",
-      ["-lc", `set -a; source "${profilePath}" >/dev/null 2>&1; env -0`],
-      { encoding: "utf8" },
-    );
+    const output = execFileSync("/bin/bash", ["-lc", `set -a; source "${profilePath}" >/dev/null 2>&1; env -0`], {
+      encoding: "utf8",
+    });
     const entries = output.split("\0");
     let applied = 0;
     for (const entry of entries) {
@@ -84,9 +79,7 @@ function loadProfileEnv(): void {
 
 export function installTestEnv(): { cleanup: () => void; tempHome: string } {
   const live =
-    process.env.LIVE === "1" ||
-    process.env.EASY_LIVE_TEST === "1" ||
-    process.env.OPENCLAW_LIVE_GATEWAY === "1";
+    process.env.LIVE === "1" || process.env.EASY_LIVE_TEST === "1" || process.env.OPENCLAW_LIVE_GATEWAY === "1";
 
   // Live tests must use the real user environment (keys, profiles, config).
   // The default test env isolates HOME to avoid touching real state.

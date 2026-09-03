@@ -61,14 +61,12 @@ describe("appendTranscriptMessage", () => {
     // (open() marks the manager flushed) and _rewriteFile rewrites the full
     // file (used by flushSessionManagerWithoutAssistant). Simulating a
     // persistence failure means stubbing both.
-    vi.spyOn(
-      SessionManager.prototype as unknown as { _persist: () => void },
-      "_persist",
-    ).mockImplementation(() => undefined);
-    vi.spyOn(
-      SessionManager.prototype as unknown as { _rewriteFile: () => void },
-      "_rewriteFile",
-    ).mockImplementation(() => undefined);
+    vi.spyOn(SessionManager.prototype as unknown as { _persist: () => void }, "_persist").mockImplementation(
+      () => undefined,
+    );
+    vi.spyOn(SessionManager.prototype as unknown as { _rewriteFile: () => void }, "_rewriteFile").mockImplementation(
+      () => undefined,
+    );
 
     expect(() =>
       appendTranscriptMessage(sessionFilePath, {

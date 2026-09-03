@@ -36,9 +36,7 @@ function resolveApiKeyFromCredential(
 
   const keyRef = coerceSecretRef(cred.keyRef);
   if (keyRef && keyRef.id.trim()) {
-    return keyRef.source === "env"
-      ? keyRef.id.trim()
-      : resolveNonEnvSecretRefApiKeyMarker(keyRef.source);
+    return keyRef.source === "env" ? keyRef.id.trim() : resolveNonEnvSecretRefApiKeyMarker(keyRef.source);
   }
   return cred.key?.trim() || undefined;
 }
@@ -59,10 +57,7 @@ async function resolveCloudflareGatewayMetadataInteractive(ctx: {
   accountId?: string;
   gatewayId?: string;
   prompter: {
-    text: (params: {
-      message: string;
-      validate?: (value: unknown) => string | undefined;
-    }) => Promise<unknown>;
+    text: (params: { message: string; validate?: (value: unknown) => string | undefined }) => Promise<unknown>;
   };
 }) {
   let accountId = ctx.accountId?.trim() ?? "";
@@ -121,9 +116,7 @@ export default definePluginEntry({
               token: normalizeOptionalSecretInput(ctx.opts?.cloudflareAiGatewayApiKey),
               tokenProvider: "cloudflare-ai-gateway",
               secretInputMode:
-                ctx.allowSecretRefPrompt === false
-                  ? (ctx.secretInputMode ?? "plaintext")
-                  : ctx.secretInputMode,
+                ctx.allowSecretRefPrompt === false ? (ctx.secretInputMode ?? "plaintext") : ctx.secretInputMode,
               config: ctx.config,
               expectedProviders: [PROVIDER_ID],
               provider: PROVIDER_ID,
@@ -167,11 +160,9 @@ export default definePluginEntry({
             });
             const storedMetadata = resolveMetadataFromCredential(authStore.profiles[PROFILE_ID]);
             const accountId =
-              normalizeOptionalSecretInput(ctx.opts.cloudflareAiGatewayAccountId) ??
-              storedMetadata.accountId;
+              normalizeOptionalSecretInput(ctx.opts.cloudflareAiGatewayAccountId) ?? storedMetadata.accountId;
             const gatewayId =
-              normalizeOptionalSecretInput(ctx.opts.cloudflareAiGatewayGatewayId) ??
-              storedMetadata.gatewayId;
+              normalizeOptionalSecretInput(ctx.opts.cloudflareAiGatewayGatewayId) ?? storedMetadata.gatewayId;
             if (!accountId || !gatewayId) {
               ctx.runtime.error(
                 "Cloudflare AI Gateway setup requires --cloudflare-ai-gateway-account-id and --cloudflare-ai-gateway-gateway-id.",

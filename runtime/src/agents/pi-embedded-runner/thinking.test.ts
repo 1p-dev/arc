@@ -55,9 +55,7 @@ describe("dropThinkingBlocks", () => {
   });
 
   it("keeps assistant turn structure when all content blocks were thinking", () => {
-    const { assistant } = dropSingleAssistantContent([
-      { type: "thinking", thinking: "internal-only" },
-    ]);
+    const { assistant } = dropSingleAssistantContent([{ type: "thinking", thinking: "internal-only" }]);
     expect(assistant.content).toEqual([{ type: "text", text: "" }]);
   });
 });

@@ -1,15 +1,7 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-
-import {
-  CAPTURES_DIRNAME,
-  CAPTURE_FILENAME,
-  type CapturedLlmInput,
-} from "../../agents/prompt-config/capture.js";
-import {
-  listConfiguredAgentWorkspaces,
-  resolveAgentWorkspaceDir,
-} from "../../agents/registry/agent-workspace.js";
+import { CAPTURES_DIRNAME, CAPTURE_FILENAME, type CapturedLlmInput } from "../../agents/prompt-config/capture.js";
+import { listConfiguredAgentWorkspaces, resolveAgentWorkspaceDir } from "../../agents/registry/agent-workspace.js";
 import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -45,7 +37,7 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 interface SessionSummary {
   agentId: string;
-  fileHash: string;        // 32-char hash prefix used as filename
+  fileHash: string; // 32-char hash prefix used as filename
   sessionKey: string | null;
   capturedAt: number;
   provider: string;
@@ -54,7 +46,7 @@ interface SessionSummary {
   outputTokens: number | null;
   toolCount: number;
   historyCount: number;
-  isLatest: boolean;       // true if this file is the agent-level .prompt-capture.json
+  isLatest: boolean; // true if this file is the agent-level .prompt-capture.json
 }
 
 async function safeReadJson<T = any>(path: string): Promise<T | null> {
@@ -66,12 +58,7 @@ async function safeReadJson<T = any>(path: string): Promise<T | null> {
   }
 }
 
-function summarise(
-  agentId: string,
-  fileHash: string,
-  isLatest: boolean,
-  data: CapturedLlmInput,
-): SessionSummary {
+function summarise(agentId: string, fileHash: string, isLatest: boolean, data: CapturedLlmInput): SessionSummary {
   return {
     agentId,
     fileHash,
@@ -110,10 +97,7 @@ async function listAgentWorkspaces(): Promise<Array<{ agentId: string; workspace
   }
 }
 
-async function scanAgentSessions(
-  fallbackAgentId: string,
-  workspaceDir: string,
-): Promise<SessionSummary[]> {
+async function scanAgentSessions(fallbackAgentId: string, workspaceDir: string): Promise<SessionSummary[]> {
   const summaries: SessionSummary[] = [];
 
   // Per-session captures under <workspaceDir>/captures/
@@ -135,9 +119,7 @@ async function scanAgentSessions(
   const latestPath = nodePath.join(workspaceDir, CAPTURE_FILENAME);
   const latest = await safeReadJson<CapturedLlmInput>(latestPath);
   if (latest && typeof latest.capturedAt === "number") {
-    summaries.push(
-      summarise(capturedAgentId(latest, fallbackAgentId), "__latest__", true, latest),
-    );
+    summaries.push(summarise(capturedAgentId(latest, fallbackAgentId), "__latest__", true, latest));
   }
 
   return summaries;
@@ -146,7 +128,11 @@ async function scanAgentSessions(
 export const observeHandlers: GatewayRequestHandlers = {
   "observe.sessions.list": async ({ params, respond }) => {
     try {
-      const { limit = 50, offset = 0, agentId: filterAgent } = (params ?? {}) as {
+      const {
+        limit = 50,
+        offset = 0,
+        agentId: filterAgent,
+      } = (params ?? {}) as {
         limit?: number;
         offset?: number;
         agentId?: string;

@@ -10,9 +10,7 @@ const mocks = vi.hoisted(() => ({
   promptCustomApiConfig: vi.fn(),
   resolvePluginProviders: vi.fn(() => []),
   resolveProviderPluginChoice: vi.fn<() => unknown>(() => null),
-  resolvePreferredProviderForAuthChoice: vi.fn<() => Promise<string | undefined>>(
-    async () => undefined,
-  ),
+  resolvePreferredProviderForAuthChoice: vi.fn<() => Promise<string | undefined>>(async () => undefined),
 }));
 
 vi.mock("../agents/auth-profiles.js", async (importOriginal) => ({
@@ -130,9 +128,7 @@ describe("promptAuthConfig", () => {
       "kilo/auto",
       "anthropic/claude-sonnet-4",
     ]);
-    expect(result.models?.providers?.minimax?.models?.map((model) => model.id)).toEqual([
-      "MiniMax-M2.7",
-    ]);
+    expect(result.models?.providers?.minimax?.models?.map((model) => model.id)).toEqual(["MiniMax-M2.7"]);
   });
 
   it("uses plugin-owned allowlist metadata for provider auth choices", async () => {

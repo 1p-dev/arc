@@ -44,10 +44,7 @@ export {
   type OAuthDiagnosticEventName,
   type OAuthDiagnosticFields,
 } from "../agents/auth-profiles/oauth-debug-log.js";
-export {
-  resolveChainCapacity,
-  resolveProviderCapacity,
-} from "../agents/auth-profiles/availability.js";
+export { resolveChainCapacity, resolveProviderCapacity } from "../agents/auth-profiles/availability.js";
 export type { ChainCapacity, ProviderCapacity } from "../agents/auth-profiles/availability.js";
 export type {
   DeleteAuthProfileResult,
@@ -62,34 +59,21 @@ export {
 } from "../agents/model-auth-markers.js";
 export { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js";
 export { deriveCodexAccountId } from "../agents/codex-account-id.js";
-export {
-  formatApiKeyPreview,
-  normalizeApiKeyInput,
-  validateApiKeyInput,
-} from "../plugins/provider-auth-input.js";
+export { formatApiKeyPreview, normalizeApiKeyInput, validateApiKeyInput } from "../plugins/provider-auth-input.js";
 export {
   ensureApiKeyFromOptionEnvOrPrompt,
   normalizeSecretInputModeInput,
   promptSecretRefForSetup,
   resolveSecretInputModeForEnvSelection,
 } from "../plugins/provider-auth-input.js";
-export {
-  buildTokenProfileId,
-  validateAnthropicSetupToken,
-} from "../plugins/provider-auth-token.js";
+export { buildTokenProfileId, validateAnthropicSetupToken } from "../plugins/provider-auth-token.js";
 export { applyAuthProfileConfig, buildApiKeyCredential } from "../plugins/provider-auth-helpers.js";
 export { createProviderApiKeyAuthMethod } from "../plugins/provider-api-key-auth.js";
 export { coerceSecretRef } from "../config/types.secrets.js";
 export { resolveDefaultSecretProviderAlias } from "../secrets/ref-contract.js";
 export { resolveRequiredHomeDir } from "../infra/home-dir.js";
-export {
-  normalizeOptionalSecretInput,
-  normalizeSecretInput,
-} from "../utils/normalize-secret-input.js";
-export {
-  listKnownProviderAuthEnvVarNames,
-  omitEnvKeysCaseInsensitive,
-} from "../secrets/provider-env-vars.js";
+export { normalizeOptionalSecretInput, normalizeSecretInput } from "../utils/normalize-secret-input.js";
+export { listKnownProviderAuthEnvVarNames, omitEnvKeysCaseInsensitive } from "../secrets/provider-env-vars.js";
 export { deleteProviderVaultCredentials } from "../vault/provider-credentials.js";
 export { buildOauthProviderAuthResult } from "./provider-auth-result.js";
 export { generatePkceVerifierChallenge, toFormUrlEncoded } from "./oauth-utils.js";

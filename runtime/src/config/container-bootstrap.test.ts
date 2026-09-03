@@ -6,10 +6,7 @@ import { resetFileLockStateForTest } from "../plugin-sdk/file-lock.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { AGENTS_BACKUP_BASENAME, migrateAgentsListToFiles } from "./agent-files-migrate.js";
 import { agentFilePath } from "./agent-files.js";
-import {
-  applyContainerConfigBootstrap,
-  reconcileContainerConfigBeforePluginDiscovery,
-} from "./container-bootstrap.js";
+import { applyContainerConfigBootstrap, reconcileContainerConfigBeforePluginDiscovery } from "./container-bootstrap.js";
 import { clearConfigRecoveryAttempted } from "./io-recovery.js";
 import { clearConfigCache, clearConfigSnapshotCache, readGatewayBootConfigSnapshot } from "./io.js";
 import type { EasyConfig } from "./types.js";
@@ -21,11 +18,7 @@ let env: NodeJS.ProcessEnv;
 
 function writePluginManifest(pluginRoot: string, id: string): void {
   fs.mkdirSync(pluginRoot, { recursive: true });
-  fs.writeFileSync(
-    path.join(pluginRoot, "openclaw.plugin.json"),
-    `${JSON.stringify({ id }, null, 2)}\n`,
-    "utf-8",
-  );
+  fs.writeFileSync(path.join(pluginRoot, "openclaw.plugin.json"), `${JSON.stringify({ id }, null, 2)}\n`, "utf-8");
 }
 
 beforeEach(() => {
@@ -95,9 +88,7 @@ describe("container config bootstrap", () => {
     expect(applied?.config.plugins.load.paths).toEqual([userPluginRoot]);
     expect(applied?.config.plugins.installs["team-orchestration"]).toBeUndefined();
     expect(applied?.config.plugins.installs["my-plugin"]).toEqual(userInstall);
-    expect(applied?.config.plugins.entries["my-plugin"]).toEqual(
-      original.plugins.entries["my-plugin"],
-    );
+    expect(applied?.config.plugins.entries["my-plugin"]).toEqual(original.plugins.entries["my-plugin"]);
     expect(applied?.config.plugins.allow).toContain("my-plugin");
     expect(applied?.config.plugins.allow).not.toContain("team-orchestration");
     expect(applied?.changes).toContain(`removed retired plugin path ${staleTeamPath}`);
@@ -112,9 +103,7 @@ describe("container config bootstrap", () => {
     writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
     writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
     const aliasIds = ["team-orchestration", "email", "easy-models"] as const;
-    const stateExtensionPaths = aliasIds.map((id) =>
-      path.join(env.EASY_STATE_DIR!, "extensions", id),
-    );
+    const stateExtensionPaths = aliasIds.map((id) => path.join(env.EASY_STATE_DIR!, "extensions", id));
     for (const retiredPath of stateExtensionPaths) {
       expect(fs.existsSync(retiredPath)).toBe(false);
     }
@@ -124,10 +113,7 @@ describe("container config bootstrap", () => {
         plugins: {
           load: { paths: [...stateExtensionPaths, userPluginRoot] },
           installs: Object.fromEntries([
-            ...aliasIds.map((id) => [
-              id,
-              { source: "path", sourcePath: stateExtensionPaths[aliasIds.indexOf(id)] },
-            ]),
+            ...aliasIds.map((id) => [id, { source: "path", sourcePath: stateExtensionPaths[aliasIds.indexOf(id)] }]),
             ["my-plugin", { source: "path", sourcePath: userPluginRoot }],
           ]),
         },
@@ -189,9 +175,7 @@ describe("container config bootstrap", () => {
     expect(applied?.config.plugins.allow).toEqual(["email"]);
     expect(applied?.config.plugins.entries.email).toEqual({ enabled: true });
     expect(applied?.config.plugins.installs.email).toBeUndefined();
-    expect(applied?.changes).toContain(
-      `removed retired image-owned plugin path ${retiredEmailRoot}`,
-    );
+    expect(applied?.changes).toContain(`removed retired image-owned plugin path ${retiredEmailRoot}`);
     expect(applied?.changes).toContain("enabled email");
     expect(applied?.changes).toContain("removed image-owned install record email");
     expect(applied?.changes).not.toContain("completed bundled-safe plugin allowlist");
@@ -218,9 +202,7 @@ describe("container config bootstrap", () => {
 
     expect(applied?.config.plugins.load.paths).toEqual([userPluginRoot]);
     expect(applied?.changes).toContain(`removed retired image-owned plugin path ${stateAlias}`);
-    expect(applied?.changes).toContain(
-      `removed retired image-owned plugin path ${customEmailCopy}`,
-    );
+    expect(applied?.changes).toContain(`removed retired image-owned plugin path ${customEmailCopy}`);
     expect(applied?.config.plugins.allow).toEqual(["email", "my-plugin"]);
   });
 
@@ -302,12 +284,8 @@ describe("container config bootstrap", () => {
     expect(applied?.config.plugins.entries["team-orchestration"]).toBeUndefined();
     expect(applied?.config.tools.elevated).toBeUndefined();
     expect(applied?.config.plugins.allow).toBeUndefined();
-    expect(applied?.changes).toContain(
-      "removed container-seeded tools.elevated (non-container host)",
-    );
-    expect(applied?.changes).toContain(
-      "removed container-seeded allow entry slack (non-container host)",
-    );
+    expect(applied?.changes).toContain("removed container-seeded tools.elevated (non-container host)");
+    expect(applied?.changes).toContain("removed container-seeded allow entry slack (non-container host)");
     expect(applied?.changes).toContain("removed empty plugins.allow (non-container host)");
     // No container shaping on bare metal: none of the seeds appear.
     expect(applied?.config.gateway).toBeUndefined();
@@ -413,9 +391,7 @@ describe("container config bootstrap", () => {
     expect(applied?.changes).toContain("completed bundled-safe plugin allowlist");
     // The chunk-23 seed named /app/team-orchestration; the flip retires that
     // path and the seeded entry in the same pass.
-    expect(applied?.changes).toContain(
-      `removed retired plugin path ${path.join(bundledRoot, "team-orchestration")}`,
-    );
+    expect(applied?.changes).toContain(`removed retired plugin path ${path.join(bundledRoot, "team-orchestration")}`);
     expect(applied?.changes).toContain("removed retired plugin entry team-orchestration");
 
     // Converged boot: the second pass over the reconciled config changes nothing.
@@ -457,10 +433,7 @@ describe("container config bootstrap", () => {
     const bundledEmailRoot = path.join(bundledRoot, "dist", "extensions", "email");
     writePluginManifest(bundledEmailRoot, "email");
 
-    const applied = applyContainerConfigBootstrap(
-      { plugins: { entries: { email: { enabled: false } } } },
-      env,
-    );
+    const applied = applyContainerConfigBootstrap({ plugins: { entries: { email: { enabled: false } } } }, env);
 
     expect(applied?.config.plugins.entries.email).toEqual({ enabled: false });
   });
@@ -608,20 +581,12 @@ describe("container config bootstrap", () => {
     const rootConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     expect(rootConfig.agents.list).toBeUndefined();
     // The patch alias is retired outright (THE FLIP); nothing is appended.
-    expect(rootConfig.plugins.load.paths).not.toContain(
-      path.join(bundledRoot, "team-orchestration"),
-    );
-    expect(rootConfig.plugins.load.paths).not.toContain(
-      "/home/node/.openclaw/patches/team-orchestration-plugin",
-    );
+    expect(rootConfig.plugins.load.paths).not.toContain(path.join(bundledRoot, "team-orchestration"));
+    expect(rootConfig.plugins.load.paths).not.toContain("/home/node/.openclaw/patches/team-orchestration-plugin");
     for (const agent of originalAgents) {
-      expect(
-        JSON.parse(fs.readFileSync(agentFilePath(agent.id, runtimeEnv), "utf-8")).agent,
-      ).toEqual(agent);
+      expect(JSON.parse(fs.readFileSync(agentFilePath(agent.id, runtimeEnv), "utf-8")).agent).toEqual(agent);
     }
-    const standingBackup = JSON.parse(
-      fs.readFileSync(path.join(stateDir, AGENTS_BACKUP_BASENAME), "utf-8"),
-    );
+    const standingBackup = JSON.parse(fs.readFileSync(path.join(stateDir, AGENTS_BACKUP_BASENAME), "utf-8"));
     expect(standingBackup.agents).toEqual(originalAgents);
   });
 
@@ -670,22 +635,18 @@ describe("container config bootstrap", () => {
 
     expect(discoverySnapshot?.valid).toBe(true);
     expect(
-      [...(discoverySnapshot?.config.agents?.list ?? [])].sort((left, right) =>
-        left.id.localeCompare(right.id),
-      ),
+      [...(discoverySnapshot?.config.agents?.list ?? [])].sort((left, right) => left.id.localeCompare(right.id)),
     ).toEqual([...originalAgents].sort((left, right) => left.id.localeCompare(right.id)));
     expect(discoverySnapshot?.config.plugins?.load?.paths).toEqual([userPluginRoot]);
     const diskConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     expect(diskConfig.agents.list).toBeUndefined();
     expect(diskConfig.plugins.load.paths).not.toContain(staleTeamPath);
     for (const agent of originalAgents) {
-      expect(
-        JSON.parse(fs.readFileSync(agentFilePath(agent.id, runtimeEnv), "utf-8")).agent,
-      ).toEqual(agent);
+      expect(JSON.parse(fs.readFileSync(agentFilePath(agent.id, runtimeEnv), "utf-8")).agent).toEqual(agent);
     }
-    expect(
-      JSON.parse(fs.readFileSync(path.join(stateDir, AGENTS_BACKUP_BASENAME), "utf-8")).agents,
-    ).toEqual(originalAgents);
+    expect(JSON.parse(fs.readFileSync(path.join(stateDir, AGENTS_BACKUP_BASENAME), "utf-8")).agents).toEqual(
+      originalAgents,
+    );
   });
 
   it("leaves a tenant-installed load path alone, present or absent (fleet variant V2)", () => {
@@ -744,10 +705,7 @@ describe("container config bootstrap", () => {
     expect(fs.existsSync(path.join(aliasPath, "openclaw.plugin.json"))).toBe(true);
 
     const retiredRoot = path.join(bundledRoot, "easy-models");
-    const applied = applyContainerConfigBootstrap(
-      { plugins: { load: { paths: [aliasPath, retiredRoot] } } },
-      env,
-    );
+    const applied = applyContainerConfigBootstrap({ plugins: { load: { paths: [aliasPath, retiredRoot] } } }, env);
 
     expect(applied?.config.plugins.load.paths).toEqual([aliasPath]);
     // Control: the scrub ran on the same fixture and took only its own row.
@@ -788,9 +746,7 @@ describe("container config bootstrap", () => {
     };
 
     let bootSnapshot: Awaited<ReturnType<typeof readGatewayBootConfigSnapshot>> | undefined;
-    let reconciled:
-      | Awaited<ReturnType<typeof reconcileContainerConfigBeforePluginDiscovery>>
-      | undefined;
+    let reconciled: Awaited<ReturnType<typeof reconcileContainerConfigBeforePluginDiscovery>> | undefined;
     const warnings: string[] = [];
     await withEnvAsync(runtimeEnv, async () => {
       reconciled = await reconcileContainerConfigBeforePluginDiscovery({
@@ -822,13 +778,8 @@ describe("container config bootstrap", () => {
   });
 
   it("orders boot recovery, agent migration, and container reconciliation before plugin loading", () => {
-    const serverSource = fs.readFileSync(
-      path.join(import.meta.dirname, "..", "gateway", "server.impl.ts"),
-      "utf-8",
-    );
-    const recoveryIndex = serverSource.indexOf(
-      "configSnapshot = await readGatewayBootConfigSnapshot()",
-    );
+    const serverSource = fs.readFileSync(path.join(import.meta.dirname, "..", "gateway", "server.impl.ts"), "utf-8");
+    const recoveryIndex = serverSource.indexOf("configSnapshot = await readGatewayBootConfigSnapshot()");
     const migrationIndex = serverSource.indexOf("await migrateAgentsListToFiles({");
     const reconcileIndex = serverSource.indexOf(
       "await reconcileContainerConfigBeforePluginDiscovery({ env: process.env, logger: log })",

@@ -1,3 +1,10 @@
+import { hasDynamicSurface } from "../../sessions/surface-presence.js";
+import type { PromptConfig } from "../prompt-config/config.js";
+import { isFlowEditorSession } from "../session-directives/flow-editor.js";
+import { isForgeSession } from "../session-directives/forge.js";
+import { resolveSkillWithContext } from "../skills/resolution.js";
+import { resolveSkillVisibility } from "../skills/visibility-resolve.js";
+import { DISK_SAFEGUARD_SKILL } from "./disk-safeguard-section.js";
 /**
  * The skills half of the context phase: the resolved tiers, the disk-safeguard
  * duplicate removal, the forge, flow-editor, channel and attachment
@@ -8,13 +15,6 @@
  */
 import { getLatestUserText, hasSiteContextMarker } from "./helpers.js";
 import { buildCacheOrderedSkillSections } from "./skills-sections.js";
-import { isFlowEditorSession } from "../session-directives/flow-editor.js";
-import { isForgeSession } from "../session-directives/forge.js";
-import { resolveSkillWithContext } from "../skills/resolution.js";
-import { resolveSkillVisibility } from "../skills/visibility-resolve.js";
-import { hasDynamicSurface } from "../../sessions/surface-presence.js";
-import type { PromptConfig } from "../prompt-config/config.js";
-import { DISK_SAFEGUARD_SKILL } from "./disk-safeguard-section.js";
 
 export type SkillSections = { shared: string; roleSpecific: string; agentSpecific: string };
 
@@ -40,18 +40,11 @@ export async function buildSkillSections(params: {
     event,
     pendingLargeUploads,
   } = params;
-  const skillsVisibility = await resolveSkillVisibility(
-    promptConfig,
-    agentId,
-    sessionKey,
-    workspaceDir,
-  );
+  const skillsVisibility = await resolveSkillVisibility(promptConfig, agentId, sessionKey, workspaceDir);
   if (diskSafeguardSkillEntry) {
     // The safeguard has its own urgent prefix section. Remove a configured
     // duplicate from the normal cache buckets while the safeguard is active.
-    skillsVisibility.forceLoaded = skillsVisibility.forceLoaded.filter(
-      (skill) => skill.name !== DISK_SAFEGUARD_SKILL,
-    );
+    skillsVisibility.forceLoaded = skillsVisibility.forceLoaded.filter((skill) => skill.name !== DISK_SAFEGUARD_SKILL);
   }
   const resolveAutoSkill = (name: string) =>
     resolveSkillWithContext(name, {
@@ -118,10 +111,8 @@ export async function buildSkillSections(params: {
     // Site Assist is a dynamic webchat surface. Presence owns its normal
     // lifetime; the message marker covers the first send racing the UI's
     // fire-and-forget presence attach.
-    const currentPromptText =
-      typeof event.prompt === "string" ? event.prompt : getLatestUserText(event.messages);
-    const siteAssistActive =
-      hasDynamicSurface(sessionKey, "site-assist") || hasSiteContextMarker(currentPromptText);
+    const currentPromptText = typeof event.prompt === "string" ? event.prompt : getLatestUserText(event.messages);
+    const siteAssistActive = hasDynamicSurface(sessionKey, "site-assist") || hasSiteContextMarker(currentPromptText);
     const channelSkillNames: string[] =
       promptSource === "webchat"
         ? ["channel-webchat", ...(siteAssistActive ? ["ui-assistant"] : [])]

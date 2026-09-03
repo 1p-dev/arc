@@ -12,9 +12,9 @@ import {
 
 describe("buildCronJobLabel", () => {
   it("pairs the name with a short id", () => {
-    expect(
-      buildCronJobLabel({ id: "1667be77-ab90-4b21-854f-cad3e2ad0aff", name: "Morning briefing" }),
-    ).toBe("Morning briefing, job 1667be77");
+    expect(buildCronJobLabel({ id: "1667be77-ab90-4b21-854f-cad3e2ad0aff", name: "Morning briefing" })).toBe(
+      "Morning briefing, job 1667be77",
+    );
   });
 
   it("keeps schedules that share a name distinguishable", () => {
@@ -31,9 +31,7 @@ describe("buildCronJobLabel", () => {
 
   it("falls back to the id alone when the job has no name", () => {
     expect(buildCronJobLabel({ id: "1667be77-ab90-4b21-854f-cad3e2ad0aff" })).toBe("job 1667be77");
-    expect(buildCronJobLabel({ id: "1667be77-ab90-4b21-854f-cad3e2ad0aff", name: "   " })).toBe(
-      "job 1667be77",
-    );
+    expect(buildCronJobLabel({ id: "1667be77-ab90-4b21-854f-cad3e2ad0aff", name: "   " })).toBe("job 1667be77");
   });
 });
 
@@ -52,18 +50,15 @@ describe("buildQuietCronRunNotice", () => {
 
 describe("buildQuietCronDeliveryText", () => {
   it("labels the fallback notice with the schedule", () => {
-    expect(
-      buildQuietCronDeliveryText([{ text: "SENTRY_OK" }], "Morning briefing, job 1667be77"),
-    ).toBe("Nothing to report. (Morning briefing, job 1667be77)");
+    expect(buildQuietCronDeliveryText([{ text: "SENTRY_OK" }], "Morning briefing, job 1667be77")).toBe(
+      "Nothing to report. (Morning briefing, job 1667be77)",
+    );
   });
 
   it("leaves the agent's own narration unlabelled", () => {
-    expect(
-      buildQuietCronDeliveryText(
-        [{ text: "Queue is empty. SENTRY_OK" }],
-        "Morning briefing, job 1667be77",
-      ),
-    ).toBe("Queue is empty.");
+    expect(buildQuietCronDeliveryText([{ text: "Queue is empty. SENTRY_OK" }], "Morning briefing, job 1667be77")).toBe(
+      "Queue is empty.",
+    );
   });
 
   it("falls back to the notice when the agent sent the ack token only", () => {
@@ -79,18 +74,12 @@ describe("buildQuietCronDeliveryText", () => {
   });
 
   it("keeps the narration the agent wrote around the token", () => {
-    expect(buildQuietCronDeliveryText([{ text: "Queue is empty. SENTRY_OK" }])).toBe(
-      "Queue is empty.",
-    );
+    expect(buildQuietCronDeliveryText([{ text: "Queue is empty. SENTRY_OK" }])).toBe("Queue is empty.");
   });
 
   it("joins narration from multiple payloads and drops the bare ack", () => {
     expect(
-      buildQuietCronDeliveryText([
-        { text: "Checked inbox." },
-        { text: "Checked calendar." },
-        { text: "HEARTBEAT_OK" },
-      ]),
+      buildQuietCronDeliveryText([{ text: "Checked inbox." }, { text: "Checked calendar." }, { text: "HEARTBEAT_OK" }]),
     ).toBe("Checked inbox.\n\nChecked calendar.");
   });
 
@@ -118,10 +107,7 @@ describe("buildQuietCronDeliveryText", () => {
 
 describe("pickSummaryFromPayloads", () => {
   it("picks real text over error payload", () => {
-    const payloads = [
-      { text: "Here is your summary" },
-      { text: "Tool error: rate limited", isError: true },
-    ];
+    const payloads = [{ text: "Here is your summary" }, { text: "Tool error: rate limited", isError: true }];
     expect(pickSummaryFromPayloads(payloads)).toBe("Here is your summary");
   });
 
@@ -226,21 +212,15 @@ describe("isSentryOnlyResponse", () => {
   });
 
   it("returns false when media is present even with HEARTBEAT_OK text", () => {
-    expect(
-      isSentryOnlyResponse(
-        [{ text: "HEARTBEAT_OK", mediaUrl: "https://example.com/img.png" }],
-        ACK_MAX,
-      ),
-    ).toBe(false);
+    expect(isSentryOnlyResponse([{ text: "HEARTBEAT_OK", mediaUrl: "https://example.com/img.png" }], ACK_MAX)).toBe(
+      false,
+    );
   });
 
   it("returns false when media is in a different payload than HEARTBEAT_OK", () => {
     expect(
       isSentryOnlyResponse(
-        [
-          { text: "HEARTBEAT_OK" },
-          { text: "Here's an image", mediaUrl: "https://example.com/img.png" },
-        ],
+        [{ text: "HEARTBEAT_OK" }, { text: "Here's an image", mediaUrl: "https://example.com/img.png" }],
         ACK_MAX,
       ),
     ).toBe(false);
@@ -248,10 +228,7 @@ describe("isSentryOnlyResponse", () => {
 
   it("returns false when no payload contains HEARTBEAT_OK", () => {
     expect(
-      isSentryOnlyResponse(
-        [{ text: "Checked emails — found 3 urgent messages from your manager." }],
-        ACK_MAX,
-      ),
+      isSentryOnlyResponse([{ text: "Checked emails — found 3 urgent messages from your manager." }], ACK_MAX),
     ).toBe(false);
   });
 });

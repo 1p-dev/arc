@@ -38,10 +38,7 @@ export function createWhatsAppLoginTool(): ChannelAgentTool {
           typeof (args as { timeoutMs?: unknown }).timeoutMs === "number"
             ? (args as { timeoutMs?: number }).timeoutMs
             : undefined,
-        force:
-          typeof (args as { force?: unknown }).force === "boolean"
-            ? (args as { force?: boolean }).force
-            : false,
+        force: typeof (args as { force?: unknown }).force === "boolean" ? (args as { force?: boolean }).force : false,
       });
 
       if (!result.qrDataUrl) {

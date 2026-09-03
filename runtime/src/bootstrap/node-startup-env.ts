@@ -28,8 +28,7 @@ export function resolveNodeStartupTlsEnvironment(
           execPath: params.execPath,
           accessSync: params.accessSync,
         }));
-  const nodeUseSystemCa =
-    env.NODE_USE_SYSTEM_CA ?? (platform === "darwin" && includeDarwinDefaults ? "1" : undefined);
+  const nodeUseSystemCa = env.NODE_USE_SYSTEM_CA ?? (platform === "darwin" && includeDarwinDefaults ? "1" : undefined);
 
   return {
     NODE_EXTRA_CA_CERTS: nodeExtraCaCerts,

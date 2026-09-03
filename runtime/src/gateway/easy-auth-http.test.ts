@@ -281,9 +281,7 @@ describe("easy auth HTTP handler", () => {
     });
     expect((await dispatch(noSecretHandler, { path: "/internal/health" })).status).toBe(401);
     expect((await dispatch(noSecretHandler, { path: "/health" })).status).toBe(200);
-    expect((await dispatch(noSecretHandler, { path: "/api/auth/gateway-status" })).status).toBe(
-      200,
-    );
+    expect((await dispatch(noSecretHandler, { path: "/api/auth/gateway-status" })).status).toBe(200);
 
     const handler = createEasyAuthHttpHandler({
       service,
@@ -371,10 +369,9 @@ describe("easy auth HTTP handler", () => {
       timestamp: "2026-07-16T12:00:00.000Z",
     });
 
-    const failed = await dispatch(
-      handlerFor({ status: "failed", error: "warmup failed", elapsedMs: 42 }),
-      { path: "/health" },
-    );
+    const failed = await dispatch(handlerFor({ status: "failed", error: "warmup failed", elapsedMs: 42 }), {
+      path: "/health",
+    });
     expect(failed.status).toBe(503);
     expect(parseJson(failed)).toEqual({
       ready: false,

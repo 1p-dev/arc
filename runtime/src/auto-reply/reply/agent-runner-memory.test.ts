@@ -3,11 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
-import {
-  ensureSessionTranscriptHeader,
-  loadSessionStore,
-  type SessionEntry,
-} from "../../config/sessions.js";
+import { ensureSessionTranscriptHeader, loadSessionStore, type SessionEntry } from "../../config/sessions.js";
 import { recordMemoryReminderReply, runMemoryReminderIfNeeded } from "./agent-runner-memory.js";
 import {
   DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
@@ -78,8 +74,8 @@ async function readReminderMessages(transcriptPath: string) {
     .map((line) => JSON.parse(line) as { message?: Record<string, unknown> })
     .filter(
       (entry) =>
-        (entry.message?.openclawSystem as { data?: { source?: string } } | undefined)?.data
-          ?.source === "memory-reminder",
+        (entry.message?.openclawSystem as { data?: { source?: string } } | undefined)?.data?.source ===
+        "memory-reminder",
     );
 }
 
@@ -182,8 +178,6 @@ describe("runMemoryReminderIfNeeded", () => {
     });
 
     expect(await readReminderMessages(fixture.transcriptPath)).toEqual([]);
-    expect(loadSessionStore(fixture.storePath)[fixture.sessionKey].memoryReminderReplyCount).toBe(
-      3,
-    );
+    expect(loadSessionStore(fixture.storePath)[fixture.sessionKey].memoryReminderReplyCount).toBe(3);
   });
 });

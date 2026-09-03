@@ -59,14 +59,10 @@ export async function appendDomainEvent(event: DomainEvent): Promise<number> {
   return typeof raw === "bigint" ? Number(raw) : Number(raw ?? 0);
 }
 
-export async function listDomainEventsSince(
-  query?: DomainEventQuery,
-): Promise<DomainEventRecord[]> {
+export async function listDomainEventsSince(query?: DomainEventQuery): Promise<DomainEventRecord[]> {
   const db = getOrchestrationDb();
   const cursor = Number.isFinite(query?.cursor) ? Math.max(0, Number(query?.cursor ?? 0)) : 0;
-  const limit = Number.isFinite(query?.limit)
-    ? Math.min(Math.max(1, Number(query?.limit ?? 100)), 500)
-    : 100;
+  const limit = Number.isFinite(query?.limit) ? Math.min(Math.max(1, Number(query?.limit ?? 100)), 500) : 100;
   const typeList = Array.isArray(query?.types)
     ? query.types.filter((value) => typeof value === "string" && value.trim())
     : [];
@@ -93,9 +89,7 @@ export async function listDomainEventsSince(
 
 export async function getLatestDomainEventSeq(): Promise<number> {
   const db = getOrchestrationDb();
-  const row = db.prepare("SELECT MAX(seq) as seq FROM domain_events").get() as
-    | Record<string, unknown>
-    | undefined;
+  const row = db.prepare("SELECT MAX(seq) as seq FROM domain_events").get() as Record<string, unknown> | undefined;
   return Number(row?.seq ?? 0);
 }
 
@@ -144,10 +138,7 @@ function resolveCap(override?: number): number {
  *
  * @returns total rows deleted.
  */
-export async function pruneDomainEvents(opts?: {
-  cap?: number;
-  minAgeMs?: number;
-}): Promise<number> {
+export async function pruneDomainEvents(opts?: { cap?: number; minAgeMs?: number }): Promise<number> {
   const db = getOrchestrationDb();
   const cap = resolveCap(opts?.cap);
   const minAgeMs =
@@ -155,9 +146,7 @@ export async function pruneDomainEvents(opts?: {
       ? opts.minAgeMs
       : DEFAULT_DOMAIN_EVENT_MIN_AGE_MS;
 
-  const maxRow = db.prepare("SELECT MAX(seq) as seq FROM domain_events").get() as
-    | Record<string, unknown>
-    | undefined;
+  const maxRow = db.prepare("SELECT MAX(seq) as seq FROM domain_events").get() as Record<string, unknown> | undefined;
   const maxSeq = Number(maxRow?.seq ?? 0);
   if (!Number.isFinite(maxSeq) || maxSeq <= cap) {
     return 0;

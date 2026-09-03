@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  pinGatewayPluginToolRegistry,
-  resetPluginRuntimeStateForTest,
-  setActivePluginRegistry,
-} from "./runtime.js";
+import { pinGatewayPluginToolRegistry, resetPluginRuntimeStateForTest, setActivePluginRegistry } from "./runtime.js";
 
 type MockRegistryToolEntry = {
   pluginId: string;

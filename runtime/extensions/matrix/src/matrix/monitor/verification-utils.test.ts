@@ -18,9 +18,7 @@ describe("matrix verification message classifiers", () => {
   });
 
   it("recognizes verification notice bodies", () => {
-    expect(
-      isMatrixVerificationNoticeBody("Matrix verification started with @alice:example.org."),
-    ).toBe(true);
+    expect(isMatrixVerificationNoticeBody("Matrix verification started with @alice:example.org.")).toBe(true);
     expect(isMatrixVerificationNoticeBody("hello world")).toBe(false);
   });
 

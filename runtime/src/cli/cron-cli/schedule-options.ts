@@ -36,9 +36,7 @@ export function resolveCronCreateSchedule(options: ScheduleOptionInput): CronSch
   return schedule;
 }
 
-export function resolveCronEditScheduleRequest(
-  options: ScheduleOptionInput,
-): CronEditScheduleRequest {
+export function resolveCronEditScheduleRequest(options: ScheduleOptionInput): CronEditScheduleRequest {
   const normalized = normalizeScheduleOptions(options);
   const chosen = countChosenSchedules(normalized);
   if (chosen > 1) {
@@ -89,8 +87,7 @@ function normalizeScheduleOptions(options: ScheduleOptionInput): NormalizedSched
 }
 
 function countChosenSchedules(options: NormalizedScheduleOptions): number {
-  return [Boolean(options.at), Boolean(options.every), Boolean(options.cronExpr)].filter(Boolean)
-    .length;
+  return [Boolean(options.at), Boolean(options.every), Boolean(options.cronExpr)].filter(Boolean).length;
 }
 
 function resolveDirectSchedule(options: NormalizedScheduleOptions): CronSchedule | undefined {

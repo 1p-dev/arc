@@ -35,10 +35,7 @@ function parseBasicPassword(authorization: string): string | undefined {
   }
 }
 
-export function isAuthorizedBrowserRequest(
-  req: IncomingMessage,
-  auth: { token?: string; password?: string },
-): boolean {
+export function isAuthorizedBrowserRequest(req: IncomingMessage, auth: { token?: string; password?: string }): boolean {
   const authorization = firstHeaderValue(req.headers.authorization).trim();
 
   if (auth.token) {
@@ -49,8 +46,7 @@ export function isAuthorizedBrowserRequest(
   }
 
   if (auth.password) {
-    const passwordHeader =
-      readWireHeader((name) => req.headers[name], BROWSER_PASSWORD_HEADER) ?? "";
+    const passwordHeader = readWireHeader((name) => req.headers[name], BROWSER_PASSWORD_HEADER) ?? "";
     if (passwordHeader && safeEqualSecret(passwordHeader, auth.password)) {
       return true;
     }

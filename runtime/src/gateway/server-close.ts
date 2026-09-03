@@ -316,10 +316,7 @@ export function createGatewayCloseHandler(params: {
       } catch (err) {
         warnStep("websocket server close", err);
       }
-      const servers =
-        params.httpServers && params.httpServers.length > 0
-          ? params.httpServers
-          : [params.httpServer];
+      const servers = params.httpServers && params.httpServers.length > 0 ? params.httpServers : [params.httpServer];
       for (const server of servers) {
         const httpServer = server as HttpServer & {
           closeIdleConnections?: () => void;
@@ -328,9 +325,7 @@ export function createGatewayCloseHandler(params: {
           if (typeof httpServer.closeIdleConnections === "function") {
             httpServer.closeIdleConnections();
           }
-          await new Promise<void>((resolve, reject) =>
-            httpServer.close((err) => (err ? reject(err) : resolve())),
-          );
+          await new Promise<void>((resolve, reject) => httpServer.close((err) => (err ? reject(err) : resolve())));
         } catch (err) {
           warnStep("http server close", err);
         }

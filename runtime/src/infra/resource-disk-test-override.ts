@@ -32,10 +32,10 @@ interface DiskTestOverrideState {
 }
 
 const DISK_TEST_OVERRIDE_STATE_KEY = Symbol.for("openclaw.diskTestOverrideState");
-const sharedState = resolveGlobalSingleton<DiskTestOverrideState>(
-  DISK_TEST_OVERRIDE_STATE_KEY,
-  () => ({ value: null, clearing: false }),
-);
+const sharedState = resolveGlobalSingleton<DiskTestOverrideState>(DISK_TEST_OVERRIDE_STATE_KEY, () => ({
+  value: null,
+  clearing: false,
+}));
 const withLock = createAsyncLock();
 
 function resolveOverridePath(stateDir?: string): string {
@@ -61,8 +61,7 @@ function parsePersisted(value: unknown): PersistedDiskTestOverride | null {
   return {
     v: 1,
     freePercent,
-    updatedAtMs:
-      typeof raw.updatedAtMs === "number" && Number.isFinite(raw.updatedAtMs) ? raw.updatedAtMs : 0,
+    updatedAtMs: typeof raw.updatedAtMs === "number" && Number.isFinite(raw.updatedAtMs) ? raw.updatedAtMs : 0,
   };
 }
 

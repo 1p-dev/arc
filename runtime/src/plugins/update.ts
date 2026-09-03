@@ -1,17 +1,10 @@
 import type { EasyConfig } from "../config/config.js";
-import {
-  expectedIntegrityForUpdate,
-  readInstalledPackageVersion,
-} from "../infra/package-update-utils.js";
+import { expectedIntegrityForUpdate, readInstalledPackageVersion } from "../infra/package-update-utils.js";
 import type { UpdateChannel } from "../infra/update-channels.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveBundledPluginSources } from "./bundled-sources.js";
 import { installPluginFromClawHub } from "./clawhub.js";
-import {
-  installPluginFromNpmSpec,
-  PLUGIN_INSTALL_ERROR_CODE,
-  resolvePluginInstallDir,
-} from "./install.js";
+import { installPluginFromNpmSpec, PLUGIN_INSTALL_ERROR_CODE, resolvePluginInstallDir } from "./install.js";
 import { buildNpmResolutionInstallFields, recordPluginInstall } from "./installs.js";
 import { installPluginFromMarketplace } from "./marketplace.js";
 
@@ -153,11 +146,7 @@ function buildLoadPathHelpers(existing: string[], env: NodeJS.ProcessEnv = proce
   };
 }
 
-function replacePluginIdInList(
-  entries: string[] | undefined,
-  fromId: string,
-  toId: string,
-): string[] | undefined {
+function replacePluginIdInList(entries: string[] | undefined, fromId: string, toId: string): string[] | undefined {
   if (!entries || entries.length === 0 || fromId === toId) {
     return entries;
   }
@@ -297,8 +286,7 @@ export async function updateNpmInstalledPlugins(params: {
       continue;
     }
 
-    const effectiveSpec =
-      record.source === "npm" ? (params.specOverrides?.[pluginId] ?? record.spec) : record.spec;
+    const effectiveSpec = record.source === "npm" ? (params.specOverrides?.[pluginId] ?? record.spec) : record.spec;
     const expectedIntegrity =
       record.source === "npm" && effectiveSpec === record.spec
         ? expectedIntegrityForUpdate(record.spec, record.integrity)
@@ -322,10 +310,7 @@ export async function updateNpmInstalledPlugins(params: {
       continue;
     }
 
-    if (
-      record.source === "marketplace" &&
-      (!record.marketplaceSource || !record.marketplacePlugin)
-    ) {
+    if (record.source === "marketplace" && (!record.marketplaceSource || !record.marketplacePlugin)) {
       outcomes.push({
         pluginId,
         status: "skipped",
@@ -535,10 +520,7 @@ export async function updateNpmInstalledPlugins(params: {
         ...buildNpmResolutionInstallFields(result.npmResolution),
       });
     } else if (record.source === "clawhub") {
-      const clawhubResult = result as Extract<
-        Awaited<ReturnType<typeof installPluginFromClawHub>>,
-        { ok: true }
-      >;
+      const clawhubResult = result as Extract<Awaited<ReturnType<typeof installPluginFromClawHub>>, { ok: true }>;
       next = recordPluginInstall(next, {
         pluginId: resolvedPluginId,
         source: "clawhub",
@@ -629,8 +611,7 @@ export async function syncPluginsForUpdateChannel(params: {
 
       loadHelpers.addPath(bundledInfo.localPath);
 
-      const alreadyBundled =
-        record.source === "path" && pathsEqual(record.sourcePath, bundledInfo.localPath, env);
+      const alreadyBundled = record.source === "path" && pathsEqual(record.sourcePath, bundledInfo.localPath, env);
       if (alreadyBundled) {
         continue;
       }

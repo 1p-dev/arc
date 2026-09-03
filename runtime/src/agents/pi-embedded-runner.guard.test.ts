@@ -70,11 +70,7 @@ describe("guardSessionManager integration", () => {
 
     expect(messages.map((m) => m.role)).toEqual(["assistant", "toolResult", "assistant"]);
     expect((messages[1] as { toolCallId?: string }).toolCallId).toBe("call_1");
-    expect(sanitizeToolUseResultPairing(messages).map((m) => m.role)).toEqual([
-      "assistant",
-      "toolResult",
-      "assistant",
-    ]);
+    expect(sanitizeToolUseResultPairing(messages).map((m) => m.role)).toEqual(["assistant", "toolResult", "assistant"]);
   });
 
   it("persists typed team chat records from tool details next to the tool result", () => {
@@ -124,12 +120,7 @@ describe("guardSessionManager integration", () => {
       .getEntries()
       .filter((entry) => entry.type === "message")
       .map((entry) => (entry as { message: AgentMessage }).message);
-    expect(messages.map((message) => message.role)).toEqual([
-      "assistant",
-      "toolResult",
-      "user",
-      "user",
-    ]);
+    expect(messages.map((message) => message.role)).toEqual(["assistant", "toolResult", "user", "user"]);
     expect((messages[1] as unknown as { details?: unknown }).details).toEqual({
       status: "completed",
     });

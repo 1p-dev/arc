@@ -44,11 +44,7 @@ async function expectSyncedSkillConfinement(params: {
 }) {
   expect(await pathExists(params.escapedDest)).toBe(false);
   await syncSourceSkillsToTarget(params.sourceWorkspace, params.targetWorkspace);
-  expect(
-    await pathExists(
-      path.join(params.targetWorkspace, "skills", params.safeSkillDirName, "SKILL.md"),
-    ),
-  ).toBe(true);
+  expect(await pathExists(path.join(params.targetWorkspace, "skills", params.safeSkillDirName, "SKILL.md"))).toBe(true);
   expect(await pathExists(params.escapedDest)).toBe(false);
 }
 
@@ -82,10 +78,7 @@ afterAll(async () => {
 });
 
 describe("buildWorkspaceSkillsPrompt", () => {
-  const buildPrompt = (
-    workspaceDir: string,
-    opts?: Parameters<typeof buildWorkspaceSkillsPrompt>[1],
-  ) =>
+  const buildPrompt = (workspaceDir: string, opts?: Parameters<typeof buildWorkspaceSkillsPrompt>[1]) =>
     withEnv({ HOME: workspaceDir, PATH: "" }, () => buildWorkspaceSkillsPrompt(workspaceDir, opts));
 
   const cloneSourceTemplate = async () => {
@@ -136,11 +129,7 @@ describe("buildWorkspaceSkillsPrompt", () => {
         description: "Outside source workspace",
       });
       await fs.mkdir(path.join(sourceWorkspace, "skills"), { recursive: true });
-      await fs.symlink(
-        outsideSkillDir,
-        path.join(sourceWorkspace, "skills", "escaped-skill"),
-        "dir",
-      );
+      await fs.symlink(outsideSkillDir, path.join(sourceWorkspace, "skills", "escaped-skill"), "dir");
 
       await syncSourceSkillsToTarget(sourceWorkspace, targetWorkspace);
 
@@ -150,9 +139,7 @@ describe("buildWorkspaceSkillsPrompt", () => {
       });
 
       expect(prompt).not.toContain("escaped-skill");
-      expect(
-        await pathExists(path.join(targetWorkspace, "skills", "escaped-skill", "SKILL.md")),
-      ).toBe(false);
+      expect(await pathExists(path.join(targetWorkspace, "skills", "escaped-skill", "SKILL.md"))).toBe(false);
     },
   );
   it("keeps synced skills confined under target workspace when frontmatter name uses traversal", async () => {
@@ -168,9 +155,7 @@ describe("buildWorkspaceSkillsPrompt", () => {
       description: "Traversal skill",
     });
 
-    expect(path.relative(path.join(targetWorkspace, "skills"), escapedDest).startsWith("..")).toBe(
-      true,
-    );
+    expect(path.relative(path.join(targetWorkspace, "skills"), escapedDest).startsWith("..")).toBe(true);
     await expectSyncedSkillConfinement({
       sourceWorkspace,
       targetWorkspace,
@@ -205,8 +190,7 @@ describe("buildWorkspaceSkillsPrompt", () => {
       dir: skillDir,
       name: "image-lab",
       description: "Generates images",
-      metadata:
-        '{"openclaw":{"requires":{"env":["GEMINI_API_KEY"]},"primaryEnv":"GEMINI_API_KEY"}}',
+      metadata: '{"openclaw":{"requires":{"env":["GEMINI_API_KEY"]},"primaryEnv":"GEMINI_API_KEY"}}',
       body: "# Image Lab\n",
     });
 

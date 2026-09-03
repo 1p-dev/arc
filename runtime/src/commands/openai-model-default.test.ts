@@ -2,19 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
 import { applyDefaultModelChoice } from "./auth-choice.default-model.js";
-import {
-  applyGoogleGeminiModelDefault,
-  GOOGLE_GEMINI_DEFAULT_MODEL,
-} from "./google-gemini-model-default.js";
-import {
-  applyOpenAIConfig,
-  applyOpenAIProviderConfig,
-  OPENAI_DEFAULT_MODEL,
-} from "./openai-model-default.js";
-import {
-  applyOpencodeZenModelDefault,
-  OPENCODE_ZEN_DEFAULT_MODEL,
-} from "./opencode-zen-model-default.js";
+import { applyGoogleGeminiModelDefault, GOOGLE_GEMINI_DEFAULT_MODEL } from "./google-gemini-model-default.js";
+import { applyOpenAIConfig, applyOpenAIProviderConfig, OPENAI_DEFAULT_MODEL } from "./openai-model-default.js";
+import { applyOpencodeZenModelDefault, OPENCODE_ZEN_DEFAULT_MODEL } from "./opencode-zen-model-default.js";
 
 function makePrompter(): WizardPrompter {
   return {
@@ -29,18 +19,12 @@ function makePrompter(): WizardPrompter {
   };
 }
 
-function expectPrimaryModelChanged(
-  applied: { changed: boolean; next: EasyConfig },
-  primary: string,
-) {
+function expectPrimaryModelChanged(applied: { changed: boolean; next: EasyConfig }, primary: string) {
   expect(applied.changed).toBe(true);
   expect(applied.next.agents?.defaults?.model).toEqual({ primary });
 }
 
-function expectConfigUnchanged(
-  applied: { changed: boolean; next: EasyConfig },
-  cfg: EasyConfig,
-) {
+function expectConfigUnchanged(applied: { changed: boolean; next: EasyConfig }, cfg: EasyConfig) {
   expect(applied.changed).toBe(false);
   expect(applied.next).toEqual(cfg);
 }

@@ -101,11 +101,7 @@ export function listStrayStateFiles(
       const filePath = path.join(root, dirent.name);
       const stat = lstatOrNull(filePath);
       if (!stat) continue;
-      if (
-        dirent.name.endsWith(".db") &&
-        stat.size === 0 &&
-        now - stat.mtimeMs >= EMPTY_DB_MIN_AGE_MS
-      ) {
+      if (dirent.name.endsWith(".db") && stat.size === 0 && now - stat.mtimeMs >= EMPTY_DB_MIN_AGE_MS) {
         findings.push({
           kind: "empty-db-at-root",
           path: filePath,

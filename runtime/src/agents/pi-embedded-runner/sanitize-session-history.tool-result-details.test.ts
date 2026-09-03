@@ -2,10 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it } from "vitest";
-import {
-  SYSTEM_MESSAGE_MODEL_EXPLANATION,
-  SYSTEM_MESSAGE_MODEL_PREFIX,
-} from "../system-message-context.js";
+import { SYSTEM_MESSAGE_MODEL_EXPLANATION, SYSTEM_MESSAGE_MODEL_PREFIX } from "../system-message-context.js";
 import { makeAgentAssistantMessage } from "../test-helpers/agent-message-fixtures.js";
 import { sanitizeSessionHistory } from "./google.js";
 
@@ -101,8 +98,7 @@ describe("sanitizeSessionHistory system messages", () => {
     expect(sanitized[0]?.role).toBe("user");
     expect(sanitized[0]).not.toHaveProperty("openclawSystem");
     expect(messageText(sanitized[0]!)).toBe(
-      `${SYSTEM_MESSAGE_MODEL_PREFIX}\n${SYSTEM_MESSAGE_MODEL_EXPLANATION}\n\n` +
-        "Background platform context",
+      `${SYSTEM_MESSAGE_MODEL_PREFIX}\n${SYSTEM_MESSAGE_MODEL_EXPLANATION}\n\n` + "Background platform context",
     );
   });
 

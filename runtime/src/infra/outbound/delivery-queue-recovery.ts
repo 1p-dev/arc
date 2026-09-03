@@ -81,11 +81,7 @@ function buildRecoveryDeliverParams(entry: QueuedDelivery, cfg: EasyConfig) {
   } satisfies Parameters<DeliverFn>[0];
 }
 
-async function moveEntryToFailedWithLogging(
-  entryId: string,
-  log: RecoveryLogger,
-  stateDir?: string,
-): Promise<void> {
+async function moveEntryToFailedWithLogging(entryId: string, log: RecoveryLogger, stateDir?: string): Promise<void> {
   try {
     await moveToFailed(entryId, stateDir);
   } catch (err) {
@@ -99,9 +95,7 @@ async function deferRemainingEntriesForBudget(
 ): Promise<void> {
   // Increment retryCount so entries that are repeatedly deferred by the
   // recovery budget eventually hit MAX_RETRIES and get pruned.
-  await Promise.allSettled(
-    entries.map((entry) => failDelivery(entry.id, "recovery time budget exceeded", stateDir)),
-  );
+  await Promise.allSettled(entries.map((entry) => failDelivery(entry.id, "recovery time budget exceeded", stateDir)));
 }
 
 /** Compute the backoff delay in ms for a given retry count. */
@@ -125,12 +119,8 @@ export function isEntryEligibleForRecoveryRetry(
     return { eligible: true };
   }
   const hasAttemptTimestamp =
-    typeof entry.lastAttemptAt === "number" &&
-    Number.isFinite(entry.lastAttemptAt) &&
-    entry.lastAttemptAt > 0;
-  const baseAttemptAt = hasAttemptTimestamp
-    ? (entry.lastAttemptAt ?? entry.enqueuedAt)
-    : entry.enqueuedAt;
+    typeof entry.lastAttemptAt === "number" && Number.isFinite(entry.lastAttemptAt) && entry.lastAttemptAt > 0;
+  const baseAttemptAt = hasAttemptTimestamp ? (entry.lastAttemptAt ?? entry.enqueuedAt) : entry.enqueuedAt;
   const nextEligibleAt = baseAttemptAt + backoff;
   if (now >= nextEligibleAt) {
     return { eligible: true };

@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import {
-  createHookRequest,
-  createHooksHandler,
-  createResponse,
-} from "./server-http.test-harness.js";
+import { createHookRequest, createHooksHandler, createResponse } from "./server-http.test-harness.js";
 
 const { readJsonBodyMock } = vi.hoisted(() => ({
   readJsonBodyMock: vi.fn(),

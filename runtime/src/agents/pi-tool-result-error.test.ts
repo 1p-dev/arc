@@ -1,9 +1,5 @@
 import { Agent, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
-import {
-  createAssistantMessageEventStream,
-  type AssistantMessage,
-  type Model,
-} from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
 import { Type } from "@sinclair/typebox";
 import { describe, expect, it, vi } from "vitest";
 import { toToolDefinitions } from "./pi-tool-definition-adapter.js";
@@ -64,12 +60,9 @@ describe("tool result error alignment", () => {
     },
   );
 
-  it.each(["ok", "success", "completed", "running"])(
-    "does not treat %s as an error status",
-    (status) => {
-      expect(isToolResultError({ details: { status } })).toBe(false);
-    },
-  );
+  it.each(["ok", "success", "completed", "running"])("does not treat %s as an error status", (status) => {
+    expect(isToolResultError({ details: { status } })).toBe(false);
+  });
 
   // A tool that declines to run reports `status: "skip"`. It must not read as a
   // failure: oc_acp_test returns one for a harness with no ACP mode (claw), and
@@ -121,9 +114,7 @@ describe("tool result error alignment", () => {
     // than rely on the heuristic reading its status word.
     expect(isToolResultError({ details: { status: "canceled", ok: false } })).toBe(true);
     expect(isToolResultError({ details: { status: "canceled" }, isError: true })).toBe(true);
-    expect(isToolResultError({ details: { status: "cancelled", error: "broker refused" } })).toBe(
-      true,
-    );
+    expect(isToolResultError({ details: { status: "cancelled", error: "broker refused" } })).toBe(true);
   });
 
   it("still treats an explicit ok:false as an error, skip status notwithstanding", () => {
@@ -156,9 +147,7 @@ describe("tool result error alignment", () => {
     const agent = {} as Pick<Agent, "afterToolCall">;
     installToolResultErrorAlignment(agent);
 
-    await expect(
-      agent.afterToolCall?.(toolContext("completed"), undefined),
-    ).resolves.toBeUndefined();
+    await expect(agent.afterToolCall?.(toolContext("completed"), undefined)).resolves.toBeUndefined();
   });
 
   it("does not classify arbitrary JSON tool content as a failure", () => {
@@ -186,11 +175,9 @@ describe("tool result error alignment", () => {
     } as Pick<Agent, "afterToolCall">;
     installToolResultErrorAlignment(agent);
 
-    await expect(agent.afterToolCall?.(toolContext("completed", true), undefined)).resolves.toEqual(
-      {
-        isError: false,
-      },
-    );
+    await expect(agent.afterToolCall?.(toolContext("completed", true), undefined)).resolves.toEqual({
+      isError: false,
+    });
   });
 
   it("restores only its own wrapper", () => {
@@ -226,9 +213,7 @@ describe("tool result error alignment", () => {
         callCount === 1
           ? {
               role: "assistant",
-              content: [
-                { type: "toolCall", id: "failure-call", name: "failing_tool", arguments: {} },
-              ],
+              content: [{ type: "toolCall", id: "failure-call", name: "failing_tool", arguments: {} }],
               stopReason: "toolUse",
               api: model.api,
               provider: model.provider,

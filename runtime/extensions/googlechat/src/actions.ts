@@ -1,8 +1,4 @@
-import type {
-  ChannelMessageActionAdapter,
-  ChannelMessageActionName,
-  EasyConfig,
-} from "../runtime-api.js";
+import type { ChannelMessageActionAdapter, ChannelMessageActionName, EasyConfig } from "../runtime-api.js";
 import {
   createActionGate,
   extractToolSend,
@@ -25,16 +21,13 @@ import { resolveGoogleChatOutboundSpace } from "./targets.js";
 const providerId = "googlechat";
 
 function listEnabledAccounts(cfg: EasyConfig) {
-  return listEnabledGoogleChatAccounts(cfg).filter(
-    (account) => account.enabled && account.credentialSource !== "none",
-  );
+  return listEnabledGoogleChatAccounts(cfg).filter((account) => account.enabled && account.credentialSource !== "none");
 }
 
 function isReactionsEnabled(accounts: ReturnType<typeof listEnabledAccounts>, cfg: EasyConfig) {
   for (const account of accounts) {
     const gate = createActionGate(
-      (account.config.actions ??
-        (cfg.channels?.["googlechat"] as { actions?: unknown })?.actions) as Record<
+      (account.config.actions ?? (cfg.channels?.["googlechat"] as { actions?: unknown })?.actions) as Record<
         string,
         boolean | undefined
       >,

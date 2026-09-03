@@ -28,9 +28,7 @@ describe('dmPolicy="allowlist" requires non-empty effective allowFrom', () => {
     });
     expect(res.ok).toBe(false);
     if (!res.ok) {
-      expect(
-        res.issues.some((i) => i.path.includes("channels.discord") && i.path.includes("allowFrom")),
-      ).toBe(true);
+      expect(res.issues.some((i) => i.path.includes("channels.discord") && i.path.includes("allowFrom"))).toBe(true);
     }
   });
 
@@ -71,9 +69,7 @@ describe('account dmPolicy="allowlist" uses inherited allowFrom', () => {
     });
     expect(res.ok).toBe(false);
     if (!res.ok) {
-      expect(
-        res.issues.some((i) => i.path.includes("channels.telegram.accounts.bot1.allowFrom")),
-      ).toBe(true);
+      expect(res.issues.some((i) => i.path.includes("channels.telegram.accounts.bot1.allowFrom"))).toBe(true);
     }
   });
 

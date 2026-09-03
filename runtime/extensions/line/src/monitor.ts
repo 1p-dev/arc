@@ -1,16 +1,8 @@
 import type { WebhookRequestBody } from "@line/bot-sdk";
 import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import {
-  dispatchReplyWithBufferedBlockDispatcher,
-  chunkMarkdownText,
-} from "easy/plugin-sdk/reply-runtime";
-import {
-  danger,
-  logVerbose,
-  waitForAbortSignal,
-  type RuntimeEnv,
-} from "easy/plugin-sdk/runtime-env";
+import { dispatchReplyWithBufferedBlockDispatcher, chunkMarkdownText } from "easy/plugin-sdk/reply-runtime";
+import { danger, logVerbose, waitForAbortSignal, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
 import { normalizePluginHttpPath, registerPluginHttpRoute } from "easy/plugin-sdk/webhook-ingress";
 import { deliverLineAutoReply } from "./auto-reply-delivery.js";
 import { createLineBot } from "./bot.js";
@@ -120,18 +112,8 @@ function startLineLoadingKeepalive(params: {
   };
 }
 
-export async function monitorLineProvider(
-  opts: MonitorLineProviderOptions,
-): Promise<LineProviderMonitor> {
-  const {
-    channelAccessToken,
-    channelSecret,
-    accountId,
-    config,
-    runtime,
-    abortSignal,
-    webhookPath,
-  } = opts;
+export async function monitorLineProvider(opts: MonitorLineProviderOptions): Promise<LineProviderMonitor> {
+  const { channelAccessToken, channelSecret, accountId, config, runtime, abortSignal, webhookPath } = opts;
   const resolvedAccountId = accountId ?? "default";
   const token = channelAccessToken.trim();
   const secret = channelSecret.trim();
@@ -231,9 +213,7 @@ export async function monitorLineProvider(
                   createImageMessage,
                   createLocationMessage,
                   onReplyError: (replyErr) => {
-                    logVerbose(
-                      `line: reply token failed, falling back to push: ${String(replyErr)}`,
-                    );
+                    logVerbose(`line: reply token failed, falling back to push: ${String(replyErr)}`);
                   },
                 },
               });
@@ -280,9 +260,7 @@ export async function monitorLineProvider(
   });
 
   const fallbackPath =
-    resolvedAccountId === "default"
-      ? "/line/webhook"
-      : `/line/webhook/${encodeURIComponent(resolvedAccountId)}`;
+    resolvedAccountId === "default" ? "/line/webhook" : `/line/webhook/${encodeURIComponent(resolvedAccountId)}`;
   const normalizedPath = normalizePluginHttpPath(webhookPath, fallbackPath) ?? fallbackPath;
   const unregisterHttp = registerPluginHttpRoute({
     path: normalizedPath,

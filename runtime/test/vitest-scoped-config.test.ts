@@ -73,9 +73,7 @@ describe("scoped vitest configs", () => {
       const includeFile = path.join(tempDir, "include.json");
       fs.writeFileSync(
         includeFile,
-        JSON.stringify([
-          "extensions/discord/src/monitor/message-handler.preflight.acp-bindings.test.ts",
-        ]),
+        JSON.stringify(["extensions/discord/src/monitor/message-handler.preflight.acp-bindings.test.ts"]),
         "utf8",
       );
 

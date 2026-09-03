@@ -22,7 +22,6 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-
 import { envOverride, readUpdateDb, updateDbPath, writeUpdateDb, seedUpdateDbIfMissing } from "./db.js";
 import {
   isUpdateLockForVersion,
@@ -35,7 +34,6 @@ import {
 } from "./lock.js";
 import { compareSemver } from "./semver.js";
 import { listPendingUpdateVersions } from "./shipped-notes.js";
-import { ensureWalkthroughSessionKey } from "./walkthrough-session.js";
 import type {
   ClearUpdateGateParams,
   ClearUpdateGateResult,
@@ -44,9 +42,9 @@ import type {
   UpdateGateLogger,
   UpdateGateResult,
 } from "./types.js";
+import { ensureWalkthroughSessionKey } from "./walkthrough-session.js";
 
-const SKIPPED_UPDATE_REMINDER_SUFFIX =
-  "was skipped and must be resumed as soon as possible.";
+const SKIPPED_UPDATE_REMINDER_SUFFIX = "was skipped and must be resumed as soon as possible.";
 
 function skippedUpdateReminder(fromVersion: string, toVersion: string): string {
   const clean = (version: string) => version.replace(/[\r\n]+/g, " ").trim();
@@ -248,9 +246,7 @@ export async function readUpdateStatus(params: {
     : null;
   const lock = readLock(db);
   const inProgress =
-    lock &&
-    isUpdateLockForVersion(lock, params.currentVersion) &&
-    isUpdateLockFresh(lock, Date.now())
+    lock && isUpdateLockForVersion(lock, params.currentVersion) && isUpdateLockFresh(lock, Date.now())
       ? {
           sessionKey: lock.sessionKey,
           targetVersion: lock.targetVersion,
@@ -336,16 +332,15 @@ export async function buildMainUpdateDirective(params: {
         "",
         `An update walkthrough for this platform update is already in progress in another conversation (started ${minutesSince(lock.startedAt, now)}m ago, last active ${minutesSince(lock.lastSeenAt, now)}m ago). Do NOT start another walkthrough here and do not re-apply any update steps.`,
         "",
-        "- **If THIS conversation was itself mid-walkthrough earlier, it has been taken over by another chat: STOP — even if the user says \"continue\", do not resume the walkthrough here.** Tell them it is now being finished in the other chat, and that they can bring it back here by asking you to take it over.",
+        '- **If THIS conversation was itself mid-walkthrough earlier, it has been taken over by another chat: STOP — even if the user says "continue", do not resume the walkthrough here.** Tell them it is now being finished in the other chat, and that they can bring it back here by asking you to take it over.',
         "- If the user asks about the update, tell them it is already being walked through in their other window and will finish there.",
-        "- If the user says it is stuck or asks to run it HERE instead: load the `main-update` skill and follow its takeover step (`site_admin({ action: \"begin_update\", force: true })`) — never run two walkthroughs at once.",
+        '- If the user says it is stuck or asks to run it HERE instead: load the `main-update` skill and follow its takeover step (`site_admin({ action: "begin_update", force: true })`) — never run two walkthroughs at once.',
         "",
         `This notice clears by itself when the other walkthrough finishes, or automatically if it goes quiet for ${Math.round(UPDATE_LOCK_STALE_MS / 60_000)} minutes — it cannot stick.`,
         "",
       ].join("\n");
     } else {
-      staleLockHint =
-        `\nNote: a previous walkthrough (another conversation) started ${minutesSince(lock.startedAt, now)}m ago but went quiet without finishing. Some steps may already be applied — every step is idempotent; verify the current state before redoing anything (Rules B/C/F).\n`;
+      staleLockHint = `\nNote: a previous walkthrough (another conversation) started ${minutesSince(lock.startedAt, now)}m ago but went quiet without finishing. Some steps may already be applied — every step is idempotent; verify the current state before redoing anything (Rules B/C/F).\n`;
     }
   } else if (lock && sessionKey) {
     staleLockHint =
@@ -359,7 +354,7 @@ export async function buildMainUpdateDirective(params: {
     `The platform has been upgraded from ${db.lastVersion} to ${params.currentVersion}. Before any other work in this turn, load the \`main-update\` skill and walk the user through the release notes:`,
     "",
     "```",
-    "skills_load({ skill: \"main-update\" })",
+    'skills_load({ skill: "main-update" })',
     "```",
     "",
     `**Shipped updates folder (resolved for this install):** \`${params.shippedUpdatesDir}\``,
@@ -371,9 +366,7 @@ export async function buildMainUpdateDirective(params: {
   ].join("\n");
 }
 
-async function clearUpdateGateUnserialized(
-  params: ClearUpdateGateParams,
-): Promise<ClearUpdateGateResult> {
+async function clearUpdateGateUnserialized(params: ClearUpdateGateParams): Promise<ClearUpdateGateResult> {
   const dbPath = updateDbPath(params.mainWorkspace);
   const existing = await readUpdateDb(dbPath).catch(() => null);
   const existingVersion = existing?.lastVersion ?? "0.0.0";
@@ -411,9 +404,7 @@ async function clearUpdateGateUnserialized(
  * `updatedAt` is always refreshed so the audit trail records the call even
  * when the version did not change.
  */
-export async function clearUpdateGate(
-  params: ClearUpdateGateParams,
-): Promise<ClearUpdateGateResult> {
+export async function clearUpdateGate(params: ClearUpdateGateParams): Promise<ClearUpdateGateResult> {
   // Serialized with the lock ops (same chain): otherwise a concurrent lock
   // heartbeat holding a pre-clear read of the db could write it back and
   // resurrect both the lock and the OLD lastVersion -- re-firing the gate
@@ -426,10 +417,7 @@ export async function clearUpdateGate(
  * marker advances, so success can never release the reduced site without
  * leaving the promised continuation instruction behind.
  */
-export async function skipUpdateGate(params: {
-  mainWorkspace: string;
-  currentVersion: string;
-}): Promise<
+export async function skipUpdateGate(params: { mainWorkspace: string; currentVersion: string }): Promise<
   ClearUpdateGateResult & {
     fromVersion: string;
     reminder: string;

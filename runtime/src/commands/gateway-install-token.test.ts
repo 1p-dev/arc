@@ -3,9 +3,7 @@ import type { EasyConfig } from "../config/config.js";
 
 const readConfigFileSnapshotMock = vi.hoisted(() => vi.fn());
 const writeConfigFileMock = vi.hoisted(() => vi.fn());
-const resolveSecretInputRefMock = vi.hoisted(() =>
-  vi.fn((): { ref: unknown } => ({ ref: undefined })),
-);
+const resolveSecretInputRefMock = vi.hoisted(() => vi.fn((): { ref: unknown } => ({ ref: undefined })));
 const hasConfiguredSecretInputMock = vi.hoisted(() =>
   vi.fn((value: unknown) => {
     if (typeof value === "string") {
@@ -100,9 +98,7 @@ describe("resolveGatewayInstallToken", () => {
   it("validates SecretRef token but does not persist resolved plaintext", async () => {
     const tokenRef = { source: "env", provider: "default", id: "EASY_GATEWAY_TOKEN" };
     resolveSecretInputRefMock.mockReturnValue({ ref: tokenRef });
-    resolveSecretRefValuesMock.mockResolvedValue(
-      new Map([["env:default:EASY_GATEWAY_TOKEN", "resolved-token"]]),
-    );
+    resolveSecretRefValuesMock.mockResolvedValue(new Map([["env:default:EASY_GATEWAY_TOKEN", "resolved-token"]]));
 
     const result = await resolveGatewayInstallToken({
       config: {
@@ -168,9 +164,7 @@ describe("resolveGatewayInstallToken", () => {
 
     expect(result.token).toBe("generated-token");
     expect(result.unavailableReason).toBeUndefined();
-    expect(
-      result.warnings.some((message) => message.includes("without saving to config")),
-    ).toBeTruthy();
+    expect(result.warnings.some((message) => message.includes("without saving to config"))).toBeTruthy();
     expect(writeConfigFileMock).not.toHaveBeenCalled();
   });
 
@@ -224,9 +218,7 @@ describe("resolveGatewayInstallToken", () => {
     });
 
     expect(result.token).toBeUndefined();
-    expect(
-      result.warnings.some((message) => message.includes("skipping plaintext token persistence")),
-    ).toBeTruthy();
+    expect(result.warnings.some((message) => message.includes("skipping plaintext token persistence"))).toBeTruthy();
     expect(writeConfigFileMock).not.toHaveBeenCalled();
   });
 

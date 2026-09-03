@@ -58,11 +58,7 @@ export type AgentsProfilesDetailResponse = {
 
 /** `detail: true` is the only spelling that opts into the full record. */
 export function readAgentsProfilesDetailFlag(params: unknown): boolean {
-  return (
-    typeof params === "object" &&
-    params !== null &&
-    (params as { detail?: unknown }).detail === true
-  );
+  return typeof params === "object" && params !== null && (params as { detail?: unknown }).detail === true;
 }
 
 export function toAgentRosterProfile(profile: AgentProfile): AgentRosterProfile {

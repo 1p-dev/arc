@@ -27,9 +27,7 @@ export type SessionTitleReconcileState = {
 let titleCacheWriteOverrideForTest: ((input: SessionTitleCacheWrite) => void) | null = null;
 
 function validTitleSource(value: unknown): SessionTitleSource | null {
-  return value === "user" || value === "auto" || value === "derived" || value === "system"
-    ? value
-    : null;
+  return value === "user" || value === "auto" || value === "derived" || value === "system" ? value : null;
 }
 
 /** Test-only failure injection for authority rollback coverage. */
@@ -62,15 +60,7 @@ export function writeSessionTitleCache(input: SessionTitleCacheWrite): void {
            WHEN session_index.isPinned = 1 THEN excluded.title
            ELSE session_index.pinLabel END`,
     )
-    .run(
-      input.sessionKey,
-      input.sessionId,
-      input.agentId,
-      input.title,
-      input.titleSource,
-      now,
-      now,
-    );
+    .run(input.sessionKey, input.sessionId, input.agentId, input.title, input.titleSource, now, now);
 }
 
 /** Read a pristine mirror-only seed before its sessions.db row exists. */
@@ -108,10 +98,7 @@ export function listLegacySessionTitleCache(agentId: string): CachedSessionTitle
  * Reconcile one existing cache row from authority without creating an orphan or
  * changing catalogue recency.
  */
-export function reconcileExistingSessionTitleCache(
-  sessionKey: string,
-  title: CachedSessionTitle,
-): boolean {
+export function reconcileExistingSessionTitleCache(sessionKey: string, title: CachedSessionTitle): boolean {
   const result = getChatCatalogDb()
     .prepare(
       `UPDATE session_index
@@ -180,10 +167,7 @@ export function writeSessionTitleReconcileState(params: {
 }
 
 /** Publish the session-index refresh hint on the domain-event bus. */
-export function publishSessionIndexUpdated(
-  sessionKey: string,
-  payload?: Record<string, unknown>,
-): void {
+export function publishSessionIndexUpdated(sessionKey: string, payload?: Record<string, unknown>): void {
   try {
     emitSessionIndexUpdated(sessionKey, payload);
   } catch {

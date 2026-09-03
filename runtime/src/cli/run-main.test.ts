@@ -14,11 +14,7 @@ describe("rewriteUpdateFlagArgv", () => {
   });
 
   it("rewrites --update into the update command", () => {
-    expect(rewriteUpdateFlagArgv(["node", "entry.js", "--update"])).toEqual([
-      "node",
-      "entry.js",
-      "update",
-    ]);
+    expect(rewriteUpdateFlagArgv(["node", "entry.js", "--update"])).toEqual(["node", "entry.js", "update"]);
   });
 
   it("preserves global flags that appear before --update", () => {

@@ -93,8 +93,7 @@ vi.mock("../../session-tool-result-guard-wrapper.js", () => ({
 }));
 
 vi.mock("../../pi-embedded-subscribe.js", () => ({
-  subscribeEmbeddedPiSession: (...args: unknown[]) =>
-    hoisted.subscribeEmbeddedPiSessionMock(...args),
+  subscribeEmbeddedPiSession: (...args: unknown[]) => hoisted.subscribeEmbeddedPiSessionMock(...args),
 }));
 
 vi.mock("../../../plugins/hook-runner-global.js", () => ({
@@ -406,8 +405,7 @@ vi.mock("../tool-split.js", () => ({
 }));
 
 vi.mock("../utils.js", () => ({
-  describeUnknownError: (error: unknown) =>
-    error instanceof Error ? error.message : String(error),
+  describeUnknownError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
   mapThinkingLevel: () => undefined,
 }));
 
@@ -445,9 +443,7 @@ vi.mock("./history-image-prune.js", () => ({
   pruneProcessedHistoryImages: <T>(messages: T) => messages,
 }));
 
-let runEmbeddedAttemptPromise:
-  | Promise<typeof import("./attempt.js").runEmbeddedAttempt>
-  | undefined;
+let runEmbeddedAttemptPromise: Promise<typeof import("./attempt.js").runEmbeddedAttempt> | undefined;
 
 export async function loadRunEmbeddedAttempt() {
   runEmbeddedAttemptPromise ??= import("./attempt.js").then((mod) => mod.runEmbeddedAttempt);
@@ -518,9 +514,7 @@ export function resetEmbeddedAttemptHarness(
   hoisted.sessionManager.getLeafEntry.mockReset().mockReturnValue(null);
   hoisted.sessionManager.branch.mockReset();
   hoisted.sessionManager.resetLeaf.mockReset();
-  hoisted.sessionManager.buildSessionContext
-    .mockReset()
-    .mockReturnValue({ messages: params.sessionMessages ?? [] });
+  hoisted.sessionManager.buildSessionContext.mockReset().mockReturnValue({ messages: params.sessionMessages ?? [] });
   hoisted.sessionManager.appendCustomEntry.mockReset();
   if (params.subscribeImpl) {
     hoisted.subscribeEmbeddedPiSessionMock.mockReset().mockImplementation(params.subscribeImpl);
@@ -537,11 +531,7 @@ export async function cleanupTempPaths(tempPaths: string[]) {
 }
 
 export function createDefaultEmbeddedSession(params?: {
-  prompt?: (
-    session: MutableSession,
-    prompt: string,
-    options?: { images?: unknown[] },
-  ) => Promise<void>;
+  prompt?: (session: MutableSession, prompt: string, options?: { images?: unknown[] }) => Promise<void>;
 }): MutableSession {
   const session: MutableSession = {
     sessionId: "embedded-session",
@@ -558,10 +548,7 @@ export function createDefaultEmbeddedSession(params?: {
         await params.prompt(session, prompt, options);
         return;
       }
-      session.messages = [
-        ...session.messages,
-        { role: "assistant", content: "done", timestamp: 2 },
-      ];
+      session.messages = [...session.messages, { role: "assistant", content: "done", timestamp: 2 }];
     },
     abort: async () => {},
     dispose: () => {},
@@ -574,12 +561,10 @@ export function createDefaultEmbeddedSession(params?: {
 export function createContextEngineBootstrapAndAssemble() {
   return {
     bootstrap: vi.fn(async (_params: { sessionKey?: string }) => ({ bootstrapped: true })),
-    assemble: vi.fn(
-      async ({ messages }: { messages: AgentMessage[]; sessionKey?: string; model?: string }) => ({
-        messages,
-        estimatedTokens: 1,
-      }),
-    ),
+    assemble: vi.fn(async ({ messages }: { messages: AgentMessage[]; sessionKey?: string; model?: string }) => ({
+      messages,
+      estimatedTokens: 1,
+    })),
   };
 }
 
@@ -609,11 +594,7 @@ export const cacheTtlEligibleModel = {
 
 export async function createContextEngineAttemptRunner(params: {
   contextEngine: {
-    bootstrap?: (params: {
-      sessionId: string;
-      sessionKey?: string;
-      sessionFile: string;
-    }) => Promise<BootstrapResult>;
+    bootstrap?: (params: { sessionId: string; sessionKey?: string; sessionFile: string }) => Promise<BootstrapResult>;
     maintain?:
       | boolean
       | ((params: {
@@ -648,11 +629,7 @@ export async function createContextEngineAttemptRunner(params: {
       sessionKey?: string;
       messages: AgentMessage[];
     }) => Promise<IngestBatchResult>;
-    ingest?: (params: {
-      sessionId: string;
-      sessionKey?: string;
-      message: AgentMessage;
-    }) => Promise<IngestResult>;
+    ingest?: (params: { sessionId: string; sessionKey?: string; message: AgentMessage }) => Promise<IngestResult>;
     compact?: (params: {
       sessionId: string;
       sessionKey?: string;
@@ -670,9 +647,7 @@ export async function createContextEngineAttemptRunner(params: {
   const sessionFile = path.join(workspaceDir, "session.jsonl");
   params.tempPaths.push(workspaceDir, agentDir);
   await fs.writeFile(sessionFile, "", "utf8");
-  const seedMessages: AgentMessage[] = [
-    { role: "user", content: "seed", timestamp: 1 } as AgentMessage,
-  ];
+  const seedMessages: AgentMessage[] = [{ role: "user", content: "seed", timestamp: 1 } as AgentMessage];
   const infoId = params.contextEngine.info?.id ?? "test-context-engine";
   const infoName = params.contextEngine.info?.name ?? "Test Context Engine";
   const infoVersion = params.contextEngine.info?.version ?? "0.0.1";
@@ -688,9 +663,7 @@ export async function createContextEngineAttemptRunner(params: {
           })
         : undefined;
 
-  hoisted.sessionManager.buildSessionContext
-    .mockReset()
-    .mockReturnValue({ messages: seedMessages });
+  hoisted.sessionManager.buildSessionContext.mockReset().mockReturnValue({ messages: seedMessages });
 
   hoisted.createAgentSessionMock.mockImplementation(async () => ({
     session: createDefaultEmbeddedSession(),

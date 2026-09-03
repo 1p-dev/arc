@@ -53,9 +53,7 @@ describe("turnClassForGlobalLane (#223)", () => {
 
 describe("turnClassForRun (#223)", () => {
   it("counts a cron turn as background even though it executes in the nested lane", () => {
-    expect(turnClassForRun(CommandLane.Cron, resolveGlobalLane(CommandLane.Cron))).toBe(
-      "background",
-    );
+    expect(turnClassForRun(CommandLane.Cron, resolveGlobalLane(CommandLane.Cron))).toBe("background");
   });
 
   it("keeps a cron turn's own inner operations exempt", () => {

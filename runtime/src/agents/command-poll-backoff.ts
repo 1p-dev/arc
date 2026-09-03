@@ -19,11 +19,7 @@ export function calculateBackoffMs(consecutiveNoOutputPolls: number): number {
  * @param hasNewOutput Whether this poll returned new output
  * @returns Suggested delay in milliseconds before next poll
  */
-export function recordCommandPoll(
-  state: SessionState,
-  commandId: string,
-  hasNewOutput: boolean,
-): number {
+export function recordCommandPoll(state: SessionState, commandId: string, hasNewOutput: boolean): number {
   if (!state.commandPollCounts) {
     state.commandPollCounts = new Map();
   }
@@ -46,10 +42,7 @@ export function recordCommandPoll(
  * Get current suggested backoff for a command without modifying state.
  * Useful for checking current backoff level.
  */
-export function getCommandPollSuggestion(
-  state: SessionState,
-  commandId: string,
-): number | undefined {
+export function getCommandPollSuggestion(state: SessionState, commandId: string): number | undefined {
   const pollData = state.commandPollCounts?.get(commandId);
   if (!pollData) {
     return undefined;

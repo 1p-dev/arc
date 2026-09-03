@@ -130,10 +130,7 @@ export function recordLlmOutput(agentId: string, sessionKey: string | null | und
   if (!e?.llmInputAt) return;
   const providerMs = Date.now() - e.llmInputAt;
   const total = e.turnStartAt !== undefined ? ` total=${Date.now() - e.turnStartAt}ms` : "";
-  console.log(
-    `[turn-timing] agent=${agentId} session=${sessionTag(sessionKey)} ` +
-      `provider=${providerMs}ms${total}`,
-  );
+  console.log(`[turn-timing] agent=${agentId} session=${sessionTag(sessionKey)} ` + `provider=${providerMs}ms${total}`);
   // Clear the turn anchor so a continuation call doesn't re-report a stale
   // total, but keep nothing else — the next llm_input recreates marks.
   m.delete(key);

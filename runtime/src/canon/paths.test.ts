@@ -91,9 +91,7 @@ describe("canon paths: bare metal, where the state dir is the config home", () =
     expect(resolveEasyWorkspacesDir(env)).toBe(path.join(configHome, WORKSPACES_DIRNAME));
     expect(easyWorkspaceDir("bay", env)).toBe(path.join(configHome, WORKSPACES_DIRNAME, "bay"));
     expect(resolveEasyCustomSkillsDir(env)).toBe(path.join(configHome, CUSTOM_SKILLS_DIRNAME));
-    expect(resolveEasyCanonicalAuthDir(env)).toBe(
-      path.join(configHome, AGENTS_DIRNAME, "default", "agent"),
-    );
+    expect(resolveEasyCanonicalAuthDir(env)).toBe(path.join(configHome, AGENTS_DIRNAME, "default", "agent"));
   });
 });
 
@@ -114,9 +112,7 @@ describe("canon paths: k8s, where the state dir is a separate mount", () => {
     expect(resolveEasyConfigHome(env)).not.toBe(stateDir);
     expect(resolveEasyWorkspacesDir(env)).toBe(path.join(configHome, WORKSPACES_DIRNAME));
     expect(resolveEasyCustomSkillsDir(env)).toBe(path.join(configHome, CUSTOM_SKILLS_DIRNAME));
-    expect(resolveEasyCanonicalAuthDir(env)).toBe(
-      path.join(configHome, AGENTS_DIRNAME, "default", "agent"),
-    );
+    expect(resolveEasyCanonicalAuthDir(env)).toBe(path.join(configHome, AGENTS_DIRNAME, "default", "agent"));
   });
 
   it("a same-named config file under the config home is NOT the live config", () => {
@@ -128,9 +124,7 @@ describe("canon paths: k8s, where the state dir is a separate mount", () => {
 
   it("the state override is read trimmed and ~-expanded", () => {
     const { env, home } = k8s();
-    expect(resolveEasyStateDir({ ...env, EASY_STATE_DIR: "  ~/state  " })).toBe(
-      path.join(home, "state"),
-    );
+    expect(resolveEasyStateDir({ ...env, EASY_STATE_DIR: "  ~/state  " })).toBe(path.join(home, "state"));
   });
 });
 
@@ -156,12 +150,8 @@ describe("canon paths: the effective home", () => {
     delete process.env.EASY_STATE_DIR;
     delete process.env.EASY_HOME;
     try {
-      expect(easyStatePath("jobs", "orchestration.db")).toBe(
-        path.join(configHome, "jobs", "orchestration.db"),
-      );
-      expect(easyConfigHomePath("skills", "x", "SKILL.md")).toBe(
-        path.join(configHome, "skills", "x", "SKILL.md"),
-      );
+      expect(easyStatePath("jobs", "orchestration.db")).toBe(path.join(configHome, "jobs", "orchestration.db"));
+      expect(easyConfigHomePath("skills", "x", "SKILL.md")).toBe(path.join(configHome, "skills", "x", "SKILL.md"));
     } finally {
       process.env.HOME = savedHome;
       if (savedState === undefined) delete process.env.EASY_STATE_DIR;
@@ -208,12 +198,9 @@ describe("canon paths: the old homes give the canon's answer", () => {
 // The seam-alias contract retired with the easy-paths seam (terminal sweep):
 // the canon names below are the only spellings left.
 
-
 describe("canon paths: workspace state", () => {
   it("sits at <workspace>/.openclaw/workspace-state.json, wherever the workspace is", () => {
-    expect(easyWorkspaceStatePath("/srv/ws/bay")).toBe(
-      path.join("/srv/ws/bay", ".openclaw", "workspace-state.json"),
-    );
+    expect(easyWorkspaceStatePath("/srv/ws/bay")).toBe(path.join("/srv/ws/bay", ".openclaw", "workspace-state.json"));
   });
 });
 
@@ -226,9 +213,7 @@ describe("canon paths: the Fold translation", () => {
 
   it("without a prefix the local path is Fold's path", () => {
     expect(toFoldPath(`${base}/bay`, envWithBase())).toBe(`${base}/bay`);
-    expect(toFoldPath(`${base}/bay`, envWithBase({ FOLD_WORKSPACE_PREFIX: "   " }))).toBe(
-      `${base}/bay`,
-    );
+    expect(toFoldPath(`${base}/bay`, envWithBase({ FOLD_WORKSPACE_PREFIX: "   " }))).toBe(`${base}/bay`);
   });
 
   it("with a prefix a workspace under the base is re-rooted under the prefix", () => {
@@ -246,9 +231,7 @@ describe("canon paths: the Fold translation", () => {
   it("the base is WORKSPACE_BASE_PATH when set, else the conventional workspaces root", () => {
     const { env, configHome } = bareMetal();
     expect(resolveEasyWorkspaceBase(env)).toBe(path.join(configHome, WORKSPACES_DIRNAME));
-    expect(resolveEasyWorkspaceBase({ ...env, WORKSPACE_BASE_PATH: "  /srv/ws  " })).toBe(
-      "/srv/ws",
-    );
+    expect(resolveEasyWorkspaceBase({ ...env, WORKSPACE_BASE_PATH: "  /srv/ws  " })).toBe("/srv/ws");
     expect(resolveEasyWorkspaceBase({ ...env, WORKSPACE_BASE_PATH: "   " })).toBe(
       path.join(configHome, WORKSPACES_DIRNAME),
     );

@@ -156,9 +156,7 @@ describe("auth-profiles (chutes)", () => {
         });
         expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-        const persisted = JSON.parse(
-          await fs.readFile(authProfilePath, "utf8"),
-        ) as AuthProfileStore;
+        const persisted = JSON.parse(await fs.readFile(authProfilePath, "utf8")) as AuthProfileStore;
         expect(persisted.profiles["chutes:default"]).toMatchObject({
           access: "at_old",
           refresh: "rt_old",

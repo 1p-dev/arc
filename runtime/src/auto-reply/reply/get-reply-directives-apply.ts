@@ -17,11 +17,8 @@ type AgentEntry = NonNullable<NonNullable<EasyConfig["agents"]>["list"]>[number]
 let commandsStatusPromise: Promise<typeof import("./commands-status.runtime.js")> | null = null;
 let directiveLevelsPromise: Promise<typeof import("./directive-handling.levels.js")> | null = null;
 let directiveImplPromise: Promise<typeof import("./directive-handling.impl.js")> | null = null;
-let directiveFastLanePromise: Promise<typeof import("./directive-handling.fast-lane.js")> | null =
-  null;
-let directivePersistPromise: Promise<
-  typeof import("./directive-handling.persist.runtime.js")
-> | null = null;
+let directiveFastLanePromise: Promise<typeof import("./directive-handling.fast-lane.js")> | null = null;
+let directivePersistPromise: Promise<typeof import("./directive-handling.persist.runtime.js")> | null = null;
 
 function loadCommandsStatus() {
   commandsStatusPromise ??= import("./commands-status.runtime.js");
@@ -132,8 +129,7 @@ export async function applyInlineDirectiveOverrides(params: {
   let { directives } = params;
   let { provider, model } = params;
   let { contextTokens } = params;
-  const modelRefusalRequestId =
-    ctx.ClientMessageId?.trim() || ctx.MessageSidFull?.trim() || ctx.MessageSid?.trim();
+  const modelRefusalRequestId = ctx.ClientMessageId?.trim() || ctx.MessageSidFull?.trim() || ctx.MessageSid?.trim();
   const directiveModelState = {
     allowedModelKeys: modelState.allowedModelKeys,
     allowedModelCatalog: modelState.allowedModelCatalog,
@@ -164,13 +160,10 @@ export async function applyInlineDirectiveOverrides(params: {
   let directiveAck: ReplyPayload | undefined;
 
   if (modelState.resetModelOverride) {
-    enqueueSystemEvent(
-      `Model override not allowed for this agent; reverted to ${initialModelLabel}.`,
-      {
-        sessionKey,
-        contextKey: `model:reset:${initialModelLabel}`,
-      },
-    );
+    enqueueSystemEvent(`Model override not allowed for this agent; reverted to ${initialModelLabel}.`, {
+      sessionKey,
+      contextKey: `model:reset:${initialModelLabel}`,
+    });
   }
 
   if (!command.isAuthorizedSender) {
@@ -339,8 +332,7 @@ export async function applyInlineDirectiveOverrides(params: {
   model = persisted.model;
   contextTokens = persisted.contextTokens;
 
-  const perMessageQueueMode =
-    directives.hasQueueDirective && !directives.queueReset ? directives.queueMode : undefined;
+  const perMessageQueueMode = directives.hasQueueDirective && !directives.queueReset ? directives.queueMode : undefined;
   const perMessageQueueOptions =
     directives.hasQueueDirective && !directives.queueReset
       ? {

@@ -16,8 +16,8 @@ import { setLoggerOverride } from "../../logging/logger.js";
 import { resetModelFallbackFixture } from "../test-helpers/model-fallback-config-fixture.js";
 import { formatWalk } from "./decisions.js";
 import { runScenario, type ScenarioOutcome } from "./runner.js";
-import { WHOLE_FLOW_SCENARIOS } from "./scenarios.js";
 import type { WholeFlowScenario } from "./scenario.js";
+import { WHOLE_FLOW_SCENARIOS } from "./scenarios.js";
 
 /**
  * The logger is configured ONCE, and never reset between scenarios.
@@ -47,7 +47,8 @@ afterEach(() => {
 });
 
 function checkScenario(scenario: WholeFlowScenario, outcome: ScenarioOutcome): void {
-  const walk = () => `\nwalk:\n${formatWalk(outcome.decisions)}\nattempted: ${outcome.attempted.join(", ") || "(none)"}`;
+  const walk = () =>
+    `\nwalk:\n${formatWalk(outcome.decisions)}\nattempted: ${outcome.attempted.join(", ") || "(none)"}`;
 
   if (scenario.servedBy !== undefined) {
     expect(outcome.servedBy, `served-by mismatch${walk()}`).toBe(scenario.servedBy);
@@ -57,7 +58,11 @@ function checkScenario(scenario: WholeFlowScenario, outcome: ScenarioOutcome): v
     // Compare the walk positionally: order is part of the claim, per 3.5's
     // "walks the written chain in order with truthful attribution".
     const actual = outcome.decisions.map((d) => ({ decision: d.decision, candidate: d.candidate, next: d.next }));
-    const expected = scenario.decisions.map((d) => ({ decision: d.decision, candidate: d.candidate, next: d.next ?? "none" }));
+    const expected = scenario.decisions.map((d) => ({
+      decision: d.decision,
+      candidate: d.candidate,
+      next: d.next ?? "none",
+    }));
     expect(actual, `candidate walk mismatch${walk()}`).toEqual(expected);
 
     for (const [i, want] of scenario.decisions.entries()) {

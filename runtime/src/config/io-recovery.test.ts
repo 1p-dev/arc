@@ -2,11 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearConfigCache, loadConfig, readGatewayBootConfigSnapshot } from "./config.js";
-import {
-  clearConfigRecoveryAttempted,
-  recoverConfigFromBackupRing,
-  type ConfigRecoveryDeps,
-} from "./io-recovery.js";
+import { clearConfigRecoveryAttempted, recoverConfigFromBackupRing, type ConfigRecoveryDeps } from "./io-recovery.js";
 import { withEnvOverride, withTempHomeConfig } from "./test-helpers.js";
 
 // Fresh module instance per test so the process opt-in flag starts unset.

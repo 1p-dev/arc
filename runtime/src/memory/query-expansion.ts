@@ -681,8 +681,7 @@ function tokenize(text: string): string[] {
     // Japanese text often mixes scripts (kanji/kana/ASCII) without spaces.
     // Extract script-specific chunks so technical terms like "API" / "バグ" are retained.
     if (/[\u3040-\u30ff]/.test(segment)) {
-      const jpParts =
-        segment.match(/[a-z0-9_]+|[\u30a0-\u30ffー]+|[\u4e00-\u9fff]+|[\u3040-\u309f]{2,}/g) ?? [];
+      const jpParts = segment.match(/[a-z0-9_]+|[\u30a0-\u30ffー]+|[\u4e00-\u9fff]+|[\u3040-\u309f]{2,}/g) ?? [];
       for (const part of jpParts) {
         if (/^[\u4e00-\u9fff]+$/.test(part)) {
           tokens.push(part);
@@ -789,10 +788,7 @@ export type LlmQueryExpander = (query: string) => Promise<string[]>;
  * Expand query with optional LLM assistance.
  * Falls back to local extraction if LLM is unavailable or fails.
  */
-export async function expandQueryWithLlm(
-  query: string,
-  llmExpander?: LlmQueryExpander,
-): Promise<string[]> {
+export async function expandQueryWithLlm(query: string, llmExpander?: LlmQueryExpander): Promise<string[]> {
   // If LLM expander is provided, try it first
   if (llmExpander) {
     try {

@@ -1,16 +1,8 @@
 import { FileDiff, preloadHighlighter } from "@pierre/diffs";
-import type {
-  FileContents,
-  FileDiffMetadata,
-  FileDiffOptions,
-  SupportedLanguages,
-} from "@pierre/diffs";
+import type { FileContents, FileDiffMetadata, FileDiffOptions, SupportedLanguages } from "@pierre/diffs";
 import type { DiffViewerPayload, DiffLayout, DiffTheme } from "./types.js";
 import { parseViewerPayloadJson } from "./viewer-payload.js";
-import {
-  ACCEPTED_VIEWER_ERROR_DATASET_KEYS,
-  ACCEPTED_VIEWER_READY_DATASET_KEYS,
-} from "./viewer-ready-flags.js";
+import { ACCEPTED_VIEWER_ERROR_DATASET_KEYS, ACCEPTED_VIEWER_READY_DATASET_KEYS } from "./viewer-ready-flags.js";
 
 type ViewerState = {
   theme: DiffTheme;
@@ -63,9 +55,7 @@ function ensureShadowRoot(host: HTMLElement): void {
   if (host.shadowRoot) {
     return;
   }
-  const template = host.querySelector<HTMLTemplateElement>(
-    ":scope > template[shadowrootmode='open']",
-  );
+  const template = host.querySelector<HTMLTemplateElement>(":scope > template[shadowrootmode='open']");
   if (!template) {
     return;
   }
@@ -110,8 +100,7 @@ function createToolbarButton(params: {
 }
 
 function applyToolbarButtonStyles(button: HTMLButtonElement, active: boolean): void {
-  button.style.color =
-    viewerState.theme === "dark" ? "rgba(226, 232, 240, 0.74)" : "rgba(15, 23, 42, 0.52)";
+  button.style.color = viewerState.theme === "dark" ? "rgba(226, 232, 240, 0.74)" : "rgba(15, 23, 42, 0.52)";
   button.dataset.active = String(active);
 }
 
@@ -194,9 +183,7 @@ function createToolbar(): HTMLElement {
 
   toolbar.append(
     createToolbarButton({
-      title: viewerState.backgroundEnabled
-        ? "Hide background highlights"
-        : "Show background highlights",
+      title: viewerState.backgroundEnabled ? "Hide background highlights" : "Show background highlights",
       active: viewerState.backgroundEnabled,
       iconMarkup: backgroundIcon(viewerState.backgroundEnabled),
       onClick: () => {

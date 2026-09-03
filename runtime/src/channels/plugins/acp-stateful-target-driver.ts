@@ -7,10 +7,7 @@ import { resolveConfiguredAcpBindingSpecBySessionKey } from "../../acp/persisten
 import { resolveConfiguredAcpBindingSpecFromRecord } from "../../acp/persistent-bindings.types.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import type { EasyConfig } from "../../config/config.js";
-import type {
-  ConfiguredBindingResolution,
-  StatefulBindingTargetDescriptor,
-} from "./binding-types.js";
+import type { ConfiguredBindingResolution, StatefulBindingTargetDescriptor } from "./binding-types.js";
 import type {
   StatefulBindingTargetDriver,
   StatefulBindingTargetResetResult,
@@ -49,9 +46,7 @@ async function ensureAcpTargetReady(params: {
   cfg: EasyConfig;
   bindingResolution: ConfiguredBindingResolution;
 }): Promise<StatefulBindingTargetReadyResult> {
-  const configuredBinding = resolveConfiguredAcpBindingSpecFromRecord(
-    params.bindingResolution.record,
-  );
+  const configuredBinding = resolveConfiguredAcpBindingSpecFromRecord(params.bindingResolution.record);
   if (!configuredBinding) {
     return {
       ok: false,

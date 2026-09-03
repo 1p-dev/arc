@@ -1,9 +1,4 @@
-import {
-  CURATED,
-  type EffortSpec,
-  effortSpecForModel,
-  toModelEntry,
-} from "../catalog/curated-models.js";
+import { CURATED, type EffortSpec, effortSpecForModel, toModelEntry } from "../catalog/curated-models.js";
 import { type EasyConfig, loadConfig } from "../config/config.js";
 import { MODEL_APIS, type ModelApi, type ModelCapabilityGrade } from "../config/types.models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -124,9 +119,7 @@ function normalizeConfiguredText(raw: unknown): string | undefined {
 }
 
 function normalizeConfiguredModelApi(raw: unknown): ModelApi | undefined {
-  return typeof raw === "string" && MODEL_APIS.includes(raw as ModelApi)
-    ? (raw as ModelApi)
-    : undefined;
+  return typeof raw === "string" && MODEL_APIS.includes(raw as ModelApi) ? (raw as ModelApi) : undefined;
 }
 
 function normalizeConfiguredModelCost(raw: unknown): ModelCatalogEntry["cost"] {
@@ -171,9 +164,7 @@ function mergeDefinedCatalogMetadata(
   return merged;
 }
 
-function normalizeConfiguredCapabilities(
-  raw: unknown,
-): Record<string, ModelCapabilityGrade> | undefined {
+function normalizeConfiguredCapabilities(raw: unknown): Record<string, ModelCapabilityGrade> | undefined {
   if (!raw || typeof raw !== "object") {
     return undefined;
   }
@@ -221,35 +212,25 @@ function readConfiguredOptInProviderModels(config: EasyConfig): ModelCatalogEntr
       const rawName = (configuredModel as { name?: unknown }).name;
       const name = (typeof rawName === "string" ? rawName : id).trim() || id;
       const contextWindowRaw = (configuredModel as { contextWindow?: unknown }).contextWindow;
-      const contextWindow =
-        typeof contextWindowRaw === "number" && contextWindowRaw > 0 ? contextWindowRaw : undefined;
+      const contextWindow = typeof contextWindowRaw === "number" && contextWindowRaw > 0 ? contextWindowRaw : undefined;
       const reasoningRaw = (configuredModel as { reasoning?: unknown }).reasoning;
       const reasoning = typeof reasoningRaw === "boolean" ? reasoningRaw : undefined;
       const input = normalizeConfiguredModelInput((configuredModel as { input?: unknown }).input);
       const capabilities = normalizeConfiguredCapabilities(
         (configuredModel as { capabilities?: unknown }).capabilities,
       );
-      const releasedAt = normalizeConfiguredText(
-        (configuredModel as { releasedAt?: unknown }).releasedAt,
-      );
+      const releasedAt = normalizeConfiguredText((configuredModel as { releasedAt?: unknown }).releasedAt);
       const tagline = normalizeConfiguredText((configuredModel as { tagline?: unknown }).tagline);
-      const description = normalizeConfiguredText(
-        (configuredModel as { description?: unknown }).description,
-      );
+      const description = normalizeConfiguredText((configuredModel as { description?: unknown }).description);
       const recommendedRaw = (configuredModel as { recommended?: unknown }).recommended;
       const recommended = recommendedRaw === true ? true : undefined;
       const tokenUsageRaw = (configuredModel as { tokenUsage?: unknown }).tokenUsage;
       const tokenUsage =
-        tokenUsageRaw === "low" || tokenUsageRaw === "average" || tokenUsageRaw === "high"
-          ? tokenUsageRaw
-          : undefined;
-      const api =
-        normalizeConfiguredModelApi((configuredModel as { api?: unknown }).api) ?? providerApi;
+        tokenUsageRaw === "low" || tokenUsageRaw === "average" || tokenUsageRaw === "high" ? tokenUsageRaw : undefined;
+      const api = normalizeConfiguredModelApi((configuredModel as { api?: unknown }).api) ?? providerApi;
       const cost = normalizeConfiguredModelCost((configuredModel as { cost?: unknown }).cost);
       const faultInjection =
-        (configuredModel as { faultInjection?: unknown }).faultInjection === true
-          ? true
-          : undefined;
+        (configuredModel as { faultInjection?: unknown }).faultInjection === true ? true : undefined;
       out.push({
         id,
         name,
@@ -294,15 +275,11 @@ export function mergeConfiguredOptInProviderModels(params: {
   }
 
   const seen = new Set(
-    params.models.map(
-      (entry) => `${entry.provider.toLowerCase().trim()}::${entry.id.toLowerCase().trim()}`,
-    ),
+    params.models.map((entry) => `${entry.provider.toLowerCase().trim()}::${entry.id.toLowerCase().trim()}`),
   );
 
   for (const entry of configured) {
-    if (
-      params.shouldSuppress?.({ provider: entry.provider, id: entry.id, config: params.config })
-    ) {
+    if (params.shouldSuppress?.({ provider: entry.provider, id: entry.id, config: params.config })) {
       continue;
     }
     const key = `${entry.provider.toLowerCase().trim()}::${entry.id.toLowerCase().trim()}`;
@@ -327,9 +304,7 @@ export function resetModelCatalogCacheForTest() {
 // tests inject a stub here instead -- the same pattern as
 // __setModelCatalogImportForTest below.
 let augmentCatalog = augmentModelCatalogWithProviderPlugins;
-export function __setModelCatalogAugmentForTest(
-  fn?: typeof augmentModelCatalogWithProviderPlugins,
-) {
+export function __setModelCatalogAugmentForTest(fn?: typeof augmentModelCatalogWithProviderPlugins) {
   augmentCatalog = fn ?? augmentModelCatalogWithProviderPlugins;
 }
 
@@ -359,9 +334,7 @@ export async function loadModelCatalog(params?: {
 
   modelCatalogPromise = (async () => {
     modelCatalogBuildCount += 1;
-    log.info(
-      `model catalog build #${modelCatalogBuildCount} (uptime ${Math.round(process.uptime())}s)`,
-    );
+    log.info(`model catalog build #${modelCatalogBuildCount} (uptime ${Math.round(process.uptime())}s)`);
     const models: ModelCatalogEntry[] = [];
     const timingEnabled = shouldLogModelCatalogTiming();
     const startMs = timingEnabled ? Date.now() : 0;
@@ -477,9 +450,7 @@ export async function loadModelCatalog(params?: {
         const discoveredName = String(entry?.name ?? id).trim() || id;
         const name = (discoveredName === id ? curated?.name : undefined) ?? discoveredName;
         const contextWindow =
-          typeof entry?.contextWindow === "number" && entry.contextWindow > 0
-            ? entry.contextWindow
-            : undefined;
+          typeof entry?.contextWindow === "number" && entry.contextWindow > 0 ? entry.contextWindow : undefined;
         const reasoning = typeof entry?.reasoning === "boolean" ? entry.reasoning : undefined;
         const input = Array.isArray(entry?.input) ? entry.input : undefined;
         models.push({
@@ -508,9 +479,7 @@ export async function loadModelCatalog(params?: {
       // provider, on the provider being connected (env key or auth-profile), so
       // e.g. fal appears only once FAL_KEY is set. Dedup against rows the
       // discovery loop already produced.
-      const emittedKeys = new Set(
-        models.map((m) => `${m.provider.toLowerCase()}::${m.id.toLowerCase()}`),
-      );
+      const emittedKeys = new Set(models.map((m) => `${m.provider.toLowerCase()}::${m.id.toLowerCase()}`));
       for (const [key, meta] of metaByKey) {
         if (
           emittedKeys.has(key) ||
@@ -540,10 +509,7 @@ export async function loadModelCatalog(params?: {
       });
       if (supplemental.length > 0) {
         const byKey = new Map(
-          models.map((entry) => [
-            `${entry.provider.toLowerCase().trim()}::${entry.id.toLowerCase().trim()}`,
-            entry,
-          ]),
+          models.map((entry) => [`${entry.provider.toLowerCase().trim()}::${entry.id.toLowerCase().trim()}`, entry]),
         );
         for (const entry of supplemental) {
           const key = `${entry.provider.toLowerCase().trim()}::${entry.id.toLowerCase().trim()}`;
@@ -554,8 +520,7 @@ export async function loadModelCatalog(params?: {
             // the metadata discovery can't know, mirroring the config-row
             // overlay above. Without this, Gemini/Grok rows ship without
             // their agentic grades, usage tiers, and descriptions.
-            existing.name =
-              existing.name === existing.id ? (entry.name ?? existing.name) : existing.name;
+            existing.name = existing.name === existing.id ? (entry.name ?? existing.name) : existing.name;
             existing.capabilities ??= entry.capabilities;
             existing.api ??= entry.api;
             existing.releasedAt ??= entry.releasedAt;
@@ -635,8 +600,6 @@ export function findModelInCatalog(
   const normalizedProvider = provider.toLowerCase().trim();
   const normalizedModelId = modelId.toLowerCase().trim();
   return catalog.find(
-    (entry) =>
-      entry.provider.toLowerCase() === normalizedProvider &&
-      entry.id.toLowerCase() === normalizedModelId,
+    (entry) => entry.provider.toLowerCase() === normalizedProvider && entry.id.toLowerCase() === normalizedModelId,
   );
 }

@@ -1,10 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { getGatewayConnectionRuntime } from "../../connections/runtime.js";
-import type {
-  ConnectionCallerContext,
-  ConnectionRef,
-  ConnectionRuntime,
-} from "../../connections/types.js";
+import type { ConnectionCallerContext, ConnectionRef, ConnectionRuntime } from "../../connections/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { VaultAccessDeniedError } from "../../vault/service.js";
 import type { VaultRef } from "../../vault/types.js";
@@ -12,15 +8,7 @@ import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, errorResult, jsonResult } from "./common.js";
 
 const CONNECTION_ACTIONS = ["catalogue", "requirements", "start", "status", "disconnect"] as const;
-const GOOGLE_WORKSPACE_SERVICES = [
-  "calendar",
-  "docs",
-  "drive",
-  "gmail",
-  "sheets",
-  "slides",
-  "tasks",
-] as const;
+const GOOGLE_WORKSPACE_SERVICES = ["calendar", "docs", "drive", "gmail", "sheets", "slides", "tasks"] as const;
 
 const VaultRefSchema = Type.Object(
   {
@@ -44,8 +32,7 @@ const ConnectionRefSchema = Type.Object(
   },
   {
     additionalProperties: false,
-    description:
-      "Stable connection reference returned after setup. It contains no credential material.",
+    description: "Stable connection reference returned after setup. It contains no credential material.",
   },
 );
 
@@ -218,9 +205,7 @@ export function createConnectionsTool(
       const adapter = requestedAdapter || semanticRef?.adapter || "";
       const credentialRef =
         vaultRef(params.credentialRef) ??
-        (semanticRef
-          ? { source: "vault" as const, provider: "easy" as const, id: semanticRef.id }
-          : undefined);
+        (semanticRef ? { source: "vault" as const, provider: "easy" as const, id: semanticRef.id } : undefined);
 
       try {
         if (action === "catalogue") {

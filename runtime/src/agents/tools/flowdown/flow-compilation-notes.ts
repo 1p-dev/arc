@@ -83,10 +83,7 @@ function pitfallBlock(items: PitfallEntry[] | undefined): string {
     );
   }
   if (warn.length > 0) {
-    parts.push(
-      "### Warn the operator (do not auto-heal)",
-      warn.map((p) => `- ${p.description.trim()}`).join("\n"),
-    );
+    parts.push("### Warn the operator (do not auto-heal)", warn.map((p) => `- ${p.description.trim()}`).join("\n"));
   }
   return parts.join("\n\n");
 }
@@ -126,10 +123,7 @@ function renderNotes(input: NotesInput, name: string, isProvider: boolean): stri
   ].join("\n");
 }
 
-export function createFlowCompilationNotesTool(
-  workspaceDir?: string,
-  callerContext: WorkspaceCallerContext = {},
-) {
+export function createFlowCompilationNotesTool(workspaceDir?: string, callerContext: WorkspaceCallerContext = {}) {
   return {
     name: "flow_compilation_notes",
     label: "Save Compilation Notes",
@@ -141,8 +135,7 @@ export function createFlowCompilationNotesTool(
       properties: {
         flowName: {
           type: "string",
-          description:
-            "Flow name (the directory under flows/). Required when writing compilation-notes.md.",
+          description: "Flow name (the directory under flows/). Required when writing compilation-notes.md.",
         },
         providerName: {
           type: "string",
@@ -231,8 +224,7 @@ export function createFlowCompilationNotesTool(
         }
 
         const flowName = typeof input.flowName === "string" ? input.flowName.trim() : "";
-        const providerName =
-          typeof input.providerName === "string" ? input.providerName.trim() : "";
+        const providerName = typeof input.providerName === "string" ? input.providerName.trim() : "";
         if (!flowName && !providerName) {
           return err("invalid_input", "either flowName or providerName must be set");
         }
@@ -258,18 +250,14 @@ export function createFlowCompilationNotesTool(
             return err("workspace_not_found", "workspace_not_found_or_inaccessible");
           }
           try {
-            workspaceRoot = (await requireWorkspaceAccess(ws.id, callerContext, "manage")).workspace
-              .localPath;
+            workspaceRoot = (await requireWorkspaceAccess(ws.id, callerContext, "manage")).workspace.localPath;
           } catch (error) {
             return err("workspace_access_denied", (error as Error).message);
           }
         }
         if (!workspaceRoot) workspaceRoot = workspaceDir ?? null;
         if (!workspaceRoot) {
-          return err(
-            "no_workspace",
-            "could not resolve workspace path; pass workspaceId or run inside a workspace",
-          );
+          return err("no_workspace", "could not resolve workspace path; pass workspaceId or run inside a workspace");
         }
 
         const dir = path.join(workspaceRoot, subdir, name);

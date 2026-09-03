@@ -13,8 +13,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PRODUCT_EMOJI, PRODUCT_NAME, formatProductVersionLine } from "./product-name.js";
 
-const src = (relative: string): string =>
-  readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8");
+const src = (relative: string): string => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8");
 
 /** Every surface that prints the product's own name to a person. */
 const PRINTING_SITES = [

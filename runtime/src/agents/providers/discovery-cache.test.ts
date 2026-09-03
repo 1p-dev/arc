@@ -42,10 +42,7 @@ describe("provider discovery cache", () => {
     };
     await refreshProviderDiscovery({
       discover,
-      providers: [
-        rec({ id: "ollama-local", type: "ollama", api: "ollama" }),
-        rec({ id: "vllm-box" }),
-      ],
+      providers: [rec({ id: "ollama-local", type: "ollama", api: "ollama" }), rec({ id: "vllm-box" })],
       now: 1000,
     });
     expect(getDiscoveredModels("ollama-local").map((m) => m.id)).toEqual(["llama3"]);

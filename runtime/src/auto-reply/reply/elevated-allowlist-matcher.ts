@@ -13,13 +13,7 @@ const EXPLICIT_ELEVATED_ALLOW_FIELDS = new Set<ExplicitElevatedAllowField>([
   "tag",
 ]);
 
-const SENDER_PREFIXES = [
-  ...CHAT_CHANNEL_ORDER,
-  INTERNAL_ALLOWLIST_CHANNEL,
-  "user",
-  "group",
-  "channel",
-];
+const SENDER_PREFIXES = [...CHAT_CHANNEL_ORDER, INTERNAL_ALLOWLIST_CHANNEL, "user", "group", "channel"];
 const SENDER_PREFIX_RE = new RegExp(`^(${SENDER_PREFIXES.join("|")}):`, "i");
 
 export type AllowFromFormatter = (values: string[]) => string[];

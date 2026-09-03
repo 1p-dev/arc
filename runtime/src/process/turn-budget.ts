@@ -162,14 +162,9 @@ function pump(): void {
  * clearing wakes waiting turns; narrowing never evicts executing ones — the
  * count converges as they finish.
  */
-export function configureTurnBudget(opts: {
-  budget: number | null;
-  reservedInteractive?: number;
-}): void {
+export function configureTurnBudget(opts: { budget: number | null; reservedInteractive?: number }): void {
   const budget =
-    typeof opts.budget === "number" && Number.isFinite(opts.budget) && opts.budget > 0
-      ? Math.floor(opts.budget)
-      : null;
+    typeof opts.budget === "number" && Number.isFinite(opts.budget) && opts.budget > 0 ? Math.floor(opts.budget) : null;
   const reserved = Math.max(0, Math.floor(opts.reservedInteractive ?? 0));
   // Reservation must leave at least one background slot or background work
   // could never run at all under a tiny budget.
@@ -233,11 +228,7 @@ export function acquireTurnSlot(request: TurnSlotRequest): Promise<() => void> {
     };
   };
 
-  if (
-    request.class === "interactive"
-      ? canDispatchInteractive()
-      : canDispatchBackground(request.priority === true)
-  ) {
+  if (request.class === "interactive" ? canDispatchInteractive() : canDispatchBackground(request.priority === true)) {
     if (request.class === "interactive") {
       state.executingInteractive += 1;
     } else {
@@ -264,9 +255,7 @@ export function acquireTurnSlot(request: TurnSlotRequest): Promise<() => void> {
       `turn queued: class=${request.class} lane=${request.lane ?? "?"} ` +
         `executing=${executingTotal()}/${state.budget ?? "∞"} ` +
         `waiting=${state.interactiveWaiters.length + state.backgroundWaiters.length}` +
-        (state.holds.size > 0
-          ? ` held=[${[...state.holds.keys()].join(",")}]`
-          : ""),
+        (state.holds.size > 0 ? ` held=[${[...state.holds.keys()].join(",")}]` : ""),
     );
     notifyChanged();
   });
@@ -280,10 +269,7 @@ export function acquireTurnSlot(request: TurnSlotRequest): Promise<() => void> {
  * bounds actual execution, and no cross-lane pump condition exists to
  * deadlock (#223 design note).
  */
-export function withTurnSlot<T>(
-  request: TurnSlotRequest | null,
-  task: () => Promise<T>,
-): () => Promise<T> {
+export function withTurnSlot<T>(request: TurnSlotRequest | null, task: () => Promise<T>): () => Promise<T> {
   if (!request) {
     return task;
   }
@@ -372,11 +358,7 @@ export function resetTurnBudgetForTests(): void {
   state.executingInteractive = 0;
   state.executingBackground = 0;
   // Grant leftover waiters so dangling test promises settle.
-  for (const waiter of [
-    ...state.interactiveWaiters,
-    ...state.priorityBackgroundWaiters,
-    ...state.backgroundWaiters,
-  ]) {
+  for (const waiter of [...state.interactiveWaiters, ...state.priorityBackgroundWaiters, ...state.backgroundWaiters]) {
     waiter.grant();
   }
   state.interactiveWaiters = [];

@@ -24,11 +24,7 @@ type FeishuBotInfoResponse = {
   data?: { bot?: { bot_name?: string; open_id?: string } };
 };
 
-function setCachedProbeResult(
-  cacheKey: string,
-  result: FeishuProbeResult,
-  ttlMs: number,
-): FeishuProbeResult {
+function setCachedProbeResult(cacheKey: string, result: FeishuProbeResult, ttlMs: number): FeishuProbeResult {
   probeCache.set(cacheKey, { result, expiresAt: Date.now() + ttlMs });
   if (probeCache.size > MAX_PROBE_CACHE_SIZE) {
     const oldest = probeCache.keys().next().value;

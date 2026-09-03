@@ -18,9 +18,7 @@ describe("startSentryRunner", () => {
     });
   }
 
-  function heartbeatConfig(
-    list?: NonNullable<NonNullable<EasyConfig["agents"]>["list"]>,
-  ): EasyConfig {
+  function heartbeatConfig(list?: NonNullable<NonNullable<EasyConfig["agents"]>["list"]>): EasyConfig {
     return {
       agents: {
         defaults: { sentry: { every: "30m" } },
@@ -76,9 +74,7 @@ describe("startSentryRunner", () => {
     await vi.advanceTimersByTimeAsync(30 * 60_000 + 1_000);
 
     expect(runSpy).toHaveBeenCalledTimes(1);
-    expect(runSpy.mock.calls[0]?.[0]).toEqual(
-      expect.objectContaining({ agentId: "main", reason: "interval" }),
-    );
+    expect(runSpy.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ agentId: "main", reason: "interval" }));
 
     runner.updateConfig({
       agents: {
@@ -93,16 +89,12 @@ describe("startSentryRunner", () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000);
 
     expect(runSpy).toHaveBeenCalledTimes(2);
-    expect(runSpy.mock.calls[1]?.[0]).toEqual(
-      expect.objectContaining({ agentId: "main", sentry: { every: "10m" } }),
-    );
+    expect(runSpy.mock.calls[1]?.[0]).toEqual(expect.objectContaining({ agentId: "main", sentry: { every: "10m" } }));
 
     await vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000);
 
     expect(runSpy).toHaveBeenCalledTimes(3);
-    expect(runSpy.mock.calls[2]?.[0]).toEqual(
-      expect.objectContaining({ agentId: "ops", sentry: { every: "15m" } }),
-    );
+    expect(runSpy.mock.calls[2]?.[0]).toEqual(expect.objectContaining({ agentId: "ops", sentry: { every: "15m" } }));
 
     runner.stop();
   });

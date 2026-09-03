@@ -24,9 +24,7 @@ const resetAllLanes = vi.fn();
 const restartGatewayProcessWithFreshPid = vi.fn<
   () => { mode: "spawned" | "supervised" | "disabled" | "failed"; pid?: number; detail?: string }
 >(() => ({ mode: "disabled" }));
-const abortEmbeddedPiRun = vi.fn(
-  (_sessionId?: string, _opts?: { mode?: "all" | "compacting" }) => false,
-);
+const abortEmbeddedPiRun = vi.fn((_sessionId?: string, _opts?: { mode?: "all" | "compacting" }) => false);
 const getActiveEmbeddedRunCount = vi.fn(() => 0);
 const waitForActiveEmbeddedRuns = vi.fn(async (_timeoutMs: number) => ({ drained: true }));
 const DRAIN_TIMEOUT_LOG = "drain timeout reached; proceeding with restart";
@@ -47,8 +45,7 @@ vi.mock("../../infra/restart.js", () => ({
   consumeGatewaySigusr1RestartAuthorization: () => consumeGatewaySigusr1RestartAuthorization(),
   isGatewaySigusr1RestartExternallyAllowed: () => isGatewaySigusr1RestartExternallyAllowed(),
   markGatewaySigusr1RestartHandled: () => markGatewaySigusr1RestartHandled(),
-  scheduleGatewaySigusr1Restart: (opts?: { delayMs?: number; reason?: string }) =>
-    scheduleGatewaySigusr1Restart(opts),
+  scheduleGatewaySigusr1Restart: (opts?: { delayMs?: number; reason?: string }) => scheduleGatewaySigusr1Restart(opts),
 }));
 
 vi.mock("../../infra/process-respawn.js", () => ({
@@ -88,10 +85,7 @@ function removeNewSignalListeners(signal: LoopSignal, existing: Set<(...args: un
   }
 }
 
-function addedSignalListener(
-  signal: LoopSignal,
-  existing: Set<(...args: unknown[]) => void>,
-): (() => void) | null {
+function addedSignalListener(signal: LoopSignal, existing: Set<(...args: unknown[]) => void>): (() => void) | null {
   const listeners = process.listeners(signal) as Array<(...args: unknown[]) => void>;
   for (let i = listeners.length - 1; i >= 0; i -= 1) {
     const listener = listeners[i];
@@ -106,10 +100,7 @@ async function withIsolatedSignals(
   run: (helpers: { captureSignal: (signal: LoopSignal) => () => void }) => Promise<void>,
 ) {
   const existingListeners = Object.fromEntries(
-    LOOP_SIGNALS.map((signal) => [
-      signal,
-      new Set(process.listeners(signal) as Array<(...args: unknown[]) => void>),
-    ]),
+    LOOP_SIGNALS.map((signal) => [signal, new Set(process.listeners(signal) as Array<(...args: unknown[]) => void>)]),
   ) as Record<LoopSignal, Set<(...args: unknown[]) => void>>;
   const captureSignal = (signal: LoopSignal) => {
     const listener = addedSignalListener(signal, existingListeners[signal]);
@@ -162,11 +153,7 @@ function createSignaledStart(close: GatewayCloseFn) {
   return { start, started };
 }
 
-async function runLoopWithStart(params: {
-  start: ReturnType<typeof vi.fn>;
-  runtime: LoopRuntime;
-  lockPort?: number;
-}) {
+async function runLoopWithStart(params: { start: ReturnType<typeof vi.fn>; runtime: LoopRuntime; lockPort?: number }) {
   vi.resetModules();
   const { runGatewayLoop } = await import("./run-loop.js");
   const loopPromise = runGatewayLoop({
@@ -569,10 +556,7 @@ describe("runGatewayLoop", () => {
   // non-first start means the boot could not produce a working runtime. Under
   // a supervisor the loop terminates for a clean relaunch; anywhere else the
   // stay-alive policy holds.
-  async function runRestartIntoStartupFailure(
-    captureSignal: (s: "SIGUSR1") => () => void,
-    startupError: Error,
-  ) {
+  async function runRestartIntoStartupFailure(captureSignal: (s: "SIGUSR1") => () => void, startupError: Error) {
     const closeFirst = vi.fn(async () => {});
     const { runtime, exited } = createRuntimeWithExitSignal();
 
@@ -611,9 +595,7 @@ describe("runGatewayLoop", () => {
         const { GatewayLockError } = await import("../../infra/gateway-lock.js");
         const { exited, start } = await runRestartIntoStartupFailure(
           captureSignal,
-          new GatewayLockError(
-            "another gateway instance is already listening on ws://0.0.0.0:18789",
-          ),
+          new GatewayLockError("another gateway instance is already listening on ws://0.0.0.0:18789"),
         );
 
         await expect(exited).resolves.toBe(1);
@@ -660,9 +642,7 @@ describe("runGatewayLoop", () => {
         );
 
         await vi.waitFor(() => {
-          expect(gatewayLog.error).toHaveBeenCalledWith(
-            expect.stringContaining("Process will stay alive"),
-          );
+          expect(gatewayLog.error).toHaveBeenCalledWith(expect.stringContaining("Process will stay alive"));
         });
         expect(start).toHaveBeenCalledTimes(2);
         expect(runtime.exit).not.toHaveBeenCalled();

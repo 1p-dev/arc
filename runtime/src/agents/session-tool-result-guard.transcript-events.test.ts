@@ -4,10 +4,7 @@ import path from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  onSessionTranscriptUpdate,
-  type SessionTranscriptUpdate,
-} from "../sessions/transcript-events.js";
+import { onSessionTranscriptUpdate, type SessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { guardSessionManager } from "./session-tool-result-guard-wrapper.js";
 
 const listeners: Array<() => void> = [];
@@ -37,9 +34,7 @@ describe("guardSessionManager transcript updates", () => {
       agentId: "main",
       sessionKey: "agent:main:worker",
     });
-    const appendMessage = guarded.appendMessage.bind(guarded) as unknown as (
-      message: AgentMessage,
-    ) => void;
+    const appendMessage = guarded.appendMessage.bind(guarded) as unknown as (message: AgentMessage) => void;
 
     appendMessage({
       role: "assistant",
@@ -71,9 +66,7 @@ describe("guardSessionManager transcript updates", () => {
       sessionKey: "agent:main:main",
       suppressAssistantDisplay: true,
     });
-    const appendMessage = guarded.appendMessage.bind(guarded) as unknown as (
-      message: AgentMessage,
-    ) => void;
+    const appendMessage = guarded.appendMessage.bind(guarded) as unknown as (message: AgentMessage) => void;
 
     appendMessage({
       role: "assistant",
@@ -128,9 +121,7 @@ describe("guardSessionManager transcript updates", () => {
       agentId: "main",
       sessionKey: "agent:main:worker",
     });
-    const appendMessage = guarded.appendMessage.bind(guarded) as unknown as (
-      message: AgentMessage,
-    ) => void;
+    const appendMessage = guarded.appendMessage.bind(guarded) as unknown as (message: AgentMessage) => void;
 
     appendMessage({
       role: "assistant",
@@ -174,12 +165,10 @@ describe("guardSessionManager transcript updates", () => {
       sessionKey: "agent:main:main",
     });
 
-    const messageId = sm.appendCustomMessageEntry(
-      "openclaw.mid_turn_message",
-      "private model-facing envelope",
-      false,
-      { source: "user", displayText: "clean user text" },
-    );
+    const messageId = sm.appendCustomMessageEntry("openclaw.mid_turn_message", "private model-facing envelope", false, {
+      source: "user",
+      displayText: "clean user text",
+    });
 
     expect(updates).toHaveLength(1);
     expect(updates[0]).toMatchObject({
@@ -208,7 +197,7 @@ describe("guardSessionManager transcript updates", () => {
 
     sm.appendCustomMessageEntry(
       "openclaw.mid_turn_message",
-      "[Team chat: message from agent \"general\", not the operator]",
+      '[Team chat: message from agent "general", not the operator]',
       false,
       {
         source: "user",
@@ -278,12 +267,10 @@ describe("guardSessionManager transcript updates", () => {
       stopReason: "stop",
       timestamp: 2,
     });
-    const messageId = sm.appendCustomMessageEntry(
-      "openclaw.mid_turn_message",
-      "private model-facing envelope",
-      false,
-      { source: "user", displayText: "sequenced user text" },
-    );
+    const messageId = sm.appendCustomMessageEntry("openclaw.mid_turn_message", "private model-facing envelope", false, {
+      source: "user",
+      displayText: "sequenced user text",
+    });
 
     expect(updates).toHaveLength(2);
     expect(updates[0]).toMatchObject({ messageSeq: 2 });

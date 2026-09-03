@@ -34,10 +34,7 @@ export type TeamChatSendFn = (params: {
   teamChatMessages?: Array<Record<string, unknown>>;
 }>;
 
-export async function resolveJobAgentSession(
-  jobId: string,
-  agentId: string,
-): Promise<string | undefined> {
+export async function resolveJobAgentSession(jobId: string, agentId: string): Promise<string | undefined> {
   const job = await getJob(jobId);
   if (!job) return undefined;
   if (job.team.coordinator.agentId === agentId) {

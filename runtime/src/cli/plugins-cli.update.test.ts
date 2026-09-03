@@ -72,9 +72,7 @@ describe("plugins cli update", () => {
       }),
     );
     expect(writeConfigFile).toHaveBeenCalledWith(nextConfig);
-    expect(
-      runtimeLogs.some((line) => line.includes("Restart the gateway to load plugins and hooks.")),
-    ).toBe(true);
+    expect(runtimeLogs.some((line) => line.includes("Restart the gateway to load plugins and hooks."))).toBe(true);
   });
 
   it("exits when update is called without id and without --all", async () => {
@@ -281,8 +279,6 @@ describe("plugins cli update", () => {
       }),
     );
     expect(writeConfigFile).toHaveBeenCalledWith(nextConfig);
-    expect(
-      runtimeLogs.some((line) => line.includes("Restart the gateway to load plugins and hooks.")),
-    ).toBe(true);
+    expect(runtimeLogs.some((line) => line.includes("Restart the gateway to load plugins and hooks."))).toBe(true);
   });
 });

@@ -77,12 +77,7 @@ export interface ExecMemoryReservationDiagnostics {
   };
 }
 
-export type ExecMemoryAdmissionConstraint =
-  | "reservations"
-  | "measured-memory"
-  | "mixed"
-  | "policy"
-  | "cancelled";
+export type ExecMemoryAdmissionConstraint = "reservations" | "measured-memory" | "mixed" | "policy" | "cancelled";
 
 export type ExecMemoryAdmission =
   | {
@@ -128,26 +123,14 @@ export function resolveExecMemoryConfig(cfg?: EasyConfig): ResolvedExecMemoryCon
   const raw = (resources.exec ?? {}) as Record<string, unknown>;
   return {
     enabled: raw.enabled !== false,
-    memoryFraction: Math.min(
-      0.8,
-      Math.max(0.05, finiteNumber(raw.memoryFraction, DEFAULT_EXEC_MEMORY_FRACTION)),
-    ),
+    memoryFraction: Math.min(0.8, Math.max(0.05, finiteNumber(raw.memoryFraction, DEFAULT_EXEC_MEMORY_FRACTION))),
     aggregateMemoryFraction: Math.min(
       0.8,
-      Math.max(
-        0.1,
-        finiteNumber(raw.aggregateMemoryFraction, DEFAULT_EXEC_AGGREGATE_MEMORY_FRACTION),
-      ),
+      Math.max(0.1, finiteNumber(raw.aggregateMemoryFraction, DEFAULT_EXEC_AGGREGATE_MEMORY_FRACTION)),
     ),
-    reserveFraction: Math.min(
-      0.8,
-      Math.max(0.1, finiteNumber(raw.reserveFraction, DEFAULT_EXEC_RESERVE_FRACTION)),
-    ),
+    reserveFraction: Math.min(0.8, Math.max(0.1, finiteNumber(raw.reserveFraction, DEFAULT_EXEC_RESERVE_FRACTION))),
     minReserveMiB: Math.floor(
-      Math.min(
-        65_536,
-        Math.max(128, finiteNumber(raw.minReserveMiB, DEFAULT_EXEC_MIN_RESERVE_MIB)),
-      ),
+      Math.min(65_536, Math.max(128, finiteNumber(raw.minReserveMiB, DEFAULT_EXEC_MIN_RESERVE_MIB))),
     ),
     minMemoryMiB: Math.floor(
       Math.min(65_536, Math.max(128, finiteNumber(raw.minMemoryMiB, DEFAULT_EXEC_MEMORY_MIN_MIB))),
@@ -155,10 +138,7 @@ export function resolveExecMemoryConfig(cfg?: EasyConfig): ResolvedExecMemoryCon
     maxMemoryMiB: optionalMiB(raw.maxMemoryMiB),
     nodeHeapMiB: optionalMiB(raw.nodeHeapMiB),
     sampleMilliseconds: Math.floor(
-      Math.min(
-        5000,
-        Math.max(100, finiteNumber(raw.sampleMilliseconds, DEFAULT_EXEC_MEMORY_SAMPLE_MS)),
-      ),
+      Math.min(5000, Math.max(100, finiteNumber(raw.sampleMilliseconds, DEFAULT_EXEC_MEMORY_SAMPLE_MS))),
     ),
   };
 }
@@ -178,8 +158,7 @@ function resolveAdmissionConstraint(params: {
   policyAvailableBytes: number;
   minimumBytes: number;
 }): Exclude<ExecMemoryAdmissionConstraint, "cancelled"> {
-  const reservationsConstrain =
-    params.activeReservedBytes > 0 && params.aggregateRemainingBytes < params.minimumBytes;
+  const reservationsConstrain = params.activeReservedBytes > 0 && params.aggregateRemainingBytes < params.minimumBytes;
   const measuredMemoryConstrains = params.safeHeadroomBytes < params.minimumBytes;
   const policyConstrains = params.policyAvailableBytes < params.minimumBytes;
   if (reservationsConstrain && !measuredMemoryConstrains && !policyConstrains) {
@@ -201,8 +180,7 @@ function admissionConstraintNote(params: {
   safeHeadroomBytes: number;
   minimumBytes: number;
 }): string {
-  const reservationsConstrain =
-    params.activeReservedBytes > 0 && params.aggregateRemainingBytes < params.minimumBytes;
+  const reservationsConstrain = params.activeReservedBytes > 0 && params.aggregateRemainingBytes < params.minimumBytes;
   const measuredMemoryConstrains = params.safeHeadroomBytes < params.minimumBytes;
   if (params.constraint === "reservations") {
     return "Active protected-exec reservations consume the remaining shared budget.";
@@ -240,23 +218,12 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
     return { allowed: true, budget: null };
   }
 
-  const reserveBytes = Math.max(
-    resolved.minReserveMiB * MIB,
-    containerLimitBytes * resolved.reserveFraction,
-  );
+  const reserveBytes = Math.max(resolved.minReserveMiB * MIB, containerLimitBytes * resolved.reserveFraction);
   const perCommandBytes = containerLimitBytes * resolved.memoryFraction;
   const aggregatePoolBytes = containerLimitBytes * resolved.aggregateMemoryFraction;
-  const aggregateRemainingBytes = Math.max(
-    0,
-    aggregatePoolBytes - Math.max(0, params.activeReservedBytes),
-  );
-  const safeHeadroomBytes = Math.max(
-    0,
-    containerLimitBytes - containerWorkingSetBytes - reserveBytes,
-  );
-  const operatorCeilingBytes = resolved.maxMemoryMiB
-    ? resolved.maxMemoryMiB * MIB
-    : Number.POSITIVE_INFINITY;
+  const aggregateRemainingBytes = Math.max(0, aggregatePoolBytes - Math.max(0, params.activeReservedBytes));
+  const safeHeadroomBytes = Math.max(0, containerLimitBytes - containerWorkingSetBytes - reserveBytes);
+  const operatorCeilingBytes = resolved.maxMemoryMiB ? resolved.maxMemoryMiB * MIB : Number.POSITIVE_INFINITY;
   const requestedCeilingBytes =
     typeof params.requestedMemoryMiB === "number" && Number.isFinite(params.requestedMemoryMiB)
       ? Math.floor(Math.max(DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB, params.requestedMemoryMiB)) * MIB
@@ -268,17 +235,9 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
     requestedCeilingBytes,
   );
   const availableBytes = Math.floor(
-    Math.min(
-      perCommandBytes,
-      aggregateRemainingBytes,
-      safeHeadroomBytes,
-      operatorCeilingBytes,
-      requestedCeilingBytes,
-    ),
+    Math.min(perCommandBytes, aggregateRemainingBytes, safeHeadroomBytes, operatorCeilingBytes, requestedCeilingBytes),
   );
-  const minimumBytes = Number.isFinite(requestedCeilingBytes)
-    ? requestedCeilingBytes
-    : resolved.minMemoryMiB * MIB;
+  const minimumBytes = Number.isFinite(requestedCeilingBytes) ? requestedCeilingBytes : resolved.minMemoryMiB * MIB;
   if (availableBytes < minimumBytes) {
     const constraint = resolveAdmissionConstraint({
       activeReservedBytes: params.activeReservedBytes,
@@ -314,9 +273,7 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
     allowed: true,
     budget: {
       memoryLimitBytes: availableBytes,
-      nodeHeapMiB: resolved.nodeHeapMiB
-        ? Math.min(resolved.nodeHeapMiB, derivedNodeHeapMiB)
-        : derivedNodeHeapMiB,
+      nodeHeapMiB: resolved.nodeHeapMiB ? Math.min(resolved.nodeHeapMiB, derivedNodeHeapMiB) : derivedNodeHeapMiB,
       sampleMilliseconds: resolved.sampleMilliseconds,
     },
   };
@@ -337,14 +294,11 @@ type ExecMemoryReservationStateStore = {
   releaseWaiters?: Set<() => void>;
 };
 
-const reservationState = resolveGlobalSingleton<ExecMemoryReservationStateStore>(
-  EXEC_MEMORY_RESERVATIONS_KEY,
-  () => ({
-    reservations: new Map<string, ExecMemoryReservation>(),
-    releaseGeneration: 0,
-    releaseWaiters: new Set(),
-  }),
-);
+const reservationState = resolveGlobalSingleton<ExecMemoryReservationStateStore>(EXEC_MEMORY_RESERVATIONS_KEY, () => ({
+  reservations: new Map<string, ExecMemoryReservation>(),
+  releaseGeneration: 0,
+  releaseWaiters: new Set(),
+}));
 
 function currentReleaseGeneration(): number {
   return reservationState.releaseGeneration ?? 0;
@@ -381,13 +335,8 @@ function boundedOwnerValue(value: unknown): string | undefined {
   return normalized ? normalized.slice(0, EXEC_MEMORY_RESERVATION_OWNER_MAX_LENGTH) : undefined;
 }
 
-function normalizeReservationOwner(
-  owner: ExecMemoryReservationOwner | undefined,
-): ExecMemoryReservationOwner {
-  const pid =
-    typeof owner?.pid === "number" && Number.isInteger(owner.pid) && owner.pid > 0
-      ? owner.pid
-      : undefined;
+function normalizeReservationOwner(owner: ExecMemoryReservationOwner | undefined): ExecMemoryReservationOwner {
+  const pid = typeof owner?.pid === "number" && Number.isInteger(owner.pid) && owner.pid > 0 ? owner.pid : undefined;
   const normalized: ExecMemoryReservationOwner = {};
   const agentId = boundedOwnerValue(owner?.agentId);
   const sessionKey = boundedOwnerValue(owner?.sessionKey);
@@ -422,12 +371,12 @@ function isProcessAlive(pid: number): boolean {
  * run, a bound PID is demonstrably dead, or an unbound reservation outlives the
  * short spawn window. A live but unrecognised PID remains reserved fail-closed.
  */
-export function reconcileExecMemoryReservations(
-  options: ExecMemoryReservationReconciliationOptions = {},
-): { checkedAtMs: number; released: ExecMemoryReservationReconciliation[] } {
+export function reconcileExecMemoryReservations(options: ExecMemoryReservationReconciliationOptions = {}): {
+  checkedAtMs: number;
+  released: ExecMemoryReservationReconciliation[];
+} {
   const checkedAtMs = options.nowMs ?? Date.now();
-  const getRunRecord =
-    options.getRunRecord ?? ((runId: string) => getProcessSupervisor().getRecord(runId));
+  const getRunRecord = options.getRunRecord ?? ((runId: string) => getProcessSupervisor().getRecord(runId));
   const checkProcessAlive = options.isProcessAlive ?? isProcessAlive;
   const released: ExecMemoryReservationReconciliation[] = [];
 
@@ -594,9 +543,7 @@ function timedOutExecMemoryAdmission(
   maxWaitMs: number,
 ): ExecMemoryAdmission {
   const waitLabel =
-    maxWaitMs >= 1000
-      ? `${Math.ceil(maxWaitMs / 1000)} seconds`
-      : `${Math.max(1, Math.ceil(maxWaitMs))} ms`;
+    maxWaitMs >= 1000 ? `${Math.ceil(maxWaitMs / 1000)} seconds` : `${Math.max(1, Math.ceil(maxWaitMs))} ms`;
   return {
     ...admission,
     waitedMs,
@@ -623,10 +570,7 @@ export async function reserveExecMemoryBudgetWithWait(params: {
   const startedAtMs = Date.now();
   const maxWaitMs = Math.max(
     0,
-    Math.min(
-      60_000,
-      Math.floor(finiteNumber(params.maxWaitMs, DEFAULT_EXEC_MEMORY_ADMISSION_WAIT_MS)),
-    ),
+    Math.min(60_000, Math.floor(finiteNumber(params.maxWaitMs, DEFAULT_EXEC_MEMORY_ADMISSION_WAIT_MS))),
   );
   const deadlineMs = startedAtMs + maxWaitMs;
   let previous: Extract<ExecMemoryAdmission, { allowed: false }> | undefined;
@@ -712,9 +656,7 @@ const NODE_HEAP_FLAG = /(?:^|\s)--max-old-space-size(?:=|\s+)\d+(?=\s|$)/g;
 export function applyExecNodeHeap(env: Record<string, string>, nodeHeapMiB: number): void {
   const existing = env.NODE_OPTIONS ?? env.Node_Options ?? env.node_options ?? "";
   const preserved = existing.replace(NODE_HEAP_FLAG, " ").replace(/\s+/g, " ").trim();
-  env.NODE_OPTIONS = [preserved, `--max-old-space-size=${Math.floor(nodeHeapMiB)}`]
-    .filter(Boolean)
-    .join(" ");
+  env.NODE_OPTIONS = [preserved, `--max-old-space-size=${Math.floor(nodeHeapMiB)}`].filter(Boolean).join(" ");
   delete env.Node_Options;
   delete env.node_options;
 }

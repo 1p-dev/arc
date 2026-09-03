@@ -9,10 +9,7 @@ import {
   setThreadBindingMaxAgeBySessionKey,
   unbindThreadBindingsBySessionKey,
 } from "../../plugin-sdk/discord.js";
-import {
-  createLazyRuntimeMethodBinder,
-  createLazyRuntimeSurface,
-} from "../../shared/lazy-runtime.js";
+import { createLazyRuntimeMethodBinder, createLazyRuntimeSurface } from "../../shared/lazy-runtime.js";
 import { createDiscordTypingLease } from "./runtime-discord-typing.js";
 import type { PluginRuntimeChannel } from "./types-channel.js";
 
@@ -32,9 +29,7 @@ const listDirectoryGroupsLiveLazy = bindDiscordRuntimeMethod(
 const listDirectoryPeersLiveLazy = bindDiscordRuntimeMethod(
   (runtimeDiscordOps) => runtimeDiscordOps.listDirectoryPeersLive,
 );
-const probeDiscordLazy = bindDiscordRuntimeMethod(
-  (runtimeDiscordOps) => runtimeDiscordOps.probeDiscord,
-);
+const probeDiscordLazy = bindDiscordRuntimeMethod((runtimeDiscordOps) => runtimeDiscordOps.probeDiscord);
 const resolveChannelAllowlistLazy = bindDiscordRuntimeMethod(
   (runtimeDiscordOps) => runtimeDiscordOps.resolveChannelAllowlist,
 );
@@ -44,18 +39,12 @@ const resolveUserAllowlistLazy = bindDiscordRuntimeMethod(
 const sendComponentMessageLazy = bindDiscordRuntimeMethod(
   (runtimeDiscordOps) => runtimeDiscordOps.sendComponentMessage,
 );
-const sendMessageDiscordLazy = bindDiscordRuntimeMethod(
-  (runtimeDiscordOps) => runtimeDiscordOps.sendMessageDiscord,
-);
-const sendPollDiscordLazy = bindDiscordRuntimeMethod(
-  (runtimeDiscordOps) => runtimeDiscordOps.sendPollDiscord,
-);
+const sendMessageDiscordLazy = bindDiscordRuntimeMethod((runtimeDiscordOps) => runtimeDiscordOps.sendMessageDiscord);
+const sendPollDiscordLazy = bindDiscordRuntimeMethod((runtimeDiscordOps) => runtimeDiscordOps.sendPollDiscord);
 const monitorDiscordProviderLazy = bindDiscordRuntimeMethod(
   (runtimeDiscordOps) => runtimeDiscordOps.monitorDiscordProvider,
 );
-const sendTypingDiscordLazy = bindDiscordRuntimeMethod(
-  (runtimeDiscordOps) => runtimeDiscordOps.typing.pulse,
-);
+const sendTypingDiscordLazy = bindDiscordRuntimeMethod((runtimeDiscordOps) => runtimeDiscordOps.typing.pulse);
 const editMessageDiscordLazy = bindDiscordRuntimeMethod(
   (runtimeDiscordOps) => runtimeDiscordOps.conversationActions.editMessage,
 );

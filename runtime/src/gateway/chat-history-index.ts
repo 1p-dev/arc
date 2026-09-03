@@ -518,8 +518,7 @@ function classifyLine(text: string): ClassifiedLine | null {
   if (kind === null) return null;
   const entryId = typeof parsed.id === "string" && parsed.id.length > 0 ? parsed.id : null;
   if (kind === "message") {
-    const projectedMidTurnText =
-      parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
+    const projectedMidTurnText = parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
     if (projectedMidTurnText) {
       const turnNo = readStampedTurnNo(parsed) ?? null;
       return { kind, role: "user", timestampMs: toMs(parsed.timestamp), entryId, turnNo };
@@ -530,10 +529,7 @@ function classifyLine(text: string): ClassifiedLine | null {
         : undefined;
     const role = messageRole(message);
     const rawTurnNo = message?.openclawTurn;
-    const turnNo =
-      typeof rawTurnNo === "number" && Number.isSafeInteger(rawTurnNo) && rawTurnNo > 0
-        ? rawTurnNo
-        : null;
+    const turnNo = typeof rawTurnNo === "number" && Number.isSafeInteger(rawTurnNo) && rawTurnNo > 0 ? rawTurnNo : null;
     return {
       kind,
       role,
@@ -551,9 +547,7 @@ function classifyLine(text: string): ClassifiedLine | null {
             ...(typeof message.isError === "boolean" ? { toolResultIsError: message.isError } : {}),
           }
         : {}),
-      ...(role === "assistant" && message
-        ? { assistantUsage: readAssistantUsage(parsed, message) }
-        : {}),
+      ...(role === "assistant" && message ? { assistantUsage: readAssistantUsage(parsed, message) } : {}),
     };
   }
   // compaction + model/effort switch markers all render as system items.
@@ -571,10 +565,7 @@ function classifyLine(text: string): ClassifiedLine | null {
  *  Re-parses the line only for the rare "compaction" kind. Fail-open, no
  *  events -- a missed write here is caught by the next rebuild, append, or
  *  background sweep slice. */
-function writeThroughCompactionReportBestEffort(
-  sessionKey: string | undefined,
-  text: string,
-): void {
+function writeThroughCompactionReportBestEffort(sessionKey: string | undefined, text: string): void {
   if (!sessionKey) return;
   try {
     upsertCompactionReportFromEntry(sessionKey, JSON.parse(text) as unknown);
@@ -637,10 +628,7 @@ function certificateSnapshotsEqual(a: TranscriptFileSnapshot, b: TranscriptFileS
   );
 }
 
-function fileMatchesCertificateSnapshot(
-  file: FileSnapshot,
-  certificate: TranscriptFileSnapshot,
-): boolean {
+function fileMatchesCertificateSnapshot(file: FileSnapshot, certificate: TranscriptFileSnapshot): boolean {
   return (
     file.size === certificate.size &&
     file.mtimeNs === certificate.mtimeNs &&
@@ -804,8 +792,7 @@ export function findRecordedTranscriptTruncation(params: {
     const details = ranges[index];
     if (!details) continue;
     const range = details.removedRange;
-    const boundaryMatch =
-      params.entryId === range.firstEntryId || params.entryId === range.lastEntryId;
+    const boundaryMatch = params.entryId === range.firstEntryId || params.entryId === range.lastEntryId;
     const timestampMatch =
       Number.isSafeInteger(params.timestampMs) &&
       params.timestampMs! >= range.fromTs &&
@@ -820,10 +807,7 @@ export function findRecordedTranscriptTruncation(params: {
   return null;
 }
 
-function applyEntryRemapBestEffort(
-  transcriptPath: string,
-  mutation: SessionTranscriptEntryRemap,
-): void {
+function applyEntryRemapBestEffort(transcriptPath: string, mutation: SessionTranscriptEntryRemap): void {
   const remaps = mutation.remaps.filter(
     (remap) =>
       typeof remap.oldEntryId === "string" &&
@@ -862,12 +846,7 @@ function applyEntryRemapBestEffort(
             | { timestampMs: number | null }
             | undefined;
           updateOffset.run(remap.newEntryId, sessionId, remap.oldEntryId);
-          upsertAlias.run(
-            sessionId,
-            remap.oldEntryId,
-            remap.newEntryId,
-            timestamp?.timestampMs ?? null,
-          );
+          upsertAlias.run(sessionId, remap.oldEntryId, remap.newEntryId, timestamp?.timestampMs ?? null);
         }
       }
     });
@@ -898,9 +877,7 @@ function invalidatePersistedIndexesForPath(transcriptPath: string): boolean {
         deleteHeader.run(sessionId);
       }
     });
-    for (const sessionKey of new Set(
-      rows.flatMap((row) => (row.sessionKey ? [row.sessionKey] : [])),
-    )) {
+    for (const sessionKey of new Set(rows.flatMap((row) => (row.sessionKey ? [row.sessionKey] : [])))) {
       markLocatorStaleBestEffort(sessionKey);
     }
     return true;
@@ -1074,10 +1051,7 @@ export function getMessageOffsetIndexCacheStatsForTests(): {
 
 function snapshotFields(
   snapshot: FileSnapshot,
-): Pick<
-  IndexHeader,
-  "fileSize" | "mtimeMs" | "mtimeNs" | "ctimeNs" | "birthtimeNs" | "fileDev" | "fileIno"
-> {
+): Pick<IndexHeader, "fileSize" | "mtimeMs" | "mtimeNs" | "ctimeNs" | "birthtimeNs" | "fileDev" | "fileIno"> {
   return {
     fileSize: snapshot.size,
     mtimeMs: snapshot.mtimeMs,
@@ -1189,9 +1163,7 @@ function certifiedAppendChain(
   const ring = state.mutationRings.get(transcriptPath);
   if (!ring || ring.epoch !== state.epoch) return null;
 
-  const start = ring.certificates.findIndex((certificate) =>
-    certificateSnapshotsEqual(certificate.from, anchor),
-  );
+  const start = ring.certificates.findIndex((certificate) => certificateSnapshotsEqual(certificate.from, anchor));
   if (start < 0) return null;
 
   const chain: SessionTranscriptAppendCertificate[] = [];
@@ -1217,12 +1189,7 @@ function certifiedAppendChain(
   return null;
 }
 
-function tryCertifiedGrowthHash(
-  header: IndexHeader,
-  fd: number,
-  snapshot: FileSnapshot,
-  chunk: Buffer,
-): Hash | null {
+function tryCertifiedGrowthHash(header: IndexHeader, fd: number, snapshot: FileSnapshot, chunk: Buffer): Hash | null {
   const cumulativeHash = cachedHashState(header);
   if (!cumulativeHash) return null;
   const chain = certifiedAppendChain(header, snapshot);
@@ -1262,22 +1229,10 @@ function assertStableSnapshot(fd: number, transcriptPath: string, expected: File
   }
 }
 
-function readExact(
-  fd: number,
-  out: Buffer,
-  outOffset: number,
-  length: number,
-  position: number,
-): void {
+function readExact(fd: number, out: Buffer, outOffset: number, length: number, position: number): void {
   let consumed = 0;
   while (consumed < length) {
-    const bytesRead = readSync(
-      fd,
-      out,
-      outOffset + consumed,
-      length - consumed,
-      position + consumed,
-    );
+    const bytesRead = readSync(fd, out, outOffset + consumed, length - consumed, position + consumed);
     if (bytesRead <= 0) throw new TranscriptChangedError("Transcript ended during a stable read");
     consumed += bytesRead;
   }
@@ -1289,10 +1244,7 @@ function isRetryableSnapshotError(error: unknown): boolean {
   return code === "ENOENT" || code === "ESTALE";
 }
 
-function withStableFile<T>(
-  transcriptPath: string,
-  read: (fd: number, snapshot: FileSnapshot) => T,
-): T {
+function withStableFile<T>(transcriptPath: string, read: (fd: number, snapshot: FileSnapshot) => T): T {
   let lastError: unknown;
   for (let attempt = 0; attempt < SNAPSHOT_RETRIES; attempt += 1) {
     let fd: number | null = null;
@@ -1341,8 +1293,7 @@ function getHeader(sessionId: string): IndexHeader | null {
     birthtimeNs: typeof row.birthtimeNs === "string" ? row.birthtimeNs : null,
     fileDev: typeof row.fileDev === "string" ? row.fileDev : null,
     fileIno: typeof row.fileIno === "string" ? row.fileIno : null,
-    prefixDigest:
-      typeof row.prefixDigest === "string" && row.prefixDigest ? row.prefixDigest : null,
+    prefixDigest: typeof row.prefixDigest === "string" && row.prefixDigest ? row.prefixDigest : null,
     tailChecksum: (row.tailChecksum as string) ?? null,
     itemCount: Number(row.itemCount),
     easySessionVersion:
@@ -1362,14 +1313,7 @@ function getHeader(sessionId: string): IndexHeader | null {
 function historyRev(
   header: Pick<
     IndexHeader,
-    | "fileSize"
-    | "mtimeMs"
-    | "mtimeNs"
-    | "ctimeNs"
-    | "birthtimeNs"
-    | "fileDev"
-    | "fileIno"
-    | "prefixDigest"
+    "fileSize" | "mtimeMs" | "mtimeNs" | "ctimeNs" | "birthtimeNs" | "fileDev" | "fileIno" | "prefixDigest"
   >,
 ): string {
   return [
@@ -1405,16 +1349,12 @@ export function listIndexHeaders(cursor: string | undefined, limit: number): Sto
       lineage: row.lineage,
       rev: historyRev(row),
     })),
-    ...(hasMore && pageRows.length > 0
-      ? { nextCursor: pageRows[pageRows.length - 1]!.sessionId }
-      : {}),
+    ...(hasMore && pageRows.length > 0 ? { nextCursor: pageRows[pageRows.length - 1]!.sessionId } : {}),
   };
 }
 
 /** Resolve stored headers for one catalog page without touching transcripts. */
-export function getIndexHeadersBySessionIds(
-  sessionIds: readonly string[],
-): ResolvedStoredIndexHeader[] {
+export function getIndexHeadersBySessionIds(sessionIds: readonly string[]): ResolvedStoredIndexHeader[] {
   const deduplicated: string[] = [];
   const seen = new Set<string>();
   for (const value of sessionIds) {
@@ -1547,9 +1487,9 @@ export function dropIndexBestEffort(sessionId: string | undefined): void {
  */
 function readOrphanSweepCursor(): string {
   try {
-    const row = getEasyDb()
-      .prepare("SELECT value FROM easy_meta WHERE key = ?")
-      .get(ORPHAN_SWEEP_CURSOR_META_KEY) as { value?: unknown } | undefined;
+    const row = getEasyDb().prepare("SELECT value FROM easy_meta WHERE key = ?").get(ORPHAN_SWEEP_CURSOR_META_KEY) as
+      | { value?: unknown }
+      | undefined;
     return typeof row?.value === "string" ? row.value : "";
   } catch {
     return "";
@@ -1604,9 +1544,7 @@ async function pruneMissingIndexesBestEffort(force = false): Promise<void> {
 
     const last = rows.at(-1);
     // A short batch is the end of the table, so the next slice starts over.
-    writeOrphanSweepCursor(
-      rows.length < ORPHAN_SWEEP_BATCH_SIZE ? "" : (last?.sessionId ?? ""),
-    );
+    writeOrphanSweepCursor(rows.length < ORPHAN_SWEEP_BATCH_SIZE ? "" : (last?.sessionId ?? ""));
     const dropped: string[] = [];
     let uncertain = 0;
     for (const row of rows) {
@@ -1694,10 +1632,7 @@ function inTransaction<T>(fn: () => T): T {
 
 const REBUILD_CHUNK_BYTES = 1 << 18; // 256 KB
 
-function resolveSessionKeyBestEffort(
-  sessionId: string,
-  explicitSessionKey?: string,
-): string | null {
+function resolveSessionKeyBestEffort(sessionId: string, explicitSessionKey?: string): string | null {
   const explicit = explicitSessionKey?.trim();
   if (explicit) return explicit;
   try {
@@ -1708,9 +1643,7 @@ function resolveSessionKeyBestEffort(
           ORDER BY updatedAt DESC, sessionKey ASC LIMIT 1`,
       )
       .get(sessionId) as { sessionKey?: unknown } | undefined;
-    return typeof row?.sessionKey === "string" && row.sessionKey.trim()
-      ? row.sessionKey.trim()
-      : null;
+    return typeof row?.sessionKey === "string" && row.sessionKey.trim() ? row.sessionKey.trim() : null;
   } catch {
     return null;
   }
@@ -1852,10 +1785,7 @@ function buildFull(
 
   rememberHashState(header, prefixHash);
   repairSessionReportsAfterRebuildBestEffort(sessionId, transcriptPath, sessionKey);
-  markLocatorReadyBestEffort(
-    resolveSessionKeyBestEffort(sessionId, sessionKey) ?? undefined,
-    header.itemCount,
-  );
+  markLocatorReadyBestEffort(resolveSessionKeyBestEffort(sessionId, sessionKey) ?? undefined, header.itemCount);
   return header;
 }
 
@@ -1980,9 +1910,7 @@ function appendExtend(
     if (carry.length) emit(carry, carryStart);
 
     assertStableSnapshot(fd, header.transcriptPath, snapshot);
-    const tailChecksum = lastLine
-      ? createHash("sha1").update(lastLine).digest("hex")
-      : header.tailChecksum;
+    const tailChecksum = lastLine ? createHash("sha1").update(lastLine).digest("hex") : header.tailChecksum;
     next = {
       ...header,
       ...snapshotFields(snapshot),
@@ -2049,10 +1977,7 @@ function ensureFresh(
 
   try {
     return withStableFile(transcriptPath, (fd, snapshot) => {
-      if (
-        runtimeCache().invalidatedPaths.has(normalizedPath) ||
-        readLocatorState(locatorSessionKey) === "stale"
-      ) {
+      if (runtimeCache().invalidatedPaths.has(normalizedPath) || readLocatorState(locatorSessionKey) === "stale") {
         const rebuilt = buildFull(
           sessionId,
           transcriptPath,
@@ -2070,8 +1995,7 @@ function ensureFresh(
         header &&
         header.transcriptPath === transcriptPath &&
         headerMatchesSnapshot(header, snapshot) &&
-        (authoritativeEasySessionVersion === undefined ||
-          header.easySessionVersion === authoritativeEasySessionVersion)
+        (authoritativeEasySessionVersion === undefined || header.easySessionVersion === authoritativeEasySessionVersion)
       ) {
         markLocatorReadyBestEffort(locatorSessionKey, header.itemCount);
         return header;
@@ -2094,14 +2018,7 @@ function ensureFresh(
 
       // Shrink, replacement, same-size mutation, schema upgrade, incomplete
       // line growth, or failed prefix proof are all new lineages.
-      return buildFull(
-        sessionId,
-        transcriptPath,
-        fd,
-        snapshot,
-        authoritativeEasySessionVersion,
-        locatorSessionKey,
-      );
+      return buildFull(sessionId, transcriptPath, fd, snapshot, authoritativeEasySessionVersion, locatorSessionKey);
     });
   } catch (error) {
     if (isRetryableSnapshotError(error) && !existsSync(transcriptPath)) {
@@ -2132,12 +2049,7 @@ export function getSessionTranscriptStats(params: {
   sessionKey?: string;
   easySessionVersion?: number;
 }): SessionTranscriptStats {
-  const header = ensureFresh(
-    params.sessionId,
-    params.transcriptPath,
-    params.easySessionVersion,
-    params.sessionKey,
-  );
+  const header = ensureFresh(params.sessionId, params.transcriptPath, params.easySessionVersion, params.sessionKey);
   const rows = getEasyDb()
     .prepare(
       `SELECT kind, COUNT(*) AS count
@@ -2146,9 +2058,7 @@ export function getSessionTranscriptStats(params: {
         GROUP BY kind`,
     )
     .all(...sqlParams(params.sessionId)) as Array<{ kind: unknown; count: unknown }>;
-  const countByKind = new Map(
-    rows.map((row) => [String(row.kind ?? ""), Math.max(0, Number(row.count ?? 0))]),
-  );
+  const countByKind = new Map(rows.map((row) => [String(row.kind ?? ""), Math.max(0, Number(row.count ?? 0))]));
   return {
     transcriptBytes: header.fileSize,
     itemCount: header.itemCount,
@@ -2250,14 +2160,12 @@ function reconstruct(
         : parsed;
     const provider = typeof data.provider === "string" ? data.provider : undefined;
     const modelId = typeof data.modelId === "string" ? data.modelId : undefined;
-    const credentialType =
-      typeof data.credentialType === "string" ? data.credentialType : undefined;
+    const credentialType = typeof data.credentialType === "string" ? data.credentialType : undefined;
     // Only the runner's `model-snapshot` carries an actor; pi-native records
     // and pre-#331 snapshots do not.
     const initiatedBy = data.initiatedBy === "agent" ? ("agent" as const) : undefined;
     if (!provider && !modelId) return null;
-    const ts =
-      toMs(parsed.timestamp) ?? (typeof data.timestamp === "number" ? data.timestamp : null);
+    const ts = toMs(parsed.timestamp) ?? (typeof data.timestamp === "number" ? data.timestamp : null);
     // Text format mirrors the core reader's modelSwitchText (session-utils.fs.ts).
     const level = opts?.thinkingLevel;
     const label = modelId ?? provider;
@@ -2291,8 +2199,7 @@ function reconstruct(
         : parsed;
     const level = typeof data.thinkingLevel === "string" ? data.thinkingLevel : undefined;
     if (!level) return null;
-    const ts =
-      toMs(parsed.timestamp) ?? (typeof data.timestamp === "number" ? data.timestamp : null);
+    const ts = toMs(parsed.timestamp) ?? (typeof data.timestamp === "number" ? data.timestamp : null);
     return {
       role: "system",
       content: [{ type: "text", text: `Effort → ${level}` }],
@@ -2313,8 +2220,7 @@ function reconstruct(
     });
   }
 
-  const projectedMidTurnText =
-    parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
+  const projectedMidTurnText = parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
   if (projectedMidTurnText) {
     const clientMessageId = readMidTurnClientMessageId(parsed);
     const replyToMessage = readMidTurnReplyToMessageFlag(parsed);
@@ -2369,12 +2275,7 @@ type ReadSeqRangeResult = {
 };
 
 function isOffsetItemKind(value: unknown): value is OffsetItemKind {
-  return (
-    value === "message" ||
-    value === "compaction" ||
-    value === "model_change" ||
-    value === "thinking_change"
-  );
+  return value === "message" || value === "compaction" || value === "model_change" || value === "thinking_change";
 }
 
 function isValidOffsetRow(row: OffsetRow, fileSize: number, expectedSeq?: number): boolean {
@@ -2404,16 +2305,8 @@ function usageLedgerForRow(header: IndexHeader, row: OffsetRow): UsageLedger | u
   if (header.easySessionVersion !== 1 || row.kind !== "message" || row.role !== "assistant") {
     return undefined;
   }
-  const values = [
-    row.usageEpoch,
-    row.usageInput,
-    row.usageOutput,
-    row.usageCacheRead,
-    row.usageCacheWrite,
-  ];
-  if (
-    values.some((value) => typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
-  ) {
+  const values = [row.usageEpoch, row.usageInput, row.usageOutput, row.usageCacheRead, row.usageCacheWrite];
+  if (values.some((value) => typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)) {
     rejectCorruptOffsets(header.sessionId);
   }
   return {
@@ -2443,9 +2336,7 @@ function oversizedHistoryPlaceholder(row: OffsetRow): Record<string, unknown> {
       ...(row.timestampMs !== null ? { timestamp: row.timestampMs } : {}),
       ...(row.toolCallId ? { toolCallId: row.toolCallId } : {}),
       ...(row.toolName ? { toolName: row.toolName } : {}),
-      ...(row.toolResultIsError === 0 || row.toolResultIsError === 1
-        ? { isError: row.toolResultIsError === 1 }
-        : {}),
+      ...(row.toolResultIsError === 0 || row.toolResultIsError === 1 ? { isError: row.toolResultIsError === 1 } : {}),
     },
     seq: Number(row.seq),
     bytes: Number(row.byteLen),
@@ -2544,9 +2435,7 @@ function readSeqRange(
         if (row.kind === "model_change") {
           renders =
             Boolean(curVal && (curVal.provider || curVal.modelId)) &&
-            (!prevVal ||
-              prevVal.provider !== curVal?.provider ||
-              prevVal.modelId !== curVal?.modelId);
+            (!prevVal || prevVal.provider !== curVal?.provider || prevVal.modelId !== curVal?.modelId);
         } else {
           renders = Boolean(curVal?.level) && (!prevVal || prevVal.level !== curVal?.level);
         }
@@ -2598,12 +2487,7 @@ function readSeqRange(
       let message =
         text === null
           ? oversizedHistoryPlaceholder(row)
-          : reconstruct(
-              text,
-              Number(row.seq),
-              row.kind,
-              stampLevel ? { thinkingLevel: stampLevel } : undefined,
-            );
+          : reconstruct(text, Number(row.seq), row.kind, stampLevel ? { thinkingLevel: stampLevel } : undefined);
       if (message != null && usageLedger) {
         message = attachEasyMeta(message, { usageLedger });
       }
@@ -2688,13 +2572,7 @@ class SessionLocatorStaleError extends Error {
 }
 
 function isSessionLocatorState(value: unknown): value is SessionLocatorState {
-  return (
-    value === "unindexed" ||
-    value === "indexing" ||
-    value === "ready" ||
-    value === "stale" ||
-    value === "failed"
-  );
+  return value === "unindexed" || value === "indexing" || value === "ready" || value === "stale" || value === "failed";
 }
 
 function readLocatorProgress(sessionKey: string | undefined): SessionLocatorProgress | null {
@@ -2729,10 +2607,7 @@ function trimLocatorPriorityHints(hints: Map<string, true>): void {
 }
 
 function queueLocatorPriorityHint(sessionKey: string, reason: SessionLocatorPriorityReason): void {
-  const hints =
-    reason === "resolver"
-      ? locatorCatchupRuntime().resolverHints
-      : locatorCatchupRuntime().watchedHints;
+  const hints = reason === "resolver" ? locatorCatchupRuntime().resolverHints : locatorCatchupRuntime().watchedHints;
   hints.delete(sessionKey);
   hints.set(sessionKey, true);
   trimLocatorPriorityHints(hints);
@@ -2807,11 +2682,7 @@ function normalizeLocatorFailure(error: unknown): string {
   return "locator_catchup_failed";
 }
 
-function markLocatorFailedBestEffort(
-  sessionKey: string,
-  cursorSeq: number,
-  error: unknown,
-): string {
+function markLocatorFailedBestEffort(sessionKey: string, cursorSeq: number, error: unknown): string {
   const reason = normalizeLocatorFailure(error);
   try {
     getEasyDb()
@@ -2837,10 +2708,7 @@ function markLocatorFailedBestEffort(
  * Raise a session in the low-priority catch-up order. Watched and surface
  * hints share the same priority tier; resolver misses are the next tier.
  */
-export function prioritizeSessionLocator(
-  sessionKey: string,
-  reason: SessionLocatorPriorityReason,
-): void {
+export function prioritizeSessionLocator(sessionKey: string, reason: SessionLocatorPriorityReason): void {
   const normalized = sessionKey.trim();
   if (!normalized) return;
   queueLocatorPriorityHint(normalized, reason);
@@ -2916,9 +2784,7 @@ function candidateForSessionKey(sessionKey: string): SessionLocatorCatchupCandid
   }
 }
 
-function takeHintedCatchupCandidate(
-  hints: Map<string, true>,
-): SessionLocatorCatchupCandidate | null {
+function takeHintedCatchupCandidate(hints: Map<string, true>): SessionLocatorCatchupCandidate | null {
   for (const sessionKey of hints.keys()) {
     hints.delete(sessionKey);
     const candidate = candidateForSessionKey(sessionKey);
@@ -2952,9 +2818,7 @@ function selectPersistedCatchupCandidate(): SessionLocatorCatchupCandidate | nul
                      sl.sessionKey ASC
             LIMIT 1`,
         )
-        .get(...sqlParams(SCHEMA_VERSION - 1, retryBefore)) as
-        | SessionLocatorCatchupCandidate
-        | undefined) ?? null
+        .get(...sqlParams(SCHEMA_VERSION - 1, retryBefore)) as SessionLocatorCatchupCandidate | undefined) ?? null
     );
   } catch {
     return null;
@@ -3025,11 +2889,7 @@ type LocatorCatchupUpdate = {
   turnNo: number | null;
 };
 
-function isValidCatchupOffset(
-  row: LocatorCatchupOffset,
-  expectedSeq: number,
-  fileSize: number,
-): boolean {
+function isValidCatchupOffset(row: LocatorCatchupOffset, expectedSeq: number, fileSize: number): boolean {
   return (
     Number.isSafeInteger(row.seq) &&
     row.seq === expectedSeq &&
@@ -3053,9 +2913,7 @@ function readCatchupOffsets(sessionId: string, cursorSeq: number): LocatorCatchu
     .all(...sqlParams(sessionId, cursorSeq, LOCATOR_CATCHUP_BATCH_SIZE)) as LocatorCatchupOffset[];
 }
 
-function runCatchupForCandidate(
-  candidate: SessionLocatorCatchupCandidate,
-): SessionLocatorCatchupSliceResult {
+function runCatchupForCandidate(candidate: SessionLocatorCatchupCandidate): SessionLocatorCatchupSliceResult {
   const runtime = locatorCatchupRuntime();
   if ((runtime.foregroundReads.get(candidate.sessionId) ?? 0) > 0) {
     runtime.stats.skippedForeground += 1;
@@ -3131,9 +2989,7 @@ function runCatchupForCandidate(
             WHERE sessionId = ? AND seq = ?`,
         );
         for (const update of updates) {
-          updateOffset.run(
-            ...sqlParams(update.entryId, update.turnNo, candidate.sessionId, update.seq),
-          );
+          updateOffset.run(...sqlParams(update.entryId, update.turnNo, candidate.sessionId, update.seq));
         }
         if (complete) {
           const promoted = getEasyDb()
@@ -3142,14 +2998,7 @@ function runCatchupForCandidate(
                   SET schemaVersion = ?, updatedAt = ?
                 WHERE sessionId = ? AND schemaVersion = ?`,
             )
-            .run(
-              ...sqlParams(
-                SCHEMA_VERSION,
-                new Date().toISOString(),
-                candidate.sessionId,
-                header.schemaVersion,
-              ),
-            );
+            .run(...sqlParams(SCHEMA_VERSION, new Date().toISOString(), candidate.sessionId, header.schemaVersion));
           if (Number(promoted.changes) !== 1) {
             throw new SessionLocatorStaleError("locator_header_promotion_race");
           }
@@ -3303,10 +3152,7 @@ export function setSessionLocatorForegroundReadForTests(sessionId: string, activ
   else reads.delete(normalized);
 }
 
-function resolveCurrentEntryId(
-  sessionId: string,
-  requestedEntryId: string,
-): { entryId: string; complete: boolean } {
+function resolveCurrentEntryId(sessionId: string, requestedEntryId: string): { entryId: string; complete: boolean } {
   try {
     const findAlias = getEasyDb().prepare(
       `SELECT newEntryId FROM entry_aliases
@@ -3315,9 +3161,7 @@ function resolveCurrentEntryId(
     let entryId = requestedEntryId;
     const seen = new Set<string>([entryId]);
     for (let depth = 0; depth < MAX_LOCATOR_ALIAS_DEPTH; depth += 1) {
-      const row = findAlias.get(...sqlParams(sessionId, entryId)) as
-        | { newEntryId?: unknown }
-        | undefined;
+      const row = findAlias.get(...sqlParams(sessionId, entryId)) as { newEntryId?: unknown } | undefined;
       if (!row) return { entryId, complete: true };
       const next = typeof row.newEntryId === "string" ? row.newEntryId.trim() : "";
       if (!next || seen.has(next)) return { entryId, complete: false };
@@ -3365,12 +3209,7 @@ function scanUnresolvedLocatorRows(
           LIMIT ?`,
       )
       .all(
-        ...sqlParams(
-          header.sessionId,
-          entryTs ?? null,
-          entryTs ?? null,
-          MAX_LOCATOR_FALLBACK_ROWS + 1,
-        ),
+        ...sqlParams(header.sessionId, entryTs ?? null, entryTs ?? null, MAX_LOCATOR_FALLBACK_ROWS + 1),
       ) as LocatorOffsetRow[];
   } catch {
     return { row: null, incomplete: true };
@@ -3405,9 +3244,7 @@ function scanUnresolvedLocatorRows(
                     turnNo = COALESCE(turnNo, ?)
               WHERE sessionId = ? AND seq = ? AND entryId IS NULL`,
           )
-          .run(
-            ...sqlParams(info.entryId, info.timestampMs, info.turnNo, header.sessionId, row.seq),
-          );
+          .run(...sqlParams(info.entryId, info.timestampMs, info.turnNo, header.sessionId, row.seq));
       } catch {
         // The transcript proof found the record; cache enrichment is optional.
       }
@@ -3489,8 +3326,7 @@ function resolveEntryLocator(
     : scanUnresolvedLocatorRows(header, current.entryId, opts.entryTs);
   if (!fallback.row) {
     const state = readLocatorState(opts.sessionKey);
-    const stateIncomplete =
-      state === "unindexed" || state === "indexing" || state === "stale" || state === "failed";
+    const stateIncomplete = state === "unindexed" || state === "indexing" || state === "stale" || state === "failed";
     return {
       resolution: classifyLocatorMiss({
         sessionKey: opts.sessionKey,
@@ -3539,8 +3375,7 @@ function resolveTurnSeqRange(
     const nextSeq = Number(after?.seq);
     return {
       startSeq,
-      endSeq:
-        Number.isSafeInteger(nextSeq) && nextSeq > startSeq ? Math.min(total, nextSeq - 1) : total,
+      endSeq: Number.isSafeInteger(nextSeq) && nextSeq > startSeq ? Math.min(total, nextSeq - 1) : total,
     };
   } catch {
     return null;
@@ -3605,11 +3440,7 @@ export type HistoryPageOptions = {
   easySessionVersion?: number;
 };
 
-function readHistoryPageOnce(
-  sessionId: string,
-  transcriptPath: string,
-  opts: HistoryPageOptions,
-): HistoryPage {
+function readHistoryPageOnce(sessionId: string, transcriptPath: string, opts: HistoryPageOptions): HistoryPage {
   const requestedLimit = Number.isFinite(opts.limit) ? Math.floor(opts.limit) : 1;
   const limit = Math.min(MAX_HISTORY_PAGE_LIMIT, Math.max(1, requestedLimit));
   const header = ensureFresh(sessionId, transcriptPath, opts.easySessionVersion, opts.sessionKey);
@@ -3621,9 +3452,7 @@ function readHistoryPageOnce(
     lineage: header.lineage,
     throughSeq: total,
     resetRequired: false,
-    ...(header.easySessionVersion !== null
-      ? { easySessionVersion: header.easySessionVersion }
-      : {}),
+    ...(header.easySessionVersion !== null ? { easySessionVersion: header.easySessionVersion } : {}),
     rev: historyRev(header),
   };
 
@@ -3669,8 +3498,7 @@ function readHistoryPageOnce(
     const resolved = resolveTurnSeqRange(sessionId, opts.turnRange, total);
     if (!resolved) {
       const state = readLocatorState(opts.sessionKey);
-      const unindexed =
-        state === "unindexed" || state === "indexing" || state === "stale" || state === "failed";
+      const unindexed = state === "unindexed" || state === "indexing" || state === "stale" || state === "failed";
       if (unindexed) markLocatorUnindexedBestEffort(opts.sessionKey, 0);
       return missPage(
         unindexed
@@ -3753,13 +3581,7 @@ function readHistoryPageOnce(
     return { messages: [], hasMore: false, oldestSeq: null, ...meta };
   }
   let startSeq = Math.max(1, endSeq - limit + 1);
-  let { messages, firstSeq, budgetLimited } = readSeqRange(
-    header,
-    startSeq,
-    endSeq,
-    "backward",
-    opts.maxBytes,
-  );
+  let { messages, firstSeq, budgetLimited } = readSeqRange(header, startSeq, endSeq, "backward", opts.maxBytes);
   // A window can render nothing while real older messages still exist below it:
   // switch markers occupy seqs but are suppressed unless they mark a change
   // (baseline/duplicate markers, and the whole session-open marker prefix,
@@ -3772,13 +3594,7 @@ function readHistoryPageOnce(
   while (messages.length === 0 && !budgetLimited && startSeq > 1) {
     endSeq = startSeq - 1;
     startSeq = Math.max(1, endSeq - limit + 1);
-    ({ messages, firstSeq, budgetLimited } = readSeqRange(
-      header,
-      startSeq,
-      endSeq,
-      "backward",
-      opts.maxBytes,
-    ));
+    ({ messages, firstSeq, budgetLimited } = readSeqRange(header, startSeq, endSeq, "backward", opts.maxBytes));
   }
   if (messages.length === 0) {
     // Reached seq 1 with nothing renderable: the true start of history.
@@ -3793,11 +3609,7 @@ function readHistoryPageOnce(
   };
 }
 
-export function readHistoryPage(
-  sessionId: string,
-  transcriptPath: string,
-  opts: HistoryPageOptions,
-): HistoryPage {
+export function readHistoryPage(sessionId: string, transcriptPath: string, opts: HistoryPageOptions): HistoryPage {
   const runtime = locatorCatchupRuntime();
   runtime.foregroundReads.set(sessionId, (runtime.foregroundReads.get(sessionId) ?? 0) + 1);
   try {

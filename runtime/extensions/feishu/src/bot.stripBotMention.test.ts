@@ -29,9 +29,7 @@ describe("normalizeMentions (via parseFeishuMessageEvent)", () => {
 
   it("strips bot mention in p2p (addressing prefix, not semantic content)", () => {
     const ctx = parseFeishuMessageEvent(
-      makeEvent("@_bot_1 hello", [
-        { key: "@_bot_1", name: "Bot", id: { open_id: "ou_bot" } },
-      ]) as any,
+      makeEvent("@_bot_1 hello", [{ key: "@_bot_1", name: "Bot", id: { open_id: "ou_bot" } }]) as any,
       BOT_OPEN_ID,
     );
     expect(ctx.content).toBe("hello");
@@ -39,11 +37,7 @@ describe("normalizeMentions (via parseFeishuMessageEvent)", () => {
 
   it("strips bot mention in group so slash commands work (#35994)", () => {
     const ctx = parseFeishuMessageEvent(
-      makeEvent(
-        "@_bot_1 hello",
-        [{ key: "@_bot_1", name: "Bot", id: { open_id: "ou_bot" } }],
-        "group",
-      ) as any,
+      makeEvent("@_bot_1 hello", [{ key: "@_bot_1", name: "Bot", id: { open_id: "ou_bot" } }], "group") as any,
       BOT_OPEN_ID,
     );
     expect(ctx.content).toBe("hello");
@@ -51,11 +45,7 @@ describe("normalizeMentions (via parseFeishuMessageEvent)", () => {
 
   it("strips bot mention in group preserving slash command prefix (#35994)", () => {
     const ctx = parseFeishuMessageEvent(
-      makeEvent(
-        "@_bot_1 /model",
-        [{ key: "@_bot_1", name: "Bot", id: { open_id: "ou_bot" } }],
-        "group",
-      ) as any,
+      makeEvent("@_bot_1 /model", [{ key: "@_bot_1", name: "Bot", id: { open_id: "ou_bot" } }], "group") as any,
       BOT_OPEN_ID,
     );
     expect(ctx.content).toBe("/model");
@@ -74,9 +64,7 @@ describe("normalizeMentions (via parseFeishuMessageEvent)", () => {
 
   it("falls back to @name when open_id is absent", () => {
     const ctx = parseFeishuMessageEvent(
-      makeEvent("@_user_1 hi", [
-        { key: "@_user_1", name: "Alice", id: { user_id: "uid_alice" } },
-      ]) as any,
+      makeEvent("@_user_1 hi", [{ key: "@_user_1", name: "Alice", id: { user_id: "uid_alice" } }]) as any,
       BOT_OPEN_ID,
     );
     expect(ctx.content).toBe("@Alice hi");
@@ -106,16 +94,12 @@ describe("normalizeMentions (via parseFeishuMessageEvent)", () => {
       ]) as any,
       BOT_OPEN_ID,
     );
-    expect(ctx.content).toBe(
-      '<at user_id="ou_bot_1">Bot One</at> hi <at user_id="ou_user_2">User Two</at>',
-    );
+    expect(ctx.content).toBe('<at user_id="ou_bot_1">Bot One</at> hi <at user_id="ou_user_2">User Two</at>');
   });
 
   it("treats $ in display name as literal (no replacement-pattern interpolation)", () => {
     const ctx = parseFeishuMessageEvent(
-      makeEvent("@_user_1 hi", [
-        { key: "@_user_1", name: "$& the user", id: { open_id: "ou_x" } },
-      ]) as any,
+      makeEvent("@_user_1 hi", [{ key: "@_user_1", name: "$& the user", id: { open_id: "ou_x" } }]) as any,
       BOT_OPEN_ID,
     );
     // $ is preserved literally (no $& pattern substitution); & is not escaped in tag body
@@ -124,9 +108,7 @@ describe("normalizeMentions (via parseFeishuMessageEvent)", () => {
 
   it("escapes < and > in mention name to protect tag structure", () => {
     const ctx = parseFeishuMessageEvent(
-      makeEvent("@_user_1 test", [
-        { key: "@_user_1", name: "<script>", id: { open_id: "ou_x" } },
-      ]) as any,
+      makeEvent("@_user_1 test", [{ key: "@_user_1", name: "<script>", id: { open_id: "ou_x" } }]) as any,
       BOT_OPEN_ID,
     );
     expect(ctx.content).toBe('<at user_id="ou_x">&lt;script&gt;</at> test');

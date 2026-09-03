@@ -203,11 +203,7 @@ export async function dispatchRegistryEndpoint(
  * payload, then a literal target.message, then the caller-supplied fallback
  * (a neutral string for notify; the raw body for agent_turn).
  */
-function resolveMessage(
-  target: Record<string, unknown>,
-  ctx: HookMappingContext,
-  fallback: string,
-): string {
+function resolveMessage(target: Record<string, unknown>, ctx: HookMappingContext, fallback: string): string {
   const tmpl =
     typeof target.messageTemplate === "string"
       ? target.messageTemplate

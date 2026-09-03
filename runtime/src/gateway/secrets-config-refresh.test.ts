@@ -86,9 +86,7 @@ describe("createGatewaySecretsConfigRefreshCoordinator", () => {
       channelStartupSourceConfig: {},
     });
 
-    await expect(
-      coordinator.handleConfigRefresh({ previousSourceConfig: {}, sourceConfig }),
-    ).resolves.toBe(true);
+    await expect(coordinator.handleConfigRefresh({ previousSourceConfig: {}, sourceConfig })).resolves.toBe(true);
     expect(activateSourceConfig).toHaveBeenCalledWith(sourceConfig);
   });
 

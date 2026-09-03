@@ -35,9 +35,7 @@ function expectSingleImageReference(prompt: string) {
 
 describe("detectImageReferences", () => {
   it("detects absolute file paths with common extensions", () => {
-    const ref = expectSingleImageReference(
-      "Check this image /path/to/screenshot.png and tell me what you see",
-    );
+    const ref = expectSingleImageReference("Check this image /path/to/screenshot.png and tell me what you see");
 
     expect(ref).toEqual({
       raw: "/path/to/screenshot.png",
@@ -175,8 +173,7 @@ Also https://cdn.mysite.com/img.jpg`,
   });
 
   it("handles single file format with URL (no index)", () => {
-    const ref =
-      expectSingleImageReference(`[media attached: /cache/photo.jpeg (image/jpeg) | https://example.com/url]
+    const ref = expectSingleImageReference(`[media attached: /cache/photo.jpeg (image/jpeg) | https://example.com/url]
 what is this?`);
 
     expect(ref?.resolved).toContain("photo.jpeg");
@@ -200,9 +197,7 @@ what is this?`);
     const platformSpy = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
 
     try {
-      expectNoImageReferences(
-        "[media attached: \\\\attacker\\share\\photo.png (image/png)] what is this?",
-      );
+      expectNoImageReferences("[media attached: \\\\attacker\\share\\photo.png (image/png)] what is this?");
     } finally {
       platformSpy.mockRestore();
     }
@@ -240,9 +235,7 @@ describe("modelSupportsImages", () => {
  */
 describe("turnCarriesImageInput", () => {
   it("sees an inline attachment", () => {
-    expect(turnCarriesImageInput({ prompt: "what is this?", images: [{ type: "image" }] })).toBe(
-      true,
-    );
+    expect(turnCarriesImageInput({ prompt: "what is this?", images: [{ type: "image" }] })).toBe(true);
   });
 
   it("sees a webchat workspace reference carried in the message text", () => {
@@ -263,9 +256,7 @@ describe("turnCarriesImageInput", () => {
 
   it("says no for an ordinary text turn", () => {
     expect(turnCarriesImageInput({ prompt: "summarise the last release notes" })).toBe(false);
-    expect(turnCarriesImageInput({ prompt: "check report.pdf and notes.md", images: [] })).toBe(
-      false,
-    );
+    expect(turnCarriesImageInput({ prompt: "check report.pdf and notes.md", images: [] })).toBe(false);
   });
 
   it("says no for a remote URL, which native image injection never loads", () => {
@@ -282,8 +273,7 @@ describe("loadImageFromRef", () => {
       const sandboxRoot = path.join(sandboxParent, "sandbox");
       await fs.mkdir(sandboxRoot, { recursive: true });
       const imagePath = path.join(sandboxRoot, "photo.png");
-      const pngB64 =
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/woAAn8B9FD5fHAAAAAASUVORK5CYII=";
+      const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/woAAn8B9FD5fHAAAAAASUVORK5CYII=";
       await fs.writeFile(imagePath, Buffer.from(pngB64, "base64"));
 
       const image = await loadImageFromRef(
@@ -338,8 +328,7 @@ describe("detectAndLoadPromptImages", () => {
     const agentRoot = path.join(stateDir, "agent");
     await fs.mkdir(sandboxRoot, { recursive: true });
     await fs.mkdir(agentRoot, { recursive: true });
-    const pngB64 =
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/woAAn8B9FD5fHAAAAAASUVORK5CYII=";
+    const pngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/woAAn8B9FD5fHAAAAAASUVORK5CYII=";
     await fs.writeFile(path.join(agentRoot, "secret.png"), Buffer.from(pngB64, "base64"));
     const sandbox = createUnsafeMountedSandbox({ sandboxRoot, agentRoot });
     const bridge = sandbox.fsBridge;

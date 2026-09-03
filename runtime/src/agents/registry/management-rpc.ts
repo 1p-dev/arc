@@ -1,6 +1,6 @@
+import type { EasyConfig } from "../../config/config.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { listAgentIds } from "../agent-scope.js";
-import type { EasyConfig } from "../../config/config.js";
 
 /**
  * `registeredAgentIdsFromConfig` lived in the `easy-config` seam itself rather
@@ -12,27 +12,22 @@ const registeredAgentIdsFromConfig = (config: Record<string, any> | null): strin
   listAgentIds((config ?? {}) as EasyConfig);
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
-
-import { registerAgentToolsRpc } from "../tools/rpc.js";
 import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
-import { refreshSkillIndex } from "../skills/sync.js";
-import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
-import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
+import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
 import { sessionIndexGet, sessionIndexSetKind } from "../../chat-catalog/session-index.js";
-import { seedAuthoritativeSessionTitle } from "../../sessions/session-title-authority.js";
+import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
+import { profilesReadyGate } from "../../infra/boot-state.js";
+import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { parseAgentIdFromKey } from "../../sessions/session-files.js";
+import { seedAuthoritativeSessionTitle } from "../../sessions/session-title-authority.js";
+import type { AgentSpec } from "../forge/agent-spec.js";
+import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
 import { flowEditorSessions } from "../session-directives/flow-editor.js";
 import { forgeActiveSessions } from "../session-directives/forge.js";
-import type { AgentSpec } from "../forge/agent-spec.js";
-import { profilesReadyGate } from "../../infra/boot-state.js";
-import {
-  type AgentToolsConfig,
-  buildAgentsProfilesResponse,
-  readAgentsProfilesDetailFlag,
-} from "./profiles-wire.js";
+import { refreshSkillIndex } from "../skills/sync.js";
+import { registerAgentToolsRpc } from "../tools/rpc.js";
+import { type AgentToolsConfig, buildAgentsProfilesResponse, readAgentsProfilesDetailFlag } from "./profiles-wire.js";
 
 /**
  * What this registrar needs from its host.
@@ -163,10 +158,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       profiles = [];
     }
 
-    respond(
-      true,
-      buildAgentsProfilesResponse({ profiles, detail, provisionSkills, toolsConfig, globalToolsConfig }),
-    );
+    respond(true, buildAgentsProfilesResponse({ profiles, detail, provisionSkills, toolsConfig, globalToolsConfig }));
   });
 
   api.registerGatewayMethod("agent.profile.update", async ({ params, respond }: any) => {
@@ -179,7 +171,10 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       strengths?: string;
       antiPatterns?: string[];
     };
-    if (!agentId) { respond(false, { error: "missing agentId" }); return; }
+    if (!agentId) {
+      respond(false, { error: "missing agentId" });
+      return;
+    }
     if (agentId === "engram") {
       respond(false, { error: "protected_system_agent", message: "Engram's system profile is fixed." });
       return;
@@ -188,8 +183,8 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     const { getAgentProfile } = await import("./profiles.js");
     const { clearAgentProfileCache } = await import("../agent-registry.js");
     // `persistAgentProfile` was the seam's name for `writeAgentProfile`.
-      const { writeAgentProfile: persistAgentProfile } = await import("../agent-registry.js");
-      const { persistPreloadSkills } = await import("./preload-skills.js");
+    const { writeAgentProfile: persistAgentProfile } = await import("../agent-registry.js");
+    const { persistPreloadSkills } = await import("./preload-skills.js");
     const existing = getAgentProfile(agentId);
     if (!existing) {
       respond(false, { error: "agent_not_found" });
@@ -240,7 +235,10 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
 
   api.registerGatewayMethod("agent.avatar.upload", async ({ params, respond }: any) => {
     const { agentId, dataUrl } = (params ?? {}) as { agentId?: string; dataUrl?: string };
-    if (!agentId || !dataUrl) { respond(false, { error: "missing agentId or dataUrl" }); return; }
+    if (!agentId || !dataUrl) {
+      respond(false, { error: "missing agentId or dataUrl" });
+      return;
+    }
     if (agentId === "engram") {
       respond(false, { error: "protected_system_agent", message: "Engram's system avatar is fixed." });
       return;
@@ -248,10 +246,16 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
 
     // Validate data URL format
     const match = /^data:image\/\w+;base64,(.+)$/.exec(dataUrl);
-    if (!match) { respond(false, { error: "invalid dataUrl format" }); return; }
+    if (!match) {
+      respond(false, { error: "invalid dataUrl format" });
+      return;
+    }
 
     const buffer = Buffer.from(match[1], "base64");
-    if (buffer.length > 2 * 1024 * 1024) { respond(false, { error: "avatar too large (max 2 MB)" }); return; }
+    if (buffer.length > 2 * 1024 * 1024) {
+      respond(false, { error: "avatar too large (max 2 MB)" });
+      return;
+    }
 
     // Resolve the agent's workspace directory from openclaw.json
     const configPath = resolveEasyConfigPath();
@@ -259,11 +263,15 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     try {
       config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
     } catch {
-      respond(false, { error: "config_not_found" }); return;
+      respond(false, { error: "config_not_found" });
+      return;
     }
 
     const agentEntry = (config?.agents?.list ?? []).find((a: any) => a.id === agentId);
-    if (!agentEntry) { respond(false, { error: "agent_not_found" }); return; }
+    if (!agentEntry) {
+      respond(false, { error: "agent_not_found" });
+      return;
+    }
 
     const workspace = agentEntry.workspace ?? nodePath.join(resolveEasyWorkspacesDir(), agentId);
     const avatarPath = nodePath.join(workspace, "avatar.webp");
@@ -272,7 +280,8 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       await fs.mkdir(workspace, { recursive: true });
       await fs.writeFile(avatarPath, buffer);
     } catch (err: any) {
-      respond(false, { error: "write_failed", message: err.message }); return;
+      respond(false, { error: "write_failed", message: err.message });
+      return;
     }
 
     // Update identity.avatar in config -- under the shared lock with a fresh
@@ -280,14 +289,17 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     // the stale pre-read config (lost-update risk) and was invisible to the
     // running runtime until restart.
     try {
-      await mutateConfigFile((fresh) => {
-        const entry = (fresh?.agents?.list ?? []).find((a: any) => a?.id === agentId);
-        if (!entry) return SKIP_WRITE;
-        if (!entry.identity) entry.identity = {};
-        if (entry.identity.avatar === "avatar.webp") return SKIP_WRITE;
-        entry.identity.avatar = "avatar.webp";
-        return true;
-      }, { label: "agent-avatar-set-rpc" });
+      await mutateConfigFile(
+        (fresh) => {
+          const entry = (fresh?.agents?.list ?? []).find((a: any) => a?.id === agentId);
+          if (!entry) return SKIP_WRITE;
+          if (!entry.identity) entry.identity = {};
+          if (entry.identity.avatar === "avatar.webp") return SKIP_WRITE;
+          entry.identity.avatar = "avatar.webp";
+          return true;
+        },
+        { label: "agent-avatar-set-rpc" },
+      );
     } catch {
       // Non-fatal -- file was written
     }
@@ -320,15 +332,29 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
 
   api.registerGatewayMethod("agent.templates.get", async ({ params, respond }: any) => {
     const { id } = (params ?? {}) as { id?: string };
-    if (!id) { respond(false, { error: "missing id" }); return; }
+    if (!id) {
+      respond(false, { error: "missing id" });
+      return;
+    }
     const { getTemplate } = await import("../template-registry.js");
     const template = await getTemplate(id);
-    if (!template) { respond(false, { error: "not_found" }); return; }
+    if (!template) {
+      respond(false, { error: "not_found" });
+      return;
+    }
     respond(true, template);
   });
 
   api.registerGatewayMethod("agent.createFromTemplate", async ({ params, respond }: any) => {
-    const { templateId, agentId, name, description, domain: domainOverride, body: bodyOverride, projectIds } = (params ?? {}) as {
+    const {
+      templateId,
+      agentId,
+      name,
+      description,
+      domain: domainOverride,
+      body: bodyOverride,
+      projectIds,
+    } = (params ?? {}) as {
       templateId?: string;
       agentId?: string;
       name?: string;
@@ -337,8 +363,14 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       body?: string;
       projectIds?: string[];
     };
-    if (!agentId) { respond(false, { error: "missing agentId" }); return; }
-    if (!name) { respond(false, { error: "missing name" }); return; }
+    if (!agentId) {
+      respond(false, { error: "missing agentId" });
+      return;
+    }
+    if (!name) {
+      respond(false, { error: "missing name" });
+      return;
+    }
 
     // Build an AgentSpec from the template, then route through the SAME
     // orchestrator the Forge uses -- so a template-created agent is FULLY
@@ -349,7 +381,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     const spec: AgentSpec = {
       id: agentId,
       name,
-      title: name,                       // the template path has no separate title
+      title: name, // the template path has no separate title
       domain: domainOverride ?? "general",
       description: description ?? undefined,
       roleBody: bodyOverride ?? undefined,
@@ -358,7 +390,10 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     if (templateId) {
       const { getTemplate } = await import("../template-registry.js");
       const template = await getTemplate(templateId);
-      if (!template) { respond(false, { error: "template_not_found" }); return; }
+      if (!template) {
+        respond(false, { error: "template_not_found" });
+        return;
+      }
       if (!domainOverride) spec.domain = template.domain;
       if (!spec.description) spec.description = template.strengths;
       if (!spec.roleBody) spec.roleBody = template.body;
@@ -377,7 +412,10 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       if (!outcome.ok) {
         // `create_failed` relays the raw agent_create payload verbatim, so the
         // UI modal's reserved_id / "already exists" branches still work.
-        if (outcome.error === "create_failed") { respond(false, outcome.detail); return; }
+        if (outcome.error === "create_failed") {
+          respond(false, outcome.detail);
+          return;
+        }
         respond(false, { error: outcome.error, message: outcome.message });
         return;
       }
@@ -410,7 +448,10 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
   // durable kind.
   api.registerGatewayMethod("forge.session.activate", async ({ params, respond }: any) => {
     const sessionKey = params?.sessionKey as string | undefined;
-    if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
+    if (!sessionKey) {
+      respond(false, { error: "missing sessionKey" });
+      return;
+    }
     forgeActiveSessions.set(sessionKey, Date.now());
 
     // Title a pristine forge session "New Agent" for the sidebar. No durable
@@ -440,11 +481,17 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
   // and a directive with the flow file path.
   api.registerGatewayMethod("flowEditor.session.activate", async ({ params, respond }: any) => {
     const sessionKey = params?.sessionKey as string | undefined;
-    if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
+    if (!sessionKey) {
+      respond(false, { error: "missing sessionKey" });
+      return;
+    }
     const workspaceId = params?.workspaceId as string | undefined;
     const flowPath = params?.flowPath as string | undefined;
     const flowName = params?.flowName as string | undefined;
-    if (!workspaceId || !flowPath) { respond(false, { error: "missing workspaceId or flowPath" }); return; }
+    if (!workspaceId || !flowPath) {
+      respond(false, { error: "missing workspaceId or flowPath" });
+      return;
+    }
 
     flowEditorSessions.set(sessionKey, {
       workspaceId,
@@ -510,7 +557,9 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     if (!fDescription) missing.push("description");
     if (!draft.sandbox && !fRoleBody) missing.push("roleBody");
     if (missing.length > 0) {
-      api.logger.warn(`[forge.commit] missing fields: ${missing.join(", ")} for draft id=${(draft.id ?? "").trim()} title="${fTitle}" sandbox=${!!draft.sandbox}`);
+      api.logger.warn(
+        `[forge.commit] missing fields: ${missing.join(", ")} for draft id=${(draft.id ?? "").trim()} title="${fTitle}" sandbox=${!!draft.sandbox}`,
+      );
       respond(false, { error: "missing_fields", message: `Required fields missing: ${missing.join(", ")}` });
       return;
     }
@@ -542,7 +591,10 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
         // `create_failed` relays the raw agent_create error payload verbatim
         // (preserves the prior `respond(false, parsed)` behaviour); the rest
         // are simple { error, message } shapes.
-        if (outcome.error === "create_failed") { respond(false, outcome.detail); return; }
+        if (outcome.error === "create_failed") {
+          respond(false, outcome.detail);
+          return;
+        }
         respond(false, { error: outcome.error, message: outcome.message });
         return;
       }
@@ -581,9 +633,15 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       agentId?: string;
       moveFilesToDefault?: boolean;
     };
-    if (!agentId) { respond(false, { error: "missing agentId" }); return; }
+    if (!agentId) {
+      respond(false, { error: "missing agentId" });
+      return;
+    }
     if (agentId === "engram") {
-      respond(false, { error: "protected_system_agent", message: "Engram is a reserved system agent and cannot be deleted." });
+      respond(false, {
+        error: "protected_system_agent",
+        message: "Engram is a reserved system agent and cannot be deleted.",
+      });
       return;
     }
 
@@ -593,13 +651,18 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     try {
       config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
     } catch {
-      respond(false, { error: "config_not_found" }); return;
+      respond(false, { error: "config_not_found" });
+      return;
     }
     const agentEntry = (config?.agents?.list ?? []).find((a: any) => a.id === agentId);
-    if (!agentEntry) { respond(false, { error: "agent_not_found" }); return; }
+    if (!agentEntry) {
+      respond(false, { error: "agent_not_found" });
+      return;
+    }
     const defaultAgentId = config?.agents?.default;
     if (agentId === defaultAgentId || agentId === "main") {
-      respond(false, { error: "cannot_delete_default", message: "Cannot delete the default agent." }); return;
+      respond(false, { error: "cannot_delete_default", message: "Cannot delete the default agent." });
+      return;
     }
 
     // The full teardown lives in the shared core (the runtime's
@@ -621,7 +684,12 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       respond(false, { error: "registration_prune_failed", steps: report.steps, message: prune?.note });
       return;
     }
-    respond(true, { deleted: true, agentId, steps: report.steps, ...(report.softConfigWarning ? { warning: report.softConfigWarning } : {}) });
+    respond(true, {
+      deleted: true,
+      agentId,
+      steps: report.steps,
+      ...(report.softConfigWarning ? { warning: report.softConfigWarning } : {}),
+    });
   });
 }
 

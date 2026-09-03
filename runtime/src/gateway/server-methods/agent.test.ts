@@ -8,10 +8,7 @@ import {
 } from "../../agents/announce-suppression/auto-bump.js";
 import { BARE_SESSION_RESET_PROMPT } from "../../auto-reply/reply/session-reset-prompt.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
-import {
-  applyTeamChatToPersistedMessage,
-  type TeamChatRunContext,
-} from "../../sessions/team-chat.js";
+import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { agentHandlers } from "./agent.js";
 import type { GatewayRequestContext } from "./types.js";
 
@@ -53,22 +50,15 @@ vi.mock("../session-utils.js", async () => {
 });
 
 vi.mock("../../config/sessions.js", async () => {
-  const actual = await vi.importActual<typeof import("../../config/sessions.js")>(
-    "../../config/sessions.js",
-  );
+  const actual = await vi.importActual<typeof import("../../config/sessions.js")>("../../config/sessions.js");
   return {
     ...actual,
     updateSessionStore: mocks.updateSessionStore,
     resolveAgentIdFromSessionKey: (...args: unknown[]) =>
       (mocks.resolveAgentIdFromSessionKey as (...args: unknown[]) => unknown)(...args),
     resolveExplicitAgentSessionKey: () => undefined,
-    resolveAgentMainSessionKey: ({
-      cfg,
-      agentId,
-    }: {
-      cfg?: { session?: { mainKey?: string } };
-      agentId: string;
-    }) => `agent:${agentId}:${cfg?.session?.mainKey ?? "main"}`,
+    resolveAgentMainSessionKey: ({ cfg, agentId }: { cfg?: { session?: { mainKey?: string } }; agentId: string }) =>
+      `agent:${agentId}:${cfg?.session?.mainKey ?? "main"}`,
   };
 });
 
@@ -94,8 +84,7 @@ vi.mock("../inline-user-turn-limit.js", async (importOriginal) => {
 });
 
 vi.mock("../../config/config.js", async () => {
-  const actual =
-    await vi.importActual<typeof import("../../config/config.js")>("../../config/config.js");
+  const actual = await vi.importActual<typeof import("../../config/config.js")>("../../config/config.js");
   return {
     ...actual,
     loadConfig: () => mocks.loadConfigReturn,
@@ -103,10 +92,8 @@ vi.mock("../../config/config.js", async () => {
 });
 
 vi.mock("../../agents/agent-scope.js", () => ({
-  listAgentIds: (...args: unknown[]) =>
-    (mocks.listAgentIds as (...args: unknown[]) => unknown)(...args),
-  isRegisteredAgentId: (_cfg: unknown, agentId: string) =>
-    (mocks.listAgentIds() as string[]).includes(agentId),
+  listAgentIds: (...args: unknown[]) => (mocks.listAgentIds as (...args: unknown[]) => unknown)(...args),
+  isRegisteredAgentId: (_cfg: unknown, agentId: string) => (mocks.listAgentIds() as string[]).includes(agentId),
   // `agent.identity.get` reaches both of these -- resolveAgentConfig through
   // resolveAgentIdentity, and resolveDefaultAgentId when the caller names no
   // agent. The double answers from the same config the handler was given, so
@@ -115,9 +102,7 @@ vi.mock("../../agents/agent-scope.js", () => ({
   resolveAgentConfig: (cfg: { agents?: { list?: Array<{ id?: string }> } }, agentId: string) =>
     cfg?.agents?.list?.find((entry) => entry?.id === agentId),
   resolveDefaultAgentId: (cfg: { agents?: { list?: Array<{ id?: string; default?: boolean }> } }) =>
-    cfg?.agents?.list?.find((entry) => entry?.default)?.id ??
-    cfg?.agents?.list?.[0]?.id ??
-    "main",
+    cfg?.agents?.list?.find((entry) => entry?.default)?.id ?? cfg?.agents?.list?.[0]?.id ?? "main",
 }));
 
 vi.mock("../../infra/agent-events.js", () => ({
@@ -270,10 +255,7 @@ async function expectResetCall(expectedMessage: string) {
 }
 
 function primeMainAgentRun(params?: { sessionId?: string; cfg?: Record<string, unknown> }) {
-  mockMainSessionEntry(
-    { sessionId: params?.sessionId ?? "existing-session-id" },
-    params?.cfg ?? {},
-  );
+  mockMainSessionEntry({ sessionId: params?.sessionId ?? "existing-session-id" }, params?.cfg ?? {});
   mocks.updateSessionStore.mockResolvedValue(undefined);
   mocks.agentCommand.mockResolvedValue({
     payloads: [{ text: "ok" }],
@@ -301,16 +283,10 @@ function readLastAgentCommandCall():
       sessionId?: string;
     }
   | undefined {
-  return mocks.agentCommand.mock.calls.at(-1)?.[0] as
-    | { message?: string; sessionId?: string }
-    | undefined;
+  return mocks.agentCommand.mock.calls.at(-1)?.[0] as { message?: string; sessionId?: string } | undefined;
 }
 
-function mockSessionResetSuccess(params: {
-  reason: "new" | "reset";
-  key?: string;
-  sessionId?: string;
-}) {
+function mockSessionResetSuccess(params: { reason: "new" | "reset"; key?: string; sessionId?: string }) {
   const key = params.key ?? "agent:main:main";
   const sessionId = params.sessionId ?? "reset-session-id";
   mocks.performGatewaySessionReset.mockImplementation(
@@ -487,9 +463,7 @@ describe("gateway agent handler", () => {
         agentId: "main",
       }),
     );
-    expect(JSON.stringify(mocks.appendInlineUserTurnRejectionSystemEntry.mock.calls)).not.toContain(
-      rejectedText,
-    );
+    expect(JSON.stringify(mocks.appendInlineUserTurnRejectionSystemEntry.mock.calls)).not.toContain(rejectedText);
     expect(respond).toHaveBeenCalledWith(
       false,
       undefined,
@@ -589,11 +563,7 @@ describe("gateway agent handler", () => {
     // The marker is runtime state (chunk 19 moved it out of the plugin), so
     // this seeds the real one rather than the globalThis bridge it used to
     // reach it through.
-    markAutoContinuationPending(
-      "agent:main:main",
-      "tools_load",
-      "newer-tools-load-continuation",
-    );
+    markAutoContinuationPending("agent:main:main", "tools_load", "newer-tools-load-continuation");
     const respond = vi.fn();
 
     try {
@@ -660,9 +630,7 @@ describe("gateway agent handler", () => {
       { respond, reqId: runId },
     );
 
-    await waitForAssertion(() =>
-      expect(mocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledTimes(1),
-    );
+    await waitForAssertion(() => expect(mocks.persistChatRequestFailureInSessionLane).toHaveBeenCalledTimes(1));
     const persistedFailure = mocks.persistChatRequestFailureInSessionLane.mock.calls[0]?.[0] as
       | Record<string, unknown>
       | undefined;
@@ -1058,11 +1026,11 @@ describe("gateway agent handler", () => {
           providerOverride: "anthropic",
           modelOverride: "claude-opus-4-8",
           inputTokens: 180_000,
-        // A refusal needs a MEASURED thread size: without measurement
-        // provenance resolveThreadSize reports "no_measurement_provenance"
-        // and the model switch is allowed through.
-        usageModelProvider: "openai",
-        usageModel: "gpt-small",
+          // A refusal needs a MEASURED thread size: without measurement
+          // provenance resolveThreadSize reports "no_measurement_provenance"
+          // and the model switch is allowed through.
+          usageModelProvider: "openai",
+          usageModel: "gpt-small",
         }),
       };
       return await updater(store);
@@ -1076,9 +1044,7 @@ describe("gateway agent handler", () => {
         .split(/\r?\n/)
         .map((line) => JSON.parse(line) as { message?: Record<string, unknown> });
       dispatchSawRefusal = entries.some(
-        (entry) =>
-          (entry.message?.openclawSystem as { type?: string } | undefined)?.type ===
-          "model-refused",
+        (entry) => (entry.message?.openclawSystem as { type?: string } | undefined)?.type === "model-refused",
       );
       return {
         payloads: [{ text: "ok" }],
@@ -1161,11 +1127,11 @@ describe("gateway agent handler", () => {
           providerOverride: "anthropic",
           modelOverride: "claude-opus-4-8",
           inputTokens: 180_000,
-        // A refusal needs a MEASURED thread size: without measurement
-        // provenance resolveThreadSize reports "no_measurement_provenance"
-        // and the model switch is allowed through.
-        usageModelProvider: "openai",
-        usageModel: "gpt-small",
+          // A refusal needs a MEASURED thread size: without measurement
+          // provenance resolveThreadSize reports "no_measurement_provenance"
+          // and the model switch is allowed through.
+          usageModelProvider: "openai",
+          usageModel: "gpt-small",
         }),
       };
       return await updater(store);
@@ -1468,9 +1434,7 @@ describe("gateway agent handler", () => {
     );
 
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
-    const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as
-      | { senderIsOwner?: boolean }
-      | undefined;
+    const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as { senderIsOwner?: boolean } | undefined;
     expect(callArgs?.senderIsOwner).toBe(senderIsOwner);
   });
 
@@ -1992,9 +1956,7 @@ describe("gateway agent handler", () => {
     );
 
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
-    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
-      expect.objectContaining({ senderIsOwner: true }),
-    );
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ senderIsOwner: true }));
     expect(getCapturedEntry()).toEqual(expect.objectContaining({ ownerAuthority: true }));
   });
 
@@ -2024,9 +1986,7 @@ describe("gateway agent handler", () => {
     );
 
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
-    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
-      expect.objectContaining({ senderIsOwner: true }),
-    );
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ senderIsOwner: true }));
   });
 
   it("keeps owner authority for an internal system-entry callback on the synthetic gateway client (#421)", async () => {
@@ -2106,9 +2066,7 @@ describe("gateway agent handler", () => {
     );
 
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
-    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
-      expect.objectContaining({ senderIsOwner: false }),
-    );
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ senderIsOwner: false }));
   });
 
   it("does not grant owner authority to an external user reaching an owner session", async () => {
@@ -2134,9 +2092,7 @@ describe("gateway agent handler", () => {
     );
 
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
-    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
-      expect.objectContaining({ senderIsOwner: false }),
-    );
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ senderIsOwner: false }));
   });
 
   it("leaves a session that never ran as owner without owner authority", async () => {
@@ -2156,9 +2112,7 @@ describe("gateway agent handler", () => {
     );
 
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
-    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
-      expect.objectContaining({ senderIsOwner: false }),
-    );
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ senderIsOwner: false }));
   });
 
   it("handles missing cliSessionIds gracefully", async () => {
@@ -2360,10 +2314,7 @@ describe("gateway agent handler", () => {
     mocks.listAgentIds.mockReturnValue(["main"]);
     mocks.loadConfigReturn = { agents: { list: [{ id: "main", default: true }] } };
 
-    const respond = await invokeAgentIdentityGet(
-      { sessionKey: "agent:ghost:main" },
-      { reqId: "identity-unknown-key" },
-    );
+    const respond = await invokeAgentIdentityGet({ sessionKey: "agent:ghost:main" }, { reqId: "identity-unknown-key" });
 
     expect(respond).toHaveBeenCalledWith(
       false,
@@ -2389,11 +2340,7 @@ describe("gateway agent handler", () => {
 
     const respond = await invokeAgentIdentityGet({ agentId: "ada" }, { reqId: "identity-known" });
 
-    expect(respond).toHaveBeenCalledWith(
-      true,
-      expect.objectContaining({ agentId: "ada", name: "Ada" }),
-      undefined,
-    );
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ agentId: "ada", name: "Ada" }), undefined);
   });
 
   it("CONTROL: with no agentId and no sessionKey it still answers for the default", async () => {
@@ -2405,11 +2352,7 @@ describe("gateway agent handler", () => {
 
     const respond = await invokeAgentIdentityGet({}, { reqId: "identity-default" });
 
-    expect(respond).toHaveBeenCalledWith(
-      true,
-      expect.objectContaining({ agentId: "main" }),
-      undefined,
-    );
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ agentId: "main" }), undefined);
   });
 
   it("rejects malformed session keys in agent.identity.get", async () => {

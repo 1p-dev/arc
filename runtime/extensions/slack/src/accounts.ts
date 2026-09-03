@@ -29,23 +29,15 @@ const { listAccountIds, resolveDefaultAccountId } = createAccountListHelpers("sl
 export const listSlackAccountIds = listAccountIds;
 export const resolveDefaultSlackAccountId = resolveDefaultAccountId;
 
-export function mergeSlackAccountConfig(
-  cfg: EasyConfig,
-  accountId: string,
-): SlackAccountConfig {
+export function mergeSlackAccountConfig(cfg: EasyConfig, accountId: string): SlackAccountConfig {
   return resolveMergedAccountConfig<SlackAccountConfig>({
     channelConfig: cfg.channels?.slack as SlackAccountConfig | undefined,
-    accounts: cfg.channels?.slack?.accounts as
-      | Record<string, Partial<SlackAccountConfig>>
-      | undefined,
+    accounts: cfg.channels?.slack?.accounts as Record<string, Partial<SlackAccountConfig>> | undefined,
     accountId,
   });
 }
 
-export function resolveSlackAccount(params: {
-  cfg: EasyConfig;
-  accountId?: string | null;
-}): ResolvedSlackAccount {
+export function resolveSlackAccount(params: { cfg: EasyConfig; accountId?: string | null }): ResolvedSlackAccount {
   const accountId = normalizeAccountId(params.accountId);
   const baseEnabled = params.cfg.channels?.slack?.enabled !== false;
   const merged = mergeSlackAccountConfig(params.cfg, accountId);
@@ -54,8 +46,7 @@ export function resolveSlackAccount(params: {
   const mode = merged.mode ?? "socket";
   const allowEnv = enabled && accountId === DEFAULT_ACCOUNT_ID;
   const envBot = allowEnv ? resolveSlackBotToken(process.env.SLACK_BOT_TOKEN) : undefined;
-  const envApp =
-    allowEnv && mode !== "http" ? resolveSlackAppToken(process.env.SLACK_APP_TOKEN) : undefined;
+  const envApp = allowEnv && mode !== "http" ? resolveSlackAppToken(process.env.SLACK_APP_TOKEN) : undefined;
   const envUser = allowEnv ? resolveSlackUserToken(process.env.SLACK_USER_TOKEN) : undefined;
   const configBot = enabled
     ? resolveSlackBotToken(merged.botToken, `channels.slack.accounts.${accountId}.botToken`)

@@ -6,10 +6,7 @@ import {
   collectBundledPluginMetadata,
   writeBundledPluginMetadataModule,
 } from "../../scripts/generate-bundled-plugin-metadata.mjs";
-import {
-  BUNDLED_PLUGIN_METADATA,
-  resolveBundledPluginGeneratedPath,
-} from "./bundled-plugin-metadata.js";
+import { BUNDLED_PLUGIN_METADATA, resolveBundledPluginGeneratedPath } from "./bundled-plugin-metadata.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const tempDirs: string[] = [];
@@ -89,11 +86,7 @@ describe("bundled plugin metadata", () => {
     expect(current.changed).toBe(false);
     expect(current.wrote).toBe(false);
 
-    fs.writeFileSync(
-      path.join(tempRoot, "src/plugins/bundled-plugin-metadata.generated.ts"),
-      "// stale\n",
-      "utf8",
-    );
+    fs.writeFileSync(path.join(tempRoot, "src/plugins/bundled-plugin-metadata.generated.ts"), "// stale\n", "utf8");
 
     const stale = writeBundledPluginMetadataModule({
       repoRoot: tempRoot,

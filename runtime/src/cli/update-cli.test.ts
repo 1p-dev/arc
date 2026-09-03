@@ -135,8 +135,7 @@ vi.mock("../runtime.js", () => ({
 const { runGatewayUpdate } = await import("../infra/update-runner.js");
 const { resolveEasyPackageRoot } = await import("../infra/easy-root.js");
 const { readConfigFileSnapshot, writeConfigFile } = await import("../config/config.js");
-const { checkUpdateStatus, fetchNpmTagVersion, resolveNpmChannelTag } =
-  await import("../infra/update-check.js");
+const { checkUpdateStatus, fetchNpmTagVersion, resolveNpmChannelTag } = await import("../infra/update-check.js");
 const { runCommandWithTimeout } = await import("../process/exec.js");
 const { runDaemonRestart, runDaemonInstall } = await import("./daemon-cli.js");
 const { defaultRuntime } = await import("../runtime.js");
@@ -261,9 +260,7 @@ describe("update-cli", () => {
     return tempDir;
   };
 
-  const setupUpdatedRootRefresh = (params?: {
-    gatewayUpdateImpl?: () => Promise<UpdateRunResult>;
-  }) => {
+  const setupUpdatedRootRefresh = (params?: { gatewayUpdateImpl?: () => Promise<UpdateRunResult> }) => {
     const root = createCaseDir("easy-updated-root");
     const entryPath = path.join(root, "dist", "entry.js");
     pathExists.mockImplementation(async (candidate: string) => candidate === entryPath);
@@ -402,9 +399,7 @@ describe("update-cli", () => {
           await updateCommand({ dryRun: true });
         },
         assert: () => {
-          expect(vi.mocked(defaultRuntime.exit).mock.calls.some((call) => call[0] === 1)).toBe(
-            false,
-          );
+          expect(vi.mocked(defaultRuntime.exit).mock.calls.some((call) => call[0] === 1)).toBe(false);
           expect(runGatewayUpdate).not.toHaveBeenCalled();
         },
       },
@@ -505,38 +500,35 @@ describe("update-cli", () => {
       expectedTag: undefined as string | undefined,
       expectedPersistedChannel: "beta" as const,
     },
-  ])(
-    "$name",
-    async ({ mode, options, prepare, expectedChannel, expectedTag, expectedPersistedChannel }) => {
-      await prepare();
-      if (mode) {
-        vi.mocked(runGatewayUpdate).mockResolvedValue(makeOkUpdateResult({ mode }));
-      }
+  ])("$name", async ({ mode, options, prepare, expectedChannel, expectedTag, expectedPersistedChannel }) => {
+    await prepare();
+    if (mode) {
+      vi.mocked(runGatewayUpdate).mockResolvedValue(makeOkUpdateResult({ mode }));
+    }
 
-      await updateCommand(options);
+    await updateCommand(options);
 
-      if (expectedChannel !== undefined) {
-        const call = expectUpdateCallChannel(expectedChannel);
-        if (expectedTag !== undefined) {
-          expect(call?.tag).toBe(expectedTag);
-        }
-      } else {
-        expect(runGatewayUpdate).not.toHaveBeenCalled();
-        expect(runCommandWithTimeout).toHaveBeenCalledWith(
-          ["npm", "i", "-g", "openclaw@latest", "--no-fund", "--no-audit", "--loglevel=error"],
-          expect.any(Object),
-        );
+    if (expectedChannel !== undefined) {
+      const call = expectUpdateCallChannel(expectedChannel);
+      if (expectedTag !== undefined) {
+        expect(call?.tag).toBe(expectedTag);
       }
+    } else {
+      expect(runGatewayUpdate).not.toHaveBeenCalled();
+      expect(runCommandWithTimeout).toHaveBeenCalledWith(
+        ["npm", "i", "-g", "openclaw@latest", "--no-fund", "--no-audit", "--loglevel=error"],
+        expect.any(Object),
+      );
+    }
 
-      if (expectedPersistedChannel !== undefined) {
-        expect(writeConfigFile).toHaveBeenCalled();
-        const writeCall = vi.mocked(writeConfigFile).mock.calls[0]?.[0] as {
-          update?: { channel?: string };
-        };
-        expect(writeCall?.update?.channel).toBe(expectedPersistedChannel);
-      }
-    },
-  );
+    if (expectedPersistedChannel !== undefined) {
+      expect(writeConfigFile).toHaveBeenCalled();
+      const writeCall = vi.mocked(writeConfigFile).mock.calls[0]?.[0] as {
+        update?: { channel?: string };
+      };
+      expect(writeCall?.update?.channel).toBe(expectedPersistedChannel);
+    }
+  });
 
   it("falls back to latest when beta tag is older than release", async () => {
     const tempDir = createCaseDir("openclaw-update");
@@ -589,12 +581,9 @@ describe("update-cli", () => {
         name: "EASY_UPDATE_PACKAGE_SPEC override",
         run: async () => {
           mockPackageInstallStatus(createCaseDir("openclaw-update"));
-          await withEnvAsync(
-            { EASY_UPDATE_PACKAGE_SPEC: "http://10.211.55.2:8138/openclaw-next.tgz" },
-            async () => {
-              await updateCommand({ yes: true, tag: "latest" });
-            },
-          );
+          await withEnvAsync({ EASY_UPDATE_PACKAGE_SPEC: "http://10.211.55.2:8138/openclaw-next.tgz" }, async () => {
+            await updateCommand({ yes: true, tag: "latest" });
+          });
         },
         expectedSpec: "http://10.211.55.2:8138/openclaw-next.tgz",
       },
@@ -613,22 +602,8 @@ describe("update-cli", () => {
     const platformSpy = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
     const tempDir = createCaseDir("openclaw-update");
     const localAppData = createCaseDir("easy-localappdata");
-    const portableGitMingw = path.join(
-      localAppData,
-      "OpenClaw",
-      "deps",
-      "portable-git",
-      "mingw64",
-      "bin",
-    );
-    const portableGitUsr = path.join(
-      localAppData,
-      "OpenClaw",
-      "deps",
-      "portable-git",
-      "usr",
-      "bin",
-    );
+    const portableGitMingw = path.join(localAppData, "OpenClaw", "deps", "portable-git", "mingw64", "bin");
+    const portableGitUsr = path.join(localAppData, "OpenClaw", "deps", "portable-git", "usr", "bin");
     await fs.mkdir(portableGitMingw, { recursive: true });
     await fs.mkdir(portableGitUsr, { recursive: true });
     mockPackageInstallStatus(tempDir);
@@ -645,19 +620,11 @@ describe("update-cli", () => {
     const updateCall = vi
       .mocked(runCommandWithTimeout)
       .mock.calls.find(
-        (call) =>
-          Array.isArray(call[0]) &&
-          call[0][0] === "npm" &&
-          call[0][1] === "i" &&
-          call[0][2] === "-g",
+        (call) => Array.isArray(call[0]) && call[0][0] === "npm" && call[0][1] === "i" && call[0][2] === "-g",
       );
-    const updateOptions =
-      typeof updateCall?.[1] === "object" && updateCall[1] !== null ? updateCall[1] : undefined;
+    const updateOptions = typeof updateCall?.[1] === "object" && updateCall[1] !== null ? updateCall[1] : undefined;
     const mergedPath = updateOptions?.env?.Path ?? updateOptions?.env?.PATH ?? "";
-    expect(mergedPath.split(path.delimiter).slice(0, 2)).toEqual([
-      portableGitMingw,
-      portableGitUsr,
-    ]);
+    expect(mergedPath.split(path.delimiter).slice(0, 2)).toEqual([portableGitMingw, portableGitUsr]);
     expect(updateOptions?.env?.NPM_CONFIG_SCRIPT_SHELL).toBe("cmd.exe");
     expect(updateOptions?.env?.NODE_LLAMA_CPP_SKIP_DOWNLOAD).toBe("1");
   });
@@ -719,11 +686,7 @@ describe("update-cli", () => {
     const installCallIndex = vi
       .mocked(runCommandWithTimeout)
       .mock.calls.findIndex(
-        (call) =>
-          Array.isArray(call[0]) &&
-          call[0][0] === "npm" &&
-          call[0][1] === "i" &&
-          call[0][2] === "-g",
+        (call) => Array.isArray(call[0]) && call[0][0] === "npm" && call[0][1] === "i" && call[0][2] === "-g",
       );
     expect(installCallIndex).toBeGreaterThanOrEqual(0);
     expect(writeConfigFile).toHaveBeenCalledTimes(1);
@@ -732,9 +695,7 @@ describe("update-cli", () => {
         channel: "beta",
       },
     });
-    expect(
-      vi.mocked(runCommandWithTimeout).mock.invocationCallOrder[installCallIndex] ?? 0,
-    ).toBeLessThan(
+    expect(vi.mocked(runCommandWithTimeout).mock.invocationCallOrder[installCallIndex] ?? 0).toBeLessThan(
       vi.mocked(writeConfigFile).mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER,
     );
   });
@@ -873,9 +834,7 @@ describe("update-cli", () => {
         },
         assert: () => {
           const logLines = vi.mocked(defaultRuntime.log).mock.calls.map((call) => String(call[0]));
-          expect(logLines.some((line) => line.includes("Daemon restarted successfully."))).toBe(
-            false,
-          );
+          expect(logLines.some((line) => line.includes("Daemon restarted successfully."))).toBe(false);
         },
       },
     ] as const;
@@ -1029,11 +988,7 @@ describe("update-cli", () => {
         await updateCommand({});
 
         const logLines = vi.mocked(defaultRuntime.log).mock.calls.map((call) => String(call[0]));
-        expect(
-          logLines.some((line) =>
-            line.includes("Leveled up! New skills unlocked. You're welcome."),
-          ),
-        ).toBe(true);
+        expect(logLines.some((line) => line.includes("Leveled up! New skills unlocked. You're welcome."))).toBe(true);
       });
     } finally {
       randomSpy.mockRestore();
@@ -1075,9 +1030,7 @@ describe("update-cli", () => {
 
       await testCase.run();
 
-      expect(defaultRuntime.error, testCase.name).toHaveBeenCalledWith(
-        expect.stringContaining(testCase.expectedError),
-      );
+      expect(defaultRuntime.error, testCase.name).toHaveBeenCalledWith(expect.stringContaining(testCase.expectedError));
       expect(defaultRuntime.exit, testCase.name).toHaveBeenCalledWith(1);
     }
   });
@@ -1103,14 +1056,10 @@ describe("update-cli", () => {
       .mocked(defaultRuntime.error)
       .mock.calls.some((call) => String(call[0]).includes("Downgrade confirmation required."));
     expect(downgradeMessageSeen).toBe(shouldExit);
-    expect(vi.mocked(defaultRuntime.exit).mock.calls.some((call) => call[0] === 1)).toBe(
-      shouldExit,
-    );
+    expect(vi.mocked(defaultRuntime.exit).mock.calls.some((call) => call[0] === 1)).toBe(shouldExit);
     expect(vi.mocked(runGatewayUpdate).mock.calls.length > 0).toBe(false);
     expect(
-      vi
-        .mocked(runCommandWithTimeout)
-        .mock.calls.some((call) => Array.isArray(call[0]) && call[0][0] === "npm"),
+      vi.mocked(runCommandWithTimeout).mock.calls.some((call) => Array.isArray(call[0]) && call[0][0] === "npm"),
     ).toBe(shouldRunPackageUpdate);
   });
 

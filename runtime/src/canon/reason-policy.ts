@@ -49,10 +49,7 @@ export type FailoverReason =
  * it is never WRITTEN to a profile, but stays in this type so the resolver
  * that aggregates accounts can return it.) Owned here; auth-profiles/types.ts
  * re-exports it. */
-export type AuthProfileFailureReason = Exclude<
-  FailoverReason,
-  "context_too_small" | "gateway_restarting"
->;
+export type AuthProfileFailureReason = Exclude<FailoverReason, "context_too_small" | "gateway_restarting">;
 
 export type ReasonPolicy = {
   /** THIS ACCOUNT cannot serve the request -- trying a sibling is worth a
@@ -196,11 +193,7 @@ export const REASON_POLICY: Readonly<Record<FailoverReason, ReasonPolicy>> = {
 };
 
 function reasonsWhere(column: keyof ReasonPolicy): ReadonlySet<FailoverReason> {
-  return new Set(
-    (Object.keys(REASON_POLICY) as FailoverReason[]).filter(
-      (reason) => REASON_POLICY[reason][column],
-    ),
-  );
+  return new Set((Object.keys(REASON_POLICY) as FailoverReason[]).filter((reason) => REASON_POLICY[reason][column]));
 }
 
 /** Failures that move work to a different account of the same provider. */
@@ -217,15 +210,11 @@ export function isPersistentProviderAuthReason(reason: FailoverReason | null | u
   return reason != null && REASON_POLICY[reason].persistentProviderSkip;
 }
 
-export function shouldAllowCooldownProbeForReason(
-  reason: FailoverReason | null | undefined,
-): boolean {
+export function shouldAllowCooldownProbeForReason(reason: FailoverReason | null | undefined): boolean {
   return reason != null && REASON_POLICY[reason].probeAllowed;
 }
 
-export function shouldUseTransientCooldownProbeSlot(
-  reason: FailoverReason | null | undefined,
-): boolean {
+export function shouldUseTransientCooldownProbeSlot(reason: FailoverReason | null | undefined): boolean {
   return reason != null && REASON_POLICY[reason].probeConsumesSlot;
 }
 

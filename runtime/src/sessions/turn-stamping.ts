@@ -21,15 +21,10 @@ type TurnTail = {
 };
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
-function scanTurnTail(
-  sessionManager: SessionManager,
-  idempotencyKey: string | undefined,
-): TurnTail {
+function scanTurnTail(sessionManager: SessionManager, idempotencyKey: string | undefined): TurnTail {
   let maxTurnNo = 0;
   try {
     let entry = sessionManager.getLeafEntry();
@@ -55,9 +50,9 @@ function scanTurnTail(
 }
 
 function readLegacyTurnBase(db: DatabaseSync, sessionKey: string): number {
-  const session = db
-    .prepare("SELECT sessionId FROM session_index WHERE sessionKey = ?")
-    .get(sessionKey) as { sessionId?: unknown } | undefined;
+  const session = db.prepare("SELECT sessionId FROM session_index WHERE sessionKey = ?").get(sessionKey) as
+    | { sessionId?: unknown }
+    | undefined;
   if (typeof session?.sessionId !== "string" || !session.sessionId) {
     return 0;
   }
@@ -117,9 +112,9 @@ function allocateTurnNo(params: {
     db = getEasyDb();
     db.exec("BEGIN IMMEDIATE");
     inTransaction = true;
-    const row = db
-      .prepare("SELECT nextTurnNo FROM session_turn_state WHERE sessionKey = ?")
-      .get(params.sessionKey) as { nextTurnNo?: unknown } | undefined;
+    const row = db.prepare("SELECT nextTurnNo FROM session_turn_state WHERE sessionKey = ?").get(params.sessionKey) as
+      | { nextTurnNo?: unknown }
+      | undefined;
     const storedNext = Number(row?.nextTurnNo);
     const nextTurnNo =
       Number.isSafeInteger(storedNext) && storedNext > 0

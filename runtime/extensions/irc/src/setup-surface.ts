@@ -11,11 +11,7 @@ import type { ChannelSetupWizard } from "easy/plugin-sdk/setup";
 import { formatDocsLink } from "easy/plugin-sdk/setup";
 import type { WizardPrompter } from "easy/plugin-sdk/setup";
 import { listIrcAccountIds, resolveDefaultIrcAccountId, resolveIrcAccount } from "./accounts.js";
-import {
-  isChannelTarget,
-  normalizeIrcAllowEntry,
-  normalizeIrcMessagingTarget,
-} from "./normalize.js";
+import { isChannelTarget, normalizeIrcAllowEntry, normalizeIrcMessagingTarget } from "./normalize.js";
 import {
   ircSetupAdapter,
   parsePort,
@@ -135,9 +131,7 @@ async function promptIrcNickServConfig(params: {
           message: "NickServ register email",
           initialValue:
             existing?.registerEmail ||
-            (params.accountId === DEFAULT_ACCOUNT_ID
-              ? process.env.IRC_NICKSERV_REGISTER_EMAIL
-              : undefined),
+            (params.accountId === DEFAULT_ACCOUNT_ID ? process.env.IRC_NICKSERV_REGISTER_EMAIL : undefined),
           validate: (value) => (String(value ?? "").trim() ? undefined : "Required"),
         }),
       ).trim()
@@ -194,8 +188,7 @@ export const ircSetupWizard: ChannelSetupWizard = {
       "Env vars supported: IRC_HOST, IRC_PORT, IRC_TLS, IRC_NICK, IRC_USERNAME, IRC_REALNAME, IRC_PASSWORD, IRC_CHANNELS, IRC_NICKSERV_PASSWORD, IRC_NICKSERV_REGISTER_EMAIL.",
       `Docs: ${formatDocsLink("/channels/irc", "channels/irc")}`,
     ],
-    shouldShow: ({ cfg, accountId }) =>
-      !resolveIrcAccount({ cfg: cfg as CoreConfig, accountId }).configured,
+    shouldShow: ({ cfg, accountId }) => !resolveIrcAccount({ cfg: cfg as CoreConfig, accountId }).configured,
   },
   prepare: async ({ cfg, accountId, credentialValues, prompter }) => {
     const resolved = resolveIrcAccount({ cfg: cfg as CoreConfig, accountId });
@@ -266,9 +259,7 @@ export const ircSetupWizard: ChannelSetupWizard = {
       },
       validate: ({ value }) => {
         const parsed = Number.parseInt(String(value ?? "").trim(), 10);
-        return Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535
-          ? undefined
-          : "Use a port between 1 and 65535";
+        return Number.isFinite(parsed) && parsed >= 1 && parsed <= 65535 ? undefined : "Use a port between 1 and 65535";
       },
       normalizeValue: ({ value }) => String(parsePort(String(value), 6697)),
       applySet: async ({ cfg, accountId, value }) =>
@@ -366,13 +357,7 @@ export const ircSetupWizard: ChannelSetupWizard = {
     resolveAllowlist: async ({ entries }) =>
       [...new Set(entries.map((entry) => normalizeGroupEntry(entry)).filter(Boolean))] as string[],
     applyAllowlist: ({ cfg, accountId, resolved }) =>
-      setIrcGroupAccess(
-        cfg as CoreConfig,
-        accountId,
-        "allowlist",
-        resolved as string[],
-        normalizeGroupEntry,
-      ),
+      setIrcGroupAccess(cfg as CoreConfig, accountId, "allowlist", resolved as string[], normalizeGroupEntry),
   },
   allowFrom: createAllowFromSection({
     helpTitle: "IRC allowlist",
@@ -406,10 +391,7 @@ export const ircSetupWizard: ChannelSetupWizard = {
         if (!wantsMentions) {
           const groups = resolvedAfterGroups.config.groups ?? {};
           const patched = Object.fromEntries(
-            Object.entries(groups).map(([key, value]) => [
-              key,
-              { ...value, requireMention: false },
-            ]),
+            Object.entries(groups).map(([key, value]) => [key, { ...value, requireMention: false }]),
           );
           next = updateIrcAccountConfig(next, accountId, { groups: patched });
         }

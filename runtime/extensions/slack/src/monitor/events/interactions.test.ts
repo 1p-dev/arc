@@ -34,9 +34,7 @@ vi.mock("easy/plugin-sdk/conversation-runtime", async () => {
   return {
     ...actual,
     resolvePluginConversationBindingApproval: (...args: unknown[]) =>
-      (resolvePluginConversationBindingApprovalMock as (...innerArgs: unknown[]) => unknown)(
-        ...args,
-      ),
+      (resolvePluginConversationBindingApprovalMock as (...innerArgs: unknown[]) => unknown)(...args),
     buildPluginBindingResolvedText: (...args: unknown[]) =>
       (buildPluginBindingResolvedTextMock as (...innerArgs: unknown[]) => unknown)(...args),
   };
@@ -45,8 +43,7 @@ vi.mock("easy/plugin-sdk/conversation-runtime", async () => {
 let registerSlackInteractionEvents: typeof import("./interactions.js").registerSlackInteractionEvents;
 
 vi.mock("../../../../../src/infra/system-events.js", () => ({
-  enqueueSystemEvent: (...args: unknown[]) =>
-    (enqueueSystemEventMock as (...innerArgs: unknown[]) => unknown)(...args),
+  enqueueSystemEvent: (...args: unknown[]) => (enqueueSystemEventMock as (...innerArgs: unknown[]) => unknown)(...args),
 }));
 
 type RegisteredHandler = (args: {
@@ -161,9 +158,7 @@ function createContext(overrides?: {
         type?: "im" | "mpim" | "channel" | "group";
       }>
     >()
-    .mockImplementation(
-      (channelId) => overrides?.resolveChannelName?.(channelId) ?? Promise.resolve({}),
-    );
+    .mockImplementation((channelId) => overrides?.resolveChannelName?.(channelId) ?? Promise.resolve({}));
   const ctx = {
     app,
     accountId: "default",
@@ -174,8 +169,7 @@ function createContext(overrides?: {
     allowNameMatching: overrides?.allowNameMatching ?? false,
     channelsConfig: overrides?.channelsConfig ?? {},
     defaultRequireMention: true,
-    shouldDropMismatchedSlackEvent: (body: unknown) =>
-      overrides?.shouldDropMismatchedSlackEvent?.(body) ?? false,
+    shouldDropMismatchedSlackEvent: (body: unknown) => overrides?.shouldDropMismatchedSlackEvent?.(body) ?? false,
     isChannelAllowed,
     resolveUserName,
     resolveChannelName,
@@ -1025,9 +1019,7 @@ describe("registerSlackInteractionEvents", () => {
         blocks: [
           {
             type: "context",
-            elements: [
-              { type: "mrkdwn", text: ":white_check_mark: *2026-02-16* selected by <@U333>" },
-            ],
+            elements: [{ type: "mrkdwn", text: ":white_check_mark: *2026-02-16* selected by <@U333>" }],
           },
           expect.anything(),
           expect.anything(),
@@ -1119,16 +1111,7 @@ describe("registerSlackInteractionEvents", () => {
       selectedDateTime?: number;
     };
     expect(payload.actionType).toBe("multi_conversations_select");
-    expect(payload.selectedValues).toEqual([
-      "alpha",
-      "beta",
-      "U777",
-      "U888",
-      "C777",
-      "C888",
-      "G777",
-      "G888",
-    ]);
+    expect(payload.selectedValues).toEqual(["alpha", "beta", "U777", "U888", "C777", "C888", "G777", "G888"]);
     expect(payload.selectedUsers).toEqual(["U777", "U888"]);
     expect(payload.selectedChannels).toEqual(["C777", "C888"]);
     expect(payload.selectedConversations).toEqual(["G777", "G888"]);
@@ -1646,10 +1629,7 @@ describe("registerSlackInteractionEvents", () => {
     expect(ack).toHaveBeenCalled();
     expect(resolveSessionKey).not.toHaveBeenCalled();
     expect(enqueueSystemEventMock).toHaveBeenCalledTimes(1);
-    const [eventText, options] = enqueueSystemEventMock.mock.calls[0] as [
-      string,
-      { sessionKey?: string },
-    ];
+    const [eventText, options] = enqueueSystemEventMock.mock.calls[0] as [string, { sessionKey?: string }];
     const payload = JSON.parse(eventText.replace("Slack interaction: ", "")) as {
       interactionType: string;
       actionId: string;
@@ -1680,9 +1660,7 @@ describe("registerSlackInteractionEvents", () => {
       isStackedView: true,
     });
     expect(payload.inputs).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ actionId: "env_select", selectedValues: ["canary"] }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ actionId: "env_select", selectedValues: ["canary"] })]),
     );
     expect(options.sessionKey).toBe("agent:main:slack:channel:C99");
   });

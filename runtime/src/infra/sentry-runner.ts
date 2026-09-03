@@ -1,14 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import {
-  hasOutboundReplyContent,
-  resolveSendableOutboundReplyParts,
-} from "easy/plugin-sdk/reply-payload";
-import {
-  resolveAgentConfig,
-  resolveAgentWorkspaceDir,
-  resolveDefaultAgentId,
-} from "../agents/agent-scope.js";
+import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
+import { resolveAgentConfig, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { appendCronStyleCurrentTimeLine } from "../agents/current-time.js";
 import { resolveEffectiveMessagesConfig } from "../agents/identity.js";
 import { DEFAULT_SENTRY_FILENAME, LEGACY_SENTRY_FILENAME } from "../agents/workspace.js";
@@ -147,20 +140,14 @@ export function resolveSentryPrompt(cfg: EasyConfig, sentry?: SentryConfig) {
 }
 
 function resolveSentryAckMaxChars(cfg: EasyConfig, sentry?: SentryConfig) {
-  return Math.max(
-    0,
-    sentry?.ackMaxChars ??
-      cfg.agents?.defaults?.sentry?.ackMaxChars ??
-      DEFAULT_SENTRY_ACK_MAX_CHARS,
-  );
+  return Math.max(0, sentry?.ackMaxChars ?? cfg.agents?.defaults?.sentry?.ackMaxChars ?? DEFAULT_SENTRY_ACK_MAX_CHARS);
 }
 
 function resolveSentrySession(cfg: EasyConfig, agentId?: string) {
   const sessionCfg = cfg.session;
   const scope = sessionCfg?.scope ?? "per-sender";
   const resolvedAgentId = normalizeAgentId(agentId ?? resolveDefaultAgentId(cfg));
-  const mainSessionKey =
-    scope === "global" ? "global" : resolveAgentMainSessionKey({ cfg, agentId: resolvedAgentId });
+  const mainSessionKey = scope === "global" ? "global" : resolveAgentMainSessionKey({ cfg, agentId: resolvedAgentId });
   const storeAgentId = scope === "global" ? resolveDefaultAgentId(cfg) : resolvedAgentId;
   const storePath = resolveStorePath(sessionCfg?.store, {
     agentId: storeAgentId,
@@ -176,9 +163,7 @@ function resolveSentrySession(cfg: EasyConfig, agentId?: string) {
   return { sessionKey: mainSessionKey, storePath, entry: mainEntry };
 }
 
-function resolveSentryReasoningPayloads(
-  replyResult: ReplyPayload | ReplyPayload[] | undefined,
-): ReplyPayload[] {
+function resolveSentryReasoningPayloads(replyResult: ReplyPayload | ReplyPayload[] | undefined): ReplyPayload[] {
   const payloads = Array.isArray(replyResult) ? replyResult : replyResult ? [replyResult] : [];
   return payloads.filter((payload) => {
     const text = typeof payload.text === "string" ? payload.text : "";
@@ -186,11 +171,7 @@ function resolveSentryReasoningPayloads(
   });
 }
 
-async function restoreSentryUpdatedAt(params: {
-  storePath: string;
-  sessionKey: string;
-  updatedAt?: number;
-}) {
+async function restoreSentryUpdatedAt(params: { storePath: string; sessionKey: string; updatedAt?: number }) {
   const { storePath, sessionKey, updatedAt } = params;
   if (typeof updatedAt !== "number") {
     return;
@@ -260,10 +241,7 @@ async function captureTranscriptState(params: {
   }
 }
 
-function stripLeadingSentryResponsePrefix(
-  text: string,
-  responsePrefix: string | undefined,
-): string {
+function stripLeadingSentryResponsePrefix(text: string, responsePrefix: string | undefined): string {
   const normalizedPrefix = responsePrefix?.trim();
   if (!normalizedPrefix) {
     return text;
@@ -271,18 +249,11 @@ function stripLeadingSentryResponsePrefix(
 
   // Require a boundary after the configured prefix so short prefixes like "Hi"
   // do not strip the beginning of normal words like "History".
-  const prefixPattern = new RegExp(
-    `^${escapeRegExp(normalizedPrefix)}(?=$|\\s|[\\p{P}\\p{S}])\\s*`,
-    "iu",
-  );
+  const prefixPattern = new RegExp(`^${escapeRegExp(normalizedPrefix)}(?=$|\\s|[\\p{P}\\p{S}])\\s*`, "iu");
   return text.replace(prefixPattern, "");
 }
 
-function normalizeSentryReply(
-  payload: ReplyPayload,
-  responsePrefix: string | undefined,
-  ackMaxChars: number,
-) {
+function normalizeSentryReply(payload: ReplyPayload, responsePrefix: string | undefined, ackMaxChars: number) {
   const rawText = typeof payload.text === "string" ? payload.text : "";
   const textForStrip = stripLeadingSentryResponsePrefix(rawText, responsePrefix);
   const stripped = stripSentryToken(textForStrip, {
@@ -338,16 +309,11 @@ async function resolveSentryPreflight(params: {
   const reasonFlags = resolveSentryReasonFlags(params.reason);
   const session = resolveSentrySession(params.cfg, params.agentId);
   const pendingEventEntries = peekSystemEventEntries(session.sessionKey);
-  const hasTaggedCronEvents = pendingEventEntries.some((event) =>
-    event.contextKey?.startsWith("cron:"),
-  );
+  const hasTaggedCronEvents = pendingEventEntries.some((event) => event.contextKey?.startsWith("cron:"));
   const shouldInspectPendingEvents =
     reasonFlags.isExecEventReason || reasonFlags.isCronEventReason || hasTaggedCronEvents;
   const shouldBypassFileGates =
-    reasonFlags.isExecEventReason ||
-    reasonFlags.isCronEventReason ||
-    reasonFlags.isWakeReason ||
-    hasTaggedCronEvents;
+    reasonFlags.isExecEventReason || reasonFlags.isCronEventReason || reasonFlags.isWakeReason || hasTaggedCronEvents;
   const basePreflight = {
     ...reasonFlags,
     session,
@@ -428,23 +394,17 @@ function resolveSentryRunPrompt(params: {
     : [];
   const candidateCronEventEntries = pendingEventEntries.filter(
     (event) =>
-      (params.preflight.isCronEventReason || event.contextKey?.startsWith("cron:")) &&
-      isCronSystemEvent(event.text),
+      (params.preflight.isCronEventReason || event.contextKey?.startsWith("cron:")) && isCronSystemEvent(event.text),
   );
-  const trustedCronEventEntries = candidateCronEventEntries.filter(
-    (event) => event.runAuthority === "owner",
-  );
+  const trustedCronEventEntries = candidateCronEventEntries.filter((event) => event.runAuthority === "owner");
   const hasExecCompletion = pendingEvents.some(isExecCompletionEvent);
   // A cron wake can share the queue with model-change notices and other
   // unrelated system events. Once the trusted cron service has supplied an
   // owner-authorised event, build the privileged turn only from those marked
   // entries. The authority-aware drain applies the same filter later, so
   // ordinary notices remain queued for an ordinary turn.
-  const trustedRunAuthority =
-    !hasExecCompletion && trustedCronEventEntries.length > 0 ? ("owner" as const) : undefined;
-  const cronEventEntries = trustedRunAuthority
-    ? trustedCronEventEntries
-    : candidateCronEventEntries;
+  const trustedRunAuthority = !hasExecCompletion && trustedCronEventEntries.length > 0 ? ("owner" as const) : undefined;
+  const cronEventEntries = trustedRunAuthority ? trustedCronEventEntries : candidateCronEventEntries;
   const cronEvents = cronEventEntries.map((event) => event.text);
   const hasCronEvents = cronEvents.length > 0;
   const basePrompt = hasExecCompletion
@@ -467,11 +427,8 @@ export async function runSentryOnce(opts: {
 }): Promise<SentryRunResult> {
   const cfg = opts.cfg ?? loadConfig();
   const explicitAgentId = typeof opts.agentId === "string" ? opts.agentId.trim() : "";
-  const forcedSessionAgentId =
-    explicitAgentId.length > 0 ? undefined : parseAgentSessionKey(opts.sessionKey)?.agentId;
-  const agentId = normalizeAgentId(
-    explicitAgentId || forcedSessionAgentId || resolveDefaultAgentId(cfg),
-  );
+  const forcedSessionAgentId = explicitAgentId.length > 0 ? undefined : parseAgentSessionKey(opts.sessionKey)?.agentId;
+  const agentId = normalizeAgentId(explicitAgentId || forcedSessionAgentId || resolveDefaultAgentId(cfg));
   const sentry = opts.sentry ?? resolveSentryConfig(cfg, agentId);
   if (!areSentryEnabled()) {
     return { status: "skipped", reason: "disabled" };
@@ -566,9 +523,7 @@ export async function runSentryOnce(opts: {
     accountId: delivery.accountId,
   }).responsePrefix;
 
-  const canRelayToUser = Boolean(
-    delivery.channel !== "none" && delivery.to && visibility.showAlerts,
-  );
+  const canRelayToUser = Boolean(delivery.channel !== "none" && delivery.to && visibility.showAlerts);
   const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
   const { prompt, hasExecCompletion, hasCronEvents, trustedRunAuthority } = resolveSentryRunPrompt({
     cfg,
@@ -608,9 +563,7 @@ export async function runSentryOnce(opts: {
     agentId,
     sessionKey,
   });
-  const canAttemptSentryOk = Boolean(
-    visibility.showOk && delivery.channel !== "none" && delivery.to,
-  );
+  const canAttemptSentryOk = Boolean(visibility.showOk && delivery.channel !== "none" && delivery.to);
   const maybeSendSentryOk = async () => {
     if (!canAttemptSentryOk || delivery.channel === "none" || !delivery.to) {
       return false;
@@ -650,8 +603,7 @@ export async function runSentryOnce(opts: {
 
     const sentryModelOverride = sentry?.model?.trim() || undefined;
     const suppressToolErrorWarnings = sentry?.suppressToolErrorWarnings === true;
-    const bootstrapContextMode: "lightweight" | undefined =
-      sentry?.lightContext === true ? "lightweight" : undefined;
+    const bootstrapContextMode: "lightweight" | undefined = sentry?.lightContext === true ? "lightweight" : undefined;
     // The reply pipeline's run-class option keys (isSentry / sentryModelOverride)
     // are the stable internal contract the model router keys off; only the
     // operator-facing config field is renamed (sentry.model -> sentryModelOverride here).
@@ -698,9 +650,7 @@ export async function runSentryOnce(opts: {
     // Also, if normalized.text is empty due to token stripping but we have exec completion,
     // fall back to the original reply text.
     const execFallbackText =
-      hasExecCompletion && !normalized.text.trim() && replyPayload.text?.trim()
-        ? replyPayload.text.trim()
-        : null;
+      hasExecCompletion && !normalized.text.trim() && replyPayload.text?.trim() ? replyPayload.text.trim() : null;
     if (execFallbackText) {
       normalized.text = execFallbackText;
       normalized.shouldSkip = false;
@@ -731,10 +681,8 @@ export async function runSentryOnce(opts: {
 
     // Suppress duplicate sentrys (same payload) within a short window.
     // This prevents "nagging" when nothing changed but the model repeats the same items.
-    const prevSentryText =
-      typeof entry?.lastHeartbeatText === "string" ? entry.lastHeartbeatText : "";
-    const prevSentryAt =
-      typeof entry?.lastHeartbeatSentAt === "number" ? entry.lastHeartbeatSentAt : undefined;
+    const prevSentryText = typeof entry?.lastHeartbeatText === "string" ? entry.lastHeartbeatText : "";
+    const prevSentryAt = typeof entry?.lastHeartbeatSentAt === "number" ? entry.lastHeartbeatSentAt : undefined;
     const isDuplicateMain =
       !shouldSkipMain &&
       !mediaUrls.length &&

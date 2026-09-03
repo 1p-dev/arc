@@ -112,9 +112,7 @@ describe("plugins cli uninstall", () => {
       diagnostics: [],
     });
 
-    await expect(runPluginsCommand(["plugins", "uninstall", "alpha", "--force"])).rejects.toThrow(
-      "__exit__:1",
-    );
+    await expect(runPluginsCommand(["plugins", "uninstall", "alpha", "--force"])).rejects.toThrow("__exit__:1");
 
     expect(runtimeErrors.at(-1)).toContain("is not managed by plugins config/install records");
     expect(uninstallPlugin).not.toHaveBeenCalled();

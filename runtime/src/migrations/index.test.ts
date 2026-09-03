@@ -20,10 +20,7 @@ const ownershipStore = globalThis as Record<PropertyKey, unknown>;
 const silentLog: EasyMigrationLogger = { info: () => {}, warn: () => {} };
 
 /** A migration that records the order it ran in and can be told to fail. */
-function testMigration(
-  id: string,
-  overrides: Partial<EasyMigration> & { onRun?: () => void } = {},
-): EasyMigration {
+function testMigration(id: string, overrides: Partial<EasyMigration> & { onRun?: () => void } = {}): EasyMigration {
   const { onRun, ...rest } = overrides;
   return {
     id,
@@ -36,16 +33,14 @@ function testMigration(
 }
 
 function readMarker(id: string): string | undefined {
-  const row = getEasyDb()
-    .prepare("SELECT value FROM easy_meta WHERE key = ?")
-    .get(easyMigrationMarkerKey(id)) as { value?: unknown } | undefined;
+  const row = getEasyDb().prepare("SELECT value FROM easy_meta WHERE key = ?").get(easyMigrationMarkerKey(id)) as
+    | { value?: unknown }
+    | undefined;
   return typeof row?.value === "string" ? row.value : undefined;
 }
 
 function probeRows(): string[] {
-  return (getEasyDb().prepare("SELECT id FROM r2_probe ORDER BY id").all() as { id: string }[]).map(
-    (row) => row.id,
-  );
+  return (getEasyDb().prepare("SELECT id FROM r2_probe ORDER BY id").all() as { id: string }[]).map((row) => row.id);
 }
 
 /**
@@ -121,9 +116,7 @@ describe("runEasyMigrations: empty registry", () => {
       expect(isValidEasyMigrationId(migration.id)).toBe(true);
       expect(easyMigrationRetireAfter(migration.introducedIn)).not.toBeNull();
     }
-    expect(new Set(EASY_MIGRATIONS.map((migration) => migration.id)).size).toBe(
-      EASY_MIGRATIONS.length,
-    );
+    expect(new Set(EASY_MIGRATIONS.map((migration) => migration.id)).size).toBe(EASY_MIGRATIONS.length);
   });
 });
 
@@ -134,11 +127,7 @@ describe("runEasyMigrations: ordering", () => {
     const record = (id: string) => testMigration(id, { onRun: () => order.push(id) });
 
     runEasyMigrations({
-      migrations: [
-        record("2026-09-03-third"),
-        record("2026-09-01-first"),
-        record("2026-09-02-second"),
-      ],
+      migrations: [record("2026-09-03-third"), record("2026-09-01-first"), record("2026-09-02-second")],
       log: silentLog,
     });
 
@@ -152,10 +141,7 @@ describe("runEasyMigrations: ordering", () => {
       log: silentLog,
     });
 
-    expect(summary.results.map((result) => result.id)).toEqual([
-      "2026-09-01-first",
-      "2026-09-03-third",
-    ]);
+    expect(summary.results.map((result) => result.id)).toEqual(["2026-09-01-first", "2026-09-03-third"]);
   });
 
   it("does not let one migration's failure stop the next", () => {
@@ -222,9 +208,7 @@ describe("runEasyMigrations: the marker and the run are one transaction", () => 
     claimGatewayProcessOwnership();
     runEasyMigrations({ migrations: [testMigration("2026-09-01-key")], log: silentLog });
 
-    const keys = (getEasyDb().prepare("SELECT key FROM easy_meta").all() as { key: string }[]).map(
-      (row) => row.key,
-    );
+    const keys = (getEasyDb().prepare("SELECT key FROM easy_meta").all() as { key: string }[]).map((row) => row.key);
     expect(keys).toContain(`${EASY_MIGRATION_MARKER_PREFIX}2026-09-01-key`);
   });
 });
@@ -246,9 +230,7 @@ describe("runEasyMigrations: idempotence", () => {
     claimGatewayProcessOwnership();
     let runs = 0;
     const summary = runEasyMigrations({
-      migrations: [
-        testMigration("2026-09-01-fresh", { verify: () => true, onRun: () => (runs += 1) }),
-      ],
+      migrations: [testMigration("2026-09-01-fresh", { verify: () => true, onRun: () => (runs += 1) })],
       log: silentLog,
     });
 

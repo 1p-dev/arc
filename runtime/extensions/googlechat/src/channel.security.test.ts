@@ -33,9 +33,7 @@ describe("googlechatPlugin security", () => {
 
     expect(resolved.policy).toBe("allowlist");
     expect(resolved.allowFrom).toEqual(["  googlechat:user:Bob@Example.com  "]);
-    expect(resolved.normalizeEntry?.("  googlechat:user:Bob@Example.com  ")).toBe(
-      "bob@example.com",
-    );
+    expect(resolved.normalizeEntry?.("  googlechat:user:Bob@Example.com  ")).toBe("bob@example.com");
     expect(normalizeAllowEntry!("  users/Alice@Example.com  ")).toBe("alice@example.com");
   });
 });

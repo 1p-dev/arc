@@ -24,12 +24,7 @@ export class ModelRefusedError extends Error {
   /** The agent the request was addressed to, when one is known. */
   readonly agentId?: string;
 
-  constructor(params: {
-    message: string;
-    refusal: RunPrimaryRefusal;
-    requestedModel: string;
-    agentId?: string;
-  }) {
+  constructor(params: { message: string; refusal: RunPrimaryRefusal; requestedModel: string; agentId?: string }) {
     super(params.message);
     this.name = "ModelRefusedError";
     this.refusal = params.refusal;

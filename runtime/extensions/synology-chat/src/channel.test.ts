@@ -99,9 +99,7 @@ describe("createSynologyChatPlugin", () => {
       const plugin = createSynologyChatPlugin();
       const account = plugin.config.resolveAccount(cfg, "office");
 
-      await expect(Promise.resolve(plugin.config.isConfigured?.(account, cfg))).resolves.toBe(
-        false,
-      );
+      await expect(Promise.resolve(plugin.config.isConfigured?.(account, cfg))).resolves.toBe(false);
       expect(plugin.config.describeAccount?.(account, cfg)?.configured).toBe(false);
     });
 
@@ -228,9 +226,7 @@ describe("createSynologyChatPlugin", () => {
         dangerouslyAllowInheritedWebhookPath: true,
       });
       const warnings = plugin.security.collectWarnings({ cfg: {}, account });
-      expect(
-        warnings.some((w: string) => w.includes("dangerouslyAllowInheritedWebhookPath=true")),
-      ).toBe(true);
+      expect(warnings.some((w: string) => w.includes("dangerouslyAllowInheritedWebhookPath=true"))).toBe(true);
     });
 
     it("warns when dmPolicy is open", () => {
@@ -267,9 +263,7 @@ describe("createSynologyChatPlugin", () => {
       };
       const account = plugin.config.resolveAccount(cfg, "alerts");
       const warnings = plugin.security.collectWarnings({ cfg, account });
-      expect(warnings.some((w: string) => w.includes("must set an explicit webhookPath"))).toBe(
-        true,
-      );
+      expect(warnings.some((w: string) => w.includes("must set an explicit webhookPath"))).toBe(true);
     });
 
     it("warns when enabled accounts share the same exact webhookPath", () => {
@@ -400,10 +394,7 @@ describe("createSynologyChatPlugin", () => {
   });
 
   describe("gateway", () => {
-    function makeStartAccountCtx(
-      accountConfig: Record<string, unknown>,
-      abortController = new AbortController(),
-    ) {
+    function makeStartAccountCtx(accountConfig: Record<string, unknown>, abortController = new AbortController()) {
       return {
         abortController,
         ctx: {
@@ -417,15 +408,9 @@ describe("createSynologyChatPlugin", () => {
       };
     }
 
-    async function expectPendingStartAccountPromise(
-      result: Promise<unknown>,
-      abortController: AbortController,
-    ) {
+    async function expectPendingStartAccountPromise(result: Promise<unknown>, abortController: AbortController) {
       expect(result).toBeInstanceOf(Promise);
-      const resolved = await Promise.race([
-        result,
-        new Promise((r) => setTimeout(() => r("pending"), 50)),
-      ]);
+      const resolved = await Promise.race([result, new Promise((r) => setTimeout(() => r("pending"), 50))]);
       expect(resolved).toBe("pending");
       abortController.abort();
       await result;
@@ -495,9 +480,7 @@ describe("createSynologyChatPlugin", () => {
 
       const result = plugin.gateway.startAccount(ctx);
       await expectPendingStartAccountPromise(result, abortController);
-      expect(ctx.log.warn).toHaveBeenCalledWith(
-        expect.stringContaining("must set an explicit webhookPath"),
-      );
+      expect(ctx.log.warn).toHaveBeenCalledWith(expect.stringContaining("must set an explicit webhookPath"));
       expect(registerMock).not.toHaveBeenCalled();
     });
 
@@ -534,9 +517,7 @@ describe("createSynologyChatPlugin", () => {
 
       const result = plugin.gateway.startAccount(ctx);
       await expectPendingStartAccountPromise(result, abortController);
-      expect(ctx.log.warn).toHaveBeenCalledWith(
-        expect.stringContaining("conflicts on webhookPath"),
-      );
+      expect(ctx.log.warn).toHaveBeenCalledWith(expect.stringContaining("conflicts on webhookPath"));
       expect(registerMock).not.toHaveBeenCalled();
     });
 

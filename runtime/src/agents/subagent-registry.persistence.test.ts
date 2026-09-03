@@ -48,11 +48,7 @@ describe("subagent registry persistence", () => {
     return {} as Record<string, Record<string, unknown>>;
   };
 
-  const writeChildSessionEntry = async (params: {
-    sessionKey: string;
-    sessionId?: string;
-    updatedAt?: number;
-  }) => {
+  const writeChildSessionEntry = async (params: { sessionKey: string; sessionId?: string; updatedAt?: number }) => {
     if (!tempStateDir) {
       throw new Error("tempStateDir not initialized");
     }
@@ -102,10 +98,7 @@ describe("subagent registry persistence", () => {
     }
   };
 
-  const writePersistedRegistry = async (
-    persisted: Record<string, unknown>,
-    opts?: { seedChildSessions?: boolean },
-  ) => {
+  const writePersistedRegistry = async (persisted: Record<string, unknown>, opts?: { seedChildSessions?: boolean }) => {
     tempStateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-subagent-"));
     process.env.EASY_STATE_DIR = tempStateDir;
     const registryPath = path.join(tempStateDir, "subagents", "runs.json");
@@ -117,10 +110,7 @@ describe("subagent registry persistence", () => {
     return registryPath;
   };
 
-  const readPersistedRun = async <T>(
-    registryPath: string,
-    runId: string,
-  ): Promise<T | undefined> => {
+  const readPersistedRun = async <T>(registryPath: string, runId: string): Promise<T | undefined> => {
     const parsed = JSON.parse(await fs.readFile(registryPath, "utf8")) as {
       runs?: Record<string, unknown>;
     };
@@ -190,9 +180,7 @@ describe("subagent registry persistence", () => {
     expect(purgeSubagentRunsForSession(childSessionKey)).toBe(1);
     expect(getSubagentRunByChildSessionKey(childSessionKey)).toBeNull();
     expect(
-      [...loadSubagentRegistryFromDisk().values()].some(
-        (entry) => entry.childSessionKey === childSessionKey,
-      ),
+      [...loadSubagentRegistryFromDisk().values()].some((entry) => entry.childSessionKey === childSessionKey),
     ).toBe(false);
   });
 
@@ -201,9 +189,7 @@ describe("subagent registry persistence", () => {
     process.env.EASY_STATE_DIR = tempStateDir;
 
     const { callGateway } = await import("../gateway/call.js");
-    let releaseInitialWait:
-      | ((value: { status: "ok"; startedAt: number; endedAt: number }) => void)
-      | undefined;
+    let releaseInitialWait: ((value: { status: "ok"; startedAt: number; endedAt: number }) => void) | undefined;
     vi.mocked(callGateway)
       .mockImplementationOnce(
         async () =>
@@ -285,9 +271,7 @@ describe("subagent registry persistence", () => {
       cleanup: string;
       label?: string;
     };
-    const first = (announceSpy.mock.calls as unknown as Array<[unknown]>)[0]?.[0] as
-      | AnnounceParams
-      | undefined;
+    const first = (announceSpy.mock.calls as unknown as Array<[unknown]>)[0]?.[0] as AnnounceParams | undefined;
     if (!first) {
       throw new Error("expected announce call");
     }
@@ -378,8 +362,7 @@ describe("subagent registry persistence", () => {
     // announce should NOT be called since cleanupHandled was true
     const calls = (announceSpy.mock.calls as unknown as Array<[unknown]>).map((call) => call[0]);
     const match = calls.find(
-      (params) =>
-        (params as { childSessionKey?: string }).childSessionKey === "agent:main:subagent:two",
+      (params) => (params as { childSessionKey?: string }).childSessionKey === "agent:main:subagent:two",
     );
     expect(match).toBeFalsy();
   });

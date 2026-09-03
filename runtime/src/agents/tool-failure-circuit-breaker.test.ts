@@ -7,11 +7,7 @@ import {
   recordToolFailureForAbort,
 } from "./tool-failure-circuit-breaker.js";
 
-function fail(
-  state: ReturnType<typeof createToolFailureBreakerState>,
-  toolName: string,
-  errorMessage: string,
-) {
+function fail(state: ReturnType<typeof createToolFailureBreakerState>, toolName: string, errorMessage: string) {
   return recordToolFailureForAbort(state, { isError: true, toolName, errorMessage });
 }
 

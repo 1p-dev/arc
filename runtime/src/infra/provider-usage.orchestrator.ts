@@ -183,10 +183,7 @@ function isRateLimit(snapshot: ProviderUsageSnapshot): boolean {
   return snapshot.issue?.reason === "rate_limit" || /^HTTP 429(?:\b|:)/i.test(snapshot.error ?? "");
 }
 
-function issueFromSnapshot(
-  snapshot: ProviderUsageSnapshot,
-  observedAt: number,
-): ProviderUsageRefreshIssue {
+function issueFromSnapshot(snapshot: ProviderUsageSnapshot, observedAt: number): ProviderUsageRefreshIssue {
   return {
     message: snapshot.error ?? "Provider usage refresh failed",
     observedAt,
@@ -222,8 +219,7 @@ function placeholderSnapshot(state: AccountState): ProviderUsageSnapshot {
 
 function projectState(state: AccountState, now: number): ProviderUsageSnapshot {
   const base = state.lastSuccessful ?? state.lastObserved ?? placeholderSnapshot(state);
-  const currentAccountLabel =
-    state.auth.displayName ?? state.auth.account?.email ?? state.auth.account?.name;
+  const currentAccountLabel = state.auth.displayName ?? state.auth.account?.email ?? state.auth.account?.name;
   const currentAccountId = state.auth.account?.accountId ?? state.auth.accountId;
   const stale =
     state.invalidated ||
@@ -500,15 +496,8 @@ export class ProviderUsageOrchestrator {
     state.refreshIssue = refreshIssue;
     if (isRateLimit(snapshot)) {
       state.rateLimitFailures += 1;
-      const adaptiveBackoff = Math.min(
-        MAX_BACKOFF_MS,
-        policy.rateLimitBackoffMs * 2 ** (state.rateLimitFailures - 1),
-      );
-      state.nextRefreshAt = Math.max(
-        now + policy.minimumIntervalMs,
-        now + adaptiveBackoff,
-        refreshIssue.retryAt ?? 0,
-      );
+      const adaptiveBackoff = Math.min(MAX_BACKOFF_MS, policy.rateLimitBackoffMs * 2 ** (state.rateLimitFailures - 1));
+      state.nextRefreshAt = Math.max(now + policy.minimumIntervalMs, now + adaptiveBackoff, refreshIssue.retryAt ?? 0);
     } else if (!state.lastSuccessful && state.firstReadFailures < FIRST_READ_FAST_RETRIES) {
       // Still waiting on the very first reading: come back soon rather than
       // leaving a freshly connected account blank for the whole floor. A
@@ -539,9 +528,7 @@ export class ProviderUsageOrchestrator {
   private createGate(): ProviderConcurrencyGate {
     return new ProviderConcurrencyGate(
       (provider) =>
-        this.providerConcurrency ??
-        PROVIDER_USAGE_POLICIES[provider]?.concurrency ??
-        DEFAULT_PROVIDER_CONCURRENCY,
+        this.providerConcurrency ?? PROVIDER_USAGE_POLICIES[provider]?.concurrency ?? DEFAULT_PROVIDER_CONCURRENCY,
     );
   }
 }

@@ -3,10 +3,7 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isProfileInUsageCooldown, markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import { emitCooldownEvent } from "./events.js";
 import { genericStrategy } from "./strategies/generic.js";
-import {
-  usageMeterStrategy,
-  usageSnapshotShowsAvailableCapacity,
-} from "./strategies/usage-meter.js";
+import { usageMeterStrategy, usageSnapshotShowsAvailableCapacity } from "./strategies/usage-meter.js";
 import type { RateLimitEvent, UsageProvider } from "./types.js";
 
 /**

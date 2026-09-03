@@ -71,9 +71,7 @@ function oauth(provider: string, marker: string): OAuthCredential {
 }
 
 function readStore(agentDir: string): AuthProfileStore {
-  return JSON.parse(
-    fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"),
-  ) as AuthProfileStore;
+  return JSON.parse(fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8")) as AuthProfileStore;
 }
 
 describe("operator display name survives credential writes", () => {

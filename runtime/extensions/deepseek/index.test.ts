@@ -42,12 +42,7 @@ describe("deepseek provider plugin", () => {
 
     expect(catalog.provider.api).toBe("openai-completions");
     expect(catalog.provider.baseUrl).toBe("https://api.deepseek.com");
-    expect(catalog.provider.models?.map((model) => model.id)).toEqual([
-      "deepseek-chat",
-      "deepseek-reasoner",
-    ]);
-    expect(
-      catalog.provider.models?.find((model) => model.id === "deepseek-reasoner")?.reasoning,
-    ).toBe(true);
+    expect(catalog.provider.models?.map((model) => model.id)).toEqual(["deepseek-chat", "deepseek-reasoner"]);
+    expect(catalog.provider.models?.find((model) => model.id === "deepseek-reasoner")?.reasoning).toBe(true);
   });
 });

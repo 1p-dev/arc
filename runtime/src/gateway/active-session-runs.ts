@@ -13,12 +13,8 @@ export type ActiveSessionRun = {
   origin: "chat" | "agent";
 };
 
-export function countActiveAgents(
-  controllers: ReadonlyMap<string, ChatAbortControllerEntry>,
-): number {
-  return new Set(
-    [...controllers.values()].map((entry) => resolveAgentIdFromSessionKey(entry.sessionKey)),
-  ).size;
+export function countActiveAgents(controllers: ReadonlyMap<string, ChatAbortControllerEntry>): number {
+  return new Set([...controllers.values()].map((entry) => resolveAgentIdFromSessionKey(entry.sessionKey))).size;
 }
 
 /**

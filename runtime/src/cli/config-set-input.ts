@@ -38,8 +38,7 @@ export type ConfigSetBatchEntry = {
 
 export function hasBatchMode(opts: ConfigSetOptions): boolean {
   return Boolean(
-    (opts.batchJson && opts.batchJson.trim().length > 0) ||
-    (opts.batchFile && opts.batchFile.trim().length > 0),
+    (opts.batchJson && opts.batchJson.trim().length > 0) || (opts.batchFile && opts.batchFile.trim().length > 0),
   );
 }
 
@@ -96,9 +95,7 @@ function parseBatchEntries(raw: string, sourceLabel: string): ConfigSetBatchEntr
     const hasProvider = Object.prototype.hasOwnProperty.call(typed, "provider");
     const modeCount = Number(hasValue) + Number(hasRef) + Number(hasProvider);
     if (modeCount !== 1) {
-      throw new Error(
-        `${sourceLabel}[${index}] must include exactly one of: value, ref, provider.`,
-      );
+      throw new Error(`${sourceLabel}[${index}] must include exactly one of: value, ref, provider.`);
     }
     out.push({
       path,

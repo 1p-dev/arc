@@ -1,8 +1,7 @@
 import { appendSystemEntry } from "../gateway/system-entry.js";
-import type { SystemEntryType } from "./system-entry.js";
-
 import { detectPromptSource } from "../routing/prompt-source.js";
 import { extractGatewayChannelFromSessionKey } from "../routing/session-key-channel.js";
+import type { SystemEntryType } from "./system-entry.js";
 
 /**
  * Surface presence -- the agent always knows where it is.

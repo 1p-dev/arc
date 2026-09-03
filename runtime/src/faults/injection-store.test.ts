@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  registerAvailabilityFaultHook,
-  resolveAccountAvailability,
-} from "../canon/availability.js";
+import { registerAvailabilityFaultHook, resolveAccountAvailability } from "../canon/availability.js";
 import {
   __testing,
   availabilityFaultHook,

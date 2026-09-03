@@ -1,4 +1,3 @@
-import { PRODUCT_EMOJI, formatProductVersionLine } from "../canon/product-name.js";
 import fs from "node:fs";
 import { resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
@@ -11,6 +10,7 @@ import {
 import { resolveSandboxRuntimeStatus } from "../agents/sandbox.js";
 import type { SkillCommandSpec } from "../agents/skills.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../agents/usage.js";
+import { PRODUCT_EMOJI, formatProductVersionLine } from "../canon/product-name.js";
 import { resolveChannelModelOverride } from "../channels/model-overrides.js";
 import { isCommandFlagEnabled } from "../config/commands.js";
 import type { EasyConfig } from "../config/config.js";
@@ -41,11 +41,7 @@ import {
   resolveModelCostConfig,
 } from "../utils/usage-format.js";
 import { VERSION } from "../version.js";
-import {
-  listChatCommands,
-  listChatCommandsForConfig,
-  type ChatCommandDefinition,
-} from "./commands-registry.js";
+import { listChatCommands, listChatCommandsForConfig, type ChatCommandDefinition } from "./commands-registry.js";
 import type { CommandCategory } from "./commands-registry.types.js";
 import { resolveActiveFallbackState } from "./fallback-state.js";
 import { formatProviderModelRef, resolveSelectedAndActiveModel } from "./model-runtime.js";
@@ -123,9 +119,7 @@ function normalizeAuthMode(value?: string): NormalizedAuthMode | undefined {
   return undefined;
 }
 
-function resolveRuntimeLabel(
-  args: Pick<StatusArgs, "config" | "agent" | "sessionKey" | "sessionScope">,
-): string {
+function resolveRuntimeLabel(args: Pick<StatusArgs, "config" | "agent" | "sessionKey" | "sessionScope">): string {
   const sessionKey = args.sessionKey?.trim();
   if (args.config && sessionKey) {
     const runtimeStatus = resolveSandboxRuntimeStatus({
@@ -179,10 +173,8 @@ const formatTokens = (total: number | null | undefined, contextTokens: number | 
   return `${totalLabel}/${ctxLabel}${pct !== null ? ` (${pct}%)` : ""}`;
 };
 
-export const formatContextUsageShort = (
-  total: number | null | undefined,
-  contextTokens: number | null | undefined,
-) => `Context ${formatTokens(total, contextTokens ?? null)}`;
+export const formatContextUsageShort = (total: number | null | undefined, contextTokens: number | null | undefined) =>
+  `Context ${formatTokens(total, contextTokens ?? null)}`;
 
 const formatQueueDetails = (queue?: QueueStatus) => {
   if (!queue) {
@@ -198,8 +190,7 @@ const formatQueueDetails = (queue?: QueueStatus) => {
   }
   if (typeof queue.debounceMs === "number") {
     const ms = Math.max(0, Math.round(queue.debounceMs));
-    const label =
-      ms >= 1000 ? `${ms % 1000 === 0 ? ms / 1000 : (ms / 1000).toFixed(1)}s` : `${ms}ms`;
+    const label = ms >= 1000 ? `${ms % 1000 === 0 ? ms / 1000 : (ms / 1000).toFixed(1)}s` : `${ms}ms`;
     detailParts.push(`debounce ${label}`);
   }
   if (typeof queue.cap === "number") {
@@ -232,8 +223,7 @@ const readUsageFromSessionLog = (
   }
   let logPath: string;
   try {
-    const resolvedAgentId =
-      agentId ?? (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : undefined);
+    const resolvedAgentId = agentId ?? (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : undefined);
     logPath = resolveSessionFilePath(
       sessionId,
       sessionEntry,
@@ -316,18 +306,11 @@ const formatUsagePair = (input?: number | null, output?: number | null) => {
   return `🧮 Tokens: ${inputLabel} in / ${outputLabel} out`;
 };
 
-const formatCacheLine = (
-  input?: number | null,
-  cacheRead?: number | null,
-  cacheWrite?: number | null,
-) => {
+const formatCacheLine = (input?: number | null, cacheRead?: number | null, cacheWrite?: number | null) => {
   if (!cacheRead && !cacheWrite) {
     return null;
   }
-  if (
-    (typeof cacheRead !== "number" || cacheRead <= 0) &&
-    (typeof cacheWrite !== "number" || cacheWrite <= 0)
-  ) {
+  if ((typeof cacheRead !== "number" || cacheRead <= 0) && (typeof cacheWrite !== "number" || cacheWrite <= 0)) {
     return null;
   }
 
@@ -338,10 +321,7 @@ const formatCacheLine = (
     (typeof cacheRead === "number" ? cacheRead : 0) +
     (typeof cacheWrite === "number" ? cacheWrite : 0) +
     (typeof input === "number" ? input : 0);
-  const hitRate =
-    totalInput > 0 && typeof cacheRead === "number"
-      ? Math.round((cacheRead / totalInput) * 100)
-      : 0;
+  const hitRate = totalInput > 0 && typeof cacheRead === "number" ? Math.round((cacheRead / totalInput) * 100) : 0;
 
   return `🗄️ Cache: ${hitRate}% hit · ${cachedLabel} cached, ${newLabel} new`;
 };
@@ -389,10 +369,7 @@ const formatMediaUnderstandingLine = (decisions?: ReadonlyArray<MediaUnderstandi
   return `📎 Media: ${parts.join(" · ")}`;
 };
 
-const formatVoiceModeLine = (
-  config?: EasyConfig,
-  sessionEntry?: SessionEntry,
-): string | null => {
+const formatVoiceModeLine = (config?: EasyConfig, sessionEntry?: SessionEntry): string | null => {
   if (!config) {
     return null;
   }
@@ -458,8 +435,7 @@ export function buildStatusMessage(args: StatusArgs): string {
   let contextLookupProvider: string | undefined = activeProvider;
   let contextLookupModel = activeModel;
   const runtimeModelRaw = typeof entry?.model === "string" ? entry.model.trim() : "";
-  const runtimeProviderRaw =
-    typeof entry?.modelProvider === "string" ? entry.modelProvider.trim() : "";
+  const runtimeProviderRaw = typeof entry?.modelProvider === "string" ? entry.modelProvider.trim() : "";
 
   if (runtimeModelRaw && !runtimeProviderRaw && runtimeModelRaw.includes("/")) {
     const slashIndex = runtimeModelRaw.indexOf("/");
@@ -555,16 +531,13 @@ export function buildStatusMessage(args: StatusArgs): string {
     model: contextLookupModel,
   });
   const persistedContextTokens =
-    typeof entry?.contextTokens === "number" && entry.contextTokens > 0
-      ? entry.contextTokens
-      : undefined;
+    typeof entry?.contextTokens === "number" && entry.contextTokens > 0 ? entry.contextTokens : undefined;
   const explicitRuntimeContextTokens =
     typeof args.runtimeContextTokens === "number" && args.runtimeContextTokens > 0
       ? args.runtimeContextTokens
       : undefined;
   const explicitConfiguredContextTokens =
-    typeof args.explicitConfiguredContextTokens === "number" &&
-    args.explicitConfiguredContextTokens > 0
+    typeof args.explicitConfiguredContextTokens === "number" && args.explicitConfiguredContextTokens > 0
       ? args.explicitConfiguredContextTokens
       : undefined;
   const cappedConfiguredContextTokens =
@@ -586,8 +559,7 @@ export function buildStatusMessage(args: StatusArgs): string {
       (() => {
         if (persistedContextTokens !== undefined) {
           const persistedLooksSelectedWindow =
-            typeof selectedContextTokens === "number" &&
-            persistedContextTokens === selectedContextTokens;
+            typeof selectedContextTokens === "number" && persistedContextTokens === selectedContextTokens;
           const activeWindowDiffersFromSelected =
             typeof selectedContextTokens === "number" &&
             typeof activeContextTokens === "number" &&
@@ -595,11 +567,7 @@ export function buildStatusMessage(args: StatusArgs): string {
           const explicitConfiguredMatchesPersisted =
             typeof explicitConfiguredContextTokens === "number" &&
             explicitConfiguredContextTokens === persistedContextTokens;
-          if (
-            persistedLooksSelectedWindow &&
-            activeWindowDiffersFromSelected &&
-            !explicitConfiguredMatchesPersisted
-          ) {
+          if (persistedLooksSelectedWindow && activeWindowDiffersFromSelected && !explicitConfiguredMatchesPersisted) {
             return activeContextTokens;
           }
           if (typeof activeContextTokens === "number") {
@@ -626,17 +594,12 @@ export function buildStatusMessage(args: StatusArgs): string {
         fallbackContextTokens: DEFAULT_CONTEXT_TOKENS,
       }) ?? DEFAULT_CONTEXT_TOKENS);
 
-  const thinkLevel =
-    args.resolvedThink ?? args.sessionEntry?.thinkingLevel ?? args.agent?.thinkingDefault ?? "off";
-  const verboseLevel =
-    args.resolvedVerbose ?? args.sessionEntry?.verboseLevel ?? args.agent?.verboseDefault ?? "off";
+  const thinkLevel = args.resolvedThink ?? args.sessionEntry?.thinkingLevel ?? args.agent?.thinkingDefault ?? "off";
+  const verboseLevel = args.resolvedVerbose ?? args.sessionEntry?.verboseLevel ?? args.agent?.verboseDefault ?? "off";
   const fastMode = args.resolvedFast ?? args.sessionEntry?.fastMode ?? false;
   const reasoningLevel = args.resolvedReasoning ?? args.sessionEntry?.reasoningLevel ?? "off";
   const elevatedLevel =
-    args.resolvedElevated ??
-    args.sessionEntry?.elevatedLevel ??
-    args.agent?.elevatedDefault ??
-    "on";
+    args.resolvedElevated ?? args.sessionEntry?.elevatedLevel ?? args.agent?.elevatedDefault ?? "on";
 
   const runtime = { label: resolveRuntimeLabel(args) };
 
@@ -666,8 +629,7 @@ export function buildStatusMessage(args: StatusArgs): string {
 
   const queueMode = args.queue?.mode ?? "unknown";
   const queueDetails = formatQueueDetails(args.queue);
-  const verboseLabel =
-    verboseLevel === "full" ? "verbose:full" : verboseLevel === "on" ? "verbose" : null;
+  const verboseLabel = verboseLevel === "full" ? "verbose:full" : verboseLevel === "on" ? "verbose" : null;
   const elevatedLabel =
     elevatedLevel && elevatedLevel !== "off"
       ? elevatedLevel === "on"
@@ -689,25 +651,19 @@ export function buildStatusMessage(args: StatusArgs): string {
   ];
   const activationLine = activationParts.filter(Boolean).join(" · ");
 
-  const selectedAuthMode =
-    normalizeAuthMode(args.modelAuth) ?? resolveModelAuthMode(selectedProvider, args.config);
+  const selectedAuthMode = normalizeAuthMode(args.modelAuth) ?? resolveModelAuthMode(selectedProvider, args.config);
   const selectedAuthLabelValue =
-    args.modelAuth ??
-    (selectedAuthMode && selectedAuthMode !== "unknown" ? selectedAuthMode : undefined);
-  const activeAuthMode =
-    normalizeAuthMode(args.activeModelAuth) ?? resolveModelAuthMode(activeProvider, args.config);
+    args.modelAuth ?? (selectedAuthMode && selectedAuthMode !== "unknown" ? selectedAuthMode : undefined);
+  const activeAuthMode = normalizeAuthMode(args.activeModelAuth) ?? resolveModelAuthMode(activeProvider, args.config);
   const activeAuthLabelValue =
-    args.activeModelAuth ??
-    (activeAuthMode && activeAuthMode !== "unknown" ? activeAuthMode : undefined);
+    args.activeModelAuth ?? (activeAuthMode && activeAuthMode !== "unknown" ? activeAuthMode : undefined);
   const selectedModelLabel = modelRefs.selected.label || "unknown";
   const fallbackState = resolveActiveFallbackState({
     selectedModelRef: selectedModelLabel,
     activeModelRef: activeModelLabel,
     state: entry,
   });
-  const effectiveCostAuthMode = fallbackState.active
-    ? activeAuthMode
-    : (selectedAuthMode ?? activeAuthMode);
+  const effectiveCostAuthMode = fallbackState.active ? activeAuthMode : (selectedAuthMode ?? activeAuthMode);
   const showCost = effectiveCostAuthMode === "api-key" || effectiveCostAuthMode === "mixed";
   const costConfig = showCost
     ? resolveModelCostConfig({
@@ -760,10 +716,7 @@ export function buildStatusMessage(args: StatusArgs): string {
     if (!resolvedOverride) {
       return undefined;
     }
-    if (
-      resolvedOverride.ref.provider !== selectedProvider ||
-      resolvedOverride.ref.model !== selectedModel
-    ) {
+    if (resolvedOverride.ref.provider !== selectedProvider || resolvedOverride.ref.model !== selectedModel) {
       return undefined;
     }
     return "channel override";
@@ -781,8 +734,7 @@ export function buildStatusMessage(args: StatusArgs): string {
   const usagePair = formatUsagePair(inputTokens, outputTokens);
   const cacheLine = formatCacheLine(inputTokens, cacheRead, cacheWrite);
   const costLine = costLabel ? `💵 Cost: ${costLabel}` : null;
-  const usageCostLine =
-    usagePair && costLine ? `${usagePair} · ${costLine}` : (usagePair ?? costLine);
+  const usageCostLine = usagePair && costLine ? `${usagePair} · ${costLine}` : (usagePair ?? costLine);
   const mediaLine = formatMediaUnderstandingLine(args.mediaDecisions);
   const voiceLine = formatVoiceModeLine(args.config, args.sessionEntry);
 
@@ -816,19 +768,9 @@ const CATEGORY_LABELS: Record<CommandCategory, string> = {
   docks: "Docks",
 };
 
-const CATEGORY_ORDER: CommandCategory[] = [
-  "session",
-  "options",
-  "status",
-  "management",
-  "media",
-  "tools",
-  "docks",
-];
+const CATEGORY_ORDER: CommandCategory[] = ["session", "options", "status", "management", "media", "tools", "docks"];
 
-function groupCommandsByCategory(
-  commands: ChatCommandDefinition[],
-): Map<CommandCategory, ChatCommandDefinition[]> {
+function groupCommandsByCategory(commands: ChatCommandDefinition[]): Map<CommandCategory, ChatCommandDefinition[]> {
   const grouped = new Map<CommandCategory, ChatCommandDefinition[]>();
   for (const category of CATEGORY_ORDER) {
     grouped.set(category, []);
@@ -889,9 +831,7 @@ export type CommandsMessageResult = {
 };
 
 function formatCommandEntry(command: ChatCommandDefinition): string {
-  const primary = command.nativeName
-    ? `/${command.nativeName}`
-    : command.textAliases[0]?.trim() || `/${command.key}`;
+  const primary = command.nativeName ? `/${command.nativeName}` : command.textAliases[0]?.trim() || `/${command.key}`;
   const seen = new Set<string>();
   const aliases = command.textAliases
     .map((alias) => alias.trim())
@@ -980,9 +920,7 @@ export function buildCommandsMessagePaginated(
   const surface = options?.surface?.toLowerCase();
   const isTelegram = surface === "telegram";
 
-  const commands = cfg
-    ? listChatCommandsForConfig(cfg, { skillCommands })
-    : listChatCommands({ skillCommands });
+  const commands = cfg ? listChatCommandsForConfig(cfg, { skillCommands }) : listChatCommands({ skillCommands });
   const pluginCommands = listPluginCommands();
   const items = buildCommandItems(commands, pluginCommands);
 

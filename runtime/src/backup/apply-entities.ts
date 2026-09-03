@@ -6,19 +6,10 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import {
-  getOrchestrationDb as getDb,
-  sqlParams,
-} from "../easy-db/orchestration-store.js";
-import {
-  easyStatePath as statePath,
-  resolveEasyConfigPath as getConfigPath,
-} from "../canon/paths.js";
-import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
-import { restoreRedacted } from "./redact.js";
-import type { EntityType, ManifestEntity } from "./manifest.js";
-import type { ApplyContext, EntityApplier } from "./apply-types.js";
+import { easyStatePath as statePath, resolveEasyConfigPath as getConfigPath } from "../canon/paths.js";
+import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import {
   assertUnder,
   copyTreeInto,
@@ -27,6 +18,9 @@ import {
   portableWorkspacePath,
   readJsonFromStaging,
 } from "./apply-fs.js";
+import type { ApplyContext, EntityApplier } from "./apply-types.js";
+import type { EntityType, ManifestEntity } from "./manifest.js";
+import { restoreRedacted } from "./redact.js";
 
 // ---------------------------------------------------------------------------
 // Job applier
@@ -40,11 +34,7 @@ export interface JobBundle {
   messages: Record<string, unknown>[];
 }
 
-export function upsertRow(
-  table: string,
-  row: Record<string, unknown>,
-  idColumn = "id",
-): void {
+export function upsertRow(table: string, row: Record<string, unknown>, idColumn = "id"): void {
   const db = getDb();
   const keys = Object.keys(row);
   if (keys.length === 0) return;
@@ -63,29 +53,22 @@ export const jobApplier: EntityApplier = {
   type: "job",
   exists(id) {
     const db = getDb();
-    const row = db
-      .prepare(`SELECT id FROM jobs WHERE id = ?`)
-      .get(...sqlParams(id)) as { id: string } | undefined;
+    const row = db.prepare(`SELECT id FROM jobs WHERE id = ?`).get(...sqlParams(id)) as { id: string } | undefined;
     return !!row;
   },
   async apply(entity, ctx) {
     const targetId = ctx.targetId ?? entity.id;
     if (ctx.resolution === "skip" && this.exists(targetId)) return false;
-    const bundle = readJsonFromStaging<JobBundle>(
-      ctx.stagingDir,
-      `jobs/${entity.id}/bundle.json`,
-    );
+    const bundle = readJsonFromStaging<JobBundle>(ctx.stagingDir, `jobs/${entity.id}/bundle.json`);
     const db = getDb();
     // No inner transaction: applyImport wraps the whole import in a single
     // SQLite transaction and node:sqlite cannot nest BEGIN — an inner BEGIN
     // would throw "cannot start a transaction within a transaction".
-    const existingJob = db
-      .prepare(`SELECT * FROM jobs WHERE id = ?`)
-      .get(...sqlParams(targetId)) as Record<string, unknown> | undefined;
+    const existingJob = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(...sqlParams(targetId)) as
+      | Record<string, unknown>
+      | undefined;
     const clean = (row: Record<string, unknown>, existing: Record<string, unknown> | null) =>
-      ctx.includeSecrets
-        ? row
-        : (restoreRedacted(row, existing) as Record<string, unknown>);
+      ctx.includeSecrets ? row : (restoreRedacted(row, existing) as Record<string, unknown>);
     const job = clean({ ...bundle.job }, existingJob ?? null);
     job.id = targetId;
     if (typeof job.workspaces === "string") {
@@ -133,9 +116,9 @@ export const workspaceApplier: EntityApplier = {
   type: "workspace",
   exists(id) {
     const db = getDb();
-    const row = db
-      .prepare(`SELECT id FROM workspaces WHERE id = ?`)
-      .get(...sqlParams(id)) as { id: string } | undefined;
+    const row = db.prepare(`SELECT id FROM workspaces WHERE id = ?`).get(...sqlParams(id)) as
+      | { id: string }
+      | undefined;
     return !!row;
   },
   async apply(entity, ctx) {
@@ -146,9 +129,9 @@ export const workspaceApplier: EntityApplier = {
       `workspaces/${entity.id}/metadata.json`,
     );
     const db = getDb();
-    const existing = db
-      .prepare(`SELECT * FROM workspaces WHERE id = ?`)
-      .get(...sqlParams(targetId)) as Record<string, unknown> | undefined;
+    const existing = db.prepare(`SELECT * FROM workspaces WHERE id = ?`).get(...sqlParams(targetId)) as
+      | Record<string, unknown>
+      | undefined;
     const incomingAgentId = mappedId(ctx, "agent", incoming.agentId);
     if (existing?.agentId === ENGRAM_AGENT_ID || incomingAgentId === ENGRAM_AGENT_ID) {
       throw new Error("protected_system_agent: backup restore cannot overwrite Engram's agent workspace");
@@ -158,9 +141,10 @@ export const workspaceApplier: EntityApplier = {
       : (restoreRedacted(incoming, existing ?? null) as Record<string, unknown>);
     meta.id = targetId;
     meta.agentId = incomingAgentId;
-    meta.localPath = typeof existing?.localPath === "string" && existing.localPath
-      ? existing.localPath
-      : portableWorkspacePath(meta, targetId);
+    meta.localPath =
+      typeof existing?.localPath === "string" && existing.localPath
+        ? existing.localPath
+        : portableWorkspacePath(meta, targetId);
     meta.isDefault = existing?.isDefault ?? 0;
     upsertRow("workspaces", meta);
 
@@ -188,10 +172,7 @@ export function readEasyConfig(): Record<string, unknown> {
   return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>) as Record<string, unknown>;
 }
 
-export function findAgentIndex(
-  config: Record<string, unknown>,
-  id: string,
-): { list: EasyAgentEntry[]; index: number } {
+export function findAgentIndex(config: Record<string, unknown>, id: string): { list: EasyAgentEntry[]; index: number } {
   const agents = (config.agents as Record<string, unknown> | undefined) ?? {};
   const list = (agents.list as EasyAgentEntry[] | undefined) ?? [];
   const index = Array.isArray(list) ? list.findIndex((a) => a.id === id) : -1;
@@ -216,25 +197,24 @@ export const agentApplier: EntityApplier = {
     }
     if (ctx.resolution === "skip" && this.exists(targetId)) return false;
 
-    const rawIncoming = readJsonFromStaging<EasyAgentEntry>(
-      ctx.stagingDir,
-      `agents/${entity.id}/config.json`,
-    );
+    const rawIncoming = readJsonFromStaging<EasyAgentEntry>(ctx.stagingDir, `agents/${entity.id}/config.json`);
     const wsRowPath = join(ctx.stagingDir, "agents", entity.id, "workspace-row.json");
     const rawWsRow = existsSync(wsRowPath)
-      ? JSON.parse(readFileSync(wsRowPath, "utf-8")) as Record<string, unknown>
+      ? (JSON.parse(readFileSync(wsRowPath, "utf-8")) as Record<string, unknown>)
       : null;
     const sourceWorkspaceId = typeof rawWsRow?.id === "string" ? rawWsRow.id : null;
     const targetWorkspaceId = sourceWorkspaceId
-      ? mappedId(ctx, "workspace", sourceWorkspaceId) ?? sourceWorkspaceId
+      ? (mappedId(ctx, "workspace", sourceWorkspaceId) ?? sourceWorkspaceId)
       : null;
     const existingTargetWorkspace = targetWorkspaceId
-      ? getDb().prepare("SELECT * FROM workspaces WHERE id = ?")
-          .get(...sqlParams(targetWorkspaceId)) as Record<string, unknown> | undefined
+      ? (getDb()
+          .prepare("SELECT * FROM workspaces WHERE id = ?")
+          .get(...sqlParams(targetWorkspaceId)) as Record<string, unknown> | undefined)
       : undefined;
-    const portableAgentWorkspace = rawWsRow && targetWorkspaceId
-      ? portableWorkspacePath(rawWsRow, targetWorkspaceId)
-      : portableWorkspacePath({ slug: targetId, name: entity.name }, targetId);
+    const portableAgentWorkspace =
+      rawWsRow && targetWorkspaceId
+        ? portableWorkspacePath(rawWsRow, targetWorkspaceId)
+        : portableWorkspacePath({ slug: targetId, name: entity.name }, targetId);
 
     // 1. Upsert openclaw.json entry -- under the shared config lock with a
     //    fresh in-lock read and a runtime snapshot refresh (#139). The raw
@@ -259,9 +239,7 @@ export const agentApplier: EntityApplier = {
               const currentIdx = list.findIndex((agent) => agent.id === targetId);
               const current = currentIdx >= 0 ? list[currentIdx] : null;
               if (!isDeepStrictEqual(current, expectedApplied)) {
-                throw new Error(
-                  `agent '${targetId}' changed after backup apply; refusing to overwrite newer state`,
-                );
+                throw new Error(`agent '${targetId}' changed after backup apply; refusing to overwrite newer state`);
               }
               if (restorePrevious) {
                 list[currentIdx] = structuredClone(restorePrevious);
@@ -346,9 +324,7 @@ export const agentApplier: EntityApplier = {
     // 3. Upsert workspaces table row.
     if (rawWsRow && targetWorkspaceId) {
       const db = getDb();
-      const existingWs = db
-        .prepare(`SELECT * FROM workspaces WHERE id = ?`)
-        .get(...sqlParams(targetWorkspaceId)) as
+      const existingWs = db.prepare(`SELECT * FROM workspaces WHERE id = ?`).get(...sqlParams(targetWorkspaceId)) as
         | Record<string, unknown>
         | undefined;
       const wsRow = ctx.includeSecrets
@@ -364,4 +340,3 @@ export const agentApplier: EntityApplier = {
     return true;
   },
 };
-

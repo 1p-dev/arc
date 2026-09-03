@@ -61,10 +61,7 @@ async function promptMSTeamsCredentials(prompter: WizardPrompter): Promise<{
   return { appId, appPassword, tenantId };
 }
 
-async function promptMSTeamsAllowFrom(params: {
-  cfg: EasyConfig;
-  prompter: WizardPrompter;
-}): Promise<EasyConfig> {
+async function promptMSTeamsAllowFrom(params: { cfg: EasyConfig; prompter: WizardPrompter }): Promise<EasyConfig> {
   const existing = params.cfg.channels?.msteams?.allowFrom ?? [];
   await params.prompter.note(
     [
@@ -99,10 +96,7 @@ async function promptMSTeamsAllowFrom(params: {
     if (!resolved) {
       const ids = parts.filter((part) => looksLikeGuid(part));
       if (ids.length !== parts.length) {
-        await params.prompter.note(
-          "Graph lookup unavailable. Use user IDs only.",
-          "MS Teams allowlist",
-        );
+        await params.prompter.note("Graph lookup unavailable. Use user IDs only.", "MS Teams allowlist");
         continue;
       }
       const unique = mergeAllowFromEntries(existing, ids);
@@ -186,9 +180,10 @@ async function resolveMSTeamsGroupAllowlist(params: {
   entries: string[];
   prompter: Pick<WizardPrompter, "note">;
 }): Promise<Array<{ teamKey: string; channelKey?: string }>> {
-  let resolvedEntries = params.entries
-    .map((entry) => parseMSTeamsTeamEntry(entry))
-    .filter(Boolean) as Array<{ teamKey: string; channelKey?: string }>;
+  let resolvedEntries = params.entries.map((entry) => parseMSTeamsTeamEntry(entry)).filter(Boolean) as Array<{
+    teamKey: string;
+    channelKey?: string;
+  }>;
   if (params.entries.length === 0 || !resolveMSTeamsCredentials(params.cfg.channels?.msteams)) {
     return resolvedEntries;
   }
@@ -197,12 +192,8 @@ async function resolveMSTeamsGroupAllowlist(params: {
       cfg: params.cfg,
       entries: params.entries,
     });
-    const resolvedChannels = lookups.filter(
-      (entry) => entry.resolved && entry.teamId && entry.channelId,
-    );
-    const resolvedTeams = lookups.filter(
-      (entry) => entry.resolved && entry.teamId && !entry.channelId,
-    );
+    const resolvedChannels = lookups.filter((entry) => entry.resolved && entry.teamId && entry.channelId);
+    const resolvedTeams = lookups.filter((entry) => entry.resolved && entry.teamId && !entry.channelId);
     const unresolved = lookups.filter((entry) => !entry.resolved).map((entry) => entry.input);
     resolvedEntries = [
       ...resolvedChannels.map((entry) => ({
@@ -239,10 +230,7 @@ async function resolveMSTeamsGroupAllowlist(params: {
     }
     return resolvedEntries;
   } catch (err) {
-    await params.prompter.note(
-      `Channel lookup failed; keeping entries as typed. ${String(err)}`,
-      "MS Teams channels",
-    );
+    await params.prompter.note(`Channel lookup failed; keeping entries as typed. ${String(err)}`, "MS Teams channels");
     return resolvedEntries;
   }
 }
@@ -310,8 +298,7 @@ export const msteamsSetupWizard: ChannelSetupWizard = {
 
     if (canUseEnv) {
       const keepEnv = await prompter.confirm({
-        message:
-          "MSTEAMS_APP_ID + MSTEAMS_APP_PASSWORD + MSTEAMS_TENANT_ID detected. Use env vars?",
+        message: "MSTEAMS_APP_ID + MSTEAMS_APP_PASSWORD + MSTEAMS_TENANT_ID detected. Use env vars?",
         initialValue: true,
       });
       if (keepEnv) {

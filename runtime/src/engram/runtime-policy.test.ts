@@ -236,9 +236,9 @@ describe("Engram runtime policy", () => {
   });
 
   it("fails closed when a required native tool is missing", () => {
-    expect(() =>
-      clampEngramTools({ agentId: "engram", tools: [], canonicalPromptAvailable: false }),
-    ).toThrow(`${ENGRAM_TOOL_SURFACE_UNAVAILABLE_ERROR}:${ENGRAM_COMPLETION_TOOL_NAME}`);
+    expect(() => clampEngramTools({ agentId: "engram", tools: [], canonicalPromptAvailable: false })).toThrow(
+      `${ENGRAM_TOOL_SURFACE_UNAVAILABLE_ERROR}:${ENGRAM_COMPLETION_TOOL_NAME}`,
+    );
   });
 
   it("fails closed when a duplicate same-name tool reaches the native surface", () => {
@@ -254,9 +254,7 @@ describe("Engram runtime policy", () => {
   });
 
   it("does not change ordinary agents", () => {
-    expect(clampEngramTools({ agentId: "main", tools, canonicalPromptAvailable: false })).toEqual(
-      tools,
-    );
+    expect(clampEngramTools({ agentId: "main", tools, canonicalPromptAvailable: false })).toEqual(tools);
   });
 
   it("excludes generic mid-turn prompt text only for Engram", () => {
@@ -287,9 +285,7 @@ describe("Engram runtime policy", () => {
   });
 
   it("allows only the embedded runtime for Engram without constraining ordinary agents", () => {
-    expect(() =>
-      assertEngramEmbeddedRuntime({ agentId: "engram", runtime: "embedded" }),
-    ).not.toThrow();
+    expect(() => assertEngramEmbeddedRuntime({ agentId: "engram", runtime: "embedded" })).not.toThrow();
     expect(() => assertEngramEmbeddedRuntime({ agentId: "engram", runtime: "cli" })).toThrow(
       `${ENGRAM_EMBEDDED_RUNTIME_REQUIRED_ERROR}:cli`,
     );

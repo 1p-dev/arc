@@ -6,14 +6,8 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-se
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it, vi } from "vitest";
 import { appendSystemEntryToSessionManager } from "../gateway/system-entry.js";
-import {
-  estimateCompactionImmutablePromptTokens,
-  type CompactionBoundaries,
-} from "./compaction-boundaries.js";
-import {
-  appendCompactionStatusToLiveSession,
-  readLatestCompletedCompactionMarker,
-} from "./compaction-status.js";
+import { estimateCompactionImmutablePromptTokens, type CompactionBoundaries } from "./compaction-boundaries.js";
+import { appendCompactionStatusToLiveSession, readLatestCompletedCompactionMarker } from "./compaction-status.js";
 import {
   buildCompactionWarningGeneration,
   createCompactionWarningMonitor,
@@ -153,9 +147,7 @@ The platform controls compaction. Do not attempt to start, defer or cancel it.`,
     ).not.toThrow();
 
     await vi.waitFor(() => {
-      expect(logWarn).toHaveBeenCalledWith(
-        "compaction warning delivery failed: gateway binding unavailable",
-      );
+      expect(logWarn).toHaveBeenCalledWith("compaction warning delivery failed: gateway binding unavailable");
     });
   });
 
@@ -608,11 +600,7 @@ describe("compaction warning generations", () => {
     const transcriptPath = path.join(dir, "session.jsonl");
     try {
       const completed = sessionManager.getEntries().at(-1);
-      fs.writeFileSync(
-        transcriptPath,
-        `${"x".repeat(1024 * 1024 + 64)}\n${JSON.stringify(completed)}\n`,
-        "utf8",
-      );
+      fs.writeFileSync(transcriptPath, `${"x".repeat(1024 * 1024 + 64)}\n${JSON.stringify(completed)}\n`, "utf8");
       expect(readLatestCompletedCompactionMarker({ transcriptPath })).toBe("op-new");
       expect(readLatestCompletedCompactionMarker({})).toBe("none");
     } finally {

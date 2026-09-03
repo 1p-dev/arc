@@ -41,9 +41,7 @@ describe("handleDiscordPresenceAction", () => {
       afk: false,
     });
     const textBlock = result.content.find((block) => block.type === "text");
-    const payload = JSON.parse(
-      (textBlock as { type: "text"; text: string } | undefined)?.text ?? "{}",
-    );
+    const payload = JSON.parse((textBlock as { type: "text"; text: string } | undefined)?.text ?? "{}");
     expect(payload.ok).toBe(true);
     expect(payload.activities[0]).toEqual({ type: 0, name: "with fire" });
   });
@@ -147,9 +145,7 @@ describe("handleDiscordPresenceAction", () => {
   });
 
   it("requires activityType when activityName is provided", async () => {
-    await expect(setPresence({ activityName: "My Game" })).rejects.toThrow(
-      /activityType is required/,
-    );
+    await expect(setPresence({ activityName: "My Game" })).rejects.toThrow(/activityType is required/);
   });
 
   it("rejects unknown presence actions", async () => {

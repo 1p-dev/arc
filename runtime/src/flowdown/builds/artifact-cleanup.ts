@@ -49,9 +49,7 @@ export interface CleanupFlowBuildArtifactsResult {
   }>;
 }
 
-export function cleanupFlowBuildArtifacts(
-  params: CleanupFlowBuildArtifactsParams,
-): CleanupFlowBuildArtifactsResult {
+export function cleanupFlowBuildArtifacts(params: CleanupFlowBuildArtifactsParams): CleanupFlowBuildArtifactsResult {
   const now = params.now ?? new Date();
   const failedOlderThanMs = params.failedOlderThanMs ?? 14 * 24 * 60 * 60 * 1000;
   const unreferencedOlderThanMs = params.unreferencedOlderThanMs ?? 90 * 24 * 60 * 60 * 1000;
@@ -68,18 +66,14 @@ export function cleanupFlowBuildArtifacts(
   ).map(rowToFlowBuild);
   const builds = allBuilds.filter((build) => build.artifactAvailable);
   const knownArtifactDirs = new Set(
-    allBuilds
-      .map(flowBuildArtifactDirectory)
-      .filter((dir): dir is string => typeof dir === "string"),
+    allBuilds.map(flowBuildArtifactDirectory).filter((dir): dir is string => typeof dir === "string"),
   );
 
   const referenced = new Set(
     (
-      db
-        .prepare(
-          "SELECT DISTINCT buildId FROM flow_runs WHERE buildId IS NOT NULL AND buildId != ''",
-        )
-        .all() as Array<{ buildId: string }>
+      db.prepare("SELECT DISTINCT buildId FROM flow_runs WHERE buildId IS NOT NULL AND buildId != ''").all() as Array<{
+        buildId: string;
+      }>
     ).map((row) => row.buildId),
   );
 

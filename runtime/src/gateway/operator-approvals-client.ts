@@ -5,10 +5,7 @@ import { GatewayClient, type GatewayClientOptions } from "./client.js";
 import { resolveGatewayConnectionAuth } from "./connection-auth.js";
 
 export async function createOperatorApprovalsGatewayClient(
-  params: Pick<
-    GatewayClientOptions,
-    "clientDisplayName" | "onClose" | "onConnectError" | "onEvent" | "onHelloOk"
-  > & {
+  params: Pick<GatewayClientOptions, "clientDisplayName" | "onClose" | "onConnectError" | "onEvent" | "onHelloOk"> & {
     config: EasyConfig;
     gatewayUrl?: string;
   },
@@ -18,11 +15,7 @@ export async function createOperatorApprovalsGatewayClient(
     url: params.gatewayUrl,
   });
   const gatewayUrlOverrideSource =
-    urlSource === "cli --url"
-      ? "cli"
-      : urlSource === "env OPENCLAW_GATEWAY_URL"
-        ? "env"
-        : undefined;
+    urlSource === "cli --url" ? "cli" : urlSource === "env OPENCLAW_GATEWAY_URL" ? "env" : undefined;
   const auth = await resolveGatewayConnectionAuth({
     config: params.config,
     env: process.env,

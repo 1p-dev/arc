@@ -57,12 +57,7 @@ function appendBranchEntry(params: {
     return sessionManager.appendCustomEntry(entry.customType, entry.data);
   }
   if (entry.type === "custom_message") {
-    return sessionManager.appendCustomMessageEntry(
-      entry.customType,
-      entry.content,
-      entry.display,
-      entry.details,
-    );
+    return sessionManager.appendCustomMessageEntry(entry.customType, entry.content, entry.display, entry.details);
   }
   if (entry.type === "session_info") {
     if (entry.name) {
@@ -144,9 +139,7 @@ export function rewriteTranscriptEntriesInSessionManager(params: {
     };
   }
 
-  const firstMatchedEntry = branch[matchedIndices[0]] as
-    | Extract<SessionBranchEntry, { type: "message" }>
-    | undefined;
+  const firstMatchedEntry = branch[matchedIndices[0]] as Extract<SessionBranchEntry, { type: "message" }> | undefined;
   // matchedIndices only contains indices of branch "message" entries.
   if (!firstMatchedEntry) {
     return {

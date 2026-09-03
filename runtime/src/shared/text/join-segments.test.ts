@@ -34,9 +34,7 @@ describe("joinPresentTextSegments", () => {
 
   it("keeps whitespace-only segments unless trim is enabled and supports custom separators", () => {
     expect(joinPresentTextSegments(["A", "   ", "B"], { separator: " | " })).toBe("A |     | B");
-    expect(joinPresentTextSegments(["A", "   ", "B"], { trim: true, separator: " | " })).toBe(
-      "A | B",
-    );
+    expect(joinPresentTextSegments(["A", "   ", "B"], { trim: true, separator: " | " })).toBe("A | B");
   });
 
   it("preserves segment whitespace when trim is disabled", () => {

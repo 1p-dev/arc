@@ -42,11 +42,7 @@ function writeTranscript(filePath: string, sessionId: string, timestamp: string)
   );
 }
 
-function writeRestartHeaderRaceTranscript(
-  filePath: string,
-  provenanceKind = "internal_system",
-  restartId?: string,
-) {
+function writeRestartHeaderRaceTranscript(filePath: string, provenanceKind = "internal_system", restartId?: string) {
   const leadingId = "44444444-4444-4444-8444-444444444444";
   const leadingTimestamp = "2026-07-18T12:00:00.750Z";
   const runId = "interrupted-run";
@@ -69,9 +65,7 @@ function writeRestartHeaderRaceTranscript(
           role: "user",
           content: "[system] The gateway restarted.",
           timestamp: Date.parse(leadingTimestamp),
-          idempotencyKey: restartId
-            ? `${runId}:gateway-restart:${restartId}`
-            : `${runId}:gateway-restart`,
+          idempotencyKey: restartId ? `${runId}:gateway-restart:${restartId}` : `${runId}:gateway-restart`,
           provenance: { kind: provenanceKind },
           openclawSystem: {
             type: "gateway-restart",
@@ -99,11 +93,7 @@ function writeRestartHeaderRaceTranscript(
   );
 }
 
-function resetArchivePath(
-  directory: string,
-  sessionId: string,
-  successorCreatedAt: string,
-): string {
+function resetArchivePath(directory: string, sessionId: string, successorCreatedAt: string): string {
   return path.join(
     directory,
     `${sessionId}.jsonl.reset.${formatSessionArchiveTimestamp(Date.parse(successorCreatedAt))}`,
@@ -192,10 +182,7 @@ describe("chat Trash transcript proof", () => {
       probeErrors: [],
       issues: [],
     });
-    expect(snapshot.generations[0]?.variants.map((variant) => variant.kind)).toEqual([
-      "deleted",
-      "live",
-    ]);
+    expect(snapshot.generations[0]?.variants.map((variant) => variant.kind)).toEqual(["deleted", "live"]);
     expect(snapshot.generations[1]?.variants).toEqual([
       expect.objectContaining({
         kind: "reset",
@@ -250,11 +237,7 @@ describe("chat Trash transcript proof", () => {
 
   it("accepts the restart-GUID form of the known duplicate-header race", () => {
     const transcriptPath = path.join(sessionsDir, `${CURRENT_ID}.jsonl`);
-    writeRestartHeaderRaceTranscript(
-      transcriptPath,
-      "internal_system",
-      "55555555-5555-4555-8555-555555555555",
-    );
+    writeRestartHeaderRaceTranscript(transcriptPath, "internal_system", "55555555-5555-4555-8555-555555555555");
 
     const snapshot = capture();
 
@@ -268,17 +251,12 @@ describe("chat Trash transcript proof", () => {
   });
 
   it("does not accept user content between mismatched and expected headers", () => {
-    writeRestartHeaderRaceTranscript(
-      path.join(sessionsDir, `${CURRENT_ID}.jsonl`),
-      "external_user",
-    );
+    writeRestartHeaderRaceTranscript(path.join(sessionsDir, `${CURRENT_ID}.jsonl`), "external_user");
 
     const snapshot = capture();
 
     expect(snapshot.lineageStatus).toBe("ambiguous");
-    expect(snapshot.issues).toEqual([
-      expect.objectContaining({ code: "transcript_header_session_id_mismatch" }),
-    ]);
+    expect(snapshot.issues).toEqual([expect.objectContaining({ code: "transcript_header_session_id_mismatch" })]);
   });
 
   it("records malformed headers as proof issues rather than filesystem errors", () => {
@@ -317,9 +295,7 @@ describe("chat Trash transcript proof", () => {
       storePath: path.join(blockingPath, "sessions.json"),
     });
     expect(failed.lineageStatus).toBe("probe_error");
-    expect(failed.probeErrors).toEqual(
-      expect.arrayContaining([expect.objectContaining({ code: "ENOTDIR" })]),
-    );
+    expect(failed.probeErrors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "ENOTDIR" })]));
   });
 
   it("rejects requested and runtime identity drift but accepts an already-absent store row", () => {
@@ -416,9 +392,7 @@ describe("chat Trash transcript proof", () => {
     expect(result.snapshot.generations[0]?.variants).toEqual([
       expect.objectContaining({ kind: "live", path: result.livePath }),
     ]);
-    expect(result.snapshot.generations[1]?.variants).toEqual([
-      expect.objectContaining({ kind: "reset" }),
-    ]);
+    expect(result.snapshot.generations[1]?.variants).toEqual([expect.objectContaining({ kind: "reset" })]);
   });
 
   it("does not overwrite a live transcript created after the archive proof", () => {
@@ -452,10 +426,7 @@ describe("chat Trash transcript proof", () => {
     );
     expect(fs.existsSync(newer)).toBe(false);
     expect(fs.existsSync(older)).toBe(true);
-    expect(result.snapshot.generations[0]?.variants.map((variant) => variant.kind).sort()).toEqual([
-      "deleted",
-      "live",
-    ]);
+    expect(result.snapshot.generations[0]?.variants.map((variant) => variant.kind).sort()).toEqual(["deleted", "live"]);
   });
 
   it("indexes a large transcript directory once per shared migration capture pass", () => {
@@ -491,10 +462,7 @@ describe("chat Trash transcript proof", () => {
   it("replays a cached directory probe failure into every proof in the capture pass", () => {
     writeTranscript(path.join(sessionsDir, `${CURRENT_ID}.jsonl`), CURRENT_ID, CURRENT_CREATED_AT);
     const originalReaddir = fs.readdirSync;
-    const readdir = vi.spyOn(fs, "readdirSync").mockImplementation(((
-      directory: fs.PathLike,
-      options?: unknown,
-    ) => {
+    const readdir = vi.spyOn(fs, "readdirSync").mockImplementation(((directory: fs.PathLike, options?: unknown) => {
       if (path.resolve(String(directory)) === path.resolve(sessionsDir)) {
         throw Object.assign(new Error("denied"), { code: "EACCES" });
       }
@@ -522,9 +490,7 @@ describe("chat Trash transcript proof", () => {
     expect(first.probeErrors.map((error) => error.code)).toContain("EACCES");
     expect(second.probeErrors.map((error) => error.code)).toContain("EACCES");
     expect(
-      readdir.mock.calls.filter(
-        ([directory]) => path.resolve(String(directory)) === path.resolve(sessionsDir),
-      ),
+      readdir.mock.calls.filter(([directory]) => path.resolve(String(directory)) === path.resolve(sessionsDir)),
     ).toHaveLength(1);
   });
 

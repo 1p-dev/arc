@@ -93,9 +93,7 @@ function resolveDiscoveryEntries(params: {
   if (params.allowedTargetIds === null) {
     return params.defaultEntries;
   }
-  return Array.from(params.allowedTargetIds).flatMap(
-    (targetId) => params.entriesById.get(targetId) ?? [],
-  );
+  return Array.from(params.allowedTargetIds).flatMap((targetId) => params.entriesById.get(targetId) ?? []);
 }
 
 function discoverSecretTargetsFromEntries(
@@ -117,9 +115,7 @@ function discoverSecretTargetsFromEntries(
         continue;
       }
       seen.add(key);
-      const refValue = resolved.refPathSegments
-        ? getPath(source, resolved.refPathSegments)
-        : undefined;
+      const refValue = resolved.refPathSegments ? getPath(source, resolved.refPathSegments) : undefined;
       out.push({
         entry,
         path: resolved.pathSegments.join("."),
@@ -147,16 +143,10 @@ function toResolvedPlanTarget(
   captures: string[],
 ): ResolvedPlanTarget | null {
   const providerId =
-    entry.providerIdPathSegmentIndex !== undefined
-      ? pathSegments[entry.providerIdPathSegmentIndex]
-      : undefined;
+    entry.providerIdPathSegmentIndex !== undefined ? pathSegments[entry.providerIdPathSegmentIndex] : undefined;
   const accountId =
-    entry.accountIdPathSegmentIndex !== undefined
-      ? pathSegments[entry.accountIdPathSegmentIndex]
-      : undefined;
-  const refPathSegments = entry.refPathTokens
-    ? materializePathTokens(entry.refPathTokens, captures)
-    : undefined;
+    entry.accountIdPathSegmentIndex !== undefined ? pathSegments[entry.accountIdPathSegmentIndex] : undefined;
+  const refPathSegments = entry.refPathTokens ? materializePathTokens(entry.refPathTokens, captures) : undefined;
   if (entry.refPathTokens && !refPathSegments) {
     return null;
   }
@@ -257,9 +247,7 @@ export function resolveConfigSecretTargetByPath(pathSegments: string[]): Resolve
   return null;
 }
 
-export function discoverConfigSecretTargets(
-  config: EasyConfig,
-): DiscoveredConfigSecretTarget[] {
+export function discoverConfigSecretTargets(config: EasyConfig): DiscoveredConfigSecretTarget[] {
   return discoverConfigSecretTargetsByIds(config);
 }
 

@@ -29,9 +29,7 @@ function normalizeToolErrorText(text: string): string | undefined {
   if (!firstLine) {
     return undefined;
   }
-  return firstLine.length > TOOL_ERROR_MAX_CHARS
-    ? `${truncateUtf16Safe(firstLine, TOOL_ERROR_MAX_CHARS)}…`
-    : firstLine;
+  return firstLine.length > TOOL_ERROR_MAX_CHARS ? `${truncateUtf16Safe(firstLine, TOOL_ERROR_MAX_CHARS)}…` : firstLine;
 }
 
 function readErrorCandidate(value: unknown): string | undefined {
@@ -57,9 +55,7 @@ function extractErrorField(value: unknown): string | undefined {
   }
   const record = value as Record<string, unknown>;
   const direct =
-    readErrorCandidate(record.error) ??
-    readErrorCandidate(record.message) ??
-    readErrorCandidate(record.reason);
+    readErrorCandidate(record.error) ?? readErrorCandidate(record.message) ?? readErrorCandidate(record.reason);
   if (direct) {
     return direct;
   }
@@ -207,9 +203,7 @@ export type ToolResultMediaArtifact = {
   audioAsVoice?: boolean;
 };
 
-function readToolResultDetailsMedia(
-  result: Record<string, unknown>,
-): Record<string, unknown> | undefined {
+function readToolResultDetailsMedia(result: Record<string, unknown>): Record<string, unknown> | undefined {
   const details = readToolResultDetails(result);
   const media =
     details?.media && typeof details.media === "object" && !Array.isArray(details.media)
@@ -234,9 +228,7 @@ function collectStructuredMediaUrls(media: Record<string, unknown>): string[] {
   return Array.from(new Set(urls));
 }
 
-export function extractToolResultMediaArtifact(
-  result: unknown,
-): ToolResultMediaArtifact | undefined {
+export function extractToolResultMediaArtifact(result: unknown): ToolResultMediaArtifact | undefined {
   if (!result || typeof result !== "object") {
     return undefined;
   }

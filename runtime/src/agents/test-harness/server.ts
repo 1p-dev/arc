@@ -1,16 +1,16 @@
 import * as http from "node:http";
 import {
-  EASY_COMPACTION_CHECKPOINT_HEADINGS,
-  EASY_COMPACTION_PURPOSE_MARKER,
-  EASY_COMPACTION_REQUEST_OPEN_TAG,
-  parseProvisionalCompactionEntryMarkers,
-} from "../compaction-prompt.js";
-import {
   HARNESS_COOLDOWN_UNTIL_HEADER,
   HARNESS_RUN_HEADER,
   HARNESS_SCENARIO_HEADER,
   HARNESS_SESSION_HEADER,
 } from "../../canon/wire-headers.js";
+import {
+  EASY_COMPACTION_CHECKPOINT_HEADINGS,
+  EASY_COMPACTION_PURPOSE_MARKER,
+  EASY_COMPACTION_REQUEST_OPEN_TAG,
+  parseProvisionalCompactionEntryMarkers,
+} from "../compaction-prompt.js";
 import { testHarnessContextWindow } from "./catalog.js";
 import {
   TestHarnessState,
@@ -359,9 +359,7 @@ function commandStep(text: string): TestHarnessStep | undefined {
   if (sensitive) {
     return { type: "refusal", stop: "sensitive", explanation: sensitive[1] };
   }
-  const malformed = command.match(
-    /^MALFORMED(?:_TOOL|\s+TOOL)\s+([A-Za-z0-9_.:-]+)(?:\s+([\s\S]+))?$/i,
-  );
+  const malformed = command.match(/^MALFORMED(?:_TOOL|\s+TOOL)\s+([A-Za-z0-9_.:-]+)(?:\s+([\s\S]+))?$/i);
   if (malformed) {
     return {
       type: "malformed_tool_call",
@@ -396,8 +394,7 @@ export function parseTestHarnessCommand(text: string): TestHarnessStep | undefin
  */
 function isCompactionRequest(wire: WireRequest): boolean {
   return (
-    wire.systemText.includes(EASY_COMPACTION_PURPOSE_MARKER) &&
-    wire.userText.includes(EASY_COMPACTION_REQUEST_OPEN_TAG)
+    wire.systemText.includes(EASY_COMPACTION_PURPOSE_MARKER) && wire.userText.includes(EASY_COMPACTION_REQUEST_OPEN_TAG)
   );
 }
 
@@ -436,10 +433,7 @@ const CHECKPOINT_PAD_LINE =
  * are the canonical eight, each once. The text says plainly that it is a
  * mechanics fixture: nothing here summarises the conversation.
  */
-function buildCheckpoint(
-  wire: WireRequest,
-  step: Extract<TestHarnessStep, { type: "checkpoint" }>,
-): string {
+function buildCheckpoint(wire: WireRequest, step: Extract<TestHarnessStep, { type: "checkpoint" }>): string {
   const markers = parseProvisionalCompactionEntryMarkers(wire.userText);
   const first = markers[0]?.entryId;
   const last = markers.at(-1)?.entryId;
@@ -449,10 +443,8 @@ function buildCheckpoint(
   // finished artefact rather than before its structure is complete.
   const bullets: Record<(typeof EASY_COMPACTION_CHECKPOINT_HEADINGS)[number], string> = {
     "## Goal": "Prove the Easy-managed compaction path against the test harness provider.",
-    "## Progress":
-      "The harness recognised an internal compactor request and answered it with this checkpoint.",
-    "## Decisions":
-      "This output is a mechanics fixture, not a semantic summary of the source conversation.",
+    "## Progress": "The harness recognised an internal compactor request and answered it with this checkpoint.",
+    "## Decisions": "This output is a mechanics fixture, not a semantic summary of the source conversation.",
     "## Constraints/Rules": "Do not use this output to assess handoff quality.",
     "## Pending user asks": "None inferred because the harness does not read source meaning.",
     "## Next steps": "Decode and validate this checkpoint, then continue the runtime test.",
@@ -460,7 +452,10 @@ function buildCheckpoint(
     "## Exact identifiers": "Source marker ids appear only in citations.",
   };
   const padTokens = step.padTokens ?? 0;
-  const padLines = padTokens > 0 ? Math.ceil(padTokens / Math.ceil((CHECKPOINT_PAD_LINE.length + cite.length + 1) / CHARS_PER_TOKEN)) : 0;
+  const padLines =
+    padTokens > 0
+      ? Math.ceil(padTokens / Math.ceil((CHECKPOINT_PAD_LINE.length + cite.length + 1) / CHARS_PER_TOKEN))
+      : 0;
   const lines: string[] = [];
   for (const heading of EASY_COMPACTION_CHECKPOINT_HEADINGS) {
     if (lines.length > 0) lines.push("");
@@ -483,8 +478,7 @@ function buildCheckpoint(
 function outputText(wire: WireRequest, step: TestHarnessStep): string {
   if (step.type === "text") return step.text;
   if (step.type === "checkpoint") return buildCheckpoint(wire, step);
-  if (step.type === "stall")
-    return step.text ?? `Harness stall completed after ${step.durationMs}ms.`;
+  if (step.type === "stall") return step.text ?? `Harness stall completed after ${step.durationMs}ms.`;
   if (step.type === "refusal") return step.explanation ?? DEFAULT_REFUSAL;
   if (step.type === "tool_call" || step.type === "malformed_tool_call") {
     return `${step.name} ${typeof step.arguments === "string" ? step.arguments : JSON.stringify(step.arguments ?? {})}`;
@@ -562,23 +556,17 @@ function randomId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 14)}`;
 }
 
-function toolArguments(
-  step: Extract<TestHarnessStep, { type: "tool_call" | "malformed_tool_call" }>,
-): string {
+function toolArguments(step: Extract<TestHarnessStep, { type: "tool_call" | "malformed_tool_call" }>): string {
   if (typeof step.arguments === "string") return step.arguments;
   return JSON.stringify(step.arguments ?? {});
 }
 
 /** Object form of the arguments, for the inline (non-streamed) Anthropic shape. */
-function inlineToolArguments(
-  step: Extract<TestHarnessStep, { type: "tool_call" }>,
-): Record<string, unknown> {
+function inlineToolArguments(step: Extract<TestHarnessStep, { type: "tool_call" }>): Record<string, unknown> {
   if (typeof step.arguments !== "string") return step.arguments ?? {};
   try {
     const parsed = JSON.parse(step.arguments) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
   } catch {
     return {};
   }
@@ -633,9 +621,7 @@ async function streamChat(
       type: "function",
       function: { name: step.name, arguments: toolArguments(step) },
     };
-    frame([
-      { index: 0, delta: { role: "assistant", tool_calls: [call] }, finish_reason: "tool_calls" },
-    ]);
+    frame([{ index: 0, delta: { role: "assistant", tool_calls: [call] }, finish_reason: "tool_calls" }]);
   } else if (step.type === "refusal") {
     frame([
       {
@@ -725,11 +711,7 @@ function responsesTerminal(output: ResolvedOutput) {
   };
 }
 
-async function streamResponses(
-  res: http.ServerResponse,
-  step: TestHarnessStep,
-  output: ResolvedOutput,
-): Promise<void> {
+async function streamResponses(res: http.ServerResponse, step: TestHarnessStep, output: ResolvedOutput): Promise<void> {
   beginSse(res);
   if (!(await wait(stepDelay(step), res))) return;
   if (step.type === "disconnect") {
@@ -1056,12 +1038,7 @@ function writeFailure(
     return;
   }
   if (protocol === "anthropic-messages") {
-    responseJson(
-      res,
-      spec.status,
-      { type: "error", error: { type: spec.type, message: spec.message } },
-      headers,
-    );
+    responseJson(res, spec.status, { type: "error", error: { type: spec.type, message: spec.message } }, headers);
     return;
   }
   responseJson(
@@ -1085,8 +1062,7 @@ function writeCooldown(
     protocol,
     failureFromValue(
       429,
-      message ??
-        `Test harness cooldown is active for another ${cooldown.retryAfterSeconds} seconds.`,
+      message ?? `Test harness cooldown is active for another ${cooldown.retryAfterSeconds} seconds.`,
     ),
     {
       "retry-after": String(cooldown.retryAfterSeconds),
@@ -1095,12 +1071,7 @@ function writeCooldown(
   );
 }
 
-function overflowFailure(
-  protocol: WireProtocol,
-  estimate: number,
-  window: number,
-  modelId: string,
-): FailureSpec {
+function overflowFailure(protocol: WireProtocol, estimate: number, window: number, modelId: string): FailureSpec {
   return {
     status: 400,
     type: "invalid_request_error",
@@ -1132,11 +1103,7 @@ async function respondToWireRequest(
     return "model_not_found";
   }
   if (estimatedInputTokens > contextWindow) {
-    writeFailure(
-      res,
-      wire.protocol,
-      overflowFailure(wire.protocol, estimatedInputTokens, contextWindow, wire.modelId),
-    );
+    writeFailure(res, wire.protocol, overflowFailure(wire.protocol, estimatedInputTokens, contextWindow, wire.modelId));
     return "context_window_exceeded";
   }
   const output = resolveOutput(stepUsage(step), wire, step);
@@ -1290,19 +1257,10 @@ async function handleWire(
   const compactionCandidates = isCompactionRequest(wire)
     ? [compactionScenarioId(context.sessionId), compactionScenarioId(context.runId)]
     : [];
-  const candidates = [
-    context.explicitScenarioId,
-    ...compactionCandidates,
-    context.sessionId,
-    context.runId,
-    "default",
-  ];
+  const candidates = [context.explicitScenarioId, ...compactionCandidates, context.sessionId, context.runId, "default"];
   let cooldown = state.getActiveCooldown(candidates);
-  const claimed: ClaimedTestHarnessStep | undefined = cooldown
-    ? undefined
-    : state.claimStep(candidates);
-  const step =
-    claimed?.step ?? (cooldown ? undefined : commandStep(wire.userText)) ?? defaultStep(wire);
+  const claimed: ClaimedTestHarnessStep | undefined = cooldown ? undefined : state.claimStep(candidates);
+  const step = claimed?.step ?? (cooldown ? undefined : commandStep(wire.userText)) ?? defaultStep(wire);
   if (!cooldown && step.type === "cooldown") {
     const cooldownId = claimed?.scenarioId ?? candidates.find(Boolean) ?? "default";
     cooldown = state.startCooldown(cooldownId, step.minutes);
@@ -1334,24 +1292,12 @@ async function handleWire(
     "all",
   ]);
   if (cooldown) {
-    writeCooldown(
-      res,
-      wire.protocol,
-      cooldown,
-      step.type === "cooldown" ? step.message : undefined,
-    );
+    writeCooldown(res, wire.protocol, cooldown, step.type === "cooldown" ? step.message : undefined);
     capture.responseStatus = res.statusCode;
     capture.responseCode = "rate_limit_exceeded";
     return;
   }
-  capture.responseCode = await respondToWireRequest(
-    res,
-    wire,
-    step,
-    estimatedInputTokens,
-    contextWindow,
-    capture,
-  );
+  capture.responseCode = await respondToWireRequest(res, wire, step, estimatedInputTokens, contextWindow, capture);
   capture.responseStatus = res.statusCode;
 }
 
@@ -1376,9 +1322,7 @@ export function createTestHarnessServer(params?: {
       }
       responseError(res, 404, `no route for ${req.method} ${url.pathname}`);
     })().catch((error) => {
-      params?.logger?.warn(
-        `[test-harness] request failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      params?.logger?.warn(`[test-harness] request failed: ${error instanceof Error ? error.message : String(error)}`);
       if (!res.headersSent) responseError(res, 500, "test harness request failed");
       else if (!res.writableEnded) res.end();
     });

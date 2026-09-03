@@ -1,13 +1,6 @@
-import {
-  withBundledPluginAllowlistCompat,
-  withBundledPluginEnablementCompat,
-} from "./bundled-compat.js";
+import { withBundledPluginAllowlistCompat, withBundledPluginEnablementCompat } from "./bundled-compat.js";
 import { resolveBundledWebSearchPluginIds } from "./bundled-web-search.js";
-import {
-  hasExplicitPluginConfig,
-  normalizePluginsConfig,
-  type NormalizedPluginsConfig,
-} from "./config-state.js";
+import { hasExplicitPluginConfig, normalizePluginsConfig, type NormalizedPluginsConfig } from "./config-state.js";
 import type { PluginLoadOptions } from "./loader.js";
 import type { PluginWebSearchProviderEntry } from "./types.js";
 
@@ -30,11 +23,7 @@ function withBundledWebSearchVitestCompat(params: {
 }): PluginLoadOptions["config"] {
   const env = params.env ?? process.env;
   const isVitest = Boolean(env.VITEST || process.env.VITEST);
-  if (
-    !isVitest ||
-    hasExplicitPluginConfig(params.config?.plugins) ||
-    params.pluginIds.length === 0
-  ) {
+  if (!isVitest || hasExplicitPluginConfig(params.config?.plugins) || params.pluginIds.length === 0) {
     return params.config;
   }
 
@@ -59,9 +48,7 @@ function compareWebSearchProvidersAlphabetically(
   return left.id.localeCompare(right.id) || left.pluginId.localeCompare(right.pluginId);
 }
 
-export function sortWebSearchProviders(
-  providers: PluginWebSearchProviderEntry[],
-): PluginWebSearchProviderEntry[] {
+export function sortWebSearchProviders(providers: PluginWebSearchProviderEntry[]): PluginWebSearchProviderEntry[] {
   return providers.toSorted(compareWebSearchProvidersAlphabetically);
 }
 

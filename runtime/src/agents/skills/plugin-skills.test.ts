@@ -110,9 +110,7 @@ describe("resolvePluginSkillDirs", () => {
     {
       name: "skips acpx plugin skills when ACP is disabled",
       acpEnabled: false,
-      expectedDirs: ({ helperRoot }: { acpxRoot: string; helperRoot: string }) => [
-        path.resolve(helperRoot, "skills"),
-      ],
+      expectedDirs: ({ helperRoot }: { acpxRoot: string; helperRoot: string }) => [path.resolve(helperRoot, "skills")],
     },
   ])("$name", async ({ acpEnabled, expectedDirs }) => {
     const { workspaceDir, acpxRoot, helperRoot } = await setupAcpxAndHelperRegistry();
@@ -164,11 +162,7 @@ describe("resolvePluginSkillDirs", () => {
     const { workspaceDir, pluginRoot, outsideSkills } = await setupPluginOutsideSkills();
     const linkPath = path.join(pluginRoot, "skills-link");
     await fs.mkdir(outsideSkills, { recursive: true });
-    await fs.symlink(
-      outsideSkills,
-      linkPath,
-      process.platform === "win32" ? ("junction" as const) : ("dir" as const),
-    );
+    await fs.symlink(outsideSkills, linkPath, process.platform === "win32" ? ("junction" as const) : ("dir" as const));
 
     hoisted.loadPluginManifestRegistry.mockReturnValue(
       createSinglePluginRegistry({
@@ -216,9 +210,6 @@ describe("resolvePluginSkillDirs", () => {
       } as EasyConfig,
     });
 
-    expect(dirs).toEqual([
-      path.resolve(pluginRoot, "skills"),
-      path.resolve(pluginRoot, "commands"),
-    ]);
+    expect(dirs).toEqual([path.resolve(pluginRoot, "skills"), path.resolve(pluginRoot, "commands")]);
   });
 });

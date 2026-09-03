@@ -58,9 +58,7 @@ describe("resource access evaluator", () => {
       { principalType: "agent", principalId: "agent-1", projectId: "project-1" },
       {
         principalMatches: (principal, context) =>
-          principal.type === "project"
-            ? principal.id === context.projectId
-            : principal.id === context.principalId,
+          principal.type === "project" ? principal.id === context.projectId : principal.id === context.principalId,
       },
     );
     expect(decision).toMatchObject({ allowed: false, effect: "deny" });

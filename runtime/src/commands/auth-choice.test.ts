@@ -77,17 +77,14 @@ vi.mock("../../extensions/github-copilot/login.js", () => ({
   githubCopilotLoginCommand: vi.fn(async () => {}),
 }));
 
-const loginOpenAICodexOAuth = vi.hoisted(() =>
-  vi.fn<() => Promise<OAuthCredentials | null>>(async () => null),
-);
+const loginOpenAICodexOAuth = vi.hoisted(() => vi.fn<() => Promise<OAuthCredentials | null>>(async () => null));
 vi.mock("./openai-codex-oauth.js", () => ({
   loginOpenAICodexOAuth,
 }));
 
 const resolvePluginProviders = vi.hoisted(() => vi.fn<() => ProviderPlugin[]>(() => []));
 vi.mock("../plugins/provider-auth-choice.runtime.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../plugins/provider-auth-choice.runtime.js")>();
+  const actual = await importOriginal<typeof import("../plugins/provider-auth-choice.runtime.js")>();
   return {
     ...actual,
     resolvePluginProviders,
@@ -147,9 +144,10 @@ function stripVaultMetadata(metadata: Record<string, string> | undefined) {
   if (!metadata) {
     return metadata;
   }
-  return Object.fromEntries(
-    Object.entries(metadata).filter(([key]) => !key.startsWith("vault")),
-  ) as Record<string, string>;
+  return Object.fromEntries(Object.entries(metadata).filter(([key]) => !key.startsWith("vault"))) as Record<
+    string,
+    string
+  >;
 }
 
 async function resolveStoredOAuth(profileId: string, profile: StoredAuthProfile | undefined) {
@@ -380,10 +378,7 @@ describe("applyAuthChoice", () => {
     });
     expect(result.config.auth?.profiles?.["openai-codex:default"]).toBeUndefined();
     expect(
-      await resolveStoredOAuth(
-        "openai-codex:user@example.com",
-        await readAuthProfile("openai-codex:user@example.com"),
-      ),
+      await resolveStoredOAuth("openai-codex:user@example.com", await readAuthProfile("openai-codex:user@example.com")),
     ).toMatchObject({
       type: "oauth",
       provider: "openai-codex",
@@ -395,11 +390,7 @@ describe("applyAuthChoice", () => {
 
   it("prompts and writes provider API key for common providers", async () => {
     const scenarios: Array<{
-      authChoice:
-        | "minimax-global-api"
-        | "minimax-cn-api"
-        | "synthetic-api-key"
-        | "huggingface-api-key";
+      authChoice: "minimax-global-api" | "minimax-cn-api" | "synthetic-api-key" | "huggingface-api-key";
       promptContains: string;
       profileId: string;
       provider: string;
@@ -460,9 +451,7 @@ describe("applyAuthChoice", () => {
         mode: "api_key",
       });
       if (scenario.expectedBaseUrl) {
-        expect(result.config.models?.providers?.[scenario.provider]?.baseUrl).toBe(
-          scenario.expectedBaseUrl,
-        );
+        expect(result.config.models?.providers?.[scenario.provider]?.baseUrl).toBe(scenario.expectedBaseUrl);
       }
       if (scenario.expectedModelPrefix) {
         expect(
@@ -564,15 +553,11 @@ describe("applyAuthChoice", () => {
           expect.objectContaining({ message: "Select Z.AI endpoint", initialValue: "global" }),
         );
       } else {
-        expect(select).not.toHaveBeenCalledWith(
-          expect.objectContaining({ message: "Select Z.AI endpoint" }),
-        );
+        expect(select).not.toHaveBeenCalledWith(expect.objectContaining({ message: "Select Z.AI endpoint" }));
       }
       expect(result.config.models?.providers?.zai?.baseUrl).toBe(scenario.expectedBaseUrl);
       if (scenario.expectedModel) {
-        expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(
-          scenario.expectedModel,
-        );
+        expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(scenario.expectedModel);
       }
       if (scenario.authChoice === "zai-api-key") {
         expect(await resolveStoredApiKey(await readAuthProfile("zai:default"))).toBe(scenario.token);
@@ -651,9 +636,7 @@ describe("applyAuthChoice", () => {
         mode: "api_key",
       });
       if (scenario.expectedModel) {
-        expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(
-          scenario.expectedModel,
-        );
+        expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(scenario.expectedModel);
       }
       if (scenario.expectedModelPrefix) {
         expect(
@@ -769,11 +752,7 @@ describe("applyAuthChoice", () => {
         provider,
         mode: "api_key",
       });
-      expect(
-        resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)?.startsWith(
-          modelPrefix,
-        ),
-      ).toBe(true);
+      expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)?.startsWith(modelPrefix)).toBe(true);
       expect(await resolveStoredApiKey(await readAuthProfile(profileId))).toBe(token);
       for (const extraProfile of extraProfiles ?? []) {
         expect(await resolveStoredApiKey(await readAuthProfile(extraProfile))).toBe(token);
@@ -806,9 +785,7 @@ describe("applyAuthChoice", () => {
       provider: "google",
       mode: "api_key",
     });
-    expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(
-      "openai/gpt-4o-mini",
-    );
+    expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe("openai/gpt-4o-mini");
     expect(result.agentModelOverride).toBe(GOOGLE_GEMINI_DEFAULT_MODEL);
     expect(await resolveStoredApiKey(await readAuthProfile("google:default"))).toBe("sk-gemini-test");
   });
@@ -830,10 +807,7 @@ describe("applyAuthChoice", () => {
       setDefaultModel: true,
     });
 
-    expect(note).toHaveBeenCalledWith(
-      expect.stringContaining("privacy-focused inference"),
-      "Venice AI",
-    );
+    expect(note).toHaveBeenCalledWith(expect.stringContaining("privacy-focused inference"), "Venice AI");
     expect(text).toHaveBeenCalledWith(
       expect.objectContaining({
         message: "Enter Venice AI API key",
@@ -942,9 +916,7 @@ describe("applyAuthChoice", () => {
         mode: "api_key",
       });
       if (scenario.expectedModel) {
-        expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(
-          scenario.expectedModel,
-        );
+        expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(scenario.expectedModel);
       }
       if (scenario.expectedModelPrefix) {
         expect(
@@ -1091,12 +1063,8 @@ describe("applyAuthChoice", () => {
         agentId: scenario.agentId,
       });
 
-      expect(text).toHaveBeenCalledWith(
-        expect.objectContaining({ message: scenario.promptMessage }),
-      );
-      expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(
-        scenario.existingPrimary,
-      );
+      expect(text).toHaveBeenCalledWith(expect.objectContaining({ message: scenario.promptMessage }));
+      expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(scenario.existingPrimary);
       expect(result.agentModelOverride).toBe(scenario.expectedOverride);
       if (scenario.profileId && scenario.profileProvider) {
         expect(result.config.auth?.profiles?.[scenario.profileId]).toMatchObject({
@@ -1109,9 +1077,7 @@ describe("applyAuthChoice", () => {
                 resolveAgentDir(result.config, scenario.agentId),
               )
             : await readAuthProfiles();
-        expect(await resolveStoredApiKey(profileStore.profiles?.[scenario.profileId])).toBe(
-          scenario.token,
-        );
+        expect(await resolveStoredApiKey(profileStore.profiles?.[scenario.profileId])).toBe(scenario.token);
       }
       if (scenario.extraProfileId) {
         const profileStore =
@@ -1120,14 +1086,10 @@ describe("applyAuthChoice", () => {
                 resolveAgentDir(result.config, scenario.agentId),
               )
             : await readAuthProfiles();
-        expect(await resolveStoredApiKey(profileStore.profiles?.[scenario.extraProfileId])).toBe(
-          scenario.token,
-        );
+        expect(await resolveStoredApiKey(profileStore.profiles?.[scenario.extraProfileId])).toBe(scenario.token);
       }
       if (scenario.expectProviderConfigUndefined) {
-        expect(
-          result.config.models?.providers?.[scenario.expectProviderConfigUndefined],
-        ).toBeUndefined();
+        expect(result.config.models?.providers?.[scenario.expectProviderConfigUndefined]).toBeUndefined();
       }
     }
   });
@@ -1183,9 +1145,7 @@ describe("applyAuthChoice", () => {
         setDefaultModel: true,
       });
 
-      expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(
-        "github-copilot/gpt-4o",
-      );
+      expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe("github-copilot/gpt-4o");
     } finally {
       if (previousIsTTYDescriptor) {
         Object.defineProperty(stdin, "isTTY", previousIsTTYDescriptor);
@@ -1476,9 +1436,7 @@ describe("applyAuthChoice", () => {
       mode: "oauth",
     });
 
-    expect(
-      await resolveStoredOAuth("chutes:remote-user", await readAuthProfile("chutes:remote-user")),
-    ).toMatchObject({
+    expect(await resolveStoredOAuth("chutes:remote-user", await readAuthProfile("chutes:remote-user"))).toMatchObject({
       provider: "chutes",
       access: "at_test",
       refresh: "rt_test",
@@ -1589,16 +1547,12 @@ describe("applyAuthChoice", () => {
         provider: scenario.providerId,
         mode: "oauth",
       });
-      expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(
-        scenario.defaultModel,
-      );
+      expect(resolveAgentModelPrimaryValue(result.config.agents?.defaults?.model)).toBe(scenario.defaultModel);
       expect(result.config.models?.providers?.[scenario.providerId]).toMatchObject({
         baseUrl: scenario.baseUrl,
         apiKey: scenario.apiKey,
       });
-      expect(
-        await resolveStoredOAuth(scenario.profileId, await readAuthProfile(scenario.profileId)),
-      ).toMatchObject({
+      expect(await resolveStoredOAuth(scenario.profileId, await readAuthProfile(scenario.profileId))).toMatchObject({
         provider: scenario.providerId,
         access: "access",
         refresh: "refresh",
@@ -1617,9 +1571,9 @@ describe("resolvePreferredProviderForAuthChoice", () => {
       { authChoice: "unknown" as AuthChoice, expectedProvider: undefined },
     ] as const;
     for (const scenario of scenarios) {
-      await expect(
-        resolvePreferredProviderForAuthChoice({ choice: scenario.authChoice }),
-      ).resolves.toBe(scenario.expectedProvider);
+      await expect(resolvePreferredProviderForAuthChoice({ choice: scenario.authChoice })).resolves.toBe(
+        scenario.expectedProvider,
+      );
     }
   });
 });

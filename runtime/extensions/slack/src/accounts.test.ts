@@ -148,9 +148,7 @@ describe("resolveSlackAccount typingReaction precedence", () => {
       },
     };
 
-    expect(resolveSlackAccount({ cfg, accountId: "work" }).config.typingReaction).toBe(
-      "hourglass_flowing_sand",
-    );
+    expect(resolveSlackAccount({ cfg, accountId: "work" }).config.typingReaction).toBe("hourglass_flowing_sand");
     expect(resolveSlackAccount({ cfg, accountId: "quiet" }).config.typingReaction).toBe("");
   });
 });

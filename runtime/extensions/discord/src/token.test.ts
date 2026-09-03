@@ -100,8 +100,6 @@ describe("resolveDiscordToken", () => {
       },
     } as unknown as EasyConfig;
 
-    expect(() => resolveDiscordToken(cfg)).toThrow(
-      /channels\.discord\.token: unresolved SecretRef/i,
-    );
+    expect(() => resolveDiscordToken(cfg)).toThrow(/channels\.discord\.token: unresolved SecretRef/i);
   });
 });

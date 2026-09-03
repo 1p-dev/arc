@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import url from "node:url";
+import { pass2LintSkillCandidates } from "../runtime/shipped-paths.js";
 import { RULES, RULE_MAP } from "./rules.js";
 import type { ParsedFlow, LintResult, LintOptions } from "./types.js";
-import { pass2LintSkillCandidates } from "../runtime/shipped-paths.js";
 
 // The system prompt for pass 2 lives in the `flowdown-lint` skill at
 // runtime/assets/skill-data/flowdown-lint/SKILL.md. The body of that file (with
@@ -152,11 +152,7 @@ export async function runPass2(
   options: LintOptions = {},
 ): Promise<LintResult[]> {
   const pass2Rules = RULES.filter((r) => r.pass === 2);
-  const gatewayUrl = (
-    options.gatewayUrl ||
-    process.env.EASY_URL ||
-    "http://localhost:3000"
-  ).replace(/\/+$/, "");
+  const gatewayUrl = (options.gatewayUrl || process.env.EASY_URL || "http://localhost:3000").replace(/\/+$/, "");
   const model = options.model || process.env.EASY_MODEL || "default";
   const token = process.env.EASY_TOKEN || "";
 
@@ -234,16 +230,11 @@ export function buildPass2SystemPrompt(pass1Results: LintResult[]): {
     .join("\n");
   // Resolved at call time so a redeployed skill takes effect immediately.
   const loaded = loadSystemPromptFromSkill();
-  const systemPrompt = loaded.misconfigured
-    ? loaded.prompt
-    : loaded.prompt.replace("{PASS1_PASSED}", passedRules);
+  const systemPrompt = loaded.misconfigured ? loaded.prompt : loaded.prompt.replace("{PASS1_PASSED}", passedRules);
   return { systemPrompt, misconfigured: loaded.misconfigured };
 }
 
-export function parsePass2Response(
-  text: string,
-  pass2Rules = RULES.filter((r) => r.pass === 2),
-): LintResult[] {
+export function parsePass2Response(text: string, pass2Rules = RULES.filter((r) => r.pass === 2)): LintResult[] {
   const results: LintResult[] = [];
   const seen = new Set<string>();
 
@@ -278,8 +269,7 @@ export function parsePass2Response(
     }
 
     const trimmed = rest.trim();
-    const locationText =
-      trimmed.startsWith(":") && trimmed.slice(1).includes(":") ? trimmed.slice(1).trim() : trimmed;
+    const locationText = trimmed.startsWith(":") && trimmed.slice(1).includes(":") ? trimmed.slice(1).trim() : trimmed;
     const finding = locationText.match(/^([^:]+?):\s*(\S[\s\S]*)$/);
     if (!finding) {
       results.push({
@@ -302,8 +292,7 @@ export function parsePass2Response(
   }
 
   for (const r of pass2Rules) {
-    if (!seen.has(r.code))
-      results.push({ rule: r.code, status: "skip", message: "Not evaluated by LLM" });
+    if (!seen.has(r.code)) results.push({ rule: r.code, status: "skip", message: "Not evaluated by LLM" });
   }
 
   return results;

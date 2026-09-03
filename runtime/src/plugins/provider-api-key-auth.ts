@@ -43,14 +43,8 @@ function resolveProfileId(params: { providerId: string; profileId?: string }) {
   return params.profileId?.trim() || `${params.providerId}:default`;
 }
 
-function resolveProfileIds(params: {
-  providerId: string;
-  profileId?: string;
-  profileIds?: string[];
-}) {
-  const explicit = Array.from(
-    new Set((params.profileIds ?? []).map((value) => value.trim()).filter(Boolean)),
-  );
+function resolveProfileIds(params: { providerId: string; profileId?: string; profileIds?: string[] }) {
+  const explicit = Array.from(new Set((params.profileIds ?? []).map((value) => value.trim()).filter(Boolean)));
   if (explicit.length > 0) {
     return explicit;
   }
@@ -79,9 +73,7 @@ async function applyApiKeyConfig(params: {
   return params.defaultModel ? applyPrimaryModel(next, params.defaultModel) : next;
 }
 
-export function createProviderApiKeyAuthMethod(
-  params: ProviderApiKeyAuthMethodOptions,
-): ProviderAuthMethod {
+export function createProviderApiKeyAuthMethod(params: ProviderApiKeyAuthMethodOptions): ProviderAuthMethod {
   return {
     id: params.methodId,
     label: params.label,
@@ -94,22 +86,14 @@ export function createProviderApiKeyAuthMethod(
       let capturedSecretInput: SecretInput | undefined;
       let capturedCredential = false;
       let capturedMode: "plaintext" | "ref" | undefined;
-      const {
-        buildApiKeyCredential,
-        ensureApiKeyFromOptionEnvOrPrompt,
-        normalizeApiKeyInput,
-        validateApiKeyInput,
-      } = await loadProviderApiKeyAuthRuntime();
+      const { buildApiKeyCredential, ensureApiKeyFromOptionEnvOrPrompt, normalizeApiKeyInput, validateApiKeyInput } =
+        await loadProviderApiKeyAuthRuntime();
 
       await ensureApiKeyFromOptionEnvOrPrompt({
         token: flagValue ?? normalizeOptionalSecretInput(ctx.opts?.token),
-        tokenProvider: flagValue
-          ? params.providerId
-          : normalizeOptionalSecretInput(ctx.opts?.tokenProvider),
+        tokenProvider: flagValue ? params.providerId : normalizeOptionalSecretInput(ctx.opts?.tokenProvider),
         secretInputMode:
-          ctx.allowSecretRefPrompt === false
-            ? (ctx.secretInputMode ?? "plaintext")
-            : ctx.secretInputMode,
+          ctx.allowSecretRefPrompt === false ? (ctx.secretInputMode ?? "plaintext") : ctx.secretInputMode,
         config: ctx.config,
         expectedProviders: params.expectedProviders ?? [params.providerId],
         provider: params.providerId,

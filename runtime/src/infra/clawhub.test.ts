@@ -112,13 +112,7 @@ describe("clawhub helpers", () => {
     "resolves ClawHub auth token from the macOS Application Support path",
     async () => {
       const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-clawhub-home-"));
-      const configPath = path.join(
-        fakeHome,
-        "Library",
-        "Application Support",
-        "clawhub",
-        "config.json",
-      );
+      const configPath = path.join(fakeHome, "Library", "Application Support", "clawhub", "config.json");
       const homedirSpy = vi.spyOn(os, "homedir").mockReturnValue(fakeHome);
       try {
         await fs.mkdir(path.dirname(configPath), { recursive: true });

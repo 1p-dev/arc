@@ -133,9 +133,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
   it("composes the per-agent files into the write snapshot's config", async () => {
     const read = await makeIO().readConfigFileSnapshotForWrite();
     expect(read.snapshot.config.agents?.list?.map((entry) => entry.id)).toEqual(["helper", "main"]);
-    expect(read.snapshot.config.agents?.list?.find((entry) => entry.id === "main")?.name).toBe(
-      "Mai",
-    );
+    expect(read.snapshot.config.agents?.list?.find((entry) => entry.id === "main")?.name).toBe("Mai");
   });
 
   it("leaves the write snapshot's SOURCE views mirroring the file on disk", async () => {
@@ -302,24 +300,13 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
       .readFileSync(auditPath, "utf-8")
       .trim()
       .split("\n")
-      .map(
-        (line) =>
-          JSON.parse(line) as { previousHash: string; nextHash: string; agentFiles: unknown[] },
-      );
+      .map((line) => JSON.parse(line) as { previousHash: string; nextHash: string; agentFiles: unknown[] });
     const record = records.at(-1)!;
     expect(record.agentFiles).toEqual([
       {
         id: "main",
         action: "write",
-        preservedKeys: [
-          "agentDir",
-          "default",
-          "identity",
-          "name",
-          "skills",
-          "subagents",
-          "workspace",
-        ],
+        preservedKeys: ["agentDir", "default", "identity", "name", "skills", "subagents", "workspace"],
         removedKeys: [],
       },
     ]);
@@ -344,10 +331,7 @@ describe("a roster that covers every file-backed agent", () => {
         ...read.snapshot.config,
         agents: {
           ...read.snapshot.config.agents,
-          list: [
-            { id: "main", default: true, name: "Mai", tools: { profile: "full" } },
-            bystanderEntry(),
-          ],
+          list: [{ id: "main", default: true, name: "Mai", tools: { profile: "full" } }, bystanderEntry()],
         },
       } as EasyConfig,
       read.writeOptions,
@@ -453,9 +437,7 @@ describe("an agent the files do not carry yet", () => {
       name: "Fresh",
       tools: { profile: "coding" },
     });
-    expect(warnings.find((entry) => entry.includes("agents/fresh/agent.json"))).toContain(
-      "agent-files: create",
-    );
+    expect(warnings.find((entry) => entry.includes("agents/fresh/agent.json"))).toContain("agent-files: create");
     // And the agents it never named are untouched -- the mirror stays upsert-only.
     expect(readAgentEntry("main").name).toBe("Mai");
   });

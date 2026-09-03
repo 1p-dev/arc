@@ -44,10 +44,7 @@ export function getAvatarAssetRoots(root = projectRoot): {
   };
 }
 
-export async function copyWorkspaceTemplateAssets(roots: {
-  source: string;
-  destination: string;
-}): Promise<number> {
+export async function copyWorkspaceTemplateAssets(roots: { source: string; destination: string }): Promise<number> {
   const entries = await fs.readdir(roots.source, { withFileTypes: true, recursive: true });
   const files = entries.filter((entry) => entry.isFile());
   if (files.length === 0) {

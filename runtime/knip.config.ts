@@ -72,12 +72,7 @@ const config = {
   workspaces: {
     ".": {
       entry: rootEntries,
-      project: [
-        "src/**/*.ts!",
-        "scripts/**/*.{js,mjs,cjs,ts,mts,cts}!",
-        "*.config.{js,mjs,cjs,ts,mts,cts}!",
-        "*.mjs!",
-      ],
+      project: ["src/**/*.ts!", "scripts/**/*.{js,mjs,cjs,ts,mts,cts}!", "*.config.{js,mjs,cjs,ts,mts,cts}!", "*.mjs!"],
     },
     ui: {
       entry: ["index.html!", "src/main.ts!", "vite.config.ts!", "vitest*.ts!"],

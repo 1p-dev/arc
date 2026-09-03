@@ -51,9 +51,7 @@ describe("resolveHarnessModel", () => {
     resolveRoute.mockReturnValue(defaultRoute());
     curatedModelsForRole.mockReturnValue(["openai-codex/gpt-5.5"]);
     resolveHarnessModel("codex");
-    expect(resolveRoute).toHaveBeenCalledWith(
-      expect.objectContaining({ context: { scope: "harness:codex" } }),
-    );
+    expect(resolveRoute).toHaveBeenCalledWith(expect.objectContaining({ context: { scope: "harness:codex" } }));
   });
 
   it("codex with no rule falls back to the catalogue coding model for its provider", () => {
@@ -88,9 +86,7 @@ describe("resolveHarnessModel", () => {
   it("unknown/future harness is routable via the generic harness:<name> path", () => {
     resolveRoute.mockReturnValue(ruleRoute("kimi-coding", "kimi-k2-thinking"));
     expect(resolveHarnessModel("kimi")).toBe("kimi-coding/kimi-k2-thinking");
-    expect(resolveRoute).toHaveBeenCalledWith(
-      expect.objectContaining({ context: { scope: "harness:kimi" } }),
-    );
+    expect(resolveRoute).toHaveBeenCalledWith(expect.objectContaining({ context: { scope: "harness:kimi" } }));
   });
 
   it("never throws — a router failure yields undefined (keep the baked default)", () => {

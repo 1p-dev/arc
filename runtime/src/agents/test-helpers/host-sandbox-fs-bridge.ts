@@ -48,9 +48,7 @@ export function createSandboxFsBridgeFromResolver(
       const source = resolvePath(from, cwd);
       const target = resolvePath(to, cwd);
       if (!source.hostPath || !target.hostPath) {
-        throw new Error(
-          `Expected hostPath for rename: ${source.containerPath} -> ${target.containerPath}`,
-        );
+        throw new Error(`Expected hostPath for rename: ${source.containerPath} -> ${target.containerPath}`);
       }
       await fs.mkdir(path.dirname(target.hostPath), { recursive: true });
       await fs.rename(source.hostPath, target.hostPath);

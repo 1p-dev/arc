@@ -69,9 +69,7 @@ describe("feishu setup wizard", () => {
     const prompter = createTestWizardPrompter({
       text,
       confirm: vi.fn(async () => true),
-      select: vi.fn(
-        async ({ initialValue }: { initialValue?: string }) => initialValue ?? "allowlist",
-      ) as never,
+      select: vi.fn(async ({ initialValue }: { initialValue?: string }) => initialValue ?? "allowlist") as never,
     });
 
     await expect(

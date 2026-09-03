@@ -1,17 +1,10 @@
 import { BrowserProfileUnavailableError, BrowserTabNotFoundError } from "../errors.js";
-import {
-  assertBrowserNavigationAllowed,
-  withBrowserNavigationPolicy,
-} from "../navigation-guard.js";
+import { assertBrowserNavigationAllowed, withBrowserNavigationPolicy } from "../navigation-guard.js";
 import type { BrowserRouteContext, ProfileContext } from "../server-context.js";
 import type { BrowserRequest, BrowserResponse, BrowserRouteRegistrar } from "./types.js";
 import { getProfileContext, jsonError, toNumber, toStringOrEmpty } from "./utils.js";
 
-function resolveTabsProfileContext(
-  req: BrowserRequest,
-  res: BrowserResponse,
-  ctx: BrowserRouteContext,
-) {
+function resolveTabsProfileContext(req: BrowserRequest, res: BrowserResponse, ctx: BrowserRouteContext) {
   const profileCtx = getProfileContext(req, ctx);
   if ("error" in profileCtx) {
     jsonError(res, profileCtx.status, profileCtx.error);
@@ -55,20 +48,13 @@ async function withTabsProfileRoute(params: {
 
 async function ensureBrowserRunning(profileCtx: ProfileContext, res: BrowserResponse) {
   if (!(await profileCtx.isReachable(300))) {
-    jsonError(
-      res,
-      new BrowserProfileUnavailableError("browser not running").status,
-      "browser not running",
-    );
+    jsonError(res, new BrowserProfileUnavailableError("browser not running").status, "browser not running");
     return false;
   }
   return true;
 }
 
-function resolveIndexedTab(
-  tabs: Awaited<ReturnType<ProfileContext["listTabs"]>>,
-  index: number | undefined,
-) {
+function resolveIndexedTab(tabs: Awaited<ReturnType<ProfileContext["listTabs"]>>, index: number | undefined) {
   return typeof index === "number" ? tabs[index] : tabs.at(0);
 }
 

@@ -5,19 +5,25 @@
 // where there is nothing to re-dispatch and the job must wait for a human
 // rather than spin.
 
+import { randomUUID } from "crypto";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job, Task } from "../../orchestration/types.js";
 import { appendActivity, buildActivity } from "../store/activities.js";
 import { getJob, saveJob } from "../store/jobs.js";
 import { listMessages, saveMessages } from "../store/mailbox.js";
 import { updateTaskFields } from "../store/tasks.js";
-import { withJobLock } from "./job-mutex.js";
-import { randomUUID } from "crypto";
 import { alertOperator, bubbleAttentionToCaller, syncJobSnapshot } from "./attention.js";
+import { withJobLock } from "./job-mutex.js";
 import { AGENT } from "./timings.js";
 import type { SubagentRun } from "./timings.js";
 
-export async function resetTask(job: Job, task: Task, _tasks: Task[], reason: string, log: TaggedLogger): Promise<void> {
+export async function resetTask(
+  job: Job,
+  task: Task,
+  _tasks: Task[],
+  reason: string,
+  log: TaggedLogger,
+): Promise<void> {
   const hadApprovedPlan = task.plan && task.planApprovedBy;
   const wasPlanning = task.status === "planning";
 
@@ -62,9 +68,10 @@ export async function resetTask(job: Job, task: Task, _tasks: Task[], reason: st
   // approved plan, and a coordinator recovering a planApproval job otherwise
   // reaches for task_submit_plan -- which correctly refuses an approved task,
   // leaving the recovery with nowhere to go (#371).
-  const route = task.status === "approved"
-    ? `Its plan is already approved -- do NOT submit another plan. Re-dispatch it directly with task_spawn_worker, or resume the prior worker session and tell it to call task_claim.`
-    : `Re-dispatch it with task_spawn_worker, or resume the prior worker session and tell it to call task_claim.`;
+  const route =
+    task.status === "approved"
+      ? `Its plan is already approved -- do NOT submit another plan. Re-dispatch it directly with task_spawn_worker, or resume the prior worker session and tell it to call task_claim.`
+      : `Re-dispatch it with task_spawn_worker, or resume the prior worker session and tell it to call task_claim.`;
 
   const msgs = await listMessages(job.id);
   msgs.push({
@@ -79,10 +86,7 @@ export async function resetTask(job: Job, task: Task, _tasks: Task[], reason: st
   });
   await saveMessages(job.id, msgs);
 
-  log.info(
-    { evt: "task-reset", job: job.id, task: task.id, attempt: String(attempt), status: task.status },
-    reason,
-  );
+  log.info({ evt: "task-reset", job: job.id, task: task.id, attempt: String(attempt), status: task.status }, reason);
 }
 
 /**
@@ -125,9 +129,7 @@ export async function parkResumeWithNoRunnableRun(
       subagentRun,
       {
         headline,
-        reason:
-          job.orchestrator?.needsResumeReason ||
-          "Resume found no active run and no pending task to resume into.",
+        reason: job.orchestrator?.needsResumeReason || "Resume found no active run and no pending task to resume into.",
         recommendedActions: [
           "Retry: I'll call job_resume to revive the cancelled runs and tasks, then pick the work back up.",
           "Close: I'll call job_close to accept what finished and clear the badge.",

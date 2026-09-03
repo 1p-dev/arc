@@ -1,8 +1,4 @@
-import type {
-  ChannelMessagingAdapter,
-  ChannelOutboundAdapter,
-  ChannelPlugin,
-} from "../../channels/plugins/types.js";
+import type { ChannelMessagingAdapter, ChannelOutboundAdapter, ChannelPlugin } from "../../channels/plugins/types.js";
 import type { EasyConfig } from "../../config/config.js";
 import { createTestRegistry } from "../../test-utils/channel-plugins.js";
 
@@ -18,11 +14,7 @@ function parseTelegramTargetForTest(raw: string): {
   const messageThreadId = topicMatch?.[2] ? Number.parseInt(topicMatch[2], 10) : undefined;
   const numericId = chatId.startsWith("-") ? chatId.slice(1) : chatId;
   const chatType =
-    /^\d+$/.test(numericId) && !chatId.startsWith("-100")
-      ? "direct"
-      : chatId.startsWith("-")
-        ? "group"
-        : "unknown";
+    /^\d+$/.test(numericId) && !chatId.startsWith("-100") ? "direct" : chatId.startsWith("-") ? "group" : "unknown";
   return { chatId, messageThreadId, chatType };
 }
 
@@ -134,9 +126,7 @@ export function createTelegramTestPlugin(): ChannelPlugin {
     },
     messaging: telegramMessagingForTest,
     resolveDefaultTo: ({ cfg }) =>
-      typeof cfg.channels?.telegram?.defaultTo === "string"
-        ? cfg.channels.telegram.defaultTo
-        : undefined,
+      typeof cfg.channels?.telegram?.defaultTo === "string" ? cfg.channels.telegram.defaultTo : undefined,
   });
 }
 
@@ -151,15 +141,11 @@ export function createWhatsAppTestPlugin(): ChannelPlugin {
     },
     messaging: whatsappMessagingForTest,
     resolveDefaultTo: ({ cfg }) =>
-      typeof cfg.channels?.whatsapp?.defaultTo === "string"
-        ? cfg.channels.whatsapp.defaultTo
-        : undefined,
+      typeof cfg.channels?.whatsapp?.defaultTo === "string" ? cfg.channels.whatsapp.defaultTo : undefined,
   });
 }
 
-export function createNoopOutboundChannelPlugin(
-  id: "discord" | "imessage" | "slack",
-): ChannelPlugin {
+export function createNoopOutboundChannelPlugin(id: "discord" | "imessage" | "slack"): ChannelPlugin {
   return createTestChannelPlugin({
     id,
     outbound: {

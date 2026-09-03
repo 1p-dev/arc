@@ -10,10 +10,7 @@ import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/session
 import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
 import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { createProject, getSessionProjectId, setSessionProjectId } from "../../projects/store.js";
-import {
-  onSessionTranscriptMutation,
-  type SessionTranscriptMutation,
-} from "../../sessions/transcript-mutations.js";
+import { onSessionTranscriptMutation, type SessionTranscriptMutation } from "../../sessions/transcript-mutations.js";
 import { chatMutationHandlers } from "./chat-mutations.js";
 
 const publishSessionIndexUpdated = vi.hoisted(() => vi.fn());
@@ -31,13 +28,7 @@ let storePath: string;
 let transcriptPath: string;
 let previousStateDir: string | undefined;
 
-function message(
-  id: string,
-  parentId: string | null,
-  role: string,
-  text: string,
-  usage?: Record<string, unknown>,
-) {
+function message(id: string, parentId: string | null, role: string, text: string, usage?: Record<string, unknown>) {
   return {
     type: "message",
     id,
@@ -156,7 +147,6 @@ beforeEach(async () => {
   clearConfigCache();
   setSessionsDbPathForTests(join(root, "sessions.db"));
   setEasyDbPathForTests(join(root, "easy.db"));
-
 
   writeSourceTranscript();
   await SessionStore.upsert(storePath, SOURCE_KEY, {
@@ -318,9 +308,7 @@ describe("native chat transcript mutations", () => {
     expect(forkEntry?.inputTokens).toBeLessThan(1_000);
     expect(forkEntry?.lastCallOutputTokens).toBeUndefined();
     expect(getChat(payload.sessionKey)?.lastTurnPromptTokens).toBeGreaterThan(0);
-    expect(getChat(payload.sessionKey)!.lastTurnPromptTokens).toBeLessThanOrEqual(
-      forkEntry!.inputTokens!,
-    );
+    expect(getChat(payload.sessionKey)!.lastTurnPromptTokens).toBeLessThanOrEqual(forkEntry!.inputTokens!);
   });
 
   it("uses the selected larger pre-compaction path measurement for a finite fork", async () => {

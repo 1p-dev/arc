@@ -44,9 +44,10 @@ describe("classifyProvider", () => {
   });
 
   it("recognises a custom-id openai-compatible provider by api + baseUrl", () => {
-    expect(
-      classifyProvider("lab", { api: "openai-completions", baseUrl: "http://127.0.0.1:8000" }),
-    ).toEqual({ type: "openai_compat", discovery: true });
+    expect(classifyProvider("lab", { api: "openai-completions", baseUrl: "http://127.0.0.1:8000" })).toEqual({
+      type: "openai_compat",
+      discovery: true,
+    });
   });
 
   it("leaves an unknown custom id with no endpoint as static (no surprise discovery)", () => {
@@ -62,9 +63,7 @@ describe("planProviderSeed", () => {
   it("returns [] for an empty / malformed config", () => {
     expect(planProviderSeed({} as EasyConfig)).toEqual([]);
     expect(planProviderSeed(cfgWith({}))).toEqual([]);
-    expect(planProviderSeed({ models: { providers: null } } as unknown as EasyConfig)).toEqual(
-      [],
-    );
+    expect(planProviderSeed({ models: { providers: null } } as unknown as EasyConfig)).toEqual([]);
   });
 
   it("projects connection only -- never credentials or model rows", () => {
@@ -167,7 +166,11 @@ describe("seedProvidersStore (idempotent boot wrapper)", () => {
     const first = seedProvidersStore(cfg);
     expect(first.seeded.toSorted()).toEqual(["anthropic", "vllm"]);
     expect(first.skipped).toEqual([]);
-    expect(readProviders().map((p) => p.id).toSorted()).toEqual(["anthropic", "vllm"]);
+    expect(
+      readProviders()
+        .map((p) => p.id)
+        .toSorted(),
+    ).toEqual(["anthropic", "vllm"]);
 
     const second = seedProvidersStore(cfg);
     expect(second.seeded).toEqual([]);
@@ -177,13 +180,9 @@ describe("seedProvidersStore (idempotent boot wrapper)", () => {
   });
 
   it("does not clobber an operator edit (only inserts missing ids)", () => {
-    seedProvidersStore(
-      cfgWith({ vllm: { baseUrl: "http://config-url", api: "openai-completions" } }),
-    );
+    seedProvidersStore(cfgWith({ vllm: { baseUrl: "http://config-url", api: "openai-completions" } }));
     // Re-seed with a different config value for the same id -> skipped, store kept.
-    const result = seedProvidersStore(
-      cfgWith({ vllm: { baseUrl: "http://changed-url", api: "openai-completions" } }),
-    );
+    const result = seedProvidersStore(cfgWith({ vllm: { baseUrl: "http://changed-url", api: "openai-completions" } }));
     expect(result.seeded).toEqual([]);
     expect(readProviders()[0]?.baseUrl).toBe("http://config-url");
   });

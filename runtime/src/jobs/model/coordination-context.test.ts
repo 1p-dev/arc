@@ -99,10 +99,7 @@ describe("workspaceErrorMessage", () => {
     ["workspace_upload_too_large", "File is too large to upload via API."],
     ["workspace_file_exists", "Target file already exists."],
     ["invalid_workspace_config", "Workspace configuration is invalid for this job."],
-    [
-      "invalid_workspace_selector",
-      "Invalid workspace selector. Provide a valid workspaceIndex or workspaceLabel.",
-    ],
+    ["invalid_workspace_selector", "Invalid workspace selector. Provide a valid workspaceIndex or workspaceLabel."],
   ])("turns %s into a sentence", (code, sentence) => {
     expect(workspaceErrorMessage(new Error(code))).toBe(sentence);
   });
@@ -124,14 +121,9 @@ describe("workspaceErrorMessage", () => {
     // Files written by an rclone daemon running as the wrong user are
     // unwritable for the runtime; the operator needs to be told that, not
     // shown an errno.
-    for (const raw of [
-      "EACCES: permission denied, open '/w/f'",
-      "EPERM: operation not permitted",
-    ]) {
+    for (const raw of ["EACCES: permission denied, open '/w/f'", "EPERM: operation not permitted"]) {
       expect(workspaceErrorMessage(new Error(raw))).toMatch(/owned by another system user/);
-      expect(workspaceErrorMessage(new Error(raw))).toMatch(
-        /rclone daemon is running as the wrong user/,
-      );
+      expect(workspaceErrorMessage(new Error(raw))).toMatch(/rclone daemon is running as the wrong user/);
     }
   });
 
@@ -140,9 +132,7 @@ describe("workspaceErrorMessage", () => {
   });
 
   it("passes an unrecognised message through, and names the generic failure otherwise", () => {
-    expect(workspaceErrorMessage(new Error("something else went wrong"))).toBe(
-      "something else went wrong",
-    );
+    expect(workspaceErrorMessage(new Error("something else went wrong"))).toBe("something else went wrong");
     expect(workspaceErrorMessage(new Error(""))).toBe("workspace_operation_failed");
     expect(workspaceErrorMessage("a bare string")).toBe("workspace_operation_failed");
     expect(workspaceErrorMessage(undefined)).toBe("workspace_operation_failed");
@@ -166,9 +156,7 @@ describe("small helpers", () => {
   });
 
   it("makes the canonical coordination session key", () => {
-    expect(makeCoordinationSessionKey("coord", "job-1", "run-1")).toBe(
-      "agent:coord:subagent:job-job-1-run-1",
-    );
+    expect(makeCoordinationSessionKey("coord", "job-1", "run-1")).toBe("agent:coord:subagent:job-job-1-run-1");
   });
 
   it("normalises a local path by resolving it and stripping trailing separators", () => {
@@ -187,9 +175,7 @@ describe("small helpers", () => {
 describe("resolveWorkspaceIdForLocalPathSync", () => {
   function seedWorkspace(id: string, localPath: string): void {
     getOrchestrationDb()
-      .prepare(
-        "INSERT INTO workspaces (id, slug, name, localPath, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)",
-      )
+      .prepare("INSERT INTO workspaces (id, slug, name, localPath, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)")
       .run(id, id, id, localPath, T, T);
   }
 
@@ -256,9 +242,7 @@ describe("buildTaskWorkerContext", () => {
   });
 
   it("defaults to workspace 0 when the task names none, and says so on an empty list", async () => {
-    expect(await buildTaskWorkerContext(job(), task(), workspaces)).toContain(
-      "- [0] local:/w (Main)",
-    );
+    expect(await buildTaskWorkerContext(job(), task(), workspaces)).toContain("- [0] local:/w (Main)");
     expect(await buildTaskWorkerContext(job(), task(), [])).toContain("- [0] primary workspace");
   });
 
@@ -343,15 +327,11 @@ describe("buildTaskWorkerContext", () => {
     nodeFs.writeFileSync(nodePath.join(dir, "context.md"), "remember this");
     nodeFs.writeFileSync(nodePath.join(tmpDir, "context.md"), "another job's memory");
 
-    const scoped = await buildTaskWorkerContext(job(), task(), [
-      { provider: "local", uri: tmpDir, path: "jobs/x" },
-    ]);
+    const scoped = await buildTaskWorkerContext(job(), task(), [{ provider: "local", uri: tmpDir, path: "jobs/x" }]);
     expect(scoped).toContain("## Memory Context");
     expect(scoped).toContain("remember this");
 
-    const unscoped = await buildTaskWorkerContext(job(), task(), [
-      { provider: "local", uri: tmpDir },
-    ]);
+    const unscoped = await buildTaskWorkerContext(job(), task(), [{ provider: "local", uri: tmpDir }]);
     expect(unscoped).not.toContain("## Memory Context");
     expect(unscoped).not.toContain("another job's memory");
   });
@@ -421,9 +401,7 @@ describe("buildCoordinatorContext", () => {
     expect(text).toContain("- [claimed] Mine (ID: mine, Run: run-1)");
     expect(text).not.toContain("Theirs");
 
-    expect(buildCoordinatorContext(job(), tasks, "nobody")).not.toContain(
-      "Current assigned tasks:",
-    );
+    expect(buildCoordinatorContext(job(), tasks, "nobody")).not.toContain("Current assigned tasks:");
   });
 
   it("carries the delegation rules the coordinator must not break", () => {
@@ -460,9 +438,9 @@ describe("buildCoordinatorContext", () => {
 
 describe("ensureJobWorkspaceSelection", () => {
   it("refuses a workspace row that is not a workspace at all", async () => {
-    await expect(
-      ensureJobWorkspaceSelection(job({ workspaces: [{ uri: "x" } as never] })),
-    ).rejects.toThrow("invalid_workspace_config");
+    await expect(ensureJobWorkspaceSelection(job({ workspaces: [{ uri: "x" } as never] }))).rejects.toThrow(
+      "invalid_workspace_config",
+    );
   });
 
   it("refuses a non-local workspace with a blank uri", async () => {
@@ -491,9 +469,7 @@ describe("ensureJobWorkspaceSelection", () => {
   it("refuses an index that is out of range or not an integer", async () => {
     const j = job({ workspaces: [{ provider: "gdrive", uri: "gdrive://a" }] });
     for (const workspaceIndex of [1, -1, 1.5]) {
-      await expect(ensureJobWorkspaceSelection(j, { workspaceIndex })).rejects.toThrow(
-        "invalid_workspace_selector",
-      );
+      await expect(ensureJobWorkspaceSelection(j, { workspaceIndex })).rejects.toThrow("invalid_workspace_selector");
     }
   });
 

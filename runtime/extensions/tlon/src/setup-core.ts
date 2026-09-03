@@ -35,10 +35,7 @@ function isConfigured(account: TlonResolvedAccount): boolean {
 
 type TlonSetupWizardBaseParams = {
   resolveConfigured: (params: { cfg: EasyConfig }) => boolean | Promise<boolean>;
-  resolveStatusLines?: (params: {
-    cfg: EasyConfig;
-    configured: boolean;
-  }) => string[] | Promise<string[]>;
+  resolveStatusLines?: (params: { cfg: EasyConfig; configured: boolean }) => string[] | Promise<string[]>;
   finalize: NonNullable<ChannelSetupWizard["finalize"]>;
 };
 
@@ -53,8 +50,7 @@ export function createTlonSetupWizardBase(params: TlonSetupWizardBaseParams): Ch
       configuredScore: 1,
       unconfiguredScore: 4,
       resolveConfigured: ({ cfg }) => params.resolveConfigured({ cfg }),
-      resolveStatusLines: ({ cfg, configured }) =>
-        params.resolveStatusLines?.({ cfg, configured }) ?? [],
+      resolveStatusLines: ({ cfg, configured }) => params.resolveStatusLines?.({ cfg, configured }) ?? [],
     },
     introNote: {
       title: "Tlon setup",

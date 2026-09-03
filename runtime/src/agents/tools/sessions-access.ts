@@ -18,13 +18,10 @@ export type AgentToAgentPolicy = {
 
 export type SessionAccessAction = "history" | "send" | "list" | "status";
 
-export type SessionAccessResult =
-  | { allowed: true }
-  | { allowed: false; error: string; status: "forbidden" };
+export type SessionAccessResult = { allowed: true } | { allowed: false; error: string; status: "forbidden" };
 
 export function resolveSessionToolsVisibility(cfg: EasyConfig): SessionToolsVisibility {
-  const raw = (cfg.tools as { sessions?: { visibility?: unknown } } | undefined)?.sessions
-    ?.visibility;
+  const raw = (cfg.tools as { sessions?: { visibility?: unknown } } | undefined)?.sessions?.visibility;
   const value = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (value === "self" || value === "tree" || value === "agent" || value === "all") {
     return value;
@@ -113,10 +110,7 @@ export function isPassthroughAgentId(agentId: string | null | undefined): boolea
   return agentId === PASSTHROUGH_AGENT_ID;
 }
 
-export function createAgentToAgentPolicy(
-  cfg: EasyConfig,
-  opts?: { requesterSandboxed?: boolean },
-): AgentToAgentPolicy {
+export function createAgentToAgentPolicy(cfg: EasyConfig, opts?: { requesterSandboxed?: boolean }): AgentToAgentPolicy {
   const routingA2A = cfg.tools?.agentToAgent;
   // Cross-agent messaging is ON by default in code -- every non-sandboxed,
   // non-passthrough agent can message every other. An operator can still hard
@@ -212,12 +206,8 @@ export function a2aDeniedMessage(params: {
           ? "status"
           : "listing";
   const missing = [
-    !params.matchesAllow(params.requesterAgentId)
-      ? `requester agent "${params.requesterAgentId}"`
-      : undefined,
-    !params.matchesAllow(params.targetAgentId)
-      ? `target agent "${params.targetAgentId}"`
-      : undefined,
+    !params.matchesAllow(params.requesterAgentId) ? `requester agent "${params.requesterAgentId}"` : undefined,
+    !params.matchesAllow(params.targetAgentId) ? `target agent "${params.targetAgentId}"` : undefined,
   ]
     .filter(Boolean)
     .join(" and ");

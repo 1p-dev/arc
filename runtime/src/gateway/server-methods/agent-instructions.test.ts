@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
-import { createProject } from "../../projects/store.js";
 import { INSTRUCTION_FILE_MAX_BYTES, readInstructionFile } from "../../instructions/store.js";
+import { createProject } from "../../projects/store.js";
 import { agentInstructionsHandlers } from "./agent-instructions.js";
 
 /**
@@ -63,15 +63,9 @@ describe("instructions.get", () => {
   });
 
   it("rejects an unknown scope and a project scope with no project id", async () => {
-    expect((await call("instructions.get", { scope: "agent" })).error?.message).toContain(
-      "invalid_instruction_scope",
-    );
-    expect((await call("instructions.get", {})).error?.message).toContain(
-      "invalid_instruction_scope",
-    );
-    expect((await call("instructions.get", { scope: "project" })).error?.message).toContain(
-      "project_id_required",
-    );
+    expect((await call("instructions.get", { scope: "agent" })).error?.message).toContain("invalid_instruction_scope");
+    expect((await call("instructions.get", {})).error?.message).toContain("invalid_instruction_scope");
+    expect((await call("instructions.get", { scope: "project" })).error?.message).toContain("project_id_required");
   });
 
   it("rejects an unregistered project rather than inventing a path", async () => {
@@ -173,16 +167,12 @@ describe("instructions.set", () => {
     });
 
     expect(
-      (
-        (await call("instructions.get", { scope: "project", projectId: beta.id }))
-          .payload as { exists: boolean }
-      ).exists,
+      ((await call("instructions.get", { scope: "project", projectId: beta.id })).payload as { exists: boolean })
+        .exists,
     ).toBe(false);
     expect(
-      (
-        (await call("instructions.get", { scope: "project", projectId: alpha.id }))
-          .payload as { content: string }
-      ).content,
+      ((await call("instructions.get", { scope: "project", projectId: alpha.id })).payload as { content: string })
+        .content,
     ).toBe("alpha only\n");
   });
 });

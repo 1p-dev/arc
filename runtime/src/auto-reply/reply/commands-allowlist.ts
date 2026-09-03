@@ -12,11 +12,7 @@ import {
   readChannelAllowFromStore,
   removeChannelAllowFromStoreEntry,
 } from "../../pairing/pairing-store.js";
-import {
-  DEFAULT_ACCOUNT_ID,
-  normalizeAccountId,
-  normalizeOptionalAccountId,
-} from "../../routing/session-key.js";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId, normalizeOptionalAccountId } from "../../routing/session-key.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
 import { rejectUnauthorizedCommand, requireCommandFlagEnabled } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
@@ -223,11 +219,7 @@ async function resolveAllowlistNames(params: {
   return mapResolvedAllowlistNames(resolved ?? []);
 }
 
-async function readAllowlistConfig(params: {
-  cfg: EasyConfig;
-  channelId: ChannelId;
-  accountId?: string | null;
-}) {
+async function readAllowlistConfig(params: { cfg: EasyConfig; channelId: ChannelId; accountId?: string | null }) {
   const plugin = getChannelPlugin(params.channelId);
   return (
     (await plugin?.allowlist?.readConfig?.({
@@ -254,9 +246,7 @@ export const handleAllowlistCommand: CommandHandler = async (params, allowTextCo
   }
 
   const channelId =
-    normalizeChannelId(parsed.channel) ??
-    params.command.channelId ??
-    normalizeChannelId(params.command.channel);
+    normalizeChannelId(parsed.channel) ?? params.command.channelId ?? normalizeChannelId(params.command.channel);
   if (!channelId) {
     return {
       shouldContinue: false,

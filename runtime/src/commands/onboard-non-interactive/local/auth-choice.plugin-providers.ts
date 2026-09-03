@@ -1,8 +1,4 @@
-import {
-  resolveAgentDir,
-  resolveDefaultAgentId,
-  resolveAgentWorkspaceDir,
-} from "../../../agents/agent-scope.js";
+import { resolveAgentDir, resolveDefaultAgentId, resolveAgentWorkspaceDir } from "../../../agents/agent-scope.js";
 import type { ApiKeyCredential } from "../../../agents/auth-profiles/types.js";
 import { resolveDefaultAgentWorkspaceDir } from "../../../agents/workspace.js";
 import type { EasyConfig } from "../../../config/config.js";
@@ -28,10 +24,7 @@ const loadAuthChoicePluginProvidersRuntime = createLazyRuntimeSurface(
   ({ authChoicePluginProvidersRuntime }) => authChoicePluginProvidersRuntime,
 );
 
-function buildIsolatedProviderResolutionConfig(
-  cfg: EasyConfig,
-  providerId: string | undefined,
-): EasyConfig {
+function buildIsolatedProviderResolutionConfig(cfg: EasyConfig, providerId: string | undefined): EasyConfig {
   if (!providerId) {
     return cfg;
   }
@@ -64,14 +57,11 @@ export async function applyNonInteractivePluginProviderChoice(params: {
     source: "profile" | "env" | "flag";
     envVarName?: string;
   } | null>;
-  toApiKeyCredential: (
-    input: ProviderNonInteractiveApiKeyCredentialParams,
-  ) => ApiKeyCredential | null;
+  toApiKeyCredential: (input: ProviderNonInteractiveApiKeyCredentialParams) => ApiKeyCredential | null;
 }): Promise<EasyConfig | null | undefined> {
   const agentId = resolveDefaultAgentId(params.nextConfig);
   const agentDir = resolveAgentDir(params.nextConfig, agentId);
-  const workspaceDir =
-    resolveAgentWorkspaceDir(params.nextConfig, agentId) ?? resolveDefaultAgentWorkspaceDir();
+  const workspaceDir = resolveAgentWorkspaceDir(params.nextConfig, agentId) ?? resolveDefaultAgentWorkspaceDir();
   const prefixedProviderId = params.authChoice.startsWith(PROVIDER_PLUGIN_CHOICE_PREFIX)
     ? params.authChoice.slice(PROVIDER_PLUGIN_CHOICE_PREFIX.length).split(":", 1)[0]?.trim()
     : undefined;
@@ -82,10 +72,7 @@ export async function applyNonInteractivePluginProviderChoice(params: {
       config: params.nextConfig,
       workspaceDir,
     }));
-  const resolutionConfig = buildIsolatedProviderResolutionConfig(
-    params.nextConfig,
-    preferredProviderId,
-  );
+  const resolutionConfig = buildIsolatedProviderResolutionConfig(params.nextConfig, preferredProviderId);
   const { resolveOwningPluginIdsForProvider, resolveProviderPluginChoice, resolvePluginProviders } =
     await loadAuthChoicePluginProvidersRuntime();
   const owningPluginIds = preferredProviderId
@@ -114,9 +101,7 @@ export async function applyNonInteractivePluginProviderChoice(params: {
     providerChoice.provider.pluginId ?? providerChoice.provider.id,
   );
   if (!enableResult.enabled) {
-    params.runtime.error(
-      `${providerChoice.provider.label} plugin is disabled (${enableResult.reason ?? "blocked"}).`,
-    );
+    params.runtime.error(`${providerChoice.provider.label} plugin is disabled (${enableResult.reason ?? "blocked"}).`);
     params.runtime.exit(1);
     return null;
   }

@@ -29,11 +29,7 @@ describe("applyModelDefaults", () => {
     } satisfies EasyConfig;
   }
 
-  function buildMistralProviderConfig(overrides?: {
-    modelId?: string;
-    contextWindow?: number;
-    maxTokens?: number;
-  }) {
+  function buildMistralProviderConfig(overrides?: { modelId?: string; contextWindow?: number; maxTokens?: number }) {
     return {
       models: {
         providers: {
@@ -106,9 +102,7 @@ describe("applyModelDefaults", () => {
     const next = applyModelDefaults(cfg);
 
     expect(next.agents?.defaults?.models?.["google/gemini-3.6-flash"]?.alias).toBe("");
-    expect(next.agents?.defaults?.models?.["google/gemini-3.5-flash-lite"]?.alias).toBe(
-      "gemini-flash-lite",
-    );
+    expect(next.agents?.defaults?.models?.["google/gemini-3.5-flash-lite"]?.alias).toBe("gemini-flash-lite");
   });
 
   it("fills missing model provider defaults", () => {

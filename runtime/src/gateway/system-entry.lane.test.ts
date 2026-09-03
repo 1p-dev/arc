@@ -4,11 +4,7 @@ import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
-import {
-  enqueueCommandInLane,
-  getQueuedCommandCount,
-  setCommandLaneConcurrency,
-} from "../process/command-queue.js";
+import { enqueueCommandInLane, getQueuedCommandCount, setCommandLaneConcurrency } from "../process/command-queue.js";
 
 const sessionState = vi.hoisted(() => ({
   entries: new Map<string, { sessionId: string; transcriptPath: string }>(),
@@ -25,9 +21,7 @@ vi.mock("./session-utils.lookup.js", async (importOriginal) => {
       const fixture = sessionState.entries.get(sessionKey);
       return {
         cfg: {},
-        storePath: fixture
-          ? path.join(path.dirname(fixture.transcriptPath), "sessions.json")
-          : undefined,
+        storePath: fixture ? path.join(path.dirname(fixture.transcriptPath), "sessions.json") : undefined,
         entry: fixture
           ? {
               sessionId: fixture.sessionId,
@@ -100,8 +94,7 @@ describe("appendSystemEntryInSessionLane", () => {
 
   beforeEach(async () => {
     vi.resetModules();
-    ({ appendModelFitRefusalSystemEntry, appendSystemEntryInSessionLane } =
-      await import("./system-entry.js"));
+    ({ appendModelFitRefusalSystemEntry, appendSystemEntryInSessionLane } = await import("./system-entry.js"));
     ({ appendInlineUserTurnRejectionSystemEntry } = await import("./inline-user-turn-limit.js"));
   });
 

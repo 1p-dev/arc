@@ -19,7 +19,6 @@
 // only so it stays testable without a runtime.
 
 import * as http from "node:http";
-
 import { contextWindowFor, isDevFakeToolModel } from "./catalog.js";
 import {
   decideFailure,
@@ -151,9 +150,7 @@ const LEGACY_PI_SUMMARIZATION_SYSTEM_SIGNATURE = "You are a context summarizatio
 const LEGACY_PI_CONVERSATION_OPEN_TAG = "<conversation>";
 const LEGACY_PI_CONVERSATION_CLOSE_TAG = "</conversation>";
 
-export type ParsedToolCallCommand =
-  | { ok: true; name: string; argumentsJson: string }
-  | { ok: false; error: string };
+export type ParsedToolCallCommand = { ok: true; name: string; argumentsJson: string } | { ok: false; error: string };
 
 export type ParsedToolChainCommand =
   | {
@@ -170,9 +167,7 @@ type ParsedToolSequenceCommand =
     }
   | { ok: false; error: string };
 
-type ToolSimulationDecision =
-  | { kind: "tool_call"; call: ChatToolCall }
-  | { kind: "reply"; reply: string };
+type ToolSimulationDecision = { kind: "tool_call"; call: ChatToolCall } | { kind: "reply"; reply: string };
 
 /** Rough token estimate: ~4 chars per token over messages and offered tools. */
 export function estimatePromptTokens(messages: unknown, tools?: unknown): number {
@@ -186,11 +181,7 @@ function extractText(content: unknown): string {
   if (Array.isArray(content)) {
     return content
       .map((part) =>
-        typeof part === "string"
-          ? part
-          : typeof (part as any)?.text === "string"
-            ? (part as any).text
-            : "",
+        typeof part === "string" ? part : typeof (part as any)?.text === "string" ? (part as any).text : "",
       )
       .join(" ");
   }
@@ -209,9 +200,7 @@ export function lastUserText(messages: ChatMessage[] | undefined): string {
 function hasSystemText(messages: ChatMessage[] | undefined, signature: string): boolean {
   return (
     Array.isArray(messages) &&
-    messages.some(
-      (message) => message?.role === "system" && extractText(message.content).includes(signature),
-    )
+    messages.some((message) => message?.role === "system" && extractText(message.content).includes(signature))
   );
 }
 
@@ -236,10 +225,7 @@ function containsInOrder(source: string, values: readonly string[]): boolean {
   return true;
 }
 
-function hasCanonicalRequestEnvelope(
-  requestText: string,
-  options: { requireEntryMarkers: boolean },
-): boolean {
+function hasCanonicalRequestEnvelope(requestText: string, options: { requireEntryMarkers: boolean }): boolean {
   const tags = [
     EASY_COMPACTION_V2_REQUEST_OPEN_TAG,
     "<previous-summary>",
@@ -258,16 +244,12 @@ function hasCanonicalRequestEnvelope(
   ) {
     return false;
   }
-  return (
-    !options.requireEntryMarkers || extractProvisionalCompactionEntryIds(requestText).length > 0
-  );
+  return !options.requireEntryMarkers || extractProvisionalCompactionEntryIds(requestText).length > 0;
 }
 
 function hasCanonicalSystemInstruction(
   systemText: string,
-):
-  | { ok: true; reportOnly: false; variant: CanonicalCompactionVariant }
-  | { ok: false; reportOnly: false } {
+): { ok: true; reportOnly: false; variant: CanonicalCompactionVariant } | { ok: false; reportOnly: false } {
   if (
     !systemText.startsWith(`${EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER}\n\n`) ||
     countOccurrences(systemText, EASY_COMPACTION_V2_SYSTEM_PURPOSE_MARKER) !== 1
@@ -281,15 +263,11 @@ function hasCanonicalSystemInstruction(
     !systemText.includes("the marker-cited summary") ||
     !systemText.endsWith(CANONICAL_SINGLE_SUMMARY_OUTPUT_CONTRACT) ||
     systemText.includes(`<${CANONICAL_COMPACTION_HISTORY_TAG}>`) ||
-    CANONICAL_CHECKPOINT_HEADINGS.some(
-      (heading) => countOccurrences(systemText, heading) !== 1,
-    )
+    CANONICAL_CHECKPOINT_HEADINGS.some((heading) => countOccurrences(systemText, heading) !== 1)
   ) {
     return { ok: false, reportOnly: false };
   }
-  const matches = CANONICAL_COMPACTION_VARIANTS.filter(({ instruction }) =>
-    systemText.includes(instruction),
-  );
+  const matches = CANONICAL_COMPACTION_VARIANTS.filter(({ instruction }) => systemText.includes(instruction));
   return matches.length === 1
     ? { ok: true, reportOnly: false, variant: matches[0]!.variant }
     : { ok: false, reportOnly: false };
@@ -351,9 +329,7 @@ export function validateV2CompactionTransport(
 }
 
 /** Detect an internal compactor call without trusting quoted user text alone. */
-export function detectCompactionRequest(
-  messages: ChatMessage[] | undefined,
-): DetectedCompactionRequest | undefined {
+export function detectCompactionRequest(messages: ChatMessage[] | undefined): DetectedCompactionRequest | undefined {
   const requestText = lastUserText(messages);
   if (
     requestText.includes(EASY_COMPACTION_V2_REQUEST_OPEN_TAG) &&
@@ -399,9 +375,7 @@ export function buildCompactionFixtureReply(
   const firstEntryId = entryIds[0];
   const lastEntryId = entryIds.at(-1);
   const citation =
-    firstEntryId && lastEntryId
-      ? ` ${JSON.stringify({ fromEntryId: firstEntryId, toEntryId: lastEntryId })}`
-      : "";
+    firstEntryId && lastEntryId ? ` ${JSON.stringify({ fromEntryId: firstEntryId, toEntryId: lastEntryId })}` : "";
   const checkpoint = [
     "<easy-checkpoint>",
     "## Goal",
@@ -426,9 +400,7 @@ export function buildCompactionFixtureReply(
     "## Critical context",
     `- Context-window enforcement ran before compaction mode was selected.${citation}`,
     `- Streaming and non-streaming requests receive the same bounded content.${citation}`,
-    ...(options?.transportProof
-      ? [`- Transport proof: ${DEV_FAKE_COMPACTION_TRANSPORT_PROOF}.${citation}`]
-      : []),
+    ...(options?.transportProof ? [`- Transport proof: ${DEV_FAKE_COMPACTION_TRANSPORT_PROOF}.${citation}`] : []),
     "",
     "## Exact identifiers",
     `- Fixture marker: ${DEV_FAKE_COMPACTION_FIXTURE_MARKER}.${citation}`,
@@ -460,8 +432,7 @@ const SYSTEM_MESSAGE_MODEL_PREFIX = "[System message]";
 const SYSTEM_MESSAGE_MODEL_EXPLANATION =
   "System messages provide platform context. The operator interface may omit them for convenience. Use their contents normally when relevant.";
 const PRE_COMPACTION_NOTICE_OPEN = "[Pre-compaction notice]";
-const PRE_COMPACTION_NOTICE_CLOSE =
-  "The platform controls compaction. Do not attempt to start, defer or cancel it.";
+const PRE_COMPACTION_NOTICE_CLOSE = "The platform controls compaction. Do not attempt to start, defer or cancel it.";
 
 function stripSystemMessageWrapper(text: string): string {
   let body = text.trim();
@@ -479,8 +450,7 @@ function isHiddenRuntimeUserContext(text: string): boolean {
   const body = stripSystemMessageWrapper(text);
   return (
     HIDDEN_TIME_CONTEXT.test(body) ||
-    (body.startsWith(`${PRE_COMPACTION_NOTICE_OPEN}\n`) &&
-      body.endsWith(PRE_COMPACTION_NOTICE_CLOSE))
+    (body.startsWith(`${PRE_COMPACTION_NOTICE_OPEN}\n`) && body.endsWith(PRE_COMPACTION_NOTICE_CLOSE))
   );
 }
 
@@ -667,8 +637,7 @@ function resolveToolSimulation(
     if (latest.command.chained) {
       const reply = latest.command.calls
         .map(
-          (call, index) =>
-            `${index + 1}. Tool ${call.name} returned:\n${boundedToolResultText(toolResults[index]!)}`,
+          (call, index) => `${index + 1}. Tool ${call.name} returned:\n${boundedToolResultText(toolResults[index]!)}`,
         )
         .join("\n\n");
       return { kind: "reply", reply: `Tool chain completed:\n${reply}` };
@@ -817,12 +786,7 @@ function nonStreamingToolCallBody(modelId: string, call: ChatToolCall, promptTok
   };
 }
 
-function streamToolCall(
-  res: http.ServerResponse,
-  modelId: string,
-  call: ChatToolCall,
-  promptTokens: number,
-): void {
+function streamToolCall(res: http.ServerResponse, modelId: string, call: ChatToolCall, promptTokens: number): void {
   const id = randomId();
   const created = nowUnix();
   res.writeHead(200, {
@@ -977,8 +941,7 @@ function handleChatCompletions(
   // A mid-stream mode must NOT answer here: it needs the stream to have started
   // before it fails. On a non-streaming request there is nothing to interrupt,
   // so it degrades to the ordinary pre-output error response.
-  const midStreamFail =
-    failMode && isMidStreamFailMode(failMode) && req.stream ? failMode : undefined;
+  const midStreamFail = failMode && isMidStreamFailMode(failMode) && req.stream ? failMode : undefined;
   if (failMode && !midStreamFail) {
     logger?.info(`[dev-fake] injecting failure: mode=${failMode}`);
     writeFailure(res, failMode);
@@ -1003,9 +966,7 @@ function handleChatCompletions(
 
   const promptTokens = estimatePromptTokens(req.messages, req.tools); // secret-scan-ok -- simulated usage count
   if (promptTokens > contextWindow) {
-    logger?.info(
-      `[dev-fake] overflow: model=${modelId} est=${promptTokens} > window=${contextWindow}`,
-    );
+    logger?.info(`[dev-fake] overflow: model=${modelId} est=${promptTokens} > window=${contextWindow}`);
     writeJson(res, 400, overflowErrorBody(promptTokens, contextWindow, modelId));
     return;
   }
@@ -1102,9 +1063,7 @@ export function parseSlowCommand(text: string): number | null {
 
 /** Write an injected failure response (JSON or verbatim HTML) at the given status. */
 function writeFailure(res: http.ServerResponse, mode: string): void {
-  const { status, contentType, body } = failureResponseFor(
-    mode as Parameters<typeof failureResponseFor>[0],
-  );
+  const { status, contentType, body } = failureResponseFor(mode as Parameters<typeof failureResponseFor>[0]);
   if (contentType === "html") {
     const html = typeof body === "string" ? body : String(body);
     res.writeHead(status, {
@@ -1139,8 +1098,7 @@ export function createDevFakeServer(logger?: Logger): http.Server {
     } catch {
       overrideQuery = null;
     }
-    const override =
-      overrideQuery ?? (Array.isArray(overrideHeader) ? overrideHeader[0] : overrideHeader) ?? null;
+    const override = overrideQuery ?? (Array.isArray(overrideHeader) ? overrideHeader[0] : overrideHeader) ?? null;
     chatRequestCount += 1;
     const count = chatRequestCount;
     let body = "";
@@ -1152,9 +1110,7 @@ export function createDevFakeServer(logger?: Logger): http.Server {
       try {
         handleChatCompletions(body, res, { override, count, logger });
       } catch (err) {
-        logger?.warn(
-          `[dev-fake] handler error: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        logger?.warn(`[dev-fake] handler error: ${err instanceof Error ? err.message : String(err)}`);
         if (!res.headersSent) {
           writeJson(res, 500, {
             error: { type: "server_error", message: "fake provider handler failed" },

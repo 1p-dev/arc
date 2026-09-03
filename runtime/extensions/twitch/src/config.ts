@@ -27,10 +27,7 @@ export type ResolvedTwitchAccountContext = {
  * For "default" account, base-level properties take precedence over accounts.default
  * For other accounts, only the accounts object is checked
  */
-export function getAccountConfig(
-  coreConfig: unknown,
-  accountId: string,
-): TwitchAccountConfig | null {
+export function getAccountConfig(coreConfig: unknown, accountId: string): TwitchAccountConfig | null {
   if (!coreConfig || typeof coreConfig !== "object") {
     return null;
   }
@@ -54,17 +51,12 @@ export function getAccountConfig(
       enabled: typeof twitchRaw?.enabled === "boolean" ? twitchRaw.enabled : undefined,
       allowFrom: Array.isArray(twitchRaw?.allowFrom) ? twitchRaw.allowFrom : undefined,
       allowedRoles: Array.isArray(twitchRaw?.allowedRoles) ? twitchRaw.allowedRoles : undefined,
-      requireMention:
-        typeof twitchRaw?.requireMention === "boolean" ? twitchRaw.requireMention : undefined,
-      clientSecret:
-        typeof twitchRaw?.clientSecret === "string" ? twitchRaw.clientSecret : undefined,
-      refreshToken:
-        typeof twitchRaw?.refreshToken === "string" ? twitchRaw.refreshToken : undefined,
+      requireMention: typeof twitchRaw?.requireMention === "boolean" ? twitchRaw.requireMention : undefined,
+      clientSecret: typeof twitchRaw?.clientSecret === "string" ? twitchRaw.clientSecret : undefined,
+      refreshToken: typeof twitchRaw?.refreshToken === "string" ? twitchRaw.refreshToken : undefined,
       expiresIn: typeof twitchRaw?.expiresIn === "number" ? twitchRaw.expiresIn : undefined,
       obtainmentTimestamp:
-        typeof twitchRaw?.obtainmentTimestamp === "number"
-          ? twitchRaw.obtainmentTimestamp
-          : undefined,
+        typeof twitchRaw?.obtainmentTimestamp === "number" ? twitchRaw.obtainmentTimestamp : undefined,
     };
 
     // Merge: base-level takes precedence over accounts.default
@@ -118,10 +110,7 @@ export function listAccountIds(cfg: EasyConfig): string[] {
   });
 }
 
-export function resolveTwitchAccountContext(
-  cfg: EasyConfig,
-  accountId?: string | null,
-): ResolvedTwitchAccountContext {
+export function resolveTwitchAccountContext(cfg: EasyConfig, accountId?: string | null): ResolvedTwitchAccountContext {
   const resolvedAccountId = accountId?.trim() || DEFAULT_ACCOUNT_ID;
   const account = getAccountConfig(cfg, resolvedAccountId);
   const tokenResolution = resolveTwitchToken(cfg, { accountId: resolvedAccountId });
@@ -134,14 +123,9 @@ export function resolveTwitchAccountContext(
   };
 }
 
-export function resolveTwitchSnapshotAccountId(
-  cfg: EasyConfig,
-  account: TwitchAccountConfig,
-): string {
+export function resolveTwitchSnapshotAccountId(cfg: EasyConfig, account: TwitchAccountConfig): string {
   const twitch = (cfg as Record<string, unknown>).channels as Record<string, unknown> | undefined;
   const twitchCfg = twitch?.twitch as Record<string, unknown> | undefined;
   const accountMap = (twitchCfg?.accounts as Record<string, unknown> | undefined) ?? {};
-  return (
-    Object.entries(accountMap).find(([, value]) => value === account)?.[0] ?? DEFAULT_ACCOUNT_ID
-  );
+  return Object.entries(accountMap).find(([, value]) => value === account)?.[0] ?? DEFAULT_ACCOUNT_ID;
 }

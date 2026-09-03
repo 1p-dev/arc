@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { describeMoonshotVideo } from "../../extensions/moonshot/media-understanding-provider.js";
-import {
-  createRequestCaptureJsonFetch,
-  installPinnedHostnameTestHooks,
-} from "./audio.test-helpers.js";
+import { createRequestCaptureJsonFetch, installPinnedHostnameTestHooks } from "./audio.test-helpers.js";
 
 installPinnedHostnameTestHooks();
 

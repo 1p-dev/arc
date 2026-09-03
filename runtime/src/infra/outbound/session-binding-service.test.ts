@@ -12,22 +12,15 @@ import {
 
 type SessionBindingServiceModule = typeof import("./session-binding-service.js");
 
-const sessionBindingServiceModuleUrl = new URL("./session-binding-service.ts", import.meta.url)
-  .href;
+const sessionBindingServiceModuleUrl = new URL("./session-binding-service.ts", import.meta.url).href;
 
-async function importSessionBindingServiceModule(
-  cacheBust: string,
-): Promise<SessionBindingServiceModule> {
-  return (await import(
-    `${sessionBindingServiceModuleUrl}?t=${cacheBust}`
-  )) as SessionBindingServiceModule;
+async function importSessionBindingServiceModule(cacheBust: string): Promise<SessionBindingServiceModule> {
+  return (await import(`${sessionBindingServiceModuleUrl}?t=${cacheBust}`)) as SessionBindingServiceModule;
 }
 
 function createRecord(input: SessionBindingBindInput): SessionBindingRecord {
   const conversationId =
-    input.placement === "child"
-      ? "thread-created"
-      : input.conversation.conversationId.trim() || "thread-current";
+    input.placement === "child" ? "thread-created" : input.conversation.conversationId.trim() || "thread-current";
   return {
     bindingId: `default:${conversationId}`,
     targetSessionKey: input.targetSessionKey,
@@ -230,8 +223,7 @@ describe("session binding service", () => {
     const firstAdapter: SessionBindingAdapter = {
       channel: "discord",
       accountId: "default",
-      listBySession: (targetSessionKey) =>
-        targetSessionKey === "agent:main" ? [firstBinding] : [],
+      listBySession: (targetSessionKey) => (targetSessionKey === "agent:main" ? [firstBinding] : []),
       resolveByConversation: () => null,
     };
     const secondAdapter: SessionBindingAdapter = {

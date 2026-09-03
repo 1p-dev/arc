@@ -84,9 +84,7 @@ export function validateCommandName(name: string): string | null {
  * Returns an error message if invalid, or null if valid.
  * Shared by both the global registration path and snapshot (non-activating) loads.
  */
-export function validatePluginCommandDefinition(
-  command: EasyPluginCommandDefinition,
-): string | null {
+export function validatePluginCommandDefinition(command: EasyPluginCommandDefinition): string | null {
   if (typeof command.handler !== "function") {
     return "Command handler must be a function";
   }

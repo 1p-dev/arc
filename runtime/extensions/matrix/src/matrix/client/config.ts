@@ -1,7 +1,4 @@
-import {
-  requiresExplicitMatrixDefaultAccount,
-  resolveMatrixDefaultOrOnlyAccountId,
-} from "../../account-selection.js";
+import { requiresExplicitMatrixDefaultAccount, resolveMatrixDefaultOrOnlyAccountId } from "../../account-selection.js";
 import { resolveMatrixAccountStringValues } from "../../auth-precedence.js";
 import { getMatrixScopedEnvVarNames } from "../../env-vars.js";
 import {
@@ -17,11 +14,7 @@ import {
 } from "../../runtime-api.js";
 import { getMatrixRuntime } from "../../runtime.js";
 import type { CoreConfig } from "../../types.js";
-import {
-  findMatrixAccountConfig,
-  resolveMatrixBaseConfig,
-  listNormalizedMatrixAccountIds,
-} from "../account-config.js";
+import { findMatrixAccountConfig, resolveMatrixBaseConfig, listNormalizedMatrixAccountIds } from "../account-config.js";
 import { resolveMatrixConfigFieldPath } from "../config-update.js";
 import { credentialsMatchConfig, loadMatrixCredentials } from "../credentials-read.js";
 import { MatrixClient } from "../sdk.js";
@@ -41,13 +34,7 @@ type MatrixEnvConfig = {
   deviceName?: string;
 };
 
-type MatrixConfigStringField =
-  | "homeserver"
-  | "userId"
-  | "accessToken"
-  | "password"
-  | "deviceId"
-  | "deviceName";
+type MatrixConfigStringField = "homeserver" | "userId" | "accessToken" | "password" | "deviceId" | "deviceName";
 
 function resolveMatrixBaseConfigFieldPath(field: MatrixConfigStringField): string {
   return `channels.matrix.${field}`;
@@ -81,8 +68,7 @@ function clampMatrixInitialSyncLimit(value: unknown): number | undefined {
   return typeof value === "number" ? Math.max(0, Math.floor(value)) : undefined;
 }
 
-const MATRIX_HTTP_HOMESERVER_ERROR =
-  "Matrix homeserver must use https:// unless it targets a private or loopback host";
+const MATRIX_HTTP_HOMESERVER_ERROR = "Matrix homeserver must use https:// unless it targets a private or loopback host";
 
 function buildMatrixNetworkFields(
   allowPrivateNetwork: boolean | undefined,
@@ -150,10 +136,7 @@ export function resolveMatrixEnvAuthReadiness(
   };
 }
 
-export function resolveScopedMatrixEnvConfig(
-  accountId: string,
-  env: NodeJS.ProcessEnv = process.env,
-): MatrixEnvConfig {
+export function resolveScopedMatrixEnvConfig(accountId: string, env: NodeJS.ProcessEnv = process.env): MatrixEnvConfig {
   const keys = getMatrixScopedEnvVarNames(accountId);
   return {
     homeserver: clean(env[keys.homeserver], keys.homeserver),
@@ -168,12 +151,7 @@ export function resolveScopedMatrixEnvConfig(
 function hasScopedMatrixEnvConfig(accountId: string, env: NodeJS.ProcessEnv): boolean {
   const scoped = resolveScopedMatrixEnvConfig(accountId, env);
   return Boolean(
-    scoped.homeserver ||
-    scoped.userId ||
-    scoped.accessToken ||
-    scoped.password ||
-    scoped.deviceId ||
-    scoped.deviceName,
+    scoped.homeserver || scoped.userId || scoped.accessToken || scoped.password || scoped.deviceId || scoped.deviceName,
   );
 }
 
@@ -190,10 +168,7 @@ export function hasReadyMatrixEnvAuth(config: {
   return Boolean(homeserver && (accessToken || (userId && password)));
 }
 
-export function validateMatrixHomeserverUrl(
-  homeserver: string,
-  opts?: { allowPrivateNetwork?: boolean },
-): string {
+export function validateMatrixHomeserverUrl(homeserver: string, opts?: { allowPrivateNetwork?: boolean }): string {
   const trimmed = clean(homeserver, "matrix.homeserver");
   if (!trimmed) {
     throw new Error("Matrix homeserver is required (matrix.homeserver)");
@@ -218,11 +193,7 @@ export function validateMatrixHomeserverUrl(
   if (parsed.search || parsed.hash) {
     throw new Error("Matrix homeserver URL must not include query strings or fragments");
   }
-  if (
-    parsed.protocol === "http:" &&
-    opts?.allowPrivateNetwork !== true &&
-    !isPrivateOrLoopbackHost(parsed.hostname)
-  ) {
+  if (parsed.protocol === "http:" && opts?.allowPrivateNetwork !== true && !isPrivateOrLoopbackHost(parsed.hostname)) {
     throw new Error(MATRIX_HTTP_HOMESERVER_ERROR);
   }
 
@@ -293,10 +264,8 @@ export function resolveMatrixConfigForAccount(
   const secretOptions = {
     allowUnresolvedSecretRef: options?.allowUnresolvedSecretRef,
   };
-  const accountField = (
-    field: MatrixConfigStringField,
-    fieldOptions?: { allowUnresolvedSecretRef?: boolean },
-  ) => readMatrixAccountConfigField(cfg, normalizedAccountId, account, field, fieldOptions);
+  const accountField = (field: MatrixConfigStringField, fieldOptions?: { allowUnresolvedSecretRef?: boolean }) =>
+    readMatrixAccountConfigField(cfg, normalizedAccountId, account, field, fieldOptions);
   const accountStrings = {
     homeserver: accountField("homeserver"),
     userId: accountField("userId"),
@@ -322,10 +291,8 @@ export function resolveMatrixConfigForAccount(
   });
 
   const accountInitialSyncLimit = clampMatrixInitialSyncLimit(account.initialSyncLimit);
-  const initialSyncLimit =
-    accountInitialSyncLimit ?? clampMatrixInitialSyncLimit(matrix.initialSyncLimit);
-  const encryption =
-    typeof account.encryption === "boolean" ? account.encryption : (matrix.encryption ?? false);
+  const initialSyncLimit = accountInitialSyncLimit ?? clampMatrixInitialSyncLimit(matrix.initialSyncLimit);
+  const encryption = typeof account.encryption === "boolean" ? account.encryption : (matrix.encryption ?? false);
   const allowPrivateNetwork =
     account.allowPrivateNetwork === true || matrix.allowPrivateNetwork === true ? true : undefined;
 
@@ -342,10 +309,7 @@ export function resolveMatrixConfigForAccount(
   };
 }
 
-export function resolveImplicitMatrixAccountId(
-  cfg: CoreConfig,
-  _env: NodeJS.ProcessEnv = process.env,
-): string | null {
+export function resolveImplicitMatrixAccountId(cfg: CoreConfig, _env: NodeJS.ProcessEnv = process.env): string | null {
   if (requiresExplicitMatrixDefaultAccount(cfg)) {
     return null;
   }
@@ -421,9 +385,7 @@ export async function resolveMatrixAuth(params?: {
   if (resolved.accessToken) {
     let userId = resolved.userId;
     const hasMatchingCachedToken = cachedCredentials?.accessToken === resolved.accessToken;
-    let knownDeviceId = hasMatchingCachedToken
-      ? cachedCredentials?.deviceId || resolved.deviceId
-      : resolved.deviceId;
+    let knownDeviceId = hasMatchingCachedToken ? cachedCredentials?.deviceId || resolved.deviceId : resolved.deviceId;
 
     if (!userId || !knownDeviceId) {
       // Fetch whoami when we need to resolve userId and/or deviceId from token auth.
@@ -504,9 +466,7 @@ export async function resolveMatrixAuth(params?: {
   }
 
   if (!resolved.password) {
-    throw new Error(
-      "Matrix password is required when no access token is configured (matrix.password)",
-    );
+    throw new Error("Matrix password is required when no access token is configured (matrix.password)");
   }
 
   // Login with password using the same hardened request path as other Matrix HTTP calls.

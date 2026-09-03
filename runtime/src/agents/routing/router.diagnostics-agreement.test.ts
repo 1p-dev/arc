@@ -34,8 +34,7 @@ vi.mock("../model-catalog.runtime.js", async (importOriginal) => {
 });
 
 const { flushRouterCaches, primeRouterCatalog, resolveRoute } = await import("./router.js");
-const { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } =
-  await import("./store.js");
+const { closeRoutingStore, setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } = await import("./store.js");
 const { setProvidersDbPathForTests } = await import("../providers/store.js");
 const { diagnoseRoutingTable } = await import("./diagnostics.js");
 

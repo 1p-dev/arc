@@ -36,11 +36,7 @@ describe("resolveBundledPluginsDir", () => {
     const repoRoot = makeRepoRoot("easy-bundled-dir-runtime-");
     fs.mkdirSync(path.join(repoRoot, "dist-runtime", "extensions"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, "dist", "extensions"), { recursive: true });
-    fs.writeFileSync(
-      path.join(repoRoot, "package.json"),
-      `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`,
-      "utf8",
-    );
+    fs.writeFileSync(path.join(repoRoot, "package.json"), `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`, "utf8");
 
     vi.spyOn(process, "cwd").mockReturnValue(repoRoot);
 
@@ -52,11 +48,7 @@ describe("resolveBundledPluginsDir", () => {
   it("falls back to built dist/extensions in installed package roots", () => {
     const repoRoot = makeRepoRoot("easy-bundled-dir-dist-");
     fs.mkdirSync(path.join(repoRoot, "dist", "extensions"), { recursive: true });
-    fs.writeFileSync(
-      path.join(repoRoot, "package.json"),
-      `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`,
-      "utf8",
-    );
+    fs.writeFileSync(path.join(repoRoot, "package.json"), `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`, "utf8");
 
     vi.spyOn(process, "cwd").mockReturnValue(repoRoot);
 
@@ -70,18 +62,12 @@ describe("resolveBundledPluginsDir", () => {
     fs.mkdirSync(path.join(repoRoot, "extensions"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, "dist-runtime", "extensions"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, "dist", "extensions"), { recursive: true });
-    fs.writeFileSync(
-      path.join(repoRoot, "package.json"),
-      `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`,
-      "utf8",
-    );
+    fs.writeFileSync(path.join(repoRoot, "package.json"), `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`, "utf8");
 
     vi.spyOn(process, "cwd").mockReturnValue(repoRoot);
     process.env.VITEST = "true";
 
-    expect(fs.realpathSync(resolveBundledPluginsDir() ?? "")).toBe(
-      fs.realpathSync(path.join(repoRoot, "extensions")),
-    );
+    expect(fs.realpathSync(resolveBundledPluginsDir() ?? "")).toBe(fs.realpathSync(path.join(repoRoot, "extensions")));
   });
 
   // PIN. This package was its own submodule until it was vendored into the
@@ -142,17 +128,11 @@ describe("resolveBundledPluginsDir", () => {
     fs.mkdirSync(path.join(repoRoot, "dist-runtime", "extensions"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, "dist", "extensions"), { recursive: true });
     fs.writeFileSync(path.join(repoRoot, ".git"), "gitdir: /tmp/fake.git\n", "utf8");
-    fs.writeFileSync(
-      path.join(repoRoot, "package.json"),
-      `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`,
-      "utf8",
-    );
+    fs.writeFileSync(path.join(repoRoot, "package.json"), `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`, "utf8");
 
     vi.spyOn(process, "cwd").mockReturnValue(repoRoot);
     delete process.env.VITEST;
 
-    expect(fs.realpathSync(resolveBundledPluginsDir() ?? "")).toBe(
-      fs.realpathSync(path.join(repoRoot, "extensions")),
-    );
+    expect(fs.realpathSync(resolveBundledPluginsDir() ?? "")).toBe(fs.realpathSync(path.join(repoRoot, "extensions")));
   });
 });

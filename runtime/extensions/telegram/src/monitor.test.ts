@@ -41,24 +41,23 @@ const { initSpy, runSpy, loadConfig } = vi.hoisted(() => ({
   })),
 }));
 
-const { registerUnhandledRejectionHandlerMock, emitUnhandledRejection, resetUnhandledRejection } =
-  vi.hoisted(() => {
-    let handler: ((reason: unknown) => boolean) | undefined;
-    return {
-      registerUnhandledRejectionHandlerMock: vi.fn((next: (reason: unknown) => boolean) => {
-        handler = next;
-        return () => {
-          if (handler === next) {
-            handler = undefined;
-          }
-        };
-      }),
-      emitUnhandledRejection: (reason: unknown) => handler?.(reason) ?? false,
-      resetUnhandledRejection: () => {
-        handler = undefined;
-      },
-    };
-  });
+const { registerUnhandledRejectionHandlerMock, emitUnhandledRejection, resetUnhandledRejection } = vi.hoisted(() => {
+  let handler: ((reason: unknown) => boolean) | undefined;
+  return {
+    registerUnhandledRejectionHandlerMock: vi.fn((next: (reason: unknown) => boolean) => {
+      handler = next;
+      return () => {
+        if (handler === next) {
+          handler = undefined;
+        }
+      };
+    }),
+    emitUnhandledRejection: (reason: unknown) => handler?.(reason) ?? false,
+    resetUnhandledRejection: () => {
+      handler = undefined;
+    },
+  };
+});
 
 const { createTelegramBotErrors } = vi.hoisted(() => ({
   createTelegramBotErrors: [] as unknown[],
@@ -119,10 +118,7 @@ async function makeTaggedPollingFetchError() {
   return err;
 }
 
-const createAbortTask = (
-  abort: AbortController,
-  beforeAbort?: () => void,
-): (() => Promise<void>) => {
+const createAbortTask = (abort: AbortController, beforeAbort?: () => void): (() => Promise<void>) => {
   return async () => {
     beforeAbort?.();
     abort.abort();
@@ -217,10 +213,7 @@ function mockRunOnceWithStalledPollingRunner(): {
   };
 }
 
-function expectRecoverableRetryState(
-  expectedRunCalls: number,
-  options?: { assertBackoffHelpers?: boolean },
-) {
+function expectRecoverableRetryState(expectedRunCalls: number, options?: { assertBackoffHelpers?: boolean }) {
   // monitorTelegramProvider now delegates retry pacing to TelegramPollingSession +
   // grammY runner retry settings, so these plugin-sdk helpers are not exercised
   // on the outer loop anymore. Keep asserting exact cycle count to guard
@@ -622,13 +615,10 @@ describe("monitorTelegramProvider (grammY)", () => {
     const monitor = monitorTelegramProvider({ token: "tok", abortSignal: abort.signal });
     await vi.waitFor(() => expect(runSpy).toHaveBeenCalledTimes(1));
 
-    const slackDnsError = Object.assign(
-      new Error("A request error occurred: getaddrinfo ENOTFOUND slack.com"),
-      {
-        code: "ENOTFOUND",
-        hostname: "slack.com",
-      },
-    );
+    const slackDnsError = Object.assign(new Error("A request error occurred: getaddrinfo ENOTFOUND slack.com"), {
+      code: "ENOTFOUND",
+      hostname: "slack.com",
+    });
     expect(emitUnhandledRejection(slackDnsError)).toBe(false);
 
     abort.abort();
@@ -731,13 +721,10 @@ describe("monitorTelegramProvider (grammY)", () => {
     api.deleteWebhook.mockReset();
     api.deleteWebhook.mockResolvedValue(true);
 
-    const conflictError = Object.assign(
-      new Error("Conflict: terminated by other getUpdates request"),
-      {
-        error_code: 409,
-        method: "getUpdates",
-      },
-    );
+    const conflictError = Object.assign(new Error("Conflict: terminated by other getUpdates request"), {
+      error_code: 409,
+      method: "getUpdates",
+    });
 
     let pollingCycle = 0;
     runSpy

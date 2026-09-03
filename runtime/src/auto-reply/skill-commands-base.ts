@@ -31,10 +31,7 @@ function normalizeSkillCommandLookup(value: string): string {
     .replace(/[\s_]+/g, "-");
 }
 
-function findSkillCommand(
-  skillCommands: SkillCommandSpec[],
-  rawName: string,
-): SkillCommandSpec | undefined {
+function findSkillCommand(skillCommands: SkillCommandSpec[], rawName: string): SkillCommandSpec | undefined {
   const trimmed = rawName.trim();
   if (!trimmed) {
     return undefined;

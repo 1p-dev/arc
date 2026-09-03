@@ -2,11 +2,6 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import * as path from "node:path";
 import {
-  MemorySpacePermanentFaultError,
-  type MemorySpaceBaselineExpectedIdentity,
-  type MemorySpaceBaselineMaintenanceResult,
-} from "./provider.js";
-import {
   listMemorySystems,
   readSettingsForSleep,
   resolveNestedMemorySystemRoots,
@@ -14,6 +9,11 @@ import {
 } from "../knowledge/memory-systems.js";
 import type { WorkspaceRef } from "../orchestration/types.js";
 import { createWorkspaceDirectory } from "../workspaces/files.js";
+import {
+  MemorySpacePermanentFaultError,
+  type MemorySpaceBaselineExpectedIdentity,
+  type MemorySpaceBaselineMaintenanceResult,
+} from "./provider.js";
 
 type BaselineLayout = "modern" | "legacy-wrapped" | "legacy-root";
 type DirectoryState = "directory" | "missing";
@@ -88,10 +88,7 @@ function pathIsWithin(rootValue: string, targetValue: string): boolean {
   const root = path.resolve(rootValue);
   const target = path.resolve(targetValue);
   const relative = path.relative(root, target);
-  return (
-    relative === "" ||
-    (!path.isAbsolute(relative) && !relative.startsWith(`..${path.sep}`) && relative !== "..")
-  );
+  return relative === "" || (!path.isAbsolute(relative) && !relative.startsWith(`..${path.sep}`) && relative !== "..");
 }
 
 export function canonicalMemorySpaceRoot(systemRoot: string): string {
@@ -115,12 +112,7 @@ export function memorySpaceRootFingerprint(systemRoot: string): string {
     .digest("hex");
 }
 
-function permanentFault(params: {
-  category: string;
-  code: string;
-  reason: string;
-  remediation: string;
-}): never {
+function permanentFault(params: { category: string; code: string; reason: string; remediation: string }): never {
   throw new MemorySpacePermanentFaultError(params);
 }
 
@@ -242,8 +234,7 @@ function establishedCandidate(row: MemorySystemRow, plan: BaselinePlan): Baselin
   if (inspectDirectoryPath(row, plan.paths.inbox) !== "directory") return null;
   return {
     plan,
-    holdsContent:
-      routeHoldsContent(row, plan.paths.inbox) || routeHoldsContent(row, plan.paths.library),
+    holdsContent: routeHoldsContent(row, plan.paths.inbox) || routeHoldsContent(row, plan.paths.library),
   };
 }
 
@@ -258,8 +249,7 @@ function resolveBaselinePlan(row: MemorySystemRow): BaselinePlan {
       category: "configuration",
       code: "memory_space_baseline_layout_ambiguous",
       reason: `Legacy Memory Space ${row.slug} also holds content on a modern \`memory/inbox\` route.`,
-      remediation:
-        "Merge the mixed layouts into one established legacy inbox, then re-enable Sleep.",
+      remediation: "Merge the mixed layouts into one established legacy inbox, then re-enable Sleep.",
     });
   }
 
@@ -269,8 +259,7 @@ function resolveBaselinePlan(row: MemorySystemRow): BaselinePlan {
       category: "configuration",
       code: "memory_space_baseline_layout_missing",
       reason: `Legacy Memory Space ${row.slug} has no established \`engram/inbox\` or root \`inbox\` route.`,
-      remediation:
-        "Restore the Space's real legacy inbox or migrate it explicitly, then re-enable Sleep.",
+      remediation: "Restore the Space's real legacy inbox or migrate it explicitly, then re-enable Sleep.",
     });
   }
 
@@ -280,8 +269,7 @@ function resolveBaselinePlan(row: MemorySystemRow): BaselinePlan {
       category: "configuration",
       code: "memory_space_baseline_layout_ambiguous",
       reason: `Legacy Memory Space ${row.slug} holds content on both \`engram/inbox\` and root \`inbox\` routes.`,
-      remediation:
-        "Merge the two legacy layouts into one established inbox, then re-enable Sleep.",
+      remediation: "Merge the two legacy layouts into one established inbox, then re-enable Sleep.",
     });
   }
   // With nothing to weigh, the wrapped route wins by declaration order so the
@@ -390,8 +378,7 @@ function assertNoMountedTargetConflicts(row: MemorySystemRow): void {
         category: "configuration",
         code: "memory_space_baseline_mounted_path_conflict",
         reason: `Memory Space ${row.slug} has mounted zone \`${zone.path}\` occupying its ${target} route.`,
-        remediation:
-          "Move the mount to a separate zone or restore the standard local route, then re-enable Sleep.",
+        remediation: "Move the mount to a separate zone or restore the standard local route, then re-enable Sleep.",
       });
     }
   }
@@ -453,9 +440,7 @@ export async function maintainMemorySpaceBaseline(
       if (initialStates.get(directory) === "directory") continue;
       if (inspectDirectoryPath(row, directory) === "directory") continue;
       try {
-        await createWorkspaceDirectory(ref, directory, () =>
-          assertIdentityUnchanged(row, identity),
-        );
+        await createWorkspaceDirectory(ref, directory, () => assertIdentityUnchanged(row, identity));
         createdDirectories.push(directory);
       } catch (error) {
         if (error instanceof MemorySpacePermanentFaultError) throw error;

@@ -4,12 +4,12 @@
  * consumer and no seam entry changed.
  */
 
-import { listProjectsForEntity } from "../../projects/store.js";
 import {
   jsonToolResult as ok,
   jsonToolResultWithBlocks as okWithBlocks,
   toolErrorResult as err,
 } from "../../agents/tools/registry/tool-result.js";
+import { listProjectsForEntity } from "../../projects/store.js";
 import {
   listAccessibleWorkspaces,
   isPathWithinWorkspace,
@@ -20,22 +20,13 @@ import {
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../access.js";
-import {
-  ensureDefaultWorkspace,
-  workspaceDelete,
-  workspaceMountList,
-  workspaceUpdate,
-} from "../manager.js";
+import { ensureDefaultWorkspace, workspaceDelete, workspaceMountList, workspaceUpdate } from "../manager.js";
 
 // ---------------------------------------------------------------------------
 // workspace_list — list all workspaces
 // ---------------------------------------------------------------------------
 
-function workspaceProjects(
-  workspaceId: string,
-  kind: string | undefined,
-  context: WorkspaceCallerContext,
-) {
+function workspaceProjects(workspaceId: string, kind: string | undefined, context: WorkspaceCallerContext) {
   if (kind === "agent") return [];
   const currentProjectId = resolveWorkspaceCallerProjectId(context);
   return listProjectsForEntity("workspace", workspaceId).map((project) => ({
@@ -84,8 +75,7 @@ export function createWorkspaceGetTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_get",
     label: "Get Workspace",
-    description:
-      "Get details of one Workspace by ID, including agent ownership and Project membership.",
+    description: "Get details of one Workspace by ID, including agent ownership and Project membership.",
     parameters: {
       type: "object",
       required: ["workspaceId"],
@@ -124,8 +114,7 @@ export function createWorkspaceDeleteTool(context: WorkspaceCallerContext = {}) 
   return {
     name: "workspace_delete",
     label: "Delete Workspace",
-    description:
-      "Delete a workspace by ID. Does not remove files from disk.",
+    description: "Delete a workspace by ID. Does not remove files from disk.",
     parameters: {
       type: "object",
       required: ["workspaceId"],
@@ -154,8 +143,7 @@ export function createWorkspaceUpdateTool(context: WorkspaceCallerContext = {}) 
   return {
     name: "workspace_update",
     label: "Update Workspace",
-    description:
-      "Update a workspace's name or description by ID.",
+    description: "Update a workspace's name or description by ID.",
     parameters: {
       type: "object",
       required: ["workspaceId"],

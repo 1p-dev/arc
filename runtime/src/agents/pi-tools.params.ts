@@ -18,11 +18,7 @@ function isValidEditArray(value: unknown): boolean {
         return false;
       }
       const record = entry as Record<string, unknown>;
-      return (
-        typeof record.oldText === "string" &&
-        record.oldText.length > 0 &&
-        typeof record.newText === "string"
-      );
+      return typeof record.oldText === "string" && record.oldText.length > 0 && typeof record.newText === "string";
     })
   );
 }
@@ -182,9 +178,7 @@ export function normalizeToolParams(params: unknown): Record<string, unknown> | 
 
 export function patchToolSchemaForClaudeCompatibility(tool: AnyAgentTool): AnyAgentTool {
   const schema =
-    tool.parameters && typeof tool.parameters === "object"
-      ? (tool.parameters as Record<string, unknown>)
-      : undefined;
+    tool.parameters && typeof tool.parameters === "object" ? (tool.parameters as Record<string, unknown>) : undefined;
 
   if (!schema || !schema.properties || typeof schema.properties !== "object") {
     return tool;
@@ -289,10 +283,7 @@ export function wrapToolParamNormalization(
     prepareArguments: (params: unknown) => prepareNormalizedToolParams(tool, params),
     execute: async (toolCallId, params, signal, onUpdate) => {
       const normalized = normalizeToolParams(params) ?? params;
-      const record =
-        normalized && typeof normalized === "object"
-          ? (normalized as Record<string, unknown>)
-          : undefined;
+      const record = normalized && typeof normalized === "object" ? (normalized as Record<string, unknown>) : undefined;
       if (requiredParamGroups?.length) {
         assertRequiredParams(record, requiredParamGroups, tool.name);
       }

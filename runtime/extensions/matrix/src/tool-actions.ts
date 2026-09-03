@@ -196,10 +196,7 @@ export async function handleMatrixAction(
     }
     const optionId = readStringParam(params, "pollOptionId");
     const optionIndex = readNumberParam(params, "pollOptionIndex", { integer: true });
-    const optionIds = [
-      ...(readStringArrayParam(params, "pollOptionIds") ?? []),
-      ...(optionId ? [optionId] : []),
-    ];
+    const optionIds = [...(readStringArrayParam(params, "pollOptionIds") ?? []), ...(optionId ? [optionId] : [])];
     const optionIndexes = [
       ...readNumericArrayParam(params, "pollOptionIndexes", { integer: true }),
       ...(optionIndex !== undefined ? [optionIndex] : []),
@@ -228,8 +225,7 @@ export async function handleMatrixAction(
           required: !mediaUrl,
           allowEmpty: true,
         });
-        const replyToId =
-          readStringParam(params, "replyToId") ?? readStringParam(params, "replyTo");
+        const replyToId = readStringParam(params, "replyToId") ?? readStringParam(params, "replyTo");
         const threadId = readStringParam(params, "threadId");
         const audioAsVoice =
           typeof readRawParam(params, "audioAsVoice") === "boolean"
@@ -306,9 +302,7 @@ export async function handleMatrixAction(
       throw new Error("Matrix profile updates are disabled.");
     }
     const avatarPath =
-      readStringParam(params, "avatarPath") ??
-      readStringParam(params, "path") ??
-      readStringParam(params, "filePath");
+      readStringParam(params, "avatarPath") ?? readStringParam(params, "path") ?? readStringParam(params, "filePath");
     const result = await applyMatrixProfileUpdate({
       cfg,
       account: accountId,
@@ -364,8 +358,7 @@ export async function handleMatrixAction(
     }
     if (action === "verificationBootstrap") {
       const recoveryKey =
-        readStringParam(params, "recoveryKey", { trim: false }) ??
-        readStringParam(params, "key", { trim: false });
+        readStringParam(params, "recoveryKey", { trim: false }) ?? readStringParam(params, "key", { trim: false });
       const result = await bootstrapMatrixVerification({
         recoveryKey: recoveryKey ?? undefined,
         forceResetCrossSigning: params.forceResetCrossSigning === true,
@@ -375,8 +368,7 @@ export async function handleMatrixAction(
     }
     if (action === "verificationRecoveryKey") {
       const recoveryKey =
-        readStringParam(params, "recoveryKey", { trim: false }) ??
-        readStringParam(params, "key", { trim: false });
+        readStringParam(params, "recoveryKey", { trim: false }) ?? readStringParam(params, "key", { trim: false });
       const result = await verifyMatrixRecoveryKey(
         readStringParam({ recoveryKey }, "recoveryKey", { required: true, trim: false }),
         clientOpts,
@@ -389,8 +381,7 @@ export async function handleMatrixAction(
     }
     if (action === "verificationBackupRestore") {
       const recoveryKey =
-        readStringParam(params, "recoveryKey", { trim: false }) ??
-        readStringParam(params, "key", { trim: false });
+        readStringParam(params, "recoveryKey", { trim: false }) ?? readStringParam(params, "key", { trim: false });
       const result = await restoreMatrixRoomKeyBackup({
         recoveryKey: recoveryKey ?? undefined,
         ...clientOpts,
@@ -454,9 +445,7 @@ export async function handleMatrixAction(
     }
     if (action === "verificationScanQr") {
       const qrDataBase64 =
-        readStringParam(params, "qrDataBase64") ??
-        readStringParam(params, "qrData") ??
-        readStringParam(params, "qr");
+        readStringParam(params, "qrDataBase64") ?? readStringParam(params, "qrData") ?? readStringParam(params, "qr");
       const verification = await scanMatrixVerificationQr(
         readStringParam({ requestId }, "requestId", { required: true }),
         readStringParam({ qrDataBase64 }, "qrDataBase64", { required: true }),

@@ -66,10 +66,7 @@ async function promptWhatsAppOwnerAllowFrom(params: {
 }): Promise<{ normalized: string; allowFrom: string[] }> {
   const { prompter, existingAllowFrom } = params;
 
-  await prompter.note(
-    "We need the sender/owner number so OpenClaw can allowlist you.",
-    "WhatsApp number",
-  );
+  await prompter.note("We need the sender/owner number so OpenClaw can allowlist you.", "WhatsApp number");
   const entry = await prompter.text({
     message: "Your personal WhatsApp number (the phone you will message from)",
     placeholder: "+15555550123",
@@ -112,10 +109,7 @@ async function applyWhatsAppOwnerAllowlist(params: {
   let next = setWhatsAppSelfChatMode(params.cfg, true);
   next = setWhatsAppDmPolicy(next, "allowlist");
   next = setWhatsAppAllowFrom(next, allowFrom);
-  await params.prompter.note(
-    [...params.messageLines, `- allowFrom includes ${normalized}`].join("\n"),
-    params.title,
-  );
+  await params.prompter.note([...params.messageLines, `- allowFrom includes ${normalized}`].join("\n"), params.title);
   return next;
 }
 
@@ -186,10 +180,7 @@ async function promptWhatsAppDmAccess(params: {
       prompter: params.prompter,
       existingAllowFrom,
       title: "WhatsApp personal phone",
-      messageLines: [
-        "Personal phone mode enabled.",
-        "- dmPolicy set to allowlist (pairing skipped)",
-      ],
+      messageLines: ["Personal phone mode enabled.", "- dmPolicy set to allowlist (pairing skipped)"],
     });
   }
 
@@ -341,10 +332,7 @@ export const whatsappSetupWizard: ChannelSetupWizard = {
         await prompter.note(`Docs: ${formatDocsLink("/whatsapp", "whatsapp")}`, "WhatsApp help");
       }
     } else if (!linked) {
-      await prompter.note(
-        `Run \`${formatCliCommand("openclaw channels login")}\` later to link WhatsApp.`,
-        "WhatsApp",
-      );
+      await prompter.note(`Run \`${formatCliCommand("openclaw channels login")}\` later to link WhatsApp.`, "WhatsApp");
     }
 
     next = await promptWhatsAppDmAccess({

@@ -66,25 +66,19 @@ describe("loader", () => {
     );
     await fs.writeFile(
       path.join(hookDir, "handler.js"),
-      params.handlerCode ??
-        `export default async function(event) { event.messages.push("${params.hookName}"); }\n`,
+      params.handlerCode ?? `export default async function(event) { event.messages.push("${params.hookName}"); }\n`,
       "utf-8",
     );
     return hookDir;
   }
 
-  async function writeHandlerModule(
-    fileName: string,
-    code = "export default async function() {}",
-  ): Promise<string> {
+  async function writeHandlerModule(fileName: string, code = "export default async function() {}"): Promise<string> {
     const handlerPath = path.join(tmpDir, fileName);
     await fs.writeFile(handlerPath, code, "utf-8");
     return handlerPath;
   }
 
-  function createEnabledHooksConfig(
-    handlers?: Array<{ event: string; module: string; export?: string }>,
-  ): EasyConfig {
+  function createEnabledHooksConfig(handlers?: Array<{ event: string; module: string; export?: string }>): EasyConfig {
     return {
       hooks: {
         internal: handlers ? { enabled: true, handlers } : { enabled: true },
@@ -199,10 +193,7 @@ describe("loader", () => {
     });
 
     it("should treat invalid handlers as non-loadable", async () => {
-      const badExportPath = await writeHandlerModule(
-        "bad-export.js",
-        'export default "not a function";',
-      );
+      const badExportPath = await writeHandlerModule("bad-export.js", 'export default "not a function";');
 
       for (const cfg of [
         createEnabledHooksConfig([
@@ -412,9 +403,7 @@ describe("loader", () => {
       await expectNoCommandHookRegistration(cfg);
 
       const messages = stripAnsi(
-        (error as ReturnType<typeof vi.fn>).mock.calls
-          .map((call) => String(call[0] ?? ""))
-          .join("\n"),
+        (error as ReturnType<typeof vi.fn>).mock.calls.map((call) => String(call[0] ?? "")).join("\n"),
       );
       expect(messages).toContain("forged-log");
       expect(messages).not.toContain("\u001b[31m");
@@ -430,8 +419,7 @@ describe("loader", () => {
       });
       await writeDiscoveredHook({
         hookName: "session-memory",
-        handlerCode:
-          'export default async function(event) { event.messages.push("workspace-override"); }\n',
+        handlerCode: 'export default async function(event) { event.messages.push("workspace-override"); }\n',
       });
 
       const count = await loadInternalHooks(

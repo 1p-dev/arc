@@ -10,9 +10,7 @@ type SchemaLike = {
 function extractConstUnionValues(schema: SchemaLike): string[] {
   return Array.from(
     new Set(
-      (schema.anyOf ?? [])
-        .map((entry) => entry?.const)
-        .filter((value): value is string => typeof value === "string"),
+      (schema.anyOf ?? []).map((entry) => entry?.const).filter((value): value is string => typeof value === "string"),
     ),
   );
 }

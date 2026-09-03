@@ -30,10 +30,7 @@ export async function runMatrixStartupMaintenance(params: {
   logVerboseMessage: (message: string) => void;
   loadConfig: () => CoreConfig;
   writeConfigFile: (cfg: never) => Promise<void>;
-  loadWebMedia: (
-    url: string,
-    maxBytes: number,
-  ) => Promise<{ buffer: Buffer; contentType?: string; fileName?: string }>;
+  loadWebMedia: (url: string, maxBytes: number) => Promise<{ buffer: Buffer; contentType?: string; fileName?: string }>;
   env?: NodeJS.ProcessEnv;
 }): Promise<void> {
   try {
@@ -100,9 +97,7 @@ export async function runMatrixStartupMaintenance(params: {
       startupVerification.kind === "pending" ||
       startupVerification.kind === "request-failed"
     ) {
-      params.logger.info(
-        "matrix: device not verified — run 'openclaw matrix verify device <key>' to enable E2EE",
-      );
+      params.logger.info("matrix: device not verified — run 'openclaw matrix verify device <key>' to enable E2EE");
       if (startupVerification.kind === "pending") {
         params.logger.info(
           "matrix: startup verification request is already pending; finish it in another Matrix client",
@@ -117,9 +112,7 @@ export async function runMatrixStartupMaintenance(params: {
         });
       }
     } else if (startupVerification.kind === "requested") {
-      params.logger.info(
-        "matrix: device not verified — requested verification in another Matrix client",
-      );
+      params.logger.info("matrix: device not verified — requested verification in another Matrix client");
     }
   } catch (err) {
     params.logger.debug?.("Failed to resolve matrix verification status (non-fatal)", {

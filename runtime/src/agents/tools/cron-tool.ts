@@ -4,10 +4,7 @@ import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normal
 import type { CronDelivery, CronMessageChannel } from "../../cron/types.js";
 import { compareAndUpdateWatchState, resolveCronWatchStatePath } from "../../cron/watch-state.js";
 import { normalizeHttpWebhookUrl } from "../../cron/webhook-url.js";
-import {
-  extractCronJobIdFromSessionKey,
-  parseAgentSessionKey,
-} from "../../sessions/session-key-utils.js";
+import { extractCronJobIdFromSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import { isRecord, truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
@@ -53,12 +50,7 @@ const CRON_SORT_DIR = ["asc", "desc"] as const;
 const CRON_RUNS_SCOPE = ["job", "all"] as const;
 const CRON_RUNS_STATUS_FILTER = ["all", "ok", "error", "skipped"] as const;
 const CRON_RUN_STATUS_VALUES = ["ok", "error", "skipped"] as const;
-const CRON_DELIVERY_STATUS_VALUES = [
-  "delivered",
-  "not-delivered",
-  "unknown",
-  "not-requested",
-] as const;
+const CRON_DELIVERY_STATUS_VALUES = ["delivered", "not-delivered", "unknown", "not-requested"] as const;
 
 type CronRunStatusValue = (typeof CRON_RUN_STATUS_VALUES)[number];
 type CronDeliveryStatusValue = (typeof CRON_DELIVERY_STATUS_VALUES)[number];
@@ -79,9 +71,7 @@ function readNonEmptyString(value: unknown): string | undefined {
 }
 
 function readEnumValue<T extends string>(value: unknown, allowed: readonly T[]): T | undefined {
-  return typeof value === "string" && (allowed as readonly string[]).includes(value)
-    ? (value as T)
-    : undefined;
+  return typeof value === "string" && (allowed as readonly string[]).includes(value) ? (value as T) : undefined;
 }
 
 function readEnumArray<T extends string>(value: unknown, allowed: readonly T[]): T[] | undefined {
@@ -114,9 +104,7 @@ const CronToolSchema = Type.Object(
     text: Type.Optional(Type.String()),
     mode: optionalStringEnum(CRON_WAKE_MODES),
     runMode: optionalStringEnum(CRON_RUN_MODES),
-    contextMessages: Type.Optional(
-      Type.Number({ minimum: 0, maximum: REMINDER_CONTEXT_MESSAGES_MAX }),
-    ),
+    contextMessages: Type.Optional(Type.Number({ minimum: 0, maximum: REMINDER_CONTEXT_MESSAGES_MAX })),
     project_id: Type.Optional(Type.String()),
     projectId: Type.Optional(Type.String()),
     // Filter + pagination for list/runs (forwarded to the matching runtime RPC).
@@ -199,10 +187,7 @@ async function buildReminderContextLines(params: {
   contextMessages: number;
   callGatewayTool: GatewayToolCaller;
 }) {
-  const maxMessages = Math.min(
-    REMINDER_CONTEXT_MESSAGES_MAX,
-    Math.max(0, Math.floor(params.contextMessages)),
-  );
+  const maxMessages = Math.min(REMINDER_CONTEXT_MESSAGES_MAX, Math.max(0, Math.floor(params.contextMessages)));
   if (maxMessages <= 0) {
     return [];
   }
@@ -214,14 +199,10 @@ async function buildReminderContextLines(params: {
   const { mainKey, alias } = resolveMainSessionAlias(cfg);
   const resolvedKey = resolveInternalSessionKey({ key: sessionKey, alias, mainKey });
   try {
-    const res = await params.callGatewayTool<{ messages: Array<unknown> }>(
-      "chat.history",
-      params.gatewayOpts,
-      {
-        sessionKey: resolvedKey,
-        limit: maxMessages,
-      },
-    );
+    const res = await params.callGatewayTool<{ messages: Array<unknown> }>("chat.history", params.gatewayOpts, {
+      sessionKey: resolvedKey,
+      limit: maxMessages,
+    });
     const messages = Array.isArray(res?.messages) ? res.messages : [];
     const parsed = messages
       .map((msg) => extractMessageText(msg as ChatMessage))
@@ -316,10 +297,7 @@ function inferDeliveryFromSessionKey(agentSessionKey?: string): CronDelivery | n
     return null;
   }
   const marker = parts[markerIndex]?.toLowerCase();
-  if (
-    (marker === "direct" || marker === "dm") &&
-    peerId.toLowerCase().startsWith("unidentified-")
-  ) {
+  if ((marker === "direct" || marker === "dm") && peerId.toLowerCase().startsWith("unidentified-")) {
     return null;
   }
 
@@ -351,16 +329,7 @@ function parseEveryMs(raw: unknown): number | undefined {
   }
   const value = Number(match[1]);
   const unit = (match[2] ?? "").toLowerCase();
-  const mult =
-    unit === "ms"
-      ? 1
-      : unit === "s"
-        ? 1_000
-        : unit === "m"
-          ? 60_000
-          : unit === "h"
-            ? 3_600_000
-            : 86_400_000;
+  const mult = unit === "ms" ? 1 : unit === "s" ? 1_000 : unit === "m" ? 60_000 : unit === "h" ? 3_600_000 : 86_400_000;
   const ms = value * mult;
   return ms > 0 ? ms : undefined;
 }
@@ -380,9 +349,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
       const gatewayOpts: GatewayCallOptions = {
         ...readGatewayCallOptions(params),
         timeoutMs:
-          typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)
-            ? params.timeoutMs
-            : 60_000,
+          typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs) ? params.timeoutMs : 60_000,
       };
 
       switch (action) {
@@ -511,9 +478,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             if (mode === "webhook") {
               const webhookUrl = normalizeHttpWebhookUrl(delivery?.to);
               if (!webhookUrl) {
-                throw new Error(
-                  'delivery.mode="webhook" requires delivery.to to be a valid http(s) URL',
-                );
+                throw new Error('delivery.mode="webhook" requires delivery.to to be a valid http(s) URL');
               }
               if (delivery) {
                 delivery.to = webhookUrl;
@@ -524,9 +489,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
               (typeof delivery?.channel === "string" && delivery.channel.trim()) ||
               (typeof delivery?.to === "string" && delivery.to.trim());
             const shouldInfer =
-              (deliveryValue == null || delivery) &&
-              (mode === "" || mode === "announce") &&
-              !hasTarget;
+              (deliveryValue == null || delivery) && (mode === "" || mode === "announce") && !hasTarget;
             if (shouldInfer) {
               const inferred = inferDeliveryFromSessionKey(opts.agentSessionKey);
               if (inferred) {
@@ -569,8 +532,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
               await callGateway("project.entity.created", gatewayOpts, {
                 entityType: "scheduled_task",
                 entityId: createdId,
-                projectId:
-                  readNonEmptyString(params.project_id) ?? readNonEmptyString(params.projectId),
+                projectId: readNonEmptyString(params.project_id) ?? readNonEmptyString(params.projectId),
                 sessionKey: opts?.agentSessionKey,
               });
             } catch (error) {
@@ -649,8 +611,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           if (!id) {
             throw new Error("jobId required (id accepted for backward compatibility)");
           }
-          const runMode =
-            params.runMode === "due" || params.runMode === "force" ? params.runMode : "force";
+          const runMode = params.runMode === "due" || params.runMode === "force" ? params.runMode : "force";
           return jsonResult(await callGateway("cron.run", gatewayOpts, { id, mode: runMode }));
         }
         case "runs": {
@@ -688,10 +649,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           if (status !== undefined) {
             runsParams.status = status;
           }
-          const statuses: CronRunStatusValue[] | undefined = readEnumArray(
-            params.statuses,
-            CRON_RUN_STATUS_VALUES,
-          );
+          const statuses: CronRunStatusValue[] | undefined = readEnumArray(params.statuses, CRON_RUN_STATUS_VALUES);
           if (statuses !== undefined) {
             runsParams.statuses = statuses;
           }
@@ -710,13 +668,8 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
         }
         case "wake": {
           const text = readStringParam(params, "text", { required: true });
-          const mode =
-            params.mode === "now" || params.mode === "next-sentry"
-              ? params.mode
-              : "next-sentry";
-          return jsonResult(
-            await callGateway("wake", gatewayOpts, { mode, text }, { expectFinal: false }),
-          );
+          const mode = params.mode === "now" || params.mode === "next-sentry" ? params.mode : "next-sentry";
+          return jsonResult(await callGateway("wake", gatewayOpts, { mode, text }, { expectFinal: false }));
         }
         case "disable-self": {
           // Self-disable for poll-watchers (gap G1). Resolve the calling job from
@@ -725,7 +678,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           const jobId = resolveCallingCronJobId(opts?.agentSessionKey);
           if (!jobId) {
             throw new Error(
-              "disable-self is only valid from inside a cron job run; the calling job id could not be resolved from the session key. Use action:\"update\" with an explicit jobId instead.",
+              'disable-self is only valid from inside a cron job run; the calling job id could not be resolved from the session key. Use action:"update" with an explicit jobId instead.',
             );
           }
           return jsonResult(
@@ -778,9 +731,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             );
           }
           const max =
-            typeof params.max === "number" && Number.isFinite(params.max)
-              ? Math.floor(params.max)
-              : undefined;
+            typeof params.max === "number" && Number.isFinite(params.max) ? Math.floor(params.max) : undefined;
           const attemptParams: Record<string, unknown> = { id: jobId };
           if (max !== undefined) {
             attemptParams.max = max;
@@ -803,22 +754,19 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           const jobId = resolveCallingCronJobId(opts?.agentSessionKey);
           if (!jobId) {
             throw new Error(
-              "reschedule-self is only valid from inside a cron job run; the calling job id could not be resolved from the session key. Use action:\"update\" with an explicit jobId instead.",
+              'reschedule-self is only valid from inside a cron job run; the calling job id could not be resolved from the session key. Use action:"update" with an explicit jobId instead.',
             );
           }
           const atRaw = readStringParam(params, "at");
           const cronRaw = readStringParam(params, "cron");
-          const everyProvided =
-            params.every !== undefined && params.every !== null && params.every !== "";
+          const everyProvided = params.every !== undefined && params.every !== null && params.every !== "";
           const everyMs = everyProvided ? parseEveryMs(params.every) : undefined;
           if (everyProvided && everyMs === undefined) {
             throw new Error(
               'invalid every for reschedule-self; use a duration like "30s", "5m", "1h" or a number of milliseconds',
             );
           }
-          const chosen = [everyMs !== undefined, Boolean(atRaw), Boolean(cronRaw)].filter(
-            Boolean,
-          ).length;
+          const chosen = [everyMs !== undefined, Boolean(atRaw), Boolean(cronRaw)].filter(Boolean).length;
           if (chosen !== 1) {
             throw new Error("reschedule-self requires exactly one of every / at / cron");
           }
@@ -841,7 +789,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           const jobId = resolveCallingCronJobId(opts?.agentSessionKey);
           if (!jobId) {
             throw new Error(
-              "delete-self is only valid from inside a cron job run; the calling job id could not be resolved from the session key. Use action:\"remove\" with an explicit jobId instead.",
+              'delete-self is only valid from inside a cron job run; the calling job id could not be resolved from the session key. Use action:"remove" with an explicit jobId instead.',
             );
           }
           return jsonResult(await callGateway("cron.remove", gatewayOpts, { id: jobId }));

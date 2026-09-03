@@ -18,11 +18,7 @@ export function buildPayloads(overrides: Partial<BuildPayloadParams> = {}) {
   });
 }
 
-export function expectSinglePayloadText(
-  payloads: RunPayloads,
-  text: string,
-  expectedError?: boolean,
-): void {
+export function expectSinglePayloadText(payloads: RunPayloads, text: string, expectedError?: boolean): void {
   expect(payloads).toHaveLength(1);
   expect(payloads[0]?.text).toBe(text);
   if (typeof expectedError === "boolean") {

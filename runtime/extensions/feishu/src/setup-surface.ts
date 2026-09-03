@@ -190,9 +190,7 @@ export const feishuSetupWizard: ChannelSetupWizard = {
       allowUnresolvedSecretRef: true,
     });
     const hasConfigSecret = hasConfiguredSecretInput(feishuCfg?.appSecret);
-    const hasConfigCreds = Boolean(
-      typeof feishuCfg?.appId === "string" && feishuCfg.appId.trim() && hasConfigSecret,
-    );
+    const hasConfigCreds = Boolean(typeof feishuCfg?.appId === "string" && feishuCfg.appId.trim() && hasConfigSecret);
     const appSecretPromptState = buildSingleChannelSecretPromptState({
       accountConfigured: Boolean(resolved),
       hasConfigToken: hasConfigSecret,
@@ -236,8 +234,7 @@ export const feishuSetupWizard: ChannelSetupWizard = {
       appSecretProbeValue = appSecretResult.resolvedValue;
       appId = await promptFeishuAppId({
         prompter,
-        initialValue:
-          normalizeString(feishuCfg?.appId) ?? normalizeString(process.env.FEISHU_APP_ID),
+        initialValue: normalizeString(feishuCfg?.appId) ?? normalizeString(process.env.FEISHU_APP_ID),
       });
     }
 
@@ -259,23 +256,16 @@ export const feishuSetupWizard: ChannelSetupWizard = {
           domain: (next.channels?.feishu as FeishuConfig | undefined)?.domain,
         });
         if (probe.ok) {
-          await prompter.note(
-            `Connected as ${probe.botName ?? probe.botOpenId ?? "bot"}`,
-            "Feishu connection test",
-          );
+          await prompter.note(`Connected as ${probe.botName ?? probe.botOpenId ?? "bot"}`, "Feishu connection test");
         } else {
-          await prompter.note(
-            `Connection failed: ${probe.error ?? "unknown error"}`,
-            "Feishu connection test",
-          );
+          await prompter.note(`Connection failed: ${probe.error ?? "unknown error"}`, "Feishu connection test");
         }
       } catch (err) {
         await prompter.note(`Connection test failed: ${String(err)}`, "Feishu connection test");
       }
     }
 
-    const currentMode =
-      (next.channels?.feishu as FeishuConfig | undefined)?.connectionMode ?? "websocket";
+    const currentMode = (next.channels?.feishu as FeishuConfig | undefined)?.connectionMode ?? "websocket";
     const connectionMode = (await prompter.select({
       message: "Feishu connection mode",
       options: [
@@ -291,8 +281,7 @@ export const feishuSetupWizard: ChannelSetupWizard = {
     }) as EasyConfig;
 
     if (connectionMode === "webhook") {
-      const currentVerificationToken = (next.channels?.feishu as FeishuConfig | undefined)
-        ?.verificationToken;
+      const currentVerificationToken = (next.channels?.feishu as FeishuConfig | undefined)?.verificationToken;
       const verificationTokenResult = await promptSingleChannelSecretInput({
         cfg: next,
         prompter,

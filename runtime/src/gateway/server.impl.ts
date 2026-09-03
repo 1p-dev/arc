@@ -1,12 +1,12 @@
 import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
-import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
 import { createGatewaySessionInputDeliveryService } from "../agents/session-input/gateway.js";
+import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { listAgentWorkspaceDirs } from "../agents/workspace-dirs.js";
@@ -38,18 +38,12 @@ import { resolveConfigPath, resolveStateDir } from "../config/paths.js";
 import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { createConnectionOAuthHttpHandler } from "../connections/http.js";
-import {
-  clearGatewayConnectionRuntime,
-  initializeGatewayConnectionService,
-} from "../connections/runtime.js";
-import {
-  recheckEngramModelAdmission,
-  startEngramCoordinator,
-  stopEngramCoordinator,
-} from "../engram/coordinator.js";
+import { clearGatewayConnectionRuntime, initializeGatewayConnectionService } from "../connections/runtime.js";
+import { recheckEngramModelAdmission, startEngramCoordinator, stopEngramCoordinator } from "../engram/coordinator.js";
 import { formatEngramOperatorFaultNotice } from "../engram/operator-notices.js";
 import { createGatewayEngramRuntimeAdapter } from "../engram/runtime-adapter.js";
 import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
+import { bootTimeSync } from "../infra/boot-profiler.js";
 import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-device.js";
 import {
   ensureControlUiAssetsBuilt,
@@ -63,24 +57,10 @@ import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { getMachineDisplayName } from "../infra/machine-name.js";
 import { ensureEasyCliOnPath } from "../infra/path-env.js";
-import {
-  detectPluginInstallPathIssue,
-  formatPluginInstallPathIssue,
-} from "../infra/plugin-install-path-warnings.js";
-import {
-  onGovernorPostureChange,
-  startResourceGovernor,
-  type ResourceGovernor,
-} from "../infra/resource-governor.js";
-import {
-  getResourceMonitorSnapshot,
-  startResourceMonitor,
-  type ResourceMonitor,
-} from "../infra/resource-monitor.js";
-import {
-  evaluateBootSafeMode,
-  writeCleanShutdownSentinelSync,
-} from "../infra/resource-safe-mode.js";
+import { detectPluginInstallPathIssue, formatPluginInstallPathIssue } from "../infra/plugin-install-path-warnings.js";
+import { onGovernorPostureChange, startResourceGovernor, type ResourceGovernor } from "../infra/resource-governor.js";
+import { getResourceMonitorSnapshot, startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
+import { evaluateBootSafeMode, writeCleanShutdownSentinelSync } from "../infra/resource-safe-mode.js";
 import { setGatewaySigusr1RestartPolicy, setPreRestartDeferralCheck } from "../infra/restart.js";
 import { onSentryEvent } from "../infra/sentry-events.js";
 import { startSentryRunner, type SentryRunner } from "../infra/sentry-runner.js";
@@ -96,7 +76,6 @@ import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/diagnostic.js";
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
 import { runEasyMigrations } from "../migrations/index.js";
-import { registerVaultMigrationEntryPointsFromBoot } from "../vault/migration/register.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
@@ -136,16 +115,11 @@ import {
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { onUiPrefsUpdated } from "../ui-prefs/events.js";
-import {
-  registerVaultApprovalEmitters,
-  VAULT_APPROVAL_ENTRY_TYPE,
-} from "../vault/approval-entries.js";
+import { registerVaultApprovalEmitters, VAULT_APPROVAL_ENTRY_TYPE } from "../vault/approval-entries.js";
 import { reconcileConfigVaultGrants } from "../vault/config-grants.js";
-import {
-  getVaultInstallationProfile,
-  initializeVaultInstallationProfile,
-} from "../vault/installation-profile.js";
+import { getVaultInstallationProfile, initializeVaultInstallationProfile } from "../vault/installation-profile.js";
 import { syncManagedGroqCredential } from "../vault/managed-infrastructure-credentials.js";
+import { registerVaultMigrationEntryPointsFromBoot } from "../vault/migration/register.js";
 import {
   claimVaultMigration,
   completeVaultMigration,
@@ -164,16 +138,15 @@ import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark } from "./core-boot-trace.js";
 import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
 import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
-import {
-  GATEWAY_EVENT_UPDATE_AVAILABLE,
-  type GatewayUpdateAvailableEventPayload,
-} from "./events.js";
+import { runEasyBootSequence } from "./easy-boot.js";
+import { installEasyRegistrations } from "./easy-registrations/install.js";
+import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
 import { ExecApprovalManager } from "./exec-approval-manager.js";
+import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
 import { reportProviderConfigNotices } from "./provider-config-notices.js";
 import { installProviderTerminalNotices } from "./provider-terminal-notices.js";
-import { installStoreFailureNotices } from "./store-failure-notices.js";
 import {
   installResourceDiskNotices,
   installResourceGovernorNotices,
@@ -197,8 +170,6 @@ import { GATEWAY_EVENTS, listGatewayMethods } from "./server-methods-list.js";
 import { coreGatewayHandlers } from "./server-methods.js";
 import { logoutChannelAccount } from "./server-methods/channels.js";
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
-import { appendSystemEntryInSessionLane } from "./system-entry.js";
-import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
 import { createSecretsHandlers } from "./server-methods/secrets.js";
 import { hasConnectedMobileNode } from "./server-mobile-nodes.js";
@@ -216,9 +187,8 @@ import { resolveSessionKeyForRun } from "./server-session-key.js";
 import { logGatewayStartup } from "./server-startup-log.js";
 import { runStartupMatrixMigration } from "./server-startup-matrix-migration.js";
 import { startGatewaySidecars } from "./server-startup.js";
-import { runEasyBootSequence } from "./easy-boot.js";
-import { installEasyRegistrations } from "./easy-registrations/install.js";
-import { bootTimeSync } from "../infra/boot-profiler.js";
+import { startGatewayTailscaleExposure } from "./server-tailscale.js";
+import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Easy's HTTP surface as core routes (chunk 23, R1).
@@ -228,8 +198,6 @@ import "../agents/tools/core-tools-install.js";
 // Side-effect import: registers the loopback runtime as the healing pass's
 // last-resort subagent backend (chunk 17, the loopback tighten).
 import "./loopback/healing-fallback-install.js";
-import { startGatewayTailscaleExposure } from "./server-tailscale.js";
-import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
 import {
   getHealthCache,
@@ -243,18 +211,13 @@ import { createReadinessChecker } from "./server/readiness.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
-import {
-  startSessionLocatorRuntime,
-  stopSessionLocatorRuntime,
-} from "./session-locator-runtime.js";
+import { startSessionLocatorRuntime, stopSessionLocatorRuntime } from "./session-locator-runtime.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
 import { attachEasyTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
-import {
-  ensureGatewayStartupAuth,
-  mergeGatewayAuthConfig,
-  mergeGatewayTailscaleConfig,
-} from "./startup-auth.js";
+import { ensureGatewayStartupAuth, mergeGatewayAuthConfig, mergeGatewayTailscaleConfig } from "./startup-auth.js";
 import { maybeSeedControlUiAllowedOriginsAtStartup } from "./startup-control-ui-origins.js";
+import { installStoreFailureNotices } from "./store-failure-notices.js";
+import { appendSystemEntryInSessionLane } from "./system-entry.js";
 import { buildToolCallRecoveryDelivery } from "./tool-call-recovery.js";
 import { recordSessionTurn } from "./usage-db/session-turns.js";
 import { installSystemUsageRecording } from "./usage-db/system-usage.js";
@@ -337,8 +300,7 @@ function logGatewayAuthSurfaceDiagnostics(prepared: {
       continue;
     }
     const stateLabel = state.active ? "active" : "inactive";
-    const inactiveDetails =
-      !state.active && inactiveWarnings.get(path) ? inactiveWarnings.get(path) : undefined;
+    const inactiveDetails = !state.active && inactiveWarnings.get(path) ? inactiveWarnings.get(path) : undefined;
     const details = inactiveDetails ?? state.reason;
     logSecrets.info(`[SECRETS_GATEWAY_AUTH_SURFACE] ${path} is ${stateLabel}. ${details}`);
   }
@@ -372,9 +334,7 @@ function assertValidGatewayStartupConfigSnapshot(
     snapshot.issues.length > 0
       ? formatConfigIssueLines(snapshot.issues, "", { normalizeRoot: true }).join("\n")
       : "Unknown validation issue.";
-  const doctorHint = options.includeDoctorHint
-    ? `\nFix the reported config issue, then retry.`
-    : "";
+  const doctorHint = options.includeDoctorHint ? `\nFix the reported config issue, then retry.` : "";
   throw new Error(`Invalid config at ${snapshot.path}.\n${issues}${doctorHint}`);
 }
 
@@ -394,13 +354,10 @@ async function prepareGatewayStartupConfig(params: {
   assertValidGatewayStartupConfigSnapshot(params.configSnapshot);
 
   // Preflight every active ref before startup auth persists any recovery change.
-  const startupPreflightConfig = applyGatewayAuthOverridesForStartupPreflight(
-    params.runtimeConfig,
-    {
-      auth: params.authOverride,
-      tailscale: params.tailscaleOverride,
-    },
-  );
+  const startupPreflightConfig = applyGatewayAuthOverridesForStartupPreflight(params.runtimeConfig, {
+    auth: params.authOverride,
+    tailscale: params.tailscaleOverride,
+  });
   await params.activateRuntimeSecrets(startupPreflightConfig, {
     reason: "startup",
     activate: false,
@@ -487,10 +444,7 @@ export type GatewayServerOptions = {
   ) => Promise<void>;
 };
 
-export async function startGatewayServer(
-  port = 18789,
-  opts: GatewayServerOptions = {},
-): Promise<GatewayServer> {
+export async function startGatewayServer(port = 18789, opts: GatewayServerOptions = {}): Promise<GatewayServer> {
   const ownership = claimGatewayProcessOwnership();
   try {
     const server = await startOwnedGatewayServer(port, opts);
@@ -512,12 +466,8 @@ export async function startGatewayServer(
   }
 }
 
-async function startOwnedGatewayServer(
-  port: number,
-  opts: GatewayServerOptions,
-): Promise<GatewayServer> {
-  const minimalTestGateway =
-    process.env.VITEST === "1" && process.env.EASY_TEST_MINIMAL_GATEWAY === "1";
+async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions): Promise<GatewayServer> {
+  const minimalTestGateway = process.env.VITEST === "1" && process.env.EASY_TEST_MINIMAL_GATEWAY === "1";
 
   // Recompute degraded-boot state fresh for this boot (covers in-process restarts).
   clearStartupDegraded();
@@ -573,9 +523,7 @@ async function startOwnedGatewayServer(
     );
     vaultInstallation = getVaultInstallationProfile();
   }
-  log.info(
-    `gateway: vault installation profile ${vaultInstallation.profile} (${vaultInstallation.source})`,
-  );
+  log.info(`gateway: vault installation profile ${vaultInstallation.profile} (${vaultInstallation.source})`);
 
   // Recovery is the first config writer at boot. The agent-file structural
   // migration must then run before any ordinary writer can project a
@@ -607,11 +555,7 @@ async function startOwnedGatewayServer(
     } else {
       await writeConfigFile(migrated, initialConfigRead.writeOptions);
       if (changes.length > 0) {
-        log.info(
-          `gateway: migrated legacy config entries:\n${changes
-            .map((entry) => `- ${entry}`)
-            .join("\n")}`,
-        );
+        log.info(`gateway: migrated legacy config entries:\n${changes.map((entry) => `- ${entry}`).join("\n")}`);
       }
     }
   }
@@ -655,11 +599,7 @@ async function startOwnedGatewayServer(
       await writeConfigFile(autoEnable.config);
       configSnapshot = await readConfigFileSnapshot();
       assertValidGatewayStartupConfigSnapshot(configSnapshot);
-      log.info(
-        `gateway: auto-enabled plugins:\n${autoEnable.changes
-          .map((entry) => `- ${entry}`)
-          .join("\n")}`,
-      );
+      log.info(`gateway: auto-enabled plugins:\n${autoEnable.changes.map((entry) => `- ${entry}`).join("\n")}`);
     } catch (err) {
       log.warn(`gateway: failed to persist plugin auto-enable changes: ${String(err)}`);
     }
@@ -670,8 +610,7 @@ async function startOwnedGatewayServer(
   // re-reads each time. The one-time legacy credential mirror that used to run
   // beside it was deleted on 2026-08-29. The environment name below is kept as
   // it is because it is an existing test contract.
-  const runVaultBootCredentialSync =
-    process.env.VITEST !== "1" || process.env.EASY_TEST_VAULT_BOOT_MIGRATION === "1";
+  const runVaultBootCredentialSync = process.env.VITEST !== "1" || process.env.EASY_TEST_VAULT_BOOT_MIGRATION === "1";
   if (runVaultBootCredentialSync) {
     try {
       const managedGroq = await syncManagedGroqCredential({ env: process.env });
@@ -875,9 +814,7 @@ async function startOwnedGatewayServer(
   cfgAtStart = authBootstrap.cfg;
   if (authBootstrap.generatedToken) {
     if (authBootstrap.persistedGeneratedToken) {
-      log.info(
-        "Gateway auth token was missing. Generated a new token and saved it to config (gateway.auth.token).",
-      );
+      log.info("Gateway auth token was missing. Generated a new token and saved it to config (gateway.auth.token).");
     } else {
       log.warn(
         "Gateway auth token was missing. Generated a runtime token for this startup without changing config; restart will generate a different token. Persist one with `openclaw config set gateway.auth.mode token` and `openclaw config set gateway.auth.token <token>`.",
@@ -889,9 +826,7 @@ async function startOwnedGatewayServer(
     startDiagnosticHeartbeat();
   }
   setGatewaySigusr1RestartPolicy({ allowExternal: isRestartEnabled(cfgAtStart) });
-  setPreRestartDeferralCheck(
-    () => getTotalQueueSize() + getTotalPendingReplies() + getActiveEmbeddedRunCount(),
-  );
+  setPreRestartDeferralCheck(() => getTotalQueueSize() + getTotalPendingReplies() + getActiveEmbeddedRunCount());
   // Unconditional startup migration: seed gateway.controlUi.allowedOrigins for existing
   // non-loopback installs that upgraded to v2026.2.26+ without required origins.
   cfgAtStart = await maybeSeedControlUiAllowedOriginsAtStartup({
@@ -902,8 +837,7 @@ async function startOwnedGatewayServer(
   // Keep the source snapshot that matches cfgAtStart. Later startup work can
   // write channel config before the reloader exists; the coordinator flushes
   // that delta after channels have started.
-  const channelStartupSourceConfig =
-    getActiveSecretsRuntimeSnapshot()?.sourceConfig ?? configSnapshot.config;
+  const channelStartupSourceConfig = getActiveSecretsRuntimeSnapshot()?.sourceConfig ?? configSnapshot.config;
   await runStartupMatrixMigration({
     cfg: cfgAtStart,
     env: process.env,
@@ -921,9 +855,7 @@ async function startOwnedGatewayServer(
       repoInstallCommand: "openclaw plugins install ./extensions/matrix",
       formatCommand: formatCliCommand,
     });
-    log.warn(
-      `gateway: matrix install path warning:\n${lines.map((entry) => `- ${entry}`).join("\n")}`,
-    );
+    log.warn(`gateway: matrix install path warning:\n${lines.map((entry) => `- ${entry}`).join("\n")}`);
   }
 
   // The canonical key is the reserved "Easy Internal Network" device shown
@@ -1176,14 +1108,9 @@ async function startOwnedGatewayServer(
       accountId?: string,
     ) => Promise<{ cleared: boolean; loggedOut?: boolean }>;
   };
-  (globalThis as G1ChannelBridges).__g1_startChannelAccount = (
-    channel: string,
-    accountId?: string,
-  ) => channelManager.startChannel(channel as ChannelId, accountId);
-  (globalThis as G1ChannelBridges).__g1_logoutChannelAccount = async (
-    channel: string,
-    accountId?: string,
-  ) => {
+  (globalThis as G1ChannelBridges).__g1_startChannelAccount = (channel: string, accountId?: string) =>
+    channelManager.startChannel(channel as ChannelId, accountId);
+  (globalThis as G1ChannelBridges).__g1_logoutChannelAccount = async (channel: string, accountId?: string) => {
     const channelId = channel as ChannelId;
     const plugin = getChannelPlugin(channelId);
     if (!plugin?.gateway?.logoutAccount) {
@@ -1267,8 +1194,7 @@ async function startOwnedGatewayServer(
   // every list -- so the frames are pure noise, and a Fold reindex burst sent
   // four sessions.changed per call to every connected socket. Suppress at the
   // fan-out rather than the emitter: in-process consumers keep their events.
-  const isPassthroughSessionKey = (sessionKey: string): boolean =>
-    sessionKey.startsWith(`agent:${FALLBACK_AGENT_ID}:`);
+  const isPassthroughSessionKey = (sessionKey: string): boolean => sessionKey.startsWith(`agent:${FALLBACK_AGENT_ID}:`);
   const sessionMessageSubscribers = createSessionMessageSubscriberRegistry();
   const nodeSendEvent = (opts: { nodeId: string; event: string; payloadJSON?: string | null }) => {
     const payload = safeParseJson(opts.payloadJSON ?? null);
@@ -1297,8 +1223,7 @@ async function startOwnedGatewayServer(
   // service and rebinds `cron` below.
   registerScheduledTaskProjectEntityPresenceCheck(() => cron);
 
-  const { getRuntimeSnapshot, startChannels, startChannel, stopChannel, markChannelLoggedOut } =
-    channelManager;
+  const { getRuntimeSnapshot, startChannels, startChannel, stopChannel, markChannelLoggedOut } = channelManager;
 
   if (!minimalTestGateway) {
     // Discovery is a connectivity convenience: a failure here degrades LAN
@@ -1309,9 +1234,7 @@ async function startOwnedGatewayServer(
       const discovery = await startGatewayDiscovery({
         machineDisplayName,
         port,
-        gatewayTls: gatewayTls.enabled
-          ? { enabled: true, fingerprintSha256: gatewayTls.fingerprintSha256 }
-          : undefined,
+        gatewayTls: gatewayTls.enabled ? { enabled: true, fingerprintSha256: gatewayTls.fingerprintSha256 } : undefined,
         wideAreaDiscoveryEnabled: cfgAtStart.discovery?.wideArea?.enabled === true,
         wideAreaDiscoveryDomain: cfgAtStart.discovery?.wideArea?.domain,
         tailscaleMode,
@@ -1490,9 +1413,7 @@ async function startOwnedGatewayServer(
 
   const resourcePressureUnsub = minimalTestGateway ? null : installResourcePressureNotices();
   const resourceDiskUnsub = minimalTestGateway ? null : installResourceDiskNotices();
-  const credentialDegradationUnsub = minimalTestGateway
-    ? null
-    : installCredentialDegradationNotices();
+  const credentialDegradationUnsub = minimalTestGateway ? null : installCredentialDegradationNotices();
   const providerTerminalUnsub = minimalTestGateway ? null : installProviderTerminalNotices();
   // Subscribed before the first store read, so a store that fails to open on
   // this boot has somewhere to say so (#558).
@@ -1535,8 +1456,7 @@ async function startOwnedGatewayServer(
     ? null
     : onSessionTranscriptUpdate((update) => {
         const messageId = typeof update.messageId === "string" ? update.messageId.trim() : "";
-        const sessionKey =
-          update.sessionKey ?? resolveSessionKeyForTranscriptFile(update.sessionFile);
+        const sessionKey = update.sessionKey ?? resolveSessionKeyForTranscriptFile(update.sessionFile);
         if (!sessionKey || !messageId || update.message === undefined) {
           return;
         }
@@ -1551,11 +1471,9 @@ async function startOwnedGatewayServer(
   const transcriptUnsub = minimalTestGateway
     ? null
     : onSessionTranscriptUpdate((update) => {
-        const durableMessageId =
-          typeof update.messageId === "string" ? update.messageId.trim() : "";
+        const durableMessageId = typeof update.messageId === "string" ? update.messageId.trim() : "";
         const hasDurableMessage = update.message !== undefined && durableMessageId.length > 0;
-        const sessionKey =
-          update.sessionKey ?? resolveSessionKeyForTranscriptFile(update.sessionFile);
+        const sessionKey = update.sessionKey ?? resolveSessionKeyForTranscriptFile(update.sessionFile);
         if (!sessionKey || !hasDurableMessage) {
           return;
         }
@@ -1828,21 +1746,13 @@ async function startOwnedGatewayServer(
         // Deliberately NOT wired into the governor's pressure-change
         // registry: posture stays memory-driven.
         onDiskStateChange: (snapshot) => {
-          broadcast(
-            "system.resources.pressure",
-            { snapshot, previous: snapshot.state },
-            { dropIfSlow: true },
-          );
+          broadcast("system.resources.pressure", { snapshot, previous: snapshot.state }, { dropIfSlow: true });
         },
         onDiskSafeguardChange: (event) => {
           diskSafeguardCoordinator.handleChange(event);
           const snapshot = getResourceMonitorSnapshot();
           if (snapshot) {
-            broadcast(
-              "system.resources.pressure",
-              { snapshot, previous: snapshot.state },
-              { dropIfSlow: true },
-            );
+            broadcast("system.resources.pressure", { snapshot, previous: snapshot.state }, { dropIfSlow: true });
           }
         },
       });
@@ -1963,11 +1873,10 @@ async function startOwnedGatewayServer(
       return { warningCount: prepared.warnings.length };
     },
     resolveSecrets: async ({ commandName, targetIds }) => {
-      const { assignments, diagnostics, inactiveRefPaths } =
-        resolveCommandSecretsFromActiveRuntimeSnapshot({
-          commandName,
-          targetIds: new Set(targetIds),
-        });
+      const { assignments, diagnostics, inactiveRefPaths } = resolveCommandSecretsFromActiveRuntimeSnapshot({
+        commandName,
+        targetIds: new Set(targetIds),
+      });
       if (assignments.length === 0) {
         return { assignments: [] as CommandSecretAssignment[], diagnostics, inactiveRefPaths };
       }
@@ -1999,9 +1908,7 @@ async function startOwnedGatewayServer(
     hasConnectedMobileNode: hasMobileNodeConnected,
     hasExecApprovalClients: () => {
       for (const gatewayClient of clients) {
-        const scopes = Array.isArray(gatewayClient.connect.scopes)
-          ? gatewayClient.connect.scopes
-          : [];
+        const scopes = Array.isArray(gatewayClient.connect.scopes) ? gatewayClient.connect.scopes : [];
         if (scopes.includes("operator.admin") || scopes.includes("operator.approvals")) {
           return true;
         }

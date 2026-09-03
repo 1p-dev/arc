@@ -5,16 +5,10 @@
  * plus admin operations (stats, reindex, search).
  */
 
+import * as fs from "node:fs";
 import * as path from "path";
 import { isSamePath, isWithin } from "../canon/paths.js";
-import * as fs from "node:fs";
-import {
-  getOrchestrationDb as getDb,
-} from "../easy-db/orchestration-store.js";
-import {
-  reindexFoldProject,
-  type FoldReindexActionResult,
-} from "./fold-runtime/reindex.js";
+import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
 import {
   getFoldBaseUrl,
   getFoldClient,
@@ -26,6 +20,7 @@ import {
   type FoldProjectStats,
   type FoldSearchResult,
 } from "./fold-client.js";
+import { reindexFoldProject, type FoldReindexActionResult } from "./fold-runtime/reindex.js";
 
 // Normalise a subdir param: strip leading/trailing slashes, reject "..", reject empty.
 function normaliseSubdir(subdir: string | undefined): string | undefined {
@@ -59,9 +54,7 @@ export async function foldHealth(): Promise<FoldHealthResponse> {
 // Path translation between the runtime's workspace tree and the path Fold
 // sees is the canon's (runtime/src/canon/paths.ts): re-exported so the
 // consumers that reach it through this module keep working.
-import {
-  toFoldPath,
-} from "../canon/paths.js";
+import { toFoldPath } from "../canon/paths.js";
 export { toFoldPath };
 
 // Path containment for Fold root_paths. Fold stores POSIX roots, but on a
@@ -124,7 +117,9 @@ export async function foldAttach(params: {
   const subdir = normaliseSubdir(params.subdir);
 
   const db = getDb();
-  const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(params.workspaceId) as Record<string, unknown> | undefined;
+  const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(params.workspaceId) as
+    | Record<string, unknown>
+    | undefined;
   if (!row) throw new Error("workspace_not_found");
 
   // Already attached?
@@ -144,7 +139,11 @@ export async function foldAttach(params: {
   // Fold tolerates missing dirs but yields an empty index until something appears.
   const indexedRoot = subdir ? path.join(localPath, subdir) : localPath;
   if (subdir) {
-    try { fs.mkdirSync(indexedRoot, { recursive: true }); } catch { /* best effort */ }
+    try {
+      fs.mkdirSync(indexedRoot, { recursive: true });
+    } catch {
+      /* best effort */
+    }
   }
 
   // Fold PROJECT slugs are a single namespace shared with memory-system
@@ -185,8 +184,12 @@ export async function foldAttach(params: {
 
   // Store the Fold project ID + subdir on the workspace row
   const now = new Date().toISOString();
-  db.prepare("UPDATE workspaces SET foldProjectId = ?, foldSubdir = ?, updatedAt = ? WHERE id = ?")
-    .run(project.id, subdir ?? null, now, params.workspaceId);
+  db.prepare("UPDATE workspaces SET foldProjectId = ?, foldSubdir = ?, updatedAt = ? WHERE id = ?").run(
+    project.id,
+    subdir ?? null,
+    now,
+    params.workspaceId,
+  );
 
   return project;
 }
@@ -226,7 +229,9 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
     const configured = getFoldBaseUrl();
     const bound = row.fold_endpoint_url.trim().replace(/\/+$/, "");
     if (configured && bound && bound !== configured) {
-      throw new Error(`fold_endpoint_mismatch: '${slug}' is bound to ${bound} but this instance talks to ${configured}; not healing across endpoints`);
+      throw new Error(
+        `fold_endpoint_mismatch: '${slug}' is bound to ${bound} but this instance talks to ${configured}; not healing across endpoints`,
+      );
     }
   }
 
@@ -234,7 +239,11 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
   // resolves the legacy shapes too). Ensure it exists so Fold doesn't scan a
   // missing dir.
   const indexedRoot = foldIndexedRoot(row.system_root);
-  try { fs.mkdirSync(indexedRoot, { recursive: true }); } catch { /* best effort */ }
+  try {
+    fs.mkdirSync(indexedRoot, { recursive: true });
+  } catch {
+    /* best effort */
+  }
 
   if (row.fold_project || row.fold_project_id) {
     let project: FoldProject | null = null;
@@ -419,9 +428,9 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
  *  it is someone else's index. */
 function foldProjectClaimedBy(projectId: string, projectSlug: string, exceptSlug: string): string | null {
   const db = getDb();
-  const ws = db
-    .prepare("SELECT id, name FROM workspaces WHERE foldProjectId = ?")
-    .get(projectId) as { id: string; name?: string } | undefined;
+  const ws = db.prepare("SELECT id, name FROM workspaces WHERE foldProjectId = ?").get(projectId) as
+    | { id: string; name?: string }
+    | undefined;
   if (ws) return `workspace:${ws.name ?? ws.id}`;
   const ms = db
     .prepare("SELECT slug FROM memory_systems WHERE slug != ? AND (fold_project_id = ? OR fold_project = ?)")
@@ -439,7 +448,9 @@ async function adoptWorkspaceProjectForRoot(
 ): Promise<FoldProject | null> {
   const db = getDb();
   const rows = db
-    .prepare("SELECT id, localPath, foldProjectId, foldSubdir FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''")
+    .prepare(
+      "SELECT id, localPath, foldProjectId, foldSubdir FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''",
+    )
     .all() as Array<{ id: string; localPath: string; foldProjectId: string; foldSubdir?: string | null }>;
   for (const w of rows) {
     const subdir = w.foldSubdir ? w.foldSubdir.replace(/^[/\\]+|[/\\]+$/g, "") : "";
@@ -448,7 +459,9 @@ async function adoptWorkspaceProjectForRoot(
     try {
       const project = await client.getProject(w.foldProjectId);
       if (foldPathEquals(project.root_path, expectedRoot)) return project;
-    } catch { /* stale workspace binding — not adoptable */ }
+    } catch {
+      /* stale workspace binding — not adoptable */
+    }
   }
   return null;
 }
@@ -460,7 +473,9 @@ async function adoptWorkspaceProjectForRoot(
 function scheduleContextSourceSync(): void {
   void import("../context-sources/service.js")
     .then((m) => m.syncSources())
-    .catch(() => { /* best effort — the next explicit sync picks it up */ });
+    .catch(() => {
+      /* best effort — the next explicit sync picks it up */
+    });
 }
 
 /** Count regular files under `root`, skipping dot-entries and node_modules
@@ -472,7 +487,11 @@ export function countFilesUnder(root: string, cap = 500): number {
   while (stack.length > 0 && count < cap) {
     const dir = stack.pop()!;
     let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
     for (const e of entries) {
       if (e.name.startsWith(".") || e.name === "node_modules") continue;
       const child = path.join(dir, e.name);
@@ -545,7 +564,11 @@ export async function ensureMemorySystemIndexed(
     const interval = opts.pollIntervalMs ?? 2_000;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, interval));
-      try { stats = await client.getProjectStats(projectRef); } catch { continue; }
+      try {
+        stats = await client.getProjectStats(projectRef);
+      } catch {
+        continue;
+      }
       if (stats.total_memories > startedAt) {
         return { status: "verified", memory_count: stats.total_memories, source_files, job_id: re.job_id ?? null };
       }
@@ -568,13 +591,13 @@ export async function ensureMemorySystemIndexed(
 }
 
 export type MemorySystemFoldHealth =
-  | "live"          // project exists and indexes the system's current root
-  | "half_binding"  // project healthy but the row is missing its slug or id half
-  | "stale_root"    // project exists but indexes a different (old) root
-  | "dead_binding"  // row names a project fold no longer has
-  | "unbound"       // no fold binding on the row
+  | "live" // project exists and indexes the system's current root
+  | "half_binding" // project healthy but the row is missing its slug or id half
+  | "stale_root" // project exists but indexes a different (old) root
+  | "dead_binding" // row names a project fold no longer has
+  | "unbound" // no fold binding on the row
   | "endpoint_mismatch" // bound to a different fold endpoint than this instance talks to
-  | "unknown";      // fold not configured / not reachable for a verdict
+  | "unknown"; // fold not configured / not reachable for a verdict
 
 export interface MemorySystemFoldStatus {
   slug: string;
@@ -772,16 +795,16 @@ export async function ensureFoldAttachedForAgentWorkspaces(
 
   const db = getDb();
   const rows = db
-    .prepare("SELECT id, name, agentId, foldProjectId FROM workspaces WHERE kind = 'agent' AND (foldProjectId IS NULL OR foldProjectId = '')")
+    .prepare(
+      "SELECT id, name, agentId, foldProjectId FROM workspaces WHERE kind = 'agent' AND (foldProjectId IS NULL OR foldProjectId = '')",
+    )
     .all() as Array<{
-      id: string;
-      name: string;
-      agentId: string | null;
-      foldProjectId: string | null;
-    }>;
-  const allowedAgentIds = options.agentIds
-    ? new Set(options.agentIds)
-    : null;
+    id: string;
+    name: string;
+    agentId: string | null;
+    foldProjectId: string | null;
+  }>;
+  const allowedAgentIds = options.agentIds ? new Set(options.agentIds) : null;
   const eligibleRows = allowedAgentIds
     ? rows.filter((row) => row.agentId !== null && allowedAgentIds.has(row.agentId))
     : rows;
@@ -795,7 +818,9 @@ export async function ensureFoldAttachedForAgentWorkspaces(
       logger?.info?.(`[fold-auto-attach] attached agent workspace ${row.name} (${row.id}) to fold/`);
     } catch (err) {
       failed++;
-      logger?.warn?.(`[fold-auto-attach] failed to attach ${row.name} (${row.id}): ${err instanceof Error ? err.message : String(err)}`);
+      logger?.warn?.(
+        `[fold-auto-attach] failed to attach ${row.name} (${row.id}): ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 
@@ -811,7 +836,9 @@ export async function foldDetach(workspaceId: string): Promise<{ detached: true 
   if (!client) throw new Error("fold_not_configured");
 
   const db = getDb();
-  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
+    | { foldProjectId?: string }
+    | undefined;
   if (!row) throw new Error("workspace_not_found");
   if (!row.foldProjectId) throw new Error("fold_not_attached");
 
@@ -822,7 +849,10 @@ export async function foldDetach(workspaceId: string): Promise<{ detached: true 
   }
 
   const now = new Date().toISOString();
-  db.prepare("UPDATE workspaces SET foldProjectId = NULL, foldSubdir = NULL, updatedAt = ? WHERE id = ?").run(now, workspaceId);
+  db.prepare("UPDATE workspaces SET foldProjectId = NULL, foldSubdir = NULL, updatedAt = ? WHERE id = ?").run(
+    now,
+    workspaceId,
+  );
 
   return { detached: true };
 }
@@ -836,7 +866,9 @@ export async function foldGetProject(workspaceId: string): Promise<FoldProject |
   if (!client) throw new Error("fold_not_configured");
 
   const db = getDb();
-  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
+    | { foldProjectId?: string }
+    | undefined;
   if (!row) throw new Error("workspace_not_found");
   if (!row.foldProjectId) return null;
 
@@ -856,7 +888,9 @@ export async function foldGetStats(workspaceId: string): Promise<FoldProjectStat
   if (!client) throw new Error("fold_not_configured");
 
   const db = getDb();
-  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
+    | { foldProjectId?: string }
+    | undefined;
   if (!row) throw new Error("workspace_not_found");
   if (!row.foldProjectId) throw new Error("fold_not_attached");
 
@@ -875,7 +909,9 @@ export async function foldReindex(
   if (!client) throw new Error("fold_not_configured");
 
   const db = getDb();
-  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
+    | { foldProjectId?: string }
+    | undefined;
   if (!row) throw new Error("workspace_not_found");
   if (!row.foldProjectId) throw new Error("fold_not_attached");
 
@@ -897,7 +933,9 @@ export async function foldNotifyChanges(
   if (!client) return null;
 
   const db = getDb();
-  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
+    | { foldProjectId?: string }
+    | undefined;
   if (!row?.foldProjectId) return null;
 
   return client.notifyChanges(row.foldProjectId, params);
@@ -937,7 +975,9 @@ export async function foldSearch(
   if (!client) throw new Error("fold_not_configured");
 
   const db = getDb();
-  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
+    | { foldProjectId?: string }
+    | undefined;
   if (!row) throw new Error("workspace_not_found");
   if (!row.foldProjectId) throw new Error("fold_not_attached");
 
@@ -959,7 +999,9 @@ export async function foldListMemories(
   if (!client) throw new Error("fold_not_configured");
 
   const db = getDb();
-  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
+    | { foldProjectId?: string }
+    | undefined;
   if (!row) throw new Error("workspace_not_found");
   if (!row.foldProjectId) throw new Error("fold_not_attached");
 

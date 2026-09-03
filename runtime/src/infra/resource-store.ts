@@ -135,9 +135,9 @@ function migrate(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS idx_resource_events_ts ON resource_events(ts);
   `);
-  const row = db
-    .prepare(`SELECT value_json FROM resource_settings WHERE key = 'schema_version'`)
-    .get() as { value_json: string } | undefined;
+  const row = db.prepare(`SELECT value_json FROM resource_settings WHERE key = 'schema_version'`).get() as
+    | { value_json: string }
+    | undefined;
   const current = row ? Number(JSON.parse(row.value_json)) : 0;
   if (current < SCHEMA_VERSION) {
     // Forward-only migrations land here as `if (current < N) { ... }` blocks.
@@ -294,11 +294,7 @@ export function queryResourceSamples(params: {
   }));
 }
 
-export function queryResourceEvents(params: {
-  fromMs: number;
-  toMs: number;
-  limit?: number;
-}): ResourceEventRow[] {
+export function queryResourceEvents(params: { fromMs: number; toMs: number; limit?: number }): ResourceEventRow[] {
   const s = open();
   if (!s) {
     return [];
@@ -348,12 +344,7 @@ function writeWatermark(s: StoreState, key: string, value: number): void {
   ).run(key, JSON.stringify(value));
 }
 
-function rollupInto(
-  s: StoreState,
-  sourceResolution: number,
-  targetResolution: number,
-  nowMs: number,
-): number {
+function rollupInto(s: StoreState, sourceResolution: number, targetResolution: number, nowMs: number): number {
   const bucketMs = targetResolution * 1000;
   const watermarkKey = `rollup_${targetResolution}`;
   const from = readWatermark(s, watermarkKey);
@@ -386,10 +377,11 @@ function rollupInto(
  * Roll raw samples into minute/ten-minute buckets and enforce retention.
  * Called from the monitor's periodic maintenance pass (not per sample).
  */
-export function maintainResourceStore(params?: {
-  nowMs?: number;
-  retention?: Partial<ResourceRetention>;
-}): { rolledMinute: number; rolledTenMinute: number; pruned: number } {
+export function maintainResourceStore(params?: { nowMs?: number; retention?: Partial<ResourceRetention> }): {
+  rolledMinute: number;
+  rolledTenMinute: number;
+  pruned: number;
+} {
   const s = open();
   if (!s) {
     return { rolledMinute: 0, rolledTenMinute: 0, pruned: 0 };
@@ -418,10 +410,7 @@ export function maintainResourceStore(params?: {
       [RESOLUTION_TEN_MINUTES, nowMs - retention.tenMinuteDays * 24 * hour],
     ];
     for (const [resolution, cutoff] of cutoffs) {
-      const result = stmt(s, `DELETE FROM resource_samples WHERE resolution = ? AND ts < ?`).run(
-        resolution,
-        cutoff,
-      );
+      const result = stmt(s, `DELETE FROM resource_samples WHERE resolution = ? AND ts < ?`).run(resolution, cutoff);
       pruned += Number(result.changes ?? 0);
     }
     // Events share the longest retention window.

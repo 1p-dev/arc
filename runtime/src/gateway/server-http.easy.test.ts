@@ -30,11 +30,7 @@ describe("Easy HTTP integration", () => {
       },
       run: async (server) => {
         const response = createResponse();
-        await dispatchRequest(
-          server,
-          createRequest({ path: "/api/auth/login", method: "POST" }),
-          response.res,
-        );
+        await dispatchRequest(server, createRequest({ path: "/api/auth/login", method: "POST" }), response.res);
 
         expect(response.res.statusCode).toBe(401);
         expect(pluginHandler).not.toHaveBeenCalled();

@@ -5,11 +5,7 @@ import {
   resolveAgentExplicitModelPrimary,
   resolveAgentModelFallbacksOverride,
 } from "../../agents/agent-scope.js";
-import {
-  buildAuthHealthSummary,
-  DEFAULT_OAUTH_WARN_MS,
-  formatRemainingShort,
-} from "../../agents/auth-health.js";
+import { buildAuthHealthSummary, DEFAULT_OAUTH_WARN_MS, formatRemainingShort } from "../../agents/auth-health.js";
 import {
   ensureAuthProfileStore,
   resolveAuthStorePathForDisplay,
@@ -25,10 +21,7 @@ import {
 } from "../../agents/model-selection.js";
 import { withProgressTotals } from "../../cli/progress.js";
 import { createConfigIO } from "../../config/config.js";
-import {
-  resolveAgentModelFallbackValues,
-  resolveAgentModelPrimaryValue,
-} from "../../config/model-input.js";
+import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import {
   formatUsageWindowSummary,
   loadProviderUsageSummary,
@@ -52,12 +45,7 @@ import {
   type AuthProbeSummary,
 } from "./list.probe.js";
 import { loadModelsConfig } from "./load-config.js";
-import {
-  DEFAULT_MODEL,
-  DEFAULT_PROVIDER,
-  ensureFlagCompatibility,
-  resolveKnownAgentId,
-} from "./shared.js";
+import { DEFAULT_MODEL, DEFAULT_PROVIDER, ensureFlagCompatibility, resolveKnownAgentId } from "./shared.js";
 
 export async function modelsStatusCommand(
   opts: {
@@ -83,9 +71,7 @@ export async function modelsStatusCommand(
   const agentId = resolveKnownAgentId({ cfg, rawAgentId: opts.agent });
   const agentDir = agentId ? resolveAgentDir(cfg, agentId) : resolveEasyCodingAgentDir();
   const agentModelPrimary = agentId ? resolveAgentExplicitModelPrimary(cfg, agentId) : undefined;
-  const agentFallbacksOverride = agentId
-    ? resolveAgentModelFallbacksOverride(cfg, agentId)
-    : undefined;
+  const agentFallbacksOverride = agentId ? resolveAgentModelFallbacksOverride(cfg, agentId) : undefined;
   const resolved = agentId
     ? resolveDefaultModelForAgent({ cfg, agentId })
     : resolveConfiguredModelRef({
@@ -168,20 +154,14 @@ export async function modelsStatusCommand(
   }
 
   const providers = Array.from(
-    new Set([
-      ...providersFromStore,
-      ...providersFromConfig,
-      ...providersFromModels,
-      ...providersFromEnv,
-    ]),
+    new Set([...providersFromStore, ...providersFromConfig, ...providersFromModels, ...providersFromEnv]),
   )
     .map((p) => (typeof p === "string" ? p.trim() : ""))
     .filter(Boolean)
     .toSorted((a, b) => a.localeCompare(b));
 
   const applied = getShellEnvAppliedKeys();
-  const shellFallbackEnabled =
-    shouldEnableShellEnvFallback(process.env) || cfg.env?.shellEnv?.enabled === true;
+  const shellFallbackEnabled = shouldEnableShellEnvFallback(process.env) || cfg.env?.shellEnv?.enabled === true;
 
   const providerAuth = providers
     .map((provider) => resolveProviderAuthOverview({ provider, cfg, store, modelsPath }))
@@ -218,19 +198,12 @@ export async function modelsStatusCommand(
   if (!Number.isFinite(requestedProbeMaxTokens) || requestedProbeMaxTokens <= 0) {
     throw new Error("--probe-max-tokens must be > 0.");
   }
-  const probeMaxTokens = Math.max(
-    MIN_PROVIDER_PROBE_OUTPUT_TOKENS,
-    Math.floor(requestedProbeMaxTokens),
-  );
+  const probeMaxTokens = Math.max(MIN_PROVIDER_PROBE_OUTPUT_TOKENS, Math.floor(requestedProbeMaxTokens));
 
   const aliasIndex = buildModelAliasIndex({ cfg, defaultProvider: DEFAULT_PROVIDER });
-  const rawCandidates = [
-    rawModel || resolvedLabel,
-    ...fallbacks,
-    imageModel,
-    ...imageFallbacks,
-    ...allowed,
-  ].filter(Boolean);
+  const rawCandidates = [rawModel || resolvedLabel, ...fallbacks, imageModel, ...imageFallbacks, ...allowed].filter(
+    Boolean,
+  );
   const resolvedCandidates = rawCandidates
     .map(
       (raw) =>
@@ -245,34 +218,27 @@ export async function modelsStatusCommand(
 
   let probeSummary: AuthProbeSummary | undefined;
   if (opts.probe) {
-    probeSummary = await withProgressTotals(
-      { label: "Probing auth profiles…", total: 1 },
-      async (update) => {
-        return await runAuthProbes({
-          cfg,
-          providers,
-          modelCandidates,
-          options: {
-            provider: opts.probeProvider,
-            profileIds: probeProfileIds,
-            timeoutMs: probeTimeoutMs,
-            concurrency: probeConcurrency,
-            maxTokens: probeMaxTokens,
-          },
-          onProgress: update,
-        });
-      },
-    );
+    probeSummary = await withProgressTotals({ label: "Probing auth profiles…", total: 1 }, async (update) => {
+      return await runAuthProbes({
+        cfg,
+        providers,
+        modelCandidates,
+        options: {
+          provider: opts.probeProvider,
+          profileIds: probeProfileIds,
+          timeoutMs: probeTimeoutMs,
+          concurrency: probeConcurrency,
+          maxTokens: probeMaxTokens,
+        },
+        onProgress: update,
+      });
+    });
   }
 
   const providersWithOauth = providerAuth
-    .filter(
-      (entry) =>
-        entry.profiles.oauth > 0 || entry.profiles.token > 0 || entry.env?.value === "OAuth (env)",
-    )
+    .filter((entry) => entry.profiles.oauth > 0 || entry.profiles.token > 0 || entry.env?.value === "OAuth (env)")
     .map((entry) => {
-      const count =
-        entry.profiles.oauth + entry.profiles.token + (entry.env?.value === "OAuth (env)" ? 1 : 0);
+      const count = entry.profiles.oauth + entry.profiles.token + (entry.env?.value === "OAuth (env)" ? 1 : 0);
       return `${entry.provider} (${count})`;
     });
 
@@ -282,9 +248,7 @@ export async function modelsStatusCommand(
     warnAfterMs: DEFAULT_OAUTH_WARN_MS,
     providers,
   });
-  const oauthProfiles = authHealth.profiles.filter(
-    (profile) => profile.type === "oauth" || profile.type === "token",
-  );
+  const oauthProfiles = authHealth.profiles.filter((profile) => profile.type === "oauth" || profile.type === "token");
 
   const unusableProfiles = (() => {
     const now = Date.now();
@@ -302,10 +266,7 @@ export async function modelsStatusCommand(
         continue;
       }
       const stats = store.usageStats?.[profileId];
-      const kind =
-        typeof stats?.disabledUntil === "number" && now < stats.disabledUntil
-          ? "disabled"
-          : "cooldown";
+      const kind = typeof stats?.disabledUntil === "number" && now < stats.disabledUntil ? "disabled" : "cooldown";
       out.push({
         profileId,
         provider: store.profiles[profileId]?.provider,
@@ -387,20 +348,14 @@ export async function modelsStatusCommand(
   const rich = isRich(opts);
   type ModelConfigSource = "agent" | "defaults";
   const label = (value: string) => colorize(rich, theme.accent, value.padEnd(14));
-  const labelWithSource = (value: string, source?: ModelConfigSource) =>
-    label(source ? `${value} (${source})` : value);
-  const displayDefault =
-    rawModel && rawModel !== resolvedLabel ? `${resolvedLabel} (from ${rawModel})` : resolvedLabel;
+  const labelWithSource = (value: string, source?: ModelConfigSource) => label(source ? `${value} (${source})` : value);
+  const displayDefault = rawModel && rawModel !== resolvedLabel ? `${resolvedLabel} (from ${rawModel})` : resolvedLabel;
 
   runtime.log(
     `${label("Config")}${colorize(rich, theme.muted, ":")} ${colorize(rich, theme.info, shortenHomePath(configPath))}`,
   );
   runtime.log(
-    `${label("Agent dir")}${colorize(rich, theme.muted, ":")} ${colorize(
-      rich,
-      theme.info,
-      shortenHomePath(agentDir),
-    )}`,
+    `${label("Agent dir")}${colorize(rich, theme.muted, ":")} ${colorize(rich, theme.info, shortenHomePath(agentDir))}`,
   );
   runtime.log(
     `${labelWithSource("Default", agentId ? (agentModelPrimary ? "agent" : "defaults") : undefined)}${colorize(
@@ -443,9 +398,7 @@ export async function modelsStatusCommand(
       Object.keys(aliases).length
         ? Object.entries(aliases)
             .map(([alias, target]) =>
-              rich
-                ? `${theme.accentDim(alias)} ${theme.muted("->")} ${theme.info(target)}`
-                : `${alias} -> ${target}`,
+              rich ? `${theme.accentDim(alias)} ${theme.muted("->")} ${theme.info(target)}` : `${alias} -> ${target}`,
             )
             .join(", ")
         : "-",
@@ -488,8 +441,7 @@ export async function modelsStatusCommand(
   );
 
   const formatKey = (key: string) => colorize(rich, theme.warn, key);
-  const formatKeyValue = (key: string, value: string) =>
-    `${formatKey(key)}=${colorize(rich, theme.info, value)}`;
+  const formatKeyValue = (key: string, value: string) => `${formatKey(key)}=${colorize(rich, theme.info, value)}`;
   const formatSeparator = () => colorize(rich, theme.muted, " | ");
 
   for (const entry of providerAuth) {
@@ -517,12 +469,7 @@ export async function modelsStatusCommand(
       }
     }
     if (entry.env) {
-      bits.push(
-        formatKeyValue(
-          "env",
-          `${entry.env.value}${separator}${formatKeyValue("source", entry.env.source)}`,
-        ),
-      );
+      bits.push(formatKeyValue("env", `${entry.env.value}${separator}${formatKeyValue("source", entry.env.source)}`));
     }
     if (entry.modelsJson) {
       bits.push(

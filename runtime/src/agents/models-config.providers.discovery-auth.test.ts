@@ -50,9 +50,7 @@ describe("provider discovery auth marker guardrails", () => {
 
   function installFetchMock(response?: unknown) {
     const fetchMock =
-      response === undefined
-        ? vi.fn()
-        : vi.fn().mockResolvedValue({ ok: true, json: async () => response });
+      response === undefined ? vi.fn() : vi.fn().mockResolvedValue({ ok: true, json: async () => response });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     return fetchMock;
   }
@@ -80,9 +78,7 @@ describe("provider discovery auth marker guardrails", () => {
 
     const providers = await resolveImplicitProvidersForTest({ agentDir, env: {} });
     expect(providers?.vllm?.apiKey).toBe(NON_ENV_SECRETREF_MARKER);
-    const request = fetchMock.mock.calls[0]?.[1] as
-      | { headers?: Record<string, string> }
-      | undefined;
+    const request = fetchMock.mock.calls[0]?.[1] as { headers?: Record<string, string> } | undefined;
     expect(request?.headers?.Authorization).toBeUndefined();
   });
 
@@ -99,9 +95,7 @@ describe("provider discovery auth marker guardrails", () => {
 
     const providers = await resolveImplicitProvidersForTest({ agentDir, env: {} });
     expect(providers?.huggingface?.apiKey).toBe(NON_ENV_SECRETREF_MARKER);
-    const huggingfaceCalls = fetchMock.mock.calls.filter(([url]) =>
-      String(url).includes("router.huggingface.co"),
-    );
+    const huggingfaceCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes("router.huggingface.co"));
     expect(huggingfaceCalls).toHaveLength(0);
   });
 

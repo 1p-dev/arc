@@ -3,10 +3,7 @@ import { getExecApprovalReplyMetadata } from "easy/plugin-sdk/infra-runtime";
 import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
 import { resolveDiscordAccount } from "./accounts.js";
 
-export function isDiscordExecApprovalClientEnabled(params: {
-  cfg: EasyConfig;
-  accountId?: string | null;
-}): boolean {
+export function isDiscordExecApprovalClientEnabled(params: { cfg: EasyConfig; accountId?: string | null }): boolean {
   const config = resolveDiscordAccount(params).config.execApprovals;
   return Boolean(config?.enabled && (config.approvers?.length ?? 0) > 0);
 }
@@ -16,8 +13,5 @@ export function shouldSuppressLocalDiscordExecApprovalPrompt(params: {
   accountId?: string | null;
   payload: ReplyPayload;
 }): boolean {
-  return (
-    isDiscordExecApprovalClientEnabled(params) &&
-    getExecApprovalReplyMetadata(params.payload) !== null
-  );
+  return isDiscordExecApprovalClientEnabled(params) && getExecApprovalReplyMetadata(params.payload) !== null;
 }

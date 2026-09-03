@@ -25,8 +25,7 @@ const updateOffsetMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../extensions/telegram/src/update-offset-store.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../../extensions/telegram/src/update-offset-store.js")>();
+  const actual = await importOriginal<typeof import("../../extensions/telegram/src/update-offset-store.js")>();
   return {
     ...actual,
     deleteTelegramUpdateOffset: updateOffsetMocks.deleteTelegramUpdateOffset,
@@ -91,9 +90,7 @@ describe("channelsAddCommand", () => {
       installed: true,
     }));
     vi.mocked(loadChannelSetupPluginRegistrySnapshotForChannel).mockClear();
-    vi.mocked(loadChannelSetupPluginRegistrySnapshotForChannel).mockReturnValue(
-      createTestRegistry(),
-    );
+    vi.mocked(loadChannelSetupPluginRegistrySnapshotForChannel).mockReturnValue(createTestRegistry());
     setDefaultChannelPluginRegistryForTests();
   });
 
@@ -107,11 +104,9 @@ describe("channelsAddCommand", () => {
       },
     });
 
-    await channelsAddCommand(
-      { channel: "telegram", account: "default", token: "new-token" },
-      runtime,
-      { hasFlags: true },
-    );
+    await channelsAddCommand({ channel: "telegram", account: "default", token: "new-token" }, runtime, {
+      hasFlags: true,
+    });
 
     expect(updateOffsetMocks.deleteTelegramUpdateOffset).toHaveBeenCalledTimes(1);
     expect(updateOffsetMocks.deleteTelegramUpdateOffset).toHaveBeenCalledWith({
@@ -129,11 +124,9 @@ describe("channelsAddCommand", () => {
       },
     });
 
-    await channelsAddCommand(
-      { channel: "telegram", account: "default", token: "same-token" },
-      runtime,
-      { hasFlags: true },
-    );
+    await channelsAddCommand({ channel: "telegram", account: "default", token: "same-token" }, runtime, {
+      hasFlags: true,
+    });
 
     expect(updateOffsetMocks.deleteTelegramUpdateOffset).not.toHaveBeenCalled();
   });
@@ -149,11 +142,9 @@ describe("channelsAddCommand", () => {
     });
     configMocks.writeConfigFile.mockRejectedValueOnce(new ConfigWriteConflictError());
 
-    await channelsAddCommand(
-      { channel: "telegram", account: "default", token: "new-token" },
-      runtime,
-      { hasFlags: true },
-    ).catch(() => undefined);
+    await channelsAddCommand({ channel: "telegram", account: "default", token: "new-token" }, runtime, {
+      hasFlags: true,
+    }).catch(() => undefined);
 
     expect(updateOffsetMocks.deleteTelegramUpdateOffset).not.toHaveBeenCalled();
     expect(runtime.log).not.toHaveBeenCalledWith(expect.stringMatching(/^Added /u));
@@ -210,9 +201,7 @@ describe("channelsAddCommand", () => {
       { hasFlags: true },
     );
 
-    expect(ensureChannelSetupPluginInstalled).toHaveBeenCalledWith(
-      expect.objectContaining({ entry: catalogEntry }),
-    );
+    expect(ensureChannelSetupPluginInstalled).toHaveBeenCalledWith(expect.objectContaining({ entry: catalogEntry }));
     expect(loadChannelSetupPluginRegistrySnapshotForChannel).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: "msteams",
@@ -411,11 +400,9 @@ describe("channelsAddCommand", () => {
     setActivePluginRegistry(createTestRegistry([{ pluginId: "signal", plugin, source: "test" }]));
     configMocks.readConfigFileSnapshot.mockResolvedValue({ ...baseConfigSnapshot });
 
-    await channelsAddCommand(
-      { channel: "signal", account: "ops", signalNumber: "+15550001" },
-      runtime,
-      { hasFlags: true },
-    );
+    await channelsAddCommand({ channel: "signal", account: "ops", signalNumber: "+15550001" }, runtime, {
+      hasFlags: true,
+    });
 
     expect(configMocks.writeConfigFile).toHaveBeenCalledTimes(1);
     expect(afterAccountConfigWritten).toHaveBeenCalledTimes(1);
@@ -472,17 +459,13 @@ describe("channelsAddCommand", () => {
     setActivePluginRegistry(createTestRegistry([{ pluginId: "signal", plugin, source: "test" }]));
     configMocks.readConfigFileSnapshot.mockResolvedValue({ ...baseConfigSnapshot });
 
-    await channelsAddCommand(
-      { channel: "signal", account: "ops", signalNumber: "+15550001" },
-      runtime,
-      { hasFlags: true },
-    );
+    await channelsAddCommand({ channel: "signal", account: "ops", signalNumber: "+15550001" }, runtime, {
+      hasFlags: true,
+    });
 
     expect(configMocks.writeConfigFile).toHaveBeenCalledTimes(1);
     expect(runtime.exit).not.toHaveBeenCalled();
-    expect(runtime.error).toHaveBeenCalledWith(
-      'Channel signal post-setup warning for "ops": hook failed',
-    );
+    expect(runtime.error).toHaveBeenCalledWith('Channel signal post-setup warning for "ops": hook failed');
   });
 
   it("does not run channel side effects or print success when a stale add conflicts", async () => {

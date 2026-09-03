@@ -1,16 +1,9 @@
 import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
 import { normalizeProviderId, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
-import {
-  createMoonshotThinkingWrapper,
-  resolveMoonshotThinkingType,
-} from "easy/plugin-sdk/provider-stream";
+import { createMoonshotThinkingWrapper, resolveMoonshotThinkingType } from "easy/plugin-sdk/provider-stream";
 import { fetchMoonshotUsage } from "easy/plugin-sdk/provider-usage";
 import { moonshotMediaUnderstandingProvider } from "./media-understanding-provider.js";
-import {
-  applyMoonshotConfig,
-  applyMoonshotConfigCn,
-  MOONSHOT_DEFAULT_MODEL_REF,
-} from "./onboard.js";
+import { applyMoonshotConfig, applyMoonshotConfigCn, MOONSHOT_DEFAULT_MODEL_REF } from "./onboard.js";
 import { buildMoonshotProvider, MOONSHOT_BASE_URL } from "./provider-catalog.js";
 import { createKimiWebSearchProvider } from "./src/kimi-web-search-provider.js";
 
@@ -28,15 +21,14 @@ function normalizedBaseUrl(baseUrl: string | undefined): string {
   }
 }
 
-function resolveConfiguredMoonshotProvider(
-  configProviders: Record<string, ModelProviderConfig> | undefined,
-): { ambiguous: boolean; provider?: ModelProviderConfig } {
+function resolveConfiguredMoonshotProvider(configProviders: Record<string, ModelProviderConfig> | undefined): {
+  ambiguous: boolean;
+  provider?: ModelProviderConfig;
+} {
   if (!configProviders) {
     return { ambiguous: false };
   }
-  const matches = Object.entries(configProviders).filter(
-    ([id]) => normalizeProviderId(id) === PROVIDER_ID,
-  );
+  const matches = Object.entries(configProviders).filter(([id]) => normalizeProviderId(id) === PROVIDER_ID);
   if (new Set(matches.map(([, provider]) => normalizedBaseUrl(provider.baseUrl))).size > 1) {
     return { ambiguous: true };
   }
@@ -99,12 +91,7 @@ export default defineSingleProviderPluginEntry({
       if (configured.ambiguous) {
         return { provider: "moonshot", displayName: "Kimi API", windows: [] };
       }
-      return await fetchMoonshotUsage(
-        ctx.token,
-        configured.provider?.baseUrl,
-        ctx.timeoutMs,
-        ctx.fetchFn,
-      );
+      return await fetchMoonshotUsage(ctx.token, configured.provider?.baseUrl, ctx.timeoutMs, ctx.fetchFn);
     },
     wrapStreamFn: (ctx) => {
       const thinkingType = resolveMoonshotThinkingType({

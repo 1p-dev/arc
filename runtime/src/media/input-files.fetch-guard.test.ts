@@ -27,8 +27,7 @@ let extractFileContentFromSource: typeof import("./input-files.js").extractFileC
 beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
-  ({ fetchWithGuard, extractImageContentFromSource, extractFileContentFromSource } =
-    await import("./input-files.js"));
+  ({ fetchWithGuard, extractImageContentFromSource, extractFileContentFromSource } = await import("./input-files.js"));
 });
 
 describe("HEIC input image normalization", () => {

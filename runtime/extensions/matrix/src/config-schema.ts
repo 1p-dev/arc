@@ -68,9 +68,7 @@ export const MatrixConfigSchema = z.object({
   chunkMode: z.enum(["length", "newline"]).optional(),
   responsePrefix: z.string().optional(),
   ackReaction: z.string().optional(),
-  ackReactionScope: z
-    .enum(["group-mentions", "group-all", "direct", "all", "none", "off"])
-    .optional(),
+  ackReactionScope: z.enum(["group-mentions", "group-all", "direct", "all", "none", "off"]).optional(),
   reactionNotifications: z.enum(["off", "own"]).optional(),
   threadBindings: matrixThreadBindingsSchema,
   startupVerification: z.enum(["off", "if-unverified"]).optional(),

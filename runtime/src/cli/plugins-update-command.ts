@@ -6,10 +6,7 @@ import { parseRegistryNpmSpec } from "../infra/npm-registry-spec.js";
 import { updateNpmInstalledPlugins } from "../plugins/update.js";
 import { defaultRuntime } from "../runtime.js";
 import { theme } from "../terminal/theme.js";
-import {
-  extractInstalledNpmHookPackageName,
-  extractInstalledNpmPackageName,
-} from "./plugins-command-helpers.js";
+import { extractInstalledNpmHookPackageName, extractInstalledNpmPackageName } from "./plugins-command-helpers.js";
 import { promptYesNo } from "./prompt.js";
 
 function resolvePluginUpdateSelection(params: {
@@ -87,10 +84,7 @@ function resolveHookPackUpdateSelection(params: {
   };
 }
 
-export async function runPluginUpdateCommand(params: {
-  id?: string;
-  opts: { all?: boolean; dryRun?: boolean };
-}) {
+export async function runPluginUpdateCommand(params: { id?: string; opts: { all?: boolean; dryRun?: boolean } }) {
   const cfg = loadConfig();
   const logger = {
     info: (msg: string) => defaultRuntime.log(msg),

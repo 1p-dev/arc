@@ -1,9 +1,6 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { EasyConfig } from "../../config/config.js";
-import {
-  resolveAgentModelFallbackValues,
-  resolveAgentModelPrimaryValue,
-} from "../../config/model-input.js";
+import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../../config/model-input.js";
 import { extractAssistantText } from "../pi-embedded-utils.js";
 
 export type PdfModelConfig = { primary?: string; fallbacks?: string[] };
@@ -55,17 +52,11 @@ export function parsePageRange(range: string, maxPages: number): number[] {
   return Array.from(pages).toSorted((a, b) => a - b);
 }
 
-export function coercePdfAssistantText(params: {
-  message: AssistantMessage;
-  provider: string;
-  model: string;
-}): string {
+export function coercePdfAssistantText(params: { message: AssistantMessage; provider: string; model: string }): string {
   const label = `${params.provider}/${params.model}`;
   const errorMessage = params.message.errorMessage?.trim();
   const fail = (message?: string) => {
-    throw new Error(
-      message ? `PDF model failed (${label}): ${message}` : `PDF model failed (${label})`,
-    );
+    throw new Error(message ? `PDF model failed (${label}): ${message}` : `PDF model failed (${label})`);
   };
   if (params.message.stopReason === "error" || params.message.stopReason === "aborted") {
     fail(errorMessage);
@@ -94,15 +85,8 @@ export function coercePdfModelConfig(cfg?: EasyConfig): PdfModelConfig {
   return modelConfig;
 }
 
-export function resolvePdfToolMaxTokens(
-  modelMaxTokens: number | undefined,
-  requestedMaxTokens = 4096,
-) {
-  if (
-    typeof modelMaxTokens !== "number" ||
-    !Number.isFinite(modelMaxTokens) ||
-    modelMaxTokens <= 0
-  ) {
+export function resolvePdfToolMaxTokens(modelMaxTokens: number | undefined, requestedMaxTokens = 4096) {
+  if (typeof modelMaxTokens !== "number" || !Number.isFinite(modelMaxTokens) || modelMaxTokens <= 0) {
     return requestedMaxTokens;
   }
   return Math.min(requestedMaxTokens, modelMaxTokens);

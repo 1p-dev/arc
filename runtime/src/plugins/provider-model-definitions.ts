@@ -103,9 +103,7 @@ const MOONSHOT_BASE_URL = "https://api.moonshot.ai/v1";
 const MOONSHOT_CN_BASE_URL = "https://api.moonshot.cn/v1";
 const MOONSHOT_DEFAULT_MODEL_ID = recommendedModelForProvider("moonshot") ?? "kimi-k3";
 const MOONSHOT_DEFAULT_MODEL_REF = `moonshot/${MOONSHOT_DEFAULT_MODEL_ID}`;
-const MOONSHOT_DEFAULT_ROW = CURATED.moonshot.find(
-  (model) => model.id === MOONSHOT_DEFAULT_MODEL_ID,
-);
+const MOONSHOT_DEFAULT_ROW = CURATED.moonshot.find((model) => model.id === MOONSHOT_DEFAULT_MODEL_ID);
 const MOONSHOT_DEFAULT_CONTEXT_WINDOW = MOONSHOT_DEFAULT_ROW?.contextWindow ?? 262144;
 const MOONSHOT_DEFAULT_MAX_TOKENS = MOONSHOT_DEFAULT_ROW?.maxTokens ?? 32768; // secret-scan-ok: output-token limit
 const MOONSHOT_DEFAULT_COST = MOONSHOT_DEFAULT_ROW?.cost ?? {
@@ -200,9 +198,7 @@ function buildModelStudioModelDefinition(params: {
     id: params.id,
     name: params.name ?? catalog?.name ?? params.id,
     reasoning: params.reasoning ?? catalog?.reasoning ?? false,
-    input:
-      (params.input as ("text" | "image")[]) ??
-      ([...(catalog?.input ?? ["text"])] as ("text" | "image")[]),
+    input: (params.input as ("text" | "image")[]) ?? ([...(catalog?.input ?? ["text"])] as ("text" | "image")[]),
     cost: params.cost ?? MODELSTUDIO_DEFAULT_COST,
     contextWindow: params.contextWindow ?? catalog?.contextWindow ?? 262144,
     maxTokens: params.maxTokens ?? catalog?.maxTokens ?? 65536,
@@ -219,9 +215,10 @@ function createMoonshotModelDefinition(): ModelDefinitionConfig {
     id: MOONSHOT_DEFAULT_MODEL_ID,
     name: MOONSHOT_DEFAULT_ROW?.name ?? "Kimi K3",
     reasoning: MOONSHOT_DEFAULT_ROW?.reasoning ?? true,
-    input: MOONSHOT_DEFAULT_ROW?.input.filter(
-      (value): value is "text" | "image" => value !== "document",
-    ) ?? ["text", "image"],
+    input: MOONSHOT_DEFAULT_ROW?.input.filter((value): value is "text" | "image" => value !== "document") ?? [
+      "text",
+      "image",
+    ],
     cost: MOONSHOT_DEFAULT_COST,
     contextWindow: MOONSHOT_DEFAULT_CONTEXT_WINDOW,
     maxTokens: MOONSHOT_DEFAULT_MAX_TOKENS,
@@ -235,9 +232,10 @@ function buildXaiModelDefinition(): ModelDefinitionConfig {
     id: XAI_DEFAULT_MODEL_ID,
     name: XAI_DEFAULT_ROW?.name ?? "Grok 4.3",
     reasoning: XAI_DEFAULT_ROW?.reasoning ?? true,
-    input: XAI_DEFAULT_ROW?.input.filter(
-      (value): value is "text" | "image" => value !== "document",
-    ) ?? ["text", "image"],
+    input: XAI_DEFAULT_ROW?.input.filter((value): value is "text" | "image" => value !== "document") ?? [
+      "text",
+      "image",
+    ],
     cost: XAI_DEFAULT_COST,
     contextWindow: XAI_DEFAULT_CONTEXT_WINDOW,
     maxTokens: XAI_DEFAULT_MAX_TOKENS,
@@ -279,9 +277,7 @@ function buildZaiModelDefinition(params: {
     id: params.id,
     name: params.name ?? curated?.name ?? `GLM ${params.id}`,
     reasoning: params.reasoning ?? curated?.reasoning ?? true,
-    input: curated?.input.filter((value): value is "text" | "image" => value !== "document") ?? [
-      "text",
-    ],
+    input: curated?.input.filter((value): value is "text" | "image" => value !== "document") ?? ["text"],
     cost: params.cost ?? curated?.cost ?? ZAI_DEFAULT_COST,
     contextWindow: params.contextWindow ?? curated?.contextWindow ?? 204800,
     maxTokens: params.maxTokens ?? curated?.maxTokens ?? 131072, // secret-scan-ok: output-token limit

@@ -1,6 +1,4 @@
 import { resolveQueueSettings } from "../auto-reply/reply/queue.js";
-import { hasAutoBumpPending } from "./announce-suppression/auto-bump.js";
-import { hasInFlightWorker } from "./announce-suppression/worker-inflight.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
 import { loadConfig } from "../config/config.js";
@@ -37,13 +35,12 @@ import {
   buildAnnounceIdempotencyKey,
   resolveQueueAnnounceId,
 } from "./announce-idempotency.js";
+import { hasAutoBumpPending } from "./announce-suppression/auto-bump.js";
+import { hasInFlightWorker } from "./announce-suppression/worker-inflight.js";
 import { formatAgentInternalEventsForPrompt, type AgentInternalEvent } from "./internal-events.js";
 import { isEmbeddedPiRunActive, waitForEmbeddedPiRunEnd } from "./pi-embedded.js";
 import { steerIntoActiveRun } from "./steering.js";
-import {
-  runSubagentAnnounceDispatch,
-  type SubagentAnnounceDeliveryResult,
-} from "./subagent-announce-dispatch.js";
+import { runSubagentAnnounceDispatch, type SubagentAnnounceDeliveryResult } from "./subagent-announce-dispatch.js";
 import { type AnnounceQueueItem, enqueueAnnounce } from "./subagent-announce-queue.js";
 import { getSubagentDepthFromSessionStore } from "./subagent-depth.js";
 import type { SpawnSubagentMode } from "./subagent-spawn.js";
@@ -55,9 +52,7 @@ const FAST_TEST_MODE = process.env.EASY_TEST_FAST === "1";
 const FAST_TEST_RETRY_INTERVAL_MS = 8;
 const DEFAULT_SUBAGENT_ANNOUNCE_TIMEOUT_MS = 90_000;
 const MAX_TIMER_SAFE_TIMEOUT_MS = 2_147_000_000;
-let subagentRegistryRuntimePromise: Promise<
-  typeof import("./subagent-registry-runtime.js")
-> | null = null;
+let subagentRegistryRuntimePromise: Promise<typeof import("./subagent-registry-runtime.js")> | null = null;
 
 function loadSubagentRegistryRuntime() {
   subagentRegistryRuntimePromise ??= import("./subagent-registry-runtime.js");
@@ -363,9 +358,7 @@ function formatSubagentPartialProgress(
   }
   const parts: string[] = [];
   if (timedOut && snapshot.toolCallCount > 0) {
-    parts.push(
-      `[Partial progress: ${snapshot.toolCallCount} tool call(s) executed before timeout]`,
-    );
+    parts.push(`[Partial progress: ${snapshot.toolCallCount} tool call(s) executed before timeout]`);
   }
   if (snapshot.assistantFragments.length > 0) {
     parts.push(snapshot.assistantFragments.slice(-3).join("\n\n---\n\n"));
@@ -373,10 +366,7 @@ function formatSubagentPartialProgress(
   return parts.join("\n\n") || undefined;
 }
 
-function selectSubagentOutputText(
-  snapshot: SubagentOutputSnapshot,
-  outcome?: SubagentRunOutcome,
-): string | undefined {
+function selectSubagentOutputText(snapshot: SubagentOutputSnapshot, outcome?: SubagentRunOutcome): string | undefined {
   if (snapshot.latestSilentText) {
     return snapshot.latestSilentText;
   }
@@ -390,10 +380,7 @@ function selectSubagentOutputText(
   return snapshot.latestRawText;
 }
 
-async function readSubagentOutput(
-  sessionKey: string,
-  outcome?: SubagentRunOutcome,
-): Promise<string | undefined> {
+async function readSubagentOutput(sessionKey: string, outcome?: SubagentRunOutcome): Promise<string | undefined> {
   const history = await callGateway<{ messages?: Array<unknown> }>({
     method: "chat.history",
     params: { sessionKey, limit: 100 },
@@ -425,10 +412,7 @@ async function readLatestSubagentOutputWithRetry(params: {
   return result;
 }
 
-async function waitForSubagentRunOutcome(
-  runId: string,
-  timeoutMs: number,
-): Promise<AgentWaitResult> {
+async function waitForSubagentRunOutcome(runId: string, timeoutMs: number): Promise<AgentWaitResult> {
   const waitMs = Math.max(0, Math.floor(timeoutMs));
   return await callGateway<AgentWaitResult>({
     method: "agent.wait",
@@ -468,9 +452,7 @@ function applySubagentWaitOutcome(params: {
   return next;
 }
 
-export async function captureSubagentCompletionReply(
-  sessionKey: string,
-): Promise<string | undefined> {
+export async function captureSubagentCompletionReply(sessionKey: string): Promise<string | undefined> {
   const immediate = await readSubagentOutput(sessionKey);
   if (immediate?.trim()) {
     return immediate;
@@ -528,18 +510,10 @@ function buildChildCompletionFindings(
 
   const sections: string[] = [];
   for (const [index, child] of sorted.entries()) {
-    const title =
-      child.label?.trim() ||
-      child.task.trim() ||
-      child.childSessionKey.trim() ||
-      `child ${index + 1}`;
+    const title = child.label?.trim() || child.task.trim() || child.childSessionKey.trim() || `child ${index + 1}`;
     const resultText = child.frozenResultText?.trim();
     const outcome = describeSubagentOutcome(child.outcome);
-    sections.push(
-      [`${index + 1}. ${title}`, `status: ${outcome}`, formatUntrustedChildResult(resultText)].join(
-        "\n",
-      ),
-    );
+    sections.push([`${index + 1}. ${title}`, `status: ${outcome}`, formatUntrustedChildResult(resultText)].join("\n"));
   }
 
   if (sections.length === 0) {
@@ -579,11 +553,7 @@ function formatTokenCount(value?: number) {
   return String(Math.round(value));
 }
 
-async function buildCompactAnnounceStatsLine(params: {
-  sessionKey: string;
-  startedAt?: number;
-  endedAt?: number;
-}) {
+async function buildCompactAnnounceStatsLine(params: { sessionKey: string; startedAt?: number; endedAt?: number }) {
   const cfg = loadConfig();
   const agentId = resolveAgentIdFromSessionKey(params.sessionKey);
   const storePath = resolveStorePath(cfg.session?.store, { agentId });
@@ -648,9 +618,7 @@ function resolveAnnounceOrigin(
   // actually on and must take priority over the session entry, which may carry
   // stale lastChannel / lastTo values from a previous channel interaction.
   const entryForMerge =
-    normalizedRequester?.to &&
-    normalizedRequester.threadId == null &&
-    normalizedEntry?.threadId != null
+    normalizedRequester?.to && normalizedRequester.threadId == null && normalizedEntry?.threadId != null
       ? (() => {
           const { threadId: _ignore, ...rest } = normalizedEntry;
           return rest;
@@ -746,8 +714,7 @@ async function sendAnnounce(item: AnnounceQueueItem) {
   const announceTimeoutMs = resolveSubagentAnnounceTimeoutMs(cfg);
   const requesterIsSubagent = isInternalAnnounceRequesterSession(item.sessionKey);
   const origin = item.origin;
-  const threadId =
-    origin?.threadId != null && origin.threadId !== "" ? String(origin.threadId) : undefined;
+  const threadId = origin?.threadId != null && origin.threadId !== "" ? String(origin.threadId) : undefined;
   const idempotencyKey = buildAnnounceIdempotencyKey(
     resolveQueueAnnounceId({
       announceId: item.announceId,
@@ -778,10 +745,7 @@ async function sendAnnounce(item: AnnounceQueueItem) {
   });
 }
 
-function resolveRequesterStoreKey(
-  cfg: ReturnType<typeof loadConfig>,
-  requesterSessionKey: string,
-): string {
+function resolveRequesterStoreKey(cfg: ReturnType<typeof loadConfig>, requesterSessionKey: string): string {
   const raw = (requesterSessionKey ?? "").trim();
   if (!raw) {
     return raw;
@@ -908,30 +872,19 @@ async function sendSubagentAnnounceDirectly(params: {
   }
   const cfg = loadConfig();
   const announceTimeoutMs = resolveSubagentAnnounceTimeoutMs(cfg);
-  const canonicalRequesterSessionKey = resolveRequesterStoreKey(
-    cfg,
-    params.targetRequesterSessionKey,
-  );
+  const canonicalRequesterSessionKey = resolveRequesterStoreKey(cfg, params.targetRequesterSessionKey);
   try {
     const completionDirectOrigin = normalizeDeliveryContext(params.completionDirectOrigin);
     const directOrigin = normalizeDeliveryContext(params.directOrigin);
     const effectiveDirectOrigin =
-      params.expectsCompletionMessage && completionDirectOrigin
-        ? completionDirectOrigin
-        : directOrigin;
+      params.expectsCompletionMessage && completionDirectOrigin ? completionDirectOrigin : directOrigin;
     const directChannelRaw =
-      typeof effectiveDirectOrigin?.channel === "string"
-        ? effectiveDirectOrigin.channel.trim()
-        : "";
-    const directChannel =
-      directChannelRaw && isDeliverableMessageChannel(directChannelRaw) ? directChannelRaw : "";
-    const directTo =
-      typeof effectiveDirectOrigin?.to === "string" ? effectiveDirectOrigin.to.trim() : "";
-    const hasDeliverableDirectTarget =
-      !params.requesterIsSubagent && Boolean(directChannel) && Boolean(directTo);
+      typeof effectiveDirectOrigin?.channel === "string" ? effectiveDirectOrigin.channel.trim() : "";
+    const directChannel = directChannelRaw && isDeliverableMessageChannel(directChannelRaw) ? directChannelRaw : "";
+    const directTo = typeof effectiveDirectOrigin?.to === "string" ? effectiveDirectOrigin.to.trim() : "";
+    const hasDeliverableDirectTarget = !params.requesterIsSubagent && Boolean(directChannel) && Boolean(directTo);
     const shouldDeliverExternally =
-      !params.requesterIsSubagent &&
-      (!params.expectsCompletionMessage || hasDeliverableDirectTarget);
+      !params.requesterIsSubagent && (!params.expectsCompletionMessage || hasDeliverableDirectTarget);
 
     const threadId =
       effectiveDirectOrigin?.threadId != null && effectiveDirectOrigin.threadId !== ""
@@ -1071,9 +1024,7 @@ export function buildSubagentSystemPrompt(params: {
       : "{{TASK_DESCRIPTION}}";
   const childDepth = typeof params.childDepth === "number" ? params.childDepth : 1;
   const maxSpawnDepth =
-    typeof params.maxSpawnDepth === "number"
-      ? params.maxSpawnDepth
-      : DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH;
+    typeof params.maxSpawnDepth === "number" ? params.maxSpawnDepth : DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH;
   const acpEnabled = params.acpEnabled !== false;
   const canSpawn = childDepth < maxSpawnDepth;
   const parentLabel = childDepth >= 2 ? "parent orchestrator" : "main agent";
@@ -1164,12 +1115,8 @@ export function buildSubagentSystemPrompt(params: {
     "## Session Context",
     ...[
       params.label ? `- Label: ${params.label}` : undefined,
-      params.requesterSessionKey
-        ? `- Requester session: ${params.requesterSessionKey}.`
-        : undefined,
-      params.requesterOrigin?.channel
-        ? `- Requester channel: ${params.requesterOrigin.channel}.`
-        : undefined,
+      params.requesterSessionKey ? `- Requester session: ${params.requesterSessionKey}.` : undefined,
+      params.requesterOrigin?.channel ? `- Requester channel: ${params.requesterOrigin.channel}.` : undefined,
       `- Your session: ${params.childSessionKey}.`,
     ].filter((line): line is string => line !== undefined),
     "",
@@ -1199,10 +1146,7 @@ function buildAnnounceReplyInstruction(params: {
 }
 
 function buildAnnounceSteerMessage(events: AgentInternalEvent[]): string {
-  return (
-    formatAgentInternalEventsForPrompt(events) ||
-    "A background task finished. Process the completion update now."
-  );
+  return formatAgentInternalEventsForPrompt(events) || "A background task finished. Process the completion update now.";
 }
 
 function hasUsableSessionEntry(entry: unknown): boolean {
@@ -1370,9 +1314,7 @@ export async function runSubagentAnnounceFlow(params: {
     let targetRequesterOrigin = normalizeDeliveryContext(params.requesterOrigin);
     const childSessionId = (() => {
       const entry = loadSessionEntryByKey(params.childSessionKey);
-      return typeof entry?.sessionId === "string" && entry.sessionId.trim()
-        ? entry.sessionId.trim()
-        : undefined;
+      return typeof entry?.sessionId === "string" && entry.sessionId.trim() ? entry.sessionId.trim() : undefined;
     })();
     const settleTimeoutMs = Math.min(Math.max(params.timeoutMs, 1), 120_000);
     let reply = params.roundOneReply;
@@ -1403,20 +1345,15 @@ export async function runSubagentAnnounceFlow(params: {
     }
 
     let requesterDepth = getSubagentDepthFromSessionStore(targetRequesterSessionKey);
-    const requesterIsInternalSession = () =>
-      requesterDepth >= 1 || isCronSessionKey(targetRequesterSessionKey);
+    const requesterIsInternalSession = () => requesterDepth >= 1 || isCronSessionKey(targetRequesterSessionKey);
 
     let childCompletionFindings: string | undefined;
-    let subagentRegistryRuntime:
-      | Awaited<ReturnType<typeof loadSubagentRegistryRuntime>>
-      | undefined;
+    let subagentRegistryRuntime: Awaited<ReturnType<typeof loadSubagentRegistryRuntime>> | undefined;
     try {
       subagentRegistryRuntime = await loadSubagentRegistryRuntime();
       if (
         requesterDepth >= 1 &&
-        subagentRegistryRuntime.shouldIgnorePostCompletionAnnounceForSession(
-          targetRequesterSessionKey,
-        )
+        subagentRegistryRuntime.shouldIgnorePostCompletionAnnounceForSession(targetRequesterSessionKey)
       ) {
         return true;
       }
@@ -1431,12 +1368,9 @@ export async function runSubagentAnnounceFlow(params: {
       }
 
       if (typeof subagentRegistryRuntime.listSubagentRunsForRequester === "function") {
-        const directChildren = subagentRegistryRuntime.listSubagentRunsForRequester(
-          params.childSessionKey,
-          {
-            requesterRunId: params.childRunId,
-          },
-        );
+        const directChildren = subagentRegistryRuntime.listSubagentRunsForRequester(params.childSessionKey, {
+          requesterRunId: params.childRunId,
+        });
         if (Array.isArray(directChildren) && directChildren.length > 0) {
           childCompletionFindings = buildChildCompletionFindings(directChildren);
         }
@@ -1451,11 +1385,7 @@ export async function runSubagentAnnounceFlow(params: {
     });
 
     const childRunAlreadyWoken = isWakeContinuationRun(params.childRunId);
-    if (
-      params.wakeOnDescendantSettle === true &&
-      childCompletionFindings?.trim() &&
-      !childRunAlreadyWoken
-    ) {
+    if (params.wakeOnDescendantSettle === true && childCompletionFindings?.trim() && !childRunAlreadyWoken) {
       const wakeAnnounceId = buildAnnounceIdFromChildRun({
         childSessionKey: params.childSessionKey,
         childRunId: stripWakeRunSuffixes(params.childRunId),
@@ -1566,8 +1496,7 @@ export async function runSubagentAnnounceFlow(params: {
             return false;
           }
           targetRequesterSessionKey = fallback.requesterSessionKey;
-          targetRequesterOrigin =
-            normalizeDeliveryContext(fallback.requesterOrigin) ?? targetRequesterOrigin;
+          targetRequesterOrigin = normalizeDeliveryContext(fallback.requesterOrigin) ?? targetRequesterOrigin;
           requesterDepth = getSubagentDepthFromSessionStore(targetRequesterSessionKey);
           requesterIsSubagent = requesterIsInternalSession();
         }
@@ -1628,9 +1557,7 @@ export async function runSubagentAnnounceFlow(params: {
       internalEvents,
       summaryLine: taskLabel,
       requesterOrigin:
-        expectsCompletionMessage && !requesterIsSubagent
-          ? completionDirectOrigin
-          : targetRequesterOrigin,
+        expectsCompletionMessage && !requesterIsSubagent ? completionDirectOrigin : targetRequesterOrigin,
       completionDirectOrigin,
       directOrigin,
       sourceSessionKey: params.childSessionKey,

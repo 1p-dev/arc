@@ -66,16 +66,11 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
     };
   }
 
-  function expectInvokeOk(
-    sendInvokeResult: MockedSendInvokeResult,
-    params?: { payloadContains?: string },
-  ) {
+  function expectInvokeOk(sendInvokeResult: MockedSendInvokeResult, params?: { payloadContains?: string }) {
     expect(sendInvokeResult).toHaveBeenCalledWith(
       expect.objectContaining({
         ok: true,
-        ...(params?.payloadContains
-          ? { payloadJSON: expect.stringContaining(params.payloadContains) }
-          : {}),
+        ...(params?.payloadContains ? { payloadJSON: expect.stringContaining(params.payloadContains) } : {}),
       }),
     );
   }
@@ -133,10 +128,7 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
     };
   }
 
-  function createRuntimeScriptOperandFixture(params: {
-    tmp: string;
-    runtime: "bun" | "deno" | "jiti" | "tsx";
-  }): {
+  function createRuntimeScriptOperandFixture(params: { tmp: string; runtime: "bun" | "deno" | "jiti" | "tsx" }): {
     command: string[];
     scriptPath: string;
     initialBody: string;
@@ -277,11 +269,8 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
     const binDir = path.join(tmp, "bin");
     fs.mkdirSync(binDir, { recursive: true });
     const runtimePath =
-      process.platform === "win32"
-        ? path.join(binDir, `${params.runtime}.cmd`)
-        : path.join(binDir, params.runtime);
-    const runtimeBody =
-      process.platform === "win32" ? "@echo off\r\nexit /b 0\r\n" : "#!/bin/sh\nexit 0\n";
+      process.platform === "win32" ? path.join(binDir, `${params.runtime}.cmd`) : path.join(binDir, params.runtime);
+    const runtimeBody = process.platform === "win32" ? "@echo off\r\nexit /b 0\r\n" : "#!/bin/sh\nexit 0\n";
     fs.writeFileSync(runtimePath, runtimeBody, { mode: 0o755 });
     if (process.platform !== "win32") {
       fs.chmodSync(runtimePath, 0o755);
@@ -380,18 +369,16 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
     sendNodeEvent: MockedSendNodeEvent;
     sendExecFinishedEvent: MockedSendExecFinishedEvent;
   }> {
-    const runCommand: MockedRunCommand = vi.fn<HandleSystemRunInvokeOptions["runCommand"]>(
-      async () => createLocalRunResult(),
+    const runCommand: MockedRunCommand = vi.fn<HandleSystemRunInvokeOptions["runCommand"]>(async () =>
+      createLocalRunResult(),
     );
     const runViaMacAppExecHost: MockedRunViaMacAppExecHost = vi.fn<
       HandleSystemRunInvokeOptions["runViaMacAppExecHost"]
     >(async () => params.runViaResponse ?? null);
-    const sendInvokeResult: MockedSendInvokeResult = vi.fn<
-      HandleSystemRunInvokeOptions["sendInvokeResult"]
-    >(async () => {});
-    const sendNodeEvent: MockedSendNodeEvent = vi.fn<HandleSystemRunInvokeOptions["sendNodeEvent"]>(
+    const sendInvokeResult: MockedSendInvokeResult = vi.fn<HandleSystemRunInvokeOptions["sendInvokeResult"]>(
       async () => {},
     );
+    const sendNodeEvent: MockedSendNodeEvent = vi.fn<HandleSystemRunInvokeOptions["sendNodeEvent"]>(async () => {});
     const sendExecFinishedEvent: MockedSendExecFinishedEvent = vi.fn<
       HandleSystemRunInvokeOptions["sendExecFinishedEvent"]
     >(async () => {});
@@ -704,33 +691,30 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
     },
   );
 
-  it.runIf(process.platform !== "win32")(
-    "denies approval-based execution when cwd is a symlink",
-    async () => {
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "easy-approval-cwd-link-"));
-      const safeDir = path.join(tmp, "safe");
-      const linkDir = path.join(tmp, "cwd-link");
-      const script = path.join(safeDir, "run.sh");
-      fs.mkdirSync(safeDir, { recursive: true });
-      fs.writeFileSync(script, "#!/bin/sh\necho SAFE\n");
-      fs.chmodSync(script, 0o755);
-      fs.symlinkSync(safeDir, linkDir, "dir");
-      try {
-        const { runCommand, sendInvokeResult } = await runSystemInvoke({
-          preferMacAppExecHost: false,
-          command: ["./run.sh"],
-          cwd: linkDir,
-          approved: true,
-          security: "full",
-          ask: "off",
-        });
-        expect(runCommand).not.toHaveBeenCalled();
-        expectInvokeErrorMessage(sendInvokeResult, { message: "canonical cwd" });
-      } finally {
-        fs.rmSync(tmp, { recursive: true, force: true });
-      }
-    },
-  );
+  it.runIf(process.platform !== "win32")("denies approval-based execution when cwd is a symlink", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "easy-approval-cwd-link-"));
+    const safeDir = path.join(tmp, "safe");
+    const linkDir = path.join(tmp, "cwd-link");
+    const script = path.join(safeDir, "run.sh");
+    fs.mkdirSync(safeDir, { recursive: true });
+    fs.writeFileSync(script, "#!/bin/sh\necho SAFE\n");
+    fs.chmodSync(script, 0o755);
+    fs.symlinkSync(safeDir, linkDir, "dir");
+    try {
+      const { runCommand, sendInvokeResult } = await runSystemInvoke({
+        preferMacAppExecHost: false,
+        command: ["./run.sh"],
+        cwd: linkDir,
+        approved: true,
+        security: "full",
+        ask: "off",
+      });
+      expect(runCommand).not.toHaveBeenCalled();
+      expectInvokeErrorMessage(sendInvokeResult, { message: "canonical cwd" });
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 
   it.runIf(process.platform !== "win32")(
     "canonicalises a cwd reached through a symlinked parent component",
@@ -926,9 +910,7 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
       await withFakeRuntimeOnPath({
         runtime,
         run: async () => {
-          const tmp = fs.mkdtempSync(
-            path.join(os.tmpdir(), `easy-approval-${runtime}-script-drift-`),
-          );
+          const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `easy-approval-${runtime}-script-drift-`));
           const fixture = createRuntimeScriptOperandFixture({ tmp, runtime });
           fs.writeFileSync(fixture.scriptPath, fixture.initialBody);
           try {
@@ -969,9 +951,7 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
       await withFakeRuntimeOnPath({
         runtime,
         run: async () => {
-          const tmp = fs.mkdtempSync(
-            path.join(os.tmpdir(), `easy-approval-${runtime}-script-stable-`),
-          );
+          const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `easy-approval-${runtime}-script-stable-`));
           const fixture = createRuntimeScriptOperandFixture({ tmp, runtime });
           fs.writeFileSync(fixture.scriptPath, fixture.initialBody);
           try {
@@ -1009,9 +989,7 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
     await withFakeRuntimeOnPath({
       runtime: "tsx",
       run: async () => {
-        const tmp = fs.mkdtempSync(
-          path.join(os.tmpdir(), "easy-approval-tsx-missing-binding-"),
-        );
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "easy-approval-tsx-missing-binding-"));
         const fixture = createRuntimeScriptOperandFixture({ tmp, runtime: "tsx" });
         fs.writeFileSync(fixture.scriptPath, fixture.initialBody);
         try {
@@ -1119,9 +1097,7 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
     const payloads = ["openclaw status; id", "openclaw status; cat /etc/passwd"];
     for (const payload of payloads) {
       const command =
-        process.platform === "win32"
-          ? ["cmd.exe", "/d", "/s", "/c", payload]
-          : ["/bin/sh", "-lc", payload];
+        process.platform === "win32" ? ["cmd.exe", "/d", "/s", "/c", payload] : ["/bin/sh", "-lc", payload];
       const { runCommand, sendInvokeResult } = await runSystemInvoke({
         preferMacAppExecHost: false,
         security: "allowlist",
@@ -1166,9 +1142,7 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
 
   it("rejects blocked environment overrides for shell-wrapper commands", async () => {
     const shellCommand =
-      process.platform === "win32"
-        ? ["cmd.exe", "/d", "/s", "/c", "echo ok"]
-        : ["/bin/sh", "-lc", "echo ok"];
+      process.platform === "win32" ? ["cmd.exe", "/d", "/s", "/c", "echo ok"] : ["/bin/sh", "-lc", "echo ok"];
     const { runCommand, sendInvokeResult } = await runSystemInvoke({
       preferMacAppExecHost: false,
       security: "full",
@@ -1206,11 +1180,7 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
     });
   });
 
-  async function expectNestedEnvShellDenied(params: {
-    depth: number;
-    markerName: string;
-    errorLabel: string;
-  }) {
+  async function expectNestedEnvShellDenied(params: { depth: number; markerName: string; errorLabel: string }) {
     const { runCommand, sendInvokeResult, sendNodeEvent } = createInvokeSpies({
       runCommand: vi.fn(async () => {
         throw new Error(params.errorLabel);

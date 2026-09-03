@@ -65,7 +65,9 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
       target.jid ??
       target.phone ??
       target.to ??
-      Object.entries(target).find(([k, v]) => k !== "label" && k !== "account" && k !== "accountId" && typeof v === "string")?.[1];
+      Object.entries(target).find(
+        ([k, v]) => k !== "label" && k !== "account" && k !== "accountId" && typeof v === "string",
+      )?.[1];
     if (!to) return { ok: false, error: "no_target_field" };
 
     const accountId = target.account ?? target.accountId ?? undefined;
@@ -122,8 +124,7 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
           createConversationReplyAdapter({
             channel,
             log: {
-              info: (message) =>
-                api.logger.info(`[operator-channel/${channel}] ${message}`),
+              info: (message) => api.logger.info(`[operator-channel/${channel}] ${message}`),
             },
           });
         if (adapter?.enabled()) {
@@ -131,14 +132,11 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
             channel,
             content: typeof event.content === "string" ? event.content : "",
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
-            conversationId:
-              typeof event.conversationId === "string" ? event.conversationId : undefined,
+            conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
             messageId: typeof event.messageId === "string" ? event.messageId : undefined,
             replyToMessageId:
-              typeof event?.metadata?.replyToMessageId === "string"
-                ? event.metadata.replyToMessageId
-                : undefined,
+              typeof event?.metadata?.replyToMessageId === "string" ? event.metadata.replyToMessageId : undefined,
             isGroup: !!event?.isGroup,
             raw: event,
           });
@@ -149,13 +147,8 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
               answer: result.answer,
               via: channel,
               from: {
-                conversationId:
-                  typeof event.conversationId === "string"
-                    ? event.conversationId
-                    : undefined,
-                senderId:
-                  result.senderRef ??
-                  (typeof event.senderId === "string" ? event.senderId : undefined),
+                conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
+                senderId: result.senderRef ?? (typeof event.senderId === "string" ? event.senderId : undefined),
               },
             });
             api.logger.info(
@@ -168,8 +161,7 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
         // has explicitly locked this conversation.
         await tryBridgeInboundToFlowDispatcher(api, event, channel);
         const lockAccountId = typeof event?.accountId === "string" ? event.accountId : null;
-        const lockConversationId =
-          typeof event?.conversationId === "string" ? event.conversationId : "";
+        const lockConversationId = typeof event?.conversationId === "string" ? event.conversationId : "";
         if (lockConversationId) {
           const lock = isConversationLocked({
             channel,
@@ -204,9 +196,7 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
         if (!channel) return;
         await tryBridgeInboundToFlowDispatcher(api, event, channel);
       } catch (err) {
-        api.logger.warn(
-          `[operator-channel] message_received error: ${(err as Error).message}`,
-        );
+        api.logger.warn(`[operator-channel] message_received error: ${(err as Error).message}`);
       }
     },
     { priority: 100 },
@@ -216,7 +206,11 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
   if (!(globalThis as any).__operatorTimeoutSweep) {
     (globalThis as any).__operatorTimeoutSweep = true;
     const sweep = setInterval(async () => {
-      try { await opTimeoutPastDeadline(); } catch { /* ignore */ }
+      try {
+        await opTimeoutPastDeadline();
+      } catch {
+        /* ignore */
+      }
     }, 60_000);
     sweep.unref();
   }
@@ -248,11 +242,7 @@ function gcRecentBridgedMessageIds(): void {
  * Deduplicates on messageId so the inbound_claim and message_received
  * hooks firing for the same message only emit once.
  */
-async function tryBridgeInboundToFlowDispatcher(
-  api: EasyPluginApi,
-  event: any,
-  channel: string,
-): Promise<boolean> {
+async function tryBridgeInboundToFlowDispatcher(api: EasyPluginApi, event: any, channel: string): Promise<boolean> {
   try {
     const messageId = typeof event?.messageId === "string" ? event.messageId : undefined;
     gcRecentBridgedMessageIds();
@@ -265,9 +255,8 @@ async function tryBridgeInboundToFlowDispatcher(
       recentBridgedMessageIds.set(messageId, Date.now() + BRIDGE_DEDUP_TTL_MS);
     }
 
-    const accountId = typeof event?.accountId === "string" && event.accountId.trim()
-      ? event.accountId.trim()
-      : "default";
+    const accountId =
+      typeof event?.accountId === "string" && event.accountId.trim() ? event.accountId.trim() : "default";
     const providerId = `channel-message-${channel}-${accountId}`;
 
     const conversationId = typeof event?.conversationId === "string" ? event.conversationId : "";
@@ -275,9 +264,7 @@ async function tryBridgeInboundToFlowDispatcher(
     const text = typeof event?.content === "string" ? event.content : "";
     const isGroup = !!event?.isGroup;
 
-    const chatId = conversationId.includes(":")
-      ? conversationId
-      : `${channel}:${conversationId}`;
+    const chatId = conversationId.includes(":") ? conversationId : `${channel}:${conversationId}`;
 
     const payload = {
       message: {
@@ -291,9 +278,8 @@ async function tryBridgeInboundToFlowDispatcher(
         messageType: "text",
         isFromBot: !!event?.isFromBot,
         isGroup,
-        replyToMessageId: typeof event?.metadata?.replyToMessageId === "string"
-          ? event.metadata.replyToMessageId
-          : null,
+        replyToMessageId:
+          typeof event?.metadata?.replyToMessageId === "string" ? event.metadata.replyToMessageId : null,
       },
     };
 
@@ -307,15 +293,11 @@ async function tryBridgeInboundToFlowDispatcher(
 
     const matched = Array.isArray(emitted?.matchedFlowNames) && emitted.matchedFlowNames.length > 0;
     if (matched) {
-      api.logger.info(
-        `[operator-channel] channel.message claimed by flow(s): ${emitted.matchedFlowNames.join(", ")}`,
-      );
+      api.logger.info(`[operator-channel] channel.message claimed by flow(s): ${emitted.matchedFlowNames.join(", ")}`);
     }
     return matched;
   } catch (err) {
-    api.logger.warn(
-      `[operator-channel] channel.message dispatch failed: ${(err as Error).message}`,
-    );
+    api.logger.warn(`[operator-channel] channel.message dispatch failed: ${(err as Error).message}`);
     return false;
   }
 }

@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NostrProfile } from "./config-schema.js";
-import {
-  createProfileEvent,
-  profileToContent,
-  validateProfile,
-  sanitizeProfileForDisplay,
-} from "./nostr-profile.js";
+import { createProfileEvent, profileToContent, validateProfile, sanitizeProfileForDisplay } from "./nostr-profile.js";
 import { TEST_HEX_PRIVATE_KEY_BYTES } from "./test-fixtures.js";
 
 function createTestProfileEvent(profile: NostrProfile, lastPublishedAt?: number) {

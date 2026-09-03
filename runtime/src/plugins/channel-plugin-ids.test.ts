@@ -159,9 +159,7 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
     // catalogue entry: the registration is what lists it on the Communications
     // page before the first account exists and gives channels.email its
     // hot-reload rule. The manifest opts in; nothing else changes.
-    loadPluginManifestRegistry.mockReturnValue(
-      bundledEmailRegistry({ startupRegisterChannelBeforeConfigured: true }),
-    );
+    loadPluginManifestRegistry.mockReturnValue(bundledEmailRegistry({ startupRegisterChannelBeforeConfigured: true }));
 
     expect(
       resolveGatewayStartupPluginIds({
@@ -205,9 +203,7 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
 
   it("does not register a bundled email channel that the operator disabled", () => {
     listPotentialConfiguredChannelIds.mockReturnValue([]);
-    loadPluginManifestRegistry.mockReturnValue(
-      bundledEmailRegistry({ startupRegisterChannelBeforeConfigured: true }),
-    );
+    loadPluginManifestRegistry.mockReturnValue(bundledEmailRegistry({ startupRegisterChannelBeforeConfigured: true }));
 
     expect(
       resolveGatewayStartupPluginIds({
@@ -224,9 +220,7 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
   });
 
   it("does not register a bundled email channel that a denylist blocks", () => {
-    loadPluginManifestRegistry.mockReturnValue(
-      bundledEmailRegistry({ startupRegisterChannelBeforeConfigured: true }),
-    );
+    loadPluginManifestRegistry.mockReturnValue(bundledEmailRegistry({ startupRegisterChannelBeforeConfigured: true }));
 
     expect(
       resolveGatewayStartupPluginIds({

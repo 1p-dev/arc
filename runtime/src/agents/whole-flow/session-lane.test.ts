@@ -78,15 +78,16 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
       firstEndAt = Date.now();
     });
     await sleep(5);
-    const second = enqueueCommandInLane(
-      lane,
-      async () => {},
-      {
-        warnAfterMs: 0,
-        onWait: () => { onWaitAt = Date.now(); },
-        onQueued: (info) => { onQueuedAt = Date.now(); onQueuedInfo = info; },
+    const second = enqueueCommandInLane(lane, async () => {}, {
+      warnAfterMs: 0,
+      onWait: () => {
+        onWaitAt = Date.now();
       },
-    );
+      onQueued: (info) => {
+        onQueuedAt = Date.now();
+        onQueuedInfo = info;
+      },
+    });
 
     // The live half: the caller heard "you are queued" DURING the wait --
     // synchronously at enqueue, before the running turn ended. This was the
@@ -109,7 +110,11 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
   it("L2b: a turn that starts immediately gets NO queued signal", async () => {
     const lane = freshLane("no-false-signal");
     let onQueuedFired = false;
-    await enqueueCommandInLane(lane, async () => {}, { onQueued: () => { onQueuedFired = true; } });
+    await enqueueCommandInLane(lane, async () => {}, {
+      onQueued: () => {
+        onQueuedFired = true;
+      },
+    });
     // An empty lane starts the task synchronously; a "you are queued" here
     // would be a false signal, the inverse defect of the silence.
     expect(onQueuedFired).toBe(false);
@@ -149,7 +154,9 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
     const controller = new AbortController();
     const second = enqueueCommandInLane(
       lane,
-      async () => { followupRan = true; },
+      async () => {
+        followupRan = true;
+      },
       { signal: controller.signal },
     );
 
@@ -158,8 +165,13 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
     // still running, not after it -- the cancel no longer queues behind the
     // work it exists to stop.
     const rejectedAt = await second.then(
-      () => { throw new Error("second should have been withdrawn"); },
-      (err) => { expect(err).toBeInstanceOf(CommandLaneWithdrawnError); return Date.now(); },
+      () => {
+        throw new Error("second should have been withdrawn");
+      },
+      (err) => {
+        expect(err).toBeInstanceOf(CommandLaneWithdrawnError);
+        return Date.now();
+      },
     );
     expect(firstCompleted).toBe(false);
     expect(getQueuedCommandCount(lane)).toBe(0);
@@ -176,7 +188,11 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
     let ran = false;
     const task = enqueueCommandInLane(
       lane,
-      async () => { await sleep(20); ran = true; return "done"; },
+      async () => {
+        await sleep(20);
+        ran = true;
+        return "done";
+      },
       { signal: controller.signal },
     );
     await sleep(5); // task is running
@@ -190,7 +206,13 @@ describe("session lane lifecycle (#481 mechanics, pins-current)", () => {
     const controller = new AbortController();
     controller.abort();
     let ran = false;
-    const task = enqueueCommandInLane(lane, async () => { ran = true; }, { signal: controller.signal });
+    const task = enqueueCommandInLane(
+      lane,
+      async () => {
+        ran = true;
+      },
+      { signal: controller.signal },
+    );
     await expect(task).rejects.toBeInstanceOf(CommandLaneWithdrawnError);
     expect(ran).toBe(false);
     expect(getQueuedCommandCount(lane)).toBe(0);

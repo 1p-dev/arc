@@ -4,14 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
-import {
-  clearActiveEmbeddedRun,
-  setActiveEmbeddedRun,
-} from "../../agents/pi-embedded-runner/runs.js";
-import {
-  __testingPendingSteers,
-  flushPendingMidTurnSteersForSession,
-} from "../../agents/steering-pending.js";
+import { clearActiveEmbeddedRun, setActiveEmbeddedRun } from "../../agents/pi-embedded-runner/runs.js";
+import { __testingPendingSteers, flushPendingMidTurnSteersForSession } from "../../agents/steering-pending.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { loadSessionStore, saveSessionStore } from "../../config/sessions.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
@@ -42,9 +36,7 @@ vi.mock("../../agents/model-fallback.js", async (importOriginal) => {
 });
 
 vi.mock("../../agents/pi-embedded.js", async () => {
-  const actual = await vi.importActual<typeof import("../../agents/pi-embedded.js")>(
-    "../../agents/pi-embedded.js",
-  );
+  const actual = await vi.importActual<typeof import("../../agents/pi-embedded.js")>("../../agents/pi-embedded.js");
   return {
     ...actual,
     queueEmbeddedPiMessage: vi.fn().mockReturnValue(false),
@@ -53,9 +45,7 @@ vi.mock("../../agents/pi-embedded.js", async () => {
 });
 
 vi.mock("../../agents/cli-runner.js", async () => {
-  const actual = await vi.importActual<typeof import("../../agents/cli-runner.js")>(
-    "../../agents/cli-runner.js",
-  );
+  const actual = await vi.importActual<typeof import("../../agents/cli-runner.js")>("../../agents/cli-runner.js");
   return {
     ...actual,
     runCliAgent: (params: unknown) => runCliAgentMock(params),
@@ -117,13 +107,11 @@ beforeEach(() => {
   resetSystemEventsForTest();
 
   // Default: no provider switch; execute the chosen provider+model.
-  runWithModelFallbackMock.mockImplementation(
-    async ({ provider, model, run }: RunWithModelFallbackParams) => ({
-      result: await run(provider, model),
-      provider,
-      model,
-    }),
-  );
+  runWithModelFallbackMock.mockImplementation(async ({ provider, model, run }: RunWithModelFallbackParams) => ({
+    result: await run(provider, model),
+    provider,
+    model,
+  }));
 });
 
 afterEach(() => {
@@ -201,9 +189,7 @@ describe("runReplyAgent onAgentRunStart", () => {
   }
 
   it("does not emit start callback when fallback fails before run start", async () => {
-    runWithModelFallbackMock.mockRejectedValueOnce(
-      new Error('No API key found for provider "anthropic".'),
-    );
+    runWithModelFallbackMock.mockRejectedValueOnce(new Error('No API key found for provider "anthropic".'));
     const onAgentRunStart = vi.fn();
 
     const result = await createRun({
@@ -420,13 +406,11 @@ describe("runReplyAgent deferred webchat steering", () => {
 
 describe("runReplyAgent authProfileId fallback scoping", () => {
   it("drops authProfileId when provider changes during fallback", async () => {
-    runWithModelFallbackMock.mockImplementationOnce(
-      async ({ run }: RunWithModelFallbackParams) => ({
-        result: await run("openai-codex", "gpt-5.2"),
-        provider: "openai-codex",
-        model: "gpt-5.2",
-      }),
-    );
+    runWithModelFallbackMock.mockImplementationOnce(async ({ run }: RunWithModelFallbackParams) => ({
+      result: await run("openai-codex", "gpt-5.2"),
+      provider: "openai-codex",
+      model: "gpt-5.2",
+    }));
 
     runEmbeddedPiAgentMock.mockResolvedValue({ payloads: [{ text: "ok" }], meta: {} });
 
@@ -527,17 +511,9 @@ describe("runReplyAgent auto-compaction token update", () => {
     }) => void;
   };
 
-  async function seedSessionStore(params: {
-    storePath: string;
-    sessionKey: string;
-    entry: Record<string, unknown>;
-  }) {
+  async function seedSessionStore(params: { storePath: string; sessionKey: string; entry: Record<string, unknown> }) {
     await fs.mkdir(path.dirname(params.storePath), { recursive: true });
-    await fs.writeFile(
-      params.storePath,
-      JSON.stringify({ [params.sessionKey]: params.entry }, null, 2),
-      "utf-8",
-    );
+    await fs.writeFile(params.storePath, JSON.stringify({ [params.sessionKey]: params.entry }, null, 2), "utf-8");
   }
 
   async function normalizeComparablePath(filePath: string): Promise<string> {
@@ -1311,10 +1287,7 @@ describe("runReplyAgent claude-cli routing", () => {
 });
 
 describe("runReplyAgent messaging tool suppression", () => {
-  function createRun(
-    messageProvider = "slack",
-    opts: { storePath?: string; sessionKey?: string } = {},
-  ) {
+  function createRun(messageProvider = "slack", opts: { storePath?: string; sessionKey?: string } = {}) {
     const typing = createMockTypingController();
     const sessionKey = opts.sessionKey ?? "main";
     const sessionCtx = {
@@ -1434,10 +1407,7 @@ describe("runReplyAgent messaging tool suppression", () => {
   });
 
   it("persists usage fields even when replies are suppressed", async () => {
-    const storePath = path.join(
-      await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-")),
-      "sessions.json",
-    );
+    const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-")), "sessions.json");
     const sessionKey = "main";
     const entry: SessionEntry = { sessionId: "session", updatedAt: Date.now() };
     await saveSessionStore(storePath, { [sessionKey]: entry });
@@ -1467,10 +1437,7 @@ describe("runReplyAgent messaging tool suppression", () => {
   });
 
   it("persists totalTokens from promptTokens when snapshot is available", async () => {
-    const storePath = path.join(
-      await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-")),
-      "sessions.json",
-    );
+    const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-")), "sessions.json");
     const sessionKey = "main";
     const entry: SessionEntry = { sessionId: "session", updatedAt: Date.now() };
     await saveSessionStore(storePath, { [sessionKey]: entry });
@@ -1499,10 +1466,7 @@ describe("runReplyAgent messaging tool suppression", () => {
   });
 
   it("blocks admission instead of persisting totalTokens when provider omits usage", async () => {
-    const storePath = path.join(
-      await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-")),
-      "sessions.json",
-    );
+    const storePath = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-store-")), "sessions.json");
     const sessionKey = "main";
     const entry: SessionEntry = {
       sessionId: "session",
@@ -1759,11 +1723,7 @@ describe("runReplyAgent fallback reasoning tags", () => {
     fallbackTransition?: Record<string, unknown>;
   };
 
-  function createRun(params?: {
-    sessionEntry?: SessionEntry;
-    sessionKey?: string;
-    agentCfgContextTokens?: number;
-  }) {
+  function createRun(params?: { sessionEntry?: SessionEntry; sessionKey?: string; agentCfgContextTokens?: number }) {
     const typing = createMockTypingController();
     const sessionCtx = {
       Provider: "whatsapp",
@@ -1831,13 +1791,11 @@ describe("runReplyAgent fallback reasoning tags", () => {
       payloads: [{ text: "ok" }],
       meta: {},
     });
-    runWithModelFallbackMock.mockImplementationOnce(
-      async ({ run }: RunWithModelFallbackParams) => ({
-        result: await run("google-gemini-cli", "gemini-3"),
-        provider: "google-gemini-cli",
-        model: "gemini-3",
-      }),
-    );
+    runWithModelFallbackMock.mockImplementationOnce(async ({ run }: RunWithModelFallbackParams) => ({
+      result: await run("google-gemini-cli", "gemini-3"),
+      provider: "google-gemini-cli",
+      model: "gemini-3",
+    }));
 
     await createRun();
 
@@ -2140,88 +2098,85 @@ describe("runReplyAgent terminal provider failure copy", () => {
       // connected account cannot serve.
       expected: ["The configured model is not available", "Settings → Models"],
     },
-  ])(
-    "returns safe $reason recovery guidance without raw diagnostics",
-    async ({ reason, status, raw, expected }) => {
-      runWithModelFallbackMock.mockRejectedValueOnce(
-        createModelFallbackFailureError({
-          message: `All models failed (1): anthropic/claude: ${raw} (${reason})`,
-          attempts: [
-            {
-              provider: "anthropic",
-              model: "claude",
-              error: raw,
-              reason,
-              status,
-            },
-          ],
-        }),
-      );
-
-      const typing = createMockTypingController();
-      const sessionCtx = {
-        Provider: "telegram",
-        MessageSid: `msg-${reason}`,
-      } as unknown as TemplateContext;
-      const resolvedQueue = { mode: "interrupt" } as unknown as QueueSettings;
-      const followupRun = {
-        prompt: "hello",
-        summaryLine: "hello",
-        enqueuedAt: Date.now(),
-        run: {
-          sessionId: `session-${reason}`,
-          sessionKey: "main",
-          messageProvider: "telegram",
-          sessionFile: `/tmp/session-${reason}.jsonl`,
-          workspaceDir: "/tmp",
-          config: {},
-          skillsSnapshot: {},
-          provider: "anthropic",
-          model: "claude",
-          thinkLevel: "low",
-          verboseLevel: "off",
-          elevatedLevel: "off",
-          bashElevated: {
-            enabled: false,
-            allowed: false,
-            defaultLevel: "off",
+  ])("returns safe $reason recovery guidance without raw diagnostics", async ({ reason, status, raw, expected }) => {
+    runWithModelFallbackMock.mockRejectedValueOnce(
+      createModelFallbackFailureError({
+        message: `All models failed (1): anthropic/claude: ${raw} (${reason})`,
+        attempts: [
+          {
+            provider: "anthropic",
+            model: "claude",
+            error: raw,
+            reason,
+            status,
           },
-          timeoutMs: 1_000,
-          blockReplyBreak: "message_end",
+        ],
+      }),
+    );
+
+    const typing = createMockTypingController();
+    const sessionCtx = {
+      Provider: "telegram",
+      MessageSid: `msg-${reason}`,
+    } as unknown as TemplateContext;
+    const resolvedQueue = { mode: "interrupt" } as unknown as QueueSettings;
+    const followupRun = {
+      prompt: "hello",
+      summaryLine: "hello",
+      enqueuedAt: Date.now(),
+      run: {
+        sessionId: `session-${reason}`,
+        sessionKey: "main",
+        messageProvider: "telegram",
+        sessionFile: `/tmp/session-${reason}.jsonl`,
+        workspaceDir: "/tmp",
+        config: {},
+        skillsSnapshot: {},
+        provider: "anthropic",
+        model: "claude",
+        thinkLevel: "low",
+        verboseLevel: "off",
+        elevatedLevel: "off",
+        bashElevated: {
+          enabled: false,
+          allowed: false,
+          defaultLevel: "off",
         },
-      } as unknown as FollowupRun;
+        timeoutMs: 1_000,
+        blockReplyBreak: "message_end",
+      },
+    } as unknown as FollowupRun;
 
-      const result = await runReplyAgent({
-        commandBody: "hello",
-        followupRun,
-        queueKey: "main",
-        resolvedQueue,
-        shouldSteer: false,
-        shouldFollowup: false,
-        isActive: false,
-        isStreaming: false,
-        typing,
-        sessionCtx,
-        defaultModel: "anthropic/claude",
-        resolvedVerboseLevel: "off",
-        isNewSession: false,
-        blockStreamingEnabled: false,
-        resolvedBlockStreamingBreak: "message_end",
-        shouldInjectGroupIntro: false,
-        typingMode: "instant",
-      });
+    const result = await runReplyAgent({
+      commandBody: "hello",
+      followupRun,
+      queueKey: "main",
+      resolvedQueue,
+      shouldSteer: false,
+      shouldFollowup: false,
+      isActive: false,
+      isStreaming: false,
+      typing,
+      sessionCtx,
+      defaultModel: "anthropic/claude",
+      resolvedVerboseLevel: "off",
+      isNewSession: false,
+      blockStreamingEnabled: false,
+      resolvedBlockStreamingBreak: "message_end",
+      shouldInjectGroupIntro: false,
+      typingMode: "instant",
+    });
 
-      const payload = Array.isArray(result) ? result[0] : result;
-      // The leak guards are this test's subject, so they run FIRST. Behind the
-      // copy assertions they were unreachable for six hours after the #529 copy
-      // changed, and nobody could have noticed: the case failed on wording
-      // while the property it exists to protect went unchecked.
-      expect(payload?.text).not.toContain(raw);
-      expect(payload?.text).not.toContain("openclaw logs");
-      for (const text of expected) {
-        expect(payload?.text).toContain(text);
-      }
-      expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
-    },
-  );
+    const payload = Array.isArray(result) ? result[0] : result;
+    // The leak guards are this test's subject, so they run FIRST. Behind the
+    // copy assertions they were unreachable for six hours after the #529 copy
+    // changed, and nobody could have noticed: the case failed on wording
+    // while the property it exists to protect went unchecked.
+    expect(payload?.text).not.toContain(raw);
+    expect(payload?.text).not.toContain("openclaw logs");
+    for (const text of expected) {
+      expect(payload?.text).toContain(text);
+    }
+    expect(runEmbeddedPiAgentMock).not.toHaveBeenCalled();
+  });
 });

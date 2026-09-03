@@ -82,10 +82,7 @@ describe("provider onboarding preset appliers", () => {
         providerId: "catalog",
         api: "openai-completions" as const,
         baseUrl: "https://catalog.test/v1",
-        catalogModels: [
-          createModel("default", "Catalog Default"),
-          createModel("backup", "Catalog Backup"),
-        ],
+        catalogModels: [createModel("default", "Catalog Default"), createModel("backup", "Catalog Backup")],
         aliases: ["catalog/default", { modelRef: "catalog/default", alias: "Catalog Default" }],
       }),
     });

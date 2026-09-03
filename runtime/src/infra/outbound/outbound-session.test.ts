@@ -396,59 +396,49 @@ describe("resolveOutboundSessionRoute", () => {
   it.each([
     ["unset dmScope", {} as EasyConfig],
     ["explicit main dmScope", { session: { dmScope: "main" } } as EasyConfig],
-  ])(
-    "aligns account-scoped proactive DMs with canonical inbound routing (%s)",
-    async (_name, cfg) => {
-      const first = await resolveOutboundSessionRoute({
-        cfg,
-        channel: "telegram",
-        accountId: "Bot-A",
-        agentId: "main",
-        target: "123456789",
-      });
-      const repeat = await resolveOutboundSessionRoute({
-        cfg,
-        channel: "telegram",
-        accountId: "Bot-A",
-        agentId: "main",
-        target: "123456789",
-      });
-      const second = await resolveOutboundSessionRoute({
-        cfg,
-        channel: "telegram",
-        accountId: "Bot-A",
-        agentId: "main",
-        target: "987654321",
-      });
-      const inbound = resolveAgentRoute({
-        cfg,
-        channel: "telegram",
-        accountId: "Bot-A",
-        peer: { kind: "direct", id: "123456789" },
-      });
+  ])("aligns account-scoped proactive DMs with canonical inbound routing (%s)", async (_name, cfg) => {
+    const first = await resolveOutboundSessionRoute({
+      cfg,
+      channel: "telegram",
+      accountId: "Bot-A",
+      agentId: "main",
+      target: "123456789",
+    });
+    const repeat = await resolveOutboundSessionRoute({
+      cfg,
+      channel: "telegram",
+      accountId: "Bot-A",
+      agentId: "main",
+      target: "123456789",
+    });
+    const second = await resolveOutboundSessionRoute({
+      cfg,
+      channel: "telegram",
+      accountId: "Bot-A",
+      agentId: "main",
+      target: "987654321",
+    });
+    const inbound = resolveAgentRoute({
+      cfg,
+      channel: "telegram",
+      accountId: "Bot-A",
+      peer: { kind: "direct", id: "123456789" },
+    });
 
-      expect(first).toMatchObject({
-        agentId: "main",
-        sessionKey: inbound.sessionKey,
-        baseSessionKey: inbound.sessionKey,
-        chatType: "direct",
-      });
-      expect(repeat?.sessionKey).toBe(first?.sessionKey);
-      expect(second?.sessionKey).not.toBe(first?.sessionKey);
-      expect(first?.sessionKey).toBe("agent:main:telegram:bot-a:direct:123456789");
-    },
-  );
+    expect(first).toMatchObject({
+      agentId: "main",
+      sessionKey: inbound.sessionKey,
+      baseSessionKey: inbound.sessionKey,
+      chatType: "direct",
+    });
+    expect(repeat?.sessionKey).toBe(first?.sessionKey);
+    expect(second?.sessionKey).not.toBe(first?.sessionKey);
+    expect(first?.sessionKey).toBe("agent:main:telegram:bot-a:direct:123456789");
+  });
 
   it("gives a project-assignment placeholder a transcript identity", async () => {
     const sessionKey = `agent:main:telegram:main:direct:${crypto.randomUUID()}`;
-    const store = path.join(
-      os.tmpdir(),
-      "outbound-session-placeholder",
-      "agents",
-      "main",
-      "sessions",
-      "sessions.json",
-    );
+    const store = path.join(os.tmpdir(), "outbound-session-placeholder", "agents", "main", "sessions", "sessions.json");
     const cfg = { session: { store } } as EasyConfig;
     const storePath = resolveStorePath(cfg.session?.store, { agentId: "main" });
     await saveSessionStore(storePath, {

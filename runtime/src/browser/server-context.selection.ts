@@ -58,15 +58,11 @@ export function createProfileSelectionOps({
     }
     const targets = await listTargets().catch(() => [] as BrowserTargetEntry[]);
     const resolved = resolveTargetIdFromTabs(raw, targets);
-    const target = resolved.ok
-      ? targets.find((entry) => entry.targetId === resolved.targetId)
-      : undefined;
+    const target = resolved.ok ? targets.find((entry) => entry.targetId === resolved.targetId) : undefined;
     if (!target || target.type === "page") {
       return null;
     }
-    const parent = target.parentId
-      ? targets.find((entry) => entry.targetId === target.parentId)
-      : undefined;
+    const parent = target.parentId ? targets.find((entry) => entry.targetId === target.parentId) : undefined;
     return {
       targetId: target.targetId,
       type: target.type,
@@ -76,19 +72,11 @@ export function createProfileSelectionOps({
     };
   };
 
-  const claimForSession = (
-    targetId: string,
-    sessionKey: string,
-    origin: "opened" | "adopted",
-  ): void => {
+  const claimForSession = (targetId: string, sessionKey: string, origin: "opened" | "adopted"): void => {
     trackSessionBrowserTab({ sessionKey, targetId, profile: profile.name, origin });
   };
 
-  const rememberSelection = (
-    profileState: ProfileRuntimeState,
-    targetId: string,
-    sessionKey?: string,
-  ): void => {
+  const rememberSelection = (profileState: ProfileRuntimeState, targetId: string, sessionKey?: string): void => {
     profileState.lastTargetId = targetId;
     if (!sessionKey) {
       return;
@@ -140,8 +128,7 @@ export function createProfileSelectionOps({
             profile: profile.name,
           })
         : undefined;
-    const ownedByAnotherSession = (candidate: BrowserTab): boolean =>
-      Boolean(otherOwnerOf(candidate));
+    const ownedByAnotherSession = (candidate: BrowserTab): boolean => Boolean(otherOwnerOf(candidate));
 
     const pickDefault = () => {
       // Unattributed callers keep the profile-wide sticky tab.
@@ -158,11 +145,7 @@ export function createProfileSelectionOps({
 
       const sticky = profileState.lastTargetIdBySession?.get(sessionKey)?.trim() || "";
       const stickyResolved = sticky ? resolveById(sticky) : null;
-      if (
-        stickyResolved &&
-        stickyResolved !== "AMBIGUOUS" &&
-        !ownedByAnotherSession(stickyResolved)
-      ) {
+      if (stickyResolved && stickyResolved !== "AMBIGUOUS" && !ownedByAnotherSession(stickyResolved)) {
         return stickyResolved;
       }
 
@@ -254,8 +237,7 @@ export function createProfileSelectionOps({
 
     if (capabilities.usesPersistentPlaywright) {
       const mod = await getPwAiModule({ mode: "strict" });
-      const focusPageByTargetIdViaPlaywright = (mod as Partial<PwAiModule> | null)
-        ?.focusPageByTargetIdViaPlaywright;
+      const focusPageByTargetIdViaPlaywright = (mod as Partial<PwAiModule> | null)?.focusPageByTargetIdViaPlaywright;
       if (typeof focusPageByTargetIdViaPlaywright === "function") {
         await focusPageByTargetIdViaPlaywright({
           cdpUrl: profile.cdpUrl,
@@ -283,8 +265,7 @@ export function createProfileSelectionOps({
     // For remote profiles, use Playwright's persistent connection to close tabs
     if (capabilities.usesPersistentPlaywright) {
       const mod = await getPwAiModule({ mode: "strict" });
-      const closePageByTargetIdViaPlaywright = (mod as Partial<PwAiModule> | null)
-        ?.closePageByTargetIdViaPlaywright;
+      const closePageByTargetIdViaPlaywright = (mod as Partial<PwAiModule> | null)?.closePageByTargetIdViaPlaywright;
       if (typeof closePageByTargetIdViaPlaywright === "function") {
         await closePageByTargetIdViaPlaywright({
           cdpUrl: profile.cdpUrl,

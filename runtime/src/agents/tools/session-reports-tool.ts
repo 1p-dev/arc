@@ -47,9 +47,7 @@ function sanitizeReport(report: SessionReport): { report: SessionReport; changed
   return {
     report: {
       ...report,
-      report: truncated
-        ? `${truncateUtf16Safe(redacted, SESSION_REPORT_TEXT_MAX_CHARS)}\n…(truncated)…`
-        : redacted,
+      report: truncated ? `${truncateUtf16Safe(redacted, SESSION_REPORT_TEXT_MAX_CHARS)}\n…(truncated)…` : redacted,
     },
     changed: truncated || redacted !== report.report,
   };

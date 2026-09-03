@@ -35,8 +35,7 @@ function parseModelIds(kind: ProbeTarget["kind"], data: unknown): string[] {
   if (!data || typeof data !== "object") {
     return [];
   }
-  const list =
-    kind === "ollama" ? (data as { models?: unknown }).models : (data as { data?: unknown }).data;
+  const list = kind === "ollama" ? (data as { models?: unknown }).models : (data as { data?: unknown }).data;
   if (!Array.isArray(list)) {
     return [];
   }

@@ -14,11 +14,5 @@ export const zaloSetupAdapter = createPatchedAccountSetupAdapter({
     return null;
   },
   buildPatch: (input) =>
-    input.useEnv
-      ? {}
-      : input.tokenFile
-        ? { tokenFile: input.tokenFile }
-        : input.token
-          ? { botToken: input.token }
-          : {},
+    input.useEnv ? {} : input.tokenFile ? { tokenFile: input.tokenFile } : input.token ? { botToken: input.token } : {},
 });

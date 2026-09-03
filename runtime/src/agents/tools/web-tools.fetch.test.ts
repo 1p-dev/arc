@@ -78,12 +78,8 @@ function errorHtmlResponse(
     text: async () => html,
   };
 }
-function installMockFetch(
-  impl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
-) {
-  const mockFetch = vi.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => await impl(input, init),
-  );
+function installMockFetch(impl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) {
+  const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => await impl(input, init));
   global.fetch = withFetchPreconnect(mockFetch);
   return mockFetch;
 }
@@ -131,10 +127,7 @@ async function executeFetch(
   return tool?.execute?.("call", params);
 }
 
-async function captureToolErrorMessage(params: {
-  tool: ReturnType<typeof createWebFetchTool>;
-  url: string;
-}) {
+async function captureToolErrorMessage(params: { tool: ReturnType<typeof createWebFetchTool>; url: string }) {
   try {
     await params.tool?.execute?.("call", { url: params.url });
     return "";
@@ -270,9 +263,7 @@ describe("web_fetch extraction fallbacks", () => {
 
     await tool?.execute?.("call", { url: "https://example.com/proxy" });
 
-    const requestInit = mockFetch.mock.calls[0]?.[1] as
-      | (RequestInit & { dispatcher?: unknown })
-      | undefined;
+    const requestInit = mockFetch.mock.calls[0]?.[1] as (RequestInit & { dispatcher?: unknown }) | undefined;
     expect(requestInit?.dispatcher).toBeDefined();
     expect(requestInit?.dispatcher).not.toBeInstanceOf(EnvHttpProxyAgent);
   });
@@ -316,9 +307,7 @@ describe("web_fetch extraction fallbacks", () => {
     });
 
     expect(result?.details).toMatchObject({ extractor: "firecrawl" });
-    const firecrawlCall = fetchSpy.mock.calls.find((call) =>
-      resolveRequestUrl(call[0]).includes("/v2/scrape"),
-    );
+    const firecrawlCall = fetchSpy.mock.calls.find((call) => resolveRequestUrl(call[0]).includes("/v2/scrape"));
     expect(firecrawlCall).toBeTruthy();
     const init = firecrawlCall?.[1];
     const authHeader = new Headers(init?.headers).get("Authorization");
@@ -337,9 +326,7 @@ describe("web_fetch extraction fallbacks", () => {
     const fetchSpy = installMockFetch((input: RequestInfo | URL) => {
       const url = resolveRequestUrl(input);
       if (url.includes("api.firecrawl.dev/v2/scrape")) {
-        return Promise.resolve(
-          firecrawlResponse("firecrawl guarded transport"),
-        ) as Promise<Response>;
+        return Promise.resolve(firecrawlResponse("firecrawl guarded transport")) as Promise<Response>;
       }
       return Promise.resolve(
         htmlResponse("<!doctype html><html><head></head><body></body></html>", url),
@@ -350,9 +337,7 @@ describe("web_fetch extraction fallbacks", () => {
     const result = await executeFetch(tool, { url: "https://example.com/guarded-firecrawl" });
 
     expect(result?.details).toMatchObject({ extractor: "firecrawl" });
-    const firecrawlCall = fetchSpy.mock.calls.find((call) =>
-      resolveRequestUrl(call[0]).includes("/v2/scrape"),
-    );
+    const firecrawlCall = fetchSpy.mock.calls.find((call) => resolveRequestUrl(call[0]).includes("/v2/scrape"));
     expect(firecrawlCall).toBeTruthy();
     const requestInit = firecrawlCall?.[1] as (RequestInit & { dispatcher?: unknown }) | undefined;
     expect(requestInit?.dispatcher).toBeDefined();
@@ -362,9 +347,7 @@ describe("web_fetch extraction fallbacks", () => {
   it("throws when readability is disabled and firecrawl is unavailable", async () => {
     installMockFetch(
       (input: RequestInfo | URL) =>
-        Promise.resolve(
-          htmlResponse("<html><body>hi</body></html>", resolveRequestUrl(input)),
-        ) as Promise<Response>,
+        Promise.resolve(htmlResponse("<html><body>hi</body></html>", resolveRequestUrl(input))) as Promise<Response>,
     );
 
     const tool = createFetchTool({
@@ -372,9 +355,9 @@ describe("web_fetch extraction fallbacks", () => {
       firecrawl: { enabled: false },
     });
 
-    await expect(
-      tool?.execute?.("call", { url: "https://example.com/readability-off" }),
-    ).rejects.toThrow("Readability disabled");
+    await expect(tool?.execute?.("call", { url: "https://example.com/readability-off" })).rejects.toThrow(
+      "Readability disabled",
+    );
   });
 
   it("throws when readability is empty and firecrawl fails", async () => {
@@ -389,9 +372,9 @@ describe("web_fetch extraction fallbacks", () => {
     });
 
     const tool = createFirecrawlTool();
-    await expect(
-      executeFetch(tool, { url: "https://example.com/readability-empty" }),
-    ).rejects.toThrow("Readability, Firecrawl, and basic HTML cleanup returned no content");
+    await expect(executeFetch(tool, { url: "https://example.com/readability-empty" })).rejects.toThrow(
+      "Readability, Firecrawl, and basic HTML cleanup returned no content",
+    );
   });
 
   it("falls back to basic HTML cleanup after readability and before giving up", async () => {
@@ -443,8 +426,7 @@ describe("web_fetch extraction fallbacks", () => {
   it("wraps external content and clamps oversized maxChars", async () => {
     const large = "a".repeat(80_000);
     installMockFetch(
-      (input: RequestInfo | URL) =>
-        Promise.resolve(textResponse(large, resolveRequestUrl(input))) as Promise<Response>,
+      (input: RequestInfo | URL) => Promise.resolve(textResponse(large, resolveRequestUrl(input))) as Promise<Response>,
     );
 
     const tool = createFetchTool({
@@ -491,13 +473,10 @@ describe("web_fetch extraction fallbacks", () => {
   });
 
   it("strips HTML errors when content-type is missing", async () => {
-    const html =
-      "<!DOCTYPE HTML><html><head><title>Oops</title></head><body><h1>Oops</h1></body></html>";
+    const html = "<!DOCTYPE HTML><html><head><title>Oops</title></head><body><h1>Oops</h1></body></html>";
     installMockFetch(
       (input: RequestInfo | URL) =>
-        Promise.resolve(
-          errorHtmlResponse(html, 500, resolveRequestUrl(input), null),
-        ) as Promise<Response>,
+        Promise.resolve(errorHtmlResponse(html, 500, resolveRequestUrl(input), null)) as Promise<Response>,
     );
 
     const tool = createFetchTool({ firecrawl: { enabled: false } });

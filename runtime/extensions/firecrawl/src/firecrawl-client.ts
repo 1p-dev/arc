@@ -18,14 +18,8 @@ import {
   resolveFirecrawlSearchTimeoutSeconds,
 } from "./config.js";
 
-const SEARCH_CACHE = new Map<
-  string,
-  { value: Record<string, unknown>; expiresAt: number; insertedAt: number }
->();
-const SCRAPE_CACHE = new Map<
-  string,
-  { value: Record<string, unknown>; expiresAt: number; insertedAt: number }
->();
+const SEARCH_CACHE = new Map<string, { value: Record<string, unknown>; expiresAt: number; insertedAt: number }>();
+const SCRAPE_CACHE = new Map<string, { value: Record<string, unknown>; expiresAt: number; insertedAt: number }>();
 const DEFAULT_SEARCH_COUNT = 5;
 const DEFAULT_SCRAPE_MAX_CHARS = 50_000;
 
@@ -106,9 +100,7 @@ function resolveSearchItems(payload: Record<string, unknown>): FirecrawlSearchIt
     }
     const record = entry as Record<string, unknown>;
     const metadata =
-      record.metadata && typeof record.metadata === "object"
-        ? (record.metadata as Record<string, unknown>)
-        : undefined;
+      record.metadata && typeof record.metadata === "object" ? (record.metadata as Record<string, unknown>) : undefined;
     const url =
       (typeof record.url === "string" && record.url) ||
       (typeof record.sourceURL === "string" && record.sourceURL) ||
@@ -174,16 +166,12 @@ function buildSearchPayload(params: {
       description: entry.description ? wrapWebContent(entry.description, "web_search") : "",
       ...(entry.published ? { published: entry.published } : {}),
       ...(entry.siteName ? { siteName: entry.siteName } : {}),
-      ...(params.scrapeResults && entry.content
-        ? { content: wrapWebContent(entry.content, "web_search") }
-        : {}),
+      ...(params.scrapeResults && entry.content ? { content: wrapWebContent(entry.content, "web_search") } : {}),
     })),
   };
 }
 
-export async function runFirecrawlSearch(
-  params: FirecrawlSearchParams,
-): Promise<Record<string, unknown>> {
+export async function runFirecrawlSearch(params: FirecrawlSearchParams): Promise<Record<string, unknown>> {
   const apiKey = resolveFirecrawlApiKey(params.cfg);
   if (!apiKey) {
     throw new Error(
@@ -261,12 +249,7 @@ export async function runFirecrawlSearch(
     tookMs: Date.now() - start,
     scrapeResults,
   });
-  writeCache(
-    SEARCH_CACHE,
-    cacheKey,
-    result,
-    resolveCacheTtlMs(undefined, DEFAULT_CACHE_TTL_MINUTES),
-  );
+  writeCache(SEARCH_CACHE, cacheKey, result, resolveCacheTtlMs(undefined, DEFAULT_CACHE_TTL_MINUTES));
   return result;
 }
 
@@ -286,13 +269,9 @@ export function parseFirecrawlScrapePayload(params: {
 }): Record<string, unknown> {
   const data = resolveScrapeData(params.payload);
   const metadata =
-    data.metadata && typeof data.metadata === "object"
-      ? (data.metadata as Record<string, unknown>)
-      : undefined;
+    data.metadata && typeof data.metadata === "object" ? (data.metadata as Record<string, unknown>) : undefined;
   const markdown =
-    (typeof data.markdown === "string" && data.markdown) ||
-    (typeof data.content === "string" && data.content) ||
-    "";
+    (typeof data.markdown === "string" && data.markdown) || (typeof data.content === "string" && data.content) || "";
   if (!markdown) {
     throw new Error("Firecrawl scrape returned no content.");
   }
@@ -339,9 +318,7 @@ export function parseFirecrawlScrapePayload(params: {
   };
 }
 
-export async function runFirecrawlScrape(
-  params: FirecrawlScrapeParams,
-): Promise<Record<string, unknown>> {
+export async function runFirecrawlScrape(params: FirecrawlScrapeParams): Promise<Record<string, unknown>> {
   const apiKey = resolveFirecrawlApiKey(params.cfg);
   if (!apiKey) {
     throw new Error(
@@ -400,12 +377,7 @@ export async function runFirecrawlScrape(
     extractMode: params.extractMode,
     maxChars,
   });
-  writeCache(
-    SCRAPE_CACHE,
-    cacheKey,
-    result,
-    resolveCacheTtlMs(undefined, DEFAULT_CACHE_TTL_MINUTES),
-  );
+  writeCache(SCRAPE_CACHE, cacheKey, result, resolveCacheTtlMs(undefined, DEFAULT_CACHE_TTL_MINUTES));
   return result;
 }
 

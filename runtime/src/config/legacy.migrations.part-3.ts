@@ -121,8 +121,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
       if (
         hasConfiguredControlUiAllowedOrigins({
           allowedOrigins: controlUi.allowedOrigins,
-          dangerouslyAllowHostHeaderOriginFallback:
-            controlUi.dangerouslyAllowHostHeaderOriginFallback,
+          dangerouslyAllowHostHeaderOriginFallback: controlUi.dangerouslyAllowHostHeaderOriginFallback,
         })
       ) {
         return;
@@ -131,8 +130,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
       const origins = buildDefaultControlUiAllowedOrigins({
         port,
         bind,
-        customBindHost:
-          typeof gateway.customBindHost === "string" ? gateway.customBindHost : undefined,
+        customBindHost: typeof gateway.customBindHost === "string" ? gateway.customBindHost : undefined,
       });
       gateway.controlUi = { ...controlUi, allowedOrigins: origins };
       raw.gateway = gateway;
@@ -368,10 +366,7 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
     id: "heartbeat->sentry-inplace",
     describe: "Rename heartbeat -> sentry across agents/channels config (mechanism renamed to Sentry)",
     apply: (raw, changes) => {
-      const renameHeartbeatToSentry = (
-        rec: Record<string, unknown> | null | undefined,
-        label: string,
-      ) => {
+      const renameHeartbeatToSentry = (rec: Record<string, unknown> | null | undefined, label: string) => {
         if (!isRecord(rec) || rec.heartbeat === undefined) {
           return;
         }

@@ -15,9 +15,7 @@ function getSessionInputRuntime(): PluginRuntime["sessionInput"] {
  * Deliver a typed internal turn through the runtime's durable per-session queue.
  * This is the shared replacement for session-scoped Sentry wakes.
  */
-export async function deliverSystemSessionInput(
-  params: DeliverSessionInputParams,
-): Promise<DeliverSessionInputResult> {
+export async function deliverSystemSessionInput(params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> {
   if (params.input.kind !== "system") {
     throw new Error("deliverSystemSessionInput requires a system input");
   }

@@ -17,8 +17,7 @@ const SINGLE_TOOL_RESULT_CONTEXT_SHARE = 0.5;
 export const CONTEXT_LIMIT_TRUNCATION_NOTICE = "[truncated: output exceeded context limit]";
 const CONTEXT_LIMIT_TRUNCATION_SUFFIX = `\n${CONTEXT_LIMIT_TRUNCATION_NOTICE}`;
 
-export const PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER =
-  "[compacted: tool output removed to free context]";
+export const PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER = "[compacted: tool output removed to free context]";
 
 export const PREEMPTIVE_CONTEXT_OVERFLOW_MESSAGE =
   "Preemptive context overflow: estimated context size exceeds safe threshold during tool loop";
@@ -32,9 +31,7 @@ export class PreemptiveContextOverflowError extends Error {
   }
 }
 
-export function isPreemptiveContextOverflowError(
-  value: unknown,
-): value is PreemptiveContextOverflowError {
+export function isPreemptiveContextOverflowError(value: unknown): value is PreemptiveContextOverflowError {
   return (
     value instanceof PreemptiveContextOverflowError ||
     (value !== null &&
@@ -79,8 +76,7 @@ function truncateTextToBudget(text: string, maxChars: number): string {
 
 function replaceToolResultText(msg: AgentMessage, text: string): AgentMessage {
   const content = (msg as { content?: unknown }).content;
-  const replacementContent =
-    typeof content === "string" || content === undefined ? text : [{ type: "text", text }];
+  const replacementContent = typeof content === "string" || content === undefined ? text : [{ type: "text", text }];
 
   const sourceRecord = msg as unknown as Record<string, unknown>;
   const { details: _details, ...rest } = sourceRecord;
@@ -96,11 +92,7 @@ function copyMessageForProviderContext(msg: AgentMessage): AgentMessage {
   } as unknown as AgentMessage;
 }
 
-function truncateToolResultToChars(
-  msg: AgentMessage,
-  maxChars: number,
-  cache: MessageCharEstimateCache,
-): AgentMessage {
+function truncateToolResultToChars(msg: AgentMessage, maxChars: number, cache: MessageCharEstimateCache): AgentMessage {
   if (!isToolResultMessage(msg)) {
     return msg;
   }
@@ -208,9 +200,7 @@ export function installToolResultContextGuard(params: {
   );
   const maxSingleToolResultChars = Math.max(
     1_024,
-    Math.floor(
-      contextWindowTokens * TOOL_RESULT_CHARS_PER_TOKEN_ESTIMATE * SINGLE_TOOL_RESULT_CONTEXT_SHARE,
-    ),
+    Math.floor(contextWindowTokens * TOOL_RESULT_CHARS_PER_TOKEN_ESTIMATE * SINGLE_TOOL_RESULT_CONTEXT_SHARE),
   );
   // Agent.transformContext is private in pi-coding-agent, so access it via a
   // narrow runtime view to keep callsites type-safe while preserving behavior.

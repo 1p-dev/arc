@@ -22,9 +22,7 @@ describe("browser timeouts", () => {
 
   it("keeps transport slack beyond an explicit action timeout", () => {
     expect(resolveBrowserTransportTimeoutMs(30_000)).toBe(35_000);
-    expect(resolveBrowserActionTransportTimeoutMs({ kind: "click", timeoutMs: 30_000 })).toBe(
-      35_000,
-    );
+    expect(resolveBrowserActionTransportTimeoutMs({ kind: "click", timeoutMs: 30_000 })).toBe(35_000);
   });
 
   it("extends the transport window beyond longer requested operations", () => {

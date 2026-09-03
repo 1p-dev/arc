@@ -101,8 +101,7 @@ function resolveCacheTraceConfig(params: CacheTraceInit): CacheTraceConfig {
     ? resolveUserPath(fileOverride)
     : path.join(resolveStateDir(env), "logs", "cache-trace.jsonl");
 
-  const includeMessages =
-    parseBooleanValue(env.EASY_CACHE_TRACE_MESSAGES) ?? config?.includeMessages;
+  const includeMessages = parseBooleanValue(env.EASY_CACHE_TRACE_MESSAGES) ?? config?.includeMessages;
   const includePrompt = parseBooleanValue(env.EASY_CACHE_TRACE_PROMPT) ?? config?.includePrompt;
   const includeSystem = parseBooleanValue(env.EASY_CACHE_TRACE_SYSTEM) ?? config?.includeSystem;
 
@@ -212,9 +211,7 @@ function hasTrailingConversationModeTransition(messages: AgentMessage[]): boolea
 }
 
 function hasCompactionBoundary(messages: AgentMessage[]): boolean {
-  return messages.some(
-    (message) => (message as unknown as { role?: unknown }).role === "compactionSummary",
-  );
+  return messages.some((message) => (message as unknown as { role?: unknown }).role === "compactionSummary");
 }
 
 function describeError(error: unknown): string {
@@ -259,10 +256,7 @@ function instrumentCacheStream<T extends StreamLike>(
       promptTokens,
       cacheReadTokens,
       cacheWriteTokens: usage?.cacheWrite, // secret-scan-ok -- usage count.
-      cacheHitRatio:
-        promptTokens !== undefined && promptTokens > 0
-          ? (cacheReadTokens ?? 0) / promptTokens
-          : undefined,
+      cacheHitRatio: promptTokens !== undefined && promptTokens > 0 ? (cacheReadTokens ?? 0) / promptTokens : undefined,
       ttftMs,
       modeTransition: params.modeTransition,
       compactionBoundary: params.compactionBoundary,
@@ -271,50 +265,45 @@ function instrumentCacheStream<T extends StreamLike>(
   };
 
   const originalAsyncIterator = stream[Symbol.asyncIterator].bind(stream);
-  (stream as { [Symbol.asyncIterator]: typeof originalAsyncIterator })[Symbol.asyncIterator] =
-    function () {
-      const iterator = originalAsyncIterator();
-      return {
-        async next() {
-          try {
-            const result = await iterator.next();
-            if (result.done) {
-              recordResult();
-              return result;
-            }
-            const event = result.value as {
-              type?: unknown;
-              message?: unknown;
-              error?: unknown;
-            };
-            if (
-              ttftMs === undefined &&
-              typeof event.type === "string" &&
-              CONTENT_EVENT_RE.test(event.type)
-            ) {
-              ttftMs = Date.now() - params.requestAt;
-            }
-            if (event.type === "done") {
-              recordResult(event.message);
-            } else if (event.type === "error") {
-              recordResult(event.error, event.error);
-            }
+  (stream as { [Symbol.asyncIterator]: typeof originalAsyncIterator })[Symbol.asyncIterator] = function () {
+    const iterator = originalAsyncIterator();
+    return {
+      async next() {
+        try {
+          const result = await iterator.next();
+          if (result.done) {
+            recordResult();
             return result;
-          } catch (error) {
-            recordResult(undefined, error);
-            throw error;
           }
-        },
-        async return(value?: unknown) {
-          recordResult();
-          return iterator.return?.(value) ?? { done: true as const, value: undefined };
-        },
-        async throw(error?: unknown) {
+          const event = result.value as {
+            type?: unknown;
+            message?: unknown;
+            error?: unknown;
+          };
+          if (ttftMs === undefined && typeof event.type === "string" && CONTENT_EVENT_RE.test(event.type)) {
+            ttftMs = Date.now() - params.requestAt;
+          }
+          if (event.type === "done") {
+            recordResult(event.message);
+          } else if (event.type === "error") {
+            recordResult(event.error, event.error);
+          }
+          return result;
+        } catch (error) {
           recordResult(undefined, error);
-          return iterator.throw?.(error) ?? { done: true as const, value: undefined };
-        },
-      };
+          throw error;
+        }
+      },
+      async return(value?: unknown) {
+        recordResult();
+        return iterator.return?.(value) ?? { done: true as const, value: undefined };
+      },
+      async throw(error?: unknown) {
+        recordResult(undefined, error);
+        return iterator.throw?.(error) ?? { done: true as const, value: undefined };
+      },
     };
+  };
 
   const resultStream = stream as T & { result?: () => Promise<unknown> };
   const originalResult = resultStream.result?.bind(stream);
@@ -457,9 +446,7 @@ export function createCacheTrace(params: CacheTraceInit): CacheTrace | null {
       recordStage("stream:context", {
         call,
         model: modelTrace,
-        system:
-          (context as { systemPrompt?: unknown }).systemPrompt ??
-          (context as { system?: unknown }).system,
+        system: (context as { systemPrompt?: unknown }).systemPrompt ?? (context as { system?: unknown }).system,
         tools: (context as { tools?: unknown }).tools,
         messages,
         options: (options ?? {}) as Record<string, unknown>,

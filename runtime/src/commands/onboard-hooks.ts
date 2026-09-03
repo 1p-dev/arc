@@ -28,10 +28,7 @@ export async function setupInternalHooks(
   const eligibleHooks = report.hooks.filter((h) => h.loadable);
 
   if (eligibleHooks.length === 0) {
-    await prompter.note(
-      "No eligible hooks found. You can configure hooks later in your config.",
-      "No Hooks Available",
-    );
+    await prompter.note("No eligible hooks found. You can configure hooks later in your config.", "No Hooks Available");
     return cfg;
   }
 

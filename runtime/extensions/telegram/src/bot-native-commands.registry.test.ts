@@ -12,9 +12,7 @@ let createNativeCommandTestParams: typeof import("./bot-native-commands.menu-tes
 let createPrivateCommandContext: typeof import("./bot-native-commands.menu-test-support.js").createPrivateCommandContext;
 let waitForRegisteredCommands: typeof import("./bot-native-commands.menu-test-support.js").waitForRegisteredCommands;
 
-function registerPairPluginCommand(params?: {
-  nativeNames?: { telegram?: string; discord?: string };
-}) {
+function registerPairPluginCommand(params?: { nativeNames?: { telegram?: string; discord?: string } }) {
   expect(
     registerPluginCommand("demo-plugin", {
       name: "pair",
@@ -53,15 +51,10 @@ describe("registerTelegramNativeCommands real plugin registry", () => {
     vi.doMock("./bot/delivery.replies.js", () => ({
       deliverReplies: deliveryMocks.deliverReplies,
     }));
-    ({ clearPluginCommands, registerPluginCommand } =
-      await import("../../../src/plugins/commands.js"));
+    ({ clearPluginCommands, registerPluginCommand } = await import("../../../src/plugins/commands.js"));
     ({ registerTelegramNativeCommands } = await import("./bot-native-commands.js"));
-    ({
-      createCommandBot,
-      createNativeCommandTestParams,
-      createPrivateCommandContext,
-      waitForRegisteredCommands,
-    } = await import("./bot-native-commands.menu-test-support.js"));
+    ({ createCommandBot, createNativeCommandTestParams, createPrivateCommandContext, waitForRegisteredCommands } =
+      await import("./bot-native-commands.menu-test-support.js"));
     clearPluginCommands();
     deliveryMocks.deliverReplies.mockClear();
     deliveryMocks.deliverReplies.mockResolvedValue({ delivered: true });
@@ -75,9 +68,7 @@ describe("registerTelegramNativeCommands real plugin registry", () => {
     const { bot, commandHandlers, sendMessage, setMyCommands } = createCommandBot();
 
     const registeredCommands = await registerPairMenu({ bot, setMyCommands });
-    expect(registeredCommands).toEqual(
-      expect.arrayContaining([{ command: "pair", description: "Pair device" }]),
-    );
+    expect(registeredCommands).toEqual(expect.arrayContaining([{ command: "pair", description: "Pair device" }]));
 
     const handler = commandHandlers.get("pair");
     expect(handler).toBeTruthy();

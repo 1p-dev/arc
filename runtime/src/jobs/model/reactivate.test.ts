@@ -4,18 +4,18 @@
 // cleared, and the resume budget reset so the orchestrator will actually resume
 // the coordinator.
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
-import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../easy-db/orchestration-store.js";
+import type { Job, Run } from "../../orchestration/types.js";
 import { getJob, saveJob } from "../store/jobs.js";
 import { appendJobRunId, insertRun } from "../store/runs.js";
 import { reactivateJobIfNeeded } from "./reactivate.js";
-import type { Job, Run } from "../../orchestration/types.js";
 
 function mkJob(over: Partial<Job> = {}): Job {
   return {
@@ -41,22 +41,28 @@ beforeEach(() => {
 afterEach(() => {
   closeDb();
   setDbPathForTests(null);
-  try { nodeFs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
+  try {
+    nodeFs.rmSync(tmpDir, { recursive: true, force: true });
+  } catch {
+    /* best effort */
+  }
 });
 
 describe("reactivateJobIfNeeded", () => {
   it("re-opens a completed job: active, attention cleared, resume budget reset", async () => {
-    await saveJob(mkJob({
-      status: "completed",
-      orchestrator: {
-        needsOperatorAt: "2026-06-23T13:32:00.000Z",
-        needsOperatorReason: "Operator is steering...",
-        bailedOutAt: "2026-06-23T13:00:00.000Z",
-        resumeAttempts: 3,
-        completionNotifiedAt: "2026-06-23T13:33:00.000Z",
-        lastResumedAt: "2026-06-23T12:00:00.000Z",
-      } as NonNullable<Job["orchestrator"]>,
-    }));
+    await saveJob(
+      mkJob({
+        status: "completed",
+        orchestrator: {
+          needsOperatorAt: "2026-06-23T13:32:00.000Z",
+          needsOperatorReason: "Operator is steering...",
+          bailedOutAt: "2026-06-23T13:00:00.000Z",
+          resumeAttempts: 3,
+          completionNotifiedAt: "2026-06-23T13:33:00.000Z",
+          lastResumedAt: "2026-06-23T12:00:00.000Z",
+        } as NonNullable<Job["orchestrator"]>,
+      }),
+    );
 
     const job = (await getJob("job-react-test"))!;
     await reactivateJobIfNeeded(job);
@@ -80,10 +86,12 @@ describe("reactivateJobIfNeeded", () => {
   });
 
   it("is a no-op for an already-active job (does not touch its flags)", async () => {
-    await saveJob(mkJob({
-      status: "active",
-      orchestrator: { needsOperatorAt: "2026-06-23T13:32:00.000Z" } as NonNullable<Job["orchestrator"]>,
-    }));
+    await saveJob(
+      mkJob({
+        status: "active",
+        orchestrator: { needsOperatorAt: "2026-06-23T13:32:00.000Z" } as NonNullable<Job["orchestrator"]>,
+      }),
+    );
 
     const job = (await getJob("job-react-test"))!;
     await reactivateJobIfNeeded(job);

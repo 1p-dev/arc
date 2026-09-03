@@ -59,10 +59,7 @@ function toWireSessionRow(row: SessionIndexRow) {
 }
 
 function readSessionKeysParam(params: unknown): string[] {
-  const value =
-    params && typeof params === "object"
-      ? (params as Record<string, unknown>).sessionKeys
-      : undefined;
+  const value = params && typeof params === "object" ? (params as Record<string, unknown>).sessionKeys : undefined;
   return Array.isArray(value) ? value.filter((key): key is string => typeof key === "string") : [];
 }
 
@@ -131,7 +128,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       return;
     }
     if (sessionKeys.length > MAX_EXACT_SESSION_KEYS) {
-      respond(false, { error: "too_many_session_keys", max: MAX_EXACT_SESSION_KEYS, message: `At most ${MAX_EXACT_SESSION_KEYS} session keys can be given at once.` });
+      respond(false, {
+        error: "too_many_session_keys",
+        max: MAX_EXACT_SESSION_KEYS,
+        message: `At most ${MAX_EXACT_SESSION_KEYS} session keys can be given at once.`,
+      });
       return;
     }
     try {
@@ -190,7 +191,11 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       return;
     }
     if (sessionKeys.length > MAX_EXACT_SESSION_KEYS) {
-      respond(false, { error: "too_many_session_keys", max: MAX_EXACT_SESSION_KEYS, message: `At most ${MAX_EXACT_SESSION_KEYS} session keys can be given at once.` });
+      respond(false, {
+        error: "too_many_session_keys",
+        max: MAX_EXACT_SESSION_KEYS,
+        message: `At most ${MAX_EXACT_SESSION_KEYS} session keys can be given at once.`,
+      });
       return;
     }
     if (!projectId) {
@@ -257,8 +262,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
         const indexed = sessionIndexGet(sessionKey);
         await refreshAuthoritativeSessionTitleCache(sessionKey, indexed?.agentId);
       }
-      if (restored)
-        emitSessionIndexUpdated(sessionKey, { action: "restore", trashType: CHAT_TRASH_TYPE });
+      if (restored) emitSessionIndexUpdated(sessionKey, { action: "restore", trashType: CHAT_TRASH_TYPE });
       respond(true, { ok: true, restored });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to restore session" });
@@ -307,10 +311,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     try {
       // Store the bag verbatim (url- or file-kind); the setter guards on
       // url/path and treats anything else as a clear.
-      sessionIndexSetCurrentPreview(
-        sessionKey,
-        preview && typeof preview === "object" ? preview : null,
-      );
+      sessionIndexSetCurrentPreview(sessionKey, preview && typeof preview === "object" ? preview : null);
       // No emitSessionIndexUpdated: this state is consumed by an on-load read
       // (the re-open toast), not a live-rendered field, so a cross-tab SSE
       // nudge would only risk re-firing the toast against a freshly-written row.
@@ -348,12 +349,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
         onlyDeleted: p.onlyDeleted === true,
         limit: typeof p.limit === "number" ? p.limit : undefined,
         offset: typeof p.offset === "number" ? p.offset : undefined,
-        orderBy:
-          p.orderBy === "createdAt"
-            ? "createdAt"
-            : p.orderBy === "lastTextAt"
-              ? "lastTextAt"
-              : "updatedAt",
+        orderBy: p.orderBy === "createdAt" ? "createdAt" : p.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt",
         order: p.order === "asc" ? "asc" : "desc",
         minMessages: typeof p.minMessages === "number" ? p.minMessages : undefined,
         slim: p.slim === true,
@@ -472,12 +468,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
         includeDeleted: p.includeDeleted === true,
         limit: typeof p.limit === "number" ? p.limit : undefined,
         offset: typeof p.offset === "number" ? p.offset : undefined,
-        orderBy:
-          p.orderBy === "createdAt"
-            ? "createdAt"
-            : p.orderBy === "lastTextAt"
-              ? "lastTextAt"
-              : "updatedAt",
+        orderBy: p.orderBy === "createdAt" ? "createdAt" : p.orderBy === "lastTextAt" ? "lastTextAt" : "updatedAt",
         order: p.order === "asc" ? "asc" : "desc",
       });
       // Drop firstText from the wire (never rendered by the UI); see list above.
@@ -510,9 +501,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
 
   "session_index.reindex": async ({ params, respond }: any) => {
     try {
-      const sessions: any[] = Array.isArray((params as any)?.sessions)
-        ? (params as any).sessions
-        : [];
+      const sessions: any[] = Array.isArray((params as any)?.sessions) ? (params as any).sessions : [];
       if (sessions.length === 0) {
         respond(false, {
           error: "No sessions provided. The UI should pass sessions from sessions.list.",

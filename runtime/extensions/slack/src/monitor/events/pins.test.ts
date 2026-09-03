@@ -73,8 +73,7 @@ describe("registerSlackPinEvents", () => {
     vi.resetModules();
     pinEnqueueMock.mockClear();
     ({ registerSlackPinEvents } = await import("./pins.js"));
-    ({ createSlackSystemEventTestHarness: buildPinHarness } =
-      await import("./system-event-test-harness.js"));
+    ({ createSlackSystemEventTestHarness: buildPinHarness } = await import("./system-event-test-harness.js"));
   });
 
   const cases: Array<{ name: string; args: PinCase; expectedCalls: number }> = [

@@ -79,12 +79,7 @@ function normalizeTimestamp(raw: unknown): number | null {
   return Math.max(0, Math.floor(raw));
 }
 
-function pruneSeenEvents(params: {
-  seen: Map<string, number>;
-  ttlMs: number;
-  maxEntries: number;
-  nowMs: number;
-}) {
+function pruneSeenEvents(params: { seen: Map<string, number>; ttlMs: number; maxEntries: number; nowMs: number }) {
   const { seen, ttlMs, maxEntries, nowMs } = params;
   if (ttlMs > 0) {
     const cutoff = nowMs - ttlMs;
@@ -121,13 +116,8 @@ function toStoredState(params: {
   };
 }
 
-async function readStoredState(
-  storagePath: string,
-): Promise<StoredMatrixInboundDedupeState | null> {
-  const { value } = await readJsonFileWithFallback<StoredMatrixInboundDedupeState | null>(
-    storagePath,
-    null,
-  );
+async function readStoredState(storagePath: string): Promise<StoredMatrixInboundDedupeState | null> {
+  const { value } = await readJsonFileWithFallback<StoredMatrixInboundDedupeState | null>(storagePath, null);
   if (value?.version !== STORE_VERSION || !Array.isArray(value.entries)) {
     return null;
   }
@@ -227,11 +217,7 @@ export async function createMatrixInboundEventDeduper(params: {
     persistTimer = setTimeout(() => {
       persistTimer = null;
       void flush().catch((err) => {
-        LogService.warn(
-          "MatrixInboundDedupe",
-          "Failed persisting Matrix inbound dedupe store:",
-          err,
-        );
+        LogService.warn("MatrixInboundDedupe", "Failed persisting Matrix inbound dedupe store:", err);
       });
     }, PERSIST_DEBOUNCE_MS);
     persistTimer.unref?.();
@@ -274,11 +260,7 @@ export async function createMatrixInboundEventDeduper(params: {
       try {
         await flush();
       } catch (err) {
-        LogService.warn(
-          "MatrixInboundDedupe",
-          "Failed to flush Matrix inbound dedupe store during stop():",
-          err,
-        );
+        LogService.warn("MatrixInboundDedupe", "Failed to flush Matrix inbound dedupe store during stop():", err);
       }
     },
   };

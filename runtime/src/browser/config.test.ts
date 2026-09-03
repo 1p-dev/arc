@@ -70,12 +70,8 @@ describe("browser config", () => {
   });
 
   it("validates positive fractional idle hours and rejects zero", () => {
-    expect(
-      EasySchema.safeParse({ browser: { idleFailsafe: { idleHours: 0.25 } } }).success,
-    ).toBe(true);
-    expect(EasySchema.safeParse({ browser: { idleFailsafe: { idleHours: 0 } } }).success).toBe(
-      false,
-    );
+    expect(EasySchema.safeParse({ browser: { idleFailsafe: { idleHours: 0.25 } } }).success).toBe(true);
+    expect(EasySchema.safeParse({ browser: { idleFailsafe: { idleHours: 0 } } }).success).toBe(false);
   });
 
   it("presents the legacy OpenClaw profile as Easy without moving its user data", () => {
@@ -93,9 +89,7 @@ describe("browser config", () => {
       cdpPort: 18800,
       driver: "openclaw",
     });
-    expect(resolveProfile(resolved, "easy")?.userDataDir).toMatch(
-      /[\\/]browser[\\/]openclaw[\\/]user-data$/,
-    );
+    expect(resolveProfile(resolved, "easy")?.userDataDir).toMatch(/[\\/]browser[\\/]openclaw[\\/]user-data$/);
   });
 
   it("derives default ports from EASY_GATEWAY_PORT when unset", () => {
@@ -133,9 +127,7 @@ describe("browser config", () => {
   });
 
   it("rejects cdpPortRangeStart values that overflow the CDP range window", () => {
-    expect(() => resolveBrowserConfig({ cdpPortRangeStart: 65535 })).toThrow(
-      /cdpPortRangeStart .* too high/i,
-    );
+    expect(() => resolveBrowserConfig({ cdpPortRangeStart: 65535 })).toThrow(/cdpPortRangeStart .* too high/i);
   });
 
   it("normalizes hex colors", () => {
@@ -255,9 +247,7 @@ describe("browser config", () => {
   });
 
   it("rejects unsupported protocols", () => {
-    expect(() => resolveBrowserConfig({ cdpUrl: "ftp://127.0.0.1:18791" })).toThrow(
-      "must be http(s) or ws(s)",
-    );
+    expect(() => resolveBrowserConfig({ cdpUrl: "ftp://127.0.0.1:18791" })).toThrow("must be http(s) or ws(s)");
   });
 
   it("defaults extraArgs to empty array when not provided", () => {
@@ -359,9 +349,7 @@ describe("browser config", () => {
 
     const profile = resolveProfile(resolved, "brave");
     expect(profile?.driver).toBe("existing-session");
-    expect(profile?.userDataDir).toBe(
-      resolveUserPath("~/Library/Application Support/BraveSoftware/Brave-Browser"),
-    );
+    expect(profile?.userDataDir).toBe(resolveUserPath("~/Library/Application Support/BraveSoftware/Brave-Browser"));
   });
 
   it("sets usesChromeMcp only for existing-session profiles", () => {

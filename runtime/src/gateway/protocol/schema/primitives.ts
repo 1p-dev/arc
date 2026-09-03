@@ -92,9 +92,7 @@ export const TeamChatRunContextSchema = Type.Object(
 // Both spellings of a dual-named id are admitted here, because the schema
 // validates what a client SENT. Canonicalising happens later, at the
 // comparison, through `normalizeGatewayClientId`.
-export const GatewayClientIdSchema = Type.Union(
-  ACCEPTED_GATEWAY_CLIENT_IDS.map((value) => Type.Literal(value)),
-);
+export const GatewayClientIdSchema = Type.Union(ACCEPTED_GATEWAY_CLIENT_IDS.map((value) => Type.Literal(value)));
 
 export const GatewayClientModeSchema = Type.Union(
   Object.values(GATEWAY_CLIENT_MODES).map((value) => Type.Literal(value)),

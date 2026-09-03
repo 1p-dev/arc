@@ -8,10 +8,7 @@ import {
   type SandboxFsStat,
   type SandboxResolvedPath,
 } from "./fs-bridge.js";
-import {
-  isPathInsideContainerRoot,
-  normalizeContainerPath as normalizeSandboxContainerPath,
-} from "./path-utils.js";
+import { isPathInsideContainerRoot, normalizeContainerPath as normalizeSandboxContainerPath } from "./path-utils.js";
 import type { SandboxContext } from "./types.js";
 
 type ResolvedRemotePath = SandboxResolvedPath & {
@@ -53,11 +50,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     };
   }
 
-  async readFile(params: {
-    filePath: string;
-    cwd?: string;
-    signal?: AbortSignal;
-  }): Promise<Buffer> {
+  async readFile(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<Buffer> {
     const target = this.resolveTarget(params);
     const canonical = await this.resolveCanonicalPath({
       containerPath: target.containerPath,
@@ -134,9 +127,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
       action: "write files",
       signal: params.signal,
     });
-    const buffer = Buffer.isBuffer(params.data)
-      ? params.data
-      : Buffer.from(params.data, params.encoding ?? "utf8");
+    const buffer = Buffer.isBuffer(params.data) ? params.data : Buffer.from(params.data, params.encoding ?? "utf8");
     await this.runMutation({
       args: [
         "write",
@@ -155,9 +146,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     this.ensureWritable(target, "create directories");
     const relativePath = path.posix.relative(target.mountRootPath, target.containerPath);
     if (relativePath.startsWith("..") || path.posix.isAbsolute(relativePath)) {
-      throw new Error(
-        `Sandbox path escapes allowed mounts; cannot create directories: ${target.containerPath}`,
-      );
+      throw new Error(`Sandbox path escapes allowed mounts; cannot create directories: ${target.containerPath}`);
     }
     await this.runMutation({
       args: ["mkdirp", target.mountRootPath, relativePath === "." ? "" : relativePath],
@@ -201,12 +190,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     });
   }
 
-  async rename(params: {
-    from: string;
-    to: string;
-    cwd?: string;
-    signal?: AbortSignal;
-  }): Promise<void> {
+  async rename(params: { from: string; to: string; cwd?: string; signal?: AbortSignal }): Promise<void> {
     const from = this.resolveTarget({ filePath: params.from, cwd: params.cwd });
     const to = this.resolveTarget({ filePath: params.to, cwd: params.cwd });
     this.ensureWritable(from, "rename files");
@@ -237,11 +221,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     });
   }
 
-  async stat(params: {
-    filePath: string;
-    cwd?: string;
-    signal?: AbortSignal;
-  }): Promise<SandboxFsStat | null> {
+  async stat(params: { filePath: string; cwd?: string; signal?: AbortSignal }): Promise<SandboxFsStat | null> {
     const target = this.resolveTarget(params);
     const exists = await this.remotePathExists(target.containerPath, params.signal);
     if (!exists) {
@@ -271,12 +251,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     };
   }
 
-  async listFiles(params: {
-    dir?: string;
-    cwd?: string;
-    maxFiles: number;
-    signal?: AbortSignal;
-  }): Promise<string[]> {
+  async listFiles(params: { dir?: string; cwd?: string; maxFiles: number; signal?: AbortSignal }): Promise<string[]> {
     const target = this.resolveTarget({ filePath: params.dir ?? ".", cwd: params.cwd });
     const exists = await this.remotePathExists(target.containerPath, params.signal);
     if (!exists) return [];
@@ -337,25 +312,19 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     }
 
     const hostCwd = params.cwd ? path.resolve(params.cwd) : workspaceRoot;
-    const hostCandidate = path.isAbsolute(input)
-      ? path.resolve(input)
-      : path.resolve(hostCwd, input);
+    const hostCandidate = path.isAbsolute(input) ? path.resolve(input) : path.resolve(hostCwd, input);
     if (isPathInside(workspaceRoot, hostCandidate)) {
       const relative = toPosixRelative(workspaceRoot, hostCandidate);
       return this.toResolvedPath({
         mount: mounts[0],
-        containerPath: relative
-          ? path.posix.join(workspaceContainerRoot, relative)
-          : workspaceContainerRoot,
+        containerPath: relative ? path.posix.join(workspaceContainerRoot, relative) : workspaceContainerRoot,
       });
     }
     if (mounts[1] && isPathInside(agentRoot, hostCandidate)) {
       const relative = toPosixRelative(agentRoot, hostCandidate);
       return this.toResolvedPath({
         mount: mounts[1],
-        containerPath: relative
-          ? path.posix.join(agentContainerRoot, relative)
-          : agentContainerRoot,
+        containerPath: relative ? path.posix.join(agentContainerRoot, relative) : agentContainerRoot,
       });
     }
 
@@ -379,9 +348,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
   private toResolvedPath(params: { mount: MountInfo; containerPath: string }): ResolvedRemotePath {
     const relative = path.posix.relative(params.mount.containerRoot, params.containerPath);
     if (relative.startsWith("..") || path.posix.isAbsolute(relative)) {
-      throw new Error(
-        `Sandbox path escapes allowed mounts; cannot access: ${params.containerPath}`,
-      );
+      throw new Error(`Sandbox path escapes allowed mounts; cannot access: ${params.containerPath}`);
     }
     return {
       relativePath:
@@ -399,10 +366,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     };
   }
 
-  private resolveMountByContainerPath(
-    mounts: MountInfo[],
-    containerPath: string,
-  ): MountInfo | null {
+  private resolveMountByContainerPath(mounts: MountInfo[], containerPath: string): MountInfo | null {
     const ordered = [...mounts].toSorted((a, b) => b.containerRoot.length - a.containerRoot.length);
     for (const mount of ordered) {
       if (isPathInsideContainerRoot(mount.containerRoot, containerPath)) {
@@ -458,9 +422,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     });
     const canonical = normalizeContainerPath(result.stdout.toString("utf8").trim());
     if (!this.resolveMountByContainerPath(this.getMounts(), canonical)) {
-      throw new Error(
-        `Sandbox path escapes allowed mounts; cannot ${params.action}: ${params.containerPath}`,
-      );
+      throw new Error(`Sandbox path escapes allowed mounts; cannot ${params.action}: ${params.containerPath}`);
     }
     return canonical;
   }
@@ -486,9 +448,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     }
     const [kind = "", linksRaw = "1"] = output.split("|");
     if (kind === "regular file" && Number(linksRaw) > 1) {
-      throw new Error(
-        `Hardlinked path is not allowed under sandbox mount root: ${params.containerPath}`,
-      );
+      throw new Error(`Hardlinked path is not allowed under sandbox mount root: ${params.containerPath}`);
     }
   }
 
@@ -509,20 +469,14 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     });
     const mount = this.resolveMountByContainerPath(this.getMounts(), canonicalParent);
     if (!mount) {
-      throw new Error(
-        `Sandbox path escapes allowed mounts; cannot ${params.action}: ${params.containerPath}`,
-      );
+      throw new Error(`Sandbox path escapes allowed mounts; cannot ${params.action}: ${params.containerPath}`);
     }
     if (params.requireWritable && !mount.writable) {
-      throw new Error(
-        `Sandbox path is read-only; cannot ${params.action}: ${params.containerPath}`,
-      );
+      throw new Error(`Sandbox path is read-only; cannot ${params.action}: ${params.containerPath}`);
     }
     const relativeParentPath = path.posix.relative(mount.containerRoot, canonicalParent);
     if (relativeParentPath.startsWith("..") || path.posix.isAbsolute(relativeParentPath)) {
-      throw new Error(
-        `Sandbox path escapes allowed mounts; cannot ${params.action}: ${params.containerPath}`,
-      );
+      throw new Error(`Sandbox path escapes allowed mounts; cannot ${params.action}: ${params.containerPath}`);
     }
     return {
       mountRootPath: mount.containerRoot,
@@ -538,12 +492,7 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
     allowFailure?: boolean;
   }) {
     await this.runRemoteScript({
-      script: [
-        "set -eu",
-        "python3 /dev/fd/3 \"$@\" 3<<'PY'",
-        SANDBOX_PINNED_MUTATION_PYTHON,
-        "PY",
-      ].join("\n"),
+      script: ["set -eu", "python3 /dev/fd/3 \"$@\" 3<<'PY'", SANDBOX_PINNED_MUTATION_PYTHON, "PY"].join("\n"),
       args: params.args,
       stdin: params.stdin,
       signal: params.signal,

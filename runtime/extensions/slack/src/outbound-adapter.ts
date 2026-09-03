@@ -3,10 +3,7 @@ import {
   type ChannelOutboundAdapter,
   createAttachedChannelResultAdapter,
 } from "easy/plugin-sdk/channel-send-result";
-import {
-  resolveInteractiveTextFallback,
-  type InteractiveReply,
-} from "easy/plugin-sdk/interactive-runtime";
+import { resolveInteractiveTextFallback, type InteractiveReply } from "easy/plugin-sdk/interactive-runtime";
 import { resolveOutboundSendDep, type OutboundIdentity } from "easy/plugin-sdk/outbound-runtime";
 import { getGlobalHookRunner } from "easy/plugin-sdk/plugin-runtime";
 import {
@@ -21,9 +18,7 @@ import { sendMessageSlack, type SlackSendIdentity } from "./send.js";
 
 const SLACK_MAX_BLOCKS = 50;
 
-function resolveRenderedInteractiveBlocks(
-  interactive?: InteractiveReply,
-): SlackBlock[] | undefined {
+function resolveRenderedInteractiveBlocks(interactive?: InteractiveReply): SlackBlock[] | undefined {
   if (!interactive) {
     return undefined;
   }
@@ -87,10 +82,8 @@ async function sendSlackOutboundMessage(params: {
   threadId?: string | number | null;
   identity?: OutboundIdentity;
 }) {
-  const send =
-    resolveOutboundSendDep<typeof sendMessageSlack>(params.deps, "slack") ?? sendMessageSlack;
-  const threadTs =
-    params.replyToId ?? (params.threadId != null ? String(params.threadId) : undefined);
+  const send = resolveOutboundSendDep<typeof sendMessageSlack>(params.deps, "slack") ?? sendMessageSlack;
+  const threadTs = params.replyToId ?? (params.threadId != null ? String(params.threadId) : undefined);
   const hookResult = await applySlackMessageSendingHooks({
     to: params.to,
     text: params.text,
@@ -111,35 +104,26 @@ async function sendSlackOutboundMessage(params: {
     cfg: params.cfg,
     threadTs,
     accountId: params.accountId ?? undefined,
-    ...(params.mediaUrl
-      ? { mediaUrl: params.mediaUrl, mediaLocalRoots: params.mediaLocalRoots }
-      : {}),
+    ...(params.mediaUrl ? { mediaUrl: params.mediaUrl, mediaLocalRoots: params.mediaLocalRoots } : {}),
     ...(params.blocks ? { blocks: params.blocks } : {}),
     ...(slackIdentity ? { identity: slackIdentity } : {}),
   });
   return result;
 }
 
-function resolveSlackBlocks(payload: {
-  channelData?: Record<string, unknown>;
-  interactive?: InteractiveReply;
-}) {
+function resolveSlackBlocks(payload: { channelData?: Record<string, unknown>; interactive?: InteractiveReply }) {
   const slackData = payload.channelData?.slack;
   const renderedInteractive = resolveRenderedInteractiveBlocks(payload.interactive);
   if (!slackData || typeof slackData !== "object" || Array.isArray(slackData)) {
     return renderedInteractive;
   }
-  const existingBlocks = parseSlackBlocksInput((slackData as { blocks?: unknown }).blocks) as
-    | SlackBlock[]
-    | undefined;
+  const existingBlocks = parseSlackBlocksInput((slackData as { blocks?: unknown }).blocks) as SlackBlock[] | undefined;
   const mergedBlocks = [...(existingBlocks ?? []), ...(renderedInteractive ?? [])];
   if (mergedBlocks.length === 0) {
     return undefined;
   }
   if (mergedBlocks.length > SLACK_MAX_BLOCKS) {
-    throw new Error(
-      `Slack blocks cannot exceed ${SLACK_MAX_BLOCKS} items after interactive render`,
-    );
+    throw new Error(`Slack blocks cannot exceed ${SLACK_MAX_BLOCKS} items after interactive render`);
   }
   return mergedBlocks;
 }
@@ -216,18 +200,7 @@ export const slackOutbound: ChannelOutboundAdapter = {
         threadId,
         identity,
       }),
-    sendMedia: async ({
-      cfg,
-      to,
-      text,
-      mediaUrl,
-      mediaLocalRoots,
-      accountId,
-      deps,
-      replyToId,
-      threadId,
-      identity,
-    }) =>
+    sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, accountId, deps, replyToId, threadId, identity }) =>
       await sendSlackOutboundMessage({
         cfg,
         to,

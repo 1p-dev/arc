@@ -5,18 +5,14 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  DEFAULT_PROJECT_ID,
-  assertProjectId,
-  getProject,
-  getProjectLink,
-  listProjects,
-} from "../projects/store.js";
+import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
+import { DEFAULT_PROJECT_ID, assertProjectId, getProject, getProjectLink, listProjects } from "../projects/store.js";
 import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
-import {
-  parseProjectSkillEntityId,
-  projectSkillEntityId,
-} from "../projects/skills-store.js";
+import { getApplier, hasApplier } from "./apply.js";
+import { readMasterManifest } from "./import-archive.js";
+import { importStagingDir } from "./import-staging.js";
+import type { EntityDiff, ImportResolution } from "./import-types.js";
+import { discoverTargetFoldSources } from "./import-validate.js";
 import {
   isFoldProjectUuid,
   isManifestGlobalLinkEntityType,
@@ -34,6 +30,7 @@ import {
   type MasterManifest,
   type MasterManifestV2,
 } from "./manifest.js";
+import { splitFlowId } from "./pack.js";
 import {
   buildImportPlan,
   proposeProjectMappings,
@@ -41,13 +38,7 @@ import {
   type ProjectMappingProposal,
   type TargetFoldSource,
 } from "./planner.js";
-import { getApplier, hasApplier } from "./apply.js";
-import { splitFlowId } from "./pack.js";
 import { getImport } from "./registry.js";
-import type { EntityDiff, ImportResolution } from "./import-types.js";
-import { importStagingDir } from "./import-staging.js";
-import { discoverTargetFoldSources } from "./import-validate.js";
-import { readMasterManifest } from "./import-archive.js";
 export type { ImportPlan } from "./planner.js";
 
 export function planImport(importId: string, resolution: ImportResolution): ImportPlan | null {
@@ -57,7 +48,7 @@ export function planImport(importId: string, resolution: ImportResolution): Impo
   const master = readMasterManifest(importStagingDir(importId));
   if (!master) throw new Error("master manifest missing");
   if (!isMasterManifestV2(master)) return null;
-  const diff = rec.diffJson ? JSON.parse(rec.diffJson) as EntityDiff[] : [];
+  const diff = rec.diffJson ? (JSON.parse(rec.diffJson) as EntityDiff[]) : [];
   return buildPlanForApply(master, diff, resolution);
 }
 
@@ -94,21 +85,18 @@ export function buildPlanForApply(
   for (const sourceProject of master.projects) {
     if (!sourceProject.isDefault || !sourceProject.defaultWorkspaceSourceId) continue;
     const targetProjectId = projectIdMap[sourceProject.sourceId];
-    const targetWorkspaceId = targetProjectId
-      ? getProject(targetProjectId)?.defaultWorkspaceId
-      : null;
-    const targetLink = targetWorkspaceId
-      ? getProjectLink(targetProjectId!, "workspace", targetWorkspaceId)
-      : null;
-    if (targetWorkspaceId && getApplier("workspace").exists(targetWorkspaceId) &&
-        isStandaloneProjectWorkspaceId(targetWorkspaceId) && targetLink?.access === "manage") {
-      automaticDefaultWorkspaceMap[`workspace:${sourceProject.defaultWorkspaceSourceId}`] =
-        targetWorkspaceId;
+    const targetWorkspaceId = targetProjectId ? getProject(targetProjectId)?.defaultWorkspaceId : null;
+    const targetLink = targetWorkspaceId ? getProjectLink(targetProjectId!, "workspace", targetWorkspaceId) : null;
+    if (
+      targetWorkspaceId &&
+      getApplier("workspace").exists(targetWorkspaceId) &&
+      isStandaloneProjectWorkspaceId(targetWorkspaceId) &&
+      targetLink?.access === "manage"
+    ) {
+      automaticDefaultWorkspaceMap[`workspace:${sourceProject.defaultWorkspaceSourceId}`] = targetWorkspaceId;
     }
   }
-  const preservedDefaultWorkspaceKeys = new Set(
-    Object.keys(automaticDefaultWorkspaceMap),
-  );
+  const preservedDefaultWorkspaceKeys = new Set(Object.keys(automaticDefaultWorkspaceMap));
   const requestedMap = {
     ...(resolution.entityIdMap ?? {}),
     // The destination installation owns its Default Project Home. Archive
@@ -130,12 +118,14 @@ export function buildPlanForApply(
       targetId = mappedTarget;
     } else if (entity.type === "flow" && !requestedMap[key]) {
       const sourceFlow = splitFlowId(entity.id);
-      const targetWorkspaceId = requestedMap[`workspace:${sourceFlow.workspaceId}`]?.trim()
-        || sourceFlow.workspaceId;
+      const targetWorkspaceId = requestedMap[`workspace:${sourceFlow.workspaceId}`]?.trim() || sourceFlow.workspaceId;
       targetId = `${targetWorkspaceId}::${sourceFlow.flowName}`;
     }
     if (!targetId) throw new Error(`target entity id is required: ${key}`);
-    if (targetId !== entity.id && !["agent", "workspace", "job", "flow", "flowProvider", "scheduledTask", "projectSkill"].includes(entity.type)) {
+    if (
+      targetId !== entity.id &&
+      !["agent", "workspace", "job", "flow", "flowProvider", "scheduledTask", "projectSkill"].includes(entity.type)
+    ) {
       throw new Error(`copy/reference rewriting is not supported for ${key}`);
     }
     requestedTargetIdByKey[key] = targetId;
@@ -150,32 +140,40 @@ export function buildPlanForApply(
     }
   }
   const linkExisting = new Set(resolution.linkExistingToProjects ?? []);
-  const resolutions = Object.fromEntries(master.entities.map((entity) => {
-    const key = `${entity.type}:${entity.id}`;
-    const targetId = requestedTargetIdByKey[key]!;
-    if (preservedDefaultWorkspaceKeys.has(key)) {
-      return [key, {
-        operation: "keep" as const,
-        targetId,
-        linkToProjects: false,
-      }];
-    }
-    const previewAction = diff.find((item) => `${item.type}:${item.id}` === key)?.action;
-    const missing = diff.find((item) => `${item.type}:${item.id}` === key)?.missing ?? [];
-    const hasUnresolvedDependency = missing.some((dependency) => !liveDependencyIdByKey[dependency]);
-    if (previewAction === "missing_dep" && hasUnresolvedDependency && resolution.missingDeps === "skip") {
-      return [key, { operation: "skip" as const }];
-    }
-    if (existingEntityIdByKey[key]) {
-      const overwrite = resolution.perEntity[key] === "overwrite";
-      return [key, {
-        operation: overwrite ? "overwrite" as const : "keep" as const,
-        targetId,
-        linkToProjects: overwrite || linkExisting.has(key),
-      }];
-    }
-    return [key, { operation: "create" as const, targetId }];
-  }));
+  const resolutions = Object.fromEntries(
+    master.entities.map((entity) => {
+      const key = `${entity.type}:${entity.id}`;
+      const targetId = requestedTargetIdByKey[key]!;
+      if (preservedDefaultWorkspaceKeys.has(key)) {
+        return [
+          key,
+          {
+            operation: "keep" as const,
+            targetId,
+            linkToProjects: false,
+          },
+        ];
+      }
+      const previewAction = diff.find((item) => `${item.type}:${item.id}` === key)?.action;
+      const missing = diff.find((item) => `${item.type}:${item.id}` === key)?.missing ?? [];
+      const hasUnresolvedDependency = missing.some((dependency) => !liveDependencyIdByKey[dependency]);
+      if (previewAction === "missing_dep" && hasUnresolvedDependency && resolution.missingDeps === "skip") {
+        return [key, { operation: "skip" as const }];
+      }
+      if (existingEntityIdByKey[key]) {
+        const overwrite = resolution.perEntity[key] === "overwrite";
+        return [
+          key,
+          {
+            operation: overwrite ? ("overwrite" as const) : ("keep" as const),
+            targetId,
+            linkToProjects: overwrite || linkExisting.has(key),
+          },
+        ];
+      }
+      return [key, { operation: "create" as const, targetId }];
+    }),
+  );
   return buildImportPlan({
     manifest: master,
     selectedEntityKeys: resolution.selectedEntityKeys,
@@ -186,4 +184,3 @@ export function buildPlanForApply(
     targetFoldSources: discoverTargetFoldSources(),
   });
 }
-

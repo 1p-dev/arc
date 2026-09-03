@@ -2,11 +2,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
 import { describe, expect, it } from "vitest";
 import { BYTEPLUS_CODING_BASE_URL, BYTEPLUS_DEFAULT_COST } from "./byteplus-models.js";
-import {
-  createSingleUserPromptMessage,
-  extractNonEmptyAssistantText,
-  isLiveTestEnabled,
-} from "./live-test-helpers.js";
+import { createSingleUserPromptMessage, extractNonEmptyAssistantText, isLiveTestEnabled } from "./live-test-helpers.js";
 
 const BYTEPLUS_KEY = process.env.BYTEPLUS_API_KEY ?? "";
 const BYTEPLUS_CODING_MODEL = process.env.BYTEPLUS_CODING_MODEL?.trim() || "ark-code-latest";

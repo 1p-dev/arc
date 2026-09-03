@@ -11,10 +11,7 @@ afterEach(async () => {
   await tempDirs.cleanup();
 });
 
-async function createWorkspaceBundle(params: {
-  workspaceDir: string;
-  pluginId?: string;
-}): Promise<string> {
+async function createWorkspaceBundle(params: { workspaceDir: string; pluginId?: string }): Promise<string> {
   const pluginId = params.pluginId ?? "claude-bundle";
   const pluginRoot = path.join(params.workspaceDir, ".openclaw", "extensions", pluginId);
   await fs.mkdir(path.join(pluginRoot, ".claude-plugin"), { recursive: true });
@@ -141,11 +138,7 @@ describe("loadEnabledBundlePiSettingsSnapshot", () => {
   it("ignores disabled bundle plugins", async () => {
     const workspaceDir = await tempDirs.make("openclaw-workspace-");
     const pluginRoot = await createWorkspaceBundle({ workspaceDir });
-    await fs.writeFile(
-      path.join(pluginRoot, "settings.json"),
-      JSON.stringify({ hideThinkingBlock: true }),
-      "utf-8",
-    );
+    await fs.writeFile(path.join(pluginRoot, "settings.json"), JSON.stringify({ hideThinkingBlock: true }), "utf-8");
 
     const snapshot = loadEnabledBundlePiSettingsSnapshot({
       cwd: workspaceDir,

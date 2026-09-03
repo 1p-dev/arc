@@ -104,9 +104,7 @@ describe("panel_command dispatch", () => {
         templateIds: ["pin-control-template"],
         tool: "forge",
       });
-      expect(result.error, `${command} is not accepted by the handler`).not.toBe(
-        "unknown_command",
-      );
+      expect(result.error, `${command} is not accepted by the handler`).not.toBe("unknown_command");
     }
   });
 
@@ -127,9 +125,9 @@ describe("panel_command dispatch", () => {
   });
 
   it("opens a flow only from a FLOW.md path, and answers with the canonical workspace id", async () => {
-    expect(
-      await panel({ command: "flowdown.open", workspaceId: "ws-1", path: "flows/a/notes.md" }),
-    ).toMatchObject({ error: "bad_path" });
+    expect(await panel({ command: "flowdown.open", workspaceId: "ws-1", path: "flows/a/notes.md" })).toMatchObject({
+      error: "bad_path",
+    });
 
     const opened = await panel({
       command: "flowdown.open",
@@ -200,9 +198,7 @@ describe("panel_command dispatch", () => {
    */
   it("keeps a bare bubbled code as its own message", async () => {
     access.refuse = "workspace_not_found_or_inaccessible";
-    expect(
-      await panel({ command: "flowdown.open", workspaceId: "ws-9", path: "flows/a/FLOW.md" }),
-    ).toMatchObject({
+    expect(await panel({ command: "flowdown.open", workspaceId: "ws-9", path: "flows/a/FLOW.md" })).toMatchObject({
       error: "workspace_access_failed",
       code: "workspace_not_found_or_inaccessible",
       message: "workspace_not_found_or_inaccessible",
@@ -230,21 +226,22 @@ describe("panel_command dispatch", () => {
 
 describe("panel_command forge catalogue steering", () => {
   it("refuses a template id the registry does not know", async () => {
-    expect(
-      await panel({ command: "forge.select_template", templateId: "website-builder" }),
-    ).toMatchObject({ error: "unknown_template" });
-    expect(
-      await panel({ command: "forge.select_template", templateId: "pin-control-template" }),
-    ).toMatchObject({ action: "panel_command", templateId: "pin-control-template" });
+    expect(await panel({ command: "forge.select_template", templateId: "website-builder" })).toMatchObject({
+      error: "unknown_template",
+    });
+    expect(await panel({ command: "forge.select_template", templateId: "pin-control-template" })).toMatchObject({
+      action: "panel_command",
+      templateId: "pin-control-template",
+    });
   });
 
   it("lets the command through when the registry itself is unavailable", async () => {
     // Fail-open on purpose: the UI handles a 404 gracefully, and a registry
     // outage should not make the pane unusable.
     registry.unavailable = true;
-    expect(
-      await panel({ command: "forge.select_template", templateId: "website-builder" }),
-    ).toMatchObject({ action: "panel_command" });
+    expect(await panel({ command: "forge.select_template", templateId: "website-builder" })).toMatchObject({
+      action: "panel_command",
+    });
   });
 
   it("rejects a raw query filter and an empty one, for different reasons", async () => {
@@ -272,9 +269,9 @@ describe("panel_command forge catalogue steering", () => {
     expect(partial.action).toBe("panel_command");
     expect(partial.templateIds).toEqual(["pin-control-template"]);
 
-    expect(
-      await panel({ command: "forge.gallery.filter", templateIds: ["no-such-pack", "nor-this"] }),
-    ).toMatchObject({ error: "all_templates_unknown" });
+    expect(await panel({ command: "forge.gallery.filter", templateIds: ["no-such-pack", "nor-this"] })).toMatchObject({
+      error: "all_templates_unknown",
+    });
   });
 
   it("carries every field the pane reads", async () => {
@@ -339,9 +336,7 @@ describe("preview_url embeddability probe", () => {
   it("reads frame-ancestors, and treats a wildcard as permission", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        headers({ "content-security-policy": "default-src *; frame-ancestors 'self'" }),
-      ),
+      vi.fn().mockResolvedValue(headers({ "content-security-policy": "default-src *; frame-ancestors 'self'" })),
     );
     expect(await preview({ url: "https://example.test/app" })).toMatchObject({
       embeddable: false,
@@ -352,9 +347,7 @@ describe("preview_url embeddability probe", () => {
     for (const permissive of ["*", "https:", "http:"]) {
       vi.stubGlobal(
         "fetch",
-        vi.fn().mockResolvedValue(
-          headers({ "content-security-policy": `frame-ancestors ${permissive}` }),
-        ),
+        vi.fn().mockResolvedValue(headers({ "content-security-policy": `frame-ancestors ${permissive}` })),
       );
       expect(await preview({ url: "https://example.test/app" }), permissive).toMatchObject({
         embeddable: true,

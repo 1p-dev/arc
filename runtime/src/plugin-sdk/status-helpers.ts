@@ -182,11 +182,7 @@ export function createComputedAccountStatusAdapter<
     resolveAccountState: options.resolveAccountState,
     collectStatusIssues: options.collectStatusIssues,
     buildAccountSnapshot: (params) => {
-      const typedParams = params as ComputedAccountStatusAdapterParams<
-        ResolvedAccount,
-        Probe,
-        Audit
-      >;
+      const typedParams = params as ComputedAccountStatusAdapterParams<ResolvedAccount, Probe, Audit>;
       const { extra, ...snapshot } = options.resolveAccountSnapshot(typedParams);
       return buildComputedAccountStatusSnapshot(
         {
@@ -224,11 +220,7 @@ export function createAsyncComputedAccountStatusAdapter<
     resolveAccountState: options.resolveAccountState,
     collectStatusIssues: options.collectStatusIssues,
     buildAccountSnapshot: async (params) => {
-      const typedParams = params as ComputedAccountStatusAdapterParams<
-        ResolvedAccount,
-        Probe,
-        Audit
-      >;
+      const typedParams = params as ComputedAccountStatusAdapterParams<ResolvedAccount, Probe, Audit>;
       const { extra, ...snapshot } = await options.resolveAccountSnapshot(typedParams);
       return buildComputedAccountStatusSnapshot(
         {

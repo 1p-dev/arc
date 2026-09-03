@@ -11,7 +11,6 @@
  * them would redo finished work or resurrect real failures.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
@@ -173,9 +172,7 @@ describe("reviveCancelledJobWork", () => {
       agentId: "worker",
       workerSessionKey: "agent:worker:job-revive:task-1",
     } as never);
-    getDb()
-      .prepare(`UPDATE job_worker_runs SET status = 'cancelled' WHERE jobId = ?`)
-      .run(JOB);
+    getDb().prepare(`UPDATE job_worker_runs SET status = 'cancelled' WHERE jobId = ?`).run(JOB);
 
     const summary = await reviveCancelledJobWork({ jobId: JOB, reason: "resume" });
 

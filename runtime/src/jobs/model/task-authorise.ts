@@ -16,8 +16,8 @@
 // with no coordinatorSessionKey set are allowed too (legacy / pre-fix
 // rows). The guard fires only when we can prove a cross-lane intrusion.
 
-import { listRuns } from "../store/runs.js";
 import type { Run, Task } from "../../orchestration/types.js";
+import { listRuns } from "../store/runs.js";
 
 export interface AuthoriseResult {
   ok: boolean;
@@ -69,10 +69,12 @@ export async function authoriseTaskMutation(
  */
 export function refusedContent(result: AuthoriseResult) {
   return {
-    content: [{
-      type: "text",
-      text: JSON.stringify({ error: "not_authorised", message: result.reason }),
-    }],
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({ error: "not_authorised", message: result.reason }),
+      },
+    ],
   };
 }
 

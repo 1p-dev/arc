@@ -21,9 +21,7 @@ describe("buildAgentSystemPrompt", () => {
           ownerNumbers: ["+123", " +456 ", ""],
         },
         expectAuthorizedSection: true,
-        contains: [
-          "Authorized senders: +123, +456. These senders are allowlisted; do not assume they are the owner.",
-        ],
+        contains: ["Authorized senders: +123, +456. These senders are allowlisted; do not assume they are the owner."],
         notContains: [],
       },
       {
@@ -98,8 +96,7 @@ describe("buildAgentSystemPrompt", () => {
       workspaceDir: "/tmp/openclaw",
       promptMode: "minimal",
       ownerNumbers: ["+123"],
-      skillsPrompt:
-        "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>",
+      skillsPrompt: "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>",
       heartbeatPrompt: "ping",
       toolNames: ["message", "memory_search"],
       extraSystemPrompt: "Subagent details",
@@ -133,8 +130,7 @@ describe("buildAgentSystemPrompt", () => {
 
   it("includes skills in minimal prompt mode when skillsPrompt is provided (cron regression)", () => {
     // Isolated cron sessions use promptMode="minimal" but must still receive skills.
-    const skillsPrompt =
-      "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>";
+    const skillsPrompt = "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>";
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/openclaw",
       promptMode: "minimal",
@@ -248,12 +244,8 @@ describe("buildAgentSystemPrompt", () => {
       "Incoming typed routing overrides conflicting keys in message text, search results or earlier history.",
     );
     expect(prompt).not.toContain("recipient replies to its typed incoming fromSessionKey");
-    expect(prompt).toContain(
-      "Easy attaches exact return routes and injects explicit sends into target chats",
-    );
-    expect(prompt).toContain(
-      "Operator or channel reply → use a normal final; Easy routes it to the source channel",
-    );
+    expect(prompt).toContain("Easy attaches exact return routes and injects explicit sends into target chats");
+    expect(prompt).toContain("Operator or channel reply → use a normal final; Easy routes it to the source channel");
     expect(prompt).not.toContain("necessary question, action request, correction");
     expect(prompt).not.toContain("Never send mere acknowledgements, bare agreement, thanks");
     expect(prompt).not.toContain("Job-tagged tasks and events use their task lifecycle contract");
@@ -298,9 +290,7 @@ describe("buildAgentSystemPrompt", () => {
       toolNames: ["sessions_spawn", "subagents", "agents_list", "exec"],
     });
 
-    expect(prompt).toContain(
-      'For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent',
-    );
+    expect(prompt).toContain('For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent');
     expect(prompt).toContain(
       'On Discord, default ACP harness requests to thread-bound persistent sessions (`thread: true`, `mode: "session"`)',
     );
@@ -322,9 +312,7 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).not.toContain(
       'For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent',
     );
-    expect(prompt).not.toContain(
-      "Set `agentId` explicitly unless `acp.defaultAgent` is configured",
-    );
+    expect(prompt).not.toContain("Set `agentId` explicitly unless `acp.defaultAgent` is configured");
     expect(prompt).toContain(
       '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for an Easy agent chat.',
     );
@@ -342,9 +330,7 @@ describe("buildAgentSystemPrompt", () => {
       },
     });
 
-    expect(prompt).not.toContain(
-      "Set `agentId` explicitly unless `acp.defaultAgent` is configured",
-    );
+    expect(prompt).not.toContain("Set `agentId` explicitly unless `acp.defaultAgent` is configured");
     expect(prompt).not.toContain(
       'For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent',
     );
@@ -361,8 +347,7 @@ describe("buildAgentSystemPrompt", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/openclaw",
       toolNames: ["Read", "Exec", "process"],
-      skillsPrompt:
-        "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>",
+      skillsPrompt: "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>",
     });
 
     expect(prompt).toContain("- Read: Read file contents");
@@ -456,10 +441,7 @@ describe("buildAgentSystemPrompt", () => {
   it("includes model alias guidance when aliases are provided", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/openclaw",
-      modelAliasLines: [
-        "- Opus: anthropic/claude-opus-4-5",
-        "- Sonnet: anthropic/claude-sonnet-4-5",
-      ],
+      modelAliasLines: ["- Opus: anthropic/claude-opus-4-5", "- Sonnet: anthropic/claude-sonnet-4-5"],
     });
 
     expect(prompt).toContain("## Model Aliases");
@@ -485,8 +467,7 @@ describe("buildAgentSystemPrompt", () => {
   it("includes skills guidance when skills prompt is present", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/openclaw",
-      skillsPrompt:
-        "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>",
+      skillsPrompt: "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>",
     });
 
     expect(prompt).toContain("## Skills");
@@ -498,8 +479,7 @@ describe("buildAgentSystemPrompt", () => {
   it("appends available skills when provided", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/openclaw",
-      skillsPrompt:
-        "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>",
+      skillsPrompt: "<available_skills>\n  <skill>\n    <name>demo</name>\n  </skill>\n</available_skills>",
     });
 
     expect(prompt).toContain("<available_skills>");

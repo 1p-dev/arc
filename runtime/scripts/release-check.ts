@@ -52,9 +52,7 @@ const laneFloorAdoptionDateKey = 20260227;
 
 function collectBundledExtensions(): BundledExtension[] {
   const extensionsDir = resolve("extensions");
-  const entries = readdirSync(extensionsDir, { withFileTypes: true }).filter((entry) =>
-    entry.isDirectory(),
-  );
+  const entries = readdirSync(extensionsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory());
 
   return entries.flatMap((entry) => {
     const packagePath = join(extensionsDir, entry.name, "package.json");
@@ -105,8 +103,7 @@ export function collectMissingPackPaths(paths: Iterable<string>): string[] {
 }
 
 export function collectForbiddenPackPaths(paths: Iterable<string>): string[] {
-  const isAllowedBundledPluginNodeModulesPath = (path: string) =>
-    /^dist\/extensions\/[^/]+\/node_modules\//.test(path);
+  const isAllowedBundledPluginNodeModulesPath = (path: string) => /^dist\/extensions\/[^/]+\/node_modules\//.test(path);
   return [...paths]
     .filter(
       (path) =>
@@ -124,10 +121,7 @@ function resolvePackResultLabel(entry: PackResult, index: number): string {
   return entry.filename?.trim() || `pack result #${index + 1}`;
 }
 
-function formatPackUnpackedSizeBudgetError(params: {
-  label: string;
-  unpackedSize: number;
-}): string {
+function formatPackUnpackedSizeBudgetError(params: { label: string; unpackedSize: number }): string {
   return [
     `${params.label} unpackedSize ${params.unpackedSize} bytes (${formatMiB(params.unpackedSize)}) exceeds budget ${npmPackUnpackedSizeBudgetBytes} bytes (${formatMiB(npmPackUnpackedSizeBudgetBytes)}).`,
     "Investigate duplicate channel shims, copied extension trees, or other accidental pack bloat before release.",
@@ -152,9 +146,7 @@ export function collectPackUnpackedSizeErrors(results: Iterable<PackResult>): st
   }
 
   if (entries.length > 0 && checkedCount === 0) {
-    errors.push(
-      "npm pack --dry-run produced no unpackedSize data; pack size budget was not verified.",
-    );
+    errors.push("npm pack --dry-run produced no unpackedSize data; pack size budget was not verified.");
   }
 
   return errors;
@@ -169,8 +161,7 @@ function extractTag(item: string, tag: string): string | null {
 export function collectAppcastSparkleVersionErrors(xml: string): string[] {
   const itemMatches = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)];
   const errors: string[] = [];
-  const calverItems: Array<{ title: string; sparkleBuild: number; floors: SparkleBuildFloors }> =
-    [];
+  const calverItems: Array<{ title: string; sparkleBuild: number; floors: SparkleBuildFloors }> = [];
 
   if (itemMatches.length === 0) {
     errors.push("appcast.xml contains no <item> entries.");
@@ -211,8 +202,7 @@ export function collectAppcastSparkleVersionErrors(xml: string): string[] {
       : laneFloorAdoptionDateKey;
 
   for (const item of calverItems) {
-    const expectLaneFloor =
-      item.sparkleBuild >= laneBuildMin || item.floors.dateKey >= effectiveLaneAdoptionDateKey;
+    const expectLaneFloor = item.sparkleBuild >= laneBuildMin || item.floors.dateKey >= effectiveLaneAdoptionDateKey;
     const floor = expectLaneFloor ? item.floors.laneFloor : item.floors.legacyFloor;
     if (item.sparkleBuild < floor) {
       const floorLabel = expectLaneFloor ? "lane floor" : "legacy floor";
@@ -290,9 +280,7 @@ async function collectDistPluginSdkExports(): Promise<Set<string>> {
         }
       }
     }
-    for (const match of content.matchAll(
-      /export\s+(?:const|function|class|let|var)\s+([A-Za-z0-9_$]+)/g,
-    )) {
+    for (const match of content.matchAll(/export\s+(?:const|function|class|let|var)\s+([A-Za-z0-9_$]+)/g)) {
       const exportName = match[1]?.trim();
       if (exportName) {
         exportedNames.add(exportName);
@@ -344,14 +332,10 @@ async function main() {
       if (
         missing.some(
           (path) =>
-            path === "dist/build-info.json" ||
-            path === "dist/control-ui/index.html" ||
-            path.startsWith("dist/"),
+            path === "dist/build-info.json" || path === "dist/control-ui/index.html" || path.startsWith("dist/"),
         )
       ) {
-        console.error(
-          "release-check: build artifacts are missing. Run `pnpm build` before `pnpm release:check`.",
-        );
+        console.error("release-check: build artifacts are missing. Run `pnpm build` before `pnpm release:check`.");
       }
     }
     if (forbidden.length > 0) {

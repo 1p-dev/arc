@@ -1,12 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import {
-  enqueueDelivery,
-  loadPendingDeliveries,
-  MAX_RETRIES,
-  recoverPendingDeliveries,
-} from "./delivery-queue.js";
+import { enqueueDelivery, loadPendingDeliveries, MAX_RETRIES, recoverPendingDeliveries } from "./delivery-queue.js";
 import {
   asDeliverFn,
   createRecoveryLog,
@@ -59,10 +54,7 @@ describe("delivery-queue recovery", () => {
   });
 
   it("moves entries that exceeded max retries to failed/", async () => {
-    const id = await enqueueDelivery(
-      { channel: "whatsapp", to: "+1", payloads: [{ text: "a" }] },
-      tmpDir(),
-    );
+    const id = await enqueueDelivery({ channel: "whatsapp", to: "+1", payloads: [{ text: "a" }] }, tmpDir());
     setQueuedEntryState(tmpDir(), id, { retryCount: MAX_RETRIES });
 
     const deliver = vi.fn();
@@ -90,13 +82,8 @@ describe("delivery-queue recovery", () => {
   });
 
   it("moves entries to failed/ immediately on permanent delivery errors", async () => {
-    const id = await enqueueDelivery(
-      { channel: "msteams", to: "user:abc", payloads: [{ text: "hi" }] },
-      tmpDir(),
-    );
-    const deliver = vi
-      .fn()
-      .mockRejectedValue(new Error("No conversation reference found for user:abc"));
+    const id = await enqueueDelivery({ channel: "msteams", to: "user:abc", payloads: [{ text: "hi" }] }, tmpDir());
+    const deliver = vi.fn().mockRejectedValue(new Error("No conversation reference found for user:abc"));
     const log = createRecoveryLog();
     const { result } = await runRecovery({ deliver, log });
 
@@ -176,10 +163,7 @@ describe("delivery-queue recovery", () => {
   });
 
   it("defers entries until backoff becomes eligible", async () => {
-    const id = await enqueueDelivery(
-      { channel: "whatsapp", to: "+1", payloads: [{ text: "a" }] },
-      tmpDir(),
-    );
+    const id = await enqueueDelivery({ channel: "whatsapp", to: "+1", payloads: [{ text: "a" }] }, tmpDir());
     setQueuedEntryState(tmpDir(), id, { retryCount: 3, lastAttemptAt: Date.now() });
 
     const deliver = vi.fn().mockResolvedValue([]);
@@ -205,10 +189,7 @@ describe("delivery-queue recovery", () => {
       { channel: "whatsapp", to: "+1", payloads: [{ text: "blocked" }] },
       tmpDir(),
     );
-    const readyId = await enqueueDelivery(
-      { channel: "telegram", to: "2", payloads: [{ text: "ready" }] },
-      tmpDir(),
-    );
+    const readyId = await enqueueDelivery({ channel: "telegram", to: "2", payloads: [{ text: "ready" }] }, tmpDir());
 
     setQueuedEntryState(tmpDir(), blockedId, {
       retryCount: 3,
@@ -227,9 +208,7 @@ describe("delivery-queue recovery", () => {
       deferredBackoff: 1,
     });
     expect(deliver).toHaveBeenCalledTimes(1);
-    expect(deliver).toHaveBeenCalledWith(
-      expect.objectContaining({ channel: "telegram", to: "2", skipQueue: true }),
-    );
+    expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ channel: "telegram", to: "2", skipQueue: true }));
 
     const remaining = await loadPendingDeliveries(tmpDir());
     expect(remaining).toHaveLength(1);
@@ -241,10 +220,7 @@ describe("delivery-queue recovery", () => {
     const start = new Date("2026-01-01T00:00:00.000Z");
     vi.setSystemTime(start);
 
-    const id = await enqueueDelivery(
-      { channel: "whatsapp", to: "+1", payloads: [{ text: "later" }] },
-      tmpDir(),
-    );
+    const id = await enqueueDelivery({ channel: "whatsapp", to: "+1", payloads: [{ text: "later" }] }, tmpDir());
     setQueuedEntryState(tmpDir(), id, { retryCount: 3, lastAttemptAt: start.getTime() });
 
     const firstDeliver = vi.fn().mockResolvedValue([]);

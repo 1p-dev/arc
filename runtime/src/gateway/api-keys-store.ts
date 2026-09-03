@@ -65,9 +65,7 @@ function parseScopes(value: string): ApiKeyScope[] {
     const parsed = JSON.parse(value) as unknown;
     if (!Array.isArray(parsed)) return [];
     const items: unknown[] = parsed;
-    return items.filter(
-      (scope): scope is ApiKeyScope => typeof scope === "string" && KNOWN_SCOPES.has(scope),
-    );
+    return items.filter((scope): scope is ApiKeyScope => typeof scope === "string" && KNOWN_SCOPES.has(scope));
   } catch {
     return [];
   }
@@ -88,11 +86,10 @@ function toRecord(row: ApiKeyRow): ApiKeyRecord {
   };
 }
 
-export function createApiKey(input: {
-  name: string;
-  scopes?: ApiKeyScope[];
-  expiresAt?: number | null;
-}): { record: ApiKeyRecord; token: string } {
+export function createApiKey(input: { name: string; scopes?: ApiKeyScope[]; expiresAt?: number | null }): {
+  record: ApiKeyRecord;
+  token: string;
+} {
   const name = input.name.trim();
   if (!name) {
     throw new Error("name is required");

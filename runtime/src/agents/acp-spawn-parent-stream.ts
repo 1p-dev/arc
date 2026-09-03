@@ -60,8 +60,7 @@ export function resolveAcpSpawnStreamLogPath(params: {
   }
   const readSessionEntry = params.deps?.readAcpSessionEntry ?? readAcpSessionEntry;
   const resolveFilePath = params.deps?.resolveSessionFilePath ?? resolveSessionFilePath;
-  const resolveFilePathOptions =
-    params.deps?.resolveSessionFilePathOptions ?? resolveSessionFilePathOptions;
+  const resolveFilePathOptions = params.deps?.resolveSessionFilePathOptions ?? resolveSessionFilePathOptions;
   const storeEntry = readSessionEntry({
     sessionKey: childSessionKey,
   });
@@ -349,8 +348,7 @@ export function startAcpSpawnParentStreamRelay(params: {
     if (event.stream === "assistant") {
       const data = event.data;
       const deltaCandidate =
-        (data as { delta?: unknown } | undefined)?.delta ??
-        (data as { text?: unknown } | undefined)?.text;
+        (data as { delta?: unknown } | undefined)?.delta ?? (data as { text?: unknown } | undefined)?.text;
       const delta = typeof deltaCandidate === "string" ? deltaCandidate : undefined;
       if (!delta || !delta.trim()) {
         return;
@@ -401,14 +399,9 @@ export function startAcpSpawnParentStreamRelay(params: {
     logEvent("lifecycle", { phase: phase ?? "unknown", data: event.data });
     if (phase === "end") {
       flushPending();
-      const startedAt = toFiniteNumber(
-        (event.data as { startedAt?: unknown } | undefined)?.startedAt,
-      );
+      const startedAt = toFiniteNumber((event.data as { startedAt?: unknown } | undefined)?.startedAt);
       const endedAt = toFiniteNumber((event.data as { endedAt?: unknown } | undefined)?.endedAt);
-      const durationMs =
-        startedAt != null && endedAt != null && endedAt >= startedAt
-          ? endedAt - startedAt
-          : undefined;
+      const durationMs = startedAt != null && endedAt != null && endedAt >= startedAt ? endedAt - startedAt : undefined;
       const headline =
         durationMs != null
           ? `${relayLabel} run completed in ${Math.max(1, Math.round(durationMs / 1000))}s.`

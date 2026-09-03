@@ -66,11 +66,9 @@ describe("formatMediaUnderstandingBody", () => {
       ],
     });
     expect(body).toBe(
-      [
-        "User text:\ncaption here",
-        "[Audio]\nTranscript:\naudio text",
-        "[Video]\nDescription:\nvideo text",
-      ].join("\n\n"),
+      ["User text:\ncaption here", "[Audio]\nTranscript:\naudio text", "[Video]\nDescription:\nvideo text"].join(
+        "\n\n",
+      ),
     );
   });
 

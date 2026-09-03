@@ -34,10 +34,7 @@ export type ModelsProviderData = {
  * Build provider/model data from config and catalog.
  * Exported for reuse by callback handlers.
  */
-export async function buildModelsProviderData(
-  cfg: EasyConfig,
-  agentId?: string,
-): Promise<ModelsProviderData> {
+export async function buildModelsProviderData(cfg: EasyConfig, agentId?: string): Promise<ModelsProviderData> {
   const resolvedDefault = resolveDefaultModelForAgent({
     cfg,
     agentId,
@@ -256,9 +253,7 @@ export async function resolveModelsCommandReply(params: {
     // Text fallback for non-Telegram surfaces
     const lines: string[] = [
       "Providers:",
-      ...providers.map((p) =>
-        formatProviderLine({ provider: p, count: byProvider.get(p)?.size ?? 0 }),
-      ),
+      ...providers.map((p) => formatProviderLine({ provider: p, count: byProvider.get(p)?.size ?? 0 })),
       "",
       "Use: /models <provider>",
       "Switch: /model <provider/model>",

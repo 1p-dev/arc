@@ -31,9 +31,7 @@ describe("update global helpers", () => {
     envSnapshot = captureEnv(["EASY_UPDATE_PACKAGE_SPEC"]);
     process.env.EASY_UPDATE_PACKAGE_SPEC = "file:/tmp/openclaw.tgz";
 
-    expect(resolveGlobalInstallSpec({ packageName: "openclaw", tag: "latest" })).toBe(
-      "file:/tmp/openclaw.tgz",
-    );
+    expect(resolveGlobalInstallSpec({ packageName: "openclaw", tag: "latest" })).toBe("file:/tmp/openclaw.tgz");
     expect(
       resolveGlobalInstallSpec({
         packageName: "openclaw",
@@ -65,9 +63,7 @@ describe("update global helpers", () => {
   });
 
   it("maps main and explicit install specs for global installs", () => {
-    expect(resolveGlobalInstallSpec({ packageName: "openclaw", tag: "main" })).toBe(
-      OPENCLAW_MAIN_PACKAGE_SPEC,
-    );
+    expect(resolveGlobalInstallSpec({ packageName: "openclaw", tag: "main" })).toBe(OPENCLAW_MAIN_PACKAGE_SPEC);
     expect(
       resolveGlobalInstallSpec({
         packageName: "openclaw",
@@ -121,9 +117,7 @@ describe("update global helpers", () => {
       throw new Error(`unexpected command: ${argv.join(" ")}`);
     };
 
-    await expect(detectGlobalInstallManagerForRoot(runCommand, pkgRoot, 1000)).resolves.toBe(
-      "pnpm",
-    );
+    await expect(detectGlobalInstallManagerForRoot(runCommand, pkgRoot, 1000)).resolves.toBe("pnpm");
     await expect(detectGlobalInstallManagerByPresence(runCommand, 1000)).resolves.toBe("npm");
 
     await fs.rm(path.join(npmRoot, "openclaw"), { recursive: true, force: true });
@@ -141,18 +135,8 @@ describe("update global helpers", () => {
       "--no-audit",
       "--loglevel=error",
     ]);
-    expect(globalInstallArgs("pnpm", "openclaw@latest")).toEqual([
-      "pnpm",
-      "add",
-      "-g",
-      "openclaw@latest",
-    ]);
-    expect(globalInstallArgs("bun", "openclaw@latest")).toEqual([
-      "bun",
-      "add",
-      "-g",
-      "openclaw@latest",
-    ]);
+    expect(globalInstallArgs("pnpm", "openclaw@latest")).toEqual(["pnpm", "add", "-g", "openclaw@latest"]);
+    expect(globalInstallArgs("bun", "openclaw@latest")).toEqual(["bun", "add", "-g", "openclaw@latest"]);
 
     expect(globalInstallFallbackArgs("npm", "openclaw@latest")).toEqual([
       "npm",

@@ -27,15 +27,15 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
-import { PASSTHROUGH_AGENT_ID, getSessionProjectId } from "../../projects/store.js";
 import {
   listProjectSkills,
   readProjectSkillFile,
   resolveProjectSkill,
   type ProjectSkillMetadata,
 } from "../../projects/skills-store.js";
-import { catalogResolve, catalogWorkspaceSkillFileByDir } from "./catalog/wiring.js";
+import { PASSTHROUGH_AGENT_ID, getSessionProjectId } from "../../projects/store.js";
 import { resolveAgentSkillRole } from "./agent-skill-role.js";
+import { catalogResolve, catalogWorkspaceSkillFileByDir } from "./catalog/wiring.js";
 
 export interface SkillResolutionContext {
   /** Live chat identity. The project is resolved from this on every call. */
@@ -94,9 +94,7 @@ export async function catalogSkillMeta(
   skillName: string,
 ): Promise<{ description: string; emoji?: string; path: string } | null> {
   const entry = await catalogResolve(skillName, {});
-  return entry
-    ? { description: entry.description, emoji: entry.emoji, path: entry.skillFile }
-    : null;
+  return entry ? { description: entry.description, emoji: entry.emoji, path: entry.skillFile } : null;
 }
 
 /**
@@ -138,9 +136,7 @@ export function resolveActiveProjectId(context: SkillResolutionContext): string 
 }
 
 /** Searchable project skills for the active context. Routed skill-data stays hidden. */
-export async function listSearchableProjectSkills(
-  context: SkillResolutionContext,
-): Promise<ProjectSkillMetadata[]> {
+export async function listSearchableProjectSkills(context: SkillResolutionContext): Promise<ProjectSkillMetadata[]> {
   const projectId = resolveActiveProjectId(context);
   if (!projectId) return [];
   try {
@@ -162,12 +158,14 @@ export async function resolveSkillWithContext(
     try {
       const projectSkill = await resolveProjectSkill(projectId, skillName);
       if (projectSkill) {
-        const content = (await readProjectSkillFile({
-          projectId: projectSkill.projectId,
-          library: projectSkill.library,
-          name: projectSkill.name,
-          filePath: "SKILL.md",
-        })).toString("utf8");
+        const content = (
+          await readProjectSkillFile({
+            projectId: projectSkill.projectId,
+            library: projectSkill.library,
+            name: projectSkill.name,
+            filePath: "SKILL.md",
+          })
+        ).toString("utf8");
         return {
           dir: projectSkill.directoryPath,
           skillFile: projectSkill.skillFilePath,
@@ -198,7 +196,7 @@ export async function resolveSkillWithContext(
   }
   if (context.sandbox || agentId === PASSTHROUGH_AGENT_ID) return null;
 
-  const agentRole = agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined;
+  const agentRole = agentId ? (resolveAgentSkillRole(agentId) ?? undefined) : undefined;
 
   if (agentRole) {
     const roleDir = easyConfigHomePath(`skills-${agentRole}`, skillName);
@@ -259,10 +257,7 @@ export async function resolveSkillWithContext(
  * fs-bridge needed (a jailed agent's pack skills are installed host-side under
  * ~/.openclaw/workspaces/<id>/skills/).
  */
-export async function resolveWorkspaceSkill(
-  skillName: string,
-  workspaceDir?: string,
-): Promise<ResolvedSkill | null> {
+export async function resolveWorkspaceSkill(skillName: string, workspaceDir?: string): Promise<ResolvedSkill | null> {
   if (!workspaceDir) return null;
   const hit = await resolveWorkspaceSkillBody(workspaceDir, skillName);
   if (!hit) return null;

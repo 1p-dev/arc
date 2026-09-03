@@ -10,12 +10,10 @@ describe("min-host-version", () => {
   it("accepts empty metadata", () => {
     expect(validateMinHostVersion(undefined)).toBeNull();
     expect(parseMinHostVersionRequirement(undefined)).toBeNull();
-    expect(checkMinHostVersion({ currentVersion: "2026.3.22", minHostVersion: undefined })).toEqual(
-      {
-        ok: true,
-        requirement: null,
-      },
-    );
+    expect(checkMinHostVersion({ currentVersion: "2026.3.22", minHostVersion: undefined })).toEqual({
+      ok: true,
+      requirement: null,
+    });
   });
 
   it("parses semver floors", () => {
@@ -37,9 +35,10 @@ describe("min-host-version", () => {
   // with the runtime, so compatibility is by construction. checkMinHostVersion
   // therefore always passes, whatever the inputs.
   it("never gates: invalid floors pass", () => {
-    expect(
-      checkMinHostVersion({ currentVersion: "2026.3.22", minHostVersion: "2026.3.22" }),
-    ).toEqual({ ok: true, requirement: null });
+    expect(checkMinHostVersion({ currentVersion: "2026.3.22", minHostVersion: "2026.3.22" })).toEqual({
+      ok: true,
+      requirement: null,
+    });
     expect(checkMinHostVersion({ currentVersion: "2026.3.22", minHostVersion: 123 })).toEqual({
       ok: true,
       requirement: null,
@@ -47,23 +46,27 @@ describe("min-host-version", () => {
   });
 
   it("never gates: unknown host versions pass", () => {
-    expect(
-      checkMinHostVersion({ currentVersion: "unknown", minHostVersion: ">=2026.3.22" }),
-    ).toEqual({ ok: true, requirement: null });
+    expect(checkMinHostVersion({ currentVersion: "unknown", minHostVersion: ">=2026.3.22" })).toEqual({
+      ok: true,
+      requirement: null,
+    });
   });
 
   it("never gates: platform tag versions below upstream floors pass", () => {
-    expect(
-      checkMinHostVersion({ currentVersion: "0.2.91", minHostVersion: ">=2026.3.22" }),
-    ).toEqual({ ok: true, requirement: null });
-    expect(
-      checkMinHostVersion({ currentVersion: "2026.3.21", minHostVersion: ">=2026.3.22" }),
-    ).toEqual({ ok: true, requirement: null });
+    expect(checkMinHostVersion({ currentVersion: "0.2.91", minHostVersion: ">=2026.3.22" })).toEqual({
+      ok: true,
+      requirement: null,
+    });
+    expect(checkMinHostVersion({ currentVersion: "2026.3.21", minHostVersion: ">=2026.3.22" })).toEqual({
+      ok: true,
+      requirement: null,
+    });
   });
 
   it("never gates: equal or newer hosts pass", () => {
-    expect(
-      checkMinHostVersion({ currentVersion: "2026.4.0", minHostVersion: ">=2026.3.22" }),
-    ).toEqual({ ok: true, requirement: null });
+    expect(checkMinHostVersion({ currentVersion: "2026.4.0", minHostVersion: ">=2026.3.22" })).toEqual({
+      ok: true,
+      requirement: null,
+    });
   });
 });

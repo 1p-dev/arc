@@ -3,10 +3,7 @@ import { bundledWebSearchPluginRegistrations } from "../bundled-web-search-regis
 import type { EasyConfig } from "../config/config.js";
 import { BUNDLED_WEB_SEARCH_PLUGIN_IDS } from "./bundled-web-search-ids.js";
 import { resolveBundledWebSearchPluginId } from "./bundled-web-search-provider-ids.js";
-import {
-  listBundledWebSearchProviders,
-  resolveBundledWebSearchPluginIds,
-} from "./bundled-web-search.js";
+import { listBundledWebSearchProviders, resolveBundledWebSearchPluginIds } from "./bundled-web-search.js";
 import { webSearchProviderContractRegistry } from "./contracts/registry.js";
 
 describe("bundled web search metadata", () => {
@@ -61,11 +58,7 @@ describe("bundled web search metadata", () => {
     return [...entries].toSorted((left, right) => {
       const leftOrder = left.autoDetectOrder ?? Number.MAX_SAFE_INTEGER;
       const rightOrder = right.autoDetectOrder ?? Number.MAX_SAFE_INTEGER;
-      return (
-        leftOrder - rightOrder ||
-        left.id.localeCompare(right.id) ||
-        left.pluginId.localeCompare(right.pluginId)
-      );
+      return leftOrder - rightOrder || left.id.localeCompare(right.id) || left.pluginId.localeCompare(right.pluginId);
     });
   }
 
@@ -127,8 +120,7 @@ describe("bundled web search metadata", () => {
 
     for (const fastPathProvider of fastPathProviders) {
       const contractEntry = webSearchProviderContractRegistry.find(
-        (entry) =>
-          entry.pluginId === fastPathProvider.pluginId && entry.provider.id === fastPathProvider.id,
+        (entry) => entry.pluginId === fastPathProvider.pluginId && entry.provider.id === fastPathProvider.id,
       );
       expect(contractEntry).toBeDefined();
       const contractProvider = contractEntry!.provider;

@@ -30,10 +30,7 @@ type Logger = {
   debug?: (message: string) => void;
 };
 
-function createRuntimeResourceLifecycle(params: {
-  config: VoiceCallConfig;
-  webhookServer: VoiceCallWebhookServer;
-}): {
+function createRuntimeResourceLifecycle(params: { config: VoiceCallConfig; webhookServer: VoiceCallWebhookServer }): {
   setTunnelResult: (result: TunnelResult | null) => void;
   stop: (opts?: { suppressErrors?: boolean }) => Promise<void>;
 } {
@@ -166,13 +163,7 @@ export async function createVoiceCallRuntime(params: {
 
   const provider = resolveProvider(config);
   const manager = new CallManager(config);
-  const webhookServer = new VoiceCallWebhookServer(
-    config,
-    manager,
-    provider,
-    coreConfig,
-    agentRuntime,
-  );
+  const webhookServer = new VoiceCallWebhookServer(config, manager, provider, coreConfig, agentRuntime);
   const lifecycle = createRuntimeResourceLifecycle({ config, webhookServer });
 
   const localUrl = await webhookServer.start();
@@ -197,9 +188,7 @@ export async function createVoiceCallRuntime(params: {
         lifecycle.setTunnelResult(nextTunnelResult);
         publicUrl = nextTunnelResult?.publicUrl ?? null;
       } catch (err) {
-        log.error(
-          `[voice-call] Tunnel setup failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        log.error(`[voice-call] Tunnel setup failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 
@@ -226,9 +215,7 @@ export async function createVoiceCallRuntime(params: {
           log.info("[voice-call] Telephony TTS provider configured");
         } catch (err) {
           log.warn(
-            `[voice-call] Failed to initialize telephony TTS: ${
-              err instanceof Error ? err.message : String(err)
-            }`,
+            `[voice-call] Failed to initialize telephony TTS: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
       } else {

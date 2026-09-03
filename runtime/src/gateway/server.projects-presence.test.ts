@@ -1,8 +1,5 @@
 import { describe, expect, test } from "vitest";
-import {
-  clearProjectEntityPresenceChecks,
-  projectEntityTypesWithPresenceCheck,
-} from "../projects/entity-presence.js";
+import { clearProjectEntityPresenceChecks, projectEntityTypesWithPresenceCheck } from "../projects/entity-presence.js";
 import { installGatewayTestHooks, withGatewayServer } from "./test-helpers.server.js";
 
 installGatewayTestHooks();
@@ -17,9 +14,7 @@ describe("gateway boot registers the presence checks it owns", () => {
     expect(projectEntityTypesWithPresenceCheck()).toEqual([]);
 
     await withGatewayServer(async () => {
-      expect(projectEntityTypesWithPresenceCheck()).toEqual(
-        expect.arrayContaining(["agent", "scheduled_task"]),
-      );
+      expect(projectEntityTypesWithPresenceCheck()).toEqual(expect.arrayContaining(["agent", "scheduled_task"]));
     });
   });
 });

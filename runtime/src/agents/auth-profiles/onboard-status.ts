@@ -24,11 +24,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
-import {
-  CONFIG_FILENAME,
-  EASY_CONFIG_FILENAME,
-  LEGACY_CONFIG_FILENAMES,
-} from "../../canon/config-path.js";
+import { CONFIG_FILENAME, EASY_CONFIG_FILENAME, LEGACY_CONFIG_FILENAMES } from "../../canon/config-path.js";
 import {
   resolveEasyCanonicalAuthDir,
   resolveEasyConfigPath as getConfigPath,
@@ -477,13 +473,8 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       // services such as Groq transcription. They are not operator-connected
       // chat providers and must not satisfy or appear in provider onboarding.
       const metadata =
-        c.metadata && typeof c.metadata === "object"
-          ? (c.metadata as Record<string, unknown>)
-          : undefined;
-      if (
-        typeof metadata?.vaultManaged === "string" &&
-        metadata.vaultManaged.startsWith("managed-infrastructure-")
-      ) {
+        c.metadata && typeof c.metadata === "object" ? (c.metadata as Record<string, unknown>) : undefined;
+      if (typeof metadata?.vaultManaged === "string" && metadata.vaultManaged.startsWith("managed-infrastructure-")) {
         continue;
       }
 
@@ -491,8 +482,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       if (c.type === "api_key") {
         preview = typeof c.key === "string" && c.key.trim() ? formatKeyPreview(c.key) : "Vault key";
       } else if (c.type === "token") {
-        preview =
-          typeof c.token === "string" && c.token.trim() ? formatKeyPreview(c.token) : "Vault token";
+        preview = typeof c.token === "string" && c.token.trim() ? formatKeyPreview(c.token) : "Vault token";
       } else {
         preview = "OAuth token";
       }
@@ -503,11 +493,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       providers.push({
         id: profileId,
         provider,
-        providerSwitchedOff: isProviderSwitchedOff(
-          provider,
-          disabledProviders,
-          normalizeProviderIdForAuth,
-        ),
+        providerSwitchedOff: isProviderSwitchedOff(provider, disabledProviders, normalizeProviderIdForAuth),
         source: "profile",
         type: c.type,
         preview,
@@ -545,9 +531,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
 
   // Canonical providers already backed by an auth-profile (step 1). An env var
   // for one of these is already migrated, so it must NOT offer MIGRATE again.
-  const providersWithProfile = new Set(
-    providers.filter((p) => p.source === "profile").map((p) => p.provider),
-  );
+  const providersWithProfile = new Set(providers.filter((p) => p.source === "profile").map((p) => p.provider));
 
   // 2. Check well-known env vars -- the LEGACY credential path. Each present
   //    value is classified so the UI can offer a one-click MIGRATE to the store:
@@ -565,11 +549,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     providers.push({
       id: `env:${envVar}`,
       provider: ENV_VAR_PROVIDER[envVar] ?? envVar.toLowerCase(),
-      providerSwitchedOff: isProviderSwitchedOff(
-        canonical,
-        disabledProviders,
-        normalizeProviderIdForAuth,
-      ),
+      providerSwitchedOff: isProviderSwitchedOff(canonical, disabledProviders, normalizeProviderIdForAuth),
       canonicalProvider: canonical,
       source: "env",
       preview: formatKeyPreview(value),
@@ -621,8 +601,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
     if (!entry || typeof entry !== "object" || seenProviders.has(id)) continue;
     const e = entry as { apiKey?: unknown; apiKeyRef?: unknown; secretRef?: unknown };
     const hasInlineKey = typeof e.apiKey === "string" && e.apiKey.trim().length > 0;
-    const hasKeyRef =
-      (e.apiKey !== null && typeof e.apiKey === "object") || !!e.apiKeyRef || !!e.secretRef;
+    const hasKeyRef = (e.apiKey !== null && typeof e.apiKey === "object") || !!e.apiKeyRef || !!e.secretRef;
     if (!hasInlineKey && !hasKeyRef && curatedProviderIds.has(id)) continue;
     const preview = hasInlineKey ? formatKeyPreview(e.apiKey as string) : "configured";
     sources.push(`config:${id}`);

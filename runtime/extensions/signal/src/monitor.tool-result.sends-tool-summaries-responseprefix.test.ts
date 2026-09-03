@@ -56,10 +56,7 @@ async function runMonitorWithMocks(opts: MonitorSignalProviderOptions) {
   });
 }
 
-async function receiveSignalPayloads(params: {
-  payloads: unknown[];
-  opts?: Partial<MonitorSignalProviderOptions>;
-}) {
+async function receiveSignalPayloads(params: { payloads: unknown[]; opts?: Partial<MonitorSignalProviderOptions> }) {
   const abortController = new AbortController();
   streamMock.mockImplementation(async ({ onEvent }) => {
     for (const payload of params.payloads) {
@@ -109,10 +106,7 @@ function makeBaseEnvelope(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function receiveSingleEnvelope(
-  envelope: Record<string, unknown>,
-  opts?: Partial<MonitorSignalProviderOptions>,
-) {
+async function receiveSingleEnvelope(envelope: Record<string, unknown>, opts?: Partial<MonitorSignalProviderOptions>) {
   await receiveSignalPayloads({
     payloads: [{ envelope }],
     opts,
@@ -163,9 +157,7 @@ describe("monitorSignalProvider tool results", () => {
   });
 
   it("replies with pairing code when dmPolicy is pairing and no allowFrom is set", async () => {
-    setSignalToolResultTestConfig(
-      createSignalConfig({ autoStart: false, dmPolicy: "pairing", allowFrom: [] }),
-    );
+    setSignalToolResultTestConfig(createSignalConfig({ autoStart: false, dmPolicy: "pairing", allowFrom: [] }));
     await receiveSignalPayloads({
       payloads: [
         {
@@ -317,9 +309,7 @@ describe("monitorSignalProvider tool results", () => {
   });
 
   it("does not resend pairing code when a request is already pending", async () => {
-    setSignalToolResultTestConfig(
-      createSignalConfig({ autoStart: false, dmPolicy: "pairing", allowFrom: [] }),
-    );
+    setSignalToolResultTestConfig(createSignalConfig({ autoStart: false, dmPolicy: "pairing", allowFrom: [] }));
     upsertPairingRequestMock
       .mockResolvedValueOnce({ code: "PAIRCODE", created: true })
       .mockResolvedValueOnce({ code: "PAIRCODE", created: false });

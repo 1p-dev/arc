@@ -12,10 +12,7 @@ describe("resolveMatrixMonitorAccessState", () => {
       isRoom: true,
     });
 
-    expect(state.effectiveAllowFrom).toEqual([
-      "matrix:@alice:example.org",
-      "user:@bob:example.org",
-    ]);
+    expect(state.effectiveAllowFrom).toEqual(["matrix:@alice:example.org", "user:@bob:example.org"]);
     expect(state.effectiveGroupAllowFrom).toEqual(["@carol:example.org"]);
     expect(state.effectiveRoomUsers).toEqual(["user:@dana:example.org"]);
     expect(state.directAllowMatch.allowed).toBe(false);

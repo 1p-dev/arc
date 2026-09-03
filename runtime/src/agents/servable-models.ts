@@ -34,9 +34,7 @@ export type ServableModel = {
   provider: string;
 };
 
-export async function listServableModels(params: {
-  cfg: EasyConfig;
-}): Promise<ServableModel[]> {
+export async function listServableModels(params: { cfg: EasyConfig }): Promise<ServableModel[]> {
   const catalog = await loadModelCatalog({ config: params.cfg });
   const disabledProviders = readOperatorDisabledProviderIds();
   const ignoredModelKeys = readOperatorIgnoredModelKeys();

@@ -68,8 +68,7 @@ export function createGatewaySecretsConfigRefreshCoordinator(params: {
         throw earlyRefreshError;
       }
 
-      const sourceConfig =
-        params.getActiveSourceConfig() ?? attachParams.channelStartupSourceConfig;
+      const sourceConfig = params.getActiveSourceConfig() ?? attachParams.channelStartupSourceConfig;
       const previousSourceConfig = { ...sourceConfig };
       if (attachParams.channelStartupSourceConfig.channels === undefined) {
         delete previousSourceConfig.channels;

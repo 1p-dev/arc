@@ -1,17 +1,19 @@
 import fs from "node:fs";
-
-import { parseFlow } from "../../flowdown/lib/parser.js";
-import { resolveWorkspaceIdForLocalPathSync } from "../model/coordination-context.js";
-import { classifyFlowdownCompileComplexity, verifyFlowdownOperatorPreflightPermit } from "../../flowdown/builds/operator-preflight.js";
-import { classifyFlowdownIngress, type FlowdownIngressProfile } from "../../flowdown/ingress/classify.js";
-import { verifyIssuedFlowReadinessReport } from "../../flowdown/builds/readiness-registry.js";
+import { resolveAgentFlowPath } from "../../agents/tools/flowdown/flowdown-lint.js";
 import { verifyIssuedFlowdownJobDispatchPermit } from "../../flowdown/builds/dispatch-permit-registry.js";
+import {
+  classifyFlowdownCompileComplexity,
+  verifyFlowdownOperatorPreflightPermit,
+} from "../../flowdown/builds/operator-preflight.js";
+import { verifyIssuedFlowReadinessReport } from "../../flowdown/builds/readiness-registry.js";
 import { verifyFlowdownRevisionBase } from "../../flowdown/builds/revision.js";
+import { checkFlowdownCredentialIdentities } from "../../flowdown/credential-identity.js";
+import { classifyFlowdownIngress, type FlowdownIngressProfile } from "../../flowdown/ingress/classify.js";
+import { parseFlow } from "../../flowdown/lib/parser.js";
 import { listFlowConnectionCapabilities } from "../../flowdown/runtime/artifact-runner.js";
 import type { FlowdownCompileWorkflow, FlowdownCompileWorkflowRequest } from "../../orchestration/types.js";
 import type { WorkspaceCallerContext } from "../../workspaces/access.js";
-import { checkFlowdownCredentialIdentities } from "../../flowdown/credential-identity.js";
-import { resolveAgentFlowPath } from "../../agents/tools/flowdown/flowdown-lint.js";
+import { resolveWorkspaceIdForLocalPathSync } from "../model/coordination-context.js";
 
 export type FlowdownWorkflowVerificationResult =
   | { ok: true; workflow: FlowdownCompileWorkflow; flowName: string }
@@ -39,10 +41,7 @@ export async function verifyFlowdownWorkflowRequest(input: {
 
   const operation = input.workflow.operation ?? "compile";
   if (operation !== "compile" && operation !== "revise") {
-    return failure(
-      "flowdown_operation_invalid",
-      "Flowdown workflow operation must be compile or revise.",
-    );
+    return failure("flowdown_operation_invalid", "Flowdown workflow operation must be compile or revise.");
   }
   // #604: the seal is the only channel that reaches the compiler worker, so an
   // identity that is incomplete here becomes a build refused after the artifact
@@ -62,10 +61,7 @@ export async function verifyFlowdownWorkflowRequest(input: {
     );
   }
   if (operation === "compile" && baseBuildId) {
-    return failure(
-      "flowdown_revision_base_unexpected",
-      "baseBuildId is used only with operation revise.",
-    );
+    return failure("flowdown_revision_base_unexpected", "baseBuildId is used only with operation revise.");
   }
 
   let resolvedFlowPath: string;
@@ -86,10 +82,7 @@ export async function verifyFlowdownWorkflowRequest(input: {
     );
   }
 
-  const verification = verifyFlowdownOperatorPreflightPermit(
-    resolvedFlowPath,
-    input.workflow.operatorPreflight,
-  );
+  const verification = verifyFlowdownOperatorPreflightPermit(resolvedFlowPath, input.workflow.operatorPreflight);
   if (!verification.ok) {
     const error =
       verification.reason === "permit_invalid"
@@ -123,9 +116,7 @@ export async function verifyFlowdownWorkflowRequest(input: {
   }
 
   const canonicalWorkspaceId =
-    resolveWorkspaceIdForLocalPathSync(flowWorkspaceRoot) ??
-    input.workflow.workspaceId?.trim() ??
-    "";
+    resolveWorkspaceIdForLocalPathSync(flowWorkspaceRoot) ?? input.workflow.workspaceId?.trim() ?? "";
   if (operation === "revise") {
     const revisionBase = verifyFlowdownRevisionBase({
       baseBuildId: baseBuildId!,
@@ -210,9 +201,7 @@ export async function verifyFlowdownWorkflowRequest(input: {
       },
       readiness: verifiedReadiness,
       dispatchPermit: dispatchVerification.permit,
-      ...(credentialCheck.credentials.length > 0
-        ? { credentials: credentialCheck.credentials }
-        : {}),
+      ...(credentialCheck.credentials.length > 0 ? { credentials: credentialCheck.credentials } : {}),
       verification: {
         version: 1,
         operation,

@@ -6,11 +6,7 @@ import {
 } from "easy/plugin-sdk/channel-inbound";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { danger, logVerbose, warn } from "easy/plugin-sdk/runtime-env";
-import {
-  hasInboundMedia,
-  isRecoverableMediaGroupError,
-  resolveInboundMediaFileId,
-} from "./bot-handlers.media.js";
+import { hasInboundMedia, isRecoverableMediaGroupError, resolveInboundMediaFileId } from "./bot-handlers.media.js";
 import type { TelegramMediaRef } from "./bot-message-context.js";
 import { MEDIA_GROUP_TIMEOUT_MS, type MediaGroupEntry } from "./bot-updates.js";
 import { resolveMedia } from "./bot/delivery.js";
@@ -38,11 +34,7 @@ export type TextFragmentEntry = {
 const DEFAULT_TEXT_FRAGMENT_MAX_GAP_MS = 1500;
 
 type TelegramBotApi = {
-  sendMessage: (
-    chatId: number | string,
-    text: string,
-    params?: { message_thread_id?: number },
-  ) => Promise<unknown>;
+  sendMessage: (chatId: number | string, text: string, params?: { message_thread_id?: number }) => Promise<unknown>;
   getFile: (fileId: string) => Promise<{ file_path?: string }>;
 };
 
@@ -86,16 +78,14 @@ export function createTelegramInboundBufferRuntime(params: {
   } = params;
   const TELEGRAM_TEXT_FRAGMENT_START_THRESHOLD_CHARS = 4000;
   const TELEGRAM_TEXT_FRAGMENT_MAX_GAP_MS =
-    typeof opts.testTimings?.textFragmentGapMs === "number" &&
-    Number.isFinite(opts.testTimings.textFragmentGapMs)
+    typeof opts.testTimings?.textFragmentGapMs === "number" && Number.isFinite(opts.testTimings.textFragmentGapMs)
       ? Math.max(10, Math.floor(opts.testTimings.textFragmentGapMs))
       : DEFAULT_TEXT_FRAGMENT_MAX_GAP_MS;
   const TELEGRAM_TEXT_FRAGMENT_MAX_ID_GAP = 1;
   const TELEGRAM_TEXT_FRAGMENT_MAX_PARTS = 12;
   const TELEGRAM_TEXT_FRAGMENT_MAX_TOTAL_CHARS = 50_000;
   const mediaGroupTimeoutMs =
-    typeof opts.testTimings?.mediaGroupFlushMs === "number" &&
-    Number.isFinite(opts.testTimings.mediaGroupFlushMs)
+    typeof opts.testTimings?.mediaGroupFlushMs === "number" && Number.isFinite(opts.testTimings.mediaGroupFlushMs)
       ? Math.max(10, Math.floor(opts.testTimings.mediaGroupFlushMs))
       : MEDIA_GROUP_TIMEOUT_MS;
   const debounceMs = resolveInboundDebounceMs({ cfg, channel: "telegram" });
@@ -149,10 +139,7 @@ export function createTelegramInboundBufferRuntime(params: {
     return { message, me: ctx.me, getFile };
   };
 
-  const resolveReplyMediaForMessage = async (
-    ctx: TelegramContext,
-    msg: Message,
-  ): Promise<TelegramMediaRef[]> => {
+  const resolveReplyMediaForMessage = async (ctx: TelegramContext, msg: Message): Promise<TelegramMediaRef[]> => {
     const replyMessage = msg.reply_to_message;
     if (!replyMessage || !hasInboundMedia(replyMessage)) {
       return [];
@@ -206,9 +193,7 @@ export function createTelegramInboundBufferRuntime(params: {
           if (!isRecoverableMediaGroupError(mediaErr)) {
             throw mediaErr;
           }
-          runtime.error?.(
-            warn(`media group: skipping photo that failed to fetch: ${String(mediaErr)}`),
-          );
+          runtime.error?.(warn(`media group: skipping photo that failed to fetch: ${String(mediaErr)}`));
           continue;
         }
         if (media) {
@@ -277,8 +262,7 @@ export function createTelegramInboundBufferRuntime(params: {
 
   const inboundDebouncer = createInboundDebouncer<TelegramDebounceEntry>({
     debounceMs,
-    resolveDebounceMs: (entry) =>
-      entry.debounceLane === "forward" ? FORWARD_BURST_DEBOUNCE_MS : debounceMs,
+    resolveDebounceMs: (entry) => (entry.debounceLane === "forward" ? FORWARD_BURST_DEBOUNCE_MS : debounceMs),
     buildKey: (entry) => entry.debounceKey,
     shouldDebounce: (entry) => {
       const text = entry.msg.text ?? entry.msg.caption ?? "";

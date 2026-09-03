@@ -2,19 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import type { ProviderAuthChoiceMetadata } from "../plugins/provider-auth-choices.js";
 import type { ProviderWizardOption } from "../plugins/provider-wizard.js";
-import {
-  buildAuthChoiceGroups,
-  buildAuthChoiceOptions,
-  formatAuthChoiceChoicesForCli,
-} from "./auth-choice-options.js";
+import { buildAuthChoiceGroups, buildAuthChoiceOptions, formatAuthChoiceChoicesForCli } from "./auth-choice-options.js";
 import { formatStaticAuthChoiceChoicesForCli } from "./auth-choice-options.static.js";
 
-const resolveManifestProviderAuthChoices = vi.hoisted(() =>
-  vi.fn<() => ProviderAuthChoiceMetadata[]>(() => []),
-);
-const resolveProviderWizardOptions = vi.hoisted(() =>
-  vi.fn<() => ProviderWizardOption[]>(() => []),
-);
+const resolveManifestProviderAuthChoices = vi.hoisted(() => vi.fn<() => ProviderAuthChoiceMetadata[]>(() => []));
+const resolveProviderWizardOptions = vi.hoisted(() => vi.fn<() => ProviderWizardOption[]>(() => []));
 vi.mock("../plugins/provider-auth-choices.js", () => ({
   resolveManifestProviderAuthChoices,
 }));

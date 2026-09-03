@@ -12,11 +12,7 @@ type ClosableSocket = {
   };
 };
 
-export function attachEmitterListener(
-  emitter: OffCapableEmitter,
-  event: string,
-  listener: Listener,
-): () => void {
+export function attachEmitterListener(emitter: OffCapableEmitter, event: string, listener: Listener): () => void {
   emitter.on(event, listener);
   return () => {
     if (typeof emitter.off === "function") {

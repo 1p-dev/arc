@@ -65,33 +65,18 @@ describe("program routes", () => {
 
   it("returns false for gateway status route when option values are missing", async () => {
     await expectRunFalse(["gateway", "status"], ["node", "openclaw", "gateway", "status", "--url"]);
-    await expectRunFalse(
-      ["gateway", "status"],
-      ["node", "openclaw", "gateway", "status", "--token"],
-    );
-    await expectRunFalse(
-      ["gateway", "status"],
-      ["node", "openclaw", "gateway", "status", "--password"],
-    );
-    await expectRunFalse(
-      ["gateway", "status"],
-      ["node", "openclaw", "gateway", "status", "--timeout"],
-    );
+    await expectRunFalse(["gateway", "status"], ["node", "openclaw", "gateway", "status", "--token"]);
+    await expectRunFalse(["gateway", "status"], ["node", "openclaw", "gateway", "status", "--password"]);
+    await expectRunFalse(["gateway", "status"], ["node", "openclaw", "gateway", "status", "--timeout"]);
   });
 
   it("returns false for gateway status route when probe-only flags are present", async () => {
-    await expectRunFalse(
-      ["gateway", "status"],
-      ["node", "openclaw", "gateway", "status", "--ssh", "user@host"],
-    );
+    await expectRunFalse(["gateway", "status"], ["node", "openclaw", "gateway", "status", "--ssh", "user@host"]);
     await expectRunFalse(
       ["gateway", "status"],
       ["node", "openclaw", "gateway", "status", "--ssh-identity", "~/.ssh/id_test"],
     );
-    await expectRunFalse(
-      ["gateway", "status"],
-      ["node", "openclaw", "gateway", "status", "--ssh-auto"],
-    );
+    await expectRunFalse(["gateway", "status"], ["node", "openclaw", "gateway", "status", "--ssh-auto"]);
   });
 
   it("passes parsed gateway status flags through to daemon status", async () => {
@@ -133,9 +118,7 @@ describe("program routes", () => {
 
   it("passes --no-probe through to daemon status", async () => {
     const route = expectRoute(["gateway", "status"]);
-    await expect(route?.run(["node", "openclaw", "gateway", "status", "--no-probe"])).resolves.toBe(
-      true,
-    );
+    await expect(route?.run(["node", "openclaw", "gateway", "status", "--no-probe"])).resolves.toBe(true);
 
     expect(runDaemonStatusMock).toHaveBeenCalledWith({
       rpc: {
@@ -158,16 +141,7 @@ describe("program routes", () => {
   it("routes status --json through the lean JSON command", async () => {
     const route = expectRoute(["status"]);
     await expect(
-      route?.run([
-        "node",
-        "openclaw",
-        "status",
-        "--json",
-        "--deep",
-        "--usage",
-        "--timeout",
-        "5000",
-      ]),
+      route?.run(["node", "openclaw", "status", "--json", "--deep", "--usage", "--timeout", "5000"]),
     ).resolves.toBe(true);
     expect(statusJsonCommandMock).toHaveBeenCalledWith(
       { deep: true, all: false, usage: true, timeoutMs: 5000 },
@@ -206,16 +180,7 @@ describe("program routes", () => {
   it("passes config get path correctly when root option values precede command", async () => {
     const route = expectRoute(["config", "get"]);
     await expect(
-      route?.run([
-        "node",
-        "openclaw",
-        "--log-level",
-        "debug",
-        "config",
-        "get",
-        "update.channel",
-        "--json",
-      ]),
+      route?.run(["node", "openclaw", "--log-level", "debug", "config", "get", "update.channel", "--json"]),
     ).resolves.toBe(true);
     expect(runConfigGetMock).toHaveBeenCalledWith({ path: "update.channel", json: true });
   });
@@ -231,16 +196,7 @@ describe("program routes", () => {
   it("passes config get path when root value options appear after subcommand", async () => {
     const route = expectRoute(["config", "get"]);
     await expect(
-      route?.run([
-        "node",
-        "openclaw",
-        "config",
-        "get",
-        "--log-level",
-        "debug",
-        "update.channel",
-        "--json",
-      ]),
+      route?.run(["node", "openclaw", "config", "get", "--log-level", "debug", "update.channel", "--json"]),
     ).resolves.toBe(true);
     expect(runConfigGetMock).toHaveBeenCalledWith({ path: "update.channel", json: true });
   });
@@ -269,22 +225,10 @@ describe("program routes", () => {
   });
 
   it("returns false for models status route when probe flags are missing values", async () => {
-    await expectRunFalse(
-      ["models", "status"],
-      ["node", "openclaw", "models", "status", "--probe-provider"],
-    );
-    await expectRunFalse(
-      ["models", "status"],
-      ["node", "openclaw", "models", "status", "--probe-timeout"],
-    );
-    await expectRunFalse(
-      ["models", "status"],
-      ["node", "openclaw", "models", "status", "--probe-concurrency"],
-    );
-    await expectRunFalse(
-      ["models", "status"],
-      ["node", "openclaw", "models", "status", "--probe-max-tokens"],
-    );
+    await expectRunFalse(["models", "status"], ["node", "openclaw", "models", "status", "--probe-provider"]);
+    await expectRunFalse(["models", "status"], ["node", "openclaw", "models", "status", "--probe-timeout"]);
+    await expectRunFalse(["models", "status"], ["node", "openclaw", "models", "status", "--probe-concurrency"]);
+    await expectRunFalse(["models", "status"], ["node", "openclaw", "models", "status", "--probe-max-tokens"]);
     await expectRunFalse(
       ["models", "status"],
       ["node", "openclaw", "models", "status", "--probe-provider", "openai", "--agent"],
@@ -292,10 +236,7 @@ describe("program routes", () => {
   });
 
   it("returns false for models status route when --probe-profile has no value", async () => {
-    await expectRunFalse(
-      ["models", "status"],
-      ["node", "openclaw", "models", "status", "--probe-profile"],
-    );
+    await expectRunFalse(["models", "status"], ["node", "openclaw", "models", "status", "--probe-profile"]);
   });
 
   it("accepts negative-number probe profile values", async () => {

@@ -7,11 +7,7 @@ import {
   __testing as abortPersistenceTesting,
   persistPendingChatAbortToSessionManager,
 } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
-import {
-  createActiveRun,
-  createChatAbortContext,
-  invokeChatAbortHandler,
-} from "./chat.abort.test-helpers.js";
+import { createActiveRun, createChatAbortContext, invokeChatAbortHandler } from "./chat.abort.test-helpers.js";
 
 type TranscriptLine = {
   message?: Record<string, unknown>;
@@ -70,11 +66,7 @@ function setMockSessionEntry(transcriptPath: string, sessionId: string) {
   sessionEntryState.sessionId = sessionId;
 }
 
-function flushPendingAbortPersistence(params: {
-  transcriptPath: string;
-  sessionId: string;
-  runIds: string[];
-}) {
+function flushPendingAbortPersistence(params: { transcriptPath: string; sessionId: string; runIds: string[] }) {
   const sessionManager = SessionManager.open(params.transcriptPath);
   for (const runId of params.runIds) {
     persistPendingChatAbortToSessionManager({
@@ -109,9 +101,7 @@ describe("chat abort transcript persistence", () => {
       chatAbortControllers: new Map([[runId, createActiveRun("main", { sessionId })]]),
       chatRunBuffers: new Map([[runId, "Partial from run abort"]]),
       chatDeltaSentAt: new Map([[runId, Date.now()]]),
-      removeChatRun: vi
-        .fn()
-        .mockReturnValue({ sessionKey: "main", clientRunId: "client-idem-abort-run-1" }),
+      removeChatRun: vi.fn().mockReturnValue({ sessionKey: "main", clientRunId: "client-idem-abort-run-1" }),
       agentRunSeq: new Map<string, number>([
         [runId, 2],
         ["client-idem-abort-run-1", 3],
@@ -135,9 +125,7 @@ describe("chat abort transcript persistence", () => {
     expect(sessionOpenSpy).not.toHaveBeenCalled();
     sessionOpenSpy.mockRestore();
     expect(
-      (await readTranscriptLines(transcriptPath)).some(
-        (line) => line.message?.idempotencyKey === `${runId}:assistant`,
-      ),
+      (await readTranscriptLines(transcriptPath)).some((line) => line.message?.idempotencyKey === `${runId}:assistant`),
     ).toBe(false);
     flushPendingAbortPersistence({ transcriptPath, sessionId, runIds: [runId] });
 
@@ -174,9 +162,7 @@ describe("chat abort transcript persistence", () => {
   });
 
   it("persists session-scoped abort partials with rpc metadata", async () => {
-    const { transcriptPath, sessionId } = await createTranscriptFixture(
-      "easy-chat-abort-session-",
-    );
+    const { transcriptPath, sessionId } = await createTranscriptFixture("easy-chat-abort-session-");
     const respond = vi.fn();
     const context = createChatAbortContext({
       chatAbortControllers: new Map([
@@ -296,9 +282,7 @@ describe("chat abort transcript persistence", () => {
   });
 
   it("skips the partial but still persists the abort notice when partial text is blank", async () => {
-    const { transcriptPath, sessionId } = await createTranscriptFixture(
-      "easy-chat-abort-run-blank-",
-    );
+    const { transcriptPath, sessionId } = await createTranscriptFixture("easy-chat-abort-run-blank-");
     const runId = "idem-abort-run-blank";
     const respond = vi.fn();
     const context = createChatAbortContext({

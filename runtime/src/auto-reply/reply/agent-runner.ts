@@ -60,12 +60,7 @@ import { createFollowupRunner } from "./followup-runner.js";
 import { resolveOriginMessageProvider, resolveOriginMessageTo } from "./origin-routing.js";
 import { readPostCompactionContext } from "./post-compaction-context.js";
 import { resolveActiveRunQueueAction } from "./queue-policy.js";
-import {
-  enqueueFollowupRun,
-  refreshQueuedFollowupSession,
-  type FollowupRun,
-  type QueueSettings,
-} from "./queue.js";
+import { enqueueFollowupRun, refreshQueuedFollowupSession, type FollowupRun, type QueueSettings } from "./queue.js";
 import { createReplyMediaPathNormalizer } from "./reply-media-paths.js";
 import { createReplyToModeFilterForChannel, resolveReplyToMode } from "./reply-threading.js";
 import {
@@ -78,10 +73,10 @@ import type { TypingController } from "./typing.js";
 
 const BLOCK_REPLY_SEND_TIMEOUT_MS = 15_000;
 
-function createDeferredDispatchFollowup(params: {
+function createDeferredDispatchFollowup(params: { followupRun: FollowupRun; opts: GetReplyOptions }): {
+  completion: Promise<void>;
   followupRun: FollowupRun;
-  opts: GetReplyOptions;
-}): { completion: Promise<void>; followupRun: FollowupRun } {
+} {
   let settled = false;
   let resolveCompletion!: () => void;
   let rejectCompletion!: (error: unknown) => void;
@@ -313,9 +308,7 @@ export async function runReplyAgent(params: {
             origin: steerOrigin,
             sessionKey: steerHooks?.sessionKey,
             onRejected: steerHooks?.onRejected,
-            onDrained: steerHooks
-              ? () => settleSteer(async () => await steerHooks.onDrained?.())
-              : undefined,
+            onDrained: steerHooks ? () => settleSteer(async () => await steerHooks.onDrained?.()) : undefined,
             // A steer the run never drained settles differently by reason:
             // - "ended" (natural end before a seam): the user still wants it
             //   addressed, so requeue it as a followup turn AND kick the drain
@@ -384,9 +377,7 @@ export async function runReplyAgent(params: {
     // dispatch alive until its queued turn finishes, otherwise chat.ts mistakes
     // the early return for a command, appends a sibling user record, and closes
     // the client run before the followup can reply.
-    const deferred = opts?.midTurnSteer
-      ? createDeferredDispatchFollowup({ followupRun, opts })
-      : undefined;
+    const deferred = opts?.midTurnSteer ? createDeferredDispatchFollowup({ followupRun, opts }) : undefined;
     const enqueued = enqueueFollowupRun(
       queueKey,
       deferred?.followupRun ?? followupRun,
@@ -469,11 +460,7 @@ export async function runReplyAgent(params: {
       fallbackNoticeReason: undefined,
     };
     const agentId = resolveAgentIdFromSessionKey(sessionKey);
-    const nextSessionFile = resolveSessionTranscriptPath(
-      nextSessionId,
-      agentId,
-      sessionCtx.MessageThreadId,
-    );
+    const nextSessionFile = resolveSessionTranscriptPath(nextSessionId, agentId, sessionCtx.MessageThreadId);
     nextEntry.sessionFile = nextSessionFile;
     activeSessionStore[sessionKey] = nextEntry;
     try {
@@ -487,9 +474,7 @@ export async function runReplyAgent(params: {
         preserveLoadState: false,
       });
     } catch (err) {
-      defaultRuntime.error(
-        `Failed to persist session reset after ${failureLabel} (${sessionKey}): ${String(err)}`,
-      );
+      defaultRuntime.error(`Failed to persist session reset after ${failureLabel} (${sessionKey}): ${String(err)}`);
     }
     followupRun.run.sessionId = nextSessionId;
     followupRun.run.sessionFile = nextSessionFile;
@@ -560,14 +545,7 @@ export async function runReplyAgent(params: {
       return finalizeWithFollowup(runOutcome.payload, queueKey, runFollowupTurn);
     }
 
-    const {
-      runId,
-      runResult,
-      fallbackProvider,
-      fallbackModel,
-      fallbackAttempts,
-      directlySentBlockKeys,
-    } = runOutcome;
+    const { runId, runResult, fallbackProvider, fallbackModel, fallbackAttempts, directlySentBlockKeys } = runOutcome;
     let { didLogSentryStrip, autoCompactionCount } = runOutcome;
 
     if (
@@ -607,11 +585,9 @@ export async function runReplyAgent(params: {
     const usage = runResult.meta?.agentMeta?.usage;
     const promptTokens = runResult.meta?.agentMeta?.promptTokens;
     const modelUsed = runResult.meta?.agentMeta?.model ?? fallbackModel ?? defaultModel;
-    const providerUsed =
-      runResult.meta?.agentMeta?.provider ?? fallbackProvider ?? followupRun.run.provider;
+    const providerUsed = runResult.meta?.agentMeta?.provider ?? fallbackProvider ?? followupRun.run.provider;
     const trackMemoryReminderReply =
-      runAnsweredSuccessfully &&
-      shouldTrackMemoryReminderReplies({ cfg, provider: providerUsed, isSentry });
+      runAnsweredSuccessfully && shouldTrackMemoryReminderReplies({ cfg, provider: providerUsed, isSentry });
     if (trackMemoryReminderReply) {
       activeSessionEntry = recordMemoryReminderReply({
         cfg,
@@ -625,8 +601,7 @@ export async function runReplyAgent(params: {
     const verboseEnabled = resolvedVerboseLevel !== "off";
     const selectedProvider = followupRun.run.provider;
     const selectedModel = followupRun.run.model;
-    const fallbackStateEntry =
-      activeSessionEntry ?? (sessionKey ? activeSessionStore?.[sessionKey] : undefined);
+    const fallbackStateEntry = activeSessionEntry ?? (sessionKey ? activeSessionStore?.[sessionKey] : undefined);
     const fallbackTransition = resolveFallbackTransition({
       selectedProvider,
       selectedModel,
@@ -707,9 +682,7 @@ export async function runReplyAgent(params: {
         }
       }
     }
-    const cliSessionId = isCliProvider(providerUsed, cfg)
-      ? runResult.meta?.agentMeta?.sessionId?.trim()
-      : undefined;
+    const cliSessionId = isCliProvider(providerUsed, cfg) ? runResult.meta?.agentMeta?.sessionId?.trim() : undefined;
     const contextTokensUsed =
       agentCfgContextTokens ??
       lookupContextTokens(modelUsed) ??
@@ -776,10 +749,7 @@ export async function runReplyAgent(params: {
 
     const successfulCronAdds = runResult.successfulCronAdds ?? 0;
     const hasReminderCommitment = replyPayloads.some(
-      (payload) =>
-        !payload.isError &&
-        typeof payload.text === "string" &&
-        hasUnbackedReminderCommitment(payload.text),
+      (payload) => !payload.isError && typeof payload.text === "string" && hasUnbackedReminderCommitment(payload.text),
     );
     // Suppress the guard note when an existing cron job (created in a prior
     // turn) already covers the commitment — avoids false positives (#32228).
@@ -836,8 +806,7 @@ export async function runReplyAgent(params: {
     }
 
     const responseUsageRaw =
-      activeSessionEntry?.responseUsage ??
-      (sessionKey ? activeSessionStore?.[sessionKey]?.responseUsage : undefined);
+      activeSessionEntry?.responseUsage ?? (sessionKey ? activeSessionStore?.[sessionKey]?.responseUsage : undefined);
     const responseUsageMode = resolveResponseUsageMode(responseUsageRaw);
     if (responseUsageMode !== "off" && hasNonzeroUsage(usage)) {
       const authMode = resolveModelAuthMode(providerUsed, cfg);

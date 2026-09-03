@@ -1,10 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import {
-  jsonResult,
-  readNumberParam,
-  readStringArrayParam,
-  readStringParam,
-} from "easy/plugin-sdk/agent-runtime";
+import { jsonResult, readNumberParam, readStringArrayParam, readStringParam } from "easy/plugin-sdk/agent-runtime";
 import type { EasyPluginApi } from "easy/plugin-sdk/plugin-runtime";
 import { runFirecrawlSearch } from "./firecrawl-client.js";
 
@@ -47,8 +42,7 @@ export function createFirecrawlSearchTool(api: EasyPluginApi) {
   return {
     name: "firecrawl_search",
     label: "Firecrawl Search",
-    description:
-      "Search the web using Firecrawl v2/search. Can optionally include scraped content from result pages.",
+    description: "Search the web using Firecrawl v2/search. Can optionally include scraped content from result pages.",
     parameters: FirecrawlSearchToolSchema,
     execute: async (_toolCallId: string, rawParams: Record<string, unknown>) => {
       const query = readStringParam(rawParams, "query", { required: true });

@@ -1,11 +1,7 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
 import { describe, expect, it } from "vitest";
-import {
-  createSingleUserPromptMessage,
-  extractNonEmptyAssistantText,
-  isLiveTestEnabled,
-} from "./live-test-helpers.js";
+import { createSingleUserPromptMessage, extractNonEmptyAssistantText, isLiveTestEnabled } from "./live-test-helpers.js";
 
 const MINIMAX_KEY = process.env.MINIMAX_API_KEY ?? "";
 const MINIMAX_BASE_URL = process.env.MINIMAX_BASE_URL?.trim() || "https://api.minimax.io/anthropic";

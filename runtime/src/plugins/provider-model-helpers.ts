@@ -18,10 +18,7 @@ export function cloneFirstTemplateModel(params: {
 }): ProviderRuntimeModel | undefined {
   const trimmedModelId = params.modelId.trim();
   for (const templateId of [...new Set(params.templateIds)].filter(Boolean)) {
-    const template = params.ctx.modelRegistry.find(
-      params.providerId,
-      templateId,
-    ) as ProviderRuntimeModel | null;
+    const template = params.ctx.modelRegistry.find(params.providerId, templateId) as ProviderRuntimeModel | null;
     if (!template) {
       continue;
     }

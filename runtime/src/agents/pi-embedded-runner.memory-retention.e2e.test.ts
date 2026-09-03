@@ -39,8 +39,7 @@ const RUN_COUNT = 5;
 const MAX_MARKER_COPIES = 3;
 
 const SNAPSHOT_PATH =
-  process.env.RETENTION_PROBE_SNAPSHOT ??
-  path.join(os.tmpdir(), `retention-regression-${process.pid}.heapsnapshot`);
+  process.env.RETENTION_PROBE_SNAPSHOT ?? path.join(os.tmpdir(), `retention-regression-${process.pid}.heapsnapshot`);
 
 const AGENTS_MARKER = "# AGENTS.md RETENTION-REGRESSION-MARKER";
 
@@ -57,8 +56,7 @@ function createMockUsage(input: number, output: number) {
 
 vi.mock("./pi-api-registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./pi-api-registry.js")>();
-  const piAi =
-    await vi.importActual<typeof import("@earendil-works/pi-ai")>("@earendil-works/pi-ai");
+  const piAi = await vi.importActual<typeof import("@earendil-works/pi-ai")>("@earendil-works/pi-ai");
 
   const buildStopMessage = (model: { api: string; provider: string; id: string }) => ({
     role: "assistant" as const,
@@ -73,10 +71,8 @@ vi.mock("./pi-api-registry.js", async (importOriginal) => {
 
   return {
     ...actual,
-    complete: async (model: { api: string; provider: string; id: string }) =>
-      buildStopMessage(model),
-    completeSimple: async (model: { api: string; provider: string; id: string }) =>
-      buildStopMessage(model),
+    complete: async (model: { api: string; provider: string; id: string }) => buildStopMessage(model),
+    completeSimple: async (model: { api: string; provider: string; id: string }) => buildStopMessage(model),
     streamSimple: (model: { api: string; provider: string; id: string }) => {
       const stream = piAi.createAssistantMessageEventStream();
       queueMicrotask(() => {
@@ -99,11 +95,7 @@ describe("memory retention regression", () => {
       { length: 200 },
       (_, i) => `- regression filler line ${i} abcdefghijklmnopqrstuvwxyz`,
     ).join("\n");
-    await fs.writeFile(
-      path.join(workspace.workspaceDir, "AGENTS.md"),
-      `${AGENTS_MARKER}\n\n${padding}\n`,
-      "utf-8",
-    );
+    await fs.writeFile(path.join(workspace.workspaceDir, "AGENTS.md"), `${AGENTS_MARKER}\n\n${padding}\n`, "utf-8");
   });
 
   afterAll(async () => {
@@ -118,11 +110,7 @@ describe("memory retention regression", () => {
       const cfg = createEmbeddedPiRunnerOpenAiConfig(["mock-1"]);
 
       for (let i = 0; i < RUN_COUNT; i += 1) {
-        const sessionFile = path.join(
-          workspace!.agentDir,
-          "sessions",
-          `retention-${i}.jsonl`,
-        );
+        const sessionFile = path.join(workspace!.agentDir, "sessions", `retention-${i}.jsonl`);
         await fs.mkdir(path.dirname(sessionFile), { recursive: true });
         const result = await runEmbeddedPiAgent({
           sessionId: `retention-session-${i}`,

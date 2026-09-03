@@ -1,7 +1,7 @@
-import type { PluginLogger } from "../plugins/types.js";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import type { DomainEvent, DomainEventSink } from "../infra/domain-events/types.js";
+import type { PluginLogger } from "../plugins/types.js";
 import { workspaceSyncAll } from "../workspaces/manager.js";
-import  type { DomainEvent, DomainEventSink } from "../infra/domain-events/types.js";
 
 type WorkspaceFileAction = "upload" | "mkdir" | "delete" | "rename" | "move";
 type WorkspaceFileOrigin = "user" | "sync" | "system";
@@ -66,22 +66,22 @@ function resolveConfig(): WorkspaceSyncSchedulerConfig {
 
 function getMountCount(workspaceId: string): number {
   const db = getDb();
-  const row = db.prepare("SELECT COUNT(*) AS count FROM workspace_mount_points WHERE workspaceId = ?").get(workspaceId) as
-    | Record<string, unknown>
-    | undefined;
+  const row = db
+    .prepare("SELECT COUNT(*) AS count FROM workspace_mount_points WHERE workspaceId = ?")
+    .get(workspaceId) as Record<string, unknown> | undefined;
   return Number(row?.count ?? 0);
 }
 
 function getMountedWorkspaceIds(): string[] {
   const db = getDb();
-  const rows = db.prepare("SELECT DISTINCT workspaceId FROM workspace_mount_points").all() as Array<Record<string, unknown>>;
+  const rows = db.prepare("SELECT DISTINCT workspaceId FROM workspace_mount_points").all() as Array<
+    Record<string, unknown>
+  >;
   return rows.map((r) => r.workspaceId as string);
 }
 
 function summarizePayloads(payloads: WorkspaceFileEventPayload[]): string {
-  const actions = payloads
-    .map((payload) => payload.action?.trim())
-    .filter((value): value is string => Boolean(value));
+  const actions = payloads.map((payload) => payload.action?.trim()).filter((value): value is string => Boolean(value));
   if (actions.length === 0) return "unknown";
   const unique = Array.from(new Set(actions));
   return unique.join(",");
@@ -96,7 +96,10 @@ function normalizePayload(event: DomainEvent): WorkspaceFileEventPayload {
   };
 }
 
-function shouldTriggerSync(event: DomainEvent, payload: WorkspaceFileEventPayload): payload is WorkspaceFileEventPayload & {
+function shouldTriggerSync(
+  event: DomainEvent,
+  payload: WorkspaceFileEventPayload,
+): payload is WorkspaceFileEventPayload & {
   action: WorkspaceFileAction;
 } {
   if (event.type !== "workspace.files.updated" || !event.workspaceId) return false;

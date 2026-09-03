@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { createChannelTestPluginBase, createTestRegistry } from "../test-utils/channel-plugins.js";
 import { agentsBindCommand } from "./agents.js";
 import { setDefaultChannelPluginRegistryForTests } from "./channel-test-helpers.js";
 import { baseConfigSnapshot, createTestRuntime } from "./test-runtime-config-helpers.js";
-import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 
 const readConfigFileSnapshotMock = vi.hoisted(() => vi.fn());
 const writeConfigFileMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
@@ -39,9 +39,7 @@ describe("agents bind matrix integration", () => {
     runtime.error.mockClear();
     runtime.exit.mockClear();
 
-    setActivePluginRegistry(
-      createTestRegistry([{ pluginId: "matrix", plugin: matrixBindingPlugin, source: "test" }]),
-    );
+    setActivePluginRegistry(createTestRegistry([{ pluginId: "matrix", plugin: matrixBindingPlugin, source: "test" }]));
   });
 
   afterEach(() => {

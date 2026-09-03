@@ -22,9 +22,7 @@ describe("heartbeat-wake", () => {
     initialReason: string;
     expectedRetryReason: string;
   }) {
-    setSentryWakeHandler(
-      params.handler as unknown as Parameters<typeof setSentryWakeHandler>[0],
-    );
+    setSentryWakeHandler(params.handler as unknown as Parameters<typeof setSentryWakeHandler>[0]);
     requestSentryNow({ reason: params.initialReason, coalesceMs: 0 });
 
     await vi.advanceTimersByTimeAsync(1);
@@ -192,9 +190,7 @@ describe("heartbeat-wake", () => {
     const hangPromise = new Promise<void>((r) => {
       resolveHang = r;
     });
-    const handlerA = vi
-      .fn()
-      .mockReturnValue(hangPromise.then(() => ({ status: "ran" as const, durationMs: 1 })));
+    const handlerA = vi.fn().mockReturnValue(hangPromise.then(() => ({ status: "ran" as const, durationMs: 1 })));
     setSentryWakeHandler(handlerA);
 
     // Trigger the handler — it starts running but never finishes

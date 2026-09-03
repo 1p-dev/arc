@@ -1,8 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import {
-  deliverTextOrMediaReply,
-  resolveSendableOutboundReplyParts,
-} from "easy/plugin-sdk/reply-payload";
+import { deliverTextOrMediaReply, resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
 import type { EasyConfig } from "../runtime-api.js";
 import {
   createChannelReplyPipeline,
@@ -32,11 +29,10 @@ import type { GoogleChatAttachment, GoogleChatEvent } from "./types.js";
 export type { GoogleChatMonitorOptions, GoogleChatRuntimeEnv } from "./monitor-types.js";
 export { isSenderAllowed };
 
-export function resolveGoogleChatRoutePeer(params: {
-  isGroup: boolean;
-  spaceId: string;
-  senderId?: string | null;
-}): { kind: "group" | "direct"; id: string } {
+export function resolveGoogleChatRoutePeer(params: { isGroup: boolean; spaceId: string; senderId?: string | null }): {
+  kind: "group" | "direct";
+  id: string;
+} {
   if (params.isGroup) {
     return { kind: "group", id: params.spaceId };
   }
@@ -87,20 +83,13 @@ function normalizeAudienceType(value?: string | null): GoogleChatAudienceType | 
   if (normalized === "app-url" || normalized === "app_url" || normalized === "app") {
     return "app-url";
   }
-  if (
-    normalized === "project-number" ||
-    normalized === "project_number" ||
-    normalized === "project"
-  ) {
+  if (normalized === "project-number" || normalized === "project_number" || normalized === "project") {
     return "project-number";
   }
   return undefined;
 }
 
-export async function handleGoogleChatWebhookRequest(
-  req: IncomingMessage,
-  res: ServerResponse,
-): Promise<boolean> {
+export async function handleGoogleChatWebhookRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   return await googleChatWebhookRequestHandler(req, res);
 }
 
@@ -130,11 +119,7 @@ async function processGoogleChatEvent(event: GoogleChatEvent, target: WebhookTar
  * 2. Agent name from config
  * 3. "OpenClaw" as generic fallback
  */
-function resolveBotDisplayName(params: {
-  accountName?: string;
-  agentId: string;
-  config: EasyConfig;
-}): string {
+function resolveBotDisplayName(params: { accountName?: string; agentId: string; config: EasyConfig }): string {
   const { accountName, agentId, config } = params;
   if (accountName?.trim()) {
     return accountName.trim();
@@ -232,9 +217,7 @@ async function processMessageWithPipeline(params: {
     }
   }
 
-  const fromLabel = isGroup
-    ? space.displayName || `space:${spaceId}`
-    : senderName || `user:${senderId}`;
+  const fromLabel = isGroup ? space.displayName || `space:${spaceId}` : senderName || `user:${senderId}`;
   const { storePath, body } = buildEnvelope({
     channel: "Google Chat",
     from: fromLabel,
@@ -342,9 +325,7 @@ async function processMessageWithPipeline(params: {
         typingMessageName = undefined;
       },
       onError: (err, info) => {
-        runtime.error?.(
-          `[${account.accountId}] Google Chat ${info.kind} reply failed: ${String(err)}`,
-        );
+        runtime.error?.(`[${account.accountId}] Google Chat ${info.kind} reply failed: ${String(err)}`);
       },
     },
     replyOptions: {
@@ -385,8 +366,7 @@ async function deliverGoogleChatReply(params: {
   statusSink?: (patch: { lastInboundAt?: number; lastOutboundAt?: number }) => void;
   typingMessageName?: string;
 }): Promise<void> {
-  const { payload, account, spaceId, runtime, core, config, statusSink, typingMessageName } =
-    params;
+  const { payload, account, spaceId, runtime, core, config, statusSink, typingMessageName } = params;
   const reply = resolveSendableOutboundReplyParts(payload);
   const mediaCount = reply.mediaCount;
   const hasMedia = reply.hasMedia;
@@ -403,11 +383,7 @@ async function deliverGoogleChatReply(params: {
         });
       } catch (err) {
         runtime.error?.(`Google Chat typing cleanup failed: ${String(err)}`);
-        const fallbackText = reply.hasText
-          ? text
-          : mediaCount > 1
-            ? "Sent attachments."
-            : "Sent attachment.";
+        const fallbackText = reply.hasText ? text : mediaCount > 1 ? "Sent attachments." : "Sent attachment.";
         try {
           await updateGoogleChatMessage({
             account,
@@ -471,9 +447,7 @@ async function deliverGoogleChatReply(params: {
           space: spaceId,
           text: caption,
           thread: payload.replyToId,
-          attachments: [
-            { attachmentUploadToken: upload.attachmentUploadToken, contentName: loaded.fileName },
-          ],
+          attachments: [{ attachmentUploadToken: upload.attachmentUploadToken, contentName: loaded.fileName }],
         });
         statusSink?.({ lastOutboundAt: Date.now() });
       } catch (err) {
@@ -534,15 +508,11 @@ export function monitorGoogleChatProvider(options: GoogleChatMonitorOptions): ()
   };
 }
 
-export async function startGoogleChatMonitor(
-  params: GoogleChatMonitorOptions,
-): Promise<() => void> {
+export async function startGoogleChatMonitor(params: GoogleChatMonitorOptions): Promise<() => void> {
   return monitorGoogleChatProvider(params);
 }
 
-export function resolveGoogleChatWebhookPath(params: {
-  account: ResolvedGoogleChatAccount;
-}): string {
+export function resolveGoogleChatWebhookPath(params: { account: ResolvedGoogleChatAccount }): string {
   return (
     resolveWebhookPath({
       webhookPath: params.account.config.webhookPath,

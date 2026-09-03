@@ -16,19 +16,11 @@ import {
   validateExecApprovalsSetParams,
 } from "../protocol/index.js";
 import { resolveBaseHashParam } from "./base-hash.js";
-import {
-  respondUnavailableOnNodeInvokeError,
-  respondUnavailableOnThrow,
-  safeParseJson,
-} from "./nodes.helpers.js";
+import { respondUnavailableOnNodeInvokeError, respondUnavailableOnThrow, safeParseJson } from "./nodes.helpers.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 import { assertValidParams } from "./validation.js";
 
-function requireApprovalsBaseHash(
-  params: unknown,
-  snapshot: ExecApprovalsSnapshot,
-  respond: RespondFn,
-): boolean {
+function requireApprovalsBaseHash(params: unknown, snapshot: ExecApprovalsSnapshot, respond: RespondFn): boolean {
   if (!snapshot.exists) {
     return true;
   }
@@ -48,10 +40,7 @@ function requireApprovalsBaseHash(
     respond(
       false,
       undefined,
-      errorShape(
-        ErrorCodes.INVALID_REQUEST,
-        "exec approvals base hash required; re-run exec.approvals.get and retry",
-      ),
+      errorShape(ErrorCodes.INVALID_REQUEST, "exec approvals base hash required; re-run exec.approvals.get and retry"),
     );
     return false;
   }
@@ -115,11 +104,7 @@ export const execApprovalsHandlers: GatewayRequestHandlers = {
     }
     const incoming = (params as { file?: unknown }).file;
     if (!incoming || typeof incoming !== "object") {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "exec approvals file is required"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "exec approvals file is required"));
       return;
     }
     const normalized = normalizeExecApprovals(incoming as ExecApprovalsFile);
@@ -129,14 +114,7 @@ export const execApprovalsHandlers: GatewayRequestHandlers = {
     respond(true, toExecApprovalsPayload(nextSnapshot), undefined);
   },
   "exec.approvals.node.get": async ({ params, respond, context }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateExecApprovalsNodeGetParams,
-        "exec.approvals.node.get",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateExecApprovalsNodeGetParams, "exec.approvals.node.get", respond)) {
       return;
     }
     const { nodeId } = params as { nodeId: string };
@@ -158,14 +136,7 @@ export const execApprovalsHandlers: GatewayRequestHandlers = {
     });
   },
   "exec.approvals.node.set": async ({ params, respond, context }) => {
-    if (
-      !assertValidParams(
-        params,
-        validateExecApprovalsNodeSetParams,
-        "exec.approvals.node.set",
-        respond,
-      )
-    ) {
+    if (!assertValidParams(params, validateExecApprovalsNodeSetParams, "exec.approvals.node.set", respond)) {
       return;
     }
     const { nodeId, file, baseHash } = params as {

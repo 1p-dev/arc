@@ -71,9 +71,7 @@ describe("createLegacyDirectResumeProbe", () => {
   it("requires the channel and account to match the marker", async () => {
     await writeStore({ [MAIN_KEY]: LEGACY_MARKER });
 
-    expect(
-      probe({ cfg, agentId: "main", channel: "slack", accountId: "bot-a", peerId: "555000123" }),
-    ).toBeNull();
+    expect(probe({ cfg, agentId: "main", channel: "slack", accountId: "bot-a", peerId: "555000123" })).toBeNull();
     expect(
       probe({
         cfg,

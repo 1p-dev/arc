@@ -25,10 +25,7 @@ function accountsHaveKeys(value: unknown, keys: readonly string[]): boolean {
   return false;
 }
 
-function resolveChannelConfig(
-  cfg: EasyConfig,
-  channelId: string,
-): Record<string, unknown> | null {
+function resolveChannelConfig(cfg: EasyConfig, channelId: string): Record<string, unknown> | null {
   const channels = cfg.channels as Record<string, unknown> | undefined;
   const entry = channels?.[channelId];
   return isRecord(entry) ? entry : null;
@@ -144,11 +141,7 @@ function isGenericChannelConfigured(cfg: EasyConfig, channelId: string): boolean
   return hasMeaningfulChannelConfig(entry);
 }
 
-export function isChannelConfigured(
-  cfg: EasyConfig,
-  channelId: string,
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
+export function isChannelConfigured(cfg: EasyConfig, channelId: string, env: NodeJS.ProcessEnv = process.env): boolean {
   ensureChannelAuthPresenceBuiltinsRegistered();
   if (channelId === "whatsapp") {
     return isWhatsAppConfigured(cfg);

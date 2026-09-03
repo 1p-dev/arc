@@ -60,8 +60,7 @@ const callGatewayMock = vi.fn(async (request: GatewayRequest) => {
     return { status: "pending" };
   }
   if (method === "chat.history") {
-    const sessionKey =
-      typeof request.params?.sessionKey === "string" ? request.params.sessionKey : "";
+    const sessionKey = typeof request.params?.sessionKey === "string" ? request.params.sessionKey : "";
     return {
       messages: chatHistoryBySessionKey.get(sessionKey) ?? [],
     };
@@ -157,8 +156,7 @@ describe("subagent registry lifecycle error grace", () => {
       updateSessionStore: vi.fn(),
       // Point-query facade over the same in-memory record the map mock serves.
       SessionStore: {
-        get: (_storePath: string, sessionKey: string) =>
-          (sessionStore as Record<string, unknown>)[sessionKey],
+        get: (_storePath: string, sessionKey: string) => (sessionStore as Record<string, unknown>)[sessionKey],
       },
     }));
     vi.doMock("../plugins/hook-runner-global.js", () => ({
@@ -283,11 +281,7 @@ describe("subagent registry lifecycle error grace", () => {
     });
   }
 
-  function emitLifecycleEvent(
-    runId: string,
-    data: LifecycleData,
-    options?: { sessionKey?: string },
-  ) {
+  function emitLifecycleEvent(runId: string, data: LifecycleData, options?: { sessionKey?: string }) {
     lifecycleHandler?.({
       stream: "lifecycle",
       runId,
@@ -331,16 +325,12 @@ describe("subagent registry lifecycle error grace", () => {
         if (!inputProvenance || typeof inputProvenance !== "object") {
           return false;
         }
-        return (
-          (inputProvenance as { sourceSessionKey?: unknown }).sourceSessionKey === childSessionKey
-        );
+        return (inputProvenance as { sourceSessionKey?: unknown }).sourceSessionKey === childSessionKey;
       })
       .map((request) => {
         const internalEvents = request.params?.internalEvents;
         const event =
-          Array.isArray(internalEvents) &&
-          internalEvents[0] &&
-          typeof internalEvents[0] === "object"
+          Array.isArray(internalEvents) && internalEvents[0] && typeof internalEvents[0] === "object"
             ? (internalEvents[0] as { result?: string })
             : undefined;
         return event?.result ?? "";
@@ -408,9 +398,7 @@ describe("subagent registry lifecycle error grace", () => {
     await flushAsync();
 
     await waitForAgentCallCount(1);
-    expect(getAgentResultsForChildSession("agent:main:subagent:freeze")).toEqual([
-      "Final answer X",
-    ]);
+    expect(getAgentResultsForChildSession("agent:main:subagent:freeze")).toEqual(["Final answer X"]);
 
     await waitForCleanupHandledFalse("run-freeze");
 
@@ -419,18 +407,12 @@ describe("subagent registry lifecycle error grace", () => {
     await flushAsync();
 
     await waitForAgentCallCount(2);
-    expect(getAgentResultsForChildSession("agent:main:subagent:freeze")).toEqual([
-      "Final answer X",
-      "Final answer X",
-    ]);
+    expect(getAgentResultsForChildSession("agent:main:subagent:freeze")).toEqual(["Final answer X", "Final answer X"]);
   });
 
   it("refreshes frozen completion output from later turns in the same session", async () => {
     registerCompletionRun("run-refresh", "refresh", "refresh frozen output test");
-    setAssistantOutput(
-      "agent:main:subagent:refresh",
-      "Both spawned. Waiting for completion events...",
-    );
+    setAssistantOutput("agent:main:subagent:refresh", "Both spawned. Waiting for completion events...");
     agentCallPlan = ["throw", "ok"];
 
     const endedAt = Date.now();
@@ -449,10 +431,7 @@ describe("subagent registry lifecycle error grace", () => {
       .find((candidate) => candidate.runId === "run-refresh");
     const firstCapturedAt = runBeforeRefresh?.frozenResultCapturedAt ?? 0;
 
-    setAssistantOutput(
-      "agent:main:subagent:refresh",
-      "All 3 subagents complete. Here's the final summary.",
-    );
+    setAssistantOutput("agent:main:subagent:refresh", "All 3 subagents complete. Here's the final summary.");
     emitLifecycleEvent(
       "run-refresh-followup-turn",
       { phase: "end", endedAt: endedAt + 200 },
@@ -463,9 +442,7 @@ describe("subagent registry lifecycle error grace", () => {
     const runAfterRefresh = mod
       .listSubagentRunsForRequester(MAIN_REQUESTER_SESSION_KEY)
       .find((candidate) => candidate.runId === "run-refresh");
-    expect(runAfterRefresh?.frozenResultText).toBe(
-      "All 3 subagents complete. Here's the final summary.",
-    );
+    expect(runAfterRefresh?.frozenResultText).toBe("All 3 subagents complete. Here's the final summary.");
     expect((runAfterRefresh?.frozenResultCapturedAt ?? 0) >= firstCapturedAt).toBe(true);
 
     emitLifecycleEvent("run-refresh", { phase: "end", endedAt: endedAt + 300 });

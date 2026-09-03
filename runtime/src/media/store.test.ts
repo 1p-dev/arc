@@ -29,9 +29,7 @@ describe("media store", () => {
     vi.restoreAllMocks();
   });
 
-  async function withTempStore<T>(
-    fn: (store: typeof import("./store.js"), home: string) => Promise<T>,
-  ): Promise<T> {
+  async function withTempStore<T>(fn: (store: typeof import("./store.js"), home: string) => Promise<T>): Promise<T> {
     return await fn(store, home);
   }
 
@@ -74,11 +72,7 @@ describe("media store", () => {
       let injectedEnoent = false;
       vi.spyOn(fs, "writeFile").mockImplementation(async (...args) => {
         const [filePath] = args;
-        if (
-          !injectedEnoent &&
-          typeof filePath === "string" &&
-          filePath.includes(`${path.sep}race-buffer${path.sep}`)
-        ) {
+        if (!injectedEnoent && typeof filePath === "string" && filePath.includes(`${path.sep}race-buffer${path.sep}`)) {
           injectedEnoent = true;
           await fs.rm(path.dirname(filePath), { recursive: true, force: true });
           const err = new Error("missing dir") as NodeJS.ErrnoException;
@@ -123,11 +117,7 @@ describe("media store", () => {
       let injectedEnoent = false;
       vi.spyOn(fs, "writeFile").mockImplementation(async (...args) => {
         const [filePath] = args;
-        if (
-          !injectedEnoent &&
-          typeof filePath === "string" &&
-          filePath.includes(`${path.sep}race-source${path.sep}`)
-        ) {
+        if (!injectedEnoent && typeof filePath === "string" && filePath.includes(`${path.sep}race-source${path.sep}`)) {
           injectedEnoent = true;
           await fs.rm(path.dirname(filePath), { recursive: true, force: true });
           const err = new Error("missing dir") as NodeJS.ErrnoException;
@@ -284,9 +274,7 @@ describe("media store", () => {
       await fs.writeFile(xlsxPath, "not really an xlsx");
 
       const saved = await store.saveMediaSource(xlsxPath);
-      expect(saved.contentType).toBe(
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      );
+      expect(saved.contentType).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
       expect(path.extname(saved.path)).toBe(".xlsx");
     });
   });
@@ -323,9 +311,7 @@ describe("media store", () => {
       await fs.writeFile(bogusExt, fakeXlsx);
 
       const saved = await store.saveMediaSource(bogusExt);
-      expect(saved.contentType).toBe(
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      );
+      expect(saved.contentType).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
       expect(path.extname(saved.path)).toBe(".xlsx");
     });
   });
@@ -398,13 +384,7 @@ describe("media store", () => {
     it("embeds original filename in stored path when provided", async () => {
       await withTempStore(async (store) => {
         const buf = Buffer.from("test content");
-        const saved = await store.saveMediaBuffer(
-          buf,
-          "text/plain",
-          "inbound",
-          5 * 1024 * 1024,
-          "report.txt",
-        );
+        const saved = await store.saveMediaBuffer(buf, "text/plain", "inbound", 5 * 1024 * 1024, "report.txt");
 
         // Should contain the original name and a UUID pattern
         expect(saved.id).toMatch(/^report---[a-f0-9-]{36}\.txt$/);
@@ -420,13 +400,7 @@ describe("media store", () => {
       await withTempStore(async (store) => {
         const buf = Buffer.from("test");
         // Filename with unsafe chars: < > : " / \ | ? *
-        const saved = await store.saveMediaBuffer(
-          buf,
-          "text/plain",
-          "inbound",
-          5 * 1024 * 1024,
-          "my<file>:test.txt",
-        );
+        const saved = await store.saveMediaBuffer(buf, "text/plain", "inbound", 5 * 1024 * 1024, "my<file>:test.txt");
 
         // Unsafe chars should be replaced with underscores
         expect(saved.id).toMatch(/^my_file_test---[a-f0-9-]{36}\.txt$/);
@@ -437,13 +411,7 @@ describe("media store", () => {
       await withTempStore(async (store) => {
         const buf = Buffer.from("test");
         const longName = "a".repeat(100) + ".txt";
-        const saved = await store.saveMediaBuffer(
-          buf,
-          "text/plain",
-          "inbound",
-          5 * 1024 * 1024,
-          longName,
-        );
+        const saved = await store.saveMediaBuffer(buf, "text/plain", "inbound", 5 * 1024 * 1024, longName);
 
         // Original name should be truncated to 60 chars
         const baseName = path.parse(saved.id).name.split("---")[0];

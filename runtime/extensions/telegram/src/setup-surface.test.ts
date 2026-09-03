@@ -34,18 +34,10 @@ function expectPreparedResult(
   prepared: Awaited<ReturnType<typeof runPrepare>>,
 ): { cfg: EasyConfig } & Exclude<Awaited<ReturnType<typeof runPrepare>>, void | undefined> {
   expect(prepared).toBeDefined();
-  if (
-    !prepared ||
-    typeof prepared !== "object" ||
-    !("cfg" in prepared) ||
-    prepared.cfg === undefined
-  ) {
+  if (!prepared || typeof prepared !== "object" || !("cfg" in prepared) || prepared.cfg === undefined) {
     throw new Error("Expected prepare result with cfg");
   }
-  return prepared as { cfg: EasyConfig } & Exclude<
-    Awaited<ReturnType<typeof runPrepare>>,
-    void | undefined
-  >;
+  return prepared as { cfg: EasyConfig } & Exclude<Awaited<ReturnType<typeof runPrepare>>, void | undefined>;
 }
 
 describe("telegramSetupWizard.prepare", () => {
@@ -137,15 +129,11 @@ describe("telegramSetupWizard.finalize", () => {
     );
 
     expect(note).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'easy config set channels.telegram.accounts.alerts.dmPolicy "allowlist"',
-      ),
+      expect.stringContaining('easy config set channels.telegram.accounts.alerts.dmPolicy "allowlist"'),
       "Telegram DM access warning",
     );
     expect(note).toHaveBeenCalledWith(
-      expect.stringContaining(
-        `easy config set channels.telegram.accounts.alerts.allowFrom '["YOUR_USER_ID"]'`,
-      ),
+      expect.stringContaining(`easy config set channels.telegram.accounts.alerts.allowFrom '["YOUR_USER_ID"]'`),
       "Telegram DM access warning",
     );
   });

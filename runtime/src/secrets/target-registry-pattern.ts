@@ -40,9 +40,7 @@ export function parsePathPattern(pathPattern: string): PathPatternToken[] {
   });
 }
 
-export function compileTargetRegistryEntry(
-  entry: SecretTargetRegistryEntry,
-): CompiledTargetRegistryEntry {
+export function compileTargetRegistryEntry(entry: SecretTargetRegistryEntry): CompiledTargetRegistryEntry {
   const pathTokens = parsePathPattern(entry.pathPattern);
   const pathDynamicTokenCount = countDynamicPatternTokens(pathTokens);
   const refPathTokens = entry.refPathPattern ? parsePathPattern(entry.refPathPattern) : undefined;
@@ -101,10 +99,7 @@ export function matchPathTokens(
   return index === segments.length ? { captures } : null;
 }
 
-export function materializePathTokens(
-  tokens: PathPatternToken[],
-  captures: string[],
-): string[] | null {
+export function materializePathTokens(tokens: PathPatternToken[], captures: string[]): string[] | null {
   const out: string[] = [];
   let captureIndex = 0;
   for (const token of tokens) {
@@ -133,12 +128,7 @@ export function materializePathTokens(
 
 export function expandPathTokens(root: unknown, tokens: PathPatternToken[]): ExpandedPathMatch[] {
   const out: ExpandedPathMatch[] = [];
-  const walk = (
-    node: unknown,
-    tokenIndex: number,
-    segments: string[],
-    captures: string[],
-  ): void => {
+  const walk = (node: unknown, tokenIndex: number, segments: string[], captures: string[]): void => {
     const token = tokens[tokenIndex];
     if (!token) {
       out.push({ segments, captures, value: node });
@@ -201,12 +191,7 @@ export function expandPathTokens(root: unknown, tokens: PathPatternToken[]): Exp
         });
         continue;
       }
-      walk(
-        item,
-        tokenIndex + 1,
-        [...segments, token.field, indexString],
-        [...captures, indexString],
-      );
+      walk(item, tokenIndex + 1, [...segments, token.field, indexString], [...captures, indexString]);
     }
   };
   walk(root, 0, [], []);

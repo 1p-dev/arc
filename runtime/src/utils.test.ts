@@ -18,10 +18,7 @@ import {
   toWhatsappJid,
 } from "./utils.js";
 
-async function withTempDir<T>(
-  prefix: string,
-  run: (dir: string) => T | Promise<T>,
-): Promise<Awaited<T>> {
+async function withTempDir<T>(prefix: string, run: (dir: string) => T | Promise<T>): Promise<Awaited<T>> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   try {
     return await run(dir);
@@ -170,9 +167,9 @@ describe("shortenHomeInString", () => {
     vi.stubEnv("EASY_HOME", "/srv/openclaw-home");
     vi.stubEnv("HOME", "/home/other");
 
-    expect(
-      shortenHomeInString(`config: ${path.resolve("/srv/openclaw-home")}/.openclaw/openclaw.json`),
-    ).toBe("config: $EASY_HOME/.openclaw/openclaw.json");
+    expect(shortenHomeInString(`config: ${path.resolve("/srv/openclaw-home")}/.openclaw/openclaw.json`)).toBe(
+      "config: $EASY_HOME/.openclaw/openclaw.json",
+    );
 
     vi.unstubAllEnvs();
   });

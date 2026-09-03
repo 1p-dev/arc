@@ -66,16 +66,12 @@ function resolveGroupIdFromSessionKey(sessionKey?: string | null): string | unde
 }
 
 function buildChannelCandidates(
-  params: Pick<
-    ChannelModelOverrideParams,
-    "groupId" | "groupChannel" | "groupSubject" | "parentSessionKey"
-  >,
+  params: Pick<ChannelModelOverrideParams, "groupId" | "groupChannel" | "groupSubject" | "parentSessionKey">,
 ) {
   const groupId = params.groupId?.trim();
   const parentGroupId = resolveParentGroupId(groupId);
   const parentGroupIdFromSession = resolveGroupIdFromSessionKey(params.parentSessionKey);
-  const parentGroupIdResolved =
-    resolveParentGroupId(parentGroupIdFromSession) ?? parentGroupIdFromSession;
+  const parentGroupIdResolved = resolveParentGroupId(parentGroupIdFromSession) ?? parentGroupIdFromSession;
   const groupChannel = params.groupChannel?.trim();
   const groupSubject = params.groupSubject?.trim();
   const channelBare = groupChannel ? groupChannel.replace(/^#/, "") : undefined;
@@ -96,16 +92,12 @@ function buildChannelCandidates(
   );
 }
 
-export function resolveChannelModelOverride(
-  params: ChannelModelOverrideParams,
-): ChannelModelOverride | null {
+export function resolveChannelModelOverride(params: ChannelModelOverrideParams): ChannelModelOverride | null {
   const channel = params.channel?.trim();
   if (!channel) {
     return null;
   }
-  const modelByChannel = params.cfg.channels?.modelByChannel as
-    | ChannelModelByChannelConfig
-    | undefined;
+  const modelByChannel = params.cfg.channels?.modelByChannel as ChannelModelByChannelConfig | undefined;
   if (!modelByChannel) {
     return null;
   }

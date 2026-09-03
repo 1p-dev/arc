@@ -127,9 +127,7 @@ describe("matrix reaction actions", () => {
       userId: "@me:example.org",
     });
 
-    await expect(listMatrixReactions("!room:example.org", "   ", { client })).rejects.toThrow(
-      "messageId",
-    );
+    await expect(listMatrixReactions("!room:example.org", "   ", { client })).rejects.toThrow("messageId");
     expect(doRequest).not.toHaveBeenCalled();
   });
 });

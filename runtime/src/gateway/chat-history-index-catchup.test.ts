@@ -62,9 +62,7 @@ function seedLegacyLocator(params: {
   lastTextAt: string;
 }): string {
   const transcriptPath = path.join(tempDir, `${params.sessionId}.jsonl`);
-  const lines = Array.from({ length: params.count }, (_, index) =>
-    JSON.stringify(transcriptEntry(index + 1)),
-  );
+  const lines = Array.from({ length: params.count }, (_, index) => JSON.stringify(transcriptEntry(index + 1)));
   fs.writeFileSync(transcriptPath, `${lines.join("\n")}\n`, "utf8");
 
   const now = "2026-08-02T10:00:00.000Z";
@@ -79,15 +77,11 @@ function seedLegacyLocator(params: {
     limit: 1,
     sessionKey: params.sessionKey,
   });
-  getEasyDb()
-    .prepare(`UPDATE chat_history_index SET schemaVersion = 6 WHERE sessionId = ?`)
-    .run(params.sessionId);
+  getEasyDb().prepare(`UPDATE chat_history_index SET schemaVersion = 6 WHERE sessionId = ?`).run(params.sessionId);
   getEasyDb()
     .prepare(`UPDATE chat_history_offsets SET entryId = NULL, turnNo = NULL WHERE sessionId = ?`)
     .run(params.sessionId);
-  getEasyDb()
-    .prepare(`DELETE FROM session_locator_state WHERE sessionKey = ?`)
-    .run(params.sessionKey);
+  getEasyDb().prepare(`DELETE FROM session_locator_state WHERE sessionKey = ?`).run(params.sessionKey);
   return transcriptPath;
 }
 
@@ -162,9 +156,7 @@ describe("session locator background catch-up", () => {
         lastError: null,
       });
       expect(
-        getEasyDb()
-          .prepare(`SELECT schemaVersion FROM chat_history_index WHERE sessionId = ?`)
-          .get(sessionId),
+        getEasyDb().prepare(`SELECT schemaVersion FROM chat_history_index WHERE sessionId = ?`).get(sessionId),
       ).toEqual({ schemaVersion: 7 });
       expect(
         getEasyDb()

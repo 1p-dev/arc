@@ -14,10 +14,29 @@
 // (same trust level as other UI-call methods like operator.setConfig).
 // Restrict per workspace/role when multi-tenant lands.
 
-import type { EasyPluginApi } from "../../../plugins/types.js";
-import { addChannel, ContactChannelAddressInUseError, createContact, createContactList, deleteChannel, deleteContact, deleteContactList, findChannelByAddress, getChannel, getContact, getContactList, getContactListByName, listContactLists, listContacts, MAIN_LIST_ID, updateChannel, updateContact, updateContactList } from "../../../flowdown/runtime/contacts.js";
+import {
+  addChannel,
+  ContactChannelAddressInUseError,
+  createContact,
+  createContactList,
+  deleteChannel,
+  deleteContact,
+  deleteContactList,
+  findChannelByAddress,
+  getChannel,
+  getContact,
+  getContactList,
+  getContactListByName,
+  listContactLists,
+  listContacts,
+  MAIN_LIST_ID,
+  updateChannel,
+  updateContact,
+  updateContactList,
+} from "../../../flowdown/runtime/contacts.js";
 import type { ContactKind } from "../../../flowdown/runtime/types.js";
 import { listFlowProvidersByManagedBy } from "../../../flowdown/store/provider-registry.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
 
 // Easy's gateway-method `respond` is (success: boolean, data: object).
@@ -31,7 +50,9 @@ const fail = (respond: Respond, error: string, message: string, extra: Record<st
   respond(false, { error, message, ...extra });
 
 export function registerContactsGateway(api: EasyPluginApi): void {
-  const register = (api as unknown as { registerGatewayMethod: (m: string, h: GatewayMethodHandler) => void }).registerGatewayMethod.bind(api);
+  const register = (
+    api as unknown as { registerGatewayMethod: (m: string, h: GatewayMethodHandler) => void }
+  ).registerGatewayMethod.bind(api);
 
   // --------------------------- LISTS ---------------------------------
 
@@ -80,7 +101,8 @@ export function registerContactsGateway(api: EasyPluginApi): void {
     try {
       const patch: Parameters<typeof updateContactList>[1] = {};
       if (typeof params?.name === "string") patch.name = params.name;
-      if (params?.description !== undefined) patch.description = typeof params.description === "string" ? params.description : null;
+      if (params?.description !== undefined)
+        patch.description = typeof params.description === "string" ? params.description : null;
       const list = updateContactList(id, patch);
       if (!list) return fail(respond, "not_found", `Contact list '${id}' not found`);
       ok(respond, { list });
@@ -106,9 +128,10 @@ export function registerContactsGateway(api: EasyPluginApi): void {
   register("contacts.list", async ({ params, respond }) => {
     const listId = stringField(params, "listId") || MAIN_LIST_ID;
     const kindRaw = stringField(params, "kind");
-    const kind = (kindRaw === "operator" || kindRaw === "team" || kindRaw === "customer" || kindRaw === "external")
-      ? (kindRaw as ContactKind)
-      : undefined;
+    const kind =
+      kindRaw === "operator" || kindRaw === "team" || kindRaw === "customer" || kindRaw === "external"
+        ? (kindRaw as ContactKind)
+        : undefined;
     const query = stringField(params, "query") || undefined;
     const limit = typeof params?.limit === "number" ? params.limit : 200;
     const offset = typeof params?.offset === "number" ? params.offset : 0;

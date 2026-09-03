@@ -41,9 +41,7 @@ describe("the vault migration entry-point registry", () => {
       // Each names the action it refused, says it is a wiring fault, and says in
       // terms that nothing was inspected -- an empty scan result would read to an
       // operator as "you have no legacy credentials", which is the dangerous lie.
-      await expect(call, action).rejects.toThrow(
-        new RegExp(`entry points are not registered \\(${action}\\)`),
-      );
+      await expect(call, action).rejects.toThrow(new RegExp(`entry points are not registered \\(${action}\\)`));
       await expect(call, action).rejects.toThrow(/no credential was inspected/);
     }
   });

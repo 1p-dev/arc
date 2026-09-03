@@ -36,9 +36,7 @@ describe("system run command helpers", () => {
 
   test("extractShellCommandFromArgv unwraps /usr/bin/env shell wrappers", () => {
     expect(extractShellCommandFromArgv(["/usr/bin/env", "bash", "-lc", "echo hi"])).toBe("echo hi");
-    expect(extractShellCommandFromArgv(["/usr/bin/env", "FOO=bar", "zsh", "-c", "echo hi"])).toBe(
-      "echo hi",
-    );
+    expect(extractShellCommandFromArgv(["/usr/bin/env", "FOO=bar", "zsh", "-c", "echo hi"])).toBe("echo hi");
   });
 
   test("extractShellCommandFromArgv unwraps known dispatch wrappers before shell wrappers", () => {
@@ -57,12 +55,8 @@ describe("system run command helpers", () => {
     expect(extractShellCommandFromArgv(["pwsh", "-Command", "Get-Date"])).toBe("Get-Date");
     expect(extractShellCommandFromArgv(["pwsh", "-File", "script.ps1"])).toBe("script.ps1");
     expect(extractShellCommandFromArgv(["powershell", "-f", "script.ps1"])).toBe("script.ps1");
-    expect(extractShellCommandFromArgv(["pwsh", "-EncodedCommand", "ZQBjAGgAbwA="])).toBe(
-      "ZQBjAGgAbwA=",
-    );
-    expect(extractShellCommandFromArgv(["powershell", "-enc", "ZQBjAGgAbwA="])).toBe(
-      "ZQBjAGgAbwA=",
-    );
+    expect(extractShellCommandFromArgv(["pwsh", "-EncodedCommand", "ZQBjAGgAbwA="])).toBe("ZQBjAGgAbwA=");
+    expect(extractShellCommandFromArgv(["powershell", "-enc", "ZQBjAGgAbwA="])).toBe("ZQBjAGgAbwA=");
   });
 
   test("extractShellCommandFromArgv unwraps busybox/toybox shell applets", () => {
@@ -71,9 +65,7 @@ describe("system run command helpers", () => {
   });
 
   test("extractShellCommandFromArgv ignores env wrappers when no shell wrapper follows", () => {
-    expect(extractShellCommandFromArgv(["/usr/bin/env", "FOO=bar", "/usr/bin/printf", "ok"])).toBe(
-      null,
-    );
+    expect(extractShellCommandFromArgv(["/usr/bin/env", "FOO=bar", "/usr/bin/printf", "ok"])).toBe(null);
     expect(extractShellCommandFromArgv(["/usr/bin/env", "FOO=bar"])).toBe(null);
   });
 

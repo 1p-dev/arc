@@ -47,10 +47,7 @@ function parseDaysOption(raw: unknown, fallback = 30): number {
   return fallback;
 }
 
-function resolveGatewayRpcOptions<T extends { token?: string; password?: string }>(
-  opts: T,
-  command?: Command,
-): T {
+function resolveGatewayRpcOptions<T extends { token?: string; password?: string }>(opts: T, command?: Command): T {
   const parentToken = inheritOptionFromParent<string>(command, "token");
   const parentPassword = inheritOptionFromParent<string>(command, "password");
   return {
@@ -69,18 +66,14 @@ function renderCostUsageSummary(summary: CostUsageSummary, days: number, rich: b
   ];
 
   if (summary.totals.missingCostEntries > 0) {
-    lines.push(
-      `${colorize(rich, theme.muted, "Missing entries:")} ${summary.totals.missingCostEntries}`,
-    );
+    lines.push(`${colorize(rich, theme.muted, "Missing entries:")} ${summary.totals.missingCostEntries}`);
   }
 
   const latest = summary.daily.at(-1);
   if (latest) {
     const latestCost = formatUsd(latest.totalCost) ?? "$0.00";
     const latestTokens = formatTokenCount(latest.totalTokens) ?? "0";
-    lines.push(
-      `${colorize(rich, theme.muted, "Latest day:")} ${latest.date} · ${latestCost} · ${latestTokens} tokens`,
-    );
+    lines.push(`${colorize(rich, theme.muted, "Latest day:")} ${latest.date} · ${latestCost} · ${latestTokens} tokens`);
   }
 
   return lines;
@@ -103,9 +96,7 @@ export function registerGatewayCli(program: Command) {
       ),
   );
 
-  addGatewayRunCommand(
-    gateway.command("run").description("Run the WebSocket Gateway (foreground)"),
-  );
+  addGatewayRunCommand(gateway.command("run").description("Run the WebSocket Gateway (foreground)"));
 
   addGatewayServiceCommands(gateway, {
     statusDescription: "Show gateway service status + probe the Gateway",
@@ -177,9 +168,7 @@ export function registerGatewayCli(program: Command) {
           const obj: Record<string, unknown> = result && typeof result === "object" ? result : {};
           const durationMs = typeof obj.durationMs === "number" ? obj.durationMs : null;
           defaultRuntime.log(colorize(rich, theme.heading, "Gateway Health"));
-          defaultRuntime.log(
-            `${colorize(rich, theme.success, "OK")}${durationMs != null ? ` (${durationMs}ms)` : ""}`,
-          );
+          defaultRuntime.log(`${colorize(rich, theme.success, "OK")}${durationMs != null ? ` (${durationMs}ms)` : ""}`);
           if (obj.channels && typeof obj.channels === "object") {
             for (const line of formatHealthChannelLines(obj as HealthSummary)) {
               defaultRuntime.log(styleHealthChannelLine(line, rich));
@@ -231,9 +220,7 @@ export function registerGatewayCli(program: Command) {
         );
 
         const deduped = dedupeBeacons(beacons).toSorted((a, b) =>
-          String(a.displayName || a.instanceName).localeCompare(
-            String(b.displayName || b.instanceName),
-          ),
+          String(a.displayName || a.instanceName).localeCompare(String(b.displayName || b.instanceName)),
         );
 
         if (opts.json) {
@@ -254,11 +241,7 @@ export function registerGatewayCli(program: Command) {
         const rich = isRich();
         defaultRuntime.log(colorize(rich, theme.heading, "Gateway Discovery"));
         defaultRuntime.log(
-          colorize(
-            rich,
-            theme.muted,
-            `Found ${deduped.length} gateway(s) · domains: ${domains.join(", ")}`,
-          ),
+          colorize(rich, theme.muted, `Found ${deduped.length} gateway(s) · domains: ${domains.join(", ")}`),
         );
         if (deduped.length === 0) {
           return;

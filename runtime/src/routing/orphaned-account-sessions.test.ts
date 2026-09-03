@@ -24,12 +24,10 @@ describe("parseDirectAccountSessionKey", () => {
 
   it("keeps colons that belong to the peer id", () => {
     // Matrix ids carry a colon, and a thread key appends one after the peer.
-    expect(
-      parseDirectAccountSessionKey("agent:main:matrix:acc1:direct:@user:server.example")?.peerId,
-    ).toBe("@user:server.example");
-    expect(
-      parseDirectAccountSessionKey("agent:main:telegram:acc1:direct:12345:thread:7")?.accountId,
-    ).toBe("acc1");
+    expect(parseDirectAccountSessionKey("agent:main:matrix:acc1:direct:@user:server.example")?.peerId).toBe(
+      "@user:server.example",
+    );
+    expect(parseDirectAccountSessionKey("agent:main:telegram:acc1:direct:12345:thread:7")?.accountId).toBe("acc1");
   });
 
   it("refuses a group key, whose 4th segment is a peer kind and not an account", () => {
@@ -88,10 +86,7 @@ describe("findOrphanedAccountSessions", () => {
     expect(
       findOrphanedAccountSessions({
         channels: { telegram: { token: "x" } },
-        sessionKeys: [
-          "agent:main:telegram:default:direct:12345",
-          "agent:main:telegram:anything:direct:12345",
-        ],
+        sessionKeys: ["agent:main:telegram:default:direct:12345", "agent:main:telegram:anything:direct:12345"],
       }),
     ).toEqual([]);
   });
@@ -199,10 +194,7 @@ describe("formatOrphanedAccountSessionsNote", () => {
     const note = formatOrphanedAccountSessionsNote(
       findOrphanedAccountSessions({
         channels: { telegram: { accounts: { new: {} } } },
-        sessionKeys: [
-          "agent:main:telegram:old:direct:1",
-          "agent:main:telegram:old:direct:2",
-        ],
+        sessionKeys: ["agent:main:telegram:old:direct:1", "agent:main:telegram:old:direct:2"],
       }),
     );
     expect(note).toContain("2 chats still reference");

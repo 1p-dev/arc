@@ -14,13 +14,10 @@ vi.mock("../config/sessions/paths.js", () => ({
   resolveStorePath: (store?: string) => store ?? "/tmp/sessions.json",
 }));
 vi.mock("../config/sessions/store.js", () => ({
-  resolveSessionEntryByKey: (storePath: string, sessionKey: string) =>
-    resolveSessionEntryByKey(storePath, sessionKey),
+  resolveSessionEntryByKey: (storePath: string, sessionKey: string) => resolveSessionEntryByKey(storePath, sessionKey),
 }));
 
-const { __resetRootSessionKeyCacheForTests, resolveRootSessionKey } = await import(
-  "./root-session-key.js"
-);
+const { __resetRootSessionKeyCacheForTests, resolveRootSessionKey } = await import("./root-session-key.js");
 
 const CHAT = "agent:main:chat-a";
 const CHILD = "agent:main:subagent:11111111-1111-1111-1111-111111111111";

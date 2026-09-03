@@ -32,9 +32,7 @@ export function createListFlowsTool(context: WorkspaceCallerContext = {}) {
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const requestedWorkspaceId =
-          typeof params.workspaceId === "string"
-            ? params.workspaceId.trim() || undefined
-            : undefined;
+          typeof params.workspaceId === "string" ? params.workspaceId.trim() || undefined : undefined;
         const resolvedWorkspaceId = requestedWorkspaceId
           ? (await requireWorkspaceAccess(requestedWorkspaceId, context, "use")).workspace.id
           : undefined;

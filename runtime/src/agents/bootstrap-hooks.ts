@@ -16,9 +16,7 @@ export async function applyBootstrapHookOverrides(params: {
   agentId?: string;
 }): Promise<WorkspaceBootstrapFile[]> {
   const sessionKey = params.sessionKey ?? params.sessionId ?? "unknown";
-  const agentId =
-    params.agentId ??
-    (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined);
+  const agentId = params.agentId ?? (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined);
   const context: AgentBootstrapHookContext = {
     workspaceDir: params.workspaceDir,
     bootstrapFiles: params.files,

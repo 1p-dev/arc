@@ -24,16 +24,10 @@ import { getUpdateCheckResult } from "./status.update.js";
 
 let pluginRegistryModulePromise: Promise<typeof import("../cli/plugin-registry.js")> | undefined;
 let configIoModulePromise: Promise<typeof import("../config/io.js")> | undefined;
-let commandSecretTargetsModulePromise:
-  | Promise<typeof import("../cli/command-secret-targets.js")>
-  | undefined;
-let commandSecretGatewayModulePromise:
-  | Promise<typeof import("../cli/command-secret-gateway.js")>
-  | undefined;
+let commandSecretTargetsModulePromise: Promise<typeof import("../cli/command-secret-targets.js")> | undefined;
+let commandSecretGatewayModulePromise: Promise<typeof import("../cli/command-secret-gateway.js")> | undefined;
 let memorySearchModulePromise: Promise<typeof import("../agents/memory-search.js")> | undefined;
-let statusScanDepsRuntimeModulePromise:
-  | Promise<typeof import("./status.scan.deps.runtime.js")>
-  | undefined;
+let statusScanDepsRuntimeModulePromise: Promise<typeof import("./status.scan.deps.runtime.js")> | undefined;
 
 function loadPluginRegistryModule() {
   pluginRegistryModulePromise ??= import("../cli/plugin-registry.js");
@@ -66,11 +60,7 @@ function loadStatusScanDepsRuntimeModule() {
 }
 
 function shouldSkipMissingConfigFastPath(): boolean {
-  return (
-    process.env.VITEST === "true" ||
-    process.env.VITEST_POOL_ID !== undefined ||
-    process.env.NODE_ENV === "test"
-  );
+  return process.env.VITEST === "true" || process.env.VITEST_POOL_ID !== undefined || process.env.NODE_ENV === "test";
 }
 
 function isMissingConfigColdStart(): boolean {
@@ -121,8 +111,10 @@ async function resolveStatusConfig(params: {
   if (!shouldSkipMissingConfigFastPath() && !existsSync(resolveConfigPath(process.env))) {
     return { resolvedConfig: params.sourceConfig, diagnostics: [] };
   }
-  const [{ resolveCommandSecretRefsViaGateway }, { getStatusCommandSecretTargetIds }] =
-    await Promise.all([loadCommandSecretGatewayModule(), loadCommandSecretTargetsModule()]);
+  const [{ resolveCommandSecretRefsViaGateway }, { getStatusCommandSecretTargetIds }] = await Promise.all([
+    loadCommandSecretGatewayModule(),
+    loadCommandSecretTargetsModule(),
+  ]);
   return await resolveCommandSecretRefsViaGateway({
     config: params.sourceConfig,
     commandName: params.commandName,
@@ -175,9 +167,7 @@ export async function scanStatusJsonFast(
       ? Promise.resolve<string | null>(null)
       : loadStatusScanDepsRuntimeModule()
           .then(({ getTailnetHostname }) =>
-            getTailnetHostname((cmd, args) =>
-              runExec(cmd, args, { timeoutMs: 1200, maxBuffer: 200_000 }),
-            ),
+            getTailnetHostname((cmd, args) => runExec(cmd, args, { timeoutMs: 1200, maxBuffer: 200_000 })),
           )
           .catch(() => null);
 
@@ -202,24 +192,14 @@ export async function scanStatusJsonFast(
     controlUiBasePath: cfg.gateway?.controlUi?.basePath,
   });
 
-  const {
-    gatewayConnection,
-    remoteUrlMissing,
-    gatewayMode,
-    gatewayProbeAuth,
-    gatewayProbeAuthWarning,
-    gatewayProbe,
-  } = gatewaySnapshot;
+  const { gatewayConnection, remoteUrlMissing, gatewayMode, gatewayProbeAuth, gatewayProbeAuthWarning, gatewayProbe } =
+    gatewaySnapshot;
   const gatewayReachable = gatewayProbe?.ok === true;
-  const gatewaySelf = gatewayProbe?.presence
-    ? pickGatewaySelfPresence(gatewayProbe.presence)
-    : null;
+  const gatewaySelf = gatewayProbe?.presence ? pickGatewaySelfPresence(gatewayProbe.presence) : null;
   const memoryPlugin = resolveMemoryPluginStatus(cfg);
   // Keep the lean `status --json` route off the memory manager/runtime graph.
   // Deep memory inspection is still available on the explicit `--all` path.
-  const memory = opts.all
-    ? await resolveMemoryStatusSnapshot({ cfg, agentStatus, memoryPlugin })
-    : null;
+  const memory = opts.all ? await resolveMemoryStatusSnapshot({ cfg, agentStatus, memoryPlugin }) : null;
   // `status --json` does not serialize plugin compatibility notices, so keep the
   // fast path off the full plugin status graph after the initial scoped preload.
   const pluginCompatibility: StatusScanResult["pluginCompatibility"] = [];

@@ -12,12 +12,7 @@ import type {
   CronRunStatus,
   CronRunTelemetry,
 } from "../types.js";
-import {
-  abortedRunOutcome,
-  isCancelledRunReason,
-  registerActiveRun,
-  releaseActiveRun,
-} from "./active-runs.js";
+import { abortedRunOutcome, isCancelledRunReason, registerActiveRun, releaseActiveRun } from "./active-runs.js";
 import {
   computeJobPreviousRunAtMs,
   computeJobNextRunAtMs,
@@ -29,11 +24,7 @@ import {
 import { locked } from "./locked.js";
 import type { CronEvent, CronServiceState } from "./state.js";
 import { ensureLoaded, persist } from "./store.js";
-import {
-  DEFAULT_JOB_TIMEOUT_MS,
-  resolveCronJobTimeoutMs,
-  timeoutErrorMessage,
-} from "./timeout-policy.js";
+import { DEFAULT_JOB_TIMEOUT_MS, resolveCronJobTimeoutMs, timeoutErrorMessage } from "./timeout-policy.js";
 
 export { DEFAULT_JOB_TIMEOUT_MS } from "./timeout-policy.js";
 
@@ -139,10 +130,7 @@ const DEFAULT_BACKOFF_SCHEDULE_MS = [
   60 * 60_000, // 5th+ error →  60 min
 ];
 
-function errorBackoffMs(
-  consecutiveErrors: number,
-  scheduleMs = DEFAULT_BACKOFF_SCHEDULE_MS,
-): number {
+function errorBackoffMs(consecutiveErrors: number, scheduleMs = DEFAULT_BACKOFF_SCHEDULE_MS): number {
   const idx = Math.min(consecutiveErrors - 1, scheduleMs.length - 1);
   return scheduleMs[Math.max(0, idx)];
 }
@@ -151,10 +139,8 @@ function errorBackoffMs(
 const DEFAULT_MAX_TRANSIENT_RETRIES = 3;
 
 const TRANSIENT_PATTERNS: Record<string, RegExp> = {
-  rate_limit:
-    /(rate[_ ]limit|too many requests|429|resource has been exhausted|cloudflare|tokens per day)/i,
-  overloaded:
-    /\b529\b|\boverloaded(?:_error)?\b|high demand|temporar(?:ily|y) overloaded|capacity exceeded/i,
+  rate_limit: /(rate[_ ]limit|too many requests|429|resource has been exhausted|cloudflare|tokens per day)/i,
+  overloaded: /\b529\b|\boverloaded(?:_error)?\b|high demand|temporar(?:ily|y) overloaded|capacity exceeded/i,
   network: /(network|econnreset|econnrefused|fetch failed|socket)/i,
   timeout: /(timeout|etimedout)/i,
   server_error: /\b5\d{2}\b/,
@@ -171,8 +157,7 @@ function isTransientCronError(error: string | undefined, retryOn?: CronRetryOn[]
 function resolveRetryConfig(cronConfig?: CronConfig) {
   const retry = cronConfig?.retry;
   return {
-    maxAttempts:
-      typeof retry?.maxAttempts === "number" ? retry.maxAttempts : DEFAULT_MAX_TRANSIENT_RETRIES,
+    maxAttempts: typeof retry?.maxAttempts === "number" ? retry.maxAttempts : DEFAULT_MAX_TRANSIENT_RETRIES,
     backoffMs:
       Array.isArray(retry?.backoffMs) && retry.backoffMs.length > 0
         ? retry.backoffMs
@@ -254,9 +239,7 @@ function resolveFailureAlert(
       DEFAULT_FAILURE_ALERT_COOLDOWN_MS,
     ),
     channel:
-      normalizeCronMessageChannel(jobConfig?.channel) ??
-      normalizeCronMessageChannel(job.delivery?.channel) ??
-      "last",
+      normalizeCronMessageChannel(jobConfig?.channel) ?? normalizeCronMessageChannel(job.delivery?.channel) ?? "last",
     to: mode === "webhook" ? explicitTo : (explicitTo ?? normalizeTo(job.delivery?.to)),
     mode,
     accountId: jobConfig?.accountId ?? globalConfig?.accountId,
@@ -293,10 +276,7 @@ function emitFailureAlert(
         accountId: params.accountId,
       })
       .catch((err) => {
-        state.deps.log.warn(
-          { jobId: params.job.id, err: String(err) },
-          "cron: failure alert delivery failed",
-        );
+        state.deps.log.warn({ jobId: params.job.id, err: String(err) }, "cron: failure alert delivery failed");
       });
     return;
   }
@@ -357,8 +337,7 @@ export function applyJobResult(
   job.state.lastDelivered = result.delivered;
   const deliveryStatus = resolveDeliveryStatus({ job, delivered: result.delivered });
   job.state.lastDeliveryStatus = deliveryStatus;
-  job.state.lastDeliveryError =
-    deliveryStatus === "not-delivered" && result.error ? result.error : undefined;
+  job.state.lastDeliveryError = deliveryStatus === "not-delivered" && result.error ? result.error : undefined;
   job.updatedAtMs = result.endedAt;
 
   // Track consecutive errors for backoff / auto-disable.
@@ -372,8 +351,7 @@ export function applyJobResult(
       if (!isBestEffort) {
         const now = state.deps.nowMs();
         const lastAlert = job.state.lastFailureAlertAtMs;
-        const inCooldown =
-          typeof lastAlert === "number" && now - lastAlert < Math.max(0, alertConfig.cooldownMs);
+        const inCooldown = typeof lastAlert === "number" && now - lastAlert < Math.max(0, alertConfig.cooldownMs);
         if (!inCooldown) {
           emitFailureAlert(state, {
             job,
@@ -399,8 +377,7 @@ export function applyJobResult(
   const reachedSessionInputLimit =
     job.payload.kind === "sessionInput" && (job.state.completedRuns ?? 0) >= job.payload.maxRuns;
   const shouldDelete =
-    reachedSessionInputLimit ||
-    (job.schedule.kind === "at" && job.deleteAfterRun === true && result.status === "ok");
+    reachedSessionInputLimit || (job.schedule.kind === "at" && job.deleteAfterRun === true && result.status === "ok");
 
   if (!shouldDelete) {
     if (job.schedule.kind === "at") {
@@ -463,8 +440,7 @@ export function applyJobResult(
       }
       const backoffNext = result.endedAt + backoff;
       // Use whichever is later: the natural next run or the backoff delay.
-      job.state.nextRunAtMs =
-        normalNext !== undefined ? Math.max(normalNext, backoffNext) : backoffNext;
+      job.state.nextRunAtMs = normalNext !== undefined ? Math.max(normalNext, backoffNext) : backoffNext;
       state.deps.log.info(
         {
           jobId: job.id,
@@ -493,8 +469,7 @@ export function applyJobResult(
         // schedule computation lands in the same second due to
         // timezone/croner edge cases (see #17821).
         const minNext = result.endedAt + MIN_REFIRE_GAP_MS;
-        job.state.nextRunAtMs =
-          naturalNext !== undefined ? Math.max(naturalNext, minNext) : minNext;
+        job.state.nextRunAtMs = naturalNext !== undefined ? Math.max(naturalNext, minNext) : minNext;
       } else {
         job.state.nextRunAtMs = naturalNext;
       }
@@ -552,15 +527,9 @@ export function armTimer(state: CronServiceState) {
     const enabledCount = state.store?.jobs.filter((j) => j.enabled).length ?? 0;
     const withNextRun =
       state.store?.jobs.filter(
-        (j) =>
-          j.enabled &&
-          typeof j.state.nextRunAtMs === "number" &&
-          Number.isFinite(j.state.nextRunAtMs),
+        (j) => j.enabled && typeof j.state.nextRunAtMs === "number" && Number.isFinite(j.state.nextRunAtMs),
       ).length ?? 0;
-    state.deps.log.debug(
-      { jobCount, enabledCount, withNextRun },
-      "cron: armTimer skipped - no jobs with nextRunAtMs",
-    );
+    state.deps.log.debug({ jobCount, enabledCount, withNextRun }, "cron: armTimer skipped - no jobs with nextRunAtMs");
     return;
   }
   const now = state.deps.nowMs();
@@ -585,10 +554,7 @@ export function armTimer(state: CronServiceState) {
       state.deps.log.error({ err: String(err) }, "cron: timer tick failed");
     });
   }, clampedDelay);
-  state.deps.log.debug(
-    { nextAt, delayMs: clampedDelay, clamped: delay > MAX_TIMER_DELAY_MS },
-    "cron: timer armed",
-  );
+  state.deps.log.debug({ nextAt, delayMs: clampedDelay, clamped: delay > MAX_TIMER_DELAY_MS }, "cron: timer armed");
 }
 
 function armRunningRecheckTimer(state: CronServiceState) {
@@ -644,18 +610,14 @@ export async function onTimer(state: CronServiceState) {
               item.job.state.nextRunAtMs = resumeAtMs;
               item.job.state.governorDeferredAtMs = dueCheckNow;
               item.job.state.governorDeferredReason = item.reason;
-              item.job.state.governorDeferredCount =
-                (item.job.state.governorDeferredCount ?? 0) + 1;
+              item.job.state.governorDeferredCount = (item.job.state.governorDeferredCount ?? 0) + 1;
               governorDeferred.push({ jobId: item.job.id, reason: item.reason, resumeAtMs });
             }
             due = plan.run;
           }
         } catch (err) {
           // Fail open: a governor bug means "run everything", never "run nothing".
-          state.deps.log.warn(
-            { err: String(err) },
-            "cron: governor deferral plan failed; running all due jobs",
-          );
+          state.deps.log.warn({ err: String(err) }, "cron: governor deferral plan failed; running all due jobs");
         }
       }
 
@@ -699,10 +661,7 @@ export async function onTimer(state: CronServiceState) {
     }
     const dueJobs = tickPlan.toRun;
 
-    const runDueJob = async (params: {
-      id: string;
-      job: CronJob;
-    }): Promise<TimedCronRunOutcome> => {
+    const runDueJob = async (params: { id: string; job: CronJob }): Promise<TimedCronRunOutcome> => {
       const { id, job } = params;
       const startedAt = state.deps.nowMs();
       job.state.runningAtMs = startedAt;
@@ -776,8 +735,7 @@ export async function onTimer(state: CronServiceState) {
       const defaultAgentId = state.deps.defaultAgentId ?? DEFAULT_AGENT_ID;
       if (state.store?.jobs?.length) {
         for (const job of state.store.jobs) {
-          const agentId =
-            typeof job.agentId === "string" && job.agentId.trim() ? job.agentId : defaultAgentId;
+          const agentId = typeof job.agentId === "string" && job.agentId.trim() ? job.agentId : defaultAgentId;
           storePaths.add(state.deps.resolveSessionStorePath(agentId));
         }
       } else {
@@ -849,12 +807,7 @@ function isRunnableJob(params: {
   if (typeof next === "number" && Number.isFinite(next) && nowMs >= next) {
     return true;
   }
-  if (
-    typeof next === "number" &&
-    Number.isFinite(next) &&
-    next > nowMs &&
-    isErrorBackoffPending(job, nowMs)
-  ) {
+  if (typeof next === "number" && Number.isFinite(next) && next > nowMs && isErrorBackoffPending(job, nowMs)) {
     // Respect active retry backoff windows on restart, but allow missed-slot
     // replay once the backoff window has elapsed.
     return false;
@@ -923,10 +876,7 @@ function collectRunnableJobs(
   );
 }
 
-export async function runMissedJobs(
-  state: CronServiceState,
-  opts?: { skipJobIds?: ReadonlySet<string> },
-) {
+export async function runMissedJobs(state: CronServiceState, opts?: { skipJobIds?: ReadonlySet<string> }) {
   const plan = await planStartupCatchup(state, opts);
   if (plan.candidates.length === 0 && plan.deferredJobIds.length === 0) {
     return;
@@ -940,10 +890,7 @@ async function planStartupCatchup(
   state: CronServiceState,
   opts?: { skipJobIds?: ReadonlySet<string> },
 ): Promise<StartupCatchupPlan> {
-  const maxImmediate = Math.max(
-    0,
-    state.deps.maxMissedJobsPerRestart ?? DEFAULT_MAX_MISSED_JOBS_PER_RESTART,
-  );
+  const maxImmediate = Math.max(0, state.deps.maxMissedJobsPerRestart ?? DEFAULT_MAX_MISSED_JOBS_PER_RESTART);
   return locked(state, async () => {
     await ensureLoaded(state, { skipRecompute: true });
     if (!state.store) {
@@ -959,9 +906,7 @@ async function planStartupCatchup(
     if (missed.length === 0) {
       return { candidates: [], deferredJobIds: [] };
     }
-    const sorted = missed.toSorted(
-      (a, b) => (a.state.nextRunAtMs ?? 0) - (b.state.nextRunAtMs ?? 0),
-    );
+    const sorted = missed.toSorted((a, b) => (a.state.nextRunAtMs ?? 0) - (b.state.nextRunAtMs ?? 0));
     const startupCandidates = sorted.slice(0, maxImmediate);
     const deferred = sorted.slice(maxImmediate);
     if (deferred.length > 0) {
@@ -1091,9 +1036,7 @@ export async function executeJobCore(
   state: CronServiceState,
   job: CronJob,
   abortSignal?: AbortSignal,
-): Promise<
-  CronRunOutcome & CronRunTelemetry & { delivered?: boolean; deliveryAttempted?: boolean }
-> {
+): Promise<CronRunOutcome & CronRunTelemetry & { delivered?: boolean; deliveryAttempted?: boolean }> {
   // Reports a cancellation as `skipped` and a timeout as `error`, off the
   // abort reason -- the run must not be recorded as a failure just because an
   // operator stopped it (#195).
@@ -1133,8 +1076,7 @@ export async function executeJobCore(
       return { status: "error", error: "session input delivery is unavailable" };
     }
     const sessionKey =
-      job.sessionKey?.trim() ||
-      (job.sessionTarget.startsWith("session:") ? job.sessionTarget.slice(8).trim() : "");
+      job.sessionKey?.trim() || (job.sessionTarget.startsWith("session:") ? job.sessionTarget.slice(8).trim() : "");
     if (!sessionKey) {
       return { status: "skipped", error: "session callback has no target chat" };
     }
@@ -1204,10 +1146,7 @@ export async function executeJobCore(
           // See: https://github.com/openclaw/openclaw/issues/28508
           sentry: { target: "last" },
         });
-        if (
-          heartbeatResult.status !== "skipped" ||
-          heartbeatResult.reason !== "requests-in-flight"
-        ) {
+        if (heartbeatResult.status !== "skipped" || heartbeatResult.reason !== "requests-in-flight") {
           break;
         }
         if (abortSignal?.aborted) {
@@ -1282,12 +1221,7 @@ export async function executeJobCore(
  * Execute a job. This version is used by the `run` command and other
  * places that need the full execution with state updates.
  */
-export async function executeJob(
-  state: CronServiceState,
-  job: CronJob,
-  _nowMs: number,
-  _opts: { forced: boolean },
-) {
+export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: number, _opts: { forced: boolean }) {
   if (!job.state) {
     job.state = {};
   }

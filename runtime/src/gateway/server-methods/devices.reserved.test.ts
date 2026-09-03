@@ -40,10 +40,7 @@ function createContext() {
   };
 }
 
-async function callDeviceHandler(
-  method: keyof typeof deviceHandlers,
-  params: Record<string, unknown>,
-) {
+async function callDeviceHandler(method: keyof typeof deviceHandlers, params: Record<string, unknown>) {
   const respond = vi.fn();
   const context = createContext();
   await deviceHandlers[method]({

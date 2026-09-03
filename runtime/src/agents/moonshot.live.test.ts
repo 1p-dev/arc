@@ -1,11 +1,7 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
 import { describe, expect, it } from "vitest";
-import {
-  createSingleUserPromptMessage,
-  extractNonEmptyAssistantText,
-  isLiveTestEnabled,
-} from "./live-test-helpers.js";
+import { createSingleUserPromptMessage, extractNonEmptyAssistantText, isLiveTestEnabled } from "./live-test-helpers.js";
 
 const MOONSHOT_KEY = process.env.MOONSHOT_API_KEY ?? "";
 const MOONSHOT_BASE_URL = process.env.MOONSHOT_BASE_URL?.trim() || "https://api.moonshot.ai/v1";

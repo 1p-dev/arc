@@ -47,9 +47,7 @@ export type ApnsAuthConfig = {
   privateKey: string;
 };
 
-export type ApnsAuthConfigResolution =
-  | { ok: true; value: ApnsAuthConfig }
-  | { ok: false; error: string };
+export type ApnsAuthConfigResolution = { ok: true; value: ApnsAuthConfig } | { ok: false; error: string };
 
 export type ApnsPushResult = {
   ok: boolean;
@@ -206,11 +204,7 @@ function parseReason(body: string): string | undefined {
 }
 
 function toBase64UrlBytes(value: Uint8Array): string {
-  return Buffer.from(value)
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
+  return Buffer.from(value).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 function toBase64UrlJson(value: object): string {
@@ -273,9 +267,7 @@ function normalizeDirectRegistration(
   const topic = normalizeTopic(typeof record.topic === "string" ? record.topic : "");
   const environment = normalizeApnsEnvironment(record.environment) ?? "sandbox";
   const updatedAtMs =
-    typeof record.updatedAtMs === "number" && Number.isFinite(record.updatedAtMs)
-      ? Math.trunc(record.updatedAtMs)
-      : 0;
+    typeof record.updatedAtMs === "number" && Number.isFinite(record.updatedAtMs) ? Math.trunc(record.updatedAtMs) : 0;
   if (!isValidNodeId(nodeId) || !isValidTopic(topic) || !isLikelyApnsToken(token)) {
     return null;
   }
@@ -312,9 +304,7 @@ function normalizeRelayRegistration(
   const environment = normalizeApnsEnvironment(record.environment);
   const distribution = normalizeDistribution(record.distribution);
   const updatedAtMs =
-    typeof record.updatedAtMs === "number" && Number.isFinite(record.updatedAtMs)
-      ? Math.trunc(record.updatedAtMs)
-      : 0;
+    typeof record.updatedAtMs === "number" && Number.isFinite(record.updatedAtMs) ? Math.trunc(record.updatedAtMs) : 0;
   if (
     !isValidNodeId(nodeId) ||
     !relayHandle ||
@@ -345,8 +335,7 @@ function normalizeStoredRegistration(record: unknown): ApnsRegistration | null {
     return null;
   }
   const candidate = record as Record<string, unknown>;
-  const transport =
-    typeof candidate.transport === "string" ? candidate.transport.trim().toLowerCase() : "direct";
+  const transport = typeof candidate.transport === "string" ? candidate.transport.trim().toLowerCase() : "direct";
   if (transport === "relay") {
     return normalizeRelayRegistration(candidate as Partial<RelayApnsRegistration>);
   }
@@ -370,17 +359,13 @@ async function loadRegistrationsState(baseDir?: string): Promise<ApnsRegistratio
     const registration = normalizeStoredRegistration(record);
     if (registration) {
       const normalizedNodeId = normalizeNodeId(nodeId);
-      normalized[isValidNodeId(normalizedNodeId) ? normalizedNodeId : registration.nodeId] =
-        registration;
+      normalized[isValidNodeId(normalizedNodeId) ? normalizedNodeId : registration.nodeId] = registration;
     }
   }
   return { registrationsByNodeId: normalized };
 }
 
-async function persistRegistrationsState(
-  state: ApnsRegistrationState,
-  baseDir?: string,
-): Promise<void> {
+async function persistRegistrationsState(state: ApnsRegistrationState, baseDir?: string): Promise<void> {
   const filePath = resolveApnsRegistrationPath(baseDir);
   await writeJsonAtomic(filePath, state, {
     mode: 0o600,
@@ -400,9 +385,7 @@ export function normalizeApnsEnvironment(value: unknown): ApnsEnvironment | null
   return null;
 }
 
-export async function registerApnsRegistration(
-  params: RegisterApnsParams,
-): Promise<ApnsRegistration> {
+export async function registerApnsRegistration(params: RegisterApnsParams): Promise<ApnsRegistration> {
   const nodeId = normalizeNodeId(params.nodeId);
   const topic = normalizeTopic(params.topic);
   if (!isValidNodeId(nodeId)) {
@@ -418,19 +401,9 @@ export async function registerApnsRegistration(
 
     let next: ApnsRegistration;
     if (params.transport === "relay") {
-      const relayHandle = validateRelayIdentifier(
-        normalizeRelayHandle(params.relayHandle),
-        "relayHandle",
-      );
-      const sendGrant = validateRelayIdentifier(
-        params.sendGrant.trim(),
-        "sendGrant",
-        MAX_SEND_GRANT_LENGTH,
-      );
-      const installationId = validateRelayIdentifier(
-        normalizeInstallationId(params.installationId),
-        "installationId",
-      );
+      const relayHandle = validateRelayIdentifier(normalizeRelayHandle(params.relayHandle), "relayHandle");
+      const sendGrant = validateRelayIdentifier(params.sendGrant.trim(), "sendGrant", MAX_SEND_GRANT_LENGTH);
+      const installationId = validateRelayIdentifier(normalizeInstallationId(params.installationId), "installationId");
       const environment = normalizeApnsEnvironment(params.environment);
       const distribution = normalizeDistribution(params.distribution);
       if (environment !== "production") {
@@ -486,10 +459,7 @@ export async function registerApnsToken(params: {
   })) as DirectApnsRegistration;
 }
 
-export async function loadApnsRegistration(
-  nodeId: string,
-  baseDir?: string,
-): Promise<ApnsRegistration | null> {
+export async function loadApnsRegistration(nodeId: string, baseDir?: string): Promise<ApnsRegistration | null> {
   const normalizedNodeId = normalizeNodeId(nodeId);
   if (!normalizedNodeId) {
     return null;
@@ -560,10 +530,7 @@ export async function clearApnsRegistrationIfCurrent(params: {
   });
 }
 
-export function shouldInvalidateApnsRegistration(result: {
-  status: number;
-  reason?: string;
-}): boolean {
+export function shouldInvalidateApnsRegistration(result: { status: number; reason?: string }): boolean {
   if (result.status === 410) {
     return true;
   }
@@ -578,10 +545,7 @@ export function shouldClearStoredApnsRegistration(params: {
   if (params.registration.transport !== "direct") {
     return false;
   }
-  if (
-    params.overrideEnvironment &&
-    params.overrideEnvironment !== params.registration.environment
-  ) {
+  if (params.overrideEnvironment && params.overrideEnvironment !== params.registration.environment) {
     return false;
   }
   return shouldInvalidateApnsRegistration(params.result);
@@ -600,8 +564,7 @@ export async function resolveApnsAuthConfigFromEnv(
   }
 
   const inlineKeyRaw =
-    normalizeNonEmptyString(env.EASY_APNS_PRIVATE_KEY_P8) ??
-    normalizeNonEmptyString(env.EASY_APNS_PRIVATE_KEY);
+    normalizeNonEmptyString(env.EASY_APNS_PRIVATE_KEY_P8) ?? normalizeNonEmptyString(env.EASY_APNS_PRIVATE_KEY);
   if (inlineKeyRaw) {
     return {
       ok: true,
@@ -617,8 +580,7 @@ export async function resolveApnsAuthConfigFromEnv(
   if (!keyPath) {
     return {
       ok: false,
-      error:
-        "APNs private key missing: set EASY_APNS_PRIVATE_KEY_P8 or EASY_APNS_PRIVATE_KEY_PATH",
+      error: "APNs private key missing: set EASY_APNS_PRIVATE_KEY_P8 or EASY_APNS_PRIVATE_KEY_PATH",
     };
   }
   try {
@@ -651,9 +613,7 @@ async function sendApnsRequest(params: {
   priority: "10" | "5";
 }): Promise<ApnsRequestResponse> {
   const authority =
-    params.environment === "production"
-      ? "https://api.push.apple.com"
-      : "https://api.sandbox.push.apple.com";
+    params.environment === "production" ? "https://api.push.apple.com" : "https://api.sandbox.push.apple.com";
 
   const body = JSON.stringify(params.payload);
   const requestPath = `/3/device/${params.token}`;
@@ -729,10 +689,7 @@ function resolveApnsTimeoutMs(timeoutMs: number | undefined): number {
     : DEFAULT_APNS_TIMEOUT_MS;
 }
 
-function resolveDirectSendContext(params: {
-  auth: ApnsAuthConfig;
-  registration: DirectApnsRegistration;
-}): {
+function resolveDirectSendContext(params: { auth: ApnsAuthConfig; registration: DirectApnsRegistration }): {
   token: string;
   topic: string;
   environment: ApnsEnvironment;
@@ -754,11 +711,12 @@ function resolveDirectSendContext(params: {
   };
 }
 
-function toPushMetadata(params: {
+function toPushMetadata(params: { kind: "push.test" | "node.wake"; nodeId: string; reason?: string }): {
   kind: "push.test" | "node.wake";
   nodeId: string;
+  ts: number;
   reason?: string;
-}): { kind: "push.test" | "node.wake"; nodeId: string; ts: number; reason?: string } {
+} {
   return {
     kind: params.kind,
     nodeId: params.nodeId,
@@ -774,9 +732,7 @@ function resolveRegistrationDebugSuffix(
   if (registration.transport === "direct") {
     return registration.token.slice(-8);
   }
-  return (
-    relayResult?.tokenSuffix ?? registration.tokenDebugSuffix ?? registration.relayHandle.slice(-8)
-  );
+  return relayResult?.tokenSuffix ?? registration.tokenDebugSuffix ?? registration.relayHandle.slice(-8);
 }
 
 function toPushResult(params: {
@@ -802,10 +758,7 @@ function toPushResult(params: {
     reason: response.reason,
     tokenSuffix:
       params.tokenSuffix ??
-      resolveRegistrationDebugSuffix(
-        params.registration,
-        "tokenSuffix" in response ? response : undefined,
-      ),
+      resolveRegistrationDebugSuffix(params.registration, "tokenSuffix" in response ? response : undefined),
     topic: params.registration.topic,
     environment: params.registration.transport === "relay" ? "production" : response.environment,
     transport: params.registration.transport,

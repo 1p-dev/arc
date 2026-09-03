@@ -39,63 +39,58 @@ function expectedBuildSpawn() {
 }
 
 describe("run-node script", () => {
-  it.runIf(process.platform !== "win32")(
-    "preserves control-ui assets by building with tsdown --no-clean",
-    async () => {
-      await withTempDir(async (tmp) => {
-        const argsPath = path.join(tmp, ".build-args.txt");
-        const indexPath = path.join(tmp, "dist", "control-ui", "index.html");
+  it.runIf(process.platform !== "win32")("preserves control-ui assets by building with tsdown --no-clean", async () => {
+    await withTempDir(async (tmp) => {
+      const argsPath = path.join(tmp, ".build-args.txt");
+      const indexPath = path.join(tmp, "dist", "control-ui", "index.html");
 
-        await writeRuntimePostBuildScaffold(tmp);
-        await fs.mkdir(path.dirname(indexPath), { recursive: true });
-        await fs.writeFile(indexPath, "<html>sentinel</html>\n", "utf-8");
+      await writeRuntimePostBuildScaffold(tmp);
+      await fs.mkdir(path.dirname(indexPath), { recursive: true });
+      await fs.writeFile(indexPath, "<html>sentinel</html>\n", "utf-8");
 
-        const nodeCalls: string[][] = [];
-        const spawn = (cmd: string, args: string[]) => {
-          if (cmd === process.execPath && args[0] === "scripts/tsdown-build.mjs") {
-            fsSync.writeFileSync(argsPath, args.join(" "), "utf-8");
-            if (!args.includes("--no-clean")) {
-              fsSync.rmSync(path.join(tmp, "dist", "control-ui"), { recursive: true, force: true });
+      const nodeCalls: string[][] = [];
+      const spawn = (cmd: string, args: string[]) => {
+        if (cmd === process.execPath && args[0] === "scripts/tsdown-build.mjs") {
+          fsSync.writeFileSync(argsPath, args.join(" "), "utf-8");
+          if (!args.includes("--no-clean")) {
+            fsSync.rmSync(path.join(tmp, "dist", "control-ui"), { recursive: true, force: true });
+          }
+        }
+        if (cmd === process.execPath) {
+          nodeCalls.push([cmd, ...args]);
+        }
+        return {
+          on: (event: string, cb: (code: number | null, signal: string | null) => void) => {
+            if (event === "exit") {
+              queueMicrotask(() => cb(0, null));
             }
-          }
-          if (cmd === process.execPath) {
-            nodeCalls.push([cmd, ...args]);
-          }
-          return {
-            on: (event: string, cb: (code: number | null, signal: string | null) => void) => {
-              if (event === "exit") {
-                queueMicrotask(() => cb(0, null));
-              }
-              return undefined;
-            },
-          };
-        };
-
-        const exitCode = await runNodeMain({
-          cwd: tmp,
-          args: ["--version"],
-          env: {
-            ...process.env,
-            OPENCLAW_FORCE_BUILD: "1",
-            OPENCLAW_RUNNER_LOG: "0",
+            return undefined;
           },
-          spawn,
-          execPath: process.execPath,
-          platform: process.platform,
-        });
+        };
+      };
 
-        expect(exitCode).toBe(0);
-        await expect(fs.readFile(argsPath, "utf-8")).resolves.toContain(
-          "scripts/tsdown-build.mjs --no-clean",
-        );
-        await expect(fs.readFile(indexPath, "utf-8")).resolves.toContain("sentinel");
-        expect(nodeCalls).toEqual([
-          [process.execPath, "scripts/tsdown-build.mjs", "--no-clean"],
-          [process.execPath, "easy.mjs", "--version"],
-        ]);
+      const exitCode = await runNodeMain({
+        cwd: tmp,
+        args: ["--version"],
+        env: {
+          ...process.env,
+          OPENCLAW_FORCE_BUILD: "1",
+          OPENCLAW_RUNNER_LOG: "0",
+        },
+        spawn,
+        execPath: process.execPath,
+        platform: process.platform,
       });
-    },
-  );
+
+      expect(exitCode).toBe(0);
+      await expect(fs.readFile(argsPath, "utf-8")).resolves.toContain("scripts/tsdown-build.mjs --no-clean");
+      await expect(fs.readFile(indexPath, "utf-8")).resolves.toContain("sentinel");
+      expect(nodeCalls).toEqual([
+        [process.execPath, "scripts/tsdown-build.mjs", "--no-clean"],
+        [process.execPath, "easy.mjs", "--version"],
+      ]);
+    });
+  });
 
   it("copies bundled plugin metadata after rebuilding from a clean dist", async () => {
     await withTempDir(async (tmp) => {
@@ -104,11 +99,7 @@ describe("run-node script", () => {
 
       await writeRuntimePostBuildScaffold(tmp);
       await fs.mkdir(path.dirname(extensionManifestPath), { recursive: true });
-      await fs.writeFile(
-        extensionManifestPath,
-        '{"id":"demo","configSchema":{"type":"object"}}\n',
-        "utf-8",
-      );
+      await fs.writeFile(extensionManifestPath, '{"id":"demo","configSchema":{"type":"object"}}\n', "utf-8");
       await fs.writeFile(
         extensionPackagePath,
         JSON.stringify(
@@ -146,9 +137,9 @@ describe("run-node script", () => {
       expect(exitCode).toBe(0);
       expect(spawnCalls).toEqual([expectedBuildSpawn(), [process.execPath, "easy.mjs", "status"]]);
 
-      await expect(
-        fs.readFile(path.join(tmp, "dist", "plugin-sdk", "root-alias.cjs"), "utf-8"),
-      ).resolves.toContain("module.exports = {};");
+      await expect(fs.readFile(path.join(tmp, "dist", "plugin-sdk", "root-alias.cjs"), "utf-8")).resolves.toContain(
+        "module.exports = {};",
+      );
       await expect(
         fs
           .readFile(path.join(tmp, "dist", "extensions", "demo", "openclaw.plugin.json"), "utf-8")
@@ -156,9 +147,7 @@ describe("run-node script", () => {
       ).resolves.toMatchObject({ id: "demo" });
       await expect(
         fs.readFile(path.join(tmp, "dist", "extensions", "demo", "package.json"), "utf-8"),
-      ).resolves.toContain(
-        '"extensions": [\n      "./src/index.js",\n      "./nested/entry.js"\n    ]',
-      );
+      ).resolves.toContain('"extensions": [\n      "./src/index.js",\n      "./nested/entry.js"\n    ]');
     });
   });
 
@@ -310,20 +299,12 @@ describe("run-node script", () => {
       await fs.mkdir(path.dirname(distEntryPath), { recursive: true });
       await fs.mkdir(path.dirname(distPackagePath), { recursive: true });
       await fs.writeFile(manifestPath, '{"id":"demo","configSchema":{"type":"object"}}\n', "utf-8");
-      await fs.writeFile(
-        packagePath,
-        '{"name":"demo","openclaw":{"extensions":["./index.ts"]}}\n',
-        "utf-8",
-      );
+      await fs.writeFile(packagePath, '{"name":"demo","openclaw":{"extensions":["./index.ts"]}}\n', "utf-8");
       await fs.writeFile(tsconfigPath, "{}\n", "utf-8");
       await fs.writeFile(packageJsonPath, '{"name":"openclaw-test"}\n', "utf-8");
       await fs.writeFile(tsdownConfigPath, "export default {};\n", "utf-8");
       await fs.writeFile(distEntryPath, "console.log('built');\n", "utf-8");
-      await fs.writeFile(
-        distPackagePath,
-        '{"name":"demo","openclaw":{"extensions":["./stale.js"]}}\n',
-        "utf-8",
-      );
+      await fs.writeFile(distPackagePath, '{"name":"demo","openclaw":{"extensions":["./stale.js"]}}\n', "utf-8");
       await fs.writeFile(buildStampPath, '{"head":"abc123"}\n', "utf-8");
 
       const oldTime = new Date("2026-03-13T10:00:00.000Z");
@@ -447,11 +428,7 @@ describe("run-node script", () => {
       await fs.writeFile(packageJsonPath, '{"name":"openclaw-test"}\n', "utf-8");
       await fs.writeFile(tsdownConfigPath, "export default {};\n", "utf-8");
       await fs.writeFile(distEntryPath, "console.log('built');\n", "utf-8");
-      await fs.writeFile(
-        distManifestPath,
-        '{"id":"stale","configSchema":{"type":"object"}}\n',
-        "utf-8",
-      );
+      await fs.writeFile(distManifestPath, '{"id":"stale","configSchema":{"type":"object"}}\n', "utf-8");
       await fs.writeFile(buildStampPath, '{"head":"abc123"}\n', "utf-8");
 
       const stampTime = new Date("2026-03-13T12:00:00.000Z");
@@ -493,9 +470,7 @@ describe("run-node script", () => {
 
       expect(exitCode).toBe(0);
       expect(spawnCalls).toEqual([[process.execPath, "easy.mjs", "status"]]);
-      await expect(
-        fs.readFile(distManifestPath, "utf-8").then((raw) => JSON.parse(raw)),
-      ).resolves.toMatchObject({
+      await expect(fs.readFile(distManifestPath, "utf-8").then((raw) => JSON.parse(raw))).resolves.toMatchObject({
         id: "demo",
       });
     });
@@ -562,9 +537,7 @@ describe("run-node script", () => {
 
       expect(exitCode).toBe(0);
       expect(spawnCalls).toEqual([[process.execPath, "easy.mjs", "status"]]);
-      await expect(
-        fs.readFile(distManifestPath, "utf-8").then((raw) => JSON.parse(raw)),
-      ).resolves.toMatchObject({
+      await expect(fs.readFile(distManifestPath, "utf-8").then((raw) => JSON.parse(raw))).resolves.toMatchObject({
         id: "demo",
       });
     });
@@ -592,11 +565,7 @@ describe("run-node script", () => {
       await fs.writeFile(tsdownConfigPath, "export default {};\n", "utf-8");
       await fs.writeFile(distEntryPath, "console.log('built');\n", "utf-8");
       await fs.writeFile(buildStampPath, '{"head":"abc123"}\n', "utf-8");
-      await fs.writeFile(
-        distManifestPath,
-        '{"id":"stale","configSchema":{"type":"object"}}\n',
-        "utf-8",
-      );
+      await fs.writeFile(distManifestPath, '{"id":"stale","configSchema":{"type":"object"}}\n', "utf-8");
       await fs.writeFile(distPackagePath, '{"name":"stale"}\n', "utf-8");
 
       const stampTime = new Date("2026-03-13T12:00:00.000Z");

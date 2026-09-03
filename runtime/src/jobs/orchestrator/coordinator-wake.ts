@@ -29,12 +29,11 @@
 // is another 2-minute orchestrator timeout.
 
 import { randomUUID } from "node:crypto";
-
-import { listRuns } from "../store/runs.js";
-import { listTasks } from "../store/tasks.js";
 import { markAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
 import { type TaggedLogger } from "../../logging/tagged-log.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { listRuns } from "../store/runs.js";
+import { listTasks } from "../store/tasks.js";
 import { getWorkerRunBySession } from "../store/worker-ledger.js";
 
 export const TASK_EVENT_MARKER = "[[oc:task-event]]";
@@ -125,11 +124,12 @@ function buildEventMessage(input: {
   // Per-event guidance. Keep instructions terse -- the coordinator skill
   // covers the recovery ladder in detail; this nudge just tells it the
   // event happened and which direction to look.
-  const guidance = eventType === "completed"
-    ? `Task "${taskTitle}" completed. Read job_status, then either dispatch the next pending task with task_spawn_worker, or -- if the board is terminal AND the plan has nothing outstanding -- call run_complete.`
-    : eventType === "failed"
-    ? `Task "${taskTitle}" failed. Follow the recovery ladder: 1st attempt = retry as-is, 2nd = force decomposition, 3rd = operator_ask. Check recoveryAttempts in job_status before re-dispatching.`
-    : `Task "${taskTitle}" was dropped (no longer needed). Check job_status to see what tasks remain and proceed normally.`;
+  const guidance =
+    eventType === "completed"
+      ? `Task "${taskTitle}" completed. Read job_status, then either dispatch the next pending task with task_spawn_worker, or -- if the board is terminal AND the plan has nothing outstanding -- call run_complete.`
+      : eventType === "failed"
+        ? `Task "${taskTitle}" failed. Follow the recovery ladder: 1st attempt = retry as-is, 2nd = force decomposition, 3rd = operator_ask. Check recoveryAttempts in job_status before re-dispatching.`
+        : `Task "${taskTitle}" was dropped (no longer needed). Check job_status to see what tasks remain and proceed normally.`;
 
   return `${TASK_EVENT_MARKER} ${payload}\n\n${guidance}`;
 }
@@ -156,16 +156,7 @@ export function wakeCoordinatorForTaskEvent(input: {
   sessionInputDeliver?: SessionInputDeliverFn;
   logger: TaggedLogger;
 }): void {
-  const {
-    jobId,
-    taskId,
-    taskTitle,
-    eventType,
-    reason,
-    workerSessionKey,
-    sessionInputDeliver,
-    logger,
-  } = input;
+  const { jobId, taskId, taskTitle, eventType, reason, workerSessionKey, sessionInputDeliver, logger } = input;
 
   if (!sessionInputDeliver) {
     // Some tool-factory contexts (tests, edge boot phases) don't get the
@@ -211,9 +202,7 @@ export function wakeCoordinatorForTaskEvent(input: {
     const eventId = `task-event:${jobId}:${taskId}:${eventType}:${randomUUID()}`;
     const replyId = randomUUID();
     const sourceSessionKey = workerSessionKey || `agent:job:internal:${jobId}`;
-    const originalReplyId = workerSessionKey
-      ? getWorkerRunBySession(workerSessionKey)?.spawnIdempotencyKey
-      : undefined;
+    const originalReplyId = workerSessionKey ? getWorkerRunBySession(workerSessionKey)?.spawnIdempotencyKey : undefined;
     try {
       const receipt = await sessionInputDeliver({
         sessionKey: coordinatorSessionKey,

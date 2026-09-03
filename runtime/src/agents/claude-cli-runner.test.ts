@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runClaudeCliAgent } from "./claude-cli-runner.js";
-import {
-  createIsolatedExecRuntimeStub,
-  type ExecRuntimeStubInput,
-} from "./exec-runtime.test-support.js";
+import { createIsolatedExecRuntimeStub, type ExecRuntimeStubInput } from "./exec-runtime.test-support.js";
 
 const mocks = vi.hoisted(() => ({
   spawn: vi.fn(),

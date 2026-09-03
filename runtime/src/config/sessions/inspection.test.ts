@@ -22,28 +22,25 @@ describe("inspectSessionStoreNamespacesSync", () => {
   let cfg: EasyConfig;
   let env: NodeJS.ProcessEnv;
 
-  const storePath = (agentId: string): string =>
-    resolveStorePath(cfg.session?.store, { agentId, env });
+  const storePath = (agentId: string): string => resolveStorePath(cfg.session?.store, { agentId, env });
 
   const target = (agentId: string) => {
     const report = inspectSessionStoreNamespacesSync(cfg, { env });
     return { report, target: report.targets.find((item) => item.agentId === agentId)! };
   };
 
-  const seedRawRow = (
-    sessionKey: string,
-    dataJson: string,
-    namespace = "main",
-    targetDbFile = dbFile,
-  ): void => {
+  const seedRawRow = (sessionKey: string, dataJson: string, namespace = "main", targetDbFile = dbFile): void => {
     setSessionsDbPathForTests(targetDbFile);
     expect(sessionsDbReady()).toBe(true);
     closeSessionsDb();
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(targetDbFile);
-    db.prepare(
-      "INSERT INTO sessions (agent_id, session_key, updated_at, data_json) VALUES (?, ?, ?, ?)",
-    ).run(namespace, sessionKey, 1, dataJson);
+    db.prepare("INSERT INTO sessions (agent_id, session_key, updated_at, data_json) VALUES (?, ?, ?, ?)").run(
+      namespace,
+      sessionKey,
+      1,
+      dataJson,
+    );
     db.close();
     setSessionsDbPathForTests(dbFile);
   };
@@ -119,11 +116,7 @@ describe("inspectSessionStoreNamespacesSync", () => {
   });
 
   it("auto-discovers a canonical database namespace with no config or directory", () => {
-    seedRawRow(
-      "agent:retired:one",
-      JSON.stringify({ sessionId: "retired-session", updatedAt: 1 }),
-      "retired",
-    );
+    seedRawRow("agent:retired:one", JSON.stringify({ sessionId: "retired-session", updatedAt: 1 }), "retired");
 
     const report = inspectSessionStoreNamespacesSync(cfg, { env });
     expect(fs.existsSync(path.dirname(storePath("retired")))).toBe(false);
@@ -138,11 +131,7 @@ describe("inspectSessionStoreNamespacesSync", () => {
 
   it("blocks an unmapped custom database namespace without exposing it", () => {
     const customNamespace = path.join(root, "custom-session-store");
-    seedRawRow(
-      "agent:retired:one",
-      JSON.stringify({ sessionId: "retired-session", updatedAt: 1 }),
-      customNamespace,
-    );
+    seedRawRow("agent:retired:one", JSON.stringify({ sessionId: "retired-session", updatedAt: 1 }), customNamespace);
 
     const report = inspectSessionStoreNamespacesSync(cfg, { env });
     expect(report.complete).toBe(false);
@@ -177,12 +166,7 @@ describe("inspectSessionStoreNamespacesSync", () => {
         },
         agents: { list: [{ id: "main", default: true }] },
       };
-      seedRawRow(
-        "agent:main:second",
-        JSON.stringify({ sessionId: "second", updatedAt: 3 }),
-        "main",
-        otherDbFile,
-      );
+      seedRawRow("agent:main:second", JSON.stringify({ sessionId: "second", updatedAt: 3 }), "main", otherDbFile);
 
       const report = inspectSessionStoreNamespacesSync(otherCfg, { env: otherEnv });
       expect(report.complete).toBe(true);
@@ -234,13 +218,9 @@ describe("inspectSessionStoreNamespacesSync", () => {
     {
       const { DatabaseSync } = requireNodeSqlite();
       const db = new DatabaseSync(dbFile);
-      const quarantined = db
-        .prepare("SELECT session_key, data_json, reason FROM sessions_quarantine")
-        .all();
+      const quarantined = db.prepare("SELECT session_key, data_json, reason FROM sessions_quarantine").all();
       db.close();
-      expect(quarantined).toEqual([
-        { session_key: "agent:main:broken", data_json: "{", reason: "malformed_json" },
-      ]);
+      expect(quarantined).toEqual([{ session_key: "agent:main:broken", data_json: "{", reason: "malformed_json" }]);
     }
   });
 
@@ -280,9 +260,7 @@ describe("inspectSessionStoreNamespacesSync", () => {
   it("blocks conflicting live and premigration sources without modifying either", () => {
     const file = storePath("main");
     const backupFile = `${file}.premigration.bak`;
-    const liveBytes = Buffer.from(
-      JSON.stringify({ "agent:main:live": { sessionId: "live-session", updatedAt: 3 } }),
-    );
+    const liveBytes = Buffer.from(JSON.stringify({ "agent:main:live": { sessionId: "live-session", updatedAt: 3 } }));
     const backupBytes = Buffer.from(
       JSON.stringify({ "agent:main:backup": { sessionId: "backup-session", updatedAt: 1 } }),
     );
@@ -309,9 +287,7 @@ describe("inspectSessionStoreNamespacesSync", () => {
     ["malformed", "{"],
   ])("blocks a %s migration marker without modifying the source", (_label, markerValue) => {
     const file = storePath("main");
-    const sourceBytes = Buffer.from(
-      JSON.stringify({ "agent:main:live": { sessionId: "live-session", updatedAt: 3 } }),
-    );
+    const sourceBytes = Buffer.from(JSON.stringify({ "agent:main:live": { sessionId: "live-session", updatedAt: 3 } }));
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, sourceBytes);
     seedRawMarker(file, markerValue);
@@ -328,10 +304,7 @@ describe("inspectSessionStoreNamespacesSync", () => {
   it("imports valid legacy JSON through the real facade and reports the migrated namespace", () => {
     const file = storePath("main");
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(
-      file,
-      JSON.stringify({ "agent:main:legacy": { sessionId: "legacy-session", updatedAt: 2 } }),
-    );
+    fs.writeFileSync(file, JSON.stringify({ "agent:main:legacy": { sessionId: "legacy-session", updatedAt: 2 } }));
 
     const result = target("main");
     expect(result.report.complete).toBe(true);
@@ -376,12 +349,8 @@ describe("inspectSessionStoreNamespacesSync", () => {
     cfg.session = { store: path.join(root, "custom", "{agentId}.json") };
     const mainFile = storePath("main");
     const otherFile = storePath("other");
-    const mainBytes = Buffer.from(
-      JSON.stringify({ "agent:main:one": { sessionId: "main-session", updatedAt: 1 } }),
-    );
-    const otherBytes = Buffer.from(
-      JSON.stringify({ "agent:other:one": { sessionId: "other-session", updatedAt: 1 } }),
-    );
+    const mainBytes = Buffer.from(JSON.stringify({ "agent:main:one": { sessionId: "main-session", updatedAt: 1 } }));
+    const otherBytes = Buffer.from(JSON.stringify({ "agent:other:one": { sessionId: "other-session", updatedAt: 1 } }));
     fs.mkdirSync(path.dirname(mainFile), { recursive: true });
     fs.writeFileSync(mainFile, mainBytes);
     fs.writeFileSync(otherFile, otherBytes);
@@ -414,9 +383,9 @@ describe("inspectSessionStoreNamespacesSync", () => {
     expect(fs.readFileSync(dbFile)).toEqual(beforeBytes);
 
     const check = new DatabaseSync(dbFile, { readOnly: true });
-    const tables = check
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
-      .all() as Array<{ name: string }>;
+    const tables = check.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as Array<{
+      name: string;
+    }>;
     check.close();
     expect(tables.map((row) => row.name)).toEqual(["unrelated"]);
   });

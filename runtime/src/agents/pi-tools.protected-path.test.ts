@@ -12,9 +12,7 @@ vi.mock("@earendil-works/pi-ai", async (importOriginal) => {
 });
 
 vi.mock("@earendil-works/pi-ai/oauth", async () => {
-  const actual = await vi.importActual<typeof import("@earendil-works/pi-ai/oauth")>(
-    "@earendil-works/pi-ai/oauth",
-  );
+  const actual = await vi.importActual<typeof import("@earendil-works/pi-ai/oauth")>("@earendil-works/pi-ai/oauth");
   return {
     ...actual,
     getOAuthApiKey: () => undefined,
@@ -45,10 +43,7 @@ describe("core file tools protected paths", () => {
     stateDir = path.join(root, "state");
     workspaceDir = path.join(stateDir, "workspace");
     agentDir = path.join(root, "agent-runtime");
-    await Promise.all([
-      fs.mkdir(workspaceDir, { recursive: true }),
-      fs.mkdir(agentDir, { recursive: true }),
-    ]);
+    await Promise.all([fs.mkdir(workspaceDir, { recursive: true }), fs.mkdir(agentDir, { recursive: true })]);
     process.env.EASY_STATE_DIR = stateDir;
   });
 
@@ -81,12 +76,10 @@ describe("core file tools protected paths", () => {
     const vaultPath = path.join(stateDir, "vault.db");
     await fs.writeFile(vaultPath, "before");
 
-    await expect(tool("read").execute("read-protected", { path: vaultPath })).rejects.toThrow(
+    await expect(tool("read").execute("read-protected", { path: vaultPath })).rejects.toThrow(/protected/i);
+    await expect(tool("write").execute("write-protected", { path: vaultPath, content: "after" })).rejects.toThrow(
       /protected/i,
     );
-    await expect(
-      tool("write").execute("write-protected", { path: vaultPath, content: "after" }),
-    ).rejects.toThrow(/protected/i);
     await expect(
       tool("edit").execute("edit-protected", {
         path: vaultPath,
@@ -100,9 +93,7 @@ describe("core file tools protected paths", () => {
   it("keeps the explicit workspace capability usable under state", async () => {
     const target = path.join(workspaceDir, "allowed.txt");
 
-    await expect(
-      tool("write").execute("write-allowed", { path: target, content: "before" }),
-    ).resolves.toBeDefined();
+    await expect(tool("write").execute("write-allowed", { path: target, content: "before" })).resolves.toBeDefined();
     await expect(
       tool("edit").execute("edit-allowed", {
         path: target,
@@ -140,9 +131,9 @@ describe("core file tools protected paths", () => {
   it("protects a custom agent runtime directory outside state", async () => {
     const authPath = path.join(agentDir, "auth-profiles.json");
 
-    await expect(
-      tool("write").execute("write-agent-state", { path: authPath, content: "{}" }),
-    ).rejects.toThrow(/protected/i);
+    await expect(tool("write").execute("write-agent-state", { path: authPath, content: "{}" })).rejects.toThrow(
+      /protected/i,
+    );
     await expect(fs.stat(authPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

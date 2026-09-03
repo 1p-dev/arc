@@ -2,7 +2,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
@@ -48,7 +47,11 @@ const SLOT = Symbol.for("easy.platform.component-versions");
 type Slot = { foldVersion: string | undefined; searchVersion: string | undefined; refreshTimer: unknown };
 
 function slot(): Slot {
-  return resolveGlobalSingleton<Slot>(SLOT, () => ({ foldVersion: undefined, searchVersion: undefined, refreshTimer: null }));
+  return resolveGlobalSingleton<Slot>(SLOT, () => ({
+    foldVersion: undefined,
+    searchVersion: undefined,
+    refreshTimer: null,
+  }));
 }
 
 /**

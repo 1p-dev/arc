@@ -154,9 +154,7 @@ export function findOrphanedAccountSessions(params: {
  * matters, because `pin-delivery` needs the old session to still exist and a
  * rebuilt agent has already had its sessions moved to Trash by `agents delete`.
  */
-export function formatOrphanedAccountSessionsNote(
-  orphaned: readonly OrphanedAccountSession[],
-): string | undefined {
+export function formatOrphanedAccountSessionsNote(orphaned: readonly OrphanedAccountSession[]): string | undefined {
   if (orphaned.length === 0) {
     return undefined;
   }

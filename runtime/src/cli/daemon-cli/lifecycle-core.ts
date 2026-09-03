@@ -217,9 +217,7 @@ export async function runServiceStart(params: {
   {
     const configError = await getConfigValidationError();
     if (configError) {
-      fail(
-        `${params.serviceNoun} aborted: config is invalid.\n${configError}\nFix the config and retry.`,
-      );
+      fail(`${params.serviceNoun} aborted: config is invalid.\n${configError}\nFix the config and retry.`);
       return;
     }
   }
@@ -370,9 +368,7 @@ export async function runServiceRestart(params: {
   {
     const configError = await getConfigValidationError();
     if (configError) {
-      fail(
-        `${params.serviceNoun} aborted: config is invalid.\n${configError}\nFix the config and retry.`,
-      );
+      fail(`${params.serviceNoun} aborted: config is invalid.\n${configError}\nFix the config and retry.`);
       return false;
     }
   }
@@ -409,9 +405,7 @@ export async function runServiceRestart(params: {
       const configToken = resolveGatewayTokenForDriftCheck({ cfg, env: process.env });
       const driftIssue = checkTokenDrift({ serviceToken, configToken });
       if (driftIssue) {
-        const warning = driftIssue.detail
-          ? `${driftIssue.message} ${driftIssue.detail}`
-          : driftIssue.message;
+        const warning = driftIssue.detail ? `${driftIssue.message} ${driftIssue.detail}` : driftIssue.message;
         warnings.push(warning);
         if (!json) {
           defaultRuntime.log(`\n⚠️  ${driftIssue.message}`);

@@ -8,12 +8,7 @@
 // runtime process.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  recordLlmInput,
-  recordLlmOutput,
-  recordPromptBuildPhase,
-  turnTimingEnabled,
-} from "./turn-timing-hooks.js";
+import { recordLlmInput, recordLlmOutput, recordPromptBuildPhase, turnTimingEnabled } from "./turn-timing-hooks.js";
 
 const FLAG = "EASY_TURN_TIMING";
 let logged: string[];

@@ -2,10 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  getSessionBindingService,
-  __testing,
-} from "../../../../src/infra/outbound/session-binding-service.js";
+import { getSessionBindingService, __testing } from "../../../../src/infra/outbound/session-binding-service.js";
 import type { PluginRuntime } from "../../runtime-api.js";
 import { setMatrixRuntime } from "../runtime.js";
 import { resolveMatrixStoragePaths } from "./client/storage.js";
@@ -281,9 +278,7 @@ describe("matrix thread bindings", () => {
       await vi.waitFor(() => {
         expect(
           logVerboseMessage.mock.calls.some(
-            ([message]) =>
-              typeof message === "string" &&
-              message.includes("failed auto-unbinding expired bindings"),
+            ([message]) => typeof message === "string" && message.includes("failed auto-unbinding expired bindings"),
           ),
         ).toBe(true);
       });
@@ -422,9 +417,7 @@ describe("matrix thread bindings", () => {
 
   it("replaces reused account managers when the bindings stateDir changes", async () => {
     const initialStateDir = stateDir;
-    const replacementStateDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "matrix-thread-bindings-replacement-"),
-    );
+    const replacementStateDir = await fs.mkdtemp(path.join(os.tmpdir(), "matrix-thread-bindings-replacement-"));
 
     const initialManager = await createMatrixThreadBindingManager({
       accountId: "ops",
@@ -482,10 +475,7 @@ describe("matrix thread bindings", () => {
     });
 
     await vi.waitFor(async () => {
-      const replacementRaw = await fs.readFile(
-        resolveBindingsFilePath(replacementStateDir),
-        "utf-8",
-      );
+      const replacementRaw = await fs.readFile(resolveBindingsFilePath(replacementStateDir), "utf-8");
       expect(JSON.parse(replacementRaw)).toMatchObject({
         version: 1,
         bindings: [
@@ -556,12 +546,8 @@ describe("matrix thread bindings", () => {
       expect(maxAgeUpdated).toHaveLength(1);
       expect(maxAgeUpdated[0]?.metadata?.maxAgeMs).toBe(6 * 60 * 60 * 1000);
       expect(maxAgeUpdated[0]?.boundAt).toBe(original?.boundAt);
-      expect(maxAgeUpdated[0]?.metadata?.lastActivityAt).toBe(
-        Date.parse("2026-03-06T12:00:00.000Z"),
-      );
-      expect(manager.listBySessionKey("agent:ops:subagent:child")[0]?.maxAgeMs).toBe(
-        6 * 60 * 60 * 1000,
-      );
+      expect(maxAgeUpdated[0]?.metadata?.lastActivityAt).toBe(Date.parse("2026-03-06T12:00:00.000Z"));
+      expect(manager.listBySessionKey("agent:ops:subagent:child")[0]?.maxAgeMs).toBe(6 * 60 * 60 * 1000);
       expect(manager.listBySessionKey("agent:ops:subagent:child")[0]?.lastActivityAt).toBe(
         Date.parse("2026-03-06T12:00:00.000Z"),
       );

@@ -1,10 +1,6 @@
 import { Command } from "commander";
 import { parseConfigValue } from "../auto-reply/reply/config-value.js";
-import {
-  listConfiguredMcpServers,
-  setConfiguredMcpServer,
-  unsetConfiguredMcpServer,
-} from "../config/mcp-config.js";
+import { listConfiguredMcpServers, setConfiguredMcpServer, unsetConfiguredMcpServer } from "../config/mcp-config.js";
 import { defaultRuntime } from "../runtime.js";
 
 function fail(message: string): never {

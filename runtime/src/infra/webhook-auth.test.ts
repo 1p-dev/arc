@@ -1,11 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import {
-  authenticateEndpoint,
-  ipAllowed,
-  replayProtectionEnabled,
-  verifyWebhookHmac,
-} from "./webhook-auth.js";
+import { authenticateEndpoint, ipAllowed, replayProtectionEnabled, verifyWebhookHmac } from "./webhook-auth.js";
 import type { WebhookAuth, WebhookEndpoint } from "./webhook-endpoints.js";
 
 function endpoint(over: Partial<WebhookEndpoint> = {}): WebhookEndpoint {
@@ -85,7 +80,12 @@ describe("verifyWebhookHmac", () => {
     expect(r.ok).toBe(true);
   });
   it("strips the <algo>= provider prefix (GitHub style)", () => {
-    const r = verifyWebhookHmac({ auth: auth(), rawBody: body, headers: { "x-webhook-signature": `sha256=${sig}` }, env });
+    const r = verifyWebhookHmac({
+      auth: auth(),
+      rawBody: body,
+      headers: { "x-webhook-signature": `sha256=${sig}` },
+      env,
+    });
     expect(r.ok).toBe(true);
   });
   it("honours a custom signing header", () => {
@@ -111,13 +111,23 @@ describe("verifyWebhookHmac", () => {
     expect(r.ok).toBe(false);
   });
   it("rejects an unsupported signing algorithm", () => {
-    const r = verifyWebhookHmac({ auth: auth({ signingAlgorithm: "sha9999" }), rawBody: body, headers: { "x-webhook-signature": sig }, env });
+    const r = verifyWebhookHmac({
+      auth: auth({ signingAlgorithm: "sha9999" }),
+      rawBody: body,
+      headers: { "x-webhook-signature": sig },
+      env,
+    });
     expect(r).toMatchObject({ ok: false });
     if (!r.ok) expect(r.reason).toContain("unsupported signing algorithm");
   });
   it("accepts sha512 as an allowlisted algorithm", () => {
     const sig512 = createHmac("sha512", secret).update(body).digest("hex");
-    const r = verifyWebhookHmac({ auth: auth({ signingAlgorithm: "sha512" }), rawBody: body, headers: { "x-webhook-signature": sig512 }, env });
+    const r = verifyWebhookHmac({
+      auth: auth({ signingAlgorithm: "sha512" }),
+      rawBody: body,
+      headers: { "x-webhook-signature": sig512 },
+      env,
+    });
     expect(r.ok).toBe(true);
   });
 });
@@ -126,11 +136,25 @@ describe("authenticateEndpoint", () => {
   const body = Buffer.from("{}");
   const name = "test"; // matches the endpoint() fixture's name
   it("path mode: allowed once resolved (name was the secret)", () => {
-    const r = authenticateEndpoint({ endpoint: endpoint(), requestName: name, token: undefined, rawBody: body, headers: {}, clientIp: "1.2.3.4" });
+    const r = authenticateEndpoint({
+      endpoint: endpoint(),
+      requestName: name,
+      token: undefined,
+      rawBody: body,
+      headers: {},
+      clientIp: "1.2.3.4",
+    });
     expect(r.ok).toBe(true);
   });
   it("fails closed when the resolved row's name does not match the request path", () => {
-    const r = authenticateEndpoint({ endpoint: endpoint({ name: "other" }), requestName: name, token: undefined, rawBody: body, headers: {}, clientIp: null });
+    const r = authenticateEndpoint({
+      endpoint: endpoint({ name: "other" }),
+      requestName: name,
+      token: undefined,
+      rawBody: body,
+      headers: {},
+      clientIp: null,
+    });
     expect(r).toMatchObject({ ok: false, status: 401, reason: "endpoint_name_mismatch" });
   });
   it("CIDR block returns 403 before any auth-mode check", () => {
@@ -147,27 +171,105 @@ describe("authenticateEndpoint", () => {
   it("bearer mode: accepts the matching secret, 401s a mismatch, fails closed without a secret", () => {
     const ep = endpoint({ auth: { mode: "bearer", secretRef: "EP_TOKEN" } });
     const env = { EP_TOKEN: "let-me-in" } as NodeJS.ProcessEnv;
-    expect(authenticateEndpoint({ endpoint: ep, requestName: name, token: "let-me-in", rawBody: body, headers: {}, clientIp: null, env }).ok).toBe(true);
-    expect(authenticateEndpoint({ endpoint: ep, requestName: name, token: "nope", rawBody: body, headers: {}, clientIp: null, env })).toMatchObject({ ok: false, status: 401, reason: "bearer_mismatch" });
-    expect(authenticateEndpoint({ endpoint: ep, requestName: name, token: "let-me-in", rawBody: body, headers: {}, clientIp: null, env: {} })).toMatchObject({ ok: false, status: 401 });
-    expect(authenticateEndpoint({ endpoint: endpoint({ auth: { mode: "bearer" } }), requestName: name, token: "x", rawBody: body, headers: {}, clientIp: null })).toMatchObject({ ok: false, status: 401 });
+    expect(
+      authenticateEndpoint({
+        endpoint: ep,
+        requestName: name,
+        token: "let-me-in",
+        rawBody: body,
+        headers: {},
+        clientIp: null,
+        env,
+      }).ok,
+    ).toBe(true);
+    expect(
+      authenticateEndpoint({
+        endpoint: ep,
+        requestName: name,
+        token: "nope",
+        rawBody: body,
+        headers: {},
+        clientIp: null,
+        env,
+      }),
+    ).toMatchObject({ ok: false, status: 401, reason: "bearer_mismatch" });
+    expect(
+      authenticateEndpoint({
+        endpoint: ep,
+        requestName: name,
+        token: "let-me-in",
+        rawBody: body,
+        headers: {},
+        clientIp: null,
+        env: {},
+      }),
+    ).toMatchObject({ ok: false, status: 401 });
+    expect(
+      authenticateEndpoint({
+        endpoint: endpoint({ auth: { mode: "bearer" } }),
+        requestName: name,
+        token: "x",
+        rawBody: body,
+        headers: {},
+        clientIp: null,
+      }),
+    ).toMatchObject({ ok: false, status: 401 });
   });
   it("bearer mode: a missing token reports missing_authorization, not a mismatch", () => {
     const ep = endpoint({ auth: { mode: "bearer", secretRef: "EP_TOKEN" } });
     const env = { EP_TOKEN: "let-me-in" } as NodeJS.ProcessEnv;
-    expect(authenticateEndpoint({ endpoint: ep, requestName: name, token: undefined, rawBody: body, headers: {}, clientIp: null, env })).toMatchObject({ ok: false, status: 401, reason: "missing_authorization" });
+    expect(
+      authenticateEndpoint({
+        endpoint: ep,
+        requestName: name,
+        token: undefined,
+        rawBody: body,
+        headers: {},
+        clientIp: null,
+        env,
+      }),
+    ).toMatchObject({ ok: false, status: 401, reason: "missing_authorization" });
   });
   it("hmac mode: delegates to verifyWebhookHmac and maps failure to 401", () => {
     const secret = "k";
     const env = { H: secret } as NodeJS.ProcessEnv;
     const ep = endpoint({ auth: { mode: "hmac", secretRef: "H" } });
     const good = createHmac("sha256", secret).update(body).digest("hex");
-    expect(authenticateEndpoint({ endpoint: ep, requestName: name, token: undefined, rawBody: body, headers: { "x-webhook-signature": good }, clientIp: null, env }).ok).toBe(true);
-    expect(authenticateEndpoint({ endpoint: ep, requestName: name, token: undefined, rawBody: body, headers: {}, clientIp: null, env })).toMatchObject({ ok: false, status: 401 });
+    expect(
+      authenticateEndpoint({
+        endpoint: ep,
+        requestName: name,
+        token: undefined,
+        rawBody: body,
+        headers: { "x-webhook-signature": good },
+        clientIp: null,
+        env,
+      }).ok,
+    ).toBe(true);
+    expect(
+      authenticateEndpoint({
+        endpoint: ep,
+        requestName: name,
+        token: undefined,
+        rawBody: body,
+        headers: {},
+        clientIp: null,
+        env,
+      }),
+    ).toMatchObject({ ok: false, status: 401 });
   });
   it("unknown mode fails closed", () => {
     const ep = endpoint({ auth: { mode: "weird" as unknown as WebhookAuth["mode"] } });
-    expect(authenticateEndpoint({ endpoint: ep, requestName: name, token: undefined, rawBody: body, headers: {}, clientIp: null })).toMatchObject({ ok: false, status: 401 });
+    expect(
+      authenticateEndpoint({
+        endpoint: ep,
+        requestName: name,
+        token: undefined,
+        rawBody: body,
+        headers: {},
+        clientIp: null,
+      }),
+    ).toMatchObject({ ok: false, status: 401 });
   });
 });
 

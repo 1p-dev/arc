@@ -50,10 +50,7 @@ export async function requestMatrixVerification(
   });
 }
 
-export async function acceptMatrixVerification(
-  requestId: string,
-  opts: MatrixActionClientOpts = {},
-) {
+export async function acceptMatrixVerification(requestId: string, opts: MatrixActionClientOpts = {}) {
   return await withStartedActionClient(opts, async (client) => {
     const crypto = requireCrypto(client, opts);
     return await crypto.acceptVerification(resolveVerificationId(requestId));
@@ -83,10 +80,7 @@ export async function startMatrixVerification(
   });
 }
 
-export async function generateMatrixVerificationQr(
-  requestId: string,
-  opts: MatrixActionClientOpts = {},
-) {
+export async function generateMatrixVerificationQr(requestId: string, opts: MatrixActionClientOpts = {}) {
   return await withStartedActionClient(opts, async (client) => {
     const crypto = requireCrypto(client, opts);
     return await crypto.generateVerificationQr(resolveVerificationId(requestId));
@@ -108,49 +102,35 @@ export async function scanMatrixVerificationQr(
   });
 }
 
-export async function getMatrixVerificationSas(
-  requestId: string,
-  opts: MatrixActionClientOpts = {},
-) {
+export async function getMatrixVerificationSas(requestId: string, opts: MatrixActionClientOpts = {}) {
   return await withStartedActionClient(opts, async (client) => {
     const crypto = requireCrypto(client, opts);
     return await crypto.getVerificationSas(resolveVerificationId(requestId));
   });
 }
 
-export async function confirmMatrixVerificationSas(
-  requestId: string,
-  opts: MatrixActionClientOpts = {},
-) {
+export async function confirmMatrixVerificationSas(requestId: string, opts: MatrixActionClientOpts = {}) {
   return await withStartedActionClient(opts, async (client) => {
     const crypto = requireCrypto(client, opts);
     return await crypto.confirmVerificationSas(resolveVerificationId(requestId));
   });
 }
 
-export async function mismatchMatrixVerificationSas(
-  requestId: string,
-  opts: MatrixActionClientOpts = {},
-) {
+export async function mismatchMatrixVerificationSas(requestId: string, opts: MatrixActionClientOpts = {}) {
   return await withStartedActionClient(opts, async (client) => {
     const crypto = requireCrypto(client, opts);
     return await crypto.mismatchVerificationSas(resolveVerificationId(requestId));
   });
 }
 
-export async function confirmMatrixVerificationReciprocateQr(
-  requestId: string,
-  opts: MatrixActionClientOpts = {},
-) {
+export async function confirmMatrixVerificationReciprocateQr(requestId: string, opts: MatrixActionClientOpts = {}) {
   return await withStartedActionClient(opts, async (client) => {
     const crypto = requireCrypto(client, opts);
     return await crypto.confirmVerificationReciprocateQr(resolveVerificationId(requestId));
   });
 }
 
-export async function getMatrixEncryptionStatus(
-  opts: MatrixActionClientOpts & { includeRecoveryKey?: boolean } = {},
-) {
+export async function getMatrixEncryptionStatus(opts: MatrixActionClientOpts & { includeRecoveryKey?: boolean } = {}) {
   return await withStartedActionClient(opts, async (client) => {
     const crypto = requireCrypto(client, opts);
     const recoveryKey = await crypto.getRecoveryKey();
@@ -185,20 +165,11 @@ export async function getMatrixVerificationStatus(
 }
 
 export async function getMatrixRoomKeyBackupStatus(opts: MatrixActionClientOpts = {}) {
-  return await withStartedActionClient(
-    opts,
-    async (client) => await client.getRoomKeyBackupStatus(),
-  );
+  return await withStartedActionClient(opts, async (client) => await client.getRoomKeyBackupStatus());
 }
 
-export async function verifyMatrixRecoveryKey(
-  recoveryKey: string,
-  opts: MatrixActionClientOpts = {},
-) {
-  return await withStartedActionClient(
-    opts,
-    async (client) => await client.verifyWithRecoveryKey(recoveryKey),
-  );
+export async function verifyMatrixRecoveryKey(recoveryKey: string, opts: MatrixActionClientOpts = {}) {
+  return await withStartedActionClient(opts, async (client) => await client.verifyWithRecoveryKey(recoveryKey));
 }
 
 export async function restoreMatrixRoomKeyBackup(

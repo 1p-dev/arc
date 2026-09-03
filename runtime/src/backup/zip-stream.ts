@@ -6,12 +6,12 @@
 // is responsible for pathological single-entry-larger-than-threshold cases
 // — a large file just lives in its own oversized part.
 
-import archiver from "archiver";
-import type { Archiver } from "archiver";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream, statSync } from "node:fs";
 import type { WriteStream } from "node:fs";
 import { join } from "node:path";
+import archiver from "archiver";
+import type { Archiver } from "archiver";
 
 export interface ZipPartWriterOptions {
   /** Directory where part files will be written. Must already exist. */
@@ -115,10 +115,7 @@ export class ZipPartWriter {
    * next `entry` event always corresponds to this source — giving real
    * backpressure (one open file descriptor at a time) and bounding memory.
    */
-  private appendEntry(
-    source: Buffer | string | NodeJS.ReadableStream,
-    name: string,
-  ): Promise<void> {
+  private appendEntry(source: Buffer | string | NodeJS.ReadableStream, name: string): Promise<void> {
     const archive = this.archive!;
     return new Promise<void>((resolve, reject) => {
       let settled = false;

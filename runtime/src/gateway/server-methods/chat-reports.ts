@@ -1,8 +1,5 @@
 import { isChatUiClient, isGatewayCliClient } from "../../utils/message-channel.js";
-import {
-  listCompactionReportsPage,
-  listSessionCompactionReports,
-} from "../compaction-reports-store.js";
+import { listCompactionReportsPage, listSessionCompactionReports } from "../compaction-reports-store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayClient, GatewayRequestHandlers } from "./types.js";
 
@@ -22,20 +19,13 @@ export const chatReportsHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          `invalid chat.reports.list params: unexpected field ${unexpected}`,
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, `invalid chat.reports.list params: unexpected field ${unexpected}`),
       );
       return;
     }
     const sessionKey = typeof params.sessionKey === "string" ? params.sessionKey.trim() : "";
     if (params.sessionKey !== undefined && !sessionKey) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "sessionKey must be a non-empty string"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "sessionKey must be a non-empty string"));
       return;
     }
     if (sessionKey) {
@@ -70,11 +60,7 @@ export const chatReportsHandlers: GatewayRequestHandlers = {
     }
     const cursor = typeof params.cursor === "string" ? params.cursor.trim() : undefined;
     if (params.cursor !== undefined && !cursor) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "cursor must be a non-empty string"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "cursor must be a non-empty string"));
       return;
     }
     const limit = params.limit;
@@ -82,11 +68,7 @@ export const chatReportsHandlers: GatewayRequestHandlers = {
       limit !== undefined &&
       (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 200)
     ) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "limit must be an integer between 1 and 200"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "limit must be an integer between 1 and 200"));
       return;
     }
     const page = listCompactionReportsPage({

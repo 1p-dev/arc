@@ -2,11 +2,7 @@ import { abortEmbeddedPiRun } from "../../agents/pi-embedded.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
-import {
-  resolveAbortCutoffFromContext,
-  shouldPersistAbortCutoff,
-  type AbortCutoff,
-} from "./abort-cutoff.js";
+import { resolveAbortCutoffFromContext, shouldPersistAbortCutoff, type AbortCutoff } from "./abort-cutoff.js";
 import {
   formatAbortReplyText,
   isAbortTrigger,
@@ -86,10 +82,7 @@ async function applyAbortTarget(params: {
   }
 }
 
-function buildAbortTargetApplyParams(
-  params: Parameters<CommandHandler>[0],
-  abortTarget: AbortTarget,
-) {
+function buildAbortTargetApplyParams(params: Parameters<CommandHandler>[0], abortTarget: AbortTarget) {
   return {
     abortTarget,
     sessionStore: params.sessionStore,
@@ -129,17 +122,12 @@ export const handleStopCommand: CommandHandler = async (params, allowTextCommand
   await applyAbortTarget(buildAbortTargetApplyParams(params, abortTarget));
 
   // Trigger internal hook for stop command
-  const hookEvent = createInternalHookEvent(
-    "command",
-    "stop",
-    abortTarget.key ?? params.sessionKey ?? "",
-    {
-      sessionEntry: abortTarget.entry ?? params.sessionEntry,
-      sessionId: abortTarget.sessionId,
-      commandSource: params.command.surface,
-      senderId: params.command.senderId,
-    },
-  );
+  const hookEvent = createInternalHookEvent("command", "stop", abortTarget.key ?? params.sessionKey ?? "", {
+    sessionEntry: abortTarget.entry ?? params.sessionEntry,
+    sessionId: abortTarget.sessionId,
+    commandSource: params.command.surface,
+    senderId: params.command.senderId,
+  });
   await triggerInternalHook(hookEvent);
 
   const { stopped } = stopSubagentsForRequester({

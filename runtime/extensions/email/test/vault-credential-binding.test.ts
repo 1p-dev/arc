@@ -14,8 +14,7 @@ import { emailChannelPlugin } from "../src/channel.js";
 
 const SAFE_RESOLUTION_MESSAGE =
   "Email credentials could not be resolved. Check the configured secret, then save the account to retry.";
-const INVALID_ACCOUNT_MESSAGE =
-  "Email account configuration is invalid. Check the account settings, then save again.";
+const INVALID_ACCOUNT_MESSAGE = "Email account configuration is invalid. Check the account settings, then save again.";
 
 const vaultRef = { source: "vault", provider: "easy", id: "itm_mailbox_password" } as const;
 
@@ -113,15 +112,11 @@ describe("resolveAccount over the gateway seam (#501)", () => {
     // falsy, so a truthiness guard here would skip resolution and hand IMAP an
     // empty password, which reads to the operator as a wrong-password failure
     // against the mail server rather than a missing credential.
-    await expect(resolveAccount(cfgWith("", "outbound-pass"), "main")).rejects.toThrow(
-      SAFE_RESOLUTION_MESSAGE,
-    );
+    await expect(resolveAccount(cfgWith("", "outbound-pass"), "main")).rejects.toThrow(SAFE_RESOLUTION_MESSAGE);
   });
 
   it("fails the account when the outbound credential is the disabled one", async () => {
-    await expect(resolveAccount(cfgWith("inbound-pass", ""), "main")).rejects.toThrow(
-      SAFE_RESOLUTION_MESSAGE,
-    );
+    await expect(resolveAccount(cfgWith("inbound-pass", ""), "main")).rejects.toThrow(SAFE_RESOLUTION_MESSAGE);
   });
 });
 

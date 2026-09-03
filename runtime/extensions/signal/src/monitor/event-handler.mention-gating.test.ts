@@ -103,8 +103,7 @@ describe("signal mention gating", () => {
   beforeEach(async () => {
     vi.resetModules();
     capturedCtx = undefined;
-    ({ createBaseSignalEventHandlerDeps, createSignalReceiveEvent } =
-      await import("./event-handler.test-harness.js"));
+    ({ createBaseSignalEventHandlerDeps, createSignalReceiveEvent } = await import("./event-handler.test-harness.js"));
     ({ createSignalEventHandler } = await import("./event-handler.js"));
     ({ renderSignalMentions } = await import("./mentions.js"));
   });
@@ -143,10 +142,7 @@ describe("signal mention gating", () => {
   });
 
   it("records attachment placeholder in pending history for skipped attachment-only group messages", async () => {
-    await expectSkippedGroupHistory(
-      { message: "", attachments: [{ id: "a1" }] },
-      "<media:attachment>",
-    );
+    await expectSkippedGroupHistory({ message: "", attachments: [{ id: "a1" }] }, "<media:attachment>");
   });
 
   it("normalizes mixed-case parameterized attachment MIME in skipped pending history", async () => {

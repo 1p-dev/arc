@@ -3,11 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
-import {
-  __testing,
-  createSummariseFileTool,
-  SUMMARISE_FILE_CHUNK_BYTES,
-} from "./summarise-file-tool.js";
+import { __testing, createSummariseFileTool, SUMMARISE_FILE_CHUNK_BYTES } from "./summarise-file-tool.js";
 
 const temporaryDirectories: string[] = [];
 
@@ -19,9 +15,7 @@ async function workspace(): Promise<string> {
 
 afterEach(async () => {
   await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => fs.rm(directory, { recursive: true, force: true })),
+    temporaryDirectories.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })),
   );
 });
 
@@ -40,10 +34,7 @@ describe("summarise_file", () => {
 
   it("previews a text file without loading it into an agent turn", async () => {
     const root = await workspace();
-    await fs.writeFile(
-      path.join(root, "large.txt"),
-      "a".repeat(SUMMARISE_FILE_CHUNK_BYTES * 2 + 17),
-    );
+    await fs.writeFile(path.join(root, "large.txt"), "a".repeat(SUMMARISE_FILE_CHUNK_BYTES * 2 + 17));
     const tool = createSummariseFileTool({
       agentId: "main",
       sessionKey: "agent:main:test",
@@ -65,9 +56,7 @@ describe("summarise_file", () => {
     const root = await workspace();
     await fs.writeFile(
       path.join(root, "large.txt"),
-      "a".repeat(SUMMARISE_FILE_CHUNK_BYTES) +
-        "b".repeat(SUMMARISE_FILE_CHUNK_BYTES) +
-        "c".repeat(20),
+      "a".repeat(SUMMARISE_FILE_CHUNK_BYTES) + "b".repeat(SUMMARISE_FILE_CHUNK_BYTES) + "c".repeat(20),
     );
 
     let currentChunk = 0;
@@ -137,9 +126,7 @@ describe("summarise_file", () => {
   });
 
   it("samples lazy chunks evenly and labels the selection as partial", () => {
-    expect(__testing.selectChunks({ total: 100, limit: 5, startChunk: 1, lazy: true })).toEqual([
-      1, 26, 51, 75, 100,
-    ]);
+    expect(__testing.selectChunks({ total: 100, limit: 5, startChunk: 1, lazy: true })).toEqual([1, 26, 51, 75, 100]);
   });
 
   it("rejects image and executable-like files", async () => {
@@ -151,39 +138,34 @@ describe("summarise_file", () => {
       workspaceDir: root,
     });
 
-    await expect(tool.execute!("preview", { path: "photo.jpg" })).rejects.toThrow(
-      "file_format_not_llm_readable:.jpg",
-    );
+    await expect(tool.execute!("preview", { path: "photo.jpg" })).rejects.toThrow("file_format_not_llm_readable:.jpg");
   });
 
-  it.each(["docx", "xlsx"])(
-    "streams a %s document through extraction before counting chunks",
-    async (extension) => {
-      const root = await workspace();
-      await fs.writeFile(path.join(root, `report.${extension}`), Buffer.alloc(100_000, 7));
-      const convertDocument = vi.fn(async (_inputPath: string, outputPath: string) => {
-        await fs.writeFile(outputPath, "document text\n".repeat(4_000));
-      });
-      const tool = createSummariseFileTool(
-        {
-          agentId: "main",
-          sessionKey: "agent:main:test",
-          workspaceDir: root,
-        },
-        { convertDocument },
-      );
+  it.each(["docx", "xlsx"])("streams a %s document through extraction before counting chunks", async (extension) => {
+    const root = await workspace();
+    await fs.writeFile(path.join(root, `report.${extension}`), Buffer.alloc(100_000, 7));
+    const convertDocument = vi.fn(async (_inputPath: string, outputPath: string) => {
+      await fs.writeFile(outputPath, "document text\n".repeat(4_000));
+    });
+    const tool = createSummariseFileTool(
+      {
+        agentId: "main",
+        sessionKey: "agent:main:test",
+        workspaceDir: root,
+      },
+      { convertDocument },
+    );
 
-      const result = await tool.execute!("preview", { path: `report.${extension}` });
+    const result = await tool.execute!("preview", { path: `report.${extension}` });
 
-      expect(convertDocument).toHaveBeenCalledTimes(1);
-      expect(result.details).toMatchObject({
-        status: "ready",
-        format: "document",
-        extractedFrom: extension,
-        totalChunks: 2,
-      });
-    },
-  );
+    expect(convertDocument).toHaveBeenCalledTimes(1);
+    expect(result.details).toMatchObject({
+      status: "ready",
+      format: "document",
+      extractedFrom: extension,
+      totalChunks: 2,
+    });
+  });
 
   it("falls back to pdftotext when the MarkItDown runtime is unavailable", async () => {
     const root = await workspace();
@@ -205,10 +187,7 @@ describe("summarise_file", () => {
 
     const result = await tool.execute!("preview", { path: "report.pdf" });
 
-    expect(runDocumentCommand.mock.calls.map(([command]) => command)).toEqual([
-      "markitdown",
-      "pdftotext",
-    ]);
+    expect(runDocumentCommand.mock.calls.map(([command]) => command)).toEqual(["markitdown", "pdftotext"]);
     expect(runDocumentCommand.mock.calls[1]?.[1]?.[0]).toBe("-layout");
     expect(result.details).toMatchObject({
       status: "ready",

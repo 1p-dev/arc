@@ -111,13 +111,11 @@ describe("normalizeRegisteredProvider", () => {
       },
       {
         level: "warn",
-        message:
-          'provider "demo" setup method "missing" not found; falling back to available methods',
+        message: 'provider "demo" setup method "missing" not found; falling back to available methods',
       },
       {
         level: "warn",
-        message:
-          'provider "demo" model-picker method "missing" not found; falling back to available methods',
+        message: 'provider "demo" model-picker method "missing" not found; falling back to available methods',
       },
     ]);
   });

@@ -51,17 +51,12 @@ export function createConnectionOAuthHttpHandler(input: {
       sendHtml(res, result.statusCode, result.html);
     } catch (error) {
       input.logger?.warn(
-        `[connections] OAuth callback failed unexpectedly: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        `[connections] OAuth callback failed unexpectedly: ${error instanceof Error ? error.message : String(error)}`,
       );
       sendHtml(
         res,
         500,
-        oauthCompletionHtml(
-          "Connection not completed",
-          "Return to Easy and restart the connection from the chat.",
-        ),
+        oauthCompletionHtml("Connection not completed", "Return to Easy and restart the connection from the chat."),
       );
     }
     return true;

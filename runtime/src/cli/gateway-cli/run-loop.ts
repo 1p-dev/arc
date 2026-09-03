@@ -95,10 +95,7 @@ export async function runGatewayLoop(params: {
     // Release the lock BEFORE spawning so the child can acquire it immediately.
     const respawn = restartGatewayProcessWithFreshPid();
     if (respawn.mode === "spawned" || respawn.mode === "supervised") {
-      const modeLabel =
-        respawn.mode === "spawned"
-          ? `spawned pid ${respawn.pid ?? "unknown"}`
-          : "supervisor restart";
+      const modeLabel = respawn.mode === "spawned" ? `spawned pid ${respawn.pid ?? "unknown"}` : "supervisor restart";
       gatewayLog.info(`restart mode: full process restart (${modeLabel})`);
       exitProcess(0);
       return;
@@ -108,9 +105,7 @@ export async function runGatewayLoop(params: {
         `full process restart failed (${respawn.detail ?? "unknown error"}); falling back to in-process restart`,
       );
     } else {
-      gatewayLog.info(
-        `restart mode: in-process restart (${respawn.detail ?? "EASY_NO_RESPAWN"})`,
-      );
+      gatewayLog.info(`restart mode: in-process restart (${respawn.detail ?? "EASY_NO_RESPAWN"})`);
     }
     if (hadLock && !(await reacquireLockForInProcessRestart())) {
       return;
@@ -205,12 +200,8 @@ export async function runGatewayLoop(params: {
               `draining ${activeTasks} active task(s) and ${activeRuns} active embedded run(s) before restart (timeout ${DRAIN_TIMEOUT_MS}ms)`,
             );
             const [tasksDrain, runsDrain] = await Promise.all([
-              activeTasks > 0
-                ? waitForActiveTasks(DRAIN_TIMEOUT_MS)
-                : Promise.resolve({ drained: true }),
-              activeRuns > 0
-                ? waitForActiveEmbeddedRuns(DRAIN_TIMEOUT_MS)
-                : Promise.resolve({ drained: true }),
+              activeTasks > 0 ? waitForActiveTasks(DRAIN_TIMEOUT_MS) : Promise.resolve({ drained: true }),
+              activeRuns > 0 ? waitForActiveEmbeddedRuns(DRAIN_TIMEOUT_MS) : Promise.resolve({ drained: true }),
             ]);
             if (tasksDrain.drained && runsDrain.drained) {
               gatewayLog.info("all active work drained");
@@ -254,9 +245,7 @@ export async function runGatewayLoop(params: {
     const authorized = consumeGatewaySigusr1RestartAuthorization();
     if (!authorized) {
       if (!isGatewaySigusr1RestartExternallyAllowed()) {
-        gatewayLog.warn(
-          "SIGUSR1 restart ignored (not authorized; commands.restart=false or use gateway tool).",
-        );
+        gatewayLog.warn("SIGUSR1 restart ignored (not authorized; commands.restart=false or use gateway tool).");
         return;
       }
       if (shuttingDown) {
@@ -343,8 +332,7 @@ export async function runGatewayLoop(params: {
         // forcing manual cleanup. (#35862)
         await releaseLockIfHeld();
         gatewayLog.error(
-          `gateway startup failed: ${errMsg}. ` +
-            `Process will stay alive; fix the issue and restart.${errStack}`,
+          `gateway startup failed: ${errMsg}. ` + `Process will stay alive; fix the issue and restart.${errStack}`,
         );
       }
       starting = false;
@@ -352,17 +340,13 @@ export async function runGatewayLoop(params: {
         const queuedSignal = restartRequestedDuringStart;
         restartRequestedDuringStart = null;
         if (server) {
-          gatewayLog.info(
-            `startup complete; applying restart requested during startup (${queuedSignal})`,
-          );
+          gatewayLog.info(`startup complete; applying restart requested during startup (${queuedSignal})`);
           // Runs the normal drain -> close -> iteration-hook sequence against the
           // server that just came up, so the draining flag is cleared again by
           // the next iteration like any other restart.
           request("restart", queuedSignal);
         } else {
-          gatewayLog.warn(
-            `startup failed; dropping restart requested during startup (${queuedSignal})`,
-          );
+          gatewayLog.warn(`startup failed; dropping restart requested during startup (${queuedSignal})`);
         }
       }
       await new Promise<void>((resolve) => {

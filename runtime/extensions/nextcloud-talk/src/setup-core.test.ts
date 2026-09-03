@@ -12,15 +12,11 @@ import type { CoreConfig } from "./types.js";
 
 describe("nextcloud talk setup core", () => {
   it("normalizes and validates base urls", () => {
-    expect(normalizeNextcloudTalkBaseUrl(" https://cloud.example.com/// ")).toBe(
-      "https://cloud.example.com",
-    );
+    expect(normalizeNextcloudTalkBaseUrl(" https://cloud.example.com/// ")).toBe("https://cloud.example.com");
     expect(normalizeNextcloudTalkBaseUrl(undefined)).toBe("");
 
     expect(validateNextcloudTalkBaseUrl("")).toBe("Required");
-    expect(validateNextcloudTalkBaseUrl("cloud.example.com")).toBe(
-      "URL must start with http:// or https://",
-    );
+    expect(validateNextcloudTalkBaseUrl("cloud.example.com")).toBe("URL must start with http:// or https://");
     expect(validateNextcloudTalkBaseUrl("https://cloud.example.com")).toBeUndefined();
   });
 
@@ -60,9 +56,7 @@ describe("nextcloud talk setup core", () => {
         },
       },
     });
-    expect(
-      clearNextcloudTalkAccountFields(cfg, DEFAULT_ACCOUNT_ID, ["botSecret"]),
-    ).not.toMatchObject({
+    expect(clearNextcloudTalkAccountFields(cfg, DEFAULT_ACCOUNT_ID, ["botSecret"])).not.toMatchObject({
       channels: {
         "nextcloud-talk": {
           botSecret: expect.anything(),
@@ -70,9 +64,7 @@ describe("nextcloud talk setup core", () => {
       },
     });
 
-    expect(
-      clearNextcloudTalkAccountFields(cfg, "work", ["botSecret", "botSecretFile"]),
-    ).toMatchObject({
+    expect(clearNextcloudTalkAccountFields(cfg, "work", ["botSecret", "botSecretFile"])).toMatchObject({
       channels: {
         "nextcloud-talk": {
           accounts: {

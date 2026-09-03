@@ -1,12 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  resetResourceMonitorForTests,
-  setDiskSafeguardStatusForTests,
-} from "../infra/resource-monitor.js";
-import {
-  buildDiskSafeguardBlockedRunResult,
-  checkDiskSafeguardAdmission,
-} from "./disk-safeguard.js";
+import { resetResourceMonitorForTests, setDiskSafeguardStatusForTests } from "../infra/resource-monitor.js";
+import { buildDiskSafeguardBlockedRunResult, checkDiskSafeguardAdmission } from "./disk-safeguard.js";
 
 afterEach(() => resetResourceMonitorForTests());
 
@@ -43,9 +37,10 @@ describe("disk safeguard admission", () => {
 
   it("resolves agent ownership from the session key", () => {
     setActive();
-    expect(
-      checkDiskSafeguardAdmission({ sessionKey: "agent:worker:webchat:session-1" }),
-    ).toMatchObject({ allowed: false, sessionAgentId: "worker" });
+    expect(checkDiskSafeguardAdmission({ sessionKey: "agent:worker:webchat:session-1" })).toMatchObject({
+      allowed: false,
+      sessionAgentId: "worker",
+    });
   });
 
   it("blocks default-agent background work while keeping its operator turn open", () => {

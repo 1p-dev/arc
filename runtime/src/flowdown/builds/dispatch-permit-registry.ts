@@ -1,14 +1,8 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
-import type {
-  FlowdownJobDispatchPermit,
-  FlowdownPrebuildReadinessRecord,
-} from "../../orchestration/types.js";
-import {
-  verifyFlowdownJobDispatchPermit,
-  type FlowdownOperatorPreflight,
-} from "./operator-preflight.js";
+import type { FlowdownJobDispatchPermit, FlowdownPrebuildReadinessRecord } from "../../orchestration/types.js";
+import { verifyFlowdownJobDispatchPermit, type FlowdownOperatorPreflight } from "./operator-preflight.js";
 
 type StoredFlowdownDispatchPermit = FlowdownJobDispatchPermit & {
   flowPath: string;
@@ -99,8 +93,7 @@ export function verifyIssuedFlowdownJobDispatchPermit(input: {
     return {
       ok: false,
       reason: "dispatch_permit_not_issued",
-      message:
-        "The Flowdown dispatch permit was not issued by flowdown_check_capabilities on this instance.",
+      message: "The Flowdown dispatch permit was not issued by flowdown_check_capabilities on this instance.",
     };
   }
   const alreadyConsumedByAllowedJob =
@@ -115,10 +108,7 @@ export function verifyIssuedFlowdownJobDispatchPermit(input: {
   }
   const now = input.now ?? Date.now();
   const age = now - stored.issuedAt;
-  if (
-    !alreadyConsumedByAllowedJob &&
-    (age > FLOWDOWN_DISPATCH_JOB_CREATE_MAX_AGE_MS || age < -MAX_FUTURE_SKEW_MS)
-  ) {
+  if (!alreadyConsumedByAllowedJob && (age > FLOWDOWN_DISPATCH_JOB_CREATE_MAX_AGE_MS || age < -MAX_FUTURE_SKEW_MS)) {
     return {
       ok: false,
       reason: "dispatch_permit_expired",
@@ -138,8 +128,7 @@ export function verifyIssuedFlowdownJobDispatchPermit(input: {
     return {
       ok: false,
       reason: "dispatch_permit_stale",
-      message:
-        "The issued Flowdown dispatch permit belongs to a different source, review, ingress, path or Workspace.",
+      message: "The issued Flowdown dispatch permit belongs to a different source, review, ingress, path or Workspace.",
     };
   }
   return { ok: true, permit: structural.permit };
@@ -164,13 +153,7 @@ export function consumeIssuedFlowdownJobDispatchPermit(input: {
           AND issuedAt >= ?
           AND issuedAt <= ?`,
       )
-      .run(
-        now,
-        input.jobId,
-        input.token,
-        now - FLOWDOWN_DISPATCH_JOB_CREATE_MAX_AGE_MS,
-        now + MAX_FUTURE_SKEW_MS,
-      );
+      .run(now, input.jobId, input.token, now - FLOWDOWN_DISPATCH_JOB_CREATE_MAX_AGE_MS, now + MAX_FUTURE_SKEW_MS);
     if (Number(result.changes ?? 0) !== 1) {
       const stored = getStoredFlowdownDispatchPermit(input.token);
       if (stored?.consumedByJobId !== input.jobId) {
@@ -192,9 +175,7 @@ export function consumeIssuedFlowdownJobDispatchPermit(input: {
   }
 }
 
-function dispatchConsumptionFailure(
-  token: string,
-): Exclude<IssuedFlowdownDispatchVerification, { ok: true }> {
+function dispatchConsumptionFailure(token: string): Exclude<IssuedFlowdownDispatchVerification, { ok: true }> {
   const stored = getStoredFlowdownDispatchPermit(token);
   if (!stored) {
     return {

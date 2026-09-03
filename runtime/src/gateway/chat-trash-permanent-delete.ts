@@ -52,13 +52,9 @@ export type ChatTrashChildAbsenceResult = Readonly<{
 }>;
 
 /** Child markers remain until the final atomic Trash purge; their files must not. */
-export function verifyChatTrashChildProofsAbsent(
-  children: readonly TrashItem<"chat">[],
-): ChatTrashChildAbsenceResult {
+export function verifyChatTrashChildProofsAbsent(children: readonly TrashItem<"chat">[]): ChatTrashChildAbsenceResult {
   const unverifiedKeys = children
-    .filter(
-      (child) => !verifyCapturedChatTrashGenerationsAbsent(child.snapshot).completeHistoryAbsent,
-    )
+    .filter((child) => !verifyCapturedChatTrashGenerationsAbsent(child.snapshot).completeHistoryAbsent)
     .map((child) => child.entityKey);
   return { ok: unverifiedKeys.length === 0, unverifiedKeys };
 }
@@ -72,9 +68,7 @@ export function verifyChatTrashChildProofsAbsent(
  * as "the generation changed" refused the delete outright and printed the blank
  * as a dangling value (#550).
  */
-function boundGeneration(
-  catalogue: Pick<ChatRecord, "sessionKey" | "sessionId" | "agentId"> | null,
-): string | null {
+function boundGeneration(catalogue: Pick<ChatRecord, "sessionKey" | "sessionId" | "agentId"> | null): string | null {
   const sessionId = catalogue?.sessionId?.trim();
   return sessionId ? sessionId : null;
 }
@@ -91,17 +85,14 @@ function mismatch(params: {
     message:
       `${params.subject} changed from ${params.expected} to ${params.actual || "(none)"}; ` +
       "permanent deletion was refused. A newer chat now holds this key, and deleting the trashed " +
-      "version could take it with it. Delete the newer chat itself, or use \"Force delete broken " +
-      "chats\" in Trash to remove only the trashed version.",
+      'version could take it with it. Delete the newer chat itself, or use "Force delete broken ' +
+      'chats" in Trash to remove only the trashed version.',
     expected: params.expected,
     actual: params.actual,
   };
 }
 
-function planParent(params: {
-  runtime: RuntimeIdentity;
-  requestedParentKey?: string;
-}): ChatTrashParentProof | null {
+function planParent(params: { runtime: RuntimeIdentity; requestedParentKey?: string }): ChatTrashParentProof | null {
   if (params.runtime?.parent) return params.runtime.parent;
   const requestedParentKey = params.requestedParentKey?.trim();
   return requestedParentKey ? { key: requestedParentKey, relation: "parentSessionKey" } : null;
@@ -151,8 +142,7 @@ export function preparePermanentChatDelete(params: {
         generation.candidatePaths.every((candidate) => typeof candidate === "string") &&
         Array.isArray(generation.variants) &&
         generation.variants.every(
-          (variant) =>
-            typeof variant.path === "string" && variant.header?.id === generation.sessionId,
+          (variant) => typeof variant.path === "string" && variant.header?.id === generation.sessionId,
         ),
     );
     const proofIsComplete =
@@ -209,10 +199,7 @@ export function preparePermanentChatDelete(params: {
         actual: requestedIdentity.actual,
       });
     }
-    if (
-      params.runtime?.sessionKey !== undefined &&
-      params.runtime.sessionKey !== snapshot.sessionKey
-    ) {
+    if (params.runtime?.sessionKey !== undefined && params.runtime.sessionKey !== snapshot.sessionKey) {
       return mismatch({
         code: "trash_identity_mismatch",
         subject: "runtime_session_key_mismatch",
@@ -272,10 +259,8 @@ export function preparePermanentChatDelete(params: {
             : "different_generation"
           : "already_absent",
         preserveCurrentGeneration:
-          (params.runtime?.sessionId !== undefined &&
-            params.runtime.sessionId !== snapshot.currentSessionId) ||
-          (boundCatalogueGeneration !== null &&
-            boundCatalogueGeneration !== snapshot.currentSessionId),
+          (params.runtime?.sessionId !== undefined && params.runtime.sessionId !== snapshot.currentSessionId) ||
+          (boundCatalogueGeneration !== null && boundCatalogueGeneration !== snapshot.currentSessionId),
         snapshot,
       },
     };
@@ -331,10 +316,7 @@ export type PermanentChatTranscriptPurgeResult =
     }>
   | Readonly<{
       ok: false;
-      code:
-        | "transcript_purge_failed"
-        | "transcript_absence_unverified"
-        | "history_index_purge_failed";
+      code: "transcript_purge_failed" | "transcript_absence_unverified" | "history_index_purge_failed";
       message: string;
       purged: readonly string[];
       purgedGenerationIds: readonly string[];

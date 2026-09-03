@@ -7,11 +7,7 @@ export type { ChannelPlugin } from "../../channels/plugins/types.plugin.js";
 export type { EasyConfig } from "../../config/config.js";
 export type { PluginRuntime } from "./types.js";
 export type { EasyPluginApi } from "../types.js";
-export type {
-  TelegramAccountConfig,
-  TelegramActionConfig,
-  TelegramNetworkConfig,
-} from "../../config/types.js";
+export type { TelegramAccountConfig, TelegramActionConfig, TelegramNetworkConfig } from "../../config/types.js";
 export type {
   ChannelConfiguredBindingProvider,
   ChannelConfiguredBindingConversationRef,
@@ -20,10 +16,7 @@ export type {
 export type { InspectedTelegramAccount } from "../../../extensions/telegram/api.js";
 export type { ResolvedTelegramAccount } from "../../../extensions/telegram/api.js";
 export type { TelegramProbe } from "../../../extensions/telegram/runtime-api.js";
-export type {
-  TelegramButtonStyle,
-  TelegramInlineButtons,
-} from "../../../extensions/telegram/api.js";
+export type { TelegramButtonStyle, TelegramInlineButtons } from "../../../extensions/telegram/api.js";
 export type { StickerMetadata } from "../../../extensions/telegram/api.js";
 export type { TelegramApiOverride } from "../../../extensions/telegram/runtime-api.js";
 
@@ -72,23 +65,11 @@ export {
 } from "../../../extensions/telegram/api.js";
 export { inspectTelegramAccount } from "../../../extensions/telegram/api.js";
 export { resolveTelegramAccount } from "../../../extensions/telegram/api.js";
-export {
-  looksLikeTelegramTargetId,
-  normalizeTelegramMessagingTarget,
-} from "../../../extensions/telegram/api.js";
-export {
-  parseTelegramReplyToMessageId,
-  parseTelegramThreadId,
-} from "../../../extensions/telegram/api.js";
-export {
-  isNumericTelegramUserId,
-  normalizeTelegramAllowFromEntry,
-} from "../../../extensions/telegram/allow-from.js";
+export { looksLikeTelegramTargetId, normalizeTelegramMessagingTarget } from "../../../extensions/telegram/api.js";
+export { parseTelegramReplyToMessageId, parseTelegramThreadId } from "../../../extensions/telegram/api.js";
+export { isNumericTelegramUserId, normalizeTelegramAllowFromEntry } from "../../../extensions/telegram/allow-from.js";
 export { fetchTelegramChatId, lookupTelegramChatId } from "../../../extensions/telegram/api.js";
-export {
-  resolveTelegramInlineButtonsScope,
-  resolveTelegramTargetChatType,
-} from "../../../extensions/telegram/api.js";
+export { resolveTelegramInlineButtonsScope, resolveTelegramTargetChatType } from "../../../extensions/telegram/api.js";
 export { resolveTelegramReactionLevel } from "../../../extensions/telegram/api.js";
 export {
   auditTelegramGroupMembership,

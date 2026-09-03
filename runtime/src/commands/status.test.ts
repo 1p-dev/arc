@@ -260,11 +260,8 @@ vi.mock("../config/sessions/types.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../config/sessions/types.js")>();
   return {
     ...actual,
-    resolveFreshSessionTotalTokens: vi.fn(
-      (entry?: { totalTokens?: number; totalTokensFresh?: boolean }) =>
-        typeof entry?.totalTokens === "number" && entry?.totalTokensFresh !== false
-          ? entry.totalTokens
-          : undefined,
+    resolveFreshSessionTotalTokens: vi.fn((entry?: { totalTokens?: number; totalTokensFresh?: boolean }) =>
+      typeof entry?.totalTokens === "number" && entry?.totalTokensFresh !== false ? entry.totalTokens : undefined,
     ),
   };
 });
@@ -410,8 +407,7 @@ vi.mock("../plugins/status.js", () => ({
     noticeCount: warnings.length,
     pluginCount: new Set(warnings.map((warning) => warning.pluginId)).size,
   }),
-  formatPluginCompatibilityNotice: (notice: PluginCompatibilityNotice) =>
-    `${notice.pluginId} ${notice.message}`,
+  formatPluginCompatibilityNotice: (notice: PluginCompatibilityNotice) => `${notice.pluginId} ${notice.message}`,
 }));
 
 import { statusCommand } from "./status.js";
@@ -584,15 +580,9 @@ describe("statusCommand", () => {
     ]) {
       expect(logs.some((line) => line.includes(token))).toBe(true);
     }
+    expect(logs.some((line) => line.includes("legacy-plugin still uses legacy before_agent_start"))).toBe(true);
     expect(
-      logs.some((line) => line.includes("legacy-plugin still uses legacy before_agent_start")),
-    ).toBe(true);
-    expect(
-      logs.some(
-        (line) =>
-          line.includes("easy status --all") ||
-          line.includes("easy --profile isolated status --all"),
-      ),
+      logs.some((line) => line.includes("easy status --all") || line.includes("easy --profile isolated status --all")),
     ).toBe(true);
   });
 
@@ -636,9 +626,7 @@ describe("statusCommand", () => {
     const payload = JSON.parse(String(runtimeLogMock.mock.calls.at(-1)?.[0]));
     expect(payload.gateway.error ?? payload.gateway.authWarning ?? null).not.toBeNull();
     if (Array.isArray(payload.secretDiagnostics) && payload.secretDiagnostics.length > 0) {
-      expect(
-        payload.secretDiagnostics.some((entry: string) => entry.includes("gateway.auth.token")),
-      ).toBe(true);
+      expect(payload.secretDiagnostics.some((entry: string) => entry.includes("gateway.auth.token"))).toBe(true);
     }
     expect(runtime.error).not.toHaveBeenCalled();
   });
@@ -781,9 +769,7 @@ describe("statusCommand", () => {
     const payload = JSON.parse(String(runtimeLogMock.mock.calls.at(-1)?.[0]));
     expect(payload.sessions.count).toBe(2);
     expect(payload.sessions.paths.length).toBe(2);
-    expect(
-      payload.sessions.recent.some((sess: { key?: string }) => sess.key === "agent:ops:main"),
-    ).toBe(true);
+    expect(payload.sessions.recent.some((sess: { key?: string }) => sess.key === "agent:ops:main")).toBe(true);
 
     if (originalAgents) {
       mocks.listGatewayAgentsBasic.mockImplementation(originalAgents);

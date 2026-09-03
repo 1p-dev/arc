@@ -212,8 +212,6 @@ describe("resolveAccountUsageProvider (per-account meter)", () => {
     });
     // No snapshot -> evaluate finds no bounded window -> generic burst path.
     expect(await up?.getUsageNow(NOW)).toBeNull();
-    expect(capturedAuth).toEqual([
-      expect.objectContaining({ profileId: "anthropic:ghost", token: "" }),
-    ]);
+    expect(capturedAuth).toEqual([expect.objectContaining({ profileId: "anthropic:ghost", token: "" })]);
   });
 });

@@ -46,8 +46,7 @@ export function applyLitellmProviderConfig(cfg: EasyConfig): EasyConfig {
   const defaultModel = buildLitellmModelDefinition();
 
   const existingProvider = cfg.models?.providers?.litellm as { baseUrl?: unknown } | undefined;
-  const resolvedBaseUrl =
-    typeof existingProvider?.baseUrl === "string" ? existingProvider.baseUrl.trim() : "";
+  const resolvedBaseUrl = typeof existingProvider?.baseUrl === "string" ? existingProvider.baseUrl.trim() : "";
 
   return applyProviderConfigWithDefaultModel(cfg, {
     agentModels: models,

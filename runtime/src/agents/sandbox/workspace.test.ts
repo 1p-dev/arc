@@ -14,9 +14,7 @@ async function makeTempRoot(): Promise<string> {
 }
 
 afterEach(async () => {
-  await Promise.all(
-    tempRoots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })),
-  );
+  await Promise.all(tempRoots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
 });
 
 describe("ensureSandboxWorkspace", () => {
@@ -29,9 +27,7 @@ describe("ensureSandboxWorkspace", () => {
 
     await ensureSandboxWorkspace(sandbox, seed, true, "sandboxed-agent");
 
-    await expect(fs.readFile(path.join(sandbox, DEFAULT_AGENTS_FILENAME), "utf-8")).resolves.toBe(
-      "seeded-agents",
-    );
+    await expect(fs.readFile(path.join(sandbox, DEFAULT_AGENTS_FILENAME), "utf-8")).resolves.toBe("seeded-agents");
   });
 
   it.runIf(process.platform !== "win32")("skips symlinked bootstrap seed files", async () => {
@@ -45,9 +41,7 @@ describe("ensureSandboxWorkspace", () => {
 
     await ensureSandboxWorkspace(sandbox, seed, true, "sandboxed-agent");
 
-    await expect(
-      fs.readFile(path.join(sandbox, DEFAULT_AGENTS_FILENAME), "utf-8"),
-    ).rejects.toBeDefined();
+    await expect(fs.readFile(path.join(sandbox, DEFAULT_AGENTS_FILENAME), "utf-8")).rejects.toBeDefined();
   });
 
   it.runIf(process.platform !== "win32")("skips hardlinked bootstrap seed files", async () => {
@@ -69,8 +63,6 @@ describe("ensureSandboxWorkspace", () => {
 
     await ensureSandboxWorkspace(sandbox, seed, true, "sandboxed-agent");
 
-    await expect(
-      fs.readFile(path.join(sandbox, DEFAULT_AGENTS_FILENAME), "utf-8"),
-    ).rejects.toBeDefined();
+    await expect(fs.readFile(path.join(sandbox, DEFAULT_AGENTS_FILENAME), "utf-8")).rejects.toBeDefined();
   });
 });

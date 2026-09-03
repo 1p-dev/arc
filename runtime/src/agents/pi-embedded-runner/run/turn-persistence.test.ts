@@ -94,11 +94,7 @@ describe("observeTurnPersistence", () => {
     expect(onTurnPersisted).toHaveBeenCalledOnce();
     expect(fs.existsSync(sessionFile)).toBe(true);
     const reopened = SessionManager.open(sessionFile);
-    expect(
-      reopened
-        .getEntries()
-        .some((entry) => entry.type === "message" && entry.message.role === "user"),
-    ).toBe(true);
+    expect(reopened.getEntries().some((entry) => entry.type === "message" && entry.message.role === "user")).toBe(true);
   });
 
   it("signals immediately when an existing assistant makes the user append flushable", () => {

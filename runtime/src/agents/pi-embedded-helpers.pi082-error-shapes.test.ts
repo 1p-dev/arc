@@ -8,23 +8,17 @@ describe("pi 0.8x error shapes", () => {
   it("classifies the bare retry-delay cap message as a rate limit", () => {
     // 0.61.1 appended the provider body (which matched on its own); the 0.82.0
     // codex path carries only this wording.
-    expect(classifyFailoverReason("Server requested 65s retry delay (max: 60s)")).toBe(
-      "rate_limit",
-    );
-    expect(classifyFailoverReason("Server requested 120s retry delay (max: 60s).")).toBe(
-      "rate_limit",
-    );
+    expect(classifyFailoverReason("Server requested 65s retry delay (max: 60s)")).toBe("rate_limit");
+    expect(classifyFailoverReason("Server requested 120s retry delay (max: 60s).")).toBe("rate_limit");
   });
 
   it("classifies a suffixed retry-delay cap by its underlying error", () => {
     // The shared provider-retry cap fires for ANY retryable status with a
     // Retry-After header and appends the body: a 5xx suffix must stay a
     // timeout, not become a rate limit.
-    expect(
-      classifyFailoverReason(
-        "Server requested 300s retry delay (max: 60s). 503 Service Unavailable",
-      ),
-    ).toBe("timeout");
+    expect(classifyFailoverReason("Server requested 300s retry delay (max: 60s). 503 Service Unavailable")).toBe(
+      "timeout",
+    );
     expect(
       classifyFailoverReason(
         'Server requested 90s retry delay (max: 60s). 429 {"type":"rate_limit_error","message":"tokens per minute exceeded"}',
@@ -56,20 +50,16 @@ describe("pi 0.8x error shapes", () => {
         '500: {"message":"The server had an error while processing your request. Sorry about that!","type":"server_error","param":null,"code":null}',
       ),
     ).toBe("timeout");
-    expect(classifyFailoverReason("OpenAI API error (502): 502 status code (no body)")).toBe(
-      "timeout",
-    );
+    expect(classifyFailoverReason("OpenAI API error (502): 502 status code (no body)")).toBe("timeout");
     expect(classifyFailoverReason("OpenAI API error (529): overloaded")).toBe("overloaded");
   });
 
   it("classifies the runner's own no-usable-account sentence to its own reason, not auth or unknown", () => {
     // Operator's mai card (2026-08-21): this sentence reached the explainer as
     // `unknown` ("failed", no cause, generic remedy).
-    expect(
-      classifyFailoverReason(
-        "No available auth profile for moonshot (all in cooldown or unavailable).",
-      ),
-    ).toBe("no_usable_account");
+    expect(classifyFailoverReason("No available auth profile for moonshot (all in cooldown or unavailable).")).toBe(
+      "no_usable_account",
+    );
     // The usage-limit variant keeps its truthful rate_limit classification.
     expect(
       classifyFailoverReason(

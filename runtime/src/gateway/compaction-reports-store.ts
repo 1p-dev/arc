@@ -172,10 +172,7 @@ function reportSqlValues(record: CompactionReportRecord): SqlValue[] {
 function parseReportRow(row: CompactionReportRow): CompactionReportRecord | null {
   const sessionKey = requiredText(row.sessionKey);
   const operationId = requiredBoundedText(row.operationId, COMPACTION_REPORT_MAX_IDENTIFIER_UTF8_BYTES);
-  const compactionEntryId = requiredBoundedText(
-    row.compactionEntryId,
-    COMPACTION_REPORT_MAX_IDENTIFIER_UTF8_BYTES,
-  );
+  const compactionEntryId = requiredBoundedText(row.compactionEntryId, COMPACTION_REPORT_MAX_IDENTIFIER_UTF8_BYTES);
   const report =
     typeof row.report === "string" &&
     row.report.trim() &&
@@ -244,9 +241,7 @@ export function upsertCompactionReport(recordValue: CompactionReportRecord): voi
 
 function extractCoveredRange(details: Record<string, unknown> | null): CompactionReportCoveredRange {
   const rangeValue =
-    details?.coveredRange &&
-    typeof details.coveredRange === "object" &&
-    !Array.isArray(details.coveredRange)
+    details?.coveredRange && typeof details.coveredRange === "object" && !Array.isArray(details.coveredRange)
       ? (details.coveredRange as Record<string, unknown>)
       : null;
   if (!rangeValue) {
@@ -298,8 +293,7 @@ export function parseCompactionReportEntry(
       ? (entry.details as Record<string, unknown>)
       : null;
   const operationId =
-    requiredBoundedText(details?.operationId, COMPACTION_REPORT_MAX_IDENTIFIER_UTF8_BYTES) ??
-    compactionEntryId;
+    requiredBoundedText(details?.operationId, COMPACTION_REPORT_MAX_IDENTIFIER_UTF8_BYTES) ?? compactionEntryId;
 
   return {
     sessionKey,
@@ -314,10 +308,7 @@ export function parseCompactionReportEntry(
 /** Fail-open write-through: parse and upsert one native compaction entry.
  *  Never throws; returns whether a row was written. No events are emitted --
  *  this is a disposable derived cache, not a source of truth. */
-export function upsertCompactionReportFromEntry(
-  sessionKeyValue: string,
-  entryValue: unknown,
-): boolean {
+export function upsertCompactionReportFromEntry(sessionKeyValue: string, entryValue: unknown): boolean {
   try {
     const record = parseCompactionReportEntry(sessionKeyValue, entryValue);
     if (!record) return false;
@@ -328,10 +319,7 @@ export function upsertCompactionReportFromEntry(
   }
 }
 
-export function getCompactionReport(
-  sessionKeyValue: string,
-  operationIdValue: string,
-): CompactionReportRecord | null {
+export function getCompactionReport(sessionKeyValue: string, operationIdValue: string): CompactionReportRecord | null {
   const sessionKey = requiredText(sessionKeyValue);
   const operationId = requiredText(operationIdValue);
   if (!sessionKey || !operationId) return null;
@@ -391,9 +379,7 @@ export function listSessionCompactionReports(sessionKeyValue: string): Compactio
  * which re-reads reports unconditionally. Reports are declared eventually
  * consistent, and that is the window.
  */
-export function getReportRevsBySessionKeys(
-  sessionKeys: readonly string[],
-): Map<string, string> {
+export function getReportRevsBySessionKeys(sessionKeys: readonly string[]): Map<string, string> {
   const deduplicated: string[] = [];
   const seen = new Set<string>();
   for (const value of sessionKeys) {
@@ -487,9 +473,7 @@ function encodeCursor(record: CompactionReportRecord): string {
 
 function decodeCursor(value: string): ReportCursor | null {
   try {
-    const parsed = JSON.parse(
-      Buffer.from(value, "base64url").toString("utf8"),
-    ) as Partial<ReportCursor>;
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Partial<ReportCursor>;
     const createdAt = isoTimestamp(parsed.createdAt);
     const sessionKey = requiredText(parsed.sessionKey);
     const operationId = requiredText(parsed.operationId);
@@ -579,9 +563,7 @@ export function getCoveredRangeForEntry(
           FROM compaction_reports
           WHERE sessionKey = ?
             AND ${reportIsNotTrashedPredicate()}
-            AND (firstEntryId = ? OR lastEntryId = ?${
-              timestamp === undefined ? "" : " OR (fromTs <= ? AND toTs >= ?)"
-            })
+            AND (firstEntryId = ? OR lastEntryId = ?${timestamp === undefined ? "" : " OR (fromTs <= ? AND toTs >= ?)"})
           ORDER BY CASE WHEN firstEntryId = ? OR lastEntryId = ? THEN 0 ELSE 1 END,
                    createdAt DESC, operationId ASC
           LIMIT 1`,
@@ -798,9 +780,7 @@ function nextReportSweepCandidate(afterSessionKey: string): ReportSweepCandidate
         ORDER BY si.sessionKey ASC
         LIMIT 1`,
     )
-    .get(afterSessionKey, retryFailedBefore) as
-    | { sessionKey?: unknown; transcriptPath?: unknown }
-    | undefined;
+    .get(afterSessionKey, retryFailedBefore) as { sessionKey?: unknown; transcriptPath?: unknown } | undefined;
   const sessionKey = requiredText(row?.sessionKey);
   const transcriptPath = requiredText(row?.transcriptPath);
   return sessionKey && transcriptPath ? { sessionKey, transcriptPath } : null;
@@ -856,10 +836,7 @@ export function runSessionCompactionReportRepairSlice(): CompactionReportRepairS
   const candidate = selectNextReportSweepCandidate();
   if (!candidate) return { status: "idle" };
   try {
-    const outcome = deriveSessionCompactionReports(
-      candidate.sessionKey,
-      path.resolve(candidate.transcriptPath),
-    );
+    const outcome = deriveSessionCompactionReports(candidate.sessionKey, path.resolve(candidate.transcriptPath));
     markReportSweepState(candidate.sessionKey, "ready");
     advanceReportSweepCursorIfNext(candidate.sessionKey);
     return {
@@ -870,9 +847,7 @@ export function runSessionCompactionReportRepairSlice(): CompactionReportRepairS
     };
   } catch (error) {
     const reason =
-      error instanceof Error && error.message
-        ? error.message.slice(0, 240)
-        : "compaction_report_repair_failed";
+      error instanceof Error && error.message ? error.message.slice(0, 240) : "compaction_report_repair_failed";
     markReportSweepState(candidate.sessionKey, "failed", reason);
     advanceReportSweepCursorIfNext(candidate.sessionKey);
     return { status: "failed", sessionKey: candidate.sessionKey, reason };
@@ -946,9 +921,7 @@ export function runSessionCompactionReportPruneSlice(): CompactionReportPruneSli
     }
   } catch (error) {
     const reason =
-      error instanceof Error && error.message
-        ? error.message.slice(0, 240)
-        : "compaction_report_prune_failed";
+      error instanceof Error && error.message ? error.message.slice(0, 240) : "compaction_report_prune_failed";
     // Deliberately left at 'pruning': the rows stay hidden and the next slice
     // retries. Reclamation may lag, disclosure does not.
     return { status: "failed", sessionKey, reason };

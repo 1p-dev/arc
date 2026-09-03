@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import {
   reconcileSandboxUsersOnStartup,
   resetSandboxUsersGateForTests,
@@ -188,10 +187,9 @@ describe("the boot call site (#669)", () => {
       "utf8",
     );
     expect(install).toContain("scheduleSandboxUsersReconcileAfterBoot");
-    expect(
-      install.includes("reconcileSandboxUsersOnStartup"),
-      "register() must not call the un-deferred sweep",
-    ).toBe(false);
+    expect(install.includes("reconcileSandboxUsersOnStartup"), "register() must not call the un-deferred sweep").toBe(
+      false,
+    );
     // And it must not be wrapped in bootTime: that prints `[boot] start` at
     // call time and is a pass-through once boot winds down, so it would
     // announce a span that had not begun and then never record it.

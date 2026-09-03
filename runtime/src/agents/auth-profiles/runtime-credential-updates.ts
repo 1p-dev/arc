@@ -22,17 +22,12 @@ type RuntimeCredentialUpdateState = {
   subscribers: Set<RuntimeCredentialSubscriber>;
 };
 
-const RUNTIME_CREDENTIAL_UPDATE_STATE_KEY = Symbol.for(
-  "openclaw.authProfileRuntimeCredentialUpdates",
-);
+const RUNTIME_CREDENTIAL_UPDATE_STATE_KEY = Symbol.for("openclaw.authProfileRuntimeCredentialUpdates");
 
-const state = resolveGlobalSingleton<RuntimeCredentialUpdateState>(
-  RUNTIME_CREDENTIAL_UPDATE_STATE_KEY,
-  () => ({
-    nextRevision: 1,
-    subscribers: new Set(),
-  }),
-);
+const state = resolveGlobalSingleton<RuntimeCredentialUpdateState>(RUNTIME_CREDENTIAL_UPDATE_STATE_KEY, () => ({
+  nextRevision: 1,
+  subscribers: new Set(),
+}));
 
 export function subscribeToAuthProfileCredentialUpdates(params: {
   storeIdentity: string;
@@ -40,9 +35,7 @@ export function subscribeToAuthProfileCredentialUpdates(params: {
   profileIds: Iterable<string>;
   onUpdate: (update: AuthProfileCredentialUpdate) => void;
 }): () => void {
-  const profileIds = new Set(
-    [...params.profileIds].map((profileId) => profileId.trim()).filter(Boolean),
-  );
+  const profileIds = new Set([...params.profileIds].map((profileId) => profileId.trim()).filter(Boolean));
   if (profileIds.size === 0) {
     return () => undefined;
   }

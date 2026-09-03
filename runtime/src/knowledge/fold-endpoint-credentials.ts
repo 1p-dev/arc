@@ -1,18 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
-import {
-  claimVaultMigration,
-  completeVaultMigration,
-  releaseVaultMigration,
-} from "../vault/runtime.js";
-import { getVaultInstallationProfile } from "../vault/installation-profile.js";
-import { readConfigFileSnapshotForWrite, writeConfigFile } from "../config/io.js";
 import { easyStatePath, resolveEasyConfigPath } from "../canon/paths.js";
+import { readConfigFileSnapshotForWrite, writeConfigFile } from "../config/io.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import {
-  readFoldSourceCredential,
-  setFoldSourceCredential,
-} from "./fold-source-credentials.js";
+import { getVaultInstallationProfile } from "../vault/installation-profile.js";
+import { claimVaultMigration, completeVaultMigration, releaseVaultMigration } from "../vault/runtime.js";
+import { readFoldSourceCredential, setFoldSourceCredential } from "./fold-source-credentials.js";
 
 export type ResolvedFoldEndpointCredential = {
   url: string;
@@ -116,7 +109,10 @@ function endpointKey(url: string, tokenVar: string): string {
 }
 
 function safeName(value: string): string {
-  return value.trim().replace(/[^A-Za-z0-9_.-]+/gu, "-").slice(0, 80);
+  return value
+    .trim()
+    .replace(/[^A-Za-z0-9_.-]+/gu, "-")
+    .slice(0, 80);
 }
 
 export function foldEndpointCredentialId(params: {
@@ -173,9 +169,8 @@ async function readFoldConfig(): Promise<{
       const snapshot = (await readConfigFileSnapshotForWrite()) as unknown as ConfigSnapshotForWrite;
       if (!snapshot.snapshot.valid) return { fold };
       const value = snapshot.snapshot.config.fold;
-      const resolved = value && typeof value === "object" && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
-        : {};
+      const resolved =
+        value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
       fold = { url: nonEmpty(resolved.url) ?? fold.url, token: nonEmpty(resolved.token) ?? fold.token }; // secret-scan-ok
       return { fold, snapshot };
     } catch {
@@ -260,10 +255,8 @@ async function resolveDescriptor(params: {
 
 function parseEnvAssignmentValue(raw: string): string {
   const value = raw.trim();
-  if (
-    (value.startsWith('"') && value.endsWith('"')) ||
-    (value.startsWith("'") && value.endsWith("'"))
-  ) return value.slice(1, -1);
+  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))
+    return value.slice(1, -1);
   return value;
 }
 
@@ -294,15 +287,11 @@ async function scrubDotenv(valuesByName: Map<string, Set<string>>): Promise<numb
   return removed;
 }
 
-async function scrubConfigToken(params: {
-  config: FoldConfig;
-  snapshot?: ConfigSnapshotForWrite;
-}): Promise<number> {
+async function scrubConfigToken(params: { config: FoldConfig; snapshot?: ConfigSnapshotForWrite }): Promise<number> {
   if (!params.config.token || !params.snapshot) return 0;
   const fold = params.snapshot.snapshot.config.fold;
-  const current = fold && typeof fold === "object" && !Array.isArray(fold)
-    ? nonEmpty((fold as Record<string, unknown>).token)
-    : null;
+  const current =
+    fold && typeof fold === "object" && !Array.isArray(fold) ? nonEmpty((fold as Record<string, unknown>).token) : null;
   if (current !== params.config.token) return 0;
   await writeConfigFile(
     params.snapshot.snapshot.config as unknown as Parameters<typeof writeConfigFile>[0],
@@ -331,7 +320,8 @@ async function migrateConfiguredEndpoints(): Promise<MigrationState> {
       descriptors.some(
         (existing) => endpointKey(existing.url, existing.tokenVar) === endpointKey(endpoint.url, endpoint.tokenVar),
       )
-    ) continue;
+    )
+      continue;
     descriptors.push({ ...endpoint, includeConfigToken: false });
   }
 
@@ -363,9 +353,7 @@ async function migrateConfiguredEndpoints(): Promise<MigrationState> {
       });
     }
   }
-  report.dotenvValuesRemoved = preserveLegacySources
-    ? 0
-    : await scrubDotenv(migratedDotenvValues);
+  report.dotenvValuesRemoved = preserveLegacySources ? 0 : await scrubDotenv(migratedDotenvValues);
   report.externallyManagedNames = [...new Set(report.externallyManagedNames)].sort();
   state.latestReport = report;
   return { endpoints, report };
@@ -382,9 +370,7 @@ async function migrateConfiguredEndpointsOnce(): Promise<MigrationState> {
     return state;
   } finally {
     if (release) {
-      await releaseVaultMigration(FOLD_ENDPOINT_CREDENTIAL_MIGRATION_ID, claim.token).catch(
-        () => undefined,
-      );
+      await releaseVaultMigration(FOLD_ENDPOINT_CREDENTIAL_MIGRATION_ID, claim.token).catch(() => undefined);
     }
   }
 }
@@ -404,8 +390,7 @@ export async function resolveFoldEndpointCredential(params: {
   tokenVar: string;
   label?: string;
 }): Promise<ResolvedFoldEndpointCredential | null> {
-  const migration = await (state.migrationPromise ??
-    (state.migrationPromise = migrateConfiguredEndpoints()));
+  const migration = await (state.migrationPromise ?? (state.migrationPromise = migrateConfiguredEndpoints()));
   const key = endpointKey(params.url, params.tokenVar);
   const cached = migration.endpoints.get(key);
   if (cached) return cached;

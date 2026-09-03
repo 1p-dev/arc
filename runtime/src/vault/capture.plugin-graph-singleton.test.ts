@@ -3,12 +3,7 @@ import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
-import {
-  VaultAgentImportStore,
-  VaultCaptureStore,
-  vaultAgentImportStore,
-  vaultCaptureStore,
-} from "./capture.js";
+import { VaultAgentImportStore, VaultCaptureStore, vaultAgentImportStore, vaultCaptureStore } from "./capture.js";
 
 /**
  * The plugin loader aliases `easy/plugin-sdk/*` onto `src/**` and compiles it
@@ -76,12 +71,10 @@ describe("vault capture stores across plugin loader module graphs", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import(
-    join(dirname(fileURLToPath(import.meta.url)), "capture.ts"),
-  )) as CaptureModule;
-  // The capture stores left the easy-vault-tools seam with chunk 23's http
-  // move; the proof compiles the module by path -- the same second evaluation
-  // any transitive plugin-graph import gets.
+    pluginGraph = (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "capture.ts"))) as CaptureModule;
+    // The capture stores left the easy-vault-tools seam with chunk 23's http
+    // move; the proof compiles the module by path -- the same second evaluation
+    // any transitive plugin-graph import gets.
   });
 
   it("loads a genuinely separate copy of the module surface", () => {
@@ -98,16 +91,11 @@ describe("vault capture stores across plugin loader module graphs", () => {
     expect(consumed.captureId).toBe(opened.captureId);
     expect(consumed.intent).toMatchObject({ promptId: "prompt-core-to-plugin" });
     // Still one use: the other graph must see it gone.
-    expect(() => vaultCaptureStore.consume(opened.nonce, BINDING)).toThrow(
-      /invalid or already used/i,
-    );
+    expect(() => vaultCaptureStore.consume(opened.nonce, BINDING)).toThrow(/invalid or already used/i);
   });
 
   it("shares it in the other direction too", () => {
-    const opened = pluginGraph.vaultCaptureStore.begin(
-      captureIntent("prompt-plugin-to-core"),
-      BINDING,
-    );
+    const opened = pluginGraph.vaultCaptureStore.begin(captureIntent("prompt-plugin-to-core"), BINDING);
 
     expect(vaultCaptureStore.consume(opened.nonce, BINDING).captureId).toBe(opened.captureId);
   });
@@ -118,9 +106,7 @@ describe("vault capture stores across plugin loader module graphs", () => {
     const consumed = pluginGraph.vaultAgentImportStore.consume(opened.capability, "uid:22001");
     expect(consumed.captureId).toBe(opened.captureId);
     expect(consumed.intent.metadata.name).toBe("two-graph-value");
-    expect(() => vaultAgentImportStore.consume(opened.capability, "uid:22001")).toThrow(
-      /invalid or already used/i,
-    );
+    expect(() => vaultAgentImportStore.consume(opened.capability, "uid:22001")).toThrow(/invalid or already used/i);
   });
 
   it("is one instance, not two that happen to agree", () => {

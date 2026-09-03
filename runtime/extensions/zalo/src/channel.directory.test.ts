@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  createDirectoryTestRuntime,
-  expectDirectorySurface,
-} from "../../../test/helpers/extensions/directory.js";
+import { createDirectoryTestRuntime, expectDirectorySurface } from "../../../test/helpers/extensions/directory.js";
 import type { EasyConfig, RuntimeEnv } from "../runtime-api.js";
 import { zaloPlugin } from "./channel.js";
 

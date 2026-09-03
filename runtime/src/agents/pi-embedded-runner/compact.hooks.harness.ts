@@ -16,22 +16,16 @@ export const contextEngineCompactMock = vi.fn(async () => ({
   ok: true as boolean,
   compacted: true as boolean,
   reason: undefined as string | undefined,
-  result: { summary: "engine-summary", tokensAfter: 50 } as
-    | { summary: string; tokensAfter: number }
-    | undefined,
+  result: { summary: "engine-summary", tokensAfter: 50 } as { summary: string; tokensAfter: number } | undefined,
 }));
 
 export const hookRunner = {
   hasHooks: vi.fn<(hookName?: string) => boolean>(),
-  runBeforePromptBuild: vi.fn<
-    (event?: unknown, context?: unknown) => Promise<{ systemPrompt?: string } | undefined>
-  >(async () => undefined),
+  runBeforePromptBuild: vi.fn<(event?: unknown, context?: unknown) => Promise<{ systemPrompt?: string } | undefined>>(
+    async () => undefined,
+  ),
   runBeforePromptBuildForPlugin: vi.fn<
-    (
-      pluginInstance?: unknown,
-      event?: unknown,
-      context?: unknown,
-    ) => Promise<{ systemPrompt?: string } | undefined>
+    (pluginInstance?: unknown, event?: unknown, context?: unknown) => Promise<{ systemPrompt?: string } | undefined>
   >(async () => undefined),
   runBeforeCompaction: vi.fn(async () => undefined),
   runAfterCompaction: vi.fn(async () => undefined),
@@ -65,16 +59,14 @@ export const sessionCompactImpl = vi.fn<
   details: { ok: true },
 }));
 export const triggerInternalHook: Mock<(event?: unknown) => void> = vi.fn();
-export const sanitizeSessionHistoryMock = vi.fn(
-  async (params: { messages: unknown[] }) => params.messages,
+export const sanitizeSessionHistoryMock = vi.fn(async (params: { messages: unknown[] }) => params.messages);
+export const getMemorySearchManagerMock: Mock<(params?: unknown) => Promise<MockMemorySearchManager>> = vi.fn(
+  async () => ({
+    manager: {
+      sync: vi.fn(async (_params?: unknown) => {}),
+    },
+  }),
 );
-export const getMemorySearchManagerMock: Mock<
-  (params?: unknown) => Promise<MockMemorySearchManager>
-> = vi.fn(async () => ({
-  manager: {
-    sync: vi.fn(async (_params?: unknown) => {}),
-  },
-}));
 export const resolveMemorySearchConfigMock = vi.fn(() => ({
   sources: ["sessions"],
   sync: {
@@ -125,16 +117,12 @@ export const loadWorkspaceSkillEntriesMock = vi.fn(() => []);
 export const resolveSkillsPromptForRunMock = vi.fn(() => undefined);
 export const buildEmbeddedSystemPromptMock = vi.fn(() => "");
 export const createSystemPromptOverrideMock = vi.fn((prompt: string) => () => prompt.trim());
-export const createTestHarnessContextWrapperMock = vi.fn(
-  (baseStreamFn: unknown) => baseStreamFn ?? vi.fn(),
-);
+export const createTestHarnessContextWrapperMock = vi.fn((baseStreamFn: unknown) => baseStreamFn ?? vi.fn());
 
 async function createMockAgentSession() {
   const state = {
     messages: sessionMessages.map((message) =>
-      typeof structuredClone === "function"
-        ? structuredClone(message)
-        : JSON.parse(JSON.stringify(message)),
+      typeof structuredClone === "function" ? structuredClone(message) : JSON.parse(JSON.stringify(message)),
     ),
   };
   const session = {
@@ -287,8 +275,7 @@ export async function loadCompactHooksHarness(): Promise<{
   resetCompactHooksHarnessMocks();
   vi.resetModules();
 
-  const compactionPolicy =
-    await vi.importActual<typeof import("../compaction-policy.js")>("../compaction-policy.js");
+  const compactionPolicy = await vi.importActual<typeof import("../compaction-policy.js")>("../compaction-policy.js");
   const resolveCompactionPolicySpy = vi.fn(compactionPolicy.resolveCompactionPolicy);
   vi.doMock("../compaction-policy.js", () => ({
     ...compactionPolicy,
@@ -326,9 +313,7 @@ export async function loadCompactHooksHarness(): Promise<{
   });
 
   vi.doMock("@earendil-works/pi-ai/oauth", async () => {
-    const actual = await vi.importActual<typeof import("@earendil-works/pi-ai/oauth")>(
-      "@earendil-works/pi-ai/oauth",
-    );
+    const actual = await vi.importActual<typeof import("@earendil-works/pi-ai/oauth")>("@earendil-works/pi-ai/oauth");
     return {
       ...actual,
       getOAuthApiKey: vi.fn(),
@@ -356,8 +341,7 @@ export async function loadCompactHooksHarness(): Promise<{
   }));
 
   vi.doMock("@earendil-works/pi-coding-agent/core/session-manager", async (importOriginal) => {
-    const actual =
-      await importOriginal<typeof import("@earendil-works/pi-coding-agent/core/session-manager")>();
+    const actual = await importOriginal<typeof import("@earendil-works/pi-coding-agent/core/session-manager")>();
     return {
       ...actual,
       SessionManager: {
@@ -578,8 +562,7 @@ export async function loadCompactHooksHarness(): Promise<{
     // The durable writers stay stubbed, but the LIVE activity signal goes
     // through the real agent-event bus so tests can assert the manual path
     // actually tells attached clients a compaction started and ended.
-    const actual =
-      await vi.importActual<typeof import("../compaction-status.js")>("../compaction-status.js");
+    const actual = await vi.importActual<typeof import("../compaction-status.js")>("../compaction-status.js");
     return {
       appendCompactionStatusToLiveSession: vi.fn(() => ({ ok: true })),
       appendCompactionStatusToTranscript: vi.fn(() => ({ ok: true })),
@@ -656,9 +639,8 @@ export async function loadCompactHooksHarness(): Promise<{
   vi.doMock("./model.js", () => ({
     buildModelAliasLines: vi.fn(() => []),
     resolveModel: resolveModelMock,
-    resolveModelAsync: vi.fn(
-      async (provider: string, modelId: string, agentDir?: string, cfg?: unknown) =>
-        resolveModelMock(provider, modelId, agentDir, cfg),
+    resolveModelAsync: vi.fn(async (provider: string, modelId: string, agentDir?: string, cfg?: unknown) =>
+      resolveModelMock(provider, modelId, agentDir, cfg),
     ),
   }));
 

@@ -2,12 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { SessionInputOrigin } from "../agents/session-input/types.js";
 import { EASY_GATEWAY_LISTEN_URL_ENV, readEasyEnv } from "../canon/env-names.js";
 import type { VaultService } from "../vault/service.js";
-import type {
-  VaultAuthorizationContext,
-  VaultItemMetadata,
-  VaultRef,
-  VaultStoredItem,
-} from "../vault/types.js";
+import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
 import { GOOGLE_WORKSPACE_BROKER_CONSUMER } from "./google-workspace-oauth.js";
 
 export const GOOGLE_WORKSPACE_ADAPTER_ID = "google-workspace";
@@ -87,11 +82,7 @@ export type GoogleOAuthWebClient = {
 };
 
 export function uniqueStrings(values: Array<string | undefined>): string[] {
-  return [
-    ...new Set(
-      values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)),
-    ),
-  ];
+  return [...new Set(values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)))];
 }
 
 export function optionalText(value: unknown, maxLength = 1_024): string | undefined {
@@ -139,9 +130,7 @@ function canonicalHttpsUrl(value: string, label: string): string {
 
 export function resolveGoogleWorkspaceCallbackUrl(env: NodeJS.ProcessEnv = process.env): string {
   const raw =
-    env.EASY_GATEWAY_PUBLIC_URL?.trim() ||
-    env.EASY_PUBLIC_URL?.trim() ||
-    readEasyEnv(env, EASY_GATEWAY_LISTEN_URL_ENV);
+    env.EASY_GATEWAY_PUBLIC_URL?.trim() || env.EASY_PUBLIC_URL?.trim() || readEasyEnv(env, EASY_GATEWAY_LISTEN_URL_ENV);
   if (!raw) {
     throw new Error("This Easy instance has no public gateway URL configured for OAuth callbacks");
   }
@@ -149,16 +138,12 @@ export function resolveGoogleWorkspaceCallbackUrl(env: NodeJS.ProcessEnv = proce
   return new URL(GOOGLE_WORKSPACE_CALLBACK_PATH, base).toString();
 }
 
-export function normalizeGoogleWorkspaceOptions(
-  input: Record<string, unknown>,
-): GoogleWorkspaceOptions {
+export function normalizeGoogleWorkspaceOptions(input: Record<string, unknown>): GoogleWorkspaceOptions {
   const rawServices = input.services;
   if (!Array.isArray(rawServices) || rawServices.length === 0 || rawServices.length > 7) {
     throw new Error("select between one and seven supported Google Workspace services");
   }
-  const services = rawServices.map((entry) =>
-    typeof entry === "string" ? entry.trim().toLowerCase() : "",
-  );
+  const services = rawServices.map((entry) => (typeof entry === "string" ? entry.trim().toLowerCase() : ""));
   if (services.some((service) => !(service in SERVICE_CATALOGUE))) {
     throw new Error(`services must use: ${Object.keys(SERVICE_CATALOGUE).sort().join(", ")}`);
   }
@@ -172,9 +157,7 @@ export function normalizeGoogleWorkspaceOptions(
   };
 }
 
-export function parseGoogleWorkspaceIntentOptions(
-  input: Record<string, unknown>,
-): GoogleWorkspaceOptions {
+export function parseGoogleWorkspaceIntentOptions(input: Record<string, unknown>): GoogleWorkspaceOptions {
   if (input.access !== "readonly" && input.access !== "readwrite") {
     throw new Error("Google Workspace OAuth intent is corrupt");
   }
@@ -226,10 +209,7 @@ export function parseVaultRef(value: unknown): VaultRef {
   return { source: "vault", provider: "easy", id };
 }
 
-export function parseGoogleOAuthWebClient(
-  material: Uint8Array,
-  expectedCallbackUrl: string,
-): GoogleOAuthWebClient {
+export function parseGoogleOAuthWebClient(material: Uint8Array, expectedCallbackUrl: string): GoogleOAuthWebClient {
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(material).toString("utf8")) as unknown;
@@ -269,9 +249,7 @@ export function parseGoogleOAuthWebClient(
   return { clientId, clientSecret };
 }
 
-export function normalizeConnectionOrigin(
-  value: SessionInputOrigin | undefined,
-): SessionInputOrigin | undefined {
+export function normalizeConnectionOrigin(value: SessionInputOrigin | undefined): SessionInputOrigin | undefined {
   if (!value) return undefined;
   const provider = optionalText(value.provider, 200);
   const accountId = optionalText(value.accountId, 200);
@@ -396,10 +374,7 @@ export function connectedGoogleMetadata(
       sources,
       provider: GOOGLE_WORKSPACE_BROKER_CONSUMER,
       accountHint: accountEmail ?? provenance?.accountHint,
-      consumers: uniqueStrings([
-        ...(provenance?.consumers ?? []),
-        GOOGLE_WORKSPACE_BROKER_CONSUMER,
-      ]),
+      consumers: uniqueStrings([...(provenance?.consumers ?? []), GOOGLE_WORKSPACE_BROKER_CONSUMER]),
     },
   };
 }
@@ -411,9 +386,7 @@ export function disconnectedGoogleMetadata(previous: VaultItemMetadata): VaultIt
         ...provenance,
         provider: undefined,
         accountHint: undefined,
-        consumers: provenance.consumers?.filter(
-          (consumer) => consumer !== GOOGLE_WORKSPACE_BROKER_CONSUMER,
-        ),
+        consumers: provenance.consumers?.filter((consumer) => consumer !== GOOGLE_WORKSPACE_BROKER_CONSUMER),
       }
     : undefined;
   return {
@@ -463,10 +436,7 @@ export async function revokeGoogleIntegrationGrants(
   const targets = grants.filter(
     (grant) =>
       grant.principalType === "integration" &&
-      (grant.principalId === GOOGLE_WORKSPACE_BROKER_CONSUMER ||
-        grant.principalId === GOOGLE_WORKSPACE_SETUP_CONSUMER),
+      (grant.principalId === GOOGLE_WORKSPACE_BROKER_CONSUMER || grant.principalId === GOOGLE_WORKSPACE_SETUP_CONSUMER),
   );
-  await Promise.all(
-    targets.map((grant) => service.revokeGrant(management, grant.id).catch(() => undefined)),
-  );
+  await Promise.all(targets.map((grant) => service.revokeGrant(management, grant.id).catch(() => undefined)));
 }

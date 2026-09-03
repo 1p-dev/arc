@@ -39,9 +39,7 @@ const PASSTHROUGH_KEY = "agent:passthrough:openai:probe";
 const cleanupDirs: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(
-    cleanupDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
-  );
+  await Promise.all(cleanupDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
 /** Count sessions.changed frames per session key over a settling window. */

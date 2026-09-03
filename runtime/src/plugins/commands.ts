@@ -27,11 +27,7 @@ import {
   getCurrentPluginConversationBinding,
   requestPluginConversationBinding,
 } from "./conversation-binding.js";
-import type {
-  EasyPluginCommandDefinition,
-  PluginCommandContext,
-  PluginCommandResult,
-} from "./types.js";
+import type { EasyPluginCommandDefinition, PluginCommandContext, PluginCommandResult } from "./types.js";
 
 // Maximum allowed length for command arguments (defense in depth)
 const MAX_ARGS_LENGTH = 4096;
@@ -53,9 +49,7 @@ export {
  * the command will not match. This allows the message to fall through to
  * built-in handlers or the agent. Document this behavior to plugin authors.
  */
-export function matchPluginCommand(
-  commandBody: string,
-): { command: RegisteredPluginCommand; args?: string } | null {
+export function matchPluginCommand(commandBody: string): { command: RegisteredPluginCommand; args?: string } | null {
   const trimmed = commandBody.trim();
   if (!trimmed.startsWith("/")) {
     return null;
@@ -69,9 +63,7 @@ export function matchPluginCommand(
   const key = commandName.toLowerCase();
   const command =
     pluginCommands.get(key) ??
-    Array.from(pluginCommands.values()).find((candidate) =>
-      listPluginInvocationNames(candidate).includes(key),
-    );
+    Array.from(pluginCommands.values()).find((candidate) => listPluginInvocationNames(candidate).includes(key));
 
   if (!command) {
     return null;
@@ -197,9 +189,7 @@ export async function executePluginCommand(params: {
   // Check authorization
   const requireAuth = command.requireAuth !== false; // Default to true
   if (requireAuth && !isAuthorizedSender) {
-    logVerbose(
-      `Plugin command /${command.name} blocked: unauthorized sender ${senderId || "<unknown>"}`,
-    );
+    logVerbose(`Plugin command /${command.name} blocked: unauthorized sender ${senderId || "<unknown>"}`);
     return { text: "⚠️ This command requires authorization." };
   }
 
@@ -266,9 +256,7 @@ export async function executePluginCommand(params: {
   setPluginCommandRegistryLocked(true);
   try {
     const result = await command.handler(ctx);
-    logVerbose(
-      `Plugin command /${command.name} executed successfully for ${senderId || "unknown"}`,
-    );
+    logVerbose(`Plugin command /${command.name} executed successfully for ${senderId || "unknown"}`);
     return result;
   } catch (err) {
     const error = err as Error;

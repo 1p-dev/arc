@@ -7,18 +7,12 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { InlineCodeState } from "../markdown/code-spans.js";
 import { buildCodeSpanIndex, createInlineCodeState } from "../markdown/code-spans.js";
 import { EmbeddedBlockChunker } from "./pi-embedded-block-chunker.js";
-import {
-  isMessagingToolDuplicateNormalized,
-  normalizeTextForComparison,
-} from "./pi-embedded-helpers.js";
+import { isMessagingToolDuplicateNormalized, normalizeTextForComparison } from "./pi-embedded-helpers.js";
 import type { BlockReplyPayload } from "./pi-embedded-payloads.js";
 import { handleAutoCompactionSubscriptionClosed } from "./pi-embedded-subscribe.handlers.compaction.js";
 import { createEmbeddedPiSessionEventHandler } from "./pi-embedded-subscribe.handlers.js";
 import { consumePendingToolMediaIntoReply } from "./pi-embedded-subscribe.handlers.messages.js";
-import type {
-  EmbeddedPiSubscribeContext,
-  EmbeddedPiSubscribeState,
-} from "./pi-embedded-subscribe.handlers.types.js";
+import type { EmbeddedPiSubscribeContext, EmbeddedPiSubscribeState } from "./pi-embedded-subscribe.handlers.types.js";
 import { filterToolResultMediaUrls } from "./pi-embedded-subscribe.tools.js";
 import type { SubscribeEmbeddedPiSessionParams } from "./pi-embedded-subscribe.types.js";
 import { formatReasoningMessage, stripDowngradedToolCallText } from "./pi-embedded-utils.js";
@@ -186,22 +180,14 @@ export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionPar
     rememberAssistantText(text);
   };
 
-  const finalizeAssistantTexts = (args: {
-    text: string;
-    addedDuringMessage: boolean;
-    chunkerHasBuffered: boolean;
-  }) => {
+  const finalizeAssistantTexts = (args: { text: string; addedDuringMessage: boolean; chunkerHasBuffered: boolean }) => {
     const { text, addedDuringMessage, chunkerHasBuffered } = args;
 
     // If we're not streaming block replies, ensure the final payload includes
     // the final text even when interim streaming was enabled.
     if (state.includeReasoning && text && !params.onBlockReply) {
       if (assistantTexts.length > state.assistantTextBaseline) {
-        assistantTexts.splice(
-          state.assistantTextBaseline,
-          assistantTexts.length - state.assistantTextBaseline,
-          text,
-        );
+        assistantTexts.splice(state.assistantTextBaseline, assistantTexts.length - state.assistantTextBaseline, text);
         rememberAssistantText(text);
       } else {
         pushAssistantText(text);
@@ -291,8 +277,7 @@ export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionPar
     usageTotals.cacheRead += usage.cacheRead ?? 0;
     usageTotals.cacheWrite += usage.cacheWrite ?? 0;
     const usageTotal =
-      usage.total ??
-      (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+      usage.total ?? (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
     usageTotals.total += usageTotal;
   };
   const getUsageTotals = () => {
@@ -305,8 +290,7 @@ export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionPar
     if (!hasUsage) {
       return undefined;
     }
-    const derivedTotal =
-      usageTotals.input + usageTotals.output + usageTotals.cacheRead + usageTotals.cacheWrite;
+    const derivedTotal = usageTotals.input + usageTotals.output + usageTotals.cacheRead + usageTotals.cacheWrite;
     return {
       input: usageTotals.input || undefined,
       output: usageTotals.output || undefined,
@@ -329,9 +313,7 @@ export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionPar
       ? params.shouldEmitToolResult()
       : params.verboseLevel === "on" || params.verboseLevel === "full";
   const shouldEmitToolOutput = () =>
-    typeof params.shouldEmitToolOutput === "function"
-      ? params.shouldEmitToolOutput()
-      : params.verboseLevel === "full";
+    typeof params.shouldEmitToolOutput === "function" ? params.shouldEmitToolOutput() : params.verboseLevel === "full";
   const formatToolOutputBlock = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) {
@@ -342,11 +324,7 @@ export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionPar
     }
     return `\`\`\`txt\n${trimmed}\n\`\`\``;
   };
-  const emitToolResultMessage = (
-    toolName: string | undefined,
-    message: string,
-    result?: unknown,
-  ) => {
+  const emitToolResultMessage = (toolName: string | undefined, message: string, result?: unknown) => {
     if (!params.onToolResult) {
       return;
     }
@@ -471,11 +449,7 @@ export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionPar
     return stripTagsOutsideCodeSpans(result, FINAL_TAG_SCAN_RE, resultCodeSpans.isInside);
   };
 
-  const stripTagsOutsideCodeSpans = (
-    text: string,
-    pattern: RegExp,
-    isInside: (index: number) => boolean,
-  ) => {
+  const stripTagsOutsideCodeSpans = (text: string, pattern: RegExp, isInside: (index: number) => boolean) => {
     let output = "";
     let lastIndex = 0;
     pattern.lastIndex = 0;
@@ -527,14 +501,7 @@ export function subscribeEmbeddedPiSession(params: SubscribeEmbeddedPiSessionPar
     if (!splitResult) {
       return;
     }
-    const {
-      text: cleanedText,
-      mediaUrls,
-      audioAsVoice,
-      replyToId,
-      replyToTag,
-      replyToCurrent,
-    } = splitResult;
+    const { text: cleanedText, mediaUrls, audioAsVoice, replyToId, replyToTag, replyToCurrent } = splitResult;
     // Skip empty payloads, but always emit if audioAsVoice is set (to propagate the flag)
     if (!cleanedText && (!mediaUrls || mediaUrls.length === 0) && !audioAsVoice) {
       return;

@@ -9,10 +9,7 @@ import {
   loadChannelSetupPluginRegistrySnapshotForChannel,
   reloadChannelSetupPluginRegistry,
 } from "./channel-setup/plugin-install.js";
-import {
-  patchChannelSetupWizardAdapter,
-  setDefaultChannelPluginRegistryForTests,
-} from "./channel-test-helpers.js";
+import { patchChannelSetupWizardAdapter, setDefaultChannelPluginRegistryForTests } from "./channel-test-helpers.js";
 import { setupChannels } from "./onboard-channels.js";
 import { createExitThrowingRuntime, createWizardPrompter } from "./test-wizard-helpers.js";
 
@@ -47,21 +44,14 @@ function createUnexpectedPromptGuards() {
 
 type SetupChannelsOptions = Parameters<typeof setupChannels>[3];
 
-function runSetupChannels(
-  cfg: EasyConfig,
-  prompter: WizardPrompter,
-  options?: SetupChannelsOptions,
-) {
+function runSetupChannels(cfg: EasyConfig, prompter: WizardPrompter, options?: SetupChannelsOptions) {
   return setupChannels(cfg, createExitThrowingRuntime(), prompter, {
     skipConfirm: true,
     ...options,
   });
 }
 
-function createQuickstartTelegramSelect(options?: {
-  configuredAction?: "skip";
-  strictUnexpected?: boolean;
-}) {
+function createQuickstartTelegramSelect(options?: { configuredAction?: "skip"; strictUnexpected?: boolean }) {
   return vi.fn(async ({ message }: { message: string }) => {
     if (message === "Select channel (QuickStart)") {
       return "telegram";
@@ -117,9 +107,7 @@ function createUnexpectedConfigureCall(message: string) {
 
 async function runConfiguredTelegramSetup(params: {
   strictUnexpected?: boolean;
-  configureWhenConfigured: NonNullable<
-    Parameters<typeof patchTelegramAdapter>[0]["configureWhenConfigured"]
-  >;
+  configureWhenConfigured: NonNullable<Parameters<typeof patchTelegramAdapter>[0]["configureWhenConfigured"]>;
   configureErrorMessage: string;
 }) {
   const select = createQuickstartTelegramSelect({ strictUnexpected: params.strictUnexpected });
@@ -131,9 +119,7 @@ async function runConfiguredTelegramSetup(params: {
     configureWhenConfigured: params.configureWhenConfigured,
     configure,
   });
-  const { prompter } = createUnexpectedQuickstartPrompter(
-    select as unknown as WizardPrompter["select"],
-  );
+  const { prompter } = createUnexpectedQuickstartPrompter(select as unknown as WizardPrompter["select"]);
 
   try {
     const cfg = await runSetupChannels(createTelegramCfg("old-token"), prompter, {
@@ -148,9 +134,7 @@ async function runConfiguredTelegramSetup(params: {
 }
 
 async function runQuickstartTelegramSetupWithInteractive(params: {
-  configureInteractive: NonNullable<
-    Parameters<typeof patchTelegramAdapter>[0]["configureInteractive"]
-  >;
+  configureInteractive: NonNullable<Parameters<typeof patchTelegramAdapter>[0]["configureInteractive"]>;
   configure?: NonNullable<Parameters<typeof patchTelegramAdapter>[0]["configure"]>;
 }) {
   const select = createQuickstartTelegramSelect();
@@ -160,9 +144,7 @@ async function runQuickstartTelegramSetupWithInteractive(params: {
     configureInteractive: params.configureInteractive,
     ...(params.configure ? { configure: params.configure } : {}),
   });
-  const { prompter } = createUnexpectedQuickstartPrompter(
-    select as unknown as WizardPrompter["select"],
-  );
+  const { prompter } = createUnexpectedQuickstartPrompter(select as unknown as WizardPrompter["select"]);
 
   try {
     const cfg = await runSetupChannels({} as EasyConfig, prompter, {
@@ -271,9 +253,7 @@ describe("setupChannels", () => {
       forceAllowFromChannels: ["whatsapp"],
     });
 
-    expect(select).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "Select channel (QuickStart)" }),
-    );
+    expect(select).toHaveBeenCalledWith(expect.objectContaining({ message: "Select channel (QuickStart)" }));
     expect(multiselect).not.toHaveBeenCalled();
   });
 
@@ -297,9 +277,7 @@ describe("setupChannels", () => {
       }),
     ).resolves.toEqual({} as EasyConfig);
 
-    expect(select).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "Select channel (QuickStart)" }),
-    );
+    expect(select).toHaveBeenCalledWith(expect.objectContaining({ message: "Select channel (QuickStart)" }));
     expect(multiselect).not.toHaveBeenCalled();
   });
 
@@ -323,9 +301,7 @@ describe("setupChannels", () => {
       }),
     ).resolves.toEqual({} as EasyConfig);
 
-    expect(select).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "Select channel (QuickStart)" }),
-    );
+    expect(select).toHaveBeenCalledWith(expect.objectContaining({ message: "Select channel (QuickStart)" }));
     expect(multiselect).not.toHaveBeenCalled();
   });
 
@@ -358,9 +334,7 @@ describe("setupChannels", () => {
     const sawHardStop = note.mock.calls.some((call) => {
       const message = call[0];
       const title = call[1];
-      return (
-        title === "Channel setup" && String(message).trim() === "telegram plugin not available."
-      );
+      return title === "Channel setup" && String(message).trim() === "telegram plugin not available.";
     });
     expect(sawHardStop).toBe(false);
     expect(loadChannelSetupPluginRegistrySnapshotForChannel).not.toHaveBeenCalled();
@@ -579,23 +553,14 @@ describe("setupChannels", () => {
   it("uses scoped plugin accounts when disabling a configured external channel", async () => {
     setActivePluginRegistry(createEmptyPluginRegistry());
     const setAccountEnabled = vi.fn(
-      ({
-        cfg,
-        accountId,
-        enabled,
-      }: {
-        cfg: EasyConfig;
-        accountId: string;
-        enabled: boolean;
-      }) => ({
+      ({ cfg, accountId, enabled }: { cfg: EasyConfig; accountId: string; enabled: boolean }) => ({
         ...cfg,
         channels: {
           ...cfg.channels,
           msteams: {
             ...(cfg.channels?.msteams as Record<string, unknown> | undefined),
             accounts: {
-              ...(cfg.channels?.msteams as { accounts?: Record<string, unknown> } | undefined)
-                ?.accounts,
+              ...(cfg.channels?.msteams as { accounts?: Record<string, unknown> } | undefined)?.accounts,
               [accountId]: {
                 ...(
                   cfg.channels?.msteams as
@@ -631,8 +596,7 @@ describe("setupChannels", () => {
               config: {
                 listAccountIds: (cfg: EasyConfig) =>
                   Object.keys(
-                    (cfg.channels?.msteams as { accounts?: Record<string, unknown> } | undefined)
-                      ?.accounts ?? {},
+                    (cfg.channels?.msteams as { accounts?: Record<string, unknown> } | undefined)?.accounts ?? {},
                   ),
                 resolveAccount: (cfg: EasyConfig, accountId: string) =>
                   (
@@ -711,9 +675,7 @@ describe("setupChannels", () => {
     expect(loadChannelSetupPluginRegistrySnapshotForChannel).toHaveBeenCalledWith(
       expect.objectContaining({ channel: "msteams" }),
     );
-    expect(setAccountEnabled).toHaveBeenCalledWith(
-      expect.objectContaining({ accountId: "work", enabled: false }),
-    );
+    expect(setAccountEnabled).toHaveBeenCalledWith(expect.objectContaining({ accountId: "work", enabled: false }));
     expect(
       (
         next.channels?.msteams as
@@ -739,9 +701,7 @@ describe("setupChannels", () => {
       quickstartDefaults: true,
     });
 
-    expect(select).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "Select channel (QuickStart)" }),
-    );
+    expect(select).toHaveBeenCalledWith(expect.objectContaining({ message: "Select channel (QuickStart)" }));
     expect(select).toHaveBeenCalledWith(
       expect.objectContaining({ message: expect.stringContaining("already configured") }),
     );
@@ -836,8 +796,7 @@ describe("setupChannels", () => {
     }));
     const { cfg, selection, onAccountId, configure } = await runConfiguredTelegramSetup({
       configureWhenConfigured,
-      configureErrorMessage:
-        "configure should not be called when configureWhenConfigured handles updates",
+      configureErrorMessage: "configure should not be called when configureWhenConfigured handles updates",
     });
 
     expect(configureWhenConfigured).toHaveBeenCalledTimes(1);
@@ -879,9 +838,7 @@ describe("setupChannels", () => {
       configureInteractive,
       configureWhenConfigured,
     });
-    const { prompter } = createUnexpectedQuickstartPrompter(
-      select as unknown as WizardPrompter["select"],
-    );
+    const { prompter } = createUnexpectedQuickstartPrompter(select as unknown as WizardPrompter["select"]);
 
     try {
       await runSetupChannels(createTelegramCfg("old-token"), prompter, {

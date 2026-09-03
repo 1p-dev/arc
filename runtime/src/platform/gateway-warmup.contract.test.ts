@@ -215,8 +215,10 @@ describe("the readiness ownership guard", () => {
     // Readiness belongs to the runtime process. This guard is the only thing
     // standing between an accidental utility-process call and BOTH the global
     // and the two /tmp contract files.
-    persistGatewayWarmupState({ status: "ready", finishedAt: "2026-01-01T00:00:00.000Z" },
-      fakeApi(isGateway as boolean | undefined));
+    persistGatewayWarmupState(
+      { status: "ready", finishedAt: "2026-01-01T00:00:00.000Z" },
+      fakeApi(isGateway as boolean | undefined),
+    );
     expect((globalThis as Record<string, unknown>).__gatewayWarmupState).toBeUndefined();
     expect(getGatewayWarmupState()).toEqual({ status: "idle" });
   });
@@ -236,7 +238,6 @@ describe("the readiness ownership guard", () => {
     expect(g.__gatewayWarmupPromise).toBeUndefined();
     expect(g.__gatewayReady).toBeUndefined();
     expect(getGatewayWarmupState()).toEqual({ status: "idle" });
-    expect((api as unknown as { logger: { info: ReturnType<typeof vi.fn> } }).logger.info)
-      .not.toHaveBeenCalled();
+    expect((api as unknown as { logger: { info: ReturnType<typeof vi.fn> } }).logger.info).not.toHaveBeenCalled();
   });
 });

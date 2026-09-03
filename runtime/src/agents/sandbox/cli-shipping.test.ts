@@ -67,18 +67,16 @@ describe("the copy into dist", () => {
 
   it("refuses to ship something that is not a script", async () => {
     writeSource("this is not a shell script\n");
-    await expect(
-      copySandboxCli(getSandboxCliAssetPath(path.join(root, "runtime"))),
-    ).rejects.toThrow(/Sandbox CLI asset is not a script/);
+    await expect(copySandboxCli(getSandboxCliAssetPath(path.join(root, "runtime")))).rejects.toThrow(
+      /Sandbox CLI asset is not a script/,
+    );
   });
 
   it("fails loudly when the source is absent, rather than shipping nothing", async () => {
     // The image's runtime-build stage carries `runtime/` alone. If the COPY
     // that puts the script at the mirrored path is ever dropped, this step must
     // break the build -- a skip would ship the silent-unavailable runtime again.
-    await expect(
-      copySandboxCli(getSandboxCliAssetPath(path.join(root, "runtime"))),
-    ).rejects.toThrow();
+    await expect(copySandboxCli(getSandboxCliAssetPath(path.join(root, "runtime")))).rejects.toThrow();
   });
 });
 
@@ -112,9 +110,7 @@ describe("the image", () => {
     const copyAt = lines.findIndex((line) =>
       line.startsWith("COPY plugin/scripts/sandbox-agent.sh /plugin/scripts/sandbox-agent.sh"),
     );
-    expect(copyAt, "the runtime-build stage has no source for copy-sandbox-cli").toBeGreaterThan(
-      -1,
-    );
+    expect(copyAt, "the runtime-build stage has no source for copy-sandbox-cli").toBeGreaterThan(-1);
 
     const buildAt = lines.findIndex((line) => line.includes("pnpm build:docker"));
     expect(buildAt).toBeGreaterThan(-1);
@@ -124,11 +120,7 @@ describe("the image", () => {
   it("still bakes /usr/local/bin/sandbox-agent (the container's own delivery)", () => {
     // Control: the image path is untouched by this series. A container arrives
     // with the CLI already installed, so its reconcile is hash-equal and quiet.
-    expect(dockerfile).toContain(
-      "COPY plugin/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent",
-    );
-    expect(dockerfile).toContain(
-      "COPY plugin/scripts/runtime-principal.sh /usr/local/bin/runtime-principal",
-    );
+    expect(dockerfile).toContain("COPY plugin/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent");
+    expect(dockerfile).toContain("COPY plugin/scripts/runtime-principal.sh /usr/local/bin/runtime-principal");
   });
 });

@@ -7,10 +7,7 @@ import { getShellConfig, resolvePowerShellPath, resolveShellFromPath } from "./s
 
 const isWin = process.platform === "win32";
 
-function createTempCommandDir(
-  tempDirs: string[],
-  files: Array<{ name: string; executable?: boolean }>,
-): string {
+function createTempCommandDir(tempDirs: string[], files: Array<{ name: string; executable?: boolean }>): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-shell-"));
   tempDirs.push(dir);
   for (const file of files) {
@@ -120,14 +117,7 @@ describe("resolvePowerShellPath", () => {
   const tempDirs: string[] = [];
 
   beforeEach(() => {
-    envSnapshot = captureEnv([
-      "ProgramFiles",
-      "PROGRAMFILES",
-      "ProgramW6432",
-      "SystemRoot",
-      "WINDIR",
-      "PATH",
-    ]);
+    envSnapshot = captureEnv(["ProgramFiles", "PROGRAMFILES", "ProgramW6432", "SystemRoot", "WINDIR", "PATH"]);
   });
 
   afterEach(() => {

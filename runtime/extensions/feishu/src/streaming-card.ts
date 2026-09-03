@@ -111,10 +111,7 @@ function truncateSummary(text: string, max = 50): string {
   return clean.length <= max ? clean : clean.slice(0, max - 3) + "...";
 }
 
-export function mergeStreamingText(
-  previousText: string | undefined,
-  nextText: string | undefined,
-): string {
+export function mergeStreamingText(previousText: string | undefined, nextText: string | undefined): string {
   const previous = typeof previousText === "string" ? previousText : "";
   const next = typeof nextText === "string" ? nextText : "";
   if (!next) {
@@ -186,9 +183,7 @@ export class FeishuStreamingSession {
     }
 
     const apiBase = resolveApiBase(this.creds.domain);
-    const elements: Record<string, unknown>[] = [
-      { tag: "markdown", content: "⏳ Thinking...", element_id: "content" },
-    ];
+    const elements: Record<string, unknown>[] = [{ tag: "markdown", content: "⏳ Thinking...", element_id: "content" }];
     if (options?.note) {
       elements.push({ tag: "hr" });
       elements.push({

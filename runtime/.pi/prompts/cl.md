@@ -29,8 +29,7 @@ Audit changelog entries for all commits since the last release.
    - Verify a changelog entry exists in the affected package(s)
    - For external contributions (PRs), verify format: `Description ([#N](url) by [@user](url))`
 
-5. **Cross-package duplication rule:**
-   Changes in `ai`, `agent` or `tui` that affect end users should be duplicated to `coding-agent` changelog, since coding-agent is the user-facing package that depends on them.
+5. **Cross-package duplication rule:** Changes in `ai`, `agent` or `tui` that affect end users should be duplicated to `coding-agent` changelog, since coding-agent is the user-facing package that depends on them.
 
 6. **Add New Features section after changelog fixes:**
    - Insert a `### New Features` section at the start of `## [Unreleased]` in `packages/coding-agent/CHANGELOG.md`.

@@ -58,8 +58,7 @@ export const nextcloudTalkSetupWizard: ChannelSetupWizard = {
     const resolvedAccount = resolveNextcloudTalkAccount({ cfg: cfg as CoreConfig, accountId });
     const hasApiCredentials = Boolean(
       resolvedAccount.config.apiUser?.trim() &&
-      (hasConfiguredSecretInput(resolvedAccount.config.apiPassword) ||
-        resolvedAccount.config.apiPasswordFile),
+      (hasConfiguredSecretInput(resolvedAccount.config.apiPassword) || resolvedAccount.config.apiPasswordFile),
     );
     const configureApiCredentials = await prompter.confirm({
       message: "Configure optional Nextcloud Talk API credentials for room lookups?",
@@ -90,14 +89,11 @@ export const nextcloudTalkSetupWizard: ChannelSetupWizard = {
         return {
           accountConfigured: Boolean(resolvedAccount.secret && resolvedAccount.baseUrl),
           hasConfiguredValue: Boolean(
-            hasConfiguredSecretInput(resolvedAccount.config.botSecret) ||
-            resolvedAccount.config.botSecretFile,
+            hasConfiguredSecretInput(resolvedAccount.config.botSecret) || resolvedAccount.config.botSecretFile,
           ),
           resolvedValue: resolvedAccount.secret || undefined,
           envValue:
-            accountId === DEFAULT_ACCOUNT_ID
-              ? process.env.NEXTCLOUD_TALK_BOT_SECRET?.trim() || undefined
-              : undefined,
+            accountId === DEFAULT_ACCOUNT_ID ? process.env.NEXTCLOUD_TALK_BOT_SECRET?.trim() || undefined : undefined,
         };
       },
       applyUseEnv: async (params) => {
@@ -105,21 +101,17 @@ export const nextcloudTalkSetupWizard: ChannelSetupWizard = {
           cfg: params.cfg as CoreConfig,
           accountId: params.accountId,
         });
-        const cleared = clearNextcloudTalkAccountFields(
-          params.cfg as CoreConfig,
-          params.accountId,
-          ["botSecret", "botSecretFile"],
-        );
+        const cleared = clearNextcloudTalkAccountFields(params.cfg as CoreConfig, params.accountId, [
+          "botSecret",
+          "botSecretFile",
+        ]);
         return setNextcloudTalkAccountConfig(cleared, params.accountId, {
           baseUrl: resolvedAccount.baseUrl,
         });
       },
       applySet: async (params) =>
         setNextcloudTalkAccountConfig(
-          clearNextcloudTalkAccountFields(params.cfg as CoreConfig, params.accountId, [
-            "botSecret",
-            "botSecretFile",
-          ]),
+          clearNextcloudTalkAccountFields(params.cfg as CoreConfig, params.accountId, ["botSecret", "botSecretFile"]),
           params.accountId,
           {
             botSecret: params.value,
@@ -138,8 +130,7 @@ export const nextcloudTalkSetupWizard: ChannelSetupWizard = {
         const resolvedAccount = resolveNextcloudTalkAccount({ cfg: cfg as CoreConfig, accountId });
         const apiUser = resolvedAccount.config.apiUser?.trim();
         const apiPasswordConfigured = Boolean(
-          hasConfiguredSecretInput(resolvedAccount.config.apiPassword) ||
-          resolvedAccount.config.apiPasswordFile,
+          hasConfiguredSecretInput(resolvedAccount.config.apiPassword) || resolvedAccount.config.apiPasswordFile,
         );
         return {
           accountConfigured: Boolean(apiUser && apiPasswordConfigured),
@@ -178,8 +169,7 @@ export const nextcloudTalkSetupWizard: ChannelSetupWizard = {
       inputKey: "userId",
       message: "Nextcloud Talk API user",
       currentValue: ({ cfg, accountId }) =>
-        resolveNextcloudTalkAccount({ cfg: cfg as CoreConfig, accountId }).config.apiUser?.trim() ||
-        undefined,
+        resolveNextcloudTalkAccount({ cfg: cfg as CoreConfig, accountId }).config.apiUser?.trim() || undefined,
       shouldPrompt: ({ credentialValues }) => credentialValues[CONFIGURE_API_FLAG] === "1",
       validate: ({ value }) => (value ? undefined : "Required"),
       applySet: async (params) =>

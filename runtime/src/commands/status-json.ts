@@ -50,9 +50,7 @@ export async function statusJsonCommand(
         loadProviderUsageSummary({ timeoutMs: opts.timeoutMs }),
       )
     : undefined;
-  const gatewayCall = opts.deep
-    ? await loadGatewayCallModule().then((mod) => mod.callGateway)
-    : null;
+  const gatewayCall = opts.deep ? await loadGatewayCallModule().then((mod) => mod.callGateway) : null;
   const health =
     gatewayCall != null
       ? await gatewayCall({
@@ -72,10 +70,7 @@ export async function statusJsonCommand(
         }).catch(() => null)
       : null;
 
-  const [daemon, nodeDaemon] = await Promise.all([
-    getDaemonStatusSummary(),
-    getNodeDaemonStatusSummary(),
-  ]);
+  const [daemon, nodeDaemon] = await Promise.all([getDaemonStatusSummary(), getNodeDaemonStatusSummary()]);
   const channelInfo = resolveUpdateChannelDisplay({
     configChannel: normalizeUpdateChannel(scan.cfg.update?.channel),
     installKind: scan.update.installKind,

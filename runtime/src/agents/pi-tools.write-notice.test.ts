@@ -2,10 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  createHostWorkspaceWriteTool,
-  wrapToolWorkspaceWriteNotice,
-} from "./pi-tools.read.js";
+import { createHostWorkspaceWriteTool, wrapToolWorkspaceWriteNotice } from "./pi-tools.read.js";
 const workspaceResolvers = vi.hoisted(() => ({
   byPath: (_dir: string | undefined): { workspaceId: string; workspaceName: string } | null => null,
   bySession: (
@@ -35,11 +32,7 @@ describe("gateway write tool workspace notice", () => {
   let agentWorkspace: string;
 
   const write = async (sessionKey: string | undefined, name: string) => {
-    const tool = wrapToolWorkspaceWriteNotice(
-      createHostWorkspaceWriteTool(agentWorkspace),
-      agentWorkspace,
-      sessionKey,
-    );
+    const tool = wrapToolWorkspaceWriteNotice(createHostWorkspaceWriteTool(agentWorkspace), agentWorkspace, sessionKey);
     const result = (await tool.execute(
       "call-1",
       { path: path.join(agentWorkspace, name), content: "Beacon cuts night\n" },
@@ -78,9 +71,7 @@ describe("gateway write tool workspace notice", () => {
 
   it("says the file went to the agent workspace and not the project one", async () => {
     const text = await write(SESSION, "lighthouse.txt");
-    expect(text).toContain(
-      "Written to your agent workspace (main), not the project workspace (Lighthouse).",
-    );
+    expect(text).toContain("Written to your agent workspace (main), not the project workspace (Lighthouse).");
     expect(text).toContain("To write to the project workspace, use workspace_write_file.");
     // The write target itself is untouched: nothing was redirected.
     expect(fs.existsSync(path.join(agentWorkspace, "lighthouse.txt"))).toBe(true);

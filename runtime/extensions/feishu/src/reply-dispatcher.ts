@@ -43,10 +43,7 @@ function normalizeEpochMs(timestamp: number | undefined): number | undefined {
 }
 
 /** Build a card header from agent identity config. */
-function resolveCardHeader(
-  agentId: string,
-  identity: OutboundIdentity | undefined,
-): CardHeaderConfig {
+function resolveCardHeader(agentId: string, identity: OutboundIdentity | undefined): CardHeaderConfig {
   const name = identity?.name?.trim() || agentId;
   const emoji = identity?.emoji?.trim();
   return {
@@ -131,10 +128,7 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
         // Skip typing indicator for old messages — likely replays after context
         // compaction that would flood users with stale notifications (#30418).
         const messageCreateTimeMs = normalizeEpochMs(params.messageCreateTimeMs);
-        if (
-          messageCreateTimeMs !== undefined &&
-          Date.now() - messageCreateTimeMs > TYPING_INDICATOR_MAX_AGE_MS
-        ) {
+        if (messageCreateTimeMs !== undefined && Date.now() - messageCreateTimeMs > TYPING_INDICATOR_MAX_AGE_MS) {
           return;
         }
         // Feishu reactions persist until explicitly removed, so skip keepalive
@@ -186,8 +180,7 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
   const tableMode = core.channel.text.resolveMarkdownTableMode({ cfg, channel: "feishu" });
   const renderMode = account.config?.renderMode ?? "auto";
   // Card streaming may miss thread affinity in topic contexts; use direct replies there.
-  const streamingEnabled =
-    !threadReplyMode && account.config?.streaming !== false && renderMode !== "raw";
+  const streamingEnabled = !threadReplyMode && account.config?.streaming !== false && renderMode !== "raw";
 
   let streaming: FeishuStreamingSession | null = null;
   let streamText = "";
@@ -242,8 +235,7 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
       lastPartial = nextText;
     }
     const mode = options?.mode ?? "snapshot";
-    streamText =
-      mode === "delta" ? `${streamText}${nextText}` : mergeStreamingText(streamText, nextText);
+    streamText = mode === "delta" ? `${streamText}${nextText}` : mergeStreamingText(streamText, nextText);
     flushStreamingCardUpdate(buildCombinedStreamText(reasoningText, streamText));
   };
 
@@ -313,9 +305,7 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
     infoKind?: string;
     sendChunk: (params: { chunk: string; isFirst: boolean }) => Promise<void>;
   }) => {
-    const chunkSource = params.useCard
-      ? params.text
-      : core.channel.text.convertMarkdownTables(params.text, tableMode);
+    const chunkSource = params.useCard ? params.text : core.channel.text.convertMarkdownTables(params.text, tableMode);
     const chunks = resolveTextChunksWithFallback(
       chunkSource,
       core.channel.text.chunkTextWithMode(chunkSource, textChunkLimit, chunkMode),
@@ -348,131 +338,127 @@ export function createFeishuReplyDispatcher(params: CreateFeishuReplyDispatcherP
     });
   };
 
-  const { dispatcher, replyOptions, markDispatchIdle } =
-    core.channel.reply.createReplyDispatcherWithTyping({
-      responsePrefix: prefixContext.responsePrefix,
-      responsePrefixContextProvider: prefixContext.responsePrefixContextProvider,
-      humanDelay: core.channel.reply.resolveHumanDelayConfig(cfg, agentId),
-      onReplyStart: async () => {
-        deliveredFinalTexts.clear();
-        if (streamingEnabled && renderMode === "card") {
-          startStreaming();
-        }
-        await typingCallbacks?.onReplyStart?.();
-      },
-      deliver: async (payload: ReplyPayload, info) => {
-        const reply = resolveSendableOutboundReplyParts(payload);
-        const text = reply.text;
-        const hasText = reply.hasText;
-        const hasMedia = reply.hasMedia;
-        const skipTextForDuplicateFinal =
-          info?.kind === "final" && hasText && deliveredFinalTexts.has(text);
-        const shouldDeliverText = hasText && !skipTextForDuplicateFinal;
+  const { dispatcher, replyOptions, markDispatchIdle } = core.channel.reply.createReplyDispatcherWithTyping({
+    responsePrefix: prefixContext.responsePrefix,
+    responsePrefixContextProvider: prefixContext.responsePrefixContextProvider,
+    humanDelay: core.channel.reply.resolveHumanDelayConfig(cfg, agentId),
+    onReplyStart: async () => {
+      deliveredFinalTexts.clear();
+      if (streamingEnabled && renderMode === "card") {
+        startStreaming();
+      }
+      await typingCallbacks?.onReplyStart?.();
+    },
+    deliver: async (payload: ReplyPayload, info) => {
+      const reply = resolveSendableOutboundReplyParts(payload);
+      const text = reply.text;
+      const hasText = reply.hasText;
+      const hasMedia = reply.hasMedia;
+      const skipTextForDuplicateFinal = info?.kind === "final" && hasText && deliveredFinalTexts.has(text);
+      const shouldDeliverText = hasText && !skipTextForDuplicateFinal;
 
-        if (!shouldDeliverText && !hasMedia) {
+      if (!shouldDeliverText && !hasMedia) {
+        return;
+      }
+
+      if (shouldDeliverText) {
+        const useCard = renderMode === "card" || (renderMode === "auto" && shouldUseCard(text));
+
+        if (info?.kind === "block") {
+          // Drop internal block chunks unless we can safely consume them as
+          // streaming-card fallback content.
+          if (!(streamingEnabled && useCard)) {
+            return;
+          }
+          startStreaming();
+          if (streamingStartPromise) {
+            await streamingStartPromise;
+          }
+        }
+
+        if (info?.kind === "final" && streamingEnabled && useCard) {
+          startStreaming();
+          if (streamingStartPromise) {
+            await streamingStartPromise;
+          }
+        }
+
+        if (streaming?.isActive()) {
+          if (info?.kind === "block") {
+            // Some runtimes emit block payloads without onPartial/final callbacks.
+            // Mirror block text into streamText so onIdle close still sends content.
+            queueStreamingUpdate(text, { mode: "delta" });
+          }
+          if (info?.kind === "final") {
+            streamText = mergeStreamingText(streamText, text);
+            await closeStreaming();
+            deliveredFinalTexts.add(text);
+          }
+          // Send media even when streaming handled the text
+          if (hasMedia) {
+            await sendMediaReplies(payload);
+          }
           return;
         }
 
-        if (shouldDeliverText) {
-          const useCard = renderMode === "card" || (renderMode === "auto" && shouldUseCard(text));
-
-          if (info?.kind === "block") {
-            // Drop internal block chunks unless we can safely consume them as
-            // streaming-card fallback content.
-            if (!(streamingEnabled && useCard)) {
-              return;
-            }
-            startStreaming();
-            if (streamingStartPromise) {
-              await streamingStartPromise;
-            }
-          }
-
-          if (info?.kind === "final" && streamingEnabled && useCard) {
-            startStreaming();
-            if (streamingStartPromise) {
-              await streamingStartPromise;
-            }
-          }
-
-          if (streaming?.isActive()) {
-            if (info?.kind === "block") {
-              // Some runtimes emit block payloads without onPartial/final callbacks.
-              // Mirror block text into streamText so onIdle close still sends content.
-              queueStreamingUpdate(text, { mode: "delta" });
-            }
-            if (info?.kind === "final") {
-              streamText = mergeStreamingText(streamText, text);
-              await closeStreaming();
-              deliveredFinalTexts.add(text);
-            }
-            // Send media even when streaming handled the text
-            if (hasMedia) {
-              await sendMediaReplies(payload);
-            }
-            return;
-          }
-
-          if (useCard) {
-            const cardHeader = resolveCardHeader(agentId, identity);
-            const cardNote = resolveCardNote(agentId, identity, prefixContext.prefixContext);
-            await sendChunkedTextReply({
-              text,
-              useCard: true,
-              infoKind: info?.kind,
-              sendChunk: async ({ chunk, isFirst }) => {
-                await sendStructuredCardFeishu({
-                  cfg,
-                  to: chatId,
-                  text: chunk,
-                  replyToMessageId: sendReplyToMessageId,
-                  replyInThread: effectiveReplyInThread,
-                  mentions: isFirst ? mentionTargets : undefined,
-                  accountId,
-                  header: cardHeader,
-                  note: cardNote,
-                });
-              },
-            });
-          } else {
-            await sendChunkedTextReply({
-              text,
-              useCard: false,
-              infoKind: info?.kind,
-              sendChunk: async ({ chunk, isFirst }) => {
-                await sendMessageFeishu({
-                  cfg,
-                  to: chatId,
-                  text: chunk,
-                  replyToMessageId: sendReplyToMessageId,
-                  replyInThread: effectiveReplyInThread,
-                  mentions: isFirst ? mentionTargets : undefined,
-                  accountId,
-                });
-              },
-            });
-          }
+        if (useCard) {
+          const cardHeader = resolveCardHeader(agentId, identity);
+          const cardNote = resolveCardNote(agentId, identity, prefixContext.prefixContext);
+          await sendChunkedTextReply({
+            text,
+            useCard: true,
+            infoKind: info?.kind,
+            sendChunk: async ({ chunk, isFirst }) => {
+              await sendStructuredCardFeishu({
+                cfg,
+                to: chatId,
+                text: chunk,
+                replyToMessageId: sendReplyToMessageId,
+                replyInThread: effectiveReplyInThread,
+                mentions: isFirst ? mentionTargets : undefined,
+                accountId,
+                header: cardHeader,
+                note: cardNote,
+              });
+            },
+          });
+        } else {
+          await sendChunkedTextReply({
+            text,
+            useCard: false,
+            infoKind: info?.kind,
+            sendChunk: async ({ chunk, isFirst }) => {
+              await sendMessageFeishu({
+                cfg,
+                to: chatId,
+                text: chunk,
+                replyToMessageId: sendReplyToMessageId,
+                replyInThread: effectiveReplyInThread,
+                mentions: isFirst ? mentionTargets : undefined,
+                accountId,
+              });
+            },
+          });
         }
+      }
 
-        if (hasMedia) {
-          await sendMediaReplies(payload);
-        }
-      },
-      onError: async (error, info) => {
-        params.runtime.error?.(
-          `feishu[${account.accountId}] ${info.kind} reply failed: ${String(error)}`,
-        );
-        await closeStreaming();
-        typingCallbacks?.onIdle?.();
-      },
-      onIdle: async () => {
-        await closeStreaming();
-        typingCallbacks?.onIdle?.();
-      },
-      onCleanup: () => {
-        typingCallbacks?.onCleanup?.();
-      },
-    });
+      if (hasMedia) {
+        await sendMediaReplies(payload);
+      }
+    },
+    onError: async (error, info) => {
+      params.runtime.error?.(`feishu[${account.accountId}] ${info.kind} reply failed: ${String(error)}`);
+      await closeStreaming();
+      typingCallbacks?.onIdle?.();
+    },
+    onIdle: async () => {
+      await closeStreaming();
+      typingCallbacks?.onIdle?.();
+    },
+    onCleanup: () => {
+      typingCallbacks?.onCleanup?.();
+    },
+  });
 
   return {
     dispatcher,

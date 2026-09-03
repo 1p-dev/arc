@@ -4,11 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
-import {
-  clearInternalHooks,
-  createInternalHookEvent,
-  triggerInternalHook,
-} from "./internal-hooks.js";
+import { clearInternalHooks, createInternalHookEvent, triggerInternalHook } from "./internal-hooks.js";
 import { loadInternalHooks } from "./loader.js";
 import { loadWorkspaceHookEntries } from "./workspace.js";
 
@@ -106,9 +102,7 @@ describe("bundle plugin hooks", () => {
     expect(entries[0]?.hook.name).toBe("bundle-hook");
     expect(entries[0]?.hook.source).toBe("openclaw-plugin");
     expect(entries[0]?.hook.pluginId).toBe("sample-bundle");
-    expect(entries[0]?.hook.baseDir).toBe(
-      fs.realpathSync.native(path.join(bundleRoot, "hooks", "bundle-hook")),
-    );
+    expect(entries[0]?.hook.baseDir).toBe(fs.realpathSync.native(path.join(bundleRoot, "hooks", "bundle-hook")));
     expect(entries[0]?.metadata?.events).toEqual(["command:new"]);
   });
 

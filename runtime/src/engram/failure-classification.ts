@@ -1,8 +1,4 @@
-import {
-  ENGRAM_FAILURE_PERMANENCE,
-  ENGRAM_FAILURE_SCOPES,
-  type EngramFailureClassification,
-} from "./types.js";
+import { ENGRAM_FAILURE_PERMANENCE, ENGRAM_FAILURE_SCOPES, type EngramFailureClassification } from "./types.js";
 
 const FAILURE_KEY_PATTERN = /^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*$/;
 
@@ -18,9 +14,7 @@ function requiredKey(value: unknown): string | null {
   return normalized && FAILURE_KEY_PATTERN.test(normalized) ? normalized : null;
 }
 
-export function parseEngramFailureClassification(
-  value: unknown,
-): EngramFailureClassification | null {
+export function parseEngramFailureClassification(value: unknown): EngramFailureClassification | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const candidate = value as Record<string, unknown>;
   const scope = ENGRAM_FAILURE_SCOPES.find((item) => item === candidate.scope);
@@ -103,10 +97,7 @@ export function isPermanentMemorySpaceFailure(
   return failure?.scope === "memory_space" && failure.permanence === "permanent";
 }
 
-export function unclassifiedEngramFailureReason(input: {
-  failure?: unknown;
-  error?: unknown;
-}): string {
+export function unclassifiedEngramFailureReason(input: { failure?: unknown; error?: unknown }): string {
   const error = requiredText(input.error, 2_000);
   if (error) return error;
   if (input.failure && typeof input.failure === "object" && !Array.isArray(input.failure)) {

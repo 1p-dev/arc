@@ -28,9 +28,7 @@ export function safeStagingPath(root: string, relPath: string): string {
 
 export function readMasterManifest(stagingDir: string): MasterManifest | null {
   // Prefer sidecar file.
-  const sidecars = readdirSync(stagingDir).filter((f) =>
-    f.endsWith(".master-manifest.json"),
-  );
+  const sidecars = readdirSync(stagingDir).filter((f) => f.endsWith(".master-manifest.json"));
   if (sidecars.length > 0) {
     const raw = readFileSync(join(stagingDir, sidecars[0]), "utf-8");
     return JSON.parse(raw) as MasterManifest;
@@ -82,10 +80,7 @@ export async function extractAllToDir(zipPath: string, destDir: string): Promise
   });
 }
 
-export async function extractEntryToBuffer(
-  zipPath: string,
-  entryName: string,
-): Promise<Buffer | null> {
+export async function extractEntryToBuffer(zipPath: string, entryName: string): Promise<Buffer | null> {
   return new Promise((resolve, reject) => {
     yauzl.open(zipPath, { lazyEntries: true }, (err, zipfile) => {
       if (err || !zipfile) return reject(err);

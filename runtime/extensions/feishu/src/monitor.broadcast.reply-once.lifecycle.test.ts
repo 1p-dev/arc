@@ -248,8 +248,7 @@ describe("Feishu broadcast reply-once lifecycle", () => {
       return {
         queuedFinal: false,
         counts: {
-          final:
-            typeof ctx?.SessionKey === "string" && ctx.SessionKey.includes("agent:main:") ? 1 : 0,
+          final: typeof ctx?.SessionKey === "string" && ctx.SessionKey.includes("agent:main:") ? 1 : 0,
         },
       };
     });

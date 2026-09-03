@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { requireEasyEnvAlias } from "../canon/env-names.js";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
+import { requireEasyEnvAlias } from "../canon/env-names.js";
 import { loadConfig } from "../config/config.js";
 import {
   applyGoogleWorkspaceConnectionEnvironment,
@@ -12,7 +12,6 @@ import {
 import type { ConnectionRef, ConnectionRuntime } from "../connections/types.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { type ExecHost, loadExecApprovals, maxAsk, minSecurity } from "../infra/exec-approvals.js";
-import { resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
 import { type ExecMemoryClass, resolveExecMemoryClass } from "../infra/exec-memory-class.js";
 import { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
@@ -27,10 +26,7 @@ import {
   reserveExecMemoryBudgetWithWait,
   type ExecMemoryBudget,
 } from "../infra/resource-exec-budget.js";
-import {
-  getShellPathFromLoginShell,
-  resolveShellEnvFallbackTimeoutMs,
-} from "../infra/shell-env.js";
+import { getShellPathFromLoginShell, resolveShellEnvFallbackTimeoutMs } from "../infra/shell-env.js";
 import { logInfo, logWarn } from "../logger.js";
 import {
   extractCronJobIdFromSessionKey,
@@ -58,6 +54,7 @@ import { resolveDefaultAgentId } from "./agent-scope.js";
 import { markBackgrounded } from "./bash-process-registry.js";
 import { processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
+import { resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
 import {
   DEFAULT_MAX_OUTPUT,
   DEFAULT_PATH,
@@ -78,8 +75,6 @@ import {
   execSchema,
 } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDefaults, ExecToolDetails } from "./bash-tools.exec-types.js";
-import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
-import { workspaceWriteNotice } from "./workspace-write-notice.js";
 import {
   buildSandboxEnv,
   clampWithDefault,
@@ -89,15 +84,13 @@ import {
   truncateMiddle,
 } from "./bash-tools.shared.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
+import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
 import { getShellConfig } from "./shell-utils.js";
 import { failedTextResult, textResult } from "./tools/common.js";
+import { workspaceWriteNotice } from "./workspace-write-notice.js";
 
 export type { BashSandboxConfig } from "./bash-tools.shared.js";
-export type {
-  ExecElevatedDefaults,
-  ExecToolDefaults,
-  ExecToolDetails,
-} from "./bash-tools.exec-types.js";
+export type { ExecElevatedDefaults, ExecToolDefaults, ExecToolDetails } from "./bash-tools.exec-types.js";
 
 const GOOGLE_WORKSPACE_ADAPTER = "google-workspace";
 
@@ -227,10 +220,7 @@ function extractScriptTargetFromCommand(
   return null;
 }
 
-async function validateScriptFileForShellBleed(params: {
-  command: string;
-  workdir: string;
-}): Promise<void> {
+async function validateScriptFileForShellBleed(params: { command: string; workdir: string }): Promise<void> {
   const target = extractScriptTargetFromCommand(params.command);
   if (!target) {
     return;
@@ -345,26 +335,19 @@ export function createExecTool(
   // tool instance rather than on every command (#386).
   let warnedNoSandboxRuntime = false;
   const defaultTimeoutSec =
-    typeof defaults?.timeoutSec === "number" && defaults.timeoutSec > 0
-      ? defaults.timeoutSec
-      : 1800;
+    typeof defaults?.timeoutSec === "number" && defaults.timeoutSec > 0 ? defaults.timeoutSec : 1800;
   const defaultPathPrepend = normalizePathPrepend(defaults?.pathPrepend);
-  const {
-    safeBins,
-    safeBinProfiles,
-    trustedSafeBinDirs,
-    unprofiledSafeBins,
-    unprofiledInterpreterSafeBins,
-  } = resolveExecSafeBinRuntimePolicy({
-    local: {
-      safeBins: defaults?.safeBins,
-      safeBinTrustedDirs: defaults?.safeBinTrustedDirs,
-      safeBinProfiles: defaults?.safeBinProfiles,
-    },
-    onWarning: (message) => {
-      logInfo(message);
-    },
-  });
+  const { safeBins, safeBinProfiles, trustedSafeBinDirs, unprofiledSafeBins, unprofiledInterpreterSafeBins } =
+    resolveExecSafeBinRuntimePolicy({
+      local: {
+        safeBins: defaults?.safeBins,
+        safeBinTrustedDirs: defaults?.safeBinTrustedDirs,
+        safeBinProfiles: defaults?.safeBinProfiles,
+      },
+      onWarning: (message) => {
+        logInfo(message);
+      },
+    });
   if (unprofiledSafeBins.length > 0) {
     logInfo(
       `exec: ignoring unprofiled safeBins entries (${unprofiledSafeBins.toSorted().join(", ")}); use allowlist or define tools.exec.safeBinProfiles.<bin>`,
@@ -384,8 +367,7 @@ export function createExecTool(
   // Derive agentId only when sessionKey is an agent session key.
   const parsedAgentSession = parseAgentSessionKey(defaults?.sessionKey);
   const agentId =
-    defaults?.agentId ??
-    (parsedAgentSession ? resolveAgentIdFromSessionKey(defaults?.sessionKey) : undefined);
+    defaults?.agentId ?? (parsedAgentSession ? resolveAgentIdFromSessionKey(defaults?.sessionKey) : undefined);
 
   return {
     name: "exec",
@@ -443,30 +425,20 @@ export function createExecTool(
       const directGoogleWorkspaceCommand = Boolean(googleWorkspaceSchema || googleWorkspaceApi);
       const vaultCommandRefs = findVaultCommandRefs(params.command);
       if (
-        [
-          Boolean(vaultBindingId),
-          vaultCommandRefs.length > 0,
-          Boolean(connectionRef),
-          Boolean(vaultImport),
-        ].filter(Boolean).length > 1
+        [Boolean(vaultBindingId), vaultCommandRefs.length > 0, Boolean(connectionRef), Boolean(vaultImport)].filter(
+          Boolean,
+        ).length > 1
       ) {
-        throw new Error(
-          "Use only one of connectionRef, easy-vault refs, vaultBinding or vaultImport for a command.",
-        );
+        throw new Error("Use only one of connectionRef, easy-vault refs, vaultBinding or vaultImport for a command.");
       }
       if (connectionRef && !googleWorkspaceSchema && !googleWorkspaceApi) {
-        throw new Error(
-          "connectionRef is accepted only for a direct Google Workspace schema or API command.",
-        );
+        throw new Error("connectionRef is accepted only for a direct Google Workspace schema or API command.");
       }
-      const googleWorkspaceRefs = connectionRef
-        ? normalizeGoogleWorkspaceConnectionRef(connectionRef)
-        : undefined;
+      const googleWorkspaceRefs = connectionRef ? normalizeGoogleWorkspaceConnectionRef(connectionRef) : undefined;
       const vaultUseRequested = Boolean(vaultBindingId || vaultCommandRefs.length > 0);
       const connectedRuntimeRequested = Boolean(connectionRef);
       const vaultImportRequested = Boolean(vaultImport);
-      const isolatedConnectionRequested =
-        vaultUseRequested || connectedRuntimeRequested || vaultImportRequested;
+      const isolatedConnectionRequested = vaultUseRequested || connectedRuntimeRequested || vaultImportRequested;
       if (isolatedConnectionRequested && !agentId) {
         throw new Error("Secure Vault command use requires an agent runtime identity.");
       }
@@ -486,12 +458,7 @@ export function createExecTool(
       const yieldWindow = allowBackground
         ? backgroundRequested
           ? 0
-          : clampWithDefault(
-              params.yieldMs ?? defaultBackgroundMs,
-              defaultBackgroundMs,
-              10,
-              120_000,
-            )
+          : clampWithDefault(params.yieldMs ?? defaultBackgroundMs, defaultBackgroundMs, 10, 120_000)
         : null;
       const elevatedDefaults = defaults?.elevated;
       const elevatedAllowed = Boolean(elevatedDefaults?.enabled && elevatedDefaults.allowed);
@@ -552,8 +519,7 @@ export function createExecTool(
       if (elevatedRequested) {
         logInfo(`exec: elevated command ${truncateMiddle(params.command, 120)}`);
       }
-      const configuredHost =
-        defaults?.host ?? (isolatedConnectionRequested ? "gateway" : "sandbox");
+      const configuredHost = defaults?.host ?? (isolatedConnectionRequested ? "gateway" : "sandbox");
       let host: ExecHost = requestedHost ?? configuredHost;
       // Elevated forces the runtime host, so it bypasses host routing entirely
       // (it is the one genuine escape from the #386 contradiction below).
@@ -602,8 +568,7 @@ export function createExecTool(
       // supplies the default the caller would otherwise have taken from the
       // agent workspace (#615).
       const projectWorkspace = resolveSessionProjectWorkspace(defaults?.sessionKey);
-      const rawWorkdir =
-        params.workdir?.trim() || projectWorkspace?.workspaceDir || defaults?.cwd || process.cwd();
+      const rawWorkdir = params.workdir?.trim() || projectWorkspace?.workspaceDir || defaults?.cwd || process.cwd();
       let workdir = rawWorkdir;
       let containerWorkdir = sandbox?.containerWorkdir;
       if (sandbox) {
@@ -637,16 +602,13 @@ export function createExecTool(
       if (
         hostEnvResult &&
         params.env &&
-        (hostEnvResult.rejectedOverrideBlockedKeys.length > 0 ||
-          hostEnvResult.rejectedOverrideInvalidKeys.length > 0)
+        (hostEnvResult.rejectedOverrideBlockedKeys.length > 0 || hostEnvResult.rejectedOverrideInvalidKeys.length > 0)
       ) {
         const blockedKeys = hostEnvResult.rejectedOverrideBlockedKeys;
         const invalidKeys = hostEnvResult.rejectedOverrideInvalidKeys;
         const pathBlocked = blockedKeys.includes("PATH");
         if (pathBlocked && blockedKeys.length === 1 && invalidKeys.length === 0) {
-          throw new Error(
-            "Security Violation: Custom 'PATH' variable is forbidden during host execution.",
-          );
+          throw new Error("Security Violation: Custom 'PATH' variable is forbidden during host execution.");
         }
         if (blockedKeys.length === 1 && invalidKeys.length === 0) {
           throw new Error(
@@ -662,9 +624,7 @@ export function createExecTool(
         }
         const suffix = details.join("; ");
         if (pathBlocked) {
-          throw new Error(
-            `Security Violation: Custom 'PATH' variable is forbidden during host execution (${suffix}).`,
-          );
+          throw new Error(`Security Violation: Custom 'PATH' variable is forbidden during host execution (${suffix}).`);
         }
         throw new Error(`Security Violation: ${suffix}.`);
       }
@@ -807,8 +767,7 @@ export function createExecTool(
           trustedSafeBinDirs,
           waitForApproval: isolatedConnectionRequested && !vaultImportRequested,
           prepareApprovedExecution: vaultImportRequested
-            ? async ({ execCommandOverride: approvedCommand }) =>
-                await prepareVaultImportRuntime(approvedCommand)
+            ? async ({ execCommandOverride: approvedCommand }) => await prepareVaultImportRuntime(approvedCommand)
             : undefined,
           vaultReferenceUse: vaultCommandRefs.length > 0,
           vaultBindingUse: Boolean(vaultBindingId),
@@ -823,9 +782,7 @@ export function createExecTool(
       const explicitTimeoutSec = typeof params.timeout === "number" ? params.timeout : null;
       const backgroundTimeoutBypass =
         allowBackground && explicitTimeoutSec === null && (backgroundRequested || yieldRequested);
-      const effectiveTimeout = backgroundTimeoutBypass
-        ? null
-        : (explicitTimeoutSec ?? defaultTimeoutSec);
+      const effectiveTimeout = backgroundTimeoutBypass ? null : (explicitTimeoutSec ?? defaultTimeoutSec);
       const getWarningText = () => (warnings.length ? `${warnings.join("\n")}\n\n` : "");
 
       // Preflight: catch a common model failure mode (shell syntax leaking into Python/JS sources)
@@ -875,11 +832,11 @@ export function createExecTool(
               return;
             }
             const runtimeEnv: Record<string, string> = {
-          ...env,
-          // Both spellings (R2): tenant shell startup files read either.
-          EASY_SHELL: "exec",
-          [requireEasyEnvAlias("EASY_SHELL").legacy]: "exec",
-        };
+              ...env,
+              // Both spellings (R2): tenant shell startup files read either.
+              EASY_SHELL: "exec",
+              [requireEasyEnvAlias("EASY_SHELL").legacy]: "exec",
+            };
             const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
             if (cronJobId) {
               // Both spellings (1.2 flip): tenant scripts read either; legacy
@@ -896,17 +853,14 @@ export function createExecTool(
                   }
                 : { command: shell.shell, args: shell.args };
             const runtime = await prepareAgentExecRuntime({
-              agentId: isolatedConnectionRequested
-                ? secureAgentRuntimePrincipalId(agentId)
-                : agentId,
+              agentId: isolatedConnectionRequested ? secureAgentRuntimePrincipalId(agentId) : agentId,
               command: execCommandOverride ?? params.command,
               workdir,
               workspaceRoot: trustedWorkspaceRoot ? path.resolve(trustedWorkspaceRoot) : undefined,
               env: runtimeEnv,
               usePty,
               shell: runtimeShell,
-              legacyCredentialAccess:
-                !isolatedConnectionRequested && installationProfile === "legacy-compatible",
+              legacyCredentialAccess: !isolatedConnectionRequested && installationProfile === "legacy-compatible",
               augmentEnvironment: isolatedConnectionRequested
                 ? async ({ env: isolatedEnv, runtimeIdentity, principal }) => {
                     preparedVaultRuntimeIdentity = runtimeIdentity;
@@ -929,14 +883,12 @@ export function createExecTool(
                       // the live holder after startup rather than creating a static import cycle.
                       const connectionRuntime = dependencies.getConnectionRuntime
                         ? dependencies.getConnectionRuntime()
-                        : await import("../connections/runtime.js").then(
-                            ({ getGatewayConnectionRuntime }) => getGatewayConnectionRuntime(),
+                        : await import("../connections/runtime.js").then(({ getGatewayConnectionRuntime }) =>
+                            getGatewayConnectionRuntime(),
                           );
                       const sessionKey = defaults?.sessionKey?.trim();
                       if (!connectionRuntime || !sessionKey) {
-                        throw new Error(
-                          "Google Workspace connected execution is temporarily unavailable.",
-                        );
+                        throw new Error("Google Workspace connected execution is temporarily unavailable.");
                       }
                       // Project storage reaches back into agent runtime modules, so load it only
                       // after startup rather than creating a static exec -> projects -> agents cycle.
@@ -991,22 +943,15 @@ export function createExecTool(
                       directGoogleWorkspaceCommand &&
                       (!preparedVaultUse.itemId || !preparedVaultUse.consumer)
                     ) {
-                      throw new Error(
-                        "Google Workspace binding metadata is unavailable; the command was not started.",
-                      );
+                      throw new Error("Google Workspace binding metadata is unavailable; the command was not started.");
                     }
                     if (preparedVaultUse.itemId && preparedVaultUse.consumer) {
                       const connection = {
                         itemId: preparedVaultUse.itemId,
                         consumer: preparedVaultUse.consumer,
                       };
-                      if (
-                        directGoogleWorkspaceCommand &&
-                        !isGoogleWorkspaceConnection(connection)
-                      ) {
-                        throw new Error(
-                          "The selected Vault binding does not belong to a Google Workspace connection.",
-                        );
+                      if (directGoogleWorkspaceCommand && !isGoogleWorkspaceConnection(connection)) {
+                        throw new Error("The selected Vault binding does not belong to a Google Workspace connection.");
                       }
                       connectedEnv = applyGoogleWorkspaceConnectionEnvironment({
                         env: connectedEnv,
@@ -1022,14 +967,10 @@ export function createExecTool(
             runtimeExecCommand = runtime.execCommand;
             if (runtime.mode === "direct") {
               if (isolatedConnectionRequested) {
-                throw new Error(
-                  "Connected tool use is denied because OS identity separation is unavailable.",
-                );
+                throw new Error("Connected tool use is denied because OS identity separation is unavailable.");
               }
               if (process.platform === "linux") {
-                throw new Error(
-                  `Agent command execution requires OS identity separation (${runtime.identityReason}).`,
-                );
+                throw new Error(`Agent command execution requires OS identity separation (${runtime.identityReason}).`);
               }
               logInfo(
                 `exec: agent runtime identity unavailable for ${agentId}; continuing without a secure vault identity (${runtime.identityReason})`,
@@ -1061,8 +1002,7 @@ export function createExecTool(
                 cfg: loadConfig(),
                 containerLimitBytes: memory?.limitBytes,
                 containerWorkingSetBytes: memory?.workingSetBytes,
-                requestedMemoryMiB:
-                  memoryClass === "lightweight" ? DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB : undefined,
+                requestedMemoryMiB: memoryClass === "lightweight" ? DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB : undefined,
               };
             },
             owner: {
@@ -1084,9 +1024,7 @@ export function createExecTool(
           memoryBudget = admission.budget;
           memoryReservationId = admission.reservationId;
           if (admission.waitedMs !== undefined) {
-            logInfo(
-              `exec: protected memory admission waited ${admission.waitedMs}ms for reservation capacity`,
-            );
+            logInfo(`exec: protected memory admission waited ${admission.waitedMs}ms for reservation capacity`);
           }
           if (memoryBudget) {
             applyExecNodeHeap(env, memoryBudget.nodeHeapMiB);

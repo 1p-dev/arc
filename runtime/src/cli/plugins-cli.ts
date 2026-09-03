@@ -23,11 +23,7 @@ import { formatDocsLink } from "../terminal/links.js";
 import { getTerminalTableWidth, renderTable } from "../terminal/table.js";
 import { theme } from "../terminal/theme.js";
 import { shortenHomeInString, shortenHomePath } from "../utils.js";
-import {
-  applySlotSelectionForPlugin,
-  createPluginInstallLogger,
-  logSlotWarnings,
-} from "./plugins-command-helpers.js";
+import { applySlotSelectionForPlugin, createPluginInstallLogger, logSlotWarnings } from "./plugins-command-helpers.js";
 import { setPluginEnabledInConfig } from "./plugins-config.js";
 import { runPluginInstallCommand } from "./plugins-install-command.js";
 import { runPluginUpdateCommand } from "./plugins-update-command.js";
@@ -60,11 +56,10 @@ export type PluginUninstallOptions = {
   dryRun?: boolean;
 };
 
-function resolvePluginUninstallId(params: {
-  rawId: string;
-  config: EasyConfig;
-  plugins: PluginRecord[];
-}): { pluginId: string; plugin?: PluginRecord } {
+function resolvePluginUninstallId(params: { rawId: string; config: EasyConfig; plugins: PluginRecord[] }): {
+  pluginId: string;
+  plugin?: PluginRecord;
+} {
   const rawId = params.rawId.trim();
   const plugin = params.plugins.find((entry) => entry.id === rawId || entry.name === rawId);
   if (plugin) {
@@ -108,11 +103,7 @@ function formatPluginLine(plugin: PluginRecord, verbose = false): string {
   const name = theme.command(plugin.name || plugin.id);
   const idSuffix = plugin.name && plugin.name !== plugin.id ? theme.muted(` (${plugin.id})`) : "";
   const desc = plugin.description
-    ? theme.muted(
-        plugin.description.length > 60
-          ? `${plugin.description.slice(0, 57)}...`
-          : plugin.description,
-      )
+    ? theme.muted(plugin.description.length > 60 ? `${plugin.description.slice(0, 57)}...` : plugin.description)
     : theme.muted("(no description)");
   const format = plugin.format ?? "openclaw";
 
@@ -168,8 +159,7 @@ function formatHookSummary(params: {
   if (params.usesLegacyBeforeAgentStart) {
     parts.push("before_agent_start");
   }
-  const nonLegacyTypedHookCount =
-    params.typedHookCount - (params.usesLegacyBeforeAgentStart ? 1 : 0);
+  const nonLegacyTypedHookCount = params.typedHookCount - (params.usesLegacyBeforeAgentStart ? 1 : 0);
   if (nonLegacyTypedHookCount > 0) {
     parts.push(`${nonLegacyTypedHookCount} typed`);
   }
@@ -208,8 +198,7 @@ export function registerPluginsCli(program: Command) {
     .description("Manage Easy plugins and extensions")
     .addHelpText(
       "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/plugins", "docs.openclaw.ai/cli/plugins")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/plugins", "docs.openclaw.ai/cli/plugins")}\n`,
     );
 
   plugins
@@ -220,9 +209,7 @@ export function registerPluginsCli(program: Command) {
     .option("--verbose", "Show detailed entries", false)
     .action((opts: PluginsListOptions) => {
       const report = buildPluginStatusReport();
-      const list = opts.enabled
-        ? report.plugins.filter((p) => p.status === "loaded")
-        : report.plugins;
+      const list = opts.enabled ? report.plugins.filter((p) => p.status === "loaded") : report.plugins;
 
       if (opts.json) {
         const payload = {
@@ -240,9 +227,7 @@ export function registerPluginsCli(program: Command) {
       }
 
       const loaded = list.filter((p) => p.status === "loaded").length;
-      defaultRuntime.log(
-        `${theme.heading("Plugins")} ${theme.muted(`(${loaded}/${list.length} loaded)`)}`,
-      );
+      defaultRuntime.log(`${theme.heading("Plugins")} ${theme.muted(`(${loaded}/${list.length} loaded)`)}`);
 
       if (!opts.verbose) {
         const tableWidth = getTerminalTableWidth();
@@ -344,10 +329,7 @@ export function registerPluginsCli(program: Command) {
         const tableWidth = getTerminalTableWidth();
         const rows = inspectAll.map((inspect) => ({
           Name: inspect.plugin.name || inspect.plugin.id,
-          ID:
-            inspect.plugin.name && inspect.plugin.name !== inspect.plugin.id
-              ? inspect.plugin.id
-              : "",
+          ID: inspect.plugin.name && inspect.plugin.name !== inspect.plugin.id ? inspect.plugin.id : "",
           Status:
             inspect.plugin.status === "loaded"
               ? theme.success("loaded")
@@ -362,8 +344,7 @@ export function registerPluginsCli(program: Command) {
                   .map((entry) => (entry.severity === "warn" ? `warn:${entry.code}` : entry.code))
                   .join(", ")
               : "none",
-          Bundle:
-            inspect.bundleCapabilities.length > 0 ? inspect.bundleCapabilities.join(", ") : "-",
+          Bundle: inspect.bundleCapabilities.length > 0 ? inspect.bundleCapabilities.join(", ") : "-",
           Hooks: formatHookSummary({
             usesLegacyBeforeAgentStart: inspect.usesLegacyBeforeAgentStart,
             typedHookCount: inspect.typedHooks.length,
@@ -434,20 +415,15 @@ export function registerPluginsCli(program: Command) {
       }
       lines.push(`${theme.muted("Shape:")} ${inspect.shape}`);
       lines.push(`${theme.muted("Capability mode:")} ${inspect.capabilityMode}`);
-      lines.push(
-        `${theme.muted("Legacy before_agent_start:")} ${inspect.usesLegacyBeforeAgentStart ? "yes" : "no"}`,
-      );
+      lines.push(`${theme.muted("Legacy before_agent_start:")} ${inspect.usesLegacyBeforeAgentStart ? "yes" : "no"}`);
       if (inspect.bundleCapabilities.length > 0) {
-        lines.push(
-          `${theme.muted("Bundle capabilities:")} ${inspect.bundleCapabilities.join(", ")}`,
-        );
+        lines.push(`${theme.muted("Bundle capabilities:")} ${inspect.bundleCapabilities.join(", ")}`);
       }
       lines.push(
         ...formatInspectSection(
           "Capabilities",
           inspect.capabilities.map(
-            (entry) =>
-              `${entry.kind}: ${entry.ids.length > 0 ? entry.ids.join(", ") : "(registered)"}`,
+            (entry) => `${entry.kind}: ${entry.ids.length > 0 ? entry.ids.join(", ") : "(registered)"}`,
           ),
         ),
       );
@@ -460,10 +436,7 @@ export function registerPluginsCli(program: Command) {
         ),
       );
       lines.push(
-        ...formatInspectSection(
-          "Compatibility warnings",
-          inspect.compatibility.map(formatPluginCompatibilityNotice),
-        ),
+        ...formatInspectSection("Compatibility warnings", inspect.compatibility.map(formatPluginCompatibilityNotice)),
       );
       lines.push(
         ...formatInspectSection(
@@ -513,9 +486,7 @@ export function registerPluginsCli(program: Command) {
       if (inspect.policy.hasAllowedModelsConfig) {
         policyLines.push(
           `allowedModels: ${
-            inspect.policy.allowedModels.length > 0
-              ? inspect.policy.allowedModels.join(", ")
-              : "(configured but empty)"
+            inspect.policy.allowedModels.length > 0 ? inspect.policy.allowedModels.join(", ") : "(configured but empty)"
           }`,
         );
       }
@@ -550,9 +521,7 @@ export function registerPluginsCli(program: Command) {
         return;
       }
       defaultRuntime.log(
-        theme.warn(
-          `Plugin "${id}" could not be enabled (${enableResult.reason ?? "unknown reason"}).`,
-        ),
+        theme.warn(`Plugin "${id}" could not be enabled (${enableResult.reason ?? "unknown reason"}).`),
       );
     });
 
@@ -616,11 +585,7 @@ export function registerPluginsCli(program: Command) {
       if (cfg.plugins?.allow?.includes(pluginId)) {
         preview.push("allowlist entry");
       }
-      if (
-        isLinked &&
-        install?.sourcePath &&
-        cfg.plugins?.load?.paths?.includes(install.sourcePath)
-      ) {
+      if (isLinked && install?.sourcePath && cfg.plugins?.load?.paths?.includes(install.sourcePath)) {
         preview.push("load path");
       }
       if (cfg.plugins?.slots?.memory === pluginId) {
@@ -702,19 +667,14 @@ export function registerPluginsCli(program: Command) {
 
   plugins
     .command("install")
-    .description(
-      "Install a plugin or hook pack (path, archive, npm spec, clawhub:package, or marketplace entry)",
-    )
+    .description("Install a plugin or hook pack (path, archive, npm spec, clawhub:package, or marketplace entry)")
     .argument(
       "<path-or-spec-or-plugin>",
       "Path (.ts/.js/.zip/.tgz/.tar.gz), npm package spec, or marketplace plugin name",
     )
     .option("-l, --link", "Link a local path instead of copying", false)
     .option("--pin", "Record npm installs as exact resolved <name>@<version>", false)
-    .option(
-      "--marketplace <source>",
-      "Install a Claude marketplace plugin from a local repo/path or git/GitHub source",
-    )
+    .option("--marketplace <source>", "Install a Claude marketplace plugin from a local repo/path or git/GitHub source")
     .action(async (raw: string, opts: { link?: boolean; pin?: boolean; marketplace?: string }) => {
       await runPluginInstallCommand({ raw, opts });
     });
@@ -776,9 +736,7 @@ export function registerPluginsCli(program: Command) {
       defaultRuntime.log(lines.join("\n"));
     });
 
-  const marketplace = plugins
-    .command("marketplace")
-    .description("Inspect Claude-compatible plugin marketplaces");
+  const marketplace = plugins.command("marketplace").description("Inspect Claude-compatible plugin marketplaces");
 
   marketplace
     .command("list")
@@ -810,9 +768,7 @@ export function registerPluginsCli(program: Command) {
         return;
       }
 
-      defaultRuntime.log(
-        `${theme.heading("Marketplace")} ${theme.muted(result.manifest.name ?? result.sourceLabel)}`,
-      );
+      defaultRuntime.log(`${theme.heading("Marketplace")} ${theme.muted(result.manifest.name ?? result.sourceLabel)}`);
       for (const plugin of result.manifest.plugins) {
         const suffix = plugin.version ? theme.muted(` v${plugin.version}`) : "";
         const desc = plugin.description ? ` - ${theme.muted(plugin.description)}` : "";

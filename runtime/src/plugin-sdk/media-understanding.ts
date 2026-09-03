@@ -13,10 +13,7 @@ export type {
   VideoDescriptionResult,
 } from "../media-understanding/types.js";
 
-export {
-  describeImageWithModel,
-  describeImagesWithModel,
-} from "../media-understanding/image-runtime.js";
+export { describeImageWithModel, describeImagesWithModel } from "../media-understanding/image-runtime.js";
 export { transcribeOpenAiCompatibleAudio } from "../media-understanding/openai-compatible-audio.js";
 export {
   assertOkOrThrowHttpError,

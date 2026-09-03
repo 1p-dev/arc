@@ -60,9 +60,7 @@ describe("next-turn team chat delivery", () => {
       sessionKey: thread.targetSessionKey,
     });
 
-    expect(
-      drainPendingTeamChatPostsIntoSessionManager(sessionManager, thread.targetSessionKey),
-    ).toBe(2);
+    expect(drainPendingTeamChatPostsIntoSessionManager(sessionManager, thread.targetSessionKey)).toBe(2);
     const messages = sessionManager
       .getEntries()
       .filter((entry) => entry.type === "message")
@@ -90,9 +88,7 @@ describe("next-turn team chat delivery", () => {
       sessionManager
         .getEntries()
         .map((entry) =>
-          entry.type === "message"
-            ? `message:${String((entry.message as { content?: unknown }).content)}`
-            : entry.type,
+          entry.type === "message" ? `message:${String((entry.message as { content?: unknown }).content)}` : entry.type,
         ),
     ).toEqual([
       "message:First",
@@ -115,9 +111,7 @@ describe("next-turn team chat delivery", () => {
       message: {
         idempotencyKey: "team-chat-post:post-1:context",
         openclawSystem: { type: "team-chat-guidance" },
-        content: expect.stringContaining(
-          'teammate(action="send", sessionKey="agent:main:main", message="<reply>")',
-        ),
+        content: expect.stringContaining('teammate(action="send", sessionKey="agent:main:main", message="<reply>")'),
       },
     });
     // post-1 carries the full etiquette; post-2 (replyGuidance: false) only
@@ -127,8 +121,6 @@ describe("next-turn team chat delivery", () => {
     expect(guidanceContent(1)).toContain("Otherwise stay silent.");
     expect(guidanceContent(3)).not.toContain("Otherwise stay silent.");
     expect(listPendingTeamChatPosts(thread.targetSessionKey)).toEqual([]);
-    expect(
-      drainPendingTeamChatPostsIntoSessionManager(sessionManager, thread.targetSessionKey),
-    ).toBe(0);
+    expect(drainPendingTeamChatPostsIntoSessionManager(sessionManager, thread.targetSessionKey)).toBe(0);
   });
 });

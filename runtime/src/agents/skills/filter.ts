@@ -7,9 +7,7 @@ export function normalizeSkillFilter(skillFilter?: ReadonlyArray<unknown>): stri
   return normalizeStringEntries(skillFilter);
 }
 
-export function normalizeSkillFilterForComparison(
-  skillFilter?: ReadonlyArray<unknown>,
-): string[] | undefined {
+export function normalizeSkillFilterForComparison(skillFilter?: ReadonlyArray<unknown>): string[] | undefined {
   const normalized = normalizeSkillFilter(skillFilter);
   if (normalized === undefined) {
     return undefined;
@@ -17,10 +15,7 @@ export function normalizeSkillFilterForComparison(
   return Array.from(new Set(normalized)).toSorted();
 }
 
-export function matchesSkillFilter(
-  cached?: ReadonlyArray<unknown>,
-  next?: ReadonlyArray<unknown>,
-): boolean {
+export function matchesSkillFilter(cached?: ReadonlyArray<unknown>, next?: ReadonlyArray<unknown>): boolean {
   const cachedNormalized = normalizeSkillFilterForComparison(cached);
   const nextNormalized = normalizeSkillFilterForComparison(next);
   if (cachedNormalized === undefined || nextNormalized === undefined) {

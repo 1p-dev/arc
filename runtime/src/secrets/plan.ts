@@ -136,10 +136,7 @@ export function isSecretsApplyPlan(value: unknown): value is SecretsApplyPlan {
       !resolved ||
       !ref ||
       typeof ref !== "object" ||
-      (ref.source !== "env" &&
-        ref.source !== "file" &&
-        ref.source !== "exec" &&
-        ref.source !== "vault") ||
+      (ref.source !== "env" && ref.source !== "file" && ref.source !== "exec" && ref.source !== "vault") ||
       typeof ref.provider !== "string" ||
       ref.provider.trim().length === 0 ||
       typeof ref.id !== "string" ||
@@ -155,8 +152,7 @@ export function isSecretsApplyPlan(value: unknown): value is SecretsApplyPlan {
       }
       if (
         candidate.authProfileProvider !== undefined &&
-        (typeof candidate.authProfileProvider !== "string" ||
-          candidate.authProfileProvider.trim().length === 0)
+        (typeof candidate.authProfileProvider !== "string" || candidate.authProfileProvider.trim().length === 0)
       ) {
         return false;
       }
@@ -179,8 +175,7 @@ export function isSecretsApplyPlan(value: unknown): value is SecretsApplyPlan {
     if (
       !Array.isArray(typed.providerDeletes) ||
       typed.providerDeletes.some(
-        (providerAlias) =>
-          typeof providerAlias !== "string" || !isValidSecretProviderAlias(providerAlias),
+        (providerAlias) => typeof providerAlias !== "string" || !isValidSecretProviderAlias(providerAlias),
       )
     ) {
       return false;

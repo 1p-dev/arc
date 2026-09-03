@@ -108,9 +108,7 @@ describe("backupCreateCommand atomic archive write", () => {
       tarCreateMock.mockImplementationOnce(async ({ file }: { file: string }) => {
         await fs.writeFile(file, "archive-bytes", "utf8");
       });
-      linkSpy.mockRejectedValueOnce(
-        Object.assign(new Error("hard links not supported"), { code: "EOPNOTSUPP" }),
-      );
+      linkSpy.mockRejectedValueOnce(Object.assign(new Error("hard links not supported"), { code: "EOPNOTSUPP" }));
 
       const runtime = {
         log: vi.fn(),

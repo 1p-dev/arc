@@ -97,10 +97,7 @@ export function buildSlackInteractiveBlocks(interactive?: InteractiveReply): Sla
           action_id: SLACK_REPLY_SELECT_ACTION_ID,
           placeholder: {
             type: "plain_text",
-            text: truncateSlackText(
-              block.placeholder?.trim() || "Choose an option",
-              SLACK_PLAIN_TEXT_MAX,
-            ),
+            text: truncateSlackText(block.placeholder?.trim() || "Choose an option", SLACK_PLAIN_TEXT_MAX),
             emoji: true,
           },
           options: block.options.map((option, choiceIndex) => ({

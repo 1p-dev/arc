@@ -46,11 +46,7 @@ export {
   EmailOutboundConfigSchema,
   SecretRefSchema,
 } from "./src/config-schema.js";
-export {
-  InMemoryAlertEmitter,
-  type OperatorAlert,
-  type OperatorAlertEmitter,
-} from "./src/operator-alerts.js";
+export { InMemoryAlertEmitter, type OperatorAlert, type OperatorAlertEmitter } from "./src/operator-alerts.js";
 export { sendEmail } from "./src/outbound/send.js";
 export { InMemoryThreadStore, JsonFileThreadStore } from "./src/thread-store.js";
 export type {

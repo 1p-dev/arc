@@ -64,9 +64,7 @@ describe("backup commands", () => {
     }
   }
 
-  function expectWorkspaceCoveredByState(
-    plan: Awaited<ReturnType<typeof resolveBackupPlanFromDisk>>,
-  ) {
+  function expectWorkspaceCoveredByState(plan: Awaited<ReturnType<typeof resolveBackupPlanFromDisk>>) {
     expect(plan.included).toHaveLength(1);
     expect(plan.included[0]?.kind).toBe("state");
     expect(plan.skipped).toEqual(
@@ -94,11 +92,7 @@ describe("backup commands", () => {
       await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");
       await fs.mkdir(path.join(stateDir, "credentials"), { recursive: true });
       await fs.mkdir(path.join(legacyCredentialsDir, "user-prompt"), { recursive: true });
-      await fs.writeFile(
-        path.join(legacyCredentialsDir, "user-prompt", "legacy-test"),
-        "test-value",
-        "utf8",
-      );
+      await fs.writeFile(path.join(legacyCredentialsDir, "user-prompt", "legacy-test"), "test-value", "utf8");
 
       const plan = await resolveBackupPlanFromDisk({ includeWorkspace: false, nowMs: 123 });
       const canonicalStateDir = await fs.realpath(stateDir);
@@ -182,17 +176,13 @@ describe("backup commands", () => {
         nowMs,
       });
 
-      expect(result.archivePath).toBe(
-        path.join(backupDir, `${buildBackupArchiveRoot(nowMs)}.tar.gz`),
-      );
+      expect(result.archivePath).toBe(path.join(backupDir, `${buildBackupArchiveRoot(nowMs)}.tar.gz`));
 
       const extractDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-backup-extract-"));
       try {
         await tar.x({ file: result.archivePath, cwd: extractDir, gzip: true });
         const archiveRoot = path.join(extractDir, buildBackupArchiveRoot(nowMs));
-        const manifest = JSON.parse(
-          await fs.readFile(path.join(archiveRoot, "manifest.json"), "utf8"),
-        ) as {
+        const manifest = JSON.parse(await fs.readFile(path.join(archiveRoot, "manifest.json"), "utf8")) as {
           assets: Array<{ kind: string; archivePath: string }>;
         };
 
@@ -243,9 +233,7 @@ describe("backup commands", () => {
     await fs.writeFile(keyPath, "must-not-enter-backup", "utf8");
     const db = new DatabaseSync(dbPath);
     try {
-      db.exec(
-        "PRAGMA journal_mode = WAL; CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('safe');",
-      );
+      db.exec("PRAGMA journal_mode = WAL; CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('safe');");
       const runtime = createRuntime();
       const nowMs = Date.UTC(2026, 2, 10, 0, 0, 0);
       const result = await backupCreateCommand(runtime, {
@@ -270,9 +258,9 @@ describe("backup commands", () => {
         await expect(fs.stat(path.join(archivedState, "vault.db-shm"))).rejects.toMatchObject({
           code: "ENOENT",
         });
-        await expect(
-          fs.stat(path.join(archivedState, "vault-keys", "keyring.json")),
-        ).rejects.toMatchObject({ code: "ENOENT" });
+        await expect(fs.stat(path.join(archivedState, "vault-keys", "keyring.json"))).rejects.toMatchObject({
+          code: "ENOENT",
+        });
         const snapshot = new DatabaseSync(path.join(archivedState, "vault.db"), { readOnly: true });
         try {
           expect(snapshot.prepare("SELECT value FROM sample").get()).toEqual({ value: "safe" });
@@ -291,9 +279,7 @@ describe("backup commands", () => {
 
   it("optionally verifies the archive after writing it", async () => {
     const stateDir = path.join(tempHome.home, ".openclaw");
-    const archiveDir = await fs.mkdtemp(
-      path.join(os.tmpdir(), "easy-backup-verify-on-create-"),
-    );
+    const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-backup-verify-on-create-"));
     try {
       await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");
       await fs.writeFile(path.join(stateDir, "state.txt"), "state\n", "utf8");
@@ -365,9 +351,7 @@ describe("backup commands", () => {
     const nowMs = Date.UTC(2026, 2, 9, 1, 2, 3);
     const result = await backupCreateCommand(runtime, { nowMs });
 
-    expect(result.archivePath).toBe(
-      path.join(tempHome.home, `${buildBackupArchiveRoot(nowMs)}.tar.gz`),
-    );
+    expect(result.archivePath).toBe(path.join(tempHome.home, `${buildBackupArchiveRoot(nowMs)}.tar.gz`));
     await fs.rm(result.archivePath, { force: true });
   });
 
@@ -392,9 +376,7 @@ describe("backup commands", () => {
       const nowMs = Date.UTC(2026, 2, 9, 1, 3, 4);
       const result = await backupCreateCommand(runtime, { nowMs });
 
-      expect(result.archivePath).toBe(
-        path.join(tempHome.home, `${buildBackupArchiveRoot(nowMs)}.tar.gz`),
-      );
+      expect(result.archivePath).toBe(path.join(tempHome.home, `${buildBackupArchiveRoot(nowMs)}.tar.gz`));
       await fs.rm(result.archivePath, { force: true });
     } finally {
       await fs.rm(linkParent, { recursive: true, force: true });
@@ -422,9 +404,7 @@ describe("backup commands", () => {
 
   it("fails fast when config is invalid and workspace backup is enabled", async () => {
     await withInvalidWorkspaceBackupConfig(async (runtime) => {
-      await expect(backupCreateCommand(runtime, { dryRun: true })).rejects.toThrow(
-        /--no-include-workspace/i,
-      );
+      await expect(backupCreateCommand(runtime, { dryRun: true })).rejects.toThrow(/--no-include-workspace/i);
     });
   });
 

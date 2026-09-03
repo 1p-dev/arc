@@ -29,8 +29,7 @@ vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   const wrapped = {
     ...actual,
-    existsSync: (p: string) =>
-      isFixturePath(p) ? state.entries.has(abs(p)) : actual.existsSync(p),
+    existsSync: (p: string) => (isFixturePath(p) ? state.entries.has(abs(p)) : actual.existsSync(p)),
     readFileSync: (p: string, encoding?: unknown) => {
       if (!isFixturePath(p)) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -95,8 +94,7 @@ describe("resolveEasyPackageRoot", () => {
 
   beforeEach(async () => {
     vi.resetModules();
-    ({ resolveEasyPackageRoot, resolveEasyPackageRootSync } =
-      await import("./easy-root.js"));
+    ({ resolveEasyPackageRoot, resolveEasyPackageRootSync } = await import("./easy-root.js"));
     state.entries.clear();
     state.realpaths.clear();
     state.realpathErrors.clear();
@@ -157,21 +155,15 @@ describe("resolveEasyPackageRoot", () => {
     const moduleUrl = pathToFileURL(path.join(wrongPkgRoot, "dist", "index.js")).toString();
 
     expect(resolveEasyPackageRootSync({ moduleUrl, cwd: cwdPkgRoot })).toBe(cwdPkgRoot);
-    await expect(resolveEasyPackageRoot({ moduleUrl, cwd: cwdPkgRoot })).resolves.toBe(
-      cwdPkgRoot,
-    );
+    await expect(resolveEasyPackageRoot({ moduleUrl, cwd: cwdPkgRoot })).resolves.toBe(cwdPkgRoot);
   });
 
   it("ignores invalid moduleUrl values and falls back to cwd", async () => {
     const pkgRoot = fx("invalid-moduleurl");
     setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
 
-    expect(resolveEasyPackageRootSync({ moduleUrl: "not-a-file-url", cwd: pkgRoot })).toBe(
-      pkgRoot,
-    );
-    await expect(
-      resolveEasyPackageRoot({ moduleUrl: "not-a-file-url", cwd: pkgRoot }),
-    ).resolves.toBe(pkgRoot);
+    expect(resolveEasyPackageRootSync({ moduleUrl: "not-a-file-url", cwd: pkgRoot })).toBe(pkgRoot);
+    await expect(resolveEasyPackageRoot({ moduleUrl: "not-a-file-url", cwd: pkgRoot })).resolves.toBe(pkgRoot);
   });
 
   it("returns null for non-openclaw package roots", async () => {

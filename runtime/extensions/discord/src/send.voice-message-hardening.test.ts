@@ -29,10 +29,9 @@ describe("Discord voice message input hardening", () => {
     ] as const;
 
     for (const testCase of cases) {
-      await expect(
-        sendVoiceMessageDiscord("channel:123", testCase.candidate),
-        testCase.name,
-      ).rejects.toThrow(testCase.expectedMessage);
+      await expect(sendVoiceMessageDiscord("channel:123", testCase.candidate), testCase.name).rejects.toThrow(
+        testCase.expectedMessage,
+      );
     }
   });
 });

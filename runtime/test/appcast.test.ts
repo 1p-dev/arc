@@ -18,8 +18,7 @@ type AppcastItem = {
 function parseItems(appcast: string): AppcastItem[] {
   return [...appcast.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((match) => {
     const raw = match[1] ?? "";
-    const shortVersion =
-      raw.match(/<sparkle:shortVersionString>([^<]+)<\/sparkle:shortVersionString>/)?.[1] ?? null;
+    const shortVersion = raw.match(/<sparkle:shortVersionString>([^<]+)<\/sparkle:shortVersionString>/)?.[1] ?? null;
     const sparkleVersionText = raw.match(/<sparkle:version>([^<]+)<\/sparkle:version>/)?.[1] ?? "";
     const sparkleVersion = Number.parseInt(sparkleVersionText, 10);
     return {

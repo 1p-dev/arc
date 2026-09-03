@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  createRuntimeDirectoryLiveAdapter,
-  createRuntimeOutboundDelegates,
-} from "./runtime-forwarders.js";
+import { createRuntimeDirectoryLiveAdapter, createRuntimeOutboundDelegates } from "./runtime-forwarders.js";
 
 describe("createRuntimeDirectoryLiveAdapter", () => {
   it("forwards live directory calls through the runtime getter", async () => {

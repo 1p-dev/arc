@@ -71,9 +71,7 @@ export async function loadSanitizeSessionHistoryWithCleanMocks(): Promise<Saniti
   };
 }
 
-export function makeReasoningAssistantMessages(opts?: {
-  thinkingSignature?: "object" | "json";
-}): AgentMessage[] {
+export function makeReasoningAssistantMessages(opts?: { thinkingSignature?: "object" | "json" }): AgentMessage[] {
   const thinkingSignature: unknown =
     opts?.thinkingSignature === "json"
       ? JSON.stringify({ id: "rs_test", type: "reasoning" })

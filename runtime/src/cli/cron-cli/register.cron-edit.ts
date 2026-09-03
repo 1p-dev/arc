@@ -4,18 +4,10 @@ import { danger } from "../../globals.js";
 import { sanitizeAgentId } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
 import { addGatewayClientOptions, callGatewayFromCli } from "../gateway-rpc.js";
-import {
-  applyExistingCronSchedulePatch,
-  resolveCronEditScheduleRequest,
-} from "./schedule-options.js";
+import { applyExistingCronSchedulePatch, resolveCronEditScheduleRequest } from "./schedule-options.js";
 import { getCronChannelOptions, parseDurationMs, warnIfCronSchedulerDisabled } from "./shared.js";
 
-const assignIf = (
-  target: Record<string, unknown>,
-  key: string,
-  value: unknown,
-  shouldAssign: boolean,
-) => {
+const assignIf = (target: Record<string, unknown>, key: string, value: unknown, shouldAssign: boolean) => {
   if (shouldAssign) {
     target[key] = value;
   }
@@ -47,10 +39,7 @@ export function registerCronEditCommand(cron: Command) {
       .option("--exact", "Disable cron staggering (set stagger to 0)")
       .option("--system-event <text>", "Set systemEvent payload")
       .option("--message <text>", "Set agentTurn payload message")
-      .option(
-        "--thinking <level>",
-        "Thinking level for agent jobs (off|minimal|low|medium|high|xhigh|max)",
-      )
+      .option("--thinking <level>", "Thinking level for agent jobs (off|minimal|low|medium|high|xhigh|max)")
       .option("--model <model>", "Model override for agent jobs")
       .option("--timeout-seconds <n>", "Timeout seconds for agent jobs")
       .option("--light-context", "Enable lightweight bootstrap context for agent jobs")
@@ -59,31 +48,19 @@ export function registerCronEditCommand(cron: Command) {
       .option("--deliver", "Deprecated (use --announce). Announces a summary to a chat.")
       .option("--no-deliver", "Disable announce delivery")
       .option("--channel <channel>", `Delivery channel (${getCronChannelOptions()})`)
-      .option(
-        "--to <dest>",
-        "Delivery destination (E.164, Telegram chatId, or Discord channel/user)",
-      )
-      .option(
-        "-t, --target <dest>",
-        "Alias for --to (delivery destination) -- matches `message send` (gap G2)",
-      )
+      .option("--to <dest>", "Delivery destination (E.164, Telegram chatId, or Discord channel/user)")
+      .option("-t, --target <dest>", "Alias for --to (delivery destination) -- matches `message send` (gap G2)")
       .option("--account <id>", "Channel account id for delivery (multi-account setups)")
       .option("--best-effort-deliver", "Do not fail job if delivery fails")
       .option("--no-best-effort-deliver", "Fail job when delivery fails")
       .option("--failure-alert", "Enable failure alerts for this job")
       .option("--no-failure-alert", "Disable failure alerts for this job")
       .option("--failure-alert-after <n>", "Alert after N consecutive job errors")
-      .option(
-        "--failure-alert-channel <channel>",
-        `Failure alert channel (${getCronChannelOptions()})`,
-      )
+      .option("--failure-alert-channel <channel>", `Failure alert channel (${getCronChannelOptions()})`)
       .option("--failure-alert-to <dest>", "Failure alert destination")
       .option("--failure-alert-cooldown <duration>", "Minimum time between alerts (e.g. 1h, 30m)")
       .option("--failure-alert-mode <mode>", "Failure alert delivery mode (announce or webhook)")
-      .option(
-        "--failure-alert-account-id <id>",
-        "Account ID for failure alert channel (multi-account setups)",
-      )
+      .option("--failure-alert-account-id <id>", "Account ID for failure alert channel (multi-account setups)")
       .action(async (id, opts) => {
         try {
           // `-t/--target` is an alias for `--to` (gap G2). Fold it in before the
@@ -92,14 +69,10 @@ export function registerCronEditCommand(cron: Command) {
             opts.to = opts.target;
           }
           if (opts.session === "main" && opts.message) {
-            throw new Error(
-              "Main jobs cannot use --message; use --system-event or --session isolated.",
-            );
+            throw new Error("Main jobs cannot use --message; use --system-event or --session isolated.");
           }
           if (opts.session === "isolated" && opts.systemEvent) {
-            throw new Error(
-              "Isolated jobs cannot use --system-event; use --message or --session main.",
-            );
+            throw new Error("Isolated jobs cannot use --system-event; use --message or --session main.");
           }
           if (opts.announce && typeof opts.deliver === "boolean") {
             throw new Error("Choose --announce or --no-deliver (not multiple).");
@@ -176,15 +149,9 @@ export function registerCronEditCommand(cron: Command) {
           }
 
           const hasSystemEventPatch = typeof opts.systemEvent === "string";
-          const model =
-            typeof opts.model === "string" && opts.model.trim() ? opts.model.trim() : undefined;
-          const thinking =
-            typeof opts.thinking === "string" && opts.thinking.trim()
-              ? opts.thinking.trim()
-              : undefined;
-          const timeoutSeconds = opts.timeoutSeconds
-            ? Number.parseInt(String(opts.timeoutSeconds), 10)
-            : undefined;
+          const model = typeof opts.model === "string" && opts.model.trim() ? opts.model.trim() : undefined;
+          const thinking = typeof opts.thinking === "string" && opts.thinking.trim() ? opts.thinking.trim() : undefined;
+          const timeoutSeconds = opts.timeoutSeconds ? Number.parseInt(String(opts.timeoutSeconds), 10) : undefined;
           const hasTimeoutSeconds = Boolean(timeoutSeconds && Number.isFinite(timeoutSeconds));
           const hasDeliveryModeFlag = opts.announce || typeof opts.deliver === "boolean";
           const hasDeliveryTarget = typeof opts.channel === "string" || typeof opts.to === "string";
@@ -214,12 +181,7 @@ export function registerCronEditCommand(cron: Command) {
             assignIf(payload, "model", model, Boolean(model));
             assignIf(payload, "thinking", thinking, Boolean(thinking));
             assignIf(payload, "timeoutSeconds", timeoutSeconds, hasTimeoutSeconds);
-            assignIf(
-              payload,
-              "lightContext",
-              opts.lightContext,
-              typeof opts.lightContext === "boolean",
-            );
+            assignIf(payload, "lightContext", opts.lightContext, typeof opts.lightContext === "boolean");
             patch.payload = payload;
           }
 
@@ -262,8 +224,7 @@ export function registerCronEditCommand(cron: Command) {
             hasFailureAlertCooldown ||
             hasFailureAlertMode ||
             hasFailureAlertAccountId;
-          const failureAlertFlag =
-            typeof opts.failureAlert === "boolean" ? opts.failureAlert : undefined;
+          const failureAlertFlag = typeof opts.failureAlert === "boolean" ? opts.failureAlert : undefined;
           if (failureAlertFlag === false && hasFailureAlertFields) {
             throw new Error("Use --no-failure-alert alone (without failure-alert-* options).");
           }

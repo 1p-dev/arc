@@ -93,9 +93,7 @@ function splitSpellingNoticeState(): {
 }
 
 /** Test seam for the loud line; the notice is otherwise quiet under vitest. */
-export function setSplitSpellingNoticeEmitterForTests(
-  emitter: ((line: string) => void) | null,
-): void {
+export function setSplitSpellingNoticeEmitterForTests(emitter: ((line: string) => void) | null): void {
   const state = splitSpellingNoticeState();
   state.emitter = emitter;
   state.seen.clear();
@@ -223,10 +221,7 @@ export function resolvePreferredConfigHome(
  * The valve is compared against whichever older name is really there, so a
  * live `clawdbot.json` beside a stray `easy.json` still keeps the old family.
  */
-export function resolveConfigFilenameIn(
-  dir: string,
-  env: NodeJS.ProcessEnv = process.env,
-): string {
+export function resolveConfigFilenameIn(dir: string, env: NodeJS.ProcessEnv = process.env): string {
   if (env.EASY_TEST_FAST === "1") {
     return CONFIG_FILENAME;
   }
@@ -237,9 +232,7 @@ export function resolveConfigFilenameIn(
   if (!olderPath) {
     return EASY_CONFIG_FILENAME;
   }
-  return preferEasySpelling(olderPath, easyPath) === easyPath
-    ? EASY_CONFIG_FILENAME
-    : CONFIG_FILENAME;
+  return preferEasySpelling(olderPath, easyPath) === easyPath ? EASY_CONFIG_FILENAME : CONFIG_FILENAME;
 }
 
 /**
@@ -276,10 +269,7 @@ export function resolveNewStateDir(homedir: () => string = resolveDefaultHomeDir
  * a legacy install is somebody's install, and it is not displaced by a stray
  * directory.
  */
-export function resolveStateDir(
-  env: NodeJS.ProcessEnv = process.env,
-  homedir: () => string = envHomedir(env),
-): string {
+export function resolveStateDir(env: NodeJS.ProcessEnv = process.env, homedir: () => string = envHomedir(env)): string {
   const effectiveHomedir = () => resolveRequiredHomeDir(env, homedir);
   const override = readEasyEnv(env, EASY_STATE_DIR_ENV);
   if (override) {

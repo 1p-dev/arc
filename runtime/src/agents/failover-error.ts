@@ -108,10 +108,7 @@ function findErrorProperty<T>(
   }
   seen.add(err);
   const candidate = err as { error?: unknown; cause?: unknown };
-  return (
-    findErrorProperty(candidate.error, reader, seen) ??
-    findErrorProperty(candidate.cause, reader, seen)
-  );
+  return findErrorProperty(candidate.error, reader, seen) ?? findErrorProperty(candidate.cause, reader, seen);
 }
 
 function readDirectStatusCode(err: unknown): number | undefined {
@@ -119,8 +116,7 @@ function readDirectStatusCode(err: unknown): number | undefined {
     return undefined;
   }
   const candidate =
-    (err as { status?: unknown; statusCode?: unknown }).status ??
-    (err as { statusCode?: unknown }).statusCode;
+    (err as { status?: unknown; statusCode?: unknown }).status ?? (err as { statusCode?: unknown }).statusCode;
   if (typeof candidate === "number") {
     return candidate;
   }

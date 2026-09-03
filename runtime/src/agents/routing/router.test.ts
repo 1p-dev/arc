@@ -8,11 +8,7 @@ import { ModelRoutingSchema } from "../../config/zod-schema.model-routing.js";
 import { resolveSubagentSpawnModelSelection } from "../model-selection.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { type RouteEvent, setRouteEventSink } from "./events.js";
-import {
-  buildMigratedRoutingTable,
-  hasLegacyModelConfig,
-  migrateLegacyRoutingIntoStore,
-} from "./migrate.js";
+import { buildMigratedRoutingTable, hasLegacyModelConfig, migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { deriveRoutingContextFromSessionKey } from "./providers.js";
 import {
   _routerInternals,
@@ -391,12 +387,8 @@ describe("routing store", () => {
     });
 
     expect(resolveRoute({ cfg: {}, context: plannerContext }).matchedRuleId).toBe("flowdown-plan");
-    expect(resolveRoute({ cfg: {}, context: compilerContext }).matchedRuleId).toBe(
-      "flowdown-compile",
-    );
-    expect(resolveRoute({ cfg: {}, context: coordinatorContext }).matchedRuleId).toBe(
-      "flowdown-coordinate",
-    );
+    expect(resolveRoute({ cfg: {}, context: compilerContext }).matchedRuleId).toBe("flowdown-compile");
+    expect(resolveRoute({ cfg: {}, context: coordinatorContext }).matchedRuleId).toBe("flowdown-coordinate");
 
     writeRoutingTable({
       rules: [
@@ -465,9 +457,7 @@ describe("routing store", () => {
       ],
       default: { models: [SONNET] },
     });
-    expect(pruneRoutingReferences({ referenceKind: "agent", referenceId: "bob" })).toEqual([
-      "agent-bob",
-    ]);
+    expect(pruneRoutingReferences({ referenceKind: "agent", referenceId: "bob" })).toEqual(["agent-bob"]);
     expect(readRoutingTable().rules?.map((r) => r.id)).toEqual(["flow-x"]);
     // No-op when nothing references the id.
     expect(pruneRoutingReferences({ referenceKind: "agent", referenceId: "bob" })).toEqual([]);
@@ -501,9 +491,7 @@ describe("routing store", () => {
     // with no cache flush or restart.
     writeRoutingTable({ providerOrder: ["anthropic", "openai"] });
     const flipped = resolveRoute({ cfg, context: {} });
-    expect(`${flipped.primary.provider}/${flipped.primary.model}`).toBe(
-      "anthropic/claude-opus-4-8",
-    );
+    expect(`${flipped.primary.provider}/${flipped.primary.model}`).toBe("anthropic/claude-opus-4-8");
     expect(flipped.fallbacks[0]).toBe("openai/gpt-5.5");
   });
 
@@ -693,28 +681,18 @@ describe("routing store", () => {
     activateRoute({ sessionKey: "agent:main:dead", use: { models: [GPT] }, owner: "voice" });
 
     expect(sweepSessionRoutingRows(new Set(["agent:main:alive"]))).toBe(2);
-    expect(resolveRoute({ cfg: {}, context: { sessionId: "agent:main:alive" } }).source).toBe(
-      "session",
-    );
-    expect(resolveRoute({ cfg: {}, context: { sessionId: "agent:main:dead" } }).source).toBe(
-      "platform",
-    );
+    expect(resolveRoute({ cfg: {}, context: { sessionId: "agent:main:alive" } }).source).toBe("session");
+    expect(resolveRoute({ cfg: {}, context: { sessionId: "agent:main:dead" } }).source).toBe("platform");
 
     deleteSessionRoutingRows("agent:main:alive");
-    expect(resolveRoute({ cfg: {}, context: { sessionId: "agent:main:alive" } }).source).toBe(
-      "platform",
-    );
+    expect(resolveRoute({ cfg: {}, context: { sessionId: "agent:main:alive" } }).source).toBe("platform");
   });
 
   it("ages out month-old model_not_found flags via maintenance", () => {
     freshStore();
-    expect(
-      flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "sig" }),
-    ).toBe(true);
+    expect(flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "sig" })).toBe(true);
     // Same flag again is a no-op.
-    expect(
-      flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "sig" }),
-    ).toBe(false);
+    expect(flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "sig" })).toBe(false);
     // Signature change purges it (model/provider change detected).
     expect(purgeStaleUnavailable("new-signature")).toBe(1);
     const result = maintainRoutingStore();
@@ -1067,9 +1045,7 @@ describe("quarantine last-resort demotion", () => {
     } finally {
       setRouteEventSink(null);
     }
-    expect(events).toContainEqual(
-      expect.objectContaining({ type: "route.quarantine_fail_open", models: [GPT] }),
-    );
+    expect(events).toContainEqual(expect.objectContaining({ type: "route.quarantine_fail_open", models: [GPT] }));
   });
 
   it("announces the fail-open once, not on every message", () => {
@@ -1181,9 +1157,7 @@ describe("catalogue-miss verdicts follow connectivity", () => {
       // within a single resolution. Per-compile emission is pre-existing
       // behaviour; this test pins fired-vs-silent, not the count.
       expect(
-        events.filter(
-          (e) => e.type === "route.model_unavailable" && (e as { model: string }).model === GPT,
-        ).length,
+        events.filter((e) => e.type === "route.model_unavailable" && (e as { model: string }).model === GPT).length,
       ).toBeGreaterThanOrEqual(1);
     } finally {
       setRouteEventSink(null);
@@ -1616,9 +1590,7 @@ describe("coding/research capability scope (built-in fallback)", () => {
     expect(resolveSubagentSpawnModelSelection({ cfg: {}, agentId: "main" })).toBeUndefined();
 
     // An explicit model override is real intent and is still pinned.
-    expect(
-      resolveSubagentSpawnModelSelection({ cfg: {}, agentId: "main", modelOverride: GPT }),
-    ).toBe(GPT);
+    expect(resolveSubagentSpawnModelSelection({ cfg: {}, agentId: "main", modelOverride: GPT })).toBe(GPT);
 
     // So is a configured subagents.model.
     expect(
@@ -1696,9 +1668,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     expect(route.source).toBe("rule");
     expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
     // The operator wrote this entry, so the shrink stays visible.
-    expect(route.dropped).toEqual([
-      { ref: GPT, reason: "provider_not_connected", wasPrimary: true },
-    ]);
+    expect(route.dropped).toEqual([{ ref: GPT, reason: "provider_not_connected", wasPrimary: true }]);
   });
 
   it("a rule chain with NO connected provider falls through and carries the report", () => {
@@ -1714,9 +1684,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     const route = resolveRoute({ cfg, context: { agentId: "linus" } });
     expect(route.source).toBe("platform");
     expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
-    expect(route.dropped).toEqual([
-      { ref: GPT, reason: "provider_not_connected", wasPrimary: true },
-    ]);
+    expect(route.dropped).toEqual([{ ref: GPT, reason: "provider_not_connected", wasPrimary: true }]);
   });
 
   it("the configured default chain skips an unconnected provider", () => {
@@ -1727,9 +1695,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     const route = resolveRoute({ cfg: {}, context: {} });
     expect(route.source).toBe("default");
     expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
-    expect(route.dropped).toEqual([
-      { ref: GPT, reason: "provider_not_connected", wasPrimary: true },
-    ]);
+    expect(route.dropped).toEqual([{ ref: GPT, reason: "provider_not_connected", wasPrimary: true }]);
   });
 
   it("a rule targeting a capability with a { role } ref is filtered, and stays quiet", () => {
@@ -1775,9 +1741,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
 
     const route = resolveRoute({ cfg, context: { agentId: "linus" } });
     expect(`${route.primary.provider}/${route.primary.model}`).toBe(GPT);
-    expect(route.dropped).toEqual([
-      { ref: SONNET, reason: "provider_not_connected", wasPrimary: true },
-    ]);
+    expect(route.dropped).toEqual([{ ref: SONNET, reason: "provider_not_connected", wasPrimary: true }]);
   });
 
   it("an api key on that same row IS a connection", () => {

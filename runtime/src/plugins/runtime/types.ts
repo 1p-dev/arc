@@ -21,11 +21,7 @@ import type {
 import type { PluginRuntimeMemorySpaces } from "../../memory-spaces/provider.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
-import type {
-  TeamChatCausalChain,
-  TeamChatMessageDescriptor,
-  TeamChatRunContext,
-} from "../../sessions/team-chat.js";
+import type { TeamChatCausalChain, TeamChatMessageDescriptor, TeamChatRunContext } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import type { PluginRuntimeChannel } from "./types-channel.js";
 import type { PluginRuntimeCore, RuntimeLogger } from "./types-core.js";
@@ -251,18 +247,13 @@ export type PreparedAgentTaskRunResult = {
 
 export type PluginRuntimePreparedAgentTask = {
   run: (params: PreparedAgentTaskParams) => Promise<PreparedAgentTaskRunResult>;
-  start: (
-    params: PreparedAgentTaskParams,
-  ) => Pick<PreparedAgentTaskRunResult, "taskId" | "hiddenSessionKey">;
+  start: (params: PreparedAgentTaskParams) => Pick<PreparedAgentTaskRunResult, "taskId" | "hiddenSessionKey">;
 };
 
 export type PluginRuntimeEngram = {
   getMemoryStates: (slugs: readonly string[]) => Promise<EngramMemoryCoordinatorState[]>;
   triggerSleep: (input: EngramSleepTriggerInput) => Promise<EngramSleepTriggerResult>;
-  updateMemorySettings: (
-    slug: string,
-    patch: EngramMemorySettingsPatch,
-  ) => Promise<EngramMemorySettings>;
+  updateMemorySettings: (slug: string, patch: EngramMemorySettingsPatch) => Promise<EngramMemorySettings>;
   /**
    * Remove a Memory Space from the coordinator, settling any queued or running
    * work for it first. Without this the coordinator row outlives the Space
@@ -278,15 +269,11 @@ export type PluginRuntime = PluginRuntimeCore & {
   connections: ConnectionRuntime;
   sessionInput: {
     /** Create and bind a delivery target for an existing live chat catalogue row. */
-    ensureTarget: (
-      params: EnsureSessionInputTargetParams,
-    ) => Promise<EnsureSessionInputTargetResult>;
+    ensureTarget: (params: EnsureSessionInputTargetParams) => Promise<EnsureSessionInputTargetResult>;
     /** Durably queue input for a chat, steering an active turn or starting one when idle. */
     deliver: (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
     /** Reconcile one caller-owned delivery identity against durable queue authority. */
-    deliveryStatus: (
-      params: SessionInputDeliveryStatusParams,
-    ) => Promise<SessionInputDeliveryStatusResult>;
+    deliveryStatus: (params: SessionInputDeliveryStatusParams) => Promise<SessionInputDeliveryStatusResult>;
     /** Cancel a queued or preprocessing delivery before its agent turn starts. */
     cancel: (params: CancelSessionInputParams) => Promise<CancelSessionInputResult>;
   };
@@ -297,9 +284,7 @@ export type PluginRuntime = PluginRuntimeCore & {
     send: (params: SubagentSendParams) => Promise<SubagentSendResult>;
     post: (params: SubagentPostParams) => Promise<SubagentPostResult>;
     waitForRun: (params: SubagentWaitParams) => Promise<SubagentWaitResult>;
-    getSessionMessages: (
-      params: SubagentGetSessionMessagesParams,
-    ) => Promise<SubagentGetSessionMessagesResult>;
+    getSessionMessages: (params: SubagentGetSessionMessagesParams) => Promise<SubagentGetSessionMessagesResult>;
     getSessionGroup: (params: SubagentGetSessionGroupParams) => SubagentGetSessionGroupResult;
     /** @deprecated Use getSessionMessages. */
     getSession: (params: SubagentGetSessionParams) => Promise<SubagentGetSessionResult>;

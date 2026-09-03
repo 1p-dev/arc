@@ -25,10 +25,7 @@ const key = (m: { provider: string; model: string }) => `${m.provider}/${m.model
  * store through `flushRouterCaches()`, which nulls the primed catalogue, so
  * priming ahead of it is silently discarded and every guard reads "ungraded".
  */
-function setup(
-  inputs: Record<string, ModelInputType[]>,
-  contextWindows: Record<string, number> = {},
-) {
+function setup(inputs: Record<string, ModelInputType[]>, contextWindows: Record<string, number> = {}) {
   const cfg = makeModelFallbackCfg();
   _routerInternals.primedCatalogForTests = {
     known: new Set(Object.keys(inputs)),

@@ -6,10 +6,7 @@ import { withTelegramApiErrorLogging } from "./api-logging.js";
 import { createTelegramBot } from "./bot.js";
 import { type TelegramTransport } from "./fetch.js";
 import { isRecoverableTelegramNetworkError } from "./network-errors.js";
-import {
-  createTelegramPollingStatusPublisher,
-  type TelegramPollingStatusSink,
-} from "./polling-status.js";
+import { createTelegramPollingStatusPublisher, type TelegramPollingStatusSink } from "./polling-status.js";
 
 const TELEGRAM_POLL_RESTART_POLICY = {
   initialMs: 2000,
@@ -131,9 +128,7 @@ export class TelegramPollingSession {
     if (!isRecoverableTelegramNetworkError(err, { context: "unknown" })) {
       throw err;
     }
-    return this.#waitBeforeRestart(
-      (delay) => `${logPrefix}: ${formatErrorMessage(err)}; retrying in ${delay}.`,
-    );
+    return this.#waitBeforeRestart((delay) => `${logPrefix}: ${formatErrorMessage(err)}; retrying in ${delay}.`);
   }
 
   async #createPollingBot(): Promise<TelegramBot | undefined> {
@@ -175,10 +170,7 @@ export class TelegramPollingSession {
       this.#webhookCleared = true;
       return "ready";
     } catch (err) {
-      const shouldRetry = await this.#waitBeforeRetryOnRecoverableSetupError(
-        err,
-        "Telegram webhook cleanup failed",
-      );
+      const shouldRetry = await this.#waitBeforeRetryOnRecoverableSetupError(err, "Telegram webhook cleanup failed");
       return shouldRetry ? "retry" : "exit";
     }
   }

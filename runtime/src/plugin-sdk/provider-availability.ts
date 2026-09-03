@@ -6,8 +6,5 @@
 // switch. The plugin's onboard.status projection consumes it from here so the
 // normalisation happens once, runtime-side, and the UI reads a finished
 // boolean instead of re-deriving it with a lowercase compare.
-export {
-  isProviderSwitchedOff,
-  resolveOperatorDisabledProviderIds,
-} from "../canon/availability.js";
+export { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../canon/availability.js";
 export { normalizeProviderIdForAuth } from "../agents/model-selection.js";

@@ -3,11 +3,7 @@ import { loadConfig } from "easy/plugin-sdk/config-runtime";
 import type { RetryConfig } from "easy/plugin-sdk/infra-runtime";
 import type { RetryRunner } from "easy/plugin-sdk/infra-runtime";
 import { normalizeAccountId } from "easy/plugin-sdk/routing";
-import {
-  mergeDiscordAccountConfig,
-  resolveDiscordAccount,
-  type ResolvedDiscordAccount,
-} from "./accounts.js";
+import { mergeDiscordAccountConfig, resolveDiscordAccount, type ResolvedDiscordAccount } from "./accounts.js";
 import { createDiscordRetryRunner } from "./retry.js";
 import { normalizeDiscordToken } from "./token.js";
 
@@ -52,10 +48,7 @@ function resolveAccountWithoutToken(params: {
   };
 }
 
-export function createDiscordRestClient(
-  opts: DiscordClientOpts,
-  cfg?: ReturnType<typeof loadConfig>,
-) {
+export function createDiscordRestClient(opts: DiscordClientOpts, cfg?: ReturnType<typeof loadConfig>) {
   const resolvedCfg = opts.cfg ?? cfg ?? loadConfig();
   const explicitToken = normalizeDiscordToken(opts.token, "channels.discord.token");
   const account = explicitToken

@@ -1,10 +1,7 @@
 import { AnthropicVertex } from "@anthropic-ai/vertex-sdk";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { AnthropicOptions, Model } from "@earendil-works/pi-ai";
-import {
-  resolveAnthropicVertexClientRegion,
-  resolveAnthropicVertexProjectId,
-} from "./anthropic-vertex-provider.js";
+import { resolveAnthropicVertexClientRegion, resolveAnthropicVertexProjectId } from "./anthropic-vertex-provider.js";
 import { streamAnthropic } from "./pi-api-registry.js";
 
 type AnthropicVertexEffort = NonNullable<AnthropicOptions["effort"]>;
@@ -14,9 +11,7 @@ function resolveAnthropicVertexMaxTokens(params: {
   requestedMaxTokens: number | undefined;
 }): number | undefined {
   const modelMax =
-    typeof params.modelMaxTokens === "number" &&
-    Number.isFinite(params.modelMaxTokens) &&
-    params.modelMaxTokens > 0
+    typeof params.modelMaxTokens === "number" && Number.isFinite(params.modelMaxTokens) && params.modelMaxTokens > 0
       ? Math.floor(params.modelMaxTokens)
       : undefined;
   const requested =
@@ -88,9 +83,8 @@ export function createAnthropicVertexStreamFn(
         opts.thinkingEnabled = true;
         const budgets = options.thinkingBudgets;
         opts.thinkingBudgetTokens =
-          (budgets && options.reasoning in budgets
-            ? budgets[options.reasoning as keyof typeof budgets]
-            : undefined) ?? 10000;
+          (budgets && options.reasoning in budgets ? budgets[options.reasoning as keyof typeof budgets] : undefined) ??
+          10000;
       }
     } else {
       opts.thinkingEnabled = false;

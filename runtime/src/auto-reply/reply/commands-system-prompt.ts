@@ -12,9 +12,9 @@ import { buildAgentSystemPrompt } from "../../agents/system-prompt.js";
 import { buildToolSummaryMap } from "../../agents/tool-summaries.js";
 import type { WorkspaceBootstrapFile } from "../../agents/workspace.js";
 import { getRemoteSkillEligibility } from "../../infra/skills-remote.js";
+import { resolveSessionProjectSkillsContext } from "../../projects/skill-context.js";
 import { buildTtsSystemPromptHint } from "../../tts/tts.js";
 import type { HandleCommandsParams } from "./commands-types.js";
-import { resolveSessionProjectSkillsContext } from "../../projects/skill-context.js";
 
 export type CommandsSystemPromptBundle = {
   systemPrompt: string;

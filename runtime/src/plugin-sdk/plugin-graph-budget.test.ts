@@ -39,8 +39,7 @@ const FORBIDDEN: Array<{ label: string; pattern: RegExp }> = [
   { label: "agent command surface", pattern: /^src\/commands\/agent\.ts$/ },
   {
     label: "channel extensions",
-    pattern:
-      /^extensions\/(whatsapp|discord|slack|telegram|signal|matrix|irc|line|msteams|email)\//,
+    pattern: /^extensions\/(whatsapp|discord|slack|telegram|signal|matrix|irc|line|msteams|email)\//,
   },
 ];
 
@@ -73,8 +72,7 @@ async function buildGraph(entry: string = ENTRY): Promise<Graph> {
 
   const inputs = result.metafile.inputs;
   const entryKey =
-    Object.keys(inputs).find((name) => name === entry) ??
-    Object.keys(inputs).find((name) => name.endsWith(entry));
+    Object.keys(inputs).find((name) => name === entry) ?? Object.keys(inputs).find((name) => name.endsWith(entry));
   if (!entryKey) {
     throw new Error(`entry ${entry} missing from metafile`);
   }
@@ -131,9 +129,7 @@ describe("provider plugin import graph budget", () => {
   for (const rule of FORBIDDEN) {
     it(`does not reach the ${rule.label}`, () => {
       const hit = graph.inputs.find((name) => rule.pattern.test(name));
-      expect(
-        hit ? `${ENTRY} reaches the ${rule.label}:\n  ${graph.chainTo(hit)}` : null,
-      ).toBeNull();
+      expect(hit ? `${ENTRY} reaches the ${rule.label}:\n  ${graph.chainTo(hit)}` : null).toBeNull();
     });
   }
 
@@ -225,10 +221,7 @@ describe("migration seam import graph budget", () => {
         const hit = graph.inputs.find((name) => channelRule.pattern.test(name));
         // Asserted as PRESENT on purpose: when the underlying edge is fixed this fails,
         // which is the prompt to delete the exception rather than let it rot.
-        expect(
-          hit,
-          `${seam.subpath} no longer reaches a channel extension -- delete this exception`,
-        ).toBeTruthy();
+        expect(hit, `${seam.subpath} no longer reaches a channel extension -- delete this exception`).toBeTruthy();
       });
       continue;
     }
@@ -237,9 +230,7 @@ describe("migration seam import graph budget", () => {
       const graph = graphs.get(seam.subpath)!;
       const hit = graph.inputs.find((name) => channelRule.pattern.test(name));
       expect(
-        hit
-          ? `src/plugin-sdk/${seam.subpath}.ts reaches a channel extension:\n  ${graph.chainTo(hit)}`
-          : null,
+        hit ? `src/plugin-sdk/${seam.subpath}.ts reaches a channel extension:\n  ${graph.chainTo(hit)}` : null,
       ).toBeNull();
     });
   }

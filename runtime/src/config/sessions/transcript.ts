@@ -2,10 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
-import {
-  getSessionTranscriptSeqForEntry,
-  installSessionTranscriptSeqTracker,
-} from "../../sessions/transcript-seq.js";
+import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../../sessions/transcript-seq.js";
 import { parseSessionThreadInfo } from "./delivery-info.js";
 import {
   resolveDefaultSessionStorePath,
@@ -49,10 +46,7 @@ function extractFileNameFromMediaUrl(value: string): string | null {
   }
 }
 
-export function resolveMirroredTranscriptText(params: {
-  text?: string;
-  mediaUrls?: string[];
-}): string | null {
+export function resolveMirroredTranscriptText(params: { text?: string; mediaUrls?: string[] }): string | null {
   const mediaUrls = params.mediaUrls?.filter((url) => url && url.trim()) ?? [];
   if (mediaUrls.length > 0) {
     const names = mediaUrls
@@ -117,11 +111,7 @@ export async function resolveSessionTranscriptFile(params: {
   if (params.sessionStore && params.storePath) {
     const threadIdFromSessionKey = parseSessionThreadInfo(params.sessionKey).threadId;
     const fallbackSessionFile = !sessionEntry?.sessionFile
-      ? resolveSessionTranscriptPath(
-          params.sessionId,
-          params.agentId,
-          params.threadId ?? threadIdFromSessionKey,
-        )
+      ? resolveSessionTranscriptPath(params.sessionId, params.agentId, params.threadId ?? threadIdFromSessionKey)
       : undefined;
     const resolvedSessionFile = await resolveAndPersistSessionFile({
       sessionId: params.sessionId,
@@ -259,11 +249,7 @@ async function transcriptHasIdempotencyKey(
           id?: unknown;
           message?: { idempotencyKey?: unknown };
         };
-        if (
-          parsed.message?.idempotencyKey === idempotencyKey &&
-          typeof parsed.id === "string" &&
-          parsed.id
-        ) {
+        if (parsed.message?.idempotencyKey === idempotencyKey && typeof parsed.id === "string" && parsed.id) {
           return parsed.id;
         }
       } catch {

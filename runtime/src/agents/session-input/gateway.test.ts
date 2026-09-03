@@ -21,10 +21,7 @@ function writeTranscript(lines: unknown[]): string {
   return transcript;
 }
 
-function queuedTeamChatInput(params?: {
-  idempotencyKey?: string;
-  replyGuidance?: boolean;
-}): QueuedSessionInput {
+function queuedTeamChatInput(params?: { idempotencyKey?: string; replyGuidance?: boolean }): QueuedSessionInput {
   const idempotencyKey = params?.idempotencyKey ?? "reply-1";
   return {
     deliveryId: `delivery:${idempotencyKey}`,
@@ -286,9 +283,7 @@ describe("session input transcript identity", () => {
   });
 
   it("repairs the route entry for a cadence-suppressed delivery, and skips it for non-team-chat", async () => {
-    const transcript = writeTranscript([
-      { message: { role: "user", content: "visible", clientMessageId: "reply-3" } },
-    ]);
+    const transcript = writeTranscript([{ message: { role: "user", content: "visible", clientMessageId: "reply-3" } }]);
     const appendGuidance = vi.fn<AppendGuidance>(async () => ({ ok: true }));
 
     // Suppressing the etiquette no longer drops the entry, so recovery has to

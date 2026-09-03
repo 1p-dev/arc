@@ -1,9 +1,5 @@
 import { resolveWhatsAppAccount } from "./accounts.js";
-import {
-  ToolAuthorizationError,
-  resolveWhatsAppOutboundTarget,
-  type EasyConfig,
-} from "./runtime-api.js";
+import { ToolAuthorizationError, resolveWhatsAppOutboundTarget, type EasyConfig } from "./runtime-api.js";
 
 export function resolveAuthorizedWhatsAppOutboundTarget(params: {
   cfg: EasyConfig;

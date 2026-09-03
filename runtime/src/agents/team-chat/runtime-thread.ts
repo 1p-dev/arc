@@ -4,24 +4,12 @@ import type { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
-import {
-  isAcpSessionKey,
-  isSubagentSessionKey,
-  resolveAgentIdFromSessionKey,
-} from "../../routing/session-key.js";
-import type {
-  TeamChatCausalChain,
-  TeamChatRecord,
-  TeamChatRunContext,
-} from "../../sessions/team-chat.js";
+import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import { jsonResult } from "../tools/common.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
-import {
-  resolveAgentChatTarget,
-  type AgentChatRuntimeOptions,
-  type AgentChatToolContext,
-} from "./target.js";
+import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
 import {
   enqueueTeamChatPost,
   getTeamChatPost,
@@ -90,10 +78,7 @@ export function teamChatThreadStatus(thread: TeamChatThread) {
   };
 }
 
-function orientThread(
-  thread: TeamChatThread,
-  context: AgentChatToolContext,
-): OrientedThread | undefined {
+function orientThread(thread: TeamChatThread, context: AgentChatToolContext): OrientedThread | undefined {
   if (context.requesterSessionKey === thread.requesterSessionKey) {
     return {
       thread,
@@ -123,8 +108,7 @@ export async function resolveTeamChatThread(params: {
   deps: TeamChatRuntimeDeps;
   forceNew?: boolean;
 }): Promise<
-  | { ok: true; oriented: OrientedThread; created: boolean }
-  | { ok: false; result: ReturnType<typeof jsonResult> }
+  { ok: true; oriented: OrientedThread; created: boolean } | { ok: false; result: ReturnType<typeof jsonResult> }
 > {
   const threadId = typeof params.args.threadId === "string" ? params.args.threadId.trim() : "";
   const agentId = typeof params.args.agentId === "string" ? params.args.agentId.trim() : "";
@@ -158,8 +142,7 @@ export async function resolveTeamChatThread(params: {
     if (projectError) {
       return { ok: false, result: projectError };
     }
-    const requestedSessionKey =
-      typeof params.args.sessionKey === "string" ? params.args.sessionKey.trim() : "";
+    const requestedSessionKey = typeof params.args.sessionKey === "string" ? params.args.sessionKey.trim() : "";
     if (requestedSessionKey && !isSubagentSessionKey(requestedSessionKey)) {
       return {
         ok: false,
@@ -169,10 +152,7 @@ export async function resolveTeamChatThread(params: {
         }),
       };
     }
-    if (
-      requestedSessionKey &&
-      resolveAgentIdFromSessionKey(requestedSessionKey) !== target.target.targetAgentId
-    ) {
+    if (requestedSessionKey && resolveAgentIdFromSessionKey(requestedSessionKey) !== target.target.targetAgentId) {
       return {
         ok: false,
         result: jsonResult({
@@ -191,8 +171,7 @@ export async function resolveTeamChatThread(params: {
       };
     }
     const targetSessionKey =
-      requestedSessionKey ||
-      `agent:${target.target.targetAgentId}:subagent:a2a-${crypto.randomUUID()}`;
+      requestedSessionKey || `agent:${target.target.targetAgentId}:subagent:a2a-${crypto.randomUUID()}`;
     const opened = openTeamChatThread({
       kind: "explicit",
       requesterAgentId: params.context.requesterAgentId,
@@ -285,10 +264,7 @@ function buildRunContext(record: TeamChatRecord): TeamChatRunContext {
   return { record };
 }
 
-async function createTeamChatSession(params: {
-  oriented: OrientedThread;
-  deps: TeamChatRuntimeDeps;
-}): Promise<void> {
+async function createTeamChatSession(params: { oriented: OrientedThread; deps: TeamChatRuntimeDeps }): Promise<void> {
   const label = `team-chat-${params.oriented.senderAgentId}-${params.oriented.thread.threadId.slice(0, 8)}`;
   await params.deps.callGateway({
     method: "sessions.create",
@@ -310,10 +286,7 @@ async function createTeamChatSession(params: {
       },
       timeoutMs: 10_000,
     });
-    params.deps.inheritSessionProjectId(
-      params.oriented.senderSessionKey,
-      params.oriented.recipientSessionKey,
-    );
+    params.deps.inheritSessionProjectId(params.oriented.senderSessionKey, params.oriented.recipientSessionKey);
   } catch (error) {
     try {
       await params.deps.callGateway({
@@ -356,10 +329,7 @@ export async function startTeamChatExchange(params: {
   idempotencyKey?: string;
   jobId?: string;
   taskId?: string;
-}): Promise<
-  | { ok: true; exchange: StartedTeamChatExchange }
-  | { ok: false; result: ReturnType<typeof jsonResult> }
-> {
+}): Promise<{ ok: true; exchange: StartedTeamChatExchange } | { ok: false; result: ReturnType<typeof jsonResult> }> {
   // `start` creates an explicit thread, so orienting the persisted thread
   // again inside the lock cannot infer first contact from `kind`. Preserve the
   // start decision made before the lock and create the target session once.
@@ -459,8 +429,7 @@ export async function queueTeamChatPost(params: {
   jobId?: string;
   taskId?: string;
 }): Promise<
-  | { ok: true; exchange: StartedTeamChatExchange; postId: string }
-  | { ok: false; result: ReturnType<typeof jsonResult> }
+  { ok: true; exchange: StartedTeamChatExchange; postId: string } | { ok: false; result: ReturnType<typeof jsonResult> }
 > {
   return await withTeamChatThreadLock(params.oriented.thread.threadId, async () => {
     const current = getTeamChatThread(params.oriented.thread.threadId);

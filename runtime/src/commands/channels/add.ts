@@ -94,9 +94,7 @@ export async function channelsAddCommand(
       for (const channel of selection) {
         const accountId = accountIds[channel] ?? DEFAULT_ACCOUNT_ID;
         const plugin = resolvedPlugins.get(channel) ?? getChannelPlugin(channel);
-        const account = plugin?.config.resolveAccount(nextConfig, accountId) as
-          | { name?: string }
-          | undefined;
+        const account = plugin?.config.resolveAccount(nextConfig, accountId) as { name?: string } | undefined;
         const snapshot = plugin?.config.describeAccount?.(account, nextConfig);
         const existingName = snapshot?.name ?? account?.name;
         const name = await prompter.text({
@@ -166,8 +164,7 @@ export async function channelsAddCommand(
               [
                 "Skipped bindings already claimed by another agent:",
                 ...bindingResult.conflicts.map(
-                  (conflict) =>
-                    `- ${describeBinding(conflict.binding)} (agent=${conflict.existingAgentId})`,
+                  (conflict) => `- ${describeBinding(conflict.binding)} (agent=${conflict.existingAgentId})`,
                 ),
               ].join("\n"),
               "Routing bindings",
@@ -190,19 +187,14 @@ export async function channelsAddCommand(
   const rawChannel = String(opts.channel ?? "");
   let channel = normalizeChannelId(rawChannel);
   let catalogEntry = channel ? undefined : resolveCatalogChannelEntry(rawChannel, nextConfig);
-  const resolveWorkspaceDir = () =>
-    resolveAgentWorkspaceDir(nextConfig, resolveDefaultAgentId(nextConfig));
+  const resolveWorkspaceDir = () => resolveAgentWorkspaceDir(nextConfig, resolveDefaultAgentId(nextConfig));
   // May trigger loadEasyPlugins on cache miss (disk scan + jiti import)
-  const loadScopedPlugin = async (
-    channelId: ChannelId,
-    pluginId?: string,
-  ): Promise<ChannelPlugin | undefined> => {
+  const loadScopedPlugin = async (channelId: ChannelId, pluginId?: string): Promise<ChannelPlugin | undefined> => {
     const existing = getChannelPlugin(channelId);
     if (existing) {
       return existing;
     }
-    const { loadChannelSetupPluginRegistrySnapshotForChannel } =
-      await import("../channel-setup/plugin-install.js");
+    const { loadChannelSetupPluginRegistrySnapshotForChannel } = await import("../channel-setup/plugin-install.js");
     const snapshot = loadChannelSetupPluginRegistrySnapshotForChannel({
       cfg: nextConfig,
       runtime,
@@ -225,8 +217,7 @@ export async function channelsAddCommand(
         workspaceDir,
       })
     ) {
-      const { ensureChannelSetupPluginInstalled } =
-        await import("../channel-setup/plugin-install.js");
+      const { ensureChannelSetupPluginInstalled } = await import("../channel-setup/plugin-install.js");
       const prompter = createClackPrompter();
       const result = await ensureChannelSetupPluginInstalled({
         cfg: nextConfig,

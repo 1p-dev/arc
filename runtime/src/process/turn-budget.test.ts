@@ -21,9 +21,7 @@ describe("turn budget", () => {
 
   it("null budget admits everything immediately", async () => {
     configureTurnBudget({ budget: null });
-    const releases = await Promise.all(
-      Array.from({ length: 40 }, () => acquireTurnSlot({ class: "background" })),
-    );
+    const releases = await Promise.all(Array.from({ length: 40 }, () => acquireTurnSlot({ class: "background" })));
     expect(getTurnBudgetSnapshot().executing.total).toBe(40);
     for (const release of releases) {
       release();
@@ -199,9 +197,7 @@ describe("turn budget", () => {
 
   it("narrowing never evicts executing turns; the count converges on release", async () => {
     configureTurnBudget({ budget: 3, reservedInteractive: 0 });
-    const releases = await Promise.all(
-      Array.from({ length: 3 }, () => acquireTurnSlot({ class: "background" })),
-    );
+    const releases = await Promise.all(Array.from({ length: 3 }, () => acquireTurnSlot({ class: "background" })));
     configureTurnBudget({ budget: 1, reservedInteractive: 0 });
     expect(getTurnBudgetSnapshot().executing.total).toBe(3);
     let nextStarted = false;

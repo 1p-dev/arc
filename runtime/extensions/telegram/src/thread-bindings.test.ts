@@ -119,9 +119,8 @@ describe("telegram thread bindings", () => {
       });
 
       expect(
-        bindingsB
-          .getTelegramThreadBindingManager("shared-runtime")
-          ?.getByConversationId("-100200300:topic:44")?.targetSessionKey,
+        bindingsB.getTelegramThreadBindingManager("shared-runtime")?.getByConversationId("-100200300:topic:44")
+          ?.targetSessionKey,
       ).toBe("agent:main:subagent:child-shared");
     } finally {
       await bindingsA.__testing.resetTelegramThreadBindingsForTests();
@@ -167,9 +166,7 @@ describe("telegram thread bindings", () => {
     expect(maxAgeUpdated[0]?.maxAgeMs).toBe(6 * 60 * 60 * 1000);
     expect(maxAgeUpdated[0]?.boundAt).toBe(original?.boundAt);
     expect(maxAgeUpdated[0]?.lastActivityAt).toBe(Date.parse("2026-03-06T12:00:00.000Z"));
-    expect(manager.listBySessionKey("agent:main:subagent:child-1")[0]?.maxAgeMs).toBe(
-      6 * 60 * 60 * 1000,
-    );
+    expect(manager.listBySessionKey("agent:main:subagent:child-1")[0]?.maxAgeMs).toBe(6 * 60 * 60 * 1000);
   });
 
   it("does not persist lifecycle updates when manager persistence is disabled", async () => {

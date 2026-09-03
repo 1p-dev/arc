@@ -29,8 +29,7 @@ function resetLocalSnapshot() {
 }
 
 vi.mock("./gateway-rpc.js", () => ({
-  callGatewayFromCli: (method: string, opts: unknown, params?: unknown) =>
-    callGatewayFromCli(method, opts, params),
+  callGatewayFromCli: (method: string, opts: unknown, params?: unknown) => callGatewayFromCli(method, opts, params),
 }));
 
 vi.mock("./nodes-cli/rpc.js", async () => {
@@ -46,9 +45,7 @@ vi.mock("../runtime.js", () => ({
 }));
 
 vi.mock("../infra/exec-approvals.js", async () => {
-  const actual = await vi.importActual<typeof import("../infra/exec-approvals.js")>(
-    "../infra/exec-approvals.js",
-  );
+  const actual = await vi.importActual<typeof import("../infra/exec-approvals.js")>("../infra/exec-approvals.js");
   return {
     ...actual,
     readExecApprovalsSnapshot: () => localSnapshot,
@@ -105,11 +102,7 @@ describe("exec approvals CLI", () => {
 
     await runApprovalsCommand(["approvals", "allowlist", "add", "/usr/bin/uname"]);
 
-    expect(callGatewayFromCli).not.toHaveBeenCalledWith(
-      "exec.approvals.set",
-      expect.anything(),
-      {},
-    );
+    expect(callGatewayFromCli).not.toHaveBeenCalledWith("exec.approvals.set", expect.anything(), {});
     expect(saveExecApprovals).toHaveBeenCalledWith(
       expect.objectContaining({
         agents: expect.objectContaining({

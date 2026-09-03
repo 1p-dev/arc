@@ -162,12 +162,7 @@ describe("hooks workspace", () => {
     for (const dir of [workspaceHookDir, managedHookDir]) {
       fs.writeFileSync(
         path.join(dir, "HOOK.md"),
-        [
-          "---",
-          "name: session-memory",
-          'metadata: {"openclaw":{"events":["command:new"]}}',
-          "---",
-        ].join("\n"),
+        ["---", "name: session-memory", 'metadata: {"openclaw":{"events":["command:new"]}}', "---"].join("\n"),
       );
       fs.writeFileSync(path.join(dir, "handler.js"), "export default async () => {};\n");
     }
@@ -187,9 +182,7 @@ describe("hooks workspace", () => {
     fs.mkdirSync(extraHookDir, { recursive: true });
     fs.writeFileSync(
       path.join(extraHookDir, "HOOK.md"),
-      ["---", "name: shared-hook", 'metadata: {"openclaw":{"events":["command:new"]}}', "---"].join(
-        "\n",
-      ),
+      ["---", "name: shared-hook", 'metadata: {"openclaw":{"events":["command:new"]}}', "---"].join("\n"),
     );
     fs.writeFileSync(path.join(extraHookDir, "handler.js"), "export default async () => {};\n");
 

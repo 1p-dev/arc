@@ -9,6 +9,8 @@ import * as path from "path";
 import { getFlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
 import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "../../jobs/store/jobs.js";
 import type { WorkspaceRef } from "../../orchestration/types.js";
+import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   listAccessibleWorkspaces,
   isPathWithinWorkspace,
@@ -19,8 +21,6 @@ import {
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../access.js";
-import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -51,23 +51,11 @@ export async function resolveAccessibleRef(
   entitlement?: "workspace" | "job" | "memory";
   ref: WorkspaceRef;
 }> {
-  const access = relativePath !== undefined
-    ? await requireWorkspaceFileAccess(
-        workspaceId,
-        basePath,
-        relativePath,
-        context,
-        requirement,
-      )
-    : await requireWorkspaceBasePathAccess(
-        workspaceId,
-        basePath,
-        context,
-        requirement,
-      );
-  const uri = access.basePath
-    ? path.join(access.workspace.localPath, access.basePath)
-    : access.workspace.localPath;
+  const access =
+    relativePath !== undefined
+      ? await requireWorkspaceFileAccess(workspaceId, basePath, relativePath, context, requirement)
+      : await requireWorkspaceBasePathAccess(workspaceId, basePath, context, requirement);
+  const uri = access.basePath ? path.join(access.workspace.localPath, access.basePath) : access.workspace.localPath;
   if (access.basePath) {
     let current = path.resolve(access.workspace.localPath);
     try {
@@ -85,9 +73,9 @@ export async function resolveAccessibleRef(
     } catch (error) {
       if (
         error instanceof Error &&
-        (error.message === "workspace_base_path_symlink_not_allowed" ||
-          error.message === "workspace_base_path_outside")
-      ) throw error;
+        (error.message === "workspace_base_path_symlink_not_allowed" || error.message === "workspace_base_path_outside")
+      )
+        throw error;
       throw new Error("workspace_base_path_unreadable");
     }
   }
@@ -137,15 +125,10 @@ export const workspaceFileLock = resolveGlobalSingleton(
  * one path waiting for itself. Neither shows up as a failure if it regresses:
  * the call hangs.
  */
-export async function withWorkspaceFileLocks<T>(
-  keys: string[],
-  fn: () => Promise<T>,
-): Promise<T> {
+export async function withWorkspaceFileLocks<T>(keys: string[], fn: () => Promise<T>): Promise<T> {
   const unique = [...new Set(keys)].sort();
   const lockAt = (index: number): Promise<T> =>
-    index >= unique.length
-      ? fn()
-      : workspaceFileLock.enqueue(unique[index]!, () => lockAt(index + 1));
+    index >= unique.length ? fn() : workspaceFileLock.enqueue(unique[index]!, () => lockAt(index + 1));
   return lockAt(0);
 }
 
@@ -168,8 +151,7 @@ export async function flowdownCompilePlanLockMessage(
   if (job?.team.config.workflow?.kind !== "flowdown-compile") return null;
   const dispatch = getFlowdownCompileDispatch(jobId, "compiler");
   if (!dispatch?.planHash) return null;
-  const workspace = job.workspaces.find((candidate) =>
-    candidate.provider === "local" && Boolean(candidate.uri));
+  const workspace = job.workspaces.find((candidate) => candidate.provider === "local" && Boolean(candidate.uri));
   if (!workspace?.uri) return null;
   const planPath = path.resolve(workspace.uri, workspace.path ?? "", "plan.md");
   if (!targets.some((target) => path.resolve(target.ref.uri, target.relPath) === planPath)) {

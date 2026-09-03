@@ -14,23 +14,13 @@ export function jsonToolResult(data: unknown) {
  * every existing reader still finds it, and the image follows as its own
  * block.
  */
-export function jsonToolResultWithBlocks(
-  data: unknown,
-  blocks: readonly unknown[],
-) {
+export function jsonToolResultWithBlocks(data: unknown, blocks: readonly unknown[]) {
   return {
-    content: [
-      { type: "text" as const, text: JSON.stringify(data, null, 2) },
-      ...blocks,
-    ],
+    content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }, ...blocks],
   };
 }
 
-export function toolErrorResult(
-  error: string,
-  message: string,
-  contentText?: string,
-) {
+export function toolErrorResult(error: string, message: string, contentText?: string) {
   const details = { status: "error" as const, error, message };
   return {
     content: [

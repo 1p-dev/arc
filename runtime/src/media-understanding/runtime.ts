@@ -68,9 +68,7 @@ export async function runMediaUnderstandingFile(
       config: params.cfg.tools?.media?.[params.capability],
       activeModel: params.activeModel,
     });
-    const output = result.outputs.find(
-      (entry) => entry.kind === KIND_BY_CAPABILITY[params.capability],
-    );
+    const output = result.outputs.find((entry) => entry.kind === KIND_BY_CAPABILITY[params.capability]);
     const text = output?.text?.trim();
     return {
       text: text || undefined,

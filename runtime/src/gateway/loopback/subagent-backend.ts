@@ -59,12 +59,16 @@ export function createPluginSubagentBackend(api: PluginApiLike): SubagentBackend
 
 export function shouldFallbackToLoopbackSubagent(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /subagent methods are only available during a gateway request|requires a gateway request scope|No scope set/i.test(message);
+  return /subagent methods are only available during a gateway request|requires a gateway request scope|No scope set/i.test(
+    message,
+  );
 }
 
-export async function createLoopbackGatewaySubagentBackend(params: {
-  requestTimeoutMs?: number;
-} = {}): Promise<SubagentBackend> {
+export async function createLoopbackGatewaySubagentBackend(
+  params: {
+    requestTimeoutMs?: number;
+  } = {},
+): Promise<SubagentBackend> {
   const port = process.env.EASY_GATEWAY_PORT?.trim() || "18789";
   const url = process.env.FLOWDOWN_AGENT_GATEWAY_WS_URL?.trim() || `ws://127.0.0.1:${port}`;
   const token = process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim() || process.env.EASY_GATEWAY_TOKEN?.trim();
@@ -95,10 +99,14 @@ export async function createLoopbackGatewaySubagentBackend(params: {
         status?: string;
         error?: string;
         waitExpired?: boolean;
-      }>("agent.wait", {
-        runId: waitParams.runId,
-        ...(waitParams.timeoutMs != null ? { timeoutMs: waitParams.timeoutMs } : {}),
-      }, { timeoutMs });
+      }>(
+        "agent.wait",
+        {
+          runId: waitParams.runId,
+          ...(waitParams.timeoutMs != null ? { timeoutMs: waitParams.timeoutMs } : {}),
+        },
+        { timeoutMs },
+      );
       if (payload?.status !== "ok" && payload?.status !== "error" && payload?.status !== "timeout") {
         throw new Error(`Gateway agent.wait returned unexpected status: ${payload?.status}`);
       }

@@ -6,9 +6,7 @@ describe("resolveExecWrapperTrustPlan", () => {
     if (process.platform === "win32") {
       return;
     }
-    expect(
-      resolveExecWrapperTrustPlan(["/usr/bin/time", "-p", "busybox", "sh", "-lc", "echo hi"]),
-    ).toEqual({
+    expect(resolveExecWrapperTrustPlan(["/usr/bin/time", "-p", "busybox", "sh", "-lc", "echo hi"])).toEqual({
       argv: ["sh", "-lc", "echo hi"],
       policyArgv: ["busybox", "sh", "-lc", "echo hi"],
       wrapperChain: ["time", "busybox"],
@@ -31,9 +29,7 @@ describe("resolveExecWrapperTrustPlan", () => {
   });
 
   test("fails closed when outer-wrapper depth overflows", () => {
-    expect(
-      resolveExecWrapperTrustPlan(["nohup", "timeout", "5s", "busybox", "sh", "-lc", "echo hi"], 2),
-    ).toEqual({
+    expect(resolveExecWrapperTrustPlan(["nohup", "timeout", "5s", "busybox", "sh", "-lc", "echo hi"], 2)).toEqual({
       argv: ["busybox", "sh", "-lc", "echo hi"],
       policyArgv: ["busybox", "sh", "-lc", "echo hi"],
       wrapperChain: ["nohup", "timeout"],
@@ -49,15 +45,7 @@ describe("resolveExecWrapperTrustPlan", () => {
       return;
     }
     expect(
-      resolveExecWrapperTrustPlan([
-        "/usr/bin/time",
-        "-p",
-        "/usr/bin/env",
-        "FOO=bar",
-        "sh",
-        "-lc",
-        "echo hi",
-      ]),
+      resolveExecWrapperTrustPlan(["/usr/bin/time", "-p", "/usr/bin/env", "FOO=bar", "sh", "-lc", "echo hi"]),
     ).toEqual({
       argv: ["/usr/bin/env", "FOO=bar", "sh", "-lc", "echo hi"],
       policyArgv: ["/usr/bin/env", "FOO=bar", "sh", "-lc", "echo hi"],

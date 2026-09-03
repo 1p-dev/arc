@@ -83,10 +83,7 @@ export async function promptTelegramAllowFromForAccount(params: {
   const resolved = resolveTelegramAccount({ cfg: params.cfg, accountId });
   await params.prompter.note(TELEGRAM_USER_ID_HELP_LINES.join("\n"), "Telegram user id");
   if (!resolved.token?.trim()) {
-    await params.prompter.note(
-      "Telegram token missing; username lookup is unavailable.",
-      "Telegram",
-    );
+    await params.prompter.note("Telegram token missing; username lookup is unavailable.", "Telegram");
   }
   const unique = await promptResolvedAllowFrom({
     prompter: params.prompter,
@@ -97,8 +94,7 @@ export async function promptTelegramAllowFromForAccount(params: {
     label: "Telegram allowlist",
     parseInputs: splitSetupEntries,
     parseId: parseTelegramAllowFromId,
-    invalidWithoutTokenNote:
-      "Telegram token missing; use numeric sender ids (usernames require a bot token).",
+    invalidWithoutTokenNote: "Telegram token missing; use numeric sender ids (usernames require a bot token).",
     resolveEntries: async ({ entries, token }) =>
       resolveTelegramAllowFromEntries({
         credentialValue: token,

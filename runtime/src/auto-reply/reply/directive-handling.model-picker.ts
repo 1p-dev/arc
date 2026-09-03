@@ -28,9 +28,7 @@ const MODEL_PICK_PROVIDER_PREFERENCE = [
   "lmstudio",
 ] as const;
 
-const PROVIDER_RANK = new Map<string, number>(
-  MODEL_PICK_PROVIDER_PREFERENCE.map((provider, idx) => [provider, idx]),
-);
+const PROVIDER_RANK = new Map<string, number>(MODEL_PICK_PROVIDER_PREFERENCE.map((provider, idx) => [provider, idx]));
 
 function compareProvidersForPicker(a: string, b: string): number {
   const pa = PROVIDER_RANK.get(a);
@@ -79,15 +77,9 @@ export function buildModelPickerItems(catalog: ModelPickerCatalogEntry[]): Model
   return out;
 }
 
-export function resolveProviderEndpointLabel(
-  provider: string,
-  cfg: EasyConfig,
-): { endpoint?: string; api?: string } {
+export function resolveProviderEndpointLabel(provider: string, cfg: EasyConfig): { endpoint?: string; api?: string } {
   const normalized = normalizeProviderId(provider);
-  const providers = (cfg.models?.providers ?? {}) as Record<
-    string,
-    { baseUrl?: string; api?: string } | undefined
-  >;
+  const providers = (cfg.models?.providers ?? {}) as Record<string, { baseUrl?: string; api?: string } | undefined>;
   const entry = providers[normalized];
   const endpoint = entry?.baseUrl?.trim();
   const api = entry?.api?.trim();

@@ -4,10 +4,7 @@ import { normalizeAccountId } from "easy/plugin-sdk/routing";
 import { parseDiscordTarget } from "../targets.js";
 import { resolveChannelIdForBinding } from "./thread-bindings.discord-api.js";
 import { getThreadBindingManager } from "./thread-bindings.manager.js";
-import {
-  resolveThreadBindingIntroText,
-  resolveThreadBindingThreadName,
-} from "./thread-bindings.messages.js";
+import { resolveThreadBindingIntroText, resolveThreadBindingThreadName } from "./thread-bindings.messages.js";
 import {
   BINDINGS_BY_THREAD_ID,
   MANAGERS_BY_ACCOUNT_ID,
@@ -296,9 +293,7 @@ export function setThreadBindingMaxAgeBySessionKey(params: {
   }));
 }
 
-function resolveStoredAcpBindingHealth(params: {
-  session: AcpSessionStoreEntry;
-}): AcpThreadBindingHealthStatus {
+function resolveStoredAcpBindingHealth(params: { session: AcpSessionStoreEntry }): AcpThreadBindingHealthStatus {
   if (!params.session.acp) {
     return "stale";
   }
@@ -322,10 +317,7 @@ export async function reconcileAcpThreadBindingsOnStartup(params: {
 
   const acpBindings = manager
     .listBindings()
-    .filter(
-      (binding) =>
-        binding.targetKind === "acp" && binding.metadata?.pluginBindingOwner !== "plugin",
-    );
+    .filter((binding) => binding.targetKind === "acp" && binding.metadata?.pluginBindingOwner !== "plugin");
   const staleBindings: ThreadBindingRecord[] = [];
   const probeTargets: Array<{
     binding: ThreadBindingRecord;

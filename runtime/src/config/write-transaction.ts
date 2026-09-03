@@ -48,12 +48,8 @@ type LineageBucket = {
   ambiguous: boolean;
 };
 
-const CONFIG_WRITE_QUEUES = resolveProcessScopedMap<ConfigWriteQueueState>(
-  Symbol.for("openclaw.configWriteQueues"),
-);
-const CONFIG_SOURCE_LINEAGE = resolveProcessScopedMap<LineageBucket>(
-  Symbol.for("openclaw.configSourceLineage"),
-);
+const CONFIG_WRITE_QUEUES = resolveProcessScopedMap<ConfigWriteQueueState>(Symbol.for("openclaw.configWriteQueues"));
+const CONFIG_SOURCE_LINEAGE = resolveProcessScopedMap<LineageBucket>(Symbol.for("openclaw.configSourceLineage"));
 const CONFIG_SOURCE_IDENTITY = Symbol.for("openclaw.configSourceIdentity");
 const CONFIG_SOURCE_TOKENS_KEY = Symbol.for("openclaw.configSourceIdentityTokens");
 const MAX_LINEAGE_BUCKETS = 512;
@@ -76,10 +72,7 @@ export class ConfigWriteConflictError extends Error {
 export function isConfigWriteConflictError(value: unknown): value is ConfigWriteConflictError {
   return (
     value instanceof ConfigWriteConflictError ||
-    (typeof value === "object" &&
-      value !== null &&
-      "code" in value &&
-      value.code === "CONFIG_WRITE_CONFLICT")
+    (typeof value === "object" && value !== null && "code" in value && value.code === "CONFIG_WRITE_CONFLICT")
   );
 }
 
@@ -134,22 +127,16 @@ function sourceIdentityTokens(): WeakMap<object, ConfigSourceIdentity> {
 
 function assertHash(value: string, label: string): void {
   if (!/^[a-f0-9]{64}$/u.test(value)) {
-    throw new ConfigWriteConflictError(
-      `Invalid ${label} in config write baseline; reload and retry.`,
-    );
+    throw new ConfigWriteConflictError(`Invalid ${label} in config write baseline; reload and retry.`);
   }
 }
 
 function normalizedIdentity(identity: ConfigSourceIdentity): ConfigSourceIdentity {
   if (!identity || typeof identity !== "object" || !Array.isArray(identity.includes)) {
-    throw new ConfigWriteConflictError(
-      "Invalid config write baseline; reload the config and retry.",
-    );
+    throw new ConfigWriteConflictError("Invalid config write baseline; reload the config and retry.");
   }
   if (typeof identity.canonicalPath !== "string" || typeof identity.exists !== "boolean") {
-    throw new ConfigWriteConflictError(
-      "Invalid config write baseline; reload the config and retry.",
-    );
+    throw new ConfigWriteConflictError("Invalid config write baseline; reload the config and retry.");
   }
   assertHash(identity.rootRawHash, "root hash");
   assertHash(identity.agentFilesHash, "agent-files hash");
@@ -179,9 +166,7 @@ function normalizedIdentity(identity: ConfigSourceIdentity): ConfigSourceIdentit
     canonicalPath: canonicalizeConfigPathSync(identity.canonicalPath),
     exists: identity.exists,
     rootRawHash: identity.rootRawHash,
-    includes: Object.freeze(
-      includes.sort((a, b) => a.canonicalPath.localeCompare(b.canonicalPath)),
-    ),
+    includes: Object.freeze(includes.sort((a, b) => a.canonicalPath.localeCompare(b.canonicalPath))),
     agentFilesMode: identity.agentFilesMode,
     agentFilesPresent: identity.agentFilesPresent,
     agentFilesHash: identity.agentFilesHash,
@@ -193,10 +178,7 @@ export function configSourceIdentityDigest(identity: ConfigSourceIdentity): stri
   return hashConfigSourceRaw(JSON.stringify(normalized));
 }
 
-export function configSourceIdentitiesEqual(
-  left: ConfigSourceIdentity,
-  right: ConfigSourceIdentity,
-): boolean {
+export function configSourceIdentitiesEqual(left: ConfigSourceIdentity, right: ConfigSourceIdentity): boolean {
   return configSourceIdentityDigest(left) === configSourceIdentityDigest(right);
 }
 
@@ -231,10 +213,7 @@ function pruneLineageRegistry(): void {
  * Attach read provenance directly to object roots and also retain a bounded
  * revision bridge for Zod/structuredClone callers that discard symbol keys.
  */
-export function registerConfigSourceLineage(
-  identity: ConfigSourceIdentity,
-  ...values: unknown[]
-): void {
+export function registerConfigSourceLineage(identity: ConfigSourceIdentity, ...values: unknown[]): void {
   const normalized = normalizedIdentity(identity);
   const digest = configSourceIdentityDigest(normalized);
   for (const value of values) {
@@ -414,10 +393,7 @@ async function acquireProcessTurn(
   });
 }
 
-function assertActiveLease(
-  canonicalPath: string,
-  lease: ConfigWriteLease,
-): asserts lease is InternalConfigWriteLease {
+function assertActiveLease(canonicalPath: string, lease: ConfigWriteLease): asserts lease is InternalConfigWriteLease {
   const state = CONFIG_WRITE_QUEUES.get(canonicalPath);
   if (!state || state.activeLease !== lease || lease.configPath !== canonicalPath) {
     throw new Error("invalid or expired config write lease");

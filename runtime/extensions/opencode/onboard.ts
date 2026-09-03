@@ -23,8 +23,5 @@ export function applyOpencodeZenProviderConfig(cfg: EasyConfig): EasyConfig {
 }
 
 export function applyOpencodeZenConfig(cfg: EasyConfig): EasyConfig {
-  return applyAgentDefaultModelPrimary(
-    applyOpencodeZenProviderConfig(cfg),
-    OPENCODE_ZEN_DEFAULT_MODEL_REF,
-  );
+  return applyAgentDefaultModelPrimary(applyOpencodeZenProviderConfig(cfg), OPENCODE_ZEN_DEFAULT_MODEL_REF);
 }

@@ -61,9 +61,7 @@ const CHAIN = {
 
 let runWithModelFallback: ModelFallbackModule["runWithModelFallback"];
 let makeCfg: FixtureModule["makeModelFallbackCfg"];
-let mockedIsProfileInCooldown: ReturnType<
-  typeof vi.mocked<AuthProfilesModule["isProfileInCooldown"]>
->;
+let mockedIsProfileInCooldown: ReturnType<typeof vi.mocked<AuthProfilesModule["isProfileInCooldown"]>>;
 let mockedResolveProfilesUnavailableReason: ReturnType<
   typeof vi.mocked<AuthProfilesModule["resolveProfilesUnavailableReason"]>
 >;
@@ -71,9 +69,7 @@ let mockedResolveProfilesUnavailableReason: ReturnType<
 async function runChain(
   extra?: Partial<Parameters<ModelFallbackModule["runWithModelFallback"]>[0]>,
 ): Promise<ModelFallbackRunOptions> {
-  const run = vi.fn(
-    async (_provider: string, _model: string, _options?: ModelFallbackRunOptions) => "served",
-  );
+  const run = vi.fn(async (_provider: string, _model: string, _options?: ModelFallbackRunOptions) => "served");
   await runWithModelFallback({
     cfg: makeCfg(CHAIN),
     provider: "openai",
@@ -97,28 +93,23 @@ describe("the fallback card headline names the decisive reason, never a hard-cod
     const authProfilesModule = await import("./auth-profiles.js");
     const loggerModule = await import("../logging/logger.js");
     const modelFallbackModule = await import("./model-fallback.js");
-    const fixtureModule: FixtureModule =
-      await import("./test-helpers/model-fallback-config-fixture.js");
+    const fixtureModule: FixtureModule = await import("./test-helpers/model-fallback-config-fixture.js");
     loggerModule.setLoggerOverride({ level: "silent" });
     makeCfg = fixtureModule.makeModelFallbackCfg;
     runWithModelFallback = modelFallbackModule.runWithModelFallback;
     mockedIsProfileInCooldown = vi.mocked(authProfilesModule.isProfileInCooldown);
-    mockedResolveProfilesUnavailableReason = vi.mocked(
-      authProfilesModule.resolveProfilesUnavailableReason,
-    );
+    mockedResolveProfilesUnavailableReason = vi.mocked(authProfilesModule.resolveProfilesUnavailableReason);
     vi.mocked(authProfilesModule.ensureAuthProfileStore).mockReturnValue({
       version: 1,
       profiles: {},
     } as AuthProfileStore);
-    vi.mocked(authProfilesModule.resolveAuthProfileOrder).mockImplementation(
-      ({ provider }: { provider: string }) => [`${provider}-profile-1`],
-    );
+    vi.mocked(authProfilesModule.resolveAuthProfileOrder).mockImplementation(({ provider }: { provider: string }) => [
+      `${provider}-profile-1`,
+    ]);
     vi.mocked(authProfilesModule.getSoonestCooldownExpiry).mockReturnValue(UNTIL);
     // Only the requested primary's provider is cooled down, so the primary is
     // passed over BEFORE dispatch and the fallback serves: the live shape.
-    mockedIsProfileInCooldown.mockImplementation((_store, profileId: string) =>
-      profileId.startsWith("openai"),
-    );
+    mockedIsProfileInCooldown.mockImplementation((_store, profileId: string) => profileId.startsWith("openai"));
     vi.spyOn(Date, "now").mockReturnValue(NOW);
   });
 
@@ -146,9 +137,7 @@ describe("the fallback card headline names the decisive reason, never a hard-cod
     expect(transition?.reason).toBe("Selected model rate-limited, about 23 days to go");
 
     // ...and the two lines cannot disagree: the Why leads with the same cause.
-    expect(transition?.why).toContain(
-      "Why: openai/gpt-4.1-mini: rate-limited, about 23 days to go",
-    );
+    expect(transition?.why).toContain("Why: openai/gpt-4.1-mini: rate-limited, about 23 days to go");
     expect(transition?.errors?.[0]).toMatchObject({
       ref: "openai/gpt-4.1-mini",
       reason: "rate_limit",

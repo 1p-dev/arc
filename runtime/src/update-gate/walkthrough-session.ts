@@ -9,7 +9,6 @@
  */
 
 import { randomUUID } from "crypto";
-
 import { readUpdateDb, updateDbPath, writeUpdateDb } from "./db.js";
 import { serializeLockOp } from "./lock.js";
 import { compareSemver } from "./semver.js";
@@ -25,10 +24,7 @@ export function readWalkthroughSession(db: UpdateDb | null): UpdateWalkthroughSe
 }
 
 /** A walkthrough session belongs to one release, never to later ones. */
-export function isWalkthroughSessionForVersion(
-  session: UpdateWalkthroughSession,
-  targetVersion: string,
-): boolean {
+export function isWalkthroughSessionForVersion(session: UpdateWalkthroughSession, targetVersion: string): boolean {
   return compareSemver(session.targetVersion, targetVersion) === 0;
 }
 

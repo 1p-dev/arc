@@ -45,11 +45,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-function chat(
-  sessionKey: string,
-  sessionId: string,
-  overrides: Partial<ChatImportEntry> = {},
-): ChatImportEntry {
+function chat(sessionKey: string, sessionId: string, overrides: Partial<ChatImportEntry> = {}): ChatImportEntry {
   return {
     sessionKey,
     sessionId,
@@ -62,11 +58,7 @@ function chat(
   };
 }
 
-function trashItem(
-  sessionKey: string,
-  sessionId: string,
-  agentId = "general",
-): TrashItemInput<"chat"> {
+function trashItem(sessionKey: string, sessionId: string, agentId = "general"): TrashItemInput<"chat"> {
   return {
     entityType: CHAT_TRASH_TYPE,
     entityKey: sessionKey,
@@ -150,9 +142,9 @@ describe("gateway chat catalogue", () => {
     ]);
     const activityAtMs = Date.parse("2026-07-25T12:00:00.000Z");
 
-    expect(
-      recordExternalUserActivity({ sessionKey: targetKey, agentId: "main", activityAtMs }),
-    ).toBe("2026-07-25T12:00:00.000Z");
+    expect(recordExternalUserActivity({ sessionKey: targetKey, agentId: "main", activityAtMs })).toBe(
+      "2026-07-25T12:00:00.000Z",
+    );
 
     expect(
       getChatCatalogDb()
@@ -178,9 +170,7 @@ describe("gateway chat catalogue", () => {
 
     expect(
       getChatCatalogDb()
-        .prepare(
-          "SELECT sessionId, agentId, lastExternalUserAt FROM session_index WHERE sessionKey = ?",
-        )
+        .prepare("SELECT sessionId, agentId, lastExternalUserAt FROM session_index WHERE sessionKey = ?")
         .get(sessionKey),
     ).toEqual({
       sessionId: "",
@@ -225,9 +215,7 @@ describe("gateway chat catalogue", () => {
       }),
     ).toBe("conflict");
     expect(
-      getChatCatalogDb()
-        .prepare("SELECT agentId, updatedAt FROM session_index WHERE sessionKey = ?")
-        .get(sessionKey),
+      getChatCatalogDb().prepare("SELECT agentId, updatedAt FROM session_index WHERE sessionKey = ?").get(sessionKey),
     ).toEqual({ agentId: "passthrough", updatedAt: "2026-07-25T12:01:00.000Z" });
 
     const trashedKey = "agent:passthrough:openai:trashed";
@@ -299,9 +287,7 @@ describe("gateway chat catalogue", () => {
       totalTokens: 150,
       currentPreview: JSON.stringify({ kind: "forge" }),
     });
-    getChatCatalogDb()
-      .prepare("UPDATE session_index SET sessionId = '' WHERE sessionKey = ?")
-      .run(sessionKey);
+    getChatCatalogDb().prepare("UPDATE session_index SET sessionId = '' WHERE sessionKey = ?").run(sessionKey);
     const before = getChat(sessionKey);
 
     expect(
@@ -508,9 +494,7 @@ describe("gateway chat catalogue", () => {
     const sessionKey = "agent:general:aa:trashed-identity";
     importChats([chat(sessionKey, "generation-one")]);
     expect(putTrashItem(trashItem(sessionKey, "generation-one"))).toBe(true);
-    getChatCatalogDb()
-      .prepare("UPDATE session_index SET sessionId = '' WHERE sessionKey = ?")
-      .run(sessionKey);
+    getChatCatalogDb().prepare("UPDATE session_index SET sessionId = '' WHERE sessionKey = ?").run(sessionKey);
 
     expect(
       bindChatSessionIdentity({
@@ -683,9 +667,7 @@ describe("gateway chat catalogue", () => {
   it("filters archived chats without letting catalogue refreshes clear the flag", () => {
     const sessionKey = "agent:general:archived";
     importChats([chat(sessionKey, "generation-archived")]);
-    getChatCatalogDb()
-      .prepare("UPDATE session_index SET isArchived = 1 WHERE sessionKey = ?")
-      .run(sessionKey);
+    getChatCatalogDb().prepare("UPDATE session_index SET isArchived = 1 WHERE sessionKey = ?").run(sessionKey);
 
     expect(getChat(sessionKey)).toMatchObject({ isArchived: true });
     expect(listChats({ isArchived: false })).toEqual([]);
@@ -730,16 +712,12 @@ describe("gateway chat catalogue", () => {
     expect(getChat("agent:general:bravo")?.projectId).toBe(project.id);
     expect(reconcileChatProjectMirror()).toBe(1);
     expect(
-      getChatCatalogDb()
-        .prepare("SELECT projectId FROM session_index WHERE sessionKey = ?")
-        .get("agent:general:bravo"),
+      getChatCatalogDb().prepare("SELECT projectId FROM session_index WHERE sessionKey = ?").get("agent:general:bravo"),
     ).toEqual({ projectId: project.id });
 
     setSessionProjectId("agent:general:alpha", project.id);
     expect(
-      getChatCatalogDb()
-        .prepare("SELECT projectId FROM session_index WHERE sessionKey = ?")
-        .get("agent:general:alpha"),
+      getChatCatalogDb().prepare("SELECT projectId FROM session_index WHERE sessionKey = ?").get("agent:general:alpha"),
     ).toEqual({ projectId: project.id });
   });
 
@@ -763,10 +741,7 @@ describe("gateway chat catalogue", () => {
 
   it("validates a complete import before writing any row", () => {
     expect(() =>
-      importChats([
-        chat("agent:general:valid", "generation-valid"),
-        chat("agent:general:invalid", ""),
-      ]),
+      importChats([chat("agent:general:valid", "generation-valid"), chat("agent:general:invalid", "")]),
     ).toThrow("chat_session_id_required");
     expect(countChats({ includeTrashed: true })).toBe(0);
   });

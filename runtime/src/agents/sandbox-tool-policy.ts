@@ -18,9 +18,7 @@ function unionAllow(base?: string[], extra?: string[]): string[] | undefined {
   return Array.from(new Set([...base, ...extra]));
 }
 
-export function pickSandboxToolPolicy(
-  config?: SandboxToolPolicyConfig,
-): SandboxToolPolicy | undefined {
+export function pickSandboxToolPolicy(config?: SandboxToolPolicyConfig): SandboxToolPolicy | undefined {
   if (!config) {
     return undefined;
   }

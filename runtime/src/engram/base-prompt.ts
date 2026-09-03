@@ -58,10 +58,7 @@ export function readEngramBasePrompt(): string {
   return cachedPrompt;
 }
 
-export function readEngramBasePromptFromRoot(
-  packageRoot: string,
-  options: { preferDist?: boolean } = {},
-): string {
+export function readEngramBasePromptFromRoot(packageRoot: string, options: { preferDist?: boolean } = {}): string {
   return readPromptAssetFromRoot({
     packageRoot,
     filename: ENGRAM_BASE_PROMPT_FILENAME,
@@ -86,10 +83,7 @@ export function readEngramCleanupPrompt(): string {
   return cachedCleanupPrompt;
 }
 
-export function readEngramCleanupPromptFromRoot(
-  packageRoot: string,
-  options: { preferDist?: boolean } = {},
-): string {
+export function readEngramCleanupPromptFromRoot(packageRoot: string, options: { preferDist?: boolean } = {}): string {
   return readPromptAssetFromRoot({
     packageRoot,
     filename: ENGRAM_CLEANUP_PROMPT_FILENAME,

@@ -125,8 +125,7 @@ export const __testing = {
       resolveProviderCapabilitiesWithPlugin ?? defaultResolveProviderCapabilitiesWithPlugin;
   },
   resetDepsForTests(): void {
-    providerCapabilityDeps.resolveProviderCapabilitiesWithPlugin =
-      defaultResolveProviderCapabilitiesWithPlugin;
+    providerCapabilityDeps.resolveProviderCapabilitiesWithPlugin = defaultResolveProviderCapabilitiesWithPlugin;
   },
 };
 
@@ -175,28 +174,21 @@ export function requiresOpenAiCompatibleAnthropicToolPayload(
   options?: ProviderCapabilityLookupOptions,
 ): boolean {
   const capabilities = resolveProviderCapabilities(provider, options);
-  return (
-    capabilities.anthropicToolSchemaMode !== "native" ||
-    capabilities.anthropicToolChoiceMode !== "native"
-  );
+  return capabilities.anthropicToolSchemaMode !== "native" || capabilities.anthropicToolChoiceMode !== "native";
 }
 
 export function usesOpenAiFunctionAnthropicToolSchema(
   provider?: string | null,
   options?: ProviderCapabilityLookupOptions,
 ): boolean {
-  return (
-    resolveProviderCapabilities(provider, options).anthropicToolSchemaMode === "openai-functions"
-  );
+  return resolveProviderCapabilities(provider, options).anthropicToolSchemaMode === "openai-functions";
 }
 
 export function usesOpenAiStringModeAnthropicToolChoice(
   provider?: string | null,
   options?: ProviderCapabilityLookupOptions,
 ): boolean {
-  return (
-    resolveProviderCapabilities(provider, options).anthropicToolChoiceMode === "openai-string-modes"
-  );
+  return resolveProviderCapabilities(provider, options).anthropicToolChoiceMode === "openai-string-modes";
 }
 
 export function supportsOpenAiCompatTurnValidation(
@@ -210,10 +202,7 @@ export function usesMoonshotThinkingPayloadCompat(
   provider?: string | null,
   options?: ProviderCapabilityLookupOptions,
 ): boolean {
-  return (
-    resolveProviderCapabilities(provider, options).openAiPayloadNormalizationMode ===
-    "moonshot-thinking"
-  );
+  return resolveProviderCapabilities(provider, options).openAiPayloadNormalizationMode === "moonshot-thinking";
 }
 
 export function sanitizesGeminiThoughtSignatures(
@@ -228,10 +217,7 @@ function modelIncludesAnyHint(modelId: string | null | undefined, hints: string[
   return Boolean(normalized) && hints.some((hint) => normalized.includes(hint));
 }
 
-export function isOpenAiProviderFamily(
-  provider?: string | null,
-  options?: ProviderCapabilityLookupOptions,
-): boolean {
+export function isOpenAiProviderFamily(provider?: string | null, options?: ProviderCapabilityLookupOptions): boolean {
   return resolveProviderCapabilities(provider, options).providerFamily === "openai";
 }
 

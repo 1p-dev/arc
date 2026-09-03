@@ -102,11 +102,7 @@ describe("talk-voice plugin", () => {
       baseUrl: "https://voices.example.test",
     });
     expect(result).toEqual({
-      text:
-        "ElevenLabs voices: 2\n\n" +
-        "- Claudia · general\n" +
-        "  id: voice-a\n\n" +
-        "(showing first 1)",
+      text: "ElevenLabs voices: 2\n\n" + "- Claudia · general\n" + "  id: voice-a\n\n" + "(showing first 1)",
     });
   });
 

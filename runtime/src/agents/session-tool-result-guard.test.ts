@@ -31,10 +31,7 @@ function appendToolResultText(sm: SessionManager, text: string) {
   );
 }
 
-function appendAssistantToolCall(
-  sm: SessionManager,
-  params: { id: string; name: string; withArguments?: boolean },
-) {
+function appendAssistantToolCall(sm: SessionManager, params: { id: string; name: string; withArguments?: boolean }) {
   const toolCall: {
     type: "toolCall";
     id: string;
@@ -561,9 +558,7 @@ describe("installSessionToolResultGuard", () => {
     const messages = getPersistedMessages(sm);
     const toolResults = messages.filter((m) => m.role === "toolResult");
     // No synthetic toolResults should exist for the errored call
-    const syntheticForError = toolResults.filter(
-      (m) => (m as { toolCallId?: string }).toolCallId === "call_error",
-    );
+    const syntheticForError = toolResults.filter((m) => (m as { toolCallId?: string }).toolCallId === "call_error");
     expect(syntheticForError).toHaveLength(0);
   });
 });
@@ -633,9 +628,7 @@ describe("session turn stamping", () => {
     );
 
     expect(
-      getPersistedMessages(sm).map(
-        (message) => (message as unknown as { openclawTurn?: number }).openclawTurn,
-      ),
+      getPersistedMessages(sm).map((message) => (message as unknown as { openclawTurn?: number }).openclawTurn),
     ).toEqual([1, undefined, undefined, undefined, undefined, 2, 3, 4]);
   });
 
@@ -668,9 +661,7 @@ describe("session turn stamping", () => {
     );
 
     expect(
-      getPersistedMessages(first).map(
-        (message) => (message as unknown as { openclawTurn?: number }).openclawTurn,
-      ),
+      getPersistedMessages(first).map((message) => (message as unknown as { openclawTurn?: number }).openclawTurn),
     ).toEqual([1, 1, 2]);
 
     const rewound = SessionManager.inMemory();
@@ -683,9 +674,7 @@ describe("session turn stamping", () => {
         timestamp: Date.now(),
       }),
     );
-    expect(
-      (getPersistedMessages(rewound)[0] as unknown as { openclawTurn?: number }).openclawTurn,
-    ).toBe(3);
+    expect((getPersistedMessages(rewound)[0] as unknown as { openclawTurn?: number }).openclawTurn).toBe(3);
   });
 
   it("recovers a missing latch from a bounded stamped tail", () => {
@@ -701,9 +690,7 @@ describe("session turn stamping", () => {
     installSessionToolResultGuard(sm, { sessionKey: "agent:main:turn-tail" });
     sm.appendMessage(asAppendMessage({ role: "user", content: "next", timestamp: Date.now() }));
 
-    expect((getPersistedMessages(sm)[1] as unknown as { openclawTurn?: number }).openclawTurn).toBe(
-      8,
-    );
+    expect((getPersistedMessages(sm)[1] as unknown as { openclawTurn?: number }).openclawTurn).toBe(8);
   });
 
   it("conservatively seeds above legacy user-role rows and stamps new input once", () => {
@@ -726,13 +713,9 @@ describe("session turn stamping", () => {
 
     const sm = SessionManager.inMemory();
     installSessionToolResultGuard(sm, { sessionKey: "agent:main:turn-legacy" });
-    sm.appendMessage(
-      asAppendMessage({ role: "user", content: "new input", timestamp: Date.now() }),
-    );
+    sm.appendMessage(asAppendMessage({ role: "user", content: "new input", timestamp: Date.now() }));
 
-    expect((getPersistedMessages(sm)[0] as unknown as { openclawTurn?: number }).openclawTurn).toBe(
-      4,
-    );
+    expect((getPersistedMessages(sm)[0] as unknown as { openclawTurn?: number }).openclawTurn).toBe(4);
     expect(getPersistedMessages(sm)).toHaveLength(1);
   });
 
@@ -803,9 +786,7 @@ describe("session turn stamping", () => {
         }),
       );
       expect(
-        getPersistedMessages(sm).map(
-          (message) => (message as unknown as { openclawTurn?: number }).openclawTurn,
-        ),
+        getPersistedMessages(sm).map((message) => (message as unknown as { openclawTurn?: number }).openclawTurn),
       ).toEqual([undefined, undefined, 1]);
     } finally {
       setEasyDbPathForTests(null);

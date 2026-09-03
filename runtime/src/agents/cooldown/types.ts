@@ -88,4 +88,3 @@ export interface UsageProvider {
   /** Freshest usage for this provider, or null when it cannot be read. */
   getUsageNow(now: number): Promise<ProviderUsageSnapshot | null>;
 }
-

@@ -69,9 +69,7 @@ function requirePdfTool(tool: ReturnType<typeof createPdfTool>) {
 
 type PdfToolInstance = ReturnType<typeof requirePdfTool>;
 
-async function withAnthropicPdfTool(
-  run: (tool: PdfToolInstance, agentDir: string) => Promise<void>,
-) {
+async function withAnthropicPdfTool(run: (tool: PdfToolInstance, agentDir: string) => Promise<void>) {
   await withTempAgentDir(async (agentDir) => {
     vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
     const cfg = withDefaultModel(ANTHROPIC_PDF_MODEL);
@@ -416,9 +414,7 @@ describe("createPdfTool", () => {
         const outsidePdf = path.join(outsideDir, "secret.pdf");
         await fs.writeFile(outsidePdf, "%PDF-1.4 fake");
 
-        await expect(
-          tool.execute("t1", { prompt: "test", pdf: outsidePdf }),
-        ).resolves.toMatchObject({
+        await expect(tool.execute("t1", { prompt: "test", pdf: outsidePdf })).resolves.toMatchObject({
           details: {
             status: "error",
             code: "local_media_path_not_allowed",
@@ -623,9 +619,7 @@ describe("native PDF provider API calls", () => {
       text: async () => "invalid request",
     });
 
-    await expect(anthropicAnalyzePdf(makeAnthropicAnalyzeParams())).rejects.toThrow(
-      "Anthropic PDF request failed",
-    );
+    await expect(anthropicAnalyzePdf(makeAnthropicAnalyzeParams())).rejects.toThrow("Anthropic PDF request failed");
   });
 
   it("anthropicAnalyzePdf throws when response has no text", async () => {
@@ -637,9 +631,7 @@ describe("native PDF provider API calls", () => {
       }),
     });
 
-    await expect(anthropicAnalyzePdf(makeAnthropicAnalyzeParams())).rejects.toThrow(
-      "Anthropic PDF returned no text",
-    );
+    await expect(anthropicAnalyzePdf(makeAnthropicAnalyzeParams())).rejects.toThrow("Anthropic PDF returned no text");
   });
 
   it("geminiAnalyzePdf sends correct request shape", async () => {
@@ -682,9 +674,7 @@ describe("native PDF provider API calls", () => {
       text: async () => "server error",
     });
 
-    await expect(geminiAnalyzePdf(makeGeminiAnalyzeParams())).rejects.toThrow(
-      "Gemini PDF request failed",
-    );
+    await expect(geminiAnalyzePdf(makeGeminiAnalyzeParams())).rejects.toThrow("Gemini PDF request failed");
   });
 
   it("geminiAnalyzePdf throws when no candidates returned", async () => {
@@ -694,9 +684,7 @@ describe("native PDF provider API calls", () => {
       json: async () => ({ candidates: [] }),
     });
 
-    await expect(geminiAnalyzePdf(makeGeminiAnalyzeParams())).rejects.toThrow(
-      "Gemini PDF returned no candidates",
-    );
+    await expect(geminiAnalyzePdf(makeGeminiAnalyzeParams())).rejects.toThrow("Gemini PDF returned no candidates");
   });
 
   it("anthropicAnalyzePdf supports multiple PDFs", async () => {
@@ -793,9 +781,7 @@ describe("native PDF provider API calls", () => {
     );
 
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-    expect(body.system).toEqual([
-      { type: "text", text: "You are Claude Code, Anthropic's official CLI for Claude." },
-    ]);
+    expect(body.system).toEqual([{ type: "text", text: "You are Claude Code, Anthropic's official CLI for Claude." }]);
     // The document and prompt stay in the user turn.
     expect(body.messages[0].content[0].type).toBe("document");
     expect(body.messages[0].content.at(-1).type).toBe("text");
@@ -838,16 +824,12 @@ describe("native PDF provider API calls", () => {
 
   it("anthropicAnalyzePdf requires apiKey", async () => {
     const { anthropicAnalyzePdf } = await import("./pdf-native-providers.js");
-    await expect(anthropicAnalyzePdf(makeAnthropicAnalyzeParams({ apiKey: "" }))).rejects.toThrow(
-      "apiKey required",
-    );
+    await expect(anthropicAnalyzePdf(makeAnthropicAnalyzeParams({ apiKey: "" }))).rejects.toThrow("apiKey required");
   });
 
   it("geminiAnalyzePdf requires apiKey", async () => {
     const { geminiAnalyzePdf } = await import("./pdf-native-providers.js");
-    await expect(geminiAnalyzePdf(makeGeminiAnalyzeParams({ apiKey: "" }))).rejects.toThrow(
-      "apiKey required",
-    );
+    await expect(geminiAnalyzePdf(makeGeminiAnalyzeParams({ apiKey: "" }))).rejects.toThrow("apiKey required");
   });
 
   it("geminiAnalyzePdf does not duplicate /v1beta when baseUrl already includes it", async () => {

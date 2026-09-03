@@ -1,7 +1,4 @@
-import {
-  getVaultInstallationProfile,
-  type VaultInstallationProfile,
-} from "../vault/installation-profile.js";
+import { getVaultInstallationProfile, type VaultInstallationProfile } from "../vault/installation-profile.js";
 import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 
 const COMMON_ALLOWED_ENV_KEYS = new Set([
@@ -117,8 +114,7 @@ export function buildAgentRuntimeBaseEnv(params: {
 }): Record<string, string> {
   const sourceEnv = params.sourceEnv ?? process.env;
   const platform = params.platform ?? process.platform;
-  const profile =
-    params.installationProfile ?? getVaultInstallationProfile({ env: process.env }).profile;
+  const profile = params.installationProfile ?? getVaultInstallationProfile({ env: process.env }).profile;
   const result: Record<string, string> = {};
   const seenWindowsKeys = new Set<string>();
 

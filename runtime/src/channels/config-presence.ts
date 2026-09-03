@@ -48,10 +48,7 @@ function hasWhatsAppAuthState(env: NodeJS.ProcessEnv): boolean {
   }
 }
 
-export function listPotentialConfiguredChannelIds(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv = process.env,
-): string[] {
+export function listPotentialConfiguredChannelIds(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): string[] {
   const configuredChannelIds = new Set<string>();
   const channels = isRecord(cfg.channels) ? cfg.channels : null;
   if (channels) {
@@ -89,20 +86,14 @@ function hasEnvConfiguredChannel(env: NodeJS.ProcessEnv): boolean {
     if (!hasNonEmptyString(value)) {
       continue;
     }
-    if (
-      CHANNEL_ENV_PREFIXES.some(([prefix]) => key.startsWith(prefix)) ||
-      key === "TELEGRAM_BOT_TOKEN"
-    ) {
+    if (CHANNEL_ENV_PREFIXES.some(([prefix]) => key.startsWith(prefix)) || key === "TELEGRAM_BOT_TOKEN") {
       return true;
     }
   }
   return hasWhatsAppAuthState(env);
 }
 
-export function hasPotentialConfiguredChannels(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
+export function hasPotentialConfiguredChannels(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): boolean {
   const channels = isRecord(cfg.channels) ? cfg.channels : null;
   if (channels) {
     for (const [key, value] of Object.entries(channels)) {

@@ -35,10 +35,7 @@ function buildStartupIssue(
   return { code, logLevel, message };
 }
 
-function logStartupIssues(
-  log: SynologyGatewayLog | undefined,
-  issues: SynologyGatewayStartupIssue[],
-) {
+function logStartupIssues(log: SynologyGatewayLog | undefined, issues: SynologyGatewayStartupIssue[]) {
   for (const issue of issues) {
     const message = `Synology Chat ${issue.message}`;
     if (issue.logLevel === "info") {
@@ -53,9 +50,7 @@ function getRouteKey(account: ResolvedSynologyChatAccount): string {
   return `${account.accountId}:${account.webhookPath}`;
 }
 
-function createUnknownArgsLogAdapter(
-  log?: SynologyGatewayLog,
-): WebhookHandlerDeps["log"] | undefined {
+function createUnknownArgsLogAdapter(log?: SynologyGatewayLog): WebhookHandlerDeps["log"] | undefined {
   if (!log) {
     return undefined;
   }
@@ -75,9 +70,7 @@ export function collectSynologyGatewayStartupIssues(params: {
   const issues: SynologyGatewayStartupIssue[] = [];
 
   if (!account.enabled) {
-    issues.push(
-      buildStartupIssue("disabled", `account ${accountId} is disabled, skipping`, "info"),
-    );
+    issues.push(buildStartupIssue("disabled", `account ${accountId} is disabled, skipping`, "info"));
     return issues;
   }
   if (!account.token || !account.incomingUrl) {
@@ -141,10 +134,7 @@ export function collectSynologyGatewayRoutingWarnings(params: {
     account: params.account,
     accountId: params.account.accountId,
   })
-    .filter(
-      (issue) =>
-        issue.code === "inherited-shared-webhook-path" || issue.code === "duplicate-webhook-path",
-    )
+    .filter((issue) => issue.code === "inherited-shared-webhook-path" || issue.code === "duplicate-webhook-path")
     .map((issue) => `- Synology Chat: ${issue.message}`);
 }
 

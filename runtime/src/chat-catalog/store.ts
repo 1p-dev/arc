@@ -59,10 +59,7 @@ type ChatRow = {
   deletedAt: string | null;
 };
 
-type NormalizedChatEntry = Omit<
-  ChatRecord,
-  "projectId" | "isArchived" | "titleSetByUser" | "titleSetByAuto"
->;
+type NormalizedChatEntry = Omit<ChatRecord, "projectId" | "isArchived" | "titleSetByUser" | "titleSetByAuto">;
 
 type SqlValue = string | number | null;
 
@@ -164,10 +161,7 @@ function normalizeTitleSource(value: unknown): ChatTitleSource | null {
 
 function normalizeContextProjectionSource(value: unknown): ChatContextProjectionSource | null {
   if (value === undefined || value === null) return null;
-  if (
-    typeof value !== "string" ||
-    !(CHAT_CONTEXT_PROJECTION_SOURCES as readonly string[]).includes(value)
-  ) {
+  if (typeof value !== "string" || !(CHAT_CONTEXT_PROJECTION_SOURCES as readonly string[]).includes(value)) {
     throw new Error("chat_context_projection_source_invalid");
   }
   return value as ChatContextProjectionSource;
@@ -217,11 +211,7 @@ function normalizeChat(entry: ChatImportEntry): NormalizedChatEntry {
       "chat_last_turn_prompt_tokens_invalid",
     ),
     contextProjectionSource: normalizeContextProjectionSource(entry.contextProjectionSource),
-    usageSchemaVersion: nonNegativeInteger(
-      entry.usageSchemaVersion,
-      0,
-      "chat_usage_schema_version_invalid",
-    ),
+    usageSchemaVersion: nonNegativeInteger(entry.usageSchemaVersion, 0, "chat_usage_schema_version_invalid"),
     lastTurnInputTokens: /* secret-scan-ok: usage metric */ nonNegativeInteger(
       entry.lastTurnInputTokens,
       0,
@@ -267,14 +257,8 @@ function normalizeChat(entry: ChatImportEntry): NormalizedChatEntry {
       0,
       "chat_since_compaction_turn_count_invalid",
     ),
-    handoffFromSessionKey: nullableIdentifier(
-      entry.handoffFromSessionKey,
-      "chat_handoff_session_key_invalid",
-    ),
-    handoffFromAgentId: nullableIdentifier(
-      entry.handoffFromAgentId,
-      "chat_handoff_agent_id_invalid",
-    ),
+    handoffFromSessionKey: nullableIdentifier(entry.handoffFromSessionKey, "chat_handoff_session_key_invalid"),
+    handoffFromAgentId: nullableIdentifier(entry.handoffFromAgentId, "chat_handoff_agent_id_invalid"),
     currentPreview: normalizeCurrentPreview(entry.currentPreview),
     titleSource: normalizeTitleSource(entry.titleSource),
     createdAt: requiredText(entry.createdAt, "chat_created_at_required"),
@@ -420,9 +404,7 @@ function buildWhere(options: ChatListOptions): { sql: string; values: SqlValue[]
   }
   if (options.minimumMessageCount !== undefined) {
     conditions.push("chat.messageCount >= ?");
-    values.push(
-      nonNegativeInteger(options.minimumMessageCount, 0, "chat_minimum_message_count_invalid"),
-    );
+    values.push(nonNegativeInteger(options.minimumMessageCount, 0, "chat_minimum_message_count_invalid"));
   }
   return {
     sql: conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "",
@@ -458,9 +440,9 @@ export function closeChatCatalogDbForTests(): void {
 
 export function getChat(sessionKeyValue: string): ChatRecord | null {
   const sessionKey = requiredText(sessionKeyValue, "chat_session_key_required");
-  const row = getChatCatalogDb()
-    .prepare(`${selectChatsSql()} WHERE chat.sessionKey = ?`)
-    .get(sessionKey) as ChatRow | undefined;
+  const row = getChatCatalogDb().prepare(`${selectChatsSql()} WHERE chat.sessionKey = ?`).get(sessionKey) as
+    | ChatRow
+    | undefined;
   return row ? rowToChat(row) : null;
 }
 
@@ -475,9 +457,7 @@ export type BindChatSessionIdentityInput = {
 export type VerifyChatSessionIdentityResult = "same" | "missing" | "conflict";
 
 /** Read-only exact identity check used at the final dispatch boundary. */
-export function verifyChatSessionIdentity(
-  input: BindChatSessionIdentityInput,
-): VerifyChatSessionIdentityResult {
+export function verifyChatSessionIdentity(input: BindChatSessionIdentityInput): VerifyChatSessionIdentityResult {
   const sessionKey = requiredText(input.sessionKey, "chat_session_key_required");
   const sessionId = requiredText(input.sessionId, "chat_session_id_required");
   const agentId = requiredText(input.agentId, "chat_agent_id_required");
@@ -516,9 +496,7 @@ export function verifyChatSessionIdentity(
  * The compare-and-set is the authority: no other catalogue field is read,
  * merged, or rewritten.
  */
-export function bindChatSessionIdentity(
-  input: BindChatSessionIdentityInput,
-): BindChatSessionIdentityResult {
+export function bindChatSessionIdentity(input: BindChatSessionIdentityInput): BindChatSessionIdentityResult {
   const sessionKey = requiredText(input.sessionKey, "chat_session_key_required");
   const sessionId = requiredText(input.sessionId, "chat_session_id_required");
   const agentId = requiredText(input.agentId, "chat_agent_id_required");
@@ -573,11 +551,7 @@ export function bindChatSessionIdentity(
   return current.sessionId === sessionId && current.agentId === agentId ? "same" : "conflict";
 }
 
-export type EnsureBoundChatSessionIdentityResult =
-  | "inserted_bound"
-  | "bound_blank"
-  | "same"
-  | "conflict";
+export type EnsureBoundChatSessionIdentityResult = "inserted_bound" | "bound_blank" | "same" | "conflict";
 
 export type EnsureBoundChatSessionIdentityInput = BindChatSessionIdentityInput & {
   createdAtMs?: number;
@@ -592,11 +566,7 @@ export type TransitionChatSessionIdentityInput = {
   agentId: string;
 };
 
-export type PreflightChatSessionIdentityTransitionResult =
-  | "same"
-  | "blank"
-  | "missing"
-  | "conflict";
+export type PreflightChatSessionIdentityTransitionResult = "same" | "blank" | "missing" | "conflict";
 
 /** Read-only admission check for an authoritative session reset. */
 export function preflightChatSessionIdentityTransition(input: {
@@ -666,9 +636,7 @@ export function transitionChatSessionIdentity(
            FROM session_index
           WHERE sessionKey = ?`,
       )
-      .get(sessionKey) as
-      | { sessionId: string; agentId: string; deletedAt: string | null }
-      | undefined;
+      .get(sessionKey) as { sessionId: string; agentId: string; deletedAt: string | null } | undefined;
     const protectedGeneration = db
       .prepare(
         `SELECT 1
@@ -803,9 +771,7 @@ export function ensureBoundChatSessionIdentity(
            FROM session_index
           WHERE sessionKey = ?`,
       )
-      .get(sessionKey) as
-      | { sessionId: string; agentId: string; deletedAt: string | null }
-      | undefined;
+      .get(sessionKey) as { sessionId: string; agentId: string; deletedAt: string | null } | undefined;
     const result =
       current?.deletedAt === null && current.sessionId === sessionId && current.agentId === agentId
         ? "same"
@@ -857,12 +823,9 @@ function persistEngramSessionTitleAuthority(sessionKey: string, title: string): 
   queueMicrotask(() => {
     void Promise.all([import("../config/config.js"), import("../config/sessions.js")])
       .then(async ([configModule, sessionsModule]) => {
-        const storePath = sessionsModule.resolveStorePath(
-          configModule.loadConfig().session?.store,
-          {
-            agentId: ENGRAM_AGENT_ID,
-          },
-        );
+        const storePath = sessionsModule.resolveStorePath(configModule.loadConfig().session?.store, {
+          agentId: ENGRAM_AGENT_ID,
+        });
         await sessionsModule.SessionStore.setTitle(storePath, sessionKey, title, "system");
       })
       .catch(() => undefined);
@@ -919,16 +882,7 @@ export function recordEngramSessionContextChat(input: EngramSessionContextChatIn
            ELSE session_index.updatedAt END,
          deletedAt = NULL`,
     )
-    .run(
-      sessionKey,
-      sessionId,
-      ENGRAM_AGENT_ID,
-      DEFAULT_PROJECT_ID,
-      title,
-      activityAt,
-      activityAt,
-      activityAt,
-    );
+    .run(sessionKey, sessionId, ENGRAM_AGENT_ID, DEFAULT_PROJECT_ID, title, activityAt, activityAt, activityAt);
 
   persistEngramSessionTitleAuthority(sessionKey, title);
 
@@ -942,9 +896,7 @@ export function listChats(options: ChatListOptions = {}): ChatRecord[] {
   const { limit, skip } = normalizePagination(options);
   const where = buildWhere(options);
   const rows = getChatCatalogDb()
-    .prepare(
-      `${selectChatsSql()}${where.sql} ORDER BY chat.lastTextAt DESC, chat.sessionKey LIMIT ? OFFSET ?`,
-    )
+    .prepare(`${selectChatsSql()}${where.sql} ORDER BY chat.lastTextAt DESC, chat.sessionKey LIMIT ? OFFSET ?`)
     .all(...where.values, limit, skip) as ChatRow[];
   return rows.map(rowToChat);
 }
@@ -997,9 +949,7 @@ export function updateChat(sessionKeyValue: string, patch: ChatUpdate): ChatReco
   const sessionKey = requiredText(sessionKeyValue, "chat_session_key_required");
   const existing = getChat(sessionKey);
   if (!existing) return null;
-  importChats([
-    { ...recordToImportEntry(existing), ...patch, sessionKey, createdAt: existing.createdAt },
-  ]);
+  importChats([{ ...recordToImportEntry(existing), ...patch, sessionKey, createdAt: existing.createdAt }]);
   return getChat(sessionKey);
 }
 

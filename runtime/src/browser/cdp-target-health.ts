@@ -113,10 +113,7 @@ export async function findUnresponsivePageTargets(params: {
           );
           return answered.ok ? null : target;
         } finally {
-          await withDeadline(
-            send("Target.detachFromTarget", { sessionId }),
-            probeTimeoutMs,
-          ).catch(() => undefined);
+          await withDeadline(send("Target.detachFromTarget", { sessionId }), probeTimeoutMs).catch(() => undefined);
         }
       });
 

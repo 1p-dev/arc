@@ -18,6 +18,8 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
+import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { loadConfig } from "../../config/config.js";
 import { emitMemorySystemsUpdated } from "../../infra/domain-events/publishers.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../../knowledge/memory-system-primary.js";
 import {
@@ -38,18 +40,8 @@ import {
   type AccessJson,
   type MemorySystemSettings,
 } from "../../knowledge/memory-systems.js";
-import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
-import { loadConfig } from "../../config/config.js";
-import {
-  resolveAgentConfig,
-  resolveAgentWorkspaceDir,
-  resolveDefaultAgentId,
-} from "../agent-scope.js";
-import {
-  getAgentWorkspacePathSync,
-  workspaceFindByLocalPath,
-  workspaceUpdate,
-} from "../../workspaces/manager.js";
+import { getAgentWorkspacePathSync, workspaceFindByLocalPath, workspaceUpdate } from "../../workspaces/manager.js";
+import { resolveAgentConfig, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.js";
 
 function titleCase(s: string): string {
   if (!s) return s;
@@ -122,14 +114,10 @@ async function fixupNamedWorkspace(spec: CoreMemorySpec, log: Logger): Promise<v
     if (!existing) return;
     if (existing.name !== wsName || existing.description !== wsDescription) {
       await workspaceUpdate(existing.id, { name: wsName, description: wsDescription });
-      log.info(
-        `[memory-systems] core-memory: renamed named workspace ${existing.id} → "${wsName}"`,
-      );
+      log.info(`[memory-systems] core-memory: renamed named workspace ${existing.id} → "${wsName}"`);
     }
   } catch (err) {
-    log.warn(
-      `[memory-systems] core-memory: workspace name fixup failed for '${spec.slug}': ${String(err)}`,
-    );
+    log.warn(`[memory-systems] core-memory: workspace name fixup failed for '${spec.slug}': ${String(err)}`);
   }
 }
 
@@ -146,9 +134,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   // or `main` from the earlier `<agent>` core-memory naming).
   for (const altSlug of spec.legacyAltSlugs ?? []) {
     if (getMemorySystem(altSlug)) {
-      log.info(
-        `[memory-systems] core-memory: ${spec.ownerAgent} already has '${altSlug}' — skipping ${spec.slug}`,
-      );
+      log.info(`[memory-systems] core-memory: ${spec.ownerAgent} already has '${altSlug}' — skipping ${spec.slug}`);
       return;
     }
   }
@@ -202,8 +188,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   const wrote: string[] = [];
   const purpose = purposeFromReadme(spec.readme);
   if (!purpose) throw new Error(`core_memory_readme_purpose_missing:${spec.slug}`);
-  if (await writeIfMissing(path.join(systemRoot, "README.md"), spec.readme))
-    wrote.push("README.md");
+  if (await writeIfMissing(path.join(systemRoot, "README.md"), spec.readme)) wrote.push("README.md");
   if (await writeIfMissing(path.join(systemRoot, "SUMMARY.md"), newMemorySpaceSummary(purpose))) {
     wrote.push("SUMMARY.md");
   }
@@ -212,8 +197,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   }
   if (await writeIfMissing(path.join(systemRoot, "READ.md"), newMemorySpaceReadContract(purpose)))
     wrote.push("READ.md");
-  if (await writeIfMissing(path.join(systemRoot, "WRITE.md"), newMemorySpaceWriteContract()))
-    wrote.push("WRITE.md");
+  if (await writeIfMissing(path.join(systemRoot, "WRITE.md"), newMemorySpaceWriteContract())) wrote.push("WRITE.md");
 
   // access.json — owner-only by default. Operator can grant other agents
   // read or search-default later via the Memories UI.
@@ -259,9 +243,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   });
   applySettingsToRow(spec.slug);
   emitMemorySystemsUpdated(spec.slug, { action: "create" });
-  log.info(
-    `[memory-systems] core-memory: provisioned '${spec.slug}' owner=${spec.ownerAgent} files=${wrote.length}`,
-  );
+  log.info(`[memory-systems] core-memory: provisioned '${spec.slug}' owner=${spec.ownerAgent} files=${wrote.length}`);
 
   // Best-effort: give the new memory its own Fold project so it's searchable
   // from day one (no-op when Fold isn't configured). Never blocks provisioning.
@@ -273,9 +255,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
         `[memory-systems] core-memory: attached Fold project '${project.slug}' (${project.id}) to '${spec.slug}'`,
       );
   } catch (err) {
-    log.warn(
-      `[memory-systems] core-memory: Fold attach failed for '${spec.slug}' (non-fatal): ${String(err)}`,
-    );
+    log.warn(`[memory-systems] core-memory: Fold attach failed for '${spec.slug}' (non-fatal): ${String(err)}`);
   }
 }
 

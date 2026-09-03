@@ -140,9 +140,7 @@ describe("applyMediaUnderstanding – echo transcript", () => {
         if (auth?.apiKey) {
           return auth.apiKey;
         }
-        throw new Error(
-          `No API key resolved for provider "${provider}" (auth mode: ${auth?.mode}).`,
-        );
+        throw new Error(`No API key resolved for provider "${provider}" (auth mode: ${auth?.mode}).`);
       },
       resolveAwsSdkEnvVarName: vi.fn(() => undefined),
       resolveEnvApiKey: vi.fn(() => null),
@@ -167,13 +165,10 @@ describe("applyMediaUnderstanding – echo transcript", () => {
       const actual = await importOriginal<typeof import("./provider-registry.js")>();
       const { deepgramMediaUnderstandingProvider } =
         await import("../../extensions/deepgram/media-understanding-provider.js");
-      const { groqMediaUnderstandingProvider } =
-        await import("../../extensions/groq/media-understanding-provider.js");
+      const { groqMediaUnderstandingProvider } = await import("../../extensions/groq/media-understanding-provider.js");
       return {
         ...actual,
-        buildMediaUnderstandingRegistry: (
-          overrides?: Record<string, MediaUnderstandingProvider>,
-        ) => {
+        buildMediaUnderstandingRegistry: (overrides?: Record<string, MediaUnderstandingProvider>) => {
           const registry = new Map<string, MediaUnderstandingProvider>([
             ["groq", groqMediaUnderstandingProvider],
             ["deepgram", deepgramMediaUnderstandingProvider],

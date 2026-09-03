@@ -54,12 +54,7 @@ export async function buildToolsPhaseResult(params: {
     // file-backed agents like a jailed `test` are NOT in the raw
     // ctx.config.agents.list, so agentEntry?.sandbox is undefined there.
     const isSandbox = isAgentSandboxed(agentId);
-    const visibilityInputs = gatherToolVisibilityTurnInputs(
-      promptConfig,
-      agentId,
-      sessionKey,
-      isSandbox,
-    );
+    const visibilityInputs = gatherToolVisibilityTurnInputs(promptConfig, agentId, sessionKey, isSandbox);
     if (isSandbox) {
       // The jail floor lives on the agent's config entry. The tools-phase
       // hook ctx carries NO config (runtime builds earlyHookCtx without a
@@ -76,8 +71,7 @@ export async function buildToolsPhaseResult(params: {
         allow?: string[];
         deny?: string[];
       };
-      let globalAllow: string[] | undefined = ((runtimeConfig as any)?.tools?.sandbox?.tools ?? {})
-        .allow;
+      let globalAllow: string[] | undefined = ((runtimeConfig as any)?.tools?.sandbox?.tools ?? {}).allow;
       if (!globalAllow && !sb.allow?.length) {
         try {
           const diskConfig = JSON.parse(nodeFs.readFileSync(getConfigPath(), "utf-8"));

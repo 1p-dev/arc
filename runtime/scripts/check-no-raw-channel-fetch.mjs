@@ -54,9 +54,7 @@ function isRawFetchCall(expression) {
   }
   if (ts.isPropertyAccessExpression(callee)) {
     return (
-      ts.isIdentifier(callee.expression) &&
-      callee.expression.text === "globalThis" &&
-      callee.name.text === "fetch"
+      ts.isIdentifier(callee.expression) && callee.expression.text === "globalThis" && callee.name.text === "fetch"
     );
   }
   return false;

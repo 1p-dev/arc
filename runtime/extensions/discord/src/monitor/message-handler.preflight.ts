@@ -12,22 +12,13 @@ import { hasControlCommand } from "easy/plugin-sdk/command-auth";
 import { shouldHandleTextCommands } from "easy/plugin-sdk/command-auth";
 import { loadConfig } from "easy/plugin-sdk/config-runtime";
 import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
-import {
-  ensureConfiguredBindingRouteReady,
-  resolveConfiguredBindingRoute,
-} from "easy/plugin-sdk/conversation-runtime";
-import {
-  getSessionBindingService,
-  type SessionBindingRecord,
-} from "easy/plugin-sdk/conversation-runtime";
+import { ensureConfiguredBindingRouteReady, resolveConfiguredBindingRoute } from "easy/plugin-sdk/conversation-runtime";
+import { getSessionBindingService, type SessionBindingRecord } from "easy/plugin-sdk/conversation-runtime";
 import { buildPairingReply } from "easy/plugin-sdk/conversation-runtime";
 import { isPluginOwnedSessionBindingRecord } from "easy/plugin-sdk/conversation-runtime";
 import { recordChannelActivity } from "easy/plugin-sdk/infra-runtime";
 import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
-import {
-  recordPendingHistoryEntryIfEnabled,
-  type HistoryEntry,
-} from "easy/plugin-sdk/reply-history";
+import { recordPendingHistoryEntryIfEnabled, type HistoryEntry } from "easy/plugin-sdk/reply-history";
 import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/routing";
 import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
 import { getChildLogger } from "easy/plugin-sdk/runtime-env";
@@ -46,11 +37,7 @@ import {
 } from "./allow-list.js";
 import { resolveDiscordDmCommandAccess } from "./dm-command-auth.js";
 import { handleDiscordDmCommandDecision } from "./dm-command-decision.js";
-import {
-  formatDiscordUserTag,
-  resolveDiscordSystemLocation,
-  resolveTimestampMs,
-} from "./format.js";
+import { formatDiscordUserTag, resolveDiscordSystemLocation, resolveTimestampMs } from "./format.js";
 import type {
   DiscordMessagePreflightContext,
   DiscordMessagePreflightParams,
@@ -118,9 +105,7 @@ export function shouldIgnoreBoundThreadWebhookMessage(params: {
     return false;
   }
   const boundWebhookId =
-    typeof params.threadBinding?.metadata?.webhookId === "string"
-      ? params.threadBinding.metadata.webhookId.trim()
-      : "";
+    typeof params.threadBinding?.metadata?.webhookId === "string" ? params.threadBinding.metadata.webhookId.trim() : "";
   if (!boundWebhookId) {
     const threadId = params.threadId?.trim() || "";
     if (!threadId) {
@@ -161,17 +146,14 @@ function mergeFetchedDiscordMessage(base: Message, fetched: APIMessage): Message
               globalName: mention.global_name ?? undefined,
             }))
           : (baseReferenced?.mentionedUsers ?? []),
-        mentionedRoles:
-          fetched.referenced_message.mention_roles ?? baseReferenced?.mentionedRoles ?? [],
-        mentionedEveryone:
-          fetched.referenced_message.mention_everyone ?? baseReferenced?.mentionedEveryone ?? false,
+        mentionedRoles: fetched.referenced_message.mention_roles ?? baseReferenced?.mentionedRoles ?? [],
+        mentionedEveryone: fetched.referenced_message.mention_everyone ?? baseReferenced?.mentionedEveryone ?? false,
       } satisfies Record<string, unknown>)
     : (base as { referencedMessage?: Message }).referencedMessage;
   const rawData = {
     ...((base as { rawData?: Record<string, unknown> }).rawData ?? {}),
     message_snapshots:
-      fetched.message_snapshots ??
-      (base as { rawData?: { message_snapshots?: unknown } }).rawData?.message_snapshots,
+      fetched.message_snapshots ?? (base as { rawData?: { message_snapshots?: unknown } }).rawData?.message_snapshots,
     sticker_items:
       (fetched as { sticker_items?: unknown }).sticker_items ??
       (base as { rawData?: { sticker_items?: unknown } }).rawData?.sticker_items,
@@ -210,9 +192,10 @@ async function hydrateDiscordMessageIfEmpty(params: {
     return params.message;
   }
   try {
-    const fetched = (await rest.get(
-      Routes.channelMessage(params.messageChannelId, params.message.id),
-    )) as APIMessage | null | undefined;
+    const fetched = (await rest.get(Routes.channelMessage(params.messageChannelId, params.message.id))) as
+      | APIMessage
+      | null
+      | undefined;
     if (!fetched) {
       return params.message;
     }
@@ -246,8 +229,7 @@ export async function preflightDiscordMessage(
   }
 
   const allowBotsSetting = params.discordConfig?.allowBots;
-  const allowBotsMode =
-    allowBotsSetting === "mentions" ? "mentions" : allowBotsSetting === true ? "all" : "off";
+  const allowBotsMode = allowBotsSetting === "mentions" ? "mentions" : allowBotsSetting === true ? "all" : "off";
   if (params.botUserId && author.id === params.botUserId) {
     // Always ignore own messages to prevent self-reply loops
     return null;
@@ -340,9 +322,7 @@ export async function preflightDiscordMessage(
     }
     commandAuthorized = dmAccess.commandAuthorized;
     if (dmAccess.decision !== "allow") {
-      const allowMatchMeta = formatAllowlistMatchMeta(
-        dmAccess.allowMatch.allowed ? dmAccess.allowMatch : undefined,
-      );
+      const allowMatchMeta = formatAllowlistMatchMeta(dmAccess.allowMatch.allowed ? dmAccess.allowMatch : undefined);
       await handleDiscordDmCommandDecision({
         dmAccess,
         accountId: resolvedAccountId,
@@ -374,9 +354,7 @@ export async function preflightDiscordMessage(
           }
         },
         onUnauthorized: async () => {
-          logVerbose(
-            `Blocked unauthorized discord sender ${sender.id} (dmPolicy=${dmPolicy}, ${allowMatchMeta})`,
-          );
+          logVerbose(`Blocked unauthorized discord sender ${sender.id} (dmPolicy=${dmPolicy}, ${allowMatchMeta})`);
         },
       });
       return null;
@@ -407,9 +385,7 @@ export async function preflightDiscordMessage(
   // Resolve thread parent early for binding inheritance
   const channelName =
     channelInfo?.name ??
-    ((isGuildMessage || isGroupDm) && message.channel && "name" in message.channel
-      ? message.channel.name
-      : undefined);
+    ((isGuildMessage || isGroupDm) && message.channel && "name" in message.channel ? message.channel.name : undefined);
   const earlyThreadChannel = resolveDiscordThreadChannel({
     isGuildMessage,
     message,
@@ -513,9 +489,7 @@ export async function preflightDiscordMessage(
     return null;
   }
   const mentionRegexes = buildMentionRegexes(params.cfg, effectiveRoute.agentId);
-  const explicitlyMentioned = Boolean(
-    botId && message.mentionedUsers?.some((user: User) => user.id === botId),
-  );
+  const explicitlyMentioned = Boolean(botId && message.mentionedUsers?.some((user: User) => user.id === botId));
   const hasAnyMention = Boolean(
     !isDirectMessage &&
     ((message.mentionedUsers?.length ?? 0) > 0 ||
@@ -523,14 +497,12 @@ export async function preflightDiscordMessage(
       (message.mentionedEveryone && (!author.bot || sender.isPluralKit))),
   );
   const hasUserOrRoleMention = Boolean(
-    !isDirectMessage &&
-    ((message.mentionedUsers?.length ?? 0) > 0 || (message.mentionedRoles?.length ?? 0) > 0),
+    !isDirectMessage && ((message.mentionedUsers?.length ?? 0) > 0 || (message.mentionedRoles?.length ?? 0) > 0),
   );
 
   if (
     isGuildMessage &&
-    (message.type === MessageType.ChatInputCommand ||
-      message.type === MessageType.ContextMenuCommand)
+    (message.type === MessageType.ChatInputCommand || message.type === MessageType.ContextMenuCommand)
   ) {
     logVerbose("discord: drop channel command message");
     return null;
@@ -546,18 +518,11 @@ export async function preflightDiscordMessage(
   logDebug(
     `[discord-preflight] guild_id=${params.data.guild_id} guild_obj=${!!params.data.guild} guild_obj_id=${params.data.guild?.id} guildInfo=${!!guildInfo} guildEntries=${params.guildEntries ? Object.keys(params.guildEntries).join(",") : "none"}`,
   );
-  if (
-    isGuildMessage &&
-    params.guildEntries &&
-    Object.keys(params.guildEntries).length > 0 &&
-    !guildInfo
-  ) {
+  if (isGuildMessage && params.guildEntries && Object.keys(params.guildEntries).length > 0 && !guildInfo) {
     logDebug(
       `[discord-preflight] guild blocked: guild_id=${params.data.guild_id} guildEntries keys=${Object.keys(params.guildEntries).join(",")}`,
     );
-    logVerbose(
-      `Blocked discord guild ${params.data.guild_id ?? "unknown"} (not in discord.guilds)`,
-    );
+    logVerbose(`Blocked discord guild ${params.data.guild_id ?? "unknown"} (not in discord.guilds)`);
     return null;
   }
 
@@ -571,9 +536,7 @@ export async function preflightDiscordMessage(
   const configChannelSlug = configChannelName ? normalizeDiscordSlug(configChannelName) : "";
   const displayChannelName = threadName ?? channelName;
   const displayChannelSlug = displayChannelName ? normalizeDiscordSlug(displayChannelName) : "";
-  const guildSlug =
-    guildInfo?.slug ||
-    (params.data.guild?.name ? normalizeDiscordSlug(params.data.guild.name) : "");
+  const guildSlug = guildInfo?.slug || (params.data.guild?.name ? normalizeDiscordSlug(params.data.guild.name) : "");
 
   const threadChannelSlug = channelName ? normalizeDiscordSlug(channelName) : "";
   const threadParentSlug = threadParentName ? normalizeDiscordSlug(threadParentName) : "";
@@ -602,9 +565,7 @@ export async function preflightDiscordMessage(
   }
   if (isGuildMessage && channelConfig?.enabled === false) {
     logDebug(`[discord-preflight] drop: channel disabled`);
-    logVerbose(
-      `Blocked discord channel ${messageChannelId} (channel disabled, ${channelMatchMeta})`,
-    );
+    logVerbose(`Blocked discord channel ${messageChannelId} (channel disabled, ${channelMatchMeta})`);
     return null;
   }
 
@@ -620,8 +581,7 @@ export async function preflightDiscordMessage(
     return null;
   }
 
-  const channelAllowlistConfigured =
-    Boolean(guildInfo?.channels) && Object.keys(guildInfo?.channels ?? {}).length > 0;
+  const channelAllowlistConfigured = Boolean(guildInfo?.channels) && Object.keys(guildInfo?.channels ?? {}).length > 0;
   const channelAllowed = channelConfig?.allowed !== false;
   if (
     isGuildMessage &&
@@ -637,9 +597,7 @@ export async function preflightDiscordMessage(
       logVerbose(`discord: drop guild message (groupPolicy: disabled, ${channelMatchMeta})`);
     } else if (!channelAllowlistConfigured) {
       logDebug(`[discord-preflight] drop: groupPolicy allowlist, no channel allowlist configured`);
-      logVerbose(
-        `discord: drop guild message (groupPolicy: allowlist, no channel allowlist, ${channelMatchMeta})`,
-      );
+      logVerbose(`discord: drop guild message (groupPolicy: allowlist, no channel allowlist, ${channelMatchMeta})`);
     } else {
       logDebug(
         `[discord] Ignored message from channel ${messageChannelId} (not in guild allowlist). Add to guilds.<guildId>.channels to enable.`,
@@ -653,9 +611,7 @@ export async function preflightDiscordMessage(
 
   if (isGuildMessage && channelConfig?.allowed === false) {
     logDebug(`[discord-preflight] drop: channelConfig.allowed===false`);
-    logVerbose(
-      `Blocked discord channel ${messageChannelId} not in guild channel allowlist (${channelMatchMeta})`,
-    );
+    logVerbose(`Blocked discord channel ${messageChannelId} not in guild channel allowlist (${channelMatchMeta})`);
     return null;
   }
   if (isGuildMessage) {
@@ -692,15 +648,14 @@ export async function preflightDiscordMessage(
 
   // Preflight audio transcription for mention detection in guilds.
   // This allows voice notes to be checked for mentions before being dropped.
-  const { hasTypedText, transcript: preflightTranscript } =
-    await resolveDiscordPreflightAudioMentionContext({
-      message,
-      isDirectMessage,
-      shouldRequireMention,
-      mentionRegexes,
-      cfg: params.cfg,
-      abortSignal: params.abortSignal,
-    });
+  const { hasTypedText, transcript: preflightTranscript } = await resolveDiscordPreflightAudioMentionContext({
+    message,
+    isDirectMessage,
+    shouldRequireMention,
+    mentionRegexes,
+    cfg: params.cfg,
+    abortSignal: params.abortSignal,
+  });
   if (isPreflightAborted(params.abortSignal)) {
     return null;
   }
@@ -719,10 +674,7 @@ export async function preflightDiscordMessage(
       transcript: preflightTranscript,
     });
   const implicitMention = Boolean(
-    !isDirectMessage &&
-    botId &&
-    message.referencedMessage?.author?.id &&
-    message.referencedMessage.author.id === botId,
+    !isDirectMessage && botId && message.referencedMessage?.author?.id && message.referencedMessage.author.id === botId,
   );
   if (shouldLogVerbose()) {
     logVerbose(
@@ -822,19 +774,10 @@ export async function preflightDiscordMessage(
     }
   }
 
-  const ignoreOtherMentions =
-    channelConfig?.ignoreOtherMentions ?? guildInfo?.ignoreOtherMentions ?? false;
-  if (
-    isGuildMessage &&
-    ignoreOtherMentions &&
-    hasUserOrRoleMention &&
-    !wasMentioned &&
-    !implicitMention
-  ) {
+  const ignoreOtherMentions = channelConfig?.ignoreOtherMentions ?? guildInfo?.ignoreOtherMentions ?? false;
+  if (isGuildMessage && ignoreOtherMentions && hasUserOrRoleMention && !wasMentioned && !implicitMention) {
     logDebug(`[discord-preflight] drop: other-mention`);
-    logVerbose(
-      `discord: drop guild message (another user/role mentioned, ignoreOtherMentions=true, botId=${botId})`,
-    );
+    logVerbose(`discord: drop guild message (another user/role mentioned, ignoreOtherMentions=true, botId=${botId})`);
     recordPendingHistoryEntryIfEnabled({
       historyMap: params.guildHistories,
       historyKey: messageChannelId,
@@ -884,9 +827,7 @@ export async function preflightDiscordMessage(
     }
   }
 
-  logDebug(
-    `[discord-preflight] success: route=${effectiveRoute.agentId} sessionKey=${effectiveRoute.sessionKey}`,
-  );
+  logDebug(`[discord-preflight] success: route=${effectiveRoute.agentId} sessionKey=${effectiveRoute.sessionKey}`);
   return {
     cfg: params.cfg,
     discordConfig: params.discordConfig,

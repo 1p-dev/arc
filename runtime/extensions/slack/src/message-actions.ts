@@ -5,9 +5,7 @@ import type { ChannelToolSend } from "easy/plugin-sdk/tool-send";
 import { listEnabledSlackAccounts } from "./accounts.js";
 
 export function listSlackMessageActions(cfg: EasyConfig): ChannelMessageActionName[] {
-  const accounts = listEnabledSlackAccounts(cfg).filter(
-    (account) => account.botTokenSource !== "none",
-  );
+  const accounts = listEnabledSlackAccounts(cfg).filter((account) => account.botTokenSource !== "none");
   if (accounts.length === 0) {
     return [];
   }

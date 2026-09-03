@@ -3,9 +3,7 @@ import type { AuthRateLimiter } from "../../auth-rate-limit.js";
 import { resolveConnectAuthDecision, type ConnectAuthState } from "./auth-context.js";
 
 type VerifyDeviceTokenFn = Parameters<typeof resolveConnectAuthDecision>[0]["verifyDeviceToken"];
-type VerifyBootstrapTokenFn = Parameters<
-  typeof resolveConnectAuthDecision
->[0]["verifyBootstrapToken"];
+type VerifyBootstrapTokenFn = Parameters<typeof resolveConnectAuthDecision>[0]["verifyBootstrapToken"];
 
 function createRateLimiter(params?: { allowed?: boolean; retryAfterMs?: number }): {
   limiter: AuthRateLimiter;
@@ -54,8 +52,7 @@ async function resolveDeviceTokenDecision(params: {
     role: "operator",
     scopes: ["operator.read"],
     verifyBootstrapToken:
-      params.verifyBootstrapToken ??
-      (async () => ({ ok: false, reason: "bootstrap_token_invalid" })),
+      params.verifyBootstrapToken ?? (async () => ({ ok: false, reason: "bootstrap_token_invalid" })),
     verifyDeviceToken: params.verifyDeviceToken,
     ...(params.rateLimiter ? { rateLimiter: params.rateLimiter } : {}),
     ...(params.clientIp ? { clientIp: params.clientIp } : {}),

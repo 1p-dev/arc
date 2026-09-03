@@ -144,9 +144,7 @@ function parseManifest(raw: string): BackupManifest {
     archiveRoot: parsed.archiveRoot,
     createdAt: parsed.createdAt,
     runtimeVersion:
-      typeof parsed.runtimeVersion === "string" && parsed.runtimeVersion.trim()
-        ? parsed.runtimeVersion
-        : "unknown",
+      typeof parsed.runtimeVersion === "string" && parsed.runtimeVersion.trim() ? parsed.runtimeVersion : "unknown",
     platform: typeof parsed.platform === "string" ? parsed.platform : "unknown",
     nodeVersion: typeof parsed.nodeVersion === "string" ? parsed.nodeVersion : "unknown",
     options: isRecord(parsed.options)
@@ -155,13 +153,10 @@ function parseManifest(raw: string): BackupManifest {
     paths: isRecord(parsed.paths)
       ? {
           stateDir: typeof parsed.paths.stateDir === "string" ? parsed.paths.stateDir : undefined,
-          configPath:
-            typeof parsed.paths.configPath === "string" ? parsed.paths.configPath : undefined,
+          configPath: typeof parsed.paths.configPath === "string" ? parsed.paths.configPath : undefined,
           oauthDir: typeof parsed.paths.oauthDir === "string" ? parsed.paths.oauthDir : undefined,
           workspaceDirs: Array.isArray(parsed.paths.workspaceDirs)
-            ? parsed.paths.workspaceDirs.filter(
-                (entry): entry is string => typeof entry === "string",
-              )
+            ? parsed.paths.workspaceDirs.filter((entry): entry is string => typeof entry === "string")
             : undefined,
         }
       : undefined,
@@ -182,10 +177,7 @@ async function listArchiveEntries(archivePath: string): Promise<string[]> {
   return entries;
 }
 
-async function extractManifest(params: {
-  archivePath: string;
-  manifestEntryPath: string;
-}): Promise<string> {
+async function extractManifest(params: { archivePath: string; manifestEntryPath: string }): Promise<string> {
   let manifestContentPromise: Promise<string> | undefined;
   await tar.t({
     file: params.archivePath,
@@ -263,9 +255,7 @@ function formatResult(result: BackupVerifyResult): string {
   ].join("\n");
 }
 
-function findDuplicateNormalizedEntryPath(
-  entries: Array<{ normalized: string }>,
-): string | undefined {
+function findDuplicateNormalizedEntryPath(entries: Array<{ normalized: string }>): string | undefined {
   const seen = new Set<string>();
   for (const entry of entries) {
     if (seen.has(entry.normalized)) {
@@ -276,10 +266,7 @@ function findDuplicateNormalizedEntryPath(
   return undefined;
 }
 
-export async function backupVerifyCommand(
-  runtime: RuntimeEnv,
-  opts: BackupVerifyOptions,
-): Promise<BackupVerifyResult> {
+export async function backupVerifyCommand(runtime: RuntimeEnv, opts: BackupVerifyOptions): Promise<BackupVerifyResult> {
   const archivePath = resolveUserPath(opts.archive);
   const rawEntries = await listArchiveEntries(archivePath);
   if (rawEntries.length === 0) {

@@ -5,10 +5,7 @@ import { normalizeAnyChannelId, normalizeChannelId } from "../../channels/regist
 import type { EasyConfig } from "../../config/config.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
 import type { TemplateContext } from "../templating.js";
-import {
-  resolveProviderScopedAuthProfile,
-  resolveRunAuthProfile,
-} from "./agent-runner-auth-profile.js";
+import { resolveProviderScopedAuthProfile, resolveRunAuthProfile } from "./agent-runner-auth-profile.js";
 export { resolveProviderScopedAuthProfile, resolveRunAuthProfile };
 import { resolveOriginMessageProvider, resolveOriginMessageTo } from "./origin-routing.js";
 import type { FollowupRun } from "./queue.js";
@@ -48,8 +45,7 @@ export function buildThreadingToolContext(params: {
   // Fallback for unrecognized/plugin channels (e.g., BlueBubbles before plugin registry init)
   const threading = provider ? getChannelPlugin(provider)?.threading : undefined;
   if (!threading?.buildToolContext) {
-    const threadTs =
-      sessionCtx.MessageThreadId != null ? String(sessionCtx.MessageThreadId) : undefined;
+    const threadTs = sessionCtx.MessageThreadId != null ? String(sessionCtx.MessageThreadId) : undefined;
     return {
       currentChannelId: originTo?.trim() || undefined,
       currentChannelProvider: provider ?? (rawProvider as ChannelId),
@@ -82,8 +78,7 @@ export function buildThreadingToolContext(params: {
   };
 }
 
-export const isBunFetchSocketError = (message?: string) =>
-  Boolean(message && BUN_FETCH_SOCKET_ERROR_RE.test(message));
+export const isBunFetchSocketError = (message?: string) => Boolean(message && BUN_FETCH_SOCKET_ERROR_RE.test(message));
 
 export const formatBunFetchSocketError = (message: string) => {
   const trimmed = message.trim();

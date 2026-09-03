@@ -15,10 +15,7 @@ describe("readPostCompactionContext", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  async function expectLegacySectionFallback(
-    postCompactionSections: string[],
-    expectDefaultProse = false,
-  ) {
+  async function expectLegacySectionFallback(postCompactionSections: string[], expectDefaultProse = false) {
     const content = `## Every Session\n\nDo startup things.\n\n## Safety\n\nBe safe.\n`;
     fs.writeFileSync(path.join(tmpDir, "AGENTS.md"), content);
     const cfg = {
@@ -190,29 +187,23 @@ Never do Y.
     expect(result).not.toContain("Other Section");
   });
 
-  it.runIf(process.platform !== "win32")(
-    "returns null when AGENTS.md is a symlink escaping workspace",
-    async () => {
-      const outside = path.join(tmpDir, "outside-secret.txt");
-      fs.writeFileSync(outside, "secret");
-      fs.symlinkSync(outside, path.join(tmpDir, "AGENTS.md"));
+  it.runIf(process.platform !== "win32")("returns null when AGENTS.md is a symlink escaping workspace", async () => {
+    const outside = path.join(tmpDir, "outside-secret.txt");
+    fs.writeFileSync(outside, "secret");
+    fs.symlinkSync(outside, path.join(tmpDir, "AGENTS.md"));
 
-      const result = await readPostCompactionContext(tmpDir);
-      expect(result).toBeNull();
-    },
-  );
+    const result = await readPostCompactionContext(tmpDir);
+    expect(result).toBeNull();
+  });
 
-  it.runIf(process.platform !== "win32")(
-    "returns null when AGENTS.md is a hardlink alias",
-    async () => {
-      const outside = path.join(tmpDir, "outside-secret.txt");
-      fs.writeFileSync(outside, "secret");
-      fs.linkSync(outside, path.join(tmpDir, "AGENTS.md"));
+  it.runIf(process.platform !== "win32")("returns null when AGENTS.md is a hardlink alias", async () => {
+    const outside = path.join(tmpDir, "outside-secret.txt");
+    fs.writeFileSync(outside, "secret");
+    fs.linkSync(outside, path.join(tmpDir, "AGENTS.md"));
 
-      const result = await readPostCompactionContext(tmpDir);
-      expect(result).toBeNull();
-    },
-  );
+    const result = await readPostCompactionContext(tmpDir);
+    expect(result).toBeNull();
+  });
 
   it("substitutes YYYY-MM-DD with the actual date in extracted sections", async () => {
     const content = `## Session Startup

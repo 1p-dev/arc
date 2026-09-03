@@ -45,10 +45,7 @@ describe("resolveMatrixRoomId", () => {
     const resolved = await resolveMatrixRoomId(client, userId);
 
     expect(resolved).toBe(roomId);
-    expect(setAccountData).toHaveBeenCalledWith(
-      EventType.Direct,
-      expect.objectContaining({ [userId]: [roomId] }),
-    );
+    expect(setAccountData).toHaveBeenCalledWith(EventType.Direct, expect.objectContaining({ [userId]: [roomId] }));
   });
 
   it("continues when a room member lookup fails", async () => {
@@ -80,9 +77,7 @@ describe("resolveMatrixRoomId", () => {
       getAccountData: vi.fn().mockRejectedValue(new Error("nope")),
       getUserId: vi.fn().mockResolvedValue("@bot:example.org"),
       getJoinedRooms: vi.fn().mockResolvedValue([roomId]),
-      getJoinedRoomMembers: vi
-        .fn()
-        .mockResolvedValue(["@bot:example.org", userId, "@extra:example.org"]),
+      getJoinedRoomMembers: vi.fn().mockResolvedValue(["@bot:example.org", userId, "@extra:example.org"]),
       setAccountData: vi.fn().mockResolvedValue(undefined),
     } as unknown as MatrixClient;
 
@@ -177,12 +172,8 @@ describe("resolveMatrixRoomId", () => {
         [userId]: [...directRooms],
       })),
       getUserId: vi.fn().mockResolvedValue("@bot:example.org"),
-      getJoinedRooms: vi
-        .fn()
-        .mockResolvedValue(["!dm-room-1:example.org", "!dm-room-2:example.org"]),
-      getJoinedRoomMembers: vi
-        .fn()
-        .mockImplementation(async (roomId: string) => membersByRoom.get(roomId) ?? []),
+      getJoinedRooms: vi.fn().mockResolvedValue(["!dm-room-1:example.org", "!dm-room-2:example.org"]),
+      getJoinedRoomMembers: vi.fn().mockImplementation(async (roomId: string) => membersByRoom.get(roomId) ?? []),
       setAccountData: vi.fn(),
       resolveRoom: vi.fn(),
     } as unknown as MatrixClient;
@@ -190,11 +181,7 @@ describe("resolveMatrixRoomId", () => {
     await expect(resolveMatrixRoomId(client, userId)).resolves.toBe("!dm-room-1:example.org");
 
     directRooms.splice(0, directRooms.length, "!dm-room-1:example.org", "!dm-room-2:example.org");
-    membersByRoom.set("!dm-room-1:example.org", [
-      "@bot:example.org",
-      userId,
-      "@mallory:example.org",
-    ]);
+    membersByRoom.set("!dm-room-1:example.org", ["@bot:example.org", userId, "@mallory:example.org"]);
 
     await expect(resolveMatrixRoomId(client, userId)).resolves.toBe("!dm-room-2:example.org");
   });

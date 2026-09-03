@@ -1,10 +1,7 @@
 import fs from "node:fs";
 import { reconcileProviderUsageCooldowns } from "../../agents/cooldown/reconcile.js";
 import { loadConfig } from "../../config/config.js";
-import {
-  resolveSessionFilePath,
-  resolveSessionFilePathOptions,
-} from "../../config/sessions/paths.js";
+import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions/paths.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { loadProviderUsageSummaryCached } from "../../infra/provider-usage.js";
 import type {
@@ -22,29 +19,12 @@ import {
   type DiscoveredSession,
 } from "../../infra/session-cost-usage.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
-import {
-  buildUsageAggregateTail,
-  mergeUsageDailyLatency,
-  mergeUsageLatency,
-} from "../../shared/usage-aggregates.js";
-import type {
-  SessionUsageEntry,
-  SessionsUsageAggregates,
-  SessionsUsageResult,
-} from "../../shared/usage-types.js";
+import { buildUsageAggregateTail, mergeUsageDailyLatency, mergeUsageLatency } from "../../shared/usage-aggregates.js";
+import type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult } from "../../shared/usage-types.js";
 import { listApiKeys } from "../api-keys-store.js";
 import { getClientUsageStats } from "../client-usage-store.js";
-import {
-  ErrorCodes,
-  errorShape,
-  formatValidationErrors,
-  validateSessionsUsageParams,
-} from "../protocol/index.js";
-import {
-  listAgentsForGateway,
-  loadCombinedSessionStoreForGateway,
-  loadSessionEntry,
-} from "../session-utils.js";
+import { ErrorCodes, errorShape, formatValidationErrors, validateSessionsUsageParams } from "../protocol/index.js";
+import { listAgentsForGateway, loadCombinedSessionStoreForGateway, loadSessionEntry } from "../session-utils.js";
 import {
   listUsageEvents,
   listUsageRollups,
@@ -59,9 +39,7 @@ const COST_USAGE_CACHE_TTL_MS = 30_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type DateRange = { startMs: number; endMs: number };
-type DateInterpretation =
-  | { mode: "utc" | "gateway" }
-  | { mode: "specific"; utcOffsetMinutes: number };
+type DateInterpretation = { mode: "utc" | "gateway" } | { mode: "specific"; utcOffsetMinutes: number };
 
 type CostUsageCacheEntry = {
   summary?: CostUsageSummary;
@@ -94,20 +72,14 @@ function resolveSessionUsageFileOrRespond(
     const pathOpts = resolveSessionFilePathOptions({ storePath, agentId });
     sessionFile = resolveSessionFilePath(sessionId, entry, pathOpts);
   } catch {
-    respond(
-      false,
-      undefined,
-      errorShape(ErrorCodes.INVALID_REQUEST, `Invalid session key: ${key}`),
-    );
+    respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Invalid session key: ${key}`));
     return null;
   }
 
   return { config, entry, agentId, sessionId, sessionFile };
 }
 
-const parseDateParts = (
-  raw: unknown,
-): { year: number; monthIndex: number; day: number } | undefined => {
+const parseDateParts = (raw: unknown): { year: number; monthIndex: number; day: number } | undefined => {
   if (typeof raw !== "string" || !raw.trim()) {
     return undefined;
   }
@@ -153,10 +125,7 @@ const parseUtcOffsetToMinutes = (raw: unknown): number | undefined => {
   return totalMinutes;
 };
 
-const resolveDateInterpretation = (params: {
-  mode?: unknown;
-  utcOffset?: unknown;
-}): DateInterpretation => {
+const resolveDateInterpretation = (params: { mode?: unknown; utcOffset?: unknown }): DateInterpretation => {
   if (params.mode === "gateway") {
     return { mode: "gateway" };
   }
@@ -174,10 +143,7 @@ const resolveDateInterpretation = (params: {
  * Parse a date string (YYYY-MM-DD) to start-of-day timestamp based on interpretation mode.
  * Returns undefined if invalid.
  */
-const parseDateToMs = (
-  raw: unknown,
-  interpretation: DateInterpretation = { mode: "utc" },
-): number | undefined => {
+const parseDateToMs = (raw: unknown, interpretation: DateInterpretation = { mode: "utc" }): number | undefined => {
   const parts = parseDateParts(raw);
   if (!parts) {
     return undefined;
@@ -260,9 +226,7 @@ const parseDateRange = (params: {
 
 type DiscoveredSessionWithAgent = DiscoveredSession & { agentId: string };
 
-function buildStoreBySessionId(
-  store: Record<string, SessionEntry>,
-): Map<string, { key: string; entry: SessionEntry }> {
+function buildStoreBySessionId(store: Record<string, SessionEntry>): Map<string, { key: string; entry: SessionEntry }> {
   const storeBySessionId = new Map<string, { key: string; entry: SessionEntry }>();
   for (const [key, entry] of Object.entries(store)) {
     if (entry?.sessionId) {
@@ -387,16 +351,11 @@ function addApiKeyUsage(totals: ApiKeyUsageTotals, row: UsageRollupRow): void {
   totals.outputTokens += row.outputTokens;
   totals.cacheReadTokens += row.cacheReadTokens;
   totals.cacheWriteTokens += row.cacheWriteTokens;
-  totals.totalTokens +=
-    row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens;
+  totals.totalTokens += row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens;
   totals.costUsd += row.costUsd;
 }
 
-function accumulate<T extends string>(
-  into: Map<T, ApiKeyUsageTotals>,
-  bucket: T,
-  row: UsageRollupRow,
-): void {
+function accumulate<T extends string>(into: Map<T, ApiKeyUsageTotals>, bucket: T, row: UsageRollupRow): void {
   let totals = into.get(bucket);
   if (!totals) {
     totals = emptyApiKeyUsageTotals();
@@ -497,8 +456,7 @@ function summariseUsage(range: DateRange) {
     totals.output += row.outputTokens;
     totals.cacheRead += row.cacheReadTokens;
     totals.cacheWrite += row.cacheWriteTokens;
-    totals.totalTokens +=
-      row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens;
+    totals.totalTokens += row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens;
     totals.totalCost += row.costUsd;
   };
 
@@ -545,9 +503,7 @@ function summariseUsage(range: DateRange) {
     endDate: usageDay(range.endMs),
     totals,
     // Ascending, so the chart reads left to right without sorting client-side.
-    daily: [...byDay.entries()]
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([date, bucket]) => ({ date, ...bucket })),
+    daily: [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, bucket]) => ({ date, ...bucket })),
     byModel: [...byModel.entries()]
       .map(([model, entry]) => ({ model, count: entry.count, totals: entry.totals }))
       .sort((a, b) => b.totals.totalTokens - a.totals.totalTokens),
@@ -642,8 +598,7 @@ export const usageHandlers: GatewayRequestHandlers = {
           source: source === "proxy-call" || source === "session-turn" ? source : undefined,
           subjectId: asText(p.subjectId),
           model: asText(p.model),
-          outcome:
-            outcome === "ok" || outcome === "error" || outcome === "aborted" ? outcome : undefined,
+          outcome: outcome === "ok" || outcome === "error" || outcome === "aborted" ? outcome : undefined,
           startMs: asCount(p.startMs),
           endMs: asCount(p.endMs),
           limit: asCount(p.limit),
@@ -719,9 +674,7 @@ export const usageHandlers: GatewayRequestHandlers = {
       // (`agent:<id>:<sessionId>`) for a session that now has a canonical store key.
       const storeBySessionId = buildStoreBySessionId(store);
 
-      const storeMatch = store[specificKey]
-        ? { key: specificKey, entry: store[specificKey] }
-        : null;
+      const storeMatch = store[specificKey] ? { key: specificKey, entry: store[specificKey] } : null;
       const storeByIdMatch = storeBySessionId.get(keyRest) ?? null;
       const resolvedStoreKey = storeMatch?.key ?? storeByIdMatch?.key ?? specificKey;
       const storeEntry = storeMatch?.entry ?? storeByIdMatch?.entry;
@@ -741,11 +694,7 @@ export const usageHandlers: GatewayRequestHandlers = {
           agentId: agentIdFromKey,
         });
       } catch {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, `Invalid session reference: ${specificKey}`),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Invalid session reference: ${specificKey}`));
         return;
       }
 
@@ -874,10 +823,7 @@ export const usageHandlers: GatewayRequestHandlers = {
       cacheWriteCost: 0,
       missingCostEntries: 0,
     });
-    const mergeTotals = (
-      target: CostUsageSummary["totals"],
-      source: CostUsageSummary["totals"],
-    ) => {
+    const mergeTotals = (target: CostUsageSummary["totals"], source: CostUsageSummary["totals"]) => {
       target.input += source.input;
       target.output += source.output;
       target.cacheRead += source.cacheRead;
@@ -1049,9 +995,7 @@ export const usageHandlers: GatewayRequestHandlers = {
         modelProvider: merged.storeEntry?.modelProvider,
         model: merged.storeEntry?.model,
         usage,
-        contextWeight: includeContextWeight
-          ? (merged.storeEntry?.systemPromptReport ?? null)
-          : undefined,
+        contextWeight: includeContextWeight ? (merged.storeEntry?.systemPromptReport ?? null) : undefined,
       });
     }
 
@@ -1112,11 +1056,7 @@ export const usageHandlers: GatewayRequestHandlers = {
   "sessions.usage.timeseries": async ({ respond, params }) => {
     const key = typeof params?.key === "string" ? params.key.trim() : null;
     if (!key) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "key is required for timeseries"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "key is required for timeseries"));
       return;
     }
 
@@ -1136,11 +1076,7 @@ export const usageHandlers: GatewayRequestHandlers = {
     });
 
     if (!timeseries) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `No transcript found for session: ${key}`),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `No transcript found for session: ${key}`));
       return;
     }
 
@@ -1154,9 +1090,7 @@ export const usageHandlers: GatewayRequestHandlers = {
     }
 
     const limit =
-      typeof params?.limit === "number" && Number.isFinite(params.limit)
-        ? Math.min(params.limit, 1000)
-        : 200;
+      typeof params?.limit === "number" && Number.isFinite(params.limit) ? Math.min(params.limit, 1000) : 200;
 
     const resolved = resolveSessionUsageFileOrRespond(key, respond);
     if (!resolved) {

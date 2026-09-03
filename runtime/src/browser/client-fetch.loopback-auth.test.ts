@@ -181,18 +181,15 @@ describe("fetchBrowserJson loopback auth", () => {
     vi.useFakeTimers();
     mocks.dispatch.mockImplementationOnce(async () => await new Promise(() => {}));
 
-    const pending = expectThrownBrowserFetchError(
-      () => fetchBrowserJson<{ ok: boolean }>("/act", { timeoutMs: 60 }),
-      {
-        contains: [
-          "Browser operation did not complete within the 60ms transport window",
-          "browser may still be healthy",
-          "take a fresh snapshot",
-          "call start_login",
-        ],
-        omits: ["Restart the Easy gateway", "Do NOT retry", "Can't reach"],
-      },
-    );
+    const pending = expectThrownBrowserFetchError(() => fetchBrowserJson<{ ok: boolean }>("/act", { timeoutMs: 60 }), {
+      contains: [
+        "Browser operation did not complete within the 60ms transport window",
+        "browser may still be healthy",
+        "take a fresh snapshot",
+        "call start_login",
+      ],
+      omits: ["Restart the Easy gateway", "Do NOT retry", "Can't reach"],
+    });
     await vi.advanceTimersByTimeAsync(60);
     await pending;
   });
@@ -206,13 +203,10 @@ describe("fetchBrowserJson loopback auth", () => {
       vi.fn(async () => response),
     );
 
-    await expectThrownBrowserFetchError(
-      () => fetchBrowserJson<{ ok: boolean }>("http://127.0.0.1:18888/"),
-      {
-        contains: ["Browser service rate limit reached", "Do NOT retry the browser tool"],
-        omits: ["max concurrent sessions exceeded"],
-      },
-    );
+    await expectThrownBrowserFetchError(() => fetchBrowserJson<{ ok: boolean }>("http://127.0.0.1:18888/"), {
+      contains: ["Browser service rate limit reached", "Do NOT retry the browser tool"],
+      omits: ["max concurrent sessions exceeded"],
+    });
     expect(text).not.toHaveBeenCalled();
     expect(cancel).toHaveBeenCalledOnce();
   });
@@ -223,12 +217,9 @@ describe("fetchBrowserJson loopback auth", () => {
       vi.fn(async () => new Response("", { status: 429 })),
     );
 
-    await expectThrownBrowserFetchError(
-      () => fetchBrowserJson<{ ok: boolean }>("http://127.0.0.1:18888/"),
-      {
-        contains: ["rate limit reached", "Do NOT retry the browser tool"],
-      },
-    );
+    await expectThrownBrowserFetchError(() => fetchBrowserJson<{ ok: boolean }>("http://127.0.0.1:18888/"), {
+      contains: ["rate limit reached", "Do NOT retry the browser tool"],
+    });
   });
 
   it("keeps Browserbase-specific wording for Browserbase 429 responses", async () => {
@@ -252,13 +243,10 @@ describe("fetchBrowserJson loopback auth", () => {
       vi.fn(async () => new Response("internal error", { status: 500 })),
     );
 
-    await expectThrownBrowserFetchError(
-      () => fetchBrowserJson<{ ok: boolean }>("http://127.0.0.1:18888/"),
-      {
-        contains: ["internal error"],
-        omits: ["rate limit"],
-      },
-    );
+    await expectThrownBrowserFetchError(() => fetchBrowserJson<{ ok: boolean }>("http://127.0.0.1:18888/"), {
+      contains: ["internal error"],
+      omits: ["rate limit"],
+    });
   });
 
   it("surfaces 429 from dispatcher path as rate-limit error", async () => {
@@ -281,11 +269,8 @@ describe("fetchBrowserJson loopback auth", () => {
       }),
     );
 
-    await expectThrownBrowserFetchError(
-      () => fetchBrowserJson<{ ok: boolean }>("http://example.com/"),
-      {
-        contains: ["Can't reach the Easy browser control service", "Do NOT retry the browser tool"],
-      },
-    );
+    await expectThrownBrowserFetchError(() => fetchBrowserJson<{ ok: boolean }>("http://example.com/"), {
+      contains: ["Can't reach the Easy browser control service", "Do NOT retry the browser tool"],
+    });
   });
 });

@@ -14,23 +14,14 @@
  */
 import * as fs from "fs/promises";
 import * as path from "path";
-import { assertOwnerOrThrow } from "../ownership.js";
-import { ENGRAM_AGENT_ID } from "../../policy/system-agents.js";
-import { isAgentSandboxed } from "../sandboxed-agents.js";
-import { resolveAgentWorkspaceDir } from "../../registry/agent-workspace.js";
-
-import {
-  deleteAgentToolConfig,
-  setAgentToolConfig,
-} from "../../tools/registry/agent-tool-config.js";
-import { isKnownGroup } from "../../tools/policy/agent-groups.js";
-import {
-  deleteShare,
-  getShare,
-  insertShare,
-  listSharesForAgent,
-} from "../../../workspaces/sandbox.js";
 import { workspaceGet } from "../../../workspaces/manager.js";
+import { deleteShare, getShare, insertShare, listSharesForAgent } from "../../../workspaces/sandbox.js";
+import { ENGRAM_AGENT_ID } from "../../policy/system-agents.js";
+import { resolveAgentWorkspaceDir } from "../../registry/agent-workspace.js";
+import { isKnownGroup } from "../../tools/policy/agent-groups.js";
+import { deleteAgentToolConfig, setAgentToolConfig } from "../../tools/registry/agent-tool-config.js";
+import { assertOwnerOrThrow } from "../ownership.js";
+import { isAgentSandboxed } from "../sandboxed-agents.js";
 type Edits = {
   group?: string;
   alsoAllow?: string[];
@@ -79,7 +70,10 @@ export function createSandboxAgentEditTool(callerAgentId: string, config?: unkno
             group: { type: "string", description: "Tool group to assign (e.g. 'support', 'worker')." },
             alsoAllow: { type: "array", items: { type: "string" }, description: "Per-agent extra-allow tool names." },
             deny: { type: "array", items: { type: "string" }, description: "Per-agent deny tool names." },
-            clearToolOverride: { type: "boolean", description: "If true, clear the operator tool override (fall back to role default)." },
+            clearToolOverride: {
+              type: "boolean",
+              description: "If true, clear the operator tool override (fall back to role default).",
+            },
             roleMd: { type: "string", description: "Full new contents for ROLE.md (replaces)." },
             agentsMd: { type: "string", description: "Full new contents for AGENTS.md (replaces)." },
             knowledge: {
@@ -95,7 +89,8 @@ export function createSandboxAgentEditTool(callerAgentId: string, config?: unkno
                   },
                 },
               },
-              description: "Knowledge base edits. Each entry creates/replaces (content=string) or deletes (content=null).",
+              description:
+                "Knowledge base edits. Each entry creates/replaces (content=string) or deletes (content=null).",
             },
             shareWorkspaces: {
               type: "array",

@@ -46,9 +46,7 @@ function readTrimmedString(value: unknown): string | undefined {
 
 function normalizeButtonStyle(value: unknown): InteractiveButtonStyle | undefined {
   const style = readTrimmedString(value)?.toLowerCase();
-  return style === "primary" || style === "secondary" || style === "success" || style === "danger"
-    ? style
-    : undefined;
+  return style === "primary" || style === "secondary" || style === "success" || style === "danger" ? style : undefined;
 }
 
 function normalizeInteractiveButton(raw: unknown): InteractiveReplyButton | undefined {
@@ -137,9 +135,7 @@ export function hasInteractiveReplyBlocks(value: unknown): value is InteractiveR
 }
 
 export function hasReplyChannelData(value: unknown): value is Record<string, unknown> {
-  return Boolean(
-    value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0,
-  );
+  return Boolean(value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0);
 }
 
 export function hasReplyContent(params: {

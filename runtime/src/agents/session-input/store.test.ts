@@ -40,9 +40,7 @@ describe("session input queue store", () => {
       input: { kind: "user" as const, text: "Transcribe this audio" },
     };
     store.enqueue(request, { now: 1, deliveryId: "delivery-audio" });
-    expect(store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 100, limit: 1 })).toHaveLength(
-      1,
-    );
+    expect(store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 100, limit: 1 })).toHaveLength(1);
 
     expect(store.cancel(request, { now: 3 })).toEqual({
       cancelled: true,
@@ -75,15 +73,10 @@ describe("session input queue store", () => {
       attempts: 0,
     });
     expect(
-      store.deliveryStatus(
-        { sessionKey: "agent:main:other-chat", idempotencyKey: request.idempotencyKey },
-        { now: 1 },
-      ),
+      store.deliveryStatus({ sessionKey: "agent:main:other-chat", idempotencyKey: request.idempotencyKey }, { now: 1 }),
     ).toEqual({ status: "missing" });
 
-    expect(
-      store.claimReadyHeads({ owner: "old-worker", now: 2, leaseMs: 10, limit: 1 }),
-    ).toHaveLength(1);
+    expect(store.claimReadyHeads({ owner: "old-worker", now: 2, leaseMs: 10, limit: 1 })).toHaveLength(1);
     expect(store.deliveryStatus(request, { now: 11 })).toMatchObject({
       status: "processing",
       deliveryId: "delivery-voice",
@@ -94,9 +87,7 @@ describe("session input queue store", () => {
       deliveryId: "delivery-voice",
     });
 
-    expect(
-      store.claimReadyHeads({ owner: "new-worker", now: 12, leaseMs: 10, limit: 1 }),
-    ).toHaveLength(1);
+    expect(store.claimReadyHeads({ owner: "new-worker", now: 12, leaseMs: 10, limit: 1 })).toHaveLength(1);
     expect(
       store.recordFailure({
         deliveryId: "delivery-voice",
@@ -114,9 +105,7 @@ describe("session input queue store", () => {
       lastError: "gateway restarted",
     });
 
-    expect(
-      store.claimReadyHeads({ owner: "final-worker", now: 14, leaseMs: 10, limit: 1 }),
-    ).toHaveLength(1);
+    expect(store.claimReadyHeads({ owner: "final-worker", now: 14, leaseMs: 10, limit: 1 })).toHaveLength(1);
     expect(
       store.finish({
         deliveryId: "delivery-voice",
@@ -175,9 +164,7 @@ describe("session input queue store", () => {
     ).toBe(true);
 
     expect(
-      store
-        .claimReadyHeads({ owner: "worker", now: 12, leaseMs: 50, limit: 4 })
-        .map((item) => item.deliveryId),
+      store.claimReadyHeads({ owner: "worker", now: 12, leaseMs: 50, limit: 4 }).map((item) => item.deliveryId),
     ).toEqual(["delivery-a-2"]);
   });
 
@@ -199,9 +186,7 @@ describe("session input queue store", () => {
     }
 
     expect(
-      store
-        .claimReadyHeads({ owner: "worker", now: 2, leaseMs: 50, limit: 2 })
-        .map((item) => item.deliveryId),
+      store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 50, limit: 2 }).map((item) => item.deliveryId),
     ).toEqual(["z-delivery"]);
   });
 
@@ -230,10 +215,9 @@ describe("session input queue store", () => {
       { now: 2, deliveryId: "delivery-handback" },
     );
 
-    expect(
-      store.claimReadyHeads({ owner: "queue-worker", now: 3, leaseMs: 50, limit: 1 })[0]
-        ?.deliveryId,
-    ).toBe("delivery-busy");
+    expect(store.claimReadyHeads({ owner: "queue-worker", now: 3, leaseMs: 50, limit: 1 })[0]?.deliveryId).toBe(
+      "delivery-busy",
+    );
     expect(
       store.claimForInterrupt({
         deliveryId: "delivery-handback",
@@ -263,10 +247,9 @@ describe("session input queue store", () => {
         now: 5,
       }),
     ).toBe(true);
-    expect(
-      store.claimReadyHeads({ owner: "queue-worker", now: 6, leaseMs: 50, limit: 1 })[0]
-        ?.deliveryId,
-    ).toBe("delivery-handback");
+    expect(store.claimReadyHeads({ owner: "queue-worker", now: 6, leaseMs: 50, limit: 1 })[0]?.deliveryId).toBe(
+      "delivery-handback",
+    );
   });
 
   it("reclaims an expired lease after a worker restart", () => {
@@ -288,9 +271,7 @@ describe("session input queue store", () => {
       limit: 1,
     });
     expect(firstClaim).toBeDefined();
-    expect(
-      store.claimReadyHeads({ owner: "new-worker", now: 51, leaseMs: 50, limit: 1 }),
-    ).toHaveLength(0);
+    expect(store.claimReadyHeads({ owner: "new-worker", now: 51, leaseMs: 50, limit: 1 })).toHaveLength(0);
     const [reclaimed] = store.claimReadyHeads({
       owner: "new-worker",
       now: 52,
@@ -339,12 +320,10 @@ describe("session input queue store", () => {
     expect(claimed.find((item) => item.deliveryId === "trusted-delivery")?.payload).toMatchObject({
       runAuthority: "owner",
     });
-    expect(
-      claimed.find((item) => item.deliveryId === "forged-delivery")?.payload,
-    ).not.toHaveProperty("runAuthority");
-    expect(
-      claimed.find((item) => item.deliveryId === "forged-delivery")?.payload.runDispatchId,
-    ).not.toBe("caller-controlled");
+    expect(claimed.find((item) => item.deliveryId === "forged-delivery")?.payload).not.toHaveProperty("runAuthority");
+    expect(claimed.find((item) => item.deliveryId === "forged-delivery")?.payload.runDispatchId).not.toBe(
+      "caller-controlled",
+    );
   });
 
   it("rejects an internal owner stamp on a non-system input", () => {
@@ -387,9 +366,7 @@ describe("session input queue store", () => {
       END;
     `);
 
-    expect(() =>
-      store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 50, limit: 1 }),
-    ).toThrow();
+    expect(() => store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 50, limit: 1 })).toThrow();
     expect(store.countQueued()).toBe(1);
     expect(db.prepare("SELECT * FROM session_input_receipts").all()).toEqual([]);
 
@@ -415,9 +392,7 @@ describe("session input queue store", () => {
       idempotencyKey: "cleanup-1",
       input: { kind: "user" as const, text: "Sensitive callback body" },
     };
-    expect(store.enqueue(request, { now: 1, deliveryId: "delivery-cleanup" }).status).toBe(
-      "queued",
-    );
+    expect(store.enqueue(request, { now: 1, deliveryId: "delivery-cleanup" }).status).toBe("queued");
     store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 50, limit: 1 });
     expect(
       store.finish({

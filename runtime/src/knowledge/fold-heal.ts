@@ -26,8 +26,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
-import { foldPathEquals } from "./fold-manager.js";
 import { FoldApiError, isFoldConfigured, getFoldClient } from "./fold-client.js";
+import { foldPathEquals } from "./fold-manager.js";
 
 type Log = { info?: (msg: string) => void; warn?: (msg: string) => void };
 
@@ -76,11 +76,7 @@ export function readHealDb(mainWorkspace: string): HealDb | null {
  * configured) — callers skip without writing the heal marker so the next
  * boot retries.
  */
-export async function waitForFold(opts?: {
-  timeoutMs?: number;
-  intervalMs?: number;
-  logger?: Log;
-}): Promise<boolean> {
+export async function waitForFold(opts?: { timeoutMs?: number; intervalMs?: number; logger?: Log }): Promise<boolean> {
   if (!isFoldConfigured()) return false;
   const client = await getFoldClient();
   if (!client) return false;
@@ -91,11 +87,14 @@ export async function waitForFold(opts?: {
   for (;;) {
     try {
       await client.health();
-      if (attempt > 0) opts?.logger?.info?.(`[fold-heal] fold is up (after ${attempt} retr${attempt === 1 ? "y" : "ies"})`);
+      if (attempt > 0)
+        opts?.logger?.info?.(`[fold-heal] fold is up (after ${attempt} retr${attempt === 1 ? "y" : "ies"})`);
       return true;
     } catch {
       if (Date.now() + intervalMs > deadline) {
-        opts?.logger?.warn?.(`[fold-heal] fold not reachable within ${Math.round(timeoutMs / 1000)}s — boot sweeps skipped (will retry next boot)`);
+        opts?.logger?.warn?.(
+          `[fold-heal] fold not reachable within ${Math.round(timeoutMs / 1000)}s — boot sweeps skipped (will retry next boot)`,
+        );
         return false;
       }
       attempt++;
@@ -126,13 +125,17 @@ export interface HealSweepResult {
  * purpose — tenant fold containers run at ~0.2 CPU and concurrent fan-out is
  * exactly what the 2026-07-03 backpressure work had to gate.
  */
-export async function runFoldBindingHealSweep(opts: {
-  mainWorkspace: string;
-  logger?: Log;
-}): Promise<HealSweepResult> {
+export async function runFoldBindingHealSweep(opts: { mainWorkspace: string; logger?: Log }): Promise<HealSweepResult> {
   const { mainWorkspace, logger } = opts;
-  const skipped = (reason: string): HealSweepResult =>
-    ({ ran: false, reason, healed: [], failed: [], orphansDeleted: [], orphansReported: [], workspaceBindingsCleared: [] });
+  const skipped = (reason: string): HealSweepResult => ({
+    ran: false,
+    reason,
+    healed: [],
+    failed: [],
+    orphansDeleted: [],
+    orphansReported: [],
+    workspaceBindingsCleared: [],
+  });
 
   const existing = readHealDb(mainWorkspace);
   if (existing && existing.foldMemoryHealVersion >= FOLD_HEAL_VERSION) {
@@ -148,7 +151,14 @@ export async function runFoldBindingHealSweep(opts: {
   // the Fold manager's re-export: one source of truth for a path helper.
   const { toFoldPath } = await import("../canon/paths.js");
 
-  const result: HealSweepResult = { ran: true, healed: [], failed: [], orphansDeleted: [], orphansReported: [], workspaceBindingsCleared: [] };
+  const result: HealSweepResult = {
+    ran: true,
+    healed: [],
+    failed: [],
+    orphansDeleted: [],
+    orphansReported: [],
+    workspaceBindingsCleared: [],
+  };
 
   // -- Per-row verify-and-heal ---------------------------------------------
   for (const row of listMemorySystems()) {
@@ -160,7 +170,9 @@ export async function runFoldBindingHealSweep(opts: {
         // poll at boot — the notifier + UI carry it from here.
         const idx = await ensureMemorySystemIndexed(row.slug);
         if (idx.status === "reindex_queued") {
-          logger?.info?.(`[fold-heal] queued initial index for '${row.slug}' (${idx.source_files} file(s), was ${idx.memory_count ?? 0} memories)`);
+          logger?.info?.(
+            `[fold-heal] queued initial index for '${row.slug}' (${idx.source_files} file(s), was ${idx.memory_count ?? 0} memories)`,
+          );
         }
       }
     } catch (err) {
@@ -191,9 +203,13 @@ export async function runFoldBindingHealSweep(opts: {
         if (err instanceof FoldApiError && err.status === 404) {
           db.prepare("UPDATE workspaces SET foldProjectId = NULL WHERE id = ?").run(w.id);
           result.workspaceBindingsCleared.push({ id: w.id, name: w.name ?? w.id, foldProjectId: w.foldProjectId });
-          logger?.info?.(`[fold-heal] cleared dead fold binding on workspace '${w.name ?? w.id}' (project ${w.foldProjectId} no longer exists)`);
+          logger?.info?.(
+            `[fold-heal] cleared dead fold binding on workspace '${w.name ?? w.id}' (project ${w.foldProjectId} no longer exists)`,
+          );
         } else {
-          logger?.warn?.(`[fold-heal] workspace binding check failed for '${w.name ?? w.id}' (${w.foldProjectId}) — left in place: ${err instanceof Error ? err.message : String(err)}`);
+          logger?.warn?.(
+            `[fold-heal] workspace binding check failed for '${w.name ?? w.id}' (${w.foldProjectId}) — left in place: ${err instanceof Error ? err.message : String(err)}`,
+          );
         }
       }
     }
@@ -203,7 +219,9 @@ export async function runFoldBindingHealSweep(opts: {
         const re = await ensureFoldAttachedForAgentWorkspaces(logger);
         logger?.info?.(`[fold-heal] auto-attach after dead-binding clear: attached=${re.attached} failed=${re.failed}`);
       } catch (err) {
-        logger?.warn?.(`[fold-heal] auto-attach after dead-binding clear failed: ${err instanceof Error ? err.message : String(err)}`);
+        logger?.warn?.(
+          `[fold-heal] auto-attach after dead-binding clear failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
   }
@@ -219,7 +237,9 @@ export async function runFoldBindingHealSweep(opts: {
     const { projects } = await client.listProjects();
     const claimedIds = new Set<string>();
     const claimedSlugs = new Set<string>();
-    for (const w of db.prepare("SELECT foldProjectId FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''").all() as Array<{ foldProjectId: string }>) {
+    for (const w of db
+      .prepare("SELECT foldProjectId FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''")
+      .all() as Array<{ foldProjectId: string }>) {
       claimedIds.add(w.foldProjectId);
     }
     const systems = listMemorySystems(); // re-read: the heal above rewrote bindings
@@ -244,9 +264,13 @@ export async function runFoldBindingHealSweep(opts: {
         try {
           await client.deleteProject(p.id);
           result.orphansDeleted.push({ id: p.id, slug: p.slug, root_path: p.root_path, duplicate_of: dupOf.slug });
-          logger?.info?.(`[fold-heal] deleted orphan duplicate project '${p.slug}' (${p.id}) — root already served by '${dupOf.fold_project}' for system '${dupOf.slug}'`);
+          logger?.info?.(
+            `[fold-heal] deleted orphan duplicate project '${p.slug}' (${p.id}) — root already served by '${dupOf.fold_project}' for system '${dupOf.slug}'`,
+          );
         } catch (err) {
-          logger?.warn?.(`[fold-heal] failed to delete orphan '${p.slug}' (${p.id}): ${err instanceof Error ? err.message : String(err)}`);
+          logger?.warn?.(
+            `[fold-heal] failed to delete orphan '${p.slug}' (${p.id}): ${err instanceof Error ? err.message : String(err)}`,
+          );
           result.orphansReported.push({ id: p.id, slug: p.slug, root_path: p.root_path });
         }
       } else {
@@ -254,7 +278,9 @@ export async function runFoldBindingHealSweep(opts: {
       }
     }
     for (const o of result.orphansReported.slice(0, 10)) {
-      logger?.warn?.(`[fold-heal] orphan fold project (no registry row claims it): '${o.slug}' (${o.id}) root=${o.root_path} — review/delete via the fold API if abandoned`);
+      logger?.warn?.(
+        `[fold-heal] orphan fold project (no registry row claims it): '${o.slug}' (${o.id}) root=${o.root_path} — review/delete via the fold API if abandoned`,
+      );
     }
     if (result.orphansReported.length > 10) {
       logger?.warn?.(`[fold-heal] …and ${result.orphansReported.length - 10} more orphan project(s)`);
@@ -262,7 +288,9 @@ export async function runFoldBindingHealSweep(opts: {
   } catch (err) {
     // Orphan sweep needs listProjects; if fold went away mid-sweep, retry the
     // whole pass next boot rather than recording a half-done heal.
-    logger?.warn?.(`[fold-heal] orphan sweep failed (will retry next boot): ${err instanceof Error ? err.message : String(err)}`);
+    logger?.warn?.(
+      `[fold-heal] orphan sweep failed (will retry next boot): ${err instanceof Error ? err.message : String(err)}`,
+    );
     return { ...result, ran: false, reason: "orphan_sweep_failed" };
   }
 
@@ -331,8 +359,7 @@ export async function runFoldNoChunksHeal(opts: {
   const { mainWorkspace, logger } = opts;
   const paceMs = opts.paceMs ?? 3_000;
   const pause = (ms: number) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
-  const skipped = (reason: string): NoChunksHealResult =>
-    ({ ran: false, reason, checked: 0, healed: [], errors: [] });
+  const skipped = (reason: string): NoChunksHealResult => ({ ran: false, reason, checked: 0, healed: [], errors: [] });
 
   const existing = readHealDb(mainWorkspace);
   if ((existing?.foldNoChunksHealVersion ?? 0) >= FOLD_NO_CHUNKS_HEAL_VERSION) {
@@ -384,7 +411,9 @@ export async function runFoldNoChunksHeal(opts: {
         await pause(Math.min(paceMs, 500));
       }
       if (markerIds.length === 0) {
-        logger?.warn?.(`[fold-heal] no-chunks heal: ${ref} stats report ${stale} stale marker(s) but no marker rows found — skipping`);
+        logger?.warn?.(
+          `[fold-heal] no-chunks heal: ${ref} stats report ${stale} stale marker(s) but no marker rows found — skipping`,
+        );
         continue;
       }
       for (const id of markerIds) {
@@ -452,7 +481,9 @@ export async function runFoldEmptyIndexProbe(opts?: { logger?: Log }): Promise<E
       const idx = await ensureMemorySystemIndexed(row.slug);
       if (idx.status === "reindex_queued") {
         result.reindexed.push(`memory-system:${row.slug}`);
-        logger?.info?.(`[fold-heal] empty-index probe queued reindex for memory system '${row.slug}' (${idx.source_files} file(s), ${idx.memory_count ?? 0} memories)`);
+        logger?.info?.(
+          `[fold-heal] empty-index probe queued reindex for memory system '${row.slug}' (${idx.source_files} file(s), ${idx.memory_count ?? 0} memories)`,
+        );
       } else if (idx.status === "error") {
         result.errors.push({ ref: `memory-system:${row.slug}`, error: idx.error ?? "unknown" });
       }
@@ -463,8 +494,16 @@ export async function runFoldEmptyIndexProbe(opts?: { logger?: Log }): Promise<E
 
   const db = getDb();
   const wsRows = db
-    .prepare("SELECT id, name, localPath, foldProjectId, foldSubdir FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''")
-    .all() as Array<{ id: string; name?: string; localPath: string; foldProjectId: string; foldSubdir?: string | null }>;
+    .prepare(
+      "SELECT id, name, localPath, foldProjectId, foldSubdir FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''",
+    )
+    .all() as Array<{
+    id: string;
+    name?: string;
+    localPath: string;
+    foldProjectId: string;
+    foldSubdir?: string | null;
+  }>;
   for (const w of wsRows) {
     result.checked++;
     try {
@@ -476,9 +515,14 @@ export async function runFoldEmptyIndexProbe(opts?: { logger?: Log }): Promise<E
       if (stats.total_memories > 0 && stats.total_memories >= files) continue;
       await client.reindexProject(w.foldProjectId);
       result.reindexed.push(`workspace:${w.name ?? w.id}`);
-      logger?.info?.(`[fold-heal] empty-index probe queued reindex for workspace '${w.name ?? w.id}' (${files} file(s), ${stats.total_memories} memories)`);
+      logger?.info?.(
+        `[fold-heal] empty-index probe queued reindex for workspace '${w.name ?? w.id}' (${files} file(s), ${stats.total_memories} memories)`,
+      );
     } catch (err) {
-      result.errors.push({ ref: `workspace:${w.name ?? w.id}`, error: err instanceof Error ? err.message : String(err) });
+      result.errors.push({
+        ref: `workspace:${w.name ?? w.id}`,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 

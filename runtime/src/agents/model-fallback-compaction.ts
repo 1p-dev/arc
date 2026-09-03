@@ -1,9 +1,6 @@
 import { resolveSessionProjectedInputTokens, type SessionEntry } from "../config/sessions/types.js";
 import type { ModelRef, ThreadMeasurement } from "../sessions/thread-size.js";
-import type {
-  BeforeUndersizedCandidateParams,
-  BeforeUndersizedCandidateResult,
-} from "./model-fallback.js";
+import type { BeforeUndersizedCandidateParams, BeforeUndersizedCandidateResult } from "./model-fallback.js";
 
 type FallbackCompactionResult = {
   compacted: boolean;
@@ -30,9 +27,7 @@ function normalizeOptionalTokenCount(value: unknown): number | undefined {
 function addTokenCounts(left: unknown, right: unknown): number {
   const leftTokens = normalizeTokenCount(left);
   const rightTokens = normalizeTokenCount(right);
-  return leftTokens >= Number.MAX_SAFE_INTEGER - rightTokens
-    ? Number.MAX_SAFE_INTEGER
-    : leftTokens + rightTokens;
+  return leftTokens >= Number.MAX_SAFE_INTEGER - rightTokens ? Number.MAX_SAFE_INTEGER : leftTokens + rightTokens;
 }
 
 type ModelFallbackSessionUsage = Pick<
@@ -47,16 +42,12 @@ type ModelFallbackSessionUsage = Pick<
 >;
 
 /** Project the persisted transcript at the start of its next provider turn. */
-export function resolveModelFallbackInitialInputTokens(
-  entry: ModelFallbackSessionUsage | null | undefined,
-): number {
+export function resolveModelFallbackInitialInputTokens(entry: ModelFallbackSessionUsage | null | undefined): number {
   return resolveSessionProjectedInputTokens(entry);
 }
 
 /** Bound pending text that is not present in the last persisted prompt snapshot yet. */
-export function estimateModelFallbackPendingInputTokens(
-  ...segments: Array<string | null | undefined>
-): number {
+export function estimateModelFallbackPendingInputTokens(...segments: Array<string | null | undefined>): number {
   let bytes = 0;
   for (const segment of segments) {
     if (typeof segment !== "string") {
@@ -83,8 +74,7 @@ export function createModelFallbackCompactionController(params: {
   // is only ever set by a real provider observation.
   let observedOn: ModelRef | undefined;
 
-  const getProjectedInputTokens = (): number =>
-    addTokenCounts(persistedInputTokens, pendingInputTokens);
+  const getProjectedInputTokens = (): number => addTokenCounts(persistedInputTokens, pendingInputTokens);
 
   return {
     /** Add one newly queued turn before its first provider attempt. */
@@ -111,29 +101,21 @@ export function createModelFallbackCompactionController(params: {
     getProjectedInputMeasurement(): ThreadMeasurement {
       return {
         tokens: getProjectedInputTokens(),
-        ...(hasAbsolutePromptObservation && pendingInputTokens === 0 && observedOn
-          ? { measuredOn: observedOn }
-          : {}),
+        ...(hasAbsolutePromptObservation && pendingInputTokens === 0 && observedOn ? { measuredOn: observedOn } : {}),
       };
     },
     /** Carry one completed turn into another turn using the same controller. */
     completeTurn(params: { promptTokens?: number; outputTokens?: number }): void {
       const promptTokens = normalizeOptionalTokenCount(params.promptTokens);
       const outputTokens = normalizeOptionalTokenCount(params.outputTokens);
-      if (
-        outputTokens === undefined ||
-        (promptTokens === undefined && !hasAbsolutePromptObservation)
-      ) {
+      if (outputTokens === undefined || (promptTokens === undefined && !hasAbsolutePromptObservation)) {
         persistedInputTokens = Number.MAX_SAFE_INTEGER;
         pendingInputTokens = 0;
         hasAbsolutePromptObservation = false;
         observedOn = undefined;
         return;
       }
-      persistedInputTokens = addTokenCounts(
-        promptTokens ?? getProjectedInputTokens(),
-        outputTokens,
-      );
+      persistedInputTokens = addTokenCounts(promptTokens ?? getProjectedInputTokens(), outputTokens);
       pendingInputTokens = 0;
       hasAbsolutePromptObservation = false;
       observedOn = undefined;

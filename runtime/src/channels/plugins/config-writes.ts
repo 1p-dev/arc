@@ -140,10 +140,7 @@ export function canBypassConfigWritePolicy(params: {
   channel?: string | null;
   gatewayClientScopes?: string[] | null;
 }): boolean {
-  return (
-    isInternalMessageChannel(params.channel) &&
-    params.gatewayClientScopes?.includes("operator.admin") === true
-  );
+  return isInternalMessageChannel(params.channel) && params.gatewayClientScopes?.includes("operator.admin") === true;
 }
 
 export function formatConfigWriteDeniedMessage(params: {
@@ -176,10 +173,7 @@ function listConfigWriteTargetScopes(target?: ConfigWriteTarget): ConfigWriteSco
   return [target.scope];
 }
 
-function resolveChannelConfig(
-  cfg: EasyConfig,
-  channelId?: ChannelId | null,
-): ChannelConfigWithAccounts | undefined {
+function resolveChannelConfig(cfg: EasyConfig, channelId?: ChannelId | null): ChannelConfigWithAccounts | undefined {
   if (!channelId) {
     return undefined;
   }

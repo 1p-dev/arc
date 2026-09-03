@@ -1,8 +1,5 @@
 import { resolveEffectiveMessagesConfig, resolveIdentityName } from "../agents/identity.js";
-import {
-  extractShortModelName,
-  type ResponsePrefixContext,
-} from "../auto-reply/reply/response-prefix-template.js";
+import { extractShortModelName, type ResponsePrefixContext } from "../auto-reply/reply/response-prefix-template.js";
 import type { GetReplyOptions } from "../auto-reply/types.js";
 import { getChannelPlugin } from "../channels/plugins/index.js";
 import type { EasyConfig } from "../config/config.js";
@@ -19,10 +16,7 @@ export type ReplyPrefixContextBundle = {
 
 export type ReplyPrefixOptions = Pick<
   ReplyPrefixContextBundle,
-  | "responsePrefix"
-  | "enableSlackInteractiveReplies"
-  | "responsePrefixContextProvider"
-  | "onModelSelected"
+  "responsePrefix" | "enableSlackInteractiveReplies" | "responsePrefixContextProvider" | "onModelSelected"
 >;
 
 export function createReplyPrefixContext(params: {
@@ -67,12 +61,8 @@ export function createReplyPrefixOptions(params: {
   channel?: string;
   accountId?: string;
 }): ReplyPrefixOptions {
-  const {
-    responsePrefix,
-    enableSlackInteractiveReplies,
-    responsePrefixContextProvider,
-    onModelSelected,
-  } = createReplyPrefixContext(params);
+  const { responsePrefix, enableSlackInteractiveReplies, responsePrefixContextProvider, onModelSelected } =
+    createReplyPrefixContext(params);
   return {
     responsePrefix,
     enableSlackInteractiveReplies,

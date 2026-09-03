@@ -14,11 +14,7 @@ import {
   normalizeTextForComparison,
 } from "../../pi-embedded-helpers.js";
 import type { ToolResultFormat } from "../../pi-embedded-subscribe.js";
-import {
-  extractAssistantText,
-  extractAssistantThinking,
-  formatReasoningMessage,
-} from "../../pi-embedded-utils.js";
+import { extractAssistantText, extractAssistantThinking, formatReasoningMessage } from "../../pi-embedded-utils.js";
 import { isLikelyMutatingToolName } from "../../tool-mutation.js";
 import type { ToolErrorContext } from "../../tools/tool-error-context.js";
 
@@ -145,21 +141,13 @@ export function buildEmbeddedRunPayloads(params: {
             model: params.model,
           })
       : undefined;
-  const rawErrorMessage = lastAssistantErrored
-    ? params.lastAssistant?.errorMessage?.trim() || undefined
-    : undefined;
-  const rawErrorFingerprint = rawErrorMessage
-    ? getApiErrorPayloadFingerprint(rawErrorMessage)
-    : null;
-  const formattedRawErrorMessage = rawErrorMessage
-    ? formatRawAssistantErrorForUi(rawErrorMessage)
-    : null;
+  const rawErrorMessage = lastAssistantErrored ? params.lastAssistant?.errorMessage?.trim() || undefined : undefined;
+  const rawErrorFingerprint = rawErrorMessage ? getApiErrorPayloadFingerprint(rawErrorMessage) : null;
+  const formattedRawErrorMessage = rawErrorMessage ? formatRawAssistantErrorForUi(rawErrorMessage) : null;
   const normalizedFormattedRawErrorMessage = formattedRawErrorMessage
     ? normalizeTextForComparison(formattedRawErrorMessage)
     : null;
-  const normalizedRawErrorText = rawErrorMessage
-    ? normalizeTextForComparison(rawErrorMessage)
-    : null;
+  const normalizedRawErrorText = rawErrorMessage ? normalizeTextForComparison(rawErrorMessage) : null;
   const normalizedErrorText = errorText ? normalizeTextForComparison(errorText) : null;
   const normalizedGenericBillingErrorText = normalizeTextForComparison(BILLING_ERROR_USER_MESSAGE);
   const genericErrorText = "The AI service returned an error. Please try again.";
@@ -221,11 +209,7 @@ export function buildEmbeddedRunPayloads(params: {
       if (trimmed === genericErrorText) {
         return true;
       }
-      if (
-        normalized &&
-        normalizedGenericBillingErrorText &&
-        normalized === normalizedGenericBillingErrorText
-      ) {
+      if (normalized && normalizedGenericBillingErrorText && normalized === normalizedGenericBillingErrorText) {
         return true;
       }
     }
@@ -257,12 +241,9 @@ export function buildEmbeddedRunPayloads(params: {
   };
   const answerTexts = suppressAssistantArtifacts
     ? []
-    : (params.assistantTexts.length
-        ? params.assistantTexts
-        : fallbackAnswerText
-          ? [fallbackAnswerText]
-          : []
-      ).filter((text) => !shouldSuppressRawErrorText(text));
+    : (params.assistantTexts.length ? params.assistantTexts : fallbackAnswerText ? [fallbackAnswerText] : []).filter(
+        (text) => !shouldSuppressRawErrorText(text),
+      );
 
   let hasUserFacingAssistantReply = false;
   for (const text of answerTexts) {
@@ -306,9 +287,7 @@ export function buildEmbeddedRunPayloads(params: {
         { markdown: useMarkdown },
       );
       const errorSuffix =
-        warningPolicy.includeDetails && params.lastToolError.error
-          ? `: ${params.lastToolError.error}`
-          : "";
+        warningPolicy.includeDetails && params.lastToolError.error ? `: ${params.lastToolError.error}` : "";
       // Append the structured remedy when the producer attached one, so the
       // warning tells the agent what to do next (load / retry / use another
       // action). Absent on the legacy/uncoerced path — then the text is exactly

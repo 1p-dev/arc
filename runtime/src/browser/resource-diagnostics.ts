@@ -11,17 +11,11 @@ import {
   type BrowserProcessEntry,
   type BrowserProcessSnapshot,
 } from "./chrome-mcp-orphans.js";
-import {
-  listRecentBrowserSessionReleases,
-  type BrowserSessionRelease,
-} from "./chrome-mcp-sweeper.js";
+import { listRecentBrowserSessionReleases, type BrowserSessionRelease } from "./chrome-mcp-sweeper.js";
 import { listChromeMcpSessions, type ChromeMcpSessionInfo } from "./chrome-mcp.js";
 import { resolveEasyUserDataDir } from "./chrome.js";
 import { resolveBrowserConfig, resolveProfile } from "./config.js";
-import {
-  getVisualBrowserBackendsRevision,
-  listVisualBrowserProcessOwners,
-} from "./visual-browser-registry.js";
+import { getVisualBrowserBackendsRevision, listVisualBrowserProcessOwners } from "./visual-browser-registry.js";
 
 export type BrowserResourceSession = {
   profile: string;
@@ -100,8 +94,7 @@ export type BrowserResourceDiagnosticsDepsOverrides = Partial<{
 export const __testing = {
   setDepsForTest(overrides: BrowserResourceDiagnosticsDepsOverrides | null) {
     browserResourceCache = null;
-    browserResourceDeps.listChromeMcpSessions =
-      overrides?.listChromeMcpSessions ?? listChromeMcpSessions;
+    browserResourceDeps.listChromeMcpSessions = overrides?.listChromeMcpSessions ?? listChromeMcpSessions;
     browserResourceDeps.listRecentBrowserSessionReleases =
       overrides?.listRecentBrowserSessionReleases ?? listRecentBrowserSessionReleases;
     browserResourceDeps.loadConfig = overrides?.loadConfig ?? loadConfig;
@@ -134,10 +127,7 @@ function summarizeOwnedProcesses(
     (entry): entry is BrowserProcessEntry => entry !== undefined,
   );
   const measured = ownedProcesses.filter(
-    (entry) =>
-      typeof entry.rssAnonBytes === "number" &&
-      Number.isFinite(entry.rssAnonBytes) &&
-      entry.rssAnonBytes >= 0,
+    (entry) => typeof entry.rssAnonBytes === "number" && Number.isFinite(entry.rssAnonBytes) && entry.rssAnonBytes >= 0,
   );
 
   return {
@@ -191,9 +181,7 @@ export function readBrowserResourceDiagnostics(
     idleMs: session.idleMs,
     ready: session.ready,
     activeCalls: session.activeCalls,
-    owned:
-      typeof session.userDataDir === "string" &&
-      isInsideDirectory(managedRoot, session.userDataDir),
+    owned: typeof session.userDataDir === "string" && isInsideDirectory(managedRoot, session.userDataDir),
   }));
   const processNotes = new Map<number, string>();
   const liveByTransportPid = new Map<number, ChromeMcpSessionInfo>();
@@ -314,10 +302,7 @@ export function readBrowserResourceDiagnostics(
     profileByUserDataDir.set(resolvedUserDataDir, { profile: session.profile });
     const existing = profilesByUserDataDir.get(resolvedUserDataDir);
     profilesByUserDataDir.set(resolvedUserDataDir, {
-      profile:
-        existing && existing.profile.localeCompare(session.profile) <= 0
-          ? existing.profile
-          : session.profile,
+      profile: existing && existing.profile.localeCompare(session.profile) <= 0 ? existing.profile : session.profile,
       transport: "chrome-mcp",
       processCount: processSnapshot.available
         ? (ownedProcessCountsByUserDataDir.get(resolvedUserDataDir)?.size ?? 0)
@@ -357,9 +342,7 @@ export function readBrowserResourceDiagnostics(
       if (!profile || profile.driver !== "openclaw" || !profile.cdpIsLoopback) {
         continue;
       }
-      const resolvedUserDataDir = path.resolve(
-        resolveEasyUserDataDir(profile.name, profile.userDataDir),
-      );
+      const resolvedUserDataDir = path.resolve(resolveEasyUserDataDir(profile.name, profile.userDataDir));
       if (!isInsideDirectory(managedRoot, resolvedUserDataDir)) {
         continue;
       }

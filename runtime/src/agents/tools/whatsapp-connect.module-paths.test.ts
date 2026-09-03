@@ -39,9 +39,7 @@ const LEGACY_TENANT = "/data/state/extensions/whatsapp/login-qr-api.js";
 
 /** The canon's real behaviour: join the parts onto the resolved state dir. */
 function stateDirIs(stateDir: string): void {
-  mocks.easyStatePath.mockImplementation((...parts: string[]) =>
-    nodePath.join(stateDir, ...parts),
-  );
+  mocks.easyStatePath.mockImplementation((...parts: string[]) => nodePath.join(stateDir, ...parts));
 }
 
 afterEach(() => {
@@ -55,9 +53,7 @@ describe("whatsappModulePaths", () => {
 
     const paths = whatsappModulePaths();
 
-    expect(paths[0]).toBe(
-      nodePath.join("/opt/easy/dist", "extensions", "whatsapp", "login-qr-api.js"),
-    );
+    expect(paths[0]).toBe(nodePath.join("/opt/easy/dist", "extensions", "whatsapp", "login-qr-api.js"));
     // The container's own layout appears only when the resolver answers it.
     expect(paths.some((p) => p.startsWith("/app/dist"))).toBe(false);
 
@@ -94,15 +90,9 @@ describe("whatsappModulePaths", () => {
 
     const paths = whatsappModulePaths();
 
-    expect(paths[1]).toBe(
-      nodePath.join("/mnt/tenant-7/state", "extensions", "whatsapp", "login-qr-api.js"),
-    );
+    expect(paths[1]).toBe(nodePath.join("/mnt/tenant-7/state", "extensions", "whatsapp", "login-qr-api.js"));
     expect(paths[1].startsWith("/mnt/tenant-7/state" + nodePath.sep)).toBe(true);
-    expect(mocks.easyStatePath).toHaveBeenCalledWith(
-      "extensions",
-      "whatsapp",
-      "login-qr-api.js",
-    );
+    expect(mocks.easyStatePath).toHaveBeenCalledWith("extensions", "whatsapp", "login-qr-api.js");
   });
 
   it("answers exactly what it answered before on the unsplit tenant layout", () => {
@@ -111,10 +101,7 @@ describe("whatsappModulePaths", () => {
     mocks.resolveEasyDistDir.mockReturnValue("/app/dist");
     stateDirIs("/data/state");
 
-    expect(whatsappModulePaths()).toEqual([
-      "/app/dist/extensions/whatsapp/login-qr-api.js",
-      LEGACY_TENANT,
-    ]);
+    expect(whatsappModulePaths()).toEqual(["/app/dist/extensions/whatsapp/login-qr-api.js", LEGACY_TENANT]);
   });
 
   it("keeps the tenant literal as a LAST resort, behind both resolvers", () => {

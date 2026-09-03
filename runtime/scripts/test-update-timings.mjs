@@ -80,6 +80,4 @@ const output = {
 };
 
 writeJsonFile(opts.out, output);
-console.log(
-  `[test-update-timings] wrote ${String(Object.keys(files).length)} timings to ${opts.out}`,
-);
+console.log(`[test-update-timings] wrote ${String(Object.keys(files).length)} timings to ${opts.out}`);

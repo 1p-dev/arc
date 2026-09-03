@@ -34,9 +34,7 @@ describe("legacy migrate audio transcription", () => {
       },
     });
 
-    expect(res.changes).toContain(
-      "Removed routing.transcribeAudio (tools.media.audio.models already set).",
-    );
+    expect(res.changes).toContain("Removed routing.transcribeAudio (tools.media.audio.models already set).");
     expect(res.config?.tools?.media?.audio?.models).toEqual([{ command: "existing", type: "cli" }]);
     expect((res.config as { routing?: unknown } | null)?.routing).toBeUndefined();
   });
@@ -108,9 +106,7 @@ describe("legacy migrate mention routing", () => {
       },
     });
 
-    expect(res.changes).toContain(
-      'Moved telegram.requireMention → channels.telegram.groups."*".requireMention.',
-    );
+    expect(res.changes).toContain('Moved telegram.requireMention → channels.telegram.groups."*".requireMention.');
     expect(res.config?.channels?.telegram?.groups?.["*"]?.requireMention).toBe(false);
     expect(
       (res.config?.channels?.telegram as { requireMention?: unknown } | undefined)?.requireMention,
@@ -134,9 +130,7 @@ describe("legacy migrate heartbeat -> sentry config", () => {
       every: "30m",
     });
     expect((res.config as { heartbeat?: unknown } | null)?.heartbeat).toBeUndefined();
-    expect(
-      (res.config?.agents?.defaults as { heartbeat?: unknown } | undefined)?.heartbeat,
-    ).toBeUndefined();
+    expect((res.config?.agents?.defaults as { heartbeat?: unknown } | undefined)?.heartbeat).toBeUndefined();
   });
 
   it("moves top-level heartbeat visibility into channels.defaults.sentry", () => {
@@ -217,9 +211,7 @@ describe("legacy migrate heartbeat -> sentry config", () => {
 
     expect(res.changes).toContain("Renamed agents.defaults.heartbeat → agents.defaults.sentry.");
     expect(res.config?.agents?.defaults?.sentry).toEqual({ every: "45m", target: "telegram" });
-    expect(
-      (res.config?.agents?.defaults as { heartbeat?: unknown } | undefined)?.heartbeat,
-    ).toBeUndefined();
+    expect((res.config?.agents?.defaults as { heartbeat?: unknown } | undefined)?.heartbeat).toBeUndefined();
   });
 
   it("renames a per-channel heartbeat to sentry", () => {
@@ -231,21 +223,20 @@ describe("legacy migrate heartbeat -> sentry config", () => {
     });
 
     expect(res.config?.channels?.defaults?.sentry).toEqual({ showOk: false });
-    expect(
-      (res.config?.channels as { telegram?: { sentry?: unknown } } | undefined)?.telegram?.sentry,
-    ).toEqual({ showAlerts: true });
+    expect((res.config?.channels as { telegram?: { sentry?: unknown } } | undefined)?.telegram?.sentry).toEqual({
+      showAlerts: true,
+    });
   });
 
   it("drops blocked prototype keys when migrating top-level heartbeat", () => {
     const res = migrateLegacyConfig(
-      JSON.parse(
-        '{"heartbeat":{"every":"30m","__proto__":{"polluted":true},"showOk":true}}',
-      ) as Record<string, unknown>,
+      JSON.parse('{"heartbeat":{"every":"30m","__proto__":{"polluted":true},"showOk":true}}') as Record<
+        string,
+        unknown
+      >,
     );
 
-    const sentry = res.config?.agents?.defaults?.sentry as
-      | Record<string, unknown>
-      | undefined;
+    const sentry = res.config?.agents?.defaults?.sentry as Record<string, unknown> | undefined;
     expect(sentry?.every).toBe("30m");
     expect((sentry as { polluted?: unknown } | undefined)?.polluted).toBeUndefined();
     expect(Object.prototype.hasOwnProperty.call(sentry ?? {}, "__proto__")).toBe(false);
@@ -287,10 +278,7 @@ describe("legacy migrate controlUi.allowedOrigins seed (issue #29385)", () => {
         auth: { mode: "token", token: "tok" },
       },
     });
-    expect(res.config?.gateway?.controlUi?.allowedOrigins).toEqual([
-      "http://localhost:9000",
-      "http://127.0.0.1:9000",
-    ]);
+    expect(res.config?.gateway?.controlUi?.allowedOrigins).toEqual(["http://localhost:9000", "http://127.0.0.1:9000"]);
   });
 
   it("seeds allowedOrigins including custom bind host for bind=custom", () => {

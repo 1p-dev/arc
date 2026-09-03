@@ -26,16 +26,9 @@ type XaiCompatModel = ProviderRuntimeModel & Parameters<typeof applyXaiModelComp
 const PROVIDER_ID = "openrouter";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const OPENROUTER_DEFAULT_MAX_TOKENS = 8192;
-const OPENROUTER_CACHE_TTL_MODEL_PREFIXES = [
-  "anthropic/",
-  "moonshot/",
-  "moonshotai/",
-  "zai/",
-] as const;
+const OPENROUTER_CACHE_TTL_MODEL_PREFIXES = ["anthropic/", "moonshot/", "moonshotai/", "zai/"] as const;
 
-function buildDynamicOpenRouterModel(
-  ctx: ProviderResolveDynamicModelContext,
-): ProviderRuntimeModel {
+function buildDynamicOpenRouterModel(ctx: ProviderResolveDynamicModelContext): ProviderRuntimeModel {
   const capabilities = getOpenRouterModelCapabilities(ctx.modelId);
   return {
     id: ctx.modelId,
@@ -62,9 +55,7 @@ function injectOpenRouterRouting(
     (
       baseStreamFn ??
       ((nextModel, nextContext, nextOptions) => {
-        throw new Error(
-          `OpenRouter routing wrapper requires an underlying streamFn for ${String(nextModel.id)}.`,
-        );
+        throw new Error(`OpenRouter routing wrapper requires an underlying streamFn for ${String(nextModel.id)}.`);
       })
     )(
       {
@@ -152,8 +143,7 @@ export default definePluginEntry({
         if (providerRouting) {
           streamFn = injectOpenRouterRouting(streamFn, providerRouting);
         }
-        const skipReasoningInjection =
-          ctx.modelId === "auto" || isProxyReasoningUnsupported(ctx.modelId);
+        const skipReasoningInjection = ctx.modelId === "auto" || isProxyReasoningUnsupported(ctx.modelId);
         const openRouterThinkingLevel = skipReasoningInjection ? undefined : ctx.thinkingLevel;
         streamFn = createOpenRouterWrapper(streamFn, openRouterThinkingLevel);
         streamFn = createOpenRouterSystemCacheWrapper(streamFn);

@@ -1,9 +1,8 @@
-import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
-import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
-import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
+import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
+import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   copyProjectSkill,
   createProjectSkill,
@@ -19,8 +18,9 @@ import {
   type ProjectSkillRef,
   type ProjectSkillVisibility,
 } from "../../projects/skills-store.js";
-import { resolveSkillWithContext } from "./resolution.js";
+import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
 import { publicSkillLocationFields } from "./output.js";
+import { resolveSkillWithContext } from "./resolution.js";
 import { registerSkillNotesRpc } from "./rpc-notes.js";
 import type { BundledRoots } from "./sync.js";
 
@@ -62,10 +62,7 @@ export type RegisterGatewayMethod = (
  * Each handler uses `await import("./sync.js")` to keep the
  * static import surface tiny.
  */
-export function registerSkillsRpcs(
-  register: RegisterGatewayMethod,
-  deps: SkillsRpcDeps,
-): void {
+export function registerSkillsRpcs(register: RegisterGatewayMethod, deps: SkillsRpcDeps): void {
   register("skills.content", async ({ params, respond }: any) => {
     const { names, agentId, workspaceDir, sessionKey, projectId } = (params ?? {}) as {
       names?: string[];
@@ -88,7 +85,9 @@ export function registerSkillsRpcs(
     if (!wsDir && agentId) {
       try {
         wsDir = await deps.resolveAgentWorkspaceDir(agentId);
-      } catch { /* best-effort -- fall back to non-workspace dirs */ }
+      } catch {
+        /* best-effort -- fall back to non-workspace dirs */
+      }
     }
     const { resolveSkillsDirCandidates } = await import("./sync.js");
     const bundledDirs = resolveSkillsDirCandidates(deps.bundledRoots());
@@ -98,12 +97,15 @@ export function registerSkillsRpcs(
       // Sanitise: only allow alphanumeric, dashes, underscores
       if (!/^[a-zA-Z0-9_-]+$/.test(name)) continue;
 
-      let content = (await resolveSkillWithContext(name, {
-        sessionKey,
-        projectId,
-        workspaceDir: wsDir,
-        agentId,
-      }))?.content ?? null;
+      let content =
+        (
+          await resolveSkillWithContext(name, {
+            sessionKey,
+            projectId,
+            workspaceDir: wsDir,
+            agentId,
+          })
+        )?.content ?? null;
       for (const dir of content ? [] : bundledDirs) {
         try {
           content = await fs.readFile(nodePath.join(dir, name, "SKILL.md"), "utf-8");
@@ -128,7 +130,15 @@ export function registerSkillsRpcs(
   // bundled fallback, so per-agent (workspace) skills resolve too. The single
   // `path` read is sandboxed to the resolved skill dir via realpath.
   register("skills.files", async ({ params, respond }: any) => {
-    const { name, workspaceDir, agentId, sessionKey, projectId, scope, path: reqPath } = (params ?? {}) as {
+    const {
+      name,
+      workspaceDir,
+      agentId,
+      sessionKey,
+      projectId,
+      scope,
+      path: reqPath,
+    } = (params ?? {}) as {
       name?: string;
       workspaceDir?: string;
       agentId?: string;
@@ -146,8 +156,7 @@ export function registerSkillsRpcs(
     // (e.g. a growth-hacker agent's growth-core) resolve. Prefer an explicit
     // workspaceDir; otherwise derive it from agentId -- the AgentDetail skills
     // tab has the agentId, not the on-disk path. Mirrors skills.content.
-    let wsDir: string | undefined =
-      typeof workspaceDir === "string" && workspaceDir ? workspaceDir : undefined;
+    let wsDir: string | undefined = typeof workspaceDir === "string" && workspaceDir ? workspaceDir : undefined;
     if (!wsDir && typeof agentId === "string" && agentId) {
       try {
         wsDir = await deps.resolveAgentWorkspaceDir(agentId);
@@ -168,8 +177,7 @@ export function registerSkillsRpcs(
     if (resolved) {
       if (
         scope?.kind === "project" &&
-        (resolved.projectId !== scope.projectId ||
-          (scope.library && resolved.projectLibrary !== scope.library))
+        (resolved.projectId !== scope.projectId || (scope.library && resolved.projectLibrary !== scope.library))
       ) {
         respond(false, { error: `project skill not found: ${name}` });
         return;
@@ -303,7 +311,7 @@ export function registerSkillsRpcs(
       query,
       typeof limit === "number" ? Math.min(limit, 50) : 10,
       workspaceDir,
-      agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined,
+      agentId ? (resolveAgentSkillRole(agentId) ?? undefined) : undefined,
       undefined,
       { sessionKey, projectId, workspaceDir, agentId },
     );

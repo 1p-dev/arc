@@ -1,8 +1,5 @@
 import { splitShellArgs } from "../utils/shell-argv.js";
-import {
-  resolveCommandResolutionFromArgv,
-  type CommandResolution,
-} from "./exec-command-resolution.js";
+import { resolveCommandResolutionFromArgv, type CommandResolution } from "./exec-command-resolution.js";
 export { DEFAULT_SAFE_BINS } from "./exec-safe-bin-policy.js";
 
 export {
@@ -44,19 +41,7 @@ export type ShellChainPart = {
 
 const DISALLOWED_PIPELINE_TOKENS = new Set([">", "<", "`", "\n", "\r", "(", ")"]);
 const DOUBLE_QUOTE_ESCAPES = new Set(["\\", '"', "$", "`"]);
-const WINDOWS_UNSUPPORTED_TOKENS = new Set([
-  "&",
-  "|",
-  "<",
-  ">",
-  "^",
-  "(",
-  ")",
-  "%",
-  "!",
-  "\n",
-  "\r",
-]);
+const WINDOWS_UNSUPPORTED_TOKENS = new Set(["&", "|", "<", ">", "^", "(", ")", "%", "!", "\n", "\r"]);
 
 function isDoubleQuoteEscape(next: string | undefined): next is string {
   return Boolean(next && DOUBLE_QUOTE_ESCAPES.has(next));
@@ -432,11 +417,7 @@ export function isWindowsPlatform(platform?: string | null): boolean {
   return normalized.startsWith("win");
 }
 
-function parseSegmentsFromParts(
-  parts: string[],
-  cwd?: string,
-  env?: NodeJS.ProcessEnv,
-): ExecCommandSegment[] | null {
+function parseSegmentsFromParts(parts: string[], cwd?: string, env?: NodeJS.ProcessEnv): ExecCommandSegment[] | null {
   const segments: ExecCommandSegment[] = [];
   for (const raw of parts) {
     const argv = splitShellArgs(raw);
@@ -673,8 +654,7 @@ export function resolvePlannedSegmentArgv(segment: ExecCommandSegment): string[]
   }
   const argv = [...baseArgv];
   const execution = segment.resolution?.execution;
-  const resolvedExecutable =
-    execution?.resolvedRealPath?.trim() ?? execution?.resolvedPath?.trim() ?? "";
+  const resolvedExecutable = execution?.resolvedRealPath?.trim() ?? execution?.resolvedPath?.trim() ?? "";
   if (resolvedExecutable) {
     argv[0] = resolvedExecutable;
   }

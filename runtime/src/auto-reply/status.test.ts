@@ -11,17 +11,10 @@ import {
 import type { EasyConfig } from "../config/config.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { createSuccessfulImageMediaDecision } from "./media-understanding.test-fixtures.js";
-import {
-  buildCommandsMessage,
-  buildCommandsMessagePaginated,
-  buildHelpMessage,
-  buildStatusMessage,
-} from "./status.js";
+import { buildCommandsMessage, buildCommandsMessagePaginated, buildHelpMessage, buildStatusMessage } from "./status.js";
 
 const { listPluginCommands } = vi.hoisted(() => ({
-  listPluginCommands: vi.fn(
-    (): Array<{ name: string; description: string; pluginId: string }> => [],
-  ),
+  listPluginCommands: vi.fn((): Array<{ name: string; description: string; pluginId: string }> => []),
 }));
 
 vi.mock("../plugins/commands.js", () => ({
@@ -893,11 +886,7 @@ describe("buildStatusMessage", () => {
     totalTokens: 1003,
   } as const;
 
-  function writeBaselineTranscriptUsageLog(params: {
-    dir: string;
-    agentId: string;
-    sessionId: string;
-  }) {
+  function writeBaselineTranscriptUsageLog(params: { dir: string; agentId: string; sessionId: string }) {
     writeTranscriptUsageLog({
       ...params,
       usage: baselineTranscriptUsage,
@@ -1322,9 +1311,7 @@ describe("buildCommandsMessagePaginated", () => {
   });
 
   it("includes plugin commands in the paginated list", async () => {
-    const pluginCommands = [
-      { name: "plugin_cmd", description: "Plugin command", pluginId: "demo-plugin" },
-    ];
+    const pluginCommands = [{ name: "plugin_cmd", description: "Plugin command", pluginId: "demo-plugin" }];
     listPluginCommands.mockImplementation(() => pluginCommands);
     expect(listPluginCommands()).toEqual(pluginCommands);
     vi.resetModules();

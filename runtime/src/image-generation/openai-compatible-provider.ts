@@ -1,14 +1,6 @@
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import {
-  ensureAuthProfileStore,
-  hasVaultCutoverForProvider,
-  resolveApiKeyForProvider,
-} from "../agents/model-auth.js";
-import type {
-  GeneratedImageAsset,
-  ImageGenerationProvider,
-  ImageGenerationResult,
-} from "./types.js";
+import { ensureAuthProfileStore, hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../agents/model-auth.js";
+import type { GeneratedImageAsset, ImageGenerationProvider, ImageGenerationResult } from "./types.js";
 
 // A GENERIC OpenAI-Images-compatible image provider, synthesised on demand for a
 // CUSTOM connection -- a provider id we have no built-in adapter for, connected
@@ -77,8 +69,7 @@ async function resolveCustomApiKey(
     authStore?: unknown;
   },
 ): Promise<string | undefined> {
-  const authStore =
-    (req.authStore as AuthProfileStore | undefined) ?? ensureAuthProfileStore(req.agentDir);
+  const authStore = (req.authStore as AuthProfileStore | undefined) ?? ensureAuthProfileStore(req.agentDir);
   const vaultCutover = hasVaultCutoverForProvider(authStore, providerId);
   // Vault (providers-tool connect, keyed by the connection name) + named env vars.
   try {
@@ -215,23 +206,13 @@ export async function discoverCustomImageModels(params: {
 }
 
 function sniffImageMime(buffer: Buffer): string {
-  if (
-    buffer.length >= 4 &&
-    buffer[0] === 0x89 &&
-    buffer[1] === 0x50 &&
-    buffer[2] === 0x4e &&
-    buffer[3] === 0x47
-  ) {
+  if (buffer.length >= 4 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
     return "image/png";
   }
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
     return "image/jpeg";
   }
-  if (
-    buffer.length >= 12 &&
-    buffer.toString("ascii", 0, 4) === "RIFF" &&
-    buffer.toString("ascii", 8, 12) === "WEBP"
-  ) {
+  if (buffer.length >= 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") {
     return "image/webp";
   }
   return "image/png";
@@ -246,9 +227,7 @@ function fileExtensionForMimeType(mimeType: string): string {
   return slashIndex >= 0 ? normalized.slice(slashIndex + 1) || "png" : "png";
 }
 
-export function buildOpenAICompatibleImageGenerationProvider(
-  providerId: string,
-): ImageGenerationProvider {
+export function buildOpenAICompatibleImageGenerationProvider(providerId: string): ImageGenerationProvider {
   return {
     id: providerId,
     label: providerId,
@@ -339,9 +318,7 @@ export function buildOpenAICompatibleImageGenerationProvider(
 
       if (!response.ok) {
         const text = await response.text().catch(() => "");
-        throw new Error(
-          `${providerId} image generation failed (${response.status}): ${text || response.statusText}`,
-        );
+        throw new Error(`${providerId} image generation failed (${response.status}): ${text || response.statusText}`);
       }
 
       const data = (await response.json()) as OpenAIImageApiResponse;

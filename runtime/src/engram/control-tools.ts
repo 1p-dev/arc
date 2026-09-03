@@ -40,13 +40,8 @@ export function createEngramSleepCheckpointTool(
     async execute(_id: string, rawParams: unknown) {
       const params = rawParams as Record<string, unknown>;
       try {
-        const message =
-          typeof params.message === "string" && params.message.trim()
-            ? params.message.trim()
-            : undefined;
-        const checkpoint = await (
-          dependencies.getCoordinator ?? getEngramCoordinator
-        )().checkpointSleep({
+        const message = typeof params.message === "string" && params.message.trim() ? params.message.trim() : undefined;
+        const checkpoint = await (dependencies.getCoordinator ?? getEngramCoordinator)().checkpointSleep({
           caller: {
             agentId: context.agentId,
             sessionKey: context.sessionKey,
@@ -85,8 +80,7 @@ export function createEngramSleepCompleteTool(
       properties: {
         summary: {
           type: "object",
-          description:
-            "Run summary with processed, remaining, created_files, merged_files, unsorted_files and notes.",
+          description: "Run summary with processed, remaining, created_files, merged_files, unsorted_files and notes.",
         },
         cleanup_completed: {
           type: "boolean",
@@ -106,8 +100,7 @@ export function createEngramSleepCompleteTool(
             scope: {
               type: "string",
               enum: ["memory_space", "system"],
-              description:
-                "Use memory_space only when the fault is provably confined to the current target.",
+              description: "Use memory_space only when the fault is provably confined to the current target.",
             },
             permanence: {
               type: "string",
@@ -142,17 +135,13 @@ export function createEngramSleepCompleteTool(
           params.summary && typeof params.summary === "object"
             ? (params.summary as Record<string, unknown>)
             : undefined;
-        const error =
-          typeof params.error === "string" && params.error.trim() ? params.error.trim() : undefined;
+        const error = typeof params.error === "string" && params.error.trim() ? params.error.trim() : undefined;
         const failure =
           params.failure && typeof params.failure === "object" && !Array.isArray(params.failure)
             ? params.failure
             : undefined;
-        const cleanupCompleted =
-          typeof params.cleanup_completed === "boolean" ? params.cleanup_completed : undefined;
-        const completion = await (
-          dependencies.getCoordinator ?? getEngramCoordinator
-        )().completeSleep({
+        const cleanupCompleted = typeof params.cleanup_completed === "boolean" ? params.cleanup_completed : undefined;
+        const completion = await (dependencies.getCoordinator ?? getEngramCoordinator)().completeSleep({
           caller: {
             agentId: context.agentId,
             sessionKey: context.sessionKey,
@@ -175,9 +164,7 @@ export function createEngramSleepCompleteTool(
           message: completion.message,
         });
         try {
-          await context.onYield?.(
-            "Engram completion was accepted; waiting for the gateway command to settle.",
-          );
+          await context.onYield?.("Engram completion was accepted; waiting for the gateway command to settle.");
         } catch {
           // The coordinator retains the active slot and its health checks fail
           // closed if the model loop cannot be stopped and settled normally.

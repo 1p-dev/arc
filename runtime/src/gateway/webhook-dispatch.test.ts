@@ -82,7 +82,15 @@ describe("dispatchRegistryEndpoint (Plan 04 slice 2.3b)", () => {
   it("401s when the resolved row name does not match the request path", async () => {
     const ep = endpoint({ name: "other" });
     const r = await dispatchRegistryEndpoint(
-      { endpoint: ep, requestName: "hook1", rawBody: Buffer.from("{}"), headers: {}, token: undefined, clientIp: null, url },
+      {
+        endpoint: ep,
+        requestName: "hook1",
+        rawBody: Buffer.from("{}"),
+        headers: {},
+        token: undefined,
+        clientIp: null,
+        url,
+      },
       deps(),
     );
     expect(r.status).toBe(401);
@@ -102,7 +110,11 @@ describe("dispatchRegistryEndpoint (Plan 04 slice 2.3b)", () => {
   });
 
   it("notify: maps a delivery failure to its status + records a failed fire", async () => {
-    const d = deps({ dispatchNotify: vi.fn(async (): Promise<HookNotifyResult> => ({ ok: false, error: "notify delivery failed", status: 502 })) });
+    const d = deps({
+      dispatchNotify: vi.fn(
+        async (): Promise<HookNotifyResult> => ({ ok: false, error: "notify delivery failed", status: 502 }),
+      ),
+    });
     const r = await call({ target: { channel: "telegram", to: "1", message: "x" } }, "{}", d);
     expect(r).toMatchObject({ status: 502, fire: { ok: false } });
   });
@@ -132,7 +144,15 @@ describe("dispatchRegistryEndpoint (Plan 04 slice 2.3b)", () => {
     const d = deps();
     const ep = endpoint({ contentTypes: ["application/json"] });
     const r = await dispatchRegistryEndpoint(
-      { endpoint: ep, requestName: ep.name, rawBody: Buffer.from("{}"), headers: { "content-type": "text/plain" }, token: undefined, clientIp: null, url },
+      {
+        endpoint: ep,
+        requestName: ep.name,
+        rawBody: Buffer.from("{}"),
+        headers: { "content-type": "text/plain" },
+        token: undefined,
+        clientIp: null,
+        url,
+      },
       d,
     );
     expect(r).toMatchObject({ status: 415, fire: { ok: false } });
@@ -158,7 +178,11 @@ describe("dispatchRegistryEndpoint (Plan 04 slice 2.3b)", () => {
     );
     expect(r).toMatchObject({ status: 200, body: { ok: true, runId: "run_123" }, fire: { ok: true } });
     expect(d.dispatchAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "summarise this", sessionKey: "agent:main:main", externalContentSource: "webhook" }),
+      expect.objectContaining({
+        message: "summarise this",
+        sessionKey: "agent:main:main",
+        externalContentSource: "webhook",
+      }),
     );
   });
 });

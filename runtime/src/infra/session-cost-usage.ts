@@ -12,10 +12,7 @@ import {
   parseSessionArchiveTimestamp,
   parseUsageCountedSessionIdFromFileName,
 } from "../config/sessions/artifacts.js";
-import {
-  resolveSessionFilePath,
-  resolveSessionTranscriptsDirForAgent,
-} from "../config/sessions/paths.js";
+import { resolveSessionFilePath, resolveSessionTranscriptsDirForAgent } from "../config/sessions/paths.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { stripEnvelope, stripMessageIdHints } from "../shared/chat-envelope.js";
 import { countToolResults, extractToolCallNames } from "../utils/transcript-tools.js";
@@ -139,8 +136,7 @@ const parseTranscriptEntry = (entry: Record<string, unknown>): ParsedTranscriptE
     return null;
   }
 
-  const usageRaw =
-    (message.usage as UsageLike | undefined) ?? (entry.usage as UsageLike | undefined);
+  const usageRaw = (message.usage as UsageLike | undefined) ?? (entry.usage as UsageLike | undefined);
   const usage = usageRaw ? (normalizeUsage(usageRaw) ?? undefined) : undefined;
 
   const provider =
@@ -196,8 +192,7 @@ const applyUsageTotals = (totals: CostUsageTotals, usage: NormalizedUsage) => {
   totals.cacheRead += usage.cacheRead ?? 0;
   totals.cacheWrite += usage.cacheWrite ?? 0;
   const totalTokens =
-    usage.total ??
-    (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+    usage.total ?? (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
   totals.totalTokens += totalTokens;
 };
 
@@ -319,9 +314,7 @@ export function resolveExistingUsageSessionFile(params: {
   }
 
   try {
-    const sessionsDir = candidate
-      ? path.dirname(candidate)
-      : resolveSessionTranscriptsDirForAgent(params.agentId);
+    const sessionsDir = candidate ? path.dirname(candidate) : resolveSessionTranscriptsDirForAgent(params.agentId);
     const baseFileName = `${sessionId}.jsonl`;
     const entries = fs.readdirSync(sessionsDir, { withFileTypes: true }).filter((entry) => {
       return (
@@ -341,14 +334,8 @@ export function resolveExistingUsageSessionFile(params: {
       .filter((entry) => isSessionArchiveArtifactName(entry.name))
       .map((entry) => entry.name)
       .toSorted((a, b) => {
-        const tsA =
-          parseSessionArchiveTimestamp(a, "deleted") ??
-          parseSessionArchiveTimestamp(a, "reset") ??
-          0;
-        const tsB =
-          parseSessionArchiveTimestamp(b, "deleted") ??
-          parseSessionArchiveTimestamp(b, "reset") ??
-          0;
+        const tsA = parseSessionArchiveTimestamp(a, "deleted") ?? parseSessionArchiveTimestamp(a, "reset") ?? 0;
+        const tsB = parseSessionArchiveTimestamp(b, "deleted") ?? parseSessionArchiveTimestamp(b, "reset") ?? 0;
         return tsB - tsA || b.localeCompare(a);
       })[0];
 
@@ -498,11 +485,7 @@ export async function discoverAllSessions(params?: {
               firstUserMessage = content.slice(0, 100);
             } else if (Array.isArray(content)) {
               for (const block of content) {
-                if (
-                  typeof block === "object" &&
-                  block &&
-                  (block as Record<string, unknown>).type === "text"
-                ) {
+                if (typeof block === "object" && block && (block as Record<string, unknown>).type === "text") {
                   const text = (block as Record<string, unknown>).text;
                   if (typeof text === "string") {
                     firstUserMessage = text.slice(0, 100);
@@ -623,13 +606,8 @@ export async function loadSessionCostSummary(params: {
         const ts = entry.timestamp?.getTime();
         if (ts !== undefined) {
           const latencyMs =
-            entry.durationMs ??
-            (lastUserTimestamp !== undefined ? Math.max(0, ts - lastUserTimestamp) : undefined);
-          if (
-            latencyMs !== undefined &&
-            Number.isFinite(latencyMs) &&
-            latencyMs <= MAX_LATENCY_MS
-          ) {
+            entry.durationMs ?? (lastUserTimestamp !== undefined ? Math.max(0, ts - lastUserTimestamp) : undefined);
+          if (latencyMs !== undefined && Number.isFinite(latencyMs) && latencyMs <= MAX_LATENCY_MS) {
             latencyValues.push(latencyMs);
             const dayKey = formatDayKey(entry.timestamp ?? new Date(ts));
             const dailyLatencies = dailyLatencyMap.get(dayKey) ?? [];
@@ -761,9 +739,9 @@ export async function loadSessionCostSummary(params: {
     .map(([date, data]) => ({ date, tokens: data.tokens, cost: data.cost }))
     .toSorted((a, b) => a.date.localeCompare(b.date));
 
-  const dailyMessageCounts: SessionDailyMessageCounts[] = Array.from(
-    dailyMessageMap.values(),
-  ).toSorted((a, b) => a.date.localeCompare(b.date));
+  const dailyMessageCounts: SessionDailyMessageCounts[] = Array.from(dailyMessageMap.values()).toSorted((a, b) =>
+    a.date.localeCompare(b.date),
+  );
 
   const dailyLatency: SessionDailyLatency[] = Array.from(dailyLatencyMap.entries())
     .map(([date, values]) => {
@@ -776,9 +754,9 @@ export async function loadSessionCostSummary(params: {
     .filter((entry): entry is SessionDailyLatency => Boolean(entry))
     .toSorted((a, b) => a.date.localeCompare(b.date));
 
-  const dailyModelUsage: SessionDailyModelUsage[] = Array.from(
-    dailyModelUsageMap.values(),
-  ).toSorted((a, b) => a.date.localeCompare(b.date) || b.cost - a.cost);
+  const dailyModelUsage: SessionDailyModelUsage[] = Array.from(dailyModelUsageMap.values()).toSorted(
+    (a, b) => a.date.localeCompare(b.date) || b.cost - a.cost,
+  );
 
   const toolUsage: SessionToolUsage | undefined = toolUsageMap.size
     ? {
@@ -806,9 +784,7 @@ export async function loadSessionCostSummary(params: {
     firstActivity,
     lastActivity,
     durationMs:
-      firstActivity !== undefined && lastActivity !== undefined
-        ? Math.max(0, lastActivity - firstActivity)
-        : undefined,
+      firstActivity !== undefined && lastActivity !== undefined ? Math.max(0, lastActivity - firstActivity) : undefined,
     activityDates: Array.from(activityDatesSet).toSorted(),
     dailyBreakdown,
     dailyMessageCounts,
@@ -955,8 +931,7 @@ export async function loadSessionLogs(params: {
 
       const contentParts: string[] = [];
       const rawToolName = message.toolName ?? message.tool_name ?? message.name ?? message.tool;
-      const toolName =
-        typeof rawToolName === "string" && rawToolName.trim() ? rawToolName.trim() : undefined;
+      const toolName = typeof rawToolName === "string" && rawToolName.trim() ? rawToolName.trim() : undefined;
       if (role === "tool" || role === "toolResult") {
         contentParts.push(`[Tool: ${toolName ?? "tool"}]`);
         contentParts.push("[Tool Result]");
@@ -994,13 +969,8 @@ export async function loadSessionLogs(params: {
       }
 
       // OpenAI-style tool calls stored outside the content array.
-      const rawToolCalls =
-        message.tool_calls ?? message.toolCalls ?? message.function_call ?? message.functionCall;
-      const toolCalls = Array.isArray(rawToolCalls)
-        ? rawToolCalls
-        : rawToolCalls
-          ? [rawToolCalls]
-          : [];
+      const rawToolCalls = message.tool_calls ?? message.toolCalls ?? message.function_call ?? message.functionCall;
+      const toolCalls = Array.isArray(rawToolCalls) ? rawToolCalls : rawToolCalls ? [rawToolCalls] : [];
       if (toolCalls.length > 0) {
         for (const call of toolCalls) {
           const callObj = call as Record<string, unknown>;
@@ -1046,11 +1016,7 @@ export async function loadSessionLogs(params: {
         const usage = normalizeUsage(usageRaw);
         if (usage) {
           tokens =
-            usage.total ??
-            (usage.input ?? 0) +
-              (usage.output ?? 0) +
-              (usage.cacheRead ?? 0) +
-              (usage.cacheWrite ?? 0);
+            usage.total ?? (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
           const breakdown = extractCostBreakdown(usageRaw);
           if (breakdown?.total !== undefined) {
             cost = breakdown.total;

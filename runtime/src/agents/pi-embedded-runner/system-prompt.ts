@@ -62,9 +62,7 @@ export function buildEmbeddedSystemPrompt(params: {
   /** Section names to suppress (e.g. "replyTags", "messaging", "heartbeats"). */
   suppressSections?: Set<string>;
 }): string {
-  const loadedNames = new Set(
-    (params.sessionLoadedToolNames ?? []).map((name) => name.trim().toLowerCase()),
-  );
+  const loadedNames = new Set((params.sessionLoadedToolNames ?? []).map((name) => name.trim().toLowerCase()));
   const promptTools = loadedNames.size
     ? params.tools.filter((tool) => !loadedNames.has(tool.name.toLowerCase()))
     : params.tools;
@@ -99,9 +97,7 @@ export function buildEmbeddedSystemPrompt(params: {
   });
 }
 
-export function createSystemPromptOverride(
-  systemPrompt: string,
-): (defaultPrompt?: string) => string {
+export function createSystemPromptOverride(systemPrompt: string): (defaultPrompt?: string) => string {
   const override = systemPrompt.trim();
   return (_defaultPrompt?: string) => override;
 }

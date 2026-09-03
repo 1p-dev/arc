@@ -1,17 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import type { EasyConfig } from "../config/config.js";
-import {
-  resolveSecretInputRef,
-  type SecretProviderConfig,
-  type SecretRef,
-} from "../config/types.secrets.js";
+import { resolveSecretInputRef, type SecretProviderConfig, type SecretRef } from "../config/types.secrets.js";
 import type { SecretsApplyPlan } from "./plan.js";
 import { isRecord } from "./shared.js";
-import {
-  discoverAuthProfileSecretTargets,
-  discoverConfigSecretTargets,
-} from "./target-registry.js";
+import { discoverAuthProfileSecretTargets, discoverConfigSecretTargets } from "./target-registry.js";
 
 export type ConfigureCandidate = {
   type: string;
@@ -56,10 +49,7 @@ function configureCandidateSortKey(candidate: ConfigureCandidate): string {
   return `openclaw:${candidate.path}`;
 }
 
-function resolveAuthProfileProvider(
-  store: AuthProfileStore,
-  pathSegments: string[],
-): string | undefined {
+function resolveAuthProfileProvider(store: AuthProfileStore, pathSegments: string[]): string | undefined {
   const profileId = pathSegments[1];
   if (!profileId) {
     return undefined;
@@ -82,8 +72,7 @@ export function buildConfigureCandidatesForScope(params: {
 }): ConfigureCandidate[] {
   const authoredConfig = params.authoredEasyConfig ?? params.config;
 
-  const hasPathInAuthoredConfig = (pathSegments: string[]): boolean =>
-    hasPath(authoredConfig, pathSegments);
+  const hasPathInAuthoredConfig = (pathSegments: string[]): boolean => hasPath(authoredConfig, pathSegments);
 
   const easyCandidates = discoverConfigSecretTargets(params.config)
     .filter((entry) => entry.entry.includeInConfigure)
@@ -94,9 +83,7 @@ export function buildConfigureCandidatesForScope(params: {
         defaults: params.config.secrets?.defaults,
       });
       const pathExists = hasPathInAuthoredConfig(entry.pathSegments);
-      const refPathExists = entry.refPathSegments
-        ? hasPathInAuthoredConfig(entry.refPathSegments)
-        : false;
+      const refPathExists = entry.refPathSegments ? hasPathInAuthoredConfig(entry.refPathSegments) : false;
       return {
         type: entry.entry.targetType,
         path: entry.path,
@@ -121,10 +108,7 @@ export function buildConfigureCandidatesForScope(params: {
             if (!authProfiles) {
               throw new Error("Missing auth profile scope for configure candidate discovery.");
             }
-            const authProfileProvider = resolveAuthProfileProvider(
-              authProfiles.store,
-              entry.pathSegments,
-            );
+            const authProfileProvider = resolveAuthProfileProvider(authProfiles.store, entry.pathSegments);
             const resolved = resolveSecretInputRef({
               value: entry.value,
               refValue: entry.refValue,
@@ -247,9 +231,7 @@ export function buildSecretsConfigurePlan(params: {
     ...(Object.keys(params.providerChanges.upserts).length > 0
       ? { providerUpserts: params.providerChanges.upserts }
       : {}),
-    ...(params.providerChanges.deletes.length > 0
-      ? { providerDeletes: params.providerChanges.deletes }
-      : {}),
+    ...(params.providerChanges.deletes.length > 0 ? { providerDeletes: params.providerChanges.deletes } : {}),
     options: {
       scrubEnv: true,
       scrubAuthProfilesForProviderTargets: true,

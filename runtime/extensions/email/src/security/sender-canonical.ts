@@ -27,14 +27,12 @@ export type CanonicalSenderSet = {
   returnPath: string | null;
 };
 
-export function canonicaliseSenders(
-  parsed: {
-    from: AddressFragment | AddressFragment[] | null;
-    sender?: AddressFragment | AddressFragment[] | null;
-    replyTo?: AddressFragment | AddressFragment[] | null;
-    headers?: Record<string, string>;
-  },
-): CanonicalSenderSet {
+export function canonicaliseSenders(parsed: {
+  from: AddressFragment | AddressFragment[] | null;
+  sender?: AddressFragment | AddressFragment[] | null;
+  replyTo?: AddressFragment | AddressFragment[] | null;
+  headers?: Record<string, string>;
+}): CanonicalSenderSet {
   const all = new Set<string>();
   const primary = firstAddress(parsed.from)?.toLowerCase() ?? "";
   addAll(all, parsed.from);
@@ -58,9 +56,7 @@ export function canonicaliseSenders(
   }
 
   const returnPathRaw = parsed.headers?.["return-path"] ?? null;
-  const returnPath = returnPathRaw
-    ? normaliseAngleBracketAddress(returnPathRaw.toLowerCase())
-    : null;
+  const returnPath = returnPathRaw ? normaliseAngleBracketAddress(returnPathRaw.toLowerCase()) : null;
 
   return {
     all: Array.from(all).filter((a) => a !== ""),
@@ -69,18 +65,13 @@ export function canonicaliseSenders(
   };
 }
 
-function firstAddress(
-  v: AddressFragment | AddressFragment[] | null | undefined,
-): string | undefined {
+function firstAddress(v: AddressFragment | AddressFragment[] | null | undefined): string | undefined {
   if (!v) return undefined;
   if (Array.isArray(v)) return v[0]?.address;
   return v.address;
 }
 
-function addAll(
-  target: Set<string>,
-  v: AddressFragment | AddressFragment[] | null | undefined,
-): void {
+function addAll(target: Set<string>, v: AddressFragment | AddressFragment[] | null | undefined): void {
   if (!v) return;
   const arr = Array.isArray(v) ? v : [v];
   for (const item of arr) {
@@ -123,9 +114,7 @@ function normaliseAngleBracketAddress(v: string): string {
   return trimmed;
 }
 
-export type AllowListOutcome =
-  | { outcome: "accept" }
-  | { outcome: "reject"; reason: string; badAddresses: string[] };
+export type AllowListOutcome = { outcome: "accept" } | { outcome: "reject"; reason: string; badAddresses: string[] };
 
 /**
  * Check every address in the sender set against the allowlist. Uses glob
@@ -134,10 +123,7 @@ export type AllowListOutcome =
  *
  * An empty allowlist means "allow anything" — the check is skipped.
  */
-export function checkAllowList(
-  senders: CanonicalSenderSet,
-  allowFrom: readonly string[],
-): AllowListOutcome {
+export function checkAllowList(senders: CanonicalSenderSet, allowFrom: readonly string[]): AllowListOutcome {
   if (allowFrom.length === 0) return { outcome: "accept" };
   if (senders.all.length === 0) {
     return { outcome: "reject", reason: "no sender addresses", badAddresses: [] };

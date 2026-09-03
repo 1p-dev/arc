@@ -38,12 +38,7 @@ function buildInputOptions(options: InputOptionsArg): InputOptionsReturn {
 
   const previousOnLog = typeof options.onLog === "function" ? options.onLog : undefined;
 
-  function isSuppressedLog(log: {
-    code?: string;
-    message?: string;
-    id?: string;
-    importer?: string;
-  }) {
+  function isSuppressedLog(log: { code?: string; message?: string; id?: string; importer?: string }) {
     if (log.code === "PLUGIN_TIMINGS") {
       return true;
     }
@@ -146,10 +141,7 @@ function buildUnifiedDistEntries(): Record<string, string> {
     // Internal compat artifact for the root-alias.cjs lazy loader.
     "plugin-sdk/compat": "src/plugin-sdk/compat.ts",
     ...Object.fromEntries(
-      Object.entries(buildPluginSdkEntrySources()).map(([entry, source]) => [
-        `plugin-sdk/${entry}`,
-        source,
-      ]),
+      Object.entries(buildPluginSdkEntrySources()).map(([entry, source]) => [`plugin-sdk/${entry}`, source]),
     ),
     ...bundledPluginBuildEntries,
     ...bundledHookEntries,
@@ -168,13 +160,7 @@ export default defineConfig([
       // keeping them external everywhere makes the bare-metal build resolve
       // them at runtime from the staged dist/extensions/email/node_modules
       // exactly as the image does.
-      neverBundle: [
-        "@lancedb/lancedb",
-        "@larksuiteoapi/node-sdk",
-        "imapflow",
-        "mailparser",
-        "nodemailer",
-      ],
+      neverBundle: ["@lancedb/lancedb", "@larksuiteoapi/node-sdk", "imapflow", "mailparser", "nodemailer"],
     },
   }),
 ]);

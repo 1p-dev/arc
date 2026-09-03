@@ -5,9 +5,9 @@ import type { GatewayRequestContext } from "./types.js";
 const state = vi.hoisted(() => ({
   dispatchInboundMessage: vi.fn(),
   persistChatRequestFailureInSessionLane: vi.fn(),
-  appendInlineUserTurnRejectionSystemEntry: vi.fn(
-    async (_params: { sessionEntry?: { sessionId?: string } }) => ({ ok: true }),
-  ),
+  appendInlineUserTurnRejectionSystemEntry: vi.fn(async (_params: { sessionEntry?: { sessionId?: string } }) => ({
+    ok: true,
+  })),
   loadSessionEntry: vi.fn((rawKey: string) => ({
     cfg: { session: { mainKey: "main" } },
     storePath: "/tmp/sessions.json",
@@ -18,10 +18,7 @@ const state = vi.hoisted(() => ({
     primaryKey: key,
   })),
   updateSessionStore: vi.fn(
-    async (
-      _storePath: string,
-      update: (store: Record<string, unknown>) => Promise<unknown> | unknown,
-    ) => update({}),
+    async (_storePath: string, update: (store: Record<string, unknown>) => Promise<unknown> | unknown) => update({}),
   ),
 }));
 
@@ -164,9 +161,7 @@ describe("chat.send server failure persistence", () => {
       storePath: "/tmp/sessions.json",
       agentId: "main",
     });
-    expect(JSON.stringify(state.appendInlineUserTurnRejectionSystemEntry.mock.calls)).not.toContain(
-      rejectedText,
-    );
+    expect(JSON.stringify(state.appendInlineUserTurnRejectionSystemEntry.mock.calls)).not.toContain(rejectedText);
     expect(respond).toHaveBeenCalledWith(
       false,
       undefined,
@@ -316,9 +311,7 @@ describe("chat.send server failure persistence", () => {
     const respond = vi.fn((ok: boolean) => order.push(ok ? "respond:accepted" : "respond:error"));
 
     await invokeChatSend({ runId: "chat-async-failure", context, respond });
-    await vi.waitFor(() =>
-      expect(state.persistChatRequestFailureInSessionLane).toHaveBeenCalledTimes(1),
-    );
+    await vi.waitFor(() => expect(state.persistChatRequestFailureInSessionLane).toHaveBeenCalledTimes(1));
 
     expect(state.persistChatRequestFailureInSessionLane).toHaveBeenCalledWith({
       sessionKey: "main",
@@ -350,9 +343,7 @@ describe("chat.send server failure persistence", () => {
     const respond = vi.fn((ok: boolean) => order.push(ok ? "respond:accepted" : "respond:error"));
 
     const send = invokeChatSend({ runId: "chat-sync-failure", context, respond });
-    await vi.waitFor(() =>
-      expect(state.persistChatRequestFailureInSessionLane).toHaveBeenCalledTimes(1),
-    );
+    await vi.waitFor(() => expect(state.persistChatRequestFailureInSessionLane).toHaveBeenCalledTimes(1));
 
     expect(order).toEqual(["respond:accepted", "persist:start"]);
     expect(context.broadcast).not.toHaveBeenCalled();
@@ -360,12 +351,7 @@ describe("chat.send server failure persistence", () => {
 
     persistence.resolve({ ok: true, recorded: true });
     await send;
-    expect(order).toEqual([
-      "respond:accepted",
-      "persist:start",
-      "broadcast:error",
-      "respond:error",
-    ]);
+    expect(order).toEqual(["respond:accepted", "persist:start", "broadcast:error", "respond:error"]);
     expect(respond.mock.calls[1]).toEqual([
       false,
       expect.objectContaining({ runId: "chat-sync-failure", status: "error" }),

@@ -75,9 +75,7 @@ export function formatMidTurnSteerText(
         ? buildMidTurnInterSessionHeader(senderAgentId)
         : MID_TURN_USER_HEADER;
   const teamChatMarker =
-    source === "inter_session"
-      ? `${buildTeamChatModelMarker({ fromAgentId: senderAgentId })}\n\n`
-      : "";
+    source === "inter_session" ? `${buildTeamChatModelMarker({ fromAgentId: senderAgentId })}\n\n` : "";
   return `${header}\n\n${teamChatMarker}${text}`;
 }
 
@@ -124,8 +122,7 @@ export function steerIntoActiveRun(
 ): boolean {
   const source = opts?.source ?? "user";
   const displayText = opts?.displayText?.trim();
-  const senderAgentId =
-    source === "inter_session" ? resolveInterSessionSenderAgentId(opts ?? {}) : undefined;
+  const senderAgentId = source === "inter_session" ? resolveInterSessionSenderAgentId(opts ?? {}) : undefined;
   const midTurnMessage = {
     customType: MID_TURN_CUSTOM_TYPE,
     content: formatMidTurnSteerText(text, source, senderAgentId),
@@ -154,10 +151,7 @@ export function steerIntoActiveRun(
   });
   const refs = steerEmbeddedPiMessages(
     sessionId,
-    [
-      { kind: "custom", message: midTurnMessage },
-      ...(guidance ? [{ kind: "agent" as const, message: guidance }] : []),
-    ],
+    [{ kind: "custom", message: midTurnMessage }, ...(guidance ? [{ kind: "agent" as const, message: guidance }] : [])],
     steerOptions,
   );
   const ref = refs?.at(-1);

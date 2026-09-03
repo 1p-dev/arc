@@ -1,8 +1,4 @@
-import {
-  listVaultProvenanceSources,
-  mergeVaultProvenanceSources,
-  removeVaultProvenanceSource,
-} from "../provenance.js";
+import { listVaultProvenanceSources, mergeVaultProvenanceSources, removeVaultProvenanceSource } from "../provenance.js";
 import type { VaultService } from "../service.js";
 import type {
   VaultAction,
@@ -12,10 +8,7 @@ import type {
   VaultPrincipalType,
   VaultStoredItem,
 } from "../types.js";
-import {
-  discoverProviderCredentialCandidates,
-  type ProviderCredentialDiscoveryInput,
-} from "./provider-credentials.js";
+import { discoverProviderCredentialCandidates, type ProviderCredentialDiscoveryInput } from "./provider-credentials.js";
 import { migrationCandidateReport } from "./provider-env.js";
 import type {
   VaultMigrationCandidate,
@@ -61,16 +54,11 @@ function isSameEnvironmentKey(
     return false;
   }
   return listVaultProvenanceSources(item.metadata.provenance).some(
-    (source) =>
-      ENVIRONMENT_SOURCE_TYPES.has(source.sourceType) && source.sourceName === candidate.sourceName,
+    (source) => ENVIRONMENT_SOURCE_TYPES.has(source.sourceType) && source.sourceName === candidate.sourceName,
   );
 }
 
-function desiredMetadata(
-  candidate: VaultMigrationCandidate,
-  now: number,
-  duplicateOf?: string,
-): VaultItemMetadata {
+function desiredMetadata(candidate: VaultMigrationCandidate, now: number, duplicateOf?: string): VaultItemMetadata {
   return {
     kind: candidate.kind,
     exposure: "legacy-exposed",
@@ -93,10 +81,7 @@ function desiredMetadata(
   };
 }
 
-function mergeLegacyMetadata(
-  existing: VaultStoredItem,
-  desired: VaultItemMetadata,
-): VaultItemMetadata {
+function mergeLegacyMetadata(existing: VaultStoredItem, desired: VaultItemMetadata): VaultItemMetadata {
   const existingProvenance = existing.metadata.provenance;
   const desiredProvenance = desired.provenance;
   const provenance = desiredProvenance
@@ -106,12 +91,7 @@ function mergeLegacyMetadata(
         sourceType: existingProvenance?.sourceType ?? desiredProvenance.sourceType,
         sourceId: existingProvenance?.sourceId ?? desiredProvenance.sourceId,
         sourceName: existingProvenance?.sourceName ?? desiredProvenance.sourceName,
-        consumers: [
-          ...new Set([
-            ...(existingProvenance?.consumers ?? []),
-            ...(desiredProvenance.consumers ?? []),
-          ]),
-        ],
+        consumers: [...new Set([...(existingProvenance?.consumers ?? []), ...(desiredProvenance.consumers ?? [])])],
         importedAt: existingProvenance?.importedAt ?? desiredProvenance.importedAt,
         sources: mergeVaultProvenanceSources(
           listVaultProvenanceSources(existingProvenance),
@@ -198,9 +178,7 @@ async function ensureMigrationGrants(params: {
  * are deliberately excluded so infrastructure credentials and later operator
  * restrictions are not broadened.
  */
-export async function scanProviderEnvironmentMigration(
-  runtime: MigrationRuntime,
-): Promise<VaultMigrationScanResult> {
+export async function scanProviderEnvironmentMigration(runtime: MigrationRuntime): Promise<VaultMigrationScanResult> {
   const discovered = discoverProviderCredentialCandidates(runtime);
   for (const candidate of discovered.candidates) {
     if (await runtime.service.findImportedItem(runtime.context, candidate.sourceId)) {
@@ -213,8 +191,7 @@ export async function scanProviderEnvironmentMigration(
     unknown: discovered.unknown,
     summary: {
       ready: reports.filter((candidate) => candidate.status === "ready").length,
-      alreadyImported: reports.filter((candidate) => candidate.status === "already-imported")
-        .length,
+      alreadyImported: reports.filter((candidate) => candidate.status === "already-imported").length,
       conflicts: reports.filter((candidate) => candidate.conflictGroupId).length,
       duplicates: reports.filter((candidate) => candidate.duplicateSourceId).length,
       reviewRequired: discovered.unknown.length,
@@ -228,17 +205,12 @@ export async function importVaultMigrationCandidate(
 ): Promise<VaultMigrationImportRecord> {
   try {
     const existing = await runtime.service.findImportedItem(runtime.context, candidate.sourceId);
-    const sameMaterial = await runtime.service.findItemsWithMaterial(
-      runtime.context,
-      candidate.material,
-    );
+    const sameMaterial = await runtime.service.findItemsWithMaterial(runtime.context, candidate.material);
     const sameKeyCanonical = sameMaterial.find((item) =>
       isSameEnvironmentKey(item, candidate, runtime.context.projectId),
     );
     const duplicate = sameMaterial.find(
-      (item) =>
-        item.id !== existing?.id &&
-        !isSameEnvironmentKey(item, candidate, runtime.context.projectId),
+      (item) => item.id !== existing?.id && !isSameEnvironmentKey(item, candidate, runtime.context.projectId),
     );
     const metadata = desiredMetadata(candidate, (runtime.now ?? Date.now)(), duplicate?.id);
     let item: VaultStoredItem;
@@ -267,11 +239,7 @@ export async function importVaultMigrationCandidate(
         item =
           JSON.stringify(mergedMetadata) === JSON.stringify(sameKeyCanonical.metadata)
             ? sameKeyCanonical
-            : await runtime.service.updateItemMetadata(
-                runtime.context,
-                sameKeyCanonical.id,
-                mergedMetadata,
-              );
+            : await runtime.service.updateItemMetadata(runtime.context, sameKeyCanonical.id, mergedMetadata);
         status = "imported";
       }
     } else if (existing) {
@@ -327,9 +295,7 @@ export async function importVaultMigrationCandidate(
       status,
       conflictGroupId: candidate.conflictGroupId,
       duplicateOf:
-        duplicate && duplicate.id !== item.id
-          ? { source: "vault", provider: "easy", id: duplicate.id }
-          : undefined,
+        duplicate && duplicate.id !== item.id ? { source: "vault", provider: "easy", id: duplicate.id } : undefined,
     };
   } catch {
     return {

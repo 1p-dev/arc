@@ -51,9 +51,8 @@
 import * as fs from "fs";
 import { createRequire } from "node:module";
 import * as nodePath from "path";
-import type { EasyPluginApi } from "../plugins/types.js";
-
 import { foldHealth, foldStatus } from "../knowledge/fold-manager.js";
+import type { EasyPluginApi } from "../plugins/types.js";
 import { getSearchIndexerStatus } from "../search/search-indexer.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { voiceTunnelSlot } from "../voice/tunnel-slot.js";
@@ -81,10 +80,12 @@ type ComponentVersionsState = {
   platformVersion: string | undefined;
 };
 
-const state = resolveGlobalSingleton<ComponentVersionsState>(
-  Symbol.for("easy.platform.component-versions"),
-  () => ({ foldVersion: undefined, searchVersion: undefined, refreshTimer: null, platformVersion: undefined }),
-);
+const state = resolveGlobalSingleton<ComponentVersionsState>(Symbol.for("easy.platform.component-versions"), () => ({
+  foldVersion: undefined,
+  searchVersion: undefined,
+  refreshTimer: null,
+  platformVersion: undefined,
+}));
 
 /**
  * True only for a real release tag (e.g. "0.3.25" or "0.3.25-rc1"). Rejects the
@@ -95,8 +96,7 @@ const state = resolveGlobalSingleton<ComponentVersionsState>(
  * row uniform with UI / Voice / Search on bare metal.
  */
 function isReleaseTag(v: unknown): v is string {
-  return typeof v === "string" && v.length > 0 && v !== "0.0.0"
-    && !v.startsWith("0.0.0-") && !/-dev\.\d/.test(v);
+  return typeof v === "string" && v.length > 0 && v !== "0.0.0" && !v.startsWith("0.0.0-") && !/-dev\.\d/.test(v);
 }
 
 /**
@@ -142,7 +142,9 @@ function readEasyPackageVersion(): string | undefined {
           if (parent === dir) break;
           dir = parent;
         }
-      } catch { /* fall through to undefined */ }
+      } catch {
+        /* fall through to undefined */
+      }
     }
     if (!pkgPath) return undefined;
     const raw = fs.readFileSync(pkgPath, "utf-8");

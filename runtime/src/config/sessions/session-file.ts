@@ -1,10 +1,6 @@
 import { mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { resolveSessionFilePath } from "./paths.js";
-import {
-  getSessionEntry,
-  mutateSessionStoreEntry,
-  mutateSessionStoreEntryWithCommit,
-} from "./store.js";
+import { getSessionEntry, mutateSessionStoreEntry, mutateSessionStoreEntryWithCommit } from "./store.js";
 import { CURRENT_EASY_SESSION_VERSION, type SessionEntry } from "./types.js";
 
 export async function resolveAndPersistSessionFile(params: {
@@ -27,22 +23,17 @@ export async function resolveAndPersistSessionFile(params: {
   commit?: (current: SessionEntry, previous: SessionEntry | undefined) => void;
 }): Promise<{ sessionFile: string; sessionEntry: SessionEntry }> {
   const { sessionId, sessionKey, sessionStore, storePath } = params;
-  const existingEntry =
-    params.sessionEntry ?? sessionStore[sessionKey] ?? getSessionEntry(storePath, sessionKey);
+  const existingEntry = params.sessionEntry ?? sessionStore[sessionKey] ?? getSessionEntry(storePath, sessionKey);
   const baseEntry = existingEntry ?? {
     sessionId,
     easySessionVersion: CURRENT_EASY_SESSION_VERSION,
     updatedAt: Date.now(),
   };
   const expectedSessionId =
-    params.expectedSessionId === undefined
-      ? (existingEntry?.sessionId ?? null)
-      : params.expectedSessionId;
+    params.expectedSessionId === undefined ? (existingEntry?.sessionId ?? null) : params.expectedSessionId;
   const fallbackSessionFile = params.fallbackSessionFile?.trim();
   const entryForResolve =
-    !baseEntry.sessionFile && fallbackSessionFile
-      ? { ...baseEntry, sessionFile: fallbackSessionFile }
-      : baseEntry;
+    !baseEntry.sessionFile && fallbackSessionFile ? { ...baseEntry, sessionFile: fallbackSessionFile } : baseEntry;
   const sessionFile = resolveSessionFilePath(sessionId, entryForResolve, {
     agentId: params.agentId,
     sessionsDir: params.sessionsDir,
@@ -109,11 +100,7 @@ export async function resolveAndPersistSessionFile(params: {
     sessionStore[sessionKey] = saved;
     return { sessionFile, sessionEntry: saved };
   }
-  if (
-    baseEntry.sessionId !== sessionId ||
-    baseEntry.sessionFile !== sessionFile ||
-    expectedSessionId !== sessionId
-  ) {
+  if (baseEntry.sessionId !== sessionId || baseEntry.sessionFile !== sessionFile || expectedSessionId !== sessionId) {
     // Keep the caller's in-memory map consistent, then persist this one key as an
     // O(1) point write instead of reconciling the whole store on the per-message
     // path. (Maintenance does not run on a point write, which is the intended

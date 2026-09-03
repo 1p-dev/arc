@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { isTerminalOAuthRefreshExchangeError } from "./auth-profiles/oauth-refresh-failure.js";
-import {
-  generateChutesPkce,
-  parseOAuthCallbackInput,
-  refreshChutesTokens,
-} from "./chutes-oauth.js";
+import { generateChutesPkce, parseOAuthCallbackInput, refreshChutesTokens } from "./chutes-oauth.js";
 
 const expiredCredential = {
   access: "at_old",
@@ -47,10 +43,7 @@ describe("parseOAuthCallbackInput", () => {
   });
 
   it("rejects missing state", () => {
-    const parsed = parseOAuthCallbackInput(
-      "http://127.0.0.1:1456/oauth-callback?code=abc123",
-      "expected-state",
-    );
+    const parsed = parseOAuthCallbackInput("http://127.0.0.1:1456/oauth-callback?code=abc123", "expected-state");
     expect(parsed).toEqual({
       error: "Missing 'state' parameter. Paste the full redirect URL.",
     });
@@ -112,19 +105,16 @@ describe("refreshChutesTokens", () => {
           refresh_token: "rt_rotated",
         }),
     ],
-  ] as const)(
-    "marks a 2xx %s response as having consumed the refresh credential",
-    async (_name, reply) => {
-      const fetchFn = vi.fn(async () => reply());
+  ] as const)("marks a 2xx %s response as having consumed the refresh credential", async (_name, reply) => {
+    const fetchFn = vi.fn(async () => reply());
 
-      await expect(
-        refreshChutesTokens({
-          credential: expiredCredential, // secret-scan-ok: synthetic test credential
-          fetchFn: fetchFn as typeof fetch,
-        }),
-      ).rejects.toMatchObject({ oauthRefreshCredentialConsumed: true });
-    },
-  );
+    await expect(
+      refreshChutesTokens({
+        credential: expiredCredential, // secret-scan-ok: synthetic test credential
+        fetchFn: fetchFn as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ oauthRefreshCredentialConsumed: true });
+  });
 
   it.each([
     [
@@ -138,11 +128,7 @@ describe("refreshChutesTokens", () => {
       ),
       "temporarily_unavailable",
     ],
-    [
-      "a non-JSON body",
-      new Response("invalid_grant: refresh token expired", { status: 400 }),
-      undefined,
-    ],
+    ["a non-JSON body", new Response("invalid_grant: refresh token expired", { status: 400 }), undefined],
     ["a bare forbidden response", new Response("", { status: 403 }), undefined],
   ] as const)("keeps token rejection transient for %s", async (_label, response, code) => {
     const error = await captureRefreshError(response);

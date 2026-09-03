@@ -15,17 +15,13 @@ const DISK_SAFEGUARD_DIRECTIVE_LINES = [
 
 function humanDiskBytes(bytes: number): string {
   const gib = bytes / 1024 ** 3;
-  return gib >= 1
-    ? `${gib.toFixed(gib >= 10 ? 0 : 1)} GiB`
-    : `${Math.round(bytes / 1024 ** 2)} MiB`;
+  return gib >= 1 ? `${gib.toFixed(gib >= 10 ? 0 : 1)} GiB` : `${Math.round(bytes / 1024 ** 2)} MiB`;
 }
 
 export function buildDiskSafeguardDirective(status: DiskSafeguardStatus): string {
   const facts = status.triggerMounts.map((mount) => {
     const freePercent =
-      mount.totalBytes > 0
-        ? `${((mount.freeBytes / mount.totalBytes) * 100).toFixed(2)}%`
-        : "unknown";
+      mount.totalBytes > 0 ? `${((mount.freeBytes / mount.totalBytes) * 100).toFixed(2)}%` : "unknown";
     return (
       `${mount.label}: ${humanDiskBytes(mount.freeBytes)} free of ` +
       `${humanDiskBytes(mount.totalBytes)} (${freePercent} free)`

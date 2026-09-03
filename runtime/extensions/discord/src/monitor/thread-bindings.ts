@@ -1,18 +1,11 @@
-export type {
-  ThreadBindingManager,
-  ThreadBindingRecord,
-  ThreadBindingTargetKind,
-} from "./thread-bindings.types.js";
+export type { ThreadBindingManager, ThreadBindingRecord, ThreadBindingTargetKind } from "./thread-bindings.types.js";
 
 export {
   formatThreadBindingDurationLabel,
   resolveThreadBindingIntroText,
   resolveThreadBindingThreadName,
 } from "./thread-bindings.messages.js";
-export {
-  resolveThreadBindingPersona,
-  resolveThreadBindingPersonaFromRecord,
-} from "./thread-bindings.persona.js";
+export { resolveThreadBindingPersona, resolveThreadBindingPersonaFromRecord } from "./thread-bindings.persona.js";
 
 export {
   resolveDiscordThreadBindingIdleTimeoutMs,

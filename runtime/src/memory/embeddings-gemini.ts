@@ -1,7 +1,4 @@
-import {
-  collectProviderApiKeysForExecution,
-  executeWithApiKeyRotation,
-} from "../agents/api-key-rotation.js";
+import { collectProviderApiKeysForExecution, executeWithApiKeyRotation } from "../agents/api-key-rotation.js";
 import { requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { parseGeminiAuth } from "../infra/gemini-auth.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
@@ -114,10 +111,7 @@ export function isGeminiEmbedding2Model(model: string): boolean {
  * Validate and return the `outputDimensionality` for gemini-embedding-2 models.
  * Returns `undefined` for older models (they don't support the param).
  */
-export function resolveGeminiOutputDimensionality(
-  model: string,
-  requested?: number,
-): number | undefined {
+export function resolveGeminiOutputDimensionality(model: string, requested?: number): number | undefined {
   if (!isGeminiEmbedding2Model(model)) {
     return undefined;
   }
@@ -126,9 +120,7 @@ export function resolveGeminiOutputDimensionality(
   }
   const valid: readonly number[] = GEMINI_EMBEDDING_2_VALID_DIMENSIONS;
   if (!valid.includes(requested)) {
-    throw new Error(
-      `Invalid outputDimensionality ${requested} for ${model}. Valid values: ${valid.join(", ")}`,
-    );
+    throw new Error(`Invalid outputDimensionality ${requested} for ${model}. Valid values: ${valid.join(", ")}`);
   }
   return requested;
 }
@@ -283,9 +275,7 @@ export async function createGeminiEmbeddingProvider(
   };
 }
 
-export async function resolveGeminiEmbeddingClient(
-  options: EmbeddingProviderOptions,
-): Promise<GeminiEmbeddingClient> {
+export async function resolveGeminiEmbeddingClient(options: EmbeddingProviderOptions): Promise<GeminiEmbeddingClient> {
   const remote = options.remote;
   const remoteApiKey = resolveRemoteApiKey(remote?.apiKey);
   const remoteBaseUrl = remote?.baseUrl?.trim();
@@ -310,15 +300,11 @@ export async function resolveGeminiEmbeddingClient(
   const apiKeys = collectProviderApiKeysForExecution({
     provider: "google",
     primaryApiKey: apiKey,
-    includeEnvironment:
-      remoteApiKey === undefined && resolvedAuth?.environmentFallbacksDisabled !== true,
+    includeEnvironment: remoteApiKey === undefined && resolvedAuth?.environmentFallbacksDisabled !== true,
   });
   const model = normalizeGeminiModel(options.model);
   const modelPath = buildGeminiModelPath(model);
-  const outputDimensionality = resolveGeminiOutputDimensionality(
-    model,
-    options.outputDimensionality,
-  );
+  const outputDimensionality = resolveGeminiOutputDimensionality(model, options.outputDimensionality);
   debugEmbeddingsLog("memory embeddings: gemini client", {
     rawBaseUrl,
     baseUrl,

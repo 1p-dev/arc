@@ -9,7 +9,4 @@ export { resolveOAuthDir, resolveStateDir, STATE_DIR } from "../config/paths.js"
 // (AGENTS.md, one owner per fact); the image resolves the seam to the built
 // dist through `/app/team-orchestration/node_modules/easy`.
 export { EASY_CONFIG_FILENAME, resolveConfigFilenameIn } from "../canon/config-path.js";
-export {
-  resolveCredentialLayout,
-  type CredentialLayout,
-} from "../config/credential-paths.js";
+export { resolveCredentialLayout, type CredentialLayout } from "../config/credential-paths.js";

@@ -1,9 +1,12 @@
-import type { FlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
-import { clearFlowdownCompileDispatches, refreshFlowdownCompileDispatches } from "../../flowdown/compile-dispatch-registry.js";
-import { consumeIssuedFlowdownJobDispatchPermit } from "../../flowdown/builds/dispatch-permit-registry.js";
-import { persistJobRecord, publishJobSaved } from "../store/jobs.js";
 import { rollbackClaim } from "../../agents/tools/jobs/task-claim.js";
+import { consumeIssuedFlowdownJobDispatchPermit } from "../../flowdown/builds/dispatch-permit-registry.js";
+import type { FlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
+import {
+  clearFlowdownCompileDispatches,
+  refreshFlowdownCompileDispatches,
+} from "../../flowdown/compile-dispatch-registry.js";
 import type { FlowdownCompileWorkflow, Job } from "../../orchestration/types.js";
+import { persistJobRecord, publishJobSaved } from "../store/jobs.js";
 import { isWorkerTerminal, listWorkerRuns, markWorkerTerminal } from "../store/worker-ledger.js";
 
 export type FlowdownWorkflowReplacementMode = "clear-stages" | "refresh-active-stage";
@@ -31,10 +34,7 @@ export type FlowdownWorkflowReplacementResult =
  * so it steers straight back into the refusal. A customer lost their one
  * authorised acceptance retry exactly this way (#458).
  */
-export async function retireClearedFlowdownStages(
-  jobId: string,
-  cleared: FlowdownCompileDispatch[],
-): Promise<void> {
+export async function retireClearedFlowdownStages(jobId: string, cleared: FlowdownCompileDispatch[]): Promise<void> {
   for (const stage of cleared) {
     for (const worker of listWorkerRuns({ jobId, taskId: stage.taskId, includeTerminal: true })) {
       if (isWorkerTerminal(worker.status)) continue;
@@ -45,8 +45,7 @@ export async function retireClearedFlowdownStages(
       markWorkerTerminal({
         workerSessionKey: worker.workerSessionKey,
         status: "retired",
-        error:
-          `the Flowdown ${stage.stage} stage this session held was cleared when the job's workflow was re-sealed; dispatch a fresh stage rather than resuming this session`,
+        error: `the Flowdown ${stage.stage} stage this session held was cleared when the job's workflow was re-sealed; dispatch a fresh stage rather than resuming this session`,
       });
     }
     await rollbackClaim({
@@ -79,10 +78,7 @@ export async function replaceFlowdownJobWorkflow(input: {
         if (input.mode === "clear-stages") {
           clearedStages = clearFlowdownCompileDispatches(input.job.id);
         } else {
-          refreshFlowdownCompileDispatches(
-            input.job.id,
-            input.workflow.verification.sourceHash,
-          );
+          refreshFlowdownCompileDispatches(input.job.id, input.workflow.verification.sourceHash);
         }
       },
     });
@@ -92,8 +88,7 @@ export async function replaceFlowdownJobWorkflow(input: {
     return {
       ok: false,
       error: "flowdown_job_persistence_failed",
-      message:
-        "The refreshed Flowdown workflow could not be persisted. The existing job was not resumed.",
+      message: "The refreshed Flowdown workflow could not be persisted. The existing job was not resumed.",
     };
   }
 
@@ -102,11 +97,12 @@ export async function replaceFlowdownJobWorkflow(input: {
     input.job.updatedAt = previousUpdatedAt;
     return {
       ok: false,
-      error: consumption.reason === "dispatch_permit_consumed"
-        ? "flowdown_dispatch_permit_consumed"
-        : consumption.reason === "dispatch_permit_expired"
-          ? "flowdown_dispatch_permit_expired"
-          : "flowdown_dispatch_permit_not_issued",
+      error:
+        consumption.reason === "dispatch_permit_consumed"
+          ? "flowdown_dispatch_permit_consumed"
+          : consumption.reason === "dispatch_permit_expired"
+            ? "flowdown_dispatch_permit_expired"
+            : "flowdown_dispatch_permit_not_issued",
       message: consumption.message,
     };
   }

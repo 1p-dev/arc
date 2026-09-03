@@ -25,9 +25,7 @@ export function parseArgs(argv) {
   }
 
   if (args.mode !== "main" && args.mode !== "runner") {
-    throw new Error(
-      "Usage: node scripts/run-vitest-profile.mjs <main|runner> [--output-dir <dir>]",
-    );
+    throw new Error("Usage: node scripts/run-vitest-profile.mjs <main|runner> [--output-dir <dir>]");
   }
 
   return args;

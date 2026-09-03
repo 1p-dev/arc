@@ -24,16 +24,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { closeEasyDb, setEasyDbPathForTests } from "../../../easy-db/database.js";
-import {
-  closeOrchestrationDb,
-  setOrchestrationDbPathForTests,
-} from "../../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../easy-db/orchestration-store.js";
 import { coreToolFactories } from "../../../plugins/core-registrations.js";
-
 // Side-effect import: the module calls `installCoreAgentTools()` at the bottom,
 // which is exactly how the runtime installs these tools (server.impl.ts).
 import "../../../agents/tools/core-tools-install.js";
@@ -86,11 +80,7 @@ type ToolLike = {
   execute: (id: string, params: Record<string, unknown>, ctx?: unknown) => Promise<any>;
 };
 
-function registeredFlowdownLintTool(ctx: {
-  workspaceDir: string;
-  agentId: string;
-  sessionKey: string;
-}): ToolLike {
+function registeredFlowdownLintTool(ctx: { workspaceDir: string; agentId: string; sessionKey: string }): ToolLike {
   const factories = coreToolFactories();
   expect(factories.length).toBeGreaterThan(0);
   for (const factory of factories) {
@@ -100,11 +90,7 @@ function registeredFlowdownLintTool(ctx: {
     } catch {
       continue;
     }
-    if (
-      built &&
-      typeof built === "object" &&
-      (built as { name?: unknown }).name === "flowdown_lint"
-    ) {
+    if (built && typeof built === "object" && (built as { name?: unknown }).name === "flowdown_lint") {
       return built as ToolLike;
     }
   }

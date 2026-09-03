@@ -48,14 +48,9 @@ export function describeThrownVaultError(error: unknown): {
     | undefined;
   const name = typeof candidate?.name === "string" ? candidate.name : undefined;
   const denied = error instanceof VaultAccessDeniedError || name === "VaultAccessDeniedError";
-  const reason =
-    typeof candidate?.reason === "string" && candidate.reason.trim() ? candidate.reason : undefined;
-  const detail =
-    typeof candidate?.detail === "string" && candidate.detail.trim() ? candidate.detail : undefined;
-  const message =
-    typeof candidate?.message === "string" && candidate.message.trim()
-      ? candidate.message
-      : undefined;
+  const reason = typeof candidate?.reason === "string" && candidate.reason.trim() ? candidate.reason : undefined;
+  const detail = typeof candidate?.detail === "string" && candidate.detail.trim() ? candidate.detail : undefined;
+  const message = typeof candidate?.message === "string" && candidate.message.trim() ? candidate.message : undefined;
   return {
     denied,
     ...(reason ? { reason } : {}),

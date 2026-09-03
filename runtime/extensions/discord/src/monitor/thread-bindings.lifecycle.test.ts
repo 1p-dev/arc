@@ -100,101 +100,88 @@ describe("thread binding lifecycle", () => {
           typeof discordClientModule.createDiscordRestClient
         >,
     );
-    vi.spyOn(discordThreadBindingApi, "createWebhookForChannel").mockImplementation(
-      async (params) => {
-        const rest = hoisted.createDiscordRestClient(
-          {
-            accountId: params.accountId,
-            token: params.token,
-          },
-          params.cfg,
-        ).rest;
-        const created = (await rest.post("mock:channel-webhook")) as {
-          id?: string;
-          token?: string;
-        };
-        return {
-          webhookId: typeof created?.id === "string" ? created.id.trim() || undefined : undefined,
-          webhookToken:
-            typeof created?.token === "string" ? created.token.trim() || undefined : undefined,
-        };
-      },
-    );
-    vi.spyOn(discordThreadBindingApi, "resolveChannelIdForBinding").mockImplementation(
-      async (params) => {
-        const explicit = params.channelId?.trim();
-        if (explicit) {
-          return explicit;
-        }
-        const rest = hoisted.createDiscordRestClient(
-          {
-            accountId: params.accountId,
-            token: params.token,
-          },
-          params.cfg,
-        ).rest;
-        const channel = (await rest.get("mock:channel-resolve")) as {
-          id?: string;
-          type?: number;
-          parent_id?: string;
-          parentId?: string;
-        };
-        const channelId = typeof channel?.id === "string" ? channel.id.trim() : "";
-        const parentId =
-          typeof channel?.parent_id === "string"
-            ? channel.parent_id.trim()
-            : typeof channel?.parentId === "string"
-              ? channel.parentId.trim()
-              : "";
-        const isThreadType =
-          channel?.type === ChannelType.PublicThread ||
-          channel?.type === ChannelType.PrivateThread ||
-          channel?.type === ChannelType.AnnouncementThread;
-        if (parentId && isThreadType) {
-          return parentId;
-        }
-        return channelId || null;
-      },
-    );
-    vi.spyOn(discordThreadBindingApi, "createThreadForBinding").mockImplementation(
-      async (params) => {
-        const created = await hoisted.createThreadDiscord(
-          params.channelId,
-          {
-            name: params.threadName,
-            autoArchiveMinutes: 60,
-          },
-          {
-            accountId: params.accountId,
-            token: params.token,
-            cfg: params.cfg,
-          },
-        );
-        return typeof created?.id === "string" ? created.id.trim() || null : null;
-      },
-    );
-    vi.spyOn(discordThreadBindingApi, "maybeSendBindingMessage").mockImplementation(
-      async (params) => {
-        if (
-          params.preferWebhook !== false &&
-          params.record.webhookId &&
-          params.record.webhookToken
-        ) {
-          await hoisted.sendWebhookMessageDiscord(params.text, {
-            cfg: params.cfg,
-            webhookId: params.record.webhookId,
-            webhookToken: params.record.webhookToken,
-            accountId: params.record.accountId,
-            threadId: params.record.threadId,
-          });
-          return;
-        }
-        await hoisted.sendMessageDiscord(`channel:${params.record.threadId}`, params.text, {
+    vi.spyOn(discordThreadBindingApi, "createWebhookForChannel").mockImplementation(async (params) => {
+      const rest = hoisted.createDiscordRestClient(
+        {
+          accountId: params.accountId,
+          token: params.token,
+        },
+        params.cfg,
+      ).rest;
+      const created = (await rest.post("mock:channel-webhook")) as {
+        id?: string;
+        token?: string;
+      };
+      return {
+        webhookId: typeof created?.id === "string" ? created.id.trim() || undefined : undefined,
+        webhookToken: typeof created?.token === "string" ? created.token.trim() || undefined : undefined,
+      };
+    });
+    vi.spyOn(discordThreadBindingApi, "resolveChannelIdForBinding").mockImplementation(async (params) => {
+      const explicit = params.channelId?.trim();
+      if (explicit) {
+        return explicit;
+      }
+      const rest = hoisted.createDiscordRestClient(
+        {
+          accountId: params.accountId,
+          token: params.token,
+        },
+        params.cfg,
+      ).rest;
+      const channel = (await rest.get("mock:channel-resolve")) as {
+        id?: string;
+        type?: number;
+        parent_id?: string;
+        parentId?: string;
+      };
+      const channelId = typeof channel?.id === "string" ? channel.id.trim() : "";
+      const parentId =
+        typeof channel?.parent_id === "string"
+          ? channel.parent_id.trim()
+          : typeof channel?.parentId === "string"
+            ? channel.parentId.trim()
+            : "";
+      const isThreadType =
+        channel?.type === ChannelType.PublicThread ||
+        channel?.type === ChannelType.PrivateThread ||
+        channel?.type === ChannelType.AnnouncementThread;
+      if (parentId && isThreadType) {
+        return parentId;
+      }
+      return channelId || null;
+    });
+    vi.spyOn(discordThreadBindingApi, "createThreadForBinding").mockImplementation(async (params) => {
+      const created = await hoisted.createThreadDiscord(
+        params.channelId,
+        {
+          name: params.threadName,
+          autoArchiveMinutes: 60,
+        },
+        {
+          accountId: params.accountId,
+          token: params.token,
           cfg: params.cfg,
+        },
+      );
+      return typeof created?.id === "string" ? created.id.trim() || null : null;
+    });
+    vi.spyOn(discordThreadBindingApi, "maybeSendBindingMessage").mockImplementation(async (params) => {
+      if (params.preferWebhook !== false && params.record.webhookId && params.record.webhookToken) {
+        await hoisted.sendWebhookMessageDiscord(params.text, {
+          cfg: params.cfg,
+          webhookId: params.record.webhookId,
+          webhookToken: params.record.webhookToken,
           accountId: params.record.accountId,
+          threadId: params.record.threadId,
         });
-      },
-    );
+        return;
+      }
+      await hoisted.sendMessageDiscord(`channel:${params.record.threadId}`, params.text, {
+        cfg: params.cfg,
+        accountId: params.record.accountId,
+      });
+    });
     vi.spyOn(acpRuntime, "readAcpSessionEntry").mockImplementation(hoisted.readAcpSessionEntry);
     vi.useRealTimers();
   });
@@ -208,9 +195,7 @@ describe("thread binding lifecycle", () => {
       maxAgeMs: 0,
     });
 
-  const bindDefaultThreadTarget = async (
-    manager: ReturnType<typeof createThreadBindingManager>,
-  ) => {
+  const bindDefaultThreadTarget = async (manager: ReturnType<typeof createThreadBindingManager>) => {
     await manager.bindTarget({
       threadId: "thread-1",
       channelId: "parent-1",
@@ -222,10 +207,7 @@ describe("thread binding lifecycle", () => {
     });
   };
 
-  const requireBinding = (
-    manager: ReturnType<typeof createThreadBindingManager>,
-    threadId: string,
-  ) => {
+  const requireBinding = (manager: ReturnType<typeof createThreadBindingManager>, threadId: string) => {
     const binding = manager.getByThreadId(threadId);
     if (!binding) {
       throw new Error(`missing thread binding: ${threadId}`);
@@ -733,9 +715,7 @@ describe("thread binding lifecycle", () => {
       expect.objectContaining({ accountId: "default" }),
     );
     expect(manager.getByThreadId("thread-1")?.targetSessionKey).toBe("agent:main:subagent:parent");
-    expect(manager.getByThreadId("thread-created-2")?.targetSessionKey).toBe(
-      "agent:main:subagent:child-2",
-    );
+    expect(manager.getByThreadId("thread-created-2")?.targetSessionKey).toBe("agent:main:subagent:child-2");
   });
 
   it("resolves parent channel when thread target is passed via to without threadId", async () => {
@@ -820,9 +800,7 @@ describe("thread binding lifecycle", () => {
         return true;
       }
       const first = call?.[0];
-      return (
-        typeof first === "object" && first !== null && (first as { cfg?: unknown }).cfg === cfg
-      );
+      return typeof first === "object" && first !== null && (first as { cfg?: unknown }).cfg === cfg;
     });
     expect(usedCfg).toBe(true);
   });
@@ -863,11 +841,7 @@ describe("thread binding lifecycle", () => {
         return true;
       }
       const first = call?.[0];
-      return (
-        typeof first === "object" &&
-        first !== null &&
-        (first as { cfg?: unknown }).cfg === refreshedCfg
-      );
+      return typeof first === "object" && first !== null && (first as { cfg?: unknown }).cfg === refreshedCfg;
     });
     expect(usedRefreshedCfg).toBe(true);
     const usedStartupCfg = hoisted.createDiscordRestClient.mock.calls.some((call) => {
@@ -875,11 +849,7 @@ describe("thread binding lifecycle", () => {
         return true;
       }
       const first = call?.[0];
-      return (
-        typeof first === "object" &&
-        first !== null &&
-        (first as { cfg?: unknown }).cfg === startupCfg
-      );
+      return typeof first === "object" && first !== null && (first as { cfg?: unknown }).cfg === startupCfg;
     });
     expect(usedStartupCfg).toBe(false);
   });

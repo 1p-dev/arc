@@ -13,12 +13,11 @@
  * workspace:// links that render as clickable cards in chat.
  */
 
-import * as fs from "fs/promises";
-import * as fsSync from "fs";
-import * as path from "path";
 import * as crypto from "crypto";
+import * as fsSync from "fs";
+import * as fs from "fs/promises";
+import * as path from "path";
 import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
-
 import { tryServeMountedSite, tryServeMountedSitePost } from "./host-site.js";
 
 // ── Types ────────────────────────────────────────────────────────────────
@@ -31,7 +30,6 @@ interface ServedFile {
   createdAt: number;
   expiresAt: number;
 }
-
 
 // ── In-memory store (singleton via globalThis) ───────────────────────────
 
@@ -229,7 +227,8 @@ const ServeFileInput = {
     },
     base64: {
       type: "string",
-      description: "Base64-encoded file content (for 'write_and_serve'). WARNING: for large files (>4KB), use 'serve' with a file path instead -- LLM output may truncate large base64 strings.",
+      description:
+        "Base64-encoded file content (for 'write_and_serve'). WARNING: for large files (>4KB), use 'serve' with a file path instead -- LLM output may truncate large base64 strings.",
     },
     contentType: {
       type: "string",

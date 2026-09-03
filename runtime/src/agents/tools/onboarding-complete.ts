@@ -22,7 +22,10 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { resolveEasyWorkspacesDir as getWorkspacesDir, easyWorkspaceStatePath as workspaceStatePath } from "../../canon/paths.js";
+import {
+  resolveEasyWorkspacesDir as getWorkspacesDir,
+  easyWorkspaceStatePath as workspaceStatePath,
+} from "../../canon/paths.js";
 import { updateAgentFieldsSafely } from "./site-admin.js";
 
 const WORKSPACE_STATE_VERSION = 1;
@@ -76,11 +79,7 @@ function sessionIdFromKey(sessionKey: string): string | null {
   return last ? last : null;
 }
 
-export function createOnboardingCompleteTool(
-  agentId: string,
-  sessionKey?: string,
-  workspaceDir?: string,
-) {
+export function createOnboardingCompleteTool(agentId: string, sessionKey?: string, workspaceDir?: string) {
   return {
     name: "onboarding_complete",
     label: "Complete Onboarding",
@@ -145,12 +144,16 @@ export function createOnboardingCompleteTool(
         const deleted: string[] = [];
         if (priorBootstrap !== null) {
           await fs.unlink(bootstrapFile);
-          undo.push(async () => { await fs.writeFile(bootstrapFile, priorBootstrap!, "utf-8"); });
+          undo.push(async () => {
+            await fs.writeFile(bootstrapFile, priorBootstrap!, "utf-8");
+          });
           deleted.push(BOOTSTRAP_FILENAME);
         }
         if (priorOnboarding !== null) {
           await fs.unlink(onboardingFile);
-          undo.push(async () => { await fs.writeFile(onboardingFile, priorOnboarding!, "utf-8"); });
+          undo.push(async () => {
+            await fs.writeFile(onboardingFile, priorOnboarding!, "utf-8");
+          });
           deleted.push(ONBOARDING_FILENAME);
         }
 
@@ -176,7 +179,11 @@ export function createOnboardingCompleteTool(
         // Roll back in reverse order; swallow rollback errors but surface the
         // original failure so the agent knows nothing was left half-applied.
         for (const step of undo.reverse()) {
-          try { await step(); } catch { /* best-effort rollback */ }
+          try {
+            await step();
+          } catch {
+            /* best-effort rollback */
+          }
         }
         return jsonText({ ok: false, reason: `finalize_failed: ${err?.message ?? err}` });
       }

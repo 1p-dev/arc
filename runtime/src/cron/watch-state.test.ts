@@ -83,12 +83,9 @@ describe("cron watch-state store (G4)", () => {
     await compareAndUpdateWatchState({ filePath, jobId: "job-2", value: "3" });
 
     // job-1/a unchanged, job-1/b unchanged, but a fresh key is a first observation.
+    expect((await compareAndUpdateWatchState({ filePath, jobId: "job-1", key: "a", value: "1" })).changed).toBe(false);
     expect(
-      (await compareAndUpdateWatchState({ filePath, jobId: "job-1", key: "a", value: "1" })).changed,
-    ).toBe(false);
-    expect(
-      (await compareAndUpdateWatchState({ filePath, jobId: "job-1", key: "c", value: "1" }))
-        .firstObservation,
+      (await compareAndUpdateWatchState({ filePath, jobId: "job-1", key: "c", value: "1" })).firstObservation,
     ).toBe(true);
     expect((await readWatchState({ filePath, jobId: "job-2" }))?.hash).toBe(hashSelector("3"));
   });
@@ -126,13 +123,9 @@ describe("cron watch-state store (G4)", () => {
     expect(baseline.firstObservation).toBe(true);
     expect(baseline.currentHash).toBe(hashSelector(""));
     // empty -> empty is no change
-    expect((await compareAndUpdateWatchState({ filePath, jobId: "job-1", value: "" })).changed).toBe(
-      false,
-    );
+    expect((await compareAndUpdateWatchState({ filePath, jobId: "job-1", value: "" })).changed).toBe(false);
     // empty -> non-empty is a change (transition out of the empty state)
-    expect(
-      (await compareAndUpdateWatchState({ filePath, jobId: "job-1", value: "err" })).changed,
-    ).toBe(true);
+    expect((await compareAndUpdateWatchState({ filePath, jobId: "job-1", value: "err" })).changed).toBe(true);
   });
 
   it("self-heals from a corrupt store file instead of throwing", async () => {

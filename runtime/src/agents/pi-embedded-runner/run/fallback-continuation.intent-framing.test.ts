@@ -93,8 +93,7 @@ const providerOffTransition: ModelFallbackTransition = {
     { ref: "moonshot/kimi-k3", outcome: "served" },
   ],
   why: "You pinned anthropic/claude-opus-5. Skipped anthropic/claude-opus-5 — provider switched off by you. Serving from moonshot/kimi-k3. The chat stays pinned to anthropic/claude-opus-5; it serves again as soon as that changes. What you can do: re-enable the provider under Settings → Providers, or pick another model.",
-  remedy:
-    "What you can do: re-enable the provider under Settings → Providers, or pick another model.",
+  remedy: "What you can do: re-enable the provider under Settings → Providers, or pick another model.",
   attempt: 1,
 };
 
@@ -132,9 +131,7 @@ describe("fallback card framing by cause", () => {
       now: 3,
     });
 
-    expect(entry.content).toBe(
-      "[system] Serving from xai/grok-4.6. You've ignored openai-codex/gpt-5.6-terra.",
-    );
+    expect(entry.content).toBe("[system] Serving from xai/grok-4.6. You've ignored openai-codex/gpt-5.6-terra.");
     expect(entry.content).not.toContain("Attempting model fallback");
     expect(entry).toMatchObject({
       openclawSystem: {
@@ -203,8 +200,7 @@ describe("fallback card framing by cause", () => {
       "[system] Serving from anthropic/claude-opus-5. Switched off by you: openai-codex/gpt-5.6-terra.",
     );
     expect(entry.content).not.toContain("ignored");
-    const data = (entry as { openclawSystem?: { data?: Record<string, unknown> } }).openclawSystem
-      ?.data;
+    const data = (entry as { openclawSystem?: { data?: Record<string, unknown> } }).openclawSystem?.data;
     expect(data && "detail" in data ? data.detail : undefined).toBeUndefined();
   });
 
@@ -227,8 +223,7 @@ describe("fallback card framing by cause", () => {
     expect(entry).toMatchObject({
       openclawSystem: { type: "model-fallback", severity: "warn" },
     });
-    const data = (entry as { openclawSystem?: { data?: Record<string, unknown> } }).openclawSystem
-      ?.data;
+    const data = (entry as { openclawSystem?: { data?: Record<string, unknown> } }).openclawSystem?.data;
     expect(data && "cause" in data ? data.cause : undefined).toBeUndefined();
   });
 });

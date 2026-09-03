@@ -182,9 +182,7 @@ export const SYSTEM_ENTRY_PROVENANCE = { kind: "internal_system" as const };
 /** Build the stored message content for a system entry: "[system] <text>". */
 export function formatSystemEntryText(text: string): string {
   const trimmed = text.trim();
-  return trimmed.startsWith(SYSTEM_EVENT_TEXT_PREFIX)
-    ? trimmed
-    : `${SYSTEM_EVENT_TEXT_PREFIX} ${trimmed}`;
+  return trimmed.startsWith(SYSTEM_EVENT_TEXT_PREFIX) ? trimmed : `${SYSTEM_EVENT_TEXT_PREFIX} ${trimmed}`;
 }
 
 export type SystemEntryAgentMessage = AgentMessage & {
@@ -216,9 +214,7 @@ export function buildSystemEntryMessage(params: {
     severity: params.severity ?? "info",
     forwardToModel: systemForwardingPolicy(params.type).forwardToModel,
     ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
-    ...(params.modelContextLimit !== undefined
-      ? { modelContextLimit: params.modelContextLimit }
-      : {}),
+    ...(params.modelContextLimit !== undefined ? { modelContextLimit: params.modelContextLimit } : {}),
     ...(params.data ? { data: params.data } : {}),
   };
   return {
@@ -232,9 +228,7 @@ export function buildSystemEntryMessage(params: {
 }
 
 function isSystemEntryType(value: unknown): value is SystemEntryType {
-  return (
-    typeof value === "string" && (SYSTEM_ENTRY_TYPE_VALUES as readonly string[]).includes(value)
-  );
+  return typeof value === "string" && (SYSTEM_ENTRY_TYPE_VALUES as readonly string[]).includes(value);
 }
 
 function isSystemSeverity(value: unknown): value is SystemSeverity {

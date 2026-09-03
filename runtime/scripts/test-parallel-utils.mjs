@@ -60,9 +60,7 @@ export function resolveTestRunExitCode({ code, signal, output, fatalSeen = false
 // directions -- the planned names are known, so a missing `done` line is either
 // explained by an earlier failure or is a real gap.
 export function formatSubLanePlanLine(entries) {
-  const names = entries
-    .map((entry) => entry?.name)
-    .filter((name) => typeof name === "string" && name.length > 0);
+  const names = entries.map((entry) => entry?.name).filter((name) => typeof name === "string" && name.length > 0);
   const suffix = names.length > 0 ? `: ${names.join(", ")}` : "";
   return `[test-parallel] plan ${entries.length} sub-lane(s)${suffix}`;
 }

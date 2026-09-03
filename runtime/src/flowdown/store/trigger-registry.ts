@@ -3,11 +3,7 @@ import nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { Cron } from "croner";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
-import {
-  computeFlowSourceHash,
-  type FlowBuild,
-  getLatestSuccessfulFlowBuild,
-} from "../builds/registry.js";
+import { computeFlowSourceHash, type FlowBuild, getLatestSuccessfulFlowBuild } from "../builds/registry.js";
 import { inferTriggerType } from "../lib/triggerInference.js";
 import type { TriggerDeclaration } from "../lib/types.js";
 
@@ -51,9 +47,7 @@ export function isFlowScheduleDeclaration(value: unknown): boolean {
  * read as the same thing. A source-derived row's `scheduleText` is the
  * flow's trigger sentence, not an expression, and is not read here.
  */
-export function flowScheduleFromDeclaration(
-  value: unknown,
-): { expression: string; timezone?: string } | null {
+export function flowScheduleFromDeclaration(value: unknown): { expression: string; timezone?: string } | null {
   if (!isPlainObject(value)) return null;
   const declaration = isPlainObject(value.declaration) ? value.declaration : value;
   const filter = isPlainObject(declaration.filter) ? declaration.filter : {};
@@ -91,18 +85,13 @@ const KNOWN_COMPILED_KINDS = new Set(["event", "webhook", "poller", "manual"]);
  * compiled row missing its `schedule` (recompile) or a flow source's schedule
  * sentence with no accepted build behind it (compile).
  */
-export function triggerRowDiagnostic(
-  value: unknown,
-  options: { hasAcceptedBuild?: boolean } = {},
-): string | undefined {
+export function triggerRowDiagnostic(value: unknown, options: { hasAcceptedBuild?: boolean } = {}): string | undefined {
   if (!isPlainObject(value)) return undefined;
   const declaration = isPlainObject(value.declaration) ? value.declaration : value;
   const compiled = declaration.source === "compiled-build";
   if (isFlowScheduleDeclaration(value)) {
     if (flowScheduleFromDeclaration(value)) return undefined;
-    return compiled || options.hasAcceptedBuild
-      ? UNSCHEDULED_CRON_TRIGGER_ERROR
-      : NO_BUILD_TRIGGER_ERROR;
+    return compiled || options.hasAcceptedBuild ? UNSCHEDULED_CRON_TRIGGER_ERROR : NO_BUILD_TRIGGER_ERROR;
   }
   if (!compiled) return undefined;
   if (KNOWN_COMPILED_KINDS.has(lowerString(declaration.kind) ?? "")) return undefined;
@@ -159,9 +148,7 @@ export function flowTriggerRequiresStagedActivation(value: unknown): boolean {
 
 export function defaultFlowTriggerRegistrationState(value: unknown): FlowTriggerRuntimeState {
   if (flowTriggerRequiresStagedActivation(value)) return "disabled";
-  return isFlowScheduleDeclaration(value) && !flowScheduleFromDeclaration(value)
-    ? "disabled"
-    : "active";
+  return isFlowScheduleDeclaration(value) && !flowScheduleFromDeclaration(value) ? "disabled" : "active";
 }
 
 export interface FlowTriggerSubscription {
@@ -306,9 +293,7 @@ function subscriptionsFromAcceptedBuild(params: {
   if (params.build.sourceHash && !currentHash) return [];
 
   const compileReport = isPlainObject(params.build.compileReport) ? params.build.compileReport : {};
-  const rawSubscriptions = Array.isArray(compileReport.triggerSubscriptions)
-    ? compileReport.triggerSubscriptions
-    : [];
+  const rawSubscriptions = Array.isArray(compileReport.triggerSubscriptions) ? compileReport.triggerSubscriptions : [];
   if (rawSubscriptions.length === 0) return [];
 
   return rawSubscriptions
@@ -406,8 +391,7 @@ export function registerFlowTriggerStatesForFlow(params: {
       : subscription.lastError
         ? { ...subscription, lastError: undefined }
         : subscription;
-    const unscheduled =
-      diagnostic === UNSCHEDULED_CRON_TRIGGER_ERROR || diagnostic === NO_BUILD_TRIGGER_ERROR;
+    const unscheduled = diagnostic === UNSCHEDULED_CRON_TRIGGER_ERROR || diagnostic === NO_BUILD_TRIGGER_ERROR;
     return setFlowTriggerState({
       subscription: registeredSubscription,
       // Activation evidence is bound to one exact accepted build. A later
@@ -663,9 +647,7 @@ function legacyCompiledSubscriptionType(contract: Record<string, unknown>): stri
   return "event";
 }
 
-function compiledContractToDeclaration(
-  contract: Record<string, unknown>,
-): Record<string, unknown> | null {
+function compiledContractToDeclaration(contract: Record<string, unknown>): Record<string, unknown> | null {
   if (isFlowScheduleDeclaration(contract)) {
     // Every schedule shape lands on the one declaration the scheduler and the
     // UI read: `type: "cron"` with the expression under `schedule`. A row that
@@ -684,9 +666,7 @@ function compiledContractToDeclaration(
 }
 
 /** The declaration every compiled row produced before schedule shapes were recognised. */
-function legacyCompiledContractDeclaration(
-  contract: Record<string, unknown>,
-): Record<string, unknown> {
+function legacyCompiledContractDeclaration(contract: Record<string, unknown>): Record<string, unknown> {
   const kind = typeof contract.kind === "string" ? contract.kind.trim().toLowerCase() : "event";
   const eventType = typeof contract.eventType === "string" ? contract.eventType.trim() : undefined;
   const channel = typeof contract.channel === "string" ? contract.channel.trim() : undefined;
@@ -725,15 +705,9 @@ function hydrateSubscription(params: {
 }): FlowTriggerSubscription {
   const state = getFlowTriggerState(params.id);
   let persistedState = normaliseState(state?.state);
-  if (
-    persistedState === "active" &&
-    params.forceExternalStaging &&
-    flowTriggerRequiresStagedActivation(params)
-  ) {
+  if (persistedState === "active" && params.forceExternalStaging && flowTriggerRequiresStagedActivation(params)) {
     getDb()
-      .prepare(
-        "UPDATE flow_trigger_state SET state = 'disabled', updatedAt = ? WHERE id = ? AND state = 'active'",
-      )
+      .prepare("UPDATE flow_trigger_state SET state = 'disabled', updatedAt = ? WHERE id = ? AND state = 'active'")
       .run(Date.now(), params.id);
     persistedState = "disabled";
   }
@@ -746,14 +720,10 @@ function hydrateSubscription(params: {
   const diagnostic = state?.lastError
     ? undefined
     : triggerRowDiagnostic(params, { hasAcceptedBuild: params.hasAcceptedBuild });
-  const inert =
-    diagnostic === NO_BUILD_TRIGGER_ERROR || diagnostic === UNSCHEDULED_CRON_TRIGGER_ERROR;
+  const inert = diagnostic === NO_BUILD_TRIGGER_ERROR || diagnostic === UNSCHEDULED_CRON_TRIGGER_ERROR;
   const runtimeState =
-    persistedState ??
-    (inert ? "disabled" : params.defaultState) ??
-    defaultFlowTriggerRegistrationState(params);
-  const registeredAt =
-    state?.registeredAt && state.registeredAt > 0 ? state.registeredAt : params.registeredAt;
+    persistedState ?? (inert ? "disabled" : params.defaultState) ?? defaultFlowTriggerRegistrationState(params);
+  const registeredAt = state?.registeredAt && state.registeredAt > 0 ? state.registeredAt : params.registeredAt;
   return {
     id: params.id,
     subscriptionId: params.id,
@@ -807,9 +777,7 @@ function upsertFlowTriggerState(row: FlowTriggerStateRow): void {
 }
 
 function normaliseState(value: unknown): FlowTriggerRuntimeState | null {
-  return value === "active" || value === "draft" || value === "disabled" || value === "unregistered"
-    ? value
-    : null;
+  return value === "active" || value === "draft" || value === "disabled" || value === "unregistered" ? value : null;
 }
 
 function legacyBuildMatchesCurrentFlow(
@@ -821,17 +789,10 @@ function legacyBuildMatchesCurrentFlow(
   if (!currentHash || currentHash !== build.sourceHash) return false;
   const expected = nodePath.resolve(flowPath);
   const actual = nodePath.resolve(build.flowPath);
-  return process.platform === "win32"
-    ? expected.toLowerCase() === actual.toLowerCase()
-    : expected === actual;
+  return process.platform === "win32" ? expected.toLowerCase() === actual.toLowerCase() : expected === actual;
 }
 
-function makeSubscriptionId(
-  workspaceId: string,
-  flowName: string,
-  flowPath: string,
-  key: string,
-): string {
+function makeSubscriptionId(workspaceId: string, flowName: string, flowPath: string, key: string): string {
   const hash = createHash("sha256")
     .update(`${workspaceId}\u0000${flowName}\u0000${flowPath}\u0000${key}`, "utf8")
     .digest("hex")

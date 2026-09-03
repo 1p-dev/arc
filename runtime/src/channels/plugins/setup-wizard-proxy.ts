@@ -5,9 +5,7 @@ import type { ChannelSetupWizard } from "./setup-wizard.js";
 
 type PromptAllowFromParams = Parameters<NonNullable<ChannelSetupDmPolicy["promptAllowFrom"]>>[0];
 type ResolveConfiguredParams = Parameters<ChannelSetupWizard["status"]["resolveConfigured"]>[0];
-type ResolveAllowFromEntriesParams = Parameters<
-  NonNullable<ChannelSetupWizard["allowFrom"]>["resolveEntries"]
->[0];
+type ResolveAllowFromEntriesParams = Parameters<NonNullable<ChannelSetupWizard["allowFrom"]>["resolveEntries"]>[0];
 type ResolveAllowFromEntriesResult = Awaited<
   ReturnType<NonNullable<ChannelSetupWizard["allowFrom"]>["resolveEntries"]>
 >;
@@ -16,8 +14,7 @@ type ResolveGroupAllowlistParams = Parameters<
 >[0];
 
 export function createDelegatedResolveConfigured(loadWizard: () => Promise<ChannelSetupWizard>) {
-  return async ({ cfg }: ResolveConfiguredParams) =>
-    await (await loadWizard()).status.resolveConfigured({ cfg });
+  return async ({ cfg }: ResolveConfiguredParams) => await (await loadWizard()).status.resolveConfigured({ cfg });
 }
 
 export function createDelegatedPrepare(loadWizard: () => Promise<ChannelSetupWizard>) {
@@ -74,9 +71,7 @@ export function createAllowlistSetupWizardProxy<TGroupResolved>(params: {
   loadWizard: () => Promise<ChannelSetupWizard>;
   createBase: (handlers: {
     promptAllowFrom: (params: PromptAllowFromParams) => Promise<EasyConfig>;
-    resolveAllowFromEntries: (
-      params: ResolveAllowFromEntriesParams,
-    ) => Promise<ResolveAllowFromEntriesResult>;
+    resolveAllowFromEntries: (params: ResolveAllowFromEntriesParams) => Promise<ResolveAllowFromEntriesResult>;
     resolveGroupAllowlist: (params: ResolveGroupAllowlistParams) => Promise<TGroupResolved>;
   }) => ChannelSetupWizard;
   fallbackResolvedGroupAllowlist: (entries: string[]) => TGroupResolved;

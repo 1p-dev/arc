@@ -12,10 +12,7 @@ const { resolveBundledPluginWebSearchProvidersMock } = vi.hoisted(() => ({
   resolveBundledPluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
 }));
 
-const mockedModuleIds = [
-  "../plugins/web-search-providers.js",
-  "../plugins/web-search-providers.runtime.js",
-] as const;
+const mockedModuleIds = ["../plugins/web-search-providers.js", "../plugins/web-search-providers.runtime.js"] as const;
 
 let bundledWebSearchProviders: typeof import("../plugins/web-search-providers.js");
 let runtimeWebSearchProviders: typeof import("../plugins/web-search-providers.runtime.js");
@@ -60,11 +57,7 @@ function ensureRecord(target: Record<string, unknown>, key: string): Record<stri
   return next;
 }
 
-function setConfiguredProviderKey(
-  configTarget: EasyConfig,
-  pluginId: string,
-  value: unknown,
-): void {
+function setConfiguredProviderKey(configTarget: EasyConfig, pluginId: string, value: unknown): void {
   const plugins = ensureRecord(configTarget as Record<string, unknown>, "plugins");
   const entries = ensureRecord(plugins, "entries");
   const pluginEntry = ensureRecord(entries, pluginId);
@@ -141,10 +134,7 @@ async function runRuntimeWebTools(params: { config: EasyConfig; env?: NodeJS.Pro
   return { metadata, resolvedConfig, context };
 }
 
-function createProviderSecretRefConfig(
-  provider: ProviderUnderTest,
-  envRefId: string,
-): EasyConfig {
+function createProviderSecretRefConfig(provider: ProviderUnderTest, envRefId: string): EasyConfig {
   return asConfig({
     tools: {
       web: {
@@ -218,9 +208,7 @@ describe("runtime web tools resolution", () => {
   });
 
   it("skips loading web search providers when search config and provider refs are absent", async () => {
-    const bundledProviderSpy = vi.mocked(
-      bundledWebSearchProviders.resolveBundledPluginWebSearchProviders,
-    );
+    const bundledProviderSpy = vi.mocked(bundledWebSearchProviders.resolveBundledPluginWebSearchProviders);
     const runtimeProviderSpy = vi.mocked(runtimeWebSearchProviders.resolvePluginWebSearchProviders);
 
     const { metadata } = await runRuntimeWebTools({
@@ -275,9 +263,7 @@ describe("runtime web tools resolution", () => {
     expect(metadata.search.selectedProviderKeySource).toBe("secretRef");
     expect(readProviderKey(resolvedConfig, "gemini")).toBe("migrated-google-key");
     expect(resolvedConfig.tools?.web?.search?.apiKey).toBe("migrated-google-key");
-    expect(context.warnings.map((warning) => warning.code)).not.toContain(
-      "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
-    );
+    expect(context.warnings.map((warning) => warning.code)).not.toContain("WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK");
   });
 
   it("keeps an unresolved migrated vault ref inactive behind the keyless fallback", async () => {
@@ -315,9 +301,7 @@ describe("runtime web tools resolution", () => {
         }),
       ]),
     );
-    expect(context.warnings.map((warning) => warning.code)).not.toContain(
-      "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
-    );
+    expect(context.warnings.map((warning) => warning.code)).not.toContain("WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK");
   });
 
   it("auto-selects a keyless provider when no credentials are configured", async () => {
@@ -371,29 +355,24 @@ describe("runtime web tools resolution", () => {
       envRefId: "PERPLEXITY_PROVIDER_REF",
       resolvedKey: "pplx-provider-key",
     },
-  ])(
-    "resolves configured provider SecretRef for $provider",
-    async ({ provider, envRefId, resolvedKey }) => {
-      const { metadata, resolvedConfig, context } = await runRuntimeWebTools({
-        config: createProviderSecretRefConfig(provider, envRefId),
-        env: {
-          [envRefId]: resolvedKey,
-        },
-      });
+  ])("resolves configured provider SecretRef for $provider", async ({ provider, envRefId, resolvedKey }) => {
+    const { metadata, resolvedConfig, context } = await runRuntimeWebTools({
+      config: createProviderSecretRefConfig(provider, envRefId),
+      env: {
+        [envRefId]: resolvedKey,
+      },
+    });
 
-      expect(metadata.search.providerConfigured).toBe(provider);
-      expect(metadata.search.providerSource).toBe("configured");
-      expect(metadata.search.selectedProvider).toBe(provider);
-      expect(metadata.search.selectedProviderKeySource).toBe("secretRef");
-      expect(readProviderKey(resolvedConfig, provider)).toBe(resolvedKey);
-      expect(context.warnings.map((warning) => warning.code)).not.toContain(
-        "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
-      );
-      if (provider === "perplexity") {
-        expect(metadata.search.perplexityTransport).toBe("search_api");
-      }
-    },
-  );
+    expect(metadata.search.providerConfigured).toBe(provider);
+    expect(metadata.search.providerSource).toBe("configured");
+    expect(metadata.search.selectedProvider).toBe(provider);
+    expect(metadata.search.selectedProviderKeySource).toBe("secretRef");
+    expect(readProviderKey(resolvedConfig, provider)).toBe(resolvedKey);
+    expect(context.warnings.map((warning) => warning.code)).not.toContain("WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK");
+    if (provider === "perplexity") {
+      expect(metadata.search.perplexityTransport).toBe("search_api");
+    }
+  });
 
   it("auto-detects provider precedence across all configured providers", async () => {
     const { metadata, resolvedConfig, context } = await runRuntimeWebTools({
@@ -515,9 +494,7 @@ describe("runtime web tools resolution", () => {
         }),
       ]),
     );
-    expect(context.warnings.map((warning) => warning.code)).not.toContain(
-      "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
-    );
+    expect(context.warnings.map((warning) => warning.code)).not.toContain("WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK");
   });
 
   it("auto-detects the next provider when a higher-priority ref is unresolved", async () => {
@@ -567,9 +544,7 @@ describe("runtime web tools resolution", () => {
         }),
       ]),
     );
-    expect(context.warnings.map((warning) => warning.code)).not.toContain(
-      "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK",
-    );
+    expect(context.warnings.map((warning) => warning.code)).not.toContain("WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK");
   });
 
   it("warns when provider is invalid and falls back to auto-detect", async () => {

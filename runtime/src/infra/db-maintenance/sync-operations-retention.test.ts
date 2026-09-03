@@ -80,9 +80,7 @@ function countRows(): number {
 }
 
 function rowExists(id: string): boolean {
-  return Boolean(
-    getOrchestrationDb().prepare("SELECT 1 AS hit FROM sync_operations WHERE id = ?").get(id),
-  );
+  return Boolean(getOrchestrationDb().prepare("SELECT 1 AS hit FROM sync_operations WHERE id = ?").get(id));
 }
 
 describe("pruneSyncOperations", () => {

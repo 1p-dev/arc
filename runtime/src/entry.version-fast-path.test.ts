@@ -65,9 +65,7 @@ describe("entry root version fast path", () => {
     vi.clearAllMocks();
     originalArgv = [...process.argv];
     process.argv = ["node", "openclaw", "--version"];
-    exitSpy = vi
-      .spyOn(process, "exit")
-      .mockImplementation(((_code?: number) => undefined) as typeof process.exit);
+    exitSpy = vi.spyOn(process, "exit").mockImplementation(((_code?: number) => undefined) as typeof process.exit);
   });
 
   afterEach(() => {

@@ -4,11 +4,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EASY_STATE_DIR_ENV } from "../../../canon/env-names.js";
-import {
-  getAgentToolConfig,
-  loadToolConfigCache,
-  setAgentToolConfig,
-} from "./agent-tool-config.js";
+import { getAgentToolConfig, loadToolConfigCache, setAgentToolConfig } from "./agent-tool-config.js";
 
 /**
  * The per-agent tool-config store's one path fact: plugin-state.json is

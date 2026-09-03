@@ -33,11 +33,7 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     } as EasyConfig;
   }
 
-  async function withEnvValue(
-    envKey: string,
-    value: string | undefined,
-    fn: () => Promise<void>,
-  ): Promise<void> {
+  async function withEnvValue(envKey: string, value: string | undefined, fn: () => Promise<void>): Promise<void> {
     const priorValue = process.env[envKey];
     if (value === undefined) {
       delete process.env[envKey];
@@ -68,10 +64,7 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     });
   }
 
-  function expectTalkApiKeySecretRef(
-    result: Awaited<ReturnType<typeof resolveTalkApiKey>>,
-    envKey: string,
-  ) {
+  function expectTalkApiKeySecretRef(result: Awaited<ReturnType<typeof resolveTalkApiKey>>, envKey: string) {
     expect(result.resolvedConfig.talk?.apiKey).toEqual({
       source: "env",
       provider: "default",
@@ -82,12 +75,8 @@ describe("resolveCommandSecretRefsViaGateway", () => {
   function expectGatewayUnavailableLocalFallbackDiagnostics(
     result: Awaited<ReturnType<typeof resolveCommandSecretRefsViaGateway>>,
   ) {
-    expect(
-      result.diagnostics.some((entry) => entry.includes("gateway secrets.resolve unavailable")),
-    ).toBe(true);
-    expect(
-      result.diagnostics.some((entry) => entry.includes("resolved command secrets locally")),
-    ).toBe(true);
+    expect(result.diagnostics.some((entry) => entry.includes("gateway secrets.resolve unavailable"))).toBe(true);
+    expect(result.diagnostics.some((entry) => entry.includes("resolved command secrets locally"))).toBe(true);
   }
 
   it("returns config unchanged when no target SecretRefs are configured", async () => {
@@ -256,12 +245,8 @@ describe("resolveCommandSecretRefsViaGateway", () => {
       });
 
       expect(result.resolvedConfig.talk?.apiKey).toBe("local-fallback-key");
-      expect(
-        result.diagnostics.some((entry) => entry.includes("gateway secrets.resolve unavailable")),
-      ).toBe(true);
-      expect(
-        result.diagnostics.some((entry) => entry.includes("resolved command secrets locally")),
-      ).toBe(true);
+      expect(result.diagnostics.some((entry) => entry.includes("gateway secrets.resolve unavailable"))).toBe(true);
+      expect(result.diagnostics.some((entry) => entry.includes("resolved command secrets locally"))).toBe(true);
     } finally {
       if (priorValue === undefined) {
         delete process.env.TALK_API_KEY;
@@ -292,9 +277,7 @@ describe("resolveCommandSecretRefsViaGateway", () => {
         targetIds: new Set(["tools.web.search.gemini.apiKey"]),
       });
 
-      expect(result.resolvedConfig.tools?.web?.search?.gemini?.apiKey).toBe(
-        "gemini-local-fallback-key",
-      );
+      expect(result.resolvedConfig.tools?.web?.search?.gemini?.apiKey).toBe("gemini-local-fallback-key");
       expect(result.targetStatesByPath["tools.web.search.gemini.apiKey"]).toBe("resolved_local");
       expectGatewayUnavailableLocalFallbackDiagnostics(result);
     });
@@ -320,9 +303,7 @@ describe("resolveCommandSecretRefsViaGateway", () => {
         targetIds: new Set(["tools.web.fetch.firecrawl.apiKey"]),
       });
 
-      expect(result.resolvedConfig.tools?.web?.fetch?.firecrawl?.apiKey).toBe(
-        "firecrawl-local-fallback-key",
-      );
+      expect(result.resolvedConfig.tools?.web?.fetch?.firecrawl?.apiKey).toBe("firecrawl-local-fallback-key");
       expect(result.targetStatesByPath["tools.web.fetch.firecrawl.apiKey"]).toBe("resolved_local");
       expectGatewayUnavailableLocalFallbackDiagnostics(result);
     });
@@ -360,23 +341,17 @@ describe("resolveCommandSecretRefsViaGateway", () => {
     const envKey = "TALK_API_KEY_UNSUPPORTED";
     callGateway.mockRejectedValueOnce(new Error("unknown method: secrets.resolve"));
     await withEnvValue(envKey, undefined, async () => {
-      await expect(resolveTalkApiKey({ envKey })).rejects.toThrow(
-        /does not support secrets\.resolve/i,
-      );
+      await expect(resolveTalkApiKey({ envKey })).rejects.toThrow(/does not support secrets\.resolve/i);
     });
   });
 
   it("returns a version-skew hint when required-method capability check fails", async () => {
     const envKey = "TALK_API_KEY_REQUIRED_METHOD";
     callGateway.mockRejectedValueOnce(
-      new Error(
-        'active gateway does not support required method "secrets.resolve" for "secrets.resolve".',
-      ),
+      new Error('active gateway does not support required method "secrets.resolve" for "secrets.resolve".'),
     );
     await withEnvValue(envKey, undefined, async () => {
-      await expect(resolveTalkApiKey({ envKey })).rejects.toThrow(
-        /does not support secrets\.resolve/i,
-      );
+      await expect(resolveTalkApiKey({ envKey })).rejects.toThrow(/does not support secrets\.resolve/i);
     });
   });
 
@@ -439,9 +414,7 @@ describe("resolveCommandSecretRefsViaGateway", () => {
   it("allows unresolved refs when gateway diagnostics mark the target as inactive", async () => {
     callGateway.mockResolvedValueOnce({
       assignments: [],
-      diagnostics: [
-        "talk.apiKey: secret ref is configured on an inactive surface; skipping command-time assignment.",
-      ],
+      diagnostics: ["talk.apiKey: secret ref is configured on an inactive surface; skipping command-time assignment."],
     });
 
     const result = await resolveTalkApiKey({ envKey: "TALK_API_KEY" });
@@ -517,9 +490,7 @@ describe("resolveCommandSecretRefsViaGateway", () => {
       expect(result.hadUnresolvedTargets).toBe(true);
       expect(result.targetStatesByPath["talk.apiKey"]).toBe("unresolved");
       expect(
-        result.diagnostics.some((entry) =>
-          entry.includes("talk.apiKey is unavailable in this command path"),
-        ),
+        result.diagnostics.some((entry) => entry.includes("talk.apiKey is unavailable in this command path")),
       ).toBe(true);
     });
   });
@@ -560,9 +531,7 @@ describe("resolveCommandSecretRefsViaGateway", () => {
       expect(result.targetStatesByPath["talk.apiKey"]).toBe("resolved_local");
       expect(
         result.diagnostics.some((entry) =>
-          entry.includes(
-            "resolved 1 secret path locally after the gateway snapshot was incomplete",
-          ),
+          entry.includes("resolved 1 secret path locally after the gateway snapshot was incomplete"),
         ),
       ).toBe(true);
     });
@@ -685,11 +654,9 @@ describe("resolveCommandSecretRefsViaGateway", () => {
       expect(result.resolvedConfig.talk?.apiKey).toBeUndefined();
       expect(result.hadUnresolvedTargets).toBe(true);
       expect(result.targetStatesByPath["talk.apiKey"]).toBe("unresolved");
-      expect(
-        result.diagnostics.some((entry) =>
-          entry.includes("attempted local command-secret resolution"),
-        ),
-      ).toBe(true);
+      expect(result.diagnostics.some((entry) => entry.includes("attempted local command-secret resolution"))).toBe(
+        true,
+      );
     } finally {
       if (priorValue === undefined) {
         delete process.env[envKey];

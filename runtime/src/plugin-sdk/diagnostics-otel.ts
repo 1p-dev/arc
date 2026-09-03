@@ -6,8 +6,4 @@ export { emitDiagnosticEvent, onDiagnosticEvent } from "../infra/diagnostic-even
 export { registerLogTransport } from "../logging/logger.js";
 export { redactSensitiveText } from "../logging/redact.js";
 export { emptyPluginConfigSchema } from "../plugins/config-schema.js";
-export type {
-  EasyPluginApi,
-  EasyPluginService,
-  EasyPluginServiceContext,
-} from "../plugins/types.js";
+export type { EasyPluginApi, EasyPluginService, EasyPluginServiceContext } from "../plugins/types.js";

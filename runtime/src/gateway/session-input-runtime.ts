@@ -18,15 +18,11 @@ type GatewaySessionInputDeliveryTarget = {
   ensureTarget(
     params: EnsureSessionInputTargetParams,
   ): EnsureSessionInputTargetResult | Promise<EnsureSessionInputTargetResult>;
-  cancel(
-    params: CancelSessionInputParams,
-  ): CancelSessionInputResult | Promise<CancelSessionInputResult>;
+  cancel(params: CancelSessionInputParams): CancelSessionInputResult | Promise<CancelSessionInputResult>;
   deliveryStatus(
     params: SessionInputDeliveryStatusParams,
   ): SessionInputDeliveryStatusResult | Promise<SessionInputDeliveryStatusResult>;
-  deliver(
-    params: DeliverSessionInputParams,
-  ): DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
+  deliver(params: DeliverSessionInputParams): DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
   deliverWithRunAuthority(
     params: DeliverSessionInputParams,
     runAuthority: SessionInputRunAuthority,
@@ -48,9 +44,7 @@ function canCurrentRequestOverrideModel(): boolean {
   return scopes.includes(ADMIN_SCOPE) || client?.internal?.allowModelOverride === true;
 }
 
-function resolveGatewayBoundRunAuthority(
-  params: DeliverSessionInputParams,
-): SessionInputRunAuthority | undefined {
+function resolveGatewayBoundRunAuthority(params: DeliverSessionInputParams): SessionInputRunAuthority | undefined {
   if (params.input.kind !== "system" || params.input.type !== "connection-setup") {
     return undefined;
   }

@@ -1,7 +1,4 @@
-import {
-  createAccountListHelpers,
-  resolveMergedAccountConfig,
-} from "easy/plugin-sdk/account-helpers";
+import { createAccountListHelpers, resolveMergedAccountConfig } from "easy/plugin-sdk/account-helpers";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
 import type { EasyConfig } from "./runtime-api.js";
 import { resolveZaloToken } from "./token.js";
@@ -34,11 +31,9 @@ export function resolveZaloAccount(params: {
   const merged = mergeZaloAccountConfig(params.cfg, accountId);
   const accountEnabled = merged.enabled !== false;
   const enabled = baseEnabled && accountEnabled;
-  const tokenResolution = resolveZaloToken(
-    params.cfg.channels?.zalo as ZaloConfig | undefined,
-    accountId,
-    { allowUnresolvedSecretRef: params.allowUnresolvedSecretRef || !enabled },
-  );
+  const tokenResolution = resolveZaloToken(params.cfg.channels?.zalo as ZaloConfig | undefined, accountId, {
+    allowUnresolvedSecretRef: params.allowUnresolvedSecretRef || !enabled,
+  });
 
   return {
     accountId,

@@ -136,37 +136,27 @@ describe("through the runner", () => {
 
   it("adopts a dev-stamp lastVersion and an absent or unparseable db the same way", () => {
     writeDb({ lastVersion: "0.3.176-dev.202608281551.b61b8c52a", updatedAt: "x" });
-    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe(
-      "adopted",
-    );
+    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("adopted");
 
     closeEasyDb();
     setEasyDbPathForTests(path.join(root, "easy-2.db"));
     fs.rmSync(dbPath, { force: true });
-    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe(
-      "adopted",
-    );
+    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("adopted");
     expect(fs.existsSync(dbPath)).toBe(false);
 
     closeEasyDb();
     setEasyDbPathForTests(path.join(root, "easy-3.db"));
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     fs.writeFileSync(dbPath, "{not json", "utf-8");
-    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe(
-      "adopted",
-    );
+    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("adopted");
     expect(fs.readFileSync(dbPath, "utf-8")).toBe("{not json");
   });
 
   it("a second boot does not run it again, and a later date-shaped write is left to the next migration", () => {
     writeDb({ lastVersion: "8.20.1744", updatedAt: "x" });
-    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe(
-      "ran",
-    );
+    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("ran");
     const after = fs.readFileSync(dbPath, "utf-8");
-    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe(
-      "already-marked",
-    );
+    expect(runEasyMigrations({ migrations: [subject], log: silentLog }).results[0]?.outcome).toBe("already-marked");
     expect(fs.readFileSync(dbPath, "utf-8")).toBe(after);
   });
 

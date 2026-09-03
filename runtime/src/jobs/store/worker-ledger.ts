@@ -18,12 +18,7 @@ import { getOrchestrationDb, sqlParams } from "../../easy-db/orchestration-store
 import { emitJobUpdated } from "../../infra/domain-events/publishers.js";
 import type { WorkerRun, WorkerRunStatus } from "../../orchestration/types.js";
 
-const TERMINAL_WORKER_STATUSES = new Set<WorkerRunStatus>([
-  "done",
-  "failed",
-  "cancelled",
-  "retired",
-]);
+const TERMINAL_WORKER_STATUSES = new Set<WorkerRunStatus>(["done", "failed", "cancelled", "retired"]);
 
 function rowToWorkerRun(row: Record<string, unknown>): WorkerRun {
   return {
@@ -166,10 +161,7 @@ export function recordWorkerSpawn(input: {
   return getWorkerRunBySession(input.workerSessionKey)!;
 }
 
-export function recordWorkerSpawnResult(
-  workerSessionKey: string,
-  subagentRunId: string,
-): WorkerRun | null {
+export function recordWorkerSpawnResult(workerSessionKey: string, subagentRunId: string): WorkerRun | null {
   return updateWorkerRun(workerSessionKey, {
     subagentRunId,
     status: "running",
@@ -192,24 +184,12 @@ export function markWorkerLinked(input: {
             status = CASE WHEN status = 'spawning' THEN 'running' ELSE status END,
             agentId = COALESCE(?, agentId)
       WHERE jobId = ? AND taskId = ? AND workerSessionKey = ?`,
-  ).run(
-    ...sqlParams(
-      now,
-      now,
-      input.agentId ?? null,
-      input.jobId,
-      input.taskId,
-      input.workerSessionKey,
-    ),
-  );
+  ).run(...sqlParams(now, now, input.agentId ?? null, input.jobId, input.taskId, input.workerSessionKey));
   emitJobUpdated(input.jobId, { field: "workers", action: "linked" });
   return getWorkerRunBySession(input.workerSessionKey);
 }
 
-export function touchWorkerSession(
-  workerSessionKey: string | undefined,
-  status?: WorkerRunStatus,
-): WorkerRun | null {
+export function touchWorkerSession(workerSessionKey: string | undefined, status?: WorkerRunStatus): WorkerRun | null {
   if (!workerSessionKey) {
     return null;
   }
@@ -240,9 +220,7 @@ export function resumeWorkerSessionForActiveClaim(input: {
   if (!existing) {
     return null;
   }
-  const resumable =
-    existing.status === "stale_unknown" ||
-    (input.allowFailed === true && existing.status === "failed");
+  const resumable = existing.status === "stale_unknown" || (input.allowFailed === true && existing.status === "failed");
   if (!resumable) {
     return existing;
   }

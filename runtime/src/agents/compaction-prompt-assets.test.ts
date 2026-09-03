@@ -2,10 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  getCompactionAssetPaths,
-  type CompactionAssetPath,
-} from "../../scripts/copy-compaction-assets.js";
+import { getCompactionAssetPaths, type CompactionAssetPath } from "../../scripts/copy-compaction-assets.js";
 import {
   COMPACTION_PROMPT_ASSET_FILENAMES,
   compactionAssetRelativePaths,
@@ -49,17 +46,13 @@ describe("compaction prompt assets", () => {
   // every type-check and every test that reads from source -- it fails first in
   // a tenant image.
   it("the build copy list matches the loader's asset list", () => {
-    const copied = getCompactionAssetPaths().map((asset: CompactionAssetPath) =>
-      path.basename(asset.source),
-    );
+    const copied = getCompactionAssetPaths().map((asset: CompactionAssetPath) => path.basename(asset.source));
     expect(copied.toSorted()).toEqual([...COMPACTION_PROMPT_ASSET_FILENAMES].toSorted());
   });
 
   it("copies to the dist path the loader reads when running from dist", () => {
     for (const asset of getCompactionAssetPaths("/root")) {
-      const relative = compactionAssetRelativePaths(
-        path.basename(asset.source) as CompactionPromptAssetFilename,
-      );
+      const relative = compactionAssetRelativePaths(path.basename(asset.source) as CompactionPromptAssetFilename);
       expect(asset.destination).toBe(path.join("/root", relative.dist));
     }
   });
@@ -85,15 +78,15 @@ describe("prompt template rendering", () => {
   });
 
   it("rejects a placeholder the renderer cannot fill", () => {
-    expect(() =>
-      renderPromptTemplate({ template: "{TYPO}", values: { REAL: "x" }, label: "sample.md" }),
-    ).toThrow(/unknown_placeholder:sample\.md:TYPO/u);
+    expect(() => renderPromptTemplate({ template: "{TYPO}", values: { REAL: "x" }, label: "sample.md" })).toThrow(
+      /unknown_placeholder:sample\.md:TYPO/u,
+    );
   });
 
   it("rejects a template that dropped a required placeholder", () => {
-    expect(() =>
-      renderPromptTemplate({ template: "no tokens", values: { REAL: "x" }, label: "sample.md" }),
-    ).toThrow(/missing_placeholder:sample\.md:REAL/u);
+    expect(() => renderPromptTemplate({ template: "no tokens", values: { REAL: "x" }, label: "sample.md" })).toThrow(
+      /missing_placeholder:sample\.md:REAL/u,
+    );
   });
 });
 
@@ -118,21 +111,15 @@ describe("compaction prompt asset lookup", () => {
       const paths = compactionAssetRelativePaths(CHECKPOINT_TEMPLATE);
       writeAsset(root, paths.source, "from source");
       writeAsset(root, paths.dist, "from dist");
-      expect(
-        readCompactionPromptAssetFromRoot(root, CHECKPOINT_TEMPLATE, { preferDist: true }),
-      ).toBe("from dist");
-      expect(
-        readCompactionPromptAssetFromRoot(root, CHECKPOINT_TEMPLATE, { preferDist: false }),
-      ).toBe("from source");
+      expect(readCompactionPromptAssetFromRoot(root, CHECKPOINT_TEMPLATE, { preferDist: true })).toBe("from dist");
+      expect(readCompactionPromptAssetFromRoot(root, CHECKPOINT_TEMPLATE, { preferDist: false })).toBe("from source");
     });
   });
 
   it("falls through to the other location rather than failing", () => {
     withTempRoot((root) => {
       writeAsset(root, compactionAssetRelativePaths(CHECKPOINT_TEMPLATE).source, "only source");
-      expect(
-        readCompactionPromptAssetFromRoot(root, CHECKPOINT_TEMPLATE, { preferDist: true }),
-      ).toBe("only source");
+      expect(readCompactionPromptAssetFromRoot(root, CHECKPOINT_TEMPLATE, { preferDist: true })).toBe("only source");
     });
   });
 
@@ -165,9 +152,7 @@ describe("rendered prompt still matches the validated contract", () => {
 
   it("keeps the literal citation example intact through substitution", () => {
     const prompt = renderCanonicalCompactionSystemInstruction({ variant: "initial" });
-    expect(prompt).toContain(
-      '- <fact> {"fromEntryId":"<first marker id>","toEntryId":"<last marker id>"}',
-    );
+    expect(prompt).toContain('- <fact> {"fromEntryId":"<first marker id>","toEntryId":"<last marker id>"}');
   });
 
   it("renders each variant's own instruction", () => {

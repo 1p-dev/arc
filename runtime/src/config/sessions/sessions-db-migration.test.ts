@@ -27,11 +27,7 @@ function agentStorePath(root: string, agentId: string): string {
   return path.join(dir, "sessions.json");
 }
 
-function entry(
-  sessionId: string,
-  updatedAt: number,
-  extra: Partial<SessionEntry> = {},
-): SessionEntry {
+function entry(sessionId: string, updatedAt: number, extra: Partial<SessionEntry> = {}): SessionEntry {
   return { sessionId, updatedAt, ...extra } as SessionEntry;
 }
 
@@ -148,10 +144,7 @@ describe("sessions sqlite store", () => {
     expect(fs.existsSync(`${storePath}.premigration.bak`)).toBe(true);
 
     // A stray sessions.json written after migration is ignored (DB is authority).
-    fs.writeFileSync(
-      storePath,
-      JSON.stringify({ "agent:main:stray": { sessionId: "X", updatedAt: 9 } }),
-    );
+    fs.writeFileSync(storePath, JSON.stringify({ "agent:main:stray": { sessionId: "X", updatedAt: 9 } }));
     const after = loadSessionStore(storePath);
     expect(after["agent:main:stray"]).toBeUndefined();
     expect(dbCountEntries(storePath)).toBe(2);
@@ -225,9 +218,7 @@ describe("sessions sqlite store", () => {
       INSERT INTO sessions_meta (key, value_json) VALUES ('migrated_from_json:main', '"x"');
     `);
     seed
-      .prepare(
-        `INSERT INTO sessions (agent_id, session_key, session_id, updated_at, data_json) VALUES (?, ?, ?, ?, ?)`,
-      )
+      .prepare(`INSERT INTO sessions (agent_id, session_key, session_id, updated_at, data_json) VALUES (?, ?, ?, ?, ?)`)
       .run(
         "main",
         "agent:main:abc",
@@ -245,9 +236,7 @@ describe("sessions sqlite store", () => {
     setSessionsDbPathForTests(dbFile);
     const storePath = agentStorePath(root, "main");
     expect(dbReadEntry(storePath, "agent:main:abc")?.sessionId).toBe("s1");
-    expect(dbReadEntriesByParent([storePath], "agent:main:root")[0]?.sessionKey).toBe(
-      "agent:main:abc",
-    );
+    expect(dbReadEntriesByParent([storePath], "agent:main:root")[0]?.sessionKey).toBe("agent:main:abc");
 
     // The obsolete column/index is gone, the JSON relationship indexes exist,
     // and the row data survived the v1 -> current migration.
@@ -272,9 +261,9 @@ describe("sessions sqlite store", () => {
       "idx_sessions_spawned_by",
     ]);
     expect(relationshipIndexes.every((row) => row.sql.includes("json_extract"))).toBe(true);
-    const ver = check
-      .prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`)
-      .get() as { value_json: string };
+    const ver = check.prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`).get() as {
+      value_json: string;
+    };
     expect(Number(JSON.parse(ver.value_json))).toBe(4);
     check.close();
   });

@@ -29,9 +29,7 @@ export type ContextWindowSource =
   /** Config, catalogue or discovery, via resolveContextTokensForModel. */
   | "resolved";
 
-export type ContextWindow =
-  | { kind: "known"; tokens: number; source: ContextWindowSource }
-  | { kind: "unknown" };
+export type ContextWindow = { kind: "known"; tokens: number; source: ContextWindowSource } | { kind: "unknown" };
 
 /**
  * A maximum the provider itself stated, and the model it stated it for.
@@ -70,11 +68,7 @@ export function resolveContextWindow(params: {
   resolvedTokens?: number;
 }): ContextWindow {
   const reported = params.providerReported;
-  if (
-    reported &&
-    isUsableWindow(reported.limitTokens) &&
-    sameModel(reported.reportedBy, params.target)
-  ) {
+  if (reported && isUsableWindow(reported.limitTokens) && sameModel(reported.reportedBy, params.target)) {
     return { kind: "known", tokens: reported.limitTokens, source: "provider_reported" }; // secret-scan-ok -- token count
   }
   if (isUsableWindow(params.resolvedTokens)) {

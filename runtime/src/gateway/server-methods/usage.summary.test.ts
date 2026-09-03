@@ -104,10 +104,7 @@ describe("usage.summary", () => {
     expect(result.daily.reduce((sum, day) => sum + day.messages, 0)).toBe(3);
 
     // Heaviest first, so the reader sees the driver of the bill.
-    expect(result.byModel.map((row) => row.model)).toEqual([
-      "openai/gpt-5",
-      "anthropic/claude-opus-5",
-    ]);
+    expect(result.byModel.map((row) => row.model)).toEqual(["openai/gpt-5", "anthropic/claude-opus-5"]);
     expect(result.byAgent.map((row) => row.agentId)).toEqual(["scout", "main"]);
   });
 

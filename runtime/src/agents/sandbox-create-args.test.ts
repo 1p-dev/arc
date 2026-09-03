@@ -4,10 +4,7 @@ import { buildSandboxCreateArgs } from "./sandbox/docker.js";
 import type { SandboxDockerConfig } from "./sandbox/types.js";
 
 describe("buildSandboxCreateArgs", () => {
-  function createSandboxConfig(
-    overrides: Partial<SandboxDockerConfig> = {},
-    binds?: string[],
-  ): SandboxDockerConfig {
+  function createSandboxConfig(overrides: Partial<SandboxDockerConfig> = {}, binds?: string[]): SandboxDockerConfig {
     return {
       image: "openclaw-sandbox:bookworm-slim",
       containerPrefix: "openclaw-sbx-",
@@ -21,11 +18,7 @@ describe("buildSandboxCreateArgs", () => {
     };
   }
 
-  function expectBuildToThrow(
-    name: string,
-    cfg: SandboxDockerConfig,
-    expectedMessage: RegExp,
-  ): void {
+  function expectBuildToThrow(name: string, cfg: SandboxDockerConfig, expectedMessage: RegExp): void {
     expect(
       () =>
         buildSandboxCreateArgs({
@@ -114,14 +107,7 @@ describe("buildSandboxCreateArgs", () => {
         "1.5",
       ]),
     );
-    expect(args).toEqual(
-      expect.arrayContaining([
-        "--env",
-        "LANG=C.UTF-8",
-        "--env",
-        `EASY_CLI=${EASY_CLI_ENV_VALUE}`,
-      ]),
-    );
+    expect(args).toEqual(expect.arrayContaining(["--env", "LANG=C.UTF-8", "--env", `EASY_CLI=${EASY_CLI_ENV_VALUE}`]));
 
     const ulimitValues: string[] = [];
     for (let i = 0; i < args.length; i += 1) {
@@ -132,9 +118,7 @@ describe("buildSandboxCreateArgs", () => {
         }
       }
     }
-    expect(ulimitValues).toEqual(
-      expect.arrayContaining(["nofile=1024:2048", "nproc=128", "core=0"]),
-    );
+    expect(ulimitValues).toEqual(expect.arrayContaining(["nofile=1024:2048", "nproc=128", "core=0"]));
   });
 
   it("preserves the Easy exec marker when strict env sanitization is enabled", () => {
@@ -154,14 +138,7 @@ describe("buildSandboxCreateArgs", () => {
       },
     });
 
-    expect(args).toEqual(
-      expect.arrayContaining([
-        "--env",
-        "NODE_ENV=test",
-        "--env",
-        `EASY_CLI=${EASY_CLI_ENV_VALUE}`,
-      ]),
-    );
+    expect(args).toEqual(expect.arrayContaining(["--env", "NODE_ENV=test", "--env", `EASY_CLI=${EASY_CLI_ENV_VALUE}`]));
   });
 
   it("emits -v flags for safe custom binds", () => {

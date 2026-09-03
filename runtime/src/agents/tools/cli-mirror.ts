@@ -1,13 +1,13 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
-import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
-import { prepareAgentExecRuntime } from "../../infra/exec-runtime.js";
 import {
   issueLocalRuntimeGatewayCapability,
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
   revokeLocalRuntimeGatewayCapability,
 } from "../../gateway/local-runtime-capability.js";
+import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
+import { prepareAgentExecRuntime } from "../../infra/exec-runtime.js";
 import { CliMirrorInput } from "./registry/tool-schemas.js";
 
 /**
@@ -78,7 +78,10 @@ function requiredContextString(value: unknown, label: string): string {
 
 function isWithin(root: string, candidate: string): boolean {
   const relative = nodePath.relative(root, candidate);
-  return relative === "" || (!relative.startsWith(`..${nodePath.sep}`) && relative !== ".." && !nodePath.isAbsolute(relative));
+  return (
+    relative === "" ||
+    (!relative.startsWith(`..${nodePath.sep}`) && relative !== ".." && !nodePath.isAbsolute(relative))
+  );
 }
 
 function resolveWorkspacePath(value: string | undefined, workspaceRoot: string): string {
@@ -110,7 +113,11 @@ function resolveTailTarget(pattern: string, cwd: string, workspaceRoot: string):
       if (seg.includes("*")) {
         const re = new RegExp("^" + seg.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$");
         let entries: string[] = [];
-        try { entries = fs.readdirSync(base); } catch { entries = []; }
+        try {
+          entries = fs.readdirSync(base);
+        } catch {
+          entries = [];
+        }
         for (const e of entries) if (re.test(e)) next.push(nodePath.join(base, e));
       } else {
         next.push(nodePath.join(base, seg));
@@ -129,17 +136,21 @@ function resolveTailTarget(pattern: string, cwd: string, workspaceRoot: string):
   if (existing.length === 0) return undefined;
   // Newest by mtime.
   return existing
-    .map((c) => ({ c, m: (() => { try { return fs.statSync(c).mtimeMs; } catch { return 0; } })() }))
+    .map((c) => ({
+      c,
+      m: (() => {
+        try {
+          return fs.statSync(c).mtimeMs;
+        } catch {
+          return 0;
+        }
+      })(),
+    }))
     .sort((a, b) => b.m - a.m)[0].c;
 }
 
 /** Poll-tail a file (resolving the glob lazily until it appears). */
-function startTail(
-  pattern: string,
-  cwd: string,
-  workspaceRoot: string,
-  append: (s: string) => void,
-): () => void {
+function startTail(pattern: string, cwd: string, workspaceRoot: string, append: (s: string) => void): () => void {
   let file: string | undefined;
   let pos = 0;
   let stopped = false;
@@ -164,12 +175,17 @@ function startTail(
         } else if (size < pos) {
           pos = size; // file truncated/rotated
         }
-      } catch { /* file vanished; re-resolve next tick */ file = undefined; }
+      } catch {
+        /* file vanished; re-resolve next tick */ file = undefined;
+      }
     }
     timer = setTimeout(poll, 300);
   };
   poll();
-  return () => { stopped = true; clearTimeout(timer); };
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
 }
 
 export function createCliMirrorTool(context: CliMirrorContext) {
@@ -190,16 +206,13 @@ export function createCliMirrorTool(context: CliMirrorContext) {
       const agentId = requiredContextString(context.agentId, "agent identity");
       const sessionKey = optionalContextString(context.sessionKey);
       const projectId = optionalContextString(context.projectId);
-      const workspaceRoot = nodePath.resolve(
-        requiredContextString(context.workspaceDir, "workspace"),
-      );
+      const workspaceRoot = nodePath.resolve(requiredContextString(context.workspaceDir, "workspace"));
       const cwd = resolveWorkspacePath(
         typeof params.cwd === "string" && params.cwd ? params.cwd : undefined,
         workspaceRoot,
       );
-      const timeoutMs = typeof params.timeoutMs === "number" && params.timeoutMs > 0
-        ? Math.min(params.timeoutMs, 1_800_000)
-        : 600_000;
+      const timeoutMs =
+        typeof params.timeoutMs === "number" && params.timeoutMs > 0 ? Math.min(params.timeoutMs, 1_800_000) : 600_000;
 
       if (!command.trim() && !tailFile) {
         return { content: [{ type: "text", text: "cli_mirror: provide `command` and/or `tailFile`." }] };
@@ -215,7 +228,10 @@ export function createCliMirrorTool(context: CliMirrorContext) {
         lastEmit = now;
         onUpdate({ content: [{ type: "text", text: tail() }], details: { status: "running" } });
       };
-      const append = (s: string) => { buf += s; emit(); };
+      const append = (s: string) => {
+        buf += s;
+        emit();
+      };
 
       const stopTail = tailFile ? startTail(tailFile, cwd, workspaceRoot, append) : undefined;
 
@@ -239,9 +255,7 @@ export function createCliMirrorTool(context: CliMirrorContext) {
                 runtimeIdentity,
                 runtimeUid: principal.uid,
                 ttlMs: Math.min(timeoutMs + 30_000, 15 * 60_000),
-                allowedHttpOperations: [
-                  LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS,
-                ],
+                allowedHttpOperations: [LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS.V1_CHAT_COMPLETIONS],
               });
               gatewayCapabilityId = issued.capability.capabilityId;
               const childEnv = { ...env };
@@ -255,9 +269,7 @@ export function createCliMirrorTool(context: CliMirrorContext) {
             },
           });
           if (runtime.mode !== "isolated") {
-            throw new Error(
-              `cli_mirror requires OS identity separation (${runtime.identityReason})`,
-            );
+            throw new Error(`cli_mirror requires OS identity separation (${runtime.identityReason})`);
           }
           exitCode = await new Promise<number>((resolve) => {
             const child = spawn(runtime.transportArgv[0]!, runtime.transportArgv.slice(1), {
@@ -268,8 +280,20 @@ export function createCliMirrorTool(context: CliMirrorContext) {
             const onData = (d: Buffer) => append(d.toString("utf8"));
             child.stdout?.on("data", onData);
             child.stderr?.on("data", onData);
-            const killTimer = setTimeout(() => { try { child.kill("SIGTERM"); } catch { /* ignore */ } }, timeoutMs);
-            const onAbort = () => { try { child.kill("SIGTERM"); } catch { /* ignore */ } };
+            const killTimer = setTimeout(() => {
+              try {
+                child.kill("SIGTERM");
+              } catch {
+                /* ignore */
+              }
+            }, timeoutMs);
+            const onAbort = () => {
+              try {
+                child.kill("SIGTERM");
+              } catch {
+                /* ignore */
+              }
+            };
             signal?.addEventListener("abort", onAbort);
             child.on("error", (err) => {
               append(`\n[cli_mirror spawn error] ${String(err)}\n`);
@@ -290,7 +314,10 @@ export function createCliMirrorTool(context: CliMirrorContext) {
         // tail-only: stream until aborted or timeout.
         await new Promise<void>((resolve) => {
           const t = setTimeout(resolve, timeoutMs);
-          signal?.addEventListener("abort", () => { clearTimeout(t); resolve(); });
+          signal?.addEventListener("abort", () => {
+            clearTimeout(t);
+            resolve();
+          });
         });
       }
 

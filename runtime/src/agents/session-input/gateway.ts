@@ -90,13 +90,7 @@ function readTranscriptTail(file: string): string {
   const fd = fs.openSync(file, "r");
   try {
     const buffer = Buffer.allocUnsafe(TRANSCRIPT_IDENTITY_TAIL_BYTES);
-    const bytesRead = fs.readSync(
-      fd,
-      buffer,
-      0,
-      TRANSCRIPT_IDENTITY_TAIL_BYTES,
-      size - TRANSCRIPT_IDENTITY_TAIL_BYTES,
-    );
+    const bytesRead = fs.readSync(fd, buffer, 0, TRANSCRIPT_IDENTITY_TAIL_BYTES, size - TRANSCRIPT_IDENTITY_TAIL_BYTES);
     const content = buffer.toString("utf8", 0, bytesRead);
     const firstNewline = content.indexOf("\n");
     return firstNewline >= 0 ? content.slice(firstNewline + 1) : "";
@@ -106,10 +100,7 @@ function readTranscriptTail(file: string): string {
 }
 
 /** Find the requested delivery identities in one bounded transcript-tail scan. */
-function findTranscriptSessionInputDeliveries(
-  transcriptPath: string,
-  idempotencyKeys: readonly string[],
-): Set<string> {
+function findTranscriptSessionInputDeliveries(transcriptPath: string, idempotencyKeys: readonly string[]): Set<string> {
   const wanted = new Set(idempotencyKeys);
   const found = new Set<string>();
   try {
@@ -122,11 +113,7 @@ function findTranscriptSessionInputDeliveries(
           message && typeof message === "object" && !Array.isArray(message)
             ? (message as { idempotencyKey?: unknown }).idempotencyKey
             : undefined;
-        for (const candidate of [
-          storedKey,
-          readClientMessageId(message),
-          readMidTurnClientMessageId(parsed),
-        ]) {
+        for (const candidate of [storedKey, readClientMessageId(message), readMidTurnClientMessageId(parsed)]) {
           if (typeof candidate === "string" && wanted.has(candidate)) {
             found.add(candidate);
           }
@@ -145,10 +132,7 @@ function findTranscriptSessionInputDeliveries(
 }
 
 /** Durable proof used before replaying an item after a crash or ambiguous run failure. */
-export function transcriptHasSessionInputDelivery(
-  transcriptPath: string,
-  idempotencyKey: string,
-): boolean {
+export function transcriptHasSessionInputDelivery(transcriptPath: string, idempotencyKey: string): boolean {
   return findTranscriptSessionInputDeliveries(transcriptPath, [idempotencyKey]).has(idempotencyKey);
 }
 
@@ -170,9 +154,7 @@ async function hasOrRepairPersistedSessionInput(params: {
   appendGuidance?: typeof appendSystemEntryInSessionLane;
 }): Promise<boolean> {
   const guidanceKey = requiredTeamChatGuidanceKey(params.item);
-  const keys = guidanceKey
-    ? [params.item.idempotencyKey, guidanceKey]
-    : [params.item.idempotencyKey];
+  const keys = guidanceKey ? [params.item.idempotencyKey, guidanceKey] : [params.item.idempotencyKey];
   const found = findTranscriptSessionInputDeliveries(params.transcriptPath, keys);
   if (!found.has(params.item.idempotencyKey)) {
     return false;
@@ -206,9 +188,7 @@ async function hasOrRepairPersistedSessionInput(params: {
     now: guidance.timestamp,
   });
   if (!repaired.ok) {
-    throw new SessionInputPersistenceRepairError(
-      repaired.error || "team-chat guidance recovery failed",
-    );
+    throw new SessionInputPersistenceRepairError(repaired.error || "team-chat guidance recovery failed");
   }
   return true;
 }
@@ -309,9 +289,7 @@ export function createGatewaySessionInputDeliveryService(params: {
     logger: params.logger,
     hasPersisted: async (item) => {
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
-      const persisted = transcriptPath
-        ? await hasOrRepairPersistedSessionInput({ item, transcriptPath })
-        : false;
+      const persisted = transcriptPath ? await hasOrRepairPersistedSessionInput({ item, transcriptPath }) : false;
       if (persisted) releaseEngramAdmission(item.deliveryId);
       return persisted;
     },
@@ -328,9 +306,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       const admission = engramAdmissions.get(item.deliveryId);
       if (isEngramAgentId(targetAgentId)) {
         if (!admission) {
-          throw new SessionInputTargetNotFoundError(
-            "engram session input admission was not restored",
-          );
+          throw new SessionInputTargetNotFoundError("engram session input admission was not restored");
         }
         preflightEngramRunAdmission({
           agentId: targetAgentId,
@@ -389,9 +365,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       const engramAdmission = engramAdmissions.get(item.deliveryId);
       if (isEngramAgentId(targetAgentId)) {
         if (!engramAdmission) {
-          throw new SessionInputTargetNotFoundError(
-            "engram session input admission was not restored",
-          );
+          throw new SessionInputTargetNotFoundError("engram session input admission was not restored");
         }
         preflightEngramRunAdmission({
           agentId: targetAgentId,
@@ -449,15 +423,9 @@ export function createGatewaySessionInputDeliveryService(params: {
           // Separate the agent run ID from both public queue identities.
           idempotencyKey: runDispatchId,
           clientMessageId: item.idempotencyKey,
-          ...(input.kind === "user" && input.inputProvenance
-            ? { inputProvenance: input.inputProvenance }
-            : {}),
-          ...(input.kind === "user" && input.sessionOverrides
-            ? { sessionOverrides: input.sessionOverrides }
-            : {}),
-          ...(input.kind === "user" && input.extraSystemPrompt
-            ? { extraSystemPrompt: input.extraSystemPrompt }
-            : {}),
+          ...(input.kind === "user" && input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+          ...(input.kind === "user" && input.sessionOverrides ? { sessionOverrides: input.sessionOverrides } : {}),
+          ...(input.kind === "user" && input.extraSystemPrompt ? { extraSystemPrompt: input.extraSystemPrompt } : {}),
           ...(input.kind === "user" && input.teamChat ? { teamChat: input.teamChat } : {}),
           ...(preparedSystemEntry
             ? { inputSystemEntry: preparedSystemEntry }
@@ -472,9 +440,7 @@ export function createGatewaySessionInputDeliveryService(params: {
           ...(engramAdmission ? { engramAdmission } : {}),
         };
         if (signal.aborted) {
-          throw signal.reason instanceof Error
-            ? signal.reason
-            : new Error("session input service stopped");
+          throw signal.reason instanceof Error ? signal.reason : new Error("session input service stopped");
         }
         onDispatchStart();
         const startedPromise = params.runFromStoredAuthority(
@@ -499,10 +465,7 @@ export function createGatewaySessionInputDeliveryService(params: {
               input.type === "prepared-agent-result" &&
               input.data?.sourceTool === "summarise_file"))
         ) {
-          const adopted = getEngramCoordinator().adoptSessionInputRun(
-            item.sessionKey,
-            started.runId,
-          );
+          const adopted = getEngramCoordinator().adoptSessionInputRun(item.sessionKey, started.runId);
           if (!adopted) {
             throw new Error("engram_continuation_adoption_lost");
           }
@@ -580,9 +543,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       };
       const status = service.deliveryStatus(canonicalParams);
       const pending =
-        status.status === "queued" || status.status === "processing"
-          ? store.get(status.deliveryId)
-          : undefined;
+        status.status === "queued" || status.status === "processing" ? store.get(status.deliveryId) : undefined;
       const result = service.cancel(canonicalParams);
       if (
         result.cancelled &&
@@ -603,10 +564,7 @@ export function createGatewaySessionInputDeliveryService(params: {
     deliver(delivery: DeliverSessionInputParams) {
       return deliver(delivery);
     },
-    deliverWithRunAuthority(
-      delivery: DeliverSessionInputParams,
-      runAuthority: SessionInputRunAuthority,
-    ) {
+    deliverWithRunAuthority(delivery: DeliverSessionInputParams, runAuthority: SessionInputRunAuthority) {
       return deliver(delivery, runAuthority);
     },
     deliverWithModelOverrideAuthorization(delivery: DeliverSessionInputParams) {
@@ -664,9 +622,7 @@ export function createGatewaySessionInputDeliveryService(params: {
             agentId,
           });
           if (!result.ok) {
-            params.logger.warn(
-              `inline user-turn rejection persistence failed: ${result.error ?? "unknown error"}`,
-            );
+            params.logger.warn(`inline user-turn rejection persistence failed: ${result.error ?? "unknown error"}`);
           }
         } catch (error) {
           params.logger.warn(

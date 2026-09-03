@@ -96,9 +96,7 @@ describe("recordUsageEvent", () => {
     record({ outcome: "error" });
 
     // Inspectable, and zeroed: a failure that billed nothing must not inflate a bill.
-    expect(listUsageEvents().events).toMatchObject([
-      { outcome: "error", inputTokens: 0, outputTokens: 0, costUsd: 0 },
-    ]);
+    expect(listUsageEvents().events).toMatchObject([{ outcome: "error", inputTokens: 0, outputTokens: 0, costUsd: 0 }]);
     expect(rollups()).toEqual([]);
   });
 
@@ -291,8 +289,6 @@ describe("legacy ledger import", () => {
     // Re-opening must not double-count.
     closeUsageDb();
     getUsageDb();
-    expect(
-      listUsageRollups({ startMs: Date.UTC(2026, 7, 1), endMs: Date.UTC(2026, 7, 1) })[0]?.calls,
-    ).toBe(7);
+    expect(listUsageRollups({ startMs: Date.UTC(2026, 7, 1), endMs: Date.UTC(2026, 7, 1) })[0]?.calls).toBe(7);
   });
 });

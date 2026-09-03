@@ -34,9 +34,7 @@ describe("actionHasTarget", () => {
   it("scopes Feishu-only aliases to Feishu", () => {
     expect(actionHasTarget("read", { messageId: "msg_123" })).toBe(false);
     expect(actionHasTarget("pin", { messageId: "msg_123" }, { channel: "slack" })).toBe(false);
-    expect(actionHasTarget("channel-info", { chatId: "oc_123" }, { channel: "discord" })).toBe(
-      false,
-    );
+    expect(actionHasTarget("channel-info", { chatId: "oc_123" }, { channel: "discord" })).toBe(false);
   });
 
   it("rejects blank and non-finite alias targets", () => {

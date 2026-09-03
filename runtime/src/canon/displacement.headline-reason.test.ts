@@ -63,9 +63,7 @@ describe("the headline reason: one row, two surfaces, never a stray context-size
       { ref: SERVED, outcome: "served" },
     ];
 
-    expect(formatSelectedModelDisplacementReason({ steps, chosenRef: CHOSEN, now: NOW })).toBe(
-      row.headline,
-    );
+    expect(formatSelectedModelDisplacementReason({ steps, chosenRef: CHOSEN, now: NOW })).toBe(row.headline);
 
     // The Why-detail leads with the same row, so the card cannot contradict
     // itself whichever line the reader believes.
@@ -94,9 +92,9 @@ describe("the headline reason: one row, two surfaces, never a stray context-size
     expect(formatSelectedModelDisplacementReason({ steps, chosenRef: CHOSEN, now: NOW })).toBe(
       "Selected model rate-limited, about 23 days to go",
     );
-    expect(
-      explainDisplacement({ selection: "runtime", chosenRef: CHOSEN, steps, now: NOW }).why,
-    ).toContain(`${CHOSEN}: rate-limited, about 23 days to go`);
+    expect(explainDisplacement({ selection: "runtime", chosenRef: CHOSEN, steps, now: NOW }).why).toContain(
+      `${CHOSEN}: rate-limited, about 23 days to go`,
+    );
   });
 
   it("a measured note rides along, which is how the context-fit card keeps its measurement", () => {

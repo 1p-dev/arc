@@ -11,11 +11,15 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
+import { addProjectFoldSource } from "../context-sources/store.js";
 import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
-import { getTaggedLogger } from "../logging/tagged-log.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { getMemorySystem } from "../knowledge/memory-systems.js";
+import { getTaggedLogger } from "../logging/tagged-log.js";
 import { installImportedProjectAvatar } from "../projects/avatars.js";
-import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
+import { canonicalProjectWorkspacePath, ensureProjectDefaultWorkspace } from "../projects/setup.js";
+import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
 import {
   DEFAULT_PROJECT_ID,
   applyProjectGraph,
@@ -28,20 +32,28 @@ import {
   setProjectDefaultWorkspace,
   assertProjectId,
 } from "../projects/store.js";
-import {
-  canonicalProjectWorkspacePath,
-  ensureProjectDefaultWorkspace,
-} from "../projects/setup.js";
-import {
-  parseProjectSkillEntityId,
-  projectSkillEntityId,
-} from "../projects/skills-store.js";
-import { addProjectFoldSource } from "../context-sources/store.js";
+import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
 import { getApplier, hasApplier, type ApplyContext } from "./apply.js";
 import { writeAudit } from "./audit.js";
-import { sha256Buffer } from "./zip-stream.js";
-import { durableFoldProjectId, PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
-import { splitFlowId } from "./pack.js";
+import { extractAllToDir, extractEntryToBuffer, readMasterManifest, safeStagingPath } from "./import-archive.js";
+import {
+  provisionLegacyImportedProjectDefaults,
+  validateFoldSourceConnections,
+  validateProjectDefaultWorkspaces,
+  validateProjectLinkPolicies,
+  validateV6ProjectDefaultWorkspacePlan,
+} from "./import-legacy-shapes.js";
+import { buildPlanForApply } from "./import-plan.js";
+import { countStagedParts, importStagingDir } from "./import-staging.js";
+import type { EntityDiff, ImportDiff, ImportResolution } from "./import-types.js";
+import {
+  validateExistingProjectDefaultWorkspaceTargets,
+  validatePlannedGlobalLinkTargets,
+  validatePlannedProjectDefaultWorkspaceTargets,
+  validateProjectAvatarAssets,
+  validateResolutionProjectIds,
+  validateStagedExport,
+} from "./import-validate.js";
 import {
   isFoldProjectUuid,
   isManifestGlobalLinkEntityType,
@@ -59,6 +71,7 @@ import {
   type MasterManifest,
   type MasterManifestV2,
 } from "./manifest.js";
+import { splitFlowId } from "./pack.js";
 import {
   buildImportPlan,
   proposeProjectMappings,
@@ -67,35 +80,8 @@ import {
   type TargetFoldSource,
 } from "./planner.js";
 import { getImport, updateImportStatus } from "./registry.js";
-import type { EntityDiff, ImportDiff, ImportResolution } from "./import-types.js";
-import { buildPlanForApply } from "./import-plan.js";
-import {
-  validateExistingProjectDefaultWorkspaceTargets,
-  validatePlannedGlobalLinkTargets,
-  validatePlannedProjectDefaultWorkspaceTargets,
-  validateProjectAvatarAssets,
-  validateResolutionProjectIds,
-  validateStagedExport,
-} from "./import-validate.js";
-import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
-import {
-  provisionLegacyImportedProjectDefaults,
-  validateFoldSourceConnections,
-  validateProjectDefaultWorkspaces,
-  validateProjectLinkPolicies,
-  validateV6ProjectDefaultWorkspacePlan,
-} from "./import-legacy-shapes.js";
-import {
-  getOrchestrationDb as getDb,
-  sqlParams,
-} from "../easy-db/orchestration-store.js";
-import { countStagedParts, importStagingDir } from "./import-staging.js";
-import {
-  extractAllToDir,
-  extractEntryToBuffer,
-  readMasterManifest,
-  safeStagingPath,
-} from "./import-archive.js";
+import { durableFoldProjectId, PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
+import { sha256Buffer } from "./zip-stream.js";
 
 /** Compute the diff for a staged import. */
 export async function previewImport(importId: string): Promise<ImportDiff> {
@@ -151,14 +137,12 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     : [];
   const previewProjectIdMap = Object.fromEntries(
     projectMappings.flatMap((mapping) =>
-      mapping.targetProjectId ? [[mapping.sourceProjectId, mapping.targetProjectId]] : []
+      mapping.targetProjectId ? [[mapping.sourceProjectId, mapping.targetProjectId]] : [],
     ),
   );
 
   // 4. Build diff.
-  const presentIds = new Set(
-    master.entities.map((e) => `${e.type}:${e.id}`),
-  );
+  const presentIds = new Set(master.entities.map((e) => `${e.type}:${e.id}`));
   const diff: EntityDiff[] = [];
   for (const entity of master.entities) {
     const provenance = isMasterManifestV2(master)
@@ -216,9 +200,9 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     entities: diff.length,
   });
 
-  const requiresTargetProject = master.schemaVersion === 1 && master.entities.some(
-    (entity) => ["agent", "workspace", "job", "flow"].includes(entity.type),
-  );
+  const requiresTargetProject =
+    master.schemaVersion === 1 &&
+    master.entities.some((entity) => ["agent", "workspace", "job", "flow"].includes(entity.type));
 
   return {
     platformVersionOk,
@@ -286,29 +270,29 @@ export async function applyImport(
   validateProjectAvatarAssets(master, stagingDir);
 
   // Honour the missing-dependency policy using the diff computed at preview.
-  const diff: EntityDiff[] = rec.diffJson
-    ? (JSON.parse(rec.diffJson) as EntityDiff[])
-    : [];
+  const diff: EntityDiff[] = rec.diffJson ? (JSON.parse(rec.diffJson) as EntityDiff[]) : [];
   const unresolvedMissingDepKeys = new Set(
-    diff.filter((item) => item.action === "missing_dep" && (item.missing ?? []).some((dependency) => {
-      const targetId = resolution.entityIdMap?.[dependency];
-      const parsed = parseDepId(dependency);
-      return !targetId || !parsed || !hasApplier(parsed.type) || !getApplier(parsed.type).exists(targetId);
-    })).map((item) => `${item.type}:${item.id}`),
+    diff
+      .filter(
+        (item) =>
+          item.action === "missing_dep" &&
+          (item.missing ?? []).some((dependency) => {
+            const targetId = resolution.entityIdMap?.[dependency];
+            const parsed = parseDepId(dependency);
+            return !targetId || !parsed || !hasApplier(parsed.type) || !getApplier(parsed.type).exists(targetId);
+          }),
+      )
+      .map((item) => `${item.type}:${item.id}`),
   );
   if (unresolvedMissingDepKeys.size > 0) {
     if (resolution.missingDeps === "abort") {
-      throw new Error(
-        `missing dependencies: ${[...unresolvedMissingDepKeys].join(", ")}`,
-      );
+      throw new Error(`missing dependencies: ${[...unresolvedMissingDepKeys].join(", ")}`);
     }
     // "skip": entities whose deps are missing are excluded from the loop below.
   }
 
   const v2Master = isMasterManifestV2(master) ? master : null;
-  const plan = v2Master
-    ? buildPlanForApply(v2Master, diff, resolution)
-    : null;
+  const plan = v2Master ? buildPlanForApply(v2Master, diff, resolution) : null;
   const blockingWarnings = plan?.warnings.filter((warning) => warning.blocking) ?? [];
   if (blockingWarnings.length > 0) {
     throw new Error(`import plan has blockers: ${blockingWarnings.map((warning) => warning.code).join(", ")}`);
@@ -316,41 +300,44 @@ export async function applyImport(
   if (plan && resolution.expectedPlan && JSON.stringify(plan) !== JSON.stringify(resolution.expectedPlan)) {
     throw new Error("import target changed after review; rebuild the import plan");
   }
-  const projectInputs = plan && v2Master
-    ? (() => {
-        const usedSourceProjectIds = new Set(
-          plan.memberships.map((membership) => membership.sourceProjectId),
-        );
-        for (const entity of plan.entities) {
-          if (entity.type !== "projectSkill" || entity.operation === "skip") continue;
-          usedSourceProjectIds.add(parseProjectSkillEntityId(entity.sourceId).projectId);
-        }
-        for (const connection of plan.foldSourceConnections) {
-          usedSourceProjectIds.add(connection.sourceProjectId);
-        }
-        return v2Master.projects
-          .filter((source) => usedSourceProjectIds.has(source.sourceId))
-          .map((source) => {
-            const targetId = plan.projectIdMap[source.sourceId];
-            if (!targetId) throw new Error(`source project is not mapped: ${source.sourceId}`);
-            return {
-              sourceId: source.sourceId,
-              targetId,
-              name: resolution.projectCreateNames?.[source.sourceId]?.trim() || source.name,
-              description: source.description,
-              avatar: source.avatar ?? (source.icon
-                ? { kind: "icon" as const, value: `lucide:${source.icon}` }
-                : { kind: "default" as const }),
-              create: getProject(targetId) === null,
-            };
-          });
-      })()
-    : [];
+  const projectInputs =
+    plan && v2Master
+      ? (() => {
+          const usedSourceProjectIds = new Set(plan.memberships.map((membership) => membership.sourceProjectId));
+          for (const entity of plan.entities) {
+            if (entity.type !== "projectSkill" || entity.operation === "skip") continue;
+            usedSourceProjectIds.add(parseProjectSkillEntityId(entity.sourceId).projectId);
+          }
+          for (const connection of plan.foldSourceConnections) {
+            usedSourceProjectIds.add(connection.sourceProjectId);
+          }
+          return v2Master.projects
+            .filter((source) => usedSourceProjectIds.has(source.sourceId))
+            .map((source) => {
+              const targetId = plan.projectIdMap[source.sourceId];
+              if (!targetId) throw new Error(`source project is not mapped: ${source.sourceId}`);
+              return {
+                sourceId: source.sourceId,
+                targetId,
+                name: resolution.projectCreateNames?.[source.sourceId]?.trim() || source.name,
+                description: source.description,
+                avatar:
+                  source.avatar ??
+                  (source.icon
+                    ? { kind: "icon" as const, value: `lucide:${source.icon}` }
+                    : { kind: "default" as const }),
+                create: getProject(targetId) === null,
+              };
+            });
+        })()
+      : [];
   if (plan) validateExistingProjectDefaultWorkspaceTargets(plan);
   if (plan && v2Master) validateV6ProjectDefaultWorkspacePlan(v2Master, plan, projectInputs);
-  if (master.schemaVersion === 1 && master.entities.some(
-    (entity) => ["agent", "workspace", "job", "flow"].includes(entity.type),
-  ) && !resolution.targetProjectId) {
+  if (
+    master.schemaVersion === 1 &&
+    master.entities.some((entity) => ["agent", "workspace", "job", "flow"].includes(entity.type)) &&
+    !resolution.targetProjectId
+  ) {
     throw new Error("target project is required for legacy V1 project-linked entities");
   }
 
@@ -385,10 +372,9 @@ export async function applyImport(
         if (!projectInput.create || projectInput.avatar.kind !== "image") continue;
         const source = v2Master.projects.find((project) => project.sourceId === projectInput.sourceId);
         if (!source?.avatarAsset) throw new Error("project avatar asset is missing");
-        fsUndo.push(await installImportedProjectAvatar(
-          join(stagingDir, source.avatarAsset.path),
-          projectInput.targetId,
-        ));
+        fsUndo.push(
+          await installImportedProjectAvatar(join(stagingDir, source.avatarAsset.path), projectInput.targetId),
+        );
       }
       // Create/map project containers before project-owned filesystem entities.
       applyProjectGraph({ projects: projectInputs, memberships: [] });
@@ -410,12 +396,14 @@ export async function applyImport(
         skipped++;
         continue;
       }
-      if ((plan && (planned!.operation === "skip" || planned!.operation === "keep")) ||
-          (resolution.missingDeps === "skip" && unresolvedMissingDepKeys.has(key))) {
+      if (
+        (plan && (planned!.operation === "skip" || planned!.operation === "keep")) ||
+        (resolution.missingDeps === "skip" && unresolvedMissingDepKeys.has(key))
+      ) {
         skipped++;
         continue;
       }
-      const chosen = plan ? "overwrite" : resolution.perEntity[key] ?? "overwrite";
+      const chosen = plan ? "overwrite" : (resolution.perEntity[key] ?? "overwrite");
       const applier = getApplier(entity.type);
       const wrote = await applier.apply(entity, {
         stagingDir,
@@ -443,30 +431,29 @@ export async function applyImport(
     }
     if (plan && v2Master) {
       validatePlannedGlobalLinkTargets(plan.globalLinks);
-      reportDroppedMemberships(applyProjectGraph({
-        projects: projectInputs.map((project) => ({ ...project, create: false })),
-        memberships: plan.memberships.map((membership) => ({
-          targetProjectId: membership.targetProjectId,
-          entityType: membership.entityType,
-          targetEntityId: membership.targetEntityId,
-          mode: membership.mode,
-          access: membership.access,
-        })),
-        globalLinks: plan.globalLinks.map((link) => ({
-          entityType: link.entityType,
-          targetEntityId: link.targetEntityId,
-          access: link.access,
-        })),
-      }).droppedMemberships);
+      reportDroppedMemberships(
+        applyProjectGraph({
+          projects: projectInputs.map((project) => ({ ...project, create: false })),
+          memberships: plan.memberships.map((membership) => ({
+            targetProjectId: membership.targetProjectId,
+            entityType: membership.entityType,
+            targetEntityId: membership.targetEntityId,
+            mode: membership.mode,
+            access: membership.access,
+          })),
+          globalLinks: plan.globalLinks.map((link) => ({
+            entityType: link.entityType,
+            targetEntityId: link.targetEntityId,
+            access: link.access,
+          })),
+        }).droppedMemberships,
+      );
       if (projectInputs.length > 0 || plan.memberships.length > 0 || plan.globalLinks.length > 0) {
         projectGraphApplied = true;
       }
       validatePlannedProjectDefaultWorkspaceTargets(plan);
       for (const projectDefault of plan.projectDefaultWorkspaces) {
-        setProjectDefaultWorkspace(
-          projectDefault.targetProjectId,
-          projectDefault.targetWorkspaceId,
-        );
+        setProjectDefaultWorkspace(projectDefault.targetProjectId, projectDefault.targetWorkspaceId);
       }
       if (plan.foldSourceConnections.length > 0) {
         projectGraphApplied = true;
@@ -477,26 +464,26 @@ export async function applyImport(
               `Fold source '${connection.targetSourceId}' is now managed through its Memory Space or Workspace`,
             );
           }
-          addProjectFoldSource(
-            connection.targetProjectId,
-            connection.targetSourceId,
-            connection.priority,
-          );
+          addProjectFoldSource(connection.targetProjectId, connection.targetSourceId, connection.priority);
         }
       }
     } else if (resolution.targetProjectId && v1Memberships.length > 0) {
       const target = getProject(resolution.targetProjectId);
       if (!target) throw new Error(`target project not found: ${resolution.targetProjectId}`);
-      reportDroppedMemberships(applyProjectGraph({
-        projects: [{
-          targetId: target.id,
-          name: target.name,
-          description: target.description,
-          avatar: target.avatar,
-          create: false,
-        }],
-        memberships: v1Memberships,
-      }).droppedMemberships);
+      reportDroppedMemberships(
+        applyProjectGraph({
+          projects: [
+            {
+              targetId: target.id,
+              name: target.name,
+              description: target.description,
+              avatar: target.avatar,
+              create: false,
+            },
+          ],
+          memberships: v1Memberships,
+        }).droppedMemberships,
+      );
       projectGraphApplied = true;
     }
     if (plan && v2Master && v2Master.schemaVersion < 6) {
@@ -531,12 +518,10 @@ export async function applyImport(
     updateImportStatus(importId, needsAttention ? "needs_attention" : "failed", {
       error: needsAttention ? `${msg}; ${compensationErrors.join("; ")}` : msg,
     });
-    writeAudit(
-      rec.createdBy,
-      needsAttention ? "import.needs_attention" : "import.failed",
-      importId,
-      { error: msg, ...(needsAttention ? { compensationErrors } : {}) },
-    );
+    writeAudit(rec.createdBy, needsAttention ? "import.needs_attention" : "import.failed", importId, {
+      error: msg,
+      ...(needsAttention ? { compensationErrors } : {}),
+    });
     throw err;
   }
 
@@ -552,4 +537,3 @@ export async function applyImport(
   writeAudit(rec.createdBy, "import.apply", importId, { applied, skipped });
   return { applied, skipped };
 }
-

@@ -7,7 +7,6 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { EASY_STATE_DIR_ENV } from "../canon/env-names.js";
@@ -36,10 +35,7 @@ type VoiceBotUrlCache = {
 // while `hasVoiceBotUrl` decides what `voice.config.get` reports to the UI as
 // `voiceEnabled`. Two memos filled from the file at different moments can
 // disagree, and the disagreement reads as "voice is enabled but no tunnel".
-const urlCache = resolveGlobalSingleton<VoiceBotUrlCache>(
-  Symbol.for("easy.voice.bot-url-cache"),
-  () => ({}),
-);
+const urlCache = resolveGlobalSingleton<VoiceBotUrlCache>(Symbol.for("easy.voice.bot-url-cache"), () => ({}));
 
 function readVoiceBotUrlFromConfig(): string | undefined {
   if (urlCache.botUrl !== undefined) return urlCache.botUrl ?? undefined;
@@ -177,7 +173,9 @@ export function setAgentVoiceConfig(
   let existing: AgentVoiceConfig = {};
   try {
     existing = JSON.parse(fs.readFileSync(filePath, "utf-8"));
-  } catch { /* start fresh */ }
+  } catch {
+    /* start fresh */
+  }
 
   // Merge: only set non-undefined values from patch.
   const merged: AgentVoiceConfig = { ...existing };

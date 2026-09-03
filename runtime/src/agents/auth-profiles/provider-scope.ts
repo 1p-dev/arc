@@ -10,8 +10,7 @@ export function resolveProviderScopedAuthProfile(params: {
   authProfileId?: string;
   authProfileIdSource?: "auto" | "user";
 }): ProviderScopedAuthProfile {
-  const authProfileId =
-    params.provider === params.primaryProvider ? params.authProfileId : undefined;
+  const authProfileId = params.provider === params.primaryProvider ? params.authProfileId : undefined;
   return {
     authProfileId,
     authProfileIdSource: authProfileId ? params.authProfileIdSource : undefined,

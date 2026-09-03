@@ -37,11 +37,7 @@ import {
   type PersistedImapFailureState,
 } from "./inbound/imap-monitor.js";
 import { MAX_IMAP_RETRY_DELAY_MS } from "./inbound/imap-retry-policy.js";
-import {
-  runInboundPipeline,
-  type InboundOutcome,
-  type PipelineContext,
-} from "./inbound/pipeline.js";
+import { runInboundPipeline, type InboundOutcome, type PipelineContext } from "./inbound/pipeline.js";
 import type { OperatorAlertEmitter } from "./operator-alerts.js";
 import { sendEmail, type OutboundSendInput, type OutboundSendOutcome } from "./outbound/send.js";
 import { createNodemailerTransport, type SmtpTransport } from "./outbound/smtp-adapter.js";
@@ -357,16 +353,12 @@ export class EmailChannelRuntime {
     this.accountGenerations.set(accountId, generation);
     const transport = this.opts.transportFor?.(account) ?? createNodemailerTransport(account);
     const threadStore =
-      this.opts.threadStoreFor?.(account) ??
-      new JsonFileThreadStore(this.defaultThreadStorePath(accountId));
+      this.opts.threadStoreFor?.(account) ?? new JsonFileThreadStore(this.defaultThreadStorePath(accountId));
 
     const pipeline: PipelineContext = {
       account,
       dedupe: new DedupeCache(10_000),
-      rateLimiter: new RateLimiter(
-        account.filters.rateLimit.perSender,
-        account.filters.rateLimit.perDomain,
-      ),
+      rateLimiter: new RateLimiter(account.filters.rateLimit.perSender, account.filters.rateLimit.perDomain),
       alerts: this.opts.alerts,
     };
 
@@ -413,9 +405,7 @@ export class EmailChannelRuntime {
             const path = await this.dispatchAcceptedOutcome(acct.accountId, outcome);
             pendingDispatch = null;
             if (path === "host") {
-              console.log(
-                `[email-channel] dispatched accepted message via host callback account=${acct.accountId}`,
-              );
+              console.log(`[email-channel] dispatched accepted message via host callback account=${acct.accountId}`);
             } else {
               console.log(
                 `[email-channel] dispatched via runtime.channel.reply account=${acct.accountId} from=${outcome.message.from.address} subject=${JSON.stringify(outcome.message.subject)}`,
@@ -520,12 +510,7 @@ export class EmailChannelRuntime {
     this.updateAccountStatus(accountId, {
       running: state.phase !== "failed",
       connected: state.phase === "stable",
-      healthState:
-        state.phase === "failed"
-          ? terminalHealth
-          : state.phase === "stable"
-            ? "connected"
-            : state.phase,
+      healthState: state.phase === "failed" ? terminalHealth : state.phase === "stable" ? "connected" : state.phase,
       lastError: state.lastError,
       reconnectAttempts: state.failureCount,
       nextRetryAt: state.nextRetryAt,
@@ -553,9 +538,7 @@ export class EmailChannelRuntime {
   }
 }
 
-async function readCursorFile(
-  path: string,
-): Promise<{ lastProcessedUid: number; uidValidity: number | null } | null> {
+async function readCursorFile(path: string): Promise<{ lastProcessedUid: number; uidValidity: number | null } | null> {
   try {
     const raw = await readFile(path, "utf-8");
     const parsed = JSON.parse(raw) as Partial<{
@@ -588,8 +571,7 @@ async function readFailureStateFile(path: string): Promise<PersistedImapFailureS
       (parsed.retryPhase === "reconnecting" || parsed.retryPhase === "cooldown") &&
       isFutureRetryTimestamp(parsed.nextRetryAt) &&
       parsed.failedAt === null;
-    const failedState =
-      parsed.retryPhase === null && parsed.nextRetryAt === null && isSafeTimestamp(parsed.failedAt);
+    const failedState = parsed.retryPhase === null && parsed.nextRetryAt === null && isSafeTimestamp(parsed.failedAt);
     if (
       parsed.version !== 1 ||
       typeof parsed.fingerprint !== "string" ||
@@ -626,10 +608,7 @@ async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
   await queueStateFileOperation(path, () => writeJsonFileAtomically(path, value));
 }
 
-async function queueStateFileOperation(
-  path: string,
-  operation: () => Promise<void>,
-): Promise<void> {
+async function queueStateFileOperation(path: string, operation: () => Promise<void>): Promise<void> {
   const previous = stateWriteQueues.get(path) ?? Promise.resolve();
   const next = previous.catch(() => undefined).then(operation);
   stateWriteQueues.set(path, next);
@@ -657,12 +636,7 @@ function stateFileStem(accountId: string): string {
 }
 
 function isFailureKind(value: unknown): value is PersistedImapFailureState["failureKind"] {
-  return (
-    value === "authentication" ||
-    value === "configuration" ||
-    value === "transient" ||
-    value === "unknown"
-  );
+  return value === "authentication" || value === "configuration" || value === "transient" || value === "unknown";
 }
 
 function isFailureStage(value: unknown): value is PersistedImapFailureState["failureStage"] {
@@ -670,11 +644,7 @@ function isFailureStage(value: unknown): value is PersistedImapFailureState["fai
 }
 
 function isSafeTimestamp(value: unknown): value is number {
-  return (
-    Number.isSafeInteger(value) &&
-    (value as number) >= 0 &&
-    (value as number) <= 8_640_000_000_000_000
-  );
+  return Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= 8_640_000_000_000_000;
 }
 
 function isFutureRetryTimestamp(value: unknown): value is number {

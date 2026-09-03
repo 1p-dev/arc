@@ -27,10 +27,7 @@ function isSqliteBusy(error: unknown): boolean {
   return candidate?.errcode === 5 || candidate?.errcode === 6;
 }
 
-function computeDelayMs(
-  retries: AuthStoreTransactionLockOptions["retries"],
-  attempt: number,
-): number {
+function computeDelayMs(retries: AuthStoreTransactionLockOptions["retries"], attempt: number): number {
   const base = Math.min(
     retries.maxTimeout,
     Math.max(retries.minTimeout, retries.minTimeout * retries.factor ** attempt),

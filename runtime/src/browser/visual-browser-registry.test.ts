@@ -27,9 +27,7 @@ describe("visual browser registry", () => {
     };
     registerVisualBrowserBackend("client-one", backend);
 
-    await expect(stopVisualBrowserBackend("client-one")).rejects.toThrow(
-      "browser tree is still alive",
-    );
+    await expect(stopVisualBrowserBackend("client-one")).rejects.toThrow("browser tree is still alive");
 
     expect(getVisualBrowserBackend("client-one")).toBe(backend);
     expect(backend.stopping).toBeUndefined();

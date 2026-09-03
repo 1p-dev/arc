@@ -34,10 +34,7 @@ const ALLOWED_HMAC_ALGORITHMS = new Set(["sha1", "sha256", "sha512"]);
  * restriction (allow all). A non-empty allowlist with no resolvable client IP is
  * DENIED (fail-closed). Entries may be exact IPs or CIDR ranges (v4/v6).
  */
-export function ipAllowed(
-  clientIp: string | null | undefined,
-  allowlist: string[] | null | undefined,
-): boolean {
+export function ipAllowed(clientIp: string | null | undefined, allowlist: string[] | null | undefined): boolean {
   if (!allowlist || allowlist.length === 0) {
     return true;
   }
@@ -71,14 +68,10 @@ export function verifyWebhookHmac(params: {
     return { ok: false, reason: `signing secret env var ${secretRef} is unset on the gateway` };
   }
   const headerName = (
-    typeof auth.signingHeader === "string" && auth.signingHeader
-      ? auth.signingHeader
-      : "x-webhook-signature"
+    typeof auth.signingHeader === "string" && auth.signingHeader ? auth.signingHeader : "x-webhook-signature"
   ).toLowerCase();
   const algorithm =
-    typeof auth.signingAlgorithm === "string" && auth.signingAlgorithm
-      ? auth.signingAlgorithm
-      : "sha256";
+    typeof auth.signingAlgorithm === "string" && auth.signingAlgorithm ? auth.signingAlgorithm : "sha256";
   if (!ALLOWED_HMAC_ALGORITHMS.has(algorithm)) {
     return { ok: false, reason: `unsupported signing algorithm: ${algorithm}` };
   }
@@ -86,9 +79,7 @@ export function verifyWebhookHmac(params: {
   if (!provided) {
     return { ok: false, reason: `missing signature header ${headerName}` };
   }
-  const providedHex = provided.startsWith(`${algorithm}=`)
-    ? provided.slice(algorithm.length + 1)
-    : provided;
+  const providedHex = provided.startsWith(`${algorithm}=`) ? provided.slice(algorithm.length + 1) : provided;
   let expectedHex: string;
   try {
     expectedHex = createHmac(algorithm, secret).update(rawBody).digest("hex");
@@ -157,9 +148,7 @@ export function authenticateEndpoint(params: {
       return { ok: true };
     case "bearer": {
       const secretRef =
-        typeof endpoint.auth?.secretRef === "string" && endpoint.auth.secretRef
-          ? endpoint.auth.secretRef
-          : null;
+        typeof endpoint.auth?.secretRef === "string" && endpoint.auth.secretRef ? endpoint.auth.secretRef : null;
       if (!secretRef) {
         return { ok: false, status: 401, reason: "bearer endpoint has no secretRef configured" };
       }

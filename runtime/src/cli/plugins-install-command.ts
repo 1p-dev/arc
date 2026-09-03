@@ -8,19 +8,13 @@ import { type BundledPluginSource, findBundledPluginSource } from "../plugins/bu
 import { formatClawHubSpecifier, installPluginFromClawHub } from "../plugins/clawhub.js";
 import { installPluginFromNpmSpec, installPluginFromPath } from "../plugins/install.js";
 import { clearPluginManifestRegistryCache } from "../plugins/manifest-registry.js";
-import {
-  installPluginFromMarketplace,
-  resolveMarketplaceInstallShortcut,
-} from "../plugins/marketplace.js";
+import { installPluginFromMarketplace, resolveMarketplaceInstallShortcut } from "../plugins/marketplace.js";
 import { defaultRuntime } from "../runtime.js";
 import { theme } from "../terminal/theme.js";
 import { resolveUserPath, shortenHomePath } from "../utils.js";
 import { looksLikeLocalInstallSpec } from "./install-spec.js";
 import { resolvePinnedNpmInstallRecordForCli } from "./npm-resolution.js";
-import {
-  resolveBundledInstallPlanBeforeNpm,
-  resolveBundledInstallPlanForNpmFailure,
-} from "./plugin-install-plan.js";
+import { resolveBundledInstallPlanBeforeNpm, resolveBundledInstallPlanForNpmFailure } from "./plugin-install-plan.js";
 import {
   buildPreferredClawHubSpec,
   createHookPackInstallLogger,
@@ -171,9 +165,7 @@ export async function runPluginInstallCommand(params: {
   raw: string;
   opts: { link?: boolean; pin?: boolean; marketplace?: string };
 }) {
-  const shorthand = !params.opts.marketplace
-    ? await resolveMarketplaceInstallShortcut(params.raw)
-    : null;
+  const shorthand = !params.opts.marketplace ? await resolveMarketplaceInstallShortcut(params.raw) : null;
   if (shorthand?.ok === false) {
     defaultRuntime.error(shorthand.error);
     return defaultRuntime.exit(1);
@@ -182,8 +174,7 @@ export async function runPluginInstallCommand(params: {
   const raw = shorthand?.ok ? shorthand.plugin : params.raw;
   const opts = {
     ...params.opts,
-    marketplace:
-      params.opts.marketplace ?? (shorthand?.ok ? shorthand.marketplaceSource : undefined),
+    marketplace: params.opts.marketplace ?? (shorthand?.ok ? shorthand.marketplaceSource : undefined),
   };
 
   if (opts.marketplace) {
@@ -246,9 +237,7 @@ export async function runPluginInstallCommand(params: {
         if (hookFallback.ok) {
           return;
         }
-        defaultRuntime.error(
-          formatPluginInstallWithHookFallbackError(probe.error, hookFallback.error),
-        );
+        defaultRuntime.error(formatPluginInstallWithHookFallbackError(probe.error, hookFallback.error));
         return defaultRuntime.exit(1);
       }
 
@@ -287,9 +276,7 @@ export async function runPluginInstallCommand(params: {
       if (hookFallback.ok) {
         return;
       }
-      defaultRuntime.error(
-        formatPluginInstallWithHookFallbackError(result.error, hookFallback.error),
-      );
+      defaultRuntime.error(formatPluginInstallWithHookFallbackError(result.error, hookFallback.error));
       return defaultRuntime.exit(1);
     }
 
@@ -313,18 +300,7 @@ export async function runPluginInstallCommand(params: {
     return defaultRuntime.exit(1);
   }
 
-  if (
-    looksLikeLocalInstallSpec(raw, [
-      ".ts",
-      ".js",
-      ".mjs",
-      ".cjs",
-      ".tgz",
-      ".tar.gz",
-      ".tar",
-      ".zip",
-    ])
-  ) {
+  if (looksLikeLocalInstallSpec(raw, [".ts", ".js", ".mjs", ".cjs", ".tgz", ".tar.gz", ".tar", ".zip"])) {
     defaultRuntime.error(`Path not found: ${resolved}`);
     return defaultRuntime.exit(1);
   }
@@ -431,9 +407,7 @@ export async function runPluginInstallCommand(params: {
       if (hookFallback.ok) {
         return;
       }
-      defaultRuntime.error(
-        formatPluginInstallWithHookFallbackError(result.error, hookFallback.error),
-      );
+      defaultRuntime.error(formatPluginInstallWithHookFallbackError(result.error, hookFallback.error));
       return defaultRuntime.exit(1);
     }
 

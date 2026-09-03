@@ -17,9 +17,7 @@ vi.mock("../../config/sessions.js", async (importOriginal) => {
 });
 
 vi.mock("../../infra/outbound/channel-selection.js", () => ({
-  resolveMessageChannelSelection: vi
-    .fn()
-    .mockResolvedValue({ channel: "telegram", configured: ["telegram"] }),
+  resolveMessageChannelSelection: vi.fn().mockResolvedValue({ channel: "telegram", configured: ["telegram"] }),
 }));
 
 vi.mock("../../infra/outbound/target-resolver.js", () => ({
@@ -84,9 +82,7 @@ const DEFAULT_TARGET = {
 type SessionStoreMap = ReturnType<typeof loadSessionStore>;
 
 function setMainSessionEntry(entry?: SessionStoreMap[string]) {
-  vi.mocked(SessionStore.get).mockImplementation((_storePath, key) =>
-    key === "agent:test:main" ? entry : undefined,
-  );
+  vi.mocked(SessionStore.get).mockImplementation((_storePath, key) => (key === "agent:test:main" ? entry : undefined));
 }
 
 function setLastSessionEntry(params: {
@@ -116,10 +112,7 @@ function setStoredWhatsAppAllowFrom(allowFrom: string[]) {
   vi.mocked(readChannelAllowFromStoreSync).mockReturnValue(allowFrom);
 }
 
-async function resolveForAgent(params: {
-  cfg: EasyConfig;
-  target?: { channel?: "last" | "telegram"; to?: string };
-}) {
+async function resolveForAgent(params: { cfg: EasyConfig; target?: { channel?: "last" | "telegram"; to?: string } }) {
   const channel = params.target ? params.target.channel : DEFAULT_TARGET.channel;
   const to = params.target && "to" in params.target ? params.target.to : DEFAULT_TARGET.to;
   return resolveDeliveryTarget(params.cfg, AGENT_ID, {

@@ -4,10 +4,7 @@ import {
 } from "./runtime-whatsapp-boundary.js";
 import type { PluginRuntime } from "./types.js";
 
-type RuntimeWhatsAppOutbound = Pick<
-  PluginRuntime["channel"]["whatsapp"],
-  "sendMessageWhatsApp" | "sendPollWhatsApp"
->;
+type RuntimeWhatsAppOutbound = Pick<PluginRuntime["channel"]["whatsapp"], "sendMessageWhatsApp" | "sendPollWhatsApp">;
 
 export const runtimeWhatsAppOutbound = {
   sendMessageWhatsApp: sendMessageWhatsAppImpl,

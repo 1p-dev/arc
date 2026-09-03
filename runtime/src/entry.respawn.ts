@@ -50,20 +50,13 @@ export function buildCliRespawnPlan(
       execPath,
       includeDarwinDefaults: false,
     }).NODE_EXTRA_CA_CERTS;
-  if (
-    autoNodeExtraCaCerts &&
-    !isTruthyEnvValue(env[EASY_NODE_EXTRA_CA_CERTS_READY]) &&
-    !env.NODE_EXTRA_CA_CERTS
-  ) {
+  if (autoNodeExtraCaCerts && !isTruthyEnvValue(env[EASY_NODE_EXTRA_CA_CERTS_READY]) && !env.NODE_EXTRA_CA_CERTS) {
     childEnv.NODE_EXTRA_CA_CERTS = autoNodeExtraCaCerts;
     childEnv[EASY_NODE_EXTRA_CA_CERTS_READY] = "1";
     needsRespawn = true;
   }
 
-  if (
-    !isTruthyEnvValue(env[EASY_NODE_OPTIONS_READY]) &&
-    !hasExperimentalWarningSuppressed({ env, execArgv })
-  ) {
+  if (!isTruthyEnvValue(env[EASY_NODE_OPTIONS_READY]) && !hasExperimentalWarningSuppressed({ env, execArgv })) {
     childEnv[EASY_NODE_OPTIONS_READY] = "1";
     childExecArgv.unshift(EXPERIMENTAL_WARNING_FLAG);
     needsRespawn = true;

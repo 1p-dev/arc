@@ -16,8 +16,7 @@ import { buildProviderPluginMethodChoice } from "../provider-wizard.js";
 import { requireProviderContractProvider, uniqueProviderContractProviders } from "./registry.js";
 import { registerProviders, requireProvider } from "./testkit.js";
 
-type ResolvePluginProviders =
-  typeof import("../../plugins/provider-auth-choice.runtime.js").resolvePluginProviders;
+type ResolvePluginProviders = typeof import("../../plugins/provider-auth-choice.runtime.js").resolvePluginProviders;
 type ResolveProviderPluginChoice =
   typeof import("../../plugins/provider-auth-choice.runtime.js").resolveProviderPluginChoice;
 type RunProviderModelSelectedHook =
@@ -26,9 +25,7 @@ const loginQwenPortalOAuthMock = vi.hoisted(() => vi.fn());
 const githubCopilotLoginCommandMock = vi.hoisted(() => vi.fn());
 const resolvePluginProvidersMock = vi.hoisted(() => vi.fn<ResolvePluginProviders>(() => []));
 const resolveProviderPluginChoiceMock = vi.hoisted(() => vi.fn<ResolveProviderPluginChoice>());
-const runProviderModelSelectedHookMock = vi.hoisted(() =>
-  vi.fn<RunProviderModelSelectedHook>(async () => {}),
-);
+const runProviderModelSelectedHookMock = vi.hoisted(() => vi.fn<RunProviderModelSelectedHook>(async () => {}));
 import qwenPortalPlugin from "../../../extensions/qwen-portal-auth/index.js";
 
 // Keep auth-store writes inside the temp EASY_AGENT_DIR: single-store is the
@@ -61,11 +58,7 @@ type StoredAuthProfile = {
 };
 
 describe("provider auth-choice contract", () => {
-  const lifecycle = createAuthTestLifecycle([
-    "EASY_STATE_DIR",
-    "EASY_AGENT_DIR",
-    "PI_CODING_AGENT_DIR",
-  ]);
+  const lifecycle = createAuthTestLifecycle(["EASY_STATE_DIR", "EASY_AGENT_DIR", "PI_CODING_AGENT_DIR"]);
   let activeStateDir: string | null = null;
 
   async function setupTempState() {
@@ -83,17 +76,13 @@ describe("provider auth-choice contract", () => {
     resolveProviderPluginChoiceMock.mockReset();
     resolveProviderPluginChoiceMock.mockImplementation(({ providers, choice }) => {
       const provider = providers.find((entry) =>
-        entry.auth.some(
-          (method) => buildProviderPluginMethodChoice(entry.id, method.id) === choice,
-        ),
+        entry.auth.some((method) => buildProviderPluginMethodChoice(entry.id, method.id) === choice),
       );
       if (!provider) {
         return null;
       }
       const method =
-        provider.auth.find(
-          (entry) => buildProviderPluginMethodChoice(provider.id, entry.id) === choice,
-        ) ?? null;
+        provider.auth.find((entry) => buildProviderPluginMethodChoice(provider.id, entry.id) === choice) ?? null;
       return method ? { provider, method } : null;
     });
   });
@@ -113,32 +102,26 @@ describe("provider auth-choice contract", () => {
   });
 
   it("maps provider-plugin choices through the shared preferred-provider fallback resolver", async () => {
-    const pluginFallbackScenarios = [
-      "github-copilot",
-      "qwen-portal",
-      "minimax-portal",
-      "modelstudio",
-      "ollama",
-    ].map((providerId) => {
-      const provider = requireProviderContractProvider(providerId);
-      return {
-        authChoice: buildProviderPluginMethodChoice(provider.id, provider.auth[0]?.id ?? "default"),
-        expectedProvider: provider.id,
-      };
-    });
+    const pluginFallbackScenarios = ["github-copilot", "qwen-portal", "minimax-portal", "modelstudio", "ollama"].map(
+      (providerId) => {
+        const provider = requireProviderContractProvider(providerId);
+        return {
+          authChoice: buildProviderPluginMethodChoice(provider.id, provider.auth[0]?.id ?? "default"),
+          expectedProvider: provider.id,
+        };
+      },
+    );
 
     for (const scenario of pluginFallbackScenarios) {
       resolvePluginProvidersMock.mockClear();
-      await expect(
-        resolvePreferredProviderForAuthChoice({ choice: scenario.authChoice }),
-      ).resolves.toBe(scenario.expectedProvider);
+      await expect(resolvePreferredProviderForAuthChoice({ choice: scenario.authChoice })).resolves.toBe(
+        scenario.expectedProvider,
+      );
       expect(resolvePluginProvidersMock).toHaveBeenCalled();
     }
 
     resolvePluginProvidersMock.mockClear();
-    await expect(resolvePreferredProviderForAuthChoice({ choice: "unknown" })).resolves.toBe(
-      undefined,
-    );
+    await expect(resolvePreferredProviderForAuthChoice({ choice: "unknown" })).resolves.toBe(undefined);
     expect(resolvePluginProvidersMock).toHaveBeenCalled();
   });
 
@@ -174,10 +157,7 @@ describe("provider auth-choice contract", () => {
       "qwen-portal/vision-model": {},
     });
     expect(result.defaultModel).toBe("qwen-portal/coder-model");
-    expect(note).toHaveBeenCalledWith(
-      expect.stringContaining("Qwen OAuth tokens auto-refresh."),
-      "Provider notes",
-    );
+    expect(note).toHaveBeenCalledWith(expect.stringContaining("Qwen OAuth tokens auto-refresh."), "Provider notes");
 
     const stored = await readAuthProfilesForAgent<{ profiles?: Record<string, StoredAuthProfile> }>(
       requireEasyCodingAgentDir(),

@@ -9,10 +9,7 @@ import type {
   SandboxBackendManager,
 } from "./backend.js";
 import { resolveSandboxConfigForAgent } from "./config.js";
-import {
-  createRemoteShellSandboxFsBridge,
-  type RemoteShellSandboxHandle,
-} from "./remote-fs-bridge.js";
+import { createRemoteShellSandboxFsBridge, type RemoteShellSandboxHandle } from "./remote-fs-bridge.js";
 import {
   buildExecRemoteCommand,
   buildRemoteCommand,
@@ -98,9 +95,7 @@ export const sshSandboxBackendManager: SandboxBackendManager = {
   },
 };
 
-export async function createSshSandboxBackend(
-  params: CreateSandboxBackendParams,
-): Promise<SandboxBackendHandle> {
+export async function createSshSandboxBackend(params: CreateSandboxBackendParams): Promise<SandboxBackendHandle> {
   if ((params.cfg.docker.binds?.length ?? 0) > 0) {
     throw new Error("SSH sandbox backend does not support sandbox.docker.binds.");
   }
@@ -206,8 +201,7 @@ class SshSandboxBackendImpl {
     ];
     if (
       this.params.createParams.cfg.workspaceAccess !== "none" &&
-      path.resolve(this.params.createParams.agentWorkspaceDir) !==
-        path.resolve(this.params.createParams.workspaceDir)
+      path.resolve(this.params.createParams.agentWorkspaceDir) !== path.resolve(this.params.createParams.workspaceDir)
     ) {
       dirs.push({
         label: "agent",
@@ -221,10 +215,7 @@ class SshSandboxBackendImpl {
   private async ensureRuntimeInner(): Promise<void> {
     const session = await this.createSession();
     const syncedDirs = this.syncedDirs();
-    const markerPath = path.posix.join(
-      this.params.runtimePaths.runtimeRootDir,
-      CONTENT_SIGNATURE_FILE,
-    );
+    const markerPath = path.posix.join(this.params.runtimePaths.runtimeRootDir, CONTENT_SIGNATURE_FILE);
     try {
       const signature = await computeLocalContentSignature(syncedDirs);
       const exists = await runSshSandboxCommand({
@@ -304,9 +295,7 @@ class SshSandboxBackendImpl {
     });
   }
 
-  async runRemoteShellScript(
-    params: SandboxBackendCommandParams,
-  ): Promise<SandboxBackendCommandResult> {
+  async runRemoteShellScript(params: SandboxBackendCommandParams): Promise<SandboxBackendCommandResult> {
     await this.ensureRuntime();
     const session = await this.createSession();
     try {
@@ -343,9 +332,7 @@ const CONTENT_SIGNATURE_FILE = ".openclaw-content-signature";
  * contributes nothing. mtime churn can only cause an extra re-sync, never a
  * stale jail.
  */
-export async function computeLocalContentSignature(
-  dirs: Array<{ label: string; localDir: string }>,
-): Promise<string> {
+export async function computeLocalContentSignature(dirs: Array<{ label: string; localDir: string }>): Promise<string> {
   const entries: string[] = [];
   const walk = async (root: string, dir: string, label: string): Promise<void> => {
     let listing;
@@ -397,9 +384,6 @@ function buildSshSandboxRuntimeId(scopeKey: string): string {
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 32);
-  const hash = Array.from(trimmed).reduce(
-    (acc, char) => ((acc * 33) ^ char.charCodeAt(0)) >>> 0,
-    5381,
-  );
+  const hash = Array.from(trimmed).reduce((acc, char) => ((acc * 33) ^ char.charCodeAt(0)) >>> 0, 5381);
   return `openclaw-ssh-${safe || "session"}-${hash.toString(16).slice(0, 8)}`;
 }

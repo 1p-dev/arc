@@ -4,8 +4,7 @@ import type { PluginRuntimeChannel } from "../../plugins/runtime/types-channel.j
 import { escapeRegExp } from "../../utils.js";
 import type { ChannelOutboundAdapter } from "./types.js";
 
-export const WHATSAPP_GROUP_INTRO_HINT =
-  "WhatsApp IDs: SenderId is the participant JID (group participant id).";
+export const WHATSAPP_GROUP_INTRO_HINT = "WhatsApp IDs: SenderId is the participant JID (group participant id).";
 
 export function resolveWhatsAppGroupIntroHint(): string {
   return WHATSAPP_GROUP_INTRO_HINT;
@@ -68,8 +67,7 @@ export function createWhatsAppOutboundBase({
         if (skipEmptyText && !normalizedText) {
           return { messageId: "" };
         }
-        const send =
-          resolveOutboundSendDep<WhatsAppSendMessage>(deps, "whatsapp") ?? sendMessageWhatsApp;
+        const send = resolveOutboundSendDep<WhatsAppSendMessage>(deps, "whatsapp") ?? sendMessageWhatsApp;
         return await send(to, normalizedText, {
           verbose: false,
           cfg,
@@ -77,18 +75,8 @@ export function createWhatsAppOutboundBase({
           gifPlayback,
         });
       },
-      sendMedia: async ({
-        cfg,
-        to,
-        text,
-        mediaUrl,
-        mediaLocalRoots,
-        accountId,
-        deps,
-        gifPlayback,
-      }) => {
-        const send =
-          resolveOutboundSendDep<WhatsAppSendMessage>(deps, "whatsapp") ?? sendMessageWhatsApp;
+      sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, accountId, deps, gifPlayback }) => {
+        const send = resolveOutboundSendDep<WhatsAppSendMessage>(deps, "whatsapp") ?? sendMessageWhatsApp;
         return await send(to, normalizeText(text), {
           verbose: false,
           cfg,

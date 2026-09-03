@@ -43,18 +43,12 @@ function writeRuntimeOpenRouterProfile(agentDir: string): void {
   );
 }
 
-async function writeLegacyAuthJson(
-  agentDir: string,
-  authEntries: Record<string, unknown>,
-): Promise<void> {
+async function writeLegacyAuthJson(agentDir: string, authEntries: Record<string, unknown>): Promise<void> {
   await fs.writeFile(path.join(agentDir, "auth.json"), JSON.stringify(authEntries, null, 2));
 }
 
 async function readLegacyAuthJson(agentDir: string): Promise<Record<string, unknown>> {
-  return JSON.parse(await fs.readFile(path.join(agentDir, "auth.json"), "utf8")) as Record<
-    string,
-    unknown
-  >;
+  return JSON.parse(await fs.readFile(path.join(agentDir, "auth.json"), "utf8")) as Record<string, unknown>;
 }
 
 describe("discoverAuthStorage", () => {

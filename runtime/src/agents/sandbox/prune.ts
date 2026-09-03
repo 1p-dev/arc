@@ -121,12 +121,7 @@ export async function maybePruneSandboxes(cfg: SandboxConfig) {
     await pruneSandboxContainers(cfg);
     await pruneSandboxBrowsers(cfg);
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : typeof error === "string"
-          ? error
-          : JSON.stringify(error);
+    const message = error instanceof Error ? error.message : typeof error === "string" ? error : JSON.stringify(error);
     defaultRuntime.error?.(`Sandbox prune failed: ${message ?? "unknown error"}`);
   }
 }

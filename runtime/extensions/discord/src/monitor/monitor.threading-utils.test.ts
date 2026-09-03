@@ -3,17 +3,8 @@ import type { GatewayPresenceUpdate } from "discord-api-types/v10";
 import { buildAgentSessionKey } from "easy/plugin-sdk/routing";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { DiscordChannelConfigResolved } from "./allow-list.js";
-import {
-  resolveDiscordMemberAllowed,
-  resolveDiscordOwnerAllowFrom,
-  resolveDiscordRoleAllowed,
-} from "./allow-list.js";
-import {
-  clearGateways,
-  getGateway,
-  registerGateway,
-  unregisterGateway,
-} from "./gateway-registry.js";
+import { resolveDiscordMemberAllowed, resolveDiscordOwnerAllowFrom, resolveDiscordRoleAllowed } from "./allow-list.js";
+import { clearGateways, getGateway, registerGateway, unregisterGateway } from "./gateway-registry.js";
 import { clearPresences, getPresence, presenceCacheSize, setPresence } from "./presence-cache.js";
 import { resolveDiscordPresenceUpdate } from "./presence.js";
 import {
@@ -465,17 +456,13 @@ describe("resolveDiscordAutoThreadReplyPlan", () => {
     threadChannel?: { id: string } | null;
   }) {
     return {
-      client:
-        overrides?.client ??
-        ({ rest: { post: async () => ({ id: "thread" }) } } as unknown as Client),
+      client: overrides?.client ?? ({ rest: { post: async () => ({ id: "thread" }) } } as unknown as Client),
       message: {
         id: "m1",
         channelId: "parent",
       } as unknown as import("./listeners.js").DiscordMessageEvent["message"],
       isGuildMessage: true,
-      channelConfig:
-        overrides?.channelConfig ??
-        ({ autoThread: true } as unknown as DiscordChannelConfigResolved),
+      channelConfig: overrides?.channelConfig ?? ({ autoThread: true } as unknown as DiscordChannelConfigResolved),
       threadChannel: overrides?.threadChannel ?? null,
       baseText: "hello",
       combinedBody: "hello",
@@ -519,9 +506,7 @@ describe("resolveDiscordAutoThreadReplyPlan", () => {
     ] as const;
 
     for (const testCase of cases) {
-      const plan = await resolveDiscordAutoThreadReplyPlan(
-        createAutoThreadPlanParams(testCase.params),
-      );
+      const plan = await resolveDiscordAutoThreadReplyPlan(createAutoThreadPlanParams(testCase.params));
       expect(plan.deliverTarget, testCase.name).toBe(testCase.expectedDeliverTarget);
       expect(plan.replyReference.use(), testCase.name).toBe(testCase.expectedReplyReference);
       if (testCase.expectedSessionKey == null) {

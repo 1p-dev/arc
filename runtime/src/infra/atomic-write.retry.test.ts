@@ -38,10 +38,7 @@ beforeEach(() => {
 
 describe("rename contention retry", () => {
   it("retries EPERM and settles once the target frees up", async () => {
-    rename
-      .mockRejectedValueOnce(errno("EPERM"))
-      .mockRejectedValueOnce(errno("EPERM"))
-      .mockResolvedValueOnce(undefined);
+    rename.mockRejectedValueOnce(errno("EPERM")).mockRejectedValueOnce(errno("EPERM")).mockResolvedValueOnce(undefined);
 
     await expect(writeFileAtomic("/tmp/does-not-matter.json", "{}\n")).resolves.toBeUndefined();
     expect(rename).toHaveBeenCalledTimes(3);

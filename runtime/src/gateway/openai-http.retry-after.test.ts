@@ -65,9 +65,7 @@ describe("classifyOpenAiHttpError", () => {
       { reason: "auth" as const, status: 401, header: false },
       { reason: "model_not_found" as const, status: 404, header: false },
     ])("$reason -> $status, header sent: $header", ({ reason, status, header }) => {
-      const classified = classifyOpenAiHttpError(
-        new FailoverError("nope", { reason, status, retryAfterMs: 30_000 }),
-      );
+      const classified = classifyOpenAiHttpError(new FailoverError("nope", { reason, status, retryAfterMs: 30_000 }));
 
       expect(classified.status).toBe(status);
       expect(classified.retryAfterSeconds).toBe(header ? 30 : undefined);

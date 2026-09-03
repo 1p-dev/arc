@@ -41,10 +41,8 @@ export type ParsedReleaseTag = {
 };
 
 const STABLE_VERSION_REGEX = /^(?<year>\d{4})\.(?<month>[1-9]\d?)\.(?<day>[1-9]\d?)$/;
-const BETA_VERSION_REGEX =
-  /^(?<year>\d{4})\.(?<month>[1-9]\d?)\.(?<day>[1-9]\d?)-beta\.(?<beta>[1-9]\d*)$/;
-const CORRECTION_VERSION_REGEX =
-  /^(?<year>\d{4})\.(?<month>[1-9]\d?)\.(?<day>[1-9]\d?)-(?<correction>[1-9]\d*)$/;
+const BETA_VERSION_REGEX = /^(?<year>\d{4})\.(?<month>[1-9]\d?)\.(?<day>[1-9]\d?)-beta\.(?<beta>[1-9]\d*)$/;
+const CORRECTION_VERSION_REGEX = /^(?<year>\d{4})\.(?<month>[1-9]\d?)\.(?<day>[1-9]\d?)-(?<correction>[1-9]\d*)$/;
 const EXPECTED_REPOSITORY_URL = "https://github.com/openclaw/openclaw";
 const MAX_CALVER_DISTANCE_DAYS = 2;
 const REQUIRED_PACKED_PATHS = ["dist/control-ui/index.html"];
@@ -89,11 +87,7 @@ function parseDateParts(
   }
 
   const date = new Date(Date.UTC(year, month - 1, day));
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  ) {
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
     return null;
   }
 
@@ -195,11 +189,7 @@ export function collectReleasePackageMetadataErrors(pkg: PackageJson): string[] 
   }
   for (const binName of GATEWAY_PACKAGE_NAMES) {
     if (pkg.bin?.[binName] !== EASY_CLI_LAUNCHER) {
-      errors.push(
-        `package.json bin.${binName} must be "${EASY_CLI_LAUNCHER}"; found "${
-          pkg.bin?.[binName] ?? ""
-        }".`,
-      );
+      errors.push(`package.json bin.${binName} must be "${EASY_CLI_LAUNCHER}"; found "${pkg.bin?.[binName] ?? ""}".`);
     }
   }
   if (pkg.peerDependencies?.["node-llama-cpp"] !== "3.16.2") {
@@ -282,15 +272,11 @@ export function collectReleaseTagErrors(params: {
 
   if (params.releaseSha?.trim() && params.releaseMainRef?.trim()) {
     try {
-      execFileSync(
-        "git",
-        ["merge-base", "--is-ancestor", params.releaseSha, params.releaseMainRef],
-        { stdio: "ignore" },
-      );
+      execFileSync("git", ["merge-base", "--is-ancestor", params.releaseSha, params.releaseMainRef], {
+        stdio: "ignore",
+      });
     } catch {
-      errors.push(
-        `Tagged commit ${params.releaseSha} is not contained in ${params.releaseMainRef}.`,
-      );
+      errors.push(`Tagged commit ${params.releaseSha} is not contained in ${params.releaseMainRef}.`);
     }
   }
 
@@ -428,9 +414,7 @@ function collectPackedTarballErrors(): string[] {
     stdout = runNpmCommand(["pack", "--json", "--dry-run"]);
   } catch (error) {
     const message = describeExecFailure(error);
-    errors.push(
-      `Failed to inspect npm tarball contents via \`npm pack --json --dry-run\`: ${message}`,
-    );
+    errors.push(`Failed to inspect npm tarball contents via \`npm pack --json --dry-run\`: ${message}`);
     return errors;
   }
 
@@ -477,11 +461,8 @@ function main(): number {
 
   const parsedVersion = parseReleaseVersion(pkg.version ?? "");
   const channel = parsedVersion?.channel ?? "unknown";
-  const dayDistance =
-    parsedVersion === null ? "unknown" : String(utcCalendarDayDistance(parsedVersion.date, now));
-  console.log(
-    `easy-npm-release-check: validated ${channel} release ${pkg.version} (${dayDistance} day UTC delta).`,
-  );
+  const dayDistance = parsedVersion === null ? "unknown" : String(utcCalendarDayDistance(parsedVersion.date, now));
+  console.log(`easy-npm-release-check: validated ${channel} release ${pkg.version} (${dayDistance} day UTC delta).`);
   return 0;
 }
 

@@ -25,65 +25,60 @@ async function sandboxImageReady(): Promise<boolean> {
 }
 
 describe("sandbox fs bridge docker e2e", () => {
-  it.runIf(process.platform !== "win32")(
-    "writes through docker exec using the pinned mutation helper",
-    async () => {
-      if (!(await sandboxImageReady())) {
-        return;
-      }
+  it.runIf(process.platform !== "win32")("writes through docker exec using the pinned mutation helper", async () => {
+    if (!(await sandboxImageReady())) {
+      return;
+    }
 
-      const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-fsbridge-e2e-"));
-      const workspaceDir = path.join(stateDir, "workspace");
-      await fs.mkdir(workspaceDir, { recursive: true });
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-fsbridge-e2e-"));
+    const workspaceDir = path.join(stateDir, "workspace");
+    await fs.mkdir(workspaceDir, { recursive: true });
 
-      const suffix = `${process.pid}-${Date.now()}`;
-      const containerName = `easy-fsbridge-${suffix}`.slice(0, 63);
+    const suffix = `${process.pid}-${Date.now()}`;
+    const containerName = `easy-fsbridge-${suffix}`.slice(0, 63);
 
-      try {
-        const sandbox = createSandboxTestContext({
-          overrides: {
-            workspaceDir,
-            agentWorkspaceDir: workspaceDir,
-            containerName,
-            containerWorkdir: "/workspace",
-          },
-          dockerOverrides: {
-            image: DEFAULT_SANDBOX_IMAGE,
-            containerPrefix: "easy-fsbridge-",
-            user: "",
-          },
-        });
-
-        const createArgs = buildSandboxCreateArgs({
-          name: containerName,
-          cfg: sandbox.docker,
-          scopeKey: sandbox.sessionKey,
-          includeBinds: false,
-          bindSourceRoots: [workspaceDir],
-        });
-        createArgs.push("--workdir", sandbox.containerWorkdir);
-        appendWorkspaceMountArgs({
-          args: createArgs,
+    try {
+      const sandbox = createSandboxTestContext({
+        overrides: {
           workspaceDir,
           agentWorkspaceDir: workspaceDir,
-          workdir: sandbox.containerWorkdir,
-          workspaceAccess: sandbox.workspaceAccess,
-        });
-        createArgs.push(sandbox.docker.image, "sleep", "infinity");
+          containerName,
+          containerWorkdir: "/workspace",
+        },
+        dockerOverrides: {
+          image: DEFAULT_SANDBOX_IMAGE,
+          containerPrefix: "easy-fsbridge-",
+          user: "",
+        },
+      });
 
-        await execDocker(createArgs);
-        await execDocker(["start", containerName]);
+      const createArgs = buildSandboxCreateArgs({
+        name: containerName,
+        cfg: sandbox.docker,
+        scopeKey: sandbox.sessionKey,
+        includeBinds: false,
+        bindSourceRoots: [workspaceDir],
+      });
+      createArgs.push("--workdir", sandbox.containerWorkdir);
+      appendWorkspaceMountArgs({
+        args: createArgs,
+        workspaceDir,
+        agentWorkspaceDir: workspaceDir,
+        workdir: sandbox.containerWorkdir,
+        workspaceAccess: sandbox.workspaceAccess,
+      });
+      createArgs.push(sandbox.docker.image, "sleep", "infinity");
 
-        const bridge = createSandboxFsBridge({ sandbox });
-        await bridge.writeFile({ filePath: "nested/hello.txt", data: "from-docker" });
+      await execDocker(createArgs);
+      await execDocker(["start", containerName]);
 
-        await expect(
-          fs.readFile(path.join(workspaceDir, "nested", "hello.txt"), "utf8"),
-        ).resolves.toBe("from-docker");
-      } finally {
-        await execDocker(["rm", "-f", containerName], { allowFailure: true });
-        await fs.rm(stateDir, { recursive: true, force: true });
-      }
-    },
-  );
+      const bridge = createSandboxFsBridge({ sandbox });
+      await bridge.writeFile({ filePath: "nested/hello.txt", data: "from-docker" });
+
+      await expect(fs.readFile(path.join(workspaceDir, "nested", "hello.txt"), "utf8")).resolves.toBe("from-docker");
+    } finally {
+      await execDocker(["rm", "-f", containerName], { allowFailure: true });
+      await fs.rm(stateDir, { recursive: true, force: true });
+    }
+  });
 });

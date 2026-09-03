@@ -81,9 +81,7 @@ export function normalizeInboundPathRoots(roots?: readonly string[]): string[] {
   return normalized;
 }
 
-export function mergeInboundPathRoots(
-  ...rootsLists: Array<readonly string[] | undefined>
-): string[] {
+export function mergeInboundPathRoots(...rootsLists: Array<readonly string[] | undefined>): string[] {
   const merged: string[] = [];
   const seen = new Set<string>();
   for (const roots of rootsLists) {
@@ -109,8 +107,7 @@ export function isInboundPathAllowed(params: {
     return false;
   }
   const roots = normalizeInboundPathRoots(params.roots);
-  const effectiveRoots =
-    roots.length > 0 ? roots : normalizeInboundPathRoots(params.fallbackRoots ?? undefined);
+  const effectiveRoots = roots.length > 0 ? roots : normalizeInboundPathRoots(params.fallbackRoots ?? undefined);
   if (effectiveRoots.length === 0) {
     return false;
   }
@@ -125,10 +122,7 @@ function resolveIMessageAccountConfig(params: { cfg: EasyConfig; accountId?: str
   return resolveAccountEntry(params.cfg.channels?.imessage?.accounts, accountId);
 }
 
-export function resolveIMessageAttachmentRoots(params: {
-  cfg: EasyConfig;
-  accountId?: string | null;
-}): string[] {
+export function resolveIMessageAttachmentRoots(params: { cfg: EasyConfig; accountId?: string | null }): string[] {
   const accountConfig = resolveIMessageAccountConfig(params);
   return mergeInboundPathRoots(
     accountConfig?.attachmentRoots,
@@ -137,10 +131,7 @@ export function resolveIMessageAttachmentRoots(params: {
   );
 }
 
-export function resolveIMessageRemoteAttachmentRoots(params: {
-  cfg: EasyConfig;
-  accountId?: string | null;
-}): string[] {
+export function resolveIMessageRemoteAttachmentRoots(params: { cfg: EasyConfig; accountId?: string | null }): string[] {
   const accountConfig = resolveIMessageAccountConfig(params);
   return mergeInboundPathRoots(
     accountConfig?.remoteAttachmentRoots,

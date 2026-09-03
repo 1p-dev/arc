@@ -21,10 +21,7 @@ const CUSTOM = { provider: "custom-provider", model: "unknown-model" };
  * case would pass for the wrong reason: admitted because the number does not
  * transfer, rather than because the thread fits.
  */
-function entry(
-  inputTokens?: number,
-  measuredOn: { provider: string; model: string } = CODEX,
-): SessionEntry {
+function entry(inputTokens?: number, measuredOn: { provider: string; model: string } = CODEX): SessionEntry {
   return {
     sessionId: "sess-1",
     updatedAt: Date.now(),
@@ -289,15 +286,11 @@ describe("assertSessionFitsCandidateModel", () => {
 
 describe("candidateModelFitsThread", () => {
   it("fits a fresh thread (no recorded usage)", () => {
-    expect(candidateModelFitsThread({ requiredTokens: 0, candidateContextWindow: 8_000 })).toBe(
-      true,
-    );
+    expect(candidateModelFitsThread({ requiredTokens: 0, candidateContextWindow: 8_000 })).toBe(true);
   });
 
   it("fits when the known window comfortably holds the thread", () => {
-    expect(
-      candidateModelFitsThread({ requiredTokens: 40_000, candidateContextWindow: 128_000 }),
-    ).toBe(true);
+    expect(candidateModelFitsThread({ requiredTokens: 40_000, candidateContextWindow: 128_000 })).toBe(true);
   });
 
   it("allows an equal-window move", () => {
@@ -364,9 +357,7 @@ describe("candidateModelFitsThread", () => {
   });
 
   it("does not fit when required * margin >= known window", () => {
-    expect(
-      candidateModelFitsThread({ requiredTokens: 180_000, candidateContextWindow: 128_000 }),
-    ).toBe(false);
+    expect(candidateModelFitsThread({ requiredTokens: 180_000, candidateContextWindow: 128_000 })).toBe(false);
   });
 
   it("does not fit at the margin boundary", () => {
@@ -415,15 +406,11 @@ describe("candidateModelFitsThread", () => {
   });
 
   it("fits when the window is unknown (cache miss, lenient)", () => {
-    expect(
-      candidateModelFitsThread({ requiredTokens: 180_000, candidateContextWindow: undefined }),
-    ).toBe(true);
+    expect(candidateModelFitsThread({ requiredTokens: 180_000, candidateContextWindow: undefined })).toBe(true);
   });
 
   it("fits when the window is 0 (treated as unknown)", () => {
-    expect(candidateModelFitsThread({ requiredTokens: 180_000, candidateContextWindow: 0 })).toBe(
-      true,
-    );
+    expect(candidateModelFitsThread({ requiredTokens: 180_000, candidateContextWindow: 0 })).toBe(true);
   });
 });
 

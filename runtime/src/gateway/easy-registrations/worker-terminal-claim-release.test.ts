@@ -14,11 +14,15 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAutoBumpPending, peekAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easy-db/orchestration-store.js";
-import { findClaimedTasksForSession } from "../../jobs/store/task-sessions.js";
-import { getWorkerRunBySession, markWorkerEndedFromHook, recordWorkerSpawn } from "../../jobs/store/worker-ledger.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../easy-db/orchestration-store.js";
 import { classifyStuckClaim } from "../../jobs/orchestrator/orchestrator.js";
 import { releaseClaimsForTerminalWorker } from "../../jobs/orchestrator/worker-terminal-release.js";
+import { findClaimedTasksForSession } from "../../jobs/store/task-sessions.js";
+import { getWorkerRunBySession, markWorkerEndedFromHook, recordWorkerSpawn } from "../../jobs/store/worker-ledger.js";
 
 /** What the subagent_ended hook does, in order: ledger write, then release. */
 async function endWorker(event: { targetSessionKey: string; runId?: string; outcome: string; error?: string }) {
@@ -36,8 +40,7 @@ async function endWorker(event: { targetSessionKey: string; runId?: string; outc
 const JOB = "job-502";
 const TASK = "task-502";
 const WORKER_SESSION = "agent:worker:502";
-const TERMINAL_ERROR =
-  "ModelFallbackFailureError: All models failed (3): anthropic/claude-opus-4-8: rate_limit";
+const TERMINAL_ERROR = "ModelFallbackFailureError: All models failed (3): anthropic/claude-opus-4-8: rate_limit";
 
 /** A claimed task owned by a worker session, as the spawn path leaves it. */
 function arrangeClaimedTask(): void {

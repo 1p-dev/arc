@@ -1,16 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import {
-  type ActionGate,
-  jsonResult,
-  readStringParam,
-  type DiscordActionConfig,
-} from "../runtime-api.js";
-import {
-  banMemberDiscord,
-  hasAnyGuildPermissionDiscord,
-  kickMemberDiscord,
-  timeoutMemberDiscord,
-} from "../send.js";
+import { type ActionGate, jsonResult, readStringParam, type DiscordActionConfig } from "../runtime-api.js";
+import { banMemberDiscord, hasAnyGuildPermissionDiscord, kickMemberDiscord, timeoutMemberDiscord } from "../send.js";
 import {
   isDiscordModerationAction,
   readDiscordModerationCommand,

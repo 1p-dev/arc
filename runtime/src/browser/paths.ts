@@ -183,9 +183,7 @@ async function resolveCheckedPathsWithinRoot(params: {
 
   const resolveExistingRelativePath = async (
     requestedPath: string,
-  ): Promise<
-    { ok: true; relativePath: string; fallbackPath: string } | { ok: false; error: string }
-  > => {
+  ): Promise<{ ok: true; relativePath: string; fallbackPath: string } | { ok: false; error: string }> => {
     const raw = requestedPath.trim();
     const lexicalPathResult = resolvePathWithinRoot({
       rootDir,

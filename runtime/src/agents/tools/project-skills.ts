@@ -1,5 +1,5 @@
-import { getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
 import { listProjectSkills, resolveProjectSkill } from "../../projects/skills-store.js";
+import { getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
 
 function projectIdFor(raw: Record<string, unknown>, sessionKey?: string): string {
   if (typeof raw.project === "string" && raw.project.trim()) {

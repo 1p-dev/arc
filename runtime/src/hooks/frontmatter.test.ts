@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  parseFrontmatter,
-  resolveEasyMetadata,
-  resolveHookInvocationPolicy,
-} from "./frontmatter.js";
+import { parseFrontmatter, resolveEasyMetadata, resolveHookInvocationPolicy } from "./frontmatter.js";
 
 describe("parseFrontmatter", () => {
   it("parses single-line key-value pairs", () => {

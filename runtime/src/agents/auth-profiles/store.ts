@@ -4,12 +4,7 @@ import { resolveOAuthPath } from "../../config/paths.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import { withAuthStoreTransactionLock } from "./auth-store-transaction-lock.js";
-import {
-  AUTH_STORE_LOCK_OPTIONS,
-  AUTH_STORE_VERSION,
-  EXTERNAL_CLI_SYNC_TTL_MS,
-  log,
-} from "./constants.js";
+import { AUTH_STORE_LOCK_OPTIONS, AUTH_STORE_VERSION, EXTERNAL_CLI_SYNC_TTL_MS, log } from "./constants.js";
 import { syncExternalCliCredentials } from "./external-cli-sync.js";
 import { reconcileAuthProfileStoreReferences } from "./integrity.js";
 import { resolveAuthStorePath, resolveLegacyAuthStorePath } from "./paths.js";
@@ -39,14 +34,7 @@ function shouldSyncExternalCliCredentials(options?: LoadAuthProfileStoreOptions)
 const AUTH_PROFILE_TYPES = new Set<AuthProfileCredential["type"]>(["api_key", "oauth", "token"]);
 
 /** Top-level auth-store keys the runtime owns and rewrites on save. */
-const GATEWAY_STORE_KEYS = new Set([
-  "version",
-  "profiles",
-  "order",
-  "lastGood",
-  "usageStats",
-  "operatorDisabled",
-]);
+const GATEWAY_STORE_KEYS = new Set(["version", "profiles", "order", "lastGood", "usageStats", "operatorDisabled"]);
 
 /**
  * Top-level keys the runtime does not own -- e.g. the agency-agent plugin's
@@ -65,10 +53,7 @@ export function collectForeignStoreKeys(source: object): Record<string, unknown>
 }
 
 const runtimeAuthStoreSnapshots = new Map<string, AuthProfileStore>();
-const loadedAuthStoreCache = new Map<
-  string,
-  { mtimeMs: number | null; syncedAtMs: number; store: AuthProfileStore }
->();
+const loadedAuthStoreCache = new Map<string, { mtimeMs: number | null; syncedAtMs: number; store: AuthProfileStore }>();
 
 // Every mutation reloads and replaces the whole JSON file. Serialise by resolved
 // store identity before taking the cross-process SQLite transaction lock.
@@ -121,10 +106,7 @@ function resolveRuntimeAuthProfileStore(agentDir?: string): AuthProfileStore | n
   }
 
   if (mainStore && requestedStore) {
-    return mergeAuthProfileStores(
-      cloneAuthProfileStore(mainStore),
-      cloneAuthProfileStore(requestedStore),
-    );
+    return mergeAuthProfileStores(cloneAuthProfileStore(mainStore), cloneAuthProfileStore(requestedStore));
   }
   if (requestedStore) {
     return cloneAuthProfileStore(requestedStore);
@@ -141,10 +123,7 @@ export function replaceRuntimeAuthProfileStoreSnapshots(
 ): void {
   runtimeAuthStoreSnapshots.clear();
   for (const entry of entries) {
-    runtimeAuthStoreSnapshots.set(
-      resolveRuntimeStoreKey(entry.agentDir),
-      cloneAuthProfileStore(entry.store),
-    );
+    runtimeAuthStoreSnapshots.set(resolveRuntimeStoreKey(entry.agentDir), cloneAuthProfileStore(entry.store));
   }
 }
 
@@ -161,10 +140,7 @@ function readAuthStoreMtimeMs(authPath: string): number | null {
   }
 }
 
-function readCachedAuthProfileStore(
-  authPath: string,
-  mtimeMs: number | null,
-): AuthProfileStore | null {
+function readCachedAuthProfileStore(authPath: string, mtimeMs: number | null): AuthProfileStore | null {
   const cached = loadedAuthStoreCache.get(authPath);
   if (!cached || cached.mtimeMs !== mtimeMs) {
     return null;
@@ -175,11 +151,7 @@ function readCachedAuthProfileStore(
   return cloneAuthProfileStore(cached.store);
 }
 
-function writeCachedAuthProfileStore(
-  authPath: string,
-  mtimeMs: number | null,
-  store: AuthProfileStore,
-): void {
+function writeCachedAuthProfileStore(authPath: string, mtimeMs: number | null, store: AuthProfileStore): void {
   loadedAuthStoreCache.set(authPath, {
     mtimeMs,
     syncedAtMs: Date.now(),
@@ -215,10 +187,9 @@ export async function updateAuthProfileStoreWithLock(params: {
         // usage/cooldown writers must never destroy credentials over a transient
         // read/permission/corruption error -- skip the write entirely.
         if (getAuthStoreLoadError(params.agentDir)) {
-          log.warn(
-            "skipping auth store update: the store is currently unreadable (refusing to overwrite it)",
-            { path: authPath },
-          );
+          log.warn("skipping auth store update: the store is currently unreadable (refusing to overwrite it)", {
+            path: authPath,
+          });
           return null;
         }
         const updaterChanged = await params.updater(store);
@@ -284,16 +255,11 @@ async function withAuthProfileStoreIdentityLock<T>(params: {
       return outcome.value;
     }
   }
-  throw new Error(
-    `auth profile store identity changed during ${AUTH_STORE_IDENTITY_LOCK_MAX_ATTEMPTS} lock attempts`,
-  );
+  throw new Error(`auth profile store identity changed during ${AUTH_STORE_IDENTITY_LOCK_MAX_ATTEMPTS} lock attempts`);
 }
 
 /** Serialise a whole auth-store mutation in-process and across processes. */
-export async function withAuthProfileStoreLock<T>(params: {
-  agentDir?: string;
-  task: () => Promise<T>;
-}): Promise<T> {
+export async function withAuthProfileStoreLock<T>(params: { agentDir?: string; task: () => Promise<T> }): Promise<T> {
   return await withAuthProfileStoreIdentityLock({
     resolveIdentity: () => resolveAuthProfileStoreIdentity(params.agentDir),
     task: params.task,
@@ -419,9 +385,7 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
             if (!Array.isArray(value)) {
               return acc;
             }
-            const list = value
-              .map((entry) => (typeof entry === "string" ? entry.trim() : ""))
-              .filter(Boolean);
+            const list = value.map((entry) => (typeof entry === "string" ? entry.trim() : "")).filter(Boolean);
             if (list.length === 0) {
               return acc;
             }
@@ -437,9 +401,7 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
     profiles: normalized,
     order,
     lastGood:
-      record.lastGood && typeof record.lastGood === "object"
-        ? (record.lastGood as Record<string, string>)
-        : undefined,
+      record.lastGood && typeof record.lastGood === "object" ? (record.lastGood as Record<string, string>) : undefined,
     usageStats:
       record.usageStats && typeof record.usageStats === "object"
         ? (record.usageStats as Record<string, ProfileUsageStats>)
@@ -451,9 +413,7 @@ function coerceAuthStore(raw: unknown): AuthProfileStore | null {
 /** Keep only well-formed operator-disable entries; a malformed one must
  * degrade to "not disabled", never crash a load (an invalid store entry is a
  * dropped row, not a boot failure). */
-function coerceOperatorDisabled(
-  raw: unknown,
-): AuthProfileStore["operatorDisabled"] {
+function coerceOperatorDisabled(raw: unknown): AuthProfileStore["operatorDisabled"] {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }
@@ -481,10 +441,7 @@ function coerceOperatorDisabled(
   return Object.keys(entries).length > 0 ? entries : undefined;
 }
 
-function mergeRecord<T>(
-  base?: Record<string, T>,
-  override?: Record<string, T>,
-): Record<string, T> | undefined {
+function mergeRecord<T>(base?: Record<string, T>, override?: Record<string, T>): Record<string, T> | undefined {
   if (!base && !override) {
     return undefined;
   }
@@ -497,10 +454,7 @@ function mergeRecord<T>(
   return { ...base, ...override };
 }
 
-function mergeAuthProfileStores(
-  base: AuthProfileStore,
-  override: AuthProfileStore,
-): AuthProfileStore {
+function mergeAuthProfileStores(base: AuthProfileStore, override: AuthProfileStore): AuthProfileStore {
   if (
     Object.keys(override.profiles).length === 0 &&
     !override.order &&
@@ -658,10 +612,7 @@ function loadCanonicalStoreState(authPath: string): CanonicalStoreState {
  * prevents a main-store refresh from crossing into a local override while still
  * reaching runs that inherited the main profile.
  */
-export function resolveAuthProfileStoreIdentityForProfile(
-  agentDir: string | undefined,
-  profileId: string,
-): string {
+export function resolveAuthProfileStoreIdentityForProfile(agentDir: string | undefined, profileId: string): string {
   const requestedIdentity = resolveAuthProfileStoreIdentity(agentDir);
   const mainIdentity = resolveAuthProfileStoreIdentity(undefined);
   if (!agentDir || requestedIdentity === mainIdentity) {
@@ -722,9 +673,7 @@ function clearAuthStoreLoadError(authPath: string): void {
  * load could not read it. Undefined when the store loaded cleanly (or is simply
  * absent). Used by the credential resolver to report the true cause.
  */
-export function getAuthStoreLoadError(
-  agentDir?: string,
-): { path: string; code: string; message: string } | undefined {
+export function getAuthStoreLoadError(agentDir?: string): { path: string; code: string; message: string } | undefined {
   const entry = authStoreLoadErrors.get(resolveAuthStorePath(agentDir));
   if (!entry) {
     return undefined;
@@ -733,9 +682,7 @@ export function getAuthStoreLoadError(
 }
 
 /** Persist a reference-only repair without exposing an unlocked read/write gap. */
-export async function repairAuthProfileStoreReferences(
-  params: { agentDir?: string } = {},
-): Promise<boolean | null> {
+export async function repairAuthProfileStoreReferences(params: { agentDir?: string } = {}): Promise<boolean | null> {
   const authPath = resolveAuthStorePath(params.agentDir);
   try {
     return await withAuthProfileStoreLock({
@@ -779,15 +726,11 @@ function syncExternalCliCredentialsTimed(
   }
   const startMs = Date.now();
   const mutated = syncExternalCliCredentials(store, options);
-  log.info(
-    `auth-store stage=external-cli-sync elapsedMs=${Date.now() - startMs} mutated=${mutated}`,
-  );
+  log.info(`auth-store stage=external-cli-sync elapsedMs=${Date.now() - startMs} mutated=${mutated}`);
   return mutated;
 }
 
-export function loadAuthProfileStore(options?: {
-  mode?: AuthProfileStoreLoadMode;
-}): AuthProfileStore {
+export function loadAuthProfileStore(options?: { mode?: AuthProfileStoreLoadMode }): AuthProfileStore {
   const syncExternalCli = shouldSyncExternalCliCredentials(options);
   const authPath = resolveAuthStorePath();
   const state = loadCanonicalStoreState(authPath);
@@ -864,9 +807,7 @@ function loadAuthProfileStoreForAgentDetailed(
     const asStore = state.store;
     // Loads are disk-read-only. A locked mutation may persist the same in-memory
     // CLI reconciliation after it has reloaded the canonical file.
-    const synced = syncExternalCli
-      ? syncExternalCliCredentialsTimed(asStore, { log: !readOnly })
-      : false;
+    const synced = syncExternalCli ? syncExternalCliCredentialsTimed(asStore, { log: !readOnly }) : false;
     reconcileAuthProfileStoreReferences(asStore);
     if (!forMutation && !readOnly) {
       writeCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath), asStore);
@@ -902,9 +843,7 @@ function loadAuthProfileStoreForAgentDetailed(
 
   const mergedOAuth = mergeOAuthFileIntoStore(store);
   // Keep external CLI credentials visible in runtime even during read-only loads.
-  const syncedCli = syncExternalCli
-    ? syncExternalCliCredentialsTimed(store, { log: !readOnly })
-    : false;
+  const syncedCli = syncExternalCli ? syncExternalCliCredentialsTimed(store, { log: !readOnly }) : false;
   reconcileAuthProfileStoreReferences(store);
   const forceReadOnly = process.env.EASY_AUTH_STORE_READONLY === "1";
   const persistOnMutation = !forceReadOnly && (legacy !== null || mergedOAuth || syncedCli);
@@ -916,9 +855,7 @@ function loadAuthProfileStoreForAgentDetailed(
     store,
     persistOnMutation,
     // PR #368: delete legacy auth.json only after the locked atomic save.
-    ...(persistOnMutation && legacy !== null
-      ? { legacyPathToDelete: resolveLegacyAuthStorePath(agentDir) }
-      : {}),
+    ...(persistOnMutation && legacy !== null ? { legacyPathToDelete: resolveLegacyAuthStorePath(agentDir) } : {}),
   };
 }
 

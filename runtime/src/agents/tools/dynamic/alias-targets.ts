@@ -182,7 +182,9 @@ export async function invokeAliasTarget(
   const port = process.env.EASY_GATEWAY_PORT?.trim() || "18789";
   const token = resolveGatewayToken();
   if (!token) {
-    throw new Error("no gateway token available (EASY_GATEWAY_TOKEN / CLAWDBOT_GATEWAY_TOKEN / FLOWDOWN_AGENT_GATEWAY_TOKEN / gateway.auth.token)");
+    throw new Error(
+      "no gateway token available (EASY_GATEWAY_TOKEN / CLAWDBOT_GATEWAY_TOKEN / FLOWDOWN_AGENT_GATEWAY_TOKEN / gateway.auth.token)",
+    );
   }
 
   const controller = new AbortController();
@@ -229,7 +231,7 @@ export async function invokeAliasTarget(
  */
 function unwrapToolResult(result: unknown): unknown {
   if (result && typeof result === "object" && Array.isArray((result as { content?: unknown }).content)) {
-    const texts = ((result as { content: Array<{ type?: string; text?: string }> }).content)
+    const texts = (result as { content: Array<{ type?: string; text?: string }> }).content
       .filter((p) => p && p.type === "text" && typeof p.text === "string")
       .map((p) => p.text as string);
     const joined = texts.join("\n");

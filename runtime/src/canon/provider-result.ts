@@ -206,9 +206,7 @@ function excerpt(message: string | undefined): string | undefined {
     return undefined;
   }
   const flat = message.replace(/\s+/g, " ").trim();
-  return flat.length > MESSAGE_EXCERPT_MAX_CHARS
-    ? `${flat.slice(0, MESSAGE_EXCERPT_MAX_CHARS)}…`
-    : flat;
+  return flat.length > MESSAGE_EXCERPT_MAX_CHARS ? `${flat.slice(0, MESSAGE_EXCERPT_MAX_CHARS)}…` : flat;
 }
 
 export function registerProviderResultClassifier(classifier: ProviderResultClassifier): void {
@@ -225,9 +223,7 @@ export function registerDispatchFaultHook(hook: DispatchFaultHook | null): void 
  * decided (operator ruling 12; injected verdicts carry `injected=true
  * fault=<id>` per the fault-injection spec).
  */
-export async function assessProviderResult(
-  input: ProviderResultInput,
-): Promise<ProviderResultAssessment> {
+export async function assessProviderResult(input: ProviderResultInput): Promise<ProviderResultAssessment> {
   const injected = readInjectedAssessment(input.error);
   if (injected) {
     logAssessment(input, injected, "fault");
@@ -270,9 +266,7 @@ function logAssessment(
     rotate: assessment.shouldRotate,
     ...(input.modelId ? { model: input.modelId } : {}),
     ...(input.profileId ? { profile: input.profileId } : {}),
-    ...(assessment.evidence.httpStatus !== undefined
-      ? { status: assessment.evidence.httpStatus }
-      : {}),
+    ...(assessment.evidence.httpStatus !== undefined ? { status: assessment.evidence.httpStatus } : {}),
     ...(assessment.evidence.providerCode ? { code: assessment.evidence.providerCode } : {}),
     ...(assessment.evidence.messageExcerpt ? { got: assessment.evidence.messageExcerpt } : {}),
     ...(assessment.refreshErrorCode ? { refreshCode: assessment.refreshErrorCode } : {}),

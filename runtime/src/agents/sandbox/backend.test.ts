@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  getSandboxBackendFactory,
-  getSandboxBackendManager,
-  registerSandboxBackend,
-} from "./backend.js";
+import { getSandboxBackendFactory, getSandboxBackendManager, registerSandboxBackend } from "./backend.js";
 
 describe("sandbox backend registry", () => {
   it("registers and restores backend factories", () => {

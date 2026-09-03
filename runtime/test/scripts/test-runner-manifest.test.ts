@@ -97,13 +97,7 @@ describe("scripts/test-runner-manifest memory selection", () => {
 describe("dedupeFilesPreserveOrder", () => {
   it("removes duplicates while keeping the first-seen order", () => {
     expect(
-      dedupeFilesPreserveOrder([
-        "src/b.test.ts",
-        "src/a.test.ts",
-        "src/b.test.ts",
-        "src/c.test.ts",
-        "src/a.test.ts",
-      ]),
+      dedupeFilesPreserveOrder(["src/b.test.ts", "src/a.test.ts", "src/b.test.ts", "src/c.test.ts", "src/a.test.ts"]),
     ).toEqual(["src/b.test.ts", "src/a.test.ts", "src/c.test.ts"]);
   });
 
@@ -126,9 +120,7 @@ describe("packFilesByDuration", () => {
       "src/d.test.ts": 10,
     } satisfies Record<string, number>;
 
-    expect(
-      packFilesByDuration(Object.keys(durationByFile), 2, (file) => durationByFile[file] ?? 0),
-    ).toEqual([
+    expect(packFilesByDuration(Object.keys(durationByFile), 2, (file) => durationByFile[file] ?? 0)).toEqual([
       ["src/a.test.ts", "src/d.test.ts"],
       ["src/b.test.ts", "src/c.test.ts"],
     ]);

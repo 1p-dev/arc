@@ -65,8 +65,7 @@ type WebSearchProviderContractEntry = CapabilityContractEntry<WebSearchProviderP
 };
 
 type SpeechProviderContractEntry = CapabilityContractEntry<SpeechProviderPlugin>;
-type MediaUnderstandingProviderContractEntry =
-  CapabilityContractEntry<MediaUnderstandingProviderPlugin>;
+type MediaUnderstandingProviderContractEntry = CapabilityContractEntry<MediaUnderstandingProviderPlugin>;
 type ImageGenerationProviderContractEntry = CapabilityContractEntry<ImageGenerationProviderPlugin>;
 
 type PluginRegistrationContractEntry = {
@@ -119,13 +118,9 @@ function buildCapabilityContractRegistry<T>(params: {
   });
 }
 
-function dedupePlugins<T extends RegistrablePlugin>(
-  plugins: ReadonlyArray<T | undefined | null>,
-): T[] {
+function dedupePlugins<T extends RegistrablePlugin>(plugins: ReadonlyArray<T | undefined | null>): T[] {
   return [
-    ...new Map(
-      plugins.filter((plugin): plugin is T => Boolean(plugin)).map((plugin) => [plugin.id, plugin]),
-    ).values(),
+    ...new Map(plugins.filter((plugin): plugin is T => Boolean(plugin)).map((plugin) => [plugin.id, plugin])).values(),
   ];
 }
 
@@ -188,11 +183,8 @@ function createLazyArrayView<T>(load: () => T[]): T[] {
 let providerContractRegistryCache: ProviderContractEntry[] | null = null;
 let webSearchProviderContractRegistryCache: WebSearchProviderContractEntry[] | null = null;
 let speechProviderContractRegistryCache: SpeechProviderContractEntry[] | null = null;
-let mediaUnderstandingProviderContractRegistryCache:
-  | MediaUnderstandingProviderContractEntry[]
-  | null = null;
-let imageGenerationProviderContractRegistryCache: ImageGenerationProviderContractEntry[] | null =
-  null;
+let mediaUnderstandingProviderContractRegistryCache: MediaUnderstandingProviderContractEntry[] | null = null;
+let imageGenerationProviderContractRegistryCache: ImageGenerationProviderContractEntry[] | null = null;
 let pluginRegistrationContractRegistryCache: PluginRegistrationContractEntry[] | null = null;
 let providerRegistrationEntriesLoaded = false;
 
@@ -217,40 +209,28 @@ function loadProviderContractRegistry(): ProviderContractEntry[] {
 }
 
 function loadUniqueProviderContractProviders(): ProviderPlugin[] {
-  return [
-    ...new Map(
-      loadProviderContractRegistry().map((entry) => [entry.provider.id, entry.provider]),
-    ).values(),
-  ];
+  return [...new Map(loadProviderContractRegistry().map((entry) => [entry.provider.id, entry.provider])).values()];
 }
 
 function loadProviderContractPluginIds(): string[] {
-  return [...new Set(loadProviderContractRegistry().map((entry) => entry.pluginId))].toSorted(
-    (left, right) => left.localeCompare(right),
+  return [...new Set(loadProviderContractRegistry().map((entry) => entry.pluginId))].toSorted((left, right) =>
+    left.localeCompare(right),
   );
 }
 
 function loadProviderContractCompatPluginIds(): string[] {
-  return loadProviderContractPluginIds().map((pluginId) =>
-    pluginId === "kimi-coding" ? "kimi" : pluginId,
-  );
+  return loadProviderContractPluginIds().map((pluginId) => (pluginId === "kimi-coding" ? "kimi" : pluginId));
 }
 
-export const providerContractRegistry: ProviderContractEntry[] = createLazyArrayView(
-  loadProviderContractRegistry,
-);
+export const providerContractRegistry: ProviderContractEntry[] = createLazyArrayView(loadProviderContractRegistry);
 
 export const uniqueProviderContractProviders: ProviderPlugin[] = createLazyArrayView(
   loadUniqueProviderContractProviders,
 );
 
-export const providerContractPluginIds: string[] = createLazyArrayView(
-  loadProviderContractPluginIds,
-);
+export const providerContractPluginIds: string[] = createLazyArrayView(loadProviderContractPluginIds);
 
-export const providerContractCompatPluginIds: string[] = createLazyArrayView(
-  loadProviderContractCompatPluginIds,
-);
+export const providerContractCompatPluginIds: string[] = createLazyArrayView(loadProviderContractCompatPluginIds);
 
 export function requireProviderContractProvider(providerId: string): ProviderPlugin {
   const provider = uniqueProviderContractProviders.find((entry) => entry.id === providerId);
@@ -268,22 +248,16 @@ export function requireProviderContractProvider(providerId: string): ProviderPlu
   return provider;
 }
 
-export function resolveProviderContractPluginIdsForProvider(
-  providerId: string,
-): string[] | undefined {
+export function resolveProviderContractPluginIdsForProvider(providerId: string): string[] | undefined {
   const pluginIds = [
     ...new Set(
-      providerContractRegistry
-        .filter((entry) => entry.provider.id === providerId)
-        .map((entry) => entry.pluginId),
+      providerContractRegistry.filter((entry) => entry.provider.id === providerId).map((entry) => entry.pluginId),
     ),
   ];
   return pluginIds.length > 0 ? pluginIds : undefined;
 }
 
-export function resolveProviderContractProvidersForPluginIds(
-  pluginIds: readonly string[],
-): ProviderPlugin[] {
+export function resolveProviderContractProvidersForPluginIds(pluginIds: readonly string[]): ProviderPlugin[] {
   const allowed = new Set(pluginIds);
   return [
     ...new Map(
@@ -338,8 +312,9 @@ function loadImageGenerationProviderContractRegistry(): ImageGenerationProviderC
   return imageGenerationProviderContractRegistryCache;
 }
 
-export const webSearchProviderContractRegistry: WebSearchProviderContractEntry[] =
-  createLazyArrayView(loadWebSearchProviderContractRegistry);
+export const webSearchProviderContractRegistry: WebSearchProviderContractEntry[] = createLazyArrayView(
+  loadWebSearchProviderContractRegistry,
+);
 
 export const speechProviderContractRegistry: SpeechProviderContractEntry[] = createLazyArrayView(
   loadSpeechProviderContractRegistry,
@@ -348,8 +323,9 @@ export const speechProviderContractRegistry: SpeechProviderContractEntry[] = cre
 export const mediaUnderstandingProviderContractRegistry: MediaUnderstandingProviderContractEntry[] =
   createLazyArrayView(loadMediaUnderstandingProviderContractRegistry);
 
-export const imageGenerationProviderContractRegistry: ImageGenerationProviderContractEntry[] =
-  createLazyArrayView(loadImageGenerationProviderContractRegistry);
+export const imageGenerationProviderContractRegistry: ImageGenerationProviderContractEntry[] = createLazyArrayView(
+  loadImageGenerationProviderContractRegistry,
+);
 
 const bundledProviderPlugins = dedupePlugins([
   amazonBedrockPlugin,
@@ -415,14 +391,8 @@ function upsertPluginRegistrationContractEntry(
     existing.mediaUnderstandingProviderIds,
     next.mediaUnderstandingProviderIds,
   );
-  existing.imageGenerationProviderIds = mergeIds(
-    existing.imageGenerationProviderIds,
-    next.imageGenerationProviderIds,
-  );
-  existing.webSearchProviderIds = mergeIds(
-    existing.webSearchProviderIds,
-    next.webSearchProviderIds,
-  );
+  existing.imageGenerationProviderIds = mergeIds(existing.imageGenerationProviderIds, next.imageGenerationProviderIds);
+  existing.webSearchProviderIds = mergeIds(existing.webSearchProviderIds, next.webSearchProviderIds);
   existing.toolNames = mergeIds(existing.toolNames, next.toolNames);
 }
 
@@ -458,12 +428,8 @@ function loadPluginRegistrationContractRegistry(): PluginRegistrationContractEnt
         pluginId: plugin.id,
         providerIds: captured.providers.map((provider) => provider.id),
         speechProviderIds: captured.speechProviders.map((provider) => provider.id),
-        mediaUnderstandingProviderIds: captured.mediaUnderstandingProviders.map(
-          (provider) => provider.id,
-        ),
-        imageGenerationProviderIds: captured.imageGenerationProviders.map(
-          (provider) => provider.id,
-        ),
+        mediaUnderstandingProviderIds: captured.mediaUnderstandingProviders.map((provider) => provider.id),
+        imageGenerationProviderIds: captured.imageGenerationProviders.map((provider) => provider.id),
         webSearchProviderIds: captured.webSearchProviders.map((provider) => provider.id),
         toolNames: captured.tools.map((tool) => tool.name),
       });
@@ -471,14 +437,12 @@ function loadPluginRegistrationContractRegistry(): PluginRegistrationContractEnt
     pluginRegistrationContractRegistryCache = entries;
   }
   if (providerContractRegistryCache && !providerRegistrationEntriesLoaded) {
-    mergeProviderContractRegistrations(
-      pluginRegistrationContractRegistryCache,
-      providerContractRegistryCache,
-    );
+    mergeProviderContractRegistrations(pluginRegistrationContractRegistryCache, providerContractRegistryCache);
     providerRegistrationEntriesLoaded = true;
   }
   return pluginRegistrationContractRegistryCache;
 }
 
-export const pluginRegistrationContractRegistry: PluginRegistrationContractEntry[] =
-  createLazyArrayView(loadPluginRegistrationContractRegistry);
+export const pluginRegistrationContractRegistry: PluginRegistrationContractEntry[] = createLazyArrayView(
+  loadPluginRegistrationContractRegistry,
+);

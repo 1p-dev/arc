@@ -141,9 +141,7 @@ function isMissingMatrixCryptoRuntimeError(error: unknown): boolean {
   );
 }
 
-export async function ensureMatrixCryptoRuntime(
-  params: MatrixCryptoRuntimeDeps = {},
-): Promise<void> {
+export async function ensureMatrixCryptoRuntime(params: MatrixCryptoRuntimeDeps = {}): Promise<void> {
   const requireFn = params.requireFn ?? defaultRequireFn;
   try {
     requireFn("@matrix-org/matrix-sdk-crypto-nodejs");
@@ -166,9 +164,7 @@ export async function ensureMatrixCryptoRuntime(
     env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" },
   });
   if (result.code !== 0) {
-    throw new Error(
-      result.stderr.trim() || result.stdout.trim() || "Matrix crypto runtime bootstrap failed.",
-    );
+    throw new Error(result.stderr.trim() || result.stdout.trim() || "Matrix crypto runtime bootstrap failed.");
   }
 
   requireFn("@matrix-org/matrix-sdk-crypto-nodejs");
@@ -183,9 +179,7 @@ export async function ensureMatrixSdkInstalled(params: {
   }
   const confirm = params.confirm;
   if (confirm) {
-    const ok = await confirm(
-      "Matrix requires matrix-js-sdk and @matrix-org/matrix-sdk-crypto-nodejs. Install now?",
-    );
+    const ok = await confirm("Matrix requires matrix-js-sdk and @matrix-org/matrix-sdk-crypto-nodejs. Install now?");
     if (!ok) {
       throw new Error(
         "Matrix requires matrix-js-sdk and @matrix-org/matrix-sdk-crypto-nodejs (install dependencies first).",
@@ -205,9 +199,7 @@ export async function ensureMatrixSdkInstalled(params: {
     env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" },
   });
   if (result.code !== 0) {
-    throw new Error(
-      result.stderr.trim() || result.stdout.trim() || "Matrix dependency install failed.",
-    );
+    throw new Error(result.stderr.trim() || result.stdout.trim() || "Matrix dependency install failed.");
   }
   if (!isMatrixSdkAvailable()) {
     const missing = resolveMissingMatrixPackages();

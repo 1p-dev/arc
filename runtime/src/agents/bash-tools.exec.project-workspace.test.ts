@@ -45,10 +45,7 @@ describe("exec project workspace default", () => {
       cwd,
     });
 
-  const runPwd = async (
-    tool: ReturnType<typeof createExecTool>,
-    params: Record<string, unknown> = {},
-  ) =>
+  const runPwd = async (tool: ReturnType<typeof createExecTool>, params: Record<string, unknown> = {}) =>
     (await tool.execute("call-1", {
       command: process.platform === "win32" ? "cd" : "pwd",
       ...params,

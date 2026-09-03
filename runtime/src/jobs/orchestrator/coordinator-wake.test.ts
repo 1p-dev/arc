@@ -16,18 +16,14 @@
  * throwing out of a tool call.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import { clearAutoBumpPending, peekAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../easy-db/orchestration-store.js";
-import { recordWorkerSpawn } from "../store/worker-ledger.js";
-import {
-  clearAutoBumpPending,
-  peekAutoBumpPending,
-} from "../../agents/announce-suppression/auto-bump.js";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
+import { recordWorkerSpawn } from "../store/worker-ledger.js";
 import { TASK_EVENT_MARKER, wakeCoordinatorForTaskEvent } from "./coordinator-wake.js";
 
 const JOB = "job-wake";
@@ -36,9 +32,7 @@ const TASK = "task-wake";
 const COORDINATOR = "agent:coordinator:job-wake:run-wake";
 const WORKER = "agent:worker:job-wake:task-wake";
 
-type Delivered = Parameters<
-  NonNullable<Parameters<typeof wakeCoordinatorForTaskEvent>[0]["sessionInputDeliver"]>
->[0];
+type Delivered = Parameters<NonNullable<Parameters<typeof wakeCoordinatorForTaskEvent>[0]["sessionInputDeliver"]>>[0];
 
 const logger = {
   info: vi.fn(),
@@ -58,8 +52,7 @@ function arrange(options: { coordinatorSessionKey?: string | null } = {}): void 
     `INSERT INTO jobs (id, title, description, status, createdAt, updatedAt)
      VALUES (?, 'job', 'desc', 'active', ?, ?)`,
   ).run(JOB, now, now);
-  const coordinator =
-    options.coordinatorSessionKey === undefined ? COORDINATOR : options.coordinatorSessionKey;
+  const coordinator = options.coordinatorSessionKey === undefined ? COORDINATOR : options.coordinatorSessionKey;
   db.prepare(
     `INSERT INTO runs (id, jobId, instruction, createdAt, status, "order", coordinatorSessionKey)
      VALUES (?, ?, 'go', ?, 'active', 0, ?)`,
@@ -140,9 +133,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
     const text = deliver.calls[0]!.input.text;
     expect(text).toContain("Follow the recovery ladder");
     expect(text).toContain("recoveryAttempts");
-    expect(JSON.parse(text.slice(TASK_EVENT_MARKER.length + 1).split("\n\n")[0]!).reason).toBe(
-      "worker died",
-    );
+    expect(JSON.parse(text.slice(TASK_EVENT_MARKER.length + 1).split("\n\n")[0]!).reason).toBe("worker died");
   });
 
   it("tells the coordinator a dropped task simply left the board", async () => {
@@ -173,9 +164,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
     });
     await settle();
 
-    const payload = JSON.parse(
-      deliver.calls[0]!.input.text.slice(TASK_EVENT_MARKER.length + 1).split("\n\n")[0]!,
-    );
+    const payload = JSON.parse(deliver.calls[0]!.input.text.slice(TASK_EVENT_MARKER.length + 1).split("\n\n")[0]!);
     expect(payload.reason).toHaveLength(200);
   });
 

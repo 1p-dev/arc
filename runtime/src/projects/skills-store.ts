@@ -169,10 +169,7 @@ function assertProjectSkillLibrary(value: unknown): ProjectSkillLibrary {
 }
 
 export function isProtectedProjectSkillName(value: unknown): boolean {
-  return (
-    typeof value === "string" &&
-    (value.startsWith("nano-") || PROTECTED_PROJECT_SKILL_NAMES.has(value))
-  );
+  return typeof value === "string" && (value.startsWith("nano-") || PROTECTED_PROJECT_SKILL_NAMES.has(value));
 }
 
 export function assertProjectSkillName(value: unknown): string {
@@ -200,9 +197,7 @@ function normalizeProjectSkillRef(ref: ProjectSkillRef, requireProject = true): 
 
 function resolveProjectsRoot(): string {
   const stateRootPath = path.resolve(resolveStateDir());
-  const stateRoot = fsSync.existsSync(stateRootPath)
-    ? fsSync.realpathSync(stateRootPath)
-    : stateRootPath;
+  const stateRoot = fsSync.existsSync(stateRootPath) ? fsSync.realpathSync(stateRootPath) : stateRootPath;
   const projectsRoot = path.resolve(stateRoot, "projects");
   const stat = lstatSyncOrNull(projectsRoot);
   if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) {
@@ -230,10 +225,7 @@ export function resolveProjectContentRoot(projectIdValue: string): string {
   return projectRoot;
 }
 
-export function resolveProjectSkillLibraryRoot(
-  projectIdValue: string,
-  libraryValue: ProjectSkillLibrary,
-): string {
+export function resolveProjectSkillLibraryRoot(projectIdValue: string, libraryValue: ProjectSkillLibrary): string {
   const library = assertProjectSkillLibrary(libraryValue);
   const projectRoot = resolveProjectContentRoot(projectIdValue);
   const libraryRoot = path.resolve(projectRoot, library);
@@ -311,10 +303,7 @@ function lstatSyncOrNull(filePath: string): fsSync.Stats | null {
 }
 
 async function assertRealpathContained(rootPath: string, candidatePath: string): Promise<void> {
-  const [rootReal, candidateReal] = await Promise.all([
-    fs.realpath(rootPath),
-    fs.realpath(candidatePath),
-  ]);
+  const [rootReal, candidateReal] = await Promise.all([fs.realpath(rootPath), fs.realpath(candidatePath)]);
   if (!isPathInside(rootReal, candidateReal)) {
     throw new Error("project_skill_path_escape");
   }
@@ -401,21 +390,14 @@ function readDeclaredSkillName(content: string): string {
   return typeof declared === "string" ? declared.trim() : "";
 }
 
-async function assertProjectSkillBundleName(
-  directoryPath: string,
-  expectedName: string,
-): Promise<void> {
+async function assertProjectSkillBundleName(directoryPath: string, expectedName: string): Promise<void> {
   const content = await fs.readFile(path.join(directoryPath, "SKILL.md"), "utf8");
   if (readDeclaredSkillName(content) !== expectedName) {
     throw new Error("project_skill_name_mismatch");
   }
 }
 
-function replaceDeclaredSkillName(
-  content: string,
-  previousName: string,
-  nextName: string,
-): string {
+function replaceDeclaredSkillName(content: string, previousName: string, nextName: string): string {
   if (readDeclaredSkillName(content) !== previousName) {
     throw new Error("project_skill_name_mismatch");
   }
@@ -448,11 +430,7 @@ async function renameProjectSkillBundle(
   }
   const skillFilePath = path.join(directoryPath, "SKILL.md");
   const content = await fs.readFile(skillFilePath, "utf8");
-  await writeTextAtomic(
-    skillFilePath,
-    replaceDeclaredSkillName(content, previousName, nextName),
-    { mode: 0o600 },
-  );
+  await writeTextAtomic(skillFilePath, replaceDeclaredSkillName(content, previousName, nextName), { mode: 0o600 });
   return true;
 }
 
@@ -470,8 +448,7 @@ function extractProjectSkillLessonBody(line: string): string | null {
 }
 
 function projectSkillLessonOverlap(left: string, right: string): number {
-  const collectTerms = (value: string) =>
-    new Set(value.split(/[^a-z0-9_]+/i).filter((term) => term.length >= 3));
+  const collectTerms = (value: string) => new Set(value.split(/[^a-z0-9_]+/i).filter((term) => term.length >= 3));
   const leftTerms = collectTerms(left);
   const rightTerms = collectTerms(right);
   if (leftTerms.size === 0 || rightTerms.size === 0) return 0;
@@ -557,10 +534,7 @@ async function readProjectSkillsConfigInternal(projectId: string): Promise<Proje
   }
 }
 
-async function writeProjectSkillsConfigInternal(
-  projectId: string,
-  config: ProjectSkillsConfig,
-): Promise<void> {
+async function writeProjectSkillsConfigInternal(projectId: string, config: ProjectSkillsConfig): Promise<void> {
   const projectRoot = resolveProjectContentRoot(projectId);
   const configPath = path.join(projectRoot, "skills-config.json");
   if (config.forceLoaded.length === 0 && config.hinted.length === 0) {
@@ -602,10 +576,7 @@ async function metadataForExistingRef(
   if (!stat.isDirectory() || stat.isSymbolicLink()) {
     throw new Error("invalid_project_skill_bundle");
   }
-  await assertRealpathContained(
-    resolveProjectSkillLibraryRoot(ref.projectId, ref.library),
-    directoryPath,
-  );
+  await assertRealpathContained(resolveProjectSkillLibraryRoot(ref.projectId, ref.library), directoryPath);
   const skillFile = path.join(directoryPath, "SKILL.md");
   const skillStat = await lstatOrNull(skillFile);
   if (!skillStat) {
@@ -625,9 +596,7 @@ async function metadataForExistingRef(
   };
 }
 
-export async function readProjectSkillsConfig(
-  projectIdValue: string,
-): Promise<ProjectSkillsConfig> {
+export async function readProjectSkillsConfig(projectIdValue: string): Promise<ProjectSkillsConfig> {
   const projectId = assertProjectId(projectIdValue);
   requireRegisteredProject(projectId);
   return await readProjectSkillsConfigInternal(projectId);
@@ -655,10 +624,7 @@ export async function listProjectSkills(projectIdValue: string): Promise<Project
       if (metadata) result.push(metadata);
     }
   }
-  result.sort(
-    (left, right) =>
-      left.name.localeCompare(right.name) || left.library.localeCompare(right.library),
-  );
+  result.sort((left, right) => left.name.localeCompare(right.name) || left.library.localeCompare(right.library));
   const duplicate = result.find((item, index) => result[index - 1]?.name === item.name);
   if (duplicate) {
     throw new Error("project_skill_name_collision");
@@ -666,9 +632,7 @@ export async function listProjectSkills(projectIdValue: string): Promise<Project
   return result;
 }
 
-export async function getProjectSkill(
-  refValue: ProjectSkillRef,
-): Promise<ProjectSkillMetadata | null> {
+export async function getProjectSkill(refValue: ProjectSkillRef): Promise<ProjectSkillMetadata | null> {
   const ref = normalizeProjectSkillRef(refValue);
   const config = await readProjectSkillsConfigInternal(ref.projectId);
   return await metadataForExistingRef(ref, config);
@@ -695,9 +659,7 @@ export async function resolveProjectSkill(
   return { ...metadata, directoryPath, skillFilePath: path.join(directoryPath, "SKILL.md") };
 }
 
-export async function readProjectSkillFile(
-  input: ProjectSkillRef & { filePath: string },
-): Promise<Buffer> {
+export async function readProjectSkillFile(input: ProjectSkillRef & { filePath: string }): Promise<Buffer> {
   const ref = normalizeProjectSkillRef(input);
   const relativePath = normalizeRelativeFilePath(input.filePath);
   const directoryPath = resolveProjectSkillDirectory(ref);
@@ -730,10 +692,7 @@ export function assertProjectSkillRootEmpty(projectIdValue: string): void {
   }
 }
 
-async function validateConfigReferences(
-  projectId: string,
-  config: ProjectSkillsConfig,
-): Promise<void> {
+async function validateConfigReferences(projectId: string, config: ProjectSkillsConfig): Promise<void> {
   for (const name of [...config.forceLoaded, ...config.hinted]) {
     const metadata = await metadataForExistingRef({ projectId, library: "skills", name }, config);
     if (!metadata) {
@@ -772,14 +731,9 @@ async function makeStageDirectory(label: string): Promise<string> {
   return await fs.mkdtemp(path.join(stagingRoot, `${label}-`));
 }
 
-async function writeInputFiles(
-  directoryPath: string,
-  files: readonly ProjectSkillFileInput[],
-): Promise<void> {
+async function writeInputFiles(directoryPath: string, files: readonly ProjectSkillFileInput[]): Promise<void> {
   if (files.length === 0 || files.length > PROJECT_SKILL_BUNDLE_LIMITS.maxFiles) {
-    throw new Error(
-      files.length === 0 ? "project_skill_files_required" : "project_skill_bundle_too_many_files",
-    );
+    throw new Error(files.length === 0 ? "project_skill_files_required" : "project_skill_bundle_too_many_files");
   }
   const seen = new Set<string>();
   let totalBytes = 0;
@@ -831,18 +785,13 @@ async function stageWriteInput(input: ProjectSkillWriteInput): Promise<{
 }
 
 async function readRootSkillNotes(directoryPath: string): Promise<Buffer | null> {
-  return await fs
-    .readFile(path.join(directoryPath, "NOTES.md"))
-    .catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return null;
-      throw error;
-    });
+  return await fs.readFile(path.join(directoryPath, "NOTES.md")).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
 }
 
-async function assertStagedSkillNotesLimit(
-  bundlePath: string,
-  currentBundlePath?: string,
-): Promise<void> {
+async function assertStagedSkillNotesLimit(bundlePath: string, currentBundlePath?: string): Promise<void> {
   const [currentContent, proposedContent] = await Promise.all([
     currentBundlePath ? readRootSkillNotes(currentBundlePath) : Promise.resolve(null),
     readRootSkillNotes(bundlePath),
@@ -893,10 +842,7 @@ async function commitStagedBundle(
   }
 }
 
-async function removeNameFromVisibility(
-  projectId: string,
-  name: string,
-): Promise<ProjectSkillsConfig> {
+async function removeNameFromVisibility(projectId: string, name: string): Promise<ProjectSkillsConfig> {
   const current = await readProjectSkillsConfigInternal(projectId);
   const next = {
     version: PROJECT_SKILLS_CONFIG_VERSION,
@@ -937,9 +883,7 @@ async function withMutation<T>(run: () => Promise<T>): Promise<T> {
   return await mutationQueue.enqueue("project-skills", run);
 }
 
-export async function createProjectSkill(
-  inputValue: ProjectSkillWriteInput,
-): Promise<ProjectSkillMetadata> {
+export async function createProjectSkill(inputValue: ProjectSkillWriteInput): Promise<ProjectSkillMetadata> {
   return await withMutation(async () => {
     const ref = normalizeProjectSkillRef(inputValue);
     const staged = await stageWriteInput({ ...ref, files: inputValue.files });
@@ -961,9 +905,7 @@ export async function createProjectSkill(
       return metadata;
     } catch (error) {
       if (committed) {
-        await fs
-          .rm(resolveProjectSkillDirectory(ref), { recursive: true, force: true })
-          .catch(() => undefined);
+        await fs.rm(resolveProjectSkillDirectory(ref), { recursive: true, force: true }).catch(() => undefined);
         await pruneEmptyProjectContentRoot(ref.projectId).catch(() => undefined);
       }
       throw error;
@@ -973,9 +915,7 @@ export async function createProjectSkill(
   });
 }
 
-export async function updateProjectSkill(
-  inputValue: ProjectSkillWriteInput,
-): Promise<ProjectSkillMetadata> {
+export async function updateProjectSkill(inputValue: ProjectSkillWriteInput): Promise<ProjectSkillMetadata> {
   return await withMutation(async () => {
     const ref = normalizeProjectSkillRef(inputValue);
     const staged = await stageWriteInput({ ...ref, files: inputValue.files });
@@ -1330,9 +1270,7 @@ async function stageExistingBundle(
   }
 }
 
-export async function copyProjectSkill(
-  inputValue: ProjectSkillCopyInput,
-): Promise<ProjectSkillMetadata> {
+export async function copyProjectSkill(inputValue: ProjectSkillCopyInput): Promise<ProjectSkillMetadata> {
   return await withMutation(async () => {
     const source = normalizeProjectSkillRef(inputValue.source);
     const destination = normalizeProjectSkillRef(inputValue.destination);
@@ -1355,9 +1293,7 @@ export async function copyProjectSkill(
       return metadata;
     } catch (error) {
       if (committed) {
-        await fs
-          .rm(resolveProjectSkillDirectory(destination), { recursive: true, force: true })
-          .catch(() => undefined);
+        await fs.rm(resolveProjectSkillDirectory(destination), { recursive: true, force: true }).catch(() => undefined);
         await pruneEmptyProjectContentRoot(destination.projectId).catch(() => undefined);
       }
       throw error;
@@ -1367,9 +1303,7 @@ export async function copyProjectSkill(
   });
 }
 
-export async function moveProjectSkill(
-  inputValue: ProjectSkillMoveInput,
-): Promise<ProjectSkillMetadata> {
+export async function moveProjectSkill(inputValue: ProjectSkillMoveInput): Promise<ProjectSkillMetadata> {
   return await withMutation(async () => {
     const source = normalizeProjectSkillRef(inputValue.source);
     const destination = normalizeProjectSkillRef(inputValue.destination);
@@ -1397,11 +1331,7 @@ export async function moveProjectSkill(
     await fs.rename(sourcePath, destinationPath);
     let renamedBundle = false;
     try {
-      renamedBundle = await renameProjectSkillBundle(
-        destinationPath,
-        source.name,
-        destination.name,
-      );
+      renamedBundle = await renameProjectSkillBundle(destinationPath, source.name, destination.name);
       const sourceNext = {
         version: PROJECT_SKILLS_CONFIG_VERSION,
         forceLoaded: sourceConfig.forceLoaded.filter((name) => name !== source.name),
@@ -1416,24 +1346,14 @@ export async function moveProjectSkill(
               hinted: [...destinationConfig.hinted],
             } satisfies ProjectSkillsConfig);
       if (destination.library === "skills") {
-        if (sourceMetadata.visibility === "force")
-          destinationNext.forceLoaded.push(destination.name);
+        if (sourceMetadata.visibility === "force") destinationNext.forceLoaded.push(destination.name);
         if (sourceMetadata.visibility === "hint") destinationNext.hinted.push(destination.name);
       }
-      await writeProjectSkillsConfigInternal(
-        source.projectId,
-        normalizeProjectSkillsConfig(sourceNext),
-      );
+      await writeProjectSkillsConfigInternal(source.projectId, normalizeProjectSkillsConfig(sourceNext));
       if (destination.projectId !== source.projectId) {
-        await writeProjectSkillsConfigInternal(
-          destination.projectId,
-          normalizeProjectSkillsConfig(destinationNext),
-        );
+        await writeProjectSkillsConfigInternal(destination.projectId, normalizeProjectSkillsConfig(destinationNext));
       } else {
-        await writeProjectSkillsConfigInternal(
-          destination.projectId,
-          normalizeProjectSkillsConfig(destinationNext),
-        );
+        await writeProjectSkillsConfigInternal(destination.projectId, normalizeProjectSkillsConfig(destinationNext));
       }
       await pruneEmptyProjectContentRoot(source.projectId);
       const metadata = await getProjectSkill(destination);
@@ -1450,19 +1370,13 @@ export async function moveProjectSkill(
       return metadata;
     } catch (error) {
       if (renamedBundle) {
-        await renameProjectSkillBundle(destinationPath, destination.name, source.name).catch(
-          () => undefined,
-        );
+        await renameProjectSkillBundle(destinationPath, destination.name, source.name).catch(() => undefined);
       }
-      await fs
-        .mkdir(path.dirname(sourcePath), { recursive: true, mode: 0o700 })
-        .catch(() => undefined);
+      await fs.mkdir(path.dirname(sourcePath), { recursive: true, mode: 0o700 }).catch(() => undefined);
       await fs.rename(destinationPath, sourcePath).catch(() => undefined);
       await writeProjectSkillsConfigInternal(source.projectId, sourceConfig).catch(() => undefined);
       if (destination.projectId !== source.projectId) {
-        await writeProjectSkillsConfigInternal(destination.projectId, destinationConfig).catch(
-          () => undefined,
-        );
+        await writeProjectSkillsConfigInternal(destination.projectId, destinationConfig).catch(() => undefined);
       }
       throw error;
     }
@@ -1477,9 +1391,7 @@ function resolveTrashDirectory(trashId: string): string {
   return trashDirectory;
 }
 
-export async function trashProjectSkill(
-  refValue: ProjectSkillRef,
-): Promise<ProjectSkillTrashRecord> {
+export async function trashProjectSkill(refValue: ProjectSkillRef): Promise<ProjectSkillTrashRecord> {
   return await withMutation(async () => {
     const ref = normalizeProjectSkillRef(refValue);
     const metadata = await getProjectSkill(ref);
@@ -1499,15 +1411,11 @@ export async function trashProjectSkill(
     const bundlePath = path.join(trashDirectory, "bundle");
     await fs.mkdir(path.dirname(trashDirectory), { recursive: true, mode: 0o700 });
     await fs.mkdir(trashDirectory, { recursive: false, mode: 0o700 });
-    await fs.writeFile(
-      path.join(trashDirectory, "record.json"),
-      `${JSON.stringify(record, null, 2)}\n`,
-      {
-        encoding: "utf8",
-        mode: 0o600,
-        flag: "wx",
-      },
-    );
+    await fs.writeFile(path.join(trashDirectory, "record.json"), `${JSON.stringify(record, null, 2)}\n`, {
+      encoding: "utf8",
+      mode: 0o600,
+      flag: "wx",
+    });
     try {
       await fs.rename(sourcePath, bundlePath);
       await removeNameFromVisibility(ref.projectId, ref.name);
@@ -1523,9 +1431,7 @@ export async function trashProjectSkill(
       return record;
     } catch (error) {
       if (await lstatOrNull(bundlePath)) {
-        await fs
-          .mkdir(path.dirname(sourcePath), { recursive: true, mode: 0o700 })
-          .catch(() => undefined);
+        await fs.mkdir(path.dirname(sourcePath), { recursive: true, mode: 0o700 }).catch(() => undefined);
         await fs.rename(bundlePath, sourcePath).catch(() => undefined);
       }
       await writeProjectSkillsConfigInternal(ref.projectId, previousConfig).catch(() => undefined);
@@ -1583,25 +1489,15 @@ export async function restoreTrashedProjectSkill(
     await fs.rename(bundlePath, destinationPath);
     let renamedBundle = false;
     try {
-      renamedBundle = await renameProjectSkillBundle(
-        destinationPath,
-        record.source.name,
-        destination.name,
-      );
-      if (
-        destination.library === "skills" &&
-        (record.visibility === "force" || record.visibility === "hint")
-      ) {
+      renamedBundle = await renameProjectSkillBundle(destinationPath, record.source.name, destination.name);
+      if (destination.library === "skills" && (record.visibility === "force" || record.visibility === "hint")) {
         const next = {
           version: PROJECT_SKILLS_CONFIG_VERSION,
           forceLoaded: previousConfig.forceLoaded.filter((name) => name !== destination.name),
           hinted: previousConfig.hinted.filter((name) => name !== destination.name),
         } satisfies ProjectSkillsConfig;
         (record.visibility === "force" ? next.forceLoaded : next.hinted).push(destination.name);
-        await writeProjectSkillsConfigInternal(
-          destination.projectId,
-          normalizeProjectSkillsConfig(next),
-        );
+        await writeProjectSkillsConfigInternal(destination.projectId, normalizeProjectSkillsConfig(next));
       }
       const metadata = await getProjectSkill(destination);
       if (!metadata) throw new Error("project_skill_restore_failed");
@@ -1618,16 +1514,10 @@ export async function restoreTrashedProjectSkill(
       return metadata;
     } catch (error) {
       if (renamedBundle) {
-        await renameProjectSkillBundle(
-          destinationPath,
-          destination.name,
-          record.source.name,
-        ).catch(() => undefined);
+        await renameProjectSkillBundle(destinationPath, destination.name, record.source.name).catch(() => undefined);
       }
       await fs.rename(destinationPath, bundlePath).catch(() => undefined);
-      await writeProjectSkillsConfigInternal(destination.projectId, previousConfig).catch(
-        () => undefined,
-      );
+      await writeProjectSkillsConfigInternal(destination.projectId, previousConfig).catch(() => undefined);
       throw error;
     }
   });
@@ -1657,9 +1547,7 @@ export async function deleteProjectSkillPermanently(refValue: ProjectSkillRef): 
       emitProjectSkillsChanged([ref]);
     } catch (error) {
       if (await lstatOrNull(tombstonePath)) {
-        await fs
-          .mkdir(path.dirname(sourcePath), { recursive: true, mode: 0o700 })
-          .catch(() => undefined);
+        await fs.mkdir(path.dirname(sourcePath), { recursive: true, mode: 0o700 }).catch(() => undefined);
         await fs.rename(tombstonePath, sourcePath).catch(() => undefined);
       }
       await writeProjectSkillsConfigInternal(ref.projectId, previousConfig).catch(() => undefined);

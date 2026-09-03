@@ -12,10 +12,7 @@ afterEach(async () => {
   await closePlaywrightBrowserConnection().catch(() => {});
 });
 
-function createExtensionFallbackBrowserHarness(options?: {
-  urls?: string[];
-  newCDPSessionError?: string;
-}) {
+function createExtensionFallbackBrowserHarness(options?: { urls?: string[]; newCDPSessionError?: string }) {
   const pageOn = vi.fn();
   const contextOn = vi.fn();
   const browserOn = vi.fn();
@@ -85,10 +82,7 @@ describe("pw-session getPageForTargetId", () => {
         targetId: "TARGET_B",
       });
       expect(resolved).toBe(pageB);
-      expect(fetchSpy).toHaveBeenCalledWith(
-        "http://127.0.0.1:18792/json/list?token=abc",
-        expect.any(Object),
-      );
+      expect(fetchSpy).toHaveBeenCalledWith("http://127.0.0.1:18792/json/list?token=abc", expect.any(Object));
     } finally {
       fetchSpy.mockRestore();
     }

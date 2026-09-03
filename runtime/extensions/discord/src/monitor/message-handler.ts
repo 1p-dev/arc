@@ -1,8 +1,5 @@
 import type { Client } from "@buape/carbon";
-import {
-  createChannelInboundDebouncer,
-  shouldDebounceTextInbound,
-} from "easy/plugin-sdk/channel-inbound";
+import { createChannelInboundDebouncer, shouldDebounceTextInbound } from "easy/plugin-sdk/channel-inbound";
 import { resolveOpenProviderRuntimeGroupPolicy } from "easy/plugin-sdk/config-runtime";
 import { createDedupeCache } from "easy/plugin-sdk/infra-runtime";
 import { danger } from "easy/plugin-sdk/runtime-env";
@@ -34,10 +31,7 @@ export type DiscordMessageHandlerWithLifecycle = DiscordMessageHandler & {
 const RECENT_DISCORD_MESSAGE_TTL_MS = 5 * 60_000;
 const RECENT_DISCORD_MESSAGE_MAX = 5000;
 
-function buildDiscordInboundDedupeKey(params: {
-  accountId: string;
-  data: DiscordMessageEvent;
-}): string | null {
+function buildDiscordInboundDedupeKey(params: { accountId: string; data: DiscordMessageEvent }): string | null {
   const messageId = params.data.message?.id?.trim();
   if (!messageId) {
     return null;
@@ -52,18 +46,14 @@ function buildDiscordInboundDedupeKey(params: {
   return `${params.accountId}:${channelId}:${messageId}`;
 }
 
-export function createDiscordMessageHandler(
-  params: DiscordMessageHandlerParams,
-): DiscordMessageHandlerWithLifecycle {
+export function createDiscordMessageHandler(params: DiscordMessageHandlerParams): DiscordMessageHandlerWithLifecycle {
   const { groupPolicy } = resolveOpenProviderRuntimeGroupPolicy({
     providerConfigPresent: params.cfg.channels?.discord !== undefined,
     groupPolicy: params.discordConfig?.groupPolicy,
     defaultGroupPolicy: params.cfg.channels?.defaults?.groupPolicy,
   });
   const ackReactionScope =
-    params.discordConfig?.ackReactionScope ??
-    params.cfg.messages?.ackReactionScope ??
-    "group-mentions";
+    params.discordConfig?.ackReactionScope ?? params.cfg.messages?.ackReactionScope ?? "group-mentions";
   const inboundWorker = createDiscordInboundWorker({
     runtime: params.runtime,
     setStatus: params.setStatus,
@@ -107,8 +97,7 @@ export function createDiscordMessageHandler(
         text: baseText,
         cfg: params.cfg,
         hasMedia: Boolean(
-          (message.attachments && message.attachments.length > 0) ||
-          hasDiscordMessageStickers(message),
+          (message.attachments && message.attachments.length > 0) || hasDiscordMessageStickers(message),
         ),
       });
     },

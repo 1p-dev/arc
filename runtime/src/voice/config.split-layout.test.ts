@@ -80,17 +80,9 @@ describe("the config file is the canon's, not <stateDir>/openclaw.json", () => {
     });
 
     mkdirSync(live, { recursive: true });
-    writeFileSync(
-      path.join(live, "voice-config.json"),
-      JSON.stringify({ ttsProvider: "openai" }),
-      "utf8",
-    );
+    writeFileSync(path.join(live, "voice-config.json"), JSON.stringify({ ttsProvider: "openai" }), "utf8");
     mkdirSync(decoy, { recursive: true });
-    writeFileSync(
-      path.join(decoy, "voice-config.json"),
-      JSON.stringify({ ttsProvider: "decoy" }),
-      "utf8",
-    );
+    writeFileSync(path.join(decoy, "voice-config.json"), JSON.stringify({ ttsProvider: "decoy" }), "utf8");
 
     expect(getAgentVoiceConfig(AGENT)?.ttsProvider).toBe("openai");
   });
@@ -156,8 +148,6 @@ describe("the unsplit layout is unchanged", () => {
     });
     setAgentVoiceConfig(AGENT, { ttsModel: "gpt-4o-mini-tts" });
     expect(getAgentVoiceConfig(AGENT)?.ttsModel).toBe("gpt-4o-mini-tts");
-    expect(
-      getAgentVoiceConfig(AGENT, stateDir)?.ttsModel,
-    ).toBe("gpt-4o-mini-tts");
+    expect(getAgentVoiceConfig(AGENT, stateDir)?.ttsModel).toBe("gpt-4o-mini-tts");
   });
 });

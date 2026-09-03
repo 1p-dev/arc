@@ -19,7 +19,6 @@ import {
 import { resolveUserPath } from "../utils.js";
 import { inspectBundleMcpRuntimeSupport } from "./bundle-mcp.js";
 import { clearPluginCommands } from "./command-registry-state.js";
-import { CORE_SUCCEEDED_PLUGIN_IDS, installCoreCommands } from "./core-registrations.js";
 import {
   applyTestPluginDefaults,
   normalizePluginsConfig,
@@ -27,17 +26,13 @@ import {
   resolveMemorySlotDecision,
   type NormalizedPluginsConfig,
 } from "./config-state.js";
+import { CORE_SUCCEEDED_PLUGIN_IDS, installCoreCommands } from "./core-registrations.js";
 import { discoverEasyPlugins } from "./discovery.js";
 import { initializeGlobalHookRunner } from "./hook-runner-global.js";
 import { clearPluginInteractiveHandlers } from "./interactive.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
 import { safeStatSync } from "./path-safety.js";
-import {
-  createEmptyPluginRegistry,
-  createPluginRegistry,
-  type PluginRecord,
-  type PluginRegistry,
-} from "./registry.js";
+import { createEmptyPluginRegistry, createPluginRegistry, type PluginRecord, type PluginRegistry } from "./registry.js";
 import { resolvePluginCacheInputs } from "./roots.js";
 import { setActivePluginRegistry } from "./runtime.js";
 import type { CreatePluginRuntimeOptions } from "./runtime/index.js";
@@ -291,15 +286,12 @@ function buildCacheKey(params: {
             ? resolveUserPath(install.installPath, params.env)
             : install.installPath,
         sourcePath:
-          typeof install.sourcePath === "string"
-            ? resolveUserPath(install.sourcePath, params.env)
-            : install.sourcePath,
+          typeof install.sourcePath === "string" ? resolveUserPath(install.sourcePath, params.env) : install.sourcePath,
       },
     ]),
   );
   const setupOnlyKey = params.includeSetupOnlyChannelPlugins === true ? "setup-only" : "runtime";
-  const startupChannelMode =
-    params.preferSetupRuntimeForChannelPlugins === true ? "prefer-setup" : "full";
+  const startupChannelMode = params.preferSetupRuntimeForChannelPlugins === true ? "prefer-setup" : "full";
   return `${roots.workspace ?? ""}::${roots.global ?? ""}::${roots.stock ?? ""}::${JSON.stringify({
     ...params.plugins,
     installs,
@@ -315,11 +307,11 @@ function normalizeScopedPluginIds(ids?: string[]): string[] | undefined {
   return normalized.length > 0 ? normalized : undefined;
 }
 
-function validatePluginConfig(params: {
-  schema?: Record<string, unknown>;
-  cacheKey?: string;
-  value?: unknown;
-}): { ok: boolean; value?: Record<string, unknown>; errors?: string[] } {
+function validatePluginConfig(params: { schema?: Record<string, unknown>; cacheKey?: string; value?: unknown }): {
+  ok: boolean;
+  value?: Record<string, unknown>;
+  errors?: string[];
+} {
   const schema = params.schema;
   if (!schema) {
     return { ok: true, value: params.value as Record<string, unknown> | undefined };
@@ -341,9 +333,7 @@ function resolvePluginModuleExport(moduleExport: unknown): {
   register?: EasyPluginDefinition["register"];
 } {
   const resolved =
-    moduleExport &&
-    typeof moduleExport === "object" &&
-    "default" in (moduleExport as Record<string, unknown>)
+    moduleExport && typeof moduleExport === "object" && "default" in (moduleExport as Record<string, unknown>)
       ? (moduleExport as { default: unknown }).default
       : moduleExport;
   if (typeof resolved === "function") {
@@ -363,9 +353,7 @@ function resolveSetupChannelRegistration(moduleExport: unknown): {
   plugin?: ChannelPlugin;
 } {
   const resolved =
-    moduleExport &&
-    typeof moduleExport === "object" &&
-    "default" in (moduleExport as Record<string, unknown>)
+    moduleExport && typeof moduleExport === "object" && "default" in (moduleExport as Record<string, unknown>)
       ? (moduleExport as { default: unknown }).default
       : moduleExport;
   if (!resolved || typeof resolved !== "object") {
@@ -399,9 +387,7 @@ function shouldLoadChannelPluginInSetupRuntime(params: {
   ) {
     return true;
   }
-  return !params.manifestChannels.some((channelId) =>
-    isChannelConfigured(params.cfg, channelId, params.env),
-  );
+  return !params.manifestChannels.some((channelId) => isChannelConfigured(params.cfg, channelId, params.env));
 }
 
 function createPluginRecord(params: {
@@ -532,10 +518,7 @@ function pushDiagnostics(diagnostics: PluginDiagnostic[], append: PluginDiagnost
   diagnostics.push(...append);
 }
 
-function maybeThrowOnPluginLoadError(
-  registry: PluginRegistry,
-  throwOnLoadError: boolean | undefined,
-): void {
+function maybeThrowOnPluginLoadError(registry: PluginRegistry, throwOnLoadError: boolean | undefined): void {
   if (!throwOnLoadError) {
     return;
   }
@@ -564,11 +547,7 @@ function createPathMatcher(): PathMatcher {
   return { exact: new Set<string>(), dirs: [] };
 }
 
-function addPathToMatcher(
-  matcher: PathMatcher,
-  rawPath: string,
-  env: NodeJS.ProcessEnv = process.env,
-): void {
+function addPathToMatcher(matcher: PathMatcher, rawPath: string, env: NodeJS.ProcessEnv = process.env): void {
   const trimmed = rawPath.trim();
   if (!trimmed) {
     return;
@@ -796,11 +775,7 @@ function warnAboutUntrackedLoadedPlugins(params: {
   }
 }
 
-function activatePluginRegistry(
-  registry: PluginRegistry,
-  cacheKey: string,
-  config: EasyConfig | undefined,
-): void {
+function activatePluginRegistry(registry: PluginRegistry, cacheKey: string, config: EasyConfig | undefined): void {
   setActivePluginRegistry(registry, cacheKey);
   initializeGlobalHookRunner(registry, config);
   // The runtime's own commands, appended AFTER the registry's (ruling R1):
@@ -884,11 +859,8 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
     return loader;
   };
 
-  let createPluginRuntimeFactory: ((options?: CreatePluginRuntimeOptions) => PluginRuntime) | null =
-    null;
-  const resolveCreatePluginRuntime = (): ((
-    options?: CreatePluginRuntimeOptions,
-  ) => PluginRuntime) => {
+  let createPluginRuntimeFactory: ((options?: CreatePluginRuntimeOptions) => PluginRuntime) | null = null;
+  const resolveCreatePluginRuntime = (): ((options?: CreatePluginRuntimeOptions) => PluginRuntime) => {
     if (createPluginRuntimeFactory) {
       return createPluginRuntimeFactory;
     }
@@ -1020,9 +992,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
     env,
   });
 
-  const manifestByRoot = new Map(
-    manifestRegistry.plugins.map((record) => [record.rootDir, record]),
-  );
+  const manifestByRoot = new Map(manifestRegistry.plugins.map((record) => [record.rootDir, record]));
   const orderedCandidates = [...discovery.candidates].toSorted((left, right) => {
     return compareDuplicateCandidateOrder({
       left,
@@ -1187,10 +1157,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
               capability === "lspServers") &&
             (record.bundleFormat === "claude" || record.bundleFormat === "cursor")
           ) &&
-          !(
-            capability === "hooks" &&
-            (record.bundleFormat === "codex" || record.bundleFormat === "claude")
-          ),
+          !(capability === "hooks" && (record.bundleFormat === "codex" || record.bundleFormat === "claude")),
       );
       for (const capability of unsupportedCapabilities) {
         registry.diagnostics.push({
@@ -1236,11 +1203,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
     }
     // Fast-path bundled memory plugins that are guaranteed disabled by slot policy.
     // This avoids opening/importing heavy memory plugin modules that will never register.
-    if (
-      registrationMode === "full" &&
-      candidate.origin === "bundled" &&
-      manifestRecord.kind === "memory"
-    ) {
+    if (registrationMode === "full" && candidate.origin === "bundled" && manifestRecord.kind === "memory") {
       const earlyMemoryDecision = resolveMemorySlotDecision({
         id: record.id,
         kind: "memory",
@@ -1264,8 +1227,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
 
     const pluginRoot = safeRealpathOrResolve(candidate.rootDir);
     const loadSource =
-      (registrationMode === "setup-only" || registrationMode === "setup-runtime") &&
-      manifestRecord.setupSource
+      (registrationMode === "setup-only" || registrationMode === "setup-runtime") && manifestRecord.setupSource
         ? manifestRecord.setupSource
         : candidate.source;
     const opened = openBoundaryFileSync({
@@ -1329,10 +1291,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
       );
     }
 
-    if (
-      (registrationMode === "setup-only" || registrationMode === "setup-runtime") &&
-      manifestRecord.setupSource
-    ) {
+    if ((registrationMode === "setup-only" || registrationMode === "setup-runtime") && manifestRecord.setupSource) {
       const setupRegistration = resolveSetupChannelRegistration(mod);
       if (setupRegistration.plugin) {
         if (setupRegistration.plugin.id && setupRegistration.plugin.id !== record.id) {
@@ -1365,9 +1324,7 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
     const register = resolved.register;
 
     if (definition?.id && definition.id !== record.id) {
-      pushPluginLoadError(
-        `plugin id mismatch (config uses "${record.id}", export uses "${definition.id}")`,
-      );
+      pushPluginLoadError(`plugin id mismatch (config uses "${record.id}", export uses "${definition.id}")`);
       continue;
     }
 
@@ -1521,8 +1478,7 @@ function buildRegistryView(
 ): PluginRegistry {
   const full = generation.registry ?? createEmptyPluginRegistry();
   const scope = params.onlyPluginIds ? new Set(params.onlyPluginIds) : null;
-  const keep = (pluginId: string | undefined) =>
-    !scope || (pluginId !== undefined && scope.has(pluginId));
+  const keep = (pluginId: string | undefined) => !scope || (pluginId !== undefined && scope.has(pluginId));
   const order = (record: PluginRecord) =>
     generation.candidateIndex.get(record.rootDir ?? "") ?? Number.MAX_SAFE_INTEGER;
   const plugins = full.plugins
@@ -1562,12 +1518,8 @@ function buildRegistryView(
     channelSetups: full.channelSetups.filter((entry) => keep(entry.pluginId)),
     providers: full.providers.filter((entry) => keep(entry.pluginId)),
     speechProviders: full.speechProviders.filter((entry) => keep(entry.pluginId)),
-    mediaUnderstandingProviders: full.mediaUnderstandingProviders.filter((entry) =>
-      keep(entry.pluginId),
-    ),
-    imageGenerationProviders: full.imageGenerationProviders.filter((entry) =>
-      keep(entry.pluginId),
-    ),
+    mediaUnderstandingProviders: full.mediaUnderstandingProviders.filter((entry) => keep(entry.pluginId)),
+    imageGenerationProviders: full.imageGenerationProviders.filter((entry) => keep(entry.pluginId)),
     webSearchProviders: full.webSearchProviders.filter((entry) => keep(entry.pluginId)),
     gatewayHandlers,
     httpRoutes: full.httpRoutes.filter((entry) => keep(entry.pluginId)),
@@ -1608,10 +1560,7 @@ function discoverForGeneration(options: PluginLoadOptions, cfg: EasyConfig, env:
     diagnostics: discovery.diagnostics,
   });
   const candidateSet = discovery.candidates
-    .map(
-      (candidate) =>
-        `${candidate.rootDir}|${candidate.origin}|${candidate.source}|${candidate.workspaceDir ?? ""}`,
-    )
+    .map((candidate) => `${candidate.rootDir}|${candidate.origin}|${candidate.source}|${candidate.workspaceDir ?? ""}`)
     .toSorted()
     .join(",");
   const generationKey = `${buildCacheKey({
@@ -1633,9 +1582,7 @@ export function loadEasyPlugins(options: PluginLoadOptions = {}): PluginRegistry
   // Snapshot (non-activating) loads must disable the cache to avoid storing a registry
   // whose commands were never globally registered.
   if (options.activate === false && options.cache !== false) {
-    throw new Error(
-      "loadEasyPlugins: activate:false requires cache:false to prevent command registry divergence",
-    );
+    throw new Error("loadEasyPlugins: activate:false requires cache:false to prevent command registry divergence");
   }
   const env = options.env ?? process.env;
   const cfg = applyTestPluginDefaults(options.config ?? {}, env);
@@ -1643,9 +1590,7 @@ export function loadEasyPlugins(options: PluginLoadOptions = {}): PluginRegistry
   const onlyPluginIds = normalizeScopedPluginIds(options.onlyPluginIds);
   const shouldActivate = options.activate !== false;
   const { discovery, manifestRegistry, generationKey } = discoverForGeneration(options, cfg, env);
-  const coreGatewayHandlers = options.coreGatewayHandlers as
-    | Record<string, GatewayRequestHandler>
-    | undefined;
+  const coreGatewayHandlers = options.coreGatewayHandlers as Record<string, GatewayRequestHandler> | undefined;
 
   // A validation pass registers nothing, and an explicit runtime (tests hand
   // one in) is a different api surface: both register into a private,
@@ -1673,17 +1618,12 @@ export function loadEasyPlugins(options: PluginLoadOptions = {}): PluginRegistry
   // An activating caller with `cache: false` asks for fresh discovery (a plugin
   // installed since the last build); an activating caller against a generation
   // a snapshot built rebuilds it, with the globals installed this time.
-  if (
-    !generation ||
-    (shouldActivate && (options.cache === false || !generation.globalsInstalled))
-  ) {
+  if (!generation || (shouldActivate && (options.cache === false || !generation.globalsInstalled))) {
     generation = createGeneration(generationKey, shouldActivate);
     setCachedGeneration(generationKey, generation);
   }
   const known = new Set((generation.registry?.plugins ?? []).map((record) => record.id));
-  const missing = onlyPluginIds
-    ? onlyPluginIds.some((id) => !known.has(id))
-    : !generation.complete;
+  const missing = onlyPluginIds ? onlyPluginIds.some((id) => !known.has(id)) : !generation.complete;
   if (missing) {
     registerCandidates(options, {
       cacheKey: generationKey,
@@ -1697,9 +1637,7 @@ export function loadEasyPlugins(options: PluginLoadOptions = {}): PluginRegistry
     generation.views.clear();
   }
 
-  const viewKey = `${generationKey}::scope=${onlyPluginIds?.join(",") ?? "*"}::core=${
-    coreGatewayHandlers ? "1" : "0"
-  }`;
+  const viewKey = `${generationKey}::scope=${onlyPluginIds?.join(",") ?? "*"}::core=${coreGatewayHandlers ? "1" : "0"}`;
   let view = generation.views.get(viewKey);
   if (!view) {
     view = buildRegistryView(generation, { onlyPluginIds, coreGatewayHandlers });

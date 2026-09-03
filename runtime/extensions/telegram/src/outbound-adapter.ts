@@ -1,14 +1,8 @@
 import type { ChannelOutboundAdapter } from "easy/plugin-sdk/channel-send-result";
-import {
-  attachChannelToResult,
-  createAttachedChannelResultAdapter,
-} from "easy/plugin-sdk/channel-send-result";
+import { attachChannelToResult, createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
 import { resolveInteractiveTextFallback } from "easy/plugin-sdk/interactive-runtime";
 import { resolveOutboundSendDep, type OutboundSendDeps } from "easy/plugin-sdk/outbound-runtime";
-import {
-  resolvePayloadMediaUrls,
-  sendPayloadMediaSequenceOrFallback,
-} from "easy/plugin-sdk/reply-payload";
+import { resolvePayloadMediaUrls, sendPayloadMediaSequenceOrFallback } from "easy/plugin-sdk/reply-payload";
 import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
 import type { TelegramInlineButtons } from "./button-types.js";
 import { resolveTelegramInlineButtons } from "./button-types.js";
@@ -38,8 +32,7 @@ function resolveTelegramSendContext(params: {
     accountId?: string;
   };
 } {
-  const send =
-    resolveOutboundSendDep<TelegramSendFn>(params.deps, "telegram") ?? sendMessageTelegram;
+  const send = resolveOutboundSendDep<TelegramSendFn>(params.deps, "telegram") ?? sendMessageTelegram;
   return {
     send,
     baseOpts: {
@@ -62,8 +55,7 @@ export async function sendTelegramPayloadMessages(params: {
   const telegramData = params.payload.channelData?.telegram as
     | { buttons?: TelegramInlineButtons; quoteText?: string }
     | undefined;
-  const quoteText =
-    typeof telegramData?.quoteText === "string" ? telegramData.quoteText : undefined;
+  const quoteText = typeof telegramData?.quoteText === "string" ? telegramData.quoteText : undefined;
   const text =
     resolveInteractiveTextFallback({
       text: params.payload.text,
@@ -147,17 +139,7 @@ export const telegramOutbound: ChannelOutboundAdapter = {
       });
     },
   }),
-  sendPayload: async ({
-    cfg,
-    to,
-    payload,
-    mediaLocalRoots,
-    accountId,
-    deps,
-    replyToId,
-    threadId,
-    forceDocument,
-  }) => {
+  sendPayload: async ({ cfg, to, payload, mediaLocalRoots, accountId, deps, replyToId, threadId, forceDocument }) => {
     const { send, baseOpts } = resolveTelegramSendContext({
       cfg,
       deps,

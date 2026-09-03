@@ -13,11 +13,7 @@ import {
   type ExecApprovalsResolved,
   type ExecSecurity,
 } from "../infra/exec-approvals.js";
-import {
-  requestExecHostViaSocket,
-  type ExecHostRequest,
-  type ExecHostResponse,
-} from "../infra/exec-host.js";
+import { requestExecHostViaSocket, type ExecHostRequest, type ExecHostResponse } from "../infra/exec-host.js";
 import { sanitizeHostExecEnv } from "../infra/host-env-security.js";
 import { runBrowserProxyCommand } from "./invoke-browser.js";
 import { buildSystemRunApprovalPlan, handleSystemRunInvoke } from "./invoke-system-run.js";
@@ -44,8 +40,7 @@ const WINDOWS_CODEPAGE_ENCODING_MAP: Record<number, string> = {
 let cachedWindowsConsoleEncoding: string | null | undefined;
 
 const execHostEnforced = process.env.EASY_NODE_EXEC_HOST?.trim().toLowerCase() === "app";
-const execHostFallbackAllowed =
-  process.env.EASY_NODE_EXEC_FALLBACK?.trim().toLowerCase() !== "0";
+const execHostFallbackAllowed = process.env.EASY_NODE_EXEC_FALLBACK?.trim().toLowerCase() !== "0";
 const preferMacAppExecHost = process.platform === "darwin" && execHostEnforced;
 
 type SystemWhichParams = {
@@ -133,8 +128,7 @@ function resolveWindowsConsoleEncoding(): string | null {
     });
     const raw = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
     const codePage = parseWindowsCodePage(raw);
-    cachedWindowsConsoleEncoding =
-      codePage !== null ? (WINDOWS_CODEPAGE_ENCODING_MAP[codePage] ?? null) : null;
+    cachedWindowsConsoleEncoding = codePage !== null ? (WINDOWS_CODEPAGE_ENCODING_MAP[codePage] ?? null) : null;
   } catch {
     cachedWindowsConsoleEncoding = null;
   }
@@ -170,10 +164,7 @@ function redactExecApprovals(file: ExecApprovalsFile): ExecApprovalsFile {
   };
 }
 
-function requireExecApprovalsBaseHash(
-  params: SystemExecApprovalsSetParams,
-  snapshot: ExecApprovalsSnapshot,
-) {
+function requireExecApprovalsBaseHash(params: SystemExecApprovalsSetParams, snapshot: ExecApprovalsSnapshot) {
   if (!snapshot.exists) {
     return;
   }
@@ -282,11 +273,7 @@ async function runCommand(
 
 function resolveEnvPath(env?: Record<string, string>): string[] {
   const raw =
-    env?.PATH ??
-    (env as Record<string, string>)?.Path ??
-    process.env.PATH ??
-    process.env.Path ??
-    DEFAULT_NODE_PATH;
+    env?.PATH ?? (env as Record<string, string>)?.Path ?? process.env.PATH ?? process.env.Path ?? DEFAULT_NODE_PATH;
   return raw.split(path.delimiter).filter(Boolean);
 }
 
@@ -296,9 +283,7 @@ function resolveExecutable(bin: string, env?: Record<string, string>) {
   }
   const extensions =
     process.platform === "win32"
-      ? (process.env.PATHEXT ?? process.env.PathExt ?? ".EXE;.CMD;.BAT;.COM")
-          .split(";")
-          .map((ext) => ext.toLowerCase())
+      ? (process.env.PATHEXT ?? process.env.PathExt ?? ".EXE;.CMD;.BAT;.COM").split(";").map((ext) => ext.toLowerCase())
       : [""];
   for (const dir of resolveEnvPath(env)) {
     for (const ext of extensions) {
@@ -340,9 +325,7 @@ async function sendExecFinishedEvent(
     client: GatewayClient;
   },
 ) {
-  const combined = [params.result.stdout, params.result.stderr, params.result.error]
-    .filter(Boolean)
-    .join("\n");
+  const combined = [params.result.stdout, params.result.stderr, params.result.error].filter(Boolean).join("\n");
   await sendNodeEvent(
     params.client,
     "exec.finished",
@@ -372,45 +355,28 @@ async function runViaMacAppExecHost(params: {
   });
 }
 
-async function sendJsonPayloadResult(
-  client: GatewayClient,
-  frame: NodeInvokeRequestPayload,
-  payload: unknown,
-) {
+async function sendJsonPayloadResult(client: GatewayClient, frame: NodeInvokeRequestPayload, payload: unknown) {
   await sendInvokeResult(client, frame, {
     ok: true,
     payloadJSON: JSON.stringify(payload),
   });
 }
 
-async function sendRawPayloadResult(
-  client: GatewayClient,
-  frame: NodeInvokeRequestPayload,
-  payloadJSON: string,
-) {
+async function sendRawPayloadResult(client: GatewayClient, frame: NodeInvokeRequestPayload, payloadJSON: string) {
   await sendInvokeResult(client, frame, {
     ok: true,
     payloadJSON,
   });
 }
 
-async function sendErrorResult(
-  client: GatewayClient,
-  frame: NodeInvokeRequestPayload,
-  code: string,
-  message: string,
-) {
+async function sendErrorResult(client: GatewayClient, frame: NodeInvokeRequestPayload, code: string, message: string) {
   await sendInvokeResult(client, frame, {
     ok: false,
     error: { code, message },
   });
 }
 
-async function sendInvalidRequestResult(
-  client: GatewayClient,
-  frame: NodeInvokeRequestPayload,
-  err: unknown,
-) {
+async function sendInvalidRequestResult(client: GatewayClient, frame: NodeInvokeRequestPayload, err: unknown) {
   await sendErrorResult(client, frame, "INVALID_REQUEST", String(err));
 }
 
@@ -574,11 +540,7 @@ export function coerceNodeInvokePayload(payload: unknown): NodeInvokeRequestPayl
     return null;
   }
   const paramsJSON =
-    typeof obj.paramsJSON === "string"
-      ? obj.paramsJSON
-      : obj.params !== undefined
-        ? JSON.stringify(obj.params)
-        : null;
+    typeof obj.paramsJSON === "string" ? obj.paramsJSON : obj.params !== undefined ? JSON.stringify(obj.params) : null;
   const timeoutMs = typeof obj.timeoutMs === "number" ? obj.timeoutMs : null;
   const idempotencyKey = typeof obj.idempotencyKey === "string" ? obj.idempotencyKey : null;
   return {

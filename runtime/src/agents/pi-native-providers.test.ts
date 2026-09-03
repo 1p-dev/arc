@@ -21,13 +21,7 @@ describe("Easy Pi native provider set", () => {
     expect(loadPiNativeRuntimeProviders()).toBe(pending);
     const providers = await pending;
 
-    expect(providers.map((provider) => provider.id)).toEqual([
-      "anthropic",
-      "openai",
-      "openai-codex",
-      "xai",
-      "google",
-    ]);
+    expect(providers.map((provider) => provider.id)).toEqual(["anthropic", "openai", "openai-codex", "xai", "google"]);
     expect(providers.map((provider) => provider.getModels())).toEqual([[], [], [], [], []]);
     expect(
       providers.map((provider) => ({

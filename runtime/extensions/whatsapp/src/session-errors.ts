@@ -9,8 +9,7 @@ function safeStringify(value: unknown, limit = 800): string {
         }
         if (typeof v === "function") {
           const maybeName = (v as { name?: unknown }).name;
-          const name =
-            typeof maybeName === "string" && maybeName.length > 0 ? maybeName : "anonymous";
+          const name = typeof maybeName === "string" && maybeName.length > 0 ? maybeName : "anonymous";
           return `[Function ${name}]`;
         }
         if (typeof v === "object" && v) {
@@ -40,9 +39,7 @@ function extractBoomDetails(err: unknown): {
   if (!err || typeof err !== "object") {
     return null;
   }
-  const output = (err as { output?: unknown })?.output as
-    | { statusCode?: unknown; payload?: unknown }
-    | undefined;
+  const output = (err as { output?: unknown })?.output as { statusCode?: unknown; payload?: unknown } | undefined;
   if (!output || typeof output !== "object") {
     return null;
   }

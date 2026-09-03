@@ -24,12 +24,7 @@ function reasonsPassing(predicate: (reason: FailoverReason) => boolean): string[
 // sets from failover-policy.ts (all pre-canon, at d0ce74166).
 describe("canon reason policy derived views", () => {
   it("rotates on exactly the account-specific reasons", () => {
-    expect([...ROTATE_WORTHY_REASONS].sort()).toEqual([
-      "auth",
-      "auth_permanent",
-      "billing",
-      "rate_limit",
-    ]);
+    expect([...ROTATE_WORTHY_REASONS].sort()).toEqual(["auth", "auth_permanent", "billing", "rate_limit"]);
   });
 
   it("never benches a profile for provider-side or pre-flight reasons", () => {
@@ -46,11 +41,7 @@ describe("canon reason policy derived views", () => {
   it("sidelines a whole provider only for auth reasons", () => {
     // no_usable_account: the provider has no account that can serve, so its
     // other models are skipped for the walk exactly like an auth failure.
-    expect(reasonsPassing(isPersistentProviderAuthReason)).toEqual([
-      "auth",
-      "auth_permanent",
-      "no_usable_account",
-    ]);
+    expect(reasonsPassing(isPersistentProviderAuthReason)).toEqual(["auth", "auth_permanent", "no_usable_account"]);
     expect(isPersistentProviderAuthReason(null)).toBe(false);
     expect(isPersistentProviderAuthReason(undefined)).toBe(false);
   });
@@ -65,11 +56,7 @@ describe("canon reason policy derived views", () => {
   });
 
   it("consumes the transient probe slot on all probe-allowed reasons except billing", () => {
-    expect(reasonsPassing(shouldUseTransientCooldownProbeSlot)).toEqual([
-      "overloaded",
-      "rate_limit",
-      "unknown",
-    ]);
+    expect(reasonsPassing(shouldUseTransientCooldownProbeSlot)).toEqual(["overloaded", "rate_limit", "unknown"]);
   });
 
   it("rescues by refresh on exactly the stale-access reason (#498)", () => {
@@ -85,9 +72,7 @@ describe("canon reason policy derived views", () => {
 
   it("keeps every rotation-worthy reason benchable, so rotation can record why it moved", () => {
     for (const reason of ROTATE_WORTHY_REASONS) {
-      expect(isBenchableFailureReason(reason), `rotation-worthy but not benchable: ${reason}`).toBe(
-        true,
-      );
+      expect(isBenchableFailureReason(reason), `rotation-worthy but not benchable: ${reason}`).toBe(true);
     }
   });
 });

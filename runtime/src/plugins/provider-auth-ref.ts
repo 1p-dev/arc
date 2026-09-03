@@ -53,11 +53,10 @@ function resolveDefaultFilePointerId(provider: string): string {
   return `/providers/${encodeJsonPointerToken(provider)}/apiKey`;
 }
 
-export function resolveRefFallbackInput(params: {
-  config: EasyConfig;
-  provider: string;
-  preferredEnvVar?: string;
-}): { ref: SecretRef; resolvedValue: string } {
+export function resolveRefFallbackInput(params: { config: EasyConfig; provider: string; preferredEnvVar?: string }): {
+  ref: SecretRef;
+  resolvedValue: string;
+} {
   const fallbackEnvVar = params.preferredEnvVar ?? resolveDefaultProviderEnvVar(params.provider);
   if (!fallbackEnvVar) {
     throw new Error(
@@ -111,12 +110,9 @@ async function promptEnvSecretRefForSetup(params: {
     },
   });
   const envCandidate = String(envVarRaw ?? "").trim();
-  const envVar =
-    envCandidate && isValidEnvSecretRefId(envCandidate) ? envCandidate : params.defaultEnvVar;
+  const envVar = envCandidate && isValidEnvSecretRefId(envCandidate) ? envCandidate : params.defaultEnvVar;
   if (!envVar) {
-    throw new Error(
-      `No valid environment variable name provided for provider "${params.provider}".`,
-    );
+    throw new Error(`No valid environment variable name provided for provider "${params.provider}".`);
   }
   const resolvedValue = process.env[envVar]?.trim();
   if (!resolvedValue) {
@@ -162,8 +158,7 @@ async function promptProviderSecretRefForSetup(params: {
   const selectedProvider = await params.prompter.select<string>({
     message: "Select secret provider",
     initialValue:
-      externalProviders.find(([providerName]) => providerName === defaultProvider)?.[0] ??
-      externalProviders[0]?.[0],
+      externalProviders.find(([providerName]) => providerName === defaultProvider)?.[0] ?? externalProviders[0]?.[0],
     options: externalProviders.map(([providerName, provider]) => ({
       value: providerName,
       label: providerName,
@@ -172,10 +167,7 @@ async function promptProviderSecretRefForSetup(params: {
   });
   const providerEntry = params.config.secrets?.providers?.[selectedProvider];
   if (!providerEntry || (providerEntry.source !== "file" && providerEntry.source !== "exec")) {
-    await params.prompter.note(
-      `Provider "${selectedProvider}" is not a file/exec provider.`,
-      "Invalid provider",
-    );
+    await params.prompter.note(`Provider "${selectedProvider}" is not a file/exec provider.`, "Invalid provider");
     throw new Error("retry");
   }
 
@@ -205,11 +197,7 @@ async function promptProviderSecretRefForSetup(params: {
       ) {
         return 'Use an absolute JSON pointer like "/providers/openai/apiKey".';
       }
-      if (
-        providerEntry.source === "file" &&
-        providerEntry.mode === "singleValue" &&
-        candidate !== "value"
-      ) {
+      if (providerEntry.source === "file" && providerEntry.mode === "singleValue" && candidate !== "value") {
         return 'singleValue mode expects id "value".';
       }
       if (providerEntry.source === "exec" && !isValidExecSecretRefId(candidate)) {
@@ -257,8 +245,7 @@ export async function promptSecretRefForSetup(params: {
   preferredEnvVar?: string;
   copy?: SecretRefSetupPromptCopy;
 }): Promise<{ ref: SecretRef; resolvedValue: string }> {
-  const defaultEnvVar =
-    params.preferredEnvVar ?? resolveDefaultProviderEnvVar(params.provider) ?? "";
+  const defaultEnvVar = params.preferredEnvVar ?? resolveDefaultProviderEnvVar(params.provider) ?? "";
   const defaultFilePointer = resolveDefaultFilePointerId(params.provider);
   let sourceChoice: SecretRefChoice = "env"; // pragma: allowlist secret
 

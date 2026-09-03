@@ -24,9 +24,7 @@ export const ModelChoiceSchema = Type.Object(
     /** The provider's default pick; shown as "Recommended" and leads implicit routing. */
     recommended: Type.Optional(Type.Boolean()),
     /** Relative token cost within the provider. */
-    tokenUsage: Type.Optional(
-      Type.Union([Type.Literal("low"), Type.Literal("average"), Type.Literal("high")]),
-    ),
+    tokenUsage: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("average"), Type.Literal("high")])),
     /** Provider auth is available, including enabled keyless runtime providers. */
     connected: Type.Optional(Type.Boolean()),
   },
@@ -468,12 +466,7 @@ export const ToolsCatalogParamsSchema = Type.Object(
 
 export const ToolCatalogProfileSchema = Type.Object(
   {
-    id: Type.Union([
-      Type.Literal("minimal"),
-      Type.Literal("coding"),
-      Type.Literal("messaging"),
-      Type.Literal("full"),
-    ]),
+    id: Type.Union([Type.Literal("minimal"), Type.Literal("coding"), Type.Literal("messaging"), Type.Literal("full")]),
     label: NonEmptyString,
   },
   { additionalProperties: false },
@@ -488,12 +481,7 @@ export const ToolCatalogEntrySchema = Type.Object(
     pluginId: Type.Optional(NonEmptyString),
     optional: Type.Optional(Type.Boolean()),
     defaultProfiles: Type.Array(
-      Type.Union([
-        Type.Literal("minimal"),
-        Type.Literal("coding"),
-        Type.Literal("messaging"),
-        Type.Literal("full"),
-      ]),
+      Type.Union([Type.Literal("minimal"), Type.Literal("coding"), Type.Literal("messaging"), Type.Literal("full")]),
     ),
   },
   { additionalProperties: false },

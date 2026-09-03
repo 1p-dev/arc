@@ -14,11 +14,7 @@ describe("resolveWindowsLobsterSpawn", () => {
   let tempDir = "";
   const originalProcessState = snapshotPlatformPathEnv();
 
-  async function expectUnwrappedShim(params: {
-    scriptPath: string;
-    shimPath: string;
-    shimLine: string;
-  }) {
+  async function expectUnwrappedShim(params: { scriptPath: string; shimPath: string; shimLine: string }) {
     await createWindowsCmdShimFixture(params);
 
     const target = resolveWindowsLobsterSpawn(params.shimPath, ["run", "noop"], process.env);

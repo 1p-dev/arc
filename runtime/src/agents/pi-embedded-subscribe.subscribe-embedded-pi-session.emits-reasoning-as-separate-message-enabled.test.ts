@@ -42,29 +42,26 @@ describe("subscribeEmbeddedPiSession", () => {
 
     await expectReasoningAndAnswerCalls(onBlockReply);
   });
-  it.each(THINKING_TAG_CASES)(
-    "promotes <%s> tags to thinking blocks at write-time",
-    async ({ open, close }) => {
-      const { emit, onBlockReply } = createReasoningBlockReplyHarness();
+  it.each(THINKING_TAG_CASES)("promotes <%s> tags to thinking blocks at write-time", async ({ open, close }) => {
+    const { emit, onBlockReply } = createReasoningBlockReplyHarness();
 
-      const assistantMessage = {
-        role: "assistant",
-        content: [
-          {
-            type: "text",
-            text: `${open}\nBecause it helps\n${close}\n\nFinal answer`,
-          },
-        ],
-      } as AssistantMessage;
+    const assistantMessage = {
+      role: "assistant",
+      content: [
+        {
+          type: "text",
+          text: `${open}\nBecause it helps\n${close}\n\nFinal answer`,
+        },
+      ],
+    } as AssistantMessage;
 
-      emit({ type: "message_end", message: assistantMessage });
+    emit({ type: "message_end", message: assistantMessage });
 
-      await expectReasoningAndAnswerCalls(onBlockReply);
+    await expectReasoningAndAnswerCalls(onBlockReply);
 
-      expect(assistantMessage.content).toEqual([
-        { type: "thinking", thinking: "Because it helps" },
-        { type: "text", text: "Final answer" },
-      ]);
-    },
-  );
+    expect(assistantMessage.content).toEqual([
+      { type: "thinking", thinking: "Because it helps" },
+      { type: "text", text: "Final answer" },
+    ]);
+  });
 });

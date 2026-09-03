@@ -1,16 +1,10 @@
 import { createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
 import { createRestrictSendersChannelSecurity } from "easy/plugin-sdk/channel-policy";
-import {
-  createAttachedChannelResultAdapter,
-  createEmptyChannelResult,
-} from "easy/plugin-sdk/channel-send-result";
+import { createAttachedChannelResultAdapter, createEmptyChannelResult } from "easy/plugin-sdk/channel-send-result";
 import { createChatChannelPlugin } from "easy/plugin-sdk/core";
 import { createEmptyChannelDirectoryAdapter } from "easy/plugin-sdk/directory-runtime";
 import { resolveOutboundMediaUrls } from "easy/plugin-sdk/reply-payload";
-import {
-  createComputedAccountStatusAdapter,
-  createDefaultChannelRuntimeState,
-} from "easy/plugin-sdk/status-helpers";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
 import {
   buildTokenChannelStatusSummary,
   clearAccountEntryFields,
@@ -105,9 +99,7 @@ export const linePlugin: ChannelPlugin<ResolvedLineAccount> = createChatChannelP
       probeAccount: async ({ account, timeoutMs }) =>
         getLineRuntime().channel.line.probeLineBot(account.channelAccessToken, timeoutMs),
       resolveAccountSnapshot: ({ account }) => {
-        const configured = Boolean(
-          account.channelAccessToken?.trim() && account.channelSecret?.trim(),
-        );
+        const configured = Boolean(account.channelAccessToken?.trim() && account.channelSecret?.trim());
         return {
           accountId: account.accountId,
           name: account.name,
@@ -131,9 +123,7 @@ export const linePlugin: ChannelPlugin<ResolvedLineAccount> = createChatChannelP
           );
         }
         if (!secret) {
-          throw new Error(
-            `LINE webhook mode requires a non-empty channel secret for account "${account.accountId}".`,
-          );
+          throw new Error(`LINE webhook mode requires a non-empty channel secret for account "${account.accountId}".`);
         }
 
         let lineBotLabel = "";
@@ -170,12 +160,7 @@ export const linePlugin: ChannelPlugin<ResolvedLineAccount> = createChatChannelP
         let changed = false;
 
         if (accountId === DEFAULT_ACCOUNT_ID) {
-          if (
-            nextLine.channelAccessToken ||
-            nextLine.channelSecret ||
-            nextLine.tokenFile ||
-            nextLine.secretFile
-          ) {
+          if (nextLine.channelAccessToken || nextLine.channelSecret || nextLine.tokenFile || nextLine.secretFile) {
             delete nextLine.channelAccessToken;
             delete nextLine.channelSecret;
             delete nextLine.tokenFile;
@@ -334,18 +319,14 @@ export const linePlugin: ChannelPlugin<ResolvedLineAccount> = createChatChannelP
         }
       };
 
-      const processed = payload.text
-        ? processLineMessage(payload.text)
-        : { text: "", flexMessages: [] };
+      const processed = payload.text ? processLineMessage(payload.text) : { text: "", flexMessages: [] };
 
       const chunkLimit =
         runtime.channel.text.resolveTextChunkLimit?.(cfg, "line", accountId ?? undefined, {
           fallbackLimit: 5000,
         }) ?? 5000;
 
-      const chunks = processed.text
-        ? runtime.channel.text.chunkMarkdownText(processed.text, chunkLimit)
-        : [];
+      const chunks = processed.text ? runtime.channel.text.chunkMarkdownText(processed.text, chunkLimit) : [];
       const mediaUrls = resolveOutboundMediaUrls(payload);
       const shouldSendQuickRepliesInline = chunks.length === 0 && hasQuickReplies;
       const sendMediaMessages = async () => {

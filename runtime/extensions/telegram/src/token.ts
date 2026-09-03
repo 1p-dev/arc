@@ -27,10 +27,7 @@ export function formatTelegramTokenMissingMessage(accountId: string): string {
   );
 }
 
-export function resolveTelegramToken(
-  cfg?: EasyConfig,
-  opts: ResolveTelegramTokenOpts = {},
-): TelegramTokenResolution {
+export function resolveTelegramToken(cfg?: EasyConfig, opts: ResolveTelegramTokenOpts = {}): TelegramTokenResolution {
   const accountId = normalizeAccountId(opts.accountId);
   const telegramCfg = cfg?.channels?.telegram;
 
@@ -38,14 +35,10 @@ export function resolveTelegramToken(
   // be normalized, so resolve per-account config by matching normalized IDs.
   const resolveAccountCfg = (id: string): TelegramAccountConfig | undefined => {
     const accounts = telegramCfg?.accounts;
-    return Array.isArray(accounts)
-      ? undefined
-      : resolveNormalizedAccountEntry(accounts, id, normalizeAccountId);
+    return Array.isArray(accounts) ? undefined : resolveNormalizedAccountEntry(accounts, id, normalizeAccountId);
   };
 
-  const accountCfg = resolveAccountCfg(
-    accountId !== DEFAULT_ACCOUNT_ID ? accountId : DEFAULT_ACCOUNT_ID,
-  );
+  const accountCfg = resolveAccountCfg(accountId !== DEFAULT_ACCOUNT_ID ? accountId : DEFAULT_ACCOUNT_ID);
 
   // When a non-default accountId is explicitly specified but not found in config,
   // return empty immediately — do NOT fall through to channel-level defaults,
@@ -59,11 +52,9 @@ export function resolveTelegramToken(
 
   const accountTokenFile = accountCfg?.tokenFile?.trim();
   if (accountTokenFile) {
-    const token = tryReadSecretFileSync(
-      accountTokenFile,
-      `channels.telegram.accounts.${accountId}.tokenFile`,
-      { rejectSymlink: true },
-    );
+    const token = tryReadSecretFileSync(accountTokenFile, `channels.telegram.accounts.${accountId}.tokenFile`, {
+      rejectSymlink: true,
+    });
     if (token) {
       return { token, source: "tokenFile" };
     }

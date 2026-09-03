@@ -27,8 +27,6 @@ describe("harnessModelIdFor", () => {
 
   it("unknown/future harness: passes the bare catalogue id through (best-effort)", () => {
     expect(harnessModelIdFor("kimi", "kimi-coding/kimi-k2-thinking")).toBe("kimi-k2-thinking");
-    expect(harnessModelIdFor("gemini", "google/gemini-3.1-pro-preview")).toBe(
-      "gemini-3.1-pro-preview",
-    );
+    expect(harnessModelIdFor("gemini", "google/gemini-3.1-pro-preview")).toBe("gemini-3.1-pro-preview");
   });
 });

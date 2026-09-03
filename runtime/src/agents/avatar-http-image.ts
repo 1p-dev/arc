@@ -1,6 +1,5 @@
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
-
 import { compressMaster } from "../branding/transcode.js";
 
 const AGENT_AVATAR_MAX_EDGE = 250;
@@ -30,10 +29,7 @@ function contentTypeForAvatarPath(filePath: string): string {
   return "application/octet-stream";
 }
 
-function rememberAvatar(
-  cacheKey: string,
-  imagePromise: Promise<AgentAvatarHttpImage>,
-): Promise<AgentAvatarHttpImage> {
+function rememberAvatar(cacheKey: string, imagePromise: Promise<AgentAvatarHttpImage>): Promise<AgentAvatarHttpImage> {
   resizedAvatarCache.set(cacheKey, imagePromise);
   while (resizedAvatarCache.size > AGENT_AVATAR_CACHE_LIMIT) {
     const oldestKey = resizedAvatarCache.keys().next().value;

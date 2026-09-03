@@ -8,11 +8,7 @@ import type { PluginLogger } from "./types.js";
 
 const log = createSubsystemLogger("plugins");
 
-export function registerPluginCliCommands(
-  program: Command,
-  cfg?: EasyConfig,
-  env?: NodeJS.ProcessEnv,
-) {
+export function registerPluginCliCommands(program: Command, cfg?: EasyConfig, env?: NodeJS.ProcessEnv) {
   const config = cfg ?? loadConfig();
   const workspaceDir = resolveAgentWorkspaceDir(config, resolveDefaultAgentId(config));
   const logger: PluginLogger = {
@@ -35,9 +31,7 @@ export function registerPluginCliCommands(
       const overlaps = entry.commands.filter((command) => existingCommands.has(command));
       if (overlaps.length > 0) {
         log.debug(
-          `plugin CLI register skipped (${entry.pluginId}): command already registered (${overlaps.join(
-            ", ",
-          )})`,
+          `plugin CLI register skipped (${entry.pluginId}): command already registered (${overlaps.join(", ")})`,
         );
         continue;
       }

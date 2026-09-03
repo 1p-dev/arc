@@ -120,10 +120,7 @@ describe("human browser login", () => {
       }),
     );
     try {
-      __testing.prepareVisualBrowserDownloadPreferences(
-        userDataDir,
-        "/home/sandbox/.chrome/Easy Downloads/session",
-      );
+      __testing.prepareVisualBrowserDownloadPreferences(userDataDir, "/home/sandbox/.chrome/Easy Downloads/session");
 
       const preferences = JSON.parse(fs.readFileSync(preferencesPath, "utf8"));
       expect(preferences).toMatchObject({
@@ -147,9 +144,7 @@ describe("human browser login", () => {
   });
 
   it("redirects Docker's default Downloads folder into the managed session directory", async () => {
-    const run = vi.fn<(command: string, args: string[], timeoutMs?: number) => Promise<string>>(
-      async () => "",
-    );
+    const run = vi.fn<(command: string, args: string[], timeoutMs?: number) => Promise<string>>(async () => "");
 
     await __testing.configureDockerBrowserDownloadFallback(
       "docker",
@@ -218,11 +213,7 @@ describe("human browser login", () => {
       rootStartTimeTicks: "987654",
       userDataDir: "/data/browser/client-one",
     });
-    expect(run).toHaveBeenCalledWith(
-      "docker",
-      ["inspect", "--format", "{{.State.Pid}}", "container-id"],
-      10_000,
-    );
+    expect(run).toHaveBeenCalledWith("docker", ["inspect", "--format", "{{.State.Pid}}", "container-id"], 10_000);
     expect(readStartTimeTicks).toHaveBeenCalledWith(4321);
   });
 
@@ -281,12 +272,7 @@ describe("human browser login", () => {
       return "container-id";
     });
 
-    await __testing.stopDockerBrowserLoginContainer(
-      "docker",
-      "container-id",
-      run,
-      requestBrowserClose,
-    );
+    await __testing.stopDockerBrowserLoginContainer("docker", "container-id", run, requestBrowserClose);
 
     expect(requestBrowserClose).toHaveBeenCalledOnce();
     expect(order).toEqual(["browser-close", "docker-stop"]);
@@ -300,12 +286,7 @@ describe("human browser login", () => {
     });
     const run = vi.fn(async () => "container-id");
 
-    await __testing.stopDockerBrowserLoginContainer(
-      "docker",
-      "container-id",
-      run,
-      requestBrowserClose,
-    );
+    await __testing.stopDockerBrowserLoginContainer("docker", "container-id", run, requestBrowserClose);
 
     expect(run).toHaveBeenCalledWith("docker", ["stop", "--time", "15", "container-id"], 20_000);
   });
@@ -318,12 +299,7 @@ describe("human browser login", () => {
 
     await __testing.stopDockerBrowserLoginContainer("docker", "container-id", run);
 
-    expect(run).toHaveBeenNthCalledWith(
-      1,
-      "docker",
-      ["stop", "--time", "15", "container-id"],
-      20_000,
-    );
+    expect(run).toHaveBeenNthCalledWith(1, "docker", ["stop", "--time", "15", "container-id"], 20_000);
     expect(run).toHaveBeenNthCalledWith(2, "docker", ["rm", "-f", "container-id"]);
   });
 
@@ -334,9 +310,9 @@ describe("human browser login", () => {
       .mockRejectedValueOnce(new Error("remove failed"))
       .mockResolvedValueOnce("container-id");
 
-    await expect(
-      __testing.stopDockerBrowserLoginContainer("docker", "container-id", run),
-    ).rejects.toThrow("container-id");
+    await expect(__testing.stopDockerBrowserLoginContainer("docker", "container-id", run)).rejects.toThrow(
+      "container-id",
+    );
   });
 
   it("accepts a Docker handoff that disappeared during graceful shutdown", async () => {
@@ -346,9 +322,7 @@ describe("human browser login", () => {
       .mockRejectedValueOnce(new Error("container no longer exists"))
       .mockResolvedValueOnce("");
 
-    await expect(
-      __testing.stopDockerBrowserLoginContainer("docker", "container-id", run),
-    ).resolves.toBeUndefined();
+    await expect(__testing.stopDockerBrowserLoginContainer("docker", "container-id", run)).resolves.toBeUndefined();
   });
 
   it("waits for noVNC HTTP assets instead of accepting an open port", async () => {
@@ -399,9 +373,11 @@ describe("human browser login", () => {
       browserNavigate.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
 
-    await expect(
-      finishBrowserLogin({ profile: "client-one", resumeAutomation: true }),
-    ).resolves.toEqual({ ok: true, profile: "client-one", resumed: true });
+    await expect(finishBrowserLogin({ profile: "client-one", resumeAutomation: true })).resolves.toEqual({
+      ok: true,
+      profile: "client-one",
+      resumed: true,
+    });
     expect(browserStart).toHaveBeenCalledWith(undefined, { profile: "client-one" });
     expect(backendStop).not.toHaveBeenCalled();
     expect(getBrowserLoginStatus("client-one")).toMatchObject({
@@ -717,9 +693,11 @@ describe("human browser login", () => {
   it("can explicitly stop a view-only browser session", async () => {
     await startBrowserObserve({ profile: "client-one" });
 
-    await expect(
-      finishBrowserLogin({ profile: "client-one", resumeAutomation: false }),
-    ).resolves.toEqual({ ok: true, profile: "client-one", resumed: false });
+    await expect(finishBrowserLogin({ profile: "client-one", resumeAutomation: false })).resolves.toEqual({
+      ok: true,
+      profile: "client-one",
+      resumed: false,
+    });
     expect(backendStop).toHaveBeenCalledOnce();
     expect(getBrowserLoginStatus("client-one")).toBeNull();
   });
@@ -731,9 +709,7 @@ describe("human browser login", () => {
     await new Promise<void>((resolve) => secondUpstream.listen(0, "127.0.0.1", resolve));
     const firstPort = (firstUpstream.address() as AddressInfo).port;
     const secondPort = (secondUpstream.address() as AddressInfo).port;
-    const replacementDownloadDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "easy-browser-replacement-downloads-"),
-    );
+    const replacementDownloadDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-browser-replacement-downloads-"));
     startBackend
       .mockResolvedValueOnce({
         mode: "local",
@@ -818,9 +794,9 @@ describe("human browser login", () => {
     backendStop.mockRejectedValueOnce(new Error("browser tree is still alive"));
     await startBrowserObserve({ profile: "client-one" });
 
-    await expect(
-      finishBrowserLogin({ profile: "client-one", resumeAutomation: false }),
-    ).rejects.toThrow("browser tree is still alive");
+    await expect(finishBrowserLogin({ profile: "client-one", resumeAutomation: false })).rejects.toThrow(
+      "browser tree is still alive",
+    );
 
     expect(getBrowserLoginStatus("client-one")).toMatchObject({
       active: false,
@@ -897,8 +873,7 @@ describe("human browser login", () => {
     });
     await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
     const gatewayPort = (gateway.address() as AddressInfo).port;
-    const requestUrl =
-      `http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}` + "request-control";
+    const requestUrl = `http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}` + "request-control";
     try {
       const first = await fetch(requestUrl, { method: "POST" });
       expect(first.status).toBe(200);
@@ -1028,9 +1003,7 @@ describe("human browser login", () => {
       expect(downloaded.status).toBe(200);
       expect(downloaded.headers.get("access-control-allow-origin")).toBe("*");
       expect(downloaded.headers.get("content-type")).toBe("application/octet-stream");
-      expect(downloaded.headers.get("content-disposition")).toContain(
-        'filename="quarterly report.csv"',
-      );
+      expect(downloaded.headers.get("content-disposition")).toContain('filename="quarterly report.csv"');
       expect(downloaded.headers.get("x-content-type-options")).toBe("nosniff");
       expect(await downloaded.text()).toBe("name,value\nEasy,42\n");
 
@@ -1098,9 +1071,7 @@ describe("human browser login", () => {
       expect(await viewer.text()).toContain('src="app/easy-clipboard.js"');
       expect(viewer.headers.get("cache-control")).toBe("no-store");
 
-      const bridge = await fetch(
-        `http://127.0.0.1:${gatewayPort}${info.path}app/easy-clipboard.js`,
-      );
+      const bridge = await fetch(`http://127.0.0.1:${gatewayPort}${info.path}app/easy-clipboard.js`);
       expect(bridge.headers.get("content-type")).toContain("text/javascript");
       const bridgeSource = await bridge.text();
       expect(bridgeSource).toContain('const CHANNEL = "easy.browser.clipboard.v1"');
@@ -1162,9 +1133,7 @@ describe("human browser login", () => {
         redirect: "manual",
       });
       expect(response.headers.get("location")).toContain("view_only=1");
-      const bridge = await fetch(
-        `http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}app/easy-clipboard.js`,
-      );
+      const bridge = await fetch(`http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}app/easy-clipboard.js`);
       const bridgeSource = await bridge.text();
       expect(bridgeSource).toContain("let allowInput = false");
       expect(bridgeSource).toContain("cursor: not-allowed !important");

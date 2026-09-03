@@ -27,9 +27,7 @@ describe("persistPreloadSkills", () => {
   it("creates plugin-state.json under the state dir on first write", async () => {
     await persistPreloadSkills("scout", ["github", "fold-api"]);
     expect(readState()).toEqual({ preloadSkills: { scout: ["github", "fold-api"] } });
-    expect(
-      fs.readFileSync(path.join(stateDir, PLUGIN_STATE_BASENAME), "utf-8").endsWith("\n"),
-    ).toBe(true);
+    expect(fs.readFileSync(path.join(stateDir, PLUGIN_STATE_BASENAME), "utf-8").endsWith("\n")).toBe(true);
   });
 
   it("keeps the other keys and the other agents' lists, replacing only this agent's", async () => {

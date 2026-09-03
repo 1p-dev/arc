@@ -2,11 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  EMPTY_DB_MIN_AGE_MS,
-  formatStrayStateFilesReport,
-  listStrayStateFiles,
-} from "./stray-state-files.js";
+import { EMPTY_DB_MIN_AGE_MS, formatStrayStateFilesReport, listStrayStateFiles } from "./stray-state-files.js";
 
 /**
  * The stray-file listing on the two layouts, built from the footprints found
@@ -117,12 +113,7 @@ describe("k8s: the state dir and the config home are separate mounts", () => {
     const home = path.join(root, "home", "node", ".openclaw");
     fs.mkdirSync(home, { recursive: true });
     touch(path.join(stateDir, "openclaw.json"), "{}");
-    for (const name of [
-      "openclaw.json.bak",
-      "openclaw.json.bak.1",
-      "openclaw.json.good.1",
-      "openclaw.json.broken.1",
-    ]) {
+    for (const name of ["openclaw.json.bak", "openclaw.json.bak.1", "openclaw.json.good.1", "openclaw.json.broken.1"]) {
       touch(path.join(stateDir, name), "{}");
     }
     touch(path.join(stateDir, "easy.db"), "live");

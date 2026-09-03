@@ -1,13 +1,6 @@
 import type { EasyConfig } from "../config/config.js";
-import {
-  expectedIntegrityForUpdate,
-  readInstalledPackageVersion,
-} from "../infra/package-update-utils.js";
-import {
-  installHooksFromNpmSpec,
-  type HookNpmIntegrityDriftParams,
-  resolveHookInstallDir,
-} from "./install.js";
+import { expectedIntegrityForUpdate, readInstalledPackageVersion } from "../infra/package-update-utils.js";
+import { installHooksFromNpmSpec, type HookNpmIntegrityDriftParams, resolveHookInstallDir } from "./install.js";
 import { recordHookInstall } from "./installs.js";
 
 export type HookPackUpdateLogger = {
@@ -101,9 +94,7 @@ export async function updateNpmInstalledHookPacks(params: {
 
     const effectiveSpec = params.specOverrides?.[hookId] ?? record.spec;
     const expectedIntegrity =
-      effectiveSpec === record.spec
-        ? expectedIntegrityForUpdate(record.spec, record.integrity)
-        : undefined;
+      effectiveSpec === record.spec ? expectedIntegrityForUpdate(record.spec, record.integrity) : undefined;
     if (!effectiveSpec) {
       outcomes.push({
         hookId,
@@ -152,8 +143,7 @@ export async function updateNpmInstalledHookPacks(params: {
     const nextVersion = result.version ?? (await readInstalledPackageVersion(result.targetDir));
     const currentLabel = currentVersion ?? "unknown";
     const nextLabel = nextVersion ?? "unknown";
-    const status =
-      currentVersion && nextVersion && currentVersion === nextVersion ? "unchanged" : "updated";
+    const status = currentVersion && nextVersion && currentVersion === nextVersion ? "unchanged" : "updated";
 
     if (params.dryRun) {
       outcomes.push({

@@ -5,10 +5,7 @@ import { runBrowserResizeWithOutput } from "../browser-cli-resize.js";
 import { callBrowserRequest, type BrowserParentOpts } from "../browser-cli-shared.js";
 import { requireRef, resolveBrowserActionContext } from "./shared.js";
 
-export function registerBrowserNavigationCommands(
-  browser: Command,
-  parentOpts: (cmd: Command) => BrowserParentOpts,
-) {
+export function registerBrowserNavigationCommands(browser: Command, parentOpts: (cmd: Command) => BrowserParentOpts) {
   browser
     .command("navigate")
     .description("Navigate the current tab to a URL")

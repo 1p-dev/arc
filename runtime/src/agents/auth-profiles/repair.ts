@@ -34,11 +34,7 @@ export function suggestOAuthProfileIdForLegacyDefault(params: {
   }
 
   const legacyCfg = params.cfg?.auth?.profiles?.[params.legacyProfileId];
-  if (
-    legacyCfg &&
-    normalizeProviderId(legacyCfg.provider) === providerKey &&
-    legacyCfg.mode !== "oauth"
-  ) {
+  if (legacyCfg && normalizeProviderId(legacyCfg.provider) === providerKey && legacyCfg.mode !== "oauth") {
     return null;
   }
 
@@ -105,8 +101,7 @@ export function repairOAuthProfileIdMismatch(params: {
   provider: string;
   legacyProfileId?: string;
 }): AuthProfileIdRepairResult {
-  const legacyProfileId =
-    params.legacyProfileId ?? `${normalizeProviderId(params.provider)}:default`;
+  const legacyProfileId = params.legacyProfileId ?? `${normalizeProviderId(params.provider)}:default`;
   const legacyCfg = params.cfg.auth?.profiles?.[legacyProfileId];
   if (!legacyCfg) {
     return { config: params.cfg, changes: [], migrated: false };

@@ -51,16 +51,7 @@ There is only ONE skill: `open-prose`. There are NO separate skills like `prose-
 2. Match by partial name, keyword, or number
 3. Run with: `prose run examples/28-gas-town.prose`
 
-**Common examples by keyword:**
-| Keyword | File |
-|---------|------|
-| hello, hello world | `examples/01-hello-world.prose` |
-| gas town, gastown | `examples/28-gas-town.prose` |
-| captain, chair | `examples/29-captains-chair.prose` |
-| forge, browser | `examples/37-the-forge.prose` |
-| parallel | `examples/16-parallel-reviews.prose` |
-| pipeline | `examples/21-pipeline-operations.prose` |
-| error, retry | `examples/22-error-handling.prose` |
+**Common examples by keyword:** | Keyword | File | |---------|------| | hello, hello world | `examples/01-hello-world.prose` | | gas town, gastown | `examples/28-gas-town.prose` | | captain, chair | `examples/29-captains-chair.prose` | | forge, browser | `examples/37-the-forge.prose` | | parallel | `examples/16-parallel-reviews.prose` | | pipeline | `examples/21-pipeline-operations.prose` | | error, retry | `examples/22-error-handling.prose` |
 
 ### Remote Programs
 
@@ -136,16 +127,16 @@ When you need to read `prose.md` or `compiler.md`, read them from the same direc
 
 ## Core Documentation
 
-| File                       | Purpose                         | When to Load                                                          |
-| -------------------------- | ------------------------------- | --------------------------------------------------------------------- |
-| `prose.md`                 | VM / Interpreter                | Always load to run programs                                           |
-| `state/filesystem.md`      | File-based state                | Load with VM (default)                                                |
-| `state/in-context.md`      | In-context state                | Only if user requests `--in-context` or says "use in-context state"   |
-| `state/sqlite.md`          | SQLite state (experimental)     | Only if user requests `--state=sqlite` (requires sqlite3 CLI)         |
-| `state/postgres.md`        | PostgreSQL state (experimental) | Only if user requests `--state=postgres` (requires psql + PostgreSQL) |
-| `compiler.md`              | Compiler / Validator            | **Only** when user asks to compile or validate                        |
-| `guidance/patterns.md`     | Best practices                  | Load when **writing** new .prose files                                |
-| `guidance/antipatterns.md` | What to avoid                   | Load when **writing** new .prose files                                |
+| File | Purpose | When to Load |
+| --- | --- | --- |
+| `prose.md` | VM / Interpreter | Always load to run programs |
+| `state/filesystem.md` | File-based state | Load with VM (default) |
+| `state/in-context.md` | In-context state | Only if user requests `--in-context` or says "use in-context state" |
+| `state/sqlite.md` | SQLite state (experimental) | Only if user requests `--state=sqlite` (requires sqlite3 CLI) |
+| `state/postgres.md` | PostgreSQL state (experimental) | Only if user requests `--state=postgres` (requires psql + PostgreSQL) |
+| `compiler.md` | Compiler / Validator | **Only** when user asks to compile or validate |
+| `guidance/patterns.md` | Best practices | Load when **writing** new .prose files |
+| `guidance/antipatterns.md` | What to avoid | Load when **writing** new .prose files |
 
 ### Authoring Guidance
 
@@ -160,12 +151,12 @@ Do **not** load these when running or compiling—they're for authoring only.
 
 OpenProse supports three state management approaches:
 
-| Mode                        | When to Use                                                       | State Location              |
-| --------------------------- | ----------------------------------------------------------------- | --------------------------- |
-| **filesystem** (default)    | Complex programs, resumption needed, debugging                    | `.prose/runs/{id}/` files   |
-| **in-context**              | Simple programs (<30 statements), no persistence needed           | Conversation history        |
-| **sqlite** (experimental)   | Queryable state, atomic transactions, flexible schema             | `.prose/runs/{id}/state.db` |
-| **postgres** (experimental) | True concurrent writes, external integrations, team collaboration | PostgreSQL database         |
+| Mode | When to Use | State Location |
+| --- | --- | --- |
+| **filesystem** (default) | Complex programs, resumption needed, debugging | `.prose/runs/{id}/` files |
+| **in-context** | Simple programs (<30 statements), no persistence needed | Conversation history |
+| **sqlite** (experimental) | Queryable state, atomic transactions, flexible schema | `.prose/runs/{id}/state.db` |
+| **postgres** (experimental) | True concurrent writes, external integrations, team collaboration | PostgreSQL database |
 
 **Default behavior:** When loading `prose.md`, also load `state/filesystem.md`. This is the recommended mode for most programs.
 

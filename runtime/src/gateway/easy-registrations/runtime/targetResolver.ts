@@ -23,11 +23,11 @@
 //
 // SURFACE.md § 7 + CONTACTS.md § 3.
 
-import type { EasyPluginApi } from "../../../plugins/types.js";
-import type { ConversationRef, SessionBindingRecord } from "../../../infra/outbound/session-binding-service.js";
 import { resolveConversationBindingRecord } from "../../../bindings/records.js";
-import type { AskHumanTarget, Contact, ContactChannel, ResolvedTarget } from "../../../flowdown/runtime/types.js";
 import { getContact, getPrimaryContact } from "../../../flowdown/runtime/contacts.js";
+import type { AskHumanTarget, Contact, ContactChannel, ResolvedTarget } from "../../../flowdown/runtime/types.js";
+import type { ConversationRef, SessionBindingRecord } from "../../../infra/outbound/session-binding-service.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 
 // ---------------------------------------------------------------------------
 // Public result type
@@ -200,9 +200,7 @@ function resolveOperator(options: ResolveAskTargetOptions): TargetResolutionResu
     return {
       ok: true,
       pattern: "spawn_fresh",
-      reason:
-        `No primary operator contact for ${scope}; ` +
-        "spawning fresh mediator with no destination context.",
+      reason: `No primary operator contact for ${scope}; ` + "spawning fresh mediator with no destination context.",
     };
   }
   return resolveContactToTarget(operator, options);
@@ -225,10 +223,7 @@ function resolveContact(
   return resolveContactToTarget(contact, options);
 }
 
-function resolveContactToTarget(
-  contact: Contact,
-  options: ResolveAskTargetOptions,
-): TargetResolutionResult {
+function resolveContactToTarget(contact: Contact, options: ResolveAskTargetOptions): TargetResolutionResult {
   const urgency = (options.urgency ?? "normal").toLowerCase();
   const eligible = contact.channels
     .filter((row) => row.urgencies.length === 0 || row.urgencies.includes(urgency))

@@ -29,9 +29,7 @@ function loadWhatsAppLoginQr() {
   return loginQrPromise;
 }
 
-export function getActiveWebListener(
-  ...args: Parameters<GetActiveWebListener>
-): ReturnType<GetActiveWebListener> {
+export function getActiveWebListener(...args: Parameters<GetActiveWebListener>): ReturnType<GetActiveWebListener> {
   return getActiveWebListenerImpl(...args);
 }
 
@@ -59,24 +57,18 @@ export function loginWeb(...args: Parameters<LoginWeb>): ReturnType<LoginWeb> {
   return loginWebImpl(...args);
 }
 
-export async function startWebLoginWithQr(
-  ...args: Parameters<StartWebLoginWithQr>
-): ReturnType<StartWebLoginWithQr> {
+export async function startWebLoginWithQr(...args: Parameters<StartWebLoginWithQr>): ReturnType<StartWebLoginWithQr> {
   const { startWebLoginWithQr } = await loadWhatsAppLoginQr();
   return await startWebLoginWithQr(...args);
 }
 
-export async function waitForWebLogin(
-  ...args: Parameters<WaitForWebLogin>
-): ReturnType<WaitForWebLogin> {
+export async function waitForWebLogin(...args: Parameters<WaitForWebLogin>): ReturnType<WaitForWebLogin> {
   const { waitForWebLogin } = await loadWhatsAppLoginQr();
   return await waitForWebLogin(...args);
 }
 
 export const whatsappSetupWizard: WhatsAppSetupWizard = { ...whatsappSetupWizardImpl };
 
-export function monitorWebChannel(
-  ...args: Parameters<MonitorWebChannel>
-): ReturnType<MonitorWebChannel> {
+export function monitorWebChannel(...args: Parameters<MonitorWebChannel>): ReturnType<MonitorWebChannel> {
   return monitorWebChannelImpl(...args);
 }

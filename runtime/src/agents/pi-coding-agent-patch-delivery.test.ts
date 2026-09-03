@@ -17,12 +17,7 @@ import {
 
 const runtimePackageRoot = fileURLToPath(new URL("../..", import.meta.url));
 const repoRoot = path.resolve(runtimePackageRoot, "..");
-const installedPiRoot = path.join(
-  runtimePackageRoot,
-  "node_modules",
-  "@earendil-works",
-  "pi-coding-agent",
-);
+const installedPiRoot = path.join(runtimePackageRoot, "node_modules", "@earendil-works", "pi-coding-agent");
 const committedPatchPath = path.join(runtimePackageRoot, PI_CODING_AGENT_PATCH_PATH);
 const patchText = fs.readFileSync(committedPatchPath, "utf8");
 
@@ -91,13 +86,7 @@ function createFixture(
 
 function readFixtureTarget(root: string, targetIndex: number): string | undefined {
   const target = PI_CODING_AGENT_PATCH_TARGETS[targetIndex];
-  const targetPath = path.join(
-    root,
-    "node_modules",
-    "@earendil-works",
-    "pi-coding-agent",
-    target.relativePath,
-  );
+  const targetPath = path.join(root, "node_modules", "@earendil-works", "pi-coding-agent", target.relativePath);
   return fs.existsSync(targetPath) ? fs.readFileSync(targetPath, "utf8") : undefined;
 }
 
@@ -138,9 +127,7 @@ describe("strict Pi coding-agent patch installer", () => {
     const before = PI_CODING_AGENT_PATCH_TARGETS.map((_, index) => readFixtureTarget(root, index));
 
     expect(applyPiCodingAgentPatch(root)).toMatchObject({ status: "already-patched" });
-    expect(PI_CODING_AGENT_PATCH_TARGETS.map((_, index) => readFixtureTarget(root, index))).toEqual(
-      before,
-    );
+    expect(PI_CODING_AGENT_PATCH_TARGETS.map((_, index) => readFixtureTarget(root, index))).toEqual(before);
   });
 
   it("rejects drift before writing any target", () => {
@@ -158,9 +145,7 @@ describe("strict Pi coding-agent patch installer", () => {
     expect(() => applyPiCodingAgentPatch(root)).toThrow(
       new RegExp(`refusing to patch drifted.*${PI_CODING_AGENT_PATCH_CONTRACT}`, "is"),
     );
-    expect(PI_CODING_AGENT_PATCH_TARGETS.map((_, index) => readFixtureTarget(root, index))).toEqual(
-      before,
-    );
+    expect(PI_CODING_AGENT_PATCH_TARGETS.map((_, index) => readFixtureTarget(root, index))).toEqual(before);
   });
 
   it("rejects a partially patched package", () => {
@@ -170,9 +155,7 @@ describe("strict Pi coding-agent patch installer", () => {
     expect(() => applyPiCodingAgentPatch(root)).toThrow(
       new RegExp(`partially patched.*${PI_CODING_AGENT_PATCH_CONTRACT}`, "is"),
     );
-    expect(PI_CODING_AGENT_PATCH_TARGETS.map((_, index) => readFixtureTarget(root, index))).toEqual(
-      before,
-    );
+    expect(PI_CODING_AGENT_PATCH_TARGETS.map((_, index) => readFixtureTarget(root, index))).toEqual(before);
   });
 
   it("restores existing targets and removes new targets when the final replacement fails", () => {
@@ -188,33 +171,20 @@ describe("strict Pi coding-agent patch installer", () => {
           }
         },
       }),
-    ).toThrow(
-      new RegExp(
-        `injected final-target replacement failure.*${PI_CODING_AGENT_PATCH_CONTRACT}`,
-        "is",
-      ),
-    );
-    expect(PI_CODING_AGENT_PATCH_TARGETS.map((_, index) => readFixtureTarget(root, index))).toEqual(
-      before,
-    );
+    ).toThrow(new RegExp(`injected final-target replacement failure.*${PI_CODING_AGENT_PATCH_CONTRACT}`, "is"));
+    expect(PI_CODING_AGENT_PATCH_TARGETS.map((_, index) => readFixtureTarget(root, index))).toEqual(before);
 
     const piRoot = path.join(root, "node_modules", "@earendil-works", "pi-coding-agent");
     for (const directory of new Set(
-      PI_CODING_AGENT_PATCH_TARGETS.map((target) =>
-        path.dirname(path.join(piRoot, target.relativePath)),
-      ),
+      PI_CODING_AGENT_PATCH_TARGETS.map((target) => path.dirname(path.join(piRoot, target.relativePath))),
     )) {
-      expect(fs.readdirSync(directory).filter((entry) => entry.includes(".easy-patch-"))).toEqual(
-        [],
-      );
+      expect(fs.readdirSync(directory).filter((entry) => entry.includes(".easy-patch-"))).toEqual([]);
     }
   });
 
   it("does not remove a new target that appeared before this transaction attempted it", () => {
     const root = createFixture();
-    const newTarget = PI_CODING_AGENT_PATCH_TARGETS.find(
-      (target) => target.pristineSha256 === null,
-    );
+    const newTarget = PI_CODING_AGENT_PATCH_TARGETS.find((target) => target.pristineSha256 === null);
     expect(newTarget).toBeDefined();
     const newTargetPath = path.join(
       root,
@@ -243,9 +213,7 @@ describe("strict Pi coding-agent patch installer", () => {
 
   it("preserves non-patch content created during a new-target replacement attempt", () => {
     const root = createFixture();
-    const newTargetIndex = PI_CODING_AGENT_PATCH_TARGETS.findIndex(
-      (target) => target.pristineSha256 === null,
-    );
+    const newTargetIndex = PI_CODING_AGENT_PATCH_TARGETS.findIndex((target) => target.pristineSha256 === null);
     expect(newTargetIndex).toBeGreaterThan(-1);
     const newTargetPath = path.join(
       root,
@@ -265,9 +233,7 @@ describe("strict Pi coding-agent patch installer", () => {
           fs.renameSync(sourcePath, targetPath);
         },
       }),
-    ).toThrow(
-      new RegExp(`could not be restored completely.*${PI_CODING_AGENT_PATCH_CONTRACT}`, "is"),
-    );
+    ).toThrow(new RegExp(`could not be restored completely.*${PI_CODING_AGENT_PATCH_CONTRACT}`, "is"));
 
     expect(fs.readFileSync(newTargetPath, "utf8")).toBe("concurrent replacement\n");
     expect(readFixtureTarget(root, 0)).toBe(targetContents.get("package.json")?.pristine);
@@ -276,10 +242,7 @@ describe("strict Pi coding-agent patch installer", () => {
   it("rejects the wrong version or a missing target", () => {
     const wrongVersionRoot = createFixture({ version: "0.82.1" });
     expect(() => applyPiCodingAgentPatch(wrongVersionRoot)).toThrow(
-      new RegExp(
-        `expected ${PI_CODING_AGENT_VERSION.replaceAll(".", "\\.")}.*${PI_CODING_AGENT_PATCH_CONTRACT}`,
-        "is",
-      ),
+      new RegExp(`expected ${PI_CODING_AGENT_VERSION.replaceAll(".", "\\.")}.*${PI_CODING_AGENT_PATCH_CONTRACT}`, "is"),
     );
     expect(() => applyPiCodingAgentPatch(wrongVersionRoot)).toThrow(
       expect.objectContaining({
@@ -300,9 +263,7 @@ describe("strict Pi coding-agent patch installer", () => {
       new RegExp(`SHA-256.*${PI_CODING_AGENT_PATCH_CONTRACT}`, "is"),
     );
 
-    const newTargetIndex = PI_CODING_AGENT_PATCH_TARGETS.findIndex(
-      (target) => target.pristineSha256 === null,
-    );
+    const newTargetIndex = PI_CODING_AGENT_PATCH_TARGETS.findIndex((target) => target.pristineSha256 === null);
     expect(newTargetIndex).toBeGreaterThan(-1);
     const unexpectedTargetRoot = createFixture();
     const unexpectedTargetPath = path.join(
@@ -321,9 +282,7 @@ describe("strict Pi coding-agent patch installer", () => {
   });
 
   it("ships the strict installer before dependency installation", () => {
-    const pkg = JSON.parse(
-      fs.readFileSync(path.join(runtimePackageRoot, "package.json"), "utf8"),
-    ) as {
+    const pkg = JSON.parse(fs.readFileSync(path.join(runtimePackageRoot, "package.json"), "utf8")) as {
       files: string[];
       scripts: Record<string, string>;
     };
@@ -338,10 +297,7 @@ describe("strict Pi coding-agent patch installer", () => {
       "node scripts/apply-pi-coding-agent-patch.mjs && node scripts/patch-pi-ai-oauth-urls.mjs",
     );
 
-    for (const dockerfilePath of [
-      path.join(repoRoot, "Dockerfile"),
-      path.join(runtimePackageRoot, "Dockerfile"),
-    ]) {
+    for (const dockerfilePath of [path.join(repoRoot, "Dockerfile"), path.join(runtimePackageRoot, "Dockerfile")]) {
       const dockerfile = fs.readFileSync(dockerfilePath, "utf8");
       expect(dockerfile.indexOf("scripts/apply-pi-coding-agent-patch.mjs")).toBeGreaterThan(-1);
       expect(dockerfile.indexOf("scripts/apply-pi-coding-agent-patch.mjs")).toBeLessThan(

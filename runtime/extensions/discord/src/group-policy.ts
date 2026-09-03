@@ -30,9 +30,7 @@ function resolveDiscordGuildEntry(guilds: DiscordConfig["guilds"], groupSpace?: 
     return guilds[normalized];
   }
   if (normalized) {
-    const match = Object.values(guilds).find(
-      (entry) => normalizeDiscordSlug(entry?.slug ?? undefined) === normalized,
-    );
+    const match = Object.values(guilds).find((entry) => normalizeDiscordSlug(entry?.slug ?? undefined) === normalized);
     if (match) {
       return match;
     }
@@ -51,9 +49,7 @@ function resolveDiscordChannelEntry<TEntry extends SenderScopedToolsEntry>(
   const channelSlug = normalizeDiscordSlug(groupChannel);
   return (
     (params.groupId ? channelEntries[params.groupId] : undefined) ??
-    (channelSlug
-      ? (channelEntries[channelSlug] ?? channelEntries[`#${channelSlug}`])
-      : undefined) ??
+    (channelSlug ? (channelEntries[channelSlug] ?? channelEntries[`#${channelSlug}`]) : undefined) ??
     (groupChannel ? channelEntries[normalizeDiscordSlug(groupChannel)] : undefined)
   );
 }
@@ -76,10 +72,7 @@ function resolveSenderToolsEntry(
 }
 
 function resolveDiscordPolicyContext(params: ChannelGroupContext) {
-  const guildEntry = resolveDiscordGuildEntry(
-    params.cfg.channels?.discord?.guilds,
-    params.groupSpace,
-  );
+  const guildEntry = resolveDiscordGuildEntry(params.cfg.channels?.discord?.guilds, params.groupSpace);
   const channelEntries = guildEntry?.channels;
   const channelEntry =
     channelEntries && Object.keys(channelEntries).length > 0
@@ -99,9 +92,7 @@ export function resolveDiscordGroupRequireMention(params: ChannelGroupContext): 
   return true;
 }
 
-export function resolveDiscordGroupToolPolicy(
-  params: ChannelGroupContext,
-): GroupToolPolicyConfig | undefined {
+export function resolveDiscordGroupToolPolicy(params: ChannelGroupContext): GroupToolPolicyConfig | undefined {
   const context = resolveDiscordPolicyContext(params);
   const channelPolicy = resolveSenderToolsEntry(context.channelEntry, params);
   if (channelPolicy) {

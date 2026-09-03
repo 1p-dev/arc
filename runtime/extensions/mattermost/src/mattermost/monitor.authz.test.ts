@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveControlCommandGate } from "../../runtime-api.js";
 import type { ResolvedMattermostAccount } from "./accounts.js";
-import {
-  authorizeMattermostCommandInvocation,
-  resolveMattermostEffectiveAllowFromLists,
-} from "./monitor-auth.js";
+import { authorizeMattermostCommandInvocation, resolveMattermostEffectiveAllowFromLists } from "./monitor-auth.js";
 
 const accountFixture: ResolvedMattermostAccount = {
   accountId: "default",

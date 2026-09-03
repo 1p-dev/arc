@@ -1,3 +1,4 @@
+import { resolveEasyStateDir } from "../../canon/paths.js";
 /**
  * The voice chunk's runtime methods.
  *
@@ -26,8 +27,6 @@
  * methods alike, so it did not move with the handler.
  */
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { resolveEasyStateDir } from "../../canon/paths.js";
-import { appendSystemEntry } from "../system-entry.js";
 import {
   getAgentVoiceConfig,
   getVoiceBotPublicUrl,
@@ -35,6 +34,7 @@ import {
   setAgentVoiceConfig,
   type AgentVoiceConfig,
 } from "../../voice/config.js";
+import { getSpeakBackMode, setSpeakBackMode, SPEAK_BACK_MODE } from "../../voice/conversation-modes.js";
 import {
   listProviderVoices,
   listVoiceCredentials,
@@ -42,11 +42,6 @@ import {
   resolveVoiceCredentials,
   type VoiceCredentialRecord,
 } from "../../voice/credentials.js";
-import {
-  getSpeakBackMode,
-  setSpeakBackMode,
-  SPEAK_BACK_MODE,
-} from "../../voice/conversation-modes.js";
 import {
   armVoiceSessionPreparationLease,
   endVoiceSession,
@@ -56,8 +51,9 @@ import {
   startVoiceSession,
 } from "../../voice/sessions.js";
 import { linkVoiceCredentialRef } from "../../voice/setup-tool.js";
-import { VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK } from "../../voice/tunnel.js";
 import { getVoiceTunnelClient } from "../../voice/tunnel-runtime.js";
+import { VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK } from "../../voice/tunnel.js";
+import { appendSystemEntry } from "../system-entry.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const logVoice = createSubsystemLogger("voice");
@@ -132,10 +128,7 @@ function defaultVoiceModel(provider: string, kind: "stt" | "tts"): string | unde
 // interruptions here instead of injecting fake user messages that trigger
 // diagnosis runs mid-call. Entries are durable, render as SystemNoticeCards
 // when the UI chooses to show them, and remain available to the agent.
-const VOICE_EVENT_SHAPES: Record<
-  string,
-  { severity: "info" | "warn" | "error"; defaultText: string }
-> = {
+const VOICE_EVENT_SHAPES: Record<string, { severity: "info" | "warn" | "error"; defaultText: string }> = {
   // Call-level failure (transport, TTS/STT, voice-bot).
   error: { severity: "error", defaultText: "Voice call error." },
   // The voice LLM produced no speakable output.
@@ -228,12 +221,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const requestAgentId = (readVoiceParam(params, "agentId", "agent_id") as string | undefined) || "main";
       // A start against a sessionKey the registry already holds is a
       // reconnect of the live call, not a new one -- no call-started entry.
-      const requestedSessionKey = readVoiceParam(params, "sessionKey", "session_key") as
-        | string
-        | undefined;
-      const preexistingCall = requestedSessionKey
-        ? getVoiceSession({ sessionKey: requestedSessionKey })
-        : undefined;
+      const requestedSessionKey = readVoiceParam(params, "sessionKey", "session_key") as string | undefined;
+      const preexistingCall = requestedSessionKey ? getVoiceSession({ sessionKey: requestedSessionKey }) : undefined;
       const agentVoice = getAgentVoiceConfig(requestAgentId, stateDir);
       const availableCredentials = listVoiceCredentials(stateDir); // secret-scan-ok: metadata only
       // Helper: use request value, fall back to agent config, then undefined.
@@ -270,16 +259,12 @@ export const voiceHandlers: GatewayRequestHandlers = {
         );
       }
 
-      const requestedSttCredentialId = readVoiceParam(
-        params,
-        "sttCredentialId",
-        "stt_credential_id",
-      ) as string | undefined;
-      const requestedTtsCredentialId = readVoiceParam(
-        params,
-        "ttsCredentialId",
-        "tts_credential_id",
-      ) as string | undefined;
+      const requestedSttCredentialId = readVoiceParam(params, "sttCredentialId", "stt_credential_id") as
+        | string
+        | undefined;
+      const requestedTtsCredentialId = readVoiceParam(params, "ttsCredentialId", "tts_credential_id") as
+        | string
+        | undefined;
       // Resolve before registering the live call. A missing or stale provider
       // key must fail as an ordinary start error, not leave voice mode active
       // and crash later after the browser WebSocket has opened.
@@ -329,7 +314,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
         ttsSpeed: (() => {
           const v = readVoiceParam(params, "ttsSpeed", "tts_speed");
           if (v != null) return Number(v);
-          return ttsProviderMatchesStored ? agentVoice?.ttsSpeed ?? undefined : undefined;
+          return ttsProviderMatchesStored ? (agentVoice?.ttsSpeed ?? undefined) : undefined;
         })(),
         ttsCredentialId: runtime.ttsCredentialId,
         metadata:
@@ -515,7 +500,8 @@ export const voiceHandlers: GatewayRequestHandlers = {
         text,
         rollupKey: `voice:${event}`,
         data: { source: "voice", event, ...extraData },
-        idempotencyKey: (readVoiceParam(params, "idempotencyKey", "idempotency_key") as string | undefined) ?? undefined,
+        idempotencyKey:
+          (readVoiceParam(params, "idempotencyKey", "idempotency_key") as string | undefined) ?? undefined,
       });
       if (!result.ok) {
         return respond(false, undefined, {
@@ -551,13 +537,16 @@ export const voiceHandlers: GatewayRequestHandlers = {
         });
         return;
       }
-      const result = await linkVoiceCredentialRef({
-        provider: params?.provider,
-        credentialRef: params?.credentialRef ?? params?.credential_ref,
-        projectId: (params?.projectId ?? params?.project_id) as string | undefined,
-      }, {
-        stateDir,
-      });
+      const result = await linkVoiceCredentialRef(
+        {
+          provider: params?.provider,
+          credentialRef: params?.credentialRef ?? params?.credential_ref,
+          projectId: (params?.projectId ?? params?.project_id) as string | undefined,
+        },
+        {
+          stateDir,
+        },
+      );
       respond(true, { ...result, kind: "shared", source: "profile" });
     } catch (error) {
       respond(false, undefined, {
@@ -664,7 +653,10 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const ms = await voiceTunnelClient.ping();
       respond(true, { ok: true, latencyMs: ms });
     } catch (err) {
-      respond(false, undefined, { code: "tunnel_ping_failed", message: err instanceof Error ? err.message : String(err) });
+      respond(false, undefined, {
+        code: "tunnel_ping_failed",
+        message: err instanceof Error ? err.message : String(err),
+      });
     }
   },
 

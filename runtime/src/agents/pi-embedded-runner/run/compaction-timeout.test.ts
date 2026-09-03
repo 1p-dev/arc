@@ -14,9 +14,7 @@ function expectSelectedSnapshot(params: {
   expectedSnapshot: ReadonlyArray<ReturnType<typeof castAgentMessage>>;
   expectedSource: "current" | "pre-compaction";
   preCompactionSessionId: string;
-  preCompactionSnapshot: Parameters<
-    typeof selectCompactionTimeoutSnapshot
-  >[0]["preCompactionSnapshot"];
+  preCompactionSnapshot: Parameters<typeof selectCompactionTimeoutSnapshot>[0]["preCompactionSnapshot"];
   timedOutDuringCompaction: boolean;
 }) {
   const selected = selectCompactionTimeoutSnapshot({

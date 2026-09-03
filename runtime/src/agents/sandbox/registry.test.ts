@@ -43,8 +43,7 @@ const realFsWriteFile = fs.writeFile;
 
 function payloadMentionsContainer(payload: string, containerName: string): boolean {
   return (
-    payload.includes(`"containerName":"${containerName}"`) ||
-    payload.includes(`"containerName": "${containerName}"`)
+    payload.includes(`"containerName":"${containerName}"`) || payload.includes(`"containerName": "${containerName}"`)
   );
 }
 
@@ -107,11 +106,7 @@ beforeEach(() => {
 
     const payload = writeText(content);
     const gate = activeWriteGate;
-    if (
-      gate &&
-      target.includes(gate.targetFile) &&
-      payloadMentionsContainer(payload, gate.containerName)
-    ) {
+    if (gate && target.includes(gate.targetFile) && payloadMentionsContainer(payload, gate.containerName)) {
       if (!gate.started) {
         gate.started = true;
         gate.markStarted();
@@ -134,9 +129,7 @@ afterAll(async () => {
   await fs.rm(TEST_STATE_DIR, { recursive: true, force: true });
 });
 
-function browserEntry(
-  overrides: Partial<SandboxBrowserRegistryEntry> = {},
-): SandboxBrowserRegistryEntry {
+function browserEntry(overrides: Partial<SandboxBrowserRegistryEntry> = {}): SandboxBrowserRegistryEntry {
   return {
     containerName: "browser-a",
     sessionKey: "agent:main",
@@ -164,11 +157,7 @@ async function seedContainerRegistry(entries: SandboxRegistryEntry[]) {
 }
 
 async function seedBrowserRegistry(entries: SandboxBrowserRegistryEntry[]) {
-  await fs.writeFile(
-    SANDBOX_BROWSER_REGISTRY_PATH,
-    `${JSON.stringify({ entries }, null, 2)}\n`,
-    "utf-8",
-  );
+  await fs.writeFile(SANDBOX_BROWSER_REGISTRY_PATH, `${JSON.stringify({ entries }, null, 2)}\n`, "utf-8");
 }
 
 describe("registry race safety", () => {
@@ -214,9 +203,7 @@ describe("registry race safety", () => {
     await seedContainerRegistry([containerEntry({ containerName: "container-x" })]);
     const writeGate = installWriteGate("containers.json", "container-x");
 
-    const updatePromise = updateRegistry(
-      containerEntry({ containerName: "container-x", configHash: "updated" }),
-    );
+    const updatePromise = updateRegistry(containerEntry({ containerName: "container-x", configHash: "updated" }));
     await writeGate.waitForStart;
     const removePromise = removeRegistryEntry("container-x");
     writeGate.release();
@@ -246,9 +233,7 @@ describe("registry race safety", () => {
     await seedBrowserRegistry([browserEntry({ containerName: "browser-x" })]);
     const writeGate = installWriteGate("browsers.json", "browser-x");
 
-    const updatePromise = updateBrowserRegistry(
-      browserEntry({ containerName: "browser-x", configHash: "updated" }),
-    );
+    const updatePromise = updateBrowserRegistry(browserEntry({ containerName: "browser-x", configHash: "updated" }));
     await writeGate.waitForStart;
     const removePromise = removeBrowserRegistryEntry("browser-x");
     writeGate.release();
@@ -269,11 +254,7 @@ describe("registry race safety", () => {
     const invalidEntries = `{"entries":[{"sessionKey":"agent:main"}]}`;
     await seedMalformedContainerRegistry(invalidEntries);
     await seedMalformedBrowserRegistry(invalidEntries);
-    await expect(updateRegistry(containerEntry())).rejects.toThrow(
-      /Invalid sandbox registry format/,
-    );
-    await expect(updateBrowserRegistry(browserEntry())).rejects.toThrow(
-      /Invalid sandbox registry format/,
-    );
+    await expect(updateRegistry(containerEntry())).rejects.toThrow(/Invalid sandbox registry format/);
+    await expect(updateBrowserRegistry(browserEntry())).rejects.toThrow(/Invalid sandbox registry format/);
   });
 });

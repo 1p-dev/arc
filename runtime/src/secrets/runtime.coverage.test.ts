@@ -7,16 +7,12 @@ import { listSecretTargetRegistryEntries } from "./target-registry.js";
 
 type SecretRegistryEntry = ReturnType<typeof listSecretTargetRegistryEntries>[number];
 
-const { resolveBundledPluginWebSearchProvidersMock, resolvePluginWebSearchProvidersMock } =
-  vi.hoisted(() => ({
-    resolveBundledPluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
-    resolvePluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
-  }));
+const { resolveBundledPluginWebSearchProvidersMock, resolvePluginWebSearchProvidersMock } = vi.hoisted(() => ({
+  resolveBundledPluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
+  resolvePluginWebSearchProvidersMock: vi.fn(() => buildTestWebSearchProviders()),
+}));
 
-const mockedModuleIds = [
-  "../plugins/web-search-providers.js",
-  "../plugins/web-search-providers.runtime.js",
-] as const;
+const mockedModuleIds = ["../plugins/web-search-providers.js", "../plugins/web-search-providers.runtime.js"] as const;
 
 let clearSecretsRuntimeSnapshot: typeof import("./runtime.js").clearSecretsRuntimeSnapshot;
 let prepareSecretsRuntimeSnapshot: typeof import("./runtime.js").prepareSecretsRuntimeSnapshot;
@@ -62,8 +58,7 @@ function createTestProvider(params: {
       providerConfig.apiKey = value;
     },
     getConfiguredCredentialValue: (config) =>
-      (config?.plugins?.entries?.[params.pluginId]?.config as { webSearch?: { apiKey?: unknown } })
-        ?.webSearch?.apiKey,
+      (config?.plugins?.entries?.[params.pluginId]?.config as { webSearch?: { apiKey?: unknown } })?.webSearch?.apiKey,
     setConfiguredCredentialValue: (configTarget, value) => {
       const plugins = (configTarget.plugins ??= {}) as { entries?: Record<string, unknown> };
       const entries = (plugins.entries ??= {});
@@ -135,11 +130,7 @@ function buildConfigForEasyTarget(entry: SecretRegistryEntry, envId: string): Ea
     id: envId,
   });
   if (entry.id === WILDCARD_WEB_SEARCH_TARGET_ID) {
-    setPathCreateStrict(
-      config,
-      ["tools", "web", "search", "provider"],
-      WILDCARD_WEB_SEARCH_PLUGIN_ID,
-    );
+    setPathCreateStrict(config, ["tools", "web", "search", "provider"], WILDCARD_WEB_SEARCH_PLUGIN_ID);
   }
   if (entry.id === "gateway.auth.password") {
     setPathCreateStrict(config, ["gateway", "auth", "mode"], "password");
@@ -171,11 +162,7 @@ function buildConfigForEasyTarget(entry: SecretRegistryEntry, envId: string): Ea
     setPathCreateStrict(config, ["channels", "zalo", "webhookUrl"], "https://example.com/hook");
   }
   if (entry.id === "channels.zalo.accounts.*.webhookSecret") {
-    setPathCreateStrict(
-      config,
-      ["channels", "zalo", "accounts", "sample", "webhookUrl"],
-      "https://example.com/hook",
-    );
+    setPathCreateStrict(config, ["channels", "zalo", "accounts", "sample", "webhookUrl"], "https://example.com/hook");
   }
   if (entry.id === "channels.feishu.verificationToken") {
     setPathCreateStrict(config, ["channels", "feishu", "connectionMode"], "webhook");
@@ -184,18 +171,10 @@ function buildConfigForEasyTarget(entry: SecretRegistryEntry, envId: string): Ea
     setPathCreateStrict(config, ["channels", "feishu", "connectionMode"], "webhook");
   }
   if (entry.id === "channels.feishu.accounts.*.verificationToken") {
-    setPathCreateStrict(
-      config,
-      ["channels", "feishu", "accounts", "sample", "connectionMode"],
-      "webhook",
-    );
+    setPathCreateStrict(config, ["channels", "feishu", "accounts", "sample", "connectionMode"], "webhook");
   }
   if (entry.id === "channels.feishu.accounts.*.encryptKey") {
-    setPathCreateStrict(
-      config,
-      ["channels", "feishu", "accounts", "sample", "connectionMode"],
-      "webhook",
-    );
+    setPathCreateStrict(config, ["channels", "feishu", "accounts", "sample", "connectionMode"], "webhook");
   }
   const voiceCallConfig = ["plugins", "entries", "voice-call", "config"];
   if (entry.id === "plugins.entries.voice-call.config.telnyx.apiKey") {
@@ -310,9 +289,7 @@ describe("secrets runtime target coverage", () => {
   });
 
   it("handles every openclaw.json registry target when configured as active", async () => {
-    const entries = listSecretTargetRegistryEntries().filter(
-      (entry) => entry.configFile === "openclaw.json",
-    );
+    const entries = listSecretTargetRegistryEntries().filter((entry) => entry.configFile === "openclaw.json");
     for (const [index, entry] of entries.entries()) {
       const envId = `OPENCLAW_SECRET_TARGET_${index}`;
       const expectedValue = `resolved-${entry.id}`;
@@ -322,24 +299,17 @@ describe("secrets runtime target coverage", () => {
         agentDirs: ["/tmp/openclaw-agent-main"],
         loadAuthStore: () => ({ version: 1, profiles: {} }),
       });
-      const resolved = getPath(
-        snapshot.config,
-        toConcretePathSegments(entry.pathPattern, wildcardSegmentFor(entry)),
-      );
+      const resolved = getPath(snapshot.config, toConcretePathSegments(entry.pathPattern, wildcardSegmentFor(entry)));
       if (entry.expectedResolvedValue === "string") {
         expect(resolved).toBe(expectedValue);
       } else {
-        expect(typeof resolved === "string" || (resolved && typeof resolved === "object")).toBe(
-          true,
-        );
+        expect(typeof resolved === "string" || (resolved && typeof resolved === "object")).toBe(true);
       }
     }
   });
 
   it("handles every auth-profiles registry target", async () => {
-    const entries = listSecretTargetRegistryEntries().filter(
-      (entry) => entry.configFile === "auth-profiles.json",
-    );
+    const entries = listSecretTargetRegistryEntries().filter((entry) => entry.configFile === "auth-profiles.json");
     for (const [index, entry] of entries.entries()) {
       const envId = `OPENCLAW_AUTH_SECRET_TARGET_${index}`;
       const expectedValue = `resolved-${entry.id}`;

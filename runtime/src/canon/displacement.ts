@@ -27,8 +27,8 @@
  * provider is as silent as an ignore on a default selection.
  */
 
-import { formatApproxDuration } from "./duration.js";
 import type { RouteDroppedModel } from "../agents/routing/router.js";
+import { formatApproxDuration } from "./duration.js";
 import type { FailoverReason } from "./reason-policy.js";
 
 /** How the displaced model came to be the selection. */
@@ -126,7 +126,6 @@ export type TraceStep = {
   note?: string;
 };
 
-
 /**
  * The plain-language phrase for a trace reason, as it reads after
  * "Tried <ref> — ". Lowercase fragment, no trailing stop; the sentence
@@ -134,10 +133,7 @@ export type TraceStep = {
  * is left ("rate-limited, about 12 minutes to go") -- relative, so the text
  * is true in every time zone the card is read in.
  */
-export function describeTraceReason(
-  reason: TraceReason | undefined,
-  opts?: { until?: number; now?: number },
-): string {
+export function describeTraceReason(reason: TraceReason | undefined, opts?: { until?: number; now?: number }): string {
   const remaining =
     opts?.until !== undefined && opts?.now !== undefined && opts.until > opts.now
       ? `, ${formatApproxDuration(opts.until - opts.now)} to go`
@@ -201,10 +197,7 @@ export function describeTraceReason(
  * `context_too_small` and the unknown default keep the exact bytes the card
  * used before this function existed.
  */
-function describeSelectedModelReason(
-  reason: TraceReason | undefined,
-  opts?: { until?: number; now?: number },
-): string {
+function describeSelectedModelReason(reason: TraceReason | undefined, opts?: { until?: number; now?: number }): string {
   const remaining =
     opts?.until !== undefined && opts?.now !== undefined && opts.until > opts.now
       ? `, ${formatApproxDuration(opts.until - opts.now)} to go`
@@ -275,9 +268,7 @@ export function formatSelectedModelDisplacementReason(params: {
   chosenRef: string;
   now?: number;
 }): string {
-  const step = params.steps.find(
-    (candidate) => candidate.ref === params.chosenRef && candidate.outcome !== "served",
-  );
+  const step = params.steps.find((candidate) => candidate.ref === params.chosenRef && candidate.outcome !== "served");
   const phrase = describeSelectedModelReason(step?.reason, {
     ...(step?.until !== undefined ? { until: step.until } : {}),
     ...(params.now !== undefined ? { now: params.now } : {}),
@@ -412,10 +403,7 @@ export type DisplacementExplanation = {
   why: string;
 };
 
-function plainClause(
-  step: Pick<TraceStep, "ref" | "reason" | "until" | "note">,
-  now?: number,
-): string {
+function plainClause(step: Pick<TraceStep, "ref" | "reason" | "until" | "note">, now?: number): string {
   const phrase = describeTraceReason(step.reason, { until: step.until, now });
   const note = step.note?.trim();
   return `${step.ref}: ${phrase}${note ? ` — ${note}` : ""}`;
@@ -428,11 +416,7 @@ function plainClause(
  * recorded is still named (operator, 2026-08-21: the card blamed an incidental
  * catalogue skip because the model that actually failed left no row).
  */
-function rankErrors(
-  steps: ReadonlyArray<TraceStep>,
-  chosenRef: string | undefined,
-  now?: number,
-): DisplacementError[] {
+function rankErrors(steps: ReadonlyArray<TraceStep>, chosenRef: string | undefined, now?: number): DisplacementError[] {
   const nonServed = steps.filter((step) => step.outcome !== "served");
   const chosen = chosenRef ? nonServed.filter((step) => step.ref === chosenRef) : [];
   const failed = nonServed.filter((step) => step.outcome === "failed" && !chosen.includes(step));
@@ -458,15 +442,10 @@ function rankErrors(
 }
 
 function formatChain(steps: ReadonlyArray<TraceStep>): string {
-  return steps
-    .map((step) => (step.outcome === "served" ? `${step.ref} (serving)` : step.ref))
-    .join(" → ");
+  return steps.map((step) => (step.outcome === "served" ? `${step.ref} (serving)` : step.ref)).join(" → ");
 }
 
-function remedyFromErrors(
-  errors: ReadonlyArray<DisplacementError>,
-  opts?: { addFallback?: boolean },
-): string {
+function remedyFromErrors(errors: ReadonlyArray<DisplacementError>, opts?: { addFallback?: boolean }): string {
   const causes = errors.filter((error) => error.cause);
   const source = causes.length > 0 ? causes : errors;
   return formatDisplacementRemedy(
@@ -535,8 +514,7 @@ export function explainTerminalWalk(params: {
   now?: number;
 }): DisplacementExplanation {
   const errors = rankErrors(params.steps, params.chosenRef, params.now);
-  const chain =
-    params.steps.length > 0 ? `${formatChain(params.steps)} (none served)` : "(nothing tried)";
+  const chain = params.steps.length > 0 ? `${formatChain(params.steps)} (none served)` : "(nothing tried)";
   const remedy = remedyFromErrors(errors, { addFallback: params.fallbackConfigured === false });
   const sentences: string[] = ["No model could serve this turn."];
   if (errors.length > 0) {
@@ -575,9 +553,7 @@ export const REFUSAL_STAYS_SENTENCE = "The chat stays on its current model.";
 // recognises our own notices by it on every reply surface (webchat, channels,
 // CLI), so it stays on the generic and impossible-fit sentences.
 
-export type ImpossibleFitReason =
-  | "base_prompt_exceeds_model_window"
-  | "newest_turn_exceeds_model_window";
+export type ImpossibleFitReason = "base_prompt_exceeds_model_window" | "newest_turn_exceeds_model_window";
 
 /** "16k", "1.2M", "900": the short token figure the operator's vocabulary uses. */
 function formatTokensShort(value: number): string {

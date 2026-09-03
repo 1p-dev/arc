@@ -14,12 +14,7 @@ import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../test-utils/channel-plugins.js";
 import { createCliDeps, mockAgentPayloads } from "./isolated-agent.delivery.test-helpers.js";
 import { runCronIsolatedAgentTurn } from "./isolated-agent.js";
-import {
-  makeCfg,
-  makeJob,
-  withTempCronHome,
-  writeSessionStore,
-} from "./isolated-agent.test-harness.js";
+import { makeCfg, makeJob, withTempCronHome, writeSessionStore } from "./isolated-agent.test-harness.js";
 import { setupIsolatedAgentTurnMocks } from "./isolated-agent.test-setup.js";
 
 type ChannelCase = {
@@ -149,11 +144,7 @@ describe("runCronIsolatedAgentTurn core-channel direct delivery", () => {
 
         const sendFn = deps[testCase.sendKey];
         expect(sendFn).toHaveBeenCalledTimes(1);
-        expect(sendFn).toHaveBeenCalledWith(
-          testCase.expectedTo,
-          "hello from cron",
-          expect.any(Object),
-        );
+        expect(sendFn).toHaveBeenCalledWith(testCase.expectedTo, "hello from cron", expect.any(Object));
       });
     });
   }

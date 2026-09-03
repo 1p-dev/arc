@@ -9,16 +9,27 @@
  */
 
 import * as fs from "fs/promises";
-import * as path from "path";
 import { isDeepStrictEqual } from "node:util";
+import * as path from "path";
+// The config path is resolved lazily through the runtime canon so it honours
+// EASY_CONFIG_PATH and EASY_STATE_DIR (k8s tenants put the real file at
+// `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
+// at every read/write site, never cache the value.
+import { EASY_CONFIG_PATH_ENV } from "../../canon/env-names.js";
+import { resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
+import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
+import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
+import { updateGateCurrentVersion } from "../../infra/boot-state.js";
+import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { getEasyBuildInfo } from "../../platform/build-info.js";
 import {
   beginUpdateWalkthrough,
   clearUpdateGate,
   UPDATE_LOCK_STALE_MS,
   type UpdateCompletionOutcome,
 } from "../../update-gate/index.js";
-import { getEasyBuildInfo } from "../../platform/build-info.js";
-import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import {
   diffConfig,
   diffUnretainedRequest,
@@ -29,24 +40,12 @@ import {
   withoutGeneratedConfigMeta,
   type ConfigDiff,
 } from "./config-diff.js";
-
-// The config path is resolved lazily through the runtime canon so it honours
-// EASY_CONFIG_PATH and EASY_STATE_DIR (k8s tenants put the real file at
-// `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
-// at every read/write site, never cache the value.
-import { EASY_CONFIG_PATH_ENV } from "../../canon/env-names.js";
-import { resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
-import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
-import {
-  agentFilesMode,
-  readAgentEntryFile,
-  stripAgentsListForDisk,
-} from "../../config/agent-files.js";
-import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.js";
-import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
-import { updateGateCurrentVersion } from "../../infra/boot-state.js";
-function configPath(): string { return resolveEasyConfigPath(); }
-function backupDir(): string { return path.join(resolveEasyStateDir(), "config-backups"); }
+function configPath(): string {
+  return resolveEasyConfigPath();
+}
+function backupDir(): string {
+  return path.join(resolveEasyStateDir(), "config-backups");
+}
 
 /**
  * Validate a config object against the runtime's Zod schema by writing it
@@ -84,7 +83,7 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
       const { snapshot } = await readConfigFileSnapshotForWrite();
       if (snapshot.valid) return null;
       return snapshot.issues.map((i: { path: string; message: string }) =>
-        i.path ? `${i.path}: ${i.message}` : i.message
+        i.path ? `${i.path}: ${i.message}` : i.message,
       );
     } finally {
       // Restore original env
@@ -113,7 +112,16 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
   }
 }
 
-type Action = "list_agents" | "get_agent" | "update_agent" | "get_config" | "update_config" | "batch" | "restart" | "clear_update" | "begin_update";
+type Action =
+  | "list_agents"
+  | "get_agent"
+  | "update_agent"
+  | "get_config"
+  | "update_config"
+  | "batch"
+  | "restart"
+  | "clear_update"
+  | "begin_update";
 
 type BatchOp =
   | { action: "update_agent"; agentId: string; updates: Record<string, any> }
@@ -125,7 +133,17 @@ const SiteAdminInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["list_agents", "get_agent", "update_agent", "get_config", "update_config", "batch", "restart", "clear_update", "begin_update"],
+      enum: [
+        "list_agents",
+        "get_agent",
+        "update_agent",
+        "get_config",
+        "update_config",
+        "batch",
+        "restart",
+        "clear_update",
+        "begin_update",
+      ],
       description:
         "Action to perform. list_agents: show all agents. get_agent: get one agent's config. update_agent: change one agent's fields (pass updates object with multiple fields). get_config: read a config section. update_config: update one config section (merges updates into existing; it CANNOT delete a key -- a null value is ignored, not removed, and the result lists such keys under 'skipped'. To delete, use the gateway tool's config.patch root merge-patch, which removes on null). batch: apply multiple update_agent and/or update_config operations in a single validated write (pass ops array). restart: restart the gateway. begin_update: claim the update walkthrough for THIS conversation (call at the start of every walkthrough, before any change). Returns acquired:true, or acquired:false when another conversation is actively mid-walkthrough — then STOP and tell the operator it is already being handled there; pass force:true only after the operator explicitly says to take it over here. The claim self-expires after ~15 quiet minutes and is released by clear_update. clear_update: record the terminal walkthrough result, advance the non-decreasing version marker and release the reduced-site gate. Call it after complete, partial and bailed walkthroughs, and immediately when the operator asks to use the site. Set outcome to complete, partial or operator-deferred and put unresolved work in the report and main AGENTS.md follow-up. Optional 'reason' records the specific result.",
     },
@@ -152,7 +170,8 @@ const SiteAdminInput = {
     },
     section: {
       type: "string",
-      description: "Top-level config key (for get_config and update_config). e.g. 'gateway', 'tools', 'skills', 'plugins'.",
+      description:
+        "Top-level config key (for get_config and update_config). e.g. 'gateway', 'tools', 'skills', 'plugins'.",
     },
     replace: {
       type: "boolean",
@@ -177,7 +196,8 @@ const SiteAdminInput = {
     },
     reason: {
       type: "string",
-      description: "Optional reason string recorded in update-db.json when using clear_update (e.g. 'user-skipped-via-chat').",
+      description:
+        "Optional reason string recorded in update-db.json when using clear_update (e.g. 'user-skipped-via-chat').",
     },
     outcome: {
       type: "string",
@@ -250,7 +270,10 @@ type WriteFailureDetails = {
 };
 
 class WriteConfigFailure extends Error {
-  constructor(message: string, readonly details: WriteFailureDetails) {
+  constructor(
+    message: string,
+    readonly details: WriteFailureDetails,
+  ) {
     super(message);
     this.name = "WriteConfigFailure";
   }
@@ -294,8 +317,7 @@ async function writeConfig(
 ): Promise<WriteConfigResult> {
   const issues = await validateConfig(config);
   if (issues && issues.length > 0) {
-    const validatorUnavailable =
-      issues.length === 1 && issues[0].startsWith(VALIDATOR_UNAVAILABLE_PREFIX);
+    const validatorUnavailable = issues.length === 1 && issues[0].startsWith(VALIDATOR_UNAVAILABLE_PREFIX);
     if (validatorUnavailable) {
       const reason = issues[0].slice(VALIDATOR_UNAVAILABLE_PREFIX.length).trim();
       if (opts?.confirmedDangerouslySkipValidation) {
@@ -316,9 +338,7 @@ async function writeConfig(
         );
       }
     } else {
-      throw new Error(
-        `Config validation failed (live config not modified):\n${issues.join("\n")}`,
-      );
+      throw new Error(`Config validation failed (live config not modified):\n${issues.join("\n")}`);
     }
   }
 
@@ -333,11 +353,10 @@ async function writeConfig(
     await release();
   };
   try {
-    const [{ readConfigFileSnapshotForWrite, writeConfigFile }, { isConfigWriteConflictError }] =
-      await Promise.all([
-        import("../../config/io.js"),
-        import("../../config/write-transaction.js"),
-      ]);
+    const [{ readConfigFileSnapshotForWrite, writeConfigFile }, { isConfigWriteConflictError }] = await Promise.all([
+      import("../../config/io.js"),
+      import("../../config/write-transaction.js"),
+    ]);
     const baseline = await readConfigFileSnapshotForWrite();
     let before: Record<string, any> = {};
     let beforeRaw: string | null = null;
@@ -350,11 +369,12 @@ async function writeConfig(
 
     const currentEngram = findAgent(composeAgentsIntoConfig(before), ENGRAM_AGENT_ID);
     const nextEngram = findAgent(config, ENGRAM_AGENT_ID);
-    const routesToEngram = Array.isArray(config.bindings) && config.bindings.some(
-      (binding: { agentId?: unknown }) =>
-        typeof binding?.agentId === "string" &&
-        binding.agentId.trim().toLowerCase() === ENGRAM_AGENT_ID,
-    );
+    const routesToEngram =
+      Array.isArray(config.bindings) &&
+      config.bindings.some(
+        (binding: { agentId?: unknown }) =>
+          typeof binding?.agentId === "string" && binding.agentId.trim().toLowerCase() === ENGRAM_AGENT_ID,
+      );
     if (!isDeepStrictEqual(nextEngram, currentEngram) || routesToEngram) {
       throw new Error(
         "protected_system_agent: Engram's agent configuration and channel bindings are fixed; configure only its Model Router rule",
@@ -474,14 +494,10 @@ async function writeConfig(
     } else {
       const beforeAgents = persistedAgentsById(beforeComposed);
       const expectedAgents = persistedAgentsById(config);
-      const intendedAgentIds = new Set([
-        ...Object.keys(beforeAgents),
-        ...Object.keys(expectedAgents),
-      ]);
+      const intendedAgentIds = new Set([...Object.keys(beforeAgents), ...Object.keys(expectedAgents)]);
       unpersisted = [...intendedAgentIds]
         .filter((id) => diffConfig(beforeAgents[id], expectedAgents[id]).changeCount > 0)
-        .filter((id) =>
-          diffConfig(readAgentEntryFile(id), expectedAgents[id]).changeCount > 0)
+        .filter((id) => diffConfig(readAgentEntryFile(id), expectedAgents[id]).changeCount > 0)
         .sort();
     }
     const persisted = diffPersistedConfig({
@@ -502,20 +518,14 @@ async function writeConfig(
       );
     }
     if (rootMismatch.changeCount > 0) {
-      failures.push(
-        `openclaw.json did not retain the requested state (${summariseConfigDiff(rootMismatch)})`,
-      );
+      failures.push(`openclaw.json did not retain the requested state (${summariseConfigDiff(rootMismatch)})`);
     }
     if (unpersisted.length > 0) {
-      failures.push(
-        `authoritative agent state did not retain the requested change for: ${unpersisted.join(", ")}`,
-      );
+      failures.push(`authoritative agent state did not retain the requested change for: ${unpersisted.join(", ")}`);
     }
     if (failures.length > 0) {
       const didPersist =
-        result.diff.changeCount > 0 ||
-        result.configDiff.changeCount > 0 ||
-        result.agentDiff.changeCount > 0;
+        result.diff.changeCount > 0 || result.configDiff.changeCount > 0 || result.agentDiff.changeCount > 0;
       const failureKind = didPersist ? "partial_write" : "write_failed_without_persistence";
       throw new WriteConfigFailure(
         `${failureKind}: ${failures.join("; ")}. Actual persisted result: ${summariseWriteResult(result)}.`,
@@ -541,9 +551,7 @@ async function writeConfig(
         },
       );
     }
-    console.log(
-      `[site_admin] config written (${persistedSummary})${backup ? ` backup=${path.basename(backup)}` : ""}`,
-    );
+    console.log(`[site_admin] config written (${persistedSummary})${backup ? ` backup=${path.basename(backup)}` : ""}`);
     return result;
   } catch (error) {
     operationError = error;
@@ -572,9 +580,7 @@ async function writeConfig(
 function summariseWriteResult(result: Pick<WriteConfigResult, "diff" | "configDiff">): string {
   if (!result.configDiff.suspiciousShrink) return summariseConfigDiff(result.diff);
   const summary = summariseConfigDiff(
-    result.diff.suspiciousShrink
-      ? { ...result.diff, suspiciousShrink: false }
-      : result.diff,
+    result.diff.suspiciousShrink ? { ...result.diff, suspiciousShrink: false } : result.diff,
   );
   return `${summary} ⚠️ openclaw.json size dropped ${result.configDiff.bytesBefore}→${result.configDiff.bytesAfter} bytes (possible data loss)`;
 }
@@ -612,11 +618,26 @@ function summariseAgent(a: Record<string, any>): Record<string, any> {
 // Keys allowed by the openclaw.json AgentEntrySchema (.strict()).
 // Nested paths (e.g. "identity.emoji") are allowed when the root key is here.
 const ALLOWED_AGENT_KEYS = new Set([
-  "id", "default", "name", "workspace", "agentDir", "model",
-  "thinkingDefault", "reasoningDefault", "fastModeDefault",
-  "skills", "memorySearch", "humanDelay", "heartbeat",
-  "identity", "groupChat", "subagents", "sandbox",
-  "params", "runtime", "emoji",
+  "id",
+  "default",
+  "name",
+  "workspace",
+  "agentDir",
+  "model",
+  "thinkingDefault",
+  "reasoningDefault",
+  "fastModeDefault",
+  "skills",
+  "memorySearch",
+  "humanDelay",
+  "heartbeat",
+  "identity",
+  "groupChat",
+  "subagents",
+  "sandbox",
+  "params",
+  "runtime",
+  "emoji",
 ]);
 
 const TOOL_POLICY_AUTHORITY_MESSAGE =
@@ -643,8 +664,12 @@ function toolPolicyAuthorityError(keys: string[]): {
 // (no runtime restart, no page refresh). Used to give the agent an accurate
 // "applied live" vs "restart may be needed" message after update_agent.
 const LIVE_AGENT_FIELDS = new Set([
-  "name", "emoji",
-  "identity.name", "identity.emoji", "identity.avatar", "identity.theme",
+  "name",
+  "emoji",
+  "identity.name",
+  "identity.emoji",
+  "identity.avatar",
+  "identity.theme",
 ]);
 
 function applyUpdates(agent: Record<string, any>, updates: Record<string, any>): string[] {
@@ -685,7 +710,9 @@ export function applyAgentOp(
   config: Record<string, any>,
   agentId: string,
   updates: Record<string, any>,
-): { ok: true; agentId: string; changed: string[]; rejected: string[] } | { ok: false; error: string; message: string } {
+):
+  | { ok: true; agentId: string; changed: string[]; rejected: string[] }
+  | { ok: false; error: string; message: string } {
   if (!agentId) return { ok: false, error: "missing_param", message: "agentId is required" };
   if (!updates || Object.keys(updates).length === 0) {
     return { ok: false, error: "missing_param", message: "updates is required and must not be empty" };
@@ -696,7 +723,8 @@ export function applyAgentOp(
     return {
       ok: false,
       error: "protected_system_agent",
-      message: "Engram's system identity, workspace, prompt and tool configuration are fixed. Set its model through Model Routing.",
+      message:
+        "Engram's system identity, workspace, prompt and tool configuration are fixed. Set its model through Model Routing.",
     };
   }
 
@@ -743,7 +771,11 @@ export function applyConfigOp(
     return { ok: false, error: "missing_param", message: "updates is required and must not be empty" };
   }
   if (section === "agents") {
-    return { ok: false, error: "use_update_agent", message: "Use update_agent for agent changes, not update_config with section='agents'." };
+    return {
+      ok: false,
+      error: "use_update_agent",
+      message: "Use update_agent for agent changes, not update_config with section='agents'.",
+    };
   }
   if (section === "meta") {
     return {
@@ -951,8 +983,7 @@ export function createSiteAdminTool(sessionKey?: string) {
       const section = params.section as string | undefined;
       const ops = params.ops as BatchOp[] | undefined;
       const writeOpts = {
-        confirmedDangerouslySkipValidation:
-          params.confirmedDangerouslySkipValidation === true,
+        confirmedDangerouslySkipValidation: params.confirmedDangerouslySkipValidation === true,
       };
 
       const config = await readConfig();
@@ -986,9 +1017,10 @@ export function createSiteAdminTool(sessionKey?: string) {
             } catch (error) {
               return writeErr(error);
             }
-            const rejectedMessage = result.rejected.length > 0
-              ? ` Rejected ${result.rejected.length} unknown key(s): ${result.rejected.join(", ")}.`
-              : "";
+            const rejectedMessage =
+              result.rejected.length > 0
+                ? ` Rejected ${result.rejected.length} unknown key(s): ${result.rejected.join(", ")}.`
+                : "";
             return ok({
               agentId,
               changed: [],
@@ -1008,16 +1040,18 @@ export function createSiteAdminTool(sessionKey?: string) {
           }
 
           const parts = [`Updated ${result.changed.length} field(s).`];
-          if (result.rejected.length > 0) parts.push(`Rejected ${result.rejected.length} unknown key(s): ${result.rejected.join(", ")}.`);
+          if (result.rejected.length > 0)
+            parts.push(`Rejected ${result.rejected.length} unknown key(s): ${result.rejected.join(", ")}.`);
           if (written) parts.push(summariseWriteResult(written) + ".");
           // Identity/display fields apply live (notifyAgentsChanged pushed an
           // agents.updated). Only tell the agent a restart might be needed when a
           // field that genuinely needs one (tools, skills, model, ...) changed --
           // otherwise it wrongly advises the user to refresh after a rename.
-          const allLive =
-            result.changed.length > 0 && result.changed.every((f) => LIVE_AGENT_FIELDS.has(f));
+          const allLive = result.changed.length > 0 && result.changed.every((f) => LIVE_AGENT_FIELDS.has(f));
           if (allLive) {
-            parts.push("Applied live: the new name/look updates in any open window within a moment, no refresh or restart needed.");
+            parts.push(
+              "Applied live: the new name/look updates in any open window within a moment, no refresh or restart needed.",
+            );
           } else if (result.changed.length > 0) {
             parts.push("Gateway restart may be needed for some changes to take effect.");
           }
@@ -1117,7 +1151,12 @@ export function createSiteAdminTool(sessionKey?: string) {
               if (!result.ok) {
                 return err(result.error, `ops[${i}]: ${result.message}`);
               }
-              results.push({ action: "update_agent", agentId: op.agentId, changed: result.changed, rejected: result.rejected });
+              results.push({
+                action: "update_agent",
+                agentId: op.agentId,
+                changed: result.changed,
+                rejected: result.rejected,
+              });
             } else if (op.action === "update_config") {
               const result = applyConfigOp(config, op.section, op.updates, op.replace === true);
               if (!result.ok) {
@@ -1131,7 +1170,10 @@ export function createSiteAdminTool(sessionKey?: string) {
                 skipped: result.skipped,
               });
             } else {
-              return err("invalid_op", `ops[${i}]: action must be "update_agent" or "update_config", got "${(op as any).action}"`);
+              return err(
+                "invalid_op",
+                `ops[${i}]: action must be "update_agent" or "update_config", got "${(op as any).action}"`,
+              );
             }
           }
 
@@ -1145,11 +1187,8 @@ export function createSiteAdminTool(sessionKey?: string) {
             withoutGeneratedConfigMeta(stripAgentsListForDisk(batchBefore)),
             withoutGeneratedConfigMeta(stripAgentsListForDisk(config)),
           );
-          const netChange =
-            batchRootDiff.changeCount > 0 || batchIntended.agentDiff.changeCount > 0;
-          const changedAgent = results.some(
-            (result) => result.action === "update_agent" && result.changed.length > 0,
-          );
+          const netChange = batchRootDiff.changeCount > 0 || batchIntended.agentDiff.changeCount > 0;
+          const changedAgent = results.some((result) => result.action === "update_agent" && result.changed.length > 0);
           if (!netChange) {
             let noWrite: WriteConfigResult;
             try {
@@ -1158,14 +1197,9 @@ export function createSiteAdminTool(sessionKey?: string) {
               return writeErr(error);
             }
             const cancelled = results.some((result) =>
-              result.action === "update_agent"
-                ? result.changed.length > 0
-                : result.updated.length > 0,
+              result.action === "update_agent" ? result.changed.length > 0 : result.updated.length > 0,
             );
-            const rejectedCount = results.reduce(
-              (total, result) => total + (result.rejected?.length ?? 0),
-              0,
-            );
+            const rejectedCount = results.reduce((total, result) => total + (result.rejected?.length ?? 0), 0);
             const noWriteResults = results.map((result) => ({
               ...result,
               persisted: false,
@@ -1173,9 +1207,8 @@ export function createSiteAdminTool(sessionKey?: string) {
             const reason = cancelled
               ? "The operations cancelled out to the original state; nothing was written."
               : "All requested values already matched; nothing was written.";
-            const rejectedNote = rejectedCount > 0
-              ? ` ${rejectedCount} unknown field(s) were rejected; see results.`
-              : "";
+            const rejectedNote =
+              rejectedCount > 0 ? ` ${rejectedCount} unknown field(s) were rejected; see results.` : "";
             return ok({
               operations: results.length,
               results: noWriteResults,
@@ -1199,9 +1232,7 @@ export function createSiteAdminTool(sessionKey?: string) {
             operations: results.length,
             results: results.map((result) => ({
               ...result,
-              persisted: result.action === "update_agent"
-                ? result.changed.length > 0
-                : result.updated.length > 0,
+              persisted: result.action === "update_agent" ? result.changed.length > 0 : result.updated.length > 0,
             })),
             diff: bw.diff,
             configDiff: bw.configDiff,
@@ -1298,9 +1329,9 @@ export function createSiteAdminTool(sessionKey?: string) {
                 ? " A previous walkthrough went quiet without finishing — some steps may already be applied; verify current state before redoing anything."
                 : result.tookOver === "superseded"
                   ? " A claim from an earlier platform version was replaced — verify current state before applying the new release notes."
-                : result.tookOver === "forced"
-                  ? " Taken over from a live walkthrough at the operator's request — the other conversation will be told to stand down."
-                  : "";
+                  : result.tookOver === "forced"
+                    ? " Taken over from a live walkthrough at the operator's request — the other conversation will be told to stand down."
+                    : "";
             return ok({
               ...result,
               message: `Walkthrough claimed for this conversation.${note} clear_update releases it; it also self-expires after ${Math.round(UPDATE_LOCK_STALE_MS / 60_000)} quiet minutes.`,
@@ -1319,13 +1350,10 @@ export function createSiteAdminTool(sessionKey?: string) {
         case "clear_update": {
           const mainWs = resolveDefaultAgentWorkspaceDirSync(config);
           const currentVersion = getEasyBuildInfo().version;
-          const reason = typeof params.reason === "string" && params.reason.length > 0
-            ? params.reason
-            : "walkthrough-complete";
+          const reason =
+            typeof params.reason === "string" && params.reason.length > 0 ? params.reason : "walkthrough-complete";
           const outcome: UpdateCompletionOutcome =
-            params.outcome === "partial" || params.outcome === "operator-deferred"
-              ? params.outcome
-              : "complete";
+            params.outcome === "partial" || params.outcome === "operator-deferred" ? params.outcome : "complete";
           try {
             const result = await clearUpdateGate({
               mainWorkspace: mainWs,
@@ -1333,9 +1361,7 @@ export function createSiteAdminTool(sessionKey?: string) {
               clearedReason: reason,
               outcome,
             });
-            console.info(
-              `[site_admin] update gate released outcome=${outcome} lastVersion=${result.lastVersion}`,
-            );
+            console.info(`[site_admin] update gate released outcome=${outcome} lastVersion=${result.lastVersion}`);
             const message = result.preservedExisting
               ? `Update gate already at ${result.lastVersion} (higher than current build ${currentVersion}); marker preserved, terminal outcome ${outcome} recorded and full site released.`
               : `Update gate recorded at ${result.lastVersion} with terminal outcome ${outcome}; full site released.`;

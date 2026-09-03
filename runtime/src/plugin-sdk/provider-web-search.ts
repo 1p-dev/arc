@@ -53,19 +53,13 @@ export {
 export { enablePluginInConfig } from "../plugins/enable.js";
 export { formatCliCommand } from "../cli/command-format.js";
 export { wrapWebContent } from "../security/external-content.js";
-export type {
-  WebSearchCredentialResolutionSource,
-  WebSearchProviderPlugin,
-  WebSearchProviderToolDefinition,
-};
+export type { WebSearchCredentialResolutionSource, WebSearchProviderPlugin, WebSearchProviderToolDefinition };
 
 /**
  * @deprecated Implement provider-owned `createTool(...)` directly on the
  * returned WebSearchProviderPlugin instead of routing through core.
  */
-export function createPluginBackedWebSearchProvider(
-  provider: WebSearchProviderPlugin,
-): WebSearchProviderPlugin {
+export function createPluginBackedWebSearchProvider(provider: WebSearchProviderPlugin): WebSearchProviderPlugin {
   return {
     ...provider,
     createTool: () => {

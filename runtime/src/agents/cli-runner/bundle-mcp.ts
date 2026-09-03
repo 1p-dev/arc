@@ -4,11 +4,7 @@ import type { EasyConfig } from "../../config/config.js";
 import { applyMergePatch } from "../../config/merge-patch.js";
 import type { CliBackendConfig } from "../../config/types.js";
 import { createManagedTempDir } from "../../infra/managed-temp.js";
-import {
-  extractMcpServerMap,
-  loadEnabledBundleMcpConfig,
-  type BundleMcpConfig,
-} from "../../plugins/bundle-mcp.js";
+import { extractMcpServerMap, loadEnabledBundleMcpConfig, type BundleMcpConfig } from "../../plugins/bundle-mcp.js";
 
 type PreparedCliBundleMcpConfig = {
   backend: CliBackendConfig;
@@ -78,18 +74,14 @@ export async function prepareCliBundleMcpConfig(params: {
     return { backend: params.backend };
   }
 
-  const existingMcpConfigPath =
-    findMcpConfigPath(params.backend.resumeArgs) ?? findMcpConfigPath(params.backend.args);
+  const existingMcpConfigPath = findMcpConfigPath(params.backend.resumeArgs) ?? findMcpConfigPath(params.backend.args);
   let mergedConfig: BundleMcpConfig = { mcpServers: {} };
 
   if (existingMcpConfigPath) {
     const resolvedExistingPath = path.isAbsolute(existingMcpConfigPath)
       ? existingMcpConfigPath
       : path.resolve(params.workspaceDir, existingMcpConfigPath);
-    mergedConfig = applyMergePatch(
-      mergedConfig,
-      await readExternalMcpConfig(resolvedExistingPath),
-    ) as BundleMcpConfig;
+    mergedConfig = applyMergePatch(mergedConfig, await readExternalMcpConfig(resolvedExistingPath)) as BundleMcpConfig;
   }
 
   const bundleConfig = loadEnabledBundleMcpConfig({
@@ -113,10 +105,7 @@ export async function prepareCliBundleMcpConfig(params: {
     backend: {
       ...params.backend,
       args: injectMcpConfigArgs(params.backend.args, mcpConfigPath),
-      resumeArgs: injectMcpConfigArgs(
-        params.backend.resumeArgs ?? params.backend.args ?? [],
-        mcpConfigPath,
-      ),
+      resumeArgs: injectMcpConfigArgs(params.backend.resumeArgs ?? params.backend.args ?? [], mcpConfigPath),
     },
     mcpConfigDir: tempDir,
     cleanup: async () => {

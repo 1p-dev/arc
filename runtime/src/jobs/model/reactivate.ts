@@ -1,6 +1,6 @@
+import type { Job } from "../../orchestration/types.js";
 import { saveJob } from "../store/jobs.js";
 import { clearOperatorAttention, clearTerminalNotifications } from "./safety.js";
-import type { Job } from "../../orchestration/types.js";
 
 /**
  * Re-open a non-active job because new work (a follow-up / revision task or a

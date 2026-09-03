@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  handleToolExecutionEnd,
-  handleToolExecutionStart,
-} from "./pi-embedded-subscribe.handlers.tools.js";
+import { handleToolExecutionEnd, handleToolExecutionStart } from "./pi-embedded-subscribe.handlers.tools.js";
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
 
 // Minimal mock context factory. Only the fields needed for the media emission path.
@@ -63,10 +60,7 @@ function createMockContext(overrides?: {
   } as unknown as EmbeddedPiSubscribeContext;
 }
 
-async function emitPngMediaToolResult(
-  ctx: EmbeddedPiSubscribeContext,
-  opts?: { isError?: boolean },
-) {
+async function emitPngMediaToolResult(ctx: EmbeddedPiSubscribeContext, opts?: { isError?: boolean }) {
   await handleToolExecutionEnd(ctx, {
     type: "tool_execution_end",
     toolName: "browser",
@@ -82,10 +76,7 @@ async function emitPngMediaToolResult(
   });
 }
 
-async function emitUntrustedToolMediaResult(
-  ctx: EmbeddedPiSubscribeContext,
-  mediaPathOrUrl: string,
-) {
+async function emitUntrustedToolMediaResult(ctx: EmbeddedPiSubscribeContext, mediaPathOrUrl: string) {
   await handleToolExecutionEnd(ctx, {
     type: "tool_execution_end",
     toolName: "plugin_tool",

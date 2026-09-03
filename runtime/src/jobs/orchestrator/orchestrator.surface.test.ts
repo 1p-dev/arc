@@ -13,16 +13,10 @@
  * is the same before and after the split.
  */
 import { describe, expect, it } from "vitest";
-
 import * as orchestrator from "./orchestrator.js";
 
 /** Every name the orchestrator module is allowed to expose. */
-const SURFACE = [
-  "checkJob",
-  "classifyStuckClaim",
-  "createOrchestrationService",
-  "resumeJob",
-] as const;
+const SURFACE = ["checkJob", "classifyStuckClaim", "createOrchestrationService", "resumeJob"] as const;
 
 describe("the orchestrator's export surface", () => {
   it("is exactly the four runtime names, no more", () => {

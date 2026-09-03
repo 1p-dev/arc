@@ -42,11 +42,7 @@ import { registerAvailabilityFaultHook } from "../canon/availability.js";
 import { describeTraceReason } from "../canon/displacement.js";
 import type { ProviderResultAssessment } from "../canon/provider-result.js";
 import { registerDispatchFaultHook } from "../canon/provider-result.js";
-import {
-  REASON_POLICY,
-  type AuthProfileFailureReason,
-  type FailoverReason,
-} from "../canon/reason-policy.js";
+import { REASON_POLICY, type AuthProfileFailureReason, type FailoverReason } from "../canon/reason-policy.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 export const DEFAULT_FAULT_TTL_SECONDS = 15 * 60;
@@ -175,9 +171,7 @@ function checkMasked(entity: FaultEntity): FaultMaskCheck {
   if (!verdict) {
     return { status: "unknown", why: "availability probe returned no verdict" };
   }
-  return verdict.disabled
-    ? { status: "masked", by: verdict.by, detail: verdict.detail }
-    : { status: "clear" };
+  return verdict.disabled ? { status: "masked", by: verdict.by, detail: verdict.detail } : { status: "clear" };
 }
 
 function isPredicateState(state: string): state is PredicateFaultState {
@@ -240,9 +234,7 @@ export function setFault(params: {
     throw new Error("a fault needs a stated reason");
   }
   if (!isPredicateState(params.state) && resolveOutcomeReason(params.state) === null) {
-    throw new Error(
-      `unknown fault state "${params.state}"; accepted states are ${acceptedStates().join(", ")}`,
-    );
+    throw new Error(`unknown fault state "${params.state}"; accepted states are ${acceptedStates().join(", ")}`);
   }
   const ttlSeconds = params.ttlSeconds ?? DEFAULT_FAULT_TTL_SECONDS;
   if (!Number.isFinite(ttlSeconds) || ttlSeconds <= 0) {
@@ -321,11 +313,7 @@ export function listRecentFaults(): EndedFaultRecord[] {
  * provider-wide fault gets the account's reason, which is the narrower
  * statement and therefore the one they meant.
  */
-function findOutcomeFault(input: {
-  provider: string;
-  modelId?: string;
-  profileId?: string;
-}): FaultRecord | null {
+function findOutcomeFault(input: { provider: string; modelId?: string; profileId?: string }): FaultRecord | null {
   const candidates = [
     input.profileId ? state.faults.get(`account:${input.profileId}`) : undefined,
     input.modelId ? state.faults.get(`model:${input.modelId}`) : undefined,
@@ -439,10 +427,7 @@ function toAvailabilityVerdict(record: FaultRecord): AccountAvailability | null 
 /** The class P hook the canon availability verdict consults (between the
  * operator-disable arm and the derived truth). Account fault first, then the
  * provider-wide one -- most specific wins, mirroring class O. */
-export function availabilityFaultHook(input: {
-  provider?: string;
-  profileId?: string;
-}): AccountAvailability | null {
+export function availabilityFaultHook(input: { provider?: string; profileId?: string }): AccountAvailability | null {
   sweepExpired(deps.now());
   const candidates = [
     input.profileId ? state.faults.get(`account:${input.profileId}`) : undefined,

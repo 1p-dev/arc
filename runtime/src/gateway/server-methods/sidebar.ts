@@ -1,8 +1,4 @@
-import {
-  listSidebarChats,
-  type SidebarChatCursor,
-  type SidebarFolderRef,
-} from "../../sidebar/store.js";
+import { listSidebarChats, type SidebarChatCursor, type SidebarFolderRef } from "../../sidebar/store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -36,9 +32,7 @@ function readFolderRefs(value: unknown): SidebarFolderRef[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) return undefined;
   const refs = value.map(readFolderRef);
-  return refs.every((ref): ref is SidebarFolderRef => ref !== null && ref !== undefined)
-    ? refs
-    : undefined;
+  return refs.every((ref): ref is SidebarFolderRef => ref !== null && ref !== undefined) ? refs : undefined;
 }
 
 function readCursor(value: unknown): SidebarChatCursor | null | undefined {
@@ -79,8 +73,7 @@ export const sidebarHandlers: GatewayRequestHandlers = {
       (params.unreadOnly !== undefined && unreadOnlyValue === undefined) ||
       (params.includeFolderStats !== undefined && includeFolderStatsValue === undefined) ||
       (!allProjectFolders && folder !== null && folder.projectId !== projectId) ||
-      (!allProjectFolders &&
-        prefetchFolders?.some((entry) => entry.projectId !== projectId) === true) ||
+      (!allProjectFolders && prefetchFolders?.some((entry) => entry.projectId !== projectId) === true) ||
       params.folderId !== undefined ||
       params.prefetchFolderIds !== undefined ||
       (params.cursor !== undefined && params.cursor !== null && cursor === undefined) ||

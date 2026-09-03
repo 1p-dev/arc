@@ -73,14 +73,7 @@ export function flowdownCliCandidates(context: ShippedPathContext): string[] {
           nodePath.resolve(moduleDir, "..", "flowdown", "flowdown.mjs"),
           nodePath.resolve(moduleDir, "..", "..", "flowdown", "flowdown.mjs"),
           nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
-          nodePath.resolve(
-            moduleDir,
-            ...REPO_ROOT_FROM_MODULE,
-            "flowdown",
-            "runtime",
-            "cli",
-            "flowdown.mjs",
-          ),
+          nodePath.resolve(moduleDir, ...REPO_ROOT_FROM_MODULE, "flowdown", "runtime", "cli", "flowdown.mjs"),
         ]
       : []),
     nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
@@ -125,9 +118,7 @@ export function flowdownCliFallbackPath(cwd: string): string {
  * extension dir) are DEAD -- an unconverged deploy keeps husks there, and a
  * rung that still reached them would resurrect stale content silently.
  */
-export function flowBackboneRootCandidates(
-  context: ShippedPathContext & { fromEnv?: string },
-): string[] {
+export function flowBackboneRootCandidates(context: ShippedPathContext & { fromEnv?: string }): string[] {
   const { moduleDir, cwd, fromEnv } = context;
   const DIR = ["assets", "flow-backbones"];
   return [

@@ -120,24 +120,22 @@ function guidanceFor(action: PlanLifecycleAction, status: TaskStatus): { reason:
  * Build the refusal a plan-lifecycle tool returns when the task is in the wrong
  * status. Always names a recovering action (or says plainly that none applies).
  */
-export function planLifecycleRejection(
-  action: PlanLifecycleAction,
-  status: TaskStatus,
-): PlanLifecycleRejection {
+export function planLifecycleRejection(action: PlanLifecycleAction, status: TaskStatus): PlanLifecycleRejection {
   const { reason, next } = guidanceFor(action, status);
   const tool = TOOL_FOR_ACTION[action];
 
-  const route = next === "task_spawn_worker"
-    ? "Dispatch it with `task_spawn_worker`; a worker resuming the task calls `task_claim` instead."
-    : next === "worker_list"
-      ? "Check the worker with `worker_list({ jobId, runId, includeTerminal: true })` and steer it with `teammate`; use `task_retry` only if the task must be reset."
-      : next === "task_approve_plan"
-        ? "Review it with `task_approve_plan` or `task_reject_plan`."
-        : next === "task_submit_plan"
-          ? "Submit a plan with `task_submit_plan` first."
-          : next === "task_retry"
-            ? "Reset it with `task_retry`, then dispatch it again."
-            : "Add a new task with `task_add` if more work is needed.";
+  const route =
+    next === "task_spawn_worker"
+      ? "Dispatch it with `task_spawn_worker`; a worker resuming the task calls `task_claim` instead."
+      : next === "worker_list"
+        ? "Check the worker with `worker_list({ jobId, runId, includeTerminal: true })` and steer it with `teammate`; use `task_retry` only if the task must be reset."
+        : next === "task_approve_plan"
+          ? "Review it with `task_approve_plan` or `task_reject_plan`."
+          : next === "task_submit_plan"
+            ? "Submit a plan with `task_submit_plan` first."
+            : next === "task_retry"
+              ? "Reset it with `task_retry`, then dispatch it again."
+              : "Add a new task with `task_add` if more work is needed.";
 
   return {
     error: "invalid_status",

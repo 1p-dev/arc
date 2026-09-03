@@ -34,10 +34,7 @@ export function isCooldownWorthyRateLimit(err: unknown): boolean {
  * Keeping this separate avoids classifying one provider attempt twice when its
  * verdict also drives auth-profile rotation and error presentation.
  */
-export function isCooldownWorthyRateLimitClassification(
-  reason: FailoverReason | null,
-  message?: string,
-): boolean {
+export function isCooldownWorthyRateLimitClassification(reason: FailoverReason | null, message?: string): boolean {
   if (reason !== "rate_limit") {
     return false;
   }

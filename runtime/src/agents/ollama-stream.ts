@@ -1,18 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import type {
-  AssistantMessage,
-  StopReason,
-  TextContent,
-  ToolCall,
-  Tool,
-} from "@earendil-works/pi-ai";
+import type { AssistantMessage, StopReason, TextContent, ToolCall, Tool } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import {
-  clampEffortLevel,
-  curatedEffortSpec,
-  type EffortLevel,
-} from "../catalog/curated-models.js";
+import { clampEffortLevel, curatedEffortSpec, type EffortLevel } from "../catalog/curated-models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { isNonSecretApiKeyMarker } from "./model-auth-markers.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "./ollama-defaults.js";
@@ -27,10 +17,7 @@ const log = createSubsystemLogger("ollama-stream");
 
 export const OLLAMA_NATIVE_BASE_URL = OLLAMA_DEFAULT_BASE_URL;
 
-export function resolveOllamaBaseUrlForRun(params: {
-  modelBaseUrl?: string;
-  providerBaseUrl?: string;
-}): string {
+export function resolveOllamaBaseUrlForRun(params: { modelBaseUrl?: string; providerBaseUrl?: string }): string {
   const providerBaseUrl = params.providerBaseUrl?.trim();
   if (providerBaseUrl) {
     return providerBaseUrl;
@@ -84,10 +71,7 @@ function isAsciiDigit(ch: string | undefined): boolean {
   return ch !== undefined && ch >= "0" && ch <= "9";
 }
 
-function parseJsonNumberToken(
-  input: string,
-  start: number,
-): { token: string; end: number; isInteger: boolean } | null {
+function parseJsonNumberToken(input: string, start: number): { token: string; end: number; isInteger: boolean } | null {
   let idx = start;
   if (input[idx] === "-") {
     idx += 1;
@@ -327,10 +311,7 @@ export function convertToOllamaMessages(
 // can't 400 the whole request: "value for properties at top-level must be an
 // object" was the exact error the operator saw.
 function sanitizeOllamaParameters(raw: unknown): Record<string, unknown> {
-  const params =
-    raw && typeof raw === "object" && !Array.isArray(raw)
-      ? { ...(raw as Record<string, unknown>) }
-      : {};
+  const params = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
   if (params.type !== "object") {
     params.type = "object";
   }
@@ -454,9 +435,7 @@ function resolveOllamaChatUrl(baseUrl: string): string {
   return `${apiBase}/api/chat`;
 }
 
-function resolveOllamaModelHeaders(model: {
-  headers?: unknown;
-}): Record<string, string> | undefined {
+function resolveOllamaModelHeaders(model: { headers?: unknown }): Record<string, string> | undefined {
   if (!model.headers || typeof model.headers !== "object" || Array.isArray(model.headers)) {
     return undefined;
   }
@@ -515,10 +494,7 @@ export function createOllamaStreamFn(
 
     const run = async () => {
       try {
-        const ollamaMessages = convertToOllamaMessages(
-          context.messages ?? [],
-          context.systemPrompt,
-        );
+        const ollamaMessages = convertToOllamaMessages(context.messages ?? [], context.systemPrompt);
 
         const ollamaTools = extractOllamaTools(context.tools);
 
@@ -547,10 +523,7 @@ export function createOllamaStreamFn(
           ...defaultHeaders,
           ...options?.headers,
         };
-        if (
-          options?.apiKey &&
-          (!headers.Authorization || !isNonSecretApiKeyMarker(options.apiKey))
-        ) {
+        if (options?.apiKey && (!headers.Authorization || !isNonSecretApiKeyMarker(options.apiKey))) {
           headers.Authorization = `Bearer ${options.apiKey}`;
         }
 
@@ -626,8 +599,7 @@ export function createOllamaStreamFn(
         // operation was aborted" card; every other adapter already aborts as an
         // aborted stop. A genuine API/network failure (no signal abort) keeps
         // the "error" termination so real problems still surface.
-        const wasAborted =
-          options?.signal?.aborted === true || (err instanceof Error && err.name === "AbortError");
+        const wasAborted = options?.signal?.aborted === true || (err instanceof Error && err.name === "AbortError");
         if (wasAborted) {
           stream.push({
             type: "error",

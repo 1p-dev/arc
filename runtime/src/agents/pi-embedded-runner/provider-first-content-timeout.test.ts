@@ -47,9 +47,7 @@ function assistantMessage(
   };
 }
 
-async function collectEvents(
-  stream: AssistantMessageEventStream | Promise<AssistantMessageEventStream>,
-) {
+async function collectEvents(stream: AssistantMessageEventStream | Promise<AssistantMessageEventStream>) {
   const events: AssistantMessageEvent[] = [];
   for await (const event of await stream) {
     events.push(event);

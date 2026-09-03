@@ -50,10 +50,7 @@ function createOllamaProviderConfig(injectNumCtxForOpenAICompat: boolean): EasyC
   };
 }
 
-function createFakeStream(params: {
-  events: unknown[];
-  resultMessage: unknown;
-}): FakeWrappedStream {
+function createFakeStream(params: { events: unknown[]; resultMessage: unknown }): FakeWrappedStream {
   return {
     async result() {
       return params.resultMessage;
@@ -69,9 +66,7 @@ function createFakeStream(params: {
 }
 
 async function invokeWrappedTestStream(
-  wrap: (
-    baseFn: (...args: never[]) => unknown,
-  ) => (...args: never[]) => FakeWrappedStream | Promise<FakeWrappedStream>,
+  wrap: (baseFn: (...args: never[]) => unknown) => (...args: never[]) => FakeWrappedStream | Promise<FakeWrappedStream>,
   baseFn: (...args: never[]) => unknown,
 ): Promise<FakeWrappedStream> {
   const wrappedFn = wrap(baseFn);
@@ -81,10 +76,7 @@ async function invokeWrappedTestStream(
 describe("resolvePromptBuildHookResult", () => {
   function createLegacyOnlyHookRunner() {
     return {
-      hasHooks: vi.fn(
-        (hookName: "before_prompt_build" | "before_agent_start") =>
-          hookName === "before_agent_start",
-      ),
+      hasHooks: vi.fn((hookName: "before_prompt_build" | "before_agent_start") => hookName === "before_agent_start"),
       runBeforePromptBuild: vi.fn(async () => undefined),
       runBeforePromptBuildForPlugin: vi.fn(async () => undefined),
       runBeforeAgentStart: vi.fn(async () => ({ prependContext: "from-hook" })),
@@ -183,9 +175,7 @@ describe("sessions_yield helpers", () => {
   });
 
   it("builds a hidden follow-up context note", () => {
-    expect(buildSessionsYieldContextMessage("Waiting for subagent")).toContain(
-      "Waiting for subagent",
-    );
+    expect(buildSessionsYieldContextMessage("Waiting for subagent")).toContain("Waiting for subagent");
     expect(buildSessionsYieldContextMessage("Waiting for subagent")).toContain(
       "ended intentionally via sessions_yield",
     );
@@ -261,12 +251,8 @@ describe("sessions_yield helpers", () => {
 
     stripSessionsYieldArtifacts(activeSession as never);
 
-    expect(activeSession.agent.state.messages).toEqual([
-      { role: "user", content: [{ type: "text", text: "hi" }] },
-    ]);
-    expect(activeSession.sessionManager.fileEntries).toEqual([
-      { type: "session", id: "session-root" },
-    ]);
+    expect(activeSession.agent.state.messages).toEqual([{ role: "user", content: [{ type: "text", text: "hi" }] }]);
+    expect(activeSession.sessionManager.fileEntries).toEqual([{ type: "session", id: "session-root" }]);
     expect(activeSession.sessionManager.byId.has("interrupt")).toBe(false);
     expect(activeSession.sessionManager.byId.has("aborted")).toBe(false);
     expect(activeSession.sessionManager.leafId).toBe("session-root");
@@ -319,9 +305,7 @@ describe("composeSystemPromptWithHookContext", () => {
       },
       {
         systemPrompt: composedSystemPrompt,
-        prompt: appendBootstrapPromptWarning("hello once more", [
-          "AGENTS.md: 200 raw -> 0 injected",
-        ]),
+        prompt: appendBootstrapPromptWarning("hello once more", ["AGENTS.md: 200 raw -> 0 injected"]),
       },
     ];
 
@@ -406,24 +390,16 @@ describe("resolveAttemptFsWorkspaceOnly", () => {
   });
 });
 describe("wrapStreamFnTrimToolCallNames", () => {
-  async function invokeWrappedStream(
-    baseFn: (...args: never[]) => unknown,
-    allowedToolNames?: Set<string>,
-  ) {
+  async function invokeWrappedStream(baseFn: (...args: never[]) => unknown, allowedToolNames?: Set<string>) {
     return await invokeWrappedTestStream(
       (innerBaseFn) => wrapStreamFnTrimToolCallNames(innerBaseFn as never, allowedToolNames),
       baseFn,
     );
   }
 
-  function createEventStream(params: {
-    event: unknown;
-    finalToolCall: { type: string; name: string };
-  }) {
+  function createEventStream(params: { event: unknown; finalToolCall: { type: string; name: string } }) {
     const finalMessage = { role: "assistant", content: [params.finalToolCall] };
-    const baseFn = vi.fn(() =>
-      createFakeStream({ events: [params.event], resultMessage: finalMessage }),
-    );
+    const baseFn = vi.fn(() => createFakeStream({ events: [params.event], resultMessage: finalMessage }));
     return { baseFn, finalMessage };
   }
 
@@ -1080,9 +1056,7 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
 
     expect(baseFn).toHaveBeenCalledTimes(1);
     const seenContext = baseFn.mock.calls[0]?.[1] as { messages: unknown[] };
-    const stopReasons = seenContext.messages.map(
-      (message) => (message as { stopReason?: unknown }).stopReason,
-    );
+    const stopReasons = seenContext.messages.map((message) => (message as { stopReason?: unknown }).stopReason);
     expect(stopReasons).not.toContain("error");
     expect(seenContext.messages).toHaveLength(messages.length - 1);
   });
@@ -1166,10 +1140,7 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
       createFakeStream({ events: [], resultMessage: { role: "assistant", content: [] } }),
     );
 
-    const wrapped = wrapStreamFnSanitizeMalformedToolCalls(
-      baseFn as never,
-      new Set(["sessions_spawn"]),
-    );
+    const wrapped = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["sessions_spawn"]));
     const stream = wrapped({} as never, { messages } as never, {} as never) as
       | FakeWrappedStream
       | Promise<FakeWrappedStream>;
@@ -1198,10 +1169,7 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
       createFakeStream({ events: [], resultMessage: { role: "assistant", content: [] } }),
     );
 
-    const wrapped = wrapStreamFnSanitizeMalformedToolCalls(
-      baseFn as never,
-      new Set(["admin.export"]),
-    );
+    const wrapped = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["admin.export"]));
     const stream = wrapped({} as never, { messages } as never, {} as never) as
       | FakeWrappedStream
       | Promise<FakeWrappedStream>;
@@ -1498,10 +1466,7 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
       createFakeStream({ events: [], resultMessage: { role: "assistant", content: [] } }),
     );
 
-    const wrapped = wrapStreamFnSanitizeMalformedToolCalls(
-      baseFn as never,
-      new Set(["exec", "exec2"]),
-    );
+    const wrapped = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["exec", "exec2"]));
     const stream = wrapped({} as never, { messages } as never, {} as never) as
       | FakeWrappedStream
       | Promise<FakeWrappedStream>;
@@ -2154,9 +2119,7 @@ describe("shouldInjectOllamaCompatNumCtx", () => {
 
 describe("decodeHtmlEntitiesInObject", () => {
   it("decodes HTML entities in string values", () => {
-    const result = decodeHtmlEntitiesInObject(
-      "source .env &amp;&amp; psql &quot;$DB&quot; -c &lt;query&gt;",
-    );
+    const result = decodeHtmlEntitiesInObject("source .env &amp;&amp; psql &quot;$DB&quot; -c &lt;query&gt;");
     expect(result).toBe('source .env && psql "$DB" -c <query>');
   });
 

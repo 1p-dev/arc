@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { serializeConversation } from "@earendil-works/pi-coding-agent/core/compaction";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent/core/extensions/types";
+import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   EASY_COMPACTION_CHECKPOINT_TARGET_CHARS,
@@ -40,9 +40,7 @@ function markedUser(entryId: string, offsetMinutes: number, text = "source"): Ag
 }
 
 function summaryForEnvelope(envelope: string, detail = "Current state"): string {
-  const ids = parseProvisionalCompactionEntryMarkers(envelope, { expectedNonce: nonce }).map(
-    (entry) => entry.entryId,
-  );
+  const ids = parseProvisionalCompactionEntryMarkers(envelope, { expectedNonce: nonce }).map((entry) => entry.entryId);
   const first = ids[0] ?? "missing-first";
   const last = ids.at(-1) ?? "missing-last";
   const citation = JSON.stringify({ fromEntryId: first, toEntryId: last });
@@ -101,9 +99,7 @@ describe("source unit construction", () => {
       { role: "user", content: "please list tabs", timestamp: 1 },
       {
         role: "assistant",
-        content: [
-          { type: "toolCall", id: "call_1", name: "browser", arguments: { action: "tabs" } },
-        ],
+        content: [{ type: "toolCall", id: "call_1", name: "browser", arguments: { action: "tabs" } }],
         model: "m",
         stopReason: "toolUse",
         timestamp: 2,
@@ -119,9 +115,7 @@ describe("source unit construction", () => {
     ] as unknown as AgentMessage[];
 
     const whole = serializeConversation(convertToLlm(messages));
-    const joined = messages
-      .map((message) => serializeConversation(convertToLlm([message])))
-      .join("\n\n");
+    const joined = messages.map((message) => serializeConversation(convertToLlm([message]))).join("\n\n");
     expect(joined).toBe(whole);
   });
 });
@@ -137,9 +131,7 @@ describe("envelope invariant end to end", () => {
     let seenUserMessage = "";
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
       seenUserMessage = request.userMessage;
-      return carrierResult(
-        `<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`,
-      );
+      return carrierResult(`<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`);
     });
     __testing.setRunEasyCompactorCallForTest(run);
 
@@ -205,9 +197,7 @@ describe("envelope invariant end to end", () => {
       let seen = "";
       const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
         seen = request.userMessage;
-        return carrierResult(
-          `<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`,
-        );
+        return carrierResult(`<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`);
       });
       __testing.setRunEasyCompactorCallForTest(run);
       await summarizeInStagesV2(baseParams(messages));
@@ -238,8 +228,7 @@ describe("tool-call argument cap in the serialised source", () => {
   it("caps a long string field head and tail and marks the omission", () => {
     const body = `${"H".repeat(5_000)}${"T".repeat(5_000)}`;
     const [capped] = cap([callMessage({ path: "jobs/plan.md", content: body })], 2_000);
-    const block = (capped as { content: Array<{ arguments?: Record<string, unknown> }> })
-      .content[0];
+    const block = (capped as { content: Array<{ arguments?: Record<string, unknown> }> }).content[0];
     const content = block?.arguments?.content as string;
     expect(content.length).toBeLessThan(2_200);
     expect(content).toContain("chars omitted for compaction");
@@ -259,8 +248,7 @@ describe("tool-call argument cap in the serialised source", () => {
     const body = "B".repeat(10_000);
     const original = callMessage({ content: body });
     cap([original], 2_000);
-    const block = (original as { content: Array<{ arguments?: Record<string, unknown> }> })
-      .content[0];
+    const block = (original as { content: Array<{ arguments?: Record<string, unknown> }> }).content[0];
     expect((block?.arguments?.content as string).length).toBe(10_000);
   });
 
@@ -268,9 +256,7 @@ describe("tool-call argument cap in the serialised source", () => {
     let seenUserMessage = "";
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
       seenUserMessage = request.userMessage;
-      return carrierResult(
-        `<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`,
-      );
+      return carrierResult(`<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`);
     });
     __testing.setRunEasyCompactorCallForTest(run);
 
@@ -334,9 +320,7 @@ describe("thinking cap in the serialised source", () => {
     let seenUserMessage = "";
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
       seenUserMessage = request.userMessage;
-      return carrierResult(
-        `<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`,
-      );
+      return carrierResult(`<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`);
     });
     __testing.setRunEasyCompactorCallForTest(run);
 
@@ -368,9 +352,7 @@ describe("single-pass v2 compaction", () => {
 
   it("uses one semantic request even when the old staged thresholds are exceeded", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) =>
-      carrierResult(
-        `<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`,
-      ),
+      carrierResult(`<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`),
     );
     __testing.setRunEasyCompactorCallForTest(run);
     const long = "natural source detail ".repeat(300);
@@ -389,9 +371,7 @@ describe("single-pass v2 compaction", () => {
     expect(result.reportFragments).toEqual([]);
     expect(result.reportStatus).toBe("valid");
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0]?.[0].request.systemPrompt).toContain(
-      "Return exactly one tagged artefact",
-    );
+    expect(run.mock.calls[0]?.[0].request.systemPrompt).toContain("Return exactly one tagged artefact");
     expect(run.mock.calls[0]?.[0].request.systemPrompt).not.toContain("<easy-compaction-history>");
   });
 
@@ -408,9 +388,7 @@ describe("single-pass v2 compaction", () => {
       if (calls === 1) {
         throw new Error("Your input exceeds the context window of this model.");
       }
-      return carrierResult(
-        `<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`,
-      );
+      return carrierResult(`<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`);
     });
     __testing.setRunEasyCompactorCallForTest(run);
 
@@ -438,17 +416,15 @@ describe("single-pass v2 compaction", () => {
     });
     __testing.setRunEasyCompactorCallForTest(run);
 
-    await expect(
-      summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)])),
-    ).rejects.toThrow(/403 terminated/);
+    await expect(summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]))).rejects.toThrow(
+      /403 terminated/,
+    );
     expect(run).toHaveBeenCalledTimes(1);
   });
 
   it("supplies the retained trail for interpretation without requiring it in output", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
-      expect(request.userMessage).toContain(
-        "Retained trail (remains verbatim after compaction): newest decision",
-      );
+      expect(request.userMessage).toContain("Retained trail (remains verbatim after compaction): newest decision");
       const summary = summaryForEnvelope(request.userMessage);
       expect(summary).not.toContain("newest decision");
       return carrierResult(`<easy-checkpoint>${summary}</easy-checkpoint>`);
@@ -473,9 +449,10 @@ describe("single-pass v2 compaction", () => {
       return carrierResult(`<easy-checkpoint>${current}</easy-checkpoint>`);
     });
     __testing.setRunEasyCompactorCallForTest(run);
-    const previousSummary = summaryForEnvelope(
-      `${marker("old-first", 0)}\n${marker("old-last", 1)}`,
-    ).replaceAll("entry-a", "old-first");
+    const previousSummary = summaryForEnvelope(`${marker("old-first", 0)}\n${marker("old-last", 1)}`).replaceAll(
+      "entry-a",
+      "old-first",
+    );
 
     const result = await summarizeInStagesV2({
       ...baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
@@ -488,17 +465,12 @@ describe("single-pass v2 compaction", () => {
 
   it("warns but preserves a valid summary above the soft target", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
-      const oversized = summaryForEnvelope(
-        request.userMessage,
-        `Preserved ${"detail ".repeat(7_000)}`,
-      );
+      const oversized = summaryForEnvelope(request.userMessage, `Preserved ${"detail ".repeat(7_000)}`);
       return carrierResult(`<easy-checkpoint>${oversized}</easy-checkpoint>`);
     });
     __testing.setRunEasyCompactorCallForTest(run);
 
-    const result = await summarizeInStagesV2(
-      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
-    );
+    const result = await summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]));
 
     expect(result.checkpoint.length).toBeGreaterThan(EASY_COMPACTION_CHECKPOINT_TARGET_CHARS);
     expect(run).toHaveBeenCalledTimes(1);
@@ -515,18 +487,14 @@ describe("single-pass v2 compaction", () => {
     );
     __testing.setRunEasyCompactorCallForTest(run);
 
-    const result = await summarizeInStagesV2(
-      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
-    );
+    const result = await summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]));
 
     expect(result.checkpoint).toBe("Rebuilt the carrier and shipped it.");
   });
 
   it("sends a large source whole rather than dividing it up front", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) =>
-      carrierResult(
-        `<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`,
-      ),
+      carrierResult(`<easy-checkpoint>${summaryForEnvelope(request.userMessage)}</easy-checkpoint>`),
     );
     __testing.setRunEasyCompactorCallForTest(run);
 
@@ -552,17 +520,12 @@ describe("single-pass v2 compaction", () => {
   // needed.
   it("keeps a summary that ignores the heading grammar", async () => {
     const run = vi.fn<typeof productionRunEasyCompactorCall>(async ({ request }) => {
-      const citation =
-        summaryForEnvelope(request.userMessage).match(/\{"fromEntryId[^}]*\}/u)?.[0] ?? "";
-      return carrierResult(
-        `<easy-checkpoint>Worked on the carrier and landed it. ${citation}</easy-checkpoint>`,
-      );
+      const citation = summaryForEnvelope(request.userMessage).match(/\{"fromEntryId[^}]*\}/u)?.[0] ?? "";
+      return carrierResult(`<easy-checkpoint>Worked on the carrier and landed it. ${citation}</easy-checkpoint>`);
     });
     __testing.setRunEasyCompactorCallForTest(run);
 
-    const result = await summarizeInStagesV2(
-      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
-    );
+    const result = await summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]));
 
     expect(result.checkpoint).toContain("Worked on the carrier");
   });
@@ -590,15 +553,11 @@ describe("single-pass v2 compaction", () => {
         // compaction died one split away from succeeding.
         throw new CompactorEmptyResponseError();
       }
-      return carrierResult(
-        `<easy-checkpoint>${summaryForEnvelope(firstEnvelope)}</easy-checkpoint>`,
-      );
+      return carrierResult(`<easy-checkpoint>${summaryForEnvelope(firstEnvelope)}</easy-checkpoint>`);
     });
     __testing.setRunEasyCompactorCallForTest(run);
 
-    const result = await summarizeInStagesV2(
-      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
-    );
+    const result = await summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]));
 
     expect(run.mock.calls.length).toBeGreaterThan(1);
     expect(result.checkpoint).toContain("## Goal");
@@ -628,15 +587,11 @@ describe("single-pass v2 compaction", () => {
       }
       // Cite the real source range on every pass: the combine pass is handed
       // partials, which carry citations but no markers of their own.
-      return carrierResult(
-        `<easy-checkpoint>${summaryForEnvelope(firstEnvelope)}</easy-checkpoint>`,
-      );
+      return carrierResult(`<easy-checkpoint>${summaryForEnvelope(firstEnvelope)}</easy-checkpoint>`);
     });
     __testing.setRunEasyCompactorCallForTest(run);
 
-    const result = await summarizeInStagesV2(
-      baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]),
-    );
+    const result = await summarizeInStagesV2(baseParams([markedUser("entry-a", 0), markedUser("entry-b", 1)]));
 
     expect(result.checkpoint).toContain("## Goal");
     // One refusal, two halves, one combine.
@@ -649,9 +604,9 @@ describe("single-pass v2 compaction", () => {
     });
     __testing.setRunEasyCompactorCallForTest(run);
 
-    await expect(
-      summarizeInStagesV2(baseParams([markedUser("entry-a", 0)])),
-    ).rejects.toBeInstanceOf(SummaryRequestOverflowError);
+    await expect(summarizeInStagesV2(baseParams([markedUser("entry-a", 0)]))).rejects.toBeInstanceOf(
+      SummaryRequestOverflowError,
+    );
     // Nothing to halve, so it must not retry the identical request.
     expect(run).toHaveBeenCalledTimes(1);
   });

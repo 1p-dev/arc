@@ -3,10 +3,7 @@ import { jsonResult, readNumberParam, readStringParam } from "easy/plugin-sdk/ag
 import type { EasyPluginApi } from "easy/plugin-sdk/plugin-runtime";
 import { runFirecrawlScrape } from "./firecrawl-client.js";
 
-function optionalStringEnum<const T extends readonly string[]>(
-  values: T,
-  options: { description?: string } = {},
-) {
+function optionalStringEnum<const T extends readonly string[]>(values: T, options: { description?: string } = {}) {
   return Type.Optional(
     Type.Unsafe<T[number]>({
       type: "string",
@@ -66,22 +63,16 @@ export function createFirecrawlScrapeTool(api: EasyPluginApi) {
     parameters: FirecrawlScrapeToolSchema,
     execute: async (_toolCallId: string, rawParams: Record<string, unknown>) => {
       const url = readStringParam(rawParams, "url", { required: true });
-      const extractMode =
-        readStringParam(rawParams, "extractMode") === "text" ? "text" : "markdown";
+      const extractMode = readStringParam(rawParams, "extractMode") === "text" ? "text" : "markdown";
       const maxChars = readNumberParam(rawParams, "maxChars", { integer: true });
       const maxAgeMs = readNumberParam(rawParams, "maxAgeMs", { integer: true });
       const timeoutSeconds = readNumberParam(rawParams, "timeoutSeconds", {
         integer: true,
       });
       const proxyRaw = readStringParam(rawParams, "proxy");
-      const proxy =
-        proxyRaw === "basic" || proxyRaw === "stealth" || proxyRaw === "auto"
-          ? proxyRaw
-          : undefined;
-      const onlyMainContent =
-        typeof rawParams.onlyMainContent === "boolean" ? rawParams.onlyMainContent : undefined;
-      const storeInCache =
-        typeof rawParams.storeInCache === "boolean" ? rawParams.storeInCache : undefined;
+      const proxy = proxyRaw === "basic" || proxyRaw === "stealth" || proxyRaw === "auto" ? proxyRaw : undefined;
+      const onlyMainContent = typeof rawParams.onlyMainContent === "boolean" ? rawParams.onlyMainContent : undefined;
+      const storeInCache = typeof rawParams.storeInCache === "boolean" ? rawParams.storeInCache : undefined;
 
       return jsonResult(
         await runFirecrawlScrape({

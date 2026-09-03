@@ -36,9 +36,7 @@ function isGogAvailable(): boolean {
 /**
  * Start the Gmail watch (registers with Gmail API)
  */
-async function startGmailWatch(
-  cfg: Pick<GmailHookRuntimeConfig, "account" | "label" | "topic">,
-): Promise<boolean> {
+async function startGmailWatch(cfg: Pick<GmailHookRuntimeConfig, "account" | "label" | "topic">): Promise<boolean> {
   const args = ["gog", ...buildGogWatchStartArgs(cfg)];
   try {
     const result = await runCommandWithTimeout(args, { timeoutMs: 120_000 });
@@ -158,9 +156,7 @@ export async function startGmailWatcher(cfg: EasyConfig): Promise<GmailWatcherSt
         port: runtimeConfig.serve.port,
         target: runtimeConfig.tailscale.target,
       });
-      log.info(
-        `tailscale ${runtimeConfig.tailscale.mode} configured for port ${runtimeConfig.serve.port}`,
-      );
+      log.info(`tailscale ${runtimeConfig.tailscale.mode} configured for port ${runtimeConfig.serve.port}`);
     } catch (err) {
       log.error(`tailscale setup failed: ${String(err)}`);
       return {
@@ -189,9 +185,7 @@ export async function startGmailWatcher(cfg: EasyConfig): Promise<GmailWatcherSt
     void startGmailWatch(runtimeConfig);
   }, renewMs);
 
-  log.info(
-    `gmail watcher started for ${runtimeConfig.account} (renew every ${runtimeConfig.renewEveryMinutes}m)`,
-  );
+  log.info(`gmail watcher started for ${runtimeConfig.account} (renew every ${runtimeConfig.renewEveryMinutes}m)`);
 
   return { started: true };
 }

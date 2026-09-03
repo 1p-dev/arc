@@ -45,9 +45,7 @@ let compactTesting: typeof import("./compact.js").__testing;
 let getApiProvider: typeof import("../pi-api-registry.js").getApiProvider;
 let unregisterApiProviders: typeof import("../pi-api-registry.js").unregisterApiProviders;
 let onSessionTranscriptUpdate: typeof import("../../sessions/transcript-events.js").onSessionTranscriptUpdate;
-let resolveCompactionPolicySpy: Awaited<
-  ReturnType<typeof loadCompactHooksHarness>
->["resolveCompactionPolicySpy"];
+let resolveCompactionPolicySpy: Awaited<ReturnType<typeof loadCompactHooksHarness>>["resolveCompactionPolicySpy"];
 
 const TEST_SESSION_ID = "session-1";
 const TEST_SESSION_KEY = "agent:main:session-1";
@@ -700,13 +698,9 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
         content: [{ type: "text", text: "checked" }],
       },
     ] as AgentMessage[];
-    expect(
-      compactTesting.hasRealConversationContent(
-        heartbeatToolResultWindow[1],
-        heartbeatToolResultWindow,
-        1,
-      ),
-    ).toBe(false);
+    expect(compactTesting.hasRealConversationContent(heartbeatToolResultWindow[1], heartbeatToolResultWindow, 1)).toBe(
+      false,
+    );
 
     const realAskToolResultWindow = [
       { role: "assistant", content: "NO_REPLY" },
@@ -718,13 +712,9 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
         content: [{ type: "text", text: "checked" }],
       },
     ] as AgentMessage[];
-    expect(
-      compactTesting.hasRealConversationContent(
-        realAskToolResultWindow[2],
-        realAskToolResultWindow,
-        2,
-      ),
-    ).toBe(true);
+    expect(compactTesting.hasRealConversationContent(realAskToolResultWindow[2], realAskToolResultWindow, 2)).toBe(
+      true,
+    );
   });
 
   it("registers the Ollama api provider before compaction", async () => {
@@ -827,8 +817,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     // The registry's whole risk is a mark that never clears: it would pin a
     // "compacting" indicator on an idle session. The clear lives in a finally
     // precisely so success, refusal, failure and THROW all clear it.
-    const { isSessionCompacting, resetCompactingSessionsForTest } =
-      await import("../../gateway/session-activity.js");
+    const { isSessionCompacting, resetCompactingSessionsForTest } = await import("../../gateway/session-activity.js");
     resetCompactingSessionsForTest();
     const sessionKey = "agent:main:aa:throwing-compaction";
     sanitizeSessionHistoryMock.mockImplementation(async () => {
@@ -926,9 +915,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
 
     expect(result.ok, JSON.stringify(result)).toBe(true);
     // The FULL key, prefix intact -- not the "aa:<chatId>" request form.
-    expect(getAgentRunContext("session-canonical")?.sessionKey).toBe(
-      "agent:main:aa:canonical-chat-id",
-    );
+    expect(getAgentRunContext("session-canonical")?.sessionKey).toBe("agent:main:aa:canonical-chat-id");
   });
 
   it("emits the live compaction activity from the manual direct path", async () => {
@@ -1078,11 +1065,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     });
     const clearOperationId = vi.fn();
     const bindOperationId = vi.fn(
-      (
-        _sessionManager: unknown,
-        _operationId: string,
-        _opts?: { forcedFirstKeptEntryId?: string },
-      ) => clearOperationId,
+      (_sessionManager: unknown, _operationId: string, _opts?: { forcedFirstKeptEntryId?: string }) => clearOperationId,
     );
     compactTesting.setActiveCompactionOperationIdForTest(bindOperationId);
 
@@ -1103,9 +1086,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
       expect(result.ok, JSON.stringify(result)).toBe(true);
       expect(result.compacted).toBe(true);
       // No forced cut: pi owns the cut point, which is what lets it split.
-      const bindArgs = bindOperationId.mock.calls[0]?.[2] as
-        | { forcedFirstKeptEntryId?: string }
-        | undefined;
+      const bindArgs = bindOperationId.mock.calls[0]?.[2] as { forcedFirstKeptEntryId?: string } | undefined;
       expect(bindArgs?.forcedFirstKeptEntryId).toBeUndefined();
     } finally {
       compactTesting.setActiveCompactionOperationIdForTest();
@@ -1205,9 +1186,9 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     // of "" is also 0. The cross-family residual used to be the only non-zero
     // source and it was wrong by ~4x. The provider's first-turn cache figure
     // is exact and in the agent's own tokeniser.
-    const assistant = sessionMessages.find(
-      (message) => (message as { role?: string }).role === "assistant",
-    ) as { usage?: unknown };
+    const assistant = sessionMessages.find((message) => (message as { role?: string }).role === "assistant") as {
+      usage?: unknown;
+    };
     assistant.usage = { input: 10, output: 20, cacheRead: 0, cacheWrite: 35_248 };
     const branch = [
       {
@@ -1373,9 +1354,9 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
   });
 
   it("aborts in-flight compaction when the caller abort signal fires", async () => {
-    const { compactWithSafetyTimeout } = await vi.importActual<
-      typeof import("./compaction-safety-timeout.js")
-    >("./compaction-safety-timeout.js");
+    const { compactWithSafetyTimeout } = await vi.importActual<typeof import("./compaction-safety-timeout.js")>(
+      "./compaction-safety-timeout.js",
+    );
     const controller = new AbortController();
     const compactStarted = createDeferred<void>();
 
@@ -1426,9 +1407,9 @@ describe("compactEmbeddedPiSession hooks (ownsCompaction engine)", () => {
       throw new Error("session generation changed");
     });
 
-    await expect(
-      compactEmbeddedPiSession(wrappedCompactionArgs({ beforeSessionAccess })),
-    ).rejects.toThrow("session generation changed");
+    await expect(compactEmbeddedPiSession(wrappedCompactionArgs({ beforeSessionAccess }))).rejects.toThrow(
+      "session generation changed",
+    );
 
     expect(beforeSessionAccess).toHaveBeenCalledOnce();
     expect(contextEngineCompactMock).not.toHaveBeenCalled();
@@ -1517,9 +1498,8 @@ describe("compactEmbeddedPiSession hooks (ownsCompaction engine)", () => {
         }),
       }),
     );
-    const runtimeContext = (
-      maintain.mock.calls[0]?.[0] as { runtimeContext?: Record<string, unknown> } | undefined
-    )?.runtimeContext;
+    const runtimeContext = (maintain.mock.calls[0]?.[0] as { runtimeContext?: Record<string, unknown> } | undefined)
+      ?.runtimeContext;
     expect(typeof runtimeContext?.rewriteTranscriptEntries).toBe("function");
   });
 

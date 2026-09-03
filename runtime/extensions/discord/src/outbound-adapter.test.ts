@@ -20,11 +20,9 @@ vi.mock("./send.js", async (importOriginal) => {
   return {
     ...actual,
     sendMessageDiscord: (...args: unknown[]) => hoisted.sendMessageDiscordMock(...args),
-    sendDiscordComponentMessage: (...args: unknown[]) =>
-      hoisted.sendDiscordComponentMessageMock(...args),
+    sendDiscordComponentMessage: (...args: unknown[]) => hoisted.sendDiscordComponentMessageMock(...args),
     sendPollDiscord: (...args: unknown[]) => hoisted.sendPollDiscordMock(...args),
-    sendWebhookMessageDiscord: (...args: unknown[]) =>
-      hoisted.sendWebhookMessageDiscordMock(...args),
+    sendWebhookMessageDiscord: (...args: unknown[]) => hoisted.sendWebhookMessageDiscordMock(...args),
   };
 });
 
@@ -51,11 +49,7 @@ const DEFAULT_DISCORD_SEND_RESULT = {
   channelId: "ch-1",
 } as const;
 
-function expectThreadBotSend(params: {
-  text: string;
-  result: unknown;
-  options?: Record<string, unknown>;
-}) {
+function expectThreadBotSend(params: { text: string; result: unknown; options?: Record<string, unknown> }) {
   expect(hoisted.sendMessageDiscordMock).toHaveBeenCalledWith(
     "channel:thread-1",
     params.text,
@@ -189,10 +183,7 @@ describe("discordOutbound", () => {
         avatarUrl: "https://example.com/avatar.png",
       }),
     );
-    expect(
-      (hoisted.sendWebhookMessageDiscordMock.mock.calls[0]?.[1] as { cfg?: unknown } | undefined)
-        ?.cfg,
-    ).toBe(cfg);
+    expect((hoisted.sendWebhookMessageDiscordMock.mock.calls[0]?.[1] as { cfg?: unknown } | undefined)?.cfg).toBe(cfg);
     expect(hoisted.sendMessageDiscordMock).not.toHaveBeenCalled();
     expect(result).toEqual({
       channel: "discord",

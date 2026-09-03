@@ -61,12 +61,7 @@ function normalizeSafeGoModule(raw: unknown): string | undefined {
     return undefined;
   }
   const moduleSpec = raw.trim();
-  if (
-    !moduleSpec ||
-    moduleSpec.startsWith("-") ||
-    moduleSpec.includes("\\") ||
-    moduleSpec.includes("://")
-  ) {
+  if (!moduleSpec || moduleSpec.startsWith("-") || moduleSpec.includes("\\") || moduleSpec.includes("://")) {
     return undefined;
   }
   if (!GO_MODULE_PATTERN.test(moduleSpec)) {
@@ -183,9 +178,7 @@ function parseInstallSpec(input: unknown): SkillInstallSpec | undefined {
   return spec;
 }
 
-export function resolveEasyMetadata(
-  frontmatter: ParsedSkillFrontmatter,
-): EasySkillMetadata | undefined {
+export function resolveEasyMetadata(frontmatter: ParsedSkillFrontmatter): EasySkillMetadata | undefined {
   const metadataObj = resolveEasyManifestBlock({ frontmatter });
   if (!metadataObj) {
     return undefined;
@@ -205,15 +198,10 @@ export function resolveEasyMetadata(
   };
 }
 
-export function resolveSkillInvocationPolicy(
-  frontmatter: ParsedSkillFrontmatter,
-): SkillInvocationPolicy {
+export function resolveSkillInvocationPolicy(frontmatter: ParsedSkillFrontmatter): SkillInvocationPolicy {
   return {
     userInvocable: parseFrontmatterBool(getFrontmatterString(frontmatter, "user-invocable"), true),
-    disableModelInvocation: parseFrontmatterBool(
-      getFrontmatterString(frontmatter, "disable-model-invocation"),
-      false,
-    ),
+    disableModelInvocation: parseFrontmatterBool(getFrontmatterString(frontmatter, "disable-model-invocation"), false),
   };
 }
 

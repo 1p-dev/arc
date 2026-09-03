@@ -16,7 +16,7 @@
  * runtime's `sessionInput.deliver`, which is the boundary the wake hands to.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import { clearAutoBumpPending, peekAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -24,7 +24,6 @@ import {
 } from "../../easy-db/orchestration-store.js";
 import { listTasks } from "../store/tasks.js";
 import { markWorkerEndedFromHook, recordWorkerSpawn } from "../store/worker-ledger.js";
-import { clearAutoBumpPending, peekAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
 import { installWorkerLedgerHooks } from "./worker-ledger-hooks.js";
 
 const JOB = "job-652";
@@ -32,8 +31,7 @@ const RUN = "run-652";
 const TASK = "task-652";
 const COORDINATOR = "agent:coordinator:job-652:run-652";
 const WORKER = "agent:worker:job-652:task-652";
-const TERMINAL =
-  "ModelFallbackFailureError: All models failed (3): anthropic/claude-opus-4-8: context overflow";
+const TERMINAL = "ModelFallbackFailureError: All models failed (3): anthropic/claude-opus-4-8: context overflow";
 
 const PRUNED = Symbol.for("easy.workerLedger.pruned");
 
@@ -61,8 +59,7 @@ function fakeApi() {
 }
 
 /** The release is floating and the wake is on setImmediate; let both land. */
-const settle = () =>
-  new Promise<void>((resolve) => setImmediate(() => setImmediate(() => setImmediate(resolve))));
+const settle = () => new Promise<void>((resolve) => setImmediate(() => setImmediate(() => setImmediate(resolve))));
 
 function seed(): void {
   const db = getOrchestrationDb();
@@ -107,10 +104,7 @@ describe("a worker that ends terminally, driven through the hook the gateway ins
     const { api, handlers, delivered } = fakeApi();
     installWorkerLedgerHooks(api);
 
-    handlers.get("subagent_ended")!(
-      { targetSessionKey: WORKER, runId: RUN, outcome: "error", error: TERMINAL },
-      {},
-    );
+    handlers.get("subagent_ended")!({ targetSessionKey: WORKER, runId: RUN, outcome: "error", error: TERMINAL }, {});
     await settle();
 
     // The half that always worked.
@@ -131,10 +125,7 @@ describe("a worker that ends terminally, driven through the hook the gateway ins
     const { api, handlers } = fakeApi();
     installWorkerLedgerHooks(api);
 
-    handlers.get("subagent_ended")!(
-      { targetSessionKey: WORKER, runId: RUN, outcome: "error", error: TERMINAL },
-      {},
-    );
+    handlers.get("subagent_ended")!({ targetSessionKey: WORKER, runId: RUN, outcome: "error", error: TERMINAL }, {});
     await settle();
 
     expect(peekAutoBumpPending(WORKER)).toBe(true);
@@ -146,10 +137,7 @@ describe("a worker that ends terminally, driven through the hook the gateway ins
     const { api, handlers, delivered } = fakeApi();
     installWorkerLedgerHooks(api);
 
-    handlers.get("subagent_ended")!(
-      { targetSessionKey: WORKER, runId: RUN, outcome: "ok" },
-      {},
-    );
+    handlers.get("subagent_ended")!({ targetSessionKey: WORKER, runId: RUN, outcome: "ok" }, {});
     await settle();
 
     expect((await listTasks(JOB)).find((t) => t.id === TASK)!.status).toBe("claimed");
@@ -175,10 +163,7 @@ describe("a worker that ends terminally, driven through the hook the gateway ins
     deliver.mockRejectedValue(new Error("session lane closed"));
     installWorkerLedgerHooks(api);
 
-    handlers.get("subagent_ended")!(
-      { targetSessionKey: WORKER, runId: RUN, outcome: "error", error: TERMINAL },
-      {},
-    );
+    handlers.get("subagent_ended")!({ targetSessionKey: WORKER, runId: RUN, outcome: "error", error: TERMINAL }, {});
     await settle();
 
     expect((await listTasks(JOB)).find((t) => t.id === TASK)!.status).toBe("failed");
@@ -192,10 +177,7 @@ describe("a worker that ends terminally, driven through the hook the gateway ins
 
     // Nothing pre-terminalised: if the release ran before the ledger write it
     // would find a `spawning` row and release nothing.
-    handlers.get("subagent_ended")!(
-      { targetSessionKey: WORKER, runId: RUN, outcome: "error", error: TERMINAL },
-      {},
-    );
+    handlers.get("subagent_ended")!({ targetSessionKey: WORKER, runId: RUN, outcome: "error", error: TERMINAL }, {});
     await settle();
 
     expect(delivered).toHaveLength(1);

@@ -1,10 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it } from "vitest";
-import {
-  createSensitiveToolResultDetails,
-  redactSensitiveToolResult,
-} from "./sensitive-tool-result.js";
+import { createSensitiveToolResultDetails, redactSensitiveToolResult } from "./sensitive-tool-result.js";
 import { guardSessionManager } from "./session-tool-result-guard-wrapper.js";
 
 describe("sensitive tool results", () => {
@@ -13,9 +10,7 @@ describe("sensitive tool results", () => {
       agentId: "worker-a",
       sessionKey: "session-a",
     });
-    const append = manager.appendMessage.bind(manager) as unknown as (
-      message: AgentMessage,
-    ) => void;
+    const append = manager.appendMessage.bind(manager) as unknown as (message: AgentMessage) => void;
     append({
       role: "assistant",
       content: [{ type: "toolCall", id: "call-vault", name: "oc_vault", arguments: {} }],

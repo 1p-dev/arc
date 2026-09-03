@@ -18,7 +18,6 @@ import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../easy-db/orchestration-store.js";
-import { retireClearedFlowdownStages } from "./workflow-replacement.js";
 import {
   getWorkerRunBySession,
   isWorkerTerminal,
@@ -27,6 +26,7 @@ import {
   recordWorkerSpawn,
   reviveCancelledWorkerRuns,
 } from "../store/worker-ledger.js";
+import { retireClearedFlowdownStages } from "./workflow-replacement.js";
 
 const JOB = "job-458";
 const RUN = "run-458";
@@ -80,14 +80,16 @@ describe("#458 superseded compile stages are retired, not cancelled", () => {
   it("retires the worker whose stage a re-seal cleared", async () => {
     spawn(SUPERSEDED, "task-superseded");
 
-    await retireClearedFlowdownStages(JOB, [{
-      jobId: JOB,
-      stage: "compiler",
-      taskId: "task-superseded",
-      sourceHash: "a".repeat(64),
-      planHash: null,
-      reservedAt: 1,
-    }]);
+    await retireClearedFlowdownStages(JOB, [
+      {
+        jobId: JOB,
+        stage: "compiler",
+        taskId: "task-superseded",
+        sourceHash: "a".repeat(64),
+        planHash: null,
+        reservedAt: 1,
+      },
+    ]);
 
     // `cancelled` here would be revivable, and the revive test above shows what
     // that costs: the session comes back holding a reservation that is gone.

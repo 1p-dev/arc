@@ -22,16 +22,14 @@ const inspectPortUsage = vi.fn(async (port: number) => ({
   listeners: [],
   hints: [],
 }));
-const buildGatewayInstallPlan = vi.fn(
-  async (params: { port: number; token?: string; env?: NodeJS.ProcessEnv }) => ({
-    programArguments: ["/bin/node", "cli", "gateway", "--port", String(params.port)],
-    workingDirectory: process.cwd(),
-    environment: {
-      EASY_GATEWAY_PORT: String(params.port),
-      ...(params.token ? { EASY_GATEWAY_TOKEN: params.token } : {}),
-    },
-  }),
-);
+const buildGatewayInstallPlan = vi.fn(async (params: { port: number; token?: string; env?: NodeJS.ProcessEnv }) => ({
+  programArguments: ["/bin/node", "cli", "gateway", "--port", String(params.port)],
+  workingDirectory: process.cwd(),
+  environment: {
+    EASY_GATEWAY_PORT: String(params.port),
+    ...(params.token ? { EASY_GATEWAY_TOKEN: params.token } : {}),
+  },
+}));
 
 const { runtimeLogs, defaultRuntime, resetRuntimeCapture } = createCliRuntimeCapture();
 
@@ -40,8 +38,7 @@ vi.mock("../gateway/call.js", () => ({
 }));
 
 vi.mock("../gateway/probe-auth.js", () => ({
-  resolveGatewayProbeAuthWithSecretInputs: (opts: unknown) =>
-    resolveGatewayProbeAuthWithSecretInputs(opts),
+  resolveGatewayProbeAuthWithSecretInputs: (opts: unknown) => resolveGatewayProbeAuthWithSecretInputs(opts),
 }));
 
 vi.mock("../daemon/program-args.js", () => ({
@@ -123,12 +120,7 @@ describe("daemon-cli coverage", () => {
 
   beforeEach(() => {
     daemonProgram = createDaemonProgram();
-    envSnapshot = captureEnv([
-      "EASY_STATE_DIR",
-      "EASY_CONFIG_PATH",
-      "EASY_GATEWAY_PORT",
-      "EASY_PROFILE",
-    ]);
+    envSnapshot = captureEnv(["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_GATEWAY_PORT", "EASY_PROFILE"]);
     process.env.EASY_STATE_DIR = "/tmp/openclaw-cli-state";
     process.env.EASY_CONFIG_PATH = "/tmp/openclaw-cli-state/openclaw.json";
     delete process.env.EASY_GATEWAY_PORT;
@@ -198,10 +190,7 @@ describe("daemon-cli coverage", () => {
 
     await runDaemonCommand(["daemon", "status", "--deep"]);
 
-    expect(findExtraGatewayServices).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ deep: true }),
-    );
+    expect(findExtraGatewayServices).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ deep: true }));
   });
 
   it("installs the daemon (json output)", async () => {
@@ -209,15 +198,7 @@ describe("daemon-cli coverage", () => {
     serviceIsLoaded.mockResolvedValueOnce(false);
     serviceInstall.mockClear();
 
-    await runDaemonCommand([
-      "daemon",
-      "install",
-      "--port",
-      "18789",
-      "--token",
-      "test-token",
-      "--json",
-    ]);
+    await runDaemonCommand(["daemon", "install", "--port", "18789", "--token", "test-token", "--json"]);
 
     expect(serviceInstall).toHaveBeenCalledTimes(1);
     const parsed = parseFirstJsonRuntimeLine<{

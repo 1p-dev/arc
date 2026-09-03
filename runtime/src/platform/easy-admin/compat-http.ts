@@ -1,7 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { EasyPluginApi } from "../../plugins/types.js";
-
 import {
   createEasyAdminClientFromEnv,
   EasyAdminApiError,
@@ -39,11 +38,7 @@ export function getCompatInternalPort(env: NodeJS.ProcessEnv = process.env): num
 }
 
 export function getCompatInternalSecret(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return firstNonEmpty(
-    env.EASY_INTERNAL_SECRET,
-    env.SIDECAR_INTERNAL_SECRET,
-    env.Sidecar__InternalSecret,
-  );
+  return firstNonEmpty(env.EASY_INTERNAL_SECRET, env.SIDECAR_INTERNAL_SECRET, env.Sidecar__InternalSecret);
 }
 
 function constantTimeEqual(actual: string, expected: string): boolean {
@@ -52,11 +47,7 @@ function constantTimeEqual(actual: string, expected: string): boolean {
   return timingSafeEqual(actualHash, expectedHash);
 }
 
-function sendEmpty(
-  res: ServerResponse,
-  status: number,
-  headers: Record<string, string> = {},
-): void {
+function sendEmpty(res: ServerResponse, status: number, headers: Record<string, string> = {}): void {
   res.writeHead(status, headers);
   res.end();
 }
@@ -158,20 +149,13 @@ async function readJsonObject(req: IncomingMessage): Promise<Record<string, unkn
 function property(object: Record<string, unknown>, name: string): unknown {
   const direct = object[name];
   if (direct !== undefined) return direct;
-  const key = Object.keys(object).find(
-    (candidate) => candidate.toLowerCase() === name.toLowerCase(),
-  );
+  const key = Object.keys(object).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
   return key === undefined ? undefined : object[key];
 }
 
 function integerProperty(object: Record<string, unknown>, name: string): number {
   const value = property(object, name);
-  if (
-    typeof value !== "number" ||
-    !Number.isInteger(value) ||
-    value < -2_147_483_648 ||
-    value > 2_147_483_647
-  ) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < -2_147_483_648 || value > 2_147_483_647) {
     throw new HttpInputError(400, `${name} must be a 32-bit integer.`);
   }
   return value;
@@ -231,9 +215,7 @@ function safeDecodePathSegment(value: string): string {
 function parsePathPort(raw: string): number | undefined {
   if (!/^-?\d+$/.test(raw)) return undefined;
   const value = Number(raw);
-  return Number.isInteger(value) && value >= -2_147_483_648 && value <= 2_147_483_647
-    ? value
-    : undefined;
+  return Number.isInteger(value) && value >= -2_147_483_648 && value <= 2_147_483_647 ? value : undefined;
 }
 
 function isGuid(value: string): boolean {
@@ -294,11 +276,7 @@ export function createEasyAdminCompatibilityHandler(
 
     const header = req.headers["x-internal-secret"];
     const suppliedSecret = Array.isArray(header) ? header[0] : header; // secret-scan-ok: request header
-    if (
-      !expectedSecret ||
-      typeof suppliedSecret !== "string" ||
-      !constantTimeEqual(suppliedSecret, expectedSecret)
-    ) {
+    if (!expectedSecret || typeof suppliedSecret !== "string" || !constantTimeEqual(suppliedSecret, expectedSecret)) {
       sendEmpty(res, 401);
       return;
     }

@@ -47,12 +47,8 @@ function shouldLogModelSelectionTiming(): boolean {
   return process.env.EASY_DEBUG_INGRESS_TIMING === "1";
 }
 
-let modelCatalogRuntimePromise:
-  | Promise<typeof import("../../agents/model-catalog.runtime.js")>
-  | undefined;
-let sessionStoreRuntimePromise:
-  | Promise<typeof import("../../config/sessions/store.runtime.js")>
-  | undefined;
+let modelCatalogRuntimePromise: Promise<typeof import("../../agents/model-catalog.runtime.js")> | undefined;
+let sessionStoreRuntimePromise: Promise<typeof import("../../config/sessions/store.runtime.js")> | undefined;
 
 function loadModelCatalogRuntime() {
   modelCatalogRuntimePromise ??= import("../../agents/model-catalog.runtime.js");
@@ -64,17 +60,7 @@ function loadSessionStoreRuntime() {
   return sessionStoreRuntimePromise;
 }
 
-const FUZZY_VARIANT_TOKENS = [
-  "lightning",
-  "preview",
-  "mini",
-  "fast",
-  "turbo",
-  "lite",
-  "beta",
-  "small",
-  "nano",
-];
+const FUZZY_VARIANT_TOKENS = ["lightning", "preview", "mini", "fast", "turbo", "lite", "beta", "small", "nano"];
 
 export type StoredModelOverride = {
   provider?: string;
@@ -94,10 +80,7 @@ function resolveModelOverrideFromEntry(entry?: SessionEntry): {
   return { provider, model };
 }
 
-function resolveParentSessionKeyCandidate(params: {
-  sessionKey?: string;
-  parentSessionKey?: string;
-}): string | null {
+function resolveParentSessionKeyCandidate(params: { sessionKey?: string; parentSessionKey?: string }): string | null {
   const explicit = params.parentSessionKey?.trim();
   if (explicit && explicit !== params.sessionKey) {
     return explicit;
@@ -158,10 +141,7 @@ function scoreFuzzyMatch(params: {
   const haystack = `${providerLower}/${modelLower}`;
   const key = modelKey(provider, model);
 
-  const scoreFragment = (
-    value: string,
-    weights: { exact: number; starts: number; includes: number },
-  ) => {
+  const scoreFragment = (value: string, weights: { exact: number; starts: number; includes: number }) => {
     if (!fragment) {
       return 0;
     }
@@ -315,10 +295,7 @@ export async function createModelSelectionState(params: {
     });
     allowedModelCatalog = allowed.allowedCatalog;
     allowedModelKeys = allowed.allowedKeys;
-    logStage(
-      "allowlist-built",
-      `allowed=${allowedModelCatalog.length} keys=${allowedModelKeys.size}`,
-    );
+    logStage("allowlist-built", `allowed=${allowedModelCatalog.length} keys=${allowedModelKeys.size}`);
   } else if (hasAllowlist) {
     const allowed = buildAllowedModelSet({
       cfg,
@@ -329,10 +306,7 @@ export async function createModelSelectionState(params: {
     });
     allowedModelCatalog = allowed.allowedCatalog;
     allowedModelKeys = allowed.allowedKeys;
-    logStage(
-      "configured-allowlist-built",
-      `allowed=${allowedModelCatalog.length} keys=${allowedModelKeys.size}`,
-    );
+    logStage("configured-allowlist-built", `allowed=${allowedModelCatalog.length} keys=${allowedModelKeys.size}`);
   } else if (configuredModelCatalog.length > 0) {
     logStage("configured-catalog-ready", `entries=${configuredModelCatalog.length}`);
   }
@@ -426,10 +400,7 @@ export async function createModelSelectionState(params: {
     });
     const agentThinkingDefault = agentEntry?.thinkingDefault as ThinkLevel | undefined;
     defaultThinkingLevel =
-      agentThinkingDefault ??
-      resolved ??
-      (agentCfg?.thinkingDefault as ThinkLevel | undefined) ??
-      "off";
+      agentThinkingDefault ?? resolved ?? (agentCfg?.thinkingDefault as ThinkLevel | undefined) ?? "off";
     return defaultThinkingLevel;
   };
 
@@ -641,8 +612,7 @@ export function resolveContextTokens(params: {
   // This read used to take it as an override -- config first, unconditionally
   // -- so a 372k model on an instance that set the cap to 1M recorded a 1M
   // window, and the context gauge divided by it (#573, the third defect).
-  const window =
-    lookupContextTokens(params.model, { allowAsyncLoad: false }) ?? DEFAULT_CONTEXT_TOKENS;
+  const window = lookupContextTokens(params.model, { allowAsyncLoad: false }) ?? DEFAULT_CONTEXT_TOKENS;
   const cap = params.agentCfg?.contextTokens;
   const resolved = typeof cap === "number" && cap > 0 && cap < window ? cap : window;
   return resolved;

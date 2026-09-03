@@ -22,8 +22,7 @@ vi.mock("./login.js", () => ({
 }));
 
 vi.mock("easy/plugin-sdk/setup", async () => {
-  const actual =
-    await vi.importActual<typeof import("easy/plugin-sdk/setup")>("easy/plugin-sdk/setup");
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/setup")>("easy/plugin-sdk/setup");
   return {
     ...actual,
     pathExists: pathExistsMock,
@@ -214,10 +213,7 @@ describe("whatsapp setup wizard", () => {
     });
 
     expect(loginWebMock).not.toHaveBeenCalled();
-    expect(harness.note).not.toHaveBeenCalledWith(
-      expect.stringContaining("easy channels login"),
-      "WhatsApp",
-    );
+    expect(harness.note).not.toHaveBeenCalledWith(expect.stringContaining("easy channels login"), "WhatsApp");
   });
 
   /**
@@ -236,9 +232,6 @@ describe("whatsapp setup wizard", () => {
       harness,
     });
 
-    expect(harness.note).toHaveBeenCalledWith(
-      expect.stringContaining("easy channels login"),
-      "WhatsApp",
-    );
+    expect(harness.note).toHaveBeenCalledWith(expect.stringContaining("easy channels login"), "WhatsApp");
   });
 });

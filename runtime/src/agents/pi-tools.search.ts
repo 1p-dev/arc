@@ -1,9 +1,9 @@
-import { Type } from "@sinclair/typebox";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
-import { assertSandboxPath } from "./sandbox-paths.js";
-import { jsonResult } from "./tools/common.js";
+import { Type } from "@sinclair/typebox";
 import type { AnyAgentTool } from "./pi-tools.types.js";
+import { assertSandboxPath } from "./sandbox-paths.js";
+import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
+import { jsonResult } from "./tools/common.js";
 
 /**
  * `sandbox_search` -- workspace-scoped filename + content search for JAILED agents.
@@ -212,8 +212,7 @@ export function createSandboxedSearchTool(params: SandboxSearchToolParams): AnyA
           hits,
           filesScanned,
           truncated,
-          note:
-            "No matches -- but this searched ONLY your own workspace files. Knowledge bases and shared workspaces are NOT searched by this tool: use sandbox_memory_search({ query }) for granted memory systems, and sandbox_search_get_file to list/read granted files.",
+          note: "No matches -- but this searched ONLY your own workspace files. Knowledge bases and shared workspaces are NOT searched by this tool: use sandbox_memory_search({ query }) for granted memory systems, and sandbox_search_get_file to list/read granted files.",
         });
       }
       return jsonResult({ ok: true, query, hits, filesScanned, truncated });

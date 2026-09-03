@@ -59,9 +59,7 @@ type GeminiGroundingResponse = {
 
 function resolveGeminiConfig(searchConfig?: SearchConfigRecord): GeminiConfig {
   const gemini = searchConfig?.gemini;
-  return gemini && typeof gemini === "object" && !Array.isArray(gemini)
-    ? (gemini as GeminiConfig)
-    : {};
+  return gemini && typeof gemini === "object" && !Array.isArray(gemini) ? (gemini as GeminiConfig) : {};
 }
 
 function resolveGeminiApiKey(gemini?: GeminiConfig): string | undefined {
@@ -102,10 +100,7 @@ async function runGeminiSearch(params: {
     },
     async (res) => {
       if (!res.ok) {
-        const safeDetail = ((await res.text()) || res.statusText).replace(
-          /key=[^&\s]+/gi,
-          "key=***",
-        );
+        const safeDetail = ((await res.text()) || res.statusText).replace(/key=[^&\s]+/gi, "key=***");
         throw new Error(`Gemini API error (${res.status}): ${safeDetail}`);
       }
 
@@ -119,9 +114,7 @@ async function runGeminiSearch(params: {
 
       if (data.error) {
         const rawMessage = data.error.message || data.error.status || "unknown";
-        throw new Error(
-          `Gemini API error (${data.error.code}): ${rawMessage.replace(/key=[^&\s]+/gi, "key=***")}`,
-        );
+        throw new Error(`Gemini API error (${data.error.code}): ${rawMessage.replace(/key=[^&\s]+/gi, "key=***")}`);
       }
 
       const candidate = data.candidates?.[0];
@@ -172,9 +165,7 @@ function createGeminiSchema() {
   });
 }
 
-function createGeminiToolDefinition(
-  searchConfig?: SearchConfigRecord,
-): WebSearchProviderToolDefinition {
+function createGeminiToolDefinition(searchConfig?: SearchConfigRecord): WebSearchProviderToolDefinition {
   return {
     description:
       "Search the web using Gemini with Google Search grounding. Returns AI-synthesized answers with citations from Google Search.",
@@ -198,17 +189,9 @@ function createGeminiToolDefinition(
       }
 
       const query = readStringParam(params, "query", { required: true });
-      const count =
-        readNumberParam(params, "count", { integer: true }) ??
-        searchConfig?.maxResults ??
-        undefined;
+      const count = readNumberParam(params, "count", { integer: true }) ?? searchConfig?.maxResults ?? undefined;
       const model = resolveGeminiModel(geminiConfig);
-      const cacheKey = buildSearchCacheKey([
-        "gemini",
-        query,
-        resolveSearchCount(count, DEFAULT_SEARCH_COUNT),
-        model,
-      ]);
+      const cacheKey = buildSearchCacheKey(["gemini", query, resolveSearchCount(count, DEFAULT_SEARCH_COUNT), model]);
       const cached = readCachedSearchPayload(cacheKey);
       if (cached) {
         return cached;
@@ -255,10 +238,8 @@ export function createGeminiWebSearchProvider(): WebSearchProviderPlugin {
     credentialPath: "plugins.entries.google.config.webSearch.apiKey",
     inactiveSecretPaths: ["plugins.entries.google.config.webSearch.apiKey"],
     getCredentialValue: (searchConfig) => getScopedCredentialValue(searchConfig, "gemini"),
-    setCredentialValue: (searchConfigTarget, value) =>
-      setScopedCredentialValue(searchConfigTarget, "gemini", value),
-    getConfiguredCredentialValue: (config) =>
-      resolveProviderWebSearchPluginConfig(config, "google")?.apiKey,
+    setCredentialValue: (searchConfigTarget, value) => setScopedCredentialValue(searchConfigTarget, "gemini", value),
+    getConfiguredCredentialValue: (config) => resolveProviderWebSearchPluginConfig(config, "google")?.apiKey,
     setConfiguredCredentialValue: (configTarget, value) => {
       setProviderWebSearchPluginConfigValue(configTarget, "google", "apiKey", value);
     },

@@ -114,11 +114,7 @@ function optional(value: string | undefined, label: string, maxLength = 500): st
   return value === undefined ? undefined : required(value, label, maxLength);
 }
 
-function optionalList(
-  values: string[] | undefined,
-  label: string,
-  maxItems = 64,
-): string[] | undefined {
+function optionalList(values: string[] | undefined, label: string, maxItems = 64): string[] | undefined {
   if (values === undefined) return undefined;
   if (values.length > maxItems) throw new Error(`Vault capture ${label} is invalid`);
   return [...new Set(values.map((value) => required(value, label, 200)))];

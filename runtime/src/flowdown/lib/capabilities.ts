@@ -1,9 +1,4 @@
-import type {
-  ParsedFlow,
-  CapabilityCheckResult,
-  CapabilityReport,
-  FlowRequirement,
-} from "./types.js";
+import type { ParsedFlow, CapabilityCheckResult, CapabilityReport, FlowRequirement } from "./types.js";
 
 /**
  * Check whether a parsed flow's declared and implicit capabilities are
@@ -17,9 +12,7 @@ import type {
 export function checkCapabilities(flow: ParsedFlow, availableIds: string[]): CapabilityReport {
   const available = new Set(availableIds.map((s) => s.trim()).filter(Boolean));
   // Index unprefixed names for loose matching
-  const availableNames = new Set(
-    [...available].filter((id) => !id.includes(":")).map((id) => id.toLowerCase()),
-  );
+  const availableNames = new Set([...available].filter((id) => !id.includes(":")).map((id) => id.toLowerCase()));
 
   const isAvailable = (req: { id: string; kind: string; name: string }) => {
     if (available.has(req.id)) return true;

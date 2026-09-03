@@ -6,14 +6,8 @@ import {
   type Model,
 } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
-import {
-  buildTeamChatInboundSystemContext,
-  type TeamChatRecord,
-} from "../../sessions/team-chat.js";
-import {
-  finalizeSystemMessagesForModel,
-  SYSTEM_ENTRY_WIRE_STAMP,
-} from "../system-message-context.js";
+import { buildTeamChatInboundSystemContext, type TeamChatRecord } from "../../sessions/team-chat.js";
+import { finalizeSystemMessagesForModel, SYSTEM_ENTRY_WIRE_STAMP } from "../system-message-context.js";
 import { queueTrailingTeamChatGuidance } from "./team-chat-guidance.js";
 import { wrapStreamFnAnnotateIncomingTeamChat } from "./team-chat-model-context.js";
 
@@ -67,12 +61,8 @@ describe("trailing team-chat guidance", () => {
     const content = (guidance as unknown as { content?: string } | undefined)?.content;
     expect(content).toBeTypeOf("string");
     expect(content).toContain('teammate(action="send", sessionKey="agent:main:aa:source"');
-    expect(content).toContain(
-      "when I ask a question, request work, or you have important new information",
-    );
-    expect(content).toContain(
-      "Do not send acknowledgements, repeats, confirmations, or other conversational filler",
-    );
+    expect(content).toContain("when I ask a question, request work, or you have important new information");
+    expect(content).toContain("Do not send acknowledgements, repeats, confirmations, or other conversational filler");
     expect(content).toContain("I and anyone watching this chat will see that message");
     expect(content).toContain("do not repeat or announce it as ordinary assistant text");
     expect(content).toContain("If I ask for no reply, stay silent");

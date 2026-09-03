@@ -44,8 +44,7 @@ export function registerSystemCli(program: Command) {
     .description("System tools (events, sentry, presence)")
     .addHelpText(
       "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/system", "docs.openclaw.ai/cli/system")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/system", "docs.openclaw.ai/cli/system")}\n`,
     );
 
   addGatewayClientOptions(
@@ -73,10 +72,7 @@ export function registerSystemCli(program: Command) {
   const sentry = system.command("sentry").description("Sentry controls");
 
   addGatewayClientOptions(
-    sentry
-      .command("last")
-      .description("Show the last sentry event")
-      .option("--json", "Output JSON", false),
+    sentry.command("last").description("Show the last sentry event").option("--json", "Output JSON", false),
   ).action(async (opts: SystemGatewayOpts) => {
     await runSystemGatewayCommand(opts, async () => {
       return await callGatewayFromCli("last-sentry", opts, undefined, {
@@ -86,42 +82,23 @@ export function registerSystemCli(program: Command) {
   });
 
   addGatewayClientOptions(
-    sentry
-      .command("enable")
-      .description("Enable Sentry")
-      .option("--json", "Output JSON", false),
+    sentry.command("enable").description("Enable Sentry").option("--json", "Output JSON", false),
   ).action(async (opts: SystemGatewayOpts) => {
     await runSystemGatewayCommand(opts, async () => {
-      return await callGatewayFromCli(
-        "set-sentry",
-        opts,
-        { enabled: true },
-        { expectFinal: false },
-      );
+      return await callGatewayFromCli("set-sentry", opts, { enabled: true }, { expectFinal: false });
     });
   });
 
   addGatewayClientOptions(
-    sentry
-      .command("disable")
-      .description("Disable Sentry")
-      .option("--json", "Output JSON", false),
+    sentry.command("disable").description("Disable Sentry").option("--json", "Output JSON", false),
   ).action(async (opts: SystemGatewayOpts) => {
     await runSystemGatewayCommand(opts, async () => {
-      return await callGatewayFromCli(
-        "set-sentry",
-        opts,
-        { enabled: false },
-        { expectFinal: false },
-      );
+      return await callGatewayFromCli("set-sentry", opts, { enabled: false }, { expectFinal: false });
     });
   });
 
   addGatewayClientOptions(
-    system
-      .command("presence")
-      .description("List system presence entries")
-      .option("--json", "Output JSON", false),
+    system.command("presence").description("List system presence entries").option("--json", "Output JSON", false),
   ).action(async (opts: SystemGatewayOpts) => {
     await runSystemGatewayCommand(opts, async () => {
       return await callGatewayFromCli("system-presence", opts, undefined, {

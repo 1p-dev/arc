@@ -18,13 +18,9 @@
 import { checkFlowExecutionProjectBinding } from "../builds/execution-project.js";
 import { computeFlowSourceHash, getLatestSuccessfulFlowBuild } from "../builds/registry.js";
 import { getAllFlowTriggerSubscriptions } from "../list.js";
+import { getFlowTriggerState, recordFlowTriggerFire, type FlowTriggerSubscription } from "../store/trigger-registry.js";
 import { startArtifactRun } from "./artifact-runner.js";
 import { requestFlowRunHealing } from "./healing.js";
-import {
-  getFlowTriggerState,
-  recordFlowTriggerFire,
-  type FlowTriggerSubscription,
-} from "../store/trigger-registry.js";
 
 export async function fireCompiledTrigger(
   subscription: FlowTriggerSubscription,
@@ -126,8 +122,7 @@ export async function fireCompiledTrigger(
     let executionProjectId = params.projectId;
     if (dispatchBuild.executionProjectId) {
       if (params.projectId && params.projectId !== dispatchBuild.executionProjectId) {
-        const error =
-          "Trigger execution Project does not match the authority sealed onto the accepted build.";
+        const error = "Trigger execution Project does not match the authority sealed onto the accepted build.";
         recordFlowTriggerFire({ subscription: currentSubscription, error });
         return {
           ok: false,

@@ -43,10 +43,7 @@ function normalizeExecAsk(value?: string): ExecAsk | undefined {
   return undefined;
 }
 
-function parseExecDirectiveArgs(raw: string): Omit<
-  ExecDirectiveParse,
-  "cleaned" | "hasDirective"
-> & {
+function parseExecDirectiveArgs(raw: string): Omit<ExecDirectiveParse, "cleaned" | "hasDirective"> & {
   consumed: number;
 } {
   const len = raw.length;

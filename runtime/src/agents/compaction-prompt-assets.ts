@@ -60,8 +60,7 @@ export function readCompactionPromptAssetFromRoot(
   options: { preferDist?: boolean } = {},
 ): string {
   const paths = compactionAssetRelativePaths(filename);
-  const order =
-    options.preferDist === true ? [paths.dist, paths.source] : [paths.source, paths.dist];
+  const order = options.preferDist === true ? [paths.dist, paths.source] : [paths.source, paths.dist];
   for (const relativePath of order) {
     let text: string;
     try {
@@ -114,15 +113,11 @@ export function renderPromptTemplate(params: {
 
   const unknown = [...present].filter((name) => !expected.includes(name)).toSorted();
   if (unknown.length > 0) {
-    throw new Error(
-      `compaction_prompt_template_unknown_placeholder:${params.label}:${unknown.join(",")}`,
-    );
+    throw new Error(`compaction_prompt_template_unknown_placeholder:${params.label}:${unknown.join(",")}`);
   }
   const missing = expected.filter((name) => !present.has(name)).toSorted();
   if (missing.length > 0) {
-    throw new Error(
-      `compaction_prompt_template_missing_placeholder:${params.label}:${missing.join(",")}`,
-    );
+    throw new Error(`compaction_prompt_template_missing_placeholder:${params.label}:${missing.join(",")}`);
   }
 
   const substituted = params.template.replaceAll(

@@ -6,10 +6,7 @@ import { writeSkill } from "./skills.e2e-test-helpers.js";
 
 const tempDirs: string[] = [];
 
-async function withTempSkillDir(
-  name: string,
-  run: (params: { root: string; skillDir: string }) => Promise<void>,
-) {
+async function withTempSkillDir(name: string, run: (params: { root: string; skillDir: string }) => Promise<void>) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-skill-helper-"));
   tempDirs.push(root);
   const skillDir = path.join(root, name);
@@ -17,9 +14,7 @@ async function withTempSkillDir(
 }
 
 afterEach(async () => {
-  await Promise.all(
-    tempDirs.splice(0, tempDirs.length).map((dir) => fs.rm(dir, { recursive: true, force: true })),
-  );
+  await Promise.all(tempDirs.splice(0, tempDirs.length).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
 describe("writeSkill", () => {

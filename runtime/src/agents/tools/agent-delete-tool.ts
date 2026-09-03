@@ -31,15 +31,15 @@
 import * as fsSync from "node:fs";
 import * as path from "path";
 import { isSamePath, isWithin } from "../../canon/paths.js";
-import { composeAgentsIntoConfig } from "../../config/mutate.js";
-import { readAgentEntryFile } from "../../config/agent-files.js";
 import { easyStatePath, resolveEasyConfigPath } from "../../canon/paths.js";
-import { isCoreAgentId } from "../registry/agent-entry-canon.js";
+import { readAgentEntryFile } from "../../config/agent-files.js";
 import { partitionBindingsForDeletedAgent } from "../../config/bindings.js";
-import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
-import { listMemorySystems } from "../../knowledge/memory-systems.js";
-import { teardownAgentRegistration } from "../registry/delete.js";
+import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { listMemorySystems } from "../../knowledge/memory-systems.js";
+import { isCoreAgentId } from "../registry/agent-entry-canon.js";
+import { teardownAgentRegistration } from "../registry/delete.js";
+import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
 
 function jsonText(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
@@ -105,9 +105,7 @@ function cronJobsForAgent(agentId: string): string[] {
     const raw = fsSync.readFileSync(easyStatePath("cron", "jobs.json"), "utf-8");
     const store = JSON.parse(raw);
     const jobs = Array.isArray(store?.jobs) ? store.jobs : [];
-    return jobs
-      .filter((j: any) => j?.agentId === agentId)
-      .map((j: any) => String(j?.name || j?.id || "job"));
+    return jobs.filter((j: any) => j?.agentId === agentId).map((j: any) => String(j?.name || j?.id || "job"));
   } catch {
     return [];
   }
@@ -117,12 +115,20 @@ function cronJobsForAgent(agentId: string): string[] {
 function describeLeftovers(agentId: string, workspace: string | undefined) {
   let workspaceExists = false;
   if (workspace) {
-    try { workspaceExists = fsSync.statSync(workspace).isDirectory(); } catch { /* absent */ }
+    try {
+      workspaceExists = fsSync.statSync(workspace).isDirectory();
+    } catch {
+      /* absent */
+    }
   }
   let sessionCount = 0;
   try {
-    sessionCount = fsSync.readdirSync(easyStatePath("agents", agentId, "sessions")).filter((f) => f.endsWith(".jsonl")).length;
-  } catch { /* no sessions dir */ }
+    sessionCount = fsSync
+      .readdirSync(easyStatePath("agents", agentId, "sessions"))
+      .filter((f) => f.endsWith(".jsonl")).length;
+  } catch {
+    /* no sessions dir */
+  }
 
   // Memory systems living under the agent's workspace. Rows are left intact —
   // memory is data, and rows without an agent still render on the Memories page.
@@ -141,7 +147,9 @@ function describeLeftovers(agentId: string, workspace: string | undefined) {
             isSamePath(r.workspace_path, workspace),
         )
         .map((r) => r.slug);
-    } catch { /* registry unavailable — leave the list empty */ }
+    } catch {
+      /* registry unavailable — leave the list empty */
+    }
   }
 
   return {
@@ -206,9 +214,15 @@ export function createAgentDeleteTool() {
         cron_jobs_blocked_until_repointed: orphanCron,
       };
       const breakageNote =
-        (deadBindings.length ? ` ${deadBindings.length} channel route(s) will be REMOVED, so that traffic stops reaching any agent until re-bound: ${deadBindings.join(", ")}.` : "") +
-        (removedPins.length ? ` ${removedPins.length} delivery pin(s) will be removed: ${removedPins.join(", ")}.` : "") +
-        (orphanCron.length ? ` ${orphanCron.length} cron job(s) will fail closed until deleted/repointed: ${orphanCron.join(", ")}.` : "");
+        (deadBindings.length
+          ? ` ${deadBindings.length} channel route(s) will be REMOVED, so that traffic stops reaching any agent until re-bound: ${deadBindings.join(", ")}.`
+          : "") +
+        (removedPins.length
+          ? ` ${removedPins.length} delivery pin(s) will be removed: ${removedPins.join(", ")}.`
+          : "") +
+        (orphanCron.length
+          ? ` ${orphanCron.length} cron job(s) will fail closed until deleted/repointed: ${orphanCron.join(", ")}.`
+          : "");
       const teamNote =
         " If this instance runs teams, remove the agent from its team via the team-management skill (roster in the owning team skill; this tool does not edit skills).";
 
@@ -260,7 +274,9 @@ export function createAgentDeleteTool() {
 
       try {
         emitAgentsUpdated({ action: "agent_deleted", agentId });
-      } catch { /* UI nudge is non-fatal */ }
+      } catch {
+        /* UI nudge is non-fatal */
+      }
 
       const sandboxStep = report.steps.find((s) => s.step === "sandbox_deprovision");
       return jsonText({
@@ -272,7 +288,9 @@ export function createAgentDeleteTool() {
         left_behind: leftBehind,
         message:
           `Deleted agent '${agentId}' — registration removed and tombstoned (a stale config write can't resurrect it).` +
-          (sandboxStep ? ` Sandbox uid deprovision ${sandboxStep.note ?? (sandboxStep.ok ? "attempted" : "FAILED")}.` : "") +
+          (sandboxStep
+            ? ` Sandbox uid deprovision ${sandboxStep.note ?? (sandboxStep.ok ? "attempted" : "FAILED")}.`
+            : "") +
           breakageNote +
           teamNote +
           ` Left on disk: workspace${leftBehind.workspace_exists ? ` at ${leftBehind.workspace}` : " (absent)"}, ` +

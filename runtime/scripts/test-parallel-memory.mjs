@@ -35,8 +35,7 @@ export function parseMemoryValueKb(rawValue) {
   if (!Number.isFinite(value)) {
     return null;
   }
-  const multiplier =
-    match.groups.unit === "GiB" ? 1024 ** 2 : match.groups.unit === "MiB" ? 1024 : 1;
+  const multiplier = match.groups.unit === "GiB" ? 1024 ** 2 : match.groups.unit === "MiB" ? 1024 : 1;
   const signed = Math.round(value * multiplier);
   return match.groups.sign === "-" ? -signed : signed;
 }

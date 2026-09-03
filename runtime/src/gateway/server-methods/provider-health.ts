@@ -4,10 +4,7 @@ import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store
 import type { AuthProfileStore, ProfileUsageStats } from "../../agents/auth-profiles/types.js";
 import { resolveProfilesUnavailableReason } from "../../agents/auth-profiles/usage.js";
 import { normalizeProviderIdForAuth, parseModelRef } from "../../agents/model-selection.js";
-import {
-  MIN_PROVIDER_PROBE_OUTPUT_TOKENS,
-  probeProviderAccount,
-} from "../../agents/providers/account-probe.js";
+import { MIN_PROVIDER_PROBE_OUTPUT_TOKENS, probeProviderAccount } from "../../agents/providers/account-probe.js";
 import { presentProviderIssue } from "../../agents/providers/provider-issue.js";
 import { loadConfig } from "../../config/config.js";
 import { listFaults, type FaultRecord } from "../../faults/injection-store.js";
@@ -50,10 +47,7 @@ function resolveActiveState(params: {
   profileId: string;
   stats: ProfileUsageStats;
   now: number;
-}): Pick<
-  ProviderAccountIssue,
-  "reason" | "source" | "until" | "stateReason" | "lastFailureAt"
-> | null {
+}): Pick<ProviderAccountIssue, "reason" | "source" | "until" | "stateReason" | "lastFailureAt"> | null {
   const { stats, now } = params;
   const credential = params.store.profiles[params.profileId]; // secret-scan-ok -- shape only
   const refreshFailure = stats.oauthRefreshFailure;
@@ -209,11 +203,7 @@ function probeProviderFamily(provider: string): string {
 
 export const providerHealthHandlers: GatewayRequestHandlers = {
   "providers.health": async ({ respond }) => {
-    respond(
-      true,
-      buildProviderHealthSnapshot(loadAuthProfileStoreForRuntime(), Date.now(), listFaults()),
-      undefined,
-    );
+    respond(true, buildProviderHealthSnapshot(loadAuthProfileStoreForRuntime(), Date.now(), listFaults()), undefined);
   },
 
   "providers.probe": async ({ params, respond }) => {
@@ -221,18 +211,11 @@ export const providerHealthHandlers: GatewayRequestHandlers = {
     const modelRef = requiredString(params.model);
     const profileId = requiredString(params.profileId) || undefined;
     if (!provider || !modelRef) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "providers.probe needs provider and model"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "providers.probe needs provider and model"));
       return;
     }
     const parsedModel = parseModelRef(modelRef, provider);
-    if (
-      !parsedModel ||
-      probeProviderFamily(parsedModel.provider) !== probeProviderFamily(provider)
-    ) {
+    if (!parsedModel || probeProviderFamily(parsedModel.provider) !== probeProviderFamily(provider)) {
       respond(
         false,
         undefined,
@@ -243,17 +226,11 @@ export const providerHealthHandlers: GatewayRequestHandlers = {
 
     const store = loadAuthProfileStoreForRuntime();
     const credential = profileId ? store.profiles[profileId] : undefined;
-    if (
-      profileId &&
-      (!credential || probeProviderFamily(credential.provider) !== probeProviderFamily(provider))
-    ) {
+    if (profileId && (!credential || probeProviderFamily(credential.provider) !== probeProviderFamily(provider))) {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "providers.probe profile does not belong to provider",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, "providers.probe profile does not belong to provider"),
       );
       return;
     }

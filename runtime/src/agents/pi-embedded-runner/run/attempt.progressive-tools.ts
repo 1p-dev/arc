@@ -91,11 +91,7 @@ function rememberAutoLoadToolCall(
   // A completed stream event or final result can carry more canonical arguments
   // than an earlier sighting. Refresh from real target calls, but never replace
   // them with the synthetic tools_load request created by this wrapper.
-  if (
-    forceArgs ||
-    !params.autoLoadPending.has(id) ||
-    (originalArgs !== undefined && !syntheticArgs)
-  ) {
+  if (forceArgs || !params.autoLoadPending.has(id) || (originalArgs !== undefined && !syntheticArgs)) {
     params.autoLoadPending.set(id, { name: requestedName, args: originalArgs });
   }
 }
@@ -127,10 +123,7 @@ function rewriteBlockToToolsLoad(block: ToolCallBlock, requestedName: string): b
   return changed;
 }
 
-export function rewriteUnloadedToolCallRecordToToolsLoad(
-  toolCall: unknown,
-  params: RewriteParams,
-): boolean {
+export function rewriteUnloadedToolCallRecordToToolsLoad(toolCall: unknown, params: RewriteParams): boolean {
   if (!toolCall || typeof toolCall !== "object") {
     return false;
   }
@@ -163,10 +156,7 @@ export function rewriteUnloadedToolCallRecordToToolsLoad(
   return false;
 }
 
-export function rewriteUnloadedToolCallsToToolsLoad(
-  message: unknown,
-  params: RewriteParams,
-): boolean {
+export function rewriteUnloadedToolCallsToToolsLoad(message: unknown, params: RewriteParams): boolean {
   if (!message || typeof message !== "object") {
     return false;
   }
@@ -235,38 +225,37 @@ export function wrapStreamFnAutoLoadUnloadedToolCalls(
       };
 
       const originalAsyncIterator = stream[Symbol.asyncIterator].bind(stream);
-      (stream as { [Symbol.asyncIterator]: typeof originalAsyncIterator })[Symbol.asyncIterator] =
-        function () {
-          const iterator = originalAsyncIterator();
-          return {
-            async next() {
-              const result = await iterator.next();
-              if (!result.done && result.value && typeof result.value === "object") {
-                const event = result.value as {
-                  type?: unknown;
-                  partial?: unknown;
-                  message?: unknown;
-                  toolCall?: unknown;
-                };
-                // Do not mutate argument deltas. The completed call or final
-                // result has the provider repairs and decodes applied and is the
-                // first safe point to capture the original call for replay.
-                if (event.type === "toolcall_end") {
-                  rewriteUnloadedToolCallRecordToToolsLoad(event.toolCall, rewriteParams);
-                  rewriteUnloadedToolCallsToToolsLoad(event.partial, rewriteParams);
-                  rewriteUnloadedToolCallsToToolsLoad(event.message, rewriteParams);
-                }
+      (stream as { [Symbol.asyncIterator]: typeof originalAsyncIterator })[Symbol.asyncIterator] = function () {
+        const iterator = originalAsyncIterator();
+        return {
+          async next() {
+            const result = await iterator.next();
+            if (!result.done && result.value && typeof result.value === "object") {
+              const event = result.value as {
+                type?: unknown;
+                partial?: unknown;
+                message?: unknown;
+                toolCall?: unknown;
+              };
+              // Do not mutate argument deltas. The completed call or final
+              // result has the provider repairs and decodes applied and is the
+              // first safe point to capture the original call for replay.
+              if (event.type === "toolcall_end") {
+                rewriteUnloadedToolCallRecordToToolsLoad(event.toolCall, rewriteParams);
+                rewriteUnloadedToolCallsToToolsLoad(event.partial, rewriteParams);
+                rewriteUnloadedToolCallsToToolsLoad(event.message, rewriteParams);
               }
-              return result;
-            },
-            async return(value?: unknown) {
-              return iterator.return?.(value) ?? { done: true as const, value: undefined };
-            },
-            async throw(error?: unknown) {
-              return iterator.throw?.(error) ?? { done: true as const, value: undefined };
-            },
-          };
+            }
+            return result;
+          },
+          async return(value?: unknown) {
+            return iterator.return?.(value) ?? { done: true as const, value: undefined };
+          },
+          async throw(error?: unknown) {
+            return iterator.throw?.(error) ?? { done: true as const, value: undefined };
+          },
         };
+      };
 
       return stream;
     };

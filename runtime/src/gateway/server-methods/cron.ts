@@ -2,15 +2,11 @@ import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { loadConfig } from "../../config/config.js";
 import { checkCronDeliveryResolvable } from "../../cron/delivery-preflight.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
+import { readCronRunLogEntriesPage, readCronRunLogEntriesPageAll, resolveCronRunLogPath } from "../../cron/run-log.js";
 import { applyJobPatch } from "../../cron/service/jobs.js";
-import {
-  readCronRunLogEntriesPage,
-  readCronRunLogEntriesPageAll,
-  resolveCronRunLogPath,
-} from "../../cron/run-log.js";
 import type { CronJob, CronJobCreate, CronJobPatch } from "../../cron/types.js";
-import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
 import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
+import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
 import {
   ErrorCodes,
   errorShape,
@@ -40,8 +36,7 @@ function patchTouchesDestination(patch: CronJobPatch): boolean {
   }
   const payload = patch.payload as { channel?: unknown; to?: unknown; deliver?: unknown } | undefined;
   return Boolean(
-    payload &&
-      (payload.channel !== undefined || payload.to !== undefined || payload.deliver !== undefined),
+    payload && (payload.channel !== undefined || payload.to !== undefined || payload.deliver !== undefined),
   );
 }
 
@@ -106,7 +101,10 @@ export const cronHandlers: GatewayRequestHandlers = {
     let projectJobIds: Set<string> | undefined;
     if (p.projectId) {
       const allJobs = await context.cron.list({ includeDisabled: true });
-      reconcileProjectEntityIds("scheduled_task", allJobs.map((job) => job.id));
+      reconcileProjectEntityIds(
+        "scheduled_task",
+        allJobs.map((job) => job.id),
+      );
       projectJobIds = projectMembershipSet(p.projectId, "scheduled_task");
     }
     const page = await context.cron.listPage({
@@ -159,11 +157,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     const jobCreate = normalized as unknown as CronJobCreate;
     const timestampValidation = validateScheduleTimestamp(jobCreate.schedule);
     if (!timestampValidation.ok) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, timestampValidation.message),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, timestampValidation.message));
       return;
     }
     // Refuse a task that cannot reach the destination it claims, while the
@@ -185,9 +179,7 @@ export const cronHandlers: GatewayRequestHandlers = {
   "cron.update": async ({ params, respond, context }) => {
     const normalizedPatch = normalizeCronJobPatch((params as { patch?: unknown } | null)?.patch);
     const candidate =
-      normalizedPatch && typeof params === "object" && params !== null
-        ? { ...params, patch: normalizedPatch }
-        : params;
+      normalizedPatch && typeof params === "object" && params !== null ? { ...params, patch: normalizedPatch } : params;
     if (!validateCronUpdateParams(candidate)) {
       respond(
         false,
@@ -206,22 +198,14 @@ export const cronHandlers: GatewayRequestHandlers = {
     };
     const jobId = p.id ?? p.jobId;
     if (!jobId) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.update params: missing id"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.update params: missing id"));
       return;
     }
     const patch = p.patch as unknown as CronJobPatch;
     if (patch.schedule) {
       const timestampValidation = validateScheduleTimestamp(patch.schedule);
       if (!timestampValidation.ok) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, timestampValidation.message),
-        );
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, timestampValidation.message));
         return;
       }
     }
@@ -239,11 +223,7 @@ export const cronHandlers: GatewayRequestHandlers = {
           job: merged,
         });
         if (!deliveryPreflight.ok) {
-          respond(
-            false,
-            undefined,
-            errorShape(ErrorCodes.INVALID_REQUEST, deliveryPreflight.reason),
-          );
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, deliveryPreflight.reason));
           return;
         }
       }
@@ -267,11 +247,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     const p = params as { id?: string; jobId?: string };
     const jobId = p.id ?? p.jobId;
     if (!jobId) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.remove params: missing id"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.remove params: missing id"));
       return;
     }
     const result = await context.cron.remove(jobId);
@@ -293,15 +269,10 @@ export const cronHandlers: GatewayRequestHandlers = {
           ? p.jobId.trim()
           : undefined;
     if (!jobId) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.attempt params: missing id"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.attempt params: missing id"));
       return;
     }
-    const max =
-      typeof p.max === "number" && Number.isFinite(p.max) ? Math.floor(p.max) : undefined;
+    const max = typeof p.max === "number" && Number.isFinite(p.max) ? Math.floor(p.max) : undefined;
     const result = await context.cron.attempt(jobId, max !== undefined ? { max } : undefined);
     respond(true, result, undefined);
   },
@@ -339,11 +310,7 @@ export const cronHandlers: GatewayRequestHandlers = {
     const p = params as { id?: string; jobId?: string; mode?: "due" | "force" };
     const jobId = p.id ?? p.jobId;
     if (!jobId) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.run params: missing id"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.run params: missing id"));
       return;
     }
     const result = await context.cron.enqueueRun(jobId, p.mode ?? "force");
@@ -379,23 +346,23 @@ export const cronHandlers: GatewayRequestHandlers = {
     const jobId = p.id ?? p.jobId;
     const scope: "job" | "all" = explicitScope ?? (jobId ? "job" : "all");
     if (scope === "job" && !jobId) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.runs params: missing id"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.runs params: missing id"));
       return;
     }
     let projectJobIds: Set<string> | undefined;
     let allJobs: Awaited<ReturnType<typeof context.cron.list>> | undefined;
     if (p.projectId) {
       allJobs = await context.cron.list({ includeDisabled: true });
-      reconcileProjectEntityIds("scheduled_task", allJobs.map((job) => job.id));
+      reconcileProjectEntityIds(
+        "scheduled_task",
+        allJobs.map((job) => job.id),
+      );
       projectJobIds = projectMembershipSet(p.projectId, "scheduled_task");
     }
     if (scope === "all") {
-      const jobs = (allJobs ?? await context.cron.list({ includeDisabled: true }))
-        .filter((job) => !projectJobIds || projectJobIds.has(job.id));
+      const jobs = (allJobs ?? (await context.cron.list({ includeDisabled: true }))).filter(
+        (job) => !projectJobIds || projectJobIds.has(job.id),
+      );
       const jobNameById = Object.fromEntries(
         jobs
           .filter((job) => typeof job.id === "string" && typeof job.name === "string")
@@ -418,14 +385,18 @@ export const cronHandlers: GatewayRequestHandlers = {
       return;
     }
     if (projectJobIds && !projectJobIds.has(jobId as string)) {
-      respond(true, {
-        entries: [],
-        total: 0,
-        offset: 0,
-        limit: p.limit ?? 50,
-        hasMore: false,
-        nextOffset: null,
-      }, undefined);
+      respond(
+        true,
+        {
+          entries: [],
+          total: 0,
+          offset: 0,
+          limit: p.limit ?? 50,
+          hasMore: false,
+          nextOffset: null,
+        },
+        undefined,
+      );
       return;
     }
     let logPath: string;
@@ -435,11 +406,7 @@ export const cronHandlers: GatewayRequestHandlers = {
         jobId: jobId as string,
       });
     } catch {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.runs params: invalid id"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.runs params: invalid id"));
       return;
     }
     const page = await readCronRunLogEntriesPage(logPath, {

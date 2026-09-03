@@ -91,9 +91,7 @@ export function buildDockerExecArgs(params: {
   // overriding both Docker ENV and -e PATH=... environment variables.
   // Prepend custom PATH after profile sourcing to ensure custom tools are accessible
   // while preserving system paths that /etc/profile may have added.
-  const pathExport = hasCustomPath
-    ? 'export PATH="${EASY_PREPEND_PATH}:$PATH"; unset EASY_PREPEND_PATH; '
-    : "";
+  const pathExport = hasCustomPath ? 'export PATH="${EASY_PREPEND_PATH}:$PATH"; unset EASY_PREPEND_PATH; ' : "";
   // Use absolute path for sh to avoid dependency on PATH resolution during exec.
   args.push(params.containerName, "/bin/sh", "-lc", `${pathExport}${params.command}`);
   return args;
@@ -120,17 +118,13 @@ export async function resolveSandboxWorkdir(params: {
     if (!stats.isDirectory()) {
       throw new Error("workdir is not a directory");
     }
-    const relative = resolved.relative
-      ? resolved.relative.split(path.sep).join(path.posix.sep)
-      : "";
+    const relative = resolved.relative ? resolved.relative.split(path.sep).join(path.posix.sep) : "";
     const containerWorkdir = relative
       ? path.posix.join(params.sandbox.containerWorkdir, relative)
       : params.sandbox.containerWorkdir;
     return { hostWorkdir: resolved.resolved, containerWorkdir };
   } catch {
-    params.warnings.push(
-      `Warning: workdir "${params.workdir}" is unavailable; using "${fallback}".`,
-    );
+    params.warnings.push(`Warning: workdir "${params.workdir}" is unavailable; using "${fallback}".`);
     return {
       hostWorkdir: fallback,
       containerWorkdir: params.sandbox.containerWorkdir,
@@ -138,10 +132,7 @@ export async function resolveSandboxWorkdir(params: {
   }
 }
 
-function mapContainerWorkdirToHost(params: {
-  workdir: string;
-  sandbox: BashSandboxConfig;
-}): string | undefined {
+function mapContainerWorkdirToHost(params: { workdir: string; sandbox: BashSandboxConfig }): string | undefined {
   const workdir = normalizeContainerPath(params.workdir);
   const containerRoot = normalizeContainerPath(params.sandbox.containerWorkdir);
   if (containerRoot === ".") {
@@ -195,12 +186,7 @@ function safeCwd() {
 /**
  * Clamp a number within min/max bounds, using defaultValue if undefined or NaN.
  */
-export function clampWithDefault(
-  value: number | undefined,
-  defaultValue: number,
-  min: number,
-  max: number,
-) {
+export function clampWithDefault(value: number | undefined, defaultValue: number, min: number, max: number) {
   if (value === undefined || Number.isNaN(value)) {
     return defaultValue;
   }
@@ -247,16 +233,12 @@ export function sliceLogLines(
   }
   const totalLines = lines.length;
   const totalChars = text.length;
-  let start =
-    typeof offset === "number" && Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0;
+  let start = typeof offset === "number" && Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0;
   if (limit !== undefined && offset === undefined) {
     const tailCount = Math.max(0, Math.floor(limit));
     start = Math.max(totalLines - tailCount, 0);
   }
-  const end =
-    typeof limit === "number" && Number.isFinite(limit)
-      ? start + Math.max(0, Math.floor(limit))
-      : undefined;
+  const end = typeof limit === "number" && Number.isFinite(limit) ? start + Math.max(0, Math.floor(limit)) : undefined;
   return { slice: lines.slice(start, end).join("\n"), totalLines, totalChars };
 }
 
@@ -284,10 +266,7 @@ function tokenizeCommand(command: string): string[] {
 
 function stripQuotes(value: string): string {
   const trimmed = value.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
     return trimmed.slice(1, -1);
   }
   return trimmed;

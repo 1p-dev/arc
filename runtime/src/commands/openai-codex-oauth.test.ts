@@ -56,10 +56,7 @@ function createRuntime(): RuntimeEnv {
   };
 }
 
-async function runCodexOAuth(params: {
-  isRemote: boolean;
-  openUrl?: (url: string) => Promise<void>;
-}) {
+async function runCodexOAuth(params: { isRemote: boolean; openUrl?: (url: string) => Promise<void> }) {
   const { prompter, spin } = createPrompter();
   const runtime = createRuntime();
   const result = await loginOpenAICodexOAuth({
@@ -223,9 +220,6 @@ describe("loginOpenAICodexOAuth", () => {
 
     expect(mocks.piOAuthLogin).not.toHaveBeenCalled();
     expect(runtime.error).toHaveBeenCalledWith("Run brew postinstall openssl@3");
-    expect(prompter.note).toHaveBeenCalledWith(
-      "Run brew postinstall openssl@3",
-      "OAuth prerequisites",
-    );
+    expect(prompter.note).toHaveBeenCalledWith("Run brew postinstall openssl@3", "OAuth prerequisites");
   });
 });

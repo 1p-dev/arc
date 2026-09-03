@@ -43,9 +43,7 @@ describe("imessage targets", () => {
   });
 
   it("normalizes chat_identifier prefixes case-insensitively", () => {
-    expect(normalizeIMessageHandle("CHAT_IDENTIFIER:iMessage;-;chat123")).toBe(
-      "chat_identifier:iMessage;-;chat123",
-    );
+    expect(normalizeIMessageHandle("CHAT_IDENTIFIER:iMessage;-;chat123")).toBe("chat_identifier:iMessage;-;chat123");
     expect(normalizeIMessageHandle("ChatIdentifier:test")).toBe("chat_identifier:test");
     expect(normalizeIMessageHandle("CHATIDENT:foo")).toBe("chat_identifier:foo");
   });

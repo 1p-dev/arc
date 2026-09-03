@@ -2,11 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
-import {
-  listSidebarChats,
-  type SidebarChatCursor,
-  type SidebarChatPage,
-} from "../sidebar/store.js";
+import { listSidebarChats, type SidebarChatCursor, type SidebarChatPage } from "../sidebar/store.js";
 import { updateUiPref } from "../ui-prefs/store.js";
 
 export const MAX_CHAT_FOLDER_NAME_LENGTH = 40;
@@ -102,8 +98,7 @@ export function chatFolderSubtreeIds(folders: readonly ChatFolder[], rootId: str
 }
 
 export function coerceChatFoldersState(raw: unknown): ChatFoldersState {
-  const value =
-    raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Partial<ChatFoldersState>) : {};
+  const value = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Partial<ChatFoldersState>) : {};
   const folders: ChatFolder[] = [];
   const ids = new Set<string>();
   if (Array.isArray(value.folders)) {
@@ -112,10 +107,7 @@ export function coerceChatFoldersState(raw: unknown): ChatFoldersState {
       const folder = candidate as Partial<ChatFolder>;
       const id = typeof folder.id === "string" ? folder.id.trim() : "";
       if (!id || ids.has(id)) continue;
-      const name = uniqueChatFolderName(
-        folders,
-        typeof folder.name === "string" ? folder.name : "Folder",
-      );
+      const name = uniqueChatFolderName(folders, typeof folder.name === "string" ? folder.name : "Folder");
       if (!name) continue;
       ids.add(id);
       folders.push({
@@ -135,18 +127,9 @@ export function coerceChatFoldersState(raw: unknown): ChatFoldersState {
   }
 
   const pinnedOrder = Array.isArray(value.pinnedOrder)
-    ? [
-        ...new Set(
-          value.pinnedOrder.filter(
-            (entry): entry is string => typeof entry === "string" && !!entry.trim(),
-          ),
-        ),
-      ]
+    ? [...new Set(value.pinnedOrder.filter((entry): entry is string => typeof entry === "string" && !!entry.trim()))]
     : [];
-  const pinnedMode =
-    value.pinnedMode === "minimized" || value.pinnedMode === "expanded"
-      ? value.pinnedMode
-      : "default";
+  const pinnedMode = value.pinnedMode === "minimized" || value.pinnedMode === "expanded" ? value.pinnedMode : "default";
   return {
     folders,
     assign,
@@ -156,13 +139,10 @@ export function coerceChatFoldersState(raw: unknown): ChatFoldersState {
   };
 }
 
-export function readChatFolders(
-  projectId: string,
-  db: DatabaseSync = getEasyDb(),
-): ChatFoldersState {
-  const row = db
-    .prepare("SELECT value_json FROM ui_preferences WHERE key = ?")
-    .get(preferenceKey(projectId)) as { value_json: string } | undefined;
+export function readChatFolders(projectId: string, db: DatabaseSync = getEasyDb()): ChatFoldersState {
+  const row = db.prepare("SELECT value_json FROM ui_preferences WHERE key = ?").get(preferenceKey(projectId)) as
+    | { value_json: string }
+    | undefined;
   if (!row) return coerceChatFoldersState(EMPTY_CHAT_FOLDERS_STATE);
   return coerceChatFoldersState(JSON.parse(row.value_json) as unknown);
 }
@@ -172,18 +152,10 @@ function updateChatFolders(
   update: (state: ChatFoldersState, db: DatabaseSync) => ChatFoldersState,
   db: DatabaseSync = getEasyDb(),
 ): ChatFoldersState {
-  return updateUiPref(
-    preferenceKey(projectId),
-    (current) => update(coerceChatFoldersState(current), db),
-    db,
-  );
+  return updateUiPref(preferenceKey(projectId), (current) => update(coerceChatFoldersState(current), db), db);
 }
 
-function resolveFolderId(
-  state: ChatFoldersState,
-  value: string,
-  code = "chat_folder_not_found",
-): string {
+function resolveFolderId(state: ChatFoldersState, value: string, code = "chat_folder_not_found"): string {
   const ref = requiredText(value, code);
   const byId = state.folders.find((folder) => folder.id === ref);
   if (byId) return byId.id;
@@ -211,11 +183,7 @@ function cleanSessionKeys(values: readonly string[]): string[] {
   return sessionKeys;
 }
 
-function assertSessionsInProject(
-  sessionKeys: readonly string[],
-  projectId: string,
-  db: DatabaseSync,
-): void {
+function assertSessionsInProject(sessionKeys: readonly string[], projectId: string, db: DatabaseSync): void {
   const found = new Map<string, string>();
   for (let offset = 0; offset < sessionKeys.length; offset += 400) {
     const batch = sessionKeys.slice(offset, offset + 400);
@@ -256,13 +224,8 @@ export function createChatFolder(
     (current, transactionDb) => {
       const name = uniqueChatFolderName(current.folders, input.name);
       if (!name) throw new Error("chat_folder_name_required");
-      const parentId = input.parent
-        ? resolveFolderId(current, input.parent, "chat_folder_parent_not_found")
-        : null;
-      const sessionKeys =
-        input.sessionKeys && input.sessionKeys.length > 0
-          ? cleanSessionKeys(input.sessionKeys)
-          : [];
+      const parentId = input.parent ? resolveFolderId(current, input.parent, "chat_folder_parent_not_found") : null;
+      const sessionKeys = input.sessionKeys && input.sessionKeys.length > 0 ? cleanSessionKeys(input.sessionKeys) : [];
       if (sessionKeys.length > 0) {
         assertSessionsInProject(sessionKeys, projectId, transactionDb);
       }
@@ -311,13 +274,8 @@ export function moveChatFolder(
     projectId,
     (state) => {
       const folderId = resolveFolderId(state, folder);
-      const parentId = parent
-        ? resolveFolderId(state, parent, "chat_folder_parent_not_found")
-        : null;
-      if (
-        folderId === parentId ||
-        (parentId && chatFolderSubtreeIds(state.folders, folderId).has(parentId))
-      ) {
+      const parentId = parent ? resolveFolderId(state, parent, "chat_folder_parent_not_found") : null;
+      if (folderId === parentId || (parentId && chatFolderSubtreeIds(state.folders, folderId).has(parentId))) {
         throw new Error("chat_folder_cycle");
       }
       return {
@@ -351,8 +309,7 @@ export function reorderChatFolder(
       const moved = state.folders.find((entry) => entry.id === folderId)!;
       const targetFolder = state.folders.find((entry) => entry.id === targetId)!;
       const validIds = new Set(state.folders.map((entry) => entry.id));
-      const parentId =
-        targetFolder.parentId && validIds.has(targetFolder.parentId) ? targetFolder.parentId : null;
+      const parentId = targetFolder.parentId && validIds.has(targetFolder.parentId) ? targetFolder.parentId : null;
       if (parentId && chatFolderSubtreeIds(state.folders, folderId).has(parentId)) {
         throw new Error("chat_folder_cycle");
       }
@@ -462,9 +419,7 @@ export function listChatFolders(
       db,
     ).folderStats ?? [];
   const folderStatsById = new Map(
-    folderStats
-      .filter((entry) => entry.projectId === projectId)
-      .map((entry) => [entry.folderId, entry] as const),
+    folderStats.filter((entry) => entry.projectId === projectId).map((entry) => [entry.folderId, entry] as const),
   );
   return {
     projectId,

@@ -2,9 +2,7 @@ import { getFoldSourcesService } from "./default-service.js";
 import { type FoldSourcesService } from "./service.js";
 import { FoldSourcesError, optionalFoldSourceCredentialRef, rejectLegacyFoldSourceCredentialInput } from "./types.js";
 
-type ServiceProvider =
-  | FoldSourcesService
-  | (() => FoldSourcesService | Promise<FoldSourcesService>);
+type ServiceProvider = FoldSourcesService | (() => FoldSourcesService | Promise<FoldSourcesService>);
 type CurrentProjectProvider = (sessionKey?: string) => string | Promise<string>;
 
 async function resolveService(provider?: ServiceProvider): Promise<FoldSourcesService> {
@@ -21,18 +19,24 @@ function result(data: unknown, isError = false) {
 
 function errorResult(error: unknown) {
   if (error instanceof FoldSourcesError) {
-    return result({
-      ok: false,
-      error: error.code,
-      message: error.message,
-      ...(error.details ? { details: error.details } : {}),
-    }, true);
+    return result(
+      {
+        ok: false,
+        error: error.code,
+        message: error.message,
+        ...(error.details ? { details: error.details } : {}),
+      },
+      true,
+    );
   }
-  return result({
-    ok: false,
-    error: "fold_sources_failed",
-    message: error instanceof Error ? error.message : String(error),
-  }, true);
+  return result(
+    {
+      ok: false,
+      error: "fold_sources_failed",
+      message: error instanceof Error ? error.message : String(error),
+    },
+    true,
+  );
 }
 
 const NativeVaultRefSchema = {
@@ -61,7 +65,10 @@ export function createFoldSourcesTool(
       type: "object",
       properties: {
         action: { type: "string", enum: ["list", "create", "update", "delete"] },
-        project: { type: "string", description: "Easy project id or exact name. Defaults to the current chat project." },
+        project: {
+          type: "string",
+          description: "Easy project id or exact name. Defaults to the current chat project.",
+        },
         query: {
           type: "string",
           maxLength: 200,
@@ -80,11 +87,13 @@ export function createFoldSourcesTool(
         },
         link_to_project: {
           type: "boolean",
-          description: "Create/update only. Whether this standalone source applies to the selected Easy project. Defaults true on create.",
+          description:
+            "Create/update only. Whether this standalone source applies to the selected Easy project. Defaults true on create.",
         },
         confirm: {
           type: "string",
-          description: "Delete only. Exact Fold Source id. Deletion removes its Easy project links and saved API key, but never deletes the Fold project.",
+          description:
+            "Delete only. Exact Fold Source id. Deletion removes its Easy project links and saved API key, but never deletes the Fold project.",
         },
       },
       required: ["action"],
@@ -94,7 +103,10 @@ export function createFoldSourcesTool(
         const agentId = typeof callerAgentId === "string" ? callerAgentId.trim() : "";
         if (!agentId) throw new FoldSourcesError("caller_identity_required", "A caller agent identity is required.");
         if (agentId === "passthrough") {
-          throw new FoldSourcesError("passthrough_agent_not_manageable", "The passthrough agent cannot manage Fold Sources.");
+          throw new FoldSourcesError(
+            "passthrough_agent_not_manageable",
+            "The passthrough agent cannot manage Fold Sources.",
+          );
         }
         const action = typeof raw.action === "string" ? raw.action : "";
         const project = typeof raw.project === "string" ? raw.project : undefined;
@@ -103,7 +115,8 @@ export function createFoldSourcesTool(
           : currentProjectProvider
             ? await currentProjectProvider(sessionKey)
             : await import("../../projects/store.js").then(({ getSessionProjectId }) =>
-                getSessionProjectId(sessionKey ?? ""));
+                getSessionProjectId(sessionKey ?? ""),
+              );
         const service = await resolveService(serviceProvider);
         const context = {
           actor: agentId,
@@ -113,42 +126,62 @@ export function createFoldSourcesTool(
         };
 
         if (action === "list") {
-          return result(await service.list({
-            project,
-            query: typeof raw.query === "string" ? raw.query : undefined,
-            cursor: typeof raw.cursor === "string" ? raw.cursor : undefined,
-            limit: typeof raw.limit === "number" ? raw.limit : undefined,
-          }, context));
+          return result(
+            await service.list(
+              {
+                project,
+                query: typeof raw.query === "string" ? raw.query : undefined,
+                cursor: typeof raw.cursor === "string" ? raw.cursor : undefined,
+                limit: typeof raw.limit === "number" ? raw.limit : undefined,
+              },
+              context,
+            ),
+          );
         }
         if (action === "create") {
           rejectLegacyFoldSourceCredentialInput(raw);
-          return result(await service.create({
-            project,
-            displayName: typeof raw.display_name === "string" ? raw.display_name : "",
-            endpointUrl: typeof raw.endpoint_url === "string" ? raw.endpoint_url : "",
-            foldProjectId: typeof raw.fold_project_id === "string" ? raw.fold_project_id : "",
-            credentialRef: optionalFoldSourceCredentialRef(raw.credential_ref),
-            linkToProject: raw.link_to_project !== false,
-          }, context));
+          return result(
+            await service.create(
+              {
+                project,
+                displayName: typeof raw.display_name === "string" ? raw.display_name : "",
+                endpointUrl: typeof raw.endpoint_url === "string" ? raw.endpoint_url : "",
+                foldProjectId: typeof raw.fold_project_id === "string" ? raw.fold_project_id : "",
+                credentialRef: optionalFoldSourceCredentialRef(raw.credential_ref),
+                linkToProject: raw.link_to_project !== false,
+              },
+              context,
+            ),
+          );
         }
         if (action === "update") {
           rejectLegacyFoldSourceCredentialInput(raw);
-          return result(await service.update({
-            project,
-            id: typeof raw.id === "string" ? raw.id : "",
-            displayName: typeof raw.display_name === "string" ? raw.display_name : undefined,
-            endpointUrl: typeof raw.endpoint_url === "string" ? raw.endpoint_url : undefined,
-            foldProjectId: typeof raw.fold_project_id === "string" ? raw.fold_project_id : undefined,
-            credentialRef: optionalFoldSourceCredentialRef(raw.credential_ref),
-            linkToProject: typeof raw.link_to_project === "boolean" ? raw.link_to_project : undefined,
-          }, context));
+          return result(
+            await service.update(
+              {
+                project,
+                id: typeof raw.id === "string" ? raw.id : "",
+                displayName: typeof raw.display_name === "string" ? raw.display_name : undefined,
+                endpointUrl: typeof raw.endpoint_url === "string" ? raw.endpoint_url : undefined,
+                foldProjectId: typeof raw.fold_project_id === "string" ? raw.fold_project_id : undefined,
+                credentialRef: optionalFoldSourceCredentialRef(raw.credential_ref),
+                linkToProject: typeof raw.link_to_project === "boolean" ? raw.link_to_project : undefined,
+              },
+              context,
+            ),
+          );
         }
         if (action === "delete") {
-          return result(await service.delete({
-            project,
-            id: typeof raw.id === "string" ? raw.id : "",
-            confirm: typeof raw.confirm === "string" ? raw.confirm : undefined,
-          }, context));
+          return result(
+            await service.delete(
+              {
+                project,
+                id: typeof raw.id === "string" ? raw.id : "",
+                confirm: typeof raw.confirm === "string" ? raw.confirm : undefined,
+              },
+              context,
+            ),
+          );
         }
         throw new FoldSourcesError("invalid_action", "Unknown fold_sources action.");
       } catch (error) {

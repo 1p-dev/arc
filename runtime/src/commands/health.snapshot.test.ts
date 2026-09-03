@@ -2,10 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  TelegramProbe,
-  ChannelPlugin as TelegramChannelPlugin,
-} from "../../extensions/telegram/runtime-api.js";
+import type { TelegramProbe, ChannelPlugin as TelegramChannelPlugin } from "../../extensions/telegram/runtime-api.js";
 import type { HealthSummary } from "./health.js";
 
 /**
@@ -45,10 +42,7 @@ const successfulProbe = (): TelegramProbe => ({
 let getHealthSnapshot: typeof import("./health.js").getHealthSnapshot;
 let setActivePluginRegistry: typeof import("../plugins/runtime.js").setActivePluginRegistry;
 let createTestRegistry: typeof import("../test-utils/channel-plugins.js").createTestRegistry;
-let telegramHealthPlugin: Pick<
-  TelegramChannelPlugin,
-  "id" | "meta" | "capabilities" | "config" | "status"
->;
+let telegramHealthPlugin: Pick<TelegramChannelPlugin, "id" | "meta" | "capabilities" | "config" | "status">;
 
 async function runTelegramHealthSnapshot(
   config: Record<string, unknown>,
@@ -109,19 +103,15 @@ describe("getHealthSnapshot", () => {
         SessionStore: {
           ...actual.SessionStore,
           getMany: (_storePath: string, sessionKeys: readonly string[]) =>
-            new Map(
-              sessionKeys
-                .filter((key) => key in testStore)
-                .map((key) => [key, testStore[key] as never]),
-            ),
+            new Map(sessionKeys.filter((key) => key in testStore).map((key) => [key, testStore[key] as never])),
           count: () => Object.keys(testStore).length,
           listPage: (_storePath: string, opts: { limit?: number } = {}) => {
             const sorted = Object.entries(testStore).toSorted(
               ([, a], [, b]) => (b?.updatedAt ?? 0) - (a?.updatedAt ?? 0),
             );
-            const rows = (
-              opts.limit != null && opts.limit >= 0 ? sorted.slice(0, opts.limit) : sorted
-            ).map(([sessionKey, entry]) => ({ sessionKey, entry })) as never;
+            const rows = (opts.limit != null && opts.limit >= 0 ? sorted.slice(0, opts.limit) : sorted).map(
+              ([sessionKey, entry]) => ({ sessionKey, entry }),
+            ) as never;
             return { rows, corruptRows: [], scanned: (rows as unknown[]).length };
           },
         },

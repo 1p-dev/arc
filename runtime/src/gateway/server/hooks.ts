@@ -94,9 +94,7 @@ export function createGatewayHooksRequestHandler(params: {
       return { ok: true };
     } catch (err) {
       const timedOut = abort.signal.aborted;
-      logHooks.warn(
-        `hook notify delivery ${timedOut ? "timed out" : "failed"}: ${formatErrorMessage(err)}`,
-      );
+      logHooks.warn(`hook notify delivery ${timedOut ? "timed out" : "failed"}: ${formatErrorMessage(err)}`);
       return timedOut
         ? { ok: false, error: "notify delivery timed out", status: 504 }
         : { ok: false, error: "notify delivery failed", status: 502 };
@@ -152,8 +150,7 @@ export function createGatewayHooksRequestHandler(params: {
           deliveryContract: "shared",
         });
         const summary = result.summary?.trim() || result.error?.trim() || result.status;
-        const prefix =
-          result.status === "ok" ? `Hook ${value.name}` : `Hook ${value.name} (${result.status})`;
+        const prefix = result.status === "ok" ? `Hook ${value.name}` : `Hook ${value.name} (${result.status})`;
         if (!result.delivered) {
           enqueueSystemEvent(`${prefix}: ${summary}`.trim(), {
             sessionKey: mainSessionKey,

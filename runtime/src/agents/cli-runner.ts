@@ -35,10 +35,7 @@ import {
   resolveSystemPromptUsage,
   writeCliImages,
 } from "./cli-runner/helpers.js";
-import {
-  buildDiskSafeguardBlockedRunResult,
-  checkDiskSafeguardAdmission,
-} from "./disk-safeguard.js";
+import { buildDiskSafeguardBlockedRunResult, checkDiskSafeguardAdmission } from "./disk-safeguard.js";
 import { FailoverError, resolveFailoverStatus } from "./failover-error.js";
 import {
   classifyFailoverReason,
@@ -70,9 +67,7 @@ function renderCliCommand(command: string, args: readonly string[]): string {
   return [command, ...args].map(shellQuote).join(" ");
 }
 
-function buildCliBackendEnv(
-  backendEnv: Record<string, string> | undefined,
-): Record<string, string> {
+function buildCliBackendEnv(backendEnv: Record<string, string> | undefined): Record<string, string> {
   const sanitized = sanitizeEnvVars(backendEnv ?? {}, {
     customBlockedPatterns: CLI_BACKEND_SENSITIVE_ENV_PATTERNS,
   });
@@ -167,10 +162,7 @@ export async function runCliAgent(params: {
   const normalizedModel = normalizeCliModel(modelId, backend);
   const modelDisplay = `${params.provider}/${modelId}`;
 
-  const extraSystemPrompt = [
-    params.extraSystemPrompt?.trim(),
-    "Tools are disabled in this session. Do not call tools.",
-  ]
+  const extraSystemPrompt = [params.extraSystemPrompt?.trim(), "Tools are disabled in this session. Do not call tools."]
     .filter(Boolean)
     .join("\n");
 
@@ -376,9 +368,7 @@ export async function runCliAgent(params: {
             shell: { command: "/bin/sh", args: ["-lc"] },
           });
           if (runtime.mode !== "isolated" && process.platform === "linux") {
-            throw new Error(
-              `CLI backend execution requires OS identity separation (${runtime.identityReason})`,
-            );
+            throw new Error(`CLI backend execution requires OS identity separation (${runtime.identityReason})`);
           }
           if (runtime.mode === "isolated" && preparedBackend.mcpConfigDir) {
             // The merged mcp.json lives in a 0700 runtime-owned managed temp
@@ -389,8 +379,7 @@ export async function runCliAgent(params: {
               username: runtime.principal.username,
             });
           }
-          const argv =
-            runtime.mode === "isolated" ? runtime.transportArgv : [backend.command, ...args];
+          const argv = runtime.mode === "isolated" ? runtime.transportArgv : [backend.command, ...args];
           const noOutputTimeoutMs = resolveCliNoOutputTimeoutMs({
             backend,
             timeoutMs: params.timeoutMs,
@@ -480,9 +469,7 @@ export async function runCliAgent(params: {
                     },
                   },
                 }).catch((error) => {
-                  log.warn(
-                    `cli watchdog delivery failed: ${error instanceof Error ? error.message : String(error)}`,
-                  );
+                  log.warn(`cli watchdog delivery failed: ${error instanceof Error ? error.message : String(error)}`);
                 });
               }
               throw new FailoverError(timeoutReason, {

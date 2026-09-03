@@ -153,10 +153,7 @@ export async function buildOllamaProvider(
   };
 }
 
-export async function buildVllmProvider(params?: {
-  baseUrl?: string;
-  apiKey?: string;
-}): Promise<ProviderConfig> {
+export async function buildVllmProvider(params?: { baseUrl?: string; apiKey?: string }): Promise<ProviderConfig> {
   const baseUrl = (params?.baseUrl?.trim() || VLLM_DEFAULT_BASE_URL).replace(/\/+$/, "");
   const models = await discoverOpenAICompatibleLocalModels({
     baseUrl,
@@ -170,10 +167,7 @@ export async function buildVllmProvider(params?: {
   };
 }
 
-export async function buildSglangProvider(params?: {
-  baseUrl?: string;
-  apiKey?: string;
-}): Promise<ProviderConfig> {
+export async function buildSglangProvider(params?: { baseUrl?: string; apiKey?: string }): Promise<ProviderConfig> {
   const baseUrl = (params?.baseUrl?.trim() || SGLANG_DEFAULT_BASE_URL).replace(/\/+$/, "");
   const models = await discoverOpenAICompatibleLocalModels({
     baseUrl,

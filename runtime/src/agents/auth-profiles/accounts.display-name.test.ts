@@ -27,8 +27,6 @@ describe("provider account display names", () => {
   });
 
   it("ignores blank or malformed stored values", () => {
-    expect(
-      authProfileDisplayName({ ...credential, metadata: { displayName: "  " } }),
-    ).toBeUndefined();
+    expect(authProfileDisplayName({ ...credential, metadata: { displayName: "  " } })).toBeUndefined();
   });
 });

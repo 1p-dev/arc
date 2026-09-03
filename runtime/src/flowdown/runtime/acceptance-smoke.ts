@@ -44,7 +44,6 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   claimConversationForRun,
   clearAllConversationLocks,
@@ -52,26 +51,19 @@ import {
   releaseConversationLock,
   releaseConversationLocksByRunId,
 } from "../../channels/flow-conversation-locks.js";
-import {
-  askOperator,
-  cancelOperatorRequest,
-  type Urgency,
-} from "../../channels/operator/registry.js";
-import {
-  resolveDefaultEmailAccountId,
-  sendRuntimeChannelMessage,
-} from "../../channels/runtime-channel-send.js";
+import { askOperator, cancelOperatorRequest, type Urgency } from "../../channels/operator/registry.js";
+import { resolveDefaultEmailAccountId, sendRuntimeChannelMessage } from "../../channels/runtime-channel-send.js";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
 } from "../../gateway/loopback/subagent-backend.js";
-import {
-  listRuns,
-} from "../../jobs/store/runs.js";
-import {
-  type EasyPluginApi,
-} from "../../plugins/types.js";
+import { listRuns } from "../../jobs/store/runs.js";
+import { type EasyPluginApi } from "../../plugins/types.js";
+import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
+import { DEFAULT_PROJECT_ID, flowProjectEntityId, projectMembershipSet } from "../../projects/store.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   type AcceptanceSmokeCase,
   type AcceptanceSmokeResult,
@@ -83,12 +75,8 @@ import {
   resolveAcceptanceSmokeCases,
   summariseAcceptanceResult,
 } from "../builds/acceptance.js";
-import {
-  cleanupFlowBuildArtifacts,
-} from "../builds/artifact-cleanup.js";
-import {
-  type FlowArtifactSpec,
-} from "../builds/artifact-spec.js";
+import { cleanupFlowBuildArtifacts } from "../builds/artifact-cleanup.js";
+import { type FlowArtifactSpec } from "../builds/artifact-spec.js";
 import {
   assertFlowBuildArtifactIntegrity,
   makeFlowBuildArtifactTreeWritable,
@@ -96,9 +84,7 @@ import {
   type StagedFlowBuildArtifact,
   stageFlowBuildArtifact,
 } from "../builds/artifacts.js";
-import {
-  commitAcceptedFlowBuild,
-} from "../builds/commit.js";
+import { commitAcceptedFlowBuild } from "../builds/commit.js";
 import {
   computeFlowSourceHash,
   createFlowBuild,
@@ -106,6 +92,8 @@ import {
   getLatestSuccessfulFlowBuild,
   listFlowBuilds,
 } from "../builds/registry.js";
+import { parseFlow } from "../lib/parser.js";
+import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../lib/types.js";
 import {
   appendRuntimeEvent,
   applyTransition,
@@ -141,22 +129,13 @@ import {
   stopArtifactRun,
   vendorRuntimeIntoFlow,
 } from "./artifact-runner.js";
-import {
-  publishEvent,
-} from "./event-bus.js";
-import {
-  validateFlowRuntimeGrant,
-} from "./grants.js";
-import {
-  requestFlowRunHealing,
-} from "./healing.js";
-import {
-  type FlowRuntimeMethodHandler,
-  startFlowRuntimeLocalBridge,
-} from "./local-bridge.js";
-import {
-  listAsks,
-} from "./pending-asks.js";
+import { completeAskWithReply } from "./ask-reply.js";
+import { TERMINAL_STATUSES, isPlainObject, throwAcceptanceAgentFixtureFailure } from "./build-shared.js";
+import { publishEvent } from "./event-bus.js";
+import { validateFlowRuntimeGrant } from "./grants.js";
+import { requestFlowRunHealing } from "./healing.js";
+import { type FlowRuntimeMethodHandler, startFlowRuntimeLocalBridge } from "./local-bridge.js";
+import { listAsks } from "./pending-asks.js";
 import {
   collectGroundedAcceptanceWarnings,
   readEntryPointFromManifest,
@@ -164,33 +143,8 @@ import {
   validateRecipientResolution,
   validateRecipientShapes,
 } from "./recipient-gate.js";
-import {
-  listOpenWaits,
-} from "./run-waits.js";
-import {
-  extractLastAssistantText,
-} from "./subagent-messages.js";
-import { completeAskWithReply } from "./ask-reply.js";
-
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
-import {
-  DEFAULT_FLOW_SHAPE,
-  type FlowRun,
-  type FlowShape,
-} from "../lib/types.js";
-import { parseFlow } from "../lib/parser.js";
-import {
-  DEFAULT_PROJECT_ID,
-  flowProjectEntityId,
-  projectMembershipSet,
-} from "../../projects/store.js";
-import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
-
-import {
-  TERMINAL_STATUSES,
-  isPlainObject,
-  throwAcceptanceAgentFixtureFailure,
-} from "./build-shared.js";
+import { listOpenWaits } from "./run-waits.js";
+import { extractLastAssistantText } from "./subagent-messages.js";
 
 export function validateBuildAcceptanceInputs(params: {
   artifact: FlowArtifactSpec;
@@ -202,11 +156,7 @@ export function validateBuildAcceptanceInputs(params: {
     errors.push("at least one normalised smoke case is required for build acceptance.");
   }
 
-  if (
-    !params.artifact ||
-    typeof params.artifact.command !== "string" ||
-    !params.artifact.command.trim()
-  ) {
+  if (!params.artifact || typeof params.artifact.command !== "string" || !params.artifact.command.trim()) {
     errors.push("artifact.command is required and must be a non-empty string.");
   }
   if (!Array.isArray(params.artifact?.args)) {
@@ -264,9 +214,7 @@ export interface RunAcceptanceSmokeParams {
   smokeTimeoutMs?: number;
 }
 
-export async function runAcceptanceSmoke(
-  params: RunAcceptanceSmokeParams,
-): Promise<AcceptanceSmokeRunResult> {
+export async function runAcceptanceSmoke(params: RunAcceptanceSmokeParams): Promise<AcceptanceSmokeRunResult> {
   const acceptanceAttemptId = params.acceptanceAttemptId ?? randomUUID();
   try {
     return await runAcceptanceSmokeAttempt({
@@ -404,10 +352,7 @@ export async function runAcceptanceSmokeAttempt(
       .slice()
       .reverse()
       .find(
-        (event) =>
-          event.kind === "runtime_log" ||
-          event.kind === "artifact_failed" ||
-          event.kind === "artifact_stderr",
+        (event) => event.kind === "runtime_log" || event.kind === "artifact_failed" || event.kind === "artifact_stderr",
       );
     throw new Error(
       `Flowdown acceptance smoke failed for run ${run.id}: ${final.terminalReason ?? final.status}${lastError ? ` (${JSON.stringify(lastError.payload)})` : ""}`,
@@ -427,9 +372,7 @@ export async function runAcceptanceSmokeAttempt(
       result.source === "none"
         ? "completed without saving a terminal result"
         : "saved a terminal result that did not explicitly report ok:true";
-    throw new Error(
-      `Flowdown acceptance smoke failed for run ${run.id}: the modern smoke case ${detail}.`,
-    );
+    throw new Error(`Flowdown acceptance smoke failed for run ${run.id}: the modern smoke case ${detail}.`);
   }
   if (params.expectedResultCode && result.code !== params.expectedResultCode) {
     throw new Error(
@@ -487,9 +430,7 @@ export async function runAcceptanceSmokeSuite(params: {
           caseIndex: smokeCase.index,
           caseName: smokeCase.name,
           inputSource: smokeCase.inputSource,
-          ...(smokeCase.expectedResultCode
-            ? { expectedResultCode: smokeCase.expectedResultCode }
-            : {}),
+          ...(smokeCase.expectedResultCode ? { expectedResultCode: smokeCase.expectedResultCode } : {}),
         });
       } catch (error) {
         throw new Error(
@@ -540,11 +481,7 @@ export function matchTapeReply(
   for (const r of replies) {
     if (!r.for) continue;
     const stepMarker = ask.ownerStep ? `ask_human:step=${ask.ownerStep}` : null;
-    if (
-      ask.ownerStep === r.for ||
-      stepMarker === r.for ||
-      (typeof ask.goal === "string" && ask.goal.includes(r.for))
-    )
+    if (ask.ownerStep === r.for || stepMarker === r.for || (typeof ask.goal === "string" && ask.goal.includes(r.for)))
       return r.reply;
   }
   const wildcard = replies.find((r) => !r.for);
@@ -614,9 +551,7 @@ export async function waitForAcceptanceFixtureProgress(
       );
     if (TERMINAL_STATUSES.has(run.status)) {
       if (everyFixtureSettled) return run;
-      throw new Error(
-        "Flowdown acceptance ended without creating and settling every declared ask_flow fixture.",
-      );
+      throw new Error("Flowdown acceptance ended without creating and settling every declared ask_flow fixture.");
     }
     if (run.status === "suspended" && everyFixtureSettled) {
       const settledFlowIds = new Set(
@@ -630,9 +565,7 @@ export async function waitForAcceptanceFixtureProgress(
       );
       const openWaits = listOpenWaits({ runId, limit: 5_000 });
       const stillOnSettledFixture = openWaits.some((wait) =>
-        Array.from(settledFlowIds).some((correlationId) =>
-          matcherContainsCorrelation(wait.matcher, correlationId),
-        ),
+        Array.from(settledFlowIds).some((correlationId) => matcherContainsCorrelation(wait.matcher, correlationId)),
       );
       if (!hasOpenFlowAsk && openWaits.length > 0 && !stillOnSettledFixture) {
         return run;
@@ -650,8 +583,7 @@ export function parseAcceptanceFlowFixtureMarker(marker: string): {
   step: string | null;
 } {
   const match = marker.match(/^ask_flow:flowName=([^:]+)(?::step=(.+))?$/u);
-  if (!match?.[1])
-    throw new Error(`Invalid Flowdown acceptance sub-flow fixture marker: ${marker}`);
+  if (!match?.[1]) throw new Error(`Invalid Flowdown acceptance sub-flow fixture marker: ${marker}`);
   return { flowName: match[1], step: match[2] ?? null };
 }
 
@@ -681,9 +613,7 @@ export async function waitForTerminalRun(
 }
 
 export function clampSmokeTimeoutMs(value: number | undefined): number {
-  return typeof value === "number" && Number.isFinite(value)
-    ? Math.max(1_000, Math.min(value, 120_000))
-    : 20_000;
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(1_000, Math.min(value, 120_000)) : 20_000;
 }
 
 export function resolveSmokeTimeoutMs(params: Record<string, unknown>): number | undefined {
@@ -695,12 +625,8 @@ export function resolveSmokeTimeoutMs(params: Record<string, unknown>): number |
   return undefined;
 }
 
-export function mergeCompileReportFromManifest(
-  params: Record<string, unknown>,
-): Record<string, unknown> | undefined {
-  const fromCompileReport = isPlainObject(params.compileReport)
-    ? { ...params.compileReport }
-    : undefined;
+export function mergeCompileReportFromManifest(params: Record<string, unknown>): Record<string, unknown> | undefined {
+  const fromCompileReport = isPlainObject(params.compileReport) ? { ...params.compileReport } : undefined;
   const merged: Record<string, unknown> = fromCompileReport ?? {};
 
   // The manifest is the contract accepted by this call. compileReport retains
@@ -761,9 +687,7 @@ export function resolveEntryPointInputSchema(
   const artifact = isPlainObject(params.artifact) ? params.artifact : undefined;
   const cwd =
     artifactCwd?.trim() ||
-    (artifact && typeof artifact.cwd === "string" && artifact.cwd.trim()
-      ? artifact.cwd
-      : undefined);
+    (artifact && typeof artifact.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : undefined);
   const flowPath =
     typeof params.flowPath === "string"
       ? params.flowPath
@@ -796,8 +720,7 @@ export function resolveFlowVaultBindings(
   } catch (cause) {
     throw new Error(`Flowdown manifest is invalid JSON: ${manifestPath}`, { cause });
   }
-  const bindings =
-    isPlainObject(manifest) && isPlainObject(manifest.bindings) ? manifest.bindings : undefined;
+  const bindings = isPlainObject(manifest) && isPlainObject(manifest.bindings) ? manifest.bindings : undefined;
   return parseFlowVaultBindingDefinitions(bindings);
 }
 

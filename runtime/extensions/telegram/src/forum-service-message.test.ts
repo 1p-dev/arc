@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  isTelegramForumServiceMessage,
-  TELEGRAM_FORUM_SERVICE_FIELDS,
-} from "./forum-service-message.js";
+import { isTelegramForumServiceMessage, TELEGRAM_FORUM_SERVICE_FIELDS } from "./forum-service-message.js";
 
 describe("isTelegramForumServiceMessage", () => {
   it("returns true for any Telegram forum service field", () => {

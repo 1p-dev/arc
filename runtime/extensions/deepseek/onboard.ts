@@ -28,8 +28,5 @@ export function applyDeepSeekProviderConfig(cfg: EasyConfig): EasyConfig {
 }
 
 export function applyDeepSeekConfig(cfg: EasyConfig): EasyConfig {
-  return applyAgentDefaultModelPrimary(
-    applyDeepSeekProviderConfig(cfg),
-    DEEPSEEK_DEFAULT_MODEL_REF,
-  );
+  return applyAgentDefaultModelPrimary(applyDeepSeekProviderConfig(cfg), DEEPSEEK_DEFAULT_MODEL_REF);
 }

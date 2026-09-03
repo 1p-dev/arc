@@ -16,10 +16,7 @@ import { isAccountConfigured } from "./utils/twitch.js";
 
 const channel = "twitch" as const;
 
-export function setTwitchAccount(
-  cfg: EasyConfig,
-  account: Partial<TwitchAccountConfig>,
-): EasyConfig {
+export function setTwitchAccount(cfg: EasyConfig, account: Partial<TwitchAccountConfig>): EasyConfig {
   const existing = getAccountConfig(cfg, DEFAULT_ACCOUNT_ID);
   const merged: TwitchAccountConfig = {
     username: account.username ?? existing?.username ?? "",
@@ -41,14 +38,12 @@ export function setTwitchAccount(
     channels: {
       ...cfg.channels,
       twitch: {
-        ...((cfg.channels as Record<string, unknown>)?.twitch as
-          | Record<string, unknown>
-          | undefined),
+        ...((cfg.channels as Record<string, unknown>)?.twitch as Record<string, unknown> | undefined),
         enabled: true,
         accounts: {
-          ...((
-            (cfg.channels as Record<string, unknown>)?.twitch as Record<string, unknown> | undefined
-          )?.accounts as Record<string, unknown> | undefined),
+          ...(((cfg.channels as Record<string, unknown>)?.twitch as Record<string, unknown> | undefined)?.accounts as
+            | Record<string, unknown>
+            | undefined),
           [DEFAULT_ACCOUNT_ID]: merged,
         },
       },
@@ -106,10 +101,7 @@ export async function promptToken(
   ).trim();
 }
 
-export async function promptUsername(
-  prompter: WizardPrompter,
-  account: TwitchAccountConfig | null,
-): Promise<string> {
+export async function promptUsername(prompter: WizardPrompter, account: TwitchAccountConfig | null): Promise<string> {
   return String(
     await prompter.text({
       message: "Twitch bot username",
@@ -119,10 +111,7 @@ export async function promptUsername(
   ).trim();
 }
 
-export async function promptClientId(
-  prompter: WizardPrompter,
-  account: TwitchAccountConfig | null,
-): Promise<string> {
+export async function promptClientId(prompter: WizardPrompter, account: TwitchAccountConfig | null): Promise<string> {
   return String(
     await prompter.text({
       message: "Twitch Client ID",
@@ -212,11 +201,7 @@ export async function configureWithEnvToken(
   return { cfg: cfgWithAccount };
 }
 
-function setTwitchAccessControl(
-  cfg: EasyConfig,
-  allowedRoles: TwitchRole[],
-  requireMention: boolean,
-): EasyConfig {
+function setTwitchAccessControl(cfg: EasyConfig, allowedRoles: TwitchRole[], requireMention: boolean): EasyConfig {
   const account = getAccountConfig(cfg, DEFAULT_ACCOUNT_ID);
   if (!account) {
     return cfg;
@@ -240,12 +225,8 @@ function resolveTwitchGroupPolicy(cfg: EasyConfig): "open" | "allowlist" | "disa
   return "disabled";
 }
 
-function setTwitchGroupPolicy(
-  cfg: EasyConfig,
-  policy: "open" | "allowlist" | "disabled",
-): EasyConfig {
-  const allowedRoles: TwitchRole[] =
-    policy === "open" ? ["all"] : policy === "allowlist" ? ["moderator", "vip"] : [];
+function setTwitchGroupPolicy(cfg: EasyConfig, policy: "open" | "allowlist" | "disabled"): EasyConfig {
+  const allowedRoles: TwitchRole[] = policy === "open" ? ["all"] : policy === "allowlist" ? ["moderator", "vip"] : [];
   return setTwitchAccessControl(cfg, allowedRoles, true);
 }
 
@@ -265,8 +246,7 @@ const twitchDmPolicy: ChannelSetupDmPolicy = {
     return "disabled";
   },
   setPolicy: (cfg, policy) => {
-    const allowedRoles: TwitchRole[] =
-      policy === "open" ? ["all"] : policy === "allowlist" ? [] : ["moderator"];
+    const allowedRoles: TwitchRole[] = policy === "open" ? ["all"] : policy === "allowlist" ? [] : ["moderator"];
     return setTwitchAccessControl(cfg as EasyConfig, allowedRoles, true);
   },
   promptAllowFrom: async ({ cfg, prompter }) => {
@@ -386,9 +366,7 @@ export const twitchSetupWizard: ChannelSetupWizard = {
   dmPolicy: twitchDmPolicy,
   groupAccess: twitchGroupAccess,
   disable: (cfg) => {
-    const twitch = (cfg.channels as Record<string, unknown>)?.twitch as
-      | Record<string, unknown>
-      | undefined;
+    const twitch = (cfg.channels as Record<string, unknown>)?.twitch as Record<string, unknown> | undefined;
     return {
       ...cfg,
       channels: {

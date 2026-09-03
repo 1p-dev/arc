@@ -57,9 +57,7 @@ function extractToolOutput(input: unknown[]): string {
   return "";
 }
 
-async function* fakeOpenAIResponsesStream(
-  params: OpenAIResponsesParams,
-): AsyncGenerator<OpenAIResponseStreamEvent> {
+async function* fakeOpenAIResponsesStream(params: OpenAIResponsesParams): AsyncGenerator<OpenAIResponseStreamEvent> {
   const input = Array.isArray(params.input) ? params.input : [];
   const toolOutput = extractToolOutput(input);
 
@@ -214,8 +212,7 @@ export function installOpenAiResponsesMock(params?: { baseUrl?: string }) {
     url.startsWith(`${responsesUrl}/`) ||
     url.startsWith(`${responsesUrl}?`);
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url =
-      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
 
     if (isResponsesRequest(url)) {
       const bodyText =

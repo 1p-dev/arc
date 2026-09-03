@@ -37,9 +37,7 @@ describe("Engram attempt prompt isolation", () => {
       systemPrompt: "canonical Engram prompt",
     };
 
-    expect(resolveAttemptSystemPrompt({ engramPromptBuild, buildOrdinary })).toBe(
-      "canonical Engram prompt",
-    );
+    expect(resolveAttemptSystemPrompt({ engramPromptBuild, buildOrdinary })).toBe("canonical Engram prompt");
     expect(buildOrdinary).not.toHaveBeenCalled();
     expect(
       resolveAttemptUserPrompt({
@@ -62,9 +60,7 @@ describe("Engram attempt prompt isolation", () => {
     ).toBe(false);
 
     const replyTime = createReplyTimeAgent();
-    expect(
-      installAttemptReplyTimeContext({ agentId: "engram", agent: replyTime.agent as never }),
-    ).toBeUndefined();
+    expect(installAttemptReplyTimeContext({ agentId: "engram", agent: replyTime.agent as never })).toBeUndefined();
     expect(replyTime.agent.steeringQueue.drain).toBe(replyTime.steeringDrain);
     expect(replyTime.agent.followUpQueue.drain).toBe(replyTime.followUpDrain);
     expect(replyTime.subscribe).not.toHaveBeenCalled();
@@ -99,9 +95,7 @@ describe("Engram attempt prompt isolation", () => {
     });
     const onError = vi.fn();
 
-    expect(
-      dispatchAttemptPluginObservation({ agentId: "engram", hasHook, invoke, onError }),
-    ).toBe(false);
+    expect(dispatchAttemptPluginObservation({ agentId: "engram", hasHook, invoke, onError })).toBe(false);
     expect(hasHook).not.toHaveBeenCalled();
     expect(invoke).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
@@ -123,9 +117,7 @@ describe("Engram attempt prompt isolation", () => {
 
   it("retains standard prompt context for ordinary agents", async () => {
     const buildOrdinary = vi.fn(() => "ordinary system prompt");
-    expect(resolveAttemptSystemPrompt({ engramPromptBuild: null, buildOrdinary })).toBe(
-      "ordinary system prompt",
-    );
+    expect(resolveAttemptSystemPrompt({ engramPromptBuild: null, buildOrdinary })).toBe("ordinary system prompt");
     expect(buildOrdinary).toHaveBeenCalledOnce();
     expect(
       resolveAttemptUserPrompt({

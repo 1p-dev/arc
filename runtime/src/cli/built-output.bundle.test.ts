@@ -53,25 +53,16 @@ async function stagePackageLink(packageName: string, targetNodeModules: string):
   const sourcePath = path.join(process.cwd(), "node_modules", ...packageSegments);
   const targetPath = path.join(targetNodeModules, ...packageSegments);
   await fs.mkdir(path.dirname(targetPath), { recursive: true });
-  await fs.symlink(
-    await fs.realpath(sourcePath),
-    targetPath,
-    process.platform === "win32" ? "junction" : "dir",
-  );
+  await fs.symlink(await fs.realpath(sourcePath), targetPath, process.platform === "win32" ? "junction" : "dir");
 }
 
 async function stageRootRuntimePackages(): Promise<void> {
-  const manifest = JSON.parse(
-    await fs.readFile(path.join(process.cwd(), "package.json"), "utf8"),
-  ) as {
+  const manifest = JSON.parse(await fs.readFile(path.join(process.cwd(), "package.json"), "utf8")) as {
     dependencies?: Record<string, string>;
     optionalDependencies?: Record<string, string>;
   };
   rootRuntimePackages = [
-    ...new Set([
-      ...Object.keys(manifest.dependencies ?? {}),
-      ...Object.keys(manifest.optionalDependencies ?? {}),
-    ]),
+    ...new Set([...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.optionalDependencies ?? {})]),
   ].sort();
 
   const rootNodeModules = path.join(packageRoot, "node_modules");
@@ -165,13 +156,7 @@ describe.sequential("built CLI and Feishu runtime output", () => {
     cliEntry = path.join(outDir, "entry.js");
     feishuEntry = path.join(outDir, `${FEISHU_ENTRY}.js`);
     feishuRuntimeEntry = path.join(outDir, `${FEISHU_RUNTIME_ENTRY}.js`);
-    feishuSdkInstall = path.join(
-      outDir,
-      "extensions",
-      "feishu",
-      "node_modules",
-      ...FEISHU_SDK.split("/"),
-    );
+    feishuSdkInstall = path.join(outDir, "extensions", "feishu", "node_modules", ...FEISHU_SDK.split("/"));
   }, 120_000);
 
   afterAll(async () => {
@@ -182,9 +167,7 @@ describe.sequential("built CLI and Feishu runtime output", () => {
 
   it("keeps the Feishu SDK out of the emitted package root", async () => {
     expect(rootRuntimePackages).not.toContain(FEISHU_SDK);
-    expect(await pathExists(path.join(packageRoot, "node_modules", ...FEISHU_SDK.split("/")))).toBe(
-      false,
-    );
+    expect(await pathExists(path.join(packageRoot, "node_modules", ...FEISHU_SDK.split("/")))).toBe(false);
     expect(await pathExists(feishuSdkInstall)).toBe(false);
     expect(resolveFrom(cliEntry, FEISHU_SDK)).toBeUndefined();
   });

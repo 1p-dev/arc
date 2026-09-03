@@ -9,11 +9,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import type { ReasoningLevel, ThinkLevel } from "../auto-reply/thinking.js";
 import type { GetReplyOptions, ReplyPayload } from "../auto-reply/types.js";
 import type { EasyConfig } from "../config/config.js";
-import {
-  resolveSessionFilePath,
-  resolveSessionFilePathOptions,
-  type SessionEntry,
-} from "../config/sessions.js";
+import { resolveSessionFilePath, resolveSessionFilePathOptions, type SessionEntry } from "../config/sessions.js";
 import { diagnosticLogger as diag } from "../logging/diagnostic.js";
 import { resolveSessionAuthProfileOverride } from "./auth-profiles/session-override.js";
 import { getApiKeyForModel, requireApiKey } from "./model-auth.js";
@@ -92,9 +88,7 @@ function toSimpleContextMessages(messages: unknown[]): Message[] {
     const role = (message as { role?: unknown }).role;
     return role === "user" || role === "assistant";
   });
-  return stripToolResultDetails(
-    contextMessages as Parameters<typeof stripToolResultDetails>[0],
-  ) as Message[];
+  return stripToolResultDetails(contextMessages as Parameters<typeof stripToolResultDetails>[0]) as Message[];
 }
 
 function resolveSimpleThinkingLevel(level?: ThinkLevel): SimpleThinkingLevel | undefined {
@@ -118,9 +112,7 @@ function resolveSessionTranscriptPath(params: {
     });
     return resolveSessionFilePath(params.sessionId, params.sessionEntry, pathOpts);
   } catch (error) {
-    diag.debug(
-      `resolveSessionTranscriptPath failed: sessionId=${params.sessionId} err=${String(error)}`,
-    );
+    diag.debug(`resolveSessionTranscriptPath failed: sessionId=${params.sessionId} err=${String(error)}`);
     return undefined;
   }
 }
@@ -188,9 +180,7 @@ type RunBtwSideQuestionParams = {
   isNewSession: boolean;
 };
 
-export async function runBtwSideQuestion(
-  params: RunBtwSideQuestionParams,
-): Promise<ReplyPayload | undefined> {
+export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Promise<ReplyPayload | undefined> {
   const sessionId = params.sessionEntry.sessionId?.trim();
   if (!sessionId) {
     throw new Error("No active session context.");
@@ -239,9 +229,7 @@ export async function runBtwSideQuestion(
   }
   if (messages.length === 0) {
     const sessionContext = sessionManager.buildSessionContext();
-    messages = toSimpleContextMessages(
-      Array.isArray(sessionContext.messages) ? sessionContext.messages : [],
-    );
+    messages = toSimpleContextMessages(Array.isArray(sessionContext.messages) ? sessionContext.messages : []);
   }
   if (messages.length === 0 && !inFlightPrompt?.trim()) {
     throw new Error("No active session context.");

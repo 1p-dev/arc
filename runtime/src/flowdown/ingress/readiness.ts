@@ -151,14 +151,8 @@ function check(
   return { code, status, required, message, ...(evidence ? { evidence } : {}) };
 }
 
-export function statusForReadinessChecks(
-  checks: readonly FlowReadinessCheck[],
-): FlowReadinessStatus {
-  if (
-    checks.some(
-      (entry) => entry.required && (entry.status === "block" || entry.status === "unknown"),
-    )
-  ) {
+export function statusForReadinessChecks(checks: readonly FlowReadinessCheck[]): FlowReadinessStatus {
+  if (checks.some((entry) => entry.required && (entry.status === "block" || entry.status === "unknown"))) {
     return "blocked";
   }
   if (checks.some((entry) => entry.required && entry.status === "pending")) {
@@ -183,24 +177,14 @@ function providerChecks(provider: ReadinessProviderSnapshot | undefined): FlowRe
     ),
   ];
   if (provider.hasError) {
-    checks.push(
-      check(
-        "provider_error",
-        "block",
-        "The selected ingress provider has a recorded runtime error.",
-      ),
-    );
+    checks.push(check("provider_error", "block", "The selected ingress provider has a recorded runtime error."));
   }
   return checks;
 }
 
-function accountHealthStatus(
-  channel: string,
-  account: ReadinessAccountSnapshot,
-): FlowReadinessCheckStatus {
+function accountHealthStatus(channel: string, account: ReadinessAccountSnapshot): FlowReadinessCheckStatus {
   const health = account.healthState?.trim().toLowerCase();
-  const healthyState =
-    health && ["healthy", "ok", "running", "connected", "ready"].includes(health);
+  const healthyState = health && ["healthy", "ok", "running", "connected", "ready"].includes(health);
   if (account.hasError) return "block";
   if (account.connected === true || healthyState) return "pass";
   if (channel === "email") return "block";
@@ -316,10 +300,7 @@ function hasRecentDiagnostic(
   evidenceSince: number,
 ): boolean {
   return diagnostics.some(
-    (entry) =>
-      entry.code === code &&
-      entry.count > 0 &&
-      Boolean(entry.latestAt && entry.latestAt >= evidenceSince),
+    (entry) => entry.code === code && entry.count > 0 && Boolean(entry.latestAt && entry.latestAt >= evidenceSince),
   );
 }
 
@@ -389,9 +370,7 @@ export function assessChannelReadiness(
   }
 
   const buildChecks = [...checks];
-  const activatable = snapshot.triggers.filter(
-    (trigger) => trigger.state === "active" || trigger.state === "disabled",
-  );
+  const activatable = snapshot.triggers.filter((trigger) => trigger.state === "active" || trigger.state === "disabled");
   const compatible = activatable.filter((trigger) => trigger.compatible);
   const coverageComplete = snapshot.triggerCoverageComplete ?? compatible.length > 0;
   checks.push(
@@ -441,9 +420,7 @@ export function assessChannelReadiness(
   }
   const activationChecks = [...checks];
 
-  const durableNaturalFire = Boolean(
-    snapshot.naturalIngressAt && snapshot.naturalIngressAt >= snapshot.evidenceSince,
-  );
+  const durableNaturalFire = Boolean(snapshot.naturalIngressAt && snapshot.naturalIngressAt >= snapshot.evidenceSince);
   const recentNaturalFire =
     durableNaturalFire ||
     hasRecentDiagnostic(snapshot.diagnostics, "flow_trigger_natural_fired", snapshot.evidenceSince);
@@ -459,8 +436,7 @@ export function assessChannelReadiness(
         recentNaturalTriggerFire: recentNaturalFire,
         durableNaturalRun: durableNaturalFire,
         recentAccountInbound: Boolean(
-          snapshot.account?.lastInboundAt &&
-          snapshot.account.lastInboundAt >= snapshot.evidenceSince,
+          snapshot.account?.lastInboundAt && snapshot.account.lastInboundAt >= snapshot.evidenceSince,
         ),
       },
     ),
@@ -531,10 +507,7 @@ export function assessWebhookReadiness(
   checks.push(
     check(
       "webhook_subscription_activatable",
-      activationCheckStatus(
-        snapshot.subscription.activatable ? "pass" : "block",
-        activationRequired,
-      ),
+      activationCheckStatus(snapshot.subscription.activatable ? "pass" : "block", activationRequired),
       snapshot.subscription.activatable
         ? "The webhook subscription is active or safely disabled for activation."
         : "The webhook subscription is not in an activatable state.",
@@ -544,10 +517,7 @@ export function assessWebhookReadiness(
   checks.push(
     check(
       "webhook_trigger_compatible",
-      activationCheckStatus(
-        snapshot.subscription.compatible ? "pass" : "block",
-        activationRequired,
-      ),
+      activationCheckStatus(snapshot.subscription.compatible ? "pass" : "block", activationRequired),
       snapshot.subscription.compatible
         ? "The webhook route and enforceable trigger scope are compatible."
         : "The webhook route cannot enforce the trigger's name, provider, event or authentication scope.",
@@ -589,11 +559,7 @@ export function assessWebhookReadiness(
     check(
       "webhook_event_scope",
       activationCheckStatus(
-        snapshot.eventScope === "compatible"
-          ? "pass"
-          : snapshot.eventScope === "mismatch"
-            ? "block"
-            : "unknown",
+        snapshot.eventScope === "compatible" ? "pass" : snapshot.eventScope === "mismatch" ? "block" : "unknown",
         activationRequired,
       ),
       snapshot.eventScope === "compatible"
@@ -649,8 +615,7 @@ export function finaliseFlowReadinessReport(params: {
 }): FlowReadinessReport {
   const delivery = params.delivery ?? [];
   const status: FlowReadinessStatus =
-    params.ingress.some((entry) => entry.status === "blocked") ||
-    delivery.some((entry) => entry.status === "blocked")
+    params.ingress.some((entry) => entry.status === "blocked") || delivery.some((entry) => entry.status === "blocked")
       ? "blocked"
       : params.ingress.some((entry) => entry.status === "pending_live_proof")
         ? "pending_live_proof"
@@ -660,8 +625,7 @@ export function finaliseFlowReadinessReport(params: {
     phase: params.phase,
     status,
     readyForBuild:
-      params.ingress.every((entry) => entry.readyForBuild) &&
-      delivery.every((entry) => entry.readyForBuild),
+      params.ingress.every((entry) => entry.readyForBuild) && delivery.every((entry) => entry.readyForBuild),
     readyForActivation:
       params.phase === "activation" &&
       params.ingress.every((entry) => entry.readyForActivation) &&

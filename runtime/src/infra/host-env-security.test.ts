@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { requireEasyEnvAlias } from "../canon/env-names.js";
+import { EASY_CLI_ENV_VALUE } from "./easy-exec-env.js";
 import {
   isDangerousHostEnvOverrideVarName,
   isDangerousHostEnvVarName,
@@ -12,7 +13,6 @@ import {
   sanitizeHostExecEnvWithDiagnostics,
   sanitizeSystemRunEnvOverrides,
 } from "./host-env-security.js";
-import { EASY_CLI_ENV_VALUE } from "./easy-exec-env.js";
 
 function getSystemGitPath() {
   if (process.platform === "win32") {
@@ -397,14 +397,9 @@ describe("git env exploit regression", () => {
       return;
     }
 
-    const helperDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), `easy-git-exec-path-${process.pid}-${Date.now()}-`),
-    );
+    const helperDir = fs.mkdtempSync(path.join(os.tmpdir(), `easy-git-exec-path-${process.pid}-${Date.now()}-`));
     const helperPath = path.join(helperDir, "git-remote-https");
-    const marker = path.join(
-      os.tmpdir(),
-      `easy-git-exec-path-marker-${process.pid}-${Date.now()}`,
-    );
+    const marker = path.join(os.tmpdir(), `easy-git-exec-path-marker-${process.pid}-${Date.now()}`);
     try {
       clearMarker(marker);
       fs.writeFileSync(helperPath, `#!/bin/sh\ntouch ${JSON.stringify(marker)}\nexit 1\n`, "utf8");

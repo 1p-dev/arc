@@ -74,18 +74,13 @@ class XaiOAuthRequestError extends Error {
 }
 
 function consumedRefreshResponseError(cause: unknown): Error {
-  return Object.assign(
-    new Error("xAI OAuth refresh returned an invalid token response", { cause }),
-    {
-      oauthRefreshCredentialConsumed: true as const,
-    },
-  );
+  return Object.assign(new Error("xAI OAuth refresh returned an invalid token response", { cause }), {
+    oauthRefreshCredentialConsumed: true as const,
+  });
 }
 
 function readStringRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function readCanonicalXaiOAuthErrorCode(value: unknown): string | undefined {
@@ -176,9 +171,7 @@ function parseXaiTokenResponse(value: unknown): XaiOAuthTokens {
     throw new Error("xAI OAuth token response is missing access_token");
   }
   const refresh =
-    typeof json.refresh_token === "string" && json.refresh_token.trim().length > 0
-      ? json.refresh_token
-      : undefined;
+    typeof json.refresh_token === "string" && json.refresh_token.trim().length > 0 ? json.refresh_token : undefined;
   const expires = resolveExpiresMs(json.expires_in, access);
   if (expires === undefined || expires <= Date.now()) {
     throw new Error("xAI OAuth token response is missing a future expiry");

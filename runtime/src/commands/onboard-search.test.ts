@@ -23,9 +23,7 @@ function createPrompter(params: { selectValue?: string; textValue?: string }): {
     note: vi.fn(async (message: string, title?: string) => {
       notes.push({ title, message });
     }),
-    select: vi.fn(
-      async () => params.selectValue ?? "perplexity",
-    ) as unknown as WizardPrompter["select"],
+    select: vi.fn(async () => params.selectValue ?? "perplexity") as unknown as WizardPrompter["select"],
     multiselect: vi.fn(async () => []) as unknown as WizardPrompter["multiselect"],
     text: vi.fn(async () => params.textValue ?? ""),
     confirm: vi.fn(async () => true),
@@ -50,9 +48,7 @@ function createPerplexityConfig(apiKey: string, enabled?: boolean): EasyConfig {
 
 function pluginWebSearchApiKey(config: EasyConfig, pluginId: string): unknown {
   const entry = (
-    config.plugins?.entries as
-      | Record<string, { config?: { webSearch?: { apiKey?: unknown } } }>
-      | undefined
+    config.plugins?.entries as Record<string, { config?: { webSearch?: { apiKey?: unknown } } }> | undefined
   )?.[pluginId];
   return entry?.config?.webSearch?.apiKey;
 }
@@ -96,10 +92,7 @@ function readFirecrawlPluginApiKey(config: EasyConfig): string | undefined {
   return pluginConfig?.webSearch?.apiKey;
 }
 
-async function runBlankPerplexityKeyEntry(
-  apiKey: string,
-  enabled?: boolean,
-): Promise<EasyConfig> {
+async function runBlankPerplexityKeyEntry(apiKey: string, enabled?: boolean): Promise<EasyConfig> {
   const cfg = createPerplexityConfig(apiKey, enabled);
   const { prompter } = createPrompter({
     selectValue: "perplexity",
@@ -563,15 +556,6 @@ describe("setupSearch", () => {
   it("exports all 8 providers in alphabetical order", () => {
     const values = SEARCH_PROVIDER_OPTIONS.map((e) => e.id);
     expect(SEARCH_PROVIDER_OPTIONS).toHaveLength(8);
-    expect(values).toEqual([
-      "brave",
-      "duckduckgo",
-      "exa",
-      "firecrawl",
-      "gemini",
-      "kimi",
-      "perplexity",
-      "tavily",
-    ]);
+    expect(values).toEqual(["brave", "duckduckgo", "exa", "firecrawl", "gemini", "kimi", "perplexity", "tavily"]);
   });
 });

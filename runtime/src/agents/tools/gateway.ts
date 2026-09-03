@@ -53,10 +53,10 @@ function canonicalizeToolGatewayWsUrl(raw: string): { origin: string; key: strin
   return { origin, key };
 }
 
-function validateGatewayUrlOverrideForAgentTools(params: {
-  cfg: ReturnType<typeof loadConfig>;
-  urlOverride: string;
-}): { url: string; target: GatewayOverrideTarget } {
+function validateGatewayUrlOverrideForAgentTools(params: { cfg: ReturnType<typeof loadConfig>; urlOverride: string }): {
+  url: string;
+  target: GatewayOverrideTarget;
+} {
   const { cfg } = params;
   const port = resolveGatewayPort(cfg);
   const localAllowed = new Set<string>([
@@ -69,8 +69,7 @@ function validateGatewayUrlOverrideForAgentTools(params: {
   ]);
 
   let remoteKey: string | undefined;
-  const remoteUrl =
-    typeof cfg.gateway?.remote?.url === "string" ? cfg.gateway.remote.url.trim() : "";
+  const remoteUrl = typeof cfg.gateway?.remote?.url === "string" ? cfg.gateway.remote.url.trim() : "";
   if (remoteUrl) {
     try {
       const remote = canonicalizeToolGatewayWsUrl(remoteUrl);

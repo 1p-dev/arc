@@ -25,10 +25,7 @@ vi.mock("./chat.js", () => ({
   isSessionWorkInFlight: mocks.isSessionWorkInFlight,
 }));
 
-import {
-  CHAT_OPEN_MAX_HISTORY_BYTES,
-  sessionMessagesOpenHandlers,
-} from "./session-messages-open.js";
+import { CHAT_OPEN_MAX_HISTORY_BYTES, sessionMessagesOpenHandlers } from "./session-messages-open.js";
 
 beforeEach(() => {
   mocks.loadSessionEntry.mockReset();
@@ -40,12 +37,7 @@ beforeEach(() => {
   mocks.isSessionWorkInFlight.mockReset().mockResolvedValue(false);
 });
 
-function handlerOptions(
-  params: Record<string, unknown>,
-  order: string[],
-  respond = vi.fn(),
-  subscribeResult = true,
-) {
+function handlerOptions(params: Record<string, unknown>, order: string[], respond = vi.fn(), subscribeResult = true) {
   return {
     req: { id: "messages-open", type: "req", method: "sessions.messages.open", params },
     params,
@@ -112,10 +104,7 @@ describe("sessions.messages.open", () => {
       limit: 175,
       maxBytes: CHAT_OPEN_MAX_HISTORY_BYTES,
     });
-    expect(mocks.resolveChatActivitySnapshot).toHaveBeenCalledWith(
-      "agent:main:main",
-      expect.anything(),
-    );
+    expect(mocks.resolveChatActivitySnapshot).toHaveBeenCalledWith("agent:main:main", expect.anything());
     expect(respond).toHaveBeenCalledWith(
       true,
       {
@@ -202,10 +191,7 @@ describe("sessions.messages.open", () => {
     // This is one half of the discriminating pair: same reason code as the
     // in-flight test below, opposite gate, opposite outcome.
     expect(order).toEqual(["subscribe", "history", "unsubscribe"]);
-    expect(mocks.isSessionWorkInFlight).toHaveBeenCalledWith(
-      "agent:main:empty",
-      expect.anything(),
-    );
+    expect(mocks.isSessionWorkInFlight).toHaveBeenCalledWith("agent:main:empty", expect.anything());
     expect(mocks.resolveChatActivitySnapshot).not.toHaveBeenCalled();
     expect(respond).toHaveBeenCalledWith(false, undefined, error);
   });
@@ -248,9 +234,7 @@ describe("sessions.messages.open", () => {
     });
 
     await expect(
-      sessionMessagesOpenHandlers["sessions.messages.open"](
-        handlerOptions({ key: "agent:main:broken" }, order),
-      ),
+      sessionMessagesOpenHandlers["sessions.messages.open"](handlerOptions({ key: "agent:main:broken" }, order)),
     ).rejects.toBe(failure);
 
     expect(order).toEqual(["subscribe", "history", "unsubscribe"]);

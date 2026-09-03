@@ -1,9 +1,7 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { ZERO_USAGE_FIXTURE } from "./usage-fixtures.js";
 
-export function makeAssistantMessageFixture(
-  overrides: Partial<AssistantMessage> = {},
-): AssistantMessage {
+export function makeAssistantMessageFixture(overrides: Partial<AssistantMessage> = {}): AssistantMessage {
   const errorText = typeof overrides.errorMessage === "string" ? overrides.errorMessage : "error";
   return {
     role: "assistant",

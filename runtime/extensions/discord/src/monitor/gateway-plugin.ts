@@ -15,10 +15,7 @@ type DiscordGatewayMetadataResponse = Pick<Response, "ok" | "status" | "text">;
 type DiscordGatewayFetchInit = Record<string, unknown> & {
   headers?: Record<string, string>;
 };
-type DiscordGatewayFetch = (
-  input: string,
-  init?: DiscordGatewayFetchInit,
-) => Promise<DiscordGatewayMetadataResponse>;
+type DiscordGatewayFetch = (input: string, init?: DiscordGatewayFetchInit) => Promise<DiscordGatewayMetadataResponse>;
 
 type DiscordGatewayMetadataError = Error & { transient?: boolean };
 
@@ -62,11 +59,7 @@ function isTransientDiscordGatewayResponse(status: number, body: string): boolea
   );
 }
 
-function createGatewayMetadataError(params: {
-  detail: string;
-  transient: boolean;
-  cause?: unknown;
-}): Error {
+function createGatewayMetadataError(params: { detail: string; transient: boolean; cause?: unknown }): Error {
   const error = new Error(
     params.transient
       ? "Failed to get gateway information from Discord: fetch failed"
@@ -145,10 +138,7 @@ async function fetchDiscordGatewayInfo(params: {
     const parsed = JSON.parse(body) as Partial<APIGatewayBotInfo>;
     return {
       ...parsed,
-      url:
-        typeof parsed.url === "string" && parsed.url.trim()
-          ? parsed.url
-          : DEFAULT_DISCORD_GATEWAY_URL,
+      url: typeof parsed.url === "string" && parsed.url.trim() ? parsed.url : DEFAULT_DISCORD_GATEWAY_URL,
     } as APIGatewayBotInfo;
   } catch (error) {
     throw createGatewayMetadataError({
@@ -209,9 +199,7 @@ function resolveGatewayInfoWithFallback(params: { runtime?: RuntimeEnv; error: u
     throw params.error;
   }
   const message = params.error instanceof Error ? params.error.message : String(params.error);
-  params.runtime?.log?.(
-    `discord: gateway metadata lookup failed transiently; using default gateway url (${message})`,
-  );
+  params.runtime?.log?.(`discord: gateway metadata lookup failed transiently; using default gateway url (${message})`);
   return {
     info: createDefaultGatewayInfo(),
     usedFallback: true,

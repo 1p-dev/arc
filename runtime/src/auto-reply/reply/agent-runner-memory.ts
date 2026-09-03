@@ -16,9 +16,7 @@ import {
   resolveMemoryReminderSettings,
 } from "./memory-reminder.js";
 
-type MemoryReminderStatePatch = Partial<
-  Pick<SessionEntry, "memoryReminderNextAt" | "memoryReminderReplyCount">
->;
+type MemoryReminderStatePatch = Partial<Pick<SessionEntry, "memoryReminderNextAt" | "memoryReminderReplyCount">>;
 
 function resolveSessionLogPath(params: {
   sessionId?: string;
@@ -35,18 +33,13 @@ function resolveSessionLogPath(params: {
     const transcriptPath = (
       params.sessionEntry as (SessionEntry & { transcriptPath?: string }) | undefined
     )?.transcriptPath?.trim();
-    const sessionFile =
-      params.sessionFile?.trim() || params.sessionEntry?.sessionFile?.trim() || transcriptPath;
+    const sessionFile = params.sessionFile?.trim() || params.sessionEntry?.sessionFile?.trim() || transcriptPath;
     const agentId = resolveAgentIdFromSessionKey(params.sessionKey);
     const pathOpts = resolveSessionFilePathOptions({
       agentId,
       storePath: params.storePath,
     });
-    return resolveSessionFilePath(
-      params.sessionId,
-      sessionFile ? { sessionFile } : params.sessionEntry,
-      pathOpts,
-    );
+    return resolveSessionFilePath(params.sessionId, sessionFile ? { sessionFile } : params.sessionEntry, pathOpts);
   } catch {
     return undefined;
   }

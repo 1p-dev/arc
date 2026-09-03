@@ -52,8 +52,7 @@ function makeState(params: {
     nowMs: () => params.nowMs,
     enqueueSystemEvent: vi.fn(),
     requestSentryNow: vi.fn(),
-    runIsolatedAgentJob:
-      params.runIsolatedAgentJob ?? vi.fn(async () => ({ status: "ok" as const, summary: "ran" })),
+    runIsolatedAgentJob: params.runIsolatedAgentJob ?? vi.fn(async () => ({ status: "ok" as const, summary: "ran" })),
     planGovernorDeferral: params.planGovernorDeferral,
     onEvent: params.onEvent,
   });

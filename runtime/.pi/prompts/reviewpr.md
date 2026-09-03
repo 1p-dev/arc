@@ -8,8 +8,7 @@ Input
   - If missing: use the most recent PR mentioned in the conversation.
   - If ambiguous: ask.
 
-Do (review-only)
-Goal: produce a thorough review and a clear recommendation (READY FOR /landpr vs NEEDS WORK vs INVALID CLAIM). Do NOT merge, do NOT push, do NOT make changes in the repo as part of this command.
+Do (review-only) Goal: produce a thorough review and a clear recommendation (READY FOR /landpr vs NEEDS WORK vs INVALID CLAIM). Do NOT merge, do NOT push, do NOT make changes in the repo as part of this command.
 
 0. Truthfulness + reality gate (required for bug-fix claims)
    - Do not trust the issue text or PR summary by default; verify in code and evidence.
@@ -73,8 +72,7 @@ Goal: produce a thorough review and a clear recommendation (READY FOR /landpr vs
    - Any blocking concerns (must-fix before merge)?
    - Is this PR ready to land, or does it need work?
 
-9. Output (structured)
-   Produce a review with these sections:
+9. Output (structured) Produce a review with these sections:
 
 A) TL;DR recommendation
 

@@ -24,8 +24,8 @@
  */
 
 import { newStemmer } from "snowball-stemmers";
-import { listFlowProviders, type FlowProvider } from "./store/provider-registry.js";
 import { getAllFlowTriggerSubscriptions } from "./list.js";
+import { listFlowProviders, type FlowProvider } from "./store/provider-registry.js";
 import type { FlowTriggerSubscription } from "./store/trigger-registry.js";
 
 // ---------------------------------------------------------------------------
@@ -37,9 +37,9 @@ export interface FlowRuntimeProviderHit {
   id: string;
   name: string;
   workspaceId: string;
-  providerKind: string;     // cron | poller | webhook | listener | channel-message
-  state: string;            // draft | active | disabled
-  description: string;      // empty if null in DB
+  providerKind: string; // cron | poller | webhook | listener | channel-message
+  state: string; // draft | active | disabled
+  description: string; // empty if null in DB
   lastError: string | null;
   score: number;
 }
@@ -49,8 +49,8 @@ export interface FlowRuntimeTriggerHit {
   id: string;
   flowName: string;
   workspaceId: string;
-  triggerType: string;      // cron | event | webhook | channel-message | manual | ...
-  state: string;            // active | draft | disabled
+  triggerType: string; // cron | event | webhook | channel-message | manual | ...
+  state: string; // active | draft | disabled
   fireCount: number;
   lastError: string | null;
   /** Short human-readable summary of what this subscription is bound to. */
@@ -88,18 +88,18 @@ function tokenise(text: string): string[] {
 function summariseBinding(sub: FlowTriggerSubscription): string {
   const d = sub.declaration ?? {};
   // Pull the most useful identifier per subscription type
-  const eventType   = typeof d.eventType === "string" ? d.eventType : null;
-  const route       = typeof d.route === "string" ? d.route : null;
-  const cron        = typeof d.cron === "string" ? d.cron : null;
-  const channel     = typeof d.channel === "string" ? d.channel : null;
-  const path        = typeof d.path === "string" ? d.path : null;
-  const provider    = typeof d.provider === "string" ? d.provider : null;
+  const eventType = typeof d.eventType === "string" ? d.eventType : null;
+  const route = typeof d.route === "string" ? d.route : null;
+  const cron = typeof d.cron === "string" ? d.cron : null;
+  const channel = typeof d.channel === "string" ? d.channel : null;
+  const path = typeof d.path === "string" ? d.path : null;
+  const provider = typeof d.provider === "string" ? d.provider : null;
   const parts: string[] = [];
   if (eventType) parts.push(eventType);
-  if (route)     parts.push(route);
-  if (cron)      parts.push(`cron:${cron}`);
-  if (channel)   parts.push(`channel:${channel}`);
-  if (path)      parts.push(path);
+  if (route) parts.push(route);
+  if (cron) parts.push(`cron:${cron}`);
+  if (channel) parts.push(`channel:${channel}`);
+  if (path) parts.push(path);
   if (provider && !parts.length) parts.push(`provider:${provider}`);
   return parts.length ? parts.join(" ") : sub.type;
 }
@@ -141,10 +141,10 @@ function indexProvider(p: FlowProvider): IndexedProvider {
 
 function indexTrigger(s: FlowTriggerSubscription): IndexedTrigger {
   const binding = summariseBinding(s);
-  const flowStems    = tokenise(s.flowName);
-  const typeStems    = tokenise(s.type);
+  const flowStems = tokenise(s.flowName);
+  const typeStems = tokenise(s.type);
   const bindingStems = tokenise(binding);
-  const errorStems   = tokenise(s.lastError ?? "");
+  const errorStems = tokenise(s.lastError ?? "");
   return {
     sub: s,
     binding,
@@ -168,17 +168,15 @@ function scoreProvider(entry: IndexedProvider, queryStems: string[]): number {
   let score = 0;
   for (const q of queryStems) {
     const inAll = entry.allStems.includes(q);
-    const prefix = !inAll && entry.allStems.some(
-      (s) => (s.startsWith(q) && q.length >= 3) || (q.startsWith(s) && s.length >= 3),
-    );
+    const prefix =
+      !inAll && entry.allStems.some((s) => (s.startsWith(q) && q.length >= 3) || (q.startsWith(s) && s.length >= 3));
     if (!inAll && !prefix) continue;
     score += inAll ? 1 : 0.5;
     if (
-      entry.nameStems.includes(q)
-      || entry.nameStems.some(
-        (s) => (s.startsWith(q) && q.length >= 3) || (q.startsWith(s) && s.length >= 3),
-      )
-    ) score += 2;
+      entry.nameStems.includes(q) ||
+      entry.nameStems.some((s) => (s.startsWith(q) && q.length >= 3) || (q.startsWith(s) && s.length >= 3))
+    )
+      score += 2;
     if (entry.descStems.includes(q)) score += 1;
   }
   return score / queryStems.length;
@@ -189,17 +187,15 @@ function scoreTrigger(entry: IndexedTrigger, queryStems: string[]): number {
   let score = 0;
   for (const q of queryStems) {
     const inAll = entry.allStems.includes(q);
-    const prefix = !inAll && entry.allStems.some(
-      (s) => (s.startsWith(q) && q.length >= 3) || (q.startsWith(s) && s.length >= 3),
-    );
+    const prefix =
+      !inAll && entry.allStems.some((s) => (s.startsWith(q) && q.length >= 3) || (q.startsWith(s) && s.length >= 3));
     if (!inAll && !prefix) continue;
     score += inAll ? 1 : 0.5;
     if (
-      entry.flowStems.includes(q)
-      || entry.flowStems.some(
-        (s) => (s.startsWith(q) && q.length >= 3) || (q.startsWith(s) && s.length >= 3),
-      )
-    ) score += 2;
+      entry.flowStems.includes(q) ||
+      entry.flowStems.some((s) => (s.startsWith(q) && q.length >= 3) || (q.startsWith(s) && s.length >= 3))
+    )
+      score += 2;
     if (entry.bindingStems.includes(q)) score += 1;
   }
   return score / queryStems.length;
@@ -228,9 +224,7 @@ export async function searchFlowRuntime(
   if (queryStems.length === 0) return [];
 
   const providers = listFlowProviders(opts.workspaceId ? { workspaceId: opts.workspaceId } : {});
-  const subscriptions = await getAllFlowTriggerSubscriptions(
-    opts.workspaceId ? { workspaceId: opts.workspaceId } : {},
-  );
+  const subscriptions = await getAllFlowTriggerSubscriptions(opts.workspaceId ? { workspaceId: opts.workspaceId } : {});
 
   const providerHits: FlowRuntimeProviderHit[] = providers
     .map((p) => ({ entry: indexProvider(p), score: 0 }))
@@ -265,7 +259,5 @@ export async function searchFlowRuntime(
       score: r.score,
     }));
 
-  return [...providerHits, ...triggerHits]
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
+  return [...providerHits, ...triggerHits].sort((a, b) => b.score - a.score).slice(0, limit);
 }

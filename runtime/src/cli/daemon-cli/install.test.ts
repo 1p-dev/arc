@@ -9,9 +9,7 @@ const readConfigFileSnapshotMock = vi.hoisted(() => vi.fn());
 const resolveGatewayPortMock = vi.hoisted(() => vi.fn(() => 18789));
 const writeConfigFileMock = vi.hoisted(() => vi.fn());
 const resolveIsNixModeMock = vi.hoisted(() => vi.fn(() => false));
-const resolveSecretInputRefMock = vi.hoisted(() =>
-  vi.fn((): { ref: unknown } => ({ ref: undefined })),
-);
+const resolveSecretInputRefMock = vi.hoisted(() => vi.fn((): { ref: unknown } => ({ ref: undefined })));
 const resolveGatewayAuthMock = vi.hoisted(() =>
   vi.fn(() => ({
     mode: "token",
@@ -132,8 +130,7 @@ vi.mock("../../runtime.js", () => ({
 }));
 
 function expectFirstInstallPlanCallOmitsToken() {
-  const [firstArg] =
-    (buildGatewayInstallPlanMock.mock.calls.at(0) as [Record<string, unknown>] | undefined) ?? [];
+  const [firstArg] = (buildGatewayInstallPlanMock.mock.calls.at(0) as [Record<string, unknown>] | undefined) ?? [];
   expect(firstArg).toBeDefined();
   expect(firstArg && "token" in firstArg).toBe(false);
 }
@@ -229,11 +226,9 @@ describe("runDaemonInstall", () => {
     expect(buildGatewayInstallPlanMock).toHaveBeenCalledTimes(1);
     expectFirstInstallPlanCallOmitsToken();
     expect(writeConfigFileMock).not.toHaveBeenCalled();
-    expect(
-      actionState.warnings.some((warning) =>
-        warning.includes("gateway.auth.token is SecretRef-managed"),
-      ),
-    ).toBe(true);
+    expect(actionState.warnings.some((warning) => warning.includes("gateway.auth.token is SecretRef-managed"))).toBe(
+      true,
+    );
   });
 
   it("does not treat env-template gateway.auth.token as plaintext during install", async () => {
@@ -266,18 +261,14 @@ describe("runDaemonInstall", () => {
       gateway?: { auth?: { token?: string } };
     };
     expect(writtenConfig.gateway?.auth?.token).toBe("minted-token");
-    expect(buildGatewayInstallPlanMock).toHaveBeenCalledWith(
-      expect.objectContaining({ port: 18789 }),
-    );
+    expect(buildGatewayInstallPlanMock).toHaveBeenCalledWith(expect.objectContaining({ port: 18789 }));
     expectFirstInstallPlanCallOmitsToken();
     expect(installDaemonServiceAndEmitMock).toHaveBeenCalledTimes(1);
     expect(actionState.warnings.some((warning) => warning.includes("Auto-generated"))).toBe(true);
   });
 
   it("continues Linux install when service probe hits a non-fatal systemd bus failure", async () => {
-    service.isLoaded.mockRejectedValueOnce(
-      new Error("systemctl is-enabled unavailable: Failed to connect to bus"),
-    );
+    service.isLoaded.mockRejectedValueOnce(new Error("systemctl is-enabled unavailable: Failed to connect to bus"));
 
     await runDaemonInstall({ json: true });
 
@@ -286,9 +277,7 @@ describe("runDaemonInstall", () => {
   });
 
   it("fails install when service probe reports an unrelated error", async () => {
-    service.isLoaded.mockRejectedValueOnce(
-      new Error("systemctl is-enabled unavailable: read-only file system"),
-    );
+    service.isLoaded.mockRejectedValueOnce(new Error("systemctl is-enabled unavailable: read-only file system"));
 
     await runDaemonInstall({ json: true });
 
@@ -336,9 +325,7 @@ describe("runDaemonInstall", () => {
     service.isLoaded.mockResolvedValue(true);
     resolveNodeStartupTlsEnvironmentMock.mockImplementation(({ execPath }) => ({
       NODE_EXTRA_CA_CERTS:
-        typeof execPath === "string" && execPath.includes("/.nvm/")
-          ? "/etc/ssl/certs/ca-certificates.crt"
-          : undefined,
+        typeof execPath === "string" && execPath.includes("/.nvm/") ? "/etc/ssl/certs/ca-certificates.crt" : undefined,
       NODE_USE_SYSTEM_CA: undefined,
     }));
     service.readCommand.mockResolvedValue({

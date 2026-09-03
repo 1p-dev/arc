@@ -1,9 +1,5 @@
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
-import type {
-  DmPolicy,
-  GroupPolicy,
-  SignalReactionNotificationMode,
-} from "easy/plugin-sdk/config-runtime";
+import type { DmPolicy, GroupPolicy, SignalReactionNotificationMode } from "easy/plugin-sdk/config-runtime";
 import type { HistoryEntry } from "easy/plugin-sdk/reply-history";
 import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
 import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
@@ -111,9 +107,7 @@ export type SignalEventHandlerDeps = {
     textLimit: number;
   }) => Promise<void>;
   resolveSignalReactionTargets: (reaction: SignalReactionMessage) => SignalReactionTarget[];
-  isSignalReactionMessage: (
-    reaction: SignalReactionMessage | null | undefined,
-  ) => reaction is SignalReactionMessage;
+  isSignalReactionMessage: (reaction: SignalReactionMessage | null | undefined) => reaction is SignalReactionMessage;
   shouldEmitSignalReactionNotification: (params: {
     mode?: SignalReactionNotificationMode;
     account?: string | null;

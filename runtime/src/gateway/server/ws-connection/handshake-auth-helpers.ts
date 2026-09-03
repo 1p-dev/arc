@@ -29,9 +29,7 @@ export function resolveHandshakeBrowserSecurityContext(params: {
   rateLimiter?: AuthRateLimiter;
   browserRateLimiter?: AuthRateLimiter;
 }): HandshakeBrowserSecurityContext {
-  const hasBrowserOriginHeader = Boolean(
-    params.requestOrigin && params.requestOrigin.trim() !== "",
-  );
+  const hasBrowserOriginHeader = Boolean(params.requestOrigin && params.requestOrigin.trim() !== "");
   return {
     hasBrowserOriginHeader,
     enforceOriginCheckForAnyClient: hasBrowserOriginHeader,
@@ -40,9 +38,7 @@ export function resolveHandshakeBrowserSecurityContext(params: {
         ? BROWSER_ORIGIN_LOOPBACK_RATE_LIMIT_IP
         : params.clientIp,
     authRateLimiter:
-      hasBrowserOriginHeader && params.browserRateLimiter
-        ? params.browserRateLimiter
-        : params.rateLimiter,
+      hasBrowserOriginHeader && params.browserRateLimiter ? params.browserRateLimiter : params.rateLimiter,
   };
 }
 
@@ -86,12 +82,7 @@ export function shouldSkipBackendSelfPairing(params: {
 }
 
 function resolveSignatureToken(connectParams: ConnectParams): string | null {
-  return (
-    connectParams.auth?.token ??
-    connectParams.auth?.deviceToken ??
-    connectParams.auth?.bootstrapToken ??
-    null
-  );
+  return connectParams.auth?.token ?? connectParams.auth?.deviceToken ?? connectParams.auth?.bootstrapToken ?? null;
 }
 
 function buildUnauthorizedHandshakeContext(params: {
@@ -150,9 +141,7 @@ export function resolveDeviceSignaturePayloadVersion(params: {
   return null;
 }
 
-export function resolveAuthProvidedKind(
-  connectAuth: HandshakeConnectAuth | null | undefined,
-): AuthProvidedKind {
+export function resolveAuthProvidedKind(connectAuth: HandshakeConnectAuth | null | undefined): AuthProvidedKind {
   return connectAuth?.password
     ? "password"
     : connectAuth?.token

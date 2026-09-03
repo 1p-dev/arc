@@ -42,16 +42,10 @@ vi.mock("../logging/subsystem.js", () => {
   return { createSubsystemLogger: () => makeLogger() };
 });
 
-import {
-  closePlaywrightBrowserConnection,
-  getPageForTargetId,
-  listPagesViaPlaywright,
-} from "./pw-session.js";
+import { closePlaywrightBrowserConnection, getPageForTargetId, listPagesViaPlaywright } from "./pw-session.js";
 
 const attachTimeoutError = () =>
-  new Error(
-    "browserType.connectOverCDP: Timeout 9000ms exceeded.\nCall log:\n  - <ws connecting>\n  - <ws connected>",
-  );
+  new Error("browserType.connectOverCDP: Timeout 9000ms exceeded.\nCall log:\n  - <ws connecting>\n  - <ws connected>");
 
 function fakeBrowser() {
   const page = {
@@ -88,9 +82,7 @@ beforeEach(() => {
 describe("attach recovery when a page blocks the connection", () => {
   it("closes the wedged page and completes on the retry", async () => {
     const wedged = [{ targetId: "t-wedged", url: "https://app.gohighlevel.test/wedged" }];
-    hoisted.connectOverCDP
-      .mockRejectedValueOnce(attachTimeoutError())
-      .mockResolvedValueOnce(fakeBrowser());
+    hoisted.connectOverCDP.mockRejectedValueOnce(attachTimeoutError()).mockResolvedValueOnce(fakeBrowser());
     hoisted.findUnresponsivePageTargets.mockResolvedValue({ checked: 2, unresponsive: wedged });
     hoisted.closeUnresponsivePageTargets.mockResolvedValue(wedged);
 
@@ -105,9 +97,7 @@ describe("attach recovery when a page blocks the connection", () => {
     const blocked = hoisted.logLines.find((l) => l.message.includes("evt=browser.attach.blocked"));
     expect(blocked?.level).toBe("warn");
     expect(blocked?.message).toContain("app.gohighlevel.test/wedged");
-    const recovered = hoisted.logLines.find((l) =>
-      l.message.includes("evt=browser.attach.recovery"),
-    );
+    const recovered = hoisted.logLines.find((l) => l.message.includes("evt=browser.attach.recovery"));
     expect(recovered?.message).toContain("closed=1");
     expect(recovered?.message).toContain("app.gohighlevel.test/wedged");
 
@@ -116,9 +106,7 @@ describe("attach recovery when a page blocks the connection", () => {
 
   it("names a page the recovery closed instead of swapping it for the survivor (#625)", async () => {
     const wedged = [{ targetId: "t-wedged", url: "https://app.gohighlevel.test/wedged" }];
-    hoisted.connectOverCDP
-      .mockRejectedValueOnce(attachTimeoutError())
-      .mockResolvedValueOnce(fakeBrowser());
+    hoisted.connectOverCDP.mockRejectedValueOnce(attachTimeoutError()).mockResolvedValueOnce(fakeBrowser());
     hoisted.findUnresponsivePageTargets.mockResolvedValue({ checked: 2, unresponsive: wedged });
     hoisted.closeUnresponsivePageTargets.mockResolvedValue(wedged);
 
@@ -150,9 +138,7 @@ describe("attach recovery when a page blocks the connection", () => {
       checked: 1,
       unresponsive: [{ targetId: "t1", url: "https://example.test/wedged" }],
     });
-    hoisted.closeUnresponsivePageTargets.mockResolvedValue([
-      { targetId: "t1", url: "https://example.test/wedged" },
-    ]);
+    hoisted.closeUnresponsivePageTargets.mockResolvedValue([{ targetId: "t1", url: "https://example.test/wedged" }]);
 
     await expect(listPagesViaPlaywright({ cdpUrl: freshCdpUrl() })).rejects.toThrow();
 
@@ -166,25 +152,17 @@ describe("attach recovery when a page blocks the connection", () => {
       checked: 3,
       unresponsive: [{ targetId: "t1", url: "https://kartra.test/signin" }],
     });
-    hoisted.closeUnresponsivePageTargets.mockResolvedValue([
-      { targetId: "t1", url: "https://kartra.test/signin" },
-    ]);
+    hoisted.closeUnresponsivePageTargets.mockResolvedValue([{ targetId: "t1", url: "https://kartra.test/signin" }]);
 
-    await expect(listPagesViaPlaywright({ cdpUrl: freshCdpUrl() })).rejects.toThrow(
-      /kartra\.test\/signin/,
-    );
-    await expect(listPagesViaPlaywright({ cdpUrl: freshCdpUrl() })).rejects.toThrow(
-      /Retry the browser action/,
-    );
+    await expect(listPagesViaPlaywright({ cdpUrl: freshCdpUrl() })).rejects.toThrow(/kartra\.test\/signin/);
+    await expect(listPagesViaPlaywright({ cdpUrl: freshCdpUrl() })).rejects.toThrow(/Retry the browser action/);
   });
 
   it("says so when the attach timed out although every page answered", async () => {
     hoisted.connectOverCDP.mockRejectedValue(attachTimeoutError());
     hoisted.findUnresponsivePageTargets.mockResolvedValue({ checked: 4, unresponsive: [] });
 
-    await expect(listPagesViaPlaywright({ cdpUrl: freshCdpUrl() })).rejects.toThrow(
-      /connectOverCDP/,
-    );
+    await expect(listPagesViaPlaywright({ cdpUrl: freshCdpUrl() })).rejects.toThrow(/connectOverCDP/);
 
     expect(hoisted.closeUnresponsivePageTargets).not.toHaveBeenCalled();
     const line = hoisted.logLines.find((l) => l.message.includes("evt=browser.attach.timeout"));
@@ -203,11 +181,7 @@ describe("attach recovery when a page blocks the connection", () => {
     hoisted.connectOverCDP.mockRejectedValue(attachTimeoutError());
     hoisted.findUnresponsivePageTargets.mockRejectedValue(new Error("socket hang up"));
 
-    await expect(listPagesViaPlaywright({ cdpUrl: freshCdpUrl() })).rejects.toThrow(
-      /connectOverCDP/,
-    );
-    expect(
-      hoisted.logLines.some((l) => l.message.includes("evt=browser.attach.probe_failed")),
-    ).toBe(true);
+    await expect(listPagesViaPlaywright({ cdpUrl: freshCdpUrl() })).rejects.toThrow(/connectOverCDP/);
+    expect(hoisted.logLines.some((l) => l.message.includes("evt=browser.attach.probe_failed"))).toBe(true);
   });
 });

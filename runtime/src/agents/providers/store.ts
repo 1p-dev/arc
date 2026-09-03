@@ -138,9 +138,9 @@ function migrate(db: DatabaseSync): void {
       value_json TEXT NOT NULL
     );
   `);
-  const row = db
-    .prepare(`SELECT value_json FROM providers_settings WHERE key = 'schema_version'`)
-    .get() as { value_json: string } | undefined;
+  const row = db.prepare(`SELECT value_json FROM providers_settings WHERE key = 'schema_version'`).get() as
+    | { value_json: string }
+    | undefined;
   const current = row ? Number(JSON.parse(row.value_json)) : 0;
   if (!Number.isFinite(current) || current > SCHEMA_VERSION) {
     // Every migration block below is `current < N`, so a version at or above the
@@ -332,10 +332,7 @@ export function upsertProvider(
   if (!s) {
     throw new Error("providers store unavailable");
   }
-  const position =
-    typeof rec.position === "number" && Number.isFinite(rec.position)
-      ? rec.position
-      : nextPosition(s);
+  const position = typeof rec.position === "number" && Number.isFinite(rec.position) ? rec.position : nextPosition(s);
   s.db
     .prepare(
       // `enabled` is operator intent (the provider arm of the three-level
@@ -367,9 +364,7 @@ export function upsertProvider(
 }
 
 function nextPosition(s: StoreState): number {
-  const row = s.db
-    .prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM providers`)
-    .get() as {
+  const row = s.db.prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM providers`).get() as {
     pos: number;
   };
   return row.pos;
@@ -384,11 +379,7 @@ export function deleteProvider(id: string): void {
   bump(s);
 }
 
-export function setProviderEnabled(
-  id: string,
-  enabled: boolean,
-  source: ProviderWriteSource,
-): void {
+export function setProviderEnabled(id: string, enabled: boolean, source: ProviderWriteSource): void {
   const s = open();
   if (!s) {
     throw new Error("providers store unavailable");
@@ -438,10 +429,9 @@ export function providersStoreMigratedFrom(): string | undefined {
     return undefined;
   }
   try {
-    const row = stmt(
-      s,
-      `SELECT value_json FROM providers_settings WHERE key = 'migratedFrom'`,
-    ).get() as { value_json: string } | undefined;
+    const row = stmt(s, `SELECT value_json FROM providers_settings WHERE key = 'migratedFrom'`).get() as
+      | { value_json: string }
+      | undefined;
     return row ? (JSON.parse(row.value_json) as string) : undefined;
   } catch {
     return undefined;

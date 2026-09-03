@@ -17,15 +17,7 @@ import {
 import { locked } from "./locked.js";
 import type { CronServiceState } from "./state.js";
 import { ensureLoaded, persist, warnIfDisabled } from "./store.js";
-import {
-  applyJobResult,
-  armTimer,
-  emit,
-  executeJobCoreWithTimeout,
-  runMissedJobs,
-  stopTimer,
-  wake,
-} from "./timer.js";
+import { applyJobResult, armTimer, emit, executeJobCoreWithTimeout, runMissedJobs, stopTimer, wake } from "./timer.js";
 
 type CronJobsEnabledFilter = "all" | "enabled" | "disabled";
 type CronJobsSortBy = "nextRunAtMs" | "updatedAtMs" | "name";
@@ -134,10 +126,7 @@ export async function start(state: CronServiceState) {
     /* fail open: run the catch-up */
   }
   if (skipCatchup) {
-    state.deps.log.warn(
-      {},
-      "cron: startup missed-job catch-up skipped (safe mode); jobs re-evaluate on regular ticks",
-    );
+    state.deps.log.warn({}, "cron: startup missed-job catch-up skipped (safe mode); jobs re-evaluate on regular ticks");
   } else {
     await runMissedJobs(state, { skipJobIds: startupInterruptedJobIds });
   }
@@ -325,11 +314,7 @@ export async function add(state: CronServiceState, input: CronJobCreate) {
 /** Trusted backup restore seam. It validates the portable definition through
  * the same create path, preserves the requested stable id, discards ephemeral
  * run state, persists atomically, and rearms the live scheduler. */
-export async function restorePortable(
-  state: CronServiceState,
-  input: CronJob,
-  opts: { overwrite: boolean },
-) {
+export async function restorePortable(state: CronServiceState, input: CronJob, opts: { overwrite: boolean }) {
   return await locked(state, async () => {
     warnIfDisabled(state, "restore");
     await ensureLoaded(state);
@@ -342,13 +327,7 @@ export async function restorePortable(
       throw new Error("cron job already exists");
     }
 
-    const {
-      id: _id,
-      createdAtMs,
-      updatedAtMs,
-      state: portableState,
-      ...createFields
-    } = structuredClone(input);
+    const { id: _id, createdAtMs, updatedAtMs, state: portableState, ...createFields } = structuredClone(input);
     const normalizedInput = normalizeCronCreateDeliveryInput(createFields as CronJobCreate);
     const job = createJob(state, normalizedInput);
     job.id = id;
@@ -530,9 +509,7 @@ type PreparedManualRun =
     }
   | { ok: false };
 
-type ManualRunDisposition =
-  | Extract<PreparedManualRun, { ran: false }>
-  | { ok: true; runnable: true };
+type ManualRunDisposition = Extract<PreparedManualRun, { ran: false }> | { ok: true; runnable: true };
 
 type ManualRunPreflightResult =
   | { ok: false }
@@ -741,10 +718,7 @@ export async function enqueueRun(state: CronServiceState, id: string, mode?: "du
         return findJob(state, id) !== undefined;
       });
       if (!stillScheduled) {
-        state.deps.log.info(
-          { jobId: id, runId },
-          "cron: queued manual run dropped; schedule no longer exists",
-        );
+        state.deps.log.info({ jobId: id, runId }, "cron: queued manual run dropped; schedule no longer exists");
         return { ok: true, ran: false, reason: "removed" } as const;
       }
       const result = await run(state, id, mode);
@@ -766,17 +740,11 @@ export async function enqueueRun(state: CronServiceState, id: string, mode?: "du
       },
     },
   ).catch((err) => {
-    state.deps.log.error(
-      { jobId: id, runId, err: String(err) },
-      "cron: queued manual run background execution failed",
-    );
+    state.deps.log.error({ jobId: id, runId, err: String(err) }, "cron: queued manual run background execution failed");
   });
   return { ok: true, enqueued: true, runId } as const;
 }
 
-export function wakeNow(
-  state: CronServiceState,
-  opts: { mode: "now" | "next-sentry"; text: string },
-) {
+export function wakeNow(state: CronServiceState, opts: { mode: "now" | "next-sentry"; text: string }) {
   return wake(state, opts);
 }

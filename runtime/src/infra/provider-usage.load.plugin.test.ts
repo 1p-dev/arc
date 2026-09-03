@@ -10,8 +10,7 @@ vi.mock("../config/config.js", async (importOriginal) => ({
 
 vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
-  resolveProviderUsageSnapshotWithPlugin: (...args: unknown[]) =>
-    resolveProviderUsageSnapshotWithPluginMock(...args),
+  resolveProviderUsageSnapshotWithPlugin: (...args: unknown[]) => resolveProviderUsageSnapshotWithPluginMock(...args),
 }));
 
 let loadProviderUsageSummary: typeof import("./provider-usage.load.js").loadProviderUsageSummary;

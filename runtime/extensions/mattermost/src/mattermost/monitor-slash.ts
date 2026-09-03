@@ -5,11 +5,7 @@ import {
   type RuntimeEnv,
 } from "../runtime-api.js";
 import type { ResolvedMattermostAccount } from "./accounts.js";
-import {
-  fetchMattermostUserTeams,
-  normalizeMattermostBaseUrl,
-  type MattermostClient,
-} from "./client.js";
+import { fetchMattermostUserTeams, normalizeMattermostBaseUrl, type MattermostClient } from "./client.js";
 import {
   DEFAULT_COMMAND_SPECS,
   isSlashCommandsEnabled,
@@ -77,11 +73,7 @@ function buildTriggerMap(commands: MattermostCommandSpec[]): Map<string, string>
   return triggerMap;
 }
 
-function warnOnSuspiciousCallbackUrl(params: {
-  runtime: RuntimeEnv;
-  baseUrl: string;
-  callbackUrl: string;
-}) {
+function warnOnSuspiciousCallbackUrl(params: { runtime: RuntimeEnv; baseUrl: string; callbackUrl: string }) {
   try {
     const mmHost = new URL(normalizeMattermostBaseUrl(params.baseUrl) ?? params.baseUrl).hostname;
     const callbackHost = new URL(params.callbackUrl).hostname;
@@ -123,9 +115,7 @@ async function registerSlashCommandsAcrossTeams(params: {
       registered.push(...created);
     } catch (err) {
       teamRegistrationFailures += 1;
-      params.runtime.error?.(
-        `mattermost: failed to register slash commands for team ${team.id}: ${String(err)}`,
-      );
+      params.runtime.error?.(`mattermost: failed to register slash commands for team ${team.id}: ${String(err)}`);
     }
   }
 
@@ -140,9 +130,7 @@ export async function registerMattermostMonitorSlashCommands(params: {
   baseUrl: string;
   botUserId: string;
 }) {
-  const commandsRaw = params.account.config.commands as
-    | Partial<MattermostSlashCommandConfig>
-    | undefined;
+  const commandsRaw = params.account.config.commands as Partial<MattermostSlashCommandConfig> | undefined;
   const slashConfig = resolveSlashCommandConfig(commandsRaw);
   if (!isSlashCommandsEnabled(slashConfig)) {
     return;

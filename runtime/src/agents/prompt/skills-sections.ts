@@ -41,9 +41,7 @@ function stripFrontmatter(content: string): string {
  * get framed as "skills the agent has") and lets role-specific force-loads
  * blend seamlessly with the rest of the prompt.
  */
-export function buildForceLoadedSection(
-  skills: ResolvedSkillVisibility["forceLoaded"],
-): string {
+export function buildForceLoadedSection(skills: ResolvedSkillVisibility["forceLoaded"]): string {
   if (skills.length === 0) return "";
 
   return skills.map((s) => stripFrontmatter(s.content)).join("\n\n");
@@ -53,10 +51,7 @@ export function buildForceLoadedSection(
  * Build the hinted skills section.
  * Returns empty string if no skills are hinted.
  */
-export function buildHintedSection(
-  skills: ResolvedSkillVisibility["hinted"],
-  heading = "## Available Skills",
-): string {
+export function buildHintedSection(skills: ResolvedSkillVisibility["hinted"], heading = "## Available Skills"): string {
   // Temporary experiment: catalogue tables off, discovery via search only.
   if (arePromptCataloguesHidden()) return "";
   if (skills.length === 0) return "";
@@ -66,13 +61,7 @@ export function buildHintedSection(
     return `| ${s.name} | ${desc} |`;
   });
 
-  return [
-    heading,
-    "",
-    "| Skill | Description |",
-    "|-------|-------------|",
-    ...rows,
-  ].join("\n");
+  return [heading, "", "| Skill | Description |", "|-------|-------------|", ...rows].join("\n");
 }
 
 export type CacheOrderedSkillSections = {
@@ -123,10 +112,7 @@ export function buildCacheOrderedSkillSections(
   for (const skill of skills.forceLoaded) {
     if (skill.promptScope === "agent" || isPathInside(agentSkillsRoot, skill.path)) {
       agentForceLoaded.push(skill);
-    } else if (
-      skill.promptScope !== "role" &&
-      cacheSharedNames.forceLoaded.has(skill.name)
-    ) {
+    } else if (skill.promptScope !== "role" && cacheSharedNames.forceLoaded.has(skill.name)) {
       sharedForceLoaded.push(skill);
     } else {
       roleForceLoaded.push(skill);
@@ -136,10 +122,7 @@ export function buildCacheOrderedSkillSections(
   for (const skill of skills.hinted) {
     if (skill.promptScope === "agent" || isPathInside(agentSkillsRoot, skill.path)) {
       agentHinted.push(skill);
-    } else if (
-      skill.promptScope !== "role" &&
-      cacheSharedNames.hinted.has(skill.name)
-    ) {
+    } else if (skill.promptScope !== "role" && cacheSharedNames.hinted.has(skill.name)) {
       sharedHinted.push(skill);
     } else {
       roleHinted.push(skill);
@@ -147,22 +130,11 @@ export function buildCacheOrderedSkillSections(
   }
 
   return {
-    shared: [
-      buildForceLoadedSection(sharedForceLoaded),
-      buildHintedSection(sharedHinted),
-    ]
+    shared: [buildForceLoadedSection(sharedForceLoaded), buildHintedSection(sharedHinted)].filter(Boolean).join("\n\n"),
+    roleSpecific: [buildForceLoadedSection(roleForceLoaded), buildHintedSection(roleHinted, "## Additional Skills")]
       .filter(Boolean)
       .join("\n\n"),
-    roleSpecific: [
-      buildForceLoadedSection(roleForceLoaded),
-      buildHintedSection(roleHinted, "## Additional Skills"),
-    ]
-      .filter(Boolean)
-      .join("\n\n"),
-    agentSpecific: [
-      buildForceLoadedSection(agentForceLoaded),
-      buildHintedSection(agentHinted, "## Agent Skills"),
-    ]
+    agentSpecific: [buildForceLoadedSection(agentForceLoaded), buildHintedSection(agentHinted, "## Agent Skills")]
       .filter(Boolean)
       .join("\n\n"),
   };

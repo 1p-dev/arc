@@ -5,6 +5,7 @@
 // block, so they belong together: the invariant is that exactly one of them
 // writes an attention field on a given tick.
 
+import { randomUUID } from "crypto";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job } from "../../orchestration/types.js";
 import { resolveJobOperatorSession } from "../model/operator-address.js";
@@ -16,7 +17,6 @@ import { listRuns } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
 import { withJobLock } from "./job-mutex.js";
 import { hasProgressAfter, hasSupersedingWork } from "./reconciliation.js";
-import { randomUUID } from "crypto";
 import { AGENT, MAX_RESUME_ATTEMPTS, RESUME_COOLDOWN_MS } from "./timings.js";
 import type { SubagentRun } from "./timings.js";
 
@@ -67,20 +67,14 @@ export async function reconcileResumeAttention(job: Job, log: TaggedLogger): Pro
     }
     if (currentJob.orchestrator?.pendingReview) return false;
 
-    const [tasks, activities] = await Promise.all([
-      listTasks(job.id),
-      listActivities(job.id),
-    ]);
+    const [tasks, activities] = await Promise.all([listTasks(job.id), listActivities(job.id)]);
     if (!hasSupersedingWork(currentAttentionAt, tasks, activities)) return false;
 
     currentJob.orchestrator = clearOperatorAttention(currentJob.orchestrator);
     currentJob.updatedAt = new Date().toISOString();
     await saveJob(currentJob);
     syncJobSnapshot(job, currentJob);
-    log.info(
-      { evt: "resume-attention-superseded", job: job.id },
-      "live work superseded the resume attention alert",
-    );
+    log.info({ evt: "resume-attention-superseded", job: job.id }, "live work superseded the resume attention alert");
     return true;
   });
 }
@@ -90,19 +84,12 @@ export async function clearCompletedResumeAttention(job: Job, log: TaggedLogger)
 
   return withJobLock(job.id, async () => {
     const currentJob = await getJob(job.id);
-    if (
-      !currentJob
-      || currentJob.status !== "completed"
-      || !resumeLimitAttentionAt(currentJob)
-    ) {
+    if (!currentJob || currentJob.status !== "completed" || !resumeLimitAttentionAt(currentJob)) {
       if (currentJob) syncJobSnapshot(job, currentJob);
       return false;
     }
 
-    const [runs, tasks] = await Promise.all([
-      listRuns(job.id),
-      listTasks(job.id),
-    ]);
+    const [runs, tasks] = await Promise.all([listRuns(job.id), listTasks(job.id)]);
     if (!classifyTerminal(runs, tasks).allClean) return false;
 
     currentJob.orchestrator = clearOperatorAttention(currentJob.orchestrator);
@@ -125,11 +112,7 @@ export async function clearSupersededResumeRequest(job: Job, log: TaggedLogger):
     const currentJob = await getJob(job.id);
     if (!currentJob?.orchestrator?.needsResume || currentJob.status !== "active") return;
     const currentSince = currentJob.orchestrator.needsResumeSince;
-    const [tasks, runs, activities] = await Promise.all([
-      listTasks(job.id),
-      listRuns(job.id),
-      listActivities(job.id),
-    ]);
+    const [tasks, runs, activities] = await Promise.all([listTasks(job.id), listRuns(job.id), listActivities(job.id)]);
     if (!hasProgressAfter(currentSince, tasks, activities, runs)) return;
 
     currentJob.orchestrator = {
@@ -221,16 +204,10 @@ export async function bubbleAttentionToCaller(
       message: body,
       idempotencyKey: `job-attention:${job.id}:${randomUUID()}`,
     });
-    log.info(
-      { evt: "attention-bubbled", job: job.id, session: callingSession },
-      opts.headline,
-    );
+    log.info({ evt: "attention-bubbled", job: job.id, session: callingSession }, opts.headline);
     return true;
   } catch (err: any) {
-    log.warn(
-      { evt: "attention-bubble-failed", job: job.id, session: callingSession },
-      err?.message ?? String(err),
-    );
+    log.warn({ evt: "attention-bubble-failed", job: job.id, session: callingSession }, err?.message ?? String(err));
     return false;
   }
 }

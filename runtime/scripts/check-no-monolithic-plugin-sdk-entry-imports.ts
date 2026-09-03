@@ -108,9 +108,7 @@ function main() {
     process.exit(1);
   }
 
-  console.log(
-    `OK: bundled plugin source files use scoped plugin-sdk subpaths (${filesToCheck.size} checked).`,
-  );
+  console.log(`OK: bundled plugin source files use scoped plugin-sdk subpaths (${filesToCheck.size} checked).`);
 }
 
 main();

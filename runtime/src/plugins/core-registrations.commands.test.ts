@@ -14,13 +14,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearPluginCommands, pluginCommands } from "./command-registry-state.js";
-import {
-  clearCoreCommandsForTest,
-  CORE_HOOK_PLUGIN_ID,
-  registerCoreCommand,
-} from "./core-registrations.js";
-import { clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
+import { clearCoreCommandsForTest, CORE_HOOK_PLUGIN_ID, registerCoreCommand } from "./core-registrations.js";
 import { resetGlobalHookRunner } from "./hook-runner-global.js";
+import { clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
 import { resetPluginRuntimeStateForTest } from "./runtime.js";
 
 const EMPTY_PLUGIN_SCHEMA = { type: "object", additionalProperties: false, properties: {} };

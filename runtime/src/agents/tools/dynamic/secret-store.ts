@@ -103,10 +103,7 @@ function slotNames(item: VaultStoredItem): string[] {
     .map((alias) => alias.slice(SLOT_ALIAS_PREFIX.length))
     .filter((name) => /^[a-z][a-z0-9_]{1,63}$/.test(name));
   const provenance = item.metadata.provenance;
-  if (
-    provenance?.sourceType === SOURCE_TYPE &&
-    provenance.sourceId?.startsWith(`${SOURCE_TYPE}:`)
-  ) {
+  if (provenance?.sourceType === SOURCE_TYPE && provenance.sourceId?.startsWith(`${SOURCE_TYPE}:`)) {
     const legacyName = provenance.sourceId.slice(SOURCE_TYPE.length + 1);
     if (/^[a-z][a-z0-9_]{1,63}$/.test(legacyName)) names.push(legacyName);
   }
@@ -143,11 +140,7 @@ function parseVaultRef(value: unknown): VaultRef {
   return { source: "vault", provider: "easy", id };
 }
 
-function metadataWithSlot(
-  item: VaultStoredItem,
-  name: string,
-  description: string | undefined,
-): VaultItemMetadata {
+function metadataWithSlot(item: VaultStoredItem, name: string, description: string | undefined): VaultItemMetadata {
   return {
     ...item.metadata,
     description: item.metadata.description ?? description,
@@ -209,8 +202,7 @@ async function deleteOwnedSlotItem(
   const ownedReferenceId = `dynamic-tool:${name}`;
   const references = await service.listItemReferences(context, item.id);
   const hasForeignReference = references.some(
-    (reference) =>
-      reference.source !== "dynamic-tools" || reference.referenceId !== ownedReferenceId,
+    (reference) => reference.source !== "dynamic-tools" || reference.referenceId !== ownedReferenceId,
   );
   if (hasForeignReference) {
     await service.deleteItem(context, item.id);
@@ -228,11 +220,10 @@ async function ensureIntegrationGrant(
   if (
     grants.some(
       (grant) =>
-        grant.principalType === "integration" &&
-        grant.principalId === INTEGRATION_ID &&
-        grant.actions.includes("use"),
+        grant.principalType === "integration" && grant.principalId === INTEGRATION_ID && grant.actions.includes("use"),
     )
-  ) return;
+  )
+    return;
   await service.grantItem(context, {
     itemId,
     principalType: "integration",
@@ -319,10 +310,8 @@ async function migrateLegacyStore(): Promise<void> {
     );
     const expected = Buffer.from(entry.value, "utf8");
     try {
-      if (
-        value.length !== expected.length ||
-        !timingSafeEqual(value, expected)
-      ) throw new Error("dynamic-tool migration verification failed");
+      if (value.length !== expected.length || !timingSafeEqual(value, expected))
+        throw new Error("dynamic-tool migration verification failed");
     } finally {
       value.fill(0);
       expected.fill(0);
@@ -356,17 +345,20 @@ export function loadSecretStoreCache(): void {
 export async function hasSecret(name: string): Promise<boolean> {
   const normalized = validateName(name);
   const service = await readyService();
-  return (await findSlotItems(service, operatorContext("check dynamic-tool secret"), normalized))
-    .some((item) => item.status === "active" && (item.expiresAt === undefined || item.expiresAt > Date.now()));
+  return (await findSlotItems(service, operatorContext("check dynamic-tool secret"), normalized)).some(
+    (item) => item.status === "active" && (item.expiresAt === undefined || item.expiresAt > Date.now()),
+  );
 }
 
 /** List names and non-secret metadata only. */
-export async function listSecretNames(): Promise<Array<{
-  name: string;
-  createdAt: string;
-  lastUsedAt: string | null;
-  description?: string;
-}>> {
+export async function listSecretNames(): Promise<
+  Array<{
+    name: string;
+    createdAt: string;
+    lastUsedAt: string | null;
+    description?: string;
+  }>
+> {
   const service = await readyService();
   const items = await service.listItems(operatorContext("list dynamic-tool secrets"));
   return items
@@ -388,16 +380,11 @@ export async function resolveSecrets(names: string[]): Promise<Record<string, st
   const out: Record<string, string> = {};
   for (const rawName of names) {
     const name = validateName(rawName);
-    const item = (await findSlotItems(
-      service,
-      operatorContext("locate a dynamic-tool secret"),
-      name,
-    )).find((candidate) => candidate.status === "active");
-    if (!item || item.status !== "active") continue;
-    const value = await service.resolveForIntegration(
-      integrationContext(`execute dynamic tool with ${name}`),
-      item.id,
+    const item = (await findSlotItems(service, operatorContext("locate a dynamic-tool secret"), name)).find(
+      (candidate) => candidate.status === "active",
     );
+    if (!item || item.status !== "active") continue;
+    const value = await service.resolveForIntegration(integrationContext(`execute dynamic tool with ${name}`), item.id);
     try {
       out[name] = value.toString("utf8");
     } finally {
@@ -472,11 +459,7 @@ export async function deleteSecret(name: string): Promise<boolean> {
       await deleteOwnedSlotItem(service, context, item, normalized);
       continue;
     }
-    const updated = await service.updateItemMetadata(
-      context,
-      item.id,
-      metadataWithoutSlot(item, normalized),
-    );
+    const updated = await service.updateItemMetadata(context, item.id, metadataWithoutSlot(item, normalized));
     await revokeIntegrationGrantIfUnused(service, context, updated);
   }
   return true;

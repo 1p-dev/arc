@@ -55,30 +55,17 @@ function createSlackTokenCredential(params: {
     allowEnv: ({ accountId }: { accountId: string }) => accountId === DEFAULT_ACCOUNT_ID,
     inspect: ({ cfg, accountId }: { cfg: EasyConfig; accountId: string }) => {
       const resolved = resolveSlackAccount({ cfg, accountId });
-      const configuredValue =
-        params.inputKey === "botToken" ? resolved.config.botToken : resolved.config.appToken;
+      const configuredValue = params.inputKey === "botToken" ? resolved.config.botToken : resolved.config.appToken;
       const resolvedValue = params.inputKey === "botToken" ? resolved.botToken : resolved.appToken;
       return {
         accountConfigured: Boolean(resolvedValue) || hasConfiguredSecretInput(configuredValue),
         hasConfiguredValue: hasConfiguredSecretInput(configuredValue),
         resolvedValue: resolvedValue?.trim() || undefined,
-        envValue:
-          accountId === DEFAULT_ACCOUNT_ID
-            ? process.env[params.preferredEnvVar]?.trim()
-            : undefined,
+        envValue: accountId === DEFAULT_ACCOUNT_ID ? process.env[params.preferredEnvVar]?.trim() : undefined,
       };
     },
-    applyUseEnv: ({ cfg, accountId }: { cfg: EasyConfig; accountId: string }) =>
-      enableSlackAccount(cfg, accountId),
-    applySet: ({
-      cfg,
-      accountId,
-      value,
-    }: {
-      cfg: EasyConfig;
-      accountId: string;
-      value: unknown;
-    }) =>
+    applyUseEnv: ({ cfg, accountId }: { cfg: EasyConfig; accountId: string }) => enableSlackAccount(cfg, accountId),
+    applySet: ({ cfg, accountId, value }: { cfg: EasyConfig; accountId: string; value: unknown }) =>
       patchChannelConfigForAccount({
         cfg,
         channel,
@@ -104,12 +91,8 @@ export const slackSetupAdapter: ChannelSetupAdapter = createEnvPatchedAccountSet
 
 export function createSlackSetupWizardBase(handlers: {
   promptAllowFrom: NonNullable<ChannelSetupDmPolicy["promptAllowFrom"]>;
-  resolveAllowFromEntries: NonNullable<
-    NonNullable<ChannelSetupWizard["allowFrom"]>["resolveEntries"]
-  >;
-  resolveGroupAllowlist: NonNullable<
-    NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>
-  >;
+  resolveAllowFromEntries: NonNullable<NonNullable<ChannelSetupWizard["allowFrom"]>["resolveEntries"]>;
+  resolveGroupAllowlist: NonNullable<NonNullable<NonNullable<ChannelSetupWizard["groupAccess"]>["resolveAllowlist"]>>;
 }) {
   const slackDmPolicy: ChannelSetupDmPolicy = createLegacyCompatChannelDmPolicy({
     label: "Slack",
@@ -136,8 +119,7 @@ export function createSlackSetupWizardBase(handlers: {
     introNote: {
       title: "Slack socket mode tokens",
       lines: buildSlackSetupLines(),
-      shouldShow: ({ cfg, accountId }) =>
-        !isSlackSetupAccountConfigured(resolveSlackAccount({ cfg, accountId })),
+      shouldShow: ({ cfg, accountId }) => !isSlackSetupAccountConfigured(resolveSlackAccount({ cfg, accountId })),
     },
     envShortcut: {
       prompt: "SLACK_BOT_TOKEN + SLACK_APP_TOKEN detected. Use env vars?",
@@ -206,22 +188,13 @@ export function createSlackSetupWizardBase(handlers: {
         Boolean(resolveSlackAccount({ cfg, accountId }).config.channels),
       resolveAllowlist: handlers.resolveGroupAllowlist,
       fallbackResolved: (entries) => entries,
-      applyAllowlist: ({
-        cfg,
-        accountId,
-        resolved,
-      }: {
-        cfg: EasyConfig;
-        accountId: string;
-        resolved: unknown;
-      }) => setSlackChannelAllowlist(cfg, accountId, resolved as string[]),
+      applyAllowlist: ({ cfg, accountId, resolved }: { cfg: EasyConfig; accountId: string; resolved: unknown }) =>
+        setSlackChannelAllowlist(cfg, accountId, resolved as string[]),
     }),
     disable: (cfg: EasyConfig) => setSetupChannelEnabled(cfg, channel, false),
   } satisfies ChannelSetupWizard;
 }
-export function createSlackSetupWizardProxy(
-  loadWizard: () => Promise<{ slackSetupWizard: ChannelSetupWizard }>,
-) {
+export function createSlackSetupWizardProxy(loadWizard: () => Promise<{ slackSetupWizard: ChannelSetupWizard }>) {
   return createAllowlistSetupWizardProxy({
     loadWizard: async () => (await loadWizard()).slackSetupWizard,
     createBase: createSlackSetupWizardBase,

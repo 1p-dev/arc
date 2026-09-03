@@ -1,11 +1,7 @@
 import { normalizeChatChannelId } from "../channels/registry.js";
 import type { EasyConfig } from "../config/config.js";
 
-export function setPluginEnabledInConfig(
-  config: EasyConfig,
-  pluginId: string,
-  enabled: boolean,
-): EasyConfig {
+export function setPluginEnabledInConfig(config: EasyConfig, pluginId: string, enabled: boolean): EasyConfig {
   const builtInChannelId = normalizeChatChannelId(pluginId);
   const resolvedId = builtInChannelId ?? pluginId;
 
@@ -30,9 +26,7 @@ export function setPluginEnabledInConfig(
   const channels = config.channels as Record<string, unknown> | undefined;
   const existing = channels?.[builtInChannelId];
   const existingRecord =
-    existing && typeof existing === "object" && !Array.isArray(existing)
-      ? (existing as Record<string, unknown>)
-      : {};
+    existing && typeof existing === "object" && !Array.isArray(existing) ? (existing as Record<string, unknown>) : {};
 
   return {
     ...next,

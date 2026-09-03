@@ -14,8 +14,7 @@ import { hasConfiguredSecretInput } from "./secret-input.js";
 const channel = "mattermost" as const;
 
 export function isMattermostConfigured(account: ResolvedMattermostAccount): boolean {
-  const tokenConfigured =
-    Boolean(account.botToken?.trim()) || hasConfiguredSecretInput(account.config.botToken);
+  const tokenConfigured = Boolean(account.botToken?.trim()) || hasConfiguredSecretInput(account.config.botToken);
   return tokenConfigured && Boolean(account.baseUrl);
 }
 

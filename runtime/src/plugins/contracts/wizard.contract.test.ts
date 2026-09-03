@@ -14,8 +14,7 @@ vi.mock("../providers.runtime.js", () => ({
 }));
 
 function createAuthMethod(
-  params: Pick<ProviderAuthMethod, "id" | "label"> &
-    Partial<Pick<ProviderAuthMethod, "hint" | "wizard">>,
+  params: Pick<ProviderAuthMethod, "id" | "label"> & Partial<Pick<ProviderAuthMethod, "hint" | "wizard">>,
 ): ProviderAuthMethod {
   return {
     id: params.id,
@@ -109,9 +108,7 @@ function resolveExpectedWizardChoiceValues(providers: ProviderPlugin[]) {
     if (methodSetups.length > 0) {
       values.push(
         ...methodSetups.map(
-          (method) =>
-            method.wizard?.choiceId?.trim() ||
-            buildProviderPluginMethodChoice(provider.id, method.id),
+          (method) => method.wizard?.choiceId?.trim() || buildProviderPluginMethodChoice(provider.id, method.id),
         ),
       );
       continue;
@@ -124,9 +121,7 @@ function resolveExpectedWizardChoiceValues(providers: ProviderPlugin[]) {
 
     const explicitMethodId = setup.methodId?.trim();
     if (explicitMethodId && provider.auth.some((method) => method.id === explicitMethodId)) {
-      values.push(
-        setup.choiceId?.trim() || buildProviderPluginMethodChoice(provider.id, explicitMethodId),
-      );
+      values.push(setup.choiceId?.trim() || buildProviderPluginMethodChoice(provider.id, explicitMethodId));
       continue;
     }
 
@@ -135,9 +130,7 @@ function resolveExpectedWizardChoiceValues(providers: ProviderPlugin[]) {
       continue;
     }
 
-    values.push(
-      ...provider.auth.map((method) => buildProviderPluginMethodChoice(provider.id, method.id)),
-    );
+    values.push(...provider.auth.map((method) => buildProviderPluginMethodChoice(provider.id, method.id)));
   }
 
   return values.toSorted((left, right) => left.localeCompare(right));
@@ -182,12 +175,10 @@ describe("provider wizard contract", () => {
       env: process.env,
     });
 
-    expect(
-      options.map((option) => option.value).toSorted((left, right) => left.localeCompare(right)),
-    ).toEqual(resolveExpectedWizardChoiceValues(TEST_PROVIDERS));
-    expect(options.map((option) => option.value)).toEqual([
-      ...new Set(options.map((option) => option.value)),
-    ]);
+    expect(options.map((option) => option.value).toSorted((left, right) => left.localeCompare(right))).toEqual(
+      resolveExpectedWizardChoiceValues(TEST_PROVIDERS),
+    );
+    expect(options.map((option) => option.value)).toEqual([...new Set(options.map((option) => option.value))]);
   });
 
   it("round-trips every shared wizard choice back to its provider and auth method", () => {
@@ -205,9 +196,9 @@ describe("provider wizard contract", () => {
   it("exposes every model-picker entry through the shared wizard layer", () => {
     const entries = resolveProviderModelPickerEntries({ config: {}, env: process.env });
 
-    expect(
-      entries.map((entry) => entry.value).toSorted((left, right) => left.localeCompare(right)),
-    ).toEqual(resolveExpectedModelPickerValues(TEST_PROVIDERS));
+    expect(entries.map((entry) => entry.value).toSorted((left, right) => left.localeCompare(right))).toEqual(
+      resolveExpectedModelPickerValues(TEST_PROVIDERS),
+    );
     for (const entry of entries) {
       const resolved = resolveProviderPluginChoice({
         providers: TEST_PROVIDERS,

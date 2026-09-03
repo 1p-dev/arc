@@ -151,9 +151,7 @@ describe("getMinimalServicePathParts - Linux user directories", () => {
     });
 
     // fnm on macOS defaults to ~/Library/Application Support/fnm
-    const fnmIndex = result.indexOf(
-      "/Users/testuser/Library/Application Support/fnm/aliases/default/bin",
-    );
+    const fnmIndex = result.indexOf("/Users/testuser/Library/Application Support/fnm/aliases/default/bin");
     const homebrewIndex = result.indexOf("/opt/homebrew/bin");
 
     expect(fnmIndex).toBeGreaterThan(-1);
@@ -367,9 +365,7 @@ describe("buildServiceEnvironment", () => {
       extraPathDirs: ["/home/user/.nvm/versions/node/v22.22.0/bin"],
     });
 
-    expect(env.PATH?.split(path.posix.delimiter)[0]).toBe(
-      "/home/user/.nvm/versions/node/v22.22.0/bin",
-    );
+    expect(env.PATH?.split(path.posix.delimiter)[0]).toBe("/home/user/.nvm/versions/node/v22.22.0/bin");
   });
 });
 
@@ -432,9 +428,7 @@ describe("buildNodeServiceEnvironment", () => {
       extraPathDirs: ["/home/user/.nvm/versions/node/v22.22.0/bin"],
     });
 
-    expect(env.PATH?.split(path.posix.delimiter)[0]).toBe(
-      "/home/user/.nvm/versions/node/v22.22.0/bin",
-    );
+    expect(env.PATH?.split(path.posix.delimiter)[0]).toBe("/home/user/.nvm/versions/node/v22.22.0/bin");
   });
 });
 
@@ -531,9 +525,7 @@ describe("isNodeVersionManagerRuntime", () => {
   });
 
   it("returns true when execPath contains /.nvm/", () => {
-    expect(isNodeVersionManagerRuntime({}, "/home/user/.nvm/versions/node/v22.22.0/bin/node")).toBe(
-      true,
-    );
+    expect(isNodeVersionManagerRuntime({}, "/home/user/.nvm/versions/node/v22.22.0/bin/node")).toBe(true);
   });
 
   it("returns false when neither NVM_DIR nor nvm execPath", () => {

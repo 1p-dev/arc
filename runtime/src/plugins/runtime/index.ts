@@ -2,20 +2,17 @@ import { createRequire } from "node:module";
 import { createPreparedAgentTaskRuntime } from "../../agents/prepared-agent-task.js";
 import { resolveStateDir } from "../../config/paths.js";
 import { createPluginScopedEngramRuntime } from "../../engram/adapter-registry.js";
-import {
-  listRuntimeImageGenerationProviders,
-  generateImage,
-} from "../../image-generation/runtime.js";
+import { listRuntimeImageGenerationProviders, generateImage } from "../../image-generation/runtime.js";
 import { isGatewayProcess } from "../../infra/gateway-process-context.js";
 import { createPluginScopedMemorySpacesRuntime } from "../../memory-spaces/provider.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { getCoreRegistrarIdentity } from "../plugin-instance.js";
 import {
   createLazyRuntimeMethod,
   createLazyRuntimeMethodBinder,
   createLazyRuntimeModule,
 } from "../../shared/lazy-runtime.js";
 import { listWebSearchProviders, runWebSearch } from "../../web-search/runtime.js";
+import { getCoreRegistrarIdentity } from "../plugin-instance.js";
 import { createRuntimeAgent } from "./runtime-agent.js";
 import { createRuntimeChannel } from "./runtime-channel.js";
 import { createRuntimeConfig } from "./runtime-config.js";
@@ -26,11 +23,7 @@ import { createRuntimeSystem } from "./runtime-system.js";
 import { createRuntimeTools } from "./runtime-tools.js";
 import type { PluginRuntime } from "./types.js";
 
-function defineCachedValue<T extends object, K extends PropertyKey>(
-  target: T,
-  key: K,
-  create: () => unknown,
-): void {
+function defineCachedValue<T extends object, K extends PropertyKey>(target: T, key: K, create: () => unknown): void {
   let cached: unknown;
   let ready = false;
   Object.defineProperty(target, key, {
@@ -55,12 +48,8 @@ function createRuntimeProcess(): PluginRuntime["process"] {
 }
 
 const loadTtsRuntime = createLazyRuntimeModule(() => import("./runtime-tts.runtime.js"));
-const loadMediaUnderstandingRuntime = createLazyRuntimeModule(
-  () => import("./runtime-media-understanding.runtime.js"),
-);
-const loadModelAuthRuntime = createLazyRuntimeModule(
-  () => import("./runtime-model-auth.runtime.js"),
-);
+const loadMediaUnderstandingRuntime = createLazyRuntimeModule(() => import("./runtime-media-understanding.runtime.js"));
+const loadModelAuthRuntime = createLazyRuntimeModule(() => import("./runtime-model-auth.runtime.js"));
 
 function createRuntimeTts(): PluginRuntime["tts"] {
   const bindTtsRuntime = createLazyRuntimeMethodBinder(loadTtsRuntime);
@@ -72,25 +61,18 @@ function createRuntimeTts(): PluginRuntime["tts"] {
 }
 
 function createRuntimeMediaUnderstandingFacade(): PluginRuntime["mediaUnderstanding"] {
-  const bindMediaUnderstandingRuntime = createLazyRuntimeMethodBinder(
-    loadMediaUnderstandingRuntime,
-  );
+  const bindMediaUnderstandingRuntime = createLazyRuntimeMethodBinder(loadMediaUnderstandingRuntime);
   return {
     runFile: bindMediaUnderstandingRuntime((runtime) => runtime.runMediaUnderstandingFile),
     describeImageFile: bindMediaUnderstandingRuntime((runtime) => runtime.describeImageFile),
-    describeImageFileWithModel: bindMediaUnderstandingRuntime(
-      (runtime) => runtime.describeImageFileWithModel,
-    ),
+    describeImageFileWithModel: bindMediaUnderstandingRuntime((runtime) => runtime.describeImageFileWithModel),
     describeVideoFile: bindMediaUnderstandingRuntime((runtime) => runtime.describeVideoFile),
     transcribeAudioFile: bindMediaUnderstandingRuntime((runtime) => runtime.transcribeAudioFile),
   };
 }
 
 function createRuntimeModelAuth(): PluginRuntime["modelAuth"] {
-  const getApiKeyForModel = createLazyRuntimeMethod(
-    loadModelAuthRuntime,
-    (runtime) => runtime.getApiKeyForModel,
-  );
+  const getApiKeyForModel = createLazyRuntimeMethod(loadModelAuthRuntime, (runtime) => runtime.getApiKeyForModel);
   const resolveApiKeyForProvider = createLazyRuntimeMethod(
     loadModelAuthRuntime,
     (runtime) => runtime.resolveApiKeyForProvider,
@@ -146,24 +128,16 @@ function createUnavailableSubagentRuntime(): PluginRuntime["subagent"] {
 function createUnavailableSessionInputRuntime(): PluginRuntime["sessionInput"] {
   return {
     ensureTarget: async () => {
-      throw new Error(
-        "Plugin runtime session input is only available while the gateway is running.",
-      );
+      throw new Error("Plugin runtime session input is only available while the gateway is running.");
     },
     cancel: async () => {
-      throw new Error(
-        "Plugin runtime session input is only available while the gateway is running.",
-      );
+      throw new Error("Plugin runtime session input is only available while the gateway is running.");
     },
     deliveryStatus: async () => {
-      throw new Error(
-        "Plugin runtime session input is only available while the gateway is running.",
-      );
+      throw new Error("Plugin runtime session input is only available while the gateway is running.");
     },
     deliver: async () => {
-      throw new Error(
-        "Plugin runtime session input is only available while the gateway is running.",
-      );
+      throw new Error("Plugin runtime session input is only available while the gateway is running.");
     },
   };
 }
@@ -203,14 +177,11 @@ type GatewaySubagentState = {
   gatewayConnectionsFacade?: PluginRuntime["connections"];
 };
 
-const gatewaySubagentState = resolveGlobalSingleton<GatewaySubagentState>(
-  GATEWAY_SUBAGENT_SYMBOL,
-  () => ({
-    subagent: undefined,
-    sessionInput: undefined,
-    connections: undefined,
-  }),
-);
+const gatewaySubagentState = resolveGlobalSingleton<GatewaySubagentState>(GATEWAY_SUBAGENT_SYMBOL, () => ({
+  subagent: undefined,
+  sessionInput: undefined,
+  connections: undefined,
+}));
 
 /**
  * Set the process-global gateway subagent runtime.
@@ -285,9 +256,7 @@ export function getGatewayConnectionsRuntime(): PluginRuntime["connections"] {
  * (`allowGatewaySubagentBinding`, ed6cdbd01), and every occurrence of #194/#326
  * since was an entry point that had not opted in yet.
  */
-function createLateBindingSubagent(
-  explicit?: PluginRuntime["subagent"],
-): PluginRuntime["subagent"] {
+function createLateBindingSubagent(explicit?: PluginRuntime["subagent"]): PluginRuntime["subagent"] {
   if (explicit) {
     return explicit;
   }
@@ -301,9 +270,7 @@ function createLateBindingSubagent(
   });
 }
 
-function createLateBindingSessionInput(
-  explicit?: PluginRuntime["sessionInput"],
-): PluginRuntime["sessionInput"] {
+function createLateBindingSessionInput(explicit?: PluginRuntime["sessionInput"]): PluginRuntime["sessionInput"] {
   if (explicit) return explicit;
   const unavailable = createUnavailableSessionInputRuntime();
   return new Proxy(unavailable, {
@@ -314,9 +281,7 @@ function createLateBindingSessionInput(
   });
 }
 
-function createLateBindingConnections(
-  explicit?: PluginRuntime["connections"],
-): PluginRuntime["connections"] {
+function createLateBindingConnections(explicit?: PluginRuntime["connections"]): PluginRuntime["connections"] {
   if (explicit) return explicit;
   gatewaySubagentState.unavailableConnections ??= createUnavailableConnectionsRuntime();
   const unavailable = gatewaySubagentState.unavailableConnections;

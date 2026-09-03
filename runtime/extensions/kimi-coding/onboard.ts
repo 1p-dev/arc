@@ -1,12 +1,5 @@
-import {
-  createDefaultModelPresetAppliers,
-  type EasyConfig,
-} from "easy/plugin-sdk/provider-onboard";
-import {
-  buildKimiCodingProvider,
-  KIMI_CODING_BASE_URL,
-  KIMI_CODING_DEFAULT_MODEL_ID,
-} from "./provider-catalog.js";
+import { createDefaultModelPresetAppliers, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
+import { buildKimiCodingProvider, KIMI_CODING_BASE_URL, KIMI_CODING_DEFAULT_MODEL_ID } from "./provider-catalog.js";
 
 export const KIMI_MODEL_REF = `kimi/${KIMI_CODING_DEFAULT_MODEL_ID}`;
 export const KIMI_CODING_MODEL_REF = KIMI_MODEL_REF;

@@ -2,11 +2,7 @@ import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
 import type { EasyConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
-import {
-  ensureMediaLocalRoots,
-  filterPresentMediaLocalRoots,
-  getMediaScratchRoot,
-} from "../../media/local-roots.js";
+import { ensureMediaLocalRoots, filterPresentMediaLocalRoots, getMediaScratchRoot } from "../../media/local-roots.js";
 import { getDefaultLocalRoots, LocalMediaAccessError } from "../../media/web-media.js";
 import { errorResult } from "./common.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
@@ -105,9 +101,7 @@ export function createProtectedMediaSourceReadFile(params: {
   const agentDir = params.agentDir?.trim();
   const protectedPathPolicy = createAgentProtectedPathPolicy({
     capabilityRoots: [...new Set(capabilityRoots)],
-    additionalProtectedPaths: agentDir
-      ? [{ path: agentDir, kind: "tree", label: "agent runtime state" }]
-      : [],
+    additionalProtectedPaths: agentDir ? [{ path: agentDir, kind: "tree", label: "agent runtime state" }] : [],
   });
 
   if (!params.sandbox) {
@@ -188,10 +182,7 @@ export function buildLocalMediaPathErrorResult(params: {
   reference: string;
   localRoots: readonly string[];
 }) {
-  if (
-    !(params.error instanceof LocalMediaAccessError) ||
-    params.error.code !== "path-not-allowed"
-  ) {
+  if (!(params.error instanceof LocalMediaAccessError) || params.error.code !== "path-not-allowed") {
     return null;
   }
 
@@ -214,10 +205,8 @@ export function resolvePromptAndModelOverride(
   prompt: string;
   modelOverride?: string;
 } {
-  const prompt =
-    typeof args.prompt === "string" && args.prompt.trim() ? args.prompt.trim() : defaultPrompt;
-  const modelOverride =
-    typeof args.model === "string" && args.model.trim() ? args.model.trim() : undefined;
+  const prompt = typeof args.prompt === "string" && args.prompt.trim() ? args.prompt.trim() : defaultPrompt;
+  const modelOverride = typeof args.model === "string" && args.model.trim() ? args.model.trim() : undefined;
   return { prompt, modelOverride };
 }
 

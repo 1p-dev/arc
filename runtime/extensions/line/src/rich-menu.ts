@@ -73,10 +73,7 @@ function chunkUserIds(userIds: string[]): string[][] {
   return batches;
 }
 
-export async function createRichMenu(
-  menu: CreateRichMenuParams,
-  opts: RichMenuOpts = {},
-): Promise<string> {
+export async function createRichMenu(menu: CreateRichMenuParams, opts: RichMenuOpts = {}): Promise<string> {
   const client = getClient(opts);
 
   const richMenuRequest: RichMenuRequest = {
@@ -113,10 +110,7 @@ export async function uploadRichMenuImage(
   }
 }
 
-export async function setDefaultRichMenu(
-  richMenuId: string,
-  opts: RichMenuOpts = {},
-): Promise<void> {
+export async function setDefaultRichMenu(richMenuId: string, opts: RichMenuOpts = {}): Promise<void> {
   const client = getClient(opts);
   await client.setDefaultRichMenu(richMenuId);
 
@@ -145,11 +139,7 @@ export async function getDefaultRichMenuId(opts: RichMenuOpts = {}): Promise<str
   }
 }
 
-export async function linkRichMenuToUser(
-  userId: string,
-  richMenuId: string,
-  opts: RichMenuOpts = {},
-): Promise<void> {
+export async function linkRichMenuToUser(userId: string, richMenuId: string, opts: RichMenuOpts = {}): Promise<void> {
   const client = getClient(opts);
   await client.linkRichMenuIdToUser(userId, richMenuId);
 
@@ -177,10 +167,7 @@ export async function linkRichMenuToUsers(
   }
 }
 
-export async function unlinkRichMenuFromUser(
-  userId: string,
-  opts: RichMenuOpts = {},
-): Promise<void> {
+export async function unlinkRichMenuFromUser(userId: string, opts: RichMenuOpts = {}): Promise<void> {
   const client = getClient(opts);
   await client.unlinkRichMenuIdFromUser(userId);
 
@@ -189,10 +176,7 @@ export async function unlinkRichMenuFromUser(
   }
 }
 
-export async function unlinkRichMenuFromUsers(
-  userIds: string[],
-  opts: RichMenuOpts = {},
-): Promise<void> {
+export async function unlinkRichMenuFromUsers(userIds: string[], opts: RichMenuOpts = {}): Promise<void> {
   const client = getClient(opts);
 
   for (const batch of chunkUserIds(userIds)) {
@@ -206,10 +190,7 @@ export async function unlinkRichMenuFromUsers(
   }
 }
 
-export async function getRichMenuIdOfUser(
-  userId: string,
-  opts: RichMenuOpts = {},
-): Promise<string | null> {
+export async function getRichMenuIdOfUser(userId: string, opts: RichMenuOpts = {}): Promise<string | null> {
   const client = getClient(opts);
 
   try {
@@ -226,10 +207,7 @@ export async function getRichMenuList(opts: RichMenuOpts = {}): Promise<RichMenu
   return response.richmenus ?? [];
 }
 
-export async function getRichMenu(
-  richMenuId: string,
-  opts: RichMenuOpts = {},
-): Promise<RichMenuResponse | null> {
+export async function getRichMenu(richMenuId: string, opts: RichMenuOpts = {}): Promise<RichMenuResponse | null> {
   const client = getClient(opts);
 
   try {
@@ -248,11 +226,7 @@ export async function deleteRichMenu(richMenuId: string, opts: RichMenuOpts = {}
   }
 }
 
-export async function createRichMenuAlias(
-  richMenuId: string,
-  aliasId: string,
-  opts: RichMenuOpts = {},
-): Promise<void> {
+export async function createRichMenuAlias(richMenuId: string, aliasId: string, opts: RichMenuOpts = {}): Promise<void> {
   const client = getClient(opts);
 
   await client.createRichMenuAlias({

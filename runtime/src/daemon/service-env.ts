@@ -1,9 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import {
-  isNodeVersionManagerRuntime,
-  resolveLinuxSystemCaBundle,
-} from "../bootstrap/node-extra-ca-certs.js";
+import { isNodeVersionManagerRuntime, resolveLinuxSystemCaBundle } from "../bootstrap/node-extra-ca-certs.js";
 import { resolveNodeStartupTlsEnvironment } from "../bootstrap/node-startup-env.js";
 import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 import { VERSION } from "../version.js";
@@ -57,9 +54,7 @@ const SERVICE_PROXY_ENV_KEYS = [
   "all_proxy",
 ] as const;
 
-function readServiceProxyEnvironment(
-  env: Record<string, string | undefined>,
-): Record<string, string | undefined> {
+function readServiceProxyEnvironment(env: Record<string, string | undefined>): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = {};
   for (const key of SERVICE_PROXY_ENV_KEYS) {
     const value = env[key];
@@ -97,10 +92,7 @@ function addCommonUserBinDirs(dirs: string[], home: string): void {
   dirs.push(`${home}/.bun/bin`);
 }
 
-function addCommonEnvConfiguredBinDirs(
-  dirs: string[],
-  env: Record<string, string | undefined> | undefined,
-): void {
+function addCommonEnvConfiguredBinDirs(dirs: string[], env: Record<string, string | undefined> | undefined): void {
   addNonEmptyDir(dirs, env?.PNPM_HOME);
   addNonEmptyDir(dirs, appendSubdir(env?.NPM_CONFIG_PREFIX, "bin"));
   addNonEmptyDir(dirs, appendSubdir(env?.BUN_INSTALL, "bin"));
@@ -126,10 +118,7 @@ function resolveSystemPathDirs(platform: NodeJS.Platform): string[] {
  * - fnm: macOS uses ~/Library/Application Support/fnm (not ~/.local/share/fnm)
  * - pnpm: macOS uses ~/Library/pnpm (not ~/.local/share/pnpm)
  */
-export function resolveDarwinUserBinDirs(
-  home: string | undefined,
-  env?: Record<string, string | undefined>,
-): string[] {
+export function resolveDarwinUserBinDirs(home: string | undefined, env?: Record<string, string | undefined>): string[] {
   if (!home) {
     return [];
   }
@@ -166,10 +155,7 @@ export function resolveDarwinUserBinDirs(
  * Resolve common user bin directories for Linux.
  * These are paths where npm global installs and node version managers typically place binaries.
  */
-export function resolveLinuxUserBinDirs(
-  home: string | undefined,
-  env?: Record<string, string | undefined>,
-): string[] {
+export function resolveLinuxUserBinDirs(home: string | undefined, env?: Record<string, string | undefined>): string[] {
   if (!home) {
     return [];
   }
@@ -262,12 +248,7 @@ export function buildServiceEnvironment(params: {
 }): Record<string, string | undefined> {
   const { env, port, launchdLabel, extraPathDirs } = params;
   const platform = params.platform ?? process.platform;
-  const sharedEnv = resolveSharedServiceEnvironmentFields(
-    env,
-    platform,
-    extraPathDirs,
-    params.execPath,
-  );
+  const sharedEnv = resolveSharedServiceEnvironmentFields(env, platform, extraPathDirs, params.execPath);
   const profile = env.EASY_PROFILE;
   const resolvedLaunchdLabel =
     launchdLabel || (platform === "darwin" ? resolveGatewayLaunchAgentLabel(profile) : undefined);
@@ -293,12 +274,7 @@ export function buildNodeServiceEnvironment(params: {
 }): Record<string, string | undefined> {
   const { env, extraPathDirs } = params;
   const platform = params.platform ?? process.platform;
-  const sharedEnv = resolveSharedServiceEnvironmentFields(
-    env,
-    platform,
-    extraPathDirs,
-    params.execPath,
-  );
+  const sharedEnv = resolveSharedServiceEnvironmentFields(env, platform, extraPathDirs, params.execPath);
   const gatewayToken = env.EASY_GATEWAY_TOKEN?.trim() || undefined;
   return {
     ...buildCommonServiceEnvironment(env, sharedEnv),
@@ -381,9 +357,7 @@ function resolveSharedServiceEnvironmentFields(
     // On Windows, Scheduled Tasks should inherit the current task PATH instead of
     // freezing the install-time snapshot into gateway.cmd/node-host.cmd.
     minimalPath:
-      platform === "win32"
-        ? undefined
-        : buildMinimalServicePath({ env, platform, extraDirs: extraPathDirs }),
+      platform === "win32" ? undefined : buildMinimalServicePath({ env, platform, extraDirs: extraPathDirs }),
     proxyEnv,
     nodeCaCerts: startupTlsEnv.NODE_EXTRA_CA_CERTS,
     nodeUseSystemCa: startupTlsEnv.NODE_USE_SYSTEM_CA,

@@ -1,9 +1,6 @@
 import { createActionGate, jsonResult, readStringParam } from "easy/plugin-sdk/agent-runtime";
 import { resolveReactionMessageId } from "easy/plugin-sdk/channel-actions";
-import type {
-  ChannelMessageActionAdapter,
-  ChannelMessageActionName,
-} from "easy/plugin-sdk/channel-contract";
+import type { ChannelMessageActionAdapter, ChannelMessageActionName } from "easy/plugin-sdk/channel-contract";
 import { listEnabledSignalAccounts, resolveSignalAccount } from "./accounts.js";
 import { resolveSignalReactionLevel } from "./reaction-level.js";
 import { removeReactionSignal, sendReactionSignal } from "./send-reactions.js";
@@ -60,12 +57,7 @@ async function mutateSignalReaction(params: {
     targetAuthorUuid: params.targetAuthorUuid,
   };
   if (params.remove) {
-    await removeReactionSignal(
-      params.target.recipient ?? "",
-      params.timestamp,
-      params.emoji,
-      options,
-    );
+    await removeReactionSignal(params.target.recipient ?? "", params.timestamp, params.emoji, options);
     return jsonResult({ ok: true, removed: params.emoji });
   }
   await sendReactionSignal(params.target.recipient ?? "", params.timestamp, params.emoji, options);

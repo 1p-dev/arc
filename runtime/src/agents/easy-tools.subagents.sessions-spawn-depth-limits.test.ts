@@ -118,16 +118,12 @@ describe("sessions_spawn depth + child limits", () => {
       (call) => call[0] as { method?: string; params?: Record<string, unknown> },
     );
     const spawnedByPatch = calls.find(
-      (entry) =>
-        entry.method === "sessions.patch" &&
-        entry.params?.spawnedBy === "agent:main:subagent:parent",
+      (entry) => entry.method === "sessions.patch" && entry.params?.spawnedBy === "agent:main:subagent:parent",
     );
     expect(spawnedByPatch?.params?.key).toMatch(/^agent:main:subagent:/);
     expect(typeof spawnedByPatch?.params?.spawnedWorkspaceDir).toBe("string");
 
-    const spawnDepthPatch = calls.find(
-      (entry) => entry.method === "sessions.patch" && entry.params?.spawnDepth === 2,
-    );
+    const spawnDepthPatch = calls.find((entry) => entry.method === "sessions.patch" && entry.params?.spawnDepth === 2);
     expect(spawnDepthPatch?.params?.key).toMatch(/^agent:main:subagent:/);
     expect(spawnDepthPatch?.params?.subagentRole).toBe("leaf");
     expect(spawnDepthPatch?.params?.subagentControlScope).toBe("none");
@@ -262,10 +258,6 @@ describe("sessions_spawn depth + child limits", () => {
       status: "error",
     });
     expect(String((result.details as { error?: string }).error ?? "")).toContain("invalid model");
-    expect(
-      callGatewayMock.mock.calls.some(
-        (call) => (call[0] as { method?: string }).method === "agent",
-      ),
-    ).toBe(false);
+    expect(callGatewayMock.mock.calls.some((call) => (call[0] as { method?: string }).method === "agent")).toBe(false);
   });
 });

@@ -27,7 +27,11 @@ export const CliMirrorInput = {
       description:
         "Optional file to tail and mirror live (supports one '*' glob segment; picks the newest match). Use with or instead of `command` to watch a file's progress.",
     },
-    cwd: { type: "string", description: "Workspace-relative working directory for the command or tail pattern. Defaults to the current agent workspace." },
+    cwd: {
+      type: "string",
+      description:
+        "Workspace-relative working directory for the command or tail pattern. Defaults to the current agent workspace.",
+    },
     timeoutMs: { type: "number", description: "Hard cap in ms (default 600000, max 1800000)." },
   },
 } as const;
@@ -39,10 +43,7 @@ export const COORDINATOR_AGENT_ID = "coordinator";
  * coordinator context, etc.). Agents not in this
  * set get zero prompt modification from the plugin.
  */
-export const ORCHESTRATION_AGENTS: ReadonlySet<string> = new Set([
-  "main",
-  COORDINATOR_AGENT_ID,
-]);
+export const ORCHESTRATION_AGENTS: ReadonlySet<string> = new Set(["main", COORDINATOR_AGENT_ID]);
 
 export function isCoordinatorAgent(agentId: string): boolean {
   return agentId === COORDINATOR_AGENT_ID;
@@ -68,8 +69,7 @@ export const JobCreateInput = {
     },
     shortDescription: {
       type: "string",
-      description:
-        "Optional one-line summary (<= 160 chars) for lists/cards. If omitted, derived from description.",
+      description: "Optional one-line summary (<= 160 chars) for lists/cards. If omitted, derived from description.",
     },
     description: {
       type: "string",
@@ -123,14 +123,7 @@ export const JobCreateInput = {
           type: "object",
           description:
             "Source-bound prebuild result from flowdown_check_readiness. Required for channel, webhook, event and poller ingress; omitted for manual and schedule-only flows.",
-          required: [
-            "version",
-            "reportId",
-            "sourceHash",
-            "ingressContractDigest",
-            "readyForBuild",
-            "generatedAt",
-          ],
+          required: ["version", "reportId", "sourceHash", "ingressContractDigest", "readyForBuild", "generatedAt"],
           properties: {
             version: { type: "number", enum: [1] },
             reportId: { type: "string" },
@@ -222,8 +215,7 @@ export const JobCreateInput = {
             allowedPaths: {
               type: "array",
               items: { type: "string" },
-              description:
-                "Filesystem paths the agent may access. Defaults to the job's local workspace paths.",
+              description: "Filesystem paths the agent may access. Defaults to the job's local workspace paths.",
             },
             deniedCommands: {
               type: "array",
@@ -282,7 +274,7 @@ export const JobStatusInput = {
     taskId: {
       type: "string",
       description:
-        "Return this one task in full. Cheaper than `detail: [\"tasks\"]` when you are looking at a single task.",
+        'Return this one task in full. Cheaper than `detail: ["tasks"]` when you are looking at a single task.',
     },
   },
 } as const;
@@ -296,8 +288,7 @@ export const TaskAddInput = {
     title: { type: "string" },
     description: {
       type: "string",
-      description:
-        "Full task spec -- include enough detail for an agent to start without asking questions",
+      description: "Full task spec -- include enough detail for an agent to start without asking questions",
     },
     dependsOn: {
       type: "array",
@@ -317,7 +308,10 @@ export const TaskClaimInput = {
   properties: {
     taskId: { type: "string" },
     jobId: { type: "string" },
-    agentId: { type: "string", description: "Agent that will execute this task (e.g. coder, researcher, designer, general)" },
+    agentId: {
+      type: "string",
+      description: "Agent that will execute this task (e.g. coder, researcher, designer, general)",
+    },
   },
 } as const;
 
@@ -396,13 +390,7 @@ export const JobRunInput = {
       ...JobCreateInput.properties.workflow,
       description:
         "Re-sealed workflow for a Flowdown correction on this job. Before the first accepted build, use operation compile without baseBuildId. After acceptance, use operation revise with the latest accepted baseBuildId. The server replaces the verified workflow before resuming the original coordinator.",
-      required: [
-        "kind",
-        "operation",
-        "flowPath",
-        "operatorPreflight",
-        "dispatchPermit",
-      ],
+      required: ["kind", "operation", "flowPath", "operatorPreflight", "dispatchPermit"],
       properties: {
         ...JobCreateInput.properties.workflow.properties,
         operation: {
@@ -466,7 +454,7 @@ export const RunCompleteInput = {
     summary: {
       type: "string",
       description:
-        "Summary of what the run accomplished. MUST enumerate every deliverable with both: (a) the full workspace location (workspace name + relative path, e.g. \"main / haikus.md\") and (b) the `workspace://workspaceId/path` link returned by `workspace_write_file.workspaceLink`. The parent agent relays this to the operator verbatim and cannot reconstruct missing links from a bare filename.",
+        'Summary of what the run accomplished. MUST enumerate every deliverable with both: (a) the full workspace location (workspace name + relative path, e.g. "main / haikus.md") and (b) the `workspace://workspaceId/path` link returned by `workspace_write_file.workspaceLink`. The parent agent relays this to the operator verbatim and cannot reconstruct missing links from a bare filename.',
     },
     planStagesResolved: {
       type: "boolean",
@@ -672,7 +660,11 @@ export const WorkspaceSyncStatusInput = {
 export const WorkspaceCloudStatusInput = {
   type: "object",
   properties: {
-    workspace: { type: "string", description: "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it." },
+    workspace: {
+      type: "string",
+      description:
+        "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it.",
+    },
   },
 } as const;
 
@@ -722,12 +714,17 @@ export const WorkspaceCloudAttachInput = {
   type: "object",
   required: ["remoteId"],
   properties: {
-    workspace: { type: "string", description: "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it." },
+    workspace: {
+      type: "string",
+      description:
+        "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it.",
+    },
     remoteId: { type: "string", description: "Connected cloud account ID (from workspace_cloud_status)." },
     remotePath: { type: "string", description: "Cloud folder to sync. '' or omitted = the entire drive." },
     localSubPath: {
       type: "string",
-      description: "Workspace sub-folder to sync into. Omit to use the '<Account>/<cloud path>' container convention (recommended). The workspace root itself is not allowed.",
+      description:
+        "Workspace sub-folder to sync into. Omit to use the '<Account>/<cloud path>' container convention (recommended). The workspace root itself is not allowed.",
     },
     direction: {
       type: "string",
@@ -736,7 +733,8 @@ export const WorkspaceCloudAttachInput = {
     },
     confirmLargeSync: {
       type: "boolean",
-      description: "Set true only after the user explicitly confirms a storage warning. It cannot override the 95% hard block.",
+      description:
+        "Set true only after the user explicitly confirms a storage warning. It cannot override the 95% hard block.",
     },
   },
 } as const;
@@ -745,7 +743,11 @@ export const WorkspaceCloudDetachInput = {
   type: "object",
   required: ["mountId"],
   properties: {
-    workspace: { type: "string", description: "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it." },
+    workspace: {
+      type: "string",
+      description:
+        "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it.",
+    },
     mountId: { type: "string", description: "Attached cloud folder (mount) ID from workspace_cloud_status." },
   },
 } as const;
@@ -753,11 +755,19 @@ export const WorkspaceCloudDetachInput = {
 export const WorkspaceCloudSyncInput = {
   type: "object",
   properties: {
-    workspace: { type: "string", description: "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it." },
-    mountId: { type: "string", description: "Sync only this attached cloud folder. Omit to sync every mount in the workspace." },
+    workspace: {
+      type: "string",
+      description:
+        "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it.",
+    },
+    mountId: {
+      type: "string",
+      description: "Sync only this attached cloud folder. Omit to sync every mount in the workspace.",
+    },
     fullResync: {
       type: "boolean",
-      description: "Start a full re-baseline in the background (two-way mounts only). Slow on big folders; use only when a sync looks wrong.",
+      description:
+        "Start a full re-baseline in the background (two-way mounts only). Slow on big folders; use only when a sync looks wrong.",
     },
   },
 } as const;
@@ -766,7 +776,11 @@ export const WorkspaceCloudHistoryInput = {
   type: "object",
   required: ["mountId"],
   properties: {
-    workspace: { type: "string", description: "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it." },
+    workspace: {
+      type: "string",
+      description:
+        "Workspace ID or slug. Omit to use the workspace you are working in; if more than one is available the call asks you to name it.",
+    },
     mountId: { type: "string", description: "Attached cloud folder (mount) ID from workspace_cloud_status." },
     limit: { type: "number", description: "Max runs to return (default 10, max 50)." },
   },
@@ -800,8 +814,7 @@ export const AgentCreateInput = {
     },
     description: {
       type: "string",
-      description:
-        "What this agent is good at. Written to the agent's workspace AGENTS.md.",
+      description: "What this agent is good at. Written to the agent's workspace AGENTS.md.",
     },
     strengths: {
       type: "string",
@@ -817,8 +830,7 @@ export const AgentCreateInput = {
     skills: {
       type: "array",
       items: { type: "string" },
-      description:
-        "Skill allowlist for this agent. Defaults to ['job-worker', 'job-worker-<domain>'].",
+      description: "Skill allowlist for this agent. Defaults to ['job-worker', 'job-worker-<domain>'].",
     },
     preloadSkills: {
       type: "array",
@@ -838,8 +850,7 @@ export const AgentCreateInput = {
     },
     emoji: {
       type: "string",
-      description:
-        "Emoji for the agent identity (shown in UI). Defaults to a domain-based emoji.",
+      description: "Emoji for the agent identity (shown in UI). Defaults to a domain-based emoji.",
     },
     ownerAgentId: {
       type: "string",
@@ -876,7 +887,10 @@ export const AgentForgeInput = {
         "Optional explicit agent id (kebab-case). Derived from `name` when omitted. Suffixed -2/-3 if already taken.",
     },
     title: { type: "string", description: "Structural role label (e.g. 'DevOps', 'Writer'). Defaults from the pack." },
-    domain: { type: "string", description: "Domain: code, research, creative, sysadmin, support, etc. Defaults from the pack." },
+    domain: {
+      type: "string",
+      description: "Domain: code, research, creative, sysadmin, support, etc. Defaults from the pack.",
+    },
     description: { type: "string", description: "What the agent is good at. Defaults from the pack." },
     roleBody: {
       type: "string",
@@ -885,18 +899,24 @@ export const AgentForgeInput = {
     },
     skills: {
       type: "object",
-      description: "Skills to force-load / hint. Supplied by the pack when `pack` is set; only set for hand-crafted agents.",
+      description:
+        "Skills to force-load / hint. Supplied by the pack when `pack` is set; only set for hand-crafted agents.",
       properties: {
         forceLoaded: { type: "array", items: { type: "string" } },
         hinted: { type: "array", items: { type: "string" } },
       },
     },
-    sandbox: { type: "boolean", description: "Provision a sandboxed (customer-facing) agent. Read the sandboxed-agent skill first. Defaults to false." },
+    sandbox: {
+      type: "boolean",
+      description:
+        "Provision a sandboxed (customer-facing) agent. Read the sandboxed-agent skill first. Defaults to false.",
+    },
     emoji: { type: "string", description: "Identity emoji. Defaults to the pack's or a domain emoji." },
     owner: { type: "string", description: "Agent id authorised to mutate this agent. Defaults to 'main'." },
     knowledge: {
       type: "array",
-      description: "Optional seed files for the new agent's workspace (e.g. KNOWLEDGE/operator-context.md). Each { path, content }.",
+      description:
+        "Optional seed files for the new agent's workspace (e.g. KNOWLEDGE/operator-context.md). Each { path, content }.",
       items: {
         type: "object",
         required: ["path", "content"],
@@ -931,7 +951,8 @@ export const ForgePackOpenInput = {
   properties: {
     packId: {
       type: "string",
-      description: "Bundled PEK pack id to open for reading (e.g. 'travel-agent'). Use the catalogue / forge.gallery.filter to find ids.",
+      description:
+        "Bundled PEK pack id to open for reading (e.g. 'travel-agent'). Use the catalogue / forge.gallery.filter to find ids.",
     },
   },
 } as const;
@@ -944,7 +965,8 @@ export const WorkspaceListFilesInput = {
   properties: {
     workspaceId: {
       type: "string",
-      description: "Workspace UUID (e.g. '52e56d9a-...'). Must be a UUID, not a name or slug. Use workspace_list to find IDs.",
+      description:
+        "Workspace UUID (e.g. '52e56d9a-...'). Must be a UUID, not a name or slug. Use workspace_list to find IDs.",
     },
     basePath: {
       type: "string",
@@ -982,7 +1004,8 @@ export const WorkspaceWriteFileInput = {
   properties: {
     workspaceId: {
       type: "string",
-      description: "Workspace UUID (e.g. '52e56d9a-35ca-4ccc-9226-ff22f7a1d6be'). Must be a UUID, not a name or slug. Use workspace_list to find your workspace ID. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to write somewhere else on purpose.",
+      description:
+        "Workspace UUID (e.g. '52e56d9a-35ca-4ccc-9226-ff22f7a1d6be'). Must be a UUID, not a name or slug. Use workspace_list to find your workspace ID. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to write somewhere else on purpose.",
     },
     basePath: {
       type: "string",
@@ -998,11 +1021,13 @@ export const WorkspaceWriteFileInput = {
     },
     source_path: {
       type: "string",
-      description: "Absolute path to a local file to copy into the workspace (e.g. '/tmp/videos/output.webm'). Use this for binary files (videos, images, PDFs) instead of content -- avoids encoding large files as text. Mutually exclusive with content.",
+      description:
+        "Absolute path to a local file to copy into the workspace (e.g. '/tmp/videos/output.webm'). Use this for binary files (videos, images, PDFs) instead of content -- avoids encoding large files as text. Mutually exclusive with content.",
     },
     temp: {
       type: "boolean",
-      description: "Write to the default workspace's tmp/ folder instead. When true, workspaceId and basePath are ignored -- the file is written to tmp/<path> in the default workspace.",
+      description:
+        "Write to the default workspace's tmp/ folder instead. When true, workspaceId and basePath are ignored -- the file is written to tmp/<path> in the default workspace.",
     },
   },
 } as const;
@@ -1017,23 +1042,28 @@ export const WorkspaceEditFileInput = {
     },
     basePath: {
       type: "string",
-      description: "Job directory within the workspace (from your spawn prompt). The file path is resolved relative to this. REQUIRED when working in a job context -- omitting it resolves the file from the workspace root, not your job directory, which will cause 'not_found' errors if your file lives under a basePath.",
+      description:
+        "Job directory within the workspace (from your spawn prompt). The file path is resolved relative to this. REQUIRED when working in a job context -- omitting it resolves the file from the workspace root, not your job directory, which will cause 'not_found' errors if your file lives under a basePath.",
     },
     path: {
       type: "string",
-      description: "Relative path to an existing text file to edit. The file must already exist -- use workspace_write_file to create it.",
+      description:
+        "Relative path to an existing text file to edit. The file must already exist -- use workspace_write_file to create it.",
     },
     old_string: {
       type: "string",
-      description: "The exact substring to find. Must match VERBATIM (whitespace, indentation, line endings). Must be UNIQUE in the file unless replace_all is true -- if the substring appears 0 times or more than once without replace_all, the edit fails. Include enough surrounding context to make it unique (a few lines before/after, not just one identifier).",
+      description:
+        "The exact substring to find. Must match VERBATIM (whitespace, indentation, line endings). Must be UNIQUE in the file unless replace_all is true -- if the substring appears 0 times or more than once without replace_all, the edit fails. Include enough surrounding context to make it unique (a few lines before/after, not just one identifier).",
     },
     new_string: {
       type: "string",
-      description: "What to replace old_string with. Must differ from old_string. Use the empty string to delete the matched text.",
+      description:
+        "What to replace old_string with. Must differ from old_string. Use the empty string to delete the matched text.",
     },
     replace_all: {
       type: "boolean",
-      description: "When true, replace every occurrence of old_string. Default false: exactly one occurrence required, else error. Use replace_all when renaming an identifier or replacing every instance of a repeated literal.",
+      description:
+        "When true, replace every occurrence of old_string. Default false: exactly one occurrence required, else error. Use replace_all when renaming an identifier or replacing every instance of a repeated literal.",
     },
   },
 } as const;
@@ -1044,7 +1074,8 @@ export const WorkspaceShowInput = {
   properties: {
     workspaceId: {
       type: "string",
-      description: "Workspace ID to open in the operator's file browser. Must be an actual workspace ID from workspace_list -- NEVER a word or name.",
+      description:
+        "Workspace ID to open in the operator's file browser. Must be an actual workspace ID from workspace_list -- NEVER a word or name.",
     },
     basePath: {
       type: "string",
@@ -1063,7 +1094,8 @@ export const WorkspacePreviewInput = {
   properties: {
     workspaceId: {
       type: "string",
-      description: "Workspace ID containing the file to preview. Must be an actual workspace ID from workspace_list -- NEVER a word or name.",
+      description:
+        "Workspace ID containing the file to preview. Must be an actual workspace ID from workspace_list -- NEVER a word or name.",
     },
     basePath: {
       type: "string",
@@ -1071,12 +1103,14 @@ export const WorkspacePreviewInput = {
     },
     path: {
       type: "string",
-      description: "Path to a single file within the workspace (or within basePath if set). For HTML, use only self-contained single-file pages here -- sibling assets do not load.",
+      description:
+        "Path to a single file within the workspace (or within basePath if set). For HTML, use only self-contained single-file pages here -- sibling assets do not load.",
     },
     mode: {
       type: "string",
       enum: ["standard", "wide"],
-      description: "Display mode. standard = 60/40 chat/preview split. wide = collapses sidebar, 30/70 split for full-width preview. Default: standard.",
+      description:
+        "Display mode. standard = 60/40 chat/preview split. wide = collapses sidebar, 30/70 split for full-width preview. Default: standard.",
     },
   },
 } as const;
@@ -1087,20 +1121,24 @@ export const PreviewUrlInput = {
   properties: {
     url: {
       type: "string",
-      description: "The already-hosted URL to open in the preview iframe. Must be accessible from the operator's browser. Use this for running dev servers, deployed pages, and multi-file sites.",
+      description:
+        "The already-hosted URL to open in the preview iframe. Must be accessible from the operator's browser. Use this for running dev servers, deployed pages, and multi-file sites.",
     },
     mode: {
       type: "string",
       enum: ["standard", "wide"],
-      description: "Display mode. wide (default) = collapses sidebar, 30/70 split. standard = 60/40 split, sidebar stays.",
+      description:
+        "Display mode. wide (default) = collapses sidebar, 30/70 split. standard = 60/40 split, sidebar stays.",
     },
     workspaceId: {
       type: "string",
-      description: "Optional. The workspace backing this URL (typically a hosting mount's workspaceId). When set, the preview pane auto-reloads the iframe whenever files in that workspace change -- so the operator sees agent edits without manual refresh. Omit for arbitrary external URLs that aren't workspace-backed.",
+      description:
+        "Optional. The workspace backing this URL (typically a hosting mount's workspaceId). When set, the preview pane auto-reloads the iframe whenever files in that workspace change -- so the operator sees agent edits without manual refresh. Omit for arbitrary external URLs that aren't workspace-backed.",
     },
     cacheBust: {
       type: "boolean",
-      description: "Optional. When true, the UI adds a fresh internal query parameter before loading the iframe. Use this for stateful viewers such as noVNC, or when reopening the same URL must create a fresh page rather than restore cached document state.",
+      description:
+        "Optional. When true, the UI adds a fresh internal query parameter before loading the iframe. Use this for stateful viewers such as noVNC, or when reopening the same URL must create a fresh page rather than restore cached document state.",
     },
   },
 } as const;
@@ -1138,7 +1176,7 @@ export const PanelCommandInput = {
         "'flowdown.*' commands control the Flowdown flowchart visualiser. " +
         "'provider.approval' opens the trigger-provider approval pane for a providerId before activation. " +
         "'panel.open' (with 'tool', e.g. \"forge\") opens a visualiser in the right panel from ANY chat -- the same way you'd surface a preview page. " +
-        "Use `panel.open({ tool: \"forge\" })` to show the operator the agent CATALOGUE when they want to browse or create an agent (web UI only). " +
+        'Use `panel.open({ tool: "forge" })` to show the operator the agent CATALOGUE when they want to browse or create an agent (web UI only). ' +
         "'forge.*' commands then drive that catalogue, which is a BROWSE/SELECT visualiser with two read-only modes: " +
         "gallery (browsing template tiles) and preview (looking at one template). It does NOT create anything -- " +
         "there are no 'Forge this' / 'Create agent' buttons and no editable card. To actually create the agent the operator picked, " +
@@ -1384,8 +1422,7 @@ export const DebugSessionReadInput = {
     roles: {
       type: "array",
       items: { type: "string" },
-      description:
-        "Filter by message role: 'system', 'user', 'assistant', 'tool'. Omit for all roles.",
+      description: "Filter by message role: 'system', 'user', 'assistant', 'tool'. Omit for all roles.",
     },
     fullSystemPrompt: {
       type: "boolean",
@@ -1394,8 +1431,7 @@ export const DebugSessionReadInput = {
     },
     tokenAnalysis: {
       type: "boolean",
-      description:
-        "If true, include a token breakdown by role (system, user, assistant, tool calls, tool results).",
+      description: "If true, include a token breakdown by role (system, user, assistant, tool calls, tool results).",
     },
   },
 } as const;
@@ -1440,11 +1476,20 @@ const UserPromptFieldSchema = {
     type: {
       type: "string",
       enum: ["text", "choice", "multi-choice", "confirm", "secret", "key-value"],
-      description: "Field type. text = single-line freeform input with its own label and description, choice = radio, multi-choice = checkboxes, confirm = yes/no, secret = masked input (vault-backed), key-value = dynamic rows (only for arbitrary user-defined keys; do NOT abuse it as a way to render labelled string fields -- use multiple text fields instead). For multi-line code or long-form content, just ask in chat. For file uploads, tell the user to drag and drop.",
+      description:
+        "Field type. text = single-line freeform input with its own label and description, choice = radio, multi-choice = checkboxes, confirm = yes/no, secret = masked input (vault-backed), key-value = dynamic rows (only for arbitrary user-defined keys; do NOT abuse it as a way to render labelled string fields -- use multiple text fields instead). For multi-line code or long-form content, just ask in chat. For file uploads, tell the user to drag and drop.",
     },
     id: { type: "string", description: "Unique field ID. Used as the key in the answers object." },
-    label: { type: "string", description: "Question or field label shown to the user. With multiple fields the form auto-paginates one per slide, so this becomes the slide's title." },
-    description: { type: "string", description: "Optional helper text shown below the label. Markdown supported -- use [link text](https://...) for clickable links, plus bold/italic/code. Use this to spell out what the field is for; never make the user guess from the label alone." },
+    label: {
+      type: "string",
+      description:
+        "Question or field label shown to the user. With multiple fields the form auto-paginates one per slide, so this becomes the slide's title.",
+    },
+    description: {
+      type: "string",
+      description:
+        "Optional helper text shown below the label. Markdown supported -- use [link text](https://...) for clickable links, plus bold/italic/code. Use this to spell out what the field is for; never make the user guess from the label alone.",
+    },
     required: { type: "boolean", description: "Whether the field must be filled before submit. Default false." },
     default: { type: "string", description: "Pre-filled value (text fields) or pre-selected option (choice fields)." },
     options: {
@@ -1452,27 +1497,66 @@ const UserPromptFieldSchema = {
       items: UserPromptOptionSchema,
       description: "Options for choice / multi-choice fields.",
     },
-    allowCustom: { type: "boolean", description: "Allow typing a custom answer (choice / multi-choice). Default false." },
+    allowCustom: {
+      type: "boolean",
+      description: "Allow typing a custom answer (choice / multi-choice). Default false.",
+    },
     min: { type: "number", description: "Minimum selections (multi-choice)." },
     max: { type: "number", description: "Maximum selections (multi-choice)." },
     confirmLabel: { type: "string", description: "Label for the confirm button (confirm fields). Default 'Yes'." },
     denyLabel: { type: "string", description: "Label for the deny button (confirm fields). Default 'No'." },
     keys: { type: "array", items: { type: "string" }, description: "Pre-defined keys (key-value)." },
     allowCustomKeys: { type: "boolean", description: "Allow adding custom keys (key-value). Default true." },
-    placeholder: { type: "string", description: "Placeholder text shown inside the empty input (text, secret, key-value). Leave unset for a clean empty field -- the label and description already convey what's expected. Set only when a literal example value would help (e.g. 'you@gmail.com')." },
-    disablePasswordManager: { type: "boolean", description: "(secret only) Ask browsers and password managers not to fill or save this field. Default true." },
+    placeholder: {
+      type: "string",
+      description:
+        "Placeholder text shown inside the empty input (text, secret, key-value). Leave unset for a clean empty field -- the label and description already convey what's expected. Set only when a literal example value would help (e.g. 'you@gmail.com').",
+    },
+    disablePasswordManager: {
+      type: "boolean",
+      description: "(secret only) Ask browsers and password managers not to fill or save this field. Default true.",
+    },
     persist: {
       type: "object",
-      description: "(secret only) Show a 'Save permanently' checkbox. When selected, store the value in the encrypted durable vault and return a native vault reference. Add useful metadata so agents can find it later with oc_vault.",
+      description:
+        "(secret only) Show a 'Save permanently' checkbox. When selected, store the value in the encrypted durable vault and return a native vault reference. Add useful metadata so agents can find it later with oc_vault.",
       properties: {
-        name: { type: "string", description: "Stable, slug-style name to save under (e.g. 'easy-one-server-root'). Required when persist is set. Letters, digits, dot, dash, underscore only; max 128 chars." },
-        label: { type: "string", description: "Optional override for the checkbox label. Default: 'Save permanently'." },
+        name: {
+          type: "string",
+          description:
+            "Stable, slug-style name to save under (e.g. 'easy-one-server-root'). Required when persist is set. Letters, digits, dot, dash, underscore only; max 128 chars.",
+        },
+        label: {
+          type: "string",
+          description: "Optional override for the checkbox label. Default: 'Save permanently'.",
+        },
         default: { type: "boolean", description: "Whether the checkbox is ticked by default. Default false." },
         title: { type: "string", description: "Optional searchable vault title. Defaults to the field label." },
-        description: { type: "string", description: "Optional searchable description of what the credential unlocks and when to use it. Defaults to the field description." },
-        kind: { type: "string", enum: ["secret-text", "secure-note", "api-key", "private-key", "certificate", "password", "oauth-bundle", "credential-bundle"], description: "Vault item kind. Defaults to secret-text." },
+        description: {
+          type: "string",
+          description:
+            "Optional searchable description of what the credential unlocks and when to use it. Defaults to the field description.",
+        },
+        kind: {
+          type: "string",
+          enum: [
+            "secret-text",
+            "secure-note",
+            "api-key",
+            "private-key",
+            "certificate",
+            "password",
+            "oauth-bundle",
+            "credential-bundle",
+          ],
+          description: "Vault item kind. Defaults to secret-text.",
+        },
         tags: { type: "array", items: { type: "string" }, description: "Optional searchable tags." },
-        aliases: { type: "array", items: { type: "string" }, description: "Optional alternative names agents may search for." },
+        aliases: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional alternative names agents may search for.",
+        },
       },
       required: ["name"],
     },
@@ -1484,7 +1568,11 @@ export const UserPromptInput = {
   required: ["fields"],
   properties: {
     title: { type: "string", description: "Card heading shown above the form." },
-    description: { type: "string", description: "Explanatory text displayed above the fields. Markdown supported -- use [link text](https://...) for clickable links, plus bold/italic/code." },
+    description: {
+      type: "string",
+      description:
+        "Explanatory text displayed above the fields. Markdown supported -- use [link text](https://...) for clickable links, plus bold/italic/code.",
+    },
     fields: {
       type: "array",
       items: UserPromptFieldSchema,
@@ -1511,13 +1599,11 @@ export const SessionDigestInput = {
     },
     transcriptFile: {
       type: "string",
-      description:
-        "Direct path to a JSONL transcript file. Use for deleted/archived sessions.",
+      description: "Direct path to a JSONL transcript file. Use for deleted/archived sessions.",
     },
     maxChars: {
       type: "number",
-      description:
-        "Maximum characters in the output. Default 30000. Reduce for shorter digests.",
+      description: "Maximum characters in the output. Default 30000. Reduce for shorter digests.",
     },
   },
 } as const;

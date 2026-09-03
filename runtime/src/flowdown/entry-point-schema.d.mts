@@ -6,9 +6,7 @@
  * does for its module.
  */
 
-export type EntryPointCheck =
-  | { ok: true; value: Record<string, unknown> }
-  | { ok: false; errors: string[] };
+export type EntryPointCheck = { ok: true; value: Record<string, unknown> } | { ok: false; errors: string[] };
 
 /** True when `value` satisfies a declared JSON Schema `type`. An unrecognised
  *  type answers true: the schema may be newer than the rule. */

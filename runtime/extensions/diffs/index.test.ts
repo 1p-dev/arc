@@ -96,9 +96,7 @@ describe("diffs plugin registration", () => {
       before: "one\n",
       after: "two\n",
     });
-    const viewerPath = String(
-      (result as { details?: Record<string, unknown> } | undefined)?.details?.viewerPath,
-    );
+    const viewerPath = String((result as { details?: Record<string, unknown> } | undefined)?.details?.viewerPath);
     const res = createMockServerResponse();
     const handled = await registeredHttpRouteHandler?.(
       localReq({
@@ -116,22 +114,16 @@ describe("diffs plugin registration", () => {
     expect(String(res.body)).toContain('"disableLineNumbers":true');
     expect(String(res.body)).toContain('"diffIndicators":"classic"');
     expect(String(res.body)).toContain("--diffs-line-height: 30px;");
-    expect((result as { details?: Record<string, unknown> } | undefined)?.details?.context).toEqual(
-      {
-        agentId: "main",
-        sessionId: "session-123",
-        messageChannel: "discord",
-        agentAccountId: "default",
-      },
-    );
+    expect((result as { details?: Record<string, unknown> } | undefined)?.details?.context).toEqual({
+      agentId: "main",
+      sessionId: "session-123",
+      messageChannel: "discord",
+      agentAccountId: "default",
+    });
   });
 });
 
-function localReq(input: {
-  method: string;
-  url: string;
-  headers?: IncomingMessage["headers"];
-}): IncomingMessage {
+function localReq(input: { method: string; url: string; headers?: IncomingMessage["headers"] }): IncomingMessage {
   return {
     ...input,
     headers: input.headers ?? {},

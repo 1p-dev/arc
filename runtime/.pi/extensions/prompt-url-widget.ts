@@ -1,8 +1,4 @@
-import {
-  DynamicBorder,
-  type ExtensionAPI,
-  type ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import { DynamicBorder, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Container, Text } from "@earendil-works/pi-tui";
 
 const PR_PROMPT_PATTERN = /^\s*You are given one or more GitHub PR URLs:\s*(\S+)/im;
@@ -41,9 +37,7 @@ async function fetchGhMetadata(
   url: string,
 ): Promise<GhMetadata | undefined> {
   const args =
-    kind === "pr"
-      ? ["pr", "view", url, "--json", "title,author"]
-      : ["issue", "view", url, "--json", "title,author"];
+    kind === "pr" ? ["pr", "view", url, "--json", "title,author"] : ["issue", "view", url, "--json", "title,author"];
 
   try {
     const result = await pi.exec("gh", args);
@@ -75,12 +69,7 @@ function formatAuthor(author?: GhMetadata["author"]): string | undefined {
 }
 
 export default function promptUrlWidgetExtension(pi: ExtensionAPI) {
-  const setWidget = (
-    ctx: ExtensionContext,
-    match: PromptMatch,
-    title?: string,
-    authorText?: string,
-  ) => {
+  const setWidget = (ctx: ExtensionContext, match: PromptMatch, title?: string, authorText?: string) => {
     ctx.ui.setWidget("prompt-url", (_tui, thm) => {
       const titleText = title ? thm.fg("accent", title) : thm.fg("accent", match.url);
       const authorLine = authorText ? thm.fg("muted", authorText) : undefined;
@@ -171,9 +160,7 @@ export default function promptUrlWidgetExtension(pi: ExtensionAPI) {
     });
 
     const content =
-      lastMatch?.type === "message" && lastMatch.message.role === "user"
-        ? lastMatch.message.content
-        : undefined;
+      lastMatch?.type === "message" && lastMatch.message.role === "user" ? lastMatch.message.content : undefined;
     const text = getUserText(content);
     const match = text ? extractPromptMatch(text) : undefined;
     if (!match) {

@@ -14,8 +14,8 @@
  * floor predicates went with it, their importers reading `visibility.ts`.
  */
 
-import { getEffectiveToolsConfig, type PromptConfig } from "../../prompt-config/config.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "../../../voice/conversation-modes.js";
+import { getEffectiveToolsConfig, type PromptConfig } from "../../prompt-config/config.js";
 import { listTools } from "../registry/catalog.js";
 import { readAgentToolAllowlistSync, readAgentToolPolicySync } from "./allowlist.js";
 import { getLoadedTools } from "./session-loaded-tools.js";

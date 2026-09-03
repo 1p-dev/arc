@@ -1,5 +1,5 @@
-import { createRequire } from "node:module";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,9 +82,7 @@ function parseAliasEntries(): AliasEntry[] {
  */
 function parseAllAliasFinds(): string[] {
   const text = fs.readFileSync(TESTS_VITEST_CONFIG, "utf8");
-  return [...text.matchAll(/find:\s*(\/(?:\\.|\[[^\]]*\]|[^/\\])+\/[a-z]*)\s*,/g)].map(
-    (match) => match[1],
-  );
+  return [...text.matchAll(/find:\s*(\/(?:\\.|\[[^\]]*\]|[^/\\])+\/[a-z]*)\s*,/g)].map((match) => match[1]);
 }
 
 function resolveWith(entries: AliasEntry[], id: string): string | null {
@@ -110,8 +108,7 @@ describe("platform-tests/vitest.config.ts plugin-sdk aliases", () => {
     const disagreeing: string[] = [];
     for (const entry of pluginSdkEntrypoints) {
       const easy = entry === "index" ? "easy/plugin-sdk" : `easy/plugin-sdk/${entry}`;
-      const openclaw =
-        entry === "index" ? "openclaw/plugin-sdk" : `openclaw/plugin-sdk/${entry}`;
+      const openclaw = entry === "index" ? "openclaw/plugin-sdk" : `openclaw/plugin-sdk/${entry}`;
       const left = resolveWith(entries, easy);
       const right = resolveWith(entries, openclaw);
       if (left === null) unresolved.push(easy);
@@ -136,14 +133,10 @@ describe("platform-tests/vitest.config.ts plugin-sdk aliases", () => {
     // a set and every resolution compared.
     const entries = parseAliasEntries();
     const specifiers = pluginSdkSpecifiers();
-    const sdkEntries = entries.filter((entry) =>
-      specifiers.some((specifier) => entry.find.test(specifier)),
-    );
+    const sdkEntries = entries.filter((entry) => specifiers.some((specifier) => entry.find.test(specifier)));
     const redundant = sdkEntries.filter((candidate) => {
       const without = entries.filter((entry) => entry !== candidate);
-      return specifiers.every(
-        (specifier) => resolveWith(entries, specifier) === resolveWith(without, specifier),
-      );
+      return specifiers.every((specifier) => resolveWith(entries, specifier) === resolveWith(without, specifier));
     });
     expect(redundant.map((entry) => entry.source)).toEqual([]);
   });
@@ -175,8 +168,7 @@ describe("platform-tests/vitest.config.ts plugin-sdk aliases", () => {
     const entries = parseAliasEntries();
     const catchAll = entries.findIndex((entry) => entry.replacement.includes("$1"));
     const lastSdk = entries.reduce(
-      (last, entry, index) =>
-        pluginSdkSpecifiers().some((specifier) => entry.find.test(specifier)) ? index : last,
+      (last, entry, index) => (pluginSdkSpecifiers().some((specifier) => entry.find.test(specifier)) ? index : last),
       -1,
     );
     expect(catchAll).toBeGreaterThanOrEqual(0);
@@ -237,9 +229,7 @@ describe("package.json plugin-sdk exports", () => {
     fs.writeFileSync(path.join(home, "consumer.js"), "\n");
 
     const require = createRequire(path.join(home, "consumer.js"));
-    expect(require.resolve("easy/plugin-sdk/easy-todos")).toBe(
-      path.join(pkg, "dist/plugin-sdk/easy-todos.js"),
-    );
+    expect(require.resolve("easy/plugin-sdk/easy-todos")).toBe(path.join(pkg, "dist/plugin-sdk/easy-todos.js"));
   });
 
   it("is ENUMERATED by the plugin loader, so a wildcard yields no usable alias", () => {

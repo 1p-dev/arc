@@ -55,13 +55,7 @@ function recordRepeatedSuccessfulCalls(params: {
 }) {
   const startIndex = params.startIndex ?? 0;
   for (let i = 0; i < params.count; i += 1) {
-    recordSuccessfulCall(
-      params.state,
-      params.toolName,
-      params.toolParams,
-      params.result,
-      startIndex + i,
-    );
+    recordSuccessfulCall(params.state, params.toolName, params.toolParams, params.result, startIndex + i);
   }
 }
 
@@ -109,12 +103,7 @@ function detectLoopAfterRepeatedCalls(params: {
     result: params.result,
     count: params.count,
   });
-  return detectToolCallLoop(
-    state,
-    params.toolName,
-    params.toolParams,
-    params.config ?? enabledLoopDetectionConfig,
-  );
+  return detectToolCallLoop(state, params.toolName, params.toolParams, params.config ?? enabledLoopDetectionConfig);
 }
 
 function recordSuccessfulPingPongCalls(params: {
@@ -287,12 +276,7 @@ describe("tool-loop-detection", () => {
         recordToolCall(state, "read", { path: `/file${i}.txt` }, `call-${i}`);
       }
 
-      const result = detectToolCallLoop(
-        state,
-        "read",
-        { path: "/new-file.txt" },
-        enabledLoopDetectionConfig,
-      );
+      const result = detectToolCallLoop(state, "read", { path: "/new-file.txt" }, enabledLoopDetectionConfig);
       expect(result.stuck).toBe(false);
     });
 
@@ -302,12 +286,7 @@ describe("tool-loop-detection", () => {
         recordToolCall(state, "read", { path: "/same.txt" }, `warn-${i}`);
       }
 
-      const result = detectToolCallLoop(
-        state,
-        "read",
-        { path: "/same.txt" },
-        enabledLoopDetectionConfig,
-      );
+      const result = detectToolCallLoop(state, "read", { path: "/same.txt" }, enabledLoopDetectionConfig);
 
       expect(result.stuck).toBe(true);
       if (result.stuck) {
@@ -528,12 +507,7 @@ describe("tool-loop-detection", () => {
       recordToolCall(state, "read", { path: "/a.txt" }, "a2");
       recordToolCall(state, "write", { path: "/tmp/out.txt" }, "c1"); // breaks alternation
 
-      const loopResult = detectToolCallLoop(
-        state,
-        "list",
-        { dir: "/workspace" },
-        enabledLoopDetectionConfig,
-      );
+      const loopResult = detectToolCallLoop(state, "list", { dir: "/workspace" }, enabledLoopDetectionConfig);
       expect(loopResult.stuck).toBe(false);
     });
 

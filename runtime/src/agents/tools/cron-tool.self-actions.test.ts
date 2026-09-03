@@ -3,10 +3,7 @@ import { createCronTool } from "./cron-tool.js";
 
 type GatewayCall = { method: string; params: unknown };
 
-function makeTool(params: {
-  agentSessionKey?: string;
-  compareWatchState?: ReturnType<typeof vi.fn>;
-}) {
+function makeTool(params: { agentSessionKey?: string; compareWatchState?: ReturnType<typeof vi.fn> }) {
   const calls: GatewayCall[] = [];
   const tool = createCronTool(
     { agentSessionKey: params.agentSessionKey },
@@ -26,9 +23,7 @@ describe("cron tool self-reference actions (G1, G4)", () => {
     it("disables the calling job resolved from the run session key", async () => {
       const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-xyz" });
       await tool.execute("c1", { action: "disable-self" });
-      expect(calls).toEqual([
-        { method: "cron.update", params: { id: "job-xyz", patch: { enabled: false } } },
-      ]);
+      expect(calls).toEqual([{ method: "cron.update", params: { id: "job-xyz", patch: { enabled: false } } }]);
     });
 
     it("resolves the job id even with a run suffix on the session key", async () => {
@@ -88,9 +83,7 @@ describe("cron tool self-reference actions (G1, G4)", () => {
     });
 
     it("accepts an empty-string value (a real observation, not missing)", async () => {
-      const compareWatchState = vi
-        .fn()
-        .mockResolvedValue({ changed: true, firstObservation: true, currentHash: "h" });
+      const compareWatchState = vi.fn().mockResolvedValue({ changed: true, firstObservation: true, currentHash: "h" });
       const { tool } = makeTool({ agentSessionKey: "agent:main:cron:job-poll", compareWatchState });
       await tool.execute("c1", { action: "watch-state", value: "" });
       expect(compareWatchState).toHaveBeenCalledTimes(1);
@@ -128,9 +121,7 @@ describe("cron tool self-reference actions (G1, G4)", () => {
 
     it("throws outside a cron run and makes no gateway call", async () => {
       const { tool, calls } = makeTool({ agentSessionKey: "agent:main:main" });
-      await expect(tool.execute("c1", { action: "attempt" })).rejects.toThrow(
-        /only valid from inside a cron job run/,
-      );
+      await expect(tool.execute("c1", { action: "attempt" })).rejects.toThrow(/only valid from inside a cron job run/);
       expect(calls).toHaveLength(0);
     });
   });
@@ -167,27 +158,23 @@ describe("cron tool self-reference actions (G1, G4)", () => {
 
     it("requires exactly one of every / at / cron", async () => {
       const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
-      await expect(tool.execute("c1", { action: "reschedule-self" })).rejects.toThrow(
+      await expect(tool.execute("c1", { action: "reschedule-self" })).rejects.toThrow(/exactly one of every/);
+      await expect(tool.execute("c1", { action: "reschedule-self", every: "1h", cron: "0 * * * *" })).rejects.toThrow(
         /exactly one of every/,
       );
-      await expect(
-        tool.execute("c1", { action: "reschedule-self", every: "1h", cron: "0 * * * *" }),
-      ).rejects.toThrow(/exactly one of every/);
       expect(calls).toHaveLength(0);
     });
 
     it("rejects an unparseable every", async () => {
       const { tool } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
-      await expect(
-        tool.execute("c1", { action: "reschedule-self", every: "soon" }),
-      ).rejects.toThrow(/invalid every/);
+      await expect(tool.execute("c1", { action: "reschedule-self", every: "soon" })).rejects.toThrow(/invalid every/);
     });
 
     it("throws outside a cron run", async () => {
       const { tool, calls } = makeTool({ agentSessionKey: "agent:main:main" });
-      await expect(
-        tool.execute("c1", { action: "reschedule-self", every: "1h" }),
-      ).rejects.toThrow(/only valid from inside a cron job run/);
+      await expect(tool.execute("c1", { action: "reschedule-self", every: "1h" })).rejects.toThrow(
+        /only valid from inside a cron job run/,
+      );
       expect(calls).toHaveLength(0);
     });
   });

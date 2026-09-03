@@ -2,10 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
-import {
-  toSystemRunApprovalMismatchError,
-  type SystemRunApprovalMatchResult,
-} from "./system-run-approval-binding.js";
+import { toSystemRunApprovalMismatchError, type SystemRunApprovalMatchResult } from "./system-run-approval-binding.js";
 
 type FixtureCase = {
   name: string;

@@ -62,9 +62,7 @@ function extractSendMetadata(value: unknown): {
   accountId?: string;
   sessionKey?: string;
 } {
-  const nested = value && typeof value === "object"
-    ? (value as Record<string, unknown>).result
-    : undefined;
+  const nested = value && typeof value === "object" ? (value as Record<string, unknown>).result : undefined;
   return {
     messageId: readStringField(value, "messageId") ?? readStringField(nested, "messageId"),
     accountId: readStringField(value, "accountId"),
@@ -88,8 +86,7 @@ export function resolveDefaultEmailAccountId(): string | null {
       channels?: { email?: { defaultAccount?: string; accounts?: Record<string, unknown> } };
     };
     const email = cfg.channels?.email;
-    const accounts =
-      email?.accounts && typeof email.accounts === "object" ? Object.keys(email.accounts) : [];
+    const accounts = email?.accounts && typeof email.accounts === "object" ? Object.keys(email.accounts) : [];
     if (email?.defaultAccount && accounts.includes(email.defaultAccount)) {
       return email.defaultAccount;
     }
@@ -113,15 +110,15 @@ export function deriveEmailSubject(body: string): string {
     .trim();
   if (!cleaned) return "Message from your assistant";
   const maxLength = 78;
-  return cleaned.length > maxLength
-    ? `${cleaned.slice(0, maxLength - 1).trimEnd()}…`
-    : cleaned;
+  return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength - 1).trimEnd()}…` : cleaned;
 }
 
 function getGatewayOutboundSender(api: EasyPluginApi): GatewayOutboundSender | null {
-  const runtime = (api as unknown as {
-    runtime?: { channel?: { outbound?: { sendMessage?: unknown } } };
-  }).runtime;
+  const runtime = (
+    api as unknown as {
+      runtime?: { channel?: { outbound?: { sendMessage?: unknown } } };
+    }
+  ).runtime;
   const sendMessage = runtime?.channel?.outbound?.sendMessage;
   return typeof sendMessage === "function" ? (sendMessage as GatewayOutboundSender) : null;
 }
@@ -130,10 +127,7 @@ function getEmailChannelRuntimeFromGlobal(): {
   send: (accountId: string, msg: EmailSendInput) => Promise<unknown>;
 } | null {
   const globalKey = "__easyEmailChannelGlobals__";
-  const globalRecord = globalThis as unknown as Record<
-    string,
-    { runtimeSingleton?: unknown } | undefined
-  >;
+  const globalRecord = globalThis as unknown as Record<string, { runtimeSingleton?: unknown } | undefined>;
   const runtime = globalRecord[globalKey]?.runtimeSingleton;
   if (!runtime || typeof runtime !== "object") return null;
   return typeof (runtime as { send?: unknown }).send === "function"
@@ -160,16 +154,14 @@ async function sendViaLegacyEmailRuntime(params: {
   if (!params.accountId) {
     return {
       ok: false,
-      error:
-        "email send requires accountId (none given and no single default email account is configured)",
+      error: "email send requires accountId (none given and no single default email account is configured)",
     };
   }
   const runtime = getEmailChannelRuntimeFromGlobal();
   if (!runtime) {
     return {
       ok: false,
-      error:
-        "email channel runtime not initialised — is the email plugin loaded and an account configured?",
+      error: "email channel runtime not initialised — is the email plugin loaded and an account configured?",
     };
   }
   try {
@@ -212,14 +204,9 @@ export async function sendRuntimeChannelMessage(
   const channel = params.channel.trim().toLowerCase();
   const to = params.to.trim();
   const accountId =
-    channel === "email"
-      ? params.accountId?.trim() || resolveDefaultEmailAccountId()
-      : params.accountId?.trim() || null;
+    channel === "email" ? params.accountId?.trim() || resolveDefaultEmailAccountId() : params.accountId?.trim() || null;
 
-  if (
-    process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1" ||
-    process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1"
-  ) {
+  if (process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1" || process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1") {
     return { ok: true, channel, to, accountId, conversationId: to };
   }
 
@@ -231,10 +218,7 @@ export async function sendRuntimeChannelMessage(
         to,
         content: params.text,
         accountId: accountId ?? undefined,
-        subject:
-          channel === "email"
-            ? params.subject?.trim() || deriveEmailSubject(params.text)
-            : params.subject,
+        subject: channel === "email" ? params.subject?.trim() || deriveEmailSubject(params.text) : params.subject,
         idempotencyKey: params.idempotencyKey,
       });
       const metadata = extractSendMetadata(outcome);

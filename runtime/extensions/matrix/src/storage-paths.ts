@@ -37,14 +37,8 @@ export function resolveMatrixCredentialsDir(stateDir: string): string {
   return path.join(resolveCredentialLayout({ stateDir }).stateCredentialsDir, "matrix");
 }
 
-export function resolveMatrixCredentialsPath(params: {
-  stateDir: string;
-  accountId?: string | null;
-}): string {
-  return path.join(
-    resolveMatrixCredentialsDir(params.stateDir),
-    resolveMatrixCredentialsFilename(params.accountId),
-  );
+export function resolveMatrixCredentialsPath(params: { stateDir: string; accountId?: string | null }): string {
+  return path.join(resolveMatrixCredentialsDir(params.stateDir), resolveMatrixCredentialsFilename(params.accountId));
 }
 
 export function resolveMatrixLegacyFlatStoreRoot(stateDir: string): string {
@@ -80,14 +74,7 @@ export function resolveMatrixAccountStorageRoot(params: {
   const serverKey = resolveMatrixHomeserverKey(params.homeserver);
   const tokenHash = hashMatrixAccessToken(params.accessToken);
   return {
-    rootDir: path.join(
-      params.stateDir,
-      "matrix",
-      "accounts",
-      accountKey,
-      `${serverKey}__${userKey}`,
-      tokenHash,
-    ),
+    rootDir: path.join(params.stateDir, "matrix", "accounts", accountKey, `${serverKey}__${userKey}`, tokenHash),
     accountKey,
     tokenHash,
   };

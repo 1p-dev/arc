@@ -143,9 +143,7 @@ describe("DiskSafeguardTracker", () => {
       1_000,
     );
 
-    expect(
-      tracker.update([mount({ path: "/state", freePercent: 10 })], 2_000).status,
-    ).toMatchObject({
+    expect(tracker.update([mount({ path: "/state", freePercent: 10 })], 2_000).status).toMatchObject({
       active: true,
       recoverySamples: 0,
     });
@@ -162,16 +160,10 @@ describe("DiskSafeguardTracker", () => {
       1_000,
     );
 
-    tracker.update(
-      [mount({ path: "/state", freePercent: 10 }), mount({ path: "/workspace", freePercent: 4 })],
-      2_000,
-    );
+    tracker.update([mount({ path: "/state", freePercent: 10 }), mount({ path: "/workspace", freePercent: 4 })], 2_000);
     expect(
       tracker.update(
-        [
-          mount({ path: "/state", freePercent: 10 }),
-          mount({ path: "/workspace", freePercent: 10 }),
-        ],
+        [mount({ path: "/state", freePercent: 10 }), mount({ path: "/workspace", freePercent: 10 })],
         3_000,
       ).status,
     ).toMatchObject({ active: true, recoverySamples: 1 });
@@ -268,10 +260,7 @@ describe("measureDiskAttribution", () => {
     await fs.mkdir(path.join(stateDir, "media"));
     await fs.writeFile(path.join(stateDir, "media", "big.bin"), Buffer.alloc(10_000));
     await fs.mkdir(path.join(stateDir, "agents", "main", "sessions"), { recursive: true });
-    await fs.writeFile(
-      path.join(stateDir, "agents", "main", "sessions", "t.jsonl"),
-      Buffer.alloc(2_000),
-    );
+    await fs.writeFile(path.join(stateDir, "agents", "main", "sessions", "t.jsonl"), Buffer.alloc(2_000));
     await fs.writeFile(path.join(stateDir, "sessions.db"), Buffer.alloc(500));
     try {
       await fs.symlink(path.join(stateDir, "media"), path.join(stateDir, "logs"));
@@ -330,10 +319,7 @@ describe("measureDiskAttribution", () => {
     // them as "System", i.e. as though they were not ours at all.
     const stateDir = await makeTempDir("disk-attr-discover-");
     await fs.mkdir(path.join(stateDir, "runtime-principals", "homes"), { recursive: true });
-    await fs.writeFile(
-      path.join(stateDir, "runtime-principals", "homes", "big.bin"),
-      Buffer.alloc(9_000),
-    );
+    await fs.writeFile(path.join(stateDir, "runtime-principals", "homes", "big.bin"), Buffer.alloc(9_000));
     await fs.mkdir(path.join(stateDir, "a-brand-new-thing"));
     await fs.writeFile(path.join(stateDir, "a-brand-new-thing", "x.bin"), Buffer.alloc(3_000));
 
@@ -412,9 +398,7 @@ describe("measureDiskAttribution", () => {
     const wide = path.join(stateDir, "media");
     await fs.mkdir(wide);
     await Promise.all(
-      Array.from({ length: 300 }, (_, i) =>
-        fs.writeFile(path.join(wide, `f${i}.bin`), Buffer.alloc(10)),
-      ),
+      Array.from({ length: 300 }, (_, i) => fs.writeFile(path.join(wide, `f${i}.bin`), Buffer.alloc(10))),
     );
     const before = process.memoryUsage().heapUsed;
     const entries = await measureDiskAttribution({ stateDir, maxPending: 50 });
@@ -546,9 +530,7 @@ describe("privileged principal-home sizing (#396)", () => {
     expect(unreadable[0].unreadable).toBe(true);
     expect(unreadable[0].bytes).toBe(0);
 
-    const readable: DiskUsageEntry[] = [
-      { label: "runtime-principals", path: "", bytes: 700, truncated: false },
-    ];
+    const readable: DiskUsageEntry[] = [{ label: "runtime-principals", path: "", bytes: 700, truncated: false }];
     applyPrincipalHomesUsage(readable, { totalBytes: 500, atMs: 1 });
     expect(readable[0].bytes).toBe(700);
   });
@@ -624,9 +606,7 @@ describe("pruneAllCronRunLogs", () => {
     const storePath = path.join(cronDir, "jobs.json");
     const runsDir = path.join(cronDir, "runs");
     await fs.mkdir(runsDir);
-    const bigLines = Array.from({ length: 100 }, (_, i) =>
-      JSON.stringify({ i, pad: "x".repeat(100) }),
-    );
+    const bigLines = Array.from({ length: 100 }, (_, i) => JSON.stringify({ i, pad: "x".repeat(100) }));
     await fs.writeFile(path.join(runsDir, "big.jsonl"), `${bigLines.join("\n")}\n`);
     await fs.writeFile(path.join(runsDir, "small.jsonl"), `${JSON.stringify({ ok: 1 })}\n`);
     await fs.writeFile(path.join(runsDir, "not-a-log.txt"), "x".repeat(20_000));
@@ -650,15 +630,11 @@ describe("pruneAllCronRunLogs", () => {
     const storePath = path.join(cronDir, "jobs.json");
     const logPath = path.join(cronDir, "runs", "job.jsonl");
     await fs.mkdir(path.dirname(logPath), { recursive: true });
-    await fs.writeFile(
-      logPath,
-      `${Array.from({ length: 50 }, (_, i) => JSON.stringify({ i })).join("\n")}\n`,
-    );
-    const append = appendCronRunLog(
-      logPath,
-      { atMs: 1, jobId: "job", action: "finished" } as never,
-      { maxBytes: 10_000_000, keepLines: 10_000 },
-    );
+    await fs.writeFile(logPath, `${Array.from({ length: 50 }, (_, i) => JSON.stringify({ i })).join("\n")}\n`);
+    const append = appendCronRunLog(logPath, { atMs: 1, jobId: "job", action: "finished" } as never, {
+      maxBytes: 10_000_000,
+      keepLines: 10_000,
+    });
     const sweep = pruneAllCronRunLogs({ storePath, maxBytes: 100, keepLines: 5 });
     await Promise.all([append, sweep]);
     const lines = (await fs.readFile(logPath, "utf-8")).trim().split("\n");

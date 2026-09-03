@@ -4,10 +4,7 @@ import { CpuPressureTracker, joinPressureStates } from "./resource-cpu.js";
 const TICK_MS = 10_000;
 
 /** Feed `count` evenly spaced samples of one throttling value. */
-function feed(
-  tracker: CpuPressureTracker,
-  opts: { startMs: number; count: number; throttledPercent: number | null },
-) {
+function feed(tracker: CpuPressureTracker, opts: { startMs: number; count: number; throttledPercent: number | null }) {
   let last = tracker.update({ atMs: opts.startMs, throttledPercent: opts.throttledPercent });
   for (let index = 1; index < opts.count; index += 1) {
     last = tracker.update({

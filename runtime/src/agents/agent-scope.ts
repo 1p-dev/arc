@@ -66,10 +66,7 @@ function listCanonicalAgentEntries(cfg: EasyConfig): AgentEntry[] {
 
 export function listAgentIds(cfg: EasyConfig): string[] {
   const configuredList = cfg.agents?.list;
-  if (
-    configuredList === undefined ||
-    (Array.isArray(configuredList) && configuredList.length === 0)
-  ) {
+  if (configuredList === undefined || (Array.isArray(configuredList) && configuredList.length === 0)) {
     return [DEFAULT_AGENT_ID];
   }
   const agents = listCanonicalAgentEntries(cfg);
@@ -114,30 +111,21 @@ export function resolveDefaultAgentId(cfg: EasyConfig): string {
   return normalizeAgentId(chosen || DEFAULT_AGENT_ID);
 }
 
-export function resolveSessionAgentIds(params: {
-  sessionKey?: string;
-  config?: EasyConfig;
-  agentId?: string;
-}): {
+export function resolveSessionAgentIds(params: { sessionKey?: string; config?: EasyConfig; agentId?: string }): {
   defaultAgentId: string;
   sessionAgentId: string;
 } {
   const defaultAgentId = resolveDefaultAgentId(params.config ?? {});
-  const explicitAgentIdRaw =
-    typeof params.agentId === "string" ? params.agentId.trim().toLowerCase() : "";
+  const explicitAgentIdRaw = typeof params.agentId === "string" ? params.agentId.trim().toLowerCase() : "";
   const explicitAgentId = explicitAgentIdRaw ? normalizeAgentId(explicitAgentIdRaw) : null;
   const sessionKey = params.sessionKey?.trim();
   const normalizedSessionKey = sessionKey ? sessionKey.toLowerCase() : undefined;
   const parsed = normalizedSessionKey ? parseAgentSessionKey(normalizedSessionKey) : null;
-  const sessionAgentId =
-    explicitAgentId ?? (parsed?.agentId ? normalizeAgentId(parsed.agentId) : defaultAgentId);
+  const sessionAgentId = explicitAgentId ?? (parsed?.agentId ? normalizeAgentId(parsed.agentId) : defaultAgentId);
   return { defaultAgentId, sessionAgentId };
 }
 
-export function resolveSessionAgentId(params: {
-  sessionKey?: string;
-  config?: EasyConfig;
-}): string {
+export function resolveSessionAgentId(params: { sessionKey?: string; config?: EasyConfig }): string {
   return resolveSessionAgentIds(params).sessionAgentId;
 }
 
@@ -146,10 +134,7 @@ function resolveAgentEntry(cfg: EasyConfig, agentId: string): AgentEntry | undef
   return listCanonicalAgentEntries(cfg).find((entry) => entry.id === id);
 }
 
-export function resolveAgentConfig(
-  cfg: EasyConfig,
-  agentId: string,
-): ResolvedAgentConfig | undefined {
+export function resolveAgentConfig(cfg: EasyConfig, agentId: string): ResolvedAgentConfig | undefined {
   const id = normalizeAgentId(agentId);
   const entry = resolveAgentEntry(cfg, id);
   if (!entry) {
@@ -160,9 +145,7 @@ export function resolveAgentConfig(
     workspace: typeof entry.workspace === "string" ? entry.workspace : undefined,
     agentDir: typeof entry.agentDir === "string" ? entry.agentDir : undefined,
     model:
-      typeof entry.model === "string" || (entry.model && typeof entry.model === "object")
-        ? entry.model
-        : undefined,
+      typeof entry.model === "string" || (entry.model && typeof entry.model === "object") ? entry.model : undefined,
     thinkingDefault: entry.thinkingDefault,
     reasoningDefault: entry.reasoningDefault,
     fastModeDefault: entry.fastModeDefault,
@@ -178,10 +161,7 @@ export function resolveAgentConfig(
   };
 }
 
-export function resolveAgentSkillsFilter(
-  cfg: EasyConfig,
-  agentId: string,
-): string[] | undefined {
+export function resolveAgentSkillsFilter(cfg: EasyConfig, agentId: string): string[] | undefined {
   return normalizeSkillFilter(resolveAgentConfig(cfg, agentId)?.skills);
 }
 
@@ -192,22 +172,14 @@ export function resolveAgentSkillsFilter(
 // unread; the boot migration moves them into the routing store.
 
 /** Primary from a rule scoped to this agent (undefined when only default/platform routing applies). */
-export function resolveAgentExplicitModelPrimary(
-  cfg: EasyConfig,
-  agentId: string,
-): string | undefined {
+export function resolveAgentExplicitModelPrimary(cfg: EasyConfig, agentId: string): string | undefined {
   const route = resolveRoute({ cfg, context: { agentId: normalizeAgentId(agentId) } });
   return route.source === "rule" ? `${route.primary.provider}/${route.primary.model}` : undefined;
 }
 
-export function resolveAgentEffectiveModelPrimary(
-  cfg: EasyConfig,
-  agentId: string,
-): string | undefined {
+export function resolveAgentEffectiveModelPrimary(cfg: EasyConfig, agentId: string): string | undefined {
   const route = resolveRoute({ cfg, context: { agentId: normalizeAgentId(agentId) } });
-  return route.source === "platform"
-    ? undefined
-    : `${route.primary.provider}/${route.primary.model}`;
+  return route.source === "platform" ? undefined : `${route.primary.provider}/${route.primary.model}`;
 }
 
 // Backward-compatible alias. Prefer explicit/effective helpers at new call sites.
@@ -216,18 +188,12 @@ export function resolveAgentModelPrimary(cfg: EasyConfig, agentId: string): stri
 }
 
 /** Fallback chain from a rule scoped to this agent (undefined when no rule matched). */
-export function resolveAgentModelFallbacksOverride(
-  cfg: EasyConfig,
-  agentId: string,
-): string[] | undefined {
+export function resolveAgentModelFallbacksOverride(cfg: EasyConfig, agentId: string): string[] | undefined {
   const route = resolveRoute({ cfg, context: { agentId: normalizeAgentId(agentId) } });
   return route.source === "rule" ? route.fallbacks : undefined;
 }
 
-export function resolveFallbackAgentId(params: {
-  agentId?: string | null;
-  sessionKey?: string | null;
-}): string {
+export function resolveFallbackAgentId(params: { agentId?: string | null; sessionKey?: string | null }): string {
   const explicitAgentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
   if (explicitAgentId) {
     return normalizeAgentId(explicitAgentId);
@@ -296,9 +262,7 @@ export function resolveRunModelChain(params: {
     },
   });
   const primary =
-    route.primary.provider && route.primary.model
-      ? `${route.primary.provider}/${route.primary.model}`
-      : null;
+    route.primary.provider && route.primary.model ? `${route.primary.provider}/${route.primary.model}` : null;
   const chain = primary ? [primary, ...route.fallbacks] : [...route.fallbacks];
   return [...new Set(chain)];
 }
@@ -357,10 +321,7 @@ function isPathWithinRoot(candidatePath: string, rootPath: string): boolean {
   return isWithin(rootPath, candidatePath);
 }
 
-export function resolveAgentIdsByWorkspacePath(
-  cfg: EasyConfig,
-  workspacePath: string,
-): string[] {
+export function resolveAgentIdsByWorkspacePath(cfg: EasyConfig, workspacePath: string): string[] {
   const normalizedWorkspacePath = normalizePathForComparison(workspacePath);
   const ids = listAgentIds(cfg);
   const matches: Array<{ id: string; workspaceDir: string; order: number }> = [];
@@ -385,18 +346,11 @@ export function resolveAgentIdsByWorkspacePath(
   return matches.map((entry) => entry.id);
 }
 
-export function resolveAgentIdByWorkspacePath(
-  cfg: EasyConfig,
-  workspacePath: string,
-): string | undefined {
+export function resolveAgentIdByWorkspacePath(cfg: EasyConfig, workspacePath: string): string | undefined {
   return resolveAgentIdsByWorkspacePath(cfg, workspacePath)[0];
 }
 
-export function resolveAgentDir(
-  cfg: EasyConfig,
-  agentId: string,
-  env: NodeJS.ProcessEnv = process.env,
-) {
+export function resolveAgentDir(cfg: EasyConfig, agentId: string, env: NodeJS.ProcessEnv = process.env) {
   const id = normalizeAgentId(agentId);
   const configured = resolveAgentConfig(cfg, id)?.agentDir?.trim();
   if (configured) {

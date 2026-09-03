@@ -2,11 +2,7 @@
  * Return the Levenshtein distance when it is within the supplied bound.
  * The early exits keep typo-tolerant matching cheap across candidate lists.
  */
-export function boundedLevenshteinDistance(
-  left: string,
-  right: string,
-  maxDistance: number,
-): number | null {
+export function boundedLevenshteinDistance(left: string, right: string, maxDistance: number): number | null {
   if (left === right) return 0;
   if (!left || !right || Math.abs(left.length - right.length) > maxDistance) return null;
 

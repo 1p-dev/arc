@@ -16,13 +16,11 @@ vi.mock("./session-utils.js", async () => {
   const actual = await vi.importActual<typeof import("./session-utils.js")>("./session-utils.js");
   return {
     ...actual,
-    loadCombinedSessionStoreForGateway: (cfg: EasyConfig) =>
-      hoisted.loadCombinedSessionStoreForGatewayMock(cfg),
+    loadCombinedSessionStoreForGateway: (cfg: EasyConfig) => hoisted.loadCombinedSessionStoreForGatewayMock(cfg),
   };
 });
 
-const { resolveSessionKeyForRun, resetResolvedSessionKeyForRunCacheForTest } =
-  await import("./server-session-key.js");
+const { resolveSessionKeyForRun, resetResolvedSessionKeyForRunCacheForTest } = await import("./server-session-key.js");
 
 describe("resolveSessionKeyForRun", () => {
   beforeEach(() => {

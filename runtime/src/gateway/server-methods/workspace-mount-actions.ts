@@ -51,7 +51,6 @@ type RcloneGroupStats = {
   transferring?: RcloneTransferring[];
 };
 
-
 /**
  * Both ids are bound straight into the ownership lookup below, and
  * better-sqlite3 refuses to bind a missing one with `Provided value cannot be
@@ -66,10 +65,7 @@ type RcloneGroupStats = {
  * UNTRIMMED: a padded id is a caller's own string and must keep resolving to
  * the same row (or to the same "Cloud folder not found.") as before.
  */
-function requireMountTarget(
-  params: unknown,
-  respond: RespondFn,
-): { workspaceId: string; mountId: string } | null {
+function requireMountTarget(params: unknown, respond: RespondFn): { workspaceId: string; mountId: string } | null {
   const { workspaceId, mountId } = (params ?? {}) as {
     workspaceId?: unknown;
     mountId?: unknown;
@@ -114,12 +110,14 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
            WHERE so.mountId = ? AND so.status = 'running'
            ORDER BY so.startedAt DESC LIMIT 1`,
         )
-        .get(mountId) as {
-          id: string;
-          rcloneJobId?: number;
-          startedAt?: string;
-          connectionRefId?: string | null;
-        } | undefined;
+        .get(mountId) as
+        | {
+            id: string;
+            rcloneJobId?: number;
+            startedAt?: string;
+            connectionRefId?: string | null;
+          }
+        | undefined;
       if (!op) {
         respond(true, { running: false });
         return;
@@ -204,7 +202,9 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
           startedAt: row.startedAt as string,
           completedAt: (row.completedAt as string) || undefined,
           durationMs:
-            Number.isFinite(startedMs) && Number.isFinite(completedMs) ? Math.max(0, completedMs - startedMs) : undefined,
+            Number.isFinite(startedMs) && Number.isFinite(completedMs)
+              ? Math.max(0, completedMs - startedMs)
+              : undefined,
           bytesTransferred: typeof row.bytesTransferred === "number" ? row.bytesTransferred : undefined,
           friendlyError: classified?.message,
           errorKind: classified?.kind,

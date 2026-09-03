@@ -1,8 +1,5 @@
 import { KILOCODE_BASE_URL, KILOCODE_DEFAULT_MODEL_REF } from "easy/plugin-sdk/provider-models";
-import {
-  createModelCatalogPresetAppliers,
-  type EasyConfig,
-} from "easy/plugin-sdk/provider-onboard";
+import { createModelCatalogPresetAppliers, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
 import { buildKilocodeProvider } from "./provider-catalog.js";
 
 export { KILOCODE_BASE_URL, KILOCODE_DEFAULT_MODEL_REF };

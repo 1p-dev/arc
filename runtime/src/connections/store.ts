@@ -57,17 +57,12 @@ function rowToIntent(row: Record<string, unknown>): ConnectionOAuthIntent {
     status,
     expiresAt: Number(row.expires_at),
     processingUntil:
-      row.processing_until === null || row.processing_until === undefined
-        ? undefined
-        : Number(row.processing_until),
+      row.processing_until === null || row.processing_until === undefined ? undefined : Number(row.processing_until),
     accountHint: optionalText(row.account_hint),
     errorCode: optionalText(row.error_code),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
-    completedAt:
-      row.completed_at === null || row.completed_at === undefined
-        ? undefined
-        : Number(row.completed_at),
+    completedAt: row.completed_at === null || row.completed_at === undefined ? undefined : Number(row.completed_at),
   };
 }
 
@@ -118,12 +113,7 @@ export class ConnectionOAuthIntentStore {
     return row ? rowToIntent(row) : undefined;
   }
 
-  claim(
-    adapter: string,
-    id: string,
-    now: number,
-    leaseMs: number,
-  ): ConnectionOAuthIntent | undefined {
+  claim(adapter: string, id: string, now: number, leaseMs: number): ConnectionOAuthIntent | undefined {
     const result = this.#db
       .prepare(
         `UPDATE connection_oauth_intents

@@ -122,9 +122,7 @@ export class PlaywrightDiffScreenshotter implements DiffScreenshotter {
               return true;
             }
             return [...document.querySelectorAll("[data-openclaw-diff-host]")].every((element) => {
-              return (
-                element instanceof HTMLElement && element.shadowRoot?.querySelector("[data-diffs]")
-              );
+              return element instanceof HTMLElement && element.shadowRoot?.querySelector("[data-diffs]");
             });
           },
           [...ACCEPTED_VIEWER_READY_DATASET_KEYS],
@@ -227,10 +225,7 @@ export class PlaywrightDiffScreenshotter implements DiffScreenshotter {
         if (estimatedPixels > params.image.maxPixels) {
           if (currentScale > 1) {
             const maxScaleForPixels = Math.sqrt(params.image.maxPixels / (cssWidth * cssHeight));
-            const reducedScale = Math.max(
-              1,
-              Math.round(Math.min(currentScale, maxScaleForPixels) * 100) / 100,
-            );
+            const reducedScale = Math.max(1, Math.round(Math.min(currentScale, maxScaleForPixels) * 100) / 100);
             if (reducedScale < currentScale - 0.01 && attempt < maxRetries) {
               await page.close().catch(() => {});
               page = undefined;
@@ -310,9 +305,7 @@ async function resolveBrowserExecutablePath(config: EasyConfig): Promise<string 
   return await valuePromise;
 }
 
-async function resolveBrowserExecutablePathUncached(
-  config: EasyConfig,
-): Promise<string | undefined> {
+async function resolveBrowserExecutablePathUncached(config: EasyConfig): Promise<string | undefined> {
   const configPath = config.browser?.executablePath?.trim();
   if (configPath) {
     await assertExecutable(configPath, "browser.executablePath");
@@ -342,10 +335,7 @@ async function resolveBrowserExecutablePathUncached(
   return undefined;
 }
 
-async function acquireSharedBrowser(params: {
-  config: EasyConfig;
-  idleMs: number;
-}): Promise<BrowserLease> {
+async function acquireSharedBrowser(params: { config: EasyConfig; idleMs: number }): Promise<BrowserLease> {
   const executablePath = await resolveBrowserExecutablePath(params.config);
   const desiredKey = executablePath || SHARED_BROWSER_KEY;
   if (sharedBrowserState && sharedBrowserState.key !== desiredKey) {
@@ -459,15 +449,7 @@ function pathCommandsForPlatform(): string[] {
   if (process.platform === "darwin") {
     return ["google-chrome", "chromium", "msedge", "brave-browser", "brave"];
   }
-  return [
-    "chromium",
-    "chromium-browser",
-    "google-chrome",
-    "google-chrome-stable",
-    "msedge",
-    "brave-browser",
-    "brave",
-  ];
+  return ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "msedge", "brave-browser", "brave"];
 }
 
 function commonExecutablePathsForPlatform(): string[] {

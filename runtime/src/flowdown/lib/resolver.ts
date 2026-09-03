@@ -61,8 +61,7 @@ export function resolveFlow(
   }
 
   // 2. Workspace-relative path.
-  const looksLikePath =
-    nameOrPath.endsWith(FLOW_FILENAME) || nameOrPath.includes("/") || nameOrPath.includes("\\");
+  const looksLikePath = nameOrPath.endsWith(FLOW_FILENAME) || nameOrPath.includes("/") || nameOrPath.includes("\\");
   if (looksLikePath) {
     const wsRoot = nodePath.resolve(opts.workspaceLocalPath);
 

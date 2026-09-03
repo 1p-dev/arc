@@ -73,11 +73,8 @@ function cloneStatWithDev<T extends { dev: number | bigint }>(stat: T, dev: numb
 }
 
 beforeAll(async () => {
-  ({ LocalMediaAccessError, loadWebMedia, loadWebMediaRaw, optimizeImageToJpeg } =
-    await import("./web-media.js"));
-  fixtureRoot = await fs.mkdtemp(
-    path.join(resolvePreferredEasyTmpDir(), "easy-media-test-"),
-  );
+  ({ LocalMediaAccessError, loadWebMedia, loadWebMediaRaw, optimizeImageToJpeg } = await import("./web-media.js"));
+  fixtureRoot = await fs.mkdtemp(path.join(resolvePreferredEasyTmpDir(), "easy-media-test-"));
   largeJpegBuffer = await sharp({
     create: {
       width: 400,
@@ -135,8 +132,7 @@ afterEach(() => {
 
 beforeEach(async () => {
   vi.resetModules();
-  ({ LocalMediaAccessError, loadWebMedia, loadWebMediaRaw, optimizeImageToJpeg } =
-    await import("./web-media.js"));
+  ({ LocalMediaAccessError, loadWebMedia, loadWebMediaRaw, optimizeImageToJpeg } = await import("./web-media.js"));
 });
 
 describe("web media loading", () => {
@@ -144,12 +140,7 @@ describe("web media loading", () => {
     // Ensure state dir is stable and not influenced by other tests that stub EASY_STATE_DIR.
     // Also keep it outside the Easy temp root so default localRoots doesn't accidentally make all state readable.
     stateDirSnapshot = captureEnv(["EASY_STATE_DIR"]);
-    process.env.EASY_STATE_DIR = path.join(
-      path.parse(os.tmpdir()).root,
-      "var",
-      "lib",
-      "easy-media-state-test",
-    );
+    process.env.EASY_STATE_DIR = path.join(path.parse(os.tmpdir()).root, "var", "lib", "easy-media-state-test");
   });
 
   afterAll(() => {
@@ -206,9 +197,7 @@ describe("web media loading", () => {
     const { buffer, file } = await createLargeTestJpeg();
     const cap = Math.max(1, Math.floor(buffer.length * 0.8));
 
-    await expect(loadWebMedia(file, { maxBytes: cap, optimizeImages: false })).rejects.toThrow(
-      /Media exceeds/i,
-    );
+    await expect(loadWebMedia(file, { maxBytes: cap, optimizeImages: false })).rejects.toThrow(/Media exceeds/i);
   });
 
   it("sniffs mime before extension when loading local files", async () => {
@@ -268,9 +257,7 @@ describe("web media loading", () => {
     ] as const;
 
     for (const testCase of cases) {
-      await expect(loadWebMedia(testCase.url, 1024 * 1024), testCase.name).rejects.toThrow(
-        testCase.expectedMessage,
-      );
+      await expect(loadWebMedia(testCase.url, 1024 * 1024), testCase.name).rejects.toThrow(testCase.expectedMessage);
     }
     expect(fetchMock).not.toHaveBeenCalled();
     fetchMock.mockRestore();
@@ -285,9 +272,7 @@ describe("web media loading", () => {
       status: 200,
     } as unknown as Response);
 
-    await expect(loadWebMediaRaw("https://example.com/too-big.png", 1024)).rejects.toThrow(
-      /exceeds maxBytes 1024/i,
-    );
+    await expect(loadWebMediaRaw("https://example.com/too-big.png", 1024)).rejects.toThrow(/exceeds maxBytes 1024/i);
 
     fetchMock.mockRestore();
   });
@@ -333,15 +318,14 @@ describe("web media loading", () => {
 
   it("preserves GIF from URL without JPEG conversion", async () => {
     const gifBytes = new Uint8Array([
-      0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00,
-      0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x01, 0x44, 0x00, 0x3b,
+      0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x01,
+      0x00, 0x01, 0x00, 0x00, 0x02, 0x01, 0x44, 0x00, 0x3b,
     ]);
 
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
       ok: true,
       body: true,
-      arrayBuffer: async () =>
-        gifBytes.buffer.slice(gifBytes.byteOffset, gifBytes.byteOffset + gifBytes.byteLength),
+      arrayBuffer: async () => gifBytes.buffer.slice(gifBytes.byteOffset, gifBytes.byteOffset + gifBytes.byteLength),
       headers: { get: () => "image/gif" },
       status: 200,
     } as unknown as Response);
@@ -376,9 +360,9 @@ describe("web media loading", () => {
 describe("local media root guard", () => {
   it("rejects local paths outside allowed roots", async () => {
     // Explicit roots that don't contain the temp file.
-    await expect(
-      loadWebMedia(tinyPngFile, 1024 * 1024, { localRoots: ["/nonexistent-root"] }),
-    ).rejects.toMatchObject({ code: "path-not-allowed" });
+    await expect(loadWebMedia(tinyPngFile, 1024 * 1024, { localRoots: ["/nonexistent-root"] })).rejects.toMatchObject({
+      code: "path-not-allowed",
+    });
   });
 
   it("allows local paths under an explicit root", async () => {
@@ -413,9 +397,7 @@ describe("local media root guard", () => {
     const localRoots = [resolvePreferredEasyTmpDir()];
 
     const platformSpy = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
-    const lstatSpy = vi
-      .spyOn(fs, "lstat")
-      .mockResolvedValue(cloneStatWithDev(actualLstat, zeroDev));
+    const lstatSpy = vi.spyOn(fs, "lstat").mockResolvedValue(cloneStatWithDev(actualLstat, zeroDev));
     const statSpy = vi.spyOn(fs, "stat").mockResolvedValue(cloneStatWithDev(actualStat, zeroDev));
 
     try {

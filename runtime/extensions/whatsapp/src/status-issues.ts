@@ -1,10 +1,6 @@
 import type { ChannelAccountSnapshot, ChannelStatusIssue } from "easy/plugin-sdk/channel-contract";
 import { formatCliCommand } from "easy/plugin-sdk/cli-runtime";
-import {
-  asString,
-  collectIssuesForEnabledAccounts,
-  isRecord,
-} from "easy/plugin-sdk/status-helpers";
+import { asString, collectIssuesForEnabledAccounts, isRecord } from "easy/plugin-sdk/status-helpers";
 
 type WhatsAppAccountStatus = {
   accountId?: unknown;
@@ -35,9 +31,7 @@ function readWhatsAppAccountStatus(value: ChannelAccountSnapshot): WhatsAppAccou
   };
 }
 
-export function collectWhatsAppStatusIssues(
-  accounts: ChannelAccountSnapshot[],
-): ChannelStatusIssue[] {
+export function collectWhatsAppStatusIssues(accounts: ChannelAccountSnapshot[]): ChannelStatusIssue[] {
   return collectIssuesForEnabledAccounts({
     accounts,
     readAccount: readWhatsAppAccountStatus,
@@ -45,10 +39,8 @@ export function collectWhatsAppStatusIssues(
       const linked = account.linked === true;
       const running = account.running === true;
       const connected = account.connected === true;
-      const reconnectAttempts =
-        typeof account.reconnectAttempts === "number" ? account.reconnectAttempts : null;
-      const lastInboundAt =
-        typeof account.lastInboundAt === "number" ? account.lastInboundAt : null;
+      const reconnectAttempts = typeof account.reconnectAttempts === "number" ? account.reconnectAttempts : null;
+      const lastInboundAt = typeof account.lastInboundAt === "number" ? account.lastInboundAt : null;
       const lastError = asString(account.lastError);
       const healthState = asString(account.healthState);
 
@@ -78,17 +70,9 @@ export function collectWhatsAppStatusIssues(
         return;
       }
 
-      if (
-        healthState === "reconnecting" ||
-        healthState === "conflict" ||
-        healthState === "stopped"
-      ) {
+      if (healthState === "reconnecting" || healthState === "conflict" || healthState === "stopped") {
         const stateLabel =
-          healthState === "conflict"
-            ? "session conflict"
-            : healthState === "reconnecting"
-              ? "reconnecting"
-              : "stopped";
+          healthState === "conflict" ? "session conflict" : healthState === "reconnecting" ? "reconnecting" : "stopped";
         issues.push({
           channel: "whatsapp",
           accountId,

@@ -1,11 +1,6 @@
 import type { Command } from "commander";
 import { danger } from "../globals.js";
-import {
-  type GmailRunOptions,
-  type GmailSetupOptions,
-  runGmailService,
-  runGmailSetup,
-} from "../hooks/gmail-ops.js";
+import { type GmailRunOptions, type GmailSetupOptions, runGmailService, runGmailSetup } from "../hooks/gmail-ops.js";
 import {
   DEFAULT_GMAIL_LABEL,
   DEFAULT_GMAIL_MAX_BYTES,
@@ -26,8 +21,7 @@ export function registerWebhooksCli(program: Command) {
     .description("Webhook helpers and integrations")
     .addHelpText(
       "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/webhooks", "docs.openclaw.ai/cli/webhooks")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/webhooks", "docs.openclaw.ai/cli/webhooks")}\n`,
     );
 
   const gmail = webhooks.command("gmail").description("Gmail Pub/Sub hooks (via gogcli)");
@@ -48,17 +42,10 @@ export function registerWebhooksCli(program: Command) {
     .option("--path <path>", "gog watch serve path", DEFAULT_GMAIL_SERVE_PATH)
     .option("--include-body", "Include email body snippets", true)
     .option("--max-bytes <n>", "Max bytes for body snippets", String(DEFAULT_GMAIL_MAX_BYTES))
-    .option(
-      "--renew-minutes <n>",
-      "Renew watch every N minutes",
-      String(DEFAULT_GMAIL_RENEW_MINUTES),
-    )
+    .option("--renew-minutes <n>", "Renew watch every N minutes", String(DEFAULT_GMAIL_RENEW_MINUTES))
     .option("--tailscale <mode>", "Expose push endpoint via tailscale (funnel|serve|off)", "funnel")
     .option("--tailscale-path <path>", "Path for tailscale serve/funnel")
-    .option(
-      "--tailscale-target <target>",
-      "Tailscale serve/funnel target (port, host:port, or URL)",
-    )
+    .option("--tailscale-target <target>", "Tailscale serve/funnel target (port, host:port, or URL)")
     .option("--push-endpoint <url>", "Explicit Pub/Sub push endpoint")
     .option("--json", "Output JSON summary", false)
     .action(async (opts) => {
@@ -89,10 +76,7 @@ export function registerWebhooksCli(program: Command) {
     .option("--renew-minutes <n>", "Renew watch every N minutes")
     .option("--tailscale <mode>", "Expose push endpoint via tailscale (funnel|serve|off)")
     .option("--tailscale-path <path>", "Path for tailscale serve/funnel")
-    .option(
-      "--tailscale-target <target>",
-      "Tailscale serve/funnel target (port, host:port, or URL)",
-    )
+    .option("--tailscale-target <target>", "Tailscale serve/funnel target (port, host:port, or URL)")
     .action(async (opts) => {
       try {
         const parsed = parseGmailRunOptions(opts);
@@ -148,9 +132,7 @@ function parseGmailCommonOptions(raw: Record<string, unknown>) {
   };
 }
 
-function gmailOptionsFromCommon(
-  common: ReturnType<typeof parseGmailCommonOptions>,
-): Omit<GmailRunOptions, "account"> {
+function gmailOptionsFromCommon(common: ReturnType<typeof parseGmailCommonOptions>): Omit<GmailRunOptions, "account"> {
   return {
     topic: common.topic,
     subscription: common.subscription,

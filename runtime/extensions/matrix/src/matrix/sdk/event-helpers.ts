@@ -32,10 +32,7 @@ export function parseMxc(url: string): { server: string; mediaId: string } | nul
   };
 }
 
-export function buildHttpError(
-  statusCode: number,
-  bodyText: string,
-): Error & { statusCode: number } {
+export function buildHttpError(statusCode: number, bodyText: string): Error & { statusCode: number } {
   let message = `Matrix HTTP ${statusCode}`;
   if (bodyText.trim()) {
     try {
@@ -57,9 +54,7 @@ function resolveMatrixStateKey(event: MatrixEvent): string | undefined {
   if (typeof direct === "string") {
     return direct;
   }
-  const wireContent = (
-    event as { getWireContent?: () => { state_key?: unknown } }
-  ).getWireContent?.();
+  const wireContent = (event as { getWireContent?: () => { state_key?: unknown } }).getWireContent?.();
   if (wireContent && typeof wireContent.state_key === "string") {
     return wireContent.state_key;
   }

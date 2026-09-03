@@ -1,5 +1,5 @@
-import { readFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { EmailAccountConfigSchema, EmailChannelConfigSchema, EmailChannelShellSchema } from "./config-schema.js";
 import type { EmailChannelConfig, ResolvedEmailAccount, SecretInput, SecretRef } from "./types.js";
@@ -111,7 +111,9 @@ export function parseEmailChannelConfigLenient(raw: unknown): LenientEmailChanne
       continue;
     }
     const address =
-      typeof rawAccount === "object" && rawAccount !== null && "address" in rawAccount &&
+      typeof rawAccount === "object" &&
+      rawAccount !== null &&
+      "address" in rawAccount &&
       typeof (rawAccount as { address: unknown }).address === "string"
         ? (rawAccount as { address: string }).address
         : undefined;
@@ -123,16 +125,12 @@ export function parseEmailChannelConfigLenient(raw: unknown): LenientEmailChanne
   };
 }
 
-export async function resolveAccount(
-  cfg: EmailChannelConfig,
-  accountId: string,
-): Promise<ResolvedEmailAccount> {
+export async function resolveAccount(cfg: EmailChannelConfig, accountId: string): Promise<ResolvedEmailAccount> {
   const account = cfg.accounts[accountId];
   if (!account) {
     throw new Error(`email account not found: ${accountId}`);
   }
-  const inboundPassRef =
-    account.inbound?.mode === "imap" ? account.inbound.imap.pass : null;
+  const inboundPassRef = account.inbound?.mode === "imap" ? account.inbound.imap.pass : null;
   const outboundPassRef = account.outbound.smtp.pass;
 
   // Resolve both in parallel; inbound may be absent for webhook mode (phase 2).
@@ -173,10 +171,7 @@ export function resolveDefaultAccountId(cfg: EmailChannelConfig): string {
   return ids[0]!;
 }
 
-export function normaliseAddress(
-  raw: string,
-  opts: { preserveSubaddress?: boolean } = {},
-): string {
+export function normaliseAddress(raw: string, opts: { preserveSubaddress?: boolean } = {}): string {
   const trimmed = raw.trim().toLowerCase();
   const atIndex = trimmed.lastIndexOf("@");
   if (atIndex === -1) return trimmed;

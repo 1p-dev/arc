@@ -12,10 +12,7 @@ import {
   forceDisconnectPlaywrightForTarget,
   listPagesViaPlaywright,
 } from "./pw-session.js";
-import {
-  registerVisualBrowserBackend,
-  resetVisualBrowserBackendsForTest,
-} from "./visual-browser-registry.js";
+import { registerVisualBrowserBackend, resetVisualBrowserBackendsForTest } from "./visual-browser-registry.js";
 
 const connectOverCdpSpy = vi.spyOn(chromium, "connectOverCDP");
 const getChromeWebSocketUrlSpy = vi.spyOn(chromeModule, "getChromeWebSocketUrl");
@@ -45,9 +42,7 @@ function makeBrowser(targetId: string, url: string): BrowserMockBundle {
     pages: () => [page],
     on: vi.fn(),
     newCDPSession: vi.fn(async () => ({
-      send: vi.fn(async (method: string) =>
-        method === "Target.getTargetInfo" ? { targetInfo: { targetId } } : {},
-      ),
+      send: vi.fn(async (method: string) => (method === "Target.getTargetInfo" ? { targetInfo: { targetId } } : {})),
       detach: vi.fn(async () => {}),
     })),
   } as unknown as import("playwright-core").BrowserContext;
@@ -98,9 +93,9 @@ describe("pw-session connection scoping", () => {
     expect(connectOverCdpSpy.mock.calls).toHaveLength(1);
     expect(getBrowserAgentActivity("easy")).toEqual({ connectionCount: 1, activeCalls: 0 });
 
-    const disconnected = browser.browserOn.mock.calls.find(
-      ([event]) => event === "disconnected",
-    )?.[1] as (() => void) | undefined;
+    const disconnected = browser.browserOn.mock.calls.find(([event]) => event === "disconnected")?.[1] as
+      | (() => void)
+      | undefined;
     disconnected?.();
     expect(getBrowserAgentActivity("easy").connectionCount).toBe(0);
   });
@@ -131,16 +126,8 @@ describe("pw-session connection scoping", () => {
     await vi.waitFor(() => {
       expect(connectOverCdpSpy).toHaveBeenCalledTimes(2);
     });
-    expect(connectOverCdpSpy).toHaveBeenNthCalledWith(
-      1,
-      "http://127.0.0.1:9222",
-      expect.any(Object),
-    );
-    expect(connectOverCdpSpy).toHaveBeenNthCalledWith(
-      2,
-      "http://127.0.0.1:9333",
-      expect.any(Object),
-    );
+    expect(connectOverCdpSpy).toHaveBeenNthCalledWith(1, "http://127.0.0.1:9222", expect.any(Object));
+    expect(connectOverCdpSpy).toHaveBeenNthCalledWith(2, "http://127.0.0.1:9333", expect.any(Object));
 
     resolveA?.(browserA.browser);
     const [pagesA, pagesB] = await Promise.all([pendingA, pendingB]);

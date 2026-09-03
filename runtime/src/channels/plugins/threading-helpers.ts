@@ -10,23 +10,16 @@ export function createStaticReplyToModeResolver(mode: ReplyToMode): ReplyToModeR
 
 export function createTopLevelChannelReplyToModeResolver(channelId: string): ReplyToModeResolver {
   return ({ cfg }) => {
-    const channelConfig = (
-      cfg.channels as Record<string, { replyToMode?: ReplyToMode }> | undefined
-    )?.[channelId];
+    const channelConfig = (cfg.channels as Record<string, { replyToMode?: ReplyToMode }> | undefined)?.[channelId];
     return channelConfig?.replyToMode ?? "off";
   };
 }
 
 export function createScopedAccountReplyToModeResolver<TAccount>(params: {
   resolveAccount: (cfg: EasyConfig, accountId?: string | null) => TAccount;
-  resolveReplyToMode: (
-    account: TAccount,
-    chatType?: string | null,
-  ) => ReplyToMode | null | undefined;
+  resolveReplyToMode: (account: TAccount, chatType?: string | null) => ReplyToMode | null | undefined;
   fallback?: ReplyToMode;
 }): ReplyToModeResolver {
   return ({ cfg, accountId, chatType }) =>
-    params.resolveReplyToMode(params.resolveAccount(cfg, accountId), chatType) ??
-    params.fallback ??
-    "off";
+    params.resolveReplyToMode(params.resolveAccount(cfg, accountId), chatType) ?? params.fallback ?? "off";
 }

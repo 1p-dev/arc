@@ -46,9 +46,9 @@ describe("inline user-turn limit", () => {
 
   it("does not let malformed manifest tags hide oversized inline text", () => {
     const disguised = `<chat-attachments>${"secret".repeat(6_000)}</chat-attachments>`;
-    expect(getInlineUserTurnRejection(disguised, { stripAttachmentManifests: true })).toMatchObject(
-      { attemptedBytes: Buffer.byteLength(disguised, "utf8") },
-    );
+    expect(getInlineUserTurnRejection(disguised, { stripAttachmentManifests: true })).toMatchObject({
+      attemptedBytes: Buffer.byteLength(disguised, "utf8"),
+    });
   });
 
   it("formats only byte counts, the limit and attachment guidance", () => {

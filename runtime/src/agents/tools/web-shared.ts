@@ -14,8 +14,7 @@ export function resolveTimeoutSeconds(value: unknown, fallback: number): number 
 }
 
 export function resolveCacheTtlMs(value: unknown, fallbackMinutes: number): number {
-  const minutes =
-    typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : fallbackMinutes;
+  const minutes = typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : fallbackMinutes;
   return Math.round(minutes * 60_000);
 }
 
@@ -23,10 +22,7 @@ export function normalizeCacheKey(value: string): string {
   return value.trim().toLowerCase();
 }
 
-export function readCache<T>(
-  cache: Map<string, CacheEntry<T>>,
-  key: string,
-): { value: T; cached: boolean } | null {
+export function readCache<T>(cache: Map<string, CacheEntry<T>>, key: string): { value: T; cached: boolean } | null {
   const entry = cache.get(key);
   if (!entry) {
     return null;
@@ -38,12 +34,7 @@ export function readCache<T>(
   return { value: entry.value, cached: true };
 }
 
-export function writeCache<T>(
-  cache: Map<string, CacheEntry<T>>,
-  key: string,
-  value: T,
-  ttlMs: number,
-) {
+export function writeCache<T>(cache: Map<string, CacheEntry<T>>, key: string, value: T, ttlMs: number) {
   if (ttlMs <= 0) {
     return;
   }

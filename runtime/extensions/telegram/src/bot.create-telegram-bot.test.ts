@@ -116,8 +116,7 @@ describe("createTelegramBot", () => {
       const fetchImpl = resolveTelegramFetch();
       expect(fetchImpl).toBeTypeOf("function");
       expect(fetchImpl).not.toBe(fetchSpy);
-      const clientFetch = (botCtorSpy.mock.calls[0]?.[1] as { client?: { fetch?: unknown } })
-        ?.client?.fetch;
+      const clientFetch = (botCtorSpy.mock.calls[0]?.[1] as { client?: { fetch?: unknown } })?.client?.fetch;
       expect(clientFetch).toBeTypeOf("function");
       expect(clientFetch).not.toBe(fetchSpy);
     } finally {
@@ -248,13 +247,9 @@ describe("createTelegramBot", () => {
     };
 
     const extractLatestDebounceFlush = () => {
-      const debounceCallIndex = setTimeoutSpy.mock.calls.findLastIndex(
-        (call) => call[1] === DEBOUNCE_MS,
-      );
+      const debounceCallIndex = setTimeoutSpy.mock.calls.findLastIndex((call) => call[1] === DEBOUNCE_MS);
       expect(debounceCallIndex).toBeGreaterThanOrEqual(0);
-      clearTimeout(
-        setTimeoutSpy.mock.results[debounceCallIndex]?.value as ReturnType<typeof setTimeout>,
-      );
+      clearTimeout(setTimeoutSpy.mock.results[debounceCallIndex]?.value as ReturnType<typeof setTimeout>);
       return setTimeoutSpy.mock.calls[debounceCallIndex]?.[0] as (() => Promise<void>) | undefined;
     };
 
@@ -349,8 +344,9 @@ describe("createTelegramBot", () => {
     expect(answerCallbackQuerySpy).toHaveBeenCalledWith("cbq-1");
   });
   it("reloads callback model routing bindings without recreating the bot", async () => {
-    const buildModelsProviderDataMock =
-      telegramBotDepsForTest.buildModelsProviderData as unknown as ReturnType<typeof vi.fn>;
+    const buildModelsProviderDataMock = telegramBotDepsForTest.buildModelsProviderData as unknown as ReturnType<
+      typeof vi.fn
+    >;
     let boundAgentId = "agent-a";
     loadConfig.mockImplementation(() => ({
       agents: {
@@ -371,9 +367,7 @@ describe("createTelegramBot", () => {
     }));
 
     createTelegramBot({ token: "tok" });
-    const callbackHandler = getOnHandler("callback_query") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const callbackHandler = getOnHandler("callback_query") as (ctx: Record<string, unknown>) => Promise<void>;
 
     const sendModelCallback = async (id: number) => {
       await callbackHandler({
@@ -428,9 +422,7 @@ describe("createTelegramBot", () => {
       const expectedTimestamp = formatEnvelopeTimestamp(new Date("2025-01-09T00:00:00Z"));
       const timestampPattern = escapeRegExp(expectedTimestamp);
       expect(payload.Body).toMatch(
-        new RegExp(
-          `^\\[Telegram Ada Lovelace \\(@ada_bot\\) id:1234 (\\+\\d+[smhd] )?${timestampPattern}\\]`,
-        ),
+        new RegExp(`^\\[Telegram Ada Lovelace \\(@ada_bot\\) id:1234 (\\+\\d+[smhd] )?${timestampPattern}\\]`),
       );
       expect(payload.Body).toContain("hello world");
     });
@@ -467,9 +459,7 @@ describe("createTelegramBot", () => {
         let pairingUpsertCall = 0;
         upsertChannelPairingRequest.mockImplementation(async () => {
           const result =
-            testCase.pairingUpsertResults[
-              Math.min(pairingUpsertCall, testCase.pairingUpsertResults.length - 1)
-            ];
+            testCase.pairingUpsertResults[Math.min(pairingUpsertCall, testCase.pairingUpsertResults.length - 1)];
           pairingUpsertCall += 1;
           return result;
         });
@@ -640,12 +630,10 @@ describe("createTelegramBot", () => {
     });
   });
   it("triggers typing cue via onReplyStart", async () => {
-    dispatchReplyWithBufferedBlockDispatcher.mockImplementationOnce(
-      async ({ dispatcherOptions }) => {
-        await dispatcherOptions.typingCallbacks?.onReplyStart?.();
-        return { queuedFinal: false, counts: { block: 0, final: 0, tool: 0 } };
-      },
-    );
+    dispatchReplyWithBufferedBlockDispatcher.mockImplementationOnce(async ({ dispatcherOptions }) => {
+      await dispatcherOptions.typingCallbacks?.onReplyStart?.();
+      return { queuedFinal: false, counts: { block: 0, final: 0, tool: 0 } };
+    });
     createTelegramBot({ token: "tok" });
     const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
     await handler({
@@ -678,15 +666,9 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const callbackHandler = getOnHandler("callback_query") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
-    const messageHandler = getOnHandler("message") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
-    const channelPostHandler = getOnHandler("channel_post") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const callbackHandler = getOnHandler("callback_query") as (ctx: Record<string, unknown>) => Promise<void>;
+    const messageHandler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
+    const channelPostHandler = getOnHandler("channel_post") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await callbackHandler({
       update: { update_id: 222 },
@@ -777,11 +759,9 @@ describe("createTelegramBot", () => {
 
   it("does not persist update offset past pending updates", async () => {
     // For this test we need sequentialize(...) to behave like a normal middleware and call next().
-    sequentializeSpy.mockImplementationOnce(
-      () => async (_ctx: unknown, next: () => Promise<void>) => {
-        await next();
-      },
-    );
+    sequentializeSpy.mockImplementationOnce(() => async (_ctx: unknown, next: () => Promise<void>) => {
+      await next();
+    });
 
     const onUpdateId = vi.fn();
     loadConfig.mockReturnValue({
@@ -796,19 +776,13 @@ describe("createTelegramBot", () => {
       },
     });
 
-    type Middleware = (
-      ctx: Record<string, unknown>,
-      next: () => Promise<void>,
-    ) => Promise<void> | void;
+    type Middleware = (ctx: Record<string, unknown>, next: () => Promise<void>) => Promise<void> | void;
 
     const middlewares = middlewareUseSpy.mock.calls
       .map((call) => call[0])
       .filter((fn): fn is Middleware => typeof fn === "function");
 
-    const runMiddlewareChain = async (
-      ctx: Record<string, unknown>,
-      finalNext: () => Promise<void>,
-    ) => {
+    const runMiddlewareChain = async (ctx: Record<string, unknown>, finalNext: () => Promise<void>) => {
       let idx = -1;
       const dispatch = async (i: number): Promise<void> => {
         if (i <= idx) {
@@ -847,8 +821,7 @@ describe("createTelegramBot", () => {
 
     // Once the pending update finishes, the watermark can safely catch up.
     const persistedAfterDrain = onUpdateId.mock.calls.map((call) => Number(call[0]));
-    const maxPersistedAfterDrain =
-      persistedAfterDrain.length > 0 ? Math.max(...persistedAfterDrain) : -Infinity;
+    const maxPersistedAfterDrain = persistedAfterDrain.length > 0 ? Math.max(...persistedAfterDrain) : -Infinity;
     expect(maxPersistedAfterDrain).toBe(102);
   });
   it("allows distinct callback_query ids without update_id", async () => {
@@ -859,9 +832,7 @@ describe("createTelegramBot", () => {
     });
 
     createTelegramBot({ token: "tok" });
-    const handler = getOnHandler("callback_query") as (
-      ctx: Record<string, unknown>,
-    ) => Promise<void>;
+    const handler = getOnHandler("callback_query") as (ctx: Record<string, unknown>) => Promise<void>;
 
     await handler({
       callbackQuery: {
@@ -1473,10 +1444,7 @@ describe("createTelegramBot", () => {
     createTelegramBot({ token: "tok" });
     return getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
   }
-  async function dispatchMessage(params: {
-    message: Record<string, unknown>;
-    me?: Record<string, unknown>;
-  }) {
+  async function dispatchMessage(params: { message: Record<string, unknown>; me?: Record<string, unknown> }) {
     const handler = getMessageHandler();
     await handler({
       message: params.message,
@@ -1587,9 +1555,7 @@ describe("createTelegramBot", () => {
     expect(payload.SenderUsername).toBe("ada");
     const expectedTimestamp = formatEnvelopeTimestamp(new Date("2025-01-09T00:00:00Z"));
     const timestampPattern = escapeRegExp(expectedTimestamp);
-    expect(payload.Body).toMatch(
-      new RegExp(`^\\[Telegram Ops id:42 (\\+\\d+[smhd] )?${timestampPattern}\\]`),
-    );
+    expect(payload.Body).toMatch(new RegExp(`^\\[Telegram Ops id:42 (\\+\\d+[smhd] )?${timestampPattern}\\]`));
   });
   it("reacts to mention-gated group messages when ackReaction is enabled", async () => {
     resetHarnessSpies();
@@ -2036,9 +2002,7 @@ describe("createTelegramBot", () => {
 
     expect(sendMessageSpy.mock.calls.length).toBeGreaterThan(1);
     for (const call of sendMessageSpy.mock.calls) {
-      expect(
-        (call[2] as { reply_to_message_id?: number } | undefined)?.reply_to_message_id,
-      ).toBeUndefined();
+      expect((call[2] as { reply_to_message_id?: number } | undefined)?.reply_to_message_id).toBeUndefined();
     }
   });
   it("prefixes final replies with responsePrefix", async () => {
@@ -2093,8 +2057,7 @@ describe("createTelegramBot", () => {
 
       expect(sendMessageSpy.mock.calls.length).toBeGreaterThan(1);
       for (const [index, call] of sendMessageSpy.mock.calls.entries()) {
-        const actual = (call[2] as { reply_to_message_id?: number } | undefined)
-          ?.reply_to_message_id;
+        const actual = (call[2] as { reply_to_message_id?: number } | undefined)?.reply_to_message_id;
         if (mode === "all" || index === 0) {
           expect(actual).toBe(messageId);
         } else {

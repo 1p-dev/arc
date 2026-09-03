@@ -23,9 +23,7 @@ describe("systemForwardingPolicy", () => {
 
 describe("formatSystemEntryText", () => {
   it("prefixes plain text", () => {
-    expect(formatSystemEntryText("Rate limit reached")).toBe(
-      `${SYSTEM_EVENT_TEXT_PREFIX} Rate limit reached`,
-    );
+    expect(formatSystemEntryText("Rate limit reached")).toBe(`${SYSTEM_EVENT_TEXT_PREFIX} Rate limit reached`);
   });
   it("is idempotent when already prefixed", () => {
     const once = formatSystemEntryText("boom");
@@ -135,9 +133,7 @@ describe("normalizeSystemEntryMeta", () => {
   });
 
   it("ignores invalid model context limits", () => {
-    expect(
-      normalizeSystemEntryMeta({ type: "mode-change", modelContextLimit: 0 })?.modelContextLimit,
-    ).toBeUndefined();
+    expect(normalizeSystemEntryMeta({ type: "mode-change", modelContextLimit: 0 })?.modelContextLimit).toBeUndefined();
     expect(
       normalizeSystemEntryMeta({ type: "mode-change", modelContextLimit: 1.5 })?.modelContextLimit,
     ).toBeUndefined();
@@ -145,9 +141,7 @@ describe("normalizeSystemEntryMeta", () => {
 
   it("upgrades absent and legacy false flags to the always-visible policy", () => {
     expect(normalizeSystemEntryMeta({ type: "context-overflow" })?.forwardToModel).toBe(true);
-    expect(
-      normalizeSystemEntryMeta({ type: "system-notice", forwardToModel: false })?.forwardToModel,
-    ).toBe(true);
+    expect(normalizeSystemEntryMeta({ type: "system-notice", forwardToModel: false })?.forwardToModel).toBe(true);
     expect(normalizeSystemEntryMeta({ type: "rate-limit" })?.forwardToModel).toBe(true);
   });
 });

@@ -127,7 +127,12 @@ describe("runFilters — ordered stages", () => {
     const result = runFilters(
       baseMsg({
         attachments: [
-          { filename: "big.bin", contentType: "application/octet-stream", sizeBytes: 100 * 1024 * 1024, contentId: null },
+          {
+            filename: "big.bin",
+            contentType: "application/octet-stream",
+            sizeBytes: 100 * 1024 * 1024,
+            contentId: null,
+          },
         ],
       }),
       baseFilters({ attachment: { maxSizeMb: 25, blockExt: [] } }),

@@ -14,9 +14,7 @@ const urlToString = (url: Request | URL | string): string => {
   return "url" in url ? url.url : String(url);
 };
 
-function createStoredCredential(
-  now: number,
-): Parameters<typeof refreshChutesTokens>[0]["credential"] {
+function createStoredCredential(now: number): Parameters<typeof refreshChutesTokens>[0]["credential"] {
   return {
     access: "at_old",
     refresh: "rt_old",
@@ -27,10 +25,7 @@ function createStoredCredential(
   } as unknown as Parameters<typeof refreshChutesTokens>[0]["credential"];
 }
 
-function expectRefreshedCredential(
-  refreshed: Awaited<ReturnType<typeof refreshChutesTokens>>,
-  now: number,
-) {
+function expectRefreshedCredential(refreshed: Awaited<ReturnType<typeof refreshChutesTokens>>, now: number) {
   expect(refreshed.access).toBe("at_new");
   expect(refreshed.refresh).toBe("rt_old");
   expect(refreshed.expires).toBe(now + 1800 * 1000 - 5 * 60 * 1000);
@@ -42,9 +37,9 @@ describe("chutes-oauth", () => {
       const url = urlToString(input);
       if (url === CHUTES_TOKEN_ENDPOINT) {
         expect(init?.method).toBe("POST");
-        expect(
-          String(init?.headers && (init.headers as Record<string, string>)["Content-Type"]),
-        ).toContain("application/x-www-form-urlencoded");
+        expect(String(init?.headers && (init.headers as Record<string, string>)["Content-Type"])).toContain(
+          "application/x-www-form-urlencoded",
+        );
         expect(String((init?.body as URLSearchParams).get("client_secret"))).toBe("client-secret");
         return new Response(
           JSON.stringify({
@@ -56,9 +51,7 @@ describe("chutes-oauth", () => {
         );
       }
       if (url === CHUTES_USERINFO_ENDPOINT) {
-        expect(
-          String(init?.headers && (init.headers as Record<string, string>).Authorization),
-        ).toBe("Bearer at_123");
+        expect(String(init?.headers && (init.headers as Record<string, string>).Authorization)).toBe("Bearer at_123");
         return new Response(JSON.stringify({ username: "fred", sub: "sub_1" }), {
           status: 200,
           headers: { "Content-Type": "application/json" },

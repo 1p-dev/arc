@@ -3,13 +3,10 @@ import type { AnyAgentTool } from "../agents/tools/common.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { registerContextEngineForOwner } from "../context-engine/registry.js";
 import { createPluginScopedEngramRuntime } from "../engram/adapter-registry.js";
-import { createPluginScopedMemorySpacesRuntime } from "../memory-spaces/provider.js";
-import type {
-  GatewayRequestHandler,
-  GatewayRequestHandlers,
-} from "../gateway/server-methods/types.js";
+import type { GatewayRequestHandler, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { registerInternalHook } from "../hooks/internal-hooks.js";
 import type { HookEntry } from "../hooks/types.js";
+import { createPluginScopedMemorySpacesRuntime } from "../memory-spaces/provider.js";
 import { registerMemoryPromptSection } from "../memory/prompt-section.js";
 import { resolveUserPath } from "../utils.js";
 import { registerPluginCommand, validatePluginCommandDefinition } from "./command-registration.js";
@@ -22,11 +19,7 @@ import { createEmptyPluginRegistry } from "./registry-empty.js";
 import { withPluginRuntimePluginIdScope } from "./runtime/gateway-request-scope.js";
 import type { PluginRuntime } from "./runtime/types.js";
 import { defaultSlotIdForKey } from "./slots.js";
-import {
-  isPluginHookName,
-  isPromptInjectionHookName,
-  stripPromptMutationFieldsFromLegacyHookResult,
-} from "./types.js";
+import { isPluginHookName, isPromptInjectionHookName, stripPromptMutationFieldsFromLegacyHookResult } from "./types.js";
 import type {
   ImageGenerationProviderPlugin,
   EasyPluginApi,
@@ -121,14 +114,11 @@ type PluginOwnedProviderRegistration<T extends { id: string }> = {
   rootDir?: string;
 };
 
-export type PluginSpeechProviderRegistration =
-  PluginOwnedProviderRegistration<SpeechProviderPlugin>;
+export type PluginSpeechProviderRegistration = PluginOwnedProviderRegistration<SpeechProviderPlugin>;
 export type PluginMediaUnderstandingProviderRegistration =
   PluginOwnedProviderRegistration<MediaUnderstandingProviderPlugin>;
-export type PluginImageGenerationProviderRegistration =
-  PluginOwnedProviderRegistration<ImageGenerationProviderPlugin>;
-export type PluginWebSearchProviderRegistration =
-  PluginOwnedProviderRegistration<WebSearchProviderPlugin>;
+export type PluginImageGenerationProviderRegistration = PluginOwnedProviderRegistration<ImageGenerationProviderPlugin>;
+export type PluginWebSearchProviderRegistration = PluginOwnedProviderRegistration<WebSearchProviderPlugin>;
 
 export type PluginHookRegistration = {
   pluginId: string;
@@ -240,9 +230,7 @@ const constrainLegacyPromptInjectionHook = (
   return (event, ctx) => {
     const result = handler(event, ctx);
     if (result && typeof result === "object" && "then" in result) {
-      return Promise.resolve(result).then((resolved) =>
-        stripPromptMutationFieldsFromLegacyHookResult(resolved),
-      );
+      return Promise.resolve(result).then((resolved) => stripPromptMutationFieldsFromLegacyHookResult(resolved));
     }
     return stripPromptMutationFieldsFromLegacyHookResult(result);
   };
@@ -265,8 +253,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
   ) => {
     const names = opts?.names ?? (opts?.name ? [opts.name] : []);
     const optional = opts?.optional === true;
-    const factory: EasyPluginToolFactory =
-      typeof tool === "function" ? tool : (_ctx: EasyPluginToolContext) => tool;
+    const factory: EasyPluginToolFactory = typeof tool === "function" ? tool : (_ctx: EasyPluginToolContext) => tool;
 
     if (typeof tool !== "function") {
       names.push(tool.name);
@@ -368,11 +355,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     }
   };
 
-  const registerGatewayMethod = (
-    record: PluginRecord,
-    method: string,
-    handler: GatewayRequestHandler,
-  ) => {
+  const registerGatewayMethod = (record: PluginRecord, method: string, handler: GatewayRequestHandler) => {
     const trimmed = method.trim();
     if (!trimmed) {
       return;
@@ -572,10 +555,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     });
   };
 
-  const registerUniqueProviderLike = <
-    T extends { id: string },
-    R extends PluginOwnedProviderRegistration<T>,
-  >(params: {
+  const registerUniqueProviderLike = <T extends { id: string }, R extends PluginOwnedProviderRegistration<T>>(params: {
     record: PluginRecord;
     provider: T;
     kindLabel: string;
@@ -625,10 +605,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     });
   };
 
-  const registerMediaUnderstandingProvider = (
-    record: PluginRecord,
-    provider: MediaUnderstandingProviderPlugin,
-  ) => {
+  const registerMediaUnderstandingProvider = (record: PluginRecord, provider: MediaUnderstandingProviderPlugin) => {
     registerUniqueProviderLike({
       record,
       provider,
@@ -638,10 +615,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     });
   };
 
-  const registerImageGenerationProvider = (
-    record: PluginRecord,
-    provider: ImageGenerationProviderPlugin,
-  ) => {
+  const registerImageGenerationProvider = (record: PluginRecord, provider: ImageGenerationProviderPlugin) => {
     registerUniqueProviderLike({
       record,
       provider,
@@ -661,11 +635,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     });
   };
 
-  const registerCli = (
-    record: PluginRecord,
-    registrar: EasyPluginCliRegistrar,
-    opts?: { commands?: string[] },
-  ) => {
+  const registerCli = (record: PluginRecord, registrar: EasyPluginCliRegistrar, opts?: { commands?: string[] }) => {
     const commands = (opts?.commands ?? []).map((cmd) => cmd.trim()).filter(Boolean);
     if (commands.length === 0) {
       pushDiagnostic({
@@ -879,16 +849,12 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
           spawn: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.spawn(params)),
           send: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.send(params)),
           post: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.post(params)),
-          waitForRun: (params) =>
-            withPluginRuntimePluginIdScope(pluginId, () => subagent.waitForRun(params)),
+          waitForRun: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.waitForRun(params)),
           getSessionMessages: (params) =>
             withPluginRuntimePluginIdScope(pluginId, () => subagent.getSessionMessages(params)),
-          getSessionGroup: (params) =>
-            withPluginRuntimePluginIdScope(pluginId, () => subagent.getSessionGroup(params)),
-          getSession: (params) =>
-            withPluginRuntimePluginIdScope(pluginId, () => subagent.getSession(params)),
-          deleteSession: (params) =>
-            withPluginRuntimePluginIdScope(pluginId, () => subagent.deleteSession(params)),
+          getSessionGroup: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.getSessionGroup(params)),
+          getSession: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.getSession(params)),
+          deleteSession: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.deleteSession(params)),
         } satisfies PluginRuntime["subagent"];
       },
     });
@@ -918,43 +884,26 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       pluginConfig: params.pluginConfig,
       runtime: resolvePluginRuntime(record),
       logger: normalizeLogger(registryParams.logger),
-      registerTool:
-        registrationMode === "full" ? (tool, opts) => registerTool(record, tool, opts) : () => {},
+      registerTool: registrationMode === "full" ? (tool, opts) => registerTool(record, tool, opts) : () => {},
       registerHook:
         registrationMode === "full"
           ? (events, handler, opts) => registerHook(record, events, handler, opts, params.config)
           : () => {},
-      registerHttpRoute:
-        registrationMode === "full" ? (params) => registerHttpRoute(record, params) : () => {},
+      registerHttpRoute: registrationMode === "full" ? (params) => registerHttpRoute(record, params) : () => {},
       registerChannel: (registration) => registerChannel(record, registration, registrationMode),
-      registerProvider:
-        registrationMode === "full" ? (provider) => registerProvider(record, provider) : () => {},
+      registerProvider: registrationMode === "full" ? (provider) => registerProvider(record, provider) : () => {},
       registerSpeechProvider:
-        registrationMode === "full"
-          ? (provider) => registerSpeechProvider(record, provider)
-          : () => {},
+        registrationMode === "full" ? (provider) => registerSpeechProvider(record, provider) : () => {},
       registerMediaUnderstandingProvider:
-        registrationMode === "full"
-          ? (provider) => registerMediaUnderstandingProvider(record, provider)
-          : () => {},
+        registrationMode === "full" ? (provider) => registerMediaUnderstandingProvider(record, provider) : () => {},
       registerImageGenerationProvider:
-        registrationMode === "full"
-          ? (provider) => registerImageGenerationProvider(record, provider)
-          : () => {},
+        registrationMode === "full" ? (provider) => registerImageGenerationProvider(record, provider) : () => {},
       registerWebSearchProvider:
-        registrationMode === "full"
-          ? (provider) => registerWebSearchProvider(record, provider)
-          : () => {},
+        registrationMode === "full" ? (provider) => registerWebSearchProvider(record, provider) : () => {},
       registerGatewayMethod:
-        registrationMode === "full"
-          ? (method, handler) => registerGatewayMethod(record, method, handler)
-          : () => {},
-      registerCli:
-        registrationMode === "full"
-          ? (registrar, opts) => registerCli(record, registrar, opts)
-          : () => {},
-      registerService:
-        registrationMode === "full" ? (service) => registerService(record, service) : () => {},
+        registrationMode === "full" ? (method, handler) => registerGatewayMethod(record, method, handler) : () => {},
+      registerCli: registrationMode === "full" ? (registrar, opts) => registerCli(record, registrar, opts) : () => {},
+      registerService: registrationMode === "full" ? (service) => registerService(record, service) : () => {},
       registerInteractiveHandler:
         registrationMode === "full"
           ? (registration) => {
@@ -976,8 +925,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
         registrationMode === "full"
           ? (handler) => registerConversationBindingResolvedHandler(record, handler)
           : () => {},
-      registerCommand:
-        registrationMode === "full" ? (command) => registerCommand(record, command) : () => {},
+      registerCommand: registrationMode === "full" ? (command) => registerCommand(record, command) : () => {},
       registerContextEngine: (id, factory) => {
         if (registrationMode !== "full") {
           return;
@@ -1020,9 +968,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       },
       resolvePath: (input: string) => resolveUserPath(input),
       on: (hookName, handler, opts) =>
-        registrationMode === "full"
-          ? registerTypedHook(record, hookName, handler, opts, params.hookPolicy)
-          : undefined,
+        registrationMode === "full" ? registerTypedHook(record, hookName, handler, opts, params.hookPolicy) : undefined,
     };
   };
 

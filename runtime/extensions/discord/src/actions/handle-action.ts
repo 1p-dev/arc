@@ -1,9 +1,5 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import {
-  readNumberParam,
-  readStringArrayParam,
-  readStringParam,
-} from "easy/plugin-sdk/agent-runtime";
+import { readNumberParam, readStringArrayParam, readStringParam } from "easy/plugin-sdk/agent-runtime";
 import { readBooleanParam } from "easy/plugin-sdk/boolean-param";
 import { resolveReactionMessageId } from "easy/plugin-sdk/channel-actions";
 import type { ChannelMessageActionContext } from "easy/plugin-sdk/channel-contract";
@@ -19,13 +15,7 @@ const providerId = "discord";
 export async function handleDiscordMessageAction(
   ctx: Pick<
     ChannelMessageActionContext,
-    | "action"
-    | "params"
-    | "cfg"
-    | "accountId"
-    | "requesterSenderId"
-    | "toolContext"
-    | "mediaLocalRoots"
+    "action" | "params" | "cfg" | "accountId" | "requesterSenderId" | "toolContext" | "mediaLocalRoots"
   >,
 ): Promise<AgentToolResult<unknown>> {
   const { action, params, cfg } = ctx;
@@ -35,19 +25,15 @@ export async function handleDiscordMessageAction(
   } as const;
 
   const resolveChannelId = () =>
-    resolveDiscordChannelId(
-      readStringParam(params, "channelId") ?? readStringParam(params, "to", { required: true }),
-    );
+    resolveDiscordChannelId(readStringParam(params, "channelId") ?? readStringParam(params, "to", { required: true }));
 
   if (action === "send") {
     const to = readStringParam(params, "to", { required: true });
     const asVoice = readBooleanParam(params, "asVoice") === true;
     const rawComponents =
-      params.components ??
-      buildDiscordInteractiveComponents(normalizeInteractiveReply(params.interactive));
+      params.components ?? buildDiscordInteractiveComponents(normalizeInteractiveReply(params.interactive));
     const hasComponents =
-      Boolean(rawComponents) &&
-      (typeof rawComponents === "function" || typeof rawComponents === "object");
+      Boolean(rawComponents) && (typeof rawComponents === "function" || typeof rawComponents === "object");
     const components = hasComponents ? rawComponents : undefined;
     const content = readStringParam(params, "message", {
       required: !asVoice && !hasComponents,
@@ -117,9 +103,7 @@ export async function handleDiscordMessageAction(
     const messageIdRaw = resolveReactionMessageId({ args: params, toolContext: ctx.toolContext });
     const messageId = messageIdRaw != null ? String(messageIdRaw).trim() : "";
     if (!messageId) {
-      throw new Error(
-        "messageId required. Provide messageId explicitly or react to the current inbound message.",
-      );
+      throw new Error("messageId required. Provide messageId explicitly or react to the current inbound message.");
     }
     const emoji = readStringParam(params, "emoji", { allowEmpty: true });
     const remove = readBooleanParam(params, "remove");
@@ -201,8 +185,7 @@ export async function handleDiscordMessageAction(
   }
 
   if (action === "pin" || action === "unpin" || action === "list-pins") {
-    const messageId =
-      action === "list-pins" ? undefined : readStringParam(params, "messageId", { required: true });
+    const messageId = action === "list-pins" ? undefined : readStringParam(params, "messageId", { required: true });
     return await handleDiscordAction(
       {
         action: action === "pin" ? "pinMessage" : action === "unpin" ? "unpinMessage" : "listPins",

@@ -22,9 +22,7 @@ import type { SecretResolverWarning, SecretResolverWarningCode } from "./runtime
  * break secrets activation.
  */
 
-export const CREDENTIAL_DEGRADATION_CODES: ReadonlySet<SecretResolverWarningCode> = new Set<
-  SecretResolverWarningCode
->([
+export const CREDENTIAL_DEGRADATION_CODES: ReadonlySet<SecretResolverWarningCode> = new Set<SecretResolverWarningCode>([
   "CHANNEL_SECRET_UNRESOLVED_DISABLED",
   "MODEL_PROVIDER_SECRET_UNRESOLVED_DISABLED",
   "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
@@ -76,10 +74,7 @@ const sharedState = resolveGlobalSingleton(STATE_KEY, () => ({
  * subscriber immediately, so a late subscriber still learns what this boot
  * could not start.
  */
-export function onCredentialDegradation(
-  cb: Subscriber,
-  opts?: { replayStartup?: boolean },
-): () => void {
+export function onCredentialDegradation(cb: Subscriber, opts?: { replayStartup?: boolean }): () => void {
   sharedState.subscribers.add(cb);
   if (opts?.replayStartup && sharedState.startupEvent) {
     try {
@@ -114,10 +109,7 @@ export function collectCredentialDegradation(params: {
   const degraded = params.warnings.filter(isCredentialDegradationWarning);
   const currentPaths = new Set(degraded.map((warning) => warning.path));
   const previous = sharedState.lastDegradedPaths;
-  const fresh =
-    params.reason === "startup"
-      ? degraded
-      : degraded.filter((warning) => !previous.has(warning.path));
+  const fresh = params.reason === "startup" ? degraded : degraded.filter((warning) => !previous.has(warning.path));
   sharedState.lastDegradedPaths = currentPaths;
   const seen = new Set<string>();
   const consumers: DegradedCredentialConsumer[] = [];
@@ -126,8 +118,7 @@ export function collectCredentialDegradation(params: {
     seen.add(warning.path);
     consumers.push({ path: warning.path, code: warning.code, message: warning.message });
   }
-  const event =
-    consumers.length > 0 ? { reason: params.reason, atMs: params.atMs, consumers } : null;
+  const event = consumers.length > 0 ? { reason: params.reason, atMs: params.atMs, consumers } : null;
   if (params.reason === "startup") {
     sharedState.startupEvent = event;
   }

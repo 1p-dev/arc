@@ -104,11 +104,7 @@ function ifNoneMatchMatches(header: string, etag: string): boolean {
  * `Last-Modified` stamp carries -- comparing milliseconds against the client's
  * echo of a truncated value re-sends the body every time.
  */
-export function isAvatarNotModified(params: {
-  headers: unknown;
-  etag: string;
-  modifiedMs: number;
-}): boolean {
+export function isAvatarNotModified(params: { headers: unknown; etag: string; modifiedMs: number }): boolean {
   const ifNoneMatch = readHeader(params.headers, "if-none-match");
   if (ifNoneMatch !== undefined) {
     return ifNoneMatchMatches(ifNoneMatch, params.etag);

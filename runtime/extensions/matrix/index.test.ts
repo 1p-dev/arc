@@ -21,10 +21,7 @@ describe("matrix plugin registration", () => {
     expect(
       loadRuntimeApiExportTypesViaJiti({
         modulePath: runtimeApiPath,
-        exportNames: [
-          "requiresExplicitMatrixDefaultAccount",
-          "resolveMatrixDefaultOrOnlyAccountId",
-        ],
+        exportNames: ["requiresExplicitMatrixDefaultAccount", "resolveMatrixDefaultOrOnlyAccountId"],
       }),
     ).toEqual({
       requiresExplicitMatrixDefaultAccount: "function",
@@ -33,13 +30,7 @@ describe("matrix plugin registration", () => {
   }, 240_000);
 
   it("loads the matrix src runtime api through Jiti without duplicate export errors", () => {
-    const runtimeApiPath = path.join(
-      process.cwd(),
-      "extensions",
-      "matrix",
-      "src",
-      "runtime-api.ts",
-    );
+    const runtimeApiPath = path.join(process.cwd(), "extensions", "matrix", "src", "runtime-api.ts");
     expect(
       loadRuntimeApiExportTypesViaJiti({
         modulePath: runtimeApiPath,

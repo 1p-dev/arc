@@ -33,9 +33,7 @@ export function resolveMatrixGroupRequireMention(params: ChannelGroupContext): b
   return true;
 }
 
-export function resolveMatrixGroupToolPolicy(
-  params: ChannelGroupContext,
-): GroupToolPolicyConfig | undefined {
+export function resolveMatrixGroupToolPolicy(params: ChannelGroupContext): GroupToolPolicyConfig | undefined {
   const resolved = resolveMatrixRoomConfigForGroup(params);
   return resolved?.tools;
 }

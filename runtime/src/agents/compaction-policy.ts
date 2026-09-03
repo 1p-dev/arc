@@ -4,20 +4,12 @@ import {
   MINIMUM_REPLY_HEADROOM_TOKENS,
 } from "./compaction-boundaries.js";
 
-export {
-  DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
-  MINIMUM_REPLY_HEADROOM_TOKENS,
-} from "./compaction-boundaries.js";
+export { DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS, MINIMUM_REPLY_HEADROOM_TOKENS } from "./compaction-boundaries.js";
 export const DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS = 15_000;
 export const COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS = 64;
 export const MIN_COMPACTOR_SOURCE_INPUT_RATIO = 0.2;
 
-export const COMPACTION_MECHANISMS = [
-  "local_easy",
-  "manual",
-  "overflow_recovery",
-  "openai_server",
-] as const;
+export const COMPACTION_MECHANISMS = ["local_easy", "manual", "overflow_recovery", "openai_server"] as const;
 
 export type CompactionMechanism = (typeof COMPACTION_MECHANISMS)[number];
 
@@ -35,12 +27,8 @@ export type CompactionImpossibleFitReason = Extract<
   "base_prompt_exceeds_model_window" | "newest_turn_exceeds_model_window"
 >;
 
-export function isCompactionImpossibleFitReason(
-  value: unknown,
-): value is CompactionImpossibleFitReason {
-  return (
-    value === "base_prompt_exceeds_model_window" || value === "newest_turn_exceeds_model_window"
-  );
+export function isCompactionImpossibleFitReason(value: unknown): value is CompactionImpossibleFitReason {
+  return value === "base_prompt_exceeds_model_window" || value === "newest_turn_exceeds_model_window";
 }
 
 export type CompactionClamp = {
@@ -96,15 +84,11 @@ export type CompactionPolicyResult =
   | ({ ok: false; reason: CompactionPolicyFailureReason } & CompactionPolicyDiagnostics);
 
 function positiveInteger(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : fallback;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
 }
 
 function nonNegativeInteger(value: unknown, fallback = 0): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? Math.floor(value)
-    : fallback;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
 }
 
 function pushClamp(params: {
@@ -211,8 +195,7 @@ export function resolveCompactionPolicy(params: {
       ? undefined
       : Math.max(0, observedContextTokens - compactableTranscriptTokens);
   const useObservedImmutablePrompt =
-    observedImmutablePromptTokens !== undefined &&
-    observedImmutablePromptTokens > callerImmutablePromptTokens;
+    observedImmutablePromptTokens !== undefined && observedImmutablePromptTokens > callerImmutablePromptTokens;
   const immutablePromptTokens = useObservedImmutablePrompt
     ? observedImmutablePromptTokens
     : callerImmutablePromptTokens;
@@ -236,9 +219,7 @@ export function resolveCompactionPolicy(params: {
     configured: configuredReserveTokens,
     effective: preliminaryReserveTokens,
     reason:
-      configuredReserveTokens < minimumReplyHeadroomTokens
-        ? "minimum_reply_headroom"
-        : "model_relative_history_fit",
+      configuredReserveTokens < minimumReplyHeadroomTokens ? "minimum_reply_headroom" : "model_relative_history_fit",
   });
 
   const baseDiagnostics = {
@@ -295,9 +276,7 @@ export function resolveCompactionPolicy(params: {
   // `repairToolUseResultPairing` like any other orphan. Only the turn currently
   // being served is un-summarisable, and that is always the last one.
   const protectedSuffixStartIndex = Math.max(0, turns.length - 1);
-  const protectedSuffixTokens = turns
-    .slice(protectedSuffixStartIndex)
-    .reduce((sum, turn) => sum + turn.tokens, 0);
+  const protectedSuffixTokens = turns.slice(protectedSuffixStartIndex).reduce((sum, turn) => sum + turn.tokens, 0);
   // Whether the turn being served right now is still mid-tool-loop. Only used
   // to label the clamp; the protected suffix is the newest turn either way.
   const newestTurnInFlight = turns.length > 0 && turns[turns.length - 1]?.complete !== true;
@@ -363,10 +342,7 @@ export function resolveCompactionPolicy(params: {
       field: "reserveTokens",
       configured: configuredReserveTokens,
       effective: effectiveReserveTokens,
-      reason:
-        configuredReserveTokens < minimumReplyHeadroomTokens
-          ? "minimum_reply_headroom"
-          : "newest_turn_atomicity",
+      reason: configuredReserveTokens < minimumReplyHeadroomTokens ? "minimum_reply_headroom" : "newest_turn_atomicity",
     });
   }
 
@@ -497,10 +473,7 @@ export function resolveCompactorInputBudget(params: {
     contextWindowTokens,
     positiveInteger(params.providerInputAllowanceTokens, contextWindowTokens),
   );
-  const providerMaxOutputTokens = positiveInteger(
-    params.providerMaxOutputTokens,
-    providerContractTokens,
-  );
+  const providerMaxOutputTokens = positiveInteger(params.providerMaxOutputTokens, providerContractTokens);
   const fixedInputTokens = nonNegativeInteger(params.fixedInputTokens);
   const configuredCheckpoint = positiveInteger(
     params.checkpointOutputAllowanceTokens,
@@ -511,16 +484,10 @@ export function resolveCompactorInputBudget(params: {
   const configuredReport = 0;
   const headroomTokens = COMPACTOR_HEADROOM_TOKENS;
   const outputFramingAllowanceTokens = COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS; // secret-scan-ok: token budget
-  const minimumSourceInputTokens = Math.max(
-    1,
-    Math.floor(providerContractTokens * MIN_COMPACTOR_SOURCE_INPUT_RATIO),
-  );
+  const minimumSourceInputTokens = Math.max(1, Math.floor(providerContractTokens * MIN_COMPACTOR_SOURCE_INPUT_RATIO));
   const physicalOutputLimitTokens = Math.min(
     providerMaxOutputTokens,
-    Math.max(
-      0,
-      providerContractTokens - headroomTokens - fixedInputTokens - minimumSourceInputTokens,
-    ),
+    Math.max(0, providerContractTokens - headroomTokens - fixedInputTokens - minimumSourceInputTokens),
   );
   const clamps: CompactionClamp[] = [];
 

@@ -1,8 +1,8 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { REASON_POLICY, type FailoverReason } from "../canon/reason-policy.js";
 import { describeFailoverError } from "./failover-error.js";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import {
   UNCLASSIFIED_FAILURE_HEADLINE,
   createModelFallbackFailureError,
@@ -78,8 +78,7 @@ describe("presentTerminalModelFailure", () => {
         {
           provider: "anthropic",
           model: "claude-opus-5",
-          error:
-            "LLM request rejected: messages.68.content.5: unexpected tool_use_id found in tool_result blocks",
+          error: "LLM request rejected: messages.68.content.5: unexpected tool_use_id found in tool_result blocks",
           reason: "format",
         },
       ],
@@ -143,9 +142,7 @@ describe("presentTerminalModelFailure", () => {
       const result = presentTerminalModelFailure({
         attempts: [{ provider: "anthropic", model: "claude-opus-5", error: "boom", reason }],
       });
-      expect(result.title, `${reason} falls through to the default card`).not.toBe(
-        "No working model is configured",
-      );
+      expect(result.title, `${reason} falls through to the default card`).not.toBe("No working model is configured");
     }
   });
 
@@ -302,9 +299,7 @@ describe("createModelFallbackFailureError transport signalling", () => {
     // client the request was at fault when we simply do not know.
     const error = createModelFallbackFailureError({
       message: "all models failed",
-      attempts: [
-        { provider: "anthropic", model: "claude-test", error: "who knows", reason: "unknown" },
-      ],
+      attempts: [{ provider: "anthropic", model: "claude-test", error: "who knows", reason: "unknown" }],
     });
 
     expect(error.status).toBeUndefined();
@@ -393,9 +388,7 @@ describe("a transient provider throttle never presents as the customer's usage l
     expect(result.reason).toBe("overloaded");
     expect(result.title).toBe("Claude is busy");
     expect(`${result.title} ${result.message}`).not.toMatch(/usage limit|to reset/i);
-    expect(result.trace).toMatchObject([
-      { ref: "anthropic/claude-test", outcome: "failed", reason: "overloaded" },
-    ]);
+    expect(result.trace).toMatchObject([{ ref: "anthropic/claude-test", outcome: "failed", reason: "overloaded" }]);
   });
 
   it("signals the transport with the overload status, not a ceiling to wait out", () => {
@@ -483,9 +476,7 @@ describe("unclassified provider failures read as a consumer sentence (tenant 5e6
       message: "All models failed (1)",
       attempts: [unknownAttempt],
     });
-    expect(formatTerminalModelFailureForUser(error)).not.toContain(
-      "No working model is configured",
-    );
+    expect(formatTerminalModelFailureForUser(error)).not.toContain("No working model is configured");
   });
 
   it("still blames configuration when the models really are unusable", () => {
@@ -505,9 +496,7 @@ describe("UI parity for the unclassified-failure headline", () => {
   // a copy for the case where a summary arrives with no structured
   // modelFailure. Canon rule: one owner, plus a test that fails when the copy
   // drifts. Both sides moved together on 2026-08-25; nothing enforced it before.
-  const CARDS_TSX = fileURLToPath(
-    new URL("../../../ui/src/components/assistant-ui/thread/cards.tsx", import.meta.url),
-  );
+  const CARDS_TSX = fileURLToPath(new URL("../../../ui/src/components/assistant-ui/thread/cards.tsx", import.meta.url));
 
   it("finds the gateway's sentence verbatim in the UI card", () => {
     const source = readFileSync(CARDS_TSX, "utf8");

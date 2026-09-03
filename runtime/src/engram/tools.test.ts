@@ -30,10 +30,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-import {
-  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
-  type MemorySpaceSnapshot,
-} from "../memory-spaces/provider.js";
+import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY, type MemorySpaceSnapshot } from "../memory-spaces/provider.js";
 import { createEngramFoldSearchTool } from "./context-search-tool.js";
 import { createEngramSleepCompleteTool } from "./control-tools.js";
 import type { EngramTargetBinding } from "./types.js";
@@ -163,13 +160,11 @@ describe("native Engram tools", () => {
     });
     mocks.coordinator.endOperation.mockResolvedValue(undefined);
     mocks.provider.listSpaces.mockResolvedValue([active, cross]);
-    mocks.provider.getSnapshot.mockImplementation(
-      async (selector: { id?: string; slug?: string }) => {
-        if (selector.id === active.id || selector.slug === active.slug) return active;
-        if (selector.id === cross.id || selector.slug === cross.slug) return cross;
-        return null;
-      },
-    );
+    mocks.provider.getSnapshot.mockImplementation(async (selector: { id?: string; slug?: string }) => {
+      if (selector.id === active.id || selector.slug === active.slug) return active;
+      if (selector.id === cross.id || selector.slug === cross.slug) return cross;
+      return null;
+    });
     mocks.provider.searchContext.mockResolvedValue({ text: "cross result", hits: [] });
     mocks.provider.files.inspect.mockResolvedValue({
       path: "",
@@ -209,11 +204,7 @@ describe("native Engram tools", () => {
       };
     });
     mocks.provider.files.write.mockImplementation(
-      async (input: {
-        path: string;
-        content: string;
-        beforeCommit?: () => PromiseLike<void> | void;
-      }) => {
+      async (input: { path: string; content: string; beforeCommit?: () => PromiseLike<void> | void }) => {
         if (input.path.includes("/link/")) throw new Error("invalid_workspace_path");
         await commit(input, "write");
         return { path: input.path, size: input.content.length };
@@ -226,11 +217,7 @@ describe("native Engram tools", () => {
       },
     );
     mocks.provider.files.move.mockImplementation(
-      async (input: {
-        path: string;
-        destinationPath: string;
-        beforeCommit?: () => PromiseLike<void> | void;
-      }) => {
+      async (input: { path: string; destinationPath: string; beforeCommit?: () => PromiseLike<void> | void }) => {
         await commit(input, "move");
         return { from: input.path, path: input.destinationPath };
       },
@@ -256,10 +243,7 @@ describe("native Engram tools", () => {
   });
 
   it("defaults Fold search to the active Memory Space", async () => {
-    const tool = createEngramFoldSearchTool(
-      { agentId: "engram", sessionKey: SESSION_KEY },
-      dependencies,
-    );
+    const tool = createEngramFoldSearchTool({ agentId: "engram", sessionKey: SESSION_KEY }, dependencies);
 
     await tool.execute("search", { query: "future recall cues" });
 
@@ -271,19 +255,14 @@ describe("native Engram tools", () => {
   });
 
   it("searches a cross-memory Fold source by durable ID without loading its full snapshot", async () => {
-    mocks.provider.getSnapshot.mockImplementation(
-      async (selector: { id?: string; slug?: string }) => {
-        if (selector.slug === cross.slug) {
-          throw new Error("engram_sleep_contract_unsafe:WRITE.md");
-        }
-        if (selector.id === active.id || selector.slug === active.slug) return active;
-        return null;
-      },
-    );
-    const tool = createEngramFoldSearchTool(
-      { agentId: "engram", sessionKey: SESSION_KEY },
-      dependencies,
-    );
+    mocks.provider.getSnapshot.mockImplementation(async (selector: { id?: string; slug?: string }) => {
+      if (selector.slug === cross.slug) {
+        throw new Error("engram_sleep_contract_unsafe:WRITE.md");
+      }
+      if (selector.id === active.id || selector.slug === active.slug) return active;
+      return null;
+    });
+    const tool = createEngramFoldSearchTool({ agentId: "engram", sessionKey: SESSION_KEY }, dependencies);
     const result = await tool.execute("search", {
       query: "legal precedent",
       memory_space: cross.slug,
@@ -316,10 +295,7 @@ describe("native Engram tools", () => {
     const caller = { agentId: "engram", sessionKey: SESSION_KEY };
     const list = createEngramWorkspaceListFilesTool(caller, dependencies);
     const search = createEngramWorkspaceSearchTool(caller, dependencies);
-    const inspect = createEngramWorkspaceInspectTool(
-      { agentId: "engram", sessionKey: SESSION_KEY },
-      dependencies,
-    );
+    const inspect = createEngramWorkspaceInspectTool({ agentId: "engram", sessionKey: SESSION_KEY }, dependencies);
 
     expect(list.description).toContain("Rarely list");
     expect(list.description).toContain("one exact directory whose path is already known");
@@ -353,32 +329,22 @@ describe("native Engram tools", () => {
       path: "memory/concepts/new.md",
       destinationPath: "memory/concepts/moved.md",
     });
-    const deleted = await createEngramWorkspaceDeleteFileTool(caller, dependencies).execute(
-      "delete",
-      {
-        path: "memory/concepts/moved.md",
-      },
+    const deleted = await createEngramWorkspaceDeleteFileTool(caller, dependencies).execute("delete", {
+      path: "memory/concepts/moved.md",
+    });
+    const createdDirectory = await createEngramWorkspaceCreateDirectoryTool(caller, dependencies).execute(
+      "create-directory",
+      { path: "memory/concepts/new-topic" },
     );
-    const createdDirectory = await createEngramWorkspaceCreateDirectoryTool(
-      caller,
-      dependencies,
-    ).execute("create-directory", { path: "memory/concepts/new-topic" });
-    const deletedDirectory = await createEngramWorkspaceDeleteDirectoryTool(
-      caller,
-      dependencies,
-    ).execute("delete-directory", { path: "memory/concepts/new-topic" });
+    const deletedDirectory = await createEngramWorkspaceDeleteDirectoryTool(caller, dependencies).execute(
+      "delete-directory",
+      { path: "memory/concepts/new-topic" },
+    );
 
     for (const result of [read, write, edit, move, deleted, createdDirectory, deletedDirectory]) {
       expect(payload(result)).toHaveProperty("result");
     }
-    expect(mocks.committed).toEqual([
-      "write",
-      "edit",
-      "move",
-      "delete",
-      "create-directory",
-      "delete-directory",
-    ]);
+    expect(mocks.committed).toEqual(["write", "edit", "move", "delete", "create-directory", "delete-directory"]);
     for (const method of [
       mocks.provider.files.read,
       mocks.provider.files.write,
@@ -436,12 +402,7 @@ describe("native Engram tools", () => {
         unreadable: 0,
         removableEmptyDirectories: 4,
       },
-      removableEmptyDirectories: [
-        "engram/concepts/unused",
-        "engram/concepts",
-        "engram",
-        "system/unused",
-      ],
+      removableEmptyDirectories: ["engram/concepts/unused", "engram/concepts", "engram", "system/unused"],
       truncated: false,
       emptyDirectoriesTruncated: false,
       limits: { maxEntries: 20_000, maxEmptyDirectories: 250 },
@@ -462,14 +423,12 @@ describe("native Engram tools", () => {
 
   it("rejects structural directory roots before invoking the provider", async () => {
     const caller = { agentId: "engram", sessionKey: SESSION_KEY };
-    const createInbox = await createEngramWorkspaceCreateDirectoryTool(
-      caller,
-      dependencies,
-    ).execute("create-inbox", { path: "memory/inbox" });
-    const deleteIndex = await createEngramWorkspaceDeleteDirectoryTool(
-      caller,
-      dependencies,
-    ).execute("delete-index", { path: "memory" });
+    const createInbox = await createEngramWorkspaceCreateDirectoryTool(caller, dependencies).execute("create-inbox", {
+      path: "memory/inbox",
+    });
+    const deleteIndex = await createEngramWorkspaceDeleteDirectoryTool(caller, dependencies).execute("delete-index", {
+      path: "memory",
+    });
 
     expect(payload(createInbox)).toMatchObject({
       error: "engram_target_unavailable",
@@ -509,13 +468,10 @@ describe("native Engram tools", () => {
     const nested = await createEngramWorkspaceReadFileTool(caller, dependencies).execute("nested", {
       path: "memory/nested/secret.md",
     });
-    const physicalEscape = await createEngramWorkspaceWriteFileTool(caller, dependencies).execute(
-      "escape",
-      {
-        path: "memory/concepts/link/secret.md",
-        content: "must not land",
-      },
-    );
+    const physicalEscape = await createEngramWorkspaceWriteFileTool(caller, dependencies).execute("escape", {
+      path: "memory/concepts/link/secret.md",
+      content: "must not land",
+    });
 
     expect(payload(nested)).toMatchObject({
       error: "engram_target_unavailable",

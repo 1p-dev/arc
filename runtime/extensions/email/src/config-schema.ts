@@ -98,10 +98,7 @@ const WebhookInboundSchema = z.object({
   }),
 });
 
-export const EmailInboundConfigSchema = z.discriminatedUnion("mode", [
-  ImapInboundSchema,
-  WebhookInboundSchema,
-]);
+export const EmailInboundConfigSchema = z.discriminatedUnion("mode", [ImapInboundSchema, WebhookInboundSchema]);
 
 export const EmailOutboundConfigSchema = z.object({
   smtp: z.object({

@@ -146,10 +146,7 @@ function findWholesaleMocks(): string[] {
     const source = fs.readFileSync(file, "utf8");
     for (const moduleId of HIGH_TRAFFIC_MODULES) {
       const escaped = moduleId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const pattern = new RegExp(
-        `vi\\.(?:do)?mock\\(\\s*["'][^"']*${escaped}["']\\s*,\\s*`,
-        "g",
-      );
+      const pattern = new RegExp(`vi\\.(?:do)?mock\\(\\s*["'][^"']*${escaped}["']\\s*,\\s*`, "g");
       for (const match of source.matchAll(pattern)) {
         // Inspect only THIS factory. A fixed-size window runs past the end of a
         // short factory into the next vi.mock call, and if that one happens to

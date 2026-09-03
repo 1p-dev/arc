@@ -22,16 +22,13 @@ function resolveDiscordActionDiscovery(cfg: Parameters<typeof listEnabledDiscord
     }),
   );
   return {
-    isEnabled: (key: keyof DiscordActionConfig, defaultValue = true) =>
-      unionGate(key, defaultValue),
+    isEnabled: (key: keyof DiscordActionConfig, defaultValue = true) => unionGate(key, defaultValue),
   };
 }
 
 function describeDiscordMessageTool({
   cfg,
-}: Parameters<
-  NonNullable<ChannelMessageActionAdapter["describeMessageTool"]>
->[0]): ChannelMessageToolDiscovery {
+}: Parameters<NonNullable<ChannelMessageActionAdapter["describeMessageTool"]>>[0]): ChannelMessageToolDiscovery {
   const discovery = resolveDiscordActionDiscovery(cfg);
   if (!discovery) {
     return {
@@ -142,15 +139,7 @@ export const discordMessageActions: ChannelMessageActionAdapter = {
     }
     return null;
   },
-  handleAction: async ({
-    action,
-    params,
-    cfg,
-    accountId,
-    requesterSenderId,
-    toolContext,
-    mediaLocalRoots,
-  }) => {
+  handleAction: async ({ action, params, cfg, accountId, requesterSenderId, toolContext, mediaLocalRoots }) => {
     return await handleDiscordMessageAction({
       action,
       params,

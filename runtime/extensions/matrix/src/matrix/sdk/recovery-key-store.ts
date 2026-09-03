@@ -57,9 +57,7 @@ export class MatrixRecoveryKeyStore {
           const privateKey = new Uint8Array(Buffer.from(staged.privateKeyBase64, "base64"));
           if (privateKey.length > 0) {
             const stagedKeyId =
-              staged.keyId && requestedKeyIds.includes(staged.keyId)
-                ? staged.keyId
-                : requestedKeyIds[0];
+              staged.keyId && requestedKeyIds.includes(staged.keyId) ? staged.keyId : requestedKeyIds[0];
             if (stagedKeyId) {
               this.rememberSecretStorageKey(stagedKeyId, privateKey, staged.keyInfo);
               this.stagedCacheKeyIds.add(stagedKeyId);
@@ -141,13 +139,10 @@ export class MatrixRecoveryKeyStore {
     try {
       privateKey = decodeRecoveryKey(encodedPrivateKey);
     } catch (err) {
-      throw new Error(
-        `Invalid Matrix recovery key: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      throw new Error(`Invalid Matrix recovery key: ${err instanceof Error ? err.message : String(err)}`);
     }
 
-    const normalizedKeyId =
-      typeof params.keyId === "string" && params.keyId.trim() ? params.keyId.trim() : null;
+    const normalizedKeyId = typeof params.keyId === "string" && params.keyId.trim() ? params.keyId.trim() : null;
     const keyInfo = params.keyInfo ?? this.loadStoredRecoveryKey()?.keyInfo;
     this.saveRecoveryKeyToDisk({
       keyId: normalizedKeyId,
@@ -174,13 +169,10 @@ export class MatrixRecoveryKeyStore {
     try {
       privateKey = decodeRecoveryKey(encodedPrivateKey);
     } catch (err) {
-      throw new Error(
-        `Invalid Matrix recovery key: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      throw new Error(`Invalid Matrix recovery key: ${err instanceof Error ? err.message : String(err)}`);
     }
 
-    const normalizedKeyId =
-      typeof params.keyId === "string" && params.keyId.trim() ? params.keyId.trim() : null;
+    const normalizedKeyId = typeof params.keyId === "string" && params.keyId.trim() ? params.keyId.trim() : null;
     this.discardStagedRecoveryKey();
     this.stagedRecoveryKey = {
       version: 1,
@@ -192,10 +184,7 @@ export class MatrixRecoveryKeyStore {
     };
   }
 
-  commitStagedRecoveryKey(params?: {
-    keyId?: string | null;
-    keyInfo?: MatrixStoredRecoveryKey["keyInfo"];
-  }): {
+  commitStagedRecoveryKey(params?: { keyId?: string | null; keyInfo?: MatrixStoredRecoveryKey["keyInfo"] }): {
     encodedPrivateKey?: string;
     keyId?: string | null;
     createdAt?: string;
@@ -205,8 +194,7 @@ export class MatrixRecoveryKeyStore {
     }
     const staged = this.stagedRecoveryKey;
     const privateKey = new Uint8Array(Buffer.from(staged.privateKeyBase64, "base64"));
-    const keyId =
-      typeof params?.keyId === "string" && params.keyId.trim() ? params.keyId.trim() : staged.keyId;
+    const keyId = typeof params?.keyId === "string" && params.keyId.trim() ? params.keyId.trim() : staged.keyId;
     this.saveRecoveryKeyToDisk({
       keyId,
       keyInfo: params?.keyInfo ?? staged.keyInfo,
@@ -346,11 +334,7 @@ export class MatrixRecoveryKeyStore {
     this.stagedCacheKeyIds.clear();
   }
 
-  private rememberSecretStorageKey(
-    keyId: string,
-    key: Uint8Array,
-    keyInfo?: MatrixStoredRecoveryKey["keyInfo"],
-  ): void {
+  private rememberSecretStorageKey(keyId: string, key: Uint8Array, keyInfo?: MatrixStoredRecoveryKey["keyInfo"]): void {
     if (!keyId.trim()) {
       return;
     }
@@ -382,8 +366,7 @@ export class MatrixRecoveryKeyStore {
         version: 1,
         createdAt: parsed.createdAt,
         keyId: typeof parsed.keyId === "string" ? parsed.keyId : null,
-        encodedPrivateKey:
-          typeof parsed.encodedPrivateKey === "string" ? parsed.encodedPrivateKey : undefined,
+        encodedPrivateKey: typeof parsed.encodedPrivateKey === "string" ? parsed.encodedPrivateKey : undefined,
         privateKeyBase64: parsed.privateKeyBase64,
         keyInfo:
           parsed.keyInfo && typeof parsed.keyInfo === "object"

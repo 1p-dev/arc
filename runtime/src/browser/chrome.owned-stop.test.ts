@@ -168,11 +168,7 @@ describe("owned Chromium recovery", () => {
           userDataDir: "/tmp/owned-profile",
           timeoutMs: 500,
         });
-        expect(processMocks.methods).toEqual([
-          "SystemInfo.getInfo",
-          "SystemInfo.getProcessInfo",
-          "Browser.close",
-        ]);
+        expect(processMocks.methods).toEqual(["SystemInfo.getInfo", "SystemInfo.getProcessInfo", "Browser.close"]);
         expect(closeCalls).toBe(1);
         expect(stopped).toBe(true);
       },
@@ -185,10 +181,7 @@ describe("owned Chromium recovery", () => {
     const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
     Object.defineProperty(process, "platform", { value: "linux" });
     let groupAlive = true;
-    const killSpy = vi.spyOn(process, "kill").mockImplementation(((
-      pid: number,
-      signal?: NodeJS.Signals | number,
-    ) => {
+    const killSpy = vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
       if (pid !== -processMocks.ownerPid) {
         return true;
       }

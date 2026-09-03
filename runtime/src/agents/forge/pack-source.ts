@@ -1,7 +1,7 @@
+import { spawn } from "child_process";
+import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { easyConfigHomePath } from "../../canon/paths.js";
-import * as fs from "fs/promises";
-import { spawn } from "child_process";
 import type { AgentSpec, PackSourceHandle } from "./agent-spec.js";
 
 /**
@@ -56,9 +56,7 @@ async function verifyUntrustedSkills(
   try {
     await fs.access(script);
   } catch {
-    throw new PackVerifyError(
-      `security scanner not found at ${script}; refusing to install unscanned skills`,
-    );
+    throw new PackVerifyError(`security scanner not found at ${script}; refusing to install unscanned skills`);
   }
 
   const report = await new Promise<{ code: number | null; parsed: any; err: string }>((resolve, reject) => {
@@ -71,12 +69,20 @@ async function verifyUntrustedSkills(
       reject(new PackVerifyError(`could not launch python3 security scanner: ${e}`));
       return;
     }
-    child.stdout.on("data", (d) => { out += d; });
-    child.stderr.on("data", (d) => { err += d; });
+    child.stdout.on("data", (d) => {
+      out += d;
+    });
+    child.stderr.on("data", (d) => {
+      err += d;
+    });
     child.on("error", (e) => reject(new PackVerifyError(`python3 unavailable for security scan: ${e}`)));
     child.on("close", (code) => {
       let parsed: any = null;
-      try { parsed = JSON.parse(out); } catch { /* non-JSON -> treated as scan failure below */ }
+      try {
+        parsed = JSON.parse(out);
+      } catch {
+        /* non-JSON -> treated as scan failure below */
+      }
       resolve({ code, parsed, err });
     });
   });

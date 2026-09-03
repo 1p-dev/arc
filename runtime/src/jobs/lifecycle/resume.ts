@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
-
-import { getJob, saveJob } from "../store/jobs.js";
-import { listMessages, saveMessages } from "../store/mailbox.js";
 import { clearTerminalNotifications } from "../model/safety.js";
 import { reviveCancelledJobWork } from "../orchestrator/job-revive.js";
+import { getJob, saveJob } from "../store/jobs.js";
+import { listMessages, saveMessages } from "../store/mailbox.js";
 
 /**
  * Re-arming a job for its coordinator, owned once.
@@ -95,8 +94,7 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
     return {
       status: "error",
       error: "pending_review",
-      message:
-        `Job ${jobId} is awaiting operator input. Use job_provide_input(jobId, answer) to clear pendingReview and resume with the decision.`,
+      message: `Job ${jobId} is awaiting operator input. Use job_provide_input(jobId, answer) to clear pendingReview and resume with the decision.`,
     };
   }
   // Every job status is resumable. Cancellation flips statuses and stops
@@ -120,9 +118,7 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
   // and never reached a cap of three (#632). The gate at orchestrator.ts:1016
   // is written against a manual operator reset; an agent was never meant to
   // be able to clear it.
-  const callerIsThisJobsAgent = Boolean(
-    callerSessionKey && callerSessionKey.includes(`:subagent:job-${jobId}`),
-  );
+  const callerIsThisJobsAgent = Boolean(callerSessionKey && callerSessionKey.includes(`:subagent:job-${jobId}`));
   const now = new Date().toISOString();
   // Revive whenever there is cancelled work, not only when the JOB itself
   // carries the cancelled status. A job can sit `active` over a board whose
@@ -137,11 +133,7 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
   // unchanged.
   const revivedWork = await reviveCancelledJobWork({ jobId, reason });
   const revived =
-    revivedWork.runsRevived > 0 ||
-    revivedWork.tasksRevived > 0 ||
-    revivedWork.workersRevived > 0
-      ? revivedWork
-      : null;
+    revivedWork.runsRevived > 0 || revivedWork.tasksRevived > 0 || revivedWork.workersRevived > 0 ? revivedWork : null;
   const cleared = {
     bailedOutAt: job.orchestrator?.bailedOutAt ?? null,
     needsOperatorAt: job.orchestrator?.needsOperatorAt ?? null,
@@ -163,9 +155,7 @@ export async function rearmJobForResume(input: ResumeJobInput): Promise<ResumeJo
     needsOperatorReason: undefined,
     // The budget and the bail-out are the operator's to reset, and only the
     // operator's. A job resuming itself keeps whatever it has spent.
-    ...(callerIsThisJobsAgent
-      ? {}
-      : { resumeAttempts: 0, bailedOutAt: undefined }),
+    ...(callerIsThisJobsAgent ? {} : { resumeAttempts: 0, bailedOutAt: undefined }),
   };
   const resumingSession = callerSessionKey?.trim();
   // "The chat the job talks to" (#525) means a person's chat. Pointing it at

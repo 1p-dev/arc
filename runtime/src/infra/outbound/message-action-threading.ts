@@ -1,14 +1,7 @@
 import { readStringParam } from "../../agents/tools/common.js";
-import type {
-  ChannelId,
-  ChannelThreadingAdapter,
-  ChannelThreadingToolContext,
-} from "../../channels/plugins/types.js";
+import type { ChannelId, ChannelThreadingAdapter, ChannelThreadingToolContext } from "../../channels/plugins/types.js";
 import type { EasyConfig } from "../../config/config.js";
-import type {
-  OutboundSessionRoute,
-  ResolveOutboundSessionRouteParams,
-} from "./outbound-session.js";
+import type { OutboundSessionRoute, ResolveOutboundSessionRouteParams } from "./outbound-session.js";
 import type { ResolvedMessagingTarget } from "./target-resolver.js";
 
 type ResolveAutoThreadId = NonNullable<ChannelThreadingAdapter["resolveAutoThreadId"]>;
@@ -50,9 +43,7 @@ export async function prepareOutboundMirrorRoute(params: {
   dryRun?: boolean;
   resolvedTarget?: ResolvedMessagingTarget;
   resolveAutoThreadId?: ResolveAutoThreadId;
-  resolveOutboundSessionRoute: (
-    params: ResolveOutboundSessionRouteParams,
-  ) => Promise<OutboundSessionRoute | null>;
+  resolveOutboundSessionRoute: (params: ResolveOutboundSessionRouteParams) => Promise<OutboundSessionRoute | null>;
   ensureOutboundSessionEntry: (params: {
     cfg: EasyConfig;
     agentId: string;

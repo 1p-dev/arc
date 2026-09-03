@@ -1,9 +1,6 @@
 import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
 import { formatNormalizedAllowFromEntries } from "easy/plugin-sdk/allow-from";
-import {
-  adaptScopedAccountAccessor,
-  createScopedChannelConfigAdapter,
-} from "easy/plugin-sdk/channel-config-helpers";
+import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
 import {
   composeAccountWarningCollectors,
   composeWarningCollectors,
@@ -18,10 +15,7 @@ import {
 } from "easy/plugin-sdk/directory-runtime";
 import { buildPassiveProbedChannelStatusSummary } from "easy/plugin-sdk/extension-shared";
 import { createLazyRuntimeNamedExport } from "easy/plugin-sdk/lazy-runtime";
-import {
-  createComputedAccountStatusAdapter,
-  createDefaultChannelRuntimeState,
-} from "easy/plugin-sdk/status-helpers";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
 import {
   buildChannelConfigSchema,
   DEFAULT_ACCOUNT_ID,
@@ -104,17 +98,15 @@ const googlechatActions: ChannelMessageActionAdapter = {
   },
 };
 
-const collectGoogleChatGroupPolicyWarnings =
-  createAllowlistProviderOpenWarningCollector<ResolvedGoogleChatAccount>({
-    providerConfigPresent: (cfg) => cfg.channels?.googlechat !== undefined,
-    resolveGroupPolicy: (account) => account.config.groupPolicy,
-    buildOpenWarning: {
-      surface: "Google Chat spaces",
-      openBehavior: "allows any space to trigger (mention-gated)",
-      remediation:
-        'Set channels.googlechat.groupPolicy="allowlist" and configure channels.googlechat.groups',
-    },
-  });
+const collectGoogleChatGroupPolicyWarnings = createAllowlistProviderOpenWarningCollector<ResolvedGoogleChatAccount>({
+  providerConfigPresent: (cfg) => cfg.channels?.googlechat !== undefined,
+  resolveGroupPolicy: (account) => account.config.groupPolicy,
+  buildOpenWarning: {
+    surface: "Google Chat spaces",
+    openBehavior: "allows any space to trigger (mention-gated)",
+    remediation: 'Set channels.googlechat.groupPolicy="allowlist" and configure channels.googlechat.groups',
+  },
+});
 
 const collectGoogleChatSecurityWarnings = composeAccountWarningCollectors<
   ResolvedGoogleChatAccount,
@@ -250,8 +242,7 @@ export const googlechatPlugin = createChatChannelPlugin({
           webhookPath: snapshot.webhookPath ?? null,
           webhookUrl: snapshot.webhookUrl ?? null,
         }),
-      probeAccount: async ({ account }) =>
-        (await loadGoogleChatChannelRuntime()).probeGoogleChat(account),
+      probeAccount: async ({ account }) => (await loadGoogleChatChannelRuntime()).probeGoogleChat(account),
       resolveAccountSnapshot: ({ account }) => ({
         accountId: account.accountId,
         name: account.name,
@@ -275,8 +266,7 @@ export const googlechatPlugin = createChatChannelPlugin({
           setStatus: ctx.setStatus,
         });
         ctx.log?.info(`[${account.accountId}] starting Google Chat webhook`);
-        const { resolveGoogleChatWebhookPath, startGoogleChatMonitor } =
-          await loadGoogleChatChannelRuntime();
+        const { resolveGoogleChatWebhookPath, startGoogleChatMonitor } = await loadGoogleChatChannelRuntime();
         statusSink({
           running: true,
           lastStartAt: Date.now(),
@@ -391,16 +381,7 @@ export const googlechatPlugin = createChatChannelPlugin({
           chatId: space,
         };
       },
-      sendMedia: async ({
-        cfg,
-        to,
-        text,
-        mediaUrl,
-        mediaLocalRoots,
-        accountId,
-        replyToId,
-        threadId,
-      }) => {
+      sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, accountId, replyToId, threadId }) => {
         if (!mediaUrl) {
           throw new Error("Google Chat mediaUrl is required.");
         }
@@ -432,8 +413,7 @@ export const googlechatPlugin = createChatChannelPlugin({
               maxBytes: effectiveMaxBytes,
               localRoots: mediaLocalRoots?.length ? mediaLocalRoots : undefined,
             });
-        const { sendGoogleChatMessage, uploadGoogleChatAttachment } =
-          await loadGoogleChatChannelRuntime();
+        const { sendGoogleChatMessage, uploadGoogleChatAttachment } = await loadGoogleChatChannelRuntime();
         const upload = await uploadGoogleChatAttachment({
           account,
           space,

@@ -1,10 +1,6 @@
-import { coreOwnsPluginId } from "../../plugins/core-registrations.js";
 import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
-import {
-  resolveConversationBindingRecord,
-  touchConversationBindingRecord,
-} from "../../bindings/records.js";
+import { resolveConversationBindingRecord, touchConversationBindingRecord } from "../../bindings/records.js";
 import { shouldSuppressLocalExecApprovalPrompt } from "../../channels/plugins/exec-approval-local.js";
 import type { EasyConfig } from "../../config/config.js";
 import { parseSessionThreadInfo } from "../../config/sessions/delivery-info.js";
@@ -23,11 +19,7 @@ import {
   toPluginMessageReceivedEvent,
 } from "../../hooks/message-hook-mappers.js";
 import { isDiagnosticsEnabled } from "../../infra/diagnostic-events.js";
-import {
-  logMessageProcessed,
-  logMessageQueued,
-  logSessionStateChange,
-} from "../../logging/diagnostic.js";
+import { logMessageProcessed, logMessageQueued, logSessionStateChange } from "../../logging/diagnostic.js";
 import {
   buildPluginBindingDeclinedText,
   buildPluginBindingErrorText,
@@ -37,6 +29,7 @@ import {
   markPluginBindingFallbackNoticeShown,
   toPluginConversationBinding,
 } from "../../plugins/conversation-binding.js";
+import { coreOwnsPluginId } from "../../plugins/core-registrations.js";
 import { getGlobalHookRunner, getGlobalPluginRegistry } from "../../plugins/hook-runner-global.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { normalizeTtsAutoMode, resolveConfiguredTtsMode } from "../../tts/tts-config.js";
@@ -48,9 +41,7 @@ import type { ReplyDispatcher, ReplyDispatchKind } from "./reply-dispatcher.js";
 import { resolveRunTypingPolicy } from "./typing-policy.js";
 
 let routeReplyRuntimePromise: Promise<typeof import("./route-reply.runtime.js")> | null = null;
-let getReplyFromConfigRuntimePromise: Promise<
-  typeof import("./get-reply-from-config.runtime.js")
-> | null = null;
+let getReplyFromConfigRuntimePromise: Promise<typeof import("./get-reply-from-config.runtime.js")> | null = null;
 let abortRuntimePromise: Promise<typeof import("./abort.runtime.js")> | null = null;
 let dispatchAcpRuntimePromise: Promise<typeof import("./dispatch-acp.runtime.js")> | null = null;
 let ttsRuntimePromise: Promise<typeof import("../../tts/tts.runtime.js")> | null = null;
@@ -121,8 +112,7 @@ const resolveSessionStoreLookup = (
   sessionKey?: string;
   entry?: SessionEntry;
 } => {
-  const targetSessionKey =
-    ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
+  const targetSessionKey = ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
   const sessionKey = (targetSessionKey ?? ctx.SessionKey)?.trim();
   if (!sessionKey) {
     return {};
@@ -218,23 +208,19 @@ export async function dispatchReplyFromConfig(params: {
   // Do not read thread ids from the normalised session store here: `origin.threadId` can be
   // folded back into lastThreadId/deliveryContext during store normalisation and resurrect a
   // stale route after thread delivery was intentionally cleared.
-  const routeThreadId =
-    ctx.MessageThreadId ?? parseSessionThreadInfo(acpDispatchSessionKey).threadId;
+  const routeThreadId = ctx.MessageThreadId ?? parseSessionThreadInfo(acpDispatchSessionKey).threadId;
   const inboundAudio = isInboundAudioContext(ctx);
   const sessionTtsAuto = normalizeTtsAutoMode(sessionStoreEntry.entry?.ttsAuto);
   const hookRunner = getGlobalHookRunner();
 
   // Extract message context for hooks (plugin and internal)
-  const timestamp =
-    typeof ctx.Timestamp === "number" && Number.isFinite(ctx.Timestamp) ? ctx.Timestamp : undefined;
-  const messageIdForHook =
-    ctx.MessageSidFull ?? ctx.MessageSid ?? ctx.MessageSidFirst ?? ctx.MessageSidLast;
+  const timestamp = typeof ctx.Timestamp === "number" && Number.isFinite(ctx.Timestamp) ? ctx.Timestamp : undefined;
+  const messageIdForHook = ctx.MessageSidFull ?? ctx.MessageSid ?? ctx.MessageSidFirst ?? ctx.MessageSidLast;
   const hookContext = deriveInboundMessageHookContext(ctx, { messageId: messageIdForHook });
   const { isGroup, groupId } = hookContext;
   const inboundClaimContext = toPluginInboundClaimContext(hookContext);
   const inboundClaimEvent = toPluginInboundClaimEvent(hookContext, {
-    commandAuthorized:
-      typeof ctx.CommandAuthorized === "boolean" ? ctx.CommandAuthorized : undefined,
+    commandAuthorized: typeof ctx.CommandAuthorized === "boolean" ? ctx.CommandAuthorized : undefined,
     wasMentioned: typeof ctx.WasMentioned === "boolean" ? ctx.WasMentioned : undefined,
   });
 
@@ -262,8 +248,7 @@ export async function dispatchReplyFromConfig(params: {
     originatingTo &&
     originatingChannel !== currentSurface,
   );
-  const shouldSuppressTyping =
-    shouldRouteToOriginating || originatingChannel === INTERNAL_MESSAGE_CHANNEL;
+  const shouldSuppressTyping = shouldRouteToOriginating || originatingChannel === INTERNAL_MESSAGE_CHANNEL;
   const ttsChannel = shouldRouteToOriginating ? originatingChannel : currentSurface;
 
   /**
@@ -272,11 +257,7 @@ export async function dispatchReplyFromConfig(params: {
    * Note: Only called when shouldRouteToOriginating is true, so
    * originatingChannel and originatingTo are guaranteed to be defined.
    */
-  const sendPayloadAsync = async (
-    payload: ReplyPayload,
-    abortSignal?: AbortSignal,
-    mirror = false,
-  ): Promise<void> => {
+  const sendPayloadAsync = async (payload: ReplyPayload, abortSignal?: AbortSignal, mirror = false): Promise<void> => {
     // TypeScript doesn't narrow these from the shouldRouteToOriginating check,
     // but they're guaranteed non-null when this function is called.
     if (!originatingChannel || !originatingTo) {
@@ -303,10 +284,7 @@ export async function dispatchReplyFromConfig(params: {
     }
   };
 
-  const sendBindingNotice = async (
-    payload: ReplyPayload,
-    mode: "additive" | "terminal",
-  ): Promise<boolean> => {
+  const sendBindingNotice = async (payload: ReplyPayload, mode: "additive" | "terminal"): Promise<boolean> => {
     if (shouldRouteToOriginating && originatingChannel && originatingTo) {
       const result = await routeReplyRuntime.routeReply({
         payload,
@@ -327,9 +305,7 @@ export async function dispatchReplyFromConfig(params: {
       }
       return result.ok;
     }
-    return mode === "additive"
-      ? dispatcher.sendToolResult(payload)
-      : dispatcher.sendFinalReply(payload);
+    return mode === "additive" ? dispatcher.sendToolResult(payload) : dispatcher.sendFinalReply(payload);
   };
 
   const pluginOwnedBindingRecord =
@@ -345,10 +321,7 @@ export async function dispatchReplyFromConfig(params: {
     ? toPluginConversationBinding(pluginOwnedBindingRecord)
     : null;
 
-  let pluginFallbackReason:
-    | "plugin-bound-fallback-missing-plugin"
-    | "plugin-bound-fallback-no-handler"
-    | undefined;
+  let pluginFallbackReason: "plugin-bound-fallback-missing-plugin" | "plugin-bound-fallback-no-handler" | undefined;
 
   // Unbound conversations still need a synchronous observation point before
   // normal agent dispatch. Operator-request hooks use this to record an
@@ -384,9 +357,7 @@ export async function dispatchReplyFromConfig(params: {
               (plugin) => plugin.id === pluginOwnedBinding.pluginId && plugin.status === "loaded",
             ) ??
               false);
-          return pluginLoaded
-            ? ({ status: "no_handler" } as const)
-            : ({ status: "missing_plugin" } as const);
+          return pluginLoaded ? ({ status: "no_handler" } as const) : ({ status: "missing_plugin" } as const);
         })();
 
     switch (targetedClaimOutcome.status) {
@@ -413,10 +384,7 @@ export async function dispatchReplyFromConfig(params: {
         break;
       }
       case "declined": {
-        await sendBindingNotice(
-          { text: buildPluginBindingDeclinedText(pluginOwnedBinding) },
-          "terminal",
-        );
+        await sendBindingNotice({ text: buildPluginBindingDeclinedText(pluginOwnedBinding) }, "terminal");
         markIdle("plugin_binding_declined");
         recordProcessed("completed", { reason: "plugin-bound-declined" });
         return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
@@ -425,10 +393,7 @@ export async function dispatchReplyFromConfig(params: {
         logVerbose(
           `plugin-bound inbound claim failed for ${pluginOwnedBinding.pluginId}: ${targetedClaimOutcome.error}`,
         );
-        await sendBindingNotice(
-          { text: buildPluginBindingErrorText(pluginOwnedBinding) },
-          "terminal",
-        );
+        await sendBindingNotice({ text: buildPluginBindingErrorText(pluginOwnedBinding) }, "terminal");
         markIdle("plugin_binding_error");
         recordProcessed("completed", { reason: "plugin-bound-error" });
         return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
@@ -439,10 +404,7 @@ export async function dispatchReplyFromConfig(params: {
   // Trigger plugin hooks (fire-and-forget)
   if (hookRunner?.hasHooks("message_received")) {
     fireAndForgetHook(
-      hookRunner.runMessageReceived(
-        toPluginMessageReceivedEvent(hookContext),
-        toPluginMessageContext(hookContext),
-      ),
+      hookRunner.runMessageReceived(toPluginMessageReceivedEvent(hookContext), toPluginMessageContext(hookContext)),
       "dispatch-from-config: message_received plugin hook failed",
     );
   }
@@ -489,9 +451,7 @@ export async function dispatchReplyFromConfig(params: {
           routedFinalCount += 1;
         }
         if (!result.ok) {
-          logVerbose(
-            `dispatch-from-config: route-reply (abort) failed: ${result.error ?? "unknown error"}`,
-          );
+          logVerbose(`dispatch-from-config: route-reply (abort) failed: ${result.error ?? "unknown error"}`);
         }
       } else {
         queuedFinal = dispatcher.sendFinalReply(payload);
@@ -510,18 +470,11 @@ export async function dispatchReplyFromConfig(params: {
       cfg,
       entry: sessionStoreEntry.entry,
       sessionKey: sessionStoreEntry.sessionKey ?? sessionKey,
-      channel:
-        sessionStoreEntry.entry?.channel ??
-        ctx.OriginatingChannel ??
-        ctx.Surface ??
-        ctx.Provider ??
-        undefined,
+      channel: sessionStoreEntry.entry?.channel ?? ctx.OriginatingChannel ?? ctx.Surface ?? ctx.Provider ?? undefined,
       chatType: sessionStoreEntry.entry?.chatType,
     });
     if (sendPolicy === "deny" && !bypassAcpForCommand) {
-      logVerbose(
-        `Send blocked by policy for session ${sessionStoreEntry.sessionKey ?? sessionKey ?? "unknown"}`,
-      );
+      logVerbose(`Send blocked by policy for session ${sessionStoreEntry.sessionKey ?? sessionKey ?? "unknown"}`);
       const counts = dispatcher.getQueuedCounts();
       recordProcessed("completed", { reason: "send_policy_deny" });
       markIdle("message_completed");
@@ -573,9 +526,7 @@ export async function dispatchReplyFromConfig(params: {
         return payload;
       }
       const execApproval =
-        payload.channelData &&
-        typeof payload.channelData === "object" &&
-        !Array.isArray(payload.channelData)
+        payload.channelData && typeof payload.channelData === "object" && !Array.isArray(payload.channelData)
           ? payload.channelData.execApproval
           : undefined;
       if (execApproval && typeof execApproval === "object" && !Array.isArray(execApproval)) {
@@ -596,8 +547,7 @@ export async function dispatchReplyFromConfig(params: {
       systemEvent: shouldRouteToOriginating,
     });
 
-    const replyResolver =
-      params.replyResolver ?? (await loadGetReplyFromConfigRuntime()).getReplyFromConfig;
+    const replyResolver = params.replyResolver ?? (await loadGetReplyFromConfigRuntime()).getReplyFromConfig;
     const replyResult = await replyResolver(
       ctx,
       {
@@ -724,9 +674,7 @@ export async function dispatchReplyFromConfig(params: {
           groupId,
         });
         if (!result.ok) {
-          logVerbose(
-            `dispatch-from-config: route-reply (final) failed: ${result.error ?? "unknown error"}`,
-          );
+          logVerbose(`dispatch-from-config: route-reply (final) failed: ${result.error ?? "unknown error"}`);
         }
         queuedFinal = result.ok || queuedFinal;
         if (result.ok) {
@@ -741,12 +689,7 @@ export async function dispatchReplyFromConfig(params: {
     // Generate TTS-only reply after block streaming completes (when there's no final reply).
     // This handles the case where block streaming succeeds and drops final payloads,
     // but we still want TTS audio to be generated from the accumulated block content.
-    if (
-      ttsMode === "final" &&
-      replies.length === 0 &&
-      blockCount > 0 &&
-      accumulatedBlockText.trim()
-    ) {
+    if (ttsMode === "final" && replies.length === 0 && blockCount > 0 && accumulatedBlockText.trim()) {
       try {
         const ttsSyntheticReply = await maybeApplyTtsToPayload({
           payload: { text: accumulatedBlockText },
@@ -781,9 +724,7 @@ export async function dispatchReplyFromConfig(params: {
               routedFinalCount += 1;
             }
             if (!result.ok) {
-              logVerbose(
-                `dispatch-from-config: route-reply (tts-only) failed: ${result.error ?? "unknown error"}`,
-              );
+              logVerbose(`dispatch-from-config: route-reply (tts-only) failed: ${result.error ?? "unknown error"}`);
             }
           } else {
             const didQueue = dispatcher.sendFinalReply(ttsOnlyPayload);
@@ -799,10 +740,7 @@ export async function dispatchReplyFromConfig(params: {
 
     const counts = dispatcher.getQueuedCounts();
     counts.final += routedFinalCount;
-    recordProcessed(
-      "completed",
-      pluginFallbackReason ? { reason: pluginFallbackReason } : undefined,
-    );
+    recordProcessed("completed", pluginFallbackReason ? { reason: pluginFallbackReason } : undefined);
     markIdle("message_completed");
     return { queuedFinal, counts };
   } catch (err) {

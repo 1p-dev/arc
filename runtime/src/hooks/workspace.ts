@@ -8,11 +8,7 @@ import { isPathInsideWithRealpath } from "../security/scan-paths.js";
 import { CONFIG_DIR, resolveUserPath } from "../utils.js";
 import { resolveBundledHooksDir } from "./bundled-dir.js";
 import { shouldIncludeHook } from "./config.js";
-import {
-  parseFrontmatter,
-  resolveHookInvocationPolicy,
-  resolveEasyMetadata,
-} from "./frontmatter.js";
+import { parseFrontmatter, resolveHookInvocationPolicy, resolveEasyMetadata } from "./frontmatter.js";
 import { resolvePluginHookDirs } from "./plugin-hooks.js";
 import { resolveHookEntries } from "./policy.js";
 import type {
@@ -150,11 +146,7 @@ function loadHookFromDir(params: {
 /**
  * Scan a directory for hooks (subdirectories containing HOOK.md)
  */
-function loadHooksFromDir(params: {
-  dir: string;
-  source: HookSource;
-  pluginId?: string;
-}): LoadedHook[] {
+function loadHooksFromDir(params: { dir: string; source: HookSource; pluginId?: string }): LoadedHook[] {
   const { dir, source, pluginId } = params;
 
   if (!fs.existsSync(dir)) {
@@ -182,9 +174,7 @@ function loadHooksFromDir(params: {
       for (const hookPath of packageHooks) {
         const resolvedHookDir = resolveContainedDir(hookDir, hookPath);
         if (!resolvedHookDir) {
-          log.warn(
-            `Ignoring out-of-package hook path "${hookPath}" in ${hookDir} (must be within package directory)`,
-          );
+          log.warn(`Ignoring out-of-package hook path "${hookPath}" in ${hookDir} (must be within package directory)`);
           continue;
         }
         const hook = loadHookFromDir({
@@ -214,11 +204,7 @@ function loadHooksFromDir(params: {
   return hooks;
 }
 
-export function loadHookEntriesFromDir(params: {
-  dir: string;
-  source: HookSource;
-  pluginId?: string;
-}): HookEntry[] {
+export function loadHookEntriesFromDir(params: { dir: string; source: HookSource; pluginId?: string }): HookEntry[] {
   const hooks = loadHooksFromDir({
     dir: params.dir,
     source: params.source,
@@ -251,9 +237,7 @@ export function discoverWorkspaceHookEntries(
   const workspaceHooksDir = path.join(workspaceDir, "hooks");
   const bundledHooksDir = opts?.bundledHooksDir ?? resolveBundledHooksDir();
   const extraDirsRaw = opts?.config?.hooks?.internal?.load?.extraDirs ?? [];
-  const extraDirs = extraDirsRaw
-    .map((d) => (typeof d === "string" ? d.trim() : ""))
-    .filter(Boolean);
+  const extraDirs = extraDirsRaw.map((d) => (typeof d === "string" ? d.trim() : "")).filter(Boolean);
   const pluginHookDirs = resolvePluginHookDirs({
     workspaceDir,
     config: opts?.config,

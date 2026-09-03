@@ -1,8 +1,4 @@
-import {
-  CORE_TOOL_GROUPS,
-  resolveCoreToolProfilePolicy,
-  type ToolProfileId,
-} from "./tool-catalog.js";
+import { CORE_TOOL_GROUPS, resolveCoreToolProfilePolicy, type ToolProfileId } from "./tool-catalog.js";
 
 type ToolProfilePolicy = {
   allow?: string[];

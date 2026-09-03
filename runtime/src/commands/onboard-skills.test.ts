@@ -88,11 +88,10 @@ function mockMissingBrewStatus(skills: Array<ReturnType<typeof createBundledSkil
   } as never);
 }
 
-function createPrompter(params: {
-  configure?: boolean;
-  showBrewInstall?: boolean;
-  multiselect?: string[];
-}): { prompter: WizardPrompter; notes: Array<{ title?: string; message: string }> } {
+function createPrompter(params: { configure?: boolean; showBrewInstall?: boolean; multiselect?: string[] }): {
+  prompter: WizardPrompter;
+  notes: Array<{ title?: string; message: string }>;
+} {
   const notes: Array<{ title?: string; message: string }> = [];
 
   const confirmAnswers: boolean[] = [];
@@ -105,9 +104,7 @@ function createPrompter(params: {
       notes.push({ title, message });
     }),
     select: vi.fn(async () => "npm") as unknown as WizardPrompter["select"],
-    multiselect: vi.fn(
-      async () => params.multiselect ?? ["__skip__"],
-    ) as unknown as WizardPrompter["multiselect"],
+    multiselect: vi.fn(async () => params.multiselect ?? ["__skip__"]) as unknown as WizardPrompter["multiselect"],
     text: vi.fn(async () => ""),
     confirm: vi.fn(async ({ message }) => {
       if (message === "Show Homebrew install command?") {

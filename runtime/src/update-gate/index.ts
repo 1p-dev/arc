@@ -24,10 +24,7 @@ export { compareSemver } from "./semver.js";
 // the update-gate seam's initUpdates and the tests -- import the module
 // directly. Barrel weight is seam weight (plugin-graph-budget.test.ts).
 export { listPendingUpdateVersions, VERSION_UPDATES_DIRNAME } from "./shipped-notes.js";
-export {
-  ensureWalkthroughSessionKey,
-  isWalkthroughSessionForVersion,
-} from "./walkthrough-session.js";
+export { ensureWalkthroughSessionKey, isWalkthroughSessionForVersion } from "./walkthrough-session.js";
 export {
   buildMainUpdateDirective,
   checkUpdateGate,

@@ -30,14 +30,8 @@ describe("diff viewer readiness dataset keys", () => {
     expect(LEGACY_VIEWER_READY_DATASET_KEY).toBe("openclawDiffsReady");
     expect(VIEWER_ERROR_DATASET_KEY).toBe("easyDiffsError");
     expect(LEGACY_VIEWER_ERROR_DATASET_KEY).toBe("openclawDiffsError");
-    expect([...ACCEPTED_VIEWER_READY_DATASET_KEYS]).toEqual([
-      "easyDiffsReady",
-      "openclawDiffsReady",
-    ]);
-    expect([...ACCEPTED_VIEWER_ERROR_DATASET_KEYS]).toEqual([
-      "easyDiffsError",
-      "openclawDiffsError",
-    ]);
+    expect([...ACCEPTED_VIEWER_READY_DATASET_KEYS]).toEqual(["easyDiffsReady", "openclawDiffsReady"]);
+    expect([...ACCEPTED_VIEWER_ERROR_DATASET_KEYS]).toEqual(["easyDiffsError", "openclawDiffsError"]);
   });
 
   it("reads ready from either key", () => {

@@ -12,13 +12,7 @@ import { applyCliProfileEnv, parseCliProfileArgs } from "./profile.js";
 
 describe("parseCliProfileArgs", () => {
   it("leaves gateway --dev for subcommands", () => {
-    const res = parseCliProfileArgs([
-      "node",
-      "openclaw",
-      "gateway",
-      "--dev",
-      "--allow-unconfigured",
-    ]);
+    const res = parseCliProfileArgs(["node", "openclaw", "gateway", "--dev", "--allow-unconfigured"]);
     if (!res.ok) {
       throw new Error(res.error);
     }
@@ -146,9 +140,7 @@ describe("applyCliProfileEnv spelling discipline", () => {
 
       expect(env.OPENCLAW_GATEWAY_PORT).toBe("19099");
       expect(env.EASY_GATEWAY_PORT).toBeUndefined();
-      expect(readEasyEnv(env as NodeJS.ProcessEnv, requireEasyEnvAlias("EASY_GATEWAY_PORT"))).toBe(
-        "19099",
-      );
+      expect(readEasyEnv(env as NodeJS.ProcessEnv, requireEasyEnvAlias("EASY_GATEWAY_PORT"))).toBe("19099");
       expect(captured).toEqual([formatLegacyEnvNotice(requireEasyEnvAlias("EASY_GATEWAY_PORT"))]);
     } finally {
       setLegacyEnvNoticeEmitterForTests(null);
@@ -183,9 +175,7 @@ describe("applyCliProfileEnv spelling discipline", () => {
       // A canon read over this env notices the GENUINE legacy state dir and
       // only that; the profile's own derivations stay silent.
       expect(readEasyEnv(env as NodeJS.ProcessEnv, EASY_STATE_DIR_ENV)).toBe("/custom");
-      expect(readEasyEnv(env as NodeJS.ProcessEnv, EASY_CONFIG_PATH_ENV)).toBe(
-        path.join("/custom", "openclaw.json"),
-      );
+      expect(readEasyEnv(env as NodeJS.ProcessEnv, EASY_CONFIG_PATH_ENV)).toBe(path.join("/custom", "openclaw.json"));
       expect(captured).toEqual([formatLegacyEnvNotice(EASY_STATE_DIR_ENV)]);
     } finally {
       setLegacyEnvNoticeEmitterForTests(null);

@@ -10,15 +10,11 @@ export type OutboundMediaLoadOptions = {
   optimizeImages?: boolean;
 };
 
-export function resolveOutboundMediaLocalRoots(
-  mediaLocalRoots?: readonly string[],
-): readonly string[] | undefined {
+export function resolveOutboundMediaLocalRoots(mediaLocalRoots?: readonly string[]): readonly string[] | undefined {
   return mediaLocalRoots && mediaLocalRoots.length > 0 ? mediaLocalRoots : undefined;
 }
 
-export function buildOutboundMediaLoadOptions(
-  params: OutboundMediaLoadParams = {},
-): OutboundMediaLoadOptions {
+export function buildOutboundMediaLoadOptions(params: OutboundMediaLoadParams = {}): OutboundMediaLoadOptions {
   const localRoots = resolveOutboundMediaLocalRoots(params.mediaLocalRoots);
   return {
     ...(params.maxBytes !== undefined ? { maxBytes: params.maxBytes } : {}),

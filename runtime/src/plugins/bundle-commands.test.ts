@@ -32,13 +32,9 @@ describe("loadEnabledClaudeBundleCommands", () => {
       );
       await fs.writeFile(
         path.join(pluginRoot, "commands", "office-hours.md"),
-        [
-          "---",
-          "description: Help with scoping and architecture",
-          "---",
-          "Give direct engineering advice.",
-          "",
-        ].join("\n"),
+        ["---", "description: Help with scoping and architecture", "---", "Give direct engineering advice.", ""].join(
+          "\n",
+        ),
         "utf-8",
       );
       await fs.writeFile(

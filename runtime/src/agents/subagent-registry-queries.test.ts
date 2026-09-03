@@ -205,12 +205,8 @@ describe("subagent registry query regressions", () => {
       }),
     ]);
 
-    expect(
-      countPendingDescendantRunsExcludingRunFromRuns(runs, "agent:main:main", "run-self"),
-    ).toBe(1);
-    expect(
-      countPendingDescendantRunsExcludingRunFromRuns(runs, "agent:main:main", "run-sibling"),
-    ).toBe(1);
+    expect(countPendingDescendantRunsExcludingRunFromRuns(runs, "agent:main:main", "run-self")).toBe(1);
+    expect(countPendingDescendantRunsExcludingRunFromRuns(runs, "agent:main:main", "run-sibling")).toBe(1);
   });
 
   it("counts ended orchestrators with pending descendants as active", () => {
@@ -366,9 +362,7 @@ describe("subagent registry query regressions", () => {
     expect(resolveRequesterForChildSessionFromRuns(runs, childTwoSessionKey)).toMatchObject({
       requesterSessionKey: parentSessionKey,
     });
-    expect(shouldIgnorePostCompletionAnnounceForSessionFromRuns(runs, parentSessionKey)).toBe(
-      false,
-    );
+    expect(shouldIgnorePostCompletionAnnounceForSessionFromRuns(runs, parentSessionKey)).toBe(false);
 
     runs.set(
       "run-child-one",
@@ -407,9 +401,7 @@ describe("subagent registry query regressions", () => {
     expect(resolveRequesterForChildSessionFromRuns(runs, childThreeSessionKey)).toMatchObject({
       requesterSessionKey: parentSessionKey,
     });
-    expect(shouldIgnorePostCompletionAnnounceForSessionFromRuns(runs, parentSessionKey)).toBe(
-      false,
-    );
+    expect(shouldIgnorePostCompletionAnnounceForSessionFromRuns(runs, parentSessionKey)).toBe(false);
 
     runs.set(
       "run-child-three",
@@ -481,9 +473,7 @@ describe("run-scoped active descendant queries (zombie exclusion)", () => {
     ]);
 
     expect(countActiveDescendantRunsSinceFromRuns(runs, cron, runStartedAt)).toBe(1);
-    expect(
-      listActiveDescendantRunsSinceFromRuns(runs, cron, runStartedAt).map((r) => r.runId),
-    ).toEqual(["run-fresh"]);
+    expect(listActiveDescendantRunsSinceFromRuns(runs, cron, runStartedAt).map((r) => r.runId)).toEqual(["run-fresh"]);
   });
 
   it("excludes ended descendants even when they started during this run", () => {
@@ -526,9 +516,9 @@ describe("run-scoped active descendant queries (zombie exclusion)", () => {
       }),
     ]);
 
-    expect(
-      listActiveDescendantRunsSinceFromRuns(runs, cron, runStartedAt).map((r) => r.runId),
-    ).toEqual(["run-no-started"]);
+    expect(listActiveDescendantRunsSinceFromRuns(runs, cron, runStartedAt).map((r) => r.runId)).toEqual([
+      "run-no-started",
+    ]);
   });
 
   it("admits a descendant registered just inside the tolerance window but not one before it", () => {
@@ -547,9 +537,9 @@ describe("run-scoped active descendant queries (zombie exclusion)", () => {
       }),
     ]);
 
-    expect(
-      listActiveDescendantRunsSinceFromRuns(runs, cron, runStartedAt).map((r) => r.runId),
-    ).toEqual(["run-within-tolerance"]);
+    expect(listActiveDescendantRunsSinceFromRuns(runs, cron, runStartedAt).map((r) => r.runId)).toEqual([
+      "run-within-tolerance",
+    ]);
   });
 });
 

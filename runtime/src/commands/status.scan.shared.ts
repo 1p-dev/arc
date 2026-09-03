@@ -4,10 +4,7 @@ import { buildGatewayConnectionDetails } from "../gateway/call.js";
 import { normalizeControlUiBasePath } from "../gateway/control-ui-shared.js";
 import { probeGateway } from "../gateway/probe.js";
 import type { MemoryProviderStatus } from "../memory/types.js";
-import {
-  pickGatewaySelfPresence,
-  resolveGatewayProbeAuthResolution,
-} from "./status.gateway-probe.js";
+import { pickGatewaySelfPresence, resolveGatewayProbeAuthResolution } from "./status.gateway-probe.js";
 
 export type MemoryStatusSnapshot = MemoryProviderStatus & {
   agentId: string;
@@ -32,16 +29,11 @@ export type GatewayProbeSnapshot = {
 };
 
 export function hasExplicitMemorySearchConfig(cfg: EasyConfig, agentId: string): boolean {
-  if (
-    cfg.agents?.defaults &&
-    Object.prototype.hasOwnProperty.call(cfg.agents.defaults, "memorySearch")
-  ) {
+  if (cfg.agents?.defaults && Object.prototype.hasOwnProperty.call(cfg.agents.defaults, "memorySearch")) {
     return true;
   }
   const agents = Array.isArray(cfg.agents?.list) ? cfg.agents.list : [];
-  return agents.some(
-    (agent) => agent?.id === agentId && Object.prototype.hasOwnProperty.call(agent, "memorySearch"),
-  );
+  return agents.some((agent) => agent?.id === agentId && Object.prototype.hasOwnProperty.call(agent, "memorySearch"));
 }
 
 export function resolveMemoryPluginStatus(cfg: EasyConfig): MemoryPluginStatus {
@@ -62,8 +54,7 @@ export async function resolveGatewayProbeSnapshot(params: {
 }): Promise<GatewayProbeSnapshot> {
   const gatewayConnection = buildGatewayConnectionDetails({ config: params.cfg });
   const isRemoteMode = params.cfg.gateway?.mode === "remote";
-  const remoteUrlRaw =
-    typeof params.cfg.gateway?.remote?.url === "string" ? params.cfg.gateway.remote.url : "";
+  const remoteUrlRaw = typeof params.cfg.gateway?.remote?.url === "string" ? params.cfg.gateway.remote.url : "";
   const remoteUrlMissing = isRemoteMode && !remoteUrlRaw.trim();
   const gatewayMode = isRemoteMode ? "remote" : "local";
   const gatewayProbeAuthResolution = await resolveGatewayProbeAuthResolution(params.cfg);
@@ -109,11 +100,7 @@ export async function resolveSharedMemoryStatusSnapshot(params: {
   agentStatus: { defaultId?: string | null };
   memoryPlugin: MemoryPluginStatus;
   resolveMemoryConfig: (cfg: EasyConfig, agentId: string) => { store: { path: string } } | null;
-  getMemorySearchManager: (params: {
-    cfg: EasyConfig;
-    agentId: string;
-    purpose: "status";
-  }) => Promise<{
+  getMemorySearchManager: (params: { cfg: EasyConfig; agentId: string; purpose: "status" }) => Promise<{
     manager: {
       probeVectorAvailability(): Promise<boolean>;
       status(): MemoryProviderStatus;
@@ -128,19 +115,14 @@ export async function resolveSharedMemoryStatusSnapshot(params: {
   }
   const agentId = agentStatus.defaultId ?? "main";
   const defaultStorePath = params.requireDefaultStore?.(agentId);
-  if (
-    defaultStorePath &&
-    !hasExplicitMemorySearchConfig(cfg, agentId) &&
-    !existsSync(defaultStorePath)
-  ) {
+  if (defaultStorePath && !hasExplicitMemorySearchConfig(cfg, agentId) && !existsSync(defaultStorePath)) {
     return null;
   }
   const resolvedMemory = params.resolveMemoryConfig(cfg, agentId);
   if (!resolvedMemory) {
     return null;
   }
-  const shouldInspectStore =
-    hasExplicitMemorySearchConfig(cfg, agentId) || existsSync(resolvedMemory.store.path);
+  const shouldInspectStore = hasExplicitMemorySearchConfig(cfg, agentId) || existsSync(resolvedMemory.store.path);
   if (!shouldInspectStore) {
     return null;
   }

@@ -7,11 +7,7 @@ import { vaultConsumerForSecretPath } from "../../secrets/vault-resolution.js";
 import type { VaultService } from "../service.js";
 import type { VaultAuthorizationContext, VaultItemKind } from "../types.js";
 import { importVaultMigrationCandidate } from "./import.js";
-import type {
-  VaultMigrationCandidate,
-  VaultMigrationImportResult,
-  VaultMigrationScanResult,
-} from "./types.js";
+import type { VaultMigrationCandidate, VaultMigrationImportResult, VaultMigrationScanResult } from "./types.js";
 
 export type ConfigMigrationRuntime = {
   service: VaultService;
@@ -49,11 +45,7 @@ function inferKind(path: string, value: unknown): VaultItemKind {
   if (normalized.includes("private") || normalized.includes("identity")) return "private-key";
   if (normalized.includes("certificate")) return "certificate";
   if (normalized.includes("password")) return "password";
-  if (
-    normalized.includes("token") ||
-    normalized.includes("apikey") ||
-    normalized.includes("secret")
-  ) {
+  if (normalized.includes("token") || normalized.includes("apikey") || normalized.includes("secret")) {
     return "api-key";
   }
   return "secret-text";
@@ -66,11 +58,7 @@ function materialForValue(value: unknown): Buffer | undefined {
 }
 
 function isEmptyOptionalValue(value: unknown): boolean {
-  return (
-    value === undefined ||
-    value === null ||
-    (typeof value === "string" && value.trim().length === 0)
-  );
+  return value === undefined || value === null || (typeof value === "string" && value.trim().length === 0);
 }
 
 function discoverConfigCandidates(
@@ -140,9 +128,7 @@ function discoverConfigCandidates(
   return { candidates, unknown };
 }
 
-function importSummary(
-  records: VaultMigrationImportResult["records"],
-): VaultMigrationImportResult["summary"] {
+function importSummary(records: VaultMigrationImportResult["records"]): VaultMigrationImportResult["summary"] {
   return {
     imported: records.filter((record) => record.status === "imported").length,
     "already-imported": records.filter((record) => record.status === "already-imported").length,
@@ -151,9 +137,7 @@ function importSummary(
   };
 }
 
-export async function scanEasyConfigMigration(
-  runtime: ConfigMigrationRuntime,
-): Promise<VaultMigrationScanResult> {
+export async function scanEasyConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationScanResult> {
   const discovered = discoverConfigCandidates(runtime.config, runtime.env ?? process.env);
   for (const { candidate } of discovered.candidates) {
     if (await runtime.service.findImportedItem(runtime.context, candidate.sourceId)) {
@@ -174,8 +158,7 @@ export async function scanEasyConfigMigration(
     unknown: discovered.unknown,
     summary: {
       ready: reports.filter((candidate) => candidate.status === "ready").length,
-      alreadyImported: reports.filter((candidate) => candidate.status === "already-imported")
-        .length,
+      alreadyImported: reports.filter((candidate) => candidate.status === "already-imported").length,
       conflicts: 0,
       duplicates: 0,
       reviewRequired: discovered.unknown.length,
@@ -183,9 +166,7 @@ export async function scanEasyConfigMigration(
   };
 }
 
-export async function importEasyConfigMigration(
-  runtime: ConfigMigrationRuntime,
-): Promise<VaultMigrationImportResult> {
+export async function importEasyConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationImportResult> {
   const { candidates } = discoverConfigCandidates(runtime.config, runtime.env ?? process.env);
   const records: VaultMigrationImportResult["records"] = [];
   for (const { candidate } of candidates) {

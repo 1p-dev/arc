@@ -36,8 +36,7 @@ describe("runMessageAction plugin dispatch", () => {
       config: createAlwaysConfiguredPluginConfig(),
       actions: {
         describeMessageTool: () => ({ actions: ["pin", "list-pins", "member-info"] }),
-        supportsAction: ({ action }) =>
-          action === "pin" || action === "list-pins" || action === "member-info",
+        supportsAction: ({ action }) => action === "pin" || action === "list-pins" || action === "member-info",
         handleAction,
       },
     };
@@ -700,9 +699,7 @@ describe("runMessageAction plugin dispatch", () => {
         name: "falls back to agent binding account",
         args: {
           cfg: {
-            bindings: [
-              { agentId: "agent-b", match: { channel: "discord", accountId: "account-b" } },
-            ],
+            bindings: [{ agentId: "agent-b", match: { channel: "discord", accountId: "account-b" } }],
           } as EasyConfig,
           agentId: "agent-b",
         },

@@ -47,7 +47,6 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   claimConversationForRun,
   clearAllConversationLocks,
@@ -55,26 +54,19 @@ import {
   releaseConversationLock,
   releaseConversationLocksByRunId,
 } from "../../channels/flow-conversation-locks.js";
-import {
-  askOperator,
-  cancelOperatorRequest,
-  type Urgency,
-} from "../../channels/operator/registry.js";
-import {
-  resolveDefaultEmailAccountId,
-  sendRuntimeChannelMessage,
-} from "../../channels/runtime-channel-send.js";
+import { askOperator, cancelOperatorRequest, type Urgency } from "../../channels/operator/registry.js";
+import { resolveDefaultEmailAccountId, sendRuntimeChannelMessage } from "../../channels/runtime-channel-send.js";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
 } from "../../gateway/loopback/subagent-backend.js";
-import {
-  listRuns,
-} from "../../jobs/store/runs.js";
-import {
-  type EasyPluginApi,
-} from "../../plugins/types.js";
+import { listRuns } from "../../jobs/store/runs.js";
+import { type EasyPluginApi } from "../../plugins/types.js";
+import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
+import { DEFAULT_PROJECT_ID, flowProjectEntityId, projectMembershipSet } from "../../projects/store.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   type AcceptanceSmokeCase,
   type AcceptanceSmokeResult,
@@ -86,12 +78,8 @@ import {
   resolveAcceptanceSmokeCases,
   summariseAcceptanceResult,
 } from "../builds/acceptance.js";
-import {
-  cleanupFlowBuildArtifacts,
-} from "../builds/artifact-cleanup.js";
-import {
-  type FlowArtifactSpec,
-} from "../builds/artifact-spec.js";
+import { cleanupFlowBuildArtifacts } from "../builds/artifact-cleanup.js";
+import { type FlowArtifactSpec } from "../builds/artifact-spec.js";
 import {
   assertFlowBuildArtifactIntegrity,
   makeFlowBuildArtifactTreeWritable,
@@ -99,9 +87,7 @@ import {
   type StagedFlowBuildArtifact,
   stageFlowBuildArtifact,
 } from "../builds/artifacts.js";
-import {
-  commitAcceptedFlowBuild,
-} from "../builds/commit.js";
+import { commitAcceptedFlowBuild } from "../builds/commit.js";
 import {
   computeFlowSourceHash,
   createFlowBuild,
@@ -109,6 +95,8 @@ import {
   getLatestSuccessfulFlowBuild,
   listFlowBuilds,
 } from "../builds/registry.js";
+import { parseFlow } from "../lib/parser.js";
+import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../lib/types.js";
 import {
   appendRuntimeEvent,
   applyTransition,
@@ -144,22 +132,13 @@ import {
   stopArtifactRun,
   vendorRuntimeIntoFlow,
 } from "./artifact-runner.js";
-import {
-  publishEvent,
-} from "./event-bus.js";
-import {
-  validateFlowRuntimeGrant,
-} from "./grants.js";
-import {
-  requestFlowRunHealing,
-} from "./healing.js";
-import {
-  type FlowRuntimeMethodHandler,
-  startFlowRuntimeLocalBridge,
-} from "./local-bridge.js";
-import {
-  listAsks,
-} from "./pending-asks.js";
+import { completeAskWithReply } from "./ask-reply.js";
+import { resolveArtifactPath, resolveSnapshotFile } from "./build-inputs.js";
+import { publishEvent } from "./event-bus.js";
+import { validateFlowRuntimeGrant } from "./grants.js";
+import { requestFlowRunHealing } from "./healing.js";
+import { type FlowRuntimeMethodHandler, startFlowRuntimeLocalBridge } from "./local-bridge.js";
+import { listAsks } from "./pending-asks.js";
 import {
   collectGroundedAcceptanceWarnings,
   readEntryPointFromManifest,
@@ -167,32 +146,8 @@ import {
   validateRecipientResolution,
   validateRecipientShapes,
 } from "./recipient-gate.js";
-import {
-  listOpenWaits,
-} from "./run-waits.js";
-import {
-  extractLastAssistantText,
-} from "./subagent-messages.js";
-import { completeAskWithReply } from "./ask-reply.js";
-
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
-import {
-  DEFAULT_FLOW_SHAPE,
-  type FlowRun,
-  type FlowShape,
-} from "../lib/types.js";
-import { parseFlow } from "../lib/parser.js";
-import {
-  DEFAULT_PROJECT_ID,
-  flowProjectEntityId,
-  projectMembershipSet,
-} from "../../projects/store.js";
-import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
-
-import {
-  resolveArtifactPath,
-  resolveSnapshotFile,
-} from "./build-inputs.js";
+import { listOpenWaits } from "./run-waits.js";
+import { extractLastAssistantText } from "./subagent-messages.js";
 
 /**
  * A credential the manifest declares must be one the artifact actually calls.
@@ -268,9 +223,7 @@ export function validateDeclaredCredentialsAreUsed(params: {
   const unused: string[] = [];
   for (const definition of declared) {
     const name = definition.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const called = new RegExp(
-      `\\b(?:credentials|vault)\\s*\\.\\s*(?:use|request)\\s*\\(\\s*["'\`]${name}["'\`]`,
-    );
+    const called = new RegExp(`\\b(?:credentials|vault)\\s*\\.\\s*(?:use|request)\\s*\\(\\s*["'\`]${name}["'\`]`);
     if (!called.test(corpus)) unused.push(definition.name);
   }
   if (unused.length > 0) {
@@ -301,15 +254,12 @@ export function validatePrimitiveUsage(params: {
 
   if (hasChannelTrigger) {
     const importsInbound =
-      /from\s+["']flowdown-runtime\/inbound["']/.test(source) ||
-      /normaliseInbound\s*\(/.test(source);
+      /from\s+["']flowdown-runtime\/inbound["']/.test(source) || /normaliseInbound\s*\(/.test(source);
     const importsConversation =
-      /from\s+["']flowdown-runtime\/conversation["']/.test(source) ||
-      /AgentConversation\b/.test(source);
+      /from\s+["']flowdown-runtime\/conversation["']/.test(source) || /AgentConversation\b/.test(source);
     const missing: string[] = [];
     if (!importsInbound) missing.push("flowdown-runtime/inbound (normaliseInbound)");
-    if (!importsConversation)
-      missing.push("flowdown-runtime/conversation (AgentConversation router)");
+    if (!importsConversation) missing.push("flowdown-runtime/conversation (AgentConversation router)");
     if (missing.length > 0) {
       throw new Error(
         `Flowdown build acceptance failed: this flow has a channel.message trigger but artifact.mjs does not use the v5 routing primitives (${missing.join(", ")}). ` +
@@ -320,11 +270,7 @@ export function validatePrimitiveUsage(params: {
   }
 
   // Scenario gate integrity: a present scenarios.test.mjs must use the runner.
-  const scenariosPath = resolveSnapshotFile(
-    params.flowPath,
-    params.artifactCwd,
-    "scenarios.test.mjs",
-  );
+  const scenariosPath = resolveSnapshotFile(params.flowPath, params.artifactCwd, "scenarios.test.mjs");
   if (existsSync(scenariosPath)) {
     const sc = readFileSync(scenariosPath, "utf8");
     // The scenario test must exercise the artifact through the primitives'
@@ -334,9 +280,7 @@ export function validatePrimitiveUsage(params: {
     // primitives. Both shapes are fine; a bare assert test is not.
     const usesRunner = /ScenarioRunner\b/.test(sc);
     const usesHooks =
-      /__test\b/.test(sc) ||
-      /resetConversationTestState\b/.test(sc) ||
-      /resetStateTestStore\b/.test(sc);
+      /__test\b/.test(sc) || /resetConversationTestState\b/.test(sc) || /resetStateTestStore\b/.test(sc);
     const importsArtifact = /artifact\.mjs/.test(sc);
     if (!usesRunner && !(usesHooks && importsArtifact)) {
       throw new Error(
@@ -382,8 +326,7 @@ export const FLOW_ARTIFACT_SECURITY_RULES: Array<{
   {
     rule: "vault_resolve",
     pattern: /vault[_-]?resolve|resolveForIntegration|consumeLease/iu,
-    message:
-      "model-readable vault resolution is forbidden; use the structured broker request surface",
+    message: "model-readable vault resolution is forbidden; use the structured broker request surface",
   },
   {
     rule: "environment_inheritance",
@@ -393,8 +336,7 @@ export const FLOW_ARTIFACT_SECURITY_RULES: Array<{
   {
     rule: "broker_capability_access",
     pattern: /FLOWDOWN_VAULT_SESSIONS_JSON|capabilityPath/iu,
-    message:
-      "broker capability projection is retired; call rt.credentials with an approved binding name",
+    message: "broker capability projection is retired; call rt.credentials with an approved binding name",
   },
 ];
 
@@ -404,21 +346,12 @@ export function collectFlowArtifactSecurityFindings(params: {
   artifactEnv?: Record<string, string>;
 }): FlowArtifactSecurityFinding[] {
   const root = resolve(
-    params.artifactCwd && isAbsolute(params.artifactCwd)
-      ? params.artifactCwd
-      : dirname(params.flowPath),
+    params.artifactCwd && isAbsolute(params.artifactCwd) ? params.artifactCwd : dirname(params.flowPath),
   );
   const files: string[] = [];
   const walk = (directory: string): void => {
-    for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    )) {
-      if (
-        entry.name === "node_modules" ||
-        entry.name === ".git" ||
-        entry.name === ".flowdown-state"
-      )
-        continue;
+    for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.name === "node_modules" || entry.name === ".git" || entry.name === ".flowdown-state") continue;
       const path = join(directory, entry.name);
       if (entry.isDirectory()) {
         walk(path);
@@ -428,9 +361,7 @@ export function collectFlowArtifactSecurityFindings(params: {
       if (/(?:^|\.)test\.|^scenarios\.test\./iu.test(entry.name)) continue;
       files.push(path);
       if (files.length > 256) {
-        throw new Error(
-          "Flowdown build acceptance failed: artifact source exceeds the 256-file security scan limit",
-        );
+        throw new Error("Flowdown build acceptance failed: artifact source exceeds the 256-file security scan limit");
       }
     }
   };
@@ -440,9 +371,7 @@ export function collectFlowArtifactSecurityFindings(params: {
   for (const path of files) {
     const source = readFileSync(path, "utf8");
     if (Buffer.byteLength(source, "utf8") > 1_000_000) {
-      throw new Error(
-        `Flowdown build acceptance failed: ${relative(root, path)} exceeds the 1 MB security scan limit`,
-      );
+      throw new Error(`Flowdown build acceptance failed: ${relative(root, path)} exceeds the 1 MB security scan limit`);
     }
     const lines = source.split(/\r?\n/u);
     for (let index = 0; index < lines.length; index += 1) {
@@ -510,11 +439,7 @@ export async function validateScenarios(params: {
   artifactCwd?: string;
 }): Promise<void> {
   const flowDir = dirname(params.flowPath);
-  const scenariosPath = resolveSnapshotFile(
-    params.flowPath,
-    params.artifactCwd,
-    "scenarios.test.mjs",
-  );
+  const scenariosPath = resolveSnapshotFile(params.flowPath, params.artifactCwd, "scenarios.test.mjs");
   if (!existsSync(scenariosPath)) return; // no scenarios -> smoke is the only gate
 
   const cwd = params.artifactCwd && isAbsolute(params.artifactCwd) ? params.artifactCwd : flowDir;

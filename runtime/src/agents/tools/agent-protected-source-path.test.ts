@@ -28,8 +28,8 @@ describe("agent-protected source paths", () => {
   });
 
   it("blocks a protected path used as an image-result source", async () => {
-    await expect(
-      imageResultFromFile({ label: "test:protected", path: protectedConfigPath }),
-    ).rejects.toThrow("Agent source blocked");
+    await expect(imageResultFromFile({ label: "test:protected", path: protectedConfigPath })).rejects.toThrow(
+      "Agent source blocked",
+    );
   });
 });

@@ -70,10 +70,7 @@ export function resolveUsageRetryAt(headers: Headers, now = Date.now()): number 
   return candidates.length > 0 ? Math.max(...candidates) : undefined;
 }
 
-export function buildUsageErrorSnapshot(
-  provider: UsageProviderId,
-  error: string,
-): ProviderUsageSnapshot {
+export function buildUsageErrorSnapshot(provider: UsageProviderId, error: string): ProviderUsageSnapshot {
   return {
     provider,
     displayName: PROVIDER_LABELS[provider],
@@ -82,18 +79,14 @@ export function buildUsageErrorSnapshot(
   };
 }
 
-export function buildUsageHttpErrorSnapshot(
-  options: BuildUsageHttpErrorSnapshotOptions,
-): ProviderUsageSnapshot {
+export function buildUsageHttpErrorSnapshot(options: BuildUsageHttpErrorSnapshotOptions): ProviderUsageSnapshot {
   const tokenExpiredStatuses = options.tokenExpiredStatuses ?? [];
   if (tokenExpiredStatuses.includes(options.status)) {
     return buildUsageErrorSnapshot(options.provider, "Token expired");
   }
   const suffix = options.message?.trim() ? `: ${options.message.trim()}` : "";
   const snapshot = buildUsageErrorSnapshot(options.provider, `HTTP ${options.status}${suffix}`);
-  const retryAt = options.response
-    ? resolveUsageRetryAt(options.response.headers, options.now)
-    : undefined;
+  const retryAt = options.response ? resolveUsageRetryAt(options.response.headers, options.now) : undefined;
   if (retryAt === undefined) {
     return snapshot;
   }

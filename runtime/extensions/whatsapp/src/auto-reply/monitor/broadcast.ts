@@ -1,11 +1,7 @@
 import type { loadConfig } from "easy/plugin-sdk/config-runtime";
 import type { resolveAgentRoute } from "easy/plugin-sdk/routing";
 import { buildAgentSessionKey, deriveLastRoutePolicy } from "easy/plugin-sdk/routing";
-import {
-  buildAgentMainSessionKey,
-  DEFAULT_MAIN_KEY,
-  normalizeAgentId,
-} from "easy/plugin-sdk/routing";
+import { buildAgentMainSessionKey, DEFAULT_MAIN_KEY, normalizeAgentId } from "easy/plugin-sdk/routing";
 import { formatError } from "../../session.js";
 import { whatsappInboundLog } from "../loggers.js";
 import type { WebInboundMsg } from "../types.js";
@@ -75,9 +71,7 @@ export async function maybeBroadcastMessage(params: {
   const agentIds = params.cfg.agents?.list?.map((agent) => normalizeAgentId(agent.id));
   const hasKnownAgents = (agentIds?.length ?? 0) > 0;
   const groupHistorySnapshot =
-    params.msg.chatType === "group"
-      ? (params.groupHistories.get(params.groupHistoryKey) ?? [])
-      : undefined;
+    params.msg.chatType === "group" ? (params.groupHistories.get(params.groupHistoryKey) ?? []) : undefined;
 
   const processForAgent = async (agentId: string): Promise<boolean> => {
     const normalizedAgentId = normalizeAgentId(agentId);

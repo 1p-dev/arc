@@ -140,8 +140,7 @@ async function createOpenShellSandboxBackend(params: {
     remoteWorkspaceDir: params.pluginConfig.remoteWorkspaceDir,
     remoteAgentWorkspaceDir: params.pluginConfig.remoteAgentWorkspaceDir,
     runRemoteShellScript: async (command) => await impl.runRemoteShellScript(command),
-    syncLocalPathToRemote: async (localPath, remotePath) =>
-      await impl.syncLocalPathToRemote(localPath, remotePath),
+    syncLocalPathToRemote: async (localPath, remotePath) => await impl.syncLocalPathToRemote(localPath, remotePath),
   };
 }
 
@@ -195,8 +194,7 @@ class OpenShellSandboxBackendImpl {
               backend: self.asHandle(),
             }),
       runRemoteShellScript: async (command) => await self.runRemoteShellScript(command),
-      syncLocalPathToRemote: async (localPath, remotePath) =>
-        await self.syncLocalPathToRemote(localPath, remotePath),
+      syncLocalPathToRemote: async (localPath, remotePath) => await self.syncLocalPathToRemote(localPath, remotePath),
     };
   }
 
@@ -247,9 +245,7 @@ class OpenShellSandboxBackendImpl {
     }
   }
 
-  async runRemoteShellScript(
-    params: SandboxBackendCommandParams,
-  ): Promise<SandboxBackendCommandResult> {
+  async runRemoteShellScript(params: SandboxBackendCommandParams): Promise<SandboxBackendCommandResult> {
     await this.ensureSandboxExists();
     await this.maybeSeedRemoteWorkspace();
     return await this.runRemoteShellScriptInternal(params);
@@ -349,13 +345,9 @@ class OpenShellSandboxBackendImpl {
       this.params.execContext.sandboxName,
       "--from",
       this.params.execContext.config.from,
-      ...(this.params.execContext.config.policy
-        ? ["--policy", this.params.execContext.config.policy]
-        : []),
+      ...(this.params.execContext.config.policy ? ["--policy", this.params.execContext.config.policy] : []),
       ...(this.params.execContext.config.gpu ? ["--gpu"] : []),
-      ...(this.params.execContext.config.autoProviders
-        ? ["--auto-providers"]
-        : ["--no-auto-providers"]),
+      ...(this.params.execContext.config.autoProviders ? ["--auto-providers"] : ["--no-auto-providers"]),
       ...this.params.execContext.config.providers.flatMap((provider) => ["--provider", provider]),
       "--",
       "true",
@@ -377,24 +369,17 @@ class OpenShellSandboxBackendImpl {
       script: 'mkdir -p -- "$1" && find "$1" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +',
       args: [this.params.remoteWorkspaceDir],
     });
-    await this.uploadPathToRemote(
-      this.params.createParams.workspaceDir,
-      this.params.remoteWorkspaceDir,
-    );
+    await this.uploadPathToRemote(this.params.createParams.workspaceDir, this.params.remoteWorkspaceDir);
 
     if (
       this.params.createParams.cfg.workspaceAccess !== "none" &&
-      path.resolve(this.params.createParams.agentWorkspaceDir) !==
-        path.resolve(this.params.createParams.workspaceDir)
+      path.resolve(this.params.createParams.agentWorkspaceDir) !== path.resolve(this.params.createParams.workspaceDir)
     ) {
       await this.runRemoteShellScriptInternal({
         script: 'mkdir -p -- "$1" && find "$1" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +',
         args: [this.params.remoteAgentWorkspaceDir],
       });
-      await this.uploadPathToRemote(
-        this.params.createParams.agentWorkspaceDir,
-        this.params.remoteAgentWorkspaceDir,
-      );
+      await this.uploadPathToRemote(this.params.createParams.agentWorkspaceDir, this.params.remoteAgentWorkspaceDir);
     }
   }
 
@@ -403,13 +388,7 @@ class OpenShellSandboxBackendImpl {
     try {
       const result = await runOpenShellCli({
         context: this.params.execContext,
-        args: [
-          "sandbox",
-          "download",
-          this.params.execContext.sandboxName,
-          this.params.remoteWorkspaceDir,
-          tmpDir,
-        ],
+        args: ["sandbox", "download", this.params.execContext.sandboxName, this.params.remoteWorkspaceDir, tmpDir],
         cwd: this.params.createParams.workspaceDir,
       });
       if (result.code !== 0) {
@@ -427,14 +406,7 @@ class OpenShellSandboxBackendImpl {
   private async uploadPathToRemote(localPath: string, remotePath: string): Promise<void> {
     const result = await runOpenShellCli({
       context: this.params.execContext,
-      args: [
-        "sandbox",
-        "upload",
-        "--no-git-ignore",
-        this.params.execContext.sandboxName,
-        localPath,
-        remotePath,
-      ],
+      args: ["sandbox", "upload", "--no-git-ignore", this.params.execContext.sandboxName, localPath, remotePath],
       cwd: this.params.createParams.workspaceDir,
     });
     if (result.code !== 0) {
@@ -474,9 +446,6 @@ function buildOpenShellSandboxName(scopeKey: string): string {
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 32);
-  const hash = Array.from(trimmed).reduce(
-    (acc, char) => ((acc * 33) ^ char.charCodeAt(0)) >>> 0,
-    5381,
-  );
+  const hash = Array.from(trimmed).reduce((acc, char) => ((acc * 33) ^ char.charCodeAt(0)) >>> 0, 5381);
   return `openclaw-${safe || "session"}-${hash.toString(16).slice(0, 8)}`;
 }

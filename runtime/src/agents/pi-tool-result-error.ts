@@ -68,8 +68,7 @@ export function installToolResultErrorAlignment(agent: Pick<Agent, "afterToolCal
   const previousAfterToolCall = agent.afterToolCall;
   const alignedAfterToolCall: NonNullable<Agent["afterToolCall"]> = async (context, signal) => {
     const initialIsError = context.isError || isToolResultError(context.result);
-    const alignedContext =
-      initialIsError === context.isError ? context : { ...context, isError: initialIsError };
+    const alignedContext = initialIsError === context.isError ? context : { ...context, isError: initialIsError };
     const override = await previousAfterToolCall?.call(agent, alignedContext, signal);
     const effectiveResult: AgentToolResult<unknown> = {
       ...context.result,

@@ -11,12 +11,7 @@ function environmentFlagEnabled(value: string | undefined): boolean {
 }
 
 function isLoopbackHostname(hostname: string): boolean {
-  return (
-    hostname === "localhost" ||
-    hostname === "127.0.0.1" ||
-    hostname === "::1" ||
-    hostname === "[::1]"
-  );
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
 }
 
 export function vaultRequestOrigin(
@@ -34,13 +29,9 @@ export function vaultRequestOrigin(
     const originIsLoopback = isLoopbackHostname(parsed.hostname);
     const hostIsLoopback = isLoopbackHostname(host.hostname);
     const allowLoopbackOrigins =
-      options.allowLoopbackOrigins ??
-      environmentFlagEnabled(process.env[VAULT_ALLOW_LOOPBACK_ORIGINS_ENV]);
+      options.allowLoopbackOrigins ?? environmentFlagEnabled(process.env[VAULT_ALLOW_LOOPBACK_ORIGINS_ENV]);
 
-    if (
-      parsed.hostname !== host.hostname &&
-      !(originIsLoopback && (hostIsLoopback || allowLoopbackOrigins))
-    ) {
+    if (parsed.hostname !== host.hostname && !(originIsLoopback && (hostIsLoopback || allowLoopbackOrigins))) {
       return undefined;
     }
     return parsed.origin;

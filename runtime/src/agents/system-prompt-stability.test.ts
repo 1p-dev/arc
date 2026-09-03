@@ -54,12 +54,8 @@ describe("system prompt stability for cache hits", () => {
     }
 
     // Verify specific content consistency
-    const agentsFiles = results.map((result) =>
-      result.find((f) => f.name === DEFAULT_AGENTS_FILENAME),
-    );
-    const userFiles = results.map((result) =>
-      result.find((f) => f.name === DEFAULT_USER_FILENAME),
-    );
+    const agentsFiles = results.map((result) => result.find((f) => f.name === DEFAULT_AGENTS_FILENAME));
+    const userFiles = results.map((result) => result.find((f) => f.name === DEFAULT_USER_FILENAME));
     const sentryFiles = results.map((result) => result.find((f) => f.name === DEFAULT_SENTRY_FILENAME));
 
     // All instances should have identical content

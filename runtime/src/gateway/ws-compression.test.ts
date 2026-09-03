@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  resolveGatewayWsCompressionMode,
-  resolveGatewayWsPerMessageDeflate,
-} from "./ws-compression.js";
+import { resolveGatewayWsCompressionMode, resolveGatewayWsPerMessageDeflate } from "./ws-compression.js";
 
 describe("resolveGatewayWsCompressionMode", () => {
   it("defaults to bounded deflate when unset or blank", () => {
@@ -32,9 +29,7 @@ describe("resolveGatewayWsCompressionMode", () => {
 
 describe("resolveGatewayWsPerMessageDeflate", () => {
   it("returns false when disabled", () => {
-    expect(resolveGatewayWsPerMessageDeflate({ EASY_GATEWAY_WS_COMPRESSION: "off" })).toBe(
-      false,
-    );
+    expect(resolveGatewayWsPerMessageDeflate({ EASY_GATEWAY_WS_COMPRESSION: "off" })).toBe(false);
   });
 
   it("bounds memory by default (no context takeover, capped concurrency)", () => {

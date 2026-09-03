@@ -82,12 +82,7 @@ export function parseCron(source: string, timezone?: string | null): CronSchedul
   };
 }
 
-function parseField(
-  field: string,
-  min: number,
-  max: number,
-  aliases: Record<string, number> = {},
-): Set<number> {
+function parseField(field: string, min: number, max: number, aliases: Record<string, number> = {}): Set<number> {
   const out = new Set<number>();
   for (const part of field.split(",")) {
     addPart(part.trim(), min, max, aliases, out);
@@ -95,13 +90,7 @@ function parseField(
   return out;
 }
 
-function addPart(
-  part: string,
-  min: number,
-  max: number,
-  aliases: Record<string, number>,
-  out: Set<number>,
-): void {
+function addPart(part: string, min: number, max: number, aliases: Record<string, number>, out: Set<number>): void {
   // Step: x/N or */N or N-M/N
   let step = 1;
   let base = part;

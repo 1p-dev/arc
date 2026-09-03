@@ -1,8 +1,4 @@
-import {
-  firstDefined,
-  isSenderIdAllowed,
-  mergeDmAllowFromSources,
-} from "easy/plugin-sdk/allow-from";
+import { firstDefined, isSenderIdAllowed, mergeDmAllowFromSources } from "easy/plugin-sdk/allow-from";
 
 export type NormalizedAllowFrom = {
   entries: string[];
@@ -37,10 +33,7 @@ export const normalizeDmAllowFromWithStore = (params: {
   dmPolicy?: string;
 }): NormalizedAllowFrom => normalizeAllowFrom(mergeDmAllowFromSources(params));
 
-export const isSenderAllowed = (params: {
-  allow: NormalizedAllowFrom;
-  senderId?: string;
-}): boolean => {
+export const isSenderAllowed = (params: { allow: NormalizedAllowFrom; senderId?: string }): boolean => {
   const { allow, senderId } = params;
   return isSenderIdAllowed(allow, senderId, false);
 };

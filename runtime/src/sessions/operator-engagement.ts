@@ -24,9 +24,9 @@
 
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { SessionStore } from "../config/sessions.js";
 import { easyStatePath as statePath, resolveEasyStateDir as getStateDir } from "../canon/paths.js";
 import { sessionIndexGetLastExternalUserAt } from "../chat-catalog/session-index.js";
+import { SessionStore } from "../config/sessions.js";
 
 /**
  * Legacy list of prefixes that mark a user-role entry as a synthetic server
@@ -38,13 +38,13 @@ import { sessionIndexGetLastExternalUserAt } from "../chat-catalog/session-index
  * typed provenance, which is the authoritative classification.
  */
 export const SYNTHETIC_USER_MESSAGE_PREFIXES: readonly string[] = [
-  "[Job complete]",            // orchestrator.ts completion nudges
-  "[[oc:tools-loaded]]",       // tools_load auto-bump continuation
+  "[Job complete]", // orchestrator.ts completion nudges
+  "[[oc:tools-loaded]]", // tools_load auto-bump continuation
   "[[oc:silent-exit-reminder]]", // silent-exit-reminder hook
-  "[[oc:worker-task-init]]",   // task_spawn_worker boot header
-  "[[oc:task-event]]",         // task_complete/fail/drop wake nudge
-  "[[e:job-needs-input]]",     // coordinator asking the operator a question
-  "[[oc:hidden-kickoff]]",     // Legacy/UI hidden kickoff; ui/src/lib/hiddenKickoff.ts
+  "[[oc:worker-task-init]]", // task_spawn_worker boot header
+  "[[oc:task-event]]", // task_complete/fail/drop wake nudge
+  "[[e:job-needs-input]]", // coordinator asking the operator a question
+  "[[oc:hidden-kickoff]]", // Legacy/UI hidden kickoff; ui/src/lib/hiddenKickoff.ts
   // Add new prefixes here when new self-injections land.
 ];
 
@@ -82,17 +82,15 @@ export const ENGAGEMENT_WINDOW_MS = 10 * 60_000;
 function resolveTranscriptPathForSession(sessionKey: string): string | null {
   // sessionKey shape: "agent:<agentId>:..." or bare "<agentId>"
   const m = sessionKey.match(/^agent:([^:]+)/);
-  const agentId = m ? m[1] : (sessionKey.includes(":") ? null : sessionKey);
+  const agentId = m ? m[1] : sessionKey.includes(":") ? null : sessionKey;
   if (!agentId) return null;
   const sessionsDir = statePath("agents", agentId, "sessions");
   const storePath = join(sessionsDir, "sessions.json");
   try {
-    const entry = SessionStore.get(storePath, sessionKey) as
-      | { sessionFile?: string; sessionId?: string }
-      | undefined;
+    const entry = SessionStore.get(storePath, sessionKey) as { sessionFile?: string; sessionId?: string } | undefined;
     if (!entry) return null;
-    const sessionFile = entry.sessionFile
-      ?? (entry.sessionId ? join(sessionsDir, `${entry.sessionId}.jsonl`) : undefined);
+    const sessionFile =
+      entry.sessionFile ?? (entry.sessionId ? join(sessionsDir, `${entry.sessionId}.jsonl`) : undefined);
     if (!sessionFile) return null;
     return isAbsolute(sessionFile) ? sessionFile : join(getStateDir(), sessionFile);
   } catch {
@@ -100,7 +98,9 @@ function resolveTranscriptPathForSession(sessionKey: string): string | null {
   }
 }
 
-function messageFromTranscriptLine(parsed: unknown): { role?: unknown; content?: unknown; timestamp?: unknown; createdAt?: unknown } | null {
+function messageFromTranscriptLine(
+  parsed: unknown,
+): { role?: unknown; content?: unknown; timestamp?: unknown; createdAt?: unknown } | null {
   if (!parsed || typeof parsed !== "object") return null;
   const record = parsed as Record<string, unknown>;
   const nested = record.message;
@@ -114,7 +114,7 @@ function timestampMsFromTranscriptLine(
   parsed: unknown,
   msg?: { timestamp?: unknown; createdAt?: unknown } | null,
 ): number | null {
-  const record = parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : {};
+  const record = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
   const ts = msg?.timestamp ?? msg?.createdAt ?? record.timestamp ?? record.createdAt;
   const tsMs = typeof ts === "number" ? ts : ts ? new Date(String(ts)).getTime() : NaN;
   return Number.isNaN(tsMs) ? null : tsMs;
@@ -149,11 +149,12 @@ function isAbortTranscriptLine(parsed: unknown): boolean {
   if (!msg || msg.role !== "toolResult") return false;
   const content = msg.content;
   if (!Array.isArray(content)) return false;
-  return content.some((part) =>
-    part &&
-    typeof part === "object" &&
-    typeof (part as { text?: unknown }).text === "string" &&
-    /\bAborted\b/.test((part as { text: string }).text)
+  return content.some(
+    (part) =>
+      part &&
+      typeof part === "object" &&
+      typeof (part as { text?: unknown }).text === "string" &&
+      /\bAborted\b/.test((part as { text: string }).text),
   );
 }
 
@@ -163,9 +164,8 @@ interface CachedScan {
   lastAbortMs: number | null;
 }
 
-const SCAN_CACHE: Map<string, CachedScan> =
-  ((globalThis as Record<string, unknown>).__g1_operatorEngagementCache ??=
-    new Map<string, CachedScan>()) as Map<string, CachedScan>;
+const SCAN_CACHE: Map<string, CachedScan> = ((globalThis as Record<string, unknown>).__g1_operatorEngagementCache ??=
+  new Map<string, CachedScan>()) as Map<string, CachedScan>;
 
 /**
  * Timestamp (ms) of the most recent indexed external-user turn in the exact

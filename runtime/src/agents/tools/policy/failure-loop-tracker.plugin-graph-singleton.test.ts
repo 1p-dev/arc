@@ -3,11 +3,7 @@ import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../../plugins/sdk-alias.js";
-import {
-  getInlineLoopStop,
-  recordToolCallOutcome,
-  resetFailureLoop,
-} from "./failure-loop-tracker.js";
+import { getInlineLoopStop, recordToolCallOutcome, resetFailureLoop } from "./failure-loop-tracker.js";
 
 /**
  * The failure streak is ONE per process across the plugin loader's second
@@ -78,9 +74,7 @@ describe("the failure-loop store is one across the plugin loader's second graph"
         notFoundCase: "policy_denied",
       });
     }
-    expect(pluginGraph.getInlineLoopStop(SESSION)).toContain(
-      "is not in your role's tool policy (failed 2x",
-    );
+    expect(pluginGraph.getInlineLoopStop(SESSION)).toContain("is not in your role's tool policy (failed 2x");
   });
 
   it("shares the reset: a success in one graph clears the other's streak", () => {

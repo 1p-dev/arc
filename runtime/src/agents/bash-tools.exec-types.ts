@@ -67,10 +67,7 @@ export type ExecToolDetails =
     }
   | {
       status: "approval-unavailable";
-      reason:
-        | "initiating-platform-disabled"
-        | "initiating-platform-unsupported"
-        | "no-approval-route";
+      reason: "initiating-platform-disabled" | "initiating-platform-unsupported" | "no-approval-route";
       channelLabel?: string;
       sentApproverDms?: boolean;
       host: ExecHost;

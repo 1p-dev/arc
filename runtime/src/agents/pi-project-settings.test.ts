@@ -9,9 +9,7 @@ type EmbeddedPiSettingsArgs = Parameters<typeof buildEmbeddedPiSettingsSnapshot>
 
 describe("resolveEmbeddedPiProjectSettingsPolicy", () => {
   it("defaults to sanitize", () => {
-    expect(resolveEmbeddedPiProjectSettingsPolicy()).toBe(
-      DEFAULT_EMBEDDED_PI_PROJECT_SETTINGS_POLICY,
-    );
+    expect(resolveEmbeddedPiProjectSettingsPolicy()).toBe(DEFAULT_EMBEDDED_PI_PROJECT_SETTINGS_POLICY);
   });
 
   it("accepts trusted and ignore modes", () => {

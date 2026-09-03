@@ -87,14 +87,7 @@ describe("exa web search provider", () => {
     };
 
     expect(parameters.properties?.count?.maximum).toBe(100);
-    expect(parameters.properties?.type?.enum).toEqual([
-      "auto",
-      "neural",
-      "fast",
-      "deep",
-      "deep-reasoning",
-      "instant",
-    ]);
+    expect(parameters.properties?.type?.enum).toEqual(["auto", "neural", "fast", "deep", "deep-reasoning", "instant"]);
     expect(__testing.resolveExaSearchCount(80, 10)).toBe(80);
     expect(__testing.resolveExaSearchCount(120, 10)).toBe(100);
   });

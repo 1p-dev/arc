@@ -1,8 +1,4 @@
-import type {
-  BrowserActionOk,
-  BrowserActionPathResult,
-  BrowserActionTabResult,
-} from "./client-actions-types.js";
+import type { BrowserActionOk, BrowserActionPathResult, BrowserActionTabResult } from "./client-actions-types.js";
 import { buildProfileQuery, withBaseUrl } from "./client-actions-url.js";
 import { fetchBrowserJson } from "./client-fetch.js";
 import {

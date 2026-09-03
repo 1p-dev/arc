@@ -133,8 +133,7 @@ describe("proxy stream wrappers", () => {
         { messages: [] },
         '[Job "Rollout" status: 1 pending, 0 in progress, 0 done, 0 failed]',
       );
-      const trailingText =
-        '[system] [Job "Rollout" status: 1 pending, 0 in progress, 0 done, 0 failed]';
+      const trailingText = '[system] [Job "Rollout" status: 1 pending, 0 in progress, 0 done, 0 failed]';
       const observed = runDirectAnthropic(context, payloadWithTrailingEntry(trailingText));
 
       // The volatile entry must carry no breakpoint at all...
@@ -173,9 +172,7 @@ describe("proxy stream wrappers", () => {
         messages: [
           {
             role: "user",
-            content: [
-              { type: "text", text: "[system] counters", cache_control: { type: "ephemeral" } },
-            ],
+            content: [{ type: "text", text: "[system] counters", cache_control: { type: "ephemeral" } }],
           },
         ],
         tools: [{ name: "tool_a" }],
@@ -422,14 +419,8 @@ describe("proxy stream wrappers", () => {
       const baseStreamFn: StreamFn = (_model, _context, options) => {
         options?.onPayload?.(
           {
-            system: [
-              { type: "text", text: "you are helpful", cache_control: { type: "ephemeral" } },
-            ],
-            tools: [
-              { name: "tool_a" },
-              { name: "tool_b" },
-              { name: "loaded_late", defer_loading: true },
-            ],
+            system: [{ type: "text", text: "you are helpful", cache_control: { type: "ephemeral" } }],
+            tools: [{ name: "tool_a" }, { name: "tool_b" }, { name: "loaded_late", defer_loading: true }],
           },
           {} as Model<"openai-completions">,
         );

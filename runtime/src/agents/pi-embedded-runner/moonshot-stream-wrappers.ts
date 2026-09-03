@@ -69,17 +69,10 @@ export function shouldApplySiliconFlowThinkingOffCompat(params: {
   modelId: string;
   thinkingLevel?: ThinkLevel;
 }): boolean {
-  return (
-    params.provider === "siliconflow" &&
-    params.thinkingLevel === "off" &&
-    params.modelId.startsWith("Pro/")
-  );
+  return params.provider === "siliconflow" && params.thinkingLevel === "off" && params.modelId.startsWith("Pro/");
 }
 
-export function shouldApplyMoonshotPayloadCompat(params: {
-  provider: string;
-  modelId: string;
-}): boolean {
+export function shouldApplyMoonshotPayloadCompat(params: { provider: string; modelId: string }): boolean {
   const normalizedProvider = params.provider.trim().toLowerCase();
   const normalizedModelId = params.modelId.trim().toLowerCase();
 
@@ -91,9 +84,7 @@ export function shouldApplyMoonshotPayloadCompat(params: {
   // as `kimi-k2.5:cloud`, but they still need the same payload normalization as
   // native Moonshot endpoints when thinking/tool_choice are enabled together.
   return (
-    normalizedProvider === "ollama" &&
-    normalizedModelId.startsWith("kimi-k") &&
-    normalizedModelId.includes(":cloud")
+    normalizedProvider === "ollama" && normalizedModelId.startsWith("kimi-k") && normalizedModelId.includes(":cloud")
   );
 }
 
@@ -158,10 +149,7 @@ export function createMoonshotThinkingWrapper(
             effectiveThinkingType = undefined;
           }
 
-          if (
-            effectiveThinkingType === "enabled" &&
-            !isMoonshotToolChoiceCompatible(payloadObj.tool_choice)
-          ) {
+          if (effectiveThinkingType === "enabled" && !isMoonshotToolChoiceCompatible(payloadObj.tool_choice)) {
             if (payloadObj.tool_choice === "required") {
               payloadObj.tool_choice = "auto";
             } else if (isPinnedToolChoice(payloadObj.tool_choice)) {

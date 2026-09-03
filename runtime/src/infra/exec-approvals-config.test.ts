@@ -39,10 +39,7 @@ describe("exec approvals wildcard agent", () => {
       );
 
       const resolved = resolveExecApprovals("main");
-      expect(resolved.allowlist.map((entry) => entry.pattern)).toEqual([
-        "/bin/hostname",
-        "/usr/bin/uname",
-      ]);
+      expect(resolved.allowlist.map((entry) => entry.pattern)).toEqual(["/bin/hostname", "/usr/bin/uname"]);
     } finally {
       if (prevEasyHome === undefined) {
         delete process.env.EASY_HOME;
@@ -203,15 +200,7 @@ describe("normalizeExecApprovals handles string allowlist entries (#9790)", () =
     // Spread-string corruption would create numeric keys — ensure none exist.
     expectNoSpreadStringArtifacts(entries);
 
-    expect(entries.map((e) => e.pattern)).toEqual([
-      "things",
-      "remindctl",
-      "memo",
-      "which",
-      "ls",
-      "cat",
-      "echo",
-    ]);
+    expect(entries.map((e) => e.pattern)).toEqual(["things", "remindctl", "memo", "which", "ls", "cat", "echo"]);
   });
 
   it("preserves proper ExecAllowlistEntry objects unchanged", () => {

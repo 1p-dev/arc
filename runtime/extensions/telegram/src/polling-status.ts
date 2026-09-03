@@ -1,8 +1,5 @@
 import type { ChannelAccountSnapshot } from "easy/plugin-sdk/channel-contract";
-import {
-  createConnectedChannelStatusPatch,
-  createTransportActivityStatusPatch,
-} from "easy/plugin-sdk/gateway-runtime";
+import { createConnectedChannelStatusPatch, createTransportActivityStatusPatch } from "easy/plugin-sdk/gateway-runtime";
 
 export type TelegramPollingStatusSink = (patch: Omit<ChannelAccountSnapshot, "accountId">) => void;
 

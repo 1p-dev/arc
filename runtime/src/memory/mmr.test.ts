@@ -70,9 +70,7 @@ describe("jaccardSimilarity", () => {
     ] as const;
 
     for (const testCase of cases) {
-      expect(jaccardSimilarity(testCase.left, testCase.right), testCase.name).toBe(
-        testCase.expected,
-      );
+      expect(jaccardSimilarity(testCase.left, testCase.right), testCase.name).toBe(testCase.expected);
     }
   });
 
@@ -120,10 +118,9 @@ describe("computeMMRScore", () => {
     ] as const;
 
     for (const testCase of cases) {
-      expect(
-        computeMMRScore(testCase.relevance, testCase.similarity, testCase.lambda),
-        testCase.name,
-      ).toBeCloseTo(testCase.expected);
+      expect(computeMMRScore(testCase.relevance, testCase.similarity, testCase.lambda), testCase.name).toBeCloseTo(
+        testCase.expected,
+      );
     }
   });
 });

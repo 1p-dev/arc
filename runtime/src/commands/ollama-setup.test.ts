@@ -2,11 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeEnv } from "../runtime.js";
 import { jsonResponse, requestBodyText, requestUrl } from "../test-helpers/http.js";
 import type { WizardPrompter } from "../wizard/prompts.js";
-import {
-  configureOllamaNonInteractive,
-  ensureOllamaModelPulled,
-  promptAndConfigureOllama,
-} from "./ollama-setup.js";
+import { configureOllamaNonInteractive, ensureOllamaModelPulled, promptAndConfigureOllama } from "./ollama-setup.js";
 
 const upsertAuthProfileWithLock = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../agents/auth-profiles.js", () => ({
@@ -39,9 +35,7 @@ function createOllamaFetchMock(params: {
     if (url.endsWith("/api/show")) {
       const body = JSON.parse(requestBodyText(init?.body)) as { name?: string };
       const contextWindow = body.name ? params.show?.[body.name] : undefined;
-      return contextWindow
-        ? jsonResponse({ model_info: { "llama.context_length": contextWindow } })
-        : jsonResponse({});
+      return contextWindow ? jsonResponse({ model_info: { "llama.context_length": contextWindow } }) : jsonResponse({});
     }
     if (url.endsWith("/api/me")) {
       return meResponses.shift() ?? jsonResponse({ username: "testuser" });
@@ -53,16 +47,11 @@ function createOllamaFetchMock(params: {
   });
 }
 
-function createModePrompter(
-  mode: "local" | "remote",
-  params?: { confirm?: boolean },
-): WizardPrompter {
+function createModePrompter(mode: "local" | "remote", params?: { confirm?: boolean }): WizardPrompter {
   return {
     text: vi.fn().mockResolvedValueOnce("http://127.0.0.1:11434"),
     select: vi.fn().mockResolvedValueOnce(mode),
-    ...(params?.confirm !== undefined
-      ? { confirm: vi.fn().mockResolvedValueOnce(params.confirm) }
-      : {}),
+    ...(params?.confirm !== undefined ? { confirm: vi.fn().mockResolvedValueOnce(params.confirm) } : {}),
     note: vi.fn(async () => undefined),
   } as unknown as WizardPrompter;
 }
@@ -169,9 +158,7 @@ describe("ollama setup", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/tags");
-    expect(fetchMock.mock.calls.some((call) => requestUrl(call[0]).includes("/api/me"))).toBe(
-      false,
-    );
+    expect(fetchMock.mock.calls.some((call) => requestUrl(call[0]).includes("/api/me"))).toBe(false);
   });
 
   it("suggested models appear first in model list (cloud+local)", async () => {
@@ -213,9 +200,7 @@ describe("ollama setup", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await promptAndConfigureOllama({ cfg: {}, prompter });
-    const model = result.config.models?.providers?.ollama?.models?.find(
-      (m) => m.id === "llama3:8b",
-    );
+    const model = result.config.models?.providers?.ollama?.models?.find((m) => m.id === "llama3:8b");
 
     expect(model?.contextWindow).toBe(65536);
   });
@@ -341,9 +326,7 @@ describe("ollama setup", () => {
 
     const pullRequest = fetchMock.mock.calls[1]?.[1];
     expect(JSON.parse(requestBodyText(pullRequest?.body))).toEqual({ name: "llama3.2:latest" });
-    expect(result.agents?.defaults?.model).toEqual(
-      expect.objectContaining({ primary: "ollama/llama3.2:latest" }),
-    );
+    expect(result.agents?.defaults?.model).toEqual(expect.objectContaining({ primary: "ollama/llama3.2:latest" }));
   });
 
   it("accepts cloud models in non-interactive mode without pulling", async () => {
@@ -361,12 +344,8 @@ describe("ollama setup", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(result.models?.providers?.ollama?.models?.map((model) => model.id)).toContain(
-      "kimi-k2.5:cloud",
-    );
-    expect(result.agents?.defaults?.model).toEqual(
-      expect.objectContaining({ primary: "ollama/kimi-k2.5:cloud" }),
-    );
+    expect(result.models?.providers?.ollama?.models?.map((model) => model.id)).toContain("kimi-k2.5:cloud");
+    expect(result.agents?.defaults?.model).toEqual(expect.objectContaining({ primary: "ollama/kimi-k2.5:cloud" }));
   });
 
   it("exits when Ollama is unreachable", async () => {

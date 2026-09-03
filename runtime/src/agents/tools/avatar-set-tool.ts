@@ -6,15 +6,11 @@
  * Downloads the image if needed and writes it as avatar.webp to the agent's workspace.
  */
 
-import {
-  composeAgentsIntoConfig,
-  mutateConfigFile,
-  SKIP_WRITE,
-} from "../../config/mutate.js";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
+import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 
 const AVATAR_FILENAME = "avatar.webp";
@@ -54,9 +50,7 @@ function findAgent(config: Record<string, any>, agentId: string): Record<string,
 }
 
 function resolveWorkspace(agent: Record<string, any>, agentId: string): string {
-  return typeof agent.workspace === "string"
-    ? agent.workspace
-    : path.join(resolveEasyWorkspacesDir(), agentId);
+  return typeof agent.workspace === "string" ? agent.workspace : path.join(resolveEasyWorkspacesDir(), agentId);
 }
 
 async function downloadImage(url: string): Promise<Buffer> {
@@ -98,16 +92,34 @@ export function createAvatarSetTool(callerAgentId?: string) {
       const { agentId: targetParam, source } = params as { agentId?: string; source: string };
 
       if (!source) {
-        return { content: [{ type: "text", text: JSON.stringify({ error: "missing_params", message: "source is required" }) }] };
+        return {
+          content: [{ type: "text", text: JSON.stringify({ error: "missing_params", message: "source is required" }) }],
+        };
       }
       // Self-serve default: no agentId means "me".
-      const agentId =
-        typeof targetParam === "string" && targetParam.trim() ? targetParam.trim() : callerAgentId;
+      const agentId = typeof targetParam === "string" && targetParam.trim() ? targetParam.trim() : callerAgentId;
       if (!agentId) {
-        return { content: [{ type: "text", text: JSON.stringify({ error: "missing_params", message: "agentId is required (caller identity unavailable)" }) }] };
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "missing_params",
+                message: "agentId is required (caller identity unavailable)",
+              }),
+            },
+          ],
+        };
       }
       if (agentId === "engram") {
-        return { content: [{ type: "text", text: JSON.stringify({ error: "protected_system_agent", message: "Engram's system avatar is fixed." }) }] };
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ error: "protected_system_agent", message: "Engram's system avatar is fixed." }),
+            },
+          ],
+        };
       }
 
       const config = await readConfig();
@@ -121,13 +133,30 @@ export function createAvatarSetTool(callerAgentId?: string) {
         const caller = findAgent(config, callerAgentId);
         const callerIsMain = callerAgentId === "main" || caller?.default === true;
         if (!callerIsMain) {
-          return { content: [{ type: "text", text: JSON.stringify({ error: "not_permitted", message: `You can only change your own avatar (call avatar_set without agentId). Changing '${agentId}' requires the main agent.` }) }] };
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "not_permitted",
+                  message: `You can only change your own avatar (call avatar_set without agentId). Changing '${agentId}' requires the main agent.`,
+                }),
+              },
+            ],
+          };
         }
       }
 
       const agent = findAgent(config, agentId);
       if (!agent) {
-        return { content: [{ type: "text", text: JSON.stringify({ error: "agent_not_found", message: `No agent with id '${agentId}'` }) }] };
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ error: "agent_not_found", message: `No agent with id '${agentId}'` }),
+            },
+          ],
+        };
       }
 
       let buffer: Buffer;
@@ -136,7 +165,17 @@ export function createAvatarSetTool(callerAgentId?: string) {
       if (poolMatch) {
         const decoded = await readPoolAvatar(poolMatch[1]!);
         if (!decoded) {
-          return { content: [{ type: "text", text: JSON.stringify({ error: "pool_slug_not_found", message: `No pool avatar for slug '${poolMatch[1]}' (browse with avatar_browse)` }) }] };
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "pool_slug_not_found",
+                  message: `No pool avatar for slug '${poolMatch[1]}' (browse with avatar_browse)`,
+                }),
+              },
+            ],
+          };
         }
         buffer = decoded;
       } else if (source.startsWith("data:")) {
@@ -149,14 +188,30 @@ export function createAvatarSetTool(callerAgentId?: string) {
         try {
           buffer = await downloadImage(source);
         } catch (err: any) {
-          return { content: [{ type: "text", text: JSON.stringify({ error: "download_failed", message: err.message }) }] };
+          return {
+            content: [{ type: "text", text: JSON.stringify({ error: "download_failed", message: err.message }) }],
+          };
         }
       } else {
-        return { content: [{ type: "text", text: JSON.stringify({ error: "invalid_source", message: "source must be pool:<slug>, an http(s) URL, or a data: URL" }) }] };
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "invalid_source",
+                message: "source must be pool:<slug>, an http(s) URL, or a data: URL",
+              }),
+            },
+          ],
+        };
       }
 
       if (buffer.length > 5 * 1024 * 1024) {
-        return { content: [{ type: "text", text: JSON.stringify({ error: "too_large", message: "Image exceeds 5 MB limit" }) }] };
+        return {
+          content: [
+            { type: "text", text: JSON.stringify({ error: "too_large", message: "Image exceeds 5 MB limit" }) },
+          ],
+        };
       }
 
       const workspace = resolveWorkspace(agent, agentId);
@@ -176,14 +231,17 @@ export function createAvatarSetTool(callerAgentId?: string) {
       // runtime, whose next own write could revert it via the stale-snapshot
       // mirror.
       try {
-        await mutateConfigFile((fresh) => {
-          const entry = (fresh?.agents?.list ?? []).find((a: any) => a?.id === agentId);
-          if (!entry) return SKIP_WRITE;
-          if (!entry.identity) entry.identity = {};
-          if (entry.identity.avatar === AVATAR_FILENAME) return SKIP_WRITE;
-          entry.identity.avatar = AVATAR_FILENAME;
-          return true;
-        }, { label: "agent-avatar-set-tool" });
+        await mutateConfigFile(
+          (fresh) => {
+            const entry = (fresh?.agents?.list ?? []).find((a: any) => a?.id === agentId);
+            if (!entry) return SKIP_WRITE;
+            if (!entry.identity) entry.identity = {};
+            if (entry.identity.avatar === AVATAR_FILENAME) return SKIP_WRITE;
+            entry.identity.avatar = AVATAR_FILENAME;
+            return true;
+          },
+          { label: "agent-avatar-set-tool" },
+        );
       } catch {
         // Non-fatal -- the avatar file itself was written
       }

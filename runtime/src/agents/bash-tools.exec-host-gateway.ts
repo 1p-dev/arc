@@ -11,10 +11,7 @@ import {
   requiresExecApproval,
   resolveAllowAlwaysPatterns,
 } from "../infra/exec-approvals.js";
-import {
-  describeInterpreterInlineEval,
-  detectInterpreterInlineEvalArgv,
-} from "../infra/exec-inline-eval.js";
+import { describeInterpreterInlineEval, detectInterpreterInlineEvalArgv } from "../infra/exec-inline-eval.js";
 import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
 import type { SafeBinProfile } from "../infra/exec-safe-bin-policy.js";
 import { logInfo } from "../logger.js";
@@ -106,9 +103,7 @@ function isAnalyzableEasyVaultReferenceCommand(
   }
   const mediatedReferenceCount = segments.reduce(
     (count, segment) =>
-      isEasyVaultExecutable(segment.argv[0])
-        ? count + findVaultReferenceOccurrences(segment.raw).length
-        : count,
+      isEasyVaultExecutable(segment.argv[0]) ? count + findVaultReferenceOccurrences(segment.raw).length : count,
     0,
   );
   return mediatedReferenceCount === commandReferenceCount;
@@ -136,8 +131,7 @@ export async function processGatewayAllowlist(
   });
   const allowlistMatches = allowlistEval.allowlistMatches;
   const analysisOk = allowlistEval.analysisOk;
-  const allowlistSatisfied =
-    hostSecurity === "allowlist" && analysisOk ? allowlistEval.allowlistSatisfied : false;
+  const allowlistSatisfied = hostSecurity === "allowlist" && analysisOk ? allowlistEval.allowlistSatisfied : false;
   // Linux allowlist evaluation can stop after the first unsatisfied chain part,
   // so its returned segments are only a prefix. Reference ownership needs a
   // complete, independent shell-shape parse. The same parse remains the fallback
@@ -179,9 +173,7 @@ export async function processGatewayAllowlist(
   const inlineEvalHit =
     params.strictInlineEval === true
       ? (securitySegments
-          .map((segment) =>
-            detectInterpreterInlineEvalArgv(segment.resolution?.effectiveArgv ?? segment.argv),
-          )
+          .map((segment) => detectInterpreterInlineEvalArgv(segment.resolution?.effectiveArgv ?? segment.argv))
           .find((entry) => entry !== null) ?? null)
       : null;
   if (inlineEvalHit) {
@@ -221,13 +213,9 @@ export async function processGatewayAllowlist(
       recordAllowlistUse(approvals.file, params.agentId, match, params.command, resolvedPath);
     }
   };
-  const hasHeredocSegment = securitySegments.some((segment) =>
-    segment.argv.some((token) => token.startsWith("<<")),
-  );
+  const hasHeredocSegment = securitySegments.some((segment) => segment.argv.some((token) => token.startsWith("<<")));
   const requiresHeredocApproval =
-    hostSecurity === "allowlist" &&
-    hasHeredocSegment &&
-    (vaultMediatedCommand || (analysisOk && allowlistSatisfied));
+    hostSecurity === "allowlist" && hasHeredocSegment && (vaultMediatedCommand || (analysisOk && allowlistSatisfied));
   const requiresInlineEvalApproval = inlineEvalHit !== null;
   const requiresAsk =
     (!vaultMediatedCommand &&
@@ -241,15 +229,11 @@ export async function processGatewayAllowlist(
     requiresInlineEvalApproval ||
     obfuscation.detected;
   if (requiresHeredocApproval) {
-    params.warnings.push(
-      "Warning: heredoc execution requires explicit approval in allowlist mode.",
-    );
+    params.warnings.push("Warning: heredoc execution requires explicit approval in allowlist mode.");
   }
 
   const vaultProtectedCommandRequested =
-    params.vaultReferenceUse === true ||
-    params.vaultBindingUse === true ||
-    params.vaultConnectionUse === true;
+    params.vaultReferenceUse === true || params.vaultBindingUse === true || params.vaultConnectionUse === true;
   if (requiresAsk && params.waitForApproval && vaultProtectedCommandRequested) {
     throw new Error(
       "exec denied: this Vault-backed command shape needs a separate command approval that is not available in this execution path. Avoid heredocs, strict inline evaluation and obfuscation; keep each Vault reference inside an easy-vault command.",
@@ -277,10 +261,7 @@ export async function processGatewayAllowlist(
           agentId: params.agentId,
           sessionKey: params.sessionKey,
         }),
-        resolvedPath: resolveApprovalAuditCandidatePath(
-          allowlistEval.segments[0]?.resolution ?? null,
-          params.workdir,
-        ),
+        resolvedPath: resolveApprovalAuditCandidatePath(allowlistEval.segments[0]?.resolution ?? null, params.workdir),
         ...buildExecApprovalTurnSourceContext(params),
       });
     const {
@@ -300,8 +281,7 @@ export async function processGatewayAllowlist(
       allowlistEval.segments[0]?.resolution ?? null,
       params.workdir,
     );
-    const effectiveTimeout =
-      typeof params.timeoutSec === "number" ? params.timeoutSec : params.defaultTimeoutSec;
+    const effectiveTimeout = typeof params.timeoutSec === "number" ? params.timeoutSec : params.defaultTimeoutSec;
     const followupTarget = buildExecApprovalFollowupTarget({
       approvalId,
       command: params.command,
@@ -364,9 +344,7 @@ export async function processGatewayAllowlist(
         deniedReason = deniedReason ?? "allowlist-miss";
       }
 
-      return deniedReason
-        ? ({ status: "denied", reason: deniedReason } as const)
-        : ({ status: "approved" } as const);
+      return deniedReason ? ({ status: "denied", reason: deniedReason } as const) : ({ status: "approved" } as const);
     };
 
     if (params.waitForApproval) {
@@ -444,9 +422,7 @@ export async function processGatewayAllowlist(
       markBackgrounded(run.session);
 
       const processOutcome = await run.promise;
-      const output = normalizeNotifyOutput(
-        tail(processOutcome.aggregated || "", DEFAULT_NOTIFY_TAIL_CHARS),
-      );
+      const output = normalizeNotifyOutput(tail(processOutcome.aggregated || "", DEFAULT_NOTIFY_TAIL_CHARS));
       const exitCode = processOutcome.exitCode ?? undefined;
       await sendExecApprovalFollowupResult(
         followupTarget,
@@ -482,19 +458,12 @@ export async function processGatewayAllowlist(
     };
   }
 
-  if (
-    !vaultMediatedCommand &&
-    hostSecurity === "allowlist" &&
-    (!analysisOk || !allowlistSatisfied)
-  ) {
+  if (!vaultMediatedCommand && hostSecurity === "allowlist" && (!analysisOk || !allowlistSatisfied)) {
     throw new Error("exec denied: allowlist miss");
   }
 
   recordMatchedAllowlistUse(
-    resolveApprovalAuditCandidatePath(
-      allowlistEval.segments[0]?.resolution ?? null,
-      params.workdir,
-    ) ?? undefined,
+    resolveApprovalAuditCandidatePath(allowlistEval.segments[0]?.resolution ?? null, params.workdir) ?? undefined,
   );
 
   return { execCommandOverride: enforcedCommand };

@@ -72,11 +72,7 @@ describe("Agent-specific tool filtering", () => {
 
   async function withApplyPatchEscapeCase(
     opts: { workspaceOnly?: boolean },
-    run: (params: {
-      applyPatchTool: ToolWithExecute;
-      escapedPath: string;
-      patch: string;
-    }) => Promise<void>,
+    run: (params: { applyPatchTool: ToolWithExecute; escapedPath: string; patch: string }) => Promise<void>,
   ) {
     const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-pi-tools-"));
     const escapedPath = path.join(
@@ -155,9 +151,7 @@ describe("Agent-specific tool filtering", () => {
     };
   }
 
-  function createExecHostDefaultsConfig(
-    agents: Array<{ id: string; execHost?: "gateway" | "sandbox" }>,
-  ): EasyConfig {
+  function createExecHostDefaultsConfig(agents: Array<{ id: string; execHost?: "gateway" | "sandbox" }>): EasyConfig {
     return {
       tools: {
         exec: {
@@ -247,22 +241,17 @@ describe("Agent-specific tool filtering", () => {
 
   it("defaults apply_patch to workspace-only (blocks traversal)", async () => {
     await withApplyPatchEscapeCase({}, async ({ applyPatchTool, escapedPath, patch }) => {
-      await expect(applyPatchTool.execute("tc1", { input: patch })).rejects.toThrow(
-        /Path escapes sandbox root/,
-      );
+      await expect(applyPatchTool.execute("tc1", { input: patch })).rejects.toThrow(/Path escapes sandbox root/);
       await expect(fs.readFile(escapedPath, "utf8")).rejects.toBeDefined();
     });
   });
 
   it("allows disabling apply_patch workspace-only via config (dangerous)", async () => {
-    await withApplyPatchEscapeCase(
-      { workspaceOnly: false },
-      async ({ applyPatchTool, escapedPath, patch }) => {
-        await applyPatchTool.execute("tc2", { input: patch });
-        const contents = await fs.readFile(escapedPath, "utf8");
-        expect(contents).toBe("escaped\n");
-      },
-    );
+    await withApplyPatchEscapeCase({ workspaceOnly: false }, async ({ applyPatchTool, escapedPath, patch }) => {
+      await applyPatchTool.execute("tc2", { input: patch });
+      const contents = await fs.readFile(escapedPath, "utf8");
+      expect(contents).toBe("escaped\n");
+    });
   });
 
   it("should apply agent-specific tool policy", () => {
@@ -716,10 +705,7 @@ describe("Agent-specific tool filtering", () => {
   });
 
   it("should apply agent-specific exec host defaults over global defaults", async () => {
-    const cfg = createExecHostDefaultsConfig([
-      { id: "main", execHost: "gateway" },
-      { id: "helper" },
-    ]);
+    const cfg = createExecHostDefaultsConfig([{ id: "main", execHost: "gateway" }, { id: "helper" }]);
 
     const mainTools = createEasyCodingTools({
       config: cfg,

@@ -1,7 +1,4 @@
-import type {
-  MatrixVerificationRequestLike,
-  MatrixVerificationSummary,
-} from "./verification-manager.js";
+import type { MatrixVerificationRequestLike, MatrixVerificationSummary } from "./verification-manager.js";
 
 export type MatrixRawEvent = {
   event_id: string;
@@ -161,11 +158,7 @@ export type MatrixCryptoCallbacks = {
     params: { keys: Record<string, MatrixSecretStorageKeyDescription> },
     name: string,
   ) => Promise<[string, Uint8Array] | null>;
-  cacheSecretStorageKey?: (
-    keyId: string,
-    keyInfo: MatrixSecretStorageKeyDescription,
-    key: Uint8Array,
-  ) => void;
+  cacheSecretStorageKey?: (keyId: string, keyInfo: MatrixSecretStorageKeyDescription, key: Uint8Array) => void;
 };
 
 export type MatrixStoredRecoveryKey = {
@@ -182,9 +175,7 @@ export type MatrixStoredRecoveryKey = {
 
 export type MatrixAuthDict = Record<string, unknown>;
 
-export type MatrixUiAuthCallback = <T>(
-  makeRequest: (authData: MatrixAuthDict | null) => Promise<T>,
-) => Promise<T>;
+export type MatrixUiAuthCallback = <T>(makeRequest: (authData: MatrixAuthDict | null) => Promise<T>) => Promise<T>;
 
 export type MatrixCryptoBootstrapApi = {
   on: (eventName: string, listener: (...args: unknown[]) => void) => void;
@@ -200,18 +191,9 @@ export type MatrixCryptoBootstrapApi = {
   createRecoveryKeyFromPassphrase?: (password?: string) => Promise<MatrixGeneratedSecretStorageKey>;
   getSecretStorageStatus?: () => Promise<MatrixSecretStorageStatus>;
   requestOwnUserVerification: () => Promise<unknown | null>;
-  findVerificationRequestDMInProgress?: (
-    roomId: string,
-    userId: string,
-  ) => MatrixVerificationRequestLike | undefined;
-  requestDeviceVerification?: (
-    userId: string,
-    deviceId: string,
-  ) => Promise<MatrixVerificationRequestLike>;
-  requestVerificationDM?: (
-    userId: string,
-    roomId: string,
-  ) => Promise<MatrixVerificationRequestLike>;
+  findVerificationRequestDMInProgress?: (roomId: string, userId: string) => MatrixVerificationRequestLike | undefined;
+  requestDeviceVerification?: (userId: string, deviceId: string) => Promise<MatrixVerificationRequestLike>;
+  requestVerificationDM?: (userId: string, roomId: string) => Promise<MatrixVerificationRequestLike>;
   getDeviceVerificationStatus?: (
     userId: string,
     deviceId: string,

@@ -1,8 +1,5 @@
 import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
-import {
-  hasInFlightOAuthRefresh,
-  hasTerminalOAuthRefreshEvidence,
-} from "../canon/availability.js";
+import { hasInFlightOAuthRefresh, hasTerminalOAuthRefreshEvidence } from "../canon/availability.js";
 import { loadConfig, type EasyConfig } from "../config/config.js";
 import { resolveProviderUsageSnapshotWithPlugin } from "../plugins/provider-runtime.js";
 import { resolveFetch } from "./fetch.js";
@@ -15,10 +12,7 @@ import {
   fetchZaiUsage,
 } from "./provider-usage.fetch.js";
 import { buildUsageHttpErrorSnapshot } from "./provider-usage.fetch.shared.js";
-import {
-  ProviderUsageOrchestrator,
-  type ProviderUsageInvalidationTarget,
-} from "./provider-usage.orchestrator.js";
+import { ProviderUsageOrchestrator, type ProviderUsageInvalidationTarget } from "./provider-usage.orchestrator.js";
 import {
   DEFAULT_TIMEOUT_MS,
   ignoredErrors,
@@ -26,11 +20,7 @@ import {
   usageProviders,
   withTimeout,
 } from "./provider-usage.shared.js";
-import type {
-  ProviderUsageSnapshot,
-  UsageProviderId,
-  UsageSummary,
-} from "./provider-usage.types.js";
+import type { ProviderUsageSnapshot, UsageProviderId, UsageSummary } from "./provider-usage.types.js";
 
 async function fetchCopilotUsageFallback(
   token: string,
@@ -91,19 +81,9 @@ async function fetchProviderUsageSnapshotFallback(params: {
     case "github-copilot":
       return await fetchCopilotUsageFallback(params.auth.token, params.timeoutMs, params.fetchFn);
     case "google-gemini-cli":
-      return await fetchGeminiUsage(
-        params.auth.token,
-        params.timeoutMs,
-        params.fetchFn,
-        "google-gemini-cli",
-      );
+      return await fetchGeminiUsage(params.auth.token, params.timeoutMs, params.fetchFn, "google-gemini-cli");
     case "openai-codex":
-      return await fetchCodexUsage(
-        params.auth.token,
-        params.auth.accountId,
-        params.timeoutMs,
-        params.fetchFn,
-      );
+      return await fetchCodexUsage(params.auth.token, params.auth.accountId, params.timeoutMs, params.fetchFn);
     case "zai":
       return await fetchZaiUsage(params.auth.token, params.timeoutMs, params.fetchFn);
     case "minimax":
@@ -143,27 +123,20 @@ type UsageSummaryOptions = {
  * themselves stay account-agnostic; identity is stamped here, AFTER the fetch,
  * for both the plugin and fallback paths.
  */
-function stampAccountIdentity(
-  snapshot: ProviderUsageSnapshot,
-  auth: ProviderAuth,
-): ProviderUsageSnapshot {
+function stampAccountIdentity(snapshot: ProviderUsageSnapshot, auth: ProviderAuth): ProviderUsageSnapshot {
   if (!auth.profileId && !auth.account) {
     return snapshot;
   }
   return {
     ...snapshot,
     profileId: snapshot.profileId ?? auth.profileId,
-    accountLabel:
-      snapshot.accountLabel ?? auth.displayName ?? auth.account?.email ?? auth.account?.name,
+    accountLabel: snapshot.accountLabel ?? auth.displayName ?? auth.account?.email ?? auth.account?.name,
     accountId: snapshot.accountId ?? auth.account?.accountId ?? auth.accountId,
     plan: snapshot.plan ?? auth.account?.planLabel ?? auth.account?.plan,
   };
 }
 
-function stampProviderIssue(
-  snapshot: ProviderUsageSnapshot,
-  auth: ProviderAuth,
-): ProviderUsageSnapshot {
+function stampProviderIssue(snapshot: ProviderUsageSnapshot, auth: ProviderAuth): ProviderUsageSnapshot {
   if (!snapshot.error?.trim()) {
     return snapshot;
   }
@@ -271,9 +244,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export async function loadProviderUsageSummary(
-  opts: UsageSummaryOptions = {},
-): Promise<UsageSummary> {
+export async function loadProviderUsageSummary(opts: UsageSummaryOptions = {}): Promise<UsageSummary> {
   const now = opts.now ?? Date.now();
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const config = opts.config ?? loadConfig();
@@ -361,9 +332,7 @@ export async function loadProviderUsageSummary(
 }
 
 /** Mark matching usage state stale without bypassing its request floor or backoff. */
-export function invalidateProviderUsageSummaryCache(
-  target?: ProviderUsageInvalidationTarget,
-): void {
+export function invalidateProviderUsageSummaryCache(target?: ProviderUsageInvalidationTarget): void {
   providerUsageOrchestrator.invalidate(target);
 }
 

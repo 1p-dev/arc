@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
-import { createProject, deleteProject, getProject, updateProject } from "../projects/store.js";
 import { createProjectSkill, resolveProjectContentRoot } from "../projects/skills-store.js";
+import { createProject, deleteProject, getProject, updateProject } from "../projects/store.js";
 import {
   ALL_AGENTS_FILENAME,
   INSTRUCTION_FILE_MAX_BYTES,
@@ -40,17 +40,13 @@ afterEach(async () => {
 
 describe("instruction file paths", () => {
   it("resolves ALL-AGENTS.md against the overridden state dir", () => {
-    expect(resolveAllAgentsFilePath()).toBe(
-      path.join(fs.realpathSync(stateDir), ALL_AGENTS_FILENAME),
-    );
+    expect(resolveAllAgentsFilePath()).toBe(path.join(fs.realpathSync(stateDir), ALL_AGENTS_FILENAME));
   });
 
   it("keys the project file on the immutable id and survives a rename", () => {
     const project = createProject({ name: "Alpha" });
     const before = resolveProjectAgentsFilePath(project.id);
-    expect(before).toBe(
-      path.join(fs.realpathSync(stateDir), "projects", project.id, PROJECT_AGENTS_FILENAME),
-    );
+    expect(before).toBe(path.join(fs.realpathSync(stateDir), "projects", project.id, PROJECT_AGENTS_FILENAME));
 
     updateProject(project.id, { name: "Renamed after the fact" });
     expect(resolveProjectAgentsFilePath(project.id)).toBe(before);
@@ -109,9 +105,7 @@ describe("instruction file read and write", () => {
     expect(written.exists).toBe(true);
     expect(written.content).toBe("# Site\n\nAlways answer in British English.\n");
     expect(await readFile(written.filePath, "utf8")).not.toContain("\r");
-    expect(
-      fs.readdirSync(path.dirname(written.filePath)).filter((n) => n.endsWith(".tmp")),
-    ).toHaveLength(0);
+    expect(fs.readdirSync(path.dirname(written.filePath)).filter((n) => n.endsWith(".tmp"))).toHaveLength(0);
   });
 
   it("refuses a stale revision and accepts the current one", async () => {
@@ -120,9 +114,9 @@ describe("instruction file read and write", () => {
       content: "one",
       expectedRevision: null,
     });
-    await expect(
-      writeInstructionFile({ scope: "site", content: "two", expectedRevision: null }),
-    ).rejects.toThrow("instruction_file_revision_conflict");
+    await expect(writeInstructionFile({ scope: "site", content: "two", expectedRevision: null })).rejects.toThrow(
+      "instruction_file_revision_conflict",
+    );
 
     const second = await writeInstructionFile({
       scope: "site",
@@ -169,17 +163,15 @@ describe("instruction file read and write", () => {
 
   it("requires a project id for the project scope and rejects unknown scopes", async () => {
     await expect(readInstructionFile({ scope: "project" })).rejects.toThrow("project_id_required");
-    await expect(
-      readInstructionFile({ scope: "agent" } as unknown as { scope: "site" }),
-    ).rejects.toThrow("invalid_instruction_scope");
+    await expect(readInstructionFile({ scope: "agent" } as unknown as { scope: "site" })).rejects.toThrow(
+      "invalid_instruction_scope",
+    );
   });
 
   it("treats a comment-only or title-only file as adding nothing", () => {
     expect(hasMeaningfulInstructionContent(ALL_AGENTS_FILENAME, "<!-- notes -->")).toBe(false);
     expect(hasMeaningfulInstructionContent(ALL_AGENTS_FILENAME, "# ALL-AGENTS")).toBe(false);
-    expect(hasMeaningfulInstructionContent(ALL_AGENTS_FILENAME, "# ALL-AGENTS\n\nA rule.")).toBe(
-      true,
-    );
+    expect(hasMeaningfulInstructionContent(ALL_AGENTS_FILENAME, "# ALL-AGENTS\n\nA rule.")).toBe(true);
   });
 });
 

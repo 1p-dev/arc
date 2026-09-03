@@ -77,10 +77,7 @@ function prepareRunningHealthCheck(db: DatabaseSync, capabilityNow?: () => numbe
     ],
     db,
   );
-  const queued = enqueueEngram(
-    { slug: "test-memory", triggerKind: "automatic", reason: "files", priority: 1 },
-    db,
-  );
+  const queued = enqueueEngram({ slug: "test-memory", triggerKind: "automatic", reason: "files", priority: 1 }, db);
   const claimNow = now + 1_000;
   const claimed = claimNextEngram(2, owner, 5 * 60_000, claimNow, db);
   if (!claimed) throw new Error("test claim failed");
@@ -119,10 +116,7 @@ function prepareRunningHealthCheck(db: DatabaseSync, capabilityNow?: () => numbe
     },
     db,
   );
-  const marked = markEngramHealthCheckSent(
-    { queueId: queued.id, leaseOwner: owner, now: claimNow + 10 * 60_000 },
-    db,
-  );
+  const marked = markEngramHealthCheckSent({ queueId: queued.id, leaseOwner: owner, now: claimNow + 10 * 60_000 }, db);
   const idempotencyKey = `engram-health:${marked.id}:${marked.healthCheckDeadline}`;
   return {
     owner,
@@ -388,10 +382,7 @@ describe("Engram summarise_file continuation admission", () => {
       lane: "engram",
       engramAdmission: capability,
     });
-    expect(mocks.adoptSessionInputRun).toHaveBeenCalledWith(
-      active.sessionKey,
-      "summary-continuation",
-    );
+    expect(mocks.adoptSessionInputRun).toHaveBeenCalledWith(active.sessionKey, "summary-continuation");
   });
 });
 
@@ -405,10 +396,7 @@ describe("Engram health check reaches a run that is still working (agency-agent#
    * instances the check was never once delivered mid-run and
    * `memory_system_sleep_checkpoint` never once succeeded.
    */
-  function freshHealthAdmission(
-    db: DatabaseSync,
-    health: ReturnType<typeof prepareRunningHealthCheck>,
-  ): object {
+  function freshHealthAdmission(db: DatabaseSync, health: ReturnType<typeof prepareRunningHealthCheck>): object {
     return createEngramHealthAdmission(
       {
         queueId: health.marked.id,
@@ -479,10 +467,7 @@ describe("Engram health check reaches a run that is still working (agency-agent#
 
     // And the acknowledgement the model can now make actually clears the
     // deadline, which is what stops the watchdog faulting a working run.
-    const checkpointed = recordEngramCheckpoint(
-      { queueId: health.marked.id, leaseOwner: health.owner },
-      db,
-    );
+    const checkpointed = recordEngramCheckpoint({ queueId: health.marked.id, leaseOwner: health.owner }, db);
     expect(checkpointed.healthCheckDeadline).toBeNull();
     expect(checkpointed.nextHealthCheckAt).not.toBeNull();
   });
@@ -634,9 +619,7 @@ describe("Engram health check reaches a run that is still working (agency-agent#
     // Dropping `consumeOnClaim` puts this input into the retry/dead-letter
     // machinery for the first time. Exhaust its attempts so the notice is
     // actually written, and check where it lands.
-    db.prepare("UPDATE session_input_queue SET attempts = 99 WHERE delivery_id = ?").run(
-      receipt.deliveryId,
-    );
+    db.prepare("UPDATE session_input_queue SET attempts = 99 WHERE delivery_id = ?").run(receipt.deliveryId);
 
     service.start();
     await service.drainNow();
@@ -664,9 +647,7 @@ describe("Engram health-check steer diagnostics (agency-agent#627)", () => {
     // The real gate reports its reason through onRejected; the mocked steer
     // stands in for `steerEmbeddedPiMessages` refusing with not_streaming.
     mocks.steerSystemEntryIntoActiveRun.mockImplementation((_sessionId, _entry, opts) => {
-      (opts as { onRejected?: (reason: string) => void } | undefined)?.onRejected?.(
-        "not_streaming",
-      );
+      (opts as { onRejected?: (reason: string) => void } | undefined)?.onRejected?.("not_streaming");
       return false;
     });
 

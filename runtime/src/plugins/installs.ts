@@ -13,10 +13,7 @@ export function buildNpmResolutionInstallFields(
   return buildNpmResolutionFields(resolution);
 }
 
-export function recordPluginInstall(
-  cfg: EasyConfig,
-  update: PluginInstallUpdate,
-): EasyConfig {
+export function recordPluginInstall(cfg: EasyConfig, update: PluginInstallUpdate): EasyConfig {
   const { pluginId, ...record } = update;
   const installs = {
     ...cfg.plugins?.installs,

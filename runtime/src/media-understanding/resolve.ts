@@ -21,11 +21,7 @@ export function resolveTimeoutMs(seconds: number | undefined, fallbackSeconds: n
   return Math.max(1000, Math.floor(value * 1000));
 }
 
-export function resolvePrompt(
-  capability: MediaUnderstandingCapability,
-  prompt?: string,
-  maxChars?: number,
-): string {
+export function resolvePrompt(capability: MediaUnderstandingCapability, prompt?: string, maxChars?: number): string {
   const base = prompt?.trim() || DEFAULT_PROMPT[capability];
   if (!maxChars || capability === "audio") {
     return base;
@@ -40,8 +36,7 @@ export function resolveMaxChars(params: {
   config?: MediaUnderstandingConfig;
 }): number | undefined {
   const { capability, entry, cfg } = params;
-  const configured =
-    entry.maxChars ?? params.config?.maxChars ?? cfg.tools?.media?.[capability]?.maxChars;
+  const configured = entry.maxChars ?? params.config?.maxChars ?? cfg.tools?.media?.[capability]?.maxChars;
   if (typeof configured === "number") {
     return configured;
   }
@@ -55,9 +50,7 @@ export function resolveMaxBytes(params: {
   config?: MediaUnderstandingConfig;
 }): number {
   const configured =
-    params.entry.maxBytes ??
-    params.config?.maxBytes ??
-    params.cfg.tools?.media?.[params.capability]?.maxBytes;
+    params.entry.maxBytes ?? params.config?.maxBytes ?? params.cfg.tools?.media?.[params.capability]?.maxBytes;
   if (typeof configured === "number") {
     return configured;
   }

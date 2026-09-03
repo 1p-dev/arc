@@ -6,10 +6,7 @@ import { defaultRuntime } from "../runtime.js";
 import { shortenHomePath } from "../utils.js";
 import { callBrowserRequest, type BrowserParentOpts } from "./browser-cli-shared.js";
 
-export function registerBrowserInspectCommands(
-  browser: Command,
-  parentOpts: (cmd: Command) => BrowserParentOpts,
-) {
+export function registerBrowserInspectCommands(browser: Command, parentOpts: (cmd: Command) => BrowserParentOpts) {
   browser
     .command("screenshot")
     .description("Capture a screenshot (MEDIA:<path>)")
@@ -69,9 +66,7 @@ export function registerBrowserInspectCommands(
       const profile = parent?.browserProfile;
       const format = opts.format === "aria" ? "aria" : "ai";
       const configMode =
-        format === "ai" && loadConfig().browser?.snapshotDefaults?.mode === "efficient"
-          ? "efficient"
-          : undefined;
+        format === "ai" && loadConfig().browser?.snapshotDefaults?.mode === "efficient" ? "efficient" : undefined;
       const mode = opts.efficient === true || opts.mode === "efficient" ? "efficient" : configMode;
       try {
         const query: Record<string, string | number | boolean | undefined> = {
@@ -109,9 +104,7 @@ export function registerBrowserInspectCommands(
             defaultRuntime.writeJson({
               ok: true,
               out: opts.out,
-              ...(result.format === "ai" && result.imagePath
-                ? { imagePath: result.imagePath }
-                : {}),
+              ...(result.format === "ai" && result.imagePath ? { imagePath: result.imagePath } : {}),
             });
           } else {
             defaultRuntime.log(shortenHomePath(opts.out));

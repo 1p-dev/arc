@@ -74,16 +74,12 @@ describe("reapUntrackedBrowserProfiles", () => {
       cdpHost: "127.0.0.1",
       attachOnly: false,
     } as never;
-    stopUntrackedEasyChromeMock
-      .mockRejectedValueOnce(new Error("residual pid 42"))
-      .mockResolvedValueOnce(false);
+    stopUntrackedEasyChromeMock.mockRejectedValueOnce(new Error("residual pid 42")).mockResolvedValueOnce(false);
 
     await reapUntrackedBrowserProfiles({ resolved, onWarn });
 
     expect(stopUntrackedEasyChromeMock).toHaveBeenCalledTimes(2);
-    expect(onWarn).toHaveBeenCalledWith(
-      'Easy browser recovery failed for profile "first": Error: residual pid 42',
-    );
+    expect(onWarn).toHaveBeenCalledWith('Easy browser recovery failed for profile "first": Error: residual pid 42');
   });
 });
 
@@ -122,9 +118,7 @@ describe("stopKnownBrowserProfiles", () => {
 
     expect(stopMap.openclaw).toHaveBeenCalledTimes(1);
     expect(stopMap.user).toHaveBeenCalledTimes(1);
-    expect(onWarn).toHaveBeenCalledWith(
-      'Easy browser stop failed for profile "user": Error: profile stop failed',
-    );
+    expect(onWarn).toHaveBeenCalledWith('Easy browser stop failed for profile "user": Error: profile stop failed');
   });
 
   it("stops tracked runtime browsers even when the profile no longer resolves", async () => {

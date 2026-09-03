@@ -1,10 +1,7 @@
 import { ChannelType } from "discord-api-types/v10";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as commandRegistryModule from "../../../../src/auto-reply/commands-registry.js";
-import type {
-  ChatCommandDefinition,
-  CommandArgsParsing,
-} from "../../../../src/auto-reply/commands-registry.types.js";
+import type { ChatCommandDefinition, CommandArgsParsing } from "../../../../src/auto-reply/commands-registry.types.js";
 import type { ModelsProviderData } from "../../../../src/auto-reply/reply/commands-models.js";
 import * as dispatcherModule from "../../../../src/auto-reply/reply/provider-dispatcher.js";
 import type { EasyConfig } from "../../../../src/config/config.js";
@@ -13,10 +10,7 @@ import * as timeoutModule from "../../../../src/utils/with-timeout.js";
 import * as modelPickerPreferencesModule from "./model-picker-preferences.js";
 import * as modelPickerModule from "./model-picker.js";
 import { createModelsProviderData as createBaseModelsProviderData } from "./model-picker.test-utils.js";
-import {
-  createDiscordModelPickerFallbackButton,
-  createDiscordModelPickerFallbackSelect,
-} from "./native-command.js";
+import { createDiscordModelPickerFallbackButton, createDiscordModelPickerFallbackSelect } from "./native-command.js";
 import { createNoopThreadBindingManager, type ThreadBindingManager } from "./thread-bindings.js";
 
 type ModelPickerContext = Parameters<typeof createDiscordModelPickerFallbackButton>[0];
@@ -156,11 +150,7 @@ function createModelsViewSubmitData(): PickerButtonData {
   };
 }
 
-async function runSubmitButton(params: {
-  context: ModelPickerContext;
-  data: PickerButtonData;
-  userId?: string;
-}) {
+async function runSubmitButton(params: { context: ModelPickerContext; data: PickerButtonData; userId?: string }) {
   const button = createDiscordModelPickerFallbackButton(params.context);
   const submitInteraction = createInteraction({ userId: params.userId ?? "owner" });
   await button.run(submitInteraction as unknown as PickerButtonInteraction, params.data);
@@ -248,12 +238,8 @@ describe("Discord model picker interactions", () => {
     const select = createDiscordModelPickerFallbackSelect(context);
 
     expect(button.customId).not.toBe(select.customId);
-    expect(button.customId.split(":")[0]).toBe(
-      modelPickerModule.DISCORD_MODEL_PICKER_CUSTOM_ID_KEY,
-    );
-    expect(select.customId.split(":")[0]).toBe(
-      modelPickerModule.DISCORD_MODEL_PICKER_CUSTOM_ID_KEY,
-    );
+    expect(button.customId.split(":")[0]).toBe(modelPickerModule.DISCORD_MODEL_PICKER_CUSTOM_ID_KEY);
+    expect(select.customId.split(":")[0]).toBe(modelPickerModule.DISCORD_MODEL_PICKER_CUSTOM_ID_KEY);
   });
 
   it("ignores interactions from users other than the picker owner", async () => {
@@ -285,9 +271,7 @@ describe("Discord model picker interactions", () => {
     vi.spyOn(modelPickerModule, "loadDiscordModelPickerData").mockResolvedValue(pickerData);
     mockModelCommandPipeline(modelCommand);
 
-    const dispatchSpy = vi
-      .spyOn(dispatcherModule, "dispatchReplyWithDispatcher")
-      .mockResolvedValue({} as never);
+    const dispatchSpy = vi.spyOn(dispatcherModule, "dispatchReplyWithDispatcher").mockResolvedValue({} as never);
 
     const selectInteraction = await runModelSelect({ context });
 
@@ -319,12 +303,8 @@ describe("Discord model picker interactions", () => {
     const recordRecentSpy = vi
       .spyOn(modelPickerPreferencesModule, "recordDiscordModelPickerRecentModel")
       .mockResolvedValue();
-    const dispatchSpy = vi
-      .spyOn(dispatcherModule, "dispatchReplyWithDispatcher")
-      .mockResolvedValue({} as never);
-    const withTimeoutSpy = vi
-      .spyOn(timeoutModule, "withTimeout")
-      .mockRejectedValue(new Error("timeout"));
+    const dispatchSpy = vi.spyOn(dispatcherModule, "dispatchReplyWithDispatcher").mockResolvedValue({} as never);
+    const withTimeoutSpy = vi.spyOn(timeoutModule, "withTimeout").mockRejectedValue(new Error("timeout"));
 
     await runModelSelect({ context });
 
@@ -394,9 +374,7 @@ describe("Discord model picker interactions", () => {
     ]);
     mockModelCommandPipeline(modelCommand);
 
-    const dispatchSpy = vi
-      .spyOn(dispatcherModule, "dispatchReplyWithDispatcher")
-      .mockResolvedValue({} as never);
+    const dispatchSpy = vi.spyOn(dispatcherModule, "dispatchReplyWithDispatcher").mockResolvedValue({} as never);
 
     // rs=2 -> first deduped recent (default is anthropic/claude-sonnet-4-5, so openai/gpt-4o remains)
     const submitInteraction = await runSubmitButton({

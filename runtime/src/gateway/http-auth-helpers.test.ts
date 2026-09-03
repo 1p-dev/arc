@@ -87,10 +87,7 @@ describe("authorizeGatewayBearerRequestOrReply", () => {
     expect(vi.mocked(sendGatewayAuthFailure)).not.toHaveBeenCalled();
   });
 
-  const makeLocalRuntimeParams = (params?: {
-    remoteAddress?: string;
-    headers?: Record<string, string>;
-  }) => ({
+  const makeLocalRuntimeParams = (params?: { remoteAddress?: string; headers?: Record<string, string> }) => ({
     req: {
       headers: { host: "127.0.0.1:18789", ...params?.headers },
       socket: { remoteAddress: params?.remoteAddress ?? "127.0.0.1" },
@@ -157,16 +154,12 @@ describe("authorizeGatewayBearerRequestOrReply", () => {
     vi.mocked(getBearerToken).mockReturnValue(issued.token);
 
     await expect(
-      authorizeGatewayRouteBearerRequestOrReply(
-        makeLocalRuntimeParams({ remoteAddress: "203.0.113.10" }),
-      ),
+      authorizeGatewayRouteBearerRequestOrReply(makeLocalRuntimeParams({ remoteAddress: "203.0.113.10" })),
     ).resolves.toBeUndefined();
 
     vi.mocked(sendGatewayAuthFailure).mockClear();
     vi.mocked(isLocalDirectRequest).mockReturnValue(false);
-    await expect(
-      authorizeGatewayRouteBearerRequestOrReply(makeLocalRuntimeParams()),
-    ).resolves.toBeUndefined();
+    await expect(authorizeGatewayRouteBearerRequestOrReply(makeLocalRuntimeParams())).resolves.toBeUndefined();
     expect(sendGatewayAuthFailure).toHaveBeenCalledTimes(1);
   });
 
@@ -180,9 +173,7 @@ describe("authorizeGatewayBearerRequestOrReply", () => {
     });
     revokeLocalRuntimeGatewayCapability(revoked.capability.capabilityId);
     vi.mocked(getBearerToken).mockReturnValue(revoked.token);
-    await expect(
-      authorizeGatewayRouteBearerRequestOrReply(makeLocalRuntimeParams()),
-    ).resolves.toBeUndefined();
+    await expect(authorizeGatewayRouteBearerRequestOrReply(makeLocalRuntimeParams())).resolves.toBeUndefined();
 
     const expired = issueLocalRuntimeGatewayCapability({
       agentId: "agent-1",
@@ -191,18 +182,14 @@ describe("authorizeGatewayBearerRequestOrReply", () => {
     });
     vi.setSystemTime(1_010);
     vi.mocked(getBearerToken).mockReturnValue(expired.token);
-    await expect(
-      authorizeGatewayRouteBearerRequestOrReply(makeLocalRuntimeParams()),
-    ).resolves.toBeUndefined();
+    await expect(authorizeGatewayRouteBearerRequestOrReply(makeLocalRuntimeParams())).resolves.toBeUndefined();
 
     const websocketOnly = issueLocalRuntimeGatewayCapability({
       agentId: "agent-1",
       allowedMethods: ["health"],
     });
     vi.mocked(getBearerToken).mockReturnValue(websocketOnly.token);
-    await expect(
-      authorizeGatewayRouteBearerRequestOrReply(makeLocalRuntimeParams()),
-    ).resolves.toBeUndefined();
+    await expect(authorizeGatewayRouteBearerRequestOrReply(makeLocalRuntimeParams())).resolves.toBeUndefined();
     expect(authorizeHttpGatewayConnect).not.toHaveBeenCalled();
   });
 
@@ -210,9 +197,9 @@ describe("authorizeGatewayBearerRequestOrReply", () => {
     vi.mocked(getBearerToken).mockReturnValue("abc");
     vi.mocked(authorizeHttpGatewayConnect).mockResolvedValue({ ok: true, method: "token" });
 
-    await expect(
-      authorizeGatewayRouteBearerRequestOrReply(makeLocalRuntimeParams()),
-    ).resolves.toEqual({ kind: "gateway" });
+    await expect(authorizeGatewayRouteBearerRequestOrReply(makeLocalRuntimeParams())).resolves.toEqual({
+      kind: "gateway",
+    });
     expect(authorizeHttpGatewayConnect).toHaveBeenCalledTimes(1);
   });
 });

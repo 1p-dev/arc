@@ -79,10 +79,7 @@ describe("fal image-generation provider", () => {
         output_format: "png",
       },
     });
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      2,
-      "https://v3.fal.media/files/example/generated.png",
-    );
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "https://v3.fal.media/files/example/generated.png");
     expect(result).toEqual({
       images: [
         {

@@ -21,11 +21,7 @@ import { buildAgentSystemPrompt } from "../system-prompt.js";
 export { buildCliSupervisorScopeKey, resolveCliNoOutputTimeoutMs } from "./reliability.js";
 
 const CLI_RUN_QUEUE = new KeyedAsyncQueue();
-export function enqueueCliRun<T>(
-  key: string,
-  task: () => Promise<T>,
-  abortSignal?: AbortSignal,
-): Promise<T> {
+export function enqueueCliRun<T>(key: string, task: () => Promise<T>, abortSignal?: AbortSignal): Promise<T> {
   if (!abortSignal) {
     return CLI_RUN_QUEUE.enqueue(key, task);
   }
@@ -160,12 +156,10 @@ export function normalizeCliModel(modelId: string, backend: CliBackendConfig): s
 }
 
 function toUsage(raw: Record<string, unknown>): CliUsage | undefined {
-  const pick = (key: string) =>
-    typeof raw[key] === "number" && raw[key] > 0 ? raw[key] : undefined;
+  const pick = (key: string) => (typeof raw[key] === "number" && raw[key] > 0 ? raw[key] : undefined);
   const input = pick("input_tokens") ?? pick("inputTokens");
   const output = pick("output_tokens") ?? pick("outputTokens");
-  const cacheRead =
-    pick("cache_read_input_tokens") ?? pick("cached_input_tokens") ?? pick("cacheRead");
+  const cacheRead = pick("cache_read_input_tokens") ?? pick("cached_input_tokens") ?? pick("cacheRead");
   const cacheWrite = pick("cache_write_input_tokens") ?? pick("cacheWrite");
   const total = pick("total_tokens") ?? pick("total");
   if (!input && !output && !cacheRead && !cacheWrite && !total) {
@@ -202,16 +196,8 @@ function collectText(value: unknown): string {
   return "";
 }
 
-function pickSessionId(
-  parsed: Record<string, unknown>,
-  backend: CliBackendConfig,
-): string | undefined {
-  const fields = backend.sessionIdFields ?? [
-    "session_id",
-    "sessionId",
-    "conversation_id",
-    "conversationId",
-  ];
+function pickSessionId(parsed: Record<string, unknown>, backend: CliBackendConfig): string | undefined {
+  const fields = backend.sessionIdFields ?? ["session_id", "sessionId", "conversation_id", "conversationId"];
   for (const field of fields) {
     const value = parsed[field];
     if (typeof value === "string" && value.trim()) {
@@ -238,10 +224,7 @@ export function parseCliJson(raw: string, backend: CliBackendConfig): CliOutput 
   const sessionId = pickSessionId(parsed, backend);
   const usage = isRecord(parsed.usage) ? toUsage(parsed.usage) : undefined;
   const text =
-    collectText(parsed.message) ||
-    collectText(parsed.content) ||
-    collectText(parsed.result) ||
-    collectText(parsed);
+    collectText(parsed.message) || collectText(parsed.content) || collectText(parsed.result) || collectText(parsed);
   return { text: text.trim(), sessionId, usage };
 }
 
@@ -312,10 +295,10 @@ export function resolveSystemPromptUsage(params: {
   return systemPrompt;
 }
 
-export function resolveSessionIdToSend(params: {
-  backend: CliBackendConfig;
-  cliSessionId?: string;
-}): { sessionId?: string; isNew: boolean } {
+export function resolveSessionIdToSend(params: { backend: CliBackendConfig; cliSessionId?: string }): {
+  sessionId?: string;
+  isNew: boolean;
+} {
   const mode = params.backend.sessionMode ?? "always";
   const existing = params.cliSessionId?.trim();
   if (mode === "none") {

@@ -151,9 +151,7 @@ describe("chat.history.page", () => {
       easySessionVersion: 1,
     });
 
-    await chatHistoryPageHandlers["chat.history.page"](
-      handlerOptions({ sessionKey: "agent:main:main" }, respond),
-    );
+    await chatHistoryPageHandlers["chat.history.page"](handlerOptions({ sessionKey: "agent:main:main" }, respond));
 
     expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
       limit: 50,
@@ -170,9 +168,7 @@ describe("chat.history.page", () => {
       easySessionVersion: 1,
     });
 
-    await chatHistoryPageHandlers["chat.history.page"](
-      handlerOptions({ sessionKey: "agent:main:main" }, respond),
-    );
+    await chatHistoryPageHandlers["chat.history.page"](handlerOptions({ sessionKey: "agent:main:main" }, respond));
 
     expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
       limit: 50,
@@ -228,9 +224,7 @@ describe("chat.history.page", () => {
     const respond = vi.fn();
     mocks.loadSessionEntry.mockReturnValue({ storePath: undefined, entry: undefined });
 
-    await chatHistoryPageHandlers["chat.history.page"](
-      handlerOptions({ sessionKey: "agent:main:missing" }, respond),
-    );
+    await chatHistoryPageHandlers["chat.history.page"](handlerOptions({ sessionKey: "agent:main:missing" }, respond));
 
     expect(mocks.readHistoryPage).not.toHaveBeenCalled();
     expect(respond).toHaveBeenCalledWith(
@@ -253,9 +247,7 @@ describe("chat.history.page", () => {
       .mockReturnValue(historySource("replacement-session", transcriptPath));
     mocks.resolveSessionTranscriptCandidates
       .mockReset()
-      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [
-        sessionFile,
-      ]);
+      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [sessionFile]);
     mocks.readHistoryPage
       .mockReset()
       .mockReturnValueOnce(
@@ -317,9 +309,7 @@ describe("chat.history.page", () => {
       .mockReturnValue(historySource("session-one", transcriptPath));
     mocks.resolveSessionTranscriptCandidates
       .mockReset()
-      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [
-        sessionFile,
-      ]);
+      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [sessionFile]);
     mocks.readHistoryPage
       .mockReset()
       .mockReturnValueOnce(
@@ -384,9 +374,7 @@ describe("chat.history.page", () => {
       .mockReturnValue(historySource("session-one", transcriptPath));
     mocks.resolveSessionTranscriptCandidates
       .mockReset()
-      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [
-        sessionFile,
-      ]);
+      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [sessionFile]);
     mocks.readHistoryPage.mockReset().mockReturnValue(
       historyPage({
         messages: [{ role: "user", content: "replacement", __openclaw: { seq: 1 } }],
@@ -431,9 +419,7 @@ describe("chat.history.page", () => {
       .mockReturnValue(historySource("session-one", transcriptPath));
     mocks.resolveSessionTranscriptCandidates
       .mockReset()
-      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [
-        sessionFile,
-      ]);
+      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [sessionFile]);
     mocks.readHistoryPage
       .mockReset()
       .mockImplementationOnce(() => {
@@ -486,9 +472,7 @@ describe("chat.history.page", () => {
       .mockReturnValueOnce(historySource("session-one", transcriptPath));
     mocks.resolveSessionTranscriptCandidates
       .mockReset()
-      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [
-        sessionFile,
-      ]);
+      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [sessionFile]);
     mocks.readHistoryPage.mockReset().mockReturnValue(historyPage());
     const respond = vi.fn();
 
@@ -577,10 +561,7 @@ describe("chat.history.page", () => {
       ),
     );
 
-    expect(respond).toHaveBeenCalledWith(
-      true,
-      expect.objectContaining({ resolvedEntryId: "entry-7-replacement" }),
-    );
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ resolvedEntryId: "entry-7-replacement" }));
   });
 
   it("threads turn ranges through the RPC", async () => {

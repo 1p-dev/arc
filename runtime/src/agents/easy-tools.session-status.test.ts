@@ -48,8 +48,7 @@ vi.mock("../gateway/session-utils.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../gateway/session-utils.js")>();
   return {
     ...actual,
-    loadCombinedSessionStoreForGateway: (cfg: unknown) =>
-      loadCombinedSessionStoreForGatewayMock(cfg),
+    loadCombinedSessionStoreForGateway: (cfg: unknown) => loadCombinedSessionStoreForGatewayMock(cfg),
   };
 });
 
@@ -139,9 +138,7 @@ function installSandboxedSessionStatusConfig() {
   };
 }
 
-function mockSpawnedSessionList(
-  resolveSessions: (spawnedBy: string | undefined) => Array<Record<string, unknown>>,
-) {
+function mockSpawnedSessionList(resolveSessions: (spawnedBy: string | undefined) => Array<Record<string, unknown>>) {
   callGatewayMock.mockImplementation(async (opts: unknown) => {
     const request = opts as { method?: string; params?: Record<string, unknown> };
     if (request.method === "sessions.list") {
@@ -204,9 +201,7 @@ describe("session_status tool", () => {
 
     const tool = getSessionStatusTool();
 
-    await expect(tool.execute("call2", { sessionKey: "nope" })).rejects.toThrow(
-      "Unknown sessionId",
-    );
+    await expect(tool.execute("call2", { sessionKey: "nope" })).rejects.toThrow("Unknown sessionId");
     expect(updateSessionStoreMock).not.toHaveBeenCalled();
   });
 
@@ -456,9 +451,7 @@ describe("session_status tool", () => {
       },
     });
     installSandboxedSessionStatusConfig();
-    mockSpawnedSessionList((spawnedBy) =>
-      spawnedBy === "main" ? [{ key: "agent:main:subagent:child" }] : [],
-    );
+    mockSpawnedSessionList((spawnedBy) => (spawnedBy === "main" ? [{ key: "agent:main:subagent:child" }] : []));
 
     const tool = getSessionStatusTool("main", {
       sandboxed: true,
@@ -506,14 +499,12 @@ describe("session_status tool", () => {
     loadSessionStoreMock.mockImplementation((storePath: string) => {
       return stores.get(storePath) ?? {};
     });
-    updateSessionStoreMock.mockImplementation(
-      (_storePath: string, store: Record<string, unknown>) => {
-        // Keep map in sync for resolveSessionEntry fallbacks if needed.
-        if (_storePath) {
-          stores.set(_storePath, store);
-        }
-      },
-    );
+    updateSessionStoreMock.mockImplementation((_storePath: string, store: Record<string, unknown>) => {
+      // Keep map in sync for resolveSessionEntry fallbacks if needed.
+      if (_storePath) {
+        stores.set(_storePath, store);
+      }
+    });
 
     const tool = getSessionStatusTool("agent:support:main");
 
@@ -538,10 +529,7 @@ describe("session_status tool", () => {
 
     await tool.execute("call3", { model: "default" });
     expect(updateSessionStoreMock).toHaveBeenCalled();
-    const [, savedStore] = updateSessionStoreMock.mock.calls.at(-1) as [
-      string,
-      Record<string, unknown>,
-    ];
+    const [, savedStore] = updateSessionStoreMock.mock.calls.at(-1) as [string, Record<string, unknown>];
     const saved = savedStore.main as Record<string, unknown>;
     expect(saved.providerOverride).toBeUndefined();
     expect(saved.modelOverride).toBeUndefined();

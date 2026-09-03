@@ -9,16 +9,14 @@ export type RegisteredRoute = {
   handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 };
 
-export const registerPluginHttpRouteMock: Mock<(params: RegisteredRoute) => () => void> = vi.fn(
-  () => vi.fn(),
-);
+export const registerPluginHttpRouteMock: Mock<(params: RegisteredRoute) => () => void> = vi.fn(() => vi.fn());
 
-export const dispatchReplyWithBufferedBlockDispatcher: Mock<
-  () => Promise<{ counts: Record<string, number> }>
-> = vi.fn().mockResolvedValue({ counts: {} });
-export const finalizeInboundContextMock: Mock<
-  (ctx: Record<string, unknown>) => Record<string, unknown>
-> = vi.fn((ctx) => ctx);
+export const dispatchReplyWithBufferedBlockDispatcher: Mock<() => Promise<{ counts: Record<string, number> }>> = vi
+  .fn()
+  .mockResolvedValue({ counts: {} });
+export const finalizeInboundContextMock: Mock<(ctx: Record<string, unknown>) => Record<string, unknown>> = vi.fn(
+  (ctx) => ctx,
+);
 export const resolveAgentRouteMock: Mock<
   (params: { accountId?: string }) => { agentId: string; sessionKey: string; accountId: string }
 > = vi.fn((params) => {
@@ -94,9 +92,7 @@ vi.mock("./runtime.js", () => ({
   })),
 }));
 
-export function makeSecurityAccount(
-  overrides: Partial<ResolvedSynologyChatAccount> = {},
-): ResolvedSynologyChatAccount {
+export function makeSecurityAccount(overrides: Partial<ResolvedSynologyChatAccount> = {}): ResolvedSynologyChatAccount {
   return {
     accountId: "default",
     enabled: true,

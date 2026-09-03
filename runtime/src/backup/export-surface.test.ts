@@ -21,8 +21,8 @@
  */
 import { describe, expect, it } from "vitest";
 import * as apply from "./apply.js";
-import * as pack from "./pack.js";
 import * as importer from "./import.js";
+import * as pack from "./pack.js";
 
 /** Runtime exports only: `import * as` cannot see type-only ones. */
 function surfaceOf(module: object): string[] {
@@ -124,12 +124,8 @@ describe("the backup modules' export surfaces are fixed across the splits", () =
     ] as const) {
       expect(pack.hasPacker(type), `packer for ${type}`).toBe(true);
       expect(apply.hasApplier(type), `applier for ${type}`).toBe(true);
-      expect(PACK_SURFACE, `packer for ${type} on the surface`).toContain(
-        `${type}Packer`,
-      );
-      expect(APPLY_SURFACE, `applier for ${type} on the surface`).toContain(
-        `${type}Applier`,
-      );
+      expect(PACK_SURFACE, `packer for ${type} on the surface`).toContain(`${type}Packer`);
+      expect(APPLY_SURFACE, `applier for ${type} on the surface`).toContain(`${type}Applier`);
     }
   });
 

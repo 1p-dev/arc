@@ -22,8 +22,7 @@ export const CORE_CLI_COMMAND_DESCRIPTORS = [
   },
   {
     name: "config",
-    description:
-      "Non-interactive config helpers (get/set/unset/file/validate). Default: starts guided setup.",
+    description: "Non-interactive config helpers (get/set/unset/file/validate). Default: starts guided setup.",
     hasSubcommands: true,
   },
   {
@@ -98,7 +97,5 @@ export function getCoreCliCommandDescriptors(): ReadonlyArray<CoreCliCommandDesc
 }
 
 export function getCoreCliCommandsWithSubcommands(): string[] {
-  return CORE_CLI_COMMAND_DESCRIPTORS.filter((command) => command.hasSubcommands).map(
-    (command) => command.name,
-  );
+  return CORE_CLI_COMMAND_DESCRIPTORS.filter((command) => command.hasSubcommands).map((command) => command.name);
 }

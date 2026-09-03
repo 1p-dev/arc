@@ -159,13 +159,8 @@ function storedRecord(row: Record<string, unknown>): FlowdownSemanticLintRecord 
   }
   const storedStatus = String(row.status);
   let status: FlowdownSemanticLintStatus =
-    storedStatus === "pending" || storedStatus === "pass" || storedStatus === "fail"
-      ? storedStatus
-      : "incomplete";
-  if (
-    status === "pass" &&
-    (!resultsValid || results.length === 0 || results.some(invalidStoredPassResult))
-  ) {
+    storedStatus === "pending" || storedStatus === "pass" || storedStatus === "fail" ? storedStatus : "incomplete";
+  if (status === "pass" && (!resultsValid || results.length === 0 || results.some(invalidStoredPassResult))) {
     status = "incomplete";
   }
   return {

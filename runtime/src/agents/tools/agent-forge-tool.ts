@@ -1,8 +1,8 @@
-import { AgentForgeInput } from "../tools/registry/tool-schemas.js";
-import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
-import type { AgentSpec } from "../forge/agent-spec.js";
-import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
 import { resolveCreationProjectIds } from "../../projects/store.js";
+import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
+import type { AgentSpec } from "../forge/agent-spec.js";
+import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
+import { AgentForgeInput } from "../tools/registry/tool-schemas.js";
 
 const logger = {
   info: (m: string) => console.log(m),
@@ -48,10 +48,17 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
     parameters: AgentForgeInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const p = (params ?? {}) as {
-        name?: string; pack?: string; id?: string; title?: string; domain?: string;
-        description?: string; roleBody?: string;
+        name?: string;
+        pack?: string;
+        id?: string;
+        title?: string;
+        domain?: string;
+        description?: string;
+        roleBody?: string;
         skills?: { forceLoaded?: string[]; hinted?: string[] };
-        sandbox?: boolean; emoji?: string; owner?: string;
+        sandbox?: boolean;
+        emoji?: string;
+        owner?: string;
         knowledge?: Array<{ path: string; content: string }>;
         ownerProfile?: AgentSpec["ownerProfile"];
         examplePrompts?: string[];
@@ -94,7 +101,11 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         const { getTemplate } = await import("../../agents/template-registry.js");
         const tmpl = await getTemplate(spec.sourceTemplateId);
         if (!tmpl) {
-          return toolText({ created: false, error: "pack_not_found", message: `No PEK pack '${spec.sourceTemplateId}'.` });
+          return toolText({
+            created: false,
+            error: "pack_not_found",
+            message: `No PEK pack '${spec.sourceTemplateId}'.`,
+          });
         }
         if (!spec.title) spec.title = tmpl.title;
         if (!spec.domain) spec.domain = tmpl.domain;
@@ -103,7 +114,8 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         if (!spec.emoji) spec.emoji = tmpl.emoji;
         if (!spec.owner) spec.owner = tmpl.owner;
         if (p.sandbox === undefined && tmpl.sandbox !== undefined) spec.sandbox = tmpl.sandbox;
-        if (!spec.skills && tmpl.skills) spec.skills = { forceLoaded: tmpl.skills.forceLoaded, hinted: tmpl.skills.hinted };
+        if (!spec.skills && tmpl.skills)
+          spec.skills = { forceLoaded: tmpl.skills.forceLoaded, hinted: tmpl.skills.hinted };
         if (!spec.knowledge && Array.isArray(tmpl.knowledge)) spec.knowledge = tmpl.knowledge;
         if (tmpl.avatarDataUrl) spec.avatarDataUrl = tmpl.avatarDataUrl;
         if (Array.isArray(tmpl.tools)) spec.tools = tmpl.tools;
@@ -118,7 +130,11 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         const { loadPackFromDir } = await import("../../agents/template-registry.js");
         const tmpl = await loadPackFromDir(dir);
         if (!tmpl) {
-          return toolText({ created: false, error: "synthesised_pack_invalid", message: `No valid pack (template.yaml + skills/) at '${dir}'.` });
+          return toolText({
+            created: false,
+            error: "synthesised_pack_invalid",
+            message: `No valid pack (template.yaml + skills/) at '${dir}'.`,
+          });
         }
         if (!spec.title) spec.title = tmpl.title;
         if (!spec.domain) spec.domain = tmpl.domain;
@@ -127,7 +143,8 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         if (!spec.emoji) spec.emoji = tmpl.emoji;
         if (!spec.owner) spec.owner = tmpl.owner;
         if (p.sandbox === undefined && tmpl.sandbox !== undefined) spec.sandbox = tmpl.sandbox;
-        if (!spec.skills && tmpl.skills) spec.skills = { forceLoaded: tmpl.skills.forceLoaded, hinted: tmpl.skills.hinted };
+        if (!spec.skills && tmpl.skills)
+          spec.skills = { forceLoaded: tmpl.skills.forceLoaded, hinted: tmpl.skills.hinted };
         if (!spec.knowledge && Array.isArray(tmpl.knowledge)) spec.knowledge = tmpl.knowledge;
         if (tmpl.avatarDataUrl) spec.avatarDataUrl = tmpl.avatarDataUrl;
         if (Array.isArray(tmpl.tools)) spec.tools = tmpl.tools;
@@ -174,8 +191,11 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
           assignInitialSessionProject(welcomeSessionKey, projectIds[0]);
           welcomeUrl = `/chat/${welcomeSessionKey.replaceAll(":", "/")}`;
         } catch (error) {
-          welcomeProjectWarning = "The agent was created, but its first-meeting chat could not be assigned to the Project. Use the regular chat link instead.";
-          logger.warn(`[agent_forge] ${welcomeProjectWarning} ${error instanceof Error ? error.message : String(error)}`);
+          welcomeProjectWarning =
+            "The agent was created, but its first-meeting chat could not be assigned to the Project. Use the regular chat link instead.";
+          logger.warn(
+            `[agent_forge] ${welcomeProjectWarning} ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
       }
       return toolText({

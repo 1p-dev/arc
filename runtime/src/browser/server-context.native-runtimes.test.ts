@@ -17,10 +17,7 @@ import type { RunningChrome } from "./chrome.js";
 import { createBrowserRouteDispatcher } from "./routes/dispatcher.js";
 import type { BrowserServerState } from "./server-context.js";
 import { createBrowserRouteContext } from "./server-context.js";
-import {
-  registerVisualBrowserBackend,
-  resetVisualBrowserBackendsForTest,
-} from "./visual-browser-registry.js";
+import { registerVisualBrowserBackend, resetVisualBrowserBackendsForTest } from "./visual-browser-registry.js";
 
 vi.mock("./cdp.helpers.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./cdp.helpers.js")>()),
@@ -248,9 +245,7 @@ describe("managed browser idle stop guards (#621)", () => {
           skippedReason: "active",
         });
         expect(chromeModule.stopEasyChrome).not.toHaveBeenCalled();
-        await expect(profile.stopRunningBrowserIfIdle({ requireInactive: false })).resolves.toEqual(
-          { stopped: true },
-        );
+        await expect(profile.stopRunningBrowserIfIdle({ requireInactive: false })).resolves.toEqual({ stopped: true });
       });
     });
   });

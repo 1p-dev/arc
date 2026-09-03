@@ -19,10 +19,7 @@ import {
 } from "../../config/sessions.js";
 import type { ModelCompatConfig } from "../../config/types.models.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
-import {
-  resolveEngramPromptBuildResult,
-  type EngramPromptBuildResolution,
-} from "../../engram/prompt-boundary.js";
+import { resolveEngramPromptBuildResult, type EngramPromptBuildResolution } from "../../engram/prompt-boundary.js";
 import {
   clampEngramTools,
   ensureRuntimePluginsLoadedForAgent,
@@ -34,10 +31,7 @@ import { getMachineDisplayName } from "../../infra/machine-name.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { getMemorySearchManager } from "../../memory/index.js";
 import { resolveSignalReactionLevel } from "../../plugin-sdk/signal.js";
-import {
-  resolveTelegramInlineButtonsScope,
-  resolveTelegramReactionLevel,
-} from "../../plugin-sdk/telegram.js";
+import { resolveTelegramInlineButtonsScope, resolveTelegramReactionLevel } from "../../plugin-sdk/telegram.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
 import { type enqueueCommand, enqueueCommandInLane } from "../../process/command-queue.js";
@@ -53,10 +47,7 @@ import type { ExecElevatedDefaults } from "../bash-tools.js";
 import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-files.js";
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../channel-tools.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
-import {
-  estimateCompactionImmutablePromptTokens,
-  providerImmutablePrefixTokens,
-} from "../compaction-boundaries.js";
+import { estimateCompactionImmutablePromptTokens, providerImmutablePrefixTokens } from "../compaction-boundaries.js";
 import {
   resolveCompactionPolicy,
   resolveCompactorInputBudget,
@@ -84,10 +75,7 @@ import { resolveCompactionCharsPerToken } from "../compaction.js";
 const COMPACTOR_FIXED_INPUT_ALLOWANCE_TOKENS = 1_500; // secret-scan-ok -- token allowance
 import { markSessionCompacting } from "../../gateway/session-activity.js";
 import { registerAgentRunContext } from "../../infra/agent-events.js";
-import {
-  hasMeaningfulConversationContent,
-  isRealConversationMessage,
-} from "../compaction-real-conversation.js";
+import { hasMeaningfulConversationContent, isRealConversationMessage } from "../compaction-real-conversation.js";
 import {
   appendCompactionStatusToLiveSession,
   appendCompactionStatusToTranscript,
@@ -98,20 +86,13 @@ import {
   type CompactionStatusState,
   type CompactionStatusTriggerPolicyDiagnostics,
 } from "../compaction-status.js";
-import {
-  collectCompactionBranchTurns,
-  estimateCompactionBranchSuffixTokens,
-} from "../compaction-turn-cut.js";
+import { collectCompactionBranchTurns, estimateCompactionBranchSuffixTokens } from "../compaction-turn-cut.js";
 import { resolveContextWindowInfo } from "../context-window-guard.js";
 import { ensureCustomApiRegistered } from "../custom-api-registry.js";
 import { formatUserTime, resolveUserTimeFormat, resolveUserTimezone } from "../date-time.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import { resolveMemorySearchConfig } from "../memory-search.js";
-import {
-  applyLocalNoAuthHeaderOverride,
-  getApiKeyForModel,
-  resolveModelAuthMode,
-} from "../model-auth.js";
+import { applyLocalNoAuthHeaderOverride, getApiKeyForModel, resolveModelAuthMode } from "../model-auth.js";
 import { supportsModelTools } from "../model-tool-support.js";
 import { ensureEasyModelsJson } from "../models-config.js";
 import { createConfiguredOllamaStreamFn } from "../ollama-stream.js";
@@ -119,11 +100,7 @@ import { resolveOwnerDisplaySetting } from "../owner-display.js";
 import { createHeadlessAgentSession } from "../pi-agent-session.runtime.js";
 import { createBundleLspToolRuntime } from "../pi-bundle-lsp-runtime.js";
 import { createBundleMcpToolRuntime } from "../pi-bundle-mcp-tools.js";
-import {
-  ensureSessionHeader,
-  validateAnthropicTurns,
-  validateGeminiTurns,
-} from "../pi-embedded-helpers.js";
+import { ensureSessionHeader, validateAnthropicTurns, validateGeminiTurns } from "../pi-embedded-helpers.js";
 import { setActiveCompactionOperationId } from "../pi-extensions/compaction-safeguard-runtime.js";
 import {
   ensureRuntimeAuthForModel,
@@ -140,10 +117,7 @@ import { resolveSandboxContext } from "../sandbox.js";
 import { repairSessionFileIfNeeded } from "../session-file-repair.js";
 import { guardSessionManager } from "../session-tool-result-guard-wrapper.js";
 import { sanitizeToolUseResultPairing } from "../session-transcript-repair.js";
-import {
-  acquireSessionWriteLock,
-  resolveSessionLockMaxHoldFromTimeout,
-} from "../session-write-lock.js";
+import { acquireSessionWriteLock, resolveSessionLockMaxHoldFromTimeout } from "../session-write-lock.js";
 import { detectRuntimeShell } from "../shell-utils.js";
 import {
   applySkillEnvOverrides,
@@ -155,22 +129,12 @@ import { finalizeSystemMessagesForModel } from "../system-message-context.js";
 import { createTestHarnessContextWrapper } from "../test-harness/stream-wrapper.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
 import { resolveCompactionRuntimeTarget } from "./compaction-runtime-target.js";
-import {
-  compactWithSafetyTimeout,
-  resolveCompactionTimeoutMs,
-} from "./compaction-safety-timeout.js";
+import { compactWithSafetyTimeout, resolveCompactionTimeoutMs } from "./compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";
 import { resolveEmbeddedContextEngineForAgent } from "./context-engine-policy.js";
-import {
-  assertEngramSessionIsolation,
-  createEmbeddedResourceLoader,
-} from "./engram-resource-loader.js";
+import { assertEngramSessionIsolation, createEmbeddedResourceLoader } from "./engram-resource-loader.js";
 import { buildEmbeddedExtensionFactories } from "./extensions.js";
-import {
-  logToolSchemasForGoogle,
-  sanitizeSessionHistory,
-  sanitizeToolsForGoogle,
-} from "./google.js";
+import { logToolSchemasForGoogle, sanitizeSessionHistory, sanitizeToolsForGoogle } from "./google.js";
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "./history.js";
 import { resolveGlobalLane, resolveSessionLane } from "./lanes.js";
 import { log } from "./logger.js";
@@ -277,25 +241,14 @@ function measureCompactionReductiveness(params: {
     params.replacementCheckpointMessages,
     params.estimateTokensFn,
   );
-  if (
-    sourceContextTokens === undefined ||
-    replacementContextTokens === undefined ||
-    replacementTokens === undefined
-  ) {
+  if (sourceContextTokens === undefined || replacementContextTokens === undefined || replacementTokens === undefined) {
     return undefined;
   }
 
-  const retainedSuffixTokens =
-    /* secret-scan-ok -- token count */ replacementContextTokens - replacementTokens;
-  const savingsTokens =
-    /* secret-scan-ok -- token count */ sourceContextTokens - replacementContextTokens;
-  const sourcePrefixTokens =
-    /* secret-scan-ok -- token count */ sourceContextTokens - retainedSuffixTokens;
-  if (
-    retainedSuffixTokens < 0 ||
-    sourcePrefixTokens < 0 ||
-    sourcePrefixTokens - replacementTokens !== savingsTokens
-  ) {
+  const retainedSuffixTokens = /* secret-scan-ok -- token count */ replacementContextTokens - replacementTokens;
+  const savingsTokens = /* secret-scan-ok -- token count */ sourceContextTokens - replacementContextTokens;
+  const sourcePrefixTokens = /* secret-scan-ok -- token count */ sourceContextTokens - retainedSuffixTokens;
+  if (retainedSuffixTokens < 0 || sourcePrefixTokens < 0 || sourcePrefixTokens - replacementTokens !== savingsTokens) {
     return undefined;
   }
 
@@ -374,11 +327,7 @@ type CompactionMessageMetrics = {
   contributors: Array<{ role: string; chars: number; tool?: string }>;
 };
 
-function hasRealConversationContent(
-  msg: AgentMessage,
-  messages: AgentMessage[],
-  index: number,
-): boolean {
+function hasRealConversationContent(msg: AgentMessage, messages: AgentMessage[], index: number): boolean {
   return isRealConversationMessage(msg, messages, index);
 }
 
@@ -387,9 +336,7 @@ function createCompactionDiagId(): string {
 }
 
 function normalizeObservedTokenCount(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : undefined;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
 }
 
 function resolveCompactionMechanism(
@@ -421,9 +368,7 @@ function getMessageTextChars(msg: AgentMessage): number {
 
 function resolveMessageToolLabel(msg: AgentMessage): string | undefined {
   const candidate =
-    (msg as { toolName?: unknown }).toolName ??
-    (msg as { name?: unknown }).name ??
-    (msg as { tool?: unknown }).tool;
+    (msg as { toolName?: unknown }).toolName ?? (msg as { name?: unknown }).name ?? (msg as { tool?: unknown }).tool;
   return typeof candidate === "string" && candidate.trim().length > 0 ? candidate : undefined;
 }
 
@@ -486,20 +431,10 @@ function classifyCompactionReason(reason?: string): string {
   if (text.includes("timed out") || text.includes("timeout")) {
     return "timeout";
   }
-  if (
-    text.includes("400") ||
-    text.includes("401") ||
-    text.includes("403") ||
-    text.includes("429")
-  ) {
+  if (text.includes("400") || text.includes("401") || text.includes("403") || text.includes("429")) {
     return "provider_error_4xx";
   }
-  if (
-    text.includes("500") ||
-    text.includes("502") ||
-    text.includes("503") ||
-    text.includes("504")
-  ) {
+  if (text.includes("500") || text.includes("502") || text.includes("503") || text.includes("504")) {
     return "provider_error_5xx";
   }
   return "unknown";
@@ -596,9 +531,7 @@ async function syncPostCompactionSessionUsage(
   const sessionKey = params.sessionKey.trim();
   if (!sessionKey) return;
   const measuredTokens =
-    typeof params.tokensAfter === "number" &&
-    Number.isFinite(params.tokensAfter) &&
-    params.tokensAfter >= 0
+    typeof params.tokensAfter === "number" && Number.isFinite(params.tokensAfter) && params.tokensAfter >= 0
       ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(params.tokensAfter))
       : undefined;
 
@@ -736,8 +669,7 @@ function buildBeforeCompactionHookMetrics(params: {
     tokenCountOriginal: estimateTokenCountSafe(params.originalMessages, params.estimateTokensFn),
     messageCountBefore: params.currentMessages.length,
     tokenCountBefore:
-      params.observedTokenCount ??
-      estimateTokenCountSafe(params.currentMessages, params.estimateTokensFn),
+      params.observedTokenCount ?? estimateTokenCountSafe(params.currentMessages, params.estimateTokensFn),
   };
 }
 
@@ -797,9 +729,7 @@ async function runBeforeCompactionHooks(params: {
 }
 
 function containsRealConversationMessages(messages: AgentMessage[]): boolean {
-  return messages.some((message, index, allMessages) =>
-    hasRealConversationContent(message, allMessages, index),
-  );
+  return messages.some((message, index, allMessages) => hasRealConversationContent(message, allMessages, index));
 }
 
 function resolveCompactionSystemPrompt(params: {
@@ -823,15 +753,11 @@ function estimateTokensAfterCompaction(params: {
   const sanityCheckBaseline = params.observedTokenCount ?? params.fullSessionTokensBefore;
   if (
     sanityCheckBaseline > 0 &&
-    tokensAfter >
-      (params.observedTokenCount !== undefined ? sanityCheckBaseline : sanityCheckBaseline * 1.1)
+    tokensAfter > (params.observedTokenCount !== undefined ? sanityCheckBaseline : sanityCheckBaseline * 1.1)
   ) {
     return undefined;
   }
-  return Math.min(
-    Number.MAX_SAFE_INTEGER,
-    tokensAfter + Math.max(0, Math.floor(params.immutablePromptTokens ?? 0)),
-  );
+  return Math.min(Number.MAX_SAFE_INTEGER, tokensAfter + Math.max(0, Math.floor(params.immutablePromptTokens ?? 0)));
 }
 
 async function runAfterCompactionHooks(params: {
@@ -915,8 +841,7 @@ export async function compactEmbeddedPiSessionDirect(
     config: params.config,
   });
   const usesStandaloneCompactor =
-    !isEngramAgentId(headerAgentId) &&
-    isEasyManagedCompactionMode(params.config?.agents?.defaults?.compaction?.mode);
+    !isEngramAgentId(headerAgentId) && isEasyManagedCompactionMode(params.config?.agents?.defaults?.compaction?.mode);
   assertEngramExecutionAdmission({
     agentId: headerAgentId,
     sessionKey: params.sessionKey,
@@ -979,9 +904,7 @@ export async function compactEmbeddedPiSessionDirect(
 
     if (!apiKeyInfo.apiKey) {
       if (apiKeyInfo.mode !== "aws-sdk") {
-        throw new Error(
-          `No API key resolved for provider "${runtimeModel.provider}" (auth mode: ${apiKeyInfo.mode}).`,
-        );
+        throw new Error(`No API key resolved for provider "${runtimeModel.provider}" (auth mode: ${apiKeyInfo.mode}).`);
       }
     } else {
       const preparedAuth = await prepareProviderRuntimeAuth({
@@ -1030,19 +953,14 @@ export async function compactEmbeddedPiSessionDirect(
     : resolvedWorkspace;
   await fs.mkdir(effectiveWorkspace, { recursive: true });
   const headerSessionEntry = params.sessionKey
-    ? getSessionEntry(
-        resolveStorePath(params.config?.session?.store, { agentId: headerAgentId }),
-        params.sessionKey,
-      )
+    ? getSessionEntry(resolveStorePath(params.config?.session?.store, { agentId: headerAgentId }), params.sessionKey)
     : undefined;
   await ensureSessionHeader({
     sessionFile: params.sessionFile,
     sessionId: params.sessionId,
     cwd: effectiveWorkspace,
     easySessionVersion:
-      headerSessionEntry?.sessionId === params.sessionId
-        ? headerSessionEntry.easySessionVersion
-        : undefined,
+      headerSessionEntry?.sessionId === params.sessionId ? headerSessionEntry.easySessionVersion : undefined,
   });
 
   let restoreSkillEnv: (() => void) | undefined;
@@ -1185,9 +1103,7 @@ export async function compactEmbeddedPiSessionDirect(
         if (!runtimeCapabilities) {
           runtimeCapabilities = [];
         }
-        if (
-          !runtimeCapabilities.some((cap) => String(cap).trim().toLowerCase() === "inlinebuttons")
-        ) {
+        if (!runtimeCapabilities.some((cap) => String(cap).trim().toLowerCase() === "inlinebuttons")) {
           runtimeCapabilities.push("inlineButtons");
         }
       }
@@ -1261,9 +1177,7 @@ export async function compactEmbeddedPiSessionDirect(
     const userTime = formatUserTime(new Date(), userTimezone, userTimeFormat);
     const isDefaultAgent = sessionAgentId === defaultAgentId;
     const promptMode =
-      isSubagentSessionKey(params.sessionKey) || isCronSessionKey(params.sessionKey)
-        ? "minimal"
-        : "full";
+      isSubagentSessionKey(params.sessionKey) || isCronSessionKey(params.sessionKey) ? "minimal" : "full";
     const ttsHint = params.config ? buildTtsSystemPromptHint(params.config) : undefined;
     const ownerDisplay = resolveOwnerDisplaySetting(params.config);
     const appendPrompt = usesStandaloneCompactor
@@ -1294,8 +1208,7 @@ export async function compactEmbeddedPiSessionDirect(
               tools: effectiveTools,
               // Must mirror attempt.ts: the compaction prompt has to stay
               // byte-identical to the run prompt or compaction requests miss cache.
-              sessionLoadedToolNames:
-                (headerSessionEntry as { loadedTools?: string[] } | undefined)?.loadedTools ?? [],
+              sessionLoadedToolNames: (headerSessionEntry as { loadedTools?: string[] } | undefined)?.loadedTools ?? [],
               modelAliasLines: buildModelAliasLines(params.config),
               userTimezone,
               userTime,
@@ -1448,9 +1361,7 @@ export async function compactEmbeddedPiSessionDirect(
         // Cleared unconditionally in the finally below, never only here.
         markSessionCompacting(params.sessionKey, state === "running");
         emitCompactionActivity(
-          state === "running"
-            ? { runId, phase: "start" }
-            : { runId, phase: "end", completed: state === "completed" },
+          state === "running" ? { runId, phase: "start" } : { runId, phase: "end", completed: state === "completed" },
         );
         const statusResult = appendCompactionStatusToLiveSession({
           sessionManager,
@@ -1483,9 +1394,7 @@ export async function compactEmbeddedPiSessionDirect(
           sessionId: params.sessionId,
           policy: transcriptPolicy,
         });
-        const validatedGemini = transcriptPolicy.validateGeminiTurns
-          ? validateGeminiTurns(prior)
-          : prior;
+        const validatedGemini = transcriptPolicy.validateGeminiTurns ? validateGeminiTurns(prior) : prior;
         const validated = transcriptPolicy.validateAnthropicTurns
           ? validateAnthropicTurns(validatedGemini)
           : validatedGemini;
@@ -1543,9 +1452,7 @@ export async function compactEmbeddedPiSessionDirect(
               `pre.messages=${preMetrics.messages} pre.historyTextChars=${preMetrics.historyTextChars} ` +
               `pre.toolResultChars=${preMetrics.toolResultChars} pre.estTokens=${preMetrics.estTokens ?? "unknown"}`,
           );
-          log.debug(
-            `[compaction-diag] contributors diagId=${diagId} top=${JSON.stringify(preMetrics.contributors)}`,
-          );
+          log.debug(`[compaction-diag] contributors diagId=${diagId} top=${JSON.stringify(preMetrics.contributors)}`);
         }
 
         if (!containsRealConversationMessages(session.messages)) {
@@ -1600,8 +1507,7 @@ export async function compactEmbeddedPiSessionDirect(
             tools: session.agent.state.tools ?? [],
             charsPerToken: resolveCompactionCharsPerToken({ provider, id: modelId }),
           });
-        const immutablePromptSourceKind =
-          measuredImmutablePromptTokens !== undefined ? "provider_cache" : "estimate";
+        const immutablePromptSourceKind = measuredImmutablePromptTokens !== undefined ? "provider_cache" : "estimate";
         const immutablePromptTokens = Math.min(
           Number.MAX_SAFE_INTEGER,
           measuredImmutablePromptTokens ?? estimatedImmutablePromptTokens,
@@ -1670,8 +1576,7 @@ export async function compactEmbeddedPiSessionDirect(
           // overflowed and died.
           const canSplitNewestTurn =
             !policy.ok &&
-            (policy.reason === "newest_turn_exceeds_model_window" ||
-              policy.reason === "single_turn_requires_split");
+            (policy.reason === "newest_turn_exceeds_model_window" || policy.reason === "single_turn_requires_split");
           if (!policy.ok && !canSplitNewestTurn) {
             if (durableCompactionStarted) {
               durableCompactionClosed = true;
@@ -1770,12 +1675,11 @@ export async function compactEmbeddedPiSessionDirect(
               `${headerSessionEntry?.usageModel} compactor=${provider}/${modelId}`,
           );
         }
-        const clearActiveCompactionOperationId =
-          compactionRuntimeDeps.setActiveCompactionOperationId(
-            sessionManager,
-            compactionOperationId,
-            { forcedFirstKeptEntryId, compactorSourceUntrusted: !sourceTrust.trusted },
-          );
+        const clearActiveCompactionOperationId = compactionRuntimeDeps.setActiveCompactionOperationId(
+          sessionManager,
+          compactionOperationId,
+          { forcedFirstKeptEntryId, compactorSourceUntrusted: !sourceTrust.trusted },
+        );
         const result = await (async () => {
           try {
             return await compactWithSafetyTimeout(
@@ -1810,17 +1714,13 @@ export async function compactEmbeddedPiSessionDirect(
         if (reductivenessMeasurement) {
           const reductiveness = reductivenessMeasurement.diagnostics;
           const diagnosticFields = {
-            sourcePrefixTokens:
-              /* secret-scan-ok -- token count */ reductiveness.sourcePrefixTokens,
+            sourcePrefixTokens: /* secret-scan-ok -- token count */ reductiveness.sourcePrefixTokens,
             replacementTokens: /* secret-scan-ok -- token count */ reductiveness.replacementTokens,
-            retainedSuffixTokens:
-              /* secret-scan-ok -- token count */ reductivenessMeasurement.retainedSuffixTokens,
-            sourceContextTokens:
-              /* secret-scan-ok -- token count */ reductivenessMeasurement.sourceContextTokens,
+            retainedSuffixTokens: /* secret-scan-ok -- token count */ reductivenessMeasurement.retainedSuffixTokens,
+            sourceContextTokens: /* secret-scan-ok -- token count */ reductivenessMeasurement.sourceContextTokens,
             replacementContextTokens:
               /* secret-scan-ok -- token count */ reductivenessMeasurement.replacementContextTokens,
-            minimumSavingsTokens:
-              /* secret-scan-ok -- token count */ reductiveness.minimumSavingsTokens,
+            minimumSavingsTokens: /* secret-scan-ok -- token count */ reductiveness.minimumSavingsTokens,
             savingsTokens: /* secret-scan-ok -- token count */ reductiveness.savingsTokens,
           };
           if (reductiveness.savingsTokens < reductiveness.minimumSavingsTokens) {
@@ -1841,9 +1741,7 @@ export async function compactEmbeddedPiSessionDirect(
         }
         const completedStatusDetails: CompactionStatusDetails = {
           ...(params.triggerPolicy ? { triggerPolicy: params.triggerPolicy } : {}),
-          ...(reductivenessMeasurement
-            ? { reductiveness: reductivenessMeasurement.diagnostics }
-            : {}),
+          ...(reductivenessMeasurement ? { reductiveness: reductivenessMeasurement.diagnostics } : {}),
         };
         let tokensAfter: number | undefined;
         let messageCountAfter = 0;
@@ -1962,8 +1860,7 @@ export async function compactEmbeddedPiSession(
 ): Promise<EmbeddedPiCompactResult> {
   const sessionLane = resolveSessionLane(params.sessionKey?.trim() || params.sessionId);
   const globalLane = resolveGlobalLane(params.lane);
-  const enqueueGlobal =
-    params.enqueue ?? ((task, opts) => enqueueCommandInLane(globalLane, task, opts));
+  const enqueueGlobal = params.enqueue ?? ((task, opts) => enqueueCommandInLane(globalLane, task, opts));
   return enqueueCommandInLane(sessionLane, () =>
     enqueueGlobal(async () => {
       const { sessionAgentId } = resolveSessionAgentIds({
@@ -1989,10 +1886,7 @@ export async function compactEmbeddedPiSession(
       let durableEngineCompactionStarted = false;
       let durableEngineCompactionClosed = false;
       let engineSessionLock: Awaited<ReturnType<typeof acquireSessionWriteLock>> | undefined;
-      const writeDurableEngineCompactionStatus = (
-        state: CompactionStatusState,
-        reason?: string,
-      ): boolean => {
+      const writeDurableEngineCompactionStatus = (state: CompactionStatusState, reason?: string): boolean => {
         const statusResult = appendCompactionStatusToTranscript({
           transcriptPath: params.sessionFile,
           operationId: engineCompactionOperationId,
@@ -2016,12 +1910,7 @@ export async function compactEmbeddedPiSession(
         const ceProvider = (params.provider ?? DEFAULT_PROVIDER).trim() || DEFAULT_PROVIDER;
         const ceModelId = (params.model ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
         const agentDir = params.agentDir ?? resolveEasyCodingAgentDir();
-        const { model: ceModel } = await resolveModelAsync(
-          ceProvider,
-          ceModelId,
-          agentDir,
-          params.config,
-        );
+        const { model: ceModel } = await resolveModelAsync(ceProvider, ceModelId, agentDir, params.config);
         const ceCtxInfo = resolveContextWindowInfo({
           cfg: params.config,
           provider: ceProvider,
@@ -2115,10 +2004,7 @@ export async function compactEmbeddedPiSession(
               : result.ok
                 ? "skipped"
                 : "failed";
-          writeDurableEngineCompactionStatus(
-            terminalState,
-            terminalState === "skipped" ? result.reason : undefined,
-          );
+          writeDurableEngineCompactionStatus(terminalState, terminalState === "skipped" ? result.reason : undefined);
         }
         if (
           result.ok &&

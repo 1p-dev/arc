@@ -15,9 +15,7 @@ describe("curatedImageGenerationChain", () => {
     const groupOrder = Object.values(CURATED)
       .map((rows) => rows[0]?.provider)
       .filter((provider): provider is string => Boolean(provider));
-    const expected = providers
-      .slice()
-      .sort((a, b) => groupOrder.indexOf(a) - groupOrder.indexOf(b));
+    const expected = providers.slice().sort((a, b) => groupOrder.indexOf(a) - groupOrder.indexOf(b));
     expect(providers).toEqual(expected);
   });
 

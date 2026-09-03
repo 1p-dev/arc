@@ -1,13 +1,7 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
 import { EASY_GATEWAY_LISTEN_URL_ENV } from "../canon/env-names.js";
 import { issueDeviceBootstrapToken } from "../infra/device-bootstrap.js";
-import {
-  ADMIN_SCOPE,
-  APPROVALS_SCOPE,
-  PAIRING_SCOPE,
-  READ_SCOPE,
-  WRITE_SCOPE,
-} from "./method-scopes.js";
+import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 
 export const EASY_AUTH_TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_EASY_GATEWAY_URL = "http://localhost:18789";
@@ -90,11 +84,7 @@ export interface EasyAuthService {
   readonly gatewayUrl: string;
 
   validateCredentials(username: string, password: string): Promise<EasyAuthUser | null>;
-  login(
-    username: string,
-    password: string,
-    deviceId?: string | null,
-  ): Promise<EasyAuthSession | null>;
+  login(username: string, password: string, deviceId?: string | null): Promise<EasyAuthSession | null>;
   generateToken(user: EasyAuthUser, deviceId?: string | null): string;
   refreshToken(token: string): EasyAuthSession | null;
   validateToken(token: string): EasyAuthUser | null;
@@ -107,10 +97,7 @@ export interface EasyAuthService {
   getUser(id: string): EasyAuthUser | null;
   getUserByUsername(username: string): EasyAuthUser | null;
   createUser(username: string, password: string, role?: string): Promise<EasyAuthUser | null>;
-  updateUser(
-    id: string,
-    changes: { password?: string | null; role?: string | null },
-  ): Promise<EasyAuthUser | null>;
+  updateUser(id: string, changes: { password?: string | null; role?: string | null }): Promise<EasyAuthUser | null>;
   deleteUser(id: string): boolean;
 
   issueBootstrapToken(): Promise<string | null>;
@@ -154,10 +141,7 @@ const PUBLIC_GATEWAY_URL_ENV_NAMES = [
   "EASY_PUBLIC_URL",
 ] as const;
 
-function readFirstEnvironmentValue(
-  env: NodeJS.ProcessEnv,
-  names: readonly string[],
-): string | undefined {
+function readFirstEnvironmentValue(env: NodeJS.ProcessEnv, names: readonly string[]): string | undefined {
   for (const name of names) {
     const value = env[name];
     if (typeof value === "string" && value.length > 0) {
@@ -208,9 +192,7 @@ function resolveEasyGatewayUrl(env: NodeJS.ProcessEnv): string {
   return hasEnvironmentValue(env, GATEWAY_URL_ENV_NAMES) ? "" : DEFAULT_EASY_GATEWAY_URL;
 }
 
-export function resolveEasyAuthEnvironment(
-  env: NodeJS.ProcessEnv = process.env,
-): EasyAuthEnvironment {
+export function resolveEasyAuthEnvironment(env: NodeJS.ProcessEnv = process.env): EasyAuthEnvironment {
   return {
     seedUsername: readFirstEnvironmentValue(env, SEED_USERNAME_ENV_NAMES) ?? "",
     seedPassword: readFirstEnvironmentValue(env, SEED_PASSWORD_ENV_NAMES) ?? "", // secret-scan-ok: env lookup
@@ -337,11 +319,7 @@ export class InMemoryEasyAuthService implements EasyAuthService {
     return stored && matches ? publicUser(stored) : null;
   }
 
-  async login(
-    username: string,
-    password: string,
-    deviceId?: string | null,
-  ): Promise<EasyAuthSession | null> {
+  async login(username: string, password: string, deviceId?: string | null): Promise<EasyAuthSession | null> {
     const user = await this.validateCredentials(username, password);
     if (!user) {
       return null;
@@ -432,11 +410,7 @@ export class InMemoryEasyAuthService implements EasyAuthService {
     return user ? publicUser(user) : null;
   }
 
-  async createUser(
-    username: string,
-    password: string,
-    role = "user",
-  ): Promise<EasyAuthUser | null> {
+  async createUser(username: string, password: string, role = "user"): Promise<EasyAuthUser | null> {
     const normalizedUsername = normalizeUsername(username);
     if (this.userIdsByUsername.has(normalizedUsername)) {
       return null;
@@ -539,8 +513,6 @@ export class InMemoryEasyAuthService implements EasyAuthService {
   }
 }
 
-export async function createEasyAuthService(
-  options: EasyAuthServiceOptions = {},
-): Promise<EasyAuthService> {
+export async function createEasyAuthService(options: EasyAuthServiceOptions = {}): Promise<EasyAuthService> {
   return await InMemoryEasyAuthService.create(options);
 }

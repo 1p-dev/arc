@@ -65,9 +65,7 @@ describe("normalizeVaultUsePolicy", () => {
       ],
     });
     expect(normalizeVaultUsePolicy(base)).not.toHaveProperty("publicTargets");
-    expect(normalizeVaultUsePolicy({ ...base, publicTargets: [] })).not.toHaveProperty(
-      "publicTargets",
-    );
+    expect(normalizeVaultUsePolicy({ ...base, publicTargets: [] })).not.toHaveProperty("publicTargets");
   });
 
   it.each([
@@ -77,8 +75,6 @@ describe("normalizeVaultUsePolicy", () => {
     [{ host: "*.example.test", port: 443, methods: ["GET"], pathPrefixes: ["/d/"] }],
     [{ host: "discovery.example.test", port: 0, methods: ["GET"], pathPrefixes: ["/d/"] }],
   ])("rejects a writable or malformed public target", (publicTarget) => {
-    expect(() =>
-      normalizeVaultUsePolicy({ ...base, publicTargets: [publicTarget] }),
-    ).toThrow(/vault use policy/i);
+    expect(() => normalizeVaultUsePolicy({ ...base, publicTargets: [publicTarget] })).toThrow(/vault use policy/i);
   });
 });

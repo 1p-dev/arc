@@ -16,14 +16,8 @@ import {
   resolveTavilySearchTimeoutSeconds,
 } from "./config.js";
 
-const SEARCH_CACHE = new Map<
-  string,
-  { value: Record<string, unknown>; expiresAt: number; insertedAt: number }
->();
-const EXTRACT_CACHE = new Map<
-  string,
-  { value: Record<string, unknown>; expiresAt: number; insertedAt: number }
->();
+const SEARCH_CACHE = new Map<string, { value: Record<string, unknown>; expiresAt: number; insertedAt: number }>();
+const EXTRACT_CACHE = new Map<string, { value: Record<string, unknown>; expiresAt: number; insertedAt: number }>();
 const DEFAULT_SEARCH_COUNT = 5;
 
 export type TavilySearchParams = {
@@ -65,9 +59,7 @@ function resolveEndpoint(baseUrl: string, pathname: string): string {
   }
 }
 
-export async function runTavilySearch(
-  params: TavilySearchParams,
-): Promise<Record<string, unknown>> {
+export async function runTavilySearch(params: TavilySearchParams): Promise<Record<string, unknown>> {
   const apiKey = resolveTavilyApiKey(params.cfg);
   if (!apiKey) {
     throw new Error(
@@ -149,18 +141,11 @@ export async function runTavilySearch(
     result.answer = wrapWebContent(payload.answer, "web_search");
   }
 
-  writeCache(
-    SEARCH_CACHE,
-    cacheKey,
-    result,
-    resolveCacheTtlMs(undefined, DEFAULT_CACHE_TTL_MINUTES),
-  );
+  writeCache(SEARCH_CACHE, cacheKey, result, resolveCacheTtlMs(undefined, DEFAULT_CACHE_TTL_MINUTES));
   return result;
 }
 
-export async function runTavilyExtract(
-  params: TavilyExtractParams,
-): Promise<Record<string, unknown>> {
+export async function runTavilyExtract(params: TavilyExtractParams): Promise<Record<string, unknown>> {
   const apiKey = resolveTavilyApiKey(params.cfg);
   if (!apiKey) {
     throw new Error(
@@ -239,12 +224,7 @@ export async function runTavilyExtract(
     ...(failedResults.length > 0 ? { failedResults } : {}),
   };
 
-  writeCache(
-    EXTRACT_CACHE,
-    cacheKey,
-    result,
-    resolveCacheTtlMs(undefined, DEFAULT_CACHE_TTL_MINUTES),
-  );
+  writeCache(EXTRACT_CACHE, cacheKey, result, resolveCacheTtlMs(undefined, DEFAULT_CACHE_TTL_MINUTES));
   return result;
 }
 

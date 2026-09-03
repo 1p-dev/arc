@@ -9,23 +9,18 @@ import {
 
 describe("Google Workspace exec runtime", () => {
   it("accepts only one direct public method-schema command", () => {
-    const parsed = parseGoogleWorkspaceSchemaCommand(
-      "gws schema calendar.events.list --resolve-refs",
-    );
+    const parsed = parseGoogleWorkspaceSchemaCommand("gws schema calendar.events.list --resolve-refs");
 
     expect(parsed).toEqual({ target: "calendar.events.list", resolveRefs: true });
-    expect(
-      parseGoogleWorkspaceSchemaCommand("gws schema calendar.events.list; env"),
-    ).toBeUndefined();
+    expect(parseGoogleWorkspaceSchemaCommand("gws schema calendar.events.list; env")).toBeUndefined();
     expect(parseGoogleWorkspaceSchemaCommand("gws schema calendar.Event")).toBeUndefined();
   });
 
   it("derives a conservative Google service and access class from a direct API command", () => {
-    expect(
-      parseGoogleWorkspaceApiCommand(
-        `gws calendar events list --params '{"calendarId":"primary"}'`,
-      ),
-    ).toEqual({ capability: "calendar", access: "readonly" });
+    expect(parseGoogleWorkspaceApiCommand(`gws calendar events list --params '{"calendarId":"primary"}'`)).toEqual({
+      capability: "calendar",
+      access: "readonly",
+    });
     expect(parseGoogleWorkspaceApiCommand("gws gmail users messages send --json '{}'")).toEqual({
       capability: "gmail",
       access: "readwrite",
@@ -85,8 +80,8 @@ describe("Google Workspace exec runtime", () => {
   });
 
   it("rejects a home outside the isolated runtime namespace", () => {
-    expect(() =>
-      resolveGoogleWorkspaceConfigDir({ homeDir: "/data/state", itemId: "vault-item-1" }),
-    ).toThrow(/runtime home is invalid/u);
+    expect(() => resolveGoogleWorkspaceConfigDir({ homeDir: "/data/state", itemId: "vault-item-1" })).toThrow(
+      /runtime home is invalid/u,
+    );
   });
 });

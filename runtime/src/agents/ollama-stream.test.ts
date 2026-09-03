@@ -49,9 +49,7 @@ describe("convertToOllamaMessages", () => {
     const result = convertToOllamaMessages(messages);
     expect(result[0].role).toBe("assistant");
     expect(result[0].content).toBe("Let me check.");
-    expect(result[0].tool_calls).toEqual([
-      { function: { name: "bash", arguments: { command: "ls" } } },
-    ]);
+    expect(result[0].tool_calls).toEqual([{ function: { name: "bash", arguments: { command: "ls" } } }]);
   });
 
   it("converts tool result messages with 'tool' role", () => {
@@ -546,10 +544,7 @@ describe("createOllamaStreamFn", () => {
   });
 });
 
-async function withThrowingFetch(
-  makeError: () => unknown,
-  run: () => Promise<void>,
-): Promise<void> {
+async function withThrowingFetch(makeError: () => unknown, run: () => Promise<void>): Promise<void> {
   const originalFetch = globalThis.fetch;
   const fetchMock = vi.fn(async () => {
     throw makeError();

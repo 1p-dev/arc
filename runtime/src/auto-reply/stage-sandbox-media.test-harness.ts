@@ -3,10 +3,7 @@ import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.j
 import type { EasyConfig } from "../config/config.js";
 import type { MsgContext, TemplateContext } from "./templating.js";
 
-export async function withSandboxMediaTempHome<T>(
-  prefix: string,
-  fn: (home: string) => Promise<T>,
-): Promise<T> {
+export async function withSandboxMediaTempHome<T>(prefix: string, fn: (home: string) => Promise<T>): Promise<T> {
   return withTempHomeBase(async (home) => await fn(home), { prefix });
 }
 

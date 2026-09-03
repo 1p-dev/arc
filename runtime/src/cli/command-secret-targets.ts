@@ -1,9 +1,6 @@
 import type { EasyConfig } from "../config/config.js";
 import { normalizeOptionalAccountId } from "../routing/session-key.js";
-import {
-  discoverConfigSecretTargetsByIds,
-  listSecretTargetRegistryEntries,
-} from "../secrets/target-registry.js";
+import { discoverConfigSecretTargetsByIds, listSecretTargetRegistryEntries } from "../secrets/target-registry.js";
 
 function idsByPrefix(prefixes: readonly string[]): string[] {
   return listSecretTargetRegistryEntries()
@@ -13,10 +10,7 @@ function idsByPrefix(prefixes: readonly string[]): string[] {
 }
 
 const COMMAND_SECRET_TARGETS = {
-  memory: [
-    "agents.defaults.memorySearch.remote.apiKey",
-    "agents.list[].memorySearch.remote.apiKey",
-  ],
+  memory: ["agents.defaults.memorySearch.remote.apiKey", "agents.list[].memorySearch.remote.apiKey"],
   qrRemote: ["gateway.remote.token", "gateway.remote.password"],
   channels: idsByPrefix(["channels."]),
   models: idsByPrefix(["models.providers."]),
@@ -29,11 +23,7 @@ const COMMAND_SECRET_TARGETS = {
     "tools.web.search",
     "tools.web.fetch.firecrawl.",
   ]),
-  status: idsByPrefix([
-    "channels.",
-    "agents.defaults.memorySearch.remote.",
-    "agents.list[].memorySearch.remote.",
-  ]),
+  status: idsByPrefix(["channels.", "agents.defaults.memorySearch.remote.", "agents.list[].memorySearch.remote."]),
   securityAudit: idsByPrefix(["channels.", "gateway.auth.", "gateway.remote."]),
 } as const;
 
@@ -50,9 +40,7 @@ function selectChannelTargetIds(channel?: string): Set<string> {
   if (!channel) {
     return toTargetIdSet(COMMAND_SECRET_TARGETS.channels);
   }
-  return toTargetIdSet(
-    COMMAND_SECRET_TARGETS.channels.filter((id) => id.startsWith(`channels.${channel}.`)),
-  );
+  return toTargetIdSet(COMMAND_SECRET_TARGETS.channels.filter((id) => id.startsWith(`channels.${channel}.`)));
 }
 
 function pathTargetsScopedChannelAccount(params: {

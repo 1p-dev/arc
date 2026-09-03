@@ -41,9 +41,7 @@ const SANDBOX_EXAMPLES = {
   ],
 } as const;
 
-function createRunner(
-  commandFn: (opts: CommandOptions, runtime: typeof defaultRuntime) => Promise<void>,
-) {
+function createRunner(commandFn: (opts: CommandOptions, runtime: typeof defaultRuntime) => Promise<void>) {
   return async (opts: CommandOptions) => {
     try {
       await commandFn(opts, defaultRuntime);
@@ -60,14 +58,10 @@ export function registerSandboxCli(program: Command) {
   const sandbox = program
     .command("sandbox")
     .description("Manage sandbox containers (Docker-based agent isolation)")
+    .addHelpText("after", () => `\n${theme.heading("Examples:")}\n${formatHelpExamples(SANDBOX_EXAMPLES.main)}\n`)
     .addHelpText(
       "after",
-      () => `\n${theme.heading("Examples:")}\n${formatHelpExamples(SANDBOX_EXAMPLES.main)}\n`,
-    )
-    .addHelpText(
-      "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/sandbox", "docs.openclaw.ai/cli/sandbox")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/sandbox", "docs.openclaw.ai/cli/sandbox")}\n`,
     )
     .action(() => {
       sandbox.help({ error: true });
@@ -124,9 +118,7 @@ export function registerSandboxCli(program: Command) {
           "This command removes them so they'll be recreated automatically with current config when next needed.",
         )}\n\n${theme.heading("Filter options:")}\n${theme.muted(
           "  --all          Remove all sandbox containers",
-        )}\n${theme.muted(
-          "  --session      Remove container for specific session key",
-        )}\n${theme.muted(
+        )}\n${theme.muted("  --session      Remove container for specific session key")}\n${theme.muted(
           "  --agent        Remove containers for agent (includes agent:id:* variants)",
         )}\n\n${theme.heading("Modifiers:")}\n${theme.muted(
           "  --browser      Only affect browser containers (not regular sandbox)",
@@ -155,10 +147,7 @@ export function registerSandboxCli(program: Command) {
     .option("--session <key>", "Session key to inspect (defaults to agent main)")
     .option("--agent <id>", "Agent id to inspect (defaults to derived agent)")
     .option("--json", "Output result as JSON", false)
-    .addHelpText(
-      "after",
-      () => `\n${theme.heading("Examples:")}\n${formatHelpExamples(SANDBOX_EXAMPLES.explain)}\n`,
-    )
+    .addHelpText("after", () => `\n${theme.heading("Examples:")}\n${formatHelpExamples(SANDBOX_EXAMPLES.explain)}\n`)
     .action(
       createRunner((opts) =>
         sandboxExplainCommand(

@@ -17,9 +17,7 @@ describe("resolveCacheRetention", () => {
   });
 
   it("prefers explicit retention over the legacy TTL", () => {
-    expect(
-      resolveCacheRetention({ cacheRetention: "none", cacheControlTtl: "1h" }, "anthropic"),
-    ).toBe("none");
+    expect(resolveCacheRetention({ cacheRetention: "none", cacheControlTtl: "1h" }, "anthropic")).toBe("none");
   });
 
   it("defaults direct OpenAI to short retention", () => {

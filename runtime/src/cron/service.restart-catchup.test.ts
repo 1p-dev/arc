@@ -100,10 +100,7 @@ describe("CronService restart catch-up", () => {
         },
       ],
       async ({ cron, enqueueSystemEvent, requestSentryNow }) => {
-        expect(enqueueSystemEvent).toHaveBeenCalledWith(
-          "digest now",
-          expect.objectContaining({ agentId: undefined }),
-        );
+        expect(enqueueSystemEvent).toHaveBeenCalledWith("digest now", expect.objectContaining({ agentId: undefined }));
         expect(requestSentryNow).toHaveBeenCalled();
 
         const listedJobs = await cron.list({ includeDisabled: true });
@@ -149,9 +146,7 @@ describe("CronService restart catch-up", () => {
         expect(updated?.state.runningAtMs).toBeUndefined();
         expect(updated?.state.lastStatus).toBeUndefined();
         expect(updated?.state.lastRunAtMs).toBeUndefined();
-        expect((updated?.state.nextRunAtMs ?? 0) > Date.parse("2025-12-13T17:00:00.000Z")).toBe(
-          true,
-        );
+        expect((updated?.state.nextRunAtMs ?? 0) > Date.parse("2025-12-13T17:00:00.000Z")).toBe(true);
       },
     );
   });
@@ -351,12 +346,8 @@ describe("CronService restart catch-up", () => {
 
     expect(staggeredJobs).toHaveLength(2);
     expect(staggeredJobs[0]?.state.nextRunAtMs).toBeGreaterThan(now);
-    expect(staggeredJobs[1]?.state.nextRunAtMs).toBeGreaterThan(
-      staggeredJobs[0]?.state.nextRunAtMs ?? 0,
-    );
-    expect(
-      (staggeredJobs[1]?.state.nextRunAtMs ?? 0) - (staggeredJobs[0]?.state.nextRunAtMs ?? 0),
-    ).toBe(5_000);
+    expect(staggeredJobs[1]?.state.nextRunAtMs).toBeGreaterThan(staggeredJobs[0]?.state.nextRunAtMs ?? 0);
+    expect((staggeredJobs[1]?.state.nextRunAtMs ?? 0) - (staggeredJobs[0]?.state.nextRunAtMs ?? 0)).toBe(5_000);
 
     await store.cleanup();
   });

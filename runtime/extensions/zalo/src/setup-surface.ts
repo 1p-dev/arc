@@ -32,12 +32,7 @@ function setZaloUpdateMode(
   const isDefault = accountId === DEFAULT_ACCOUNT_ID;
   if (mode === "polling") {
     if (isDefault) {
-      const {
-        webhookUrl: _url,
-        webhookSecret: _secret,
-        webhookPath: _path,
-        ...rest
-      } = cfg.channels?.zalo ?? {};
+      const { webhookUrl: _url, webhookSecret: _secret, webhookPath: _path, ...rest } = cfg.channels?.zalo ?? {};
       return {
         ...cfg,
         channels: {
@@ -303,8 +298,7 @@ export const zaloSetupWizard: ChannelSetupWizard = {
         await prompter.text({
           message: "Webhook URL (https://...) ",
           initialValue: resolvedAccount.config.webhookUrl,
-          validate: (value) =>
-            value?.trim()?.startsWith("https://") ? undefined : "HTTPS URL required",
+          validate: (value) => (value?.trim()?.startsWith("https://") ? undefined : "HTTPS URL required"),
         }),
       ).trim();
       const defaultPath = (() => {
@@ -355,23 +349,14 @@ export const zaloSetupWizard: ChannelSetupWizard = {
         });
       }
       const webhookSecret =
-        webhookSecretResult.action === "set"
-          ? webhookSecretResult.value
-          : resolvedAccount.config.webhookSecret;
+        webhookSecretResult.action === "set" ? webhookSecretResult.value : resolvedAccount.config.webhookSecret;
       const webhookPath = String(
         await prompter.text({
           message: "Webhook path (optional)",
           initialValue: resolvedAccount.config.webhookPath ?? defaultPath,
         }),
       ).trim();
-      next = setZaloUpdateMode(
-        next,
-        accountId,
-        "webhook",
-        webhookUrl,
-        webhookSecret,
-        webhookPath || undefined,
-      );
+      next = setZaloUpdateMode(next, accountId, "webhook", webhookUrl, webhookSecret, webhookPath || undefined);
     } else {
       next = setZaloUpdateMode(next, accountId, "polling");
     }

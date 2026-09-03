@@ -11,20 +11,27 @@
 // same events (plus internal ones) to AWAITS (resuming runs).
 
 import { randomBytes } from "node:crypto";
-import type { EasyPluginApi } from "../../../plugins/types.js";
-import { completeAskWithReply } from "../../../flowdown/runtime/ask-reply.js";
-import { resumeArtifactRun } from "./resumeRunner.js";
-import { appendRuntimeEvent } from "../../../flowdown/store/runs.js";
-import { getFlowRuntimeAskReplyHost } from "../../../flowdown/runtime/ask-reply-host.js";
-import type { EventMatcher, FlowEvent, FlowRunWait } from "../../../flowdown/runtime/types.js";
-import { findChannelByAddress } from "../../../flowdown/runtime/contacts.js";
-import { findDueTimeouts as findDueAskTimeouts, findOpenAskAwaitingInboundFrom, listOpenAsksForMediator, markTimedOut as markAskTimedOut, markCompleted as markAskCompleted, touchIdleDeadline } from "../../../flowdown/runtime/pending-asks.js";
-import { findDueWakes, listOpenWaits, markMatched, markTimedOut } from "../../../flowdown/runtime/run-waits.js";
-import { findExpiredWebhooks, revokeWebhook } from "../../../flowdown/ingress/webhook-registry.js";
-import { findWinningChildMatcher, matchEvent } from "../../../flowdown/runtime/matcher.js";
-import { getInternalBus, publishEvent } from "../../../flowdown/runtime/event-bus.js";
 import { resolveConversationBindingRecord } from "../../../bindings/records.js";
+import { findExpiredWebhooks, revokeWebhook } from "../../../flowdown/ingress/webhook-registry.js";
+import { getFlowRuntimeAskReplyHost } from "../../../flowdown/runtime/ask-reply-host.js";
+import { completeAskWithReply } from "../../../flowdown/runtime/ask-reply.js";
+import { findChannelByAddress } from "../../../flowdown/runtime/contacts.js";
+import { getInternalBus, publishEvent } from "../../../flowdown/runtime/event-bus.js";
+import { findWinningChildMatcher, matchEvent } from "../../../flowdown/runtime/matcher.js";
+import {
+  findDueTimeouts as findDueAskTimeouts,
+  findOpenAskAwaitingInboundFrom,
+  listOpenAsksForMediator,
+  markTimedOut as markAskTimedOut,
+  markCompleted as markAskCompleted,
+  touchIdleDeadline,
+} from "../../../flowdown/runtime/pending-asks.js";
+import { findDueWakes, listOpenWaits, markMatched, markTimedOut } from "../../../flowdown/runtime/run-waits.js";
+import type { EventMatcher, FlowEvent, FlowRunWait } from "../../../flowdown/runtime/types.js";
+import { appendRuntimeEvent } from "../../../flowdown/store/runs.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 import { callAgent } from "../flowRuntimeGateway.js";
+import { resumeArtifactRun } from "./resumeRunner.js";
 
 let _api: EasyPluginApi | null = null;
 let _sweepTimer: NodeJS.Timeout | null = null;
@@ -56,14 +63,15 @@ export function startDispatcher(api: EasyPluginApi): void {
     const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
     const msg = event?.message;
     if (!sessionKey || !msg || msg.role !== "assistant") return;
-    const text = typeof msg.content === "string"
-      ? msg.content
-      : Array.isArray(msg.content)
+    const text =
+      typeof msg.content === "string"
         ? msg.content
-            .filter((p: any) => p?.type === "text" && typeof p.text === "string")
-            .map((p: any) => p.text)
-            .join("\n")
-        : "";
+        : Array.isArray(msg.content)
+          ? msg.content
+              .filter((p: any) => p?.type === "text" && typeof p.text === "string")
+              .map((p: any) => p.text)
+              .join("\n")
+          : "";
     if (!text.trim()) return;
     try {
       autoTouchForSession(sessionKey);
@@ -92,7 +100,7 @@ export function startDispatcher(api: EasyPluginApi): void {
       if (completed) {
         api.logger?.info?.(
           `[runtime ask_human] inbound completed ask correlationId=${completed.correlationId} ` +
-          `runId=${completed.ownerRunId} from=${(e.payload as { senderId?: string }).senderId}`,
+            `runId=${completed.ownerRunId} from=${(e.payload as { senderId?: string }).senderId}`,
         );
         // Publish ask.completed so the awaiting run's matcher fires.
         return; // skip channel.message dispatch — this message was a reply.
@@ -113,7 +121,6 @@ export function startDispatcher(api: EasyPluginApi): void {
     }
     void dispatch(e);
   });
-
 
   // Subscribe-once guard for the BUS only. The bus from getInternalBus() is
   // globalThis-shared, so before the loader registered once per process each
@@ -356,7 +363,10 @@ export function autoTouchForSession(sessionKey: string): number {
  * context — the only thing that can complete an ask is a message that
  * actually arrived on the channel.
  */
-async function tryCompletePendingAskFromInbound(api: EasyPluginApi, event: FlowEvent): Promise<{ correlationId: string; ownerRunId: string } | null> {
+async function tryCompletePendingAskFromInbound(
+  api: EasyPluginApi,
+  event: FlowEvent,
+): Promise<{ correlationId: string; ownerRunId: string } | null> {
   if (event.type !== "channel.message") return null;
   const payload = (event.payload ?? {}) as Record<string, unknown>;
   const channel = typeof payload.channel === "string" ? payload.channel : "";
@@ -390,7 +400,7 @@ async function tryCompletePendingAskFromInbound(api: EasyPluginApi, event: FlowE
     accountId,
     address: senderId,
     contactId,
-    text: (rawBody || plainText) || null,
+    text: rawBody || plainText || null,
     subject: typeof payload.subject === "string" ? payload.subject : null,
   });
   if (!ask) return null;
@@ -412,10 +422,6 @@ async function tryCompletePendingAskFromInbound(api: EasyPluginApi, event: FlowE
   return { correlationId: ask.correlationId, ownerRunId: ask.ownerRunId };
 }
 
-
-
-
-
 /**
  * Parse a human's prose reply into the ask's JSON schema via the runtime's agent
  * call (schema-validated). Returns the parsed object, or null on failure. Runs in
@@ -430,15 +436,14 @@ export async function parseReplyAgainstSchema(
   replyText: string,
   ownerStep: string | null,
 ): Promise<Record<string, unknown> | null> {
-  const fixtureMarker = ownerStep
-    ? `call_agent:conversation=human-reply:step=${ownerStep}`
-    : null;
+  const fixtureMarker = ownerStep ? `call_agent:conversation=human-reply:step=${ownerStep}` : null;
   const res = await callAgent(api, {
     runId: ownerRunId,
     prompt:
-      "A person replied to a question in their own words. Extract their answer as JSON matching the schema, "
-      + "using ONLY what they actually said. If the schema offers an \"unclear\" option and they did not clearly "
-      + "answer, use it.\n\nTheir reply:\n" + replyText,
+      "A person replied to a question in their own words. Extract their answer as JSON matching the schema, " +
+      'using ONLY what they actually said. If the schema offers an "unclear" option and they did not clearly ' +
+      "answer, use it.\n\nTheir reply:\n" +
+      replyText,
     responseFormat: { type: "json_schema", name: "replyParse", schema: flattenDecisionSchema(schema) },
     timeoutMs: 60_000,
     maxValidationAttempts: 2,
@@ -502,14 +507,7 @@ function normaliseChannelMessage(rawEvent: unknown, rawContext: unknown): FlowEv
   const c = isPlainObject(rawContext) ? rawContext : {};
   const m = isPlainObject(e.metadata) ? e.metadata : {};
 
-  const channel = firstString(
-    e.channel,
-    c.channelId,
-    m.originatingChannel,
-    m.provider,
-    m.surface,
-    m.channel,
-  );
+  const channel = firstString(e.channel, c.channelId, m.originatingChannel, m.provider, m.surface, m.channel);
   if (!channel) return null;
 
   const accountId = firstString(e.accountId, c.accountId, m.accountId);
@@ -529,7 +527,7 @@ function normaliseChannelMessage(rawEvent: unknown, rawContext: unknown): FlowEv
   const fromAddress = firstString(c.From, c.SenderId);
   const inReplyTo = firstString(e.inReplyTo, m.inReplyTo, c.ReplyToId);
   const rawBody = firstString(c.RawBody);
-  const ts = typeof c.Timestamp === "number" ? c.Timestamp : (typeof e.ts === "number" ? e.ts : Date.now());
+  const ts = typeof c.Timestamp === "number" ? c.Timestamp : typeof e.ts === "number" ? e.ts : Date.now();
 
   return {
     id: `evt_${randomEvtId()}`,

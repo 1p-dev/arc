@@ -47,9 +47,7 @@ describe("usage snapshot provenance", () => {
   it("does not invent a snapshot just because a model was supplied", () => {
     // An all-zero synthetic completion is not a provider measurement, and
     // naming a model must not promote it into one.
-    expect(
-      deriveSessionTokenUsageSnapshot({ lastCallUsage: null, measuredOn: SONNET_5 }),
-    ).toBeUndefined();
+    expect(deriveSessionTokenUsageSnapshot({ lastCallUsage: null, measuredOn: SONNET_5 })).toBeUndefined();
   });
 });
 

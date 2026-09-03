@@ -12,10 +12,7 @@
  * line of description.
  */
 
-import {
-  getSessionContextUsage,
-  type SessionContextUsage,
-} from "../../../sessions/context-usage.js";
+import { getSessionContextUsage, type SessionContextUsage } from "../../../sessions/context-usage.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 
 interface CachedEntry {
@@ -45,17 +42,12 @@ function err(code: string, message: string) {
 }
 
 function toAgentVisibleUsage(value: SessionContextUsage) {
-  const {
-    sessionKey: _sessionKey,
-    authProfileId: _authProfileId,
-    ...usage
-  } = value;
+  const { sessionKey: _sessionKey, authProfileId: _authProfileId, ...usage } = value;
   return usage;
 }
 
 export function createContextUsageTool(registrationCtx?: { sessionKey?: string }) {
-  const registrationSessionKey =
-    typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
+  const registrationSessionKey = typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
 
   return {
     name: "oc_context_usage",
@@ -67,8 +59,7 @@ export function createContextUsageTool(registrationCtx?: { sessionKey?: string }
       properties: {},
     },
     async execute(_id: string, _params: Record<string, unknown>, ctx?: any) {
-      const sessionKey =
-        (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
+      const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
       if (!sessionKey) return err("no_session", "no session key available");
 
       // 60s throttle: return cached value when fresh.

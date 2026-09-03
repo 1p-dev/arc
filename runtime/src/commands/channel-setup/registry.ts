@@ -36,9 +36,7 @@ const getChannelSetupWizardAdapterMap = () => {
   return adapters;
 };
 
-export function getChannelSetupWizardAdapter(
-  channel: ChannelChoice,
-): ChannelSetupWizardAdapter | undefined {
+export function getChannelSetupWizardAdapter(channel: ChannelChoice): ChannelSetupWizardAdapter | undefined {
   return getChannelSetupWizardAdapterMap().get(channel);
 }
 

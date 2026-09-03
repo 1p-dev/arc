@@ -16,10 +16,7 @@
  * test, and the live capture recorded in the chunk 07 LOG. Do not reorder.
  */
 
-import {
-  resolveToolVisibilityFromInputs,
-  type AgentToolPolicy,
-} from "./visibility.js";
+import { resolveToolVisibilityFromInputs, type AgentToolPolicy } from "./visibility.js";
 
 /**
  * Everything the decision needs, gathered by whoever holds the data. Arrays

@@ -29,26 +29,31 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { parseFlow } from "../../../flowdown/lib/parser.js";
-import { bindFlowdownCompilePlan, getFlowdownCompileDispatch, verifyFlowdownCompileContext } from "../../../flowdown/compile-dispatch-registry.js";
 import { describeFlowdownCorrectionMove } from "../../../flowdown/builds/correction-move.js";
+import {
+  FLOWDOWN_COMPILER_AGENT_ID,
+  verifyFlowdownOperatorPreflightPermit,
+} from "../../../flowdown/builds/operator-preflight.js";
 import { findFlowdownRevisionResumeTarget, verifyFlowdownRevisionBase } from "../../../flowdown/builds/revision.js";
-
+import {
+  bindFlowdownCompilePlan,
+  getFlowdownCompileDispatch,
+  verifyFlowdownCompileContext,
+} from "../../../flowdown/compile-dispatch-registry.js";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
+import { getJob, getJobIdForSession, listJobs } from "../../../jobs/store/jobs.js";
+import { listRuns } from "../../../jobs/store/runs.js";
+import { listTasks } from "../../../jobs/store/tasks.js";
+import { getWorkerRunBySession } from "../../../jobs/store/worker-ledger.js";
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
-
-import { FLOWDOWN_COMPILER_AGENT_ID, verifyFlowdownOperatorPreflightPermit } from "../../../flowdown/builds/operator-preflight.js";
+import { ensureProjectEntityLinked } from "../../../projects/entity-links.js";
+import { flowProjectEntityId } from "../../../projects/store.js";
+import { resolveCreationProjectIds } from "../../../projects/store.js";
 import {
   assertFlowdownModernBuildAcceptance,
   createFlowdownCompilerBuildAdmission,
   runFlowBuild,
 } from "../flowRuntimeGateway.js";
-import { flowProjectEntityId } from "../../../projects/store.js";
-import { ensureProjectEntityLinked } from "../../../projects/entity-links.js";
-import { getJob, getJobIdForSession, listJobs } from "../../../jobs/store/jobs.js";
-import { listRuns } from "../../../jobs/store/runs.js";
-import { listTasks } from "../../../jobs/store/tasks.js";
-import { resolveCreationProjectIds } from "../../../projects/store.js";
-import { getWorkerRunBySession } from "../../../jobs/store/worker-ledger.js";
 
 const log = getTaggedLogger("flow-build");
 
@@ -81,10 +86,9 @@ function describeInactiveCompilerLane(input: {
   sessionKey?: string;
 }): { fact: string; message: string; remedy: string } | null {
   const RESUME =
-    " The coordinator must task_retry this task and then have this same worker session task_claim it again;"
-    + " re-linking the session does not revive a worker.";
-  const FRESH_STAGE =
-    " Re-seal the workflow and dispatch a fresh compile stage; this lane cannot be resumed.";
+    " The coordinator must task_retry this task and then have this same worker session task_claim it again;" +
+    " re-linking the session does not revive a worker.";
+  const FRESH_STAGE = " Re-seal the workflow and dispatch a fresh compile stage; this lane cannot be resumed.";
   if (input.jobStatus !== "active") {
     return {
       fact: "job",
@@ -174,15 +178,9 @@ async function verifyFlowdownBuildSeal(input: {
   // A compiler outside a permitted job must not bypass job_create and the
   // operator-present pre-flight by calling flow_build directly.
   if (!workflow || workflow.kind !== "flowdown-compile") {
-    const workspaceId = typeof input.params.workspaceId === "string"
-      ? input.params.workspaceId.trim()
-      : "";
-    const flowName = typeof input.params.flowName === "string"
-      ? input.params.flowName.trim()
-      : "";
-    const flowPath = typeof input.params.flowPath === "string"
-      ? input.params.flowPath
-      : "";
+    const workspaceId = typeof input.params.workspaceId === "string" ? input.params.workspaceId.trim() : "";
+    const flowName = typeof input.params.flowName === "string" ? input.params.flowName.trim() : "";
+    const flowPath = typeof input.params.flowPath === "string" ? input.params.flowPath : "";
     if (workspaceId && flowName && flowPath) {
       const revisionTarget = findFlowdownRevisionResumeTarget({
         jobs: await listJobs(),
@@ -194,8 +192,7 @@ async function verifyFlowdownBuildSeal(input: {
         return {
           status: "error",
           error: "flowdown_revision_requires_resume",
-          message:
-            `This accepted flow must be revised through its original compile lane. Resume job ${revisionTarget.jobId}, run ${revisionTarget.resumeRunId}, with job_run and operation revise against base build ${revisionTarget.baseBuildId}. No build was accepted.`,
+          message: `This accepted flow must be revised through its original compile lane. Resume job ${revisionTarget.jobId}, run ${revisionTarget.resumeRunId}, with job_run and operation revise against base build ${revisionTarget.baseBuildId}. No build was accepted.`,
           ...revisionTarget,
           nextTool: "job_run",
         };
@@ -214,33 +211,21 @@ async function verifyFlowdownBuildSeal(input: {
     );
   }
 
-  const requestedFlowPath = typeof input.params.flowPath === "string"
-    ? path.resolve(input.params.flowPath)
-    : "";
+  const requestedFlowPath = typeof input.params.flowPath === "string" ? path.resolve(input.params.flowPath) : "";
   const sealedFlowPath = path.resolve(workflow.flowPath);
-  const requestedWorkspaceId = typeof input.params.workspaceId === "string"
-    ? input.params.workspaceId.trim()
-    : "";
+  const requestedWorkspaceId = typeof input.params.workspaceId === "string" ? input.params.workspaceId.trim() : "";
   const sealedWorkspaceId = workflow.workspaceId?.trim() ?? "";
-  if (
-    requestedFlowPath !== sealedFlowPath
-    || requestedWorkspaceId !== sealedWorkspaceId
-  ) {
+  if (requestedFlowPath !== sealedFlowPath || requestedWorkspaceId !== sealedWorkspaceId) {
     return err(
       "flowdown_build_scope_mismatch",
       "flow_build does not match the Flowdown source and Workspace sealed onto this job. No build row or trigger change was accepted.",
     );
   }
 
-  const current = verifyFlowdownOperatorPreflightPermit(
-    workflow.flowPath,
-    workflow.operatorPreflight,
-  );
+  const current = verifyFlowdownOperatorPreflightPermit(workflow.flowPath, workflow.operatorPreflight);
   if (!current.ok) {
     return err(
-      current.reason === "permit_invalid"
-        ? "flowdown_preflight_required"
-        : "flowdown_preflight_stale",
+      current.reason === "permit_invalid" ? "flowdown_preflight_required" : "flowdown_preflight_stale",
       `${current.message} No build row or trigger change was accepted. Return to the build chat; do not request this foreseeable input from the job system.`,
     );
   }
@@ -250,16 +235,16 @@ async function verifyFlowdownBuildSeal(input: {
   const snapshotOperation = snapshot?.operation ?? "compile";
   const baseBuildId = workflow.baseBuildId?.trim() || null;
   if (
-    !snapshot
-    || snapshot.version !== 1
-    || snapshot.sourceHash !== current.current.sourceHash
-    || snapshot.reviewHash !== current.current.reviewHash
-    || snapshot.flowPath !== workflow.flowPath
-    || snapshot.workspaceId !== sealedWorkspaceId
-    || workflow.operatorPreflight.sourceHash !== snapshot.sourceHash
-    || workflow.operatorPreflight.reviewHash !== snapshot.reviewHash
-    || snapshotOperation !== operation
-    || (snapshot.baseBuildId ?? null) !== baseBuildId
+    !snapshot ||
+    snapshot.version !== 1 ||
+    snapshot.sourceHash !== current.current.sourceHash ||
+    snapshot.reviewHash !== current.current.reviewHash ||
+    snapshot.flowPath !== workflow.flowPath ||
+    snapshot.workspaceId !== sealedWorkspaceId ||
+    workflow.operatorPreflight.sourceHash !== snapshot.sourceHash ||
+    workflow.operatorPreflight.reviewHash !== snapshot.reviewHash ||
+    snapshotOperation !== operation ||
+    (snapshot.baseBuildId ?? null) !== baseBuildId
   ) {
     return err(
       "flowdown_dispatch_permit_stale",
@@ -267,8 +252,8 @@ async function verifyFlowdownBuildSeal(input: {
     );
   }
   if (
-    typeof input.params.sourceText === "string"
-    && createHash("sha256").update(input.params.sourceText).digest("hex") !== snapshot.sourceHash
+    typeof input.params.sourceText === "string" &&
+    createHash("sha256").update(input.params.sourceText).digest("hex") !== snapshot.sourceHash
   ) {
     return err(
       "flowdown_build_source_mismatch",
@@ -295,7 +280,12 @@ async function verifyFlowdownBuildSeal(input: {
   }
   if (compilerDispatch.sourceHash !== snapshot.sourceHash) {
     log.info(
-      { evt: "flowdown-build-refused", job: jobId ?? undefined, session: input.sessionKey, reason: "stage_source_mismatch" },
+      {
+        evt: "flowdown-build-refused",
+        job: jobId ?? undefined,
+        session: input.sessionKey,
+        reason: "stage_source_mismatch",
+      },
       "flow_build refused: the reserved compile stage belongs to another source revision",
     );
     return err(
@@ -305,10 +295,10 @@ async function verifyFlowdownBuildSeal(input: {
   }
   const worker = input.sessionKey ? getWorkerRunBySession(input.sessionKey) : null;
   if (
-    !worker
-    || worker.jobId !== jobId
-    || worker.taskId !== compilerDispatch.taskId
-    || worker.agentId !== FLOWDOWN_COMPILER_AGENT_ID
+    !worker ||
+    worker.jobId !== jobId ||
+    worker.taskId !== compilerDispatch.taskId ||
+    worker.agentId !== FLOWDOWN_COMPILER_AGENT_ID
   ) {
     log.info(
       {
@@ -326,10 +316,7 @@ async function verifyFlowdownBuildSeal(input: {
       "flow_build is reserved for this job's single coding-worker session. A coordinator or reasoning-planner session cannot accept a build, and no build row or trigger change was written.",
     );
   }
-  const [tasks, runs] = await Promise.all([
-    listTasks(jobId!),
-    listRuns(jobId!),
-  ]);
+  const [tasks, runs] = await Promise.all([listTasks(jobId!), listRuns(jobId!)]);
   const task = tasks.find((candidate) => candidate.id === compilerDispatch.taskId);
   const run = runs.find((candidate) => candidate.id === worker.runId);
   const inactiveLane = describeInactiveCompilerLane({
@@ -342,16 +329,22 @@ async function verifyFlowdownBuildSeal(input: {
   });
   if (inactiveLane) {
     log.info(
-      { evt: "flowdown-build-refused", job: jobId ?? undefined, session: input.sessionKey, reason: "caller_inactive", fact: inactiveLane.fact },
+      {
+        evt: "flowdown-build-refused",
+        job: jobId ?? undefined,
+        session: input.sessionKey,
+        reason: "caller_inactive",
+        fact: inactiveLane.fact,
+      },
       "flow_build refused: the compiler lane is no longer active",
     );
     return err(
       "flowdown_build_caller_inactive",
-      `${inactiveLane.message} No build row or trigger change was written.${inactiveLane.remedy}`
-      // #613: resuming is impossible once that session has ended, and this
-      // refusal was one of the three that left a corrected artifact nowhere to
-      // go. If the flow already has an accepted build, revision is the door.
-      + (describeFlowdownCorrectionMove(job) ?? ""),
+      `${inactiveLane.message} No build row or trigger change was written.${inactiveLane.remedy}` +
+        // #613: resuming is impossible once that session has ended, and this
+        // refusal was one of the three that left a corrected artifact nowhere to
+        // go. If the flow already has an accepted build, revision is the door.
+        (describeFlowdownCorrectionMove(job) ?? ""),
     );
   }
   if (input.params.status !== "failed") {
@@ -402,11 +395,7 @@ async function verifyFlowdownBuildSeal(input: {
   return null;
 }
 
-export function createFlowBuildTool(
-  sessionKey?: string,
-  agentId?: string,
-  runBuild: FlowBuildRunner = runFlowBuild,
-) {
+export function createFlowBuildTool(sessionKey?: string, agentId?: string, runBuild: FlowBuildRunner = runFlowBuild) {
   return {
     name: "flow_build",
     label: "Build Flow",
@@ -434,7 +423,8 @@ export function createFlowBuildTool(
         },
         artifact: {
           type: "object",
-          description: "Artifact spec: {command, args?, cwd?, env?}. Required for state-machine flows; OMIT for agent flows (auto-instantiated from the backbone).",
+          description:
+            "Artifact spec: {command, args?, cwd?, env?}. Required for state-machine flows; OMIT for agent flows (auto-instantiated from the backbone).",
           properties: {
             command: { type: "string" },
             args: { type: "array", items: { type: "string" } },
@@ -444,8 +434,7 @@ export function createFlowBuildTool(
         },
         smokeTape: {
           type: "array",
-          description:
-            "Rejected legacy field. Put the case-local tape inside smokeRuns[].tape.",
+          description: "Rejected legacy field. Put the case-local tape inside smokeRuns[].tape.",
           items: { type: "object" },
         },
         smokeRuns: {
@@ -462,7 +451,8 @@ export function createFlowBuildTool(
               input: { type: "object", description: "Explicit start input for this case." },
               trigger: {
                 type: "object",
-                description: "Trigger fixture, normally {payload:{...}}. The matching triggerSubscriptions declaration is added to the start input.",
+                description:
+                  "Trigger fixture, normally {payload:{...}}. The matching triggerSubscriptions declaration is added to the start input.",
                 properties: {
                   payload: { type: "object" },
                 },
@@ -542,24 +532,29 @@ export function createFlowBuildTool(
         return err(
           "rejected_placeholder_artifact",
           `flow_build rejected: artifact.command="${command}" is a no-op shell, which indicates an accidental call. ` +
-          `If you meant to list triggers, call flow_triggers_list. If you meant to scan helper scripts, call ` +
-          `flowdown_scan_scripts. Note: stale trigger rows clean themselves on the next accepted flow_build — you do NOT ` +
-          `need a pre-build cleanup. Re-check your tool name and arguments before retrying. No flow_builds row was written.`,
+            `If you meant to list triggers, call flow_triggers_list. If you meant to scan helper scripts, call ` +
+            `flowdown_scan_scripts. Note: stale trigger rows clean themselves on the next accepted flow_build — you do NOT ` +
+            `need a pre-build cleanup. Re-check your tool name and arguments before retrying. No flow_builds row was written.`,
         );
       }
       const ws = typeof params.workspaceId === "string" ? params.workspaceId : "";
       const flowName = typeof params.flowName === "string" ? params.flowName : "";
       const flowPath = typeof params.flowPath === "string" ? params.flowPath : "";
       if (
-        ws === "bad" || ws === "x" || ws.length < 8 ||
-        flowName === "x" || flowName === "test" || flowName.length < 2 ||
-        flowPath === "/x" || flowPath.length < 8
+        ws === "bad" ||
+        ws === "x" ||
+        ws.length < 8 ||
+        flowName === "x" ||
+        flowName === "test" ||
+        flowName.length < 2 ||
+        flowPath === "/x" ||
+        flowPath.length < 8
       ) {
         return err(
           "rejected_placeholder_artifact",
           `flow_build rejected: workspaceId/flowName/flowPath look like placeholder values ` +
-          `(ws="${ws}", flowName="${flowName}", flowPath="${flowPath}"). ` +
-          `Re-check your tool name and arguments before retrying. No flow_builds row was written.`,
+            `(ws="${ws}", flowName="${flowName}", flowPath="${flowPath}"). ` +
+            `Re-check your tool name and arguments before retrying. No flow_builds row was written.`,
         );
       }
 
@@ -577,10 +572,7 @@ export function createFlowBuildTool(
         if (!executionProjectId || projectIds.length !== 1) {
           throw new Error("flow_build requires exactly one execution Project.");
         }
-        const result = await runBuild(
-          { ...params, executionProjectId },
-          createFlowdownCompilerBuildAdmission(),
-        );
+        const result = await runBuild({ ...params, executionProjectId }, createFlowdownCompilerBuildAdmission());
         ensureProjectEntityLinked("flow", flowProjectEntityId(ws, flowName), projectIds);
         return ok({
           build: result.build,

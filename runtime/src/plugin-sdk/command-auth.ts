@@ -59,10 +59,7 @@ export {
   resolveNativeCommandSessionTargets,
   type ResolveNativeCommandSessionTargetsParams,
 } from "../channels/native-command-session-targets.js";
-export {
-  resolveCommandAuthorization,
-  type CommandAuthorization,
-} from "../auto-reply/command-auth.js";
+export { resolveCommandAuthorization, type CommandAuthorization } from "../auto-reply/command-auth.js";
 export {
   listReservedChatSlashCommandNames,
   listSkillCommandsForAgents,
@@ -78,11 +75,7 @@ export {
 export type { ModelsProviderData } from "../auto-reply/reply/commands-models.js";
 export { resolveStoredModelOverride } from "../auto-reply/reply/model-selection.js";
 export type { StoredModelOverride } from "../auto-reply/reply/model-selection.js";
-export {
-  buildCommandsMessage,
-  buildCommandsMessagePaginated,
-  buildHelpMessage,
-} from "../auto-reply/status.js";
+export { buildCommandsMessage, buildCommandsMessagePaginated, buildHelpMessage } from "../auto-reply/status.js";
 
 export type ResolveSenderCommandAuthorizationParams = {
   cfg: EasyConfig;
@@ -146,9 +139,7 @@ export async function resolveSenderCommandAuthorizationWithRuntime(
 }
 
 /** Compute effective allowlists and command authorization for one inbound sender. */
-export async function resolveSenderCommandAuthorization(
-  params: ResolveSenderCommandAuthorizationParams,
-): Promise<{
+export async function resolveSenderCommandAuthorization(params: ResolveSenderCommandAuthorizationParams): Promise<{
   shouldComputeAuth: boolean;
   effectiveAllowFrom: string[];
   effectiveGroupAllowFrom: string[];
@@ -157,9 +148,7 @@ export async function resolveSenderCommandAuthorization(
 }> {
   const shouldComputeAuth = params.shouldComputeCommandAuthorized(params.rawBody, params.cfg);
   const storeAllowFrom =
-    !params.isGroup &&
-    params.dmPolicy !== "allowlist" &&
-    (params.dmPolicy !== "open" || shouldComputeAuth)
+    !params.isGroup && params.dmPolicy !== "allowlist" && (params.dmPolicy !== "open" || shouldComputeAuth)
       ? await params.readAllowFromStore().catch(() => [])
       : [];
   const access = resolveDmGroupAccessWithLists({

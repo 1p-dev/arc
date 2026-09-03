@@ -13,11 +13,7 @@ import { resetDirectoryCache } from "../infra/outbound/target-resolver.js";
 import type { ResourceGovernor } from "../infra/resource-governor.js";
 import type { ResourceMonitor } from "../infra/resource-monitor.js";
 import { updateSafeModeConfig } from "../infra/resource-safe-mode.js";
-import {
-  deferGatewayRestartUntilIdle,
-  emitGatewayRestart,
-  setGatewaySigusr1RestartPolicy,
-} from "../infra/restart.js";
+import { deferGatewayRestartUntilIdle, emitGatewayRestart, setGatewaySigusr1RestartPolicy } from "../infra/restart.js";
 import type { SentryRunner } from "../infra/sentry-runner.js";
 import { getTotalQueueSize } from "../process/command-queue.js";
 import type { ChannelHealthMonitor } from "./channel-health-monitor.js";
@@ -25,9 +21,9 @@ import type { ChannelKind } from "./config-reload-plan.js";
 import type { GatewayReloadPlan } from "./config-reload.js";
 import { resolveHooksConfig } from "./hooks.js";
 import { startBrowserControlServerIfEnabled } from "./server-browser.js";
-import { applyGatewayLaneConcurrency } from "./server-lanes.js";
 import { buildGatewayCronService, type GatewayCronState } from "./server-cron.js";
 import type { HookClientIpConfig } from "./server-http.js";
+import { applyGatewayLaneConcurrency } from "./server-lanes.js";
 import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js";
 
@@ -107,10 +103,7 @@ export function createGatewayReloadHandlers(params: {
     if (typeof catalogResetTimer.unref === "function") catalogResetTimer.unref();
   };
 
-  const applyHotReload = async (
-    plan: GatewayReloadPlan,
-    nextConfig: ReturnType<typeof loadConfig>,
-  ) => {
+  const applyHotReload = async (plan: GatewayReloadPlan, nextConfig: ReturnType<typeof loadConfig>) => {
     setGatewaySigusr1RestartPolicy({ allowExternal: isRestartEnabled(nextConfig) });
     const state = params.getState();
     const nextState = { ...state };
@@ -168,9 +161,7 @@ export function createGatewayReloadHandlers(params: {
         deps: params.deps,
         broadcast: params.broadcast,
       });
-      void nextState.cronState.cron
-        .start()
-        .catch((err) => params.logCron.error(`failed to start: ${String(err)}`));
+      void nextState.cronState.cron.start().catch((err) => params.logCron.error(`failed to start: ${String(err)}`));
     }
 
     if (plan.restartBrowserControl) {
@@ -205,19 +196,13 @@ export function createGatewayReloadHandlers(params: {
       await startGmailWatcherWithLogs({
         cfg: nextConfig,
         log: params.logHooks,
-        onSkipped: () =>
-          params.logHooks.info("skipping gmail watcher restart (EASY_SKIP_GMAIL_WATCHER=1)"),
+        onSkipped: () => params.logHooks.info("skipping gmail watcher restart (EASY_SKIP_GMAIL_WATCHER=1)"),
       });
     }
 
     if (plan.restartChannels.size > 0) {
-      if (
-        isTruthyEnvValue(process.env.EASY_SKIP_CHANNELS) ||
-        isTruthyEnvValue(process.env.EASY_SKIP_PROVIDERS)
-      ) {
-        params.logChannels.info(
-          "skipping channel reload (EASY_SKIP_CHANNELS=1 or EASY_SKIP_PROVIDERS=1)",
-        );
+      if (isTruthyEnvValue(process.env.EASY_SKIP_CHANNELS) || isTruthyEnvValue(process.env.EASY_SKIP_PROVIDERS)) {
+        params.logChannels.info("skipping channel reload (EASY_SKIP_CHANNELS=1 or EASY_SKIP_PROVIDERS=1)");
       } else {
         const restartChannel = async (name: ChannelKind) => {
           params.logChannels.info(`restarting ${name} channel`);
@@ -249,14 +234,9 @@ export function createGatewayReloadHandlers(params: {
 
   let restartPending = false;
 
-  const requestGatewayRestart = (
-    plan: GatewayReloadPlan,
-    nextConfig: ReturnType<typeof loadConfig>,
-  ) => {
+  const requestGatewayRestart = (plan: GatewayReloadPlan, nextConfig: ReturnType<typeof loadConfig>) => {
     setGatewaySigusr1RestartPolicy({ allowExternal: isRestartEnabled(nextConfig) });
-    const reasons = plan.restartReasons.length
-      ? plan.restartReasons.join(", ")
-      : plan.changedPaths.join(", ");
+    const reasons = plan.restartReasons.length ? plan.restartReasons.join(", ") : plan.changedPaths.join(", ");
 
     if (process.listenerCount("SIGUSR1") === 0) {
       params.logReload.warn("no SIGUSR1 listener found; restart skipped");
@@ -320,9 +300,7 @@ export function createGatewayReloadHandlers(params: {
           },
           onCheckError: (err) => {
             restartPending = false;
-            params.logReload.warn(
-              `restart deferral check failed (${String(err)}); restarting gateway now`,
-            );
+            params.logReload.warn(`restart deferral check failed (${String(err)}); restarting gateway now`);
           },
         },
       });

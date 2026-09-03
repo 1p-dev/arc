@@ -12,8 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@earendil-works/pi-coding-agent/core/tools/headless", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@earendil-works/pi-coding-agent/core/tools/headless")>();
+  const actual = await importOriginal<typeof import("@earendil-works/pi-coding-agent/core/tools/headless")>();
   return {
     ...actual,
     createHeadlessEditTool: (_cwd: string, options?: { operations?: CapturedEditOperations }) => {
@@ -63,9 +62,7 @@ describe("createHostWorkspaceEditTool host access mapping", () => {
       // library replaces any access error with a misleading "File not found".
       // By resolving silently the subsequent readFile call surfaces the real
       // "Path escapes workspace root" / "outside-workspace" error instead.
-      await expect(
-        mocks.operations!.access(path.join(workspaceDir, "escape", "secret.txt")),
-      ).resolves.toBeUndefined();
+      await expect(mocks.operations!.access(path.join(workspaceDir, "escape", "secret.txt"))).resolves.toBeUndefined();
     },
   );
 });

@@ -1,10 +1,6 @@
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import { isMinimaxVlmModel, minimaxUnderstandImage } from "../agents/minimax-vlm.js";
-import {
-  getApiKeyForModel,
-  requireApiKey,
-  resolveApiKeyForProvider,
-} from "../agents/model-auth.js";
+import { getApiKeyForModel, requireApiKey, resolveApiKeyForProvider } from "../agents/model-auth.js";
 import { normalizeModelRef } from "../agents/model-selection.js";
 import { ensureEasyModelsJson } from "../agents/models-config.js";
 import { complete } from "../agents/pi-api-registry.js";
@@ -16,9 +12,7 @@ import type {
   ImagesDescriptionResult,
 } from "./types.js";
 
-let piModelDiscoveryRuntimePromise: Promise<
-  typeof import("../agents/pi-model-discovery-runtime.js")
-> | null = null;
+let piModelDiscoveryRuntimePromise: Promise<typeof import("../agents/pi-model-discovery-runtime.js")> | null = null;
 
 function loadPiModelDiscoveryRuntime() {
   piModelDiscoveryRuntimePromise ??= import("../agents/pi-model-discovery-runtime.js");
@@ -26,11 +20,7 @@ function loadPiModelDiscoveryRuntime() {
 }
 
 function resolveImageToolMaxTokens(modelMaxTokens: number | undefined, requestedMaxTokens = 4096) {
-  if (
-    typeof modelMaxTokens !== "number" ||
-    !Number.isFinite(modelMaxTokens) ||
-    modelMaxTokens <= 0
-  ) {
+  if (typeof modelMaxTokens !== "number" || !Number.isFinite(modelMaxTokens) || modelMaxTokens <= 0) {
     return requestedMaxTokens;
   }
   return Math.min(requestedMaxTokens, modelMaxTokens);
@@ -68,10 +58,7 @@ async function resolveImageRuntime(params: {
   return { apiKey, model };
 }
 
-function buildImageContext(
-  prompt: string,
-  images: Array<{ buffer: Buffer; mime?: string }>,
-): Context {
+function buildImageContext(prompt: string, images: Array<{ buffer: Buffer; mime?: string }>): Context {
   return {
     messages: [
       {
@@ -121,10 +108,7 @@ function isUnknownModelError(err: unknown): boolean {
   return err instanceof Error && /^Unknown model:/i.test(err.message);
 }
 
-function resolveConfiguredProviderBaseUrl(
-  cfg: ImageDescriptionRequest["cfg"],
-  provider: string,
-): string | undefined {
+function resolveConfiguredProviderBaseUrl(cfg: ImageDescriptionRequest["cfg"], provider: string): string | undefined {
   const direct = cfg.models?.providers?.[provider];
   if (typeof direct?.baseUrl === "string" && direct.baseUrl.trim()) {
     return direct.baseUrl.trim();
@@ -152,9 +136,7 @@ async function resolveMinimaxVlmFallbackRuntime(params: {
   };
 }
 
-export async function describeImagesWithModel(
-  params: ImagesDescriptionRequest,
-): Promise<ImagesDescriptionResult> {
+export async function describeImagesWithModel(params: ImagesDescriptionRequest): Promise<ImagesDescriptionResult> {
   const prompt = params.prompt ?? "Describe the image.";
   let apiKey: string;
   let model: Model<Api> | undefined;
@@ -190,9 +172,7 @@ export async function describeImagesWithModel(
   const context = buildImageContext(prompt, params.images);
   const controller = new AbortController();
   const timeout =
-    typeof params.timeoutMs === "number" &&
-    Number.isFinite(params.timeoutMs) &&
-    params.timeoutMs > 0
+    typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs) && params.timeoutMs > 0
       ? setTimeout(() => controller.abort(), params.timeoutMs)
       : undefined;
   const message = await complete(model, context, {
@@ -210,9 +190,7 @@ export async function describeImagesWithModel(
   return { text, model: model.id };
 }
 
-export async function describeImageWithModel(
-  params: ImageDescriptionRequest,
-): Promise<ImageDescriptionResult> {
+export async function describeImageWithModel(params: ImageDescriptionRequest): Promise<ImageDescriptionResult> {
   return await describeImagesWithModel({
     images: [
       {

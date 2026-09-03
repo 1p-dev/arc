@@ -28,9 +28,7 @@ export type ExecHostError = {
   reason?: string;
 };
 
-export type ExecHostResponse =
-  | { ok: true; payload: ExecHostRunResult }
-  | { ok: false; error: ExecHostError };
+export type ExecHostResponse = { ok: true; payload: ExecHostRunResult } | { ok: false; error: ExecHostError };
 
 export async function requestExecHostViaSocket(params: {
   socketPath: string;
@@ -46,10 +44,7 @@ export async function requestExecHostViaSocket(params: {
   const requestJson = JSON.stringify(request);
   const nonce = crypto.randomBytes(16).toString("hex");
   const ts = Date.now();
-  const hmac = crypto
-    .createHmac("sha256", token)
-    .update(`${nonce}:${ts}:${requestJson}`)
-    .digest("hex");
+  const hmac = crypto.createHmac("sha256", token).update(`${nonce}:${ts}:${requestJson}`).digest("hex");
   const payload = JSON.stringify({
     type: "exec",
     id: crypto.randomUUID(),

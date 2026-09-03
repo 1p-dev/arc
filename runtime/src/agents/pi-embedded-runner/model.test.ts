@@ -23,16 +23,13 @@ vi.mock("../model-suppression.js", () => ({
 
 import type { OpenRouterModelCapabilities } from "./openrouter-model-capabilities.js";
 
-const mockGetOpenRouterModelCapabilities = vi.fn<
-  (modelId: string) => OpenRouterModelCapabilities | undefined
->(() => undefined);
-const mockLoadOpenRouterModelCapabilities = vi.fn<(modelId: string) => Promise<void>>(
-  async () => {},
+const mockGetOpenRouterModelCapabilities = vi.fn<(modelId: string) => OpenRouterModelCapabilities | undefined>(
+  () => undefined,
 );
+const mockLoadOpenRouterModelCapabilities = vi.fn<(modelId: string) => Promise<void>>(async () => {});
 vi.mock("./openrouter-model-capabilities.js", () => ({
   getOpenRouterModelCapabilities: (modelId: string) => mockGetOpenRouterModelCapabilities(modelId),
-  loadOpenRouterModelCapabilities: (modelId: string) =>
-    mockLoadOpenRouterModelCapabilities(modelId),
+  loadOpenRouterModelCapabilities: (modelId: string) => mockLoadOpenRouterModelCapabilities(modelId),
 }));
 
 import type { EasyConfig } from "../../config/config.js";
@@ -56,36 +53,20 @@ beforeEach(() => {
 
 function createRuntimeHooks() {
   return createProviderRuntimeTestMock({
-    handledDynamicProviders: [
-      "openrouter",
-      "github-copilot",
-      "openai-codex",
-      "openai",
-      "anthropic",
-      "zai",
-    ],
-    getOpenRouterModelCapabilities: (modelId: string) =>
-      mockGetOpenRouterModelCapabilities(modelId),
+    handledDynamicProviders: ["openrouter", "github-copilot", "openai-codex", "openai", "anthropic", "zai"],
+    getOpenRouterModelCapabilities: (modelId: string) => mockGetOpenRouterModelCapabilities(modelId),
     loadOpenRouterModelCapabilities: async (modelId: string) => {
       await mockLoadOpenRouterModelCapabilities(modelId);
     },
   });
 }
 
-function resolveModelForTest(
-  provider: string,
-  modelId: string,
-  agentDir?: string,
-  cfg?: EasyConfig,
-) {
+function resolveModelForTest(provider: string, modelId: string, agentDir?: string, cfg?: EasyConfig) {
   const resolvedAgentDir = agentDir ?? "/tmp/agent";
   return resolveModel(provider, modelId, agentDir, cfg, {
     authStorage: { mocked: true } as never,
     // The mocked discoverModels returns the registry object synchronously.
-    modelRegistry: discoverModels(
-      { mocked: true } as never,
-      resolvedAgentDir,
-    ) as unknown as DiscoveredModelRegistry,
+    modelRegistry: discoverModels({ mocked: true } as never, resolvedAgentDir) as unknown as DiscoveredModelRegistry,
     runtimeHooks: createRuntimeHooks(),
   });
 }
@@ -101,10 +82,7 @@ function resolveModelAsyncForTest(
   return resolveModelAsync(provider, modelId, agentDir, cfg, {
     authStorage: { mocked: true } as never,
     // The mocked discoverModels returns the registry object synchronously.
-    modelRegistry: discoverModels(
-      { mocked: true } as never,
-      resolvedAgentDir,
-    ) as unknown as DiscoveredModelRegistry,
+    modelRegistry: discoverModels({ mocked: true } as never, resolvedAgentDir) as unknown as DiscoveredModelRegistry,
     ...options,
     runtimeHooks: createRuntimeHooks(),
   });
@@ -553,15 +531,9 @@ describe("resolveModel", () => {
       }
     });
 
-    const result = await resolveModelAsyncForTest(
-      "openrouter",
-      "google/gemini-3.1-flash-image",
-      "/tmp/agent",
-    );
+    const result = await resolveModelAsyncForTest("openrouter", "google/gemini-3.1-flash-image", "/tmp/agent");
 
-    expect(mockLoadOpenRouterModelCapabilities).toHaveBeenCalledWith(
-      "google/gemini-3.1-flash-image",
-    );
+    expect(mockLoadOpenRouterModelCapabilities).toHaveBeenCalledWith("google/gemini-3.1-flash-image");
     expect(result.error).toBeUndefined();
     expect(result.model).toMatchObject({
       provider: "openrouter",
@@ -591,11 +563,7 @@ describe("resolveModel", () => {
       },
     });
 
-    const result = await resolveModelAsyncForTest(
-      "openrouter",
-      "openrouter/healer-alpha",
-      "/tmp/agent",
-    );
+    const result = await resolveModelAsyncForTest("openrouter", "openrouter/healer-alpha", "/tmp/agent");
 
     expect(mockLoadOpenRouterModelCapabilities).not.toHaveBeenCalled();
     expect(result.error).toBeUndefined();
@@ -742,9 +710,7 @@ describe("resolveModel", () => {
     const result = resolveModelForTest("openai-codex", "gpt-5.3-codex-spark", "/tmp/agent");
 
     expect(result.error).toBeUndefined();
-    expect(result.model).toMatchObject(
-      buildOpenAICodexForwardCompatExpectation("gpt-5.3-codex-spark"),
-    );
+    expect(result.model).toMatchObject(buildOpenAICodexForwardCompatExpectation("gpt-5.3-codex-spark"));
   });
 
   it("keeps openai-codex gpt-5.3-codex-spark when discovery provides it", () => {
@@ -829,11 +795,9 @@ describe("resolveModel", () => {
       api: "openai-responses",
       baseUrl: "https://proxy.example.com/v1",
     });
-    expect((result.model as unknown as { headers?: Record<string, string> }).headers).toMatchObject(
-      {
-        "X-Proxy-Auth": "token-123",
-      },
-    );
+    expect((result.model as unknown as { headers?: Record<string, string> }).headers).toMatchObject({
+      "X-Proxy-Auth": "token-123",
+    });
   });
 
   it("applies configured overrides to github-copilot dynamic models", () => {
@@ -871,11 +835,9 @@ describe("resolveModel", () => {
       contextWindow: 256000,
       maxTokens: 32000,
     });
-    expect((result.model as unknown as { headers?: Record<string, string> }).headers).toMatchObject(
-      {
-        "X-Proxy-Auth": "token-123",
-      },
-    );
+    expect((result.model as unknown as { headers?: Record<string, string> }).headers).toMatchObject({
+      "X-Proxy-Auth": "token-123",
+    });
   });
 
   it("builds an openai fallback for gpt-5.4 mini from the gpt-5-mini template", () => {

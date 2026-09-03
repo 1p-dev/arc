@@ -47,9 +47,7 @@ vi.mock("./access.js", async (importOriginal) => ({
   },
 }));
 
-const { createWorkspaceEditFileTool, createWorkspaceWriteFileTool } = await import(
-  "./tools.js"
-);
+const { createWorkspaceEditFileTool, createWorkspaceWriteFileTool } = await import("./tools.js");
 
 describe("workspace_write_file project default", () => {
   beforeEach(() => {

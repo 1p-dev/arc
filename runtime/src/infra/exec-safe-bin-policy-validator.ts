@@ -1,9 +1,5 @@
 import { parseExecArgvToken } from "./exec-approvals-analysis.js";
-import {
-  buildLongFlagPrefixMap,
-  collectKnownLongFlags,
-  type SafeBinProfile,
-} from "./exec-safe-bin-policy-profiles.js";
+import { buildLongFlagPrefixMap, collectKnownLongFlags, type SafeBinProfile } from "./exec-safe-bin-policy-profiles.js";
 import { validateSafeBinSemantics } from "./exec-safe-bin-semantics.js";
 
 function isPathLikeToken(value: string): boolean {
@@ -137,8 +133,7 @@ function validatePositionalCount(positional: string[], profile: SafeBinProfile):
 function collectPositionalTokens(args: string[], profile: SafeBinProfile): string[] | null {
   const allowedValueFlags = profile.allowedValueFlags ?? NO_FLAGS;
   const deniedFlags = profile.deniedFlags ?? NO_FLAGS;
-  const knownLongFlags =
-    profile.knownLongFlags ?? collectKnownLongFlags(allowedValueFlags, deniedFlags);
+  const knownLongFlags = profile.knownLongFlags ?? collectKnownLongFlags(allowedValueFlags, deniedFlags);
   const knownLongFlagsSet = profile.knownLongFlagsSet ?? new Set(knownLongFlags);
   const longFlagPrefixMap = profile.longFlagPrefixMap ?? buildLongFlagPrefixMap(knownLongFlags);
 
@@ -209,11 +204,7 @@ function collectPositionalTokens(args: string[], profile: SafeBinProfile): strin
   return positional;
 }
 
-export function validateSafeBinArgv(
-  args: string[],
-  profile: SafeBinProfile,
-  options?: { binName?: string },
-): boolean {
+export function validateSafeBinArgv(args: string[], profile: SafeBinProfile, options?: { binName?: string }): boolean {
   const positional = collectPositionalTokens(args, profile);
   if (!positional) {
     return false;

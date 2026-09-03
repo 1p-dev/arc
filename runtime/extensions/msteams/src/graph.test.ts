@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { loadMSTeamsSdkWithAuthMock, readAccessTokenMock, resolveMSTeamsCredentialsMock } =
-  vi.hoisted(() => {
-    return {
-      loadMSTeamsSdkWithAuthMock: vi.fn(),
-      readAccessTokenMock: vi.fn(),
-      resolveMSTeamsCredentialsMock: vi.fn(),
-    };
-  });
+const { loadMSTeamsSdkWithAuthMock, readAccessTokenMock, resolveMSTeamsCredentialsMock } = vi.hoisted(() => {
+  return {
+    loadMSTeamsSdkWithAuthMock: vi.fn(),
+    readAccessTokenMock: vi.fn(),
+    resolveMSTeamsCredentialsMock: vi.fn(),
+  };
+});
 
 vi.mock("./sdk.js", () => ({
   loadMSTeamsSdkWithAuth: loadMSTeamsSdkWithAuthMock,
@@ -63,15 +62,12 @@ describe("msteams graph helpers", () => {
       }),
     ).resolves.toEqual({ value: [{ id: "group-1" }] });
 
-    expect(globalThis.fetch).toHaveBeenCalledWith(
-      "https://graph.microsoft.com/v1.0/groups?$select=id",
-      {
-        headers: {
-          Authorization: "Bearer graph-token",
-          ConsistencyLevel: "eventual",
-        },
+    expect(globalThis.fetch).toHaveBeenCalledWith("https://graph.microsoft.com/v1.0/groups?$select=id", {
+      headers: {
+        Authorization: "Bearer graph-token",
+        ConsistencyLevel: "eventual",
       },
-    );
+    });
 
     globalThis.fetch = vi.fn(async () => {
       return new Response("forbidden", { status: 403 });
@@ -110,9 +106,7 @@ describe("msteams graph helpers", () => {
 
   it("fails when credentials or access tokens are unavailable", async () => {
     resolveMSTeamsCredentialsMock.mockReturnValue(undefined);
-    await expect(resolveGraphToken({ channels: {} })).rejects.toThrow(
-      "MS Teams credentials missing",
-    );
+    await expect(resolveGraphToken({ channels: {} })).rejects.toThrow("MS Teams credentials missing");
 
     const getAccessToken = vi.fn(async () => ({ token: null }));
     loadMSTeamsSdkWithAuthMock.mockResolvedValue({
@@ -130,9 +124,7 @@ describe("msteams graph helpers", () => {
     });
     readAccessTokenMock.mockReturnValue(null);
 
-    await expect(resolveGraphToken({ channels: { msteams: {} } })).rejects.toThrow(
-      "MS Teams graph token unavailable",
-    );
+    await expect(resolveGraphToken({ channels: { msteams: {} } })).rejects.toThrow("MS Teams graph token unavailable");
   });
 
   it("builds encoded Graph paths for teams and channels", async () => {
@@ -144,18 +136,13 @@ describe("msteams graph helpers", () => {
           headers: { "content-type": "application/json" },
         });
       }
-      return new Response(
-        JSON.stringify({ value: [{ id: "chan-1", displayName: "Deployments" }] }),
-        {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        },
-      );
+      return new Response(JSON.stringify({ value: [{ id: "chan-1", displayName: "Deployments" }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
     }) as typeof fetch;
 
-    await expect(listTeamsByName("graph-token", "Bob's Team")).resolves.toEqual([
-      { id: "team-1", displayName: "Ops" },
-    ]);
+    await expect(listTeamsByName("graph-token", "Bob's Team")).resolves.toEqual([{ id: "team-1", displayName: "Ops" }]);
     await expect(listChannelsForTeam("graph-token", "team/ops")).resolves.toEqual([
       { id: "chan-1", displayName: "Deployments" },
     ]);

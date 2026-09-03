@@ -1,9 +1,6 @@
 import { redactIdentifier } from "../../../logging/redact-identifier.js";
 import type { AuthProfileFailureReason } from "../../auth-profiles.js";
-import {
-  buildApiErrorObservationFields,
-  sanitizeForConsole,
-} from "../../pi-embedded-error-observation.js";
+import { buildApiErrorObservationFields, sanitizeForConsole } from "../../pi-embedded-error-observation.js";
 import type { FailoverReason } from "../../pi-embedded-helpers.js";
 import { log } from "../logger.js";
 
@@ -25,9 +22,7 @@ export type FailoverDecisionLoggerInput = {
 
 export type FailoverDecisionLoggerBase = Omit<FailoverDecisionLoggerInput, "decision" | "status">;
 
-export function normalizeFailoverDecisionObservationBase(
-  base: FailoverDecisionLoggerBase,
-): FailoverDecisionLoggerBase {
+export function normalizeFailoverDecisionObservationBase(base: FailoverDecisionLoggerBase): FailoverDecisionLoggerBase {
   return {
     ...base,
     failoverReason: base.failoverReason ?? (base.timedOut ? "timeout" : null),
@@ -37,14 +32,9 @@ export function normalizeFailoverDecisionObservationBase(
 
 export function createFailoverDecisionLogger(
   base: FailoverDecisionLoggerBase,
-): (
-  decision: FailoverDecisionLoggerInput["decision"],
-  extra?: Pick<FailoverDecisionLoggerInput, "status">,
-) => void {
+): (decision: FailoverDecisionLoggerInput["decision"], extra?: Pick<FailoverDecisionLoggerInput, "status">) => void {
   const normalizedBase = normalizeFailoverDecisionObservationBase(base);
-  const safeProfileId = normalizedBase.profileId
-    ? redactIdentifier(normalizedBase.profileId, { len: 12 })
-    : undefined;
+  const safeProfileId = normalizedBase.profileId ? redactIdentifier(normalizedBase.profileId, { len: 12 }) : undefined;
   const safeRunId = sanitizeForConsole(normalizedBase.runId) ?? "-";
   const safeProvider = sanitizeForConsole(normalizedBase.provider) ?? "-";
   const safeModel = sanitizeForConsole(normalizedBase.model) ?? "-";

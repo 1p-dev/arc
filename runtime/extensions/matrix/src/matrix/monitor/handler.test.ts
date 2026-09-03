@@ -514,20 +514,18 @@ describe("matrix monitor handler pairing account scope", () => {
   });
 
   it("records thread starter context for inbound thread replies", async () => {
-    const { handler, finalizeInboundContext, recordInboundSession } =
-      createMatrixHandlerTestHarness({
-        client: {
-          getEvent: async () =>
-            createMatrixTextMessageEvent({
-              eventId: "$root",
-              sender: "@alice:example.org",
-              body: "Root topic",
-            }),
-        },
-        isDirectMessage: false,
-        getMemberDisplayName: async (_roomId, userId) =>
-          userId === "@alice:example.org" ? "Alice" : "sender",
-      });
+    const { handler, finalizeInboundContext, recordInboundSession } = createMatrixHandlerTestHarness({
+      client: {
+        getEvent: async () =>
+          createMatrixTextMessageEvent({
+            eventId: "$root",
+            sender: "@alice:example.org",
+            body: "Root topic",
+          }),
+      },
+      isDirectMessage: false,
+      getMemberDisplayName: async (_roomId, userId) => (userId === "@alice:example.org" ? "Alice" : "sender"),
+    });
 
     await handler(
       "!room:example.org",
@@ -854,13 +852,10 @@ describe("matrix monitor handler pairing account scope", () => {
         accountId: "ops",
       }),
     );
-    expect(enqueueSystemEvent).toHaveBeenCalledWith(
-      "Matrix reaction added: 👍 by sender on msg $msg1",
-      {
-        sessionKey: "agent:ops:main",
-        contextKey: "matrix:reaction:add:!room:example.org:$msg1:@user:example.org:👍",
-      },
-    );
+    expect(enqueueSystemEvent).toHaveBeenCalledWith("Matrix reaction added: 👍 by sender on msg $msg1", {
+      sessionKey: "agent:ops:main",
+      contextKey: "matrix:reaction:add:!room:example.org:$msg1:@user:example.org:👍",
+    });
   });
 
   it("routes reaction notifications for bound thread messages to the bound session", async () => {
@@ -916,13 +911,10 @@ describe("matrix monitor handler pairing account scope", () => {
       }),
     );
 
-    expect(enqueueSystemEvent).toHaveBeenCalledWith(
-      "Matrix reaction added: 🎯 by sender on msg $reply1",
-      {
-        sessionKey: "agent:bound:session-1",
-        contextKey: "matrix:reaction:add:!room:example.org:$reply1:@user:example.org:🎯",
-      },
-    );
+    expect(enqueueSystemEvent).toHaveBeenCalledWith("Matrix reaction added: 🎯 by sender on msg $reply1", {
+      sessionKey: "agent:bound:session-1",
+      contextKey: "matrix:reaction:add:!room:example.org:$reply1:@user:example.org:🎯",
+    });
   });
 
   it("ignores reactions that do not target bot-authored messages", async () => {
@@ -1227,9 +1219,7 @@ describe("matrix monitor handler durable inbound dedupe", () => {
       roomId: "!room:example.org",
       eventId: "$release-on-final-delivery-error",
     });
-    expect(runtime.error).toHaveBeenCalledWith(
-      expect.stringContaining("matrix final reply failed"),
-    );
+    expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining("matrix final reply failed"));
   });
 
   it.each(["tool", "block"] as const)(
@@ -1280,9 +1270,7 @@ describe("matrix monitor handler durable inbound dedupe", () => {
         roomId: "!room:example.org",
         eventId: `$release-on-${kind}-delivery-error`,
       });
-      expect(runtime.error).toHaveBeenCalledWith(
-        expect.stringContaining(`matrix ${kind} reply failed`),
-      );
+      expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining(`matrix ${kind} reply failed`));
     },
   );
 

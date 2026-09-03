@@ -17,9 +17,7 @@ describe("google workspace use policy", () => {
     expect(policy.host).toBe("gmail.googleapis.com");
     expect(policy.publicTargets).toEqual(GOOGLE_WORKSPACE_DISCOVERY_TARGETS);
     expect(
-      policy.publicTargets?.every((target) =>
-        target.methods.every((method) => method === "GET" || method === "HEAD"),
-      ),
+      policy.publicTargets?.every((target) => target.methods.every((method) => method === "GET" || method === "HEAD")),
     ).toBe(true);
   });
 
@@ -30,9 +28,7 @@ describe("google workspace use policy", () => {
 
   it("grants Drive the media-upload path as well as the metadata path", () => {
     const spec = adapter.use?.({ capability: "drive", access: "readwrite", transport: "proxy" });
-    const policy = normalizeVaultUsePolicy(
-      spec?.policy as VaultHttpUsePolicy,
-    ) as VaultHttpUsePolicy;
+    const policy = normalizeVaultUsePolicy(spec?.policy as VaultHttpUsePolicy) as VaultHttpUsePolicy;
     expect(policy.pathPrefixes).toEqual(["/drive/v3/", "/upload/drive/v3/"]);
     // The broker matches prefixes positionally, so the upload path only passes
     // when its own prefix is present -- "/drive/v3/" sits mid-string there.

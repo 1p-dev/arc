@@ -20,10 +20,7 @@ export async function withMediaFixture(
   },
   run: (params: MediaFixtureParams) => Promise<void>,
 ) {
-  const tmpPath = path.join(
-    os.tmpdir(),
-    `${params.filePrefix}-${Date.now().toString()}.${params.extension}`,
-  );
+  const tmpPath = path.join(os.tmpdir(), `${params.filePrefix}-${Date.now().toString()}.${params.extension}`);
   await fs.writeFile(tmpPath, params.fileContents);
   const ctx = { MediaPath: tmpPath, MediaType: params.mediaType };
   const media = normalizeMediaAttachments(ctx);
@@ -41,10 +38,7 @@ export async function withMediaFixture(
   }
 }
 
-export async function withAudioFixture(
-  filePrefix: string,
-  run: (params: MediaFixtureParams) => Promise<void>,
-) {
+export async function withAudioFixture(filePrefix: string, run: (params: MediaFixtureParams) => Promise<void>) {
   await withMediaFixture(
     {
       filePrefix,
@@ -62,10 +56,7 @@ export function createSafeAudioFixtureBuffer(size?: number, fill = 0xab): Buffer
   return Buffer.alloc(finalSize, fill);
 }
 
-export async function withVideoFixture(
-  filePrefix: string,
-  run: (params: MediaFixtureParams) => Promise<void>,
-) {
+export async function withVideoFixture(filePrefix: string, run: (params: MediaFixtureParams) => Promise<void>) {
   await withMediaFixture(
     {
       filePrefix,

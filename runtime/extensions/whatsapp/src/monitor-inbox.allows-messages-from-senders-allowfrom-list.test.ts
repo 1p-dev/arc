@@ -33,11 +33,7 @@ async function openInboxMonitor(onMessage = vi.fn()) {
   return { onMessage, listener, sock };
 }
 
-async function expectOutboundDmSkipsPairing(params: {
-  selfChatMode: boolean;
-  messageId: string;
-  body: string;
-}) {
+async function expectOutboundDmSkipsPairing(params: { selfChatMode: boolean; messageId: string; body: string }) {
   mockLoadConfig.mockReturnValue({
     channels: {
       whatsapp: {
@@ -129,9 +125,7 @@ describe("web monitor inbox", () => {
     await waitForMessageCalls(onMessage, 1);
 
     // Should allow self-messages even if not in allowFrom
-    expect(onMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ body: "self message", from: "+123" }),
-    );
+    expect(onMessage).toHaveBeenCalledWith(expect.objectContaining({ body: "self message", from: "+123" }));
 
     await listener.close();
   });

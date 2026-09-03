@@ -4,9 +4,7 @@ import { resolveMatrixConfigFieldPath, updateMatrixAccountConfig } from "./confi
 
 describe("updateMatrixAccountConfig", () => {
   it("resolves account-aware Matrix config field paths", () => {
-    expect(resolveMatrixConfigFieldPath({} as CoreConfig, "default", "dm.policy")).toBe(
-      "channels.matrix.dm.policy",
-    );
+    expect(resolveMatrixConfigFieldPath({} as CoreConfig, "default", "dm.policy")).toBe("channels.matrix.dm.policy");
 
     const cfg = {
       channels: {
@@ -18,9 +16,7 @@ describe("updateMatrixAccountConfig", () => {
       },
     } as CoreConfig;
 
-    expect(resolveMatrixConfigFieldPath(cfg, "ops", ".dm.allowFrom")).toBe(
-      "channels.matrix.accounts.ops.dm.allowFrom",
-    );
+    expect(resolveMatrixConfigFieldPath(cfg, "ops", ".dm.allowFrom")).toBe("channels.matrix.accounts.ops.dm.allowFrom");
   });
 
   it("supports explicit null clears and boolean false values", () => {

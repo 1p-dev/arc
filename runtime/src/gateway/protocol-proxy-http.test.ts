@@ -143,19 +143,13 @@ async function runRequest(params: {
 
 describe("scoped raw inference endpoint", () => {
   it("claims only the OpenAI proxy namespace", async () => {
-    expect((await runRequest({ method: "GET", url: "/proxy/anthropic/v1/models" })).claimed).toBe(
-      false,
-    );
+    expect((await runRequest({ method: "GET", url: "/proxy/anthropic/v1/models" })).claimed).toBe(false);
     expect((await runRequest({ method: "GET", url: "/v1/models" })).claimed).toBe(false);
   });
 
   it("requires a scoped key independently of gateway auth mode", async () => {
     for (const auth of [gatewayAuth, { mode: "none", allowTailscale: false } as const]) {
-      for (const headers of [
-        undefined,
-        { authorization: "Bearer gw-secret" },
-        { authorization: "Bearer arbitrary" },
-      ]) {
+      for (const headers of [undefined, { authorization: "Bearer gw-secret" }, { authorization: "Bearer arbitrary" }]) {
         const { res } = await runRequest({
           method: "GET",
           url: "/proxy/openai/v1/models",
@@ -247,11 +241,7 @@ describe("scoped raw inference endpoint", () => {
     expect(chat.res.statusCode).toBe(200);
     expect(responses.res.statusCode).toBe(200);
     expect(models.res.statusCode).toBe(200);
-    expect(rawHandlers.chat).toHaveBeenCalledWith(
-      chat.req,
-      chat.res,
-      expect.objectContaining({ maxBodyBytes: 321 }),
-    );
+    expect(rawHandlers.chat).toHaveBeenCalledWith(chat.req, chat.res, expect.objectContaining({ maxBodyBytes: 321 }));
     expect(rawHandlers.responses).toHaveBeenCalledWith(
       responses.req,
       responses.res,

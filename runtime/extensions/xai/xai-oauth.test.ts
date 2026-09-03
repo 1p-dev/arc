@@ -148,11 +148,7 @@ describe("refreshXaiOAuthCredential", () => {
       ),
       "temporarily_unavailable",
     ],
-    [
-      "a non-JSON body",
-      new Response("invalid_grant: refresh token expired", { status: 400 }),
-      undefined,
-    ],
+    ["a non-JSON body", new Response("invalid_grant: refresh token expired", { status: 400 }), undefined],
   ] as const)("keeps token rejection transient for %s", async (_label, response, code) => {
     globalThis.fetch = vi
       .fn()

@@ -8,7 +8,6 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-
 import type { UpdateDb, UpdateGateResult, UpdateGateLogger } from "./types.js";
 
 export const UPDATE_DB_FILENAME = "update-db.json";
@@ -72,8 +71,6 @@ export async function seedUpdateDbIfMissing(params: {
     lastVersion: params.currentVersion,
     updatedAt: new Date().toISOString(),
   });
-  params.logger?.info(
-    `[update-gate] seeded ${UPDATE_DB_FILENAME} at current version ${params.currentVersion}`,
-  );
+  params.logger?.info(`[update-gate] seeded ${UPDATE_DB_FILENAME} at current version ${params.currentVersion}`);
   return { action: "seeded", lastVersion: params.currentVersion };
 }

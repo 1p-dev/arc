@@ -121,18 +121,12 @@ export function resolveDefaultTelegramAccountId(cfg: EasyConfig): string {
   return resolved;
 }
 
-export function resolveTelegramAccountConfig(
-  cfg: EasyConfig,
-  accountId: string,
-): TelegramAccountConfig | undefined {
+export function resolveTelegramAccountConfig(cfg: EasyConfig, accountId: string): TelegramAccountConfig | undefined {
   const normalized = normalizeAccountId(accountId);
   return resolveAccountEntry(cfg.channels?.telegram?.accounts, normalized);
 }
 
-export function mergeTelegramAccountConfig(
-  cfg: EasyConfig,
-  accountId: string,
-): TelegramAccountConfig {
+export function mergeTelegramAccountConfig(cfg: EasyConfig, accountId: string): TelegramAccountConfig {
   const {
     accounts: _ignored,
     defaultAccount: _ignoredDefaultAccount,

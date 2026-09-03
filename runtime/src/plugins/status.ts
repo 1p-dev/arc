@@ -24,11 +24,7 @@ export type PluginCapabilityKind =
   | "web-search"
   | "channel";
 
-export type PluginInspectShape =
-  | "hook-only"
-  | "plain-capability"
-  | "hybrid-capability"
-  | "non-capability";
+export type PluginInspectShape = "hook-only" | "plain-capability" | "hybrid-capability" | "non-capability";
 
 export type PluginCompatibilityNotice = {
   pluginId: string;
@@ -139,8 +135,7 @@ export function buildPluginStatusReport(params?: {
   const config = params?.config ?? loadConfig();
   const workspaceDir = params?.workspaceDir
     ? params.workspaceDir
-    : (resolveAgentWorkspaceDir(config, resolveDefaultAgentId(config)) ??
-      resolveDefaultAgentWorkspaceDir());
+    : (resolveAgentWorkspaceDir(config, resolveDefaultAgentId(config)) ?? resolveDefaultAgentWorkspaceDir());
 
   const registry = loadEasyPlugins({
     config,
@@ -297,9 +292,7 @@ export function buildPluginInspectReport(params: {
     ];
   }
 
-  const usesLegacyBeforeAgentStart = typedHooks.some(
-    (entry) => entry.name === "before_agent_start",
-  );
+  const usesLegacyBeforeAgentStart = typedHooks.some((entry) => entry.name === "before_agent_start");
   const compatibility = buildCompatibilityNoticesForInspect({
     plugin,
     shape,
@@ -383,9 +376,7 @@ export function formatPluginCompatibilityNotice(notice: PluginCompatibilityNotic
   return `${notice.pluginId} ${notice.message}`;
 }
 
-export function summarizePluginCompatibility(
-  notices: PluginCompatibilityNotice[],
-): PluginCompatibilitySummary {
+export function summarizePluginCompatibility(notices: PluginCompatibilityNotice[]): PluginCompatibilitySummary {
   return {
     noticeCount: notices.length,
     pluginCount: new Set(notices.map((notice) => notice.pluginId)).size,

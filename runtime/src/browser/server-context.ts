@@ -7,10 +7,7 @@ import { resolveProfile } from "./config.js";
 import { BrowserProfileNotFoundError, toBrowserErrorResponse } from "./errors.js";
 import { InvalidBrowserNavigationUrlError } from "./navigation-guard.js";
 import { getBrowserProfileCapabilities } from "./profile-capabilities.js";
-import {
-  refreshResolvedBrowserConfigFromDisk,
-  resolveBrowserProfileWithHotReload,
-} from "./resolved-config-refresh.js";
+import { refreshResolvedBrowserConfigFromDisk, resolveBrowserProfileWithHotReload } from "./resolved-config-refresh.js";
 import { createProfileAvailability } from "./server-context.availability.js";
 import { createProfileResetOps } from "./server-context.reset.js";
 import { createProfileSelectionOps } from "./server-context.selection.js";
@@ -50,10 +47,7 @@ export function listKnownProfileNames(state: BrowserServerState): string[] {
 /**
  * Create a profile-scoped context for browser operations.
  */
-function createProfileContext(
-  opts: ContextOptions,
-  profile: ResolvedBrowserProfile,
-): ProfileContext {
+function createProfileContext(opts: ContextOptions, profile: ResolvedBrowserProfile): ProfileContext {
   const state = () => {
     const current = opts.getState();
     if (!current) {
@@ -83,19 +77,14 @@ function createProfileContext(
     getProfileState,
   });
 
-  const {
-    ensureBrowserAvailable,
-    isHttpReachable,
-    isReachable,
-    stopRunningBrowser,
-    stopRunningBrowserIfIdle,
-  } = createProfileAvailability({
-    opts,
-    profile,
-    state,
-    getProfileState,
-    setProfileRunning,
-  });
+  const { ensureBrowserAvailable, isHttpReachable, isReachable, stopRunningBrowser, stopRunningBrowserIfIdle } =
+    createProfileAvailability({
+      opts,
+      profile,
+      state,
+      getProfileState,
+      setProfileRunning,
+    });
 
   const { ensureTabAvailable, focusTab, closeTab } = createProfileSelectionOps({
     profile,
@@ -197,11 +186,7 @@ export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteCon
       } else {
         // Check if something is listening on the port
         try {
-          const reachable = await isChromeReachable(
-            profile.cdpUrl,
-            200,
-            current.resolved.ssrfPolicy,
-          );
+          const reachable = await isChromeReachable(profile.cdpUrl, 200, current.resolved.ssrfPolicy);
           if (reachable) {
             running = true;
             try {

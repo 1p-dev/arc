@@ -53,11 +53,7 @@ export type TelegramExecApprovalHandlerDeps = {
   editReplyMarkup?: typeof editMessageReplyMarkupTelegram;
 };
 
-function matchesFilters(params: {
-  cfg: EasyConfig;
-  accountId: string;
-  request: ExecApprovalRequest;
-}): boolean {
+function matchesFilters(params: { cfg: EasyConfig; accountId: string; request: ExecApprovalRequest }): boolean {
   const config = resolveTelegramExecApprovalConfig({
     cfg: params.cfg,
     accountId: params.accountId,
@@ -73,9 +69,7 @@ function matchesFilters(params: {
     return false;
   }
   if (config.agentFilter?.length) {
-    const agentId =
-      params.request.request.agentId ??
-      parseAgentSessionKey(params.request.request.sessionKey)?.agentId;
+    const agentId = params.request.request.agentId ?? parseAgentSessionKey(params.request.request.sessionKey)?.agentId;
     if (!agentId || !config.agentFilter.includes(agentId)) {
       return false;
     }
@@ -138,10 +132,7 @@ function resolveTelegramSourceTarget(params: {
   const turnSourceTo = params.request.request.turnSourceTo?.trim() || "";
   const turnSourceAccountId = params.request.request.turnSourceAccountId?.trim() || "";
   if (turnSourceChannel === "telegram" && turnSourceTo) {
-    if (
-      turnSourceAccountId &&
-      normalizeAccountId(turnSourceAccountId) !== normalizeAccountId(params.accountId)
-    ) {
+    if (turnSourceAccountId && normalizeAccountId(turnSourceAccountId) !== normalizeAccountId(params.accountId)) {
       return null;
     }
     const threadId =
@@ -157,10 +148,7 @@ function resolveTelegramSourceTarget(params: {
   if (!sessionTarget || sessionTarget.channel !== "telegram") {
     return null;
   }
-  if (
-    sessionTarget.accountId &&
-    normalizeAccountId(sessionTarget.accountId) !== normalizeAccountId(params.accountId)
-  ) {
+  if (sessionTarget.accountId && normalizeAccountId(sessionTarget.accountId) !== normalizeAccountId(params.accountId)) {
     return null;
   }
   return {

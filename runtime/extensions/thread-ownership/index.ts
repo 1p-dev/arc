@@ -23,16 +23,12 @@ function cleanExpiredMentions(): void {
 
 function resolveOwnershipAgent(config: EasyConfig): { id: string; name: string } {
   const list = Array.isArray(config.agents?.list)
-    ? config.agents.list.filter((entry): entry is AgentEntry =>
-        Boolean(entry && typeof entry === "object"),
-      )
+    ? config.agents.list.filter((entry): entry is AgentEntry => Boolean(entry && typeof entry === "object"))
     : [];
   const selected = list.find((entry) => entry.default === true) ?? list[0];
 
-  const id =
-    typeof selected?.id === "string" && selected.id.trim() ? selected.id.trim() : "unknown";
-  const identityName =
-    typeof selected?.identity?.name === "string" ? selected.identity.name.trim() : "";
+  const id = typeof selected?.id === "string" && selected.id.trim() ? selected.id.trim() : "unknown";
+  const identityName = typeof selected?.identity?.name === "string" ? selected.identity.name.trim() : "";
   const fallbackName = typeof selected?.name === "string" ? selected.name.trim() : "";
   const name = identityName || fallbackName;
 
@@ -52,9 +48,7 @@ export default definePluginEntry({
     ).replace(/\/$/, "");
 
     const abTestChannels = new Set(
-      pluginCfg.abTestChannels ??
-        process.env.THREAD_OWNERSHIP_CHANNELS?.split(",").filter(Boolean) ??
-        [],
+      pluginCfg.abTestChannels ?? process.env.THREAD_OWNERSHIP_CHANNELS?.split(",").filter(Boolean) ?? [],
     );
 
     const { id: agentId, name: agentName } = resolveOwnershipAgent(api.config);
@@ -69,8 +63,7 @@ export default definePluginEntry({
       if (!threadTs || !channelId) return;
 
       const mentioned =
-        (agentName && text.includes(`@${agentName}`)) ||
-        (botUserId && text.includes(`<@${botUserId}>`));
+        (agentName && text.includes(`@${agentName}`)) || (botUserId && text.includes(`<@${botUserId}>`));
       if (mentioned) {
         cleanExpiredMentions();
         mentionedThreads.set(`${channelId}:${threadTs}`, Date.now());
@@ -101,16 +94,12 @@ export default definePluginEntry({
         }
         if (resp.status === 409) {
           const body = (await resp.json()) as { owner?: string };
-          api.logger.info?.(
-            `thread-ownership: cancelled send to ${channelId}:${threadTs} — owned by ${body.owner}`,
-          );
+          api.logger.info?.(`thread-ownership: cancelled send to ${channelId}:${threadTs} — owned by ${body.owner}`);
           return { cancel: true };
         }
         api.logger.warn?.(`thread-ownership: unexpected status ${resp.status}, allowing send`);
       } catch (err) {
-        api.logger.warn?.(
-          `thread-ownership: ownership check failed (${String(err)}), allowing send`,
-        );
+        api.logger.warn?.(`thread-ownership: ownership check failed (${String(err)}), allowing send`);
       }
     });
   },

@@ -174,9 +174,7 @@ describe("FileBackedMatrixSyncStore", () => {
     vi.useFakeTimers();
     const storagePath = createStoragePath();
     const writeDeferred = createDeferred();
-    const writeSpy = vi
-      .spyOn(jsonFiles, "writeJsonAtomic")
-      .mockImplementation(async () => writeDeferred.promise);
+    const writeSpy = vi.spyOn(jsonFiles, "writeJsonAtomic").mockImplementation(async () => writeDeferred.promise);
 
     const store = new FileBackedMatrixSyncStore(storagePath);
     await store.setSyncData(createSyncResponse("s777"));

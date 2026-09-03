@@ -1,9 +1,6 @@
 import { spawn } from "node:child_process";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import {
-  materializeWindowsSpawnProgram,
-  resolveWindowsSpawnProgram,
-} from "../../plugin-sdk/windows-spawn.js";
+import { materializeWindowsSpawnProgram, resolveWindowsSpawnProgram } from "../../plugin-sdk/windows-spawn.js";
 import { sanitizeEnvVars } from "./sanitize-env-vars.js";
 import type { EnvSanitizationOptions } from "./sanitize-env-vars.js";
 
@@ -64,10 +61,7 @@ export function resolveDockerSpawnInvocation(
   };
 }
 
-export function execDockerRaw(
-  args: string[],
-  opts?: ExecDockerRawOptions,
-): Promise<ExecDockerRawResult> {
+export function execDockerRaw(args: string[], opts?: ExecDockerRawOptions): Promise<ExecDockerRawResult> {
   return new Promise<ExecDockerRawResult>((resolve, reject) => {
     const spawnInvocation = resolveDockerSpawnInvocation(args);
     const child = spawn(spawnInvocation.command, spawnInvocation.args, {
@@ -106,12 +100,7 @@ export function execDockerRaw(
       if (signal) {
         signal.removeEventListener("abort", handleAbort);
       }
-      if (
-        error &&
-        typeof error === "object" &&
-        "code" in error &&
-        (error as NodeJS.ErrnoException).code === "ENOENT"
-      ) {
+      if (error && typeof error === "object" && "code" in error && (error as NodeJS.ErrnoException).code === "ENOENT") {
         const friendly = Object.assign(
           new Error(
             'Sandbox mode requires Docker, but the "docker" command was not found in PATH. Install Docker (and ensure "docker" is available), or set `agents.defaults.sandbox.mode=off` to disable sandboxing.',
@@ -137,14 +126,11 @@ export function execDockerRaw(
       const exitCode = code ?? 0;
       if (exitCode !== 0 && !opts?.allowFailure) {
         const message = stderr.length > 0 ? stderr.toString("utf8").trim() : "";
-        const error: ExecDockerRawError = Object.assign(
-          new Error(message || `docker ${args.join(" ")} failed`),
-          {
-            code: exitCode,
-            stdout,
-            stderr,
-          },
-        );
+        const error: ExecDockerRawError = Object.assign(new Error(message || `docker ${args.join(" ")} failed`), {
+          code: exitCode,
+          stdout,
+          stderr,
+        });
         reject(error);
         return;
       }
@@ -188,14 +174,10 @@ export async function execDocker(args: string[], opts?: ExecDockerOptions) {
   };
 }
 
-export async function readDockerContainerLabel(
-  containerName: string,
-  label: string,
-): Promise<string | null> {
-  const result = await execDocker(
-    ["inspect", "-f", `{{ index .Config.Labels "${label}" }}`, containerName],
-    { allowFailure: true },
-  );
+export async function readDockerContainerLabel(containerName: string, label: string): Promise<string | null> {
+  const result = await execDocker(["inspect", "-f", `{{ index .Config.Labels "${label}" }}`, containerName], {
+    allowFailure: true,
+  });
   if (result.code !== 0) {
     return null;
   }
@@ -206,14 +188,10 @@ export async function readDockerContainerLabel(
   return raw;
 }
 
-export async function readDockerContainerEnvVar(
-  containerName: string,
-  envVar: string,
-): Promise<string | null> {
-  const result = await execDocker(
-    ["inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", containerName],
-    { allowFailure: true },
-  );
+export async function readDockerContainerEnvVar(containerName: string, envVar: string): Promise<string | null> {
+  const result = await execDocker(["inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", containerName], {
+    allowFailure: true,
+  });
   if (result.code !== 0) {
     return null;
   }
@@ -289,10 +267,7 @@ function normalizeDockerLimit(value?: string | number) {
   return trimmed ? trimmed : undefined;
 }
 
-function formatUlimitValue(
-  name: string,
-  value: string | number | { soft?: number; hard?: number },
-) {
+function formatUlimitValue(name: string, value: string | number | { soft?: number; hard?: number }) {
   if (!name.trim()) {
     return null;
   }
@@ -333,14 +308,11 @@ export function buildSandboxCreateArgs(params: {
     ...params.cfg,
     allowedSourceRoots: params.bindSourceRoots,
     allowSourcesOutsideAllowedRoots:
-      params.allowSourcesOutsideAllowedRoots ??
-      params.cfg.dangerouslyAllowExternalBindSources === true,
+      params.allowSourcesOutsideAllowedRoots ?? params.cfg.dangerouslyAllowExternalBindSources === true,
     allowReservedContainerTargets:
-      params.allowReservedContainerTargets ??
-      params.cfg.dangerouslyAllowReservedContainerTargets === true,
+      params.allowReservedContainerTargets ?? params.cfg.dangerouslyAllowReservedContainerTargets === true,
     dangerouslyAllowContainerNamespaceJoin:
-      params.allowContainerNamespaceJoin ??
-      params.cfg.dangerouslyAllowContainerNamespaceJoin === true,
+      params.allowContainerNamespaceJoin ?? params.cfg.dangerouslyAllowContainerNamespaceJoin === true,
   });
 
   const createdAtMs = params.createdAtMs ?? Date.now();
@@ -527,14 +499,10 @@ export async function ensureSandboxContainer(params: {
     hashMismatch = !currentHash || currentHash !== expectedHash;
     if (hashMismatch) {
       const lastUsedAtMs = registryEntry?.lastUsedAtMs;
-      const isHot =
-        running &&
-        (typeof lastUsedAtMs !== "number" || now - lastUsedAtMs < HOT_CONTAINER_WINDOW_MS);
+      const isHot = running && (typeof lastUsedAtMs !== "number" || now - lastUsedAtMs < HOT_CONTAINER_WINDOW_MS);
       if (isHot) {
         const hint = formatSandboxRecreateHint({ scope: params.cfg.scope, sessionKey: scopeKey });
-        defaultRuntime.log(
-          `Sandbox config changed for ${containerName} (recently used). Recreate to apply: ${hint}`,
-        );
+        defaultRuntime.log(`Sandbox config changed for ${containerName} (recently used). Recreate to apply: ${hint}`);
       } else {
         await execDocker(["rm", "-f", containerName], { allowFailure: true });
         hasContainer = false;

@@ -1,21 +1,9 @@
-import {
-  createStandardChannelSetupStatus,
-  formatDocsLink,
-  type ChannelSetupWizard,
-} from "easy/plugin-sdk/setup";
+import { createStandardChannelSetupStatus, formatDocsLink, type ChannelSetupWizard } from "easy/plugin-sdk/setup";
 import { listMattermostAccountIds } from "./mattermost/accounts.js";
 import { normalizeMattermostBaseUrl } from "./mattermost/client.js";
-import {
-  applySetupAccountConfigPatch,
-  DEFAULT_ACCOUNT_ID,
-  type EasyConfig,
-} from "./runtime-api.js";
+import { applySetupAccountConfigPatch, DEFAULT_ACCOUNT_ID, type EasyConfig } from "./runtime-api.js";
 import { hasConfiguredSecretInput } from "./secret-input.js";
-import {
-  isMattermostConfigured,
-  mattermostSetupAdapter,
-  resolveMattermostAccountWithSecrets,
-} from "./setup-core.js";
+import { isMattermostConfigured, mattermostSetupAdapter, resolveMattermostAccountWithSecrets } from "./setup-core.js";
 
 const channel = "mattermost" as const;
 export { mattermostSetupAdapter } from "./setup-core.js";
@@ -44,8 +32,7 @@ export const mattermostSetupWizard: ChannelSetupWizard = {
       "Tip: the bot must be a member of any channel you want it to monitor.",
       `Docs: ${formatDocsLink("/mattermost", "mattermost")}`,
     ],
-    shouldShow: ({ cfg, accountId }) =>
-      !isMattermostConfigured(resolveMattermostAccountWithSecrets(cfg, accountId)),
+    shouldShow: ({ cfg, accountId }) => !isMattermostConfigured(resolveMattermostAccountWithSecrets(cfg, accountId)),
   },
   envShortcut: {
     prompt: "MATTERMOST_BOT_TOKEN + MATTERMOST_URL detected. Use env vars?",
@@ -56,12 +43,9 @@ export const mattermostSetupWizard: ChannelSetupWizard = {
       }
       const resolvedAccount = resolveMattermostAccountWithSecrets(cfg, accountId);
       const hasConfigValues =
-        hasConfiguredSecretInput(resolvedAccount.config.botToken) ||
-        Boolean(resolvedAccount.config.baseUrl?.trim());
+        hasConfiguredSecretInput(resolvedAccount.config.botToken) || Boolean(resolvedAccount.config.baseUrl?.trim());
       return Boolean(
-        process.env.MATTERMOST_BOT_TOKEN?.trim() &&
-        process.env.MATTERMOST_URL?.trim() &&
-        !hasConfigValues,
+        process.env.MATTERMOST_BOT_TOKEN?.trim() && process.env.MATTERMOST_URL?.trim() && !hasConfigValues,
       );
     },
     apply: ({ cfg, accountId }) =>
@@ -96,22 +80,17 @@ export const mattermostSetupWizard: ChannelSetupWizard = {
       message: "Enter Mattermost base URL",
       confirmCurrentValue: false,
       currentValue: ({ cfg, accountId }) =>
-        resolveMattermostAccountWithSecrets(cfg, accountId).baseUrl ??
-        process.env.MATTERMOST_URL?.trim(),
+        resolveMattermostAccountWithSecrets(cfg, accountId).baseUrl ?? process.env.MATTERMOST_URL?.trim(),
       initialValue: ({ cfg, accountId }) =>
-        resolveMattermostAccountWithSecrets(cfg, accountId).baseUrl ??
-        process.env.MATTERMOST_URL?.trim(),
+        resolveMattermostAccountWithSecrets(cfg, accountId).baseUrl ?? process.env.MATTERMOST_URL?.trim(),
       shouldPrompt: ({ cfg, accountId, credentialValues, currentValue }) => {
         const resolvedAccount = resolveMattermostAccountWithSecrets(cfg, accountId);
         const tokenConfigured =
-          Boolean(resolvedAccount.botToken?.trim()) ||
-          hasConfiguredSecretInput(resolvedAccount.config.botToken);
+          Boolean(resolvedAccount.botToken?.trim()) || hasConfiguredSecretInput(resolvedAccount.config.botToken);
         return Boolean(credentialValues.botToken) || !tokenConfigured || !currentValue;
       },
       validate: ({ value }) =>
-        normalizeMattermostBaseUrl(value)
-          ? undefined
-          : "Mattermost base URL must include a valid base URL.",
+        normalizeMattermostBaseUrl(value) ? undefined : "Mattermost base URL must include a valid base URL.",
       normalizeValue: ({ value }) => normalizeMattermostBaseUrl(value) ?? value.trim(),
     },
   ],

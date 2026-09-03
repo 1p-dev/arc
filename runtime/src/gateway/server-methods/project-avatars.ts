@@ -1,9 +1,5 @@
 import { resolveStateDir } from "../../config/paths.js";
-import {
-  configureProjectAvatarStorage,
-  searchProjectIcons,
-  setProjectAvatar,
-} from "../../projects/avatars.js";
+import { configureProjectAvatarStorage, searchProjectIcons, setProjectAvatar } from "../../projects/avatars.js";
 import type { ProjectAvatar } from "../../projects/types.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -28,10 +24,7 @@ export const projectAvatarHandlers: GatewayRequestHandlers = {
       ensureStorage();
       const avatar = params?.avatar as ProjectAvatar | undefined;
       if (!avatar || avatar.kind === "image") throw new Error("invalid_project_avatar");
-      const project = await setProjectAvatar(
-        typeof params?.projectId === "string" ? params.projectId : "",
-        avatar,
-      );
+      const project = await setProjectAvatar(typeof params?.projectId === "string" ? params.projectId : "", avatar);
       respond(true, { project });
     } catch (error) {
       respond(false, undefined, {
@@ -44,9 +37,7 @@ export const projectAvatarHandlers: GatewayRequestHandlers = {
   "project.avatar.icons.search": async ({ params, respond }) => {
     try {
       ensureStorage();
-      const icons = await searchProjectIcons(
-        typeof params?.query === "string" ? params.query : "",
-      );
+      const icons = await searchProjectIcons(typeof params?.query === "string" ? params.query : "");
       respond(true, { icons });
     } catch (error) {
       respond(false, undefined, {

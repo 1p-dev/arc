@@ -81,9 +81,7 @@ export type RevokeReason = "one_shot_fired" | "expired" | "explicit" | "run_term
  * never throws on user-recoverable errors (missing public URL, bad input).
  * Throws only on programmer errors / unrecoverable DB failures.
  */
-export function registerWebhook(
-  input: RegisterWebhookInput,
-): RegisterWebhookSuccess | RegisterWebhookFailure {
+export function registerWebhook(input: RegisterWebhookInput): RegisterWebhookSuccess | RegisterWebhookFailure {
   const baseUrl = getPublicBaseUrl();
   if (!baseUrl) {
     return {
@@ -117,8 +115,7 @@ export function registerWebhook(
     return {
       ok: false,
       error: "invalid_input",
-      reason:
-        "operator-named persistent webhooks are not yet implemented; omit `name` for one-shot registration",
+      reason: "operator-named persistent webhooks are not yet implemented; omit `name` for one-shot registration",
     };
   }
 
@@ -126,12 +123,8 @@ export function registerWebhook(
   const now = Date.now();
   const expiresAt = now + cappedExpiryMs;
   const contentTypes = Array.isArray(input.contentTypes) ? input.contentTypes : [];
-  const maxBytes =
-    Number.isFinite(input.maxBytes) && input.maxBytes! > 0
-      ? Math.floor(input.maxBytes!)
-      : 1_000_000;
-  const ipAllowlist =
-    Array.isArray(input.ipAllowlist) && input.ipAllowlist.length > 0 ? input.ipAllowlist : null;
+  const maxBytes = Number.isFinite(input.maxBytes) && input.maxBytes! > 0 ? Math.floor(input.maxBytes!) : 1_000_000;
+  const ipAllowlist = Array.isArray(input.ipAllowlist) && input.ipAllowlist.length > 0 ? input.ipAllowlist : null;
 
   try {
     getDb()
@@ -187,11 +180,7 @@ export function lookupActiveWebhook(name: string, nowMs: number = Date.now()): W
 }
 
 /** Mark a registration as revoked. Idempotent. */
-export function revokeWebhook(
-  name: string,
-  reason: RevokeReason,
-  nowMs: number = Date.now(),
-): boolean {
+export function revokeWebhook(name: string, reason: RevokeReason, nowMs: number = Date.now()): boolean {
   const result = getDb()
     .prepare(
       `UPDATE webhook_registrations
@@ -214,13 +203,9 @@ export function recordWebhookDelivery(name: string, nowMs: number = Date.now()):
 }
 
 /** List active one-shot registrations for UI / diagnostics. */
-export function listActiveWebhooks(
-  opts: { includeExpired?: boolean; limit?: number } = {},
-): WebhookRow[] {
+export function listActiveWebhooks(opts: { includeExpired?: boolean; limit?: number } = {}): WebhookRow[] {
   const limit = Math.max(1, Math.min(opts.limit ?? 500, 1000));
-  const where = opts.includeExpired
-    ? "WHERE revokedAt IS NULL"
-    : "WHERE revokedAt IS NULL AND expiresAt > ?";
+  const where = opts.includeExpired ? "WHERE revokedAt IS NULL" : "WHERE revokedAt IS NULL AND expiresAt > ?";
   const params: unknown[] = opts.includeExpired ? [] : [Date.now()];
   const rows = getDb()
     .prepare(

@@ -34,17 +34,7 @@ export const DISCORD_MODEL_PICKER_MODEL_PAGE_SIZE = DISCORD_COMPONENT_MAX_SELECT
 const DISCORD_PROVIDER_BUTTON_LABEL_MAX_CHARS = 18;
 
 const COMMAND_CONTEXTS = ["model", "models"] as const;
-const PICKER_ACTIONS = [
-  "open",
-  "provider",
-  "model",
-  "submit",
-  "quick",
-  "back",
-  "reset",
-  "cancel",
-  "recents",
-] as const;
+const PICKER_ACTIONS = ["open", "provider", "model", "submit", "quick", "back", "reset", "cancel", "recents"] as const;
 const PICKER_VIEWS = ["providers", "models", "recents"] as const;
 
 export type DiscordModelPickerCommandContext = (typeof COMMAND_CONTEXTS)[number];
@@ -206,11 +196,7 @@ function clampPageSize(rawPageSize: number | undefined, max: number, fallback: n
   return Math.min(max, Math.max(1, Math.floor(rawPageSize ?? fallback)));
 }
 
-function paginateItems<T>(params: {
-  items: T[];
-  page: number;
-  pageSize: number;
-}): DiscordModelPickerPage<T> {
+function paginateItems<T>(params: { items: T[]; page: number; pageSize: number }): DiscordModelPickerPage<T> {
   const totalItems = params.items.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / params.pageSize));
   const page = Math.max(1, Math.min(params.page, totalPages));
@@ -259,9 +245,7 @@ function formatProviderButtonLabel(provider: string): string {
   return `${provider.slice(0, DISCORD_PROVIDER_BUTTON_LABEL_MAX_CHARS - 1)}…`;
 }
 
-function chunkProvidersForRows(
-  items: DiscordModelPickerProviderItem[],
-): DiscordModelPickerProviderItem[][] {
+function chunkProvidersForRows(items: DiscordModelPickerProviderItem[]): DiscordModelPickerProviderItem[][] {
   if (items.length === 0) {
     return [];
   }
@@ -310,9 +294,7 @@ function createModelSelect(params: {
   return new DiscordModelPickerSelect();
 }
 
-function buildRenderedShell(
-  params: DiscordModelPickerRenderShellParams,
-): DiscordModelPickerRenderedView {
+function buildRenderedShell(params: DiscordModelPickerRenderShellParams): DiscordModelPickerRenderedView {
   if (params.layout === "classic") {
     const lines = [params.title, ...params.detailLines, "", params.footer].filter(Boolean);
     return {
@@ -359,8 +341,7 @@ function buildProviderRows(params: {
     (providers) =>
       new Row(
         providers.map((provider) => {
-          const style =
-            provider.id === params.currentProvider ? ButtonStyle.Primary : ButtonStyle.Secondary;
+          const style = provider.id === params.currentProvider ? ButtonStyle.Primary : ButtonStyle.Secondary;
           return createModelPickerButton({
             label: formatProviderButtonLabel(provider.id),
             style,
@@ -537,10 +518,7 @@ function buildModelRows(params: {
  * Source-of-truth data for Discord picker views. This intentionally reuses the
  * same provider/model resolver used by text and Telegram model commands.
  */
-export async function loadDiscordModelPickerData(
-  cfg: EasyConfig,
-  agentId?: string,
-): Promise<ModelsProviderData> {
+export async function loadDiscordModelPickerData(cfg: EasyConfig, agentId?: string): Promise<ModelsProviderData> {
   return buildModelsProviderData(cfg, agentId);
 }
 
@@ -597,9 +575,7 @@ export function buildDiscordModelPickerCustomId(params: {
 
   const customId = parts.join(";");
   if (customId.length > DISCORD_CUSTOM_ID_MAX_CHARS) {
-    throw new Error(
-      `Discord model picker custom_id exceeds ${DISCORD_CUSTOM_ID_MAX_CHARS} chars (${customId.length})`,
-    );
+    throw new Error(`Discord model picker custom_id exceeds ${DISCORD_CUSTOM_ID_MAX_CHARS} chars (${customId.length})`);
   }
   return customId;
 }
@@ -668,9 +644,7 @@ export function parseDiscordModelPickerData(data: ComponentData): DiscordModelPi
   };
 }
 
-export function buildDiscordModelPickerProviderItems(
-  data: ModelsProviderData,
-): DiscordModelPickerProviderItem[] {
+export function buildDiscordModelPickerProviderItems(data: ModelsProviderData): DiscordModelPickerProviderItem[] {
   return data.providers.map((provider) => ({
     id: provider,
     count: data.byProvider.get(provider)?.size ?? 0,
@@ -911,19 +885,14 @@ export function renderDiscordModelPickerRecentsView(
   return buildRenderedShell({
     layout: params.layout ?? "v2",
     title: "Recents",
-    detailLines: [
-      "Models you've previously selected appear here.",
-      formatCurrentModelLine(params.currentModel),
-    ],
+    detailLines: ["Models you've previously selected appear here.", formatCurrentModelLine(params.currentModel)],
     preRowText: "Tap a model to switch.",
     rows,
     trailingRows: [backRow],
   });
 }
 
-export function toDiscordModelPickerMessagePayload(
-  view: DiscordModelPickerRenderedView,
-): MessagePayloadObject {
+export function toDiscordModelPickerMessagePayload(view: DiscordModelPickerRenderedView): MessagePayloadObject {
   if (view.layout === "classic") {
     return {
       content: view.content,

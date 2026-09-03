@@ -97,10 +97,7 @@ describe("spawnSubagentDirect runtime model persistence", () => {
     });
 
     updateSessionStoreMock.mockImplementation(
-      async (
-        _storePath: string,
-        mutator: (store: Record<string, Record<string, unknown>>) => unknown,
-      ) => {
+      async (_storePath: string, mutator: (store: Record<string, Record<string, unknown>>) => unknown) => {
         const store: Record<string, Record<string, unknown>> = {};
         await mutator(store);
         return store;
@@ -125,10 +122,7 @@ describe("spawnSubagentDirect runtime model persistence", () => {
     });
     let persistedStore: Record<string, Record<string, unknown>> | undefined;
     updateSessionStoreMock.mockImplementation(
-      async (
-        _storePath: string,
-        mutator: (store: Record<string, Record<string, unknown>>) => unknown,
-      ) => {
+      async (_storePath: string, mutator: (store: Record<string, Record<string, unknown>>) => unknown) => {
         operations.push("store:update");
         const store: Record<string, Record<string, unknown>> = {};
         await mutator(store);
@@ -161,9 +155,7 @@ describe("spawnSubagentDirect runtime model persistence", () => {
     });
     expect(pruneLegacyStoreKeysMock).toHaveBeenCalledTimes(1);
     expect(operations.indexOf("gateway:sessions.patch")).toBeGreaterThan(-1);
-    expect(operations.indexOf("store:update")).toBeGreaterThan(
-      operations.indexOf("gateway:sessions.patch"),
-    );
+    expect(operations.indexOf("store:update")).toBeGreaterThan(operations.indexOf("gateway:sessions.patch"));
     expect(operations.indexOf("gateway:agent")).toBeGreaterThan(operations.indexOf("store:update"));
   });
 });

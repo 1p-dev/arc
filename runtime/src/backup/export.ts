@@ -2,10 +2,11 @@
 // multi-part zip archives, writes the master manifest as the final entry,
 // registers parts with serve-file, and updates the export record.
 
-import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
+import { readProjectAvatarImage } from "../projects/avatars.js";
 import { writeAudit } from "./audit.js";
 import { resolveSelection } from "./deps.js";
 import {
@@ -18,6 +19,7 @@ import {
   type Selection,
 } from "./manifest.js";
 import { EmptyEntityError, getPacker } from "./pack.js";
+import { addExportPart, createExport, markExportFailed, markExportReady, type ExportRecord } from "./registry.js";
 import {
   captureExportProjectGraph,
   filterGraphToExportedEntities,
@@ -25,15 +27,7 @@ import {
   validateExportScope,
   validateSelectionAgainstProjectGraph,
 } from "./scope.js";
-import {
-  addExportPart,
-  createExport,
-  markExportFailed,
-  markExportReady,
-  type ExportRecord,
-} from "./registry.js";
 import { sha256Buffer, ZipPartWriter } from "./zip-stream.js";
-import { readProjectAvatarImage } from "../projects/avatars.js";
 
 export interface StartExportOptions {
   selection: Selection;
@@ -99,30 +93,24 @@ export function startExport(options: StartExportOptions): string {
   return exportId;
 }
 
-async function runExport(
-  exportId: string,
-  options: StartExportOptions,
-  record: ExportRecord,
-): Promise<void> {
+async function runExport(exportId: string, options: StartExportOptions, record: ExportRecord): Promise<void> {
   const outDir = join(backupsDir(), exportId);
   mkdirSync(outDir, { recursive: true });
 
   validateExportScope(options.scope, options.selection);
   const projectGraph = captureExportProjectGraph(options.scope);
-  const eligibleIds = options.scope.kind === "global"
-    ? undefined
-    : validateSelectionAgainstProjectGraph(options.selection, projectGraph);
+  const eligibleIds =
+    options.scope.kind === "global" ? undefined : validateSelectionAgainstProjectGraph(options.selection, projectGraph);
 
   // Resolve the operator's requested entities before adding container-owned
   // defaults. In an all-Projects scope, every Project is eligible, but a narrow
   // selection must not pull every unrelated Project Workspace (and its files)
   // into the archive merely because defaults are mandatory for touched Projects.
   const projectIds = projectGraph.projects.map((project) => project.sourceId);
-  const selected = await resolveSelection(
-    options.selection,
-    options.flags.includeDependencies,
-    { eligibleIds, projectIds },
-  );
+  const selected = await resolveSelection(options.selection, options.flags.includeDependencies, {
+    eligibleIds,
+    projectIds,
+  });
   const touchedProjectGraph = filterGraphToExportedEntities(
     projectGraph,
     selected,
@@ -132,25 +120,23 @@ async function runExport(
   const selectedProjectGraph = filterGraphToProjects(projectGraph, selectedProjectIds);
   const requiredDefaultWorkspaces = selectedProjectGraph.projects.flatMap((project) =>
     project.defaultWorkspaceSourceId
-      ? [{
-          type: "workspace" as const,
-          id: project.defaultWorkspaceSourceId,
-          reason: `Project default Workspace for ${project.sourceId}`,
-        }]
-      : []
+      ? [
+          {
+            type: "workspace" as const,
+            id: project.defaultWorkspaceSourceId,
+            reason: `Project default Workspace for ${project.sourceId}`,
+          },
+        ]
+      : [],
   );
   const requiredDefaultWorkspaceKeys = new Set(
     requiredDefaultWorkspaces.map((workspace) => `${workspace.type}:${workspace.id}`),
   );
-  const resolved = await resolveSelection(
-    options.selection,
-    options.flags.includeDependencies,
-    {
-      eligibleIds,
-      projectIds: selectedProjectIds,
-      requiredEntities: requiredDefaultWorkspaces,
-    },
-  );
+  const resolved = await resolveSelection(options.selection, options.flags.includeDependencies, {
+    eligibleIds,
+    projectIds: selectedProjectIds,
+    requiredEntities: requiredDefaultWorkspaces,
+  });
 
   const writer = new ZipPartWriter({ outDir, exportId });
   const entities: ManifestEntity[] = [];
@@ -170,9 +156,7 @@ async function runExport(
         ...entity,
         logicalKey: entity.logicalKey ?? entity.id,
         addedBy: resolvedEntity.addedBy,
-        ...(resolvedEntity.dependencyReason
-          ? { dependencyReason: resolvedEntity.dependencyReason }
-          : {}),
+        ...(resolvedEntity.dependencyReason ? { dependencyReason: resolvedEntity.dependencyReason } : {}),
       });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
@@ -184,8 +168,10 @@ async function runExport(
         skipped.push({ type: resolvedEntity.type, id: resolvedEntity.id, reason });
         continue;
       }
-      if (options.flags.skipOnError &&
-          !requiredDefaultWorkspaceKeys.has(`${resolvedEntity.type}:${resolvedEntity.id}`)) {
+      if (
+        options.flags.skipOnError &&
+        !requiredDefaultWorkspaceKeys.has(`${resolvedEntity.type}:${resolvedEntity.id}`)
+      ) {
         skipped.push({ type: resolvedEntity.type, id: resolvedEntity.id, reason });
         continue;
       }
@@ -193,11 +179,7 @@ async function runExport(
     }
   }
 
-  const exportedGraph = filterGraphToExportedEntities(
-    selectedProjectGraph,
-    entities,
-    selectedProjectIds,
-  );
+  const exportedGraph = filterGraphToExportedEntities(selectedProjectGraph, entities, selectedProjectIds);
   const exportedProjects: MasterManifestV6["projects"] = [];
   for (const project of exportedGraph.projects) {
     if (project.avatar?.kind !== "image") {
@@ -284,11 +266,7 @@ async function runExport(
       bytes: p.bytes,
     })),
   };
-  writeFileSync(
-    join(outDir, `export-${exportId}.master-manifest.json`),
-    JSON.stringify(finalMaster, null, 2),
-    "utf-8",
-  );
+  writeFileSync(join(outDir, `export-${exportId}.master-manifest.json`), JSON.stringify(finalMaster, null, 2), "utf-8");
   for (const p of writtenParts) {
     if (p.partNumber === 1) continue;
     const slim: PartManifest = {
@@ -298,11 +276,7 @@ async function runExport(
       partCount: writtenParts.length,
       files: [],
     };
-    writeFileSync(
-      join(outDir, `${p.filename}.manifest.json`),
-      JSON.stringify(slim, null, 2),
-      "utf-8",
-    );
+    writeFileSync(join(outDir, `${p.filename}.manifest.json`), JSON.stringify(slim, null, 2), "utf-8");
   }
 
   markExportReady(exportId, writtenParts.length, totalBytes, ttlExpiresAt);

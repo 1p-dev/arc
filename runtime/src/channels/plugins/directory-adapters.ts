@@ -1,11 +1,8 @@
 import type { ChannelDirectoryAdapter } from "./types.adapters.js";
 
-export const nullChannelDirectorySelf: NonNullable<ChannelDirectoryAdapter["self"]> = async () =>
-  null;
+export const nullChannelDirectorySelf: NonNullable<ChannelDirectoryAdapter["self"]> = async () => null;
 
-export const emptyChannelDirectoryList: NonNullable<
-  ChannelDirectoryAdapter["listPeers"]
-> = async () => [];
+export const emptyChannelDirectoryList: NonNullable<ChannelDirectoryAdapter["listPeers"]> = async () => [];
 
 /** Build a channel directory adapter with a null self resolver by default. */
 export function createChannelDirectoryAdapter(

@@ -5,9 +5,7 @@ const DEFAULT_COMPONENT_TTL_MS = 30 * 60 * 1000;
 const DISCORD_COMPONENT_ENTRIES_KEY = Symbol.for("openclaw.discord.componentEntries");
 const DISCORD_MODAL_ENTRIES_KEY = Symbol.for("openclaw.discord.modalEntries");
 
-const componentEntries = resolveGlobalMap<string, DiscordComponentEntry>(
-  DISCORD_COMPONENT_ENTRIES_KEY,
-);
+const componentEntries = resolveGlobalMap<string, DiscordComponentEntry>(DISCORD_COMPONENT_ENTRIES_KEY);
 const modalEntries = resolveGlobalMap<string, DiscordModalEntry>(DISCORD_MODAL_ENTRIES_KEY);
 
 function isExpired(entry: { expiresAt?: number }, now: number) {
@@ -24,9 +22,7 @@ function normalizeEntryTimestamps<T extends { createdAt?: number; expiresAt?: nu
   return { ...entry, createdAt, expiresAt };
 }
 
-function registerEntries<
-  T extends { id: string; messageId?: string; createdAt?: number; expiresAt?: number },
->(
+function registerEntries<T extends { id: string; messageId?: string; createdAt?: number; expiresAt?: number }>(
   entries: T[],
   store: Map<string, T>,
   params: { now: number; ttlMs: number; messageId?: string },
@@ -72,17 +68,11 @@ export function registerDiscordComponentEntries(params: {
   registerEntries(params.modals, modalEntries, { now, ttlMs, messageId: params.messageId });
 }
 
-export function resolveDiscordComponentEntry(params: {
-  id: string;
-  consume?: boolean;
-}): DiscordComponentEntry | null {
+export function resolveDiscordComponentEntry(params: { id: string; consume?: boolean }): DiscordComponentEntry | null {
   return resolveEntry(componentEntries, params);
 }
 
-export function resolveDiscordModalEntry(params: {
-  id: string;
-  consume?: boolean;
-}): DiscordModalEntry | null {
+export function resolveDiscordModalEntry(params: { id: string; consume?: boolean }): DiscordModalEntry | null {
   return resolveEntry(modalEntries, params);
 }
 

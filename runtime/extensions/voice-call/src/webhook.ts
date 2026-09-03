@@ -1,14 +1,7 @@
 import http from "node:http";
 import { URL } from "node:url";
-import {
-  createWebhookInFlightLimiter,
-  WEBHOOK_BODY_READ_DEFAULTS,
-} from "easy/plugin-sdk/webhook-ingress";
-import {
-  isRequestBodyLimitError,
-  readRequestBodyWithLimit,
-  requestBodyErrorToText,
-} from "../api.js";
+import { createWebhookInFlightLimiter, WEBHOOK_BODY_READ_DEFAULTS } from "easy/plugin-sdk/webhook-ingress";
+import { isRequestBodyLimitError, readRequestBodyWithLimit, requestBodyErrorToText } from "../api.js";
 import { normalizeVoiceCallConfig, type VoiceCallConfig } from "./config.js";
 import type { CoreAgentDeps, CoreConfig } from "./core-bridge.js";
 import { getHeader } from "./http-headers.js";
@@ -141,8 +134,7 @@ export class VoiceCallWebhookServer {
       return false;
     }
 
-    const initialMessage =
-      typeof call.metadata?.initialMessage === "string" ? call.metadata.initialMessage.trim() : "";
+    const initialMessage = typeof call.metadata?.initialMessage === "string" ? call.metadata.initialMessage.trim() : "";
     return initialMessage.length > 0;
   }
 
@@ -187,9 +179,7 @@ export class VoiceCallWebhookServer {
       },
       onTranscript: (providerCallId, transcript) => {
         const safeTranscript = sanitizeTranscriptForLog(transcript);
-        console.log(
-          `[voice-call] Transcript for ${providerCallId}: ${safeTranscript} (chars=${transcript.length})`,
-        );
+        console.log(`[voice-call] Transcript for ${providerCallId}: ${safeTranscript} (chars=${transcript.length})`);
         const call = this.manager.getCallByProviderCallId(providerCallId);
         if (!call) {
           console.warn(`[voice-call] No active call found for provider ID: ${providerCallId}`);
@@ -278,9 +268,7 @@ export class VoiceCallWebhookServer {
             }
           }
 
-          console.log(
-            `[voice-call] Auto-ending call ${disconnectedCall.callId} after stream disconnect grace`,
-          );
+          console.log(`[voice-call] Auto-ending call ${disconnectedCall.callId} after stream disconnect grace`);
           void this.manager.endCall(disconnectedCall.callId).catch((err) => {
             console.warn(`[voice-call] Failed to auto-end call ${disconnectedCall.callId}:`, err);
           });
@@ -339,11 +327,8 @@ export class VoiceCallWebhookServer {
         console.log(`[voice-call] Webhook server listening on ${url}`);
         if (this.mediaStreamHandler) {
           const address = this.server?.address();
-          const actualPort =
-            address && typeof address === "object" ? address.port : this.config.serve.port;
-          console.log(
-            `[voice-call] Media stream WebSocket on ws://${bind}:${actualPort}${streamPath}`,
-          );
+          const actualPort = address && typeof address === "object" ? address.port : this.config.serve.port;
+          console.log(`[voice-call] Media stream WebSocket on ws://${bind}:${actualPort}${streamPath}`);
         }
         resolve(url);
 
@@ -415,28 +400,18 @@ export class VoiceCallWebhookServer {
   }
 
   private isWebhookPathMatch(requestPath: string, configuredPath: string): boolean {
-    return (
-      this.normalizeWebhookPathForMatch(requestPath) ===
-      this.normalizeWebhookPathForMatch(configuredPath)
-    );
+    return this.normalizeWebhookPathForMatch(requestPath) === this.normalizeWebhookPathForMatch(configuredPath);
   }
 
   /**
    * Handle incoming HTTP request.
    */
-  private async handleRequest(
-    req: http.IncomingMessage,
-    res: http.ServerResponse,
-    webhookPath: string,
-  ): Promise<void> {
+  private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse, webhookPath: string): Promise<void> {
     const payload = await this.runWebhookPipeline(req, webhookPath);
     this.writeWebhookResponse(res, payload);
   }
 
-  private async runWebhookPipeline(
-    req: http.IncomingMessage,
-    webhookPath: string,
-  ): Promise<WebhookResponsePayload> {
+  private async runWebhookPipeline(req: http.IncomingMessage, webhookPath: string): Promise<WebhookResponsePayload> {
     const url = buildRequestUrl(req.url, req.headers.host);
 
     if (url.pathname === "/voice/hold-music") {
@@ -578,11 +553,7 @@ export class VoiceCallWebhookServer {
   /**
    * Read request body as string with timeout protection.
    */
-  private readBody(
-    req: http.IncomingMessage,
-    maxBytes: number,
-    timeoutMs = WEBHOOK_BODY_TIMEOUT_MS,
-  ): Promise<string> {
+  private readBody(req: http.IncomingMessage, maxBytes: number, timeoutMs = WEBHOOK_BODY_TIMEOUT_MS): Promise<string> {
     return readRequestBodyWithLimit(req, { maxBytes, timeoutMs });
   }
 

@@ -121,10 +121,12 @@ describe("routing.model.setIgnored stores the key readers look up", () => {
     readUnavailableModelKeys();
     closeRoutingStore();
     const raw = new DatabaseSync(path.join(root, "routing.db"));
-    raw.prepare(
-      `INSERT INTO routing_unavailable (model_key, reason, catalog_signature, created_at)
+    raw
+      .prepare(
+        `INSERT INTO routing_unavailable (model_key, reason, catalog_signature, created_at)
        VALUES ('p/p/x', 'operator_ignored', '', 1)`,
-    ).run();
+      )
+      .run();
     // Force the migration to re-run on the next open.
     raw.prepare(`DELETE FROM routing_settings WHERE key = 'schema_version'`).run();
     raw.close();
@@ -142,10 +144,12 @@ describe("routing.model.setIgnored stores the key readers look up", () => {
     closeRoutingStore();
     const raw = new DatabaseSync(path.join(root, "routing.db"));
     for (const key of ["p/x", "p/p/x"]) {
-      raw.prepare(
-        `INSERT INTO routing_unavailable (model_key, reason, catalog_signature, created_at)
+      raw
+        .prepare(
+          `INSERT INTO routing_unavailable (model_key, reason, catalog_signature, created_at)
          VALUES (?, 'operator_ignored', '', 1)`,
-      ).run(key);
+        )
+        .run(key);
     }
     raw.prepare(`DELETE FROM routing_settings WHERE key = 'schema_version'`).run();
     raw.close();

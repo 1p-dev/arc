@@ -27,9 +27,7 @@ describe("exec memory class", () => {
         platform: "linux",
       }),
     ).toBe(false);
-    expect(
-      isAutoLightweightExecCommand({ command: "zfs send pool/snapshot", platform: "linux" }),
-    ).toBe(false);
+    expect(isAutoLightweightExecCommand({ command: "zfs send pool/snapshot", platform: "linux" })).toBe(false);
   });
 
   it("honours explicit overrides", () => {

@@ -67,11 +67,7 @@ function resolveMinutesInTimeZone(nowMs: number, timeZone: string): number | nul
   }
 }
 
-export function isWithinActiveHours(
-  cfg: EasyConfig,
-  sentry?: SentryConfig,
-  nowMs?: number,
-): boolean {
+export function isWithinActiveHours(cfg: EasyConfig, sentry?: SentryConfig, nowMs?: number): boolean {
   const active = sentry?.activeHours;
   if (!active) {
     return true;

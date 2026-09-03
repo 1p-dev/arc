@@ -135,11 +135,7 @@ export async function truncateSessionAfterCompaction(params: {
       removedIds.add(entry.id);
       continue;
     }
-    if (
-      entry.type === "branch_summary" &&
-      entry.parentId !== null &&
-      removedIds.has(entry.parentId)
-    ) {
+    if (entry.type === "branch_summary" && entry.parentId !== null && removedIds.has(entry.parentId)) {
       removedIds.add(entry.id);
     }
   }
@@ -148,9 +144,7 @@ export async function truncateSessionAfterCompaction(params: {
     return { truncated: false, entriesRemoved: 0, reason: "no entries to remove" };
   }
 
-  const removedMessages = allEntries.filter(
-    (entry) => removedIds.has(entry.id) && entry.type === "message",
-  );
+  const removedMessages = allEntries.filter((entry) => removedIds.has(entry.id) && entry.type === "message");
   const removedTimestamps = removedMessages
     .map((entry) => readSessionEntryTimestampMs(entry))
     .filter((timestamp): timestamp is number => timestamp !== null);

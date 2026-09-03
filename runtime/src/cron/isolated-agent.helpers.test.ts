@@ -41,10 +41,7 @@ describe("resolveCronPayloadOutcome", () => {
 
   it("does not let an appended tool warning override a successful assistant result", () => {
     const result = resolveCronPayloadOutcome({
-      payloads: [
-        { text: "The report is ready." },
-        { text: "⚠️ Message failed: invalid_auth", isError: true },
-      ],
+      payloads: [{ text: "The report is ready." }, { text: "⚠️ Message failed: invalid_auth", isError: true }],
     });
 
     expect(result.hasFatalErrorPayload).toBe(false);
@@ -54,10 +51,7 @@ describe("resolveCronPayloadOutcome", () => {
 
   it("keeps error payloads fatal when the run also reported a run-level error", () => {
     const result = resolveCronPayloadOutcome({
-      payloads: [
-        { text: "Model context overflow", isError: true },
-        { text: "Partial assistant text before error" },
-      ],
+      payloads: [{ text: "Model context overflow", isError: true }, { text: "Partial assistant text before error" }],
       runLevelError: { kind: "context_overflow", message: "exceeded context window" },
     });
 

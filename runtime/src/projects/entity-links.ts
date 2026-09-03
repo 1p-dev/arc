@@ -30,10 +30,7 @@ import {
   reconcileProjectEntityIds,
 } from "./store.js";
 import type { ProjectEntityType } from "./types.js";
-import {
-  isDirectProjectResourceLinkable,
-  projectWorkspaceOwnershipById,
-} from "./workspace-scope.js";
+import { isDirectProjectResourceLinkable, projectWorkspaceOwnershipById } from "./workspace-scope.js";
 
 /**
  * Creation-time Project linking for orchestration-owned entities. Owner-bound
@@ -55,17 +52,12 @@ export function ensureProjectEntityLinked(
   ensureEntityLinked(entityType, entityId, projectIds);
 }
 
-export function reconcileProjectEntityLinks(
-  entityType: ProjectEntityType,
-  entityIds: string[],
-): number {
+export function reconcileProjectEntityLinks(entityType: ProjectEntityType, entityIds: string[]): number {
   if (entityType !== "memory" && entityType !== "workspace") {
     return reconcileProjectEntityIds(entityType, entityIds);
   }
   const cleanIds = [...new Set(entityIds.map((id) => id.trim()).filter(Boolean))];
-  const workspaceOwnership = entityType === "workspace"
-    ? projectWorkspaceOwnershipById()
-    : null;
+  const workspaceOwnership = entityType === "workspace" ? projectWorkspaceOwnershipById() : null;
   const eligibleIds: string[] = [];
   let changed = 0;
   for (const entityId of cleanIds) {
@@ -86,12 +78,9 @@ export function reconcileProjectEntityLinks(
  */
 export function registerOrchestrationEntityPresenceChecks(): void {
   const rowExists = (table: string, entityId: string): boolean =>
-    getOrchestrationDb().prepare(`SELECT 1 FROM ${table} WHERE id = ? LIMIT 1`).get(entityId) !==
-      undefined;
+    getOrchestrationDb().prepare(`SELECT 1 FROM ${table} WHERE id = ? LIMIT 1`).get(entityId) !== undefined;
   registerProjectEntityPresenceCheck("job", (entityId) => rowExists("jobs", entityId));
-  registerProjectEntityPresenceCheck("contact_list", (entityId) =>
-    rowExists("contact_lists", entityId),
-  );
+  registerProjectEntityPresenceCheck("contact_list", (entityId) => rowExists("contact_lists", entityId));
   // A flow is a file in a Workspace, and its id is `<workspaceId>::<flowName>`.
   // We answer for the Workspace half only. That is what we know for certain,
   // and it clears the rows a deleted Workspace leaves behind. Reading the flow
@@ -116,11 +105,17 @@ export function reconcileOrphanProjectLinks(): number {
   const db = getOrchestrationDb();
   let changed = 0;
   const workspaceIds = db.prepare("SELECT id FROM workspaces").all() as Array<{ id: string }>;
-  changed += reconcileProjectEntityLinks("workspace", workspaceIds.map((row) => row.id));
+  changed += reconcileProjectEntityLinks(
+    "workspace",
+    workspaceIds.map((row) => row.id),
+  );
   const memoryIds = db.prepare("SELECT slug AS id FROM memory_systems").all() as Array<{
     id: string;
   }>;
-  changed += reconcileProjectEntityLinks("memory", memoryIds.map((row) => row.id));
+  changed += reconcileProjectEntityLinks(
+    "memory",
+    memoryIds.map((row) => row.id),
+  );
 
   for (const [entityType, table, idColumn] of [
     ["job", "jobs", "id"],
@@ -129,7 +124,10 @@ export function reconcileOrphanProjectLinks(): number {
     const rows = db.prepare(`SELECT ${idColumn} AS id FROM ${table}`).all() as Array<{
       id: string;
     }>;
-    changed += reconcileProjectEntityIds(entityType, rows.map((row) => row.id));
+    changed += reconcileProjectEntityIds(
+      entityType,
+      rows.map((row) => row.id),
+    );
   }
   // Backfill covers entities missing a membership; this covers the reverse --
   // memberships pointing at entities that never existed or have been deleted.

@@ -37,10 +37,7 @@ const releaseState = resolveGlobalSingleton(BROWSER_RELEASE_STATE_KEY, () => ({
   releases: [] as BrowserSessionRelease[],
 }));
 
-export type BrowserSweepGovernorStatus = Pick<
-  GovernorStatus,
-  "enabled" | "mode" | "posture" | "stale"
->;
+export type BrowserSweepGovernorStatus = Pick<GovernorStatus, "enabled" | "mode" | "posture" | "stale">;
 
 export type ChromeMcpSweepCandidates = {
   tier1: ChromeMcpSessionInfo[];
@@ -159,13 +156,8 @@ function selectIdleTiers<T extends { idleMs: number }>(
   }
 
   const tier1Keys = new Set(tier1.map(keyOf));
-  const pressureThresholdMs = Math.max(
-    CHROME_MCP_PRESSURE_IDLE_MS,
-    CHROME_MCP_ABSOLUTE_IDLE_FLOOR_MS,
-  );
-  const tier2 =
-    byIdle.find((item) => !tier1Keys.has(keyOf(item)) && item.idleMs >= pressureThresholdMs) ??
-    null;
+  const pressureThresholdMs = Math.max(CHROME_MCP_PRESSURE_IDLE_MS, CHROME_MCP_ABSOLUTE_IDLE_FLOOR_MS);
+  const tier2 = byIdle.find((item) => !tier1Keys.has(keyOf(item)) && item.idleMs >= pressureThresholdMs) ?? null;
   return { tier1, tier2 };
 }
 
@@ -182,15 +174,8 @@ export function selectChromeMcpSweepCandidates(params: {
   );
 }
 
-function isReleasableNativeRuntime(
-  runtime: NativeBrowserRuntimeInfo,
-  managedRoot: string,
-): boolean {
-  return (
-    runtime.activeCalls === 0 &&
-    !runtime.visualBackend &&
-    isInsideDirectory(managedRoot, runtime.userDataDir)
-  );
+function isReleasableNativeRuntime(runtime: NativeBrowserRuntimeInfo, managedRoot: string): boolean {
+  return runtime.activeCalls === 0 && !runtime.visualBackend && isInsideDirectory(managedRoot, runtime.userDataDir);
 }
 
 /**
@@ -239,9 +224,7 @@ function recordBrowserSessionRelease(params: {
     atMs: params.atMs,
     profile: params.profile,
     tier: params.tier,
-    note:
-      params.note ??
-      `browser session for profile ${params.profile} released; pages closed, logins kept`,
+    note: params.note ?? `browser session for profile ${params.profile} released; pages closed, logins kept`,
   };
   releaseState.releases.push(release);
   pruneRecentReleases(params.atMs);
@@ -261,14 +244,10 @@ async function releaseSession(params: {
   operations: ChromeMcpSweepOperations;
 }): Promise<{ closed: boolean; release: BrowserSessionRelease | null }> {
   try {
-    const result = await params.operations.closeSession(
-      params.session.profile,
-      params.session.userDataDir,
-      {
-        expectedLastUsedAtMs: params.session.lastUsedAtMs,
-        requireInactive: true,
-      },
-    );
+    const result = await params.operations.closeSession(params.session.profile, params.session.userDataDir, {
+      expectedLastUsedAtMs: params.session.lastUsedAtMs,
+      requireInactive: true,
+    });
     if (!result.closed) {
       return { closed: false, release: null };
     }
@@ -295,9 +274,7 @@ async function releaseSession(params: {
       }),
     };
   } catch (err) {
-    params.onWarn(
-      `Browser session release failed for profile "${params.session.profile}": ${String(err)}`,
-    );
+    params.onWarn(`Browser session release failed for profile "${params.session.profile}": ${String(err)}`);
     return { closed: false, release: null };
   }
 }
@@ -339,9 +316,7 @@ async function releaseNativeRuntime(params: {
       }),
     };
   } catch (err) {
-    params.onWarn(
-      `Managed browser idle stop failed for profile "${params.runtime.profile}": ${String(err)}`,
-    );
+    params.onWarn(`Managed browser idle stop failed for profile "${params.runtime.profile}": ${String(err)}`);
     return { closed: false, release: null };
   }
 }
@@ -367,9 +342,7 @@ export async function runChromeMcpSweep(
     const live = operations.listFootprint();
     const configuredEasyUserDataDirs = Object.entries(resolved.profiles)
       .filter(([, profile]) => profile.driver !== "existing-session")
-      .map(([profileName, profile]) =>
-        resolveEasyUserDataDir(profileName, profile.userDataDir),
-      );
+      .map(([profileName, profile]) => resolveEasyUserDataDir(profileName, profile.userDataDir));
     const reaped = await operations.reapOrphans({
       managedRoot,
       excludePids: live.pids,
@@ -454,11 +427,7 @@ export async function runChromeMcpSweep(
     // One Tier 2 release per tick, the longest idle of either kind, then a fresh
     // pressure reading before the next.
     const nativeTier2 = nativeRuntimes ? nativeCandidates.tier2 : null;
-    if (
-      nativeRuntimes &&
-      nativeTier2 &&
-      (!candidates.tier2 || nativeTier2.idleMs >= candidates.tier2.idleMs)
-    ) {
+    if (nativeRuntimes && nativeTier2 && (!candidates.tier2 || nativeTier2.idleMs >= candidates.tier2.idleMs)) {
       const outcome = await releaseNativeRuntime({
         runtime: nativeTier2,
         tier: 2,

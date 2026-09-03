@@ -95,29 +95,18 @@ export type ChannelSetupDmPolicy = {
   channel: ChannelId;
   policyKey: string;
   allowFromKey: string;
-  resolveConfigKeys?: (
-    cfg: EasyConfig,
-    accountId?: string,
-  ) => { policyKey: string; allowFromKey: string };
+  resolveConfigKeys?: (cfg: EasyConfig, accountId?: string) => { policyKey: string; allowFromKey: string };
   getCurrent: (cfg: EasyConfig, accountId?: string) => DmPolicy;
   setPolicy: (cfg: EasyConfig, policy: DmPolicy, accountId?: string) => EasyConfig;
-  promptAllowFrom?: (params: {
-    cfg: EasyConfig;
-    prompter: WizardPrompter;
-    accountId?: string;
-  }) => Promise<EasyConfig>;
+  promptAllowFrom?: (params: { cfg: EasyConfig; prompter: WizardPrompter; accountId?: string }) => Promise<EasyConfig>;
 };
 
 export type ChannelSetupWizardAdapter = {
   channel: ChannelId;
   getStatus: (ctx: ChannelSetupStatusContext) => Promise<ChannelSetupStatus>;
   configure: (ctx: ChannelSetupConfigureContext) => Promise<ChannelSetupResult>;
-  configureInteractive?: (
-    ctx: ChannelSetupInteractiveContext,
-  ) => Promise<ChannelSetupConfiguredResult>;
-  configureWhenConfigured?: (
-    ctx: ChannelSetupInteractiveContext,
-  ) => Promise<ChannelSetupConfiguredResult>;
+  configureInteractive?: (ctx: ChannelSetupInteractiveContext) => Promise<ChannelSetupConfiguredResult>;
+  configureWhenConfigured?: (ctx: ChannelSetupInteractiveContext) => Promise<ChannelSetupConfiguredResult>;
   afterConfigWritten?: (ctx: ChannelOnboardingPostWriteContext) => Promise<void> | void;
   dmPolicy?: ChannelSetupDmPolicy;
   onAccountRecorded?: (accountId: string, options?: SetupChannelsOptions) => void;

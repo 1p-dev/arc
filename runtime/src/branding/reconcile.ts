@@ -7,12 +7,7 @@
  * Takes the source as an argument rather than reading site-settings, so
  * branding/ stays free of a site-settings import; the caller wires the two.
  */
-import {
-  materialiseBranding,
-  readBrandingIndex,
-  brandSourceHash,
-  type BrandingIndex,
-} from "./materialise.js";
+import { materialiseBranding, readBrandingIndex, brandSourceHash, type BrandingIndex } from "./materialise.js";
 import type { BrandSource } from "./source.js";
 
 export interface ReconcileResult {
@@ -20,10 +15,7 @@ export interface ReconcileResult {
   index: BrandingIndex | null;
 }
 
-export async function reconcileBranding(
-  stateDir: string,
-  src: BrandSource,
-): Promise<ReconcileResult> {
+export async function reconcileBranding(stateDir: string, src: BrandSource): Promise<ReconcileResult> {
   const existing = await readBrandingIndex(stateDir);
   // A display-only logo is complete without square icon derivatives. When an
   // icon source exists, retry a matching-but-incomplete index so a transient

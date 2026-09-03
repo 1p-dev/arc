@@ -1,7 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { requireEasyEnvAlias } from "../canon/env-names.js";
 import { homedir } from "node:os";
 import path from "node:path";
 import * as readline from "node:readline";
@@ -16,6 +15,7 @@ import {
   type SessionNotification,
 } from "@agentclientprotocol/sdk";
 import { isKnownCoreToolId } from "../agents/tool-catalog.js";
+import { requireEasyEnvAlias } from "../canon/env-names.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { prepareAgentExecRuntime, type PreparedAgentExecRuntime } from "../infra/exec-runtime.js";
 import { ensureEasyCliOnPath } from "../infra/path-env.js";
@@ -23,10 +23,7 @@ import {
   issueLocalRuntimeGatewayCapability,
   revokeLocalRuntimeGatewayCapability,
 } from "../plugin-sdk/gateway-runtime.js";
-import {
-  materializeWindowsSpawnProgram,
-  resolveWindowsSpawnProgram,
-} from "../plugin-sdk/windows-spawn.js";
+import { materializeWindowsSpawnProgram, resolveWindowsSpawnProgram } from "../plugin-sdk/windows-spawn.js";
 import { DANGEROUS_ACP_TOOLS } from "../security/dangerous-tools.js";
 import {
   ACP_RUNTIME_GATEWAY_CAPABILITY_ENV,
@@ -57,15 +54,10 @@ type PermissionResolverDeps = {
 };
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
-function readFirstStringValue(
-  source: Record<string, unknown> | undefined,
-  keys: string[],
-): string | undefined {
+function readFirstStringValue(source: Record<string, unknown> | undefined, keys: string[]): string | undefined {
   if (!source) {
     return undefined;
   }
@@ -133,10 +125,7 @@ function resolveToolNameForPermission(params: RequestPermissionRequest): string 
   return metaName ?? titleName ?? rawInputName;
 }
 
-function extractPathFromToolTitle(
-  toolTitle: string | undefined,
-  toolName: string | undefined,
-): string | undefined {
+function extractPathFromToolTitle(toolTitle: string | undefined, toolName: string | undefined): string | undefined {
   if (!toolTitle) {
     return undefined;
   }
@@ -187,9 +176,7 @@ function resolveAbsoluteScopedPath(value: string, cwd: string): string | undefin
   } else if (candidate.startsWith("~/")) {
     candidate = path.join(homedir(), candidate.slice(2));
   }
-  const absolute = path.isAbsolute(candidate)
-    ? path.normalize(candidate)
-    : path.resolve(cwd, candidate);
+  const absolute = path.isAbsolute(candidate) ? path.normalize(candidate) : path.resolve(cwd, candidate);
   return absolute;
 }
 
@@ -225,8 +212,7 @@ function shouldAutoApproveToolCall(
   cwd: string,
 ): boolean {
   const isTrustedToolId =
-    typeof toolName === "string" &&
-    (isKnownCoreToolId(toolName) || TRUSTED_SAFE_TOOL_ALIASES.has(toolName));
+    typeof toolName === "string" && (isKnownCoreToolId(toolName) || TRUSTED_SAFE_TOOL_ALIASES.has(toolName));
   if (!toolName || !isTrustedToolId || !SAFE_AUTO_APPROVE_TOOL_IDS.has(toolName)) {
     return false;
   }
@@ -236,10 +222,7 @@ function shouldAutoApproveToolCall(
   return true;
 }
 
-function pickOption(
-  options: PermissionOption[],
-  kinds: PermissionOption["kind"][],
-): PermissionOption | undefined {
+function pickOption(options: PermissionOption[], kinds: PermissionOption["kind"][]): PermissionOption | undefined {
   for (const kind of kinds) {
     const match = options.find((option) => option.kind === kind);
     if (match) {
@@ -284,11 +267,7 @@ function promptUserPermission(toolName: string | undefined, toolTitle?: string):
       finish(false);
     }, 30_000);
 
-    const label = toolTitle
-      ? toolName
-        ? `${toolTitle} (${toolName})`
-        : toolTitle
-      : (toolName ?? "unknown tool");
+    const label = toolTitle ? (toolName ? `${toolTitle} (${toolName})` : toolTitle) : (toolName ?? "unknown tool");
     rl.question(`\n[permission] Allow "${label}"? (y/N) `, (answer) => {
       const approved = answer.trim().toLowerCase() === "y";
       console.error(`[permission ${approved ? "approved" : "denied"}] ${toolName ?? "unknown"}`);
@@ -329,9 +308,7 @@ export async function resolvePermissionRequest(
     return selectedPermission(option.optionId);
   }
 
-  log(
-    `\n[permission requested] ${toolTitle}${toolName ? ` (${toolName})` : ""}${toolKind ? ` [${toolKind}]` : ""}`,
-  );
+  log(`\n[permission requested] ${toolTitle}${toolName ? ` (${toolName})` : ""}${toolKind ? ` [${toolKind}]` : ""}`);
   const approved = await prompt(toolName, toolTitle);
 
   if (approved && allowOption) {
@@ -341,9 +318,7 @@ export async function resolvePermissionRequest(
     return selectedPermission(rejectOption.optionId);
   }
 
-  log(
-    `[permission cancelled] ${toolName ?? "unknown"}: missing ${approved ? "allow" : "reject"} option`,
-  );
+  log(`[permission cancelled] ${toolName ?? "unknown"}: missing ${approved ? "allow" : "reject"} option`);
   return cancelledPermission();
 }
 
@@ -376,9 +351,7 @@ function buildServerArgs(opts: AcpClientOptions): string[] {
   return args;
 }
 
-export function resolveAcpClientSpawnEnv(
-  baseEnv: NodeJS.ProcessEnv = process.env,
-): NodeJS.ProcessEnv {
+export function resolveAcpClientSpawnEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return {
     ...buildAgentRuntimeBaseEnv({ sourceEnv: baseEnv }),
     // Both spellings (R2): this marker exists to be read by a tenant's own
@@ -426,10 +399,8 @@ export async function prepareAcpClientRuntime(
   dependencies: AcpClientRuntimeDependencies = {},
 ): Promise<PreparedAcpClientRuntime> {
   const prepareRuntime = dependencies.prepareRuntime ?? prepareAgentExecRuntime;
-  const issueGatewayCapability =
-    dependencies.issueGatewayCapability ?? issueLocalRuntimeGatewayCapability;
-  const revokeGatewayCapability =
-    dependencies.revokeGatewayCapability ?? revokeLocalRuntimeGatewayCapability;
+  const issueGatewayCapability = dependencies.issueGatewayCapability ?? issueLocalRuntimeGatewayCapability;
+  const revokeGatewayCapability = dependencies.revokeGatewayCapability ?? revokeLocalRuntimeGatewayCapability;
   const principalId = acpRuntimePrincipalId(params.cwd);
   let capabilityId: string | undefined;
   let revoked = false;
@@ -475,9 +446,7 @@ export async function prepareAcpClientRuntime(
   if (runtime.mode !== "isolated") {
     if (params.gatewayAccess) {
       revokeCapability();
-      throw new Error(
-        `ACP gateway access requires OS identity separation (${runtime.identityReason})`,
-      );
+      throw new Error(`ACP gateway access requires OS identity separation (${runtime.identityReason})`);
     }
     return {
       mode: "direct",

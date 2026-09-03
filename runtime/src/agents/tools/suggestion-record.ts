@@ -23,11 +23,7 @@ function ok(payload: Record<string, unknown>) {
   return { content: [{ type: "text", text: JSON.stringify(payload) }] };
 }
 
-export function createSuggestionRecordTool(
-  callerAgentId: string,
-  callerWorkspaceDir?: string,
-  config?: unknown,
-) {
+export function createSuggestionRecordTool(callerAgentId: string, callerWorkspaceDir?: string, config?: unknown) {
   return {
     name: "suggestion_record",
     label: "Record a suggestion for review",
@@ -39,12 +35,14 @@ export function createSuggestionRecordTool(
       properties: {
         topic: {
           type: "string",
-          description: "Short slug describing the area (e.g. 'customer_patterns', 'missing_tool', 'knowledge_gap', 'tool_error'). Lowercase, snake- or kebab-case.",
+          description:
+            "Short slug describing the area (e.g. 'customer_patterns', 'missing_tool', 'knowledge_gap', 'tool_error'). Lowercase, snake- or kebab-case.",
         },
         kind: {
           type: "string",
           enum: ["observation", "request", "question"],
-          description: "observation = 'I noticed X'; request = 'please add/change Y'; question = 'I was unsure about Z'.",
+          description:
+            "observation = 'I noticed X'; request = 'please add/change Y'; question = 'I was unsure about Z'.",
         },
         observation: {
           type: "string",
@@ -77,13 +75,9 @@ export function createSuggestionRecordTool(
       const filePath = path.join(workspace, "SUGGESTIONS.md");
 
       const timestamp = new Date().toISOString().replace("T", " ").slice(0, 16);
-      const entry = [
-        "",
-        `## ${timestamp} -- ${callerAgentId} -- ${kind} -- topic:${topic}`,
-        "",
-        observation,
-        "",
-      ].join("\n");
+      const entry = ["", `## ${timestamp} -- ${callerAgentId} -- ${kind} -- topic:${topic}`, "", observation, ""].join(
+        "\n",
+      );
 
       try {
         await fs.mkdir(workspace, { recursive: true });
@@ -92,7 +86,8 @@ export function createSuggestionRecordTool(
         try {
           existing = await fs.readFile(filePath, "utf-8");
         } catch {
-          existing = "# Suggestions for review\n\nAppend-only log written by the agent via `suggestion_record`. Humans review manually and promote items to KNOWLEDGE/ or to new tools.\n";
+          existing =
+            "# Suggestions for review\n\nAppend-only log written by the agent via `suggestion_record`. Humans review manually and promote items to KNOWLEDGE/ or to new tools.\n";
           await fs.writeFile(filePath, existing, "utf-8");
         }
         await fs.appendFile(filePath, entry, "utf-8");

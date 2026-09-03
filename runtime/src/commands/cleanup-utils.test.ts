@@ -2,11 +2,7 @@ import path from "node:path";
 import { describe, expect, it, test, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import type { RuntimeEnv } from "../runtime.js";
-import {
-  buildCleanupPlan,
-  removeStateAndLinkedPaths,
-  removeWorkspaceDirs,
-} from "./cleanup-utils.js";
+import { buildCleanupPlan, removeStateAndLinkedPaths, removeWorkspaceDirs } from "./cleanup-utils.js";
 import { applyAgentDefaultPrimaryModel } from "./model-default.js";
 
 describe("buildCleanupPlan", () => {
@@ -28,10 +24,7 @@ describe("buildCleanupPlan", () => {
     expect(plan.configInsideState).toBe(true);
     expect(plan.oauthInsideState).toBe(false);
     expect(new Set(plan.workspaceDirs)).toEqual(
-      new Set([
-        path.join(tmpRoot, "openclaw-workspace-1"),
-        path.join(tmpRoot, "openclaw-workspace-2"),
-      ]),
+      new Set([path.join(tmpRoot, "openclaw-workspace-1"), path.join(tmpRoot, "openclaw-workspace-2")]),
     );
   });
 });
@@ -82,9 +75,7 @@ describe("cleanup path removals", () => {
       { dryRun: true },
     );
 
-    const joinedLogs = runtime.log.mock.calls
-      .map(([line]) => line.replaceAll("\\", "/"))
-      .join("\n");
+    const joinedLogs = runtime.log.mock.calls.map(([line]) => line.replaceAll("\\", "/")).join("\n");
     expect(joinedLogs).toContain("/tmp/openclaw-cleanup/state");
     expect(joinedLogs).toContain("/tmp/openclaw-cleanup/oauth");
     expect(joinedLogs).not.toContain("openclaw.json");
@@ -110,9 +101,7 @@ describe("cleanup path removals", () => {
       { dryRun: true },
     );
 
-    const joinedLogs = runtime.log.mock.calls
-      .map(([line]) => line.replaceAll("\\", "/"))
-      .join("\n");
+    const joinedLogs = runtime.log.mock.calls.map(([line]) => line.replaceAll("\\", "/")).join("\n");
     expect(joinedLogs).toContain("/tmp/openclaw-cleanup-roots/oauth");
     expect(joinedLogs).toContain("/tmp/openclaw-cleanup-roots/home/.openclaw/credentials");
     expect(joinedLogs.match(/state\/credentials/g)).toBeNull();

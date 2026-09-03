@@ -66,9 +66,7 @@ const OPENROUTER_CATALOG = [
 
 function expectRouterModelFiltering(options: Array<{ value: string }>) {
   expect(options.some((opt) => opt.value === "openrouter/auto")).toBe(false);
-  expect(options.some((opt) => opt.value === "openrouter/meta-llama/llama-3.3-70b:free")).toBe(
-    true,
-  );
+  expect(options.some((opt) => opt.value === "openrouter/meta-llama/llama-3.3-70b:free")).toBe(true);
 }
 
 function createSelectAllMultiselect() {
@@ -141,9 +139,7 @@ describe("promptDefaultModel", () => {
       baseUrl: "http://127.0.0.1:8000/v1",
       api: "openai-completions",
       apiKey: "VLLM_API_KEY", // pragma: allowlist secret
-      models: [
-        { id: "meta-llama/Meta-Llama-3-8B-Instruct", name: "meta-llama/Meta-Llama-3-8B-Instruct" },
-      ],
+      models: [{ id: "meta-llama/Meta-Llama-3-8B-Instruct", name: "meta-llama/Meta-Llama-3-8B-Instruct" }],
     });
   });
 });
@@ -179,9 +175,7 @@ describe("promptModelAllowlist", () => {
     });
 
     const options = multiselect.mock.calls[0]?.[0]?.options ?? [];
-    expect(options.map((opt: { value: string }) => opt.value)).toEqual([
-      "anthropic/claude-opus-4-5",
-    ]);
+    expect(options.map((opt: { value: string }) => opt.value)).toEqual(["anthropic/claude-opus-4-5"]);
   });
 
   it("scopes the initial allowlist picker to the preferred provider", async () => {
@@ -214,10 +208,7 @@ describe("promptModelAllowlist", () => {
     });
 
     const options = multiselect.mock.calls[0]?.[0]?.options ?? [];
-    expect(options.map((opt: { value: string }) => opt.value)).toEqual([
-      "openai/gpt-5.4",
-      "openai/gpt-5.4-mini",
-    ]);
+    expect(options.map((opt: { value: string }) => opt.value)).toEqual(["openai/gpt-5.4", "openai/gpt-5.4-mini"]);
   });
 });
 
@@ -304,10 +295,7 @@ describe("applyModelFallbacksFromSelection", () => {
       },
     } as EasyConfig;
 
-    const next = applyModelFallbacksFromSelection(config, [
-      resolvedPrimary,
-      "anthropic/claude-sonnet-4-5",
-    ]);
+    const next = applyModelFallbacksFromSelection(config, [resolvedPrimary, "anthropic/claude-sonnet-4-5"]);
     expect(next.agents?.defaults?.model).toEqual({
       primary: resolvedPrimary,
       fallbacks: ["anthropic/claude-sonnet-4-5"],

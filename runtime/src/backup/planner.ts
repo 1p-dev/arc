@@ -1,7 +1,6 @@
-import {
-  isManifestGlobalLinkEntityType,
-  validateManifestProjectIds,
-} from "./manifest.js";
+import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
+import { assertProjectId, type ResourceAccessPolicy } from "../projects/store.js";
+import { isManifestGlobalLinkEntityType, validateManifestProjectIds } from "./manifest.js";
 import type {
   EntityType,
   ManifestEntity,
@@ -12,11 +11,6 @@ import type {
   MasterManifestV2,
   ProjectEntityType,
 } from "./manifest.js";
-import { assertProjectId, type ResourceAccessPolicy } from "../projects/store.js";
-import {
-  parseProjectSkillEntityId,
-  projectSkillEntityId,
-} from "../projects/skills-store.js";
 
 export type ProjectMappingProposal = {
   sourceProjectId: string;
@@ -171,9 +165,7 @@ function entityKey(entity: Pick<ManifestEntity, "type" | "id">): string {
   return `${entity.type}:${entity.id}`;
 }
 
-function membershipEntityKey(
-  membership: Pick<ManifestMembership, "entityType" | "sourceEntityId">,
-): string {
+function membershipEntityKey(membership: Pick<ManifestMembership, "entityType" | "sourceEntityId">): string {
   const typeByProjectType: Record<ProjectEntityType, EntityType> = {
     agent: "agent",
     workspace: "workspace",
@@ -247,10 +239,7 @@ export function buildImportPlan(input: {
   }
   for (const project of input.manifest.projects) {
     if (!touchedProjectIds.has(project.sourceId) || !project.defaultWorkspaceSourceId) continue;
-    visit(
-      `workspace:${project.defaultWorkspaceSourceId}`,
-      `Project default Workspace for ${project.sourceId}`,
-    );
+    visit(`workspace:${project.defaultWorkspaceSourceId}`, `Project default Workspace for ${project.sourceId}`);
   }
 
   // Apply dependencies before their dependants. Archive order is intentionally
@@ -314,10 +303,7 @@ export function buildImportPlan(input: {
 
   const projectSkillWriterByTarget = new Map<string, string>();
   for (const entity of entities) {
-    if (
-      entity.type !== "projectSkill" ||
-      (entity.operation !== "create" && entity.operation !== "overwrite")
-    ) {
+    if (entity.type !== "projectSkill" || (entity.operation !== "create" && entity.operation !== "overwrite")) {
       continue;
     }
     const priorSourceKey = projectSkillWriterByTarget.get(entity.targetId);
@@ -405,11 +391,12 @@ export function buildImportPlan(input: {
     if (!sourceWorkspaceId) continue;
     const targetProjectId = input.projectIdMap[project.sourceId];
     const workspace = plannedByKey.get(`workspace:${sourceWorkspaceId}`);
-    const membership = memberships.find((candidate) =>
-      candidate.sourceProjectId === project.sourceId &&
-      candidate.entityType === "workspace" &&
-      candidate.sourceEntityId === sourceWorkspaceId &&
-      candidate.access === "manage"
+    const membership = memberships.find(
+      (candidate) =>
+        candidate.sourceProjectId === project.sourceId &&
+        candidate.entityType === "workspace" &&
+        candidate.sourceEntityId === sourceWorkspaceId &&
+        candidate.access === "manage",
     );
     if (!targetProjectId || !workspace || workspace.operation === "skip" || !membership) continue;
     projectDefaultWorkspaces.push({
@@ -442,9 +429,7 @@ export function buildImportPlan(input: {
       });
       continue;
     }
-    const candidates = targetSourcesByFoldProjectId.get(
-      connection.foldProjectId.toLocaleLowerCase(),
-    ) ?? [];
+    const candidates = targetSourcesByFoldProjectId.get(connection.foldProjectId.toLocaleLowerCase()) ?? [];
     if (candidates.length === 0) {
       warnings.push({
         code: "fold_source_missing",

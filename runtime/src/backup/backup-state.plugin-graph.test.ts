@@ -25,19 +25,12 @@
  * that the slots are shared, taken from the loader's own graph.
  */
 import { dirname, join } from "node:path";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import path from "node:path";
-import {
-  backupSkillRoots,
-  backupSystemSkillRoots,
-  clearBackupSkillRootOverridesForTests,
-  configureSkillRoots,
-  configureSystemSkillRoots,
-} from "./pack.js";
 import {
   backupSkillApplyRoot,
   backupSystemNoteApplyRoots,
@@ -46,16 +39,20 @@ import {
   configureSystemNoteApplyRoots,
 } from "./apply.js";
 import {
+  backupSkillRoots,
+  backupSystemSkillRoots,
+  clearBackupSkillRootOverridesForTests,
+  configureSkillRoots,
+  configureSystemSkillRoots,
+} from "./pack.js";
+import {
   configureScheduledTaskAdapter,
   getScheduledTaskAdapter,
   type ScheduledTaskAdapter,
 } from "./scheduled-task-adapter.js";
 import { startBackupTtlCleaner, stopBackupTtlCleaner } from "./ttl-cleaner.js";
 
-type PluginSdkBackup = 
-  typeof import("../backup/gateway.js") &
-  typeof import("../backup/ttl-cleaner.js")
-;
+type PluginSdkBackup = typeof import("../backup/gateway.js") & typeof import("../backup/ttl-cleaner.js");
 type PluginPack = typeof import("./pack.js");
 type PluginApply = typeof import("./apply.js");
 
@@ -196,9 +193,7 @@ describe("backup state across the plugin loader's second graph", () => {
     };
 
     configureScheduledTaskAdapter(null);
-    expect(() => getScheduledTaskAdapter()).toThrow(
-      "scheduled-task backup adapter is unavailable",
-    );
+    expect(() => getScheduledTaskAdapter()).toThrow("scheduled-task backup adapter is unavailable");
 
     configureScheduledTaskAdapter(hostAdapter);
     const box = slot<ScheduledTaskAdapterSlot>(ADAPTER_SLOT, "the scheduled-task adapter");
@@ -234,14 +229,17 @@ describe("backup state across the plugin loader's second graph", () => {
 
     // Four passes of exactly what plugin/index.ts does at boot.
     for (let pass = 0; pass < 4; pass++) {
-      expect(() => {
-        pluginGraph.startBackupTtlCleaner();
-        pluginGraph.registerBackupGatewayMethods(
-          api as Parameters<typeof pluginGraph.registerBackupGatewayMethods>[0],
-          { platformVersion: "test" },
-        );
-        configureScheduledTaskAdapter(cron);
-      }, `pass ${pass + 1}`).not.toThrow();
+      expect(
+        () => {
+          pluginGraph.startBackupTtlCleaner();
+          pluginGraph.registerBackupGatewayMethods(
+            api as Parameters<typeof pluginGraph.registerBackupGatewayMethods>[0],
+            { platformVersion: "test" },
+          );
+          configureScheduledTaskAdapter(cron);
+        },
+        `pass ${pass + 1}`,
+      ).not.toThrow();
     }
 
     const timerBox = slot<TtlCleanerSlot>(CLEANER_SLOT, "the backup TTL cleaner timer");

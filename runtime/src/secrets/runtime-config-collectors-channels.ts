@@ -60,29 +60,21 @@ function resolveChannelAccountSurface(channel: Record<string, unknown>): Channel
   };
 }
 
-function isBaseFieldActiveForChannelSurface(
-  surface: ChannelAccountSurface,
-  rootKey: string,
-): boolean {
+function isBaseFieldActiveForChannelSurface(surface: ChannelAccountSurface, rootKey: string): boolean {
   if (!surface.channelEnabled) {
     return false;
   }
   if (!surface.hasExplicitAccounts) {
     return true;
   }
-  return surface.accounts.some(
-    ({ account, enabled }) => enabled && !hasOwnProperty(account, rootKey),
-  );
+  return surface.accounts.some(({ account, enabled }) => enabled && !hasOwnProperty(account, rootKey));
 }
 
 function normalizeSecretStringValue(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function hasConfiguredSecretInputValue(
-  value: unknown,
-  defaults: SecretDefaults | undefined,
-): boolean {
+function hasConfiguredSecretInputValue(value: unknown, defaults: SecretDefaults | undefined): boolean {
   return normalizeSecretStringValue(value).length > 0 || coerceSecretRef(value, defaults) !== null;
 }
 
@@ -153,10 +145,7 @@ function collectTelegramAssignments(params: {
           if (!enabled || baseTokenFile.length > 0) {
             return false;
           }
-          const accountBotTokenConfigured = hasConfiguredSecretInputValue(
-            account.botToken,
-            params.defaults,
-          );
+          const accountBotTokenConfigured = hasConfiguredSecretInputValue(account.botToken, params.defaults);
           const accountTokenFileConfigured =
             typeof account.tokenFile === "string" && account.tokenFile.trim().length > 0;
           return !accountBotTokenConfigured && !accountTokenFileConfigured;
@@ -168,8 +157,7 @@ function collectTelegramAssignments(params: {
     defaults: params.defaults,
     context: params.context,
     active: topLevelBotTokenActive,
-    inactiveReason:
-      "no enabled Telegram surface inherits this top-level botToken (tokenFile is configured).",
+    inactiveReason: "no enabled Telegram surface inherits this top-level botToken (tokenFile is configured).",
     apply: (value) => {
       telegram.botToken = value;
     },
@@ -179,8 +167,7 @@ function collectTelegramAssignments(params: {
       if (!hasOwnProperty(account, "botToken")) {
         continue;
       }
-      const accountTokenFile =
-        typeof account.tokenFile === "string" ? account.tokenFile.trim() : "";
+      const accountTokenFile = typeof account.tokenFile === "string" ? account.tokenFile.trim() : "";
       collectSecretInputAssignment({
         value: account.botToken,
         path: `channels.telegram.accounts.${accountId}.botToken`,
@@ -240,8 +227,7 @@ function collectTelegramAssignments(params: {
       defaults: params.defaults,
       context: params.context,
       active: enabled && accountWebhookUrl.length > 0,
-      inactiveReason:
-        "Telegram account is disabled or webhook mode is not active for this account.",
+      inactiveReason: "Telegram account is disabled or webhook mode is not active for this account.",
       apply: (value) => {
         account.webhookSecret = value;
       },
@@ -285,8 +271,7 @@ function collectSlackAssignments(params: {
           if (!enabled || hasOwnProperty(account, "appToken")) {
             return false;
           }
-          const accountMode =
-            account.mode === "http" || account.mode === "socket" ? account.mode : baseMode;
+          const accountMode = account.mode === "http" || account.mode === "socket" ? account.mode : baseMode;
           return accountMode !== "http";
         });
   collectSecretInputAssignment({
@@ -309,8 +294,7 @@ function collectSlackAssignments(params: {
           if (!enabled || hasOwnProperty(account, "signingSecret")) {
             return false;
           }
-          const accountMode =
-            account.mode === "http" || account.mode === "socket" ? account.mode : baseMode;
+          const accountMode = account.mode === "http" || account.mode === "socket" ? account.mode : baseMode;
           return accountMode === "http";
         });
   collectSecretInputAssignment({
@@ -329,8 +313,7 @@ function collectSlackAssignments(params: {
     return;
   }
   for (const { accountId, account, enabled } of surface.accounts) {
-    const accountMode =
-      account.mode === "http" || account.mode === "socket" ? account.mode : baseMode;
+    const accountMode = account.mode === "http" || account.mode === "socket" ? account.mode : baseMode;
     if (hasOwnProperty(account, "appToken")) {
       collectSecretInputAssignment({
         value: account.appToken,
@@ -396,8 +379,7 @@ function collectDiscordAssignments(params: {
       defaults: params.defaults,
       context: params.context,
       active: isBaseFieldActiveForChannelSurface(surface, "pluralkit") && isEnabledFlag(pluralkit),
-      inactiveReason:
-        "no enabled Discord surface inherits this top-level PluralKit config or PluralKit is disabled.",
+      inactiveReason: "no enabled Discord surface inherits this top-level PluralKit config or PluralKit is disabled.",
       apply: (value) => {
         pluralkit.token = value;
       },
@@ -410,8 +392,7 @@ function collectDiscordAssignments(params: {
       defaults: params.defaults,
       context: params.context,
       active: isBaseFieldActiveForChannelSurface(surface, "voice") && isEnabledFlag(discord.voice),
-      inactiveReason:
-        "no enabled Discord surface inherits this top-level voice config or voice is disabled.",
+      inactiveReason: "no enabled Discord surface inherits this top-level voice config or voice is disabled.",
     });
   }
   if (!surface.hasExplicitAccounts) {
@@ -433,11 +414,7 @@ function collectDiscordAssignments(params: {
         },
       });
     }
-    if (
-      hasOwnProperty(account, "voice") &&
-      isRecord(account.voice) &&
-      isRecord(account.voice.tts)
-    ) {
+    if (hasOwnProperty(account, "voice") && isRecord(account.voice) && isRecord(account.voice.tts)) {
       collectTtsApiKeyAssignments({
         tts: account.voice.tts,
         pathPrefix: `channels.discord.accounts.${accountId}.voice.tts`,
@@ -483,8 +460,7 @@ function collectIrcAssignments(params: {
       defaults: params.defaults,
       context: params.context,
       active: isBaseFieldActiveForChannelSurface(surface, "nickserv") && isEnabledFlag(nickserv),
-      inactiveReason:
-        "no enabled account inherits this top-level IRC nickserv config or NickServ is disabled.",
+      inactiveReason: "no enabled account inherits this top-level IRC nickserv config or NickServ is disabled.",
       apply: (value) => {
         nickserv.password = value;
       },
@@ -670,9 +646,7 @@ function collectMatrixAssignments(params: {
   const topLevelAccessTokenActive =
     surface.channelEnabled &&
     (!surface.hasExplicitAccounts ||
-      surface.accounts.some(
-        ({ account, enabled }) => enabled && !hasOwnProperty(account, "accessToken"),
-      ));
+      surface.accounts.some(({ account, enabled }) => enabled && !hasOwnProperty(account, "accessToken")));
   collectSecretInputAssignment({
     value: matrix.accessToken,
     path: "channels.matrix.accessToken",
@@ -691,9 +665,7 @@ function collectMatrixAssignments(params: {
   const topLevelPasswordActive =
     surface.channelEnabled &&
     (!surface.hasExplicitAccounts ||
-      surface.accounts.some(
-        ({ account, enabled }) => enabled && !hasOwnProperty(account, "password"),
-      ));
+      surface.accounts.some(({ account, enabled }) => enabled && !hasOwnProperty(account, "password")));
   collectSecretInputAssignment({
     value: matrix.password,
     path: "channels.matrix.password",
@@ -760,9 +732,7 @@ function collectZaloAssignments(params: {
     ? false
     : !surface.hasExplicitAccounts
       ? true
-      : surface.accounts.some(
-          ({ account, enabled }) => enabled && !hasOwnProperty(account, "botToken"),
-        );
+      : surface.accounts.some(({ account, enabled }) => enabled && !hasOwnProperty(account, "botToken"));
   collectSecretInputAssignment({
     value: zalo.botToken,
     path: "channels.zalo.botToken",
@@ -864,8 +834,7 @@ function collectFeishuAssignments(params: {
     topInactiveReason: "no enabled account inherits this top-level Feishu appSecret.",
     accountInactiveReason: "Feishu account is disabled.",
   });
-  const baseConnectionMode =
-    normalizeSecretStringValue(feishu.connectionMode) === "webhook" ? "webhook" : "websocket";
+  const baseConnectionMode = normalizeSecretStringValue(feishu.connectionMode) === "webhook" ? "webhook" : "websocket";
   const topLevelVerificationTokenActive = !surface.channelEnabled
     ? false
     : !surface.hasExplicitAccounts
@@ -911,8 +880,7 @@ function collectFeishuAssignments(params: {
     defaults: params.defaults,
     context: params.context,
     active: topLevelVerificationTokenActive,
-    inactiveReason:
-      "no enabled Feishu webhook-mode surface inherits this top-level verificationToken.",
+    inactiveReason: "no enabled Feishu webhook-mode surface inherits this top-level verificationToken.",
     apply: (value) => {
       feishu.verificationToken = value;
     },
@@ -977,9 +945,7 @@ function collectNextcloudTalkAssignments(params: {
     ? false
     : !surface.hasExplicitAccounts
       ? true
-      : surface.accounts.some(
-          ({ account, enabled }) => enabled && !hasOwnProperty(account, "botSecret"),
-        );
+      : surface.accounts.some(({ account, enabled }) => enabled && !hasOwnProperty(account, "botSecret"));
   collectSecretInputAssignment({
     value: nextcloudTalk.botSecret,
     path: "channels.nextcloud-talk.botSecret",
@@ -996,9 +962,7 @@ function collectNextcloudTalkAssignments(params: {
     ? false
     : !surface.hasExplicitAccounts
       ? true
-      : surface.accounts.some(
-          ({ account, enabled }) => enabled && !hasOwnProperty(account, "apiPassword"),
-        );
+      : surface.accounts.some(({ account, enabled }) => enabled && !hasOwnProperty(account, "apiPassword"));
   collectSecretInputAssignment({
     value: nextcloudTalk.apiPassword,
     path: "channels.nextcloud-talk.apiPassword",
@@ -1104,9 +1068,7 @@ function collectGoogleChatAssignments(params: {
       ? true
       : surface.accounts.some(
           ({ account, enabled }) =>
-            enabled &&
-            !hasOwnProperty(account, "serviceAccount") &&
-            !hasOwnProperty(account, "serviceAccountRef"),
+            enabled && !hasOwnProperty(account, "serviceAccount") && !hasOwnProperty(account, "serviceAccountRef"),
         );
   collectGoogleChatAccountAssignment({
     target: params.googleChat,
@@ -1120,10 +1082,7 @@ function collectGoogleChatAssignments(params: {
     return;
   }
   for (const { accountId, account, enabled } of surface.accounts) {
-    if (
-      !hasOwnProperty(account, "serviceAccount") &&
-      !hasOwnProperty(account, "serviceAccountRef")
-    ) {
+    if (!hasOwnProperty(account, "serviceAccount") && !hasOwnProperty(account, "serviceAccountRef")) {
       continue;
     }
     collectGoogleChatAccountAssignment({

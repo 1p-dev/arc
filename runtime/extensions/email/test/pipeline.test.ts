@@ -227,20 +227,26 @@ describe("processMessage", () => {
 
     it("self-loop drop fires BEFORE dedupe so a future legitimate message with the same id still passes", async () => {
       const c = ctx();
-      const a = await processMessage(c, baseMsg({ messageId: "lp@h", from: { address: "support@example.com", name: null } }));
-      const b = await processMessage(c, baseMsg({ messageId: "lp@h", from: { address: "support@example.com", name: null } }));
+      const a = await processMessage(
+        c,
+        baseMsg({ messageId: "lp@h", from: { address: "support@example.com", name: null } }),
+      );
+      const b = await processMessage(
+        c,
+        baseMsg({ messageId: "lp@h", from: { address: "support@example.com", name: null } }),
+      );
       expect(a.outcome === "reject" && a.stage === "self-loop").toBe(true);
       expect(b.outcome === "reject" && b.stage === "self-loop").toBe(true);
-      const ok = await processMessage(c, baseMsg({ messageId: "lp@h", from: { address: "alice@customer.com", name: null } }));
+      const ok = await processMessage(
+        c,
+        baseMsg({ messageId: "lp@h", from: { address: "alice@customer.com", name: null } }),
+      );
       expect(ok.outcome).toBe("accept");
     });
 
     it("self-loop drop does NOT generate an operator alert (silent loop-prevention)", async () => {
       const c = ctx();
-      await processMessage(
-        c,
-        baseMsg({ messageId: "silent@h", from: { address: "support@example.com", name: null } }),
-      );
+      await processMessage(c, baseMsg({ messageId: "silent@h", from: { address: "support@example.com", name: null } }));
       expect((c.alerts as InMemoryAlertEmitter).alerts).toHaveLength(0);
     });
   });
@@ -248,10 +254,7 @@ describe("processMessage", () => {
   it("NEVER silently drops anything — rejected messages always generate an alert", async () => {
     const c = ctx(baseAccount({ allowFrom: ["*@customer.com"], blockSubject: ["^\\[SPAM\\]"] }));
     // Security reject
-    await processMessage(
-      c,
-      baseMsg({ messageId: "1@h", bodyText: "a", from: { address: "x@evil.biz", name: null } }),
-    );
+    await processMessage(c, baseMsg({ messageId: "1@h", bodyText: "a", from: { address: "x@evil.biz", name: null } }));
     // Filter reject
     await processMessage(c, baseMsg({ messageId: "2@h", bodyText: "b", subject: "[SPAM] noise" }));
     // Bounce

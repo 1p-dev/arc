@@ -8,7 +8,6 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../canon/paths.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   getProjectSkill,
   listProjectSkills,
@@ -17,19 +16,15 @@ import {
   resolveProjectSkillDirectory,
   type ProjectSkillRef,
 } from "../projects/skills-store.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { depId } from "./manifest.js";
-import { sha256Buffer } from "./zip-stream.js";
 import { isSecretPath, walkFiles, walkFilesAsync } from "./pack-files.js";
 import { EmptyEntityError } from "./pack-types.js";
 import type { EntityPacker, ListContext, ListedEntity, PackContext } from "./pack-types.js";
+import { sha256Buffer } from "./zip-stream.js";
 
 export function projectSkillArchiveBase(ref: ProjectSkillRef): string {
-  return [
-    "projectSkills",
-    encodeURIComponent(ref.projectId),
-    ref.library,
-    encodeURIComponent(ref.name),
-  ].join("/");
+  return ["projectSkills", encodeURIComponent(ref.projectId), ref.library, encodeURIComponent(ref.name)].join("/");
 }
 
 // ---------------------------------------------------------------------------
@@ -48,9 +43,7 @@ export const projectSkillPacker: EntityPacker = {
         return { id, name: ref.name };
       });
     }
-    const listed = await Promise.all(
-      (context?.projectIds ?? []).map((projectId) => listProjectSkills(projectId)),
-    );
+    const listed = await Promise.all((context?.projectIds ?? []).map((projectId) => listProjectSkills(projectId)));
     return listed.flat().map((skill) => ({
       id: projectSkillEntityId(skill),
       name: skill.name,
@@ -148,12 +141,7 @@ export function effectiveSkillRoots(): string[] {
  * `<configHome>/skill-data`, the same two trees skills-sync maintains.
  */
 export function effectiveSystemSkillRoots(): string[] {
-  return (
-    skillRootsState().systemSkillRoots ?? [
-      easyConfigHomePath("skills"),
-      easyConfigHomePath("skill-data"),
-    ]
-  );
+  return skillRootsState().systemSkillRoots ?? [easyConfigHomePath("skills"), easyConfigHomePath("skill-data")];
 }
 
 /** The roots the shared-skill packer walks. The canon's answer unless overridden. */
@@ -360,4 +348,3 @@ export const systemNotePacker: EntityPacker = {
     };
   },
 };
-

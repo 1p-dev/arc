@@ -44,7 +44,6 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   claimConversationForRun,
   clearAllConversationLocks,
@@ -52,26 +51,19 @@ import {
   releaseConversationLock,
   releaseConversationLocksByRunId,
 } from "../../channels/flow-conversation-locks.js";
-import {
-  askOperator,
-  cancelOperatorRequest,
-  type Urgency,
-} from "../../channels/operator/registry.js";
-import {
-  resolveDefaultEmailAccountId,
-  sendRuntimeChannelMessage,
-} from "../../channels/runtime-channel-send.js";
+import { askOperator, cancelOperatorRequest, type Urgency } from "../../channels/operator/registry.js";
+import { resolveDefaultEmailAccountId, sendRuntimeChannelMessage } from "../../channels/runtime-channel-send.js";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import {
   createLoopbackGatewaySubagentBackend,
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
 } from "../../gateway/loopback/subagent-backend.js";
-import {
-  listRuns,
-} from "../../jobs/store/runs.js";
-import {
-  type EasyPluginApi,
-} from "../../plugins/types.js";
+import { listRuns } from "../../jobs/store/runs.js";
+import { type EasyPluginApi } from "../../plugins/types.js";
+import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
+import { DEFAULT_PROJECT_ID, flowProjectEntityId, projectMembershipSet } from "../../projects/store.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   type AcceptanceSmokeCase,
   type AcceptanceSmokeResult,
@@ -83,12 +75,8 @@ import {
   resolveAcceptanceSmokeCases,
   summariseAcceptanceResult,
 } from "../builds/acceptance.js";
-import {
-  cleanupFlowBuildArtifacts,
-} from "../builds/artifact-cleanup.js";
-import {
-  type FlowArtifactSpec,
-} from "../builds/artifact-spec.js";
+import { cleanupFlowBuildArtifacts } from "../builds/artifact-cleanup.js";
+import { type FlowArtifactSpec } from "../builds/artifact-spec.js";
 import {
   assertFlowBuildArtifactIntegrity,
   makeFlowBuildArtifactTreeWritable,
@@ -96,9 +84,7 @@ import {
   type StagedFlowBuildArtifact,
   stageFlowBuildArtifact,
 } from "../builds/artifacts.js";
-import {
-  commitAcceptedFlowBuild,
-} from "../builds/commit.js";
+import { commitAcceptedFlowBuild } from "../builds/commit.js";
 import {
   computeFlowSourceHash,
   createFlowBuild,
@@ -106,6 +92,8 @@ import {
   getLatestSuccessfulFlowBuild,
   listFlowBuilds,
 } from "../builds/registry.js";
+import { parseFlow } from "../lib/parser.js";
+import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../lib/types.js";
 import {
   appendRuntimeEvent,
   applyTransition,
@@ -141,22 +129,14 @@ import {
   stopArtifactRun,
   vendorRuntimeIntoFlow,
 } from "./artifact-runner.js";
-import {
-  publishEvent,
-} from "./event-bus.js";
-import {
-  validateFlowRuntimeGrant,
-} from "./grants.js";
-import {
-  requestFlowRunHealing,
-} from "./healing.js";
-import {
-  type FlowRuntimeMethodHandler,
-  startFlowRuntimeLocalBridge,
-} from "./local-bridge.js";
-import {
-  listAsks,
-} from "./pending-asks.js";
+import { completeAskWithReply } from "./ask-reply.js";
+import { computeReachableFunctions, extractPrimaryFunctionName } from "./build-security.js";
+import { isPlainObject } from "./build-shared.js";
+import { publishEvent } from "./event-bus.js";
+import { validateFlowRuntimeGrant } from "./grants.js";
+import { requestFlowRunHealing } from "./healing.js";
+import { type FlowRuntimeMethodHandler, startFlowRuntimeLocalBridge } from "./local-bridge.js";
+import { listAsks } from "./pending-asks.js";
 import {
   collectGroundedAcceptanceWarnings,
   readEntryPointFromManifest,
@@ -164,35 +144,8 @@ import {
   validateRecipientResolution,
   validateRecipientShapes,
 } from "./recipient-gate.js";
-import {
-  listOpenWaits,
-} from "./run-waits.js";
-import {
-  extractLastAssistantText,
-} from "./subagent-messages.js";
-import { completeAskWithReply } from "./ask-reply.js";
-
-import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
-import {
-  DEFAULT_FLOW_SHAPE,
-  type FlowRun,
-  type FlowShape,
-} from "../lib/types.js";
-import { parseFlow } from "../lib/parser.js";
-import {
-  DEFAULT_PROJECT_ID,
-  flowProjectEntityId,
-  projectMembershipSet,
-} from "../../projects/store.js";
-import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
-
-import {
-  isPlainObject,
-} from "./build-shared.js";
-import {
-  computeReachableFunctions,
-  extractPrimaryFunctionName,
-} from "./build-security.js";
+import { listOpenWaits } from "./run-waits.js";
+import { extractLastAssistantText } from "./subagent-messages.js";
 
 export function resolvePersistedAcceptanceSmokeCases(params: {
   compileReport: unknown;
@@ -237,8 +190,7 @@ export function resolvePersistedAcceptanceSmokeCases(params: {
     return resolveAcceptanceSmokeCases(report);
   }
 
-  const hasTriggers =
-    Array.isArray(report.triggerSubscriptions) && report.triggerSubscriptions.length > 0;
+  const hasTriggers = Array.isArray(report.triggerSubscriptions) && report.triggerSubscriptions.length > 0;
   if (params.shape === "agent" && !hasTriggers) {
     return [
       {
@@ -305,14 +257,10 @@ export function writeFlowBuildInfo(
   if (smokeCases.length > 0) {
     info.smokeRuns = smokeCases.map((smokeCase) => ({
       name: smokeCase.name,
-      ...(["case-input", "legacy-smoke-input"].includes(smokeCase.inputSource)
-        ? { input: smokeCase.input }
-        : {}),
+      ...(["case-input", "legacy-smoke-input"].includes(smokeCase.inputSource) ? { input: smokeCase.input } : {}),
       ...(smokeCase.trigger ? { trigger: smokeCase.trigger } : {}),
       ...(Array.isArray(smokeCase.tape) ? { tape: smokeCase.tape } : {}),
-      ...(smokeCase.expectedResultCode
-        ? { expectedResult: { code: smokeCase.expectedResultCode } }
-        : {}),
+      ...(smokeCase.expectedResultCode ? { expectedResult: { code: smokeCase.expectedResultCode } } : {}),
     }));
     if (smokeCases.length === 1) {
       info.smokeInput = smokeCases[0].input;
@@ -322,9 +270,7 @@ export function writeFlowBuildInfo(
   try {
     writeFileSync(join(flowDir, "build-info.json"), `${JSON.stringify(info, null, 2)}\n`);
   } catch (e) {
-    console.warn(
-      `[flow.build] could not write build-info.json in ${flowDir}: ${(e as Error).message}`,
-    );
+    console.warn(`[flow.build] could not write build-info.json in ${flowDir}: ${(e as Error).message}`);
   }
 }
 
@@ -375,9 +321,7 @@ export function appendReviewAmendment(flowDir: string, note: string, keys: strin
   } catch (e) {
     // Best-effort: the patch is already accepted; a failed REVIEW.md write
     // should not roll back the working config.
-    console.warn(
-      `[flow.patch] could not write REVIEW.md at ${reviewPath}: ${(e as Error).message}`,
-    );
+    console.warn(`[flow.patch] could not write REVIEW.md at ${reviewPath}: ${(e as Error).message}`);
   }
 }
 
@@ -452,10 +396,7 @@ export function validateCoverageContract(params: { flowPath: string; artifactCwd
   }
 }
 
-export function resolveCompilationNotesPath(params: {
-  flowPath: string;
-  artifactCwd?: string;
-}): string | null {
+export function resolveCompilationNotesPath(params: { flowPath: string; artifactCwd?: string }): string | null {
   if (!params.flowPath) return null;
   return resolveSnapshotFile(params.flowPath, params.artifactCwd, "compilation-notes.md");
 }
@@ -599,11 +540,7 @@ export function resolveArtifactPath(params: { flowPath: string; artifactCwd?: st
   return resolveSnapshotFile(params.flowPath, params.artifactCwd, "artifact.mjs");
 }
 
-export function resolveSnapshotFile(
-  flowPath: string,
-  artifactCwd: string | undefined,
-  filename: string,
-): string {
+export function resolveSnapshotFile(flowPath: string, artifactCwd: string | undefined, filename: string): string {
   if (artifactCwd && isAbsolute(artifactCwd)) {
     const root = resolve(artifactCwd);
     const candidate = resolve(root, filename);
@@ -614,9 +551,7 @@ export function resolveSnapshotFile(
       relativePath.startsWith(`..${pathSeparator}`) ||
       isAbsolute(relativePath)
     ) {
-      throw new Error(
-        `Flowdown build acceptance refused a snapshot path outside artifact.cwd: ${filename}`,
-      );
+      throw new Error(`Flowdown build acceptance refused a snapshot path outside artifact.cwd: ${filename}`);
     }
     return candidate;
   }
@@ -656,8 +591,7 @@ export function validateEntryInvocation(params: { flowPath: string; artifactCwd?
   if (!artifactPath || !existsSync(artifactPath)) return; // other gates handle a missing artifact
   const source = readFileSync(artifactPath, "utf8");
   const invokesMain =
-    /runArtifact\s*\(\s*main\b/.test(source) ||
-    (/import\.meta\.url/.test(source) && /\bmain\s*\(/.test(source));
+    /runArtifact\s*\(\s*main\b/.test(source) || (/import\.meta\.url/.test(source) && /\bmain\s*\(/.test(source));
   if (!invokesMain) {
     throw new Error(
       "Flowdown build acceptance failed: artifact.mjs never invokes main() at module load. " +

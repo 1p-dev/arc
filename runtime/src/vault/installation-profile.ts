@@ -32,10 +32,7 @@ export type VaultInstallationProfileOptions = {
   homeDir?: string;
 };
 
-const PROFILE_VALUES = new Set<VaultInstallationProfile>([
-  "legacy-compatible",
-  "vault-native",
-]);
+const PROFILE_VALUES = new Set<VaultInstallationProfile>(["legacy-compatible", "vault-native"]);
 const PROFILE_SOURCES = new Set<VaultInstallationProfileSource>([
   "gateway-empty-state",
   "legacy-default",
@@ -93,9 +90,7 @@ function fallbackState(filePath: string, valid: boolean): VaultInstallationProfi
 
 function explicitProfile(env: NodeJS.ProcessEnv): VaultInstallationProfile | undefined {
   const value = env[VAULT_INSTALLATION_PROFILE_ENV]?.trim();
-  return PROFILE_VALUES.has(value as VaultInstallationProfile)
-    ? (value as VaultInstallationProfile)
-    : undefined;
+  return PROFILE_VALUES.has(value as VaultInstallationProfile) ? (value as VaultInstallationProfile) : undefined;
 }
 
 function directoryIsEmpty(directory: string): boolean {
@@ -116,10 +111,7 @@ function isDemonstrablyEmpty(options: VaultInstallationProfileOptions): boolean 
   return path.resolve(homeStateDir) === path.resolve(stateDir) || directoryIsEmpty(homeStateDir);
 }
 
-function persistProfile(
-  filePath: string,
-  record: VaultInstallationProfileRecord,
-): VaultInstallationProfileState {
+function persistProfile(filePath: string, record: VaultInstallationProfileRecord): VaultInstallationProfileState {
   fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
   try {
     fs.writeFileSync(filePath, `${JSON.stringify(record, null, 2)}\n`, {

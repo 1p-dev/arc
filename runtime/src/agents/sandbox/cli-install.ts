@@ -67,7 +67,9 @@ async function resolveShippedCli(dir: string): Promise<{ path: string | null }> 
 
 async function sha256(file: string): Promise<string | null> {
   try {
-    return createHash("sha256").update(await fs.readFile(file)).digest("hex");
+    return createHash("sha256")
+      .update(await fs.readFile(file))
+      .digest("hex");
   } catch {
     return null;
   }
@@ -123,10 +125,7 @@ export type SandboxCliDeps = {
  * non-linux) | "failed" (differs but could not be installed). Every one of
  * them writes a line.
  */
-export async function ensureSandboxCliCurrent(
-  log?: Logger,
-  deps: SandboxCliDeps = {},
-): Promise<string> {
+export async function ensureSandboxCliCurrent(log?: Logger, deps: SandboxCliDeps = {}): Promise<string> {
   const target = deps.targetPath ?? CLI_TARGET;
 
   if (process.platform !== "linux") {
@@ -158,9 +157,7 @@ export async function ensureSandboxCliCurrent(
   // The overwhelmingly common case, and always true in a freshly built
   // container: return BEFORE any sudo is attempted.
   if (have === want) {
-    log?.info(
-      `sandbox-cli: current -- ${target} matches the shipped ${CLI_NAME} (sha256 ${want.slice(0, 12)})`,
-    );
+    log?.info(`sandbox-cli: current -- ${target} matches the shipped ${CLI_NAME} (sha256 ${want.slice(0, 12)})`);
     return "current";
   }
 

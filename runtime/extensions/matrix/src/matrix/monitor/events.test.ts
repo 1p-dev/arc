@@ -59,9 +59,7 @@ function createHarness(params?: {
   const listeners = new Map<string, (...args: unknown[]) => void>();
   const onRoomMessage = vi.fn(async () => {});
   const listVerifications = vi.fn(async () => params?.verifications ?? []);
-  const ensureVerificationDmTracked = vi.fn(
-    params?.ensureVerificationDmTracked ?? (async () => null),
-  );
+  const ensureVerificationDmTracked = vi.fn(params?.ensureVerificationDmTracked ?? (async () => null));
   const sendMessage = vi.fn(async (_roomId: string, _payload: { body?: string }) => "$notice");
   const invalidateRoom = vi.fn();
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -80,8 +78,7 @@ function createHarness(params?: {
       return params?.selfUserId ?? "@bot:example.org";
     }),
     getJoinedRoomMembers: vi.fn(
-      async (roomId: string) =>
-        params?.joinedMembersByRoom?.[roomId] ?? ["@bot:example.org", "@alice:example.org"],
+      async (roomId: string) => params?.joinedMembersByRoom?.[roomId] ?? ["@bot:example.org", "@alice:example.org"],
     ),
     getJoinedRooms: vi.fn(async () => Object.keys(params?.joinedMembersByRoom ?? {})),
     ...(params?.cryptoAvailable === false
@@ -127,12 +124,8 @@ function createHarness(params?: {
     formatNativeDependencyHint,
     logVerboseMessage,
     roomMessageListener: listeners.get("room.message") as RoomEventListener | undefined,
-    failedDecryptListener: listeners.get("room.failed_decryption") as
-      | FailedDecryptListener
-      | undefined,
-    verificationSummaryListener: listeners.get("verification.summary") as
-      | VerificationSummaryListener
-      | undefined,
+    failedDecryptListener: listeners.get("room.failed_decryption") as FailedDecryptListener | undefined,
+    verificationSummaryListener: listeners.get("verification.summary") as VerificationSummaryListener | undefined,
   };
 }
 
@@ -179,9 +172,7 @@ describe("registerMatrixMonitorEvents verification routing", () => {
       await vi.waitFor(() => {
         expect(sendMessage).toHaveBeenCalledTimes(1);
       });
-      expect(getSentNoticeBody(sendMessage)).toContain(
-        "Matrix verification completed with @alice:example.org.",
-      );
+      expect(getSentNoticeBody(sendMessage)).toContain("Matrix verification completed with @alice:example.org.");
     } finally {
       vi.useRealTimers();
     }
@@ -583,9 +574,7 @@ describe("registerMatrixMonitorEvents verification routing", () => {
     });
     const calls = sendMessage.mock.calls as unknown[][];
     const sasCall = calls.find((call) =>
-      String((call[1] as { body?: string } | undefined)?.body ?? "").includes(
-        "SAS decimal: 2468 1357 9753",
-      ),
+      String((call[1] as { body?: string } | undefined)?.body ?? "").includes("SAS decimal: 2468 1357 9753"),
     );
     expect((sasCall?.[0] ?? "") as string).toBe("!dm-current:example.org");
   });
@@ -998,10 +987,9 @@ describe("registerMatrixMonitorEvents verification routing", () => {
 
     expect(formatNativeDependencyHint).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(logger.warn).toHaveBeenCalledWith(
-      "matrix: encryption enabled but crypto is unavailable; install hint",
-      { roomId: "!room:example.org" },
-    );
+    expect(logger.warn).toHaveBeenCalledWith("matrix: encryption enabled but crypto is unavailable; install hint", {
+      roomId: "!room:example.org",
+    });
   });
 
   it("adds self-device guidance when decrypt failures come from the same Matrix user", async () => {

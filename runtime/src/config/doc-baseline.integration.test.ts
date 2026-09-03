@@ -10,18 +10,10 @@ import {
 
 describe("config doc baseline integration", () => {
   const tempRoots: string[] = [];
-  const generatedBaselineJsonPath = path.resolve(
-    process.cwd(),
-    ".generated/config-baseline.json",
-  );
-  const generatedBaselineJsonlPath = path.resolve(
-    process.cwd(),
-    ".generated/config-baseline.jsonl",
-  );
+  const generatedBaselineJsonPath = path.resolve(process.cwd(), ".generated/config-baseline.json");
+  const generatedBaselineJsonlPath = path.resolve(process.cwd(), ".generated/config-baseline.jsonl");
   let sharedBaselinePromise: Promise<ConfigDocBaseline> | null = null;
-  let sharedRenderedPromise: Promise<
-    Awaited<ReturnType<typeof renderConfigDocBaselineStatefile>>
-  > | null = null;
+  let sharedRenderedPromise: Promise<Awaited<ReturnType<typeof renderConfigDocBaselineStatefile>>> | null = null;
   let sharedGeneratedJsonPromise: Promise<string> | null = null;
   let sharedGeneratedJsonlPromise: Promise<string> | null = null;
   let sharedByPathPromise: Promise<Map<string, ConfigDocBaseline["entries"][number]>> | null = null;

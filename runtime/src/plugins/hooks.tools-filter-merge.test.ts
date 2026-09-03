@@ -11,12 +11,9 @@ import { mergeBeforePromptBuildToolsFilter } from "./hooks.js";
  */
 describe("mergeBeforePromptBuildToolsFilter", () => {
   it("intersects allow lists, keeping the accumulator's order", () => {
-    expect(
-      mergeBeforePromptBuildToolsFilter(
-        { allow: ["read", "edit", "exec"] },
-        { allow: ["exec", "read"] },
-      ),
-    ).toEqual({ allow: ["read", "exec"] });
+    expect(mergeBeforePromptBuildToolsFilter({ allow: ["read", "edit", "exec"] }, { allow: ["exec", "read"] })).toEqual(
+      { allow: ["read", "exec"] },
+    );
   });
 
   it("a one-sided allow passes through as a copy", () => {

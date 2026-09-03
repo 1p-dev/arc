@@ -4,7 +4,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import * as oldHome from "../config/paths.js";
-import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "./env-names.js";
 import {
   CONFIG_FILENAME,
   EASY_CONFIG_FILENAME,
@@ -22,12 +21,10 @@ import {
   resolveStateDir,
   setSplitSpellingNoticeEmitterForTests,
 } from "./config-path.js";
+import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "./env-names.js";
 
 function readRepoFile(relativeFromRepoRoot: string): string {
-  return fs.readFileSync(
-    fileURLToPath(new URL(`../../../${relativeFromRepoRoot}`, import.meta.url)),
-    "utf8",
-  );
+  return fs.readFileSync(fileURLToPath(new URL(`../../../${relativeFromRepoRoot}`, import.meta.url)), "utf8");
 }
 
 const tempDirs: string[] = [];
@@ -101,14 +98,10 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
     const env = envWithHome(home, { EASY_STATE_DIR: stateDir });
     // Empty state dir: a first write creates the Easy name (amended 1.1).
     fs.mkdirSync(stateDir, { recursive: true });
-    expect(resolveCanonicalConfigPath(env)).toBe(
-      path.join(path.resolve(stateDir), "easy.json"),
-    );
+    expect(resolveCanonicalConfigPath(env)).toBe(path.join(path.resolve(stateDir), "easy.json"));
     // An existing old-named config still wins, untouched.
     fs.writeFileSync(path.join(stateDir, CONFIG_FILENAME), "{}\n", "utf-8");
-    expect(resolveCanonicalConfigPath(env)).toBe(
-      path.join(path.resolve(stateDir), CONFIG_FILENAME),
-    );
+    expect(resolveCanonicalConfigPath(env)).toBe(path.join(path.resolve(stateDir), CONFIG_FILENAME));
   });
 
   it("active config path prefers an existing legacy filename in the state dir", () => {
@@ -124,18 +117,14 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
     );
 
     fs.writeFileSync(path.join(stateDir, CONFIG_FILENAME), "{}\n", "utf-8");
-    expect(resolveConfigPath(env, path.resolve(stateDir))).toBe(
-      path.join(path.resolve(stateDir), CONFIG_FILENAME),
-    );
+    expect(resolveConfigPath(env, path.resolve(stateDir))).toBe(path.join(path.resolve(stateDir), CONFIG_FILENAME));
   });
 
   it("candidate order: explicit env path short-circuits; state-dir candidates precede default dirs", () => {
     const home = makeTempHome();
     const stateDir = path.join(home, "state");
     const explicitEnv = envWithHome(home, { EASY_CONFIG_PATH: "/explicit/openclaw.json" });
-    expect(resolveDefaultConfigCandidates(explicitEnv)).toEqual([
-      path.resolve("/explicit/openclaw.json"),
-    ]);
+    expect(resolveDefaultConfigCandidates(explicitEnv)).toEqual([path.resolve("/explicit/openclaw.json")]);
 
     const env = envWithHome(home, { EASY_STATE_DIR: stateDir });
     const resolvedState = path.resolve(stateDir);
@@ -157,11 +146,11 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
     // Membership, stated separately from order: the guard depends on it.
     expect([...resolveDefaultConfigCandidates(env)].sort()).toEqual(
       [
-        ...[resolvedState, ...[EASY_STATE_DIRNAME, NEW_STATE_DIRNAME, ...LEGACY_STATE_DIRNAMES].map((dir) => path.join(home, dir))].flatMap(
-          (dir) =>
-            [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, EASY_CONFIG_FILENAME].map((name) =>
-              path.join(dir, name),
-            ),
+        ...[
+          resolvedState,
+          ...[EASY_STATE_DIRNAME, NEW_STATE_DIRNAME, ...LEGACY_STATE_DIRNAMES].map((dir) => path.join(home, dir)),
+        ].flatMap((dir) =>
+          [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, EASY_CONFIG_FILENAME].map((name) => path.join(dir, name)),
         ),
       ].sort(),
     );

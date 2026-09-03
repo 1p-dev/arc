@@ -48,11 +48,7 @@ async function expectNoForwardedInvoke(hasInvoke: () => boolean): Promise<void> 
 }
 
 async function getConnectedNodeId(ws: WebSocket): Promise<string> {
-  const nodes = await rpcReq<{ nodes?: Array<{ nodeId: string; connected?: boolean }> }>(
-    ws,
-    "node.list",
-    {},
-  );
+  const nodes = await rpcReq<{ nodes?: Array<{ nodeId: string; connected?: boolean }> }>(ws, "node.list", {});
   expect(nodes.ok).toBe(true);
   const nodeId = nodes.payload?.nodes?.find((n) => n.connected)?.nodeId ?? "";
   expect(nodeId).toBeTruthy();
@@ -60,20 +56,12 @@ async function getConnectedNodeId(ws: WebSocket): Promise<string> {
 }
 
 async function getConnectedNodeIds(ws: WebSocket): Promise<string[]> {
-  const nodes = await rpcReq<{ nodes?: Array<{ nodeId: string; connected?: boolean }> }>(
-    ws,
-    "node.list",
-    {},
-  );
+  const nodes = await rpcReq<{ nodes?: Array<{ nodeId: string; connected?: boolean }> }>(ws, "node.list", {});
   expect(nodes.ok).toBe(true);
   return (nodes.payload?.nodes ?? []).filter((n) => n.connected).map((n) => n.nodeId);
 }
 
-async function requestAllowOnceApproval(
-  ws: WebSocket,
-  command: string,
-  nodeId: string,
-): Promise<string> {
+async function requestAllowOnceApproval(ws: WebSocket, command: string, nodeId: string): Promise<string> {
   const approvalId = crypto.randomUUID();
   const commandArgv = command.split(/\s+/).filter((part) => part.length > 0);
   const requestP = rpcReq(ws, "exec.approval.request", {
@@ -202,10 +190,7 @@ describe("node.invoke approval bypass", () => {
     });
   };
 
-  const connectLinuxNode = async (
-    onInvoke: (payload: unknown) => void,
-    deviceIdentity?: DeviceIdentity,
-  ) => {
+  const connectLinuxNode = async (onInvoke: (payload: unknown) => void, deviceIdentity?: DeviceIdentity) => {
     let readyResolve: (() => void) | null = null;
     const ready = new Promise<void>((resolve) => {
       readyResolve = resolve;

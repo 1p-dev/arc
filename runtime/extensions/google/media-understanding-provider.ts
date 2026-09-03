@@ -109,9 +109,7 @@ async function generateGeminiInlineDataText(params: {
   }
 }
 
-export async function transcribeGeminiAudio(
-  params: AudioTranscriptionRequest,
-): Promise<AudioTranscriptionResult> {
+export async function transcribeGeminiAudio(params: AudioTranscriptionRequest): Promise<AudioTranscriptionResult> {
   const { text, model } = await generateGeminiInlineDataText({
     ...params,
     defaultBaseUrl: DEFAULT_GOOGLE_AUDIO_BASE_URL,
@@ -124,9 +122,7 @@ export async function transcribeGeminiAudio(
   return { text, model };
 }
 
-export async function describeGeminiVideo(
-  params: VideoDescriptionRequest,
-): Promise<VideoDescriptionResult> {
+export async function describeGeminiVideo(params: VideoDescriptionRequest): Promise<VideoDescriptionResult> {
   const { text, model } = await generateGeminiInlineDataText({
     ...params,
     defaultBaseUrl: DEFAULT_GOOGLE_VIDEO_BASE_URL,

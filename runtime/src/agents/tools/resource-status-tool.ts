@@ -65,8 +65,7 @@ function turnBudgetPayload(nowMs: number) {
 const ResourceStatusToolSchema = Type.Object({
   refresh: Type.Optional(
     Type.Boolean({
-      description:
-        "Take one fresh disk reading before returning. Use after cleanup while diagnosing disk pressure.",
+      description: "Take one fresh disk reading before returning. Use after cleanup while diagnosing disk pressure.",
     }),
   ),
 });
@@ -79,9 +78,7 @@ export const __testing = {
 };
 
 function mib(bytes: number | null | undefined): number | null {
-  return typeof bytes === "number" && Number.isFinite(bytes)
-    ? Math.round(bytes / (1024 * 1024))
-    : null;
+  return typeof bytes === "number" && Number.isFinite(bytes) ? Math.round(bytes / (1024 * 1024)) : null;
 }
 
 function execReservationPayload(nowMs: number) {
@@ -125,10 +122,7 @@ function gatewayMemoryPayload(
   // the arena figure decides between "retention a snapshot can name" and
   // "allocator high-water nothing can reach". Gating on pressure state instead
   // would miss the early ratchet, which runs for hours while state is still ok.
-  const offHeapBytes = Math.max(
-    0,
-    gateway.rssBytes - gateway.heapTotalBytes - gateway.externalBytes,
-  );
+  const offHeapBytes = Math.max(0, gateway.rssBytes - gateway.heapTotalBytes - gateway.externalBytes);
   const offHeapDominates = gateway.rssBytes > 0 && offHeapBytes / gateway.rssBytes >= 0.5;
   const native = offHeapDominates || snapshot.state !== "ok" ? readNative() : null;
   // `diagnosis` is the only voice that gives advice. An earlier version also
@@ -169,10 +163,7 @@ function gatewayMemoryPayload(
   };
 }
 
-function recommendationFor(
-  snapshot: ResourceSnapshot,
-  hasInactiveOwnedBrowserSession: boolean,
-): string {
+function recommendationFor(snapshot: ResourceSnapshot, hasInactiveOwnedBrowserSession: boolean): string {
   const top = snapshot.topProcesses[0];
   // When the runtime is itself the largest consumer, "stop the heaviest
   // process" is not an action any agent can take, and shedding agent work will
@@ -223,9 +214,7 @@ function diskRecommendationFor(snapshot: ResourceSnapshot): string | undefined {
     return undefined;
   }
   const biggest = disk.attribution?.[0];
-  const biggestNote = biggest
-    ? ` Largest consumer: ${biggest.label} (${mib(biggest.bytes)} MiB).`
-    : "";
+  const biggestNote = biggest ? ` Largest consumer: ${biggest.label} (${mib(biggest.bytes)} MiB).` : "";
   switch (disk.state) {
     case "critical":
       return (
@@ -235,8 +224,7 @@ function diskRecommendationFor(snapshot: ResourceSnapshot): string | undefined {
       );
     case "high":
       return (
-        "Disk space is running low. Prefer cleanup over new large writes and avoid generating big files." +
-        biggestNote
+        "Disk space is running low. Prefer cleanup over new large writes and avoid generating big files." + biggestNote
       );
     case "elevated":
       return "Disk usage is elevated but workable. Avoid unnecessary large writes." + biggestNote;
@@ -277,10 +265,7 @@ export function buildResourceStatusPayload(
     memory: {
       usedMiB: mib(snapshot.memory.workingSetBytes),
       limitMiB: mib(snapshot.memory.limitBytes),
-      percentOfLimit:
-        typeof snapshot.memory.fraction === "number"
-          ? Math.round(snapshot.memory.fraction * 100)
-          : null,
+      percentOfLimit: typeof snapshot.memory.fraction === "number" ? Math.round(snapshot.memory.fraction * 100) : null,
     },
     cpu: snapshot.cpu,
     activity: snapshot.activity,
@@ -300,10 +285,7 @@ export function buildResourceStatusPayload(
       ? {
           state: snapshot.disk.state,
           ageMs: nowMs - snapshot.disk.atMs,
-          percentUsed:
-            typeof snapshot.disk.fraction === "number"
-              ? Math.round(snapshot.disk.fraction * 100)
-              : null,
+          percentUsed: typeof snapshot.disk.fraction === "number" ? Math.round(snapshot.disk.fraction * 100) : null,
           mounts: snapshot.disk.mounts.map((m) => ({
             label: m.label,
             path: m.path,
@@ -321,9 +303,7 @@ export function buildResourceStatusPayload(
     diskSafeguard,
     diskTestOverride,
     execReservations,
-    recommendation: stale
-      ? undefined
-      : recommendationFor(snapshot, browser.hasInactiveOwnedSession),
+    recommendation: stale ? undefined : recommendationFor(snapshot, browser.hasInactiveOwnedSession),
     diskRecommendation: stale ? undefined : diskRecommendationFor(snapshot),
   };
 }

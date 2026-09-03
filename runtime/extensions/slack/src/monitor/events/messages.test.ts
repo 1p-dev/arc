@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  createSlackSystemEventTestHarness,
-  type SlackSystemEventTestOverrides,
-} from "./system-event-test-harness.js";
+import { createSlackSystemEventTestHarness, type SlackSystemEventTestOverrides } from "./system-event-test-harness.js";
 
 const messageQueueMock = vi.fn();
 const messageAllowMock = vi.fn();

@@ -81,9 +81,7 @@ describe("pruneDomainEvents", () => {
     // The surviving window is the head: max seq unchanged, min seq == max-cap+1.
     const maxAfter = await getLatestDomainEventSeq();
     expect(maxAfter).toBe(maxBefore);
-    const minRow = getOrchestrationDb()
-      .prepare("SELECT MIN(seq) as s FROM domain_events")
-      .get() as { s: number };
+    const minRow = getOrchestrationDb().prepare("SELECT MIN(seq) as s FROM domain_events").get() as { s: number };
     expect(Number(minRow.s)).toBe(maxBefore - cap + 1);
   });
 
@@ -121,9 +119,7 @@ describe("pruneDomainEvents", () => {
     expect(rowCount()).toBe(30);
 
     // Every survivor is a fresh row.
-    const minRow = getOrchestrationDb()
-      .prepare("SELECT MIN(seq) as s FROM domain_events")
-      .get() as { s: number };
+    const minRow = getOrchestrationDb().prepare("SELECT MIN(seq) as s FROM domain_events").get() as { s: number };
     expect(Number(minRow.s)).toBe(101);
   });
 

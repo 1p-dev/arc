@@ -4,30 +4,15 @@ import type {
   ContextSourceRejectionReason as ResolverContextSourceRejectionReason,
 } from "../knowledge/context-source-resolver.js";
 
-export const CONTEXT_CONNECTION_KINDS = [
-  "agents",
-  "memory_spaces",
-  "workspaces",
-  "sources",
-] as const;
+export const CONTEXT_CONNECTION_KINDS = ["agents", "memory_spaces", "workspaces", "sources"] as const;
 
-export const CONTEXT_CONNECTION_ENTITY_KINDS = [
-  "agents",
-  "memory_spaces",
-  "workspaces",
-] as const;
+export const CONTEXT_CONNECTION_ENTITY_KINDS = ["agents", "memory_spaces", "workspaces"] as const;
 
-export const CONTEXT_CONNECTION_MEMBERSHIP_FILTERS = [
-  "linked",
-  "available",
-  "all",
-] as const;
+export const CONTEXT_CONNECTION_MEMBERSHIP_FILTERS = ["linked", "available", "all"] as const;
 
 export type ContextConnectionKind = (typeof CONTEXT_CONNECTION_KINDS)[number];
-export type ContextConnectionEntityKind =
-  (typeof CONTEXT_CONNECTION_ENTITY_KINDS)[number];
-export type ContextConnectionMembershipFilter =
-  (typeof CONTEXT_CONNECTION_MEMBERSHIP_FILTERS)[number];
+export type ContextConnectionEntityKind = (typeof CONTEXT_CONNECTION_ENTITY_KINDS)[number];
+export type ContextConnectionMembershipFilter = (typeof CONTEXT_CONNECTION_MEMBERSHIP_FILTERS)[number];
 export type ContextConnectionMembershipAction = "ensure" | "remove";
 export type ContextConnectionLinkPolicy = "use" | "manage";
 export type ContextConnectionScope = "project" | "global";
@@ -132,10 +117,7 @@ export type ContextConnectionsInspectResult = {
 };
 
 export type ContextConnectionEntityOwner = {
-  reason:
-    | "agent_memory_follows_agent"
-    | "agent_workspace_follows_agent"
-    | "workspace_contains_memory_spaces";
+  reason: "agent_memory_follows_agent" | "agent_workspace_follows_agent" | "workspace_contains_memory_spaces";
   agentId: string | null;
   memorySpaceId?: string;
 };
@@ -315,11 +297,7 @@ export class ContextConnectionsError extends Error {
   readonly code: string;
   readonly issues: ContextConnectionsValidationIssue[];
 
-  constructor(
-    code: string,
-    message: string,
-    issues: ContextConnectionsValidationIssue[] = [],
-  ) {
+  constructor(code: string, message: string, issues: ContextConnectionsValidationIssue[] = []) {
     super(message);
     this.name = "ContextConnectionsError";
     this.code = code;

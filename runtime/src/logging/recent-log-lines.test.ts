@@ -113,9 +113,7 @@ describe("readRecentLogLines", () => {
     });
 
     expect(result.scanTruncated).toBe(false);
-    expect(result.lines).toEqual([
-      { time: "2026-08-12T02:30:00.000Z", line: inside },
-    ]);
+    expect(result.lines).toEqual([{ time: "2026-08-12T02:30:00.000Z", line: inside }]);
   });
 
   it("seeks past newer data before applying the historical scan budget", async () => {
@@ -139,9 +137,7 @@ describe("readRecentLogLines", () => {
       scanTruncated: false,
       rangeStartReached: true,
     });
-    expect(result.lines).toEqual([
-      { time: "2026-08-12T02:30:00.000Z", line: inside },
-    ]);
+    expect(result.lines).toEqual([{ time: "2026-08-12T02:30:00.000Z", line: inside }]);
   });
 
   it("applies the trusted selector before the matching-line limit", async () => {
@@ -161,9 +157,7 @@ describe("readRecentLogLines", () => {
       selectLine: (item) => item.line.includes("target warning"),
     });
 
-    expect(result.lines).toEqual([
-      { time: "2026-08-12T02:00:01.000Z", line: target },
-    ]);
+    expect(result.lines).toEqual([{ time: "2026-08-12T02:00:01.000Z", line: target }]);
   });
 
   it("keeps the newest complete records within byte and line bounds", async () => {

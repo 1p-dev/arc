@@ -66,9 +66,7 @@ describe("model-pricing-cache", () => {
       },
     } as unknown as EasyConfig;
 
-    const refs = collectConfiguredModelPricingRefs(config).map((ref) =>
-      modelKey(ref.provider, ref.model),
-    );
+    const refs = collectConfiguredModelPricingRefs(config).map((ref) => modelKey(ref.provider, ref.model));
 
     expect(refs).toEqual(
       expect.arrayContaining([
@@ -156,9 +154,7 @@ describe("model-pricing-cache", () => {
 
     await refreshGatewayModelPricingCache({ config, fetchImpl });
 
-    expect(
-      getCachedGatewayModelPricing({ provider: "anthropic", model: "claude-opus-4-6" }),
-    ).toEqual({
+    expect(getCachedGatewayModelPricing({ provider: "anthropic", model: "claude-opus-4-6" })).toEqual({
       input: 5,
       output: 25,
       cacheRead: 0.5,
@@ -186,14 +182,12 @@ describe("model-pricing-cache", () => {
       cacheRead: 0,
       cacheWrite: 0,
     });
-    expect(getCachedGatewayModelPricing({ provider: "xai", model: "grok-4.20-reasoning" })).toEqual(
-      {
-        input: 2,
-        output: 10,
-        cacheRead: 0,
-        cacheWrite: 0,
-      },
-    );
+    expect(getCachedGatewayModelPricing({ provider: "xai", model: "grok-4.20-reasoning" })).toEqual({
+      input: 2,
+      output: 10,
+      cacheRead: 0,
+      cacheWrite: 0,
+    });
     expect(getCachedGatewayModelPricing({ provider: "zai", model: "glm-5" })).toEqual({
       input: 1,
       output: 4,
@@ -233,9 +227,7 @@ describe("model-pricing-cache", () => {
     );
 
     await expect(refreshGatewayModelPricingCache({ config, fetchImpl })).resolves.toBeUndefined();
-    expect(
-      getCachedGatewayModelPricing({ provider: "openrouter", model: "openrouter/auto" }),
-    ).toEqual({
+    expect(getCachedGatewayModelPricing({ provider: "openrouter", model: "openrouter/auto" })).toEqual({
       input: 1,
       output: 2,
       cacheRead: 0,

@@ -5,11 +5,7 @@ import { withProgressTotals } from "../../cli/progress.js";
 import { logConfigUpdated } from "../../config/logging.js";
 import { toAgentModelListLike } from "../../config/model-input.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../../runtime.js";
-import {
-  stylePromptHint,
-  stylePromptMessage,
-  stylePromptTitle,
-} from "../../terminal/prompt-style.js";
+import { stylePromptHint, stylePromptMessage, stylePromptTitle } from "../../terminal/prompt-style.js";
 import { pad, truncate } from "./list.format.js";
 import { loadModelsConfig } from "./load-config.js";
 import { formatMs, formatTokenK, updateConfig } from "./shared.js";
@@ -21,9 +17,7 @@ const multiselect = <T>(params: Parameters<typeof clackMultiselect<T>>[0]) =>
   clackMultiselect({
     ...params,
     message: stylePromptMessage(params.message),
-    options: params.options.map((opt) =>
-      opt.hint === undefined ? opt : { ...opt, hint: stylePromptHint(opt.hint) },
-    ),
+    options: params.options.map((opt) => (opt.hint === undefined ? opt : { ...opt, hint: stylePromptHint(opt.hint) })),
   });
 
 function guardPromptCancel<T>(value: T | symbol, runtime: RuntimeEnv): T {
@@ -212,9 +206,7 @@ export async function modelsScanCommand(
 
   if (!probe) {
     if (!opts.json) {
-      runtime.log(
-        `Found ${results.length} OpenRouter free models (metadata only; pass --probe to test tools/images).`,
-      );
+      runtime.log(`Found ${results.length} OpenRouter free models (metadata only; pass --probe to test tools/images).`);
       printScanTable(sortScanResults(results), runtime);
     } else {
       writeRuntimeJson(runtime, results);
@@ -233,12 +225,8 @@ export async function modelsScanCommand(
   const imageSorted = sortImageResults(imageOk);
   const imagePreferred = toolSorted.filter((entry) => entry.image.ok);
   const preselectPool = imagePreferred.length > 0 ? imagePreferred : toolSorted;
-  const preselected = preselectPool
-    .slice(0, Math.floor(maxCandidates))
-    .map((entry) => entry.modelRef);
-  const imagePreselected = imageSorted
-    .slice(0, Math.floor(maxCandidates))
-    .map((entry) => entry.modelRef);
+  const preselected = preselectPool.slice(0, Math.floor(maxCandidates)).map((entry) => entry.modelRef);
+  const imagePreselected = imageSorted.slice(0, Math.floor(maxCandidates)).map((entry) => entry.modelRef);
 
   if (!opts.json) {
     printScanSummary(results, runtime);

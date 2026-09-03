@@ -1,15 +1,14 @@
 import http from "node:http";
 import https from "node:https";
-import type { PluginLogger } from "../plugins/types.js";
-import { buildJobSearchDocuments, buildTaskSearchDocuments, buildWorkspaceFileSearchScope } from "./search-documents.js";
-import type { DomainEvent, DomainEventSink } from "../infra/domain-events/types.js";
 import { bootTime } from "../infra/boot-profiler.js";
+import type { DomainEvent, DomainEventSink } from "../infra/domain-events/types.js";
+import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../infra/request-gate.js";
+import type { PluginLogger } from "../plugins/types.js";
 import {
-  abortReasonError,
-  getGate,
-  gateWidthFromEnv,
-  type GateRunOptions,
-} from "../infra/request-gate.js";
+  buildJobSearchDocuments,
+  buildTaskSearchDocuments,
+  buildWorkspaceFileSearchScope,
+} from "./search-documents.js";
 
 type SearchIndexerConfig = {
   url?: string;
@@ -189,7 +188,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
     logger?.info?.(`[events] search-indexer: flushing session reindex for ${sessionKey}`);
     const run = reindexScope(config, { scope: "session", sessionKey, agentId })
       .catch((err) => {
-        logger?.warn?.(`[events] search indexer session reindex failed for ${sessionKey}: ${err instanceof Error ? err.message : String(err)}`);
+        logger?.warn?.(
+          `[events] search indexer session reindex failed for ${sessionKey}: ${err instanceof Error ? err.message : String(err)}`,
+        );
       })
       .finally(() => {
         const current = pendingSessions.get(sessionKey);
@@ -320,7 +321,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
         // whether or not it moved a file, which is how an idle tenant came to
         // rebuild 1,513 documents for zero upserts, 1,440 times a day.
         if (shipped?.fingerprint === scope.fingerprint) {
-          logger?.info?.(`[events] search-indexer: workspace ${workspaceId} unchanged (${scope.fileCount} files); skipped rebuild (crawl ${crawlMs}ms)`);
+          logger?.info?.(
+            `[events] search-indexer: workspace ${workspaceId} unchanged (${scope.fileCount} files); skipped rebuild (crawl ${crawlMs}ms)`,
+          );
           return;
         }
         logger?.info?.(`[events] search-indexer: rebuilding workspace ${workspaceId} (${scope.fileCount} files)`);
@@ -334,9 +337,7 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
         // is the verb where absence means nothing.
         const whole = !shipped || shipped.metaFingerprint !== scope.metaFingerprint;
         const buildStartedAt = Date.now();
-        const upserts = whole
-          ? scope.documents()
-          : scope.documentsFor(changedPaths(shipped.files, scope.files));
+        const upserts = whole ? scope.documents() : scope.documentsFor(changedPaths(shipped.files, scope.files));
         const deletes = whole ? [] : vanishedPaths(shipped.files, scope.files).map(scope.documentId);
         const buildMs = Date.now() - buildStartedAt;
         const shipStartedAt = Date.now();
@@ -359,7 +360,12 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
         // it. Not applied when the crawl hit its cap: the set is then a prefix of
         // the tree, and two crawlers agreeing on the prefix is a coincidence of
         // traversal order, not a contract (#544).
-        if (!whole && !scope.capped && typeof outcome.scopeCount === "number" && outcome.scopeCount !== scope.fileCount) {
+        if (
+          !whole &&
+          !scope.capped &&
+          typeof outcome.scopeCount === "number" &&
+          outcome.scopeCount !== scope.fileCount
+        ) {
           if (!driftWarned.has(workspaceId)) {
             driftWarned.add(workspaceId);
             logger?.warn?.(
@@ -387,7 +393,9 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
         });
       })
       .catch((err) => {
-        logger?.warn?.(`[events] search indexer workspace reindex failed for ${workspaceId}: ${err instanceof Error ? err.message : String(err)}`);
+        logger?.warn?.(
+          `[events] search indexer workspace reindex failed for ${workspaceId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
       })
       .finally(() => {
         const current = pendingWorkspaces.get(workspaceId);
@@ -419,13 +427,18 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
   function scheduleScopeReindex(scope: "agents" | "skills"): void {
     const existing = pendingScopes.get(scope);
     if (existing) clearTimeout(existing);
-    pendingScopes.set(scope, setTimeout(() => {
-      pendingScopes.delete(scope);
-      logger?.info?.(`[events] search-indexer: flushing scope reindex for ${scope}`);
-      reindexScope(config, { scope }).catch((err) => {
-        logger?.warn?.(`[events] search indexer ${scope} reindex failed: ${err instanceof Error ? err.message : String(err)}`);
-      });
-    }, SCOPE_DEBOUNCE_MS));
+    pendingScopes.set(
+      scope,
+      setTimeout(() => {
+        pendingScopes.delete(scope);
+        logger?.info?.(`[events] search-indexer: flushing scope reindex for ${scope}`);
+        reindexScope(config, { scope }).catch((err) => {
+          logger?.warn?.(
+            `[events] search indexer ${scope} reindex failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
+      }, SCOPE_DEBOUNCE_MS),
+    );
   }
 
   return {
@@ -462,22 +475,34 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
           // searchable, so do not spend a search-indexer request reingesting it.
           if (action === "archive" || action === "unarchive" || action === "archive_bulk") return;
           if ((action === "trash_bulk" || action === "restore_bulk") && Array.isArray(event.payload?.sessionKeys)) {
-            const sessionKeys = [...new Set(event.payload.sessionKeys
-              .filter((key): key is string => typeof key === "string")
-              .map((key) => key.trim())
-              .filter(Boolean))];
+            const sessionKeys = [
+              ...new Set(
+                event.payload.sessionKeys
+                  .filter((key): key is string => typeof key === "string")
+                  .map((key) => key.trim())
+                  .filter(Boolean),
+              ),
+            ];
             if (action === "trash_bulk") {
               const searchDeleteSessionKeys = Array.isArray(event.payload?.searchDeleteSessionKeys)
-                ? [...new Set(event.payload.searchDeleteSessionKeys
-                  .filter((key): key is string => typeof key === "string")
-                  .map((key) => key.trim())
-                  .filter(Boolean))]
+                ? [
+                    ...new Set(
+                      event.payload.searchDeleteSessionKeys
+                        .filter((key): key is string => typeof key === "string")
+                        .map((key) => key.trim())
+                        .filter(Boolean),
+                    ),
+                  ]
                 : sessionKeys;
               const searchReindexSessionKeys = Array.isArray(event.payload?.searchReindexSessionKeys)
-                ? [...new Set(event.payload.searchReindexSessionKeys
-                  .filter((key): key is string => typeof key === "string")
-                  .map((key) => key.trim())
-                  .filter(Boolean))]
+                ? [
+                    ...new Set(
+                      event.payload.searchReindexSessionKeys
+                        .filter((key): key is string => typeof key === "string")
+                        .map((key) => key.trim())
+                        .filter(Boolean),
+                    ),
+                  ]
                 : [];
               for (const key of searchDeleteSessionKeys) await removeSessionFromSearch(key);
               for (const key of searchReindexSessionKeys) scheduleSessionReindex(key);
@@ -533,7 +558,10 @@ function resolveConfig(): SearchIndexerConfig {
   };
 }
 
-async function reindexScope(config: SearchIndexerConfig, body: { scope: string; sessionKey?: string; agentId?: string }): Promise<void> {
+async function reindexScope(
+  config: SearchIndexerConfig,
+  body: { scope: string; sessionKey?: string; agentId?: string },
+): Promise<void> {
   if (!config.url) return;
   const endpoint = new URL("/ingest/reindex-scope", config.url);
   await requestJson(endpoint, body, config.apiKey, "POST", WRITE_REQUEST_TIMEOUT_MS);
@@ -555,7 +583,13 @@ async function postIngest(config: SearchIndexerConfig, pathname: string, body: u
   if (!config.url) return { bytes: 0 };
   const endpoint = new URL(pathname, config.url);
   const payload = JSON.stringify(body);
-  const response = await requestSerialized<IngestResponse>(endpoint, payload, config.apiKey, "POST", WRITE_REQUEST_TIMEOUT_MS);
+  const response = await requestSerialized<IngestResponse>(
+    endpoint,
+    payload,
+    config.apiKey,
+    "POST",
+    WRITE_REQUEST_TIMEOUT_MS,
+  );
   return {
     indexed: typeof response?.indexed === "number" ? response.indexed : undefined,
     deleted: typeof response?.deleted === "number" ? response.deleted : undefined,
@@ -565,7 +599,11 @@ async function postIngest(config: SearchIndexerConfig, pathname: string, body: u
 }
 
 /** Re-assert a whole scope: the indexer upserts what changed and deletes what is absent. */
-async function replaceScope(config: SearchIndexerConfig, scopeKey: string, documents: unknown[]): Promise<IngestOutcome> {
+async function replaceScope(
+  config: SearchIndexerConfig,
+  scopeKey: string,
+  documents: unknown[],
+): Promise<IngestOutcome> {
   return await postIngest(config, "/ingest/replace", { scopeKey, documents });
 }
 
@@ -577,7 +615,12 @@ async function replaceScope(config: SearchIndexerConfig, scopeKey: string, docum
  * covers the gap, because the indexer's own hourly reconcile re-crawls every
  * workspace from disk and keeps the index current until it is updated.
  */
-async function patchScope(config: SearchIndexerConfig, scopeKey: string, upserts: unknown[], deletes: string[]): Promise<IngestOutcome> {
+async function patchScope(
+  config: SearchIndexerConfig,
+  scopeKey: string,
+  upserts: unknown[],
+  deletes: string[],
+): Promise<IngestOutcome> {
   try {
     return await postIngest(config, "/ingest/patch", { scopeKey, upserts, deletes });
   } catch (error) {
@@ -602,7 +645,13 @@ export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResul
 
   try {
     const endpoint = new URL("/admin/status", config.url);
-    const payload = await requestJson<SearchIndexerStatusResult>(endpoint, undefined, config.apiKey, "GET", READ_REQUEST_TIMEOUT_MS);
+    const payload = await requestJson<SearchIndexerStatusResult>(
+      endpoint,
+      undefined,
+      config.apiKey,
+      "GET",
+      READ_REQUEST_TIMEOUT_MS,
+    );
     return {
       configured: true,
       ok: payload?.ok === true,
@@ -683,17 +732,18 @@ export async function querySearchIndex(
   // tens of KB, past the request-header budget -- so a scoped search goes over POST
   // with the same parameters in the body.
   const membership = params.membership;
-  const postBody = membership === undefined
-    ? undefined
-    : {
-      q: params.q,
-      ...(params.type ? { type: params.type } : {}),
-      ...(params.filter ? { filter: params.filter } : {}),
-      ...(typeof params.limit === "number" ? { limit: params.limit } : {}),
-      ...(typeof params.offset === "number" ? { offset: params.offset } : {}),
-      ...(params.sort?.length ? { sort: params.sort } : {}),
-      membership,
-    };
+  const postBody =
+    membership === undefined
+      ? undefined
+      : {
+          q: params.q,
+          ...(params.type ? { type: params.type } : {}),
+          ...(params.filter ? { filter: params.filter } : {}),
+          ...(typeof params.limit === "number" ? { limit: params.limit } : {}),
+          ...(typeof params.offset === "number" ? { offset: params.offset } : {}),
+          ...(params.sort?.length ? { sort: params.sort } : {}),
+          membership,
+        };
 
   // FTS queries are CPU-bound SQL (0.4-1.8s each on a 200m-CPU container);
   // more than ~2 in flight contend past any sane deadline. One process-wide
@@ -745,7 +795,14 @@ async function requestJson<T>(
   timeoutMs = READ_REQUEST_TIMEOUT_MS,
   signal?: AbortSignal,
 ): Promise<T> {
-  return await requestSerialized<T>(url, body === undefined ? "" : JSON.stringify(body), apiKey, method, timeoutMs, signal);
+  return await requestSerialized<T>(
+    url,
+    body === undefined ? "" : JSON.stringify(body),
+    apiKey,
+    method,
+    timeoutMs,
+    signal,
+  );
 }
 
 /** The transport: a body already serialised, so a caller can know what it sent without stringifying twice. */

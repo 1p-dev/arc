@@ -215,11 +215,9 @@ describe("skills-cli", () => {
       },
       {
         formatter: "info",
-        output: formatSkillInfo(
-          createMockReport([createMockSkill({ name: "info-skill" })]),
-          "info-skill",
-          { json: true },
-        ),
+        output: formatSkillInfo(createMockReport([createMockSkill({ name: "info-skill" })]), "info-skill", {
+          json: true,
+        }),
         assert: (parsed: Record<string, unknown>) => {
           expect(parsed.name).toBe("info-skill");
         },

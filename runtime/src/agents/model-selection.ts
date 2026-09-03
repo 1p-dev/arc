@@ -31,15 +31,7 @@ export type ModelRef = {
   model: string;
 };
 
-export type ThinkLevel =
-  | "off"
-  | "minimal"
-  | "low"
-  | "medium"
-  | "high"
-  | "xhigh"
-  | "max"
-  | "adaptive";
+export type ThinkLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "adaptive";
 
 export type ModelAliasIndex = {
   byAlias: Map<string, { alias: string; ref: ModelRef }>;
@@ -49,8 +41,6 @@ export type ModelAliasIndex = {
 function normalizeAliasKey(value: string): string {
   return value.trim().toLowerCase();
 }
-
-
 
 export function legacyModelKey(provider: string, model: string): string | null {
   const providerId = provider.trim();
@@ -63,12 +53,7 @@ export function legacyModelKey(provider: string, model: string): string | null {
   return rawKey === canonicalKey ? null : rawKey;
 }
 
-export {
-  findNormalizedProviderKey,
-  findNormalizedProviderValue,
-  normalizeProviderId,
-  normalizeProviderIdForAuth,
-};
+export { findNormalizedProviderKey, findNormalizedProviderValue, normalizeProviderId, normalizeProviderIdForAuth };
 
 export function isCliProvider(provider: string, cfg?: EasyConfig): boolean {
   const normalized = normalizeProviderId(provider);
@@ -217,10 +202,7 @@ export function buildConfiguredAllowlistKeys(params: {
   return keys.size > 0 ? keys : null;
 }
 
-export function buildModelAliasIndex(params: {
-  cfg: EasyConfig;
-  defaultProvider: string;
-}): ModelAliasIndex {
+export function buildModelAliasIndex(params: { cfg: EasyConfig; defaultProvider: string }): ModelAliasIndex {
   const byAlias = new Map<string, { alias: string; ref: ModelRef }>();
   const byKey = new Map<string, string[]>();
 
@@ -293,10 +275,7 @@ export function resolveConfiguredModelRef(params: {
   return route.primary;
 }
 
-export function resolveDefaultModelForAgent(params: {
-  cfg: EasyConfig;
-  agentId?: string;
-}): ModelRef {
+export function resolveDefaultModelForAgent(params: { cfg: EasyConfig; agentId?: string }): ModelRef {
   return resolveRoute({
     cfg: params.cfg,
     context: { agentId: params.agentId },
@@ -382,9 +361,7 @@ export function buildAllowedModelSet(params: {
   const allowAny = rawAllowlist.length === 0;
   const defaultModel = params.defaultModel?.trim();
   const defaultRef =
-    defaultModel && params.defaultProvider
-      ? parseModelRef(defaultModel, params.defaultProvider)
-      : null;
+    defaultModel && params.defaultProvider ? parseModelRef(defaultModel, params.defaultProvider) : null;
   const defaultKey = defaultRef ? modelKey(defaultRef.provider, defaultRef.model) : undefined;
   const catalogKeys = new Set(params.catalog.map((entry) => modelKey(entry.provider, entry.id)));
 
@@ -615,9 +592,7 @@ export function resolveRunPrimaryRefusal(params: {
   /** Explicit-override carve-out: any catalogue member may be requested. */
   allowCatalogModelOverride?: boolean;
 }): RunPrimaryRefusal | null {
-  if (
-    isProviderSwitchedOff(params.provider, params.disabledProviders, normalizeProviderIdForAuth)
-  ) {
+  if (isProviderSwitchedOff(params.provider, params.disabledProviders, normalizeProviderIdForAuth)) {
     return "provider_switched_off";
   }
   const key = modelKey(params.provider, params.model);
@@ -663,9 +638,7 @@ export function buildConfiguredModelCatalog(params: { cfg: EasyConfig }): ModelC
       }
       const name = typeof model?.name === "string" && model.name.trim() ? model.name.trim() : id;
       const contextWindow =
-        typeof model?.contextWindow === "number" && model.contextWindow > 0
-          ? model.contextWindow
-          : undefined;
+        typeof model?.contextWindow === "number" && model.contextWindow > 0 ? model.contextWindow : undefined;
       const reasoning = typeof model?.reasoning === "boolean" ? model.reasoning : undefined;
       const input = Array.isArray(model?.input) ? model.input : undefined;
       catalog.push({
@@ -840,10 +813,7 @@ export function resolveReasoningDefault(params: {
  * Resolve the model configured for Gmail hook processing.
  * Returns null if hooks.gmail.model is not set.
  */
-export function resolveHooksGmailModel(params: {
-  cfg: EasyConfig;
-  defaultProvider: string;
-}): ModelRef | null {
+export function resolveHooksGmailModel(params: { cfg: EasyConfig; defaultProvider: string }): ModelRef | null {
   const hooksModel = params.cfg.hooks?.gmail?.model;
   if (!hooksModel?.trim()) {
     return null;

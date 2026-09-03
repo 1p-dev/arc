@@ -18,8 +18,7 @@ function createHarness(params?: {
   answerHasStreamedMessage?: boolean;
   answerLastPartialText?: string;
 }) {
-  const answer =
-    params?.answerStream ?? createTestDraftStream({ messageId: params?.answerMessageId });
+  const answer = params?.answerStream ?? createTestDraftStream({ messageId: params?.answerMessageId });
   const reasoning = createTestDraftStream();
   const lanes: Record<LaneName, DraftLaneState> = {
     answer: {
@@ -109,9 +108,7 @@ async function expectFinalPreviewRetained(params: {
   expect(result.kind).toBe("preview-retained");
   expect(params.harness.sendPayload).not.toHaveBeenCalled();
   if (params.expectedLogSnippet) {
-    expect(params.harness.log).toHaveBeenCalledWith(
-      expect.stringContaining(params.expectedLogSnippet),
-    );
+    expect(params.harness.log).toHaveBeenCalledWith(expect.stringContaining(params.expectedLogSnippet));
   }
 }
 
@@ -131,12 +128,8 @@ async function expectFinalEditFallbackToSend(params: {
   const result = await deliverFinalAnswer(params.harness, params.text);
   expect(result.kind).toBe("sent");
   expect(params.harness.editPreview).toHaveBeenCalledTimes(1);
-  expect(params.harness.sendPayload).toHaveBeenCalledWith(
-    expect.objectContaining({ text: params.text }),
-  );
-  expect(params.harness.log).toHaveBeenCalledWith(
-    expect.stringContaining(params.expectedLogSnippet),
-  );
+  expect(params.harness.sendPayload).toHaveBeenCalledWith(expect.objectContaining({ text: params.text }));
+  expect(params.harness.log).toHaveBeenCalledWith(expect.stringContaining(params.expectedLogSnippet));
 }
 
 function expectPreviewFinalized(
@@ -260,12 +253,8 @@ describe("createLaneTextDeliverer", () => {
     const result = await deliverFinalAnswer(harness, HELLO_FINAL);
 
     expect(result.kind).toBe("sent");
-    expect(harness.sendPayload).toHaveBeenCalledWith(
-      expect.objectContaining({ text: HELLO_FINAL }),
-    );
-    expect(harness.log).toHaveBeenCalledWith(
-      expect.stringContaining("failed before reaching Telegram; falling back"),
-    );
+    expect(harness.sendPayload).toHaveBeenCalledWith(expect.objectContaining({ text: HELLO_FINAL }));
+    expect(harness.log).toHaveBeenCalledWith(expect.stringContaining("failed before reaching Telegram; falling back"));
   });
 
   it("keeps preview when the final edit times out after the request may have landed", async () => {
@@ -290,9 +279,7 @@ describe("createLaneTextDeliverer", () => {
 
     expect(result.kind).toBe("sent");
     expect(harness.editPreview).not.toHaveBeenCalled();
-    expect(harness.sendPayload).toHaveBeenCalledWith(
-      expect.objectContaining({ text: "Short final" }),
-    );
+    expect(harness.sendPayload).toHaveBeenCalledWith(expect.objectContaining({ text: "Short final" }));
   });
 
   it("keeps existing preview when final text regresses", async () => {
@@ -397,9 +384,7 @@ describe("createLaneTextDeliverer", () => {
 
     expect(result.kind).toBe("sent");
     expect(answerStream.materialize).toHaveBeenCalledTimes(1);
-    expect(harness.sendPayload).toHaveBeenCalledWith(
-      expect.objectContaining({ text: HELLO_FINAL }),
-    );
+    expect(harness.sendPayload).toHaveBeenCalledWith(expect.objectContaining({ text: HELLO_FINAL }));
     expect(harness.log).toHaveBeenCalledWith(
       expect.stringContaining("draft preview materialize produced no message id"),
     );
@@ -444,9 +429,7 @@ describe("createLaneTextDeliverer", () => {
     });
 
     expect(result.kind).toBe("sent");
-    expect(harness.sendPayload).toHaveBeenCalledWith(
-      expect.objectContaining({ text: "Choose one" }),
-    );
+    expect(harness.sendPayload).toHaveBeenCalledWith(expect.objectContaining({ text: "Choose one" }));
     expect(harness.markDelivered).not.toHaveBeenCalled();
   });
 
@@ -471,9 +454,7 @@ describe("createLaneTextDeliverer", () => {
     const result = await deliverFinalAnswer(harness, "Complete final answer");
 
     expect(harness.editPreview).toHaveBeenCalledTimes(1);
-    expect(harness.sendPayload).toHaveBeenCalledWith(
-      expect.objectContaining({ text: "Complete final answer" }),
-    );
+    expect(harness.sendPayload).toHaveBeenCalledWith(expect.objectContaining({ text: "Complete final answer" }));
     expect(result.kind).toBe("sent");
     expect(harness.deletePreviewMessage).toHaveBeenCalledWith(5555);
   });
@@ -542,9 +523,7 @@ describe("createLaneTextDeliverer", () => {
     const result = await deliverFinalAnswer(harness, HELLO_FINAL);
 
     expect(result.kind).toBe("sent");
-    expect(harness.sendPayload).toHaveBeenCalledWith(
-      expect.objectContaining({ text: HELLO_FINAL }),
-    );
+    expect(harness.sendPayload).toHaveBeenCalledWith(expect.objectContaining({ text: HELLO_FINAL }));
   });
 
   it("retains when sendMayHaveLanded is true and a prior preview was visible", async () => {

@@ -35,9 +35,7 @@ describe("resolvePreferredProviderForAuthChoice", () => {
       choiceLabel: "OpenAI API key",
     });
 
-    await expect(resolvePreferredProviderForAuthChoice({ choice: "openai-api-key" })).resolves.toBe(
-      "openai",
-    );
+    await expect(resolvePreferredProviderForAuthChoice({ choice: "openai-api-key" })).resolves.toBe("openai");
     expect(resolvePluginProviders).not.toHaveBeenCalled();
   });
 
@@ -47,9 +45,7 @@ describe("resolvePreferredProviderForAuthChoice", () => {
       method: { id: "setup-token", label: "setup-token", kind: "token" },
     });
 
-    await expect(resolvePreferredProviderForAuthChoice({ choice: "claude-cli" })).resolves.toBe(
-      "anthropic",
-    );
+    await expect(resolvePreferredProviderForAuthChoice({ choice: "claude-cli" })).resolves.toBe("anthropic");
     expect(resolveProviderPluginChoice).toHaveBeenCalledWith(
       expect.objectContaining({
         choice: "setup-token",
@@ -64,8 +60,6 @@ describe("resolvePreferredProviderForAuthChoice", () => {
   });
 
   it("falls back to static core choices when no provider plugin claims the choice", async () => {
-    await expect(resolvePreferredProviderForAuthChoice({ choice: "chutes" })).resolves.toBe(
-      "chutes",
-    );
+    await expect(resolvePreferredProviderForAuthChoice({ choice: "chutes" })).resolves.toBe("chutes");
   });
 });

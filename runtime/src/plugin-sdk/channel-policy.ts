@@ -4,10 +4,7 @@ import type { EasyConfig } from "../config/config.js";
 import type { GroupPolicy } from "../config/types.base.js";
 import { createScopedDmSecurityResolver } from "./channel-config-helpers.js";
 /** Shared policy warnings and DM/group policy helpers for channel plugins. */
-export type {
-  GroupToolPolicyBySenderConfig,
-  GroupToolPolicyConfig,
-} from "../config/types.tools.js";
+export type { GroupToolPolicyBySenderConfig, GroupToolPolicyConfig } from "../config/types.tools.js";
 export {
   composeAccountWarningCollectors,
   buildOpenGroupPolicyConfigureRouteAllowlistWarning,
@@ -47,9 +44,7 @@ export {
 export { createAllowlistProviderRestrictSendersWarningCollector };
 
 /** Compose the common DM policy resolver with restrict-senders group warnings. */
-export function createRestrictSendersChannelSecurity<
-  ResolvedAccount extends { accountId?: string | null },
->(params: {
+export function createRestrictSendersChannelSecurity<ResolvedAccount extends { accountId?: string | null }>(params: {
   channelKey: string;
   resolveDmPolicy: (account: ResolvedAccount) => string | null | undefined;
   resolveDmAllowFrom: (account: ResolvedAccount) => Array<string | number> | null | undefined;
@@ -82,8 +77,7 @@ export function createRestrictSendersChannelSecurity<
       normalizeEntry: params.normalizeDmEntry,
     }),
     collectWarnings: createAllowlistProviderRestrictSendersWarningCollector<ResolvedAccount>({
-      providerConfigPresent:
-        params.providerConfigPresent ?? ((cfg) => cfg.channels?.[params.channelKey] !== undefined),
+      providerConfigPresent: params.providerConfigPresent ?? ((cfg) => cfg.channels?.[params.channelKey] !== undefined),
       resolveGroupPolicy: params.resolveGroupPolicy,
       surface: params.surface,
       openScope: params.openScope,

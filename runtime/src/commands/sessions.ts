@@ -49,11 +49,7 @@ const colorByPct = (label: string, pct: number | null, rich: boolean) => {
   return theme.muted(label);
 };
 
-const formatTokensCell = (
-  total: number | undefined,
-  contextTokens: number | null,
-  rich: boolean,
-) => {
+const formatTokensCell = (total: number | undefined, contextTokens: number | null, rich: boolean) => {
   if (total === undefined) {
     const ctxLabel = contextTokens ? formatKTokens(contextTokens) : "?";
     const label = `unknown/${ctxLabel} (?%)`;
@@ -92,9 +88,7 @@ export async function sessionsCommand(
   const cfg = loadConfig();
   const displayDefaults = resolveSessionDisplayDefaults(cfg);
   const configContextTokens =
-    cfg.agents?.defaults?.contextTokens ??
-    lookupContextTokens(displayDefaults.model) ??
-    DEFAULT_CONTEXT_TOKENS;
+    cfg.agents?.defaults?.contextTokens ?? lookupContextTokens(displayDefaults.model) ?? DEFAULT_CONTEXT_TOKENS;
   const targets = resolveSessionStoreTargetsOrExit({
     cfg,
     opts: {
@@ -158,10 +152,8 @@ export async function sessionsCommand(
         return {
           ...r,
           totalTokens: resolveFreshSessionTotalTokens(r) ?? null,
-          totalTokensFresh:
-            typeof r.totalTokens === "number" ? r.totalTokensFresh !== false : false,
-          contextTokens:
-            r.contextTokens ?? lookupContextTokens(model) ?? configContextTokens ?? null,
+          totalTokensFresh: typeof r.totalTokens === "number" ? r.totalTokensFresh !== false : false,
+          contextTokens: r.contextTokens ?? lookupContextTokens(model) ?? configContextTokens ?? null,
           model,
         };
       }),
@@ -172,9 +164,7 @@ export async function sessionsCommand(
   if (targets.length === 1 && !aggregateAgents) {
     runtime.log(info(`Session store: ${targets[0]?.storePath}`));
   } else {
-    runtime.log(
-      info(`Session stores: ${targets.length} (${targets.map((t) => t.agentId).join(", ")})`),
-    );
+    runtime.log(info(`Session stores: ${targets.length} (${targets.map((t) => t.agentId).join(", ")})`));
   }
   runtime.log(info(`Sessions listed: ${rows.length}`));
   if (activeMinutes) {

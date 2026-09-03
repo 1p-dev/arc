@@ -15,7 +15,4 @@ export {
 } from "../plugins/provider-auth-input.js";
 export { applyAuthProfileConfig, buildApiKeyCredential } from "../plugins/provider-auth-helpers.js";
 export { createProviderApiKeyAuthMethod } from "../plugins/provider-api-key-auth.js";
-export {
-  normalizeOptionalSecretInput,
-  normalizeSecretInput,
-} from "../utils/normalize-secret-input.js";
+export { normalizeOptionalSecretInput, normalizeSecretInput } from "../utils/normalize-secret-input.js";

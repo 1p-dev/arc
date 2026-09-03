@@ -11,9 +11,7 @@ const installPluginFromClawHubMock = vi.fn();
 const persistPluginInstallMock = vi.fn();
 
 vi.mock("../../plugins/install.js", async () => {
-  const actual = await vi.importActual<typeof import("../../plugins/install.js")>(
-    "../../plugins/install.js",
-  );
+  const actual = await vi.importActual<typeof import("../../plugins/install.js")>("../../plugins/install.js");
   return {
     ...actual,
     installPluginFromPath: installPluginFromPathMock,
@@ -21,9 +19,7 @@ vi.mock("../../plugins/install.js", async () => {
 });
 
 vi.mock("../../plugins/clawhub.js", async () => {
-  const actual = await vi.importActual<typeof import("../../plugins/clawhub.js")>(
-    "../../plugins/clawhub.js",
-  );
+  const actual = await vi.importActual<typeof import("../../plugins/clawhub.js")>("../../plugins/clawhub.js");
   return {
     ...actual,
     installPluginFromClawHub: installPluginFromClawHubMock,

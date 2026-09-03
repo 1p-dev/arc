@@ -19,9 +19,7 @@ import type { NormalisedInboundEmail } from "../types.js";
 
 export type DmarcRequirement = "off" | "not-fail" | "quarantine" | "strict";
 
-export type HeaderAuthOutcome =
-  | { outcome: "accept" }
-  | { outcome: "reject"; reason: string };
+export type HeaderAuthOutcome = { outcome: "accept" } | { outcome: "reject"; reason: string };
 
 type DmarcStatus = NormalisedInboundEmail["authResults"]["dmarc"];
 

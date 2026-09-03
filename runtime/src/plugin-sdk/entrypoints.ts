@@ -40,9 +40,7 @@ export function buildPluginSdkEntrySources(entries: readonly string[] = pluginSd
 
 /** List the public package specifiers that should resolve to plugin SDK entrypoints. */
 export function buildPluginSdkSpecifiers() {
-  return pluginSdkEntrypoints.map((entry) =>
-    entry === "index" ? "easy/plugin-sdk" : `easy/plugin-sdk/${entry}`,
-  );
+  return pluginSdkEntrypoints.map((entry) => (entry === "index" ? "easy/plugin-sdk" : `easy/plugin-sdk/${entry}`));
 }
 
 /** Build the package.json exports map for all plugin SDK subpaths. */
@@ -60,8 +58,5 @@ export function buildPluginSdkPackageExports() {
 
 /** List the dist artifacts expected for every generated plugin SDK entrypoint. */
 export function listPluginSdkDistArtifacts() {
-  return pluginSdkEntrypoints.flatMap((entry) => [
-    `dist/plugin-sdk/${entry}.js`,
-    `dist/plugin-sdk/${entry}.d.ts`,
-  ]);
+  return pluginSdkEntrypoints.flatMap((entry) => [`dist/plugin-sdk/${entry}.js`, `dist/plugin-sdk/${entry}.d.ts`]);
 }

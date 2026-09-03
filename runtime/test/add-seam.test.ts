@@ -50,8 +50,7 @@ const put = (root: string, rel: string, text: string) => {
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, text, "utf8");
 };
-const readJson = (root: string, rel: string) =>
-  JSON.parse(fs.readFileSync(path.join(root, rel), "utf8"));
+const readJson = (root: string, rel: string) => JSON.parse(fs.readFileSync(path.join(root, rel), "utf8"));
 const readText = (root: string, rel: string) => fs.readFileSync(path.join(root, rel), "utf8");
 
 /** A repository with the registration files and one already-registered seam. */
@@ -245,9 +244,7 @@ describe("add-seam.mjs", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("reaches a channel extension");
     expect(result.stderr).toContain("extensions/discord/index.ts");
-    expect(
-      fs.existsSync(path.join(root, "runtime/src/plugin-sdk/budgets/easy-leaky.json")),
-    ).toBe(false);
+    expect(fs.existsSync(path.join(root, "runtime/src/plugin-sdk/budgets/easy-leaky.json"))).toBe(false);
   });
 
   it("refuses to register a seam whose module does not exist", () => {
@@ -255,11 +252,9 @@ describe("add-seam.mjs", () => {
     const result = run(root, ["easy-imaginary"]);
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("write runtime/src/plugin-sdk/easy-imaginary.ts first");
-    expect(
-      fs.existsSync(
-        path.join(root, "runtime/scripts/lib/plugin-sdk-entrypoints/easy-imaginary.json"),
-      ),
-    ).toBe(false);
+    expect(fs.existsSync(path.join(root, "runtime/scripts/lib/plugin-sdk-entrypoints/easy-imaginary.json"))).toBe(
+      false,
+    );
   });
 
   it("--check-all names the seam with the gap and exits 1", () => {

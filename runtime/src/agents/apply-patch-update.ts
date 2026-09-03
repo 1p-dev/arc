@@ -73,9 +73,7 @@ function computeReplacements(
     }
 
     if (found === null) {
-      throw new Error(
-        `Failed to find expected lines in ${filePath}:\n${chunk.oldLines.join("\n")}`,
-      );
+      throw new Error(`Failed to find expected lines in ${filePath}:\n${chunk.oldLines.join("\n")}`);
     }
 
     replacements.push([found, pattern.length, newSlice]);
@@ -86,10 +84,7 @@ function computeReplacements(
   return replacements;
 }
 
-function applyReplacements(
-  lines: string[],
-  replacements: Array<[number, number, string[]]>,
-): string[] {
+function applyReplacements(lines: string[], replacements: Array<[number, number, string[]]>): string[] {
   const result = [...lines];
   for (const [startIndex, oldLen, newLines] of [...replacements].toReversed()) {
     for (let i = 0; i < oldLen; i += 1) {
@@ -104,12 +99,7 @@ function applyReplacements(
   return result;
 }
 
-function seekSequence(
-  lines: string[],
-  pattern: string[],
-  start: number,
-  eof: boolean,
-): number | null {
+function seekSequence(lines: string[], pattern: string[], start: number, eof: boolean): number | null {
   if (pattern.length === 0) {
     return start;
   }
@@ -147,12 +137,7 @@ function seekSequence(
   return null;
 }
 
-function linesMatch(
-  lines: string[],
-  pattern: string[],
-  start: number,
-  normalize: (value: string) => string,
-): boolean {
+function linesMatch(lines: string[], pattern: string[], start: number, normalize: (value: string) => string): boolean {
   for (let idx = 0; idx < pattern.length; idx += 1) {
     if (normalize(lines[start + idx]) !== normalize(pattern[idx])) {
       return false;

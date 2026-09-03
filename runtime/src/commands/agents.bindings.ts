@@ -49,10 +49,7 @@ function canUpgradeBindingAccountScope(params: {
   if (normalizeAgentId(params.existing.agentId) !== params.normalizedIncomingAgentId) {
     return false;
   }
-  return (
-    bindingMatchIdentityKey(params.existing.match) ===
-    bindingMatchIdentityKey(params.incoming.match)
-  );
+  return bindingMatchIdentityKey(params.existing.match) === bindingMatchIdentityKey(params.incoming.match);
 }
 
 export function describeBinding(binding: AgentRouteBinding) {

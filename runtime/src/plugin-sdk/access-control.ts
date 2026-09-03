@@ -1,7 +1,4 @@
-export {
-  evaluateResourceAccess,
-  type ResourceAccessEvaluationOptions,
-} from "../access-control/evaluator.js";
+export { evaluateResourceAccess, type ResourceAccessEvaluationOptions } from "../access-control/evaluator.js";
 export type {
   AccessEffect,
   AccessPrincipalRef,

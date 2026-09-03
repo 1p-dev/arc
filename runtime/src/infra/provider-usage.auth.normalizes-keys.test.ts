@@ -78,10 +78,7 @@ describe("resolveProviderAuths key normalization", () => {
     return path.join(home, ".openclaw", "agents", "main", "agent");
   }
 
-  function buildSuiteEnv(
-    home: string,
-    env: Record<string, string | undefined> = {},
-  ): NodeJS.ProcessEnv {
+  function buildSuiteEnv(home: string, env: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
     const suiteEnv: NodeJS.ProcessEnv = {
       ...EMPTY_PROVIDER_ENV,
       HOME: home,
@@ -110,28 +107,19 @@ describe("resolveProviderAuths key normalization", () => {
   async function writeConfig(home: string, config: Record<string, unknown>) {
     const stateDir = path.join(home, ".openclaw");
     await fs.mkdir(stateDir, { recursive: true });
-    await fs.writeFile(
-      path.join(stateDir, "openclaw.json"),
-      `${JSON.stringify(config, null, 2)}\n`,
-      "utf8",
-    );
+    await fs.writeFile(path.join(stateDir, "openclaw.json"), `${JSON.stringify(config, null, 2)}\n`, "utf8");
   }
 
   async function writeProfileOrder(home: string, provider: string, profileIds: string[]) {
     const agentDir = agentDirForHome(home);
-    const parsed = JSON.parse(
-      await fs.readFile(path.join(agentDir, "auth-profiles.json"), "utf8"),
-    ) as Record<string, unknown>;
-    const order = (parsed.order && typeof parsed.order === "object" ? parsed.order : {}) as Record<
+    const parsed = JSON.parse(await fs.readFile(path.join(agentDir, "auth-profiles.json"), "utf8")) as Record<
       string,
       unknown
     >;
+    const order = (parsed.order && typeof parsed.order === "object" ? parsed.order : {}) as Record<string, unknown>;
     order[provider] = profileIds;
     parsed.order = order;
-    await fs.writeFile(
-      path.join(agentDir, "auth-profiles.json"),
-      `${JSON.stringify(parsed, null, 2)}\n`,
-    );
+    await fs.writeFile(path.join(agentDir, "auth-profiles.json"), `${JSON.stringify(parsed, null, 2)}\n`);
   }
 
   async function writeLegacyPiAuth(home: string, raw: string) {
@@ -276,10 +264,7 @@ describe("resolveProviderAuths key normalization", () => {
     await expectResolvedAuthsFromSuiteHome({
       providers: ["zai"],
       setup: async (home) => {
-        await writeLegacyPiAuth(
-          home,
-          `${JSON.stringify({ "z-ai": { access: "legacy-zai-key" } }, null, 2)}\n`,
-        );
+        await writeLegacyPiAuth(home, `${JSON.stringify({ "z-ai": { access: "legacy-zai-key" } }, null, 2)}\n`);
       },
       expected: [{ provider: "zai", token: "legacy-zai-key" }],
     });

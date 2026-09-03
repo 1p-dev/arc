@@ -46,9 +46,7 @@ export function resumeBudgetExhausted(job: Job, fallback: number): boolean {
  * hand-copied duplicate of the tool). Pass `job.orchestrator` and assign the
  * result straight back.
  */
-export function clearOperatorAttention(
-  orchestrator: Job["orchestrator"],
-): NonNullable<Job["orchestrator"]> {
+export function clearOperatorAttention(orchestrator: Job["orchestrator"]): NonNullable<Job["orchestrator"]> {
   return {
     ...orchestrator,
     needsResume: false,
@@ -82,9 +80,7 @@ export function clearOperatorAttention(
  * and the callback was abandoned, a reactivation is exactly the moment to
  * re-test that -- the job may have been re-pointed at a live chat.
  */
-export function clearTerminalNotifications(
-  orchestrator: Job["orchestrator"],
-): NonNullable<Job["orchestrator"]> {
+export function clearTerminalNotifications(orchestrator: Job["orchestrator"]): NonNullable<Job["orchestrator"]> {
   return {
     ...orchestrator,
     completionNotifiedAt: undefined,

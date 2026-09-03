@@ -5,11 +5,7 @@ import { createMatrixRoomInfoResolver } from "./room-info.js";
 function createClientStub() {
   return {
     getRoomStateEvent: vi.fn(
-      async (
-        roomId: string,
-        eventType: string,
-        stateKey: string,
-      ): Promise<Record<string, unknown>> => {
+      async (roomId: string, eventType: string, stateKey: string): Promise<Record<string, unknown>> => {
         if (eventType === "m.room.name") {
           return { name: `Room ${roomId}` };
         }

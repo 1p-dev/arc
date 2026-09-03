@@ -136,9 +136,7 @@ describe("filterPresentMediaLocalRoots", () => {
     const present = path.join(stateDir, "here");
     fs.mkdirSync(present);
     try {
-      expect(filterPresentMediaLocalRoots([present, path.join(stateDir, "gone")])).toEqual([
-        present,
-      ]);
+      expect(filterPresentMediaLocalRoots([present, path.join(stateDir, "gone")])).toEqual([present]);
     } finally {
       fs.rmSync(stateDir, { recursive: true, force: true });
     }
@@ -154,9 +152,7 @@ describe("filterPresentMediaLocalRoots", () => {
       throw err;
     };
 
-    expect(filterPresentMediaLocalRoots([denied], { statSync: refuse("EACCES") })).toEqual([
-      denied,
-    ]);
+    expect(filterPresentMediaLocalRoots([denied], { statSync: refuse("EACCES") })).toEqual([denied]);
     expect(filterPresentMediaLocalRoots([denied], { statSync: refuse("ELOOP") })).toEqual([denied]);
     expect(filterPresentMediaLocalRoots([denied], { statSync: refuse("ENOENT") })).toEqual([]);
     expect(filterPresentMediaLocalRoots([denied], { statSync: refuse("ENOTDIR") })).toEqual([]);

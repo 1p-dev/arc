@@ -84,9 +84,7 @@ async function downloadFile(params: {
     }
     const file = fs.createWriteStream(tempPath);
     const body = response.body as unknown;
-    const readable = isNodeReadableStream(body)
-      ? body
-      : Readable.fromWeb(body as NodeReadableStream);
+    const readable = isNodeReadableStream(body) ? body : Readable.fromWeb(body as NodeReadableStream);
     await pipeline(readable, file);
     await writeFileFromPathWithinRoot({
       rootDir: params.rootDir,
@@ -228,9 +226,7 @@ export async function installDownloadSpec(params: {
   const success = extractResult.code === 0;
   return {
     ok: success,
-    message: success
-      ? `Downloaded and extracted to ${targetDir}`
-      : formatInstallFailureMessage(extractResult),
+    message: success ? `Downloaded and extracted to ${targetDir}` : formatInstallFailureMessage(extractResult),
     stdout: extractResult.stdout.trim(),
     stderr: extractResult.stderr.trim(),
     code: extractResult.code,

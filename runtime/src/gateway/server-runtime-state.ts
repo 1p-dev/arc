@@ -26,11 +26,7 @@ import {
   type GatewayBroadcastFn,
   type GatewayBroadcastToConnIdsFn,
 } from "./server-broadcast.js";
-import {
-  type ChatRunEntry,
-  createChatRunState,
-  createToolEventRecipientRegistry,
-} from "./server-chat.js";
+import { type ChatRunEntry, createChatRunState, createToolEventRecipientRegistry } from "./server-chat.js";
 import { MAX_PREAUTH_PAYLOAD_BYTES } from "./server-constants.js";
 import {
   attachGatewayUpgradeHandler,
@@ -125,11 +121,7 @@ export async function createGatewayRuntimeState(params: {
   chatDeltaSentAt: Map<string, number>;
   chatDeltaLastBroadcastLen: Map<string, number>;
   addChatRun: (sessionId: string, entry: ChatRunEntry) => void;
-  removeChatRun: (
-    sessionId: string,
-    clientRunId: string,
-    sessionKey?: string,
-  ) => ChatRunEntry | undefined;
+  removeChatRun: (sessionId: string, clientRunId: string, sessionKey?: string) => ChatRunEntry | undefined;
   chatAbortControllers: Map<string, ChatAbortControllerEntry>;
   toolEventRecipients: ReturnType<typeof createToolEventRecipientRegistry>;
 }> {
@@ -179,11 +171,7 @@ export async function createGatewayRuntimeState(params: {
       service: easyAuthService,
       allowInternal: true,
       internalSecret:
-        firstEnvironmentValue(
-          "EASY_INTERNAL_SECRET",
-          "SIDECAR_INTERNAL_SECRET",
-          "Sidecar__InternalSecret",
-        ) ?? "",
+        firstEnvironmentValue("EASY_INTERNAL_SECRET", "SIDECAR_INTERNAL_SECRET", "Sidecar__InternalSecret") ?? "",
       internalSecretHeaderName: firstEnvironmentValue(
         "EASY_INTERNAL_SECRET_HEADER",
         "Sidecar__InternalSecretHeaderName",
@@ -247,9 +235,7 @@ export async function createGatewayRuntimeState(params: {
         if (host === bindHosts[0]) {
           throw err;
         }
-        params.log.warn(
-          `gateway: failed to bind loopback alias ${host}:${params.port} (${String(err)})`,
-        );
+        params.log.warn(`gateway: failed to bind loopback alias ${host}:${params.port} (${String(err)})`);
       }
     }
     const httpServer = httpServers[0];
@@ -273,34 +259,18 @@ export async function createGatewayRuntimeState(params: {
       });
     }
 
-    const compatibilityPublicPort = parseCompatibilityPort(
-      "EASY_COMPAT_PUBLIC_PORT",
-      "Sidecar__PublicPort",
-    );
-    const compatibilityInternalPort = parseCompatibilityPort(
-      "EASY_COMPAT_INTERNAL_PORT",
-      "Sidecar__InternalPort",
-    );
-    if (
-      compatibilityPublicPort &&
-      compatibilityInternalPort &&
-      compatibilityPublicPort === compatibilityInternalPort
-    ) {
+    const compatibilityPublicPort = parseCompatibilityPort("EASY_COMPAT_PUBLIC_PORT", "Sidecar__PublicPort");
+    const compatibilityInternalPort = parseCompatibilityPort("EASY_COMPAT_INTERNAL_PORT", "Sidecar__InternalPort");
+    if (compatibilityPublicPort && compatibilityInternalPort && compatibilityPublicPort === compatibilityInternalPort) {
       throw new Error("Easy public and internal compatibility ports must be different");
     }
 
-    const startCompatibilityServer = async (options: {
-      port: number;
-      host: string;
-      internal: boolean;
-    }) => {
+    const startCompatibilityServer = async (options: { port: number; host: string; internal: boolean }) => {
       if (options.port === params.port) {
         if (options.internal) {
           throw new Error("Easy internal compatibility port must differ from the gateway port");
         }
-        params.log.warn(
-          `gateway: skipped duplicate Easy public compatibility port ${options.port}`,
-        );
+        params.log.warn(`gateway: skipped duplicate Easy public compatibility port ${options.port}`);
         return;
       }
       const server = createEasyCompatibilityHttpServer({

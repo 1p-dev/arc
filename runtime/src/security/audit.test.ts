@@ -6,10 +6,7 @@ import type { ChannelPlugin } from "../channels/plugins/types.js";
 import type { EasyConfig } from "../config/config.js";
 import { saveExecApprovals } from "../infra/exec-approvals.js";
 import { withEnvAsync } from "../test-utils/env.js";
-import {
-  collectInstalledSkillsCodeSafetyFindings,
-  collectPluginsCodeSafetyFindings,
-} from "./audit-extra.js";
+import { collectInstalledSkillsCodeSafetyFindings, collectPluginsCodeSafetyFindings } from "./audit-extra.js";
 import type { SecurityAuditOptions, SecurityAuditReport } from "./audit.js";
 import { runSecurityAudit } from "./audit.js";
 import * as skillScanner from "./skill-scanner.js";
@@ -53,21 +50,16 @@ function stubChannelPlugin(params: {
       listAccountIds:
         params.listAccountIds ??
         ((cfg) => {
-          const enabled = Boolean(
-            (cfg.channels as Record<string, unknown> | undefined)?.[params.id],
-          );
+          const enabled = Boolean((cfg.channels as Record<string, unknown> | undefined)?.[params.id]);
           return enabled ? ["default"] : [];
         }),
       inspectAccount:
         params.inspectAccount ??
         ((cfg, accountId) => {
-          const resolvedAccountId =
-            typeof accountId === "string" && accountId ? accountId : "default";
+          const resolvedAccountId = typeof accountId === "string" && accountId ? accountId : "default";
           let account: { config?: Record<string, unknown> } | undefined;
           try {
-            account = params.resolveAccount(cfg, resolvedAccountId) as
-              | { config?: Record<string, unknown> }
-              | undefined;
+            account = params.resolveAccount(cfg, resolvedAccountId) as { config?: Record<string, unknown> } | undefined;
           } catch {
             return null;
           }
@@ -207,9 +199,7 @@ async function audit(
 }
 
 function hasFinding(res: SecurityAuditReport, checkId: string, severity?: string): boolean {
-  return res.findings.some(
-    (f) => f.checkId === checkId && (severity == null || f.severity === severity),
-  );
+  return res.findings.some((f) => f.checkId === checkId && (severity == null || f.severity === severity));
 }
 
 function expectFinding(res: SecurityAuditReport, checkId: string, severity?: string): void {
@@ -236,10 +226,7 @@ async function expectSeverityByExposureCases(params: {
   );
 }
 
-async function runChannelSecurityAudit(
-  cfg: EasyConfig,
-  plugins: ChannelPlugin[],
-): Promise<SecurityAuditReport> {
+async function runChannelSecurityAudit(cfg: EasyConfig, plugins: ChannelPlugin[]): Promise<SecurityAuditReport> {
   return runSecurityAudit({
     config: cfg,
     includeFilesystem: false,
@@ -248,10 +235,7 @@ async function runChannelSecurityAudit(
   });
 }
 
-async function runInstallMetadataAudit(
-  cfg: EasyConfig,
-  stateDir: string,
-): Promise<SecurityAuditReport> {
+async function runInstallMetadataAudit(cfg: EasyConfig, stateDir: string): Promise<SecurityAuditReport> {
   return runSecurityAudit({
     config: cfg,
     includeFilesystem: true,
@@ -295,9 +279,7 @@ describe("security audit", () => {
     const credentialsDir = path.join(sharedChannelSecurityStateDir, "credentials");
     await fs.rm(credentialsDir, { recursive: true, force: true }).catch(() => undefined);
     await fs.mkdir(credentialsDir, { recursive: true, mode: 0o700 });
-    await withEnvAsync({ EASY_STATE_DIR: sharedChannelSecurityStateDir }, () =>
-      fn(sharedChannelSecurityStateDir),
-    );
+    await withEnvAsync({ EASY_STATE_DIR: sharedChannelSecurityStateDir }, () => fn(sharedChannelSecurityStateDir));
   };
 
   const runSharedExtensionsAudit = async (config: EasyConfig) => {
@@ -399,9 +381,7 @@ description: test skill
     const summary = res.findings.find((f) => f.checkId === "summary.attack_surface");
 
     expect(res.findings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ checkId: "summary.attack_surface", severity: "info" }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ checkId: "summary.attack_surface", severity: "info" })]),
     );
     expect(summary?.detail).toContain("trust model: personal assistant");
   });
@@ -577,9 +557,7 @@ description: test skill
     const cases: Array<{
       name: string;
       cfg: EasyConfig;
-      checkId:
-        | "tools.exec.host_sandbox_no_sandbox_defaults"
-        | "tools.exec.host_sandbox_no_sandbox_agents";
+      checkId: "tools.exec.host_sandbox_no_sandbox_defaults" | "tools.exec.host_sandbox_no_sandbox_agents";
     }> = [
       {
         name: "defaults host is sandbox",
@@ -702,10 +680,9 @@ description: test skill
     await Promise.all(
       cases.map(async (testCase) => {
         const res = await audit(testCase.cfg);
-        expect(
-          hasFinding(res, "tools.exec.safe_bins_interpreter_unprofiled", "warn"),
-          testCase.name,
-        ).toBe(testCase.expected);
+        expect(hasFinding(res, "tools.exec.safe_bins_interpreter_unprofiled", "warn"), testCase.name).toBe(
+          testCase.expected,
+        );
       }),
     );
   });
@@ -742,9 +719,7 @@ description: test skill
     await Promise.all(
       cases.map(async (testCase) => {
         const res = await audit(testCase.cfg);
-        expect(hasFinding(res, "tools.exec.safe_bins_broad_behavior", "warn"), testCase.name).toBe(
-          testCase.expected,
-        );
+        expect(hasFinding(res, "tools.exec.safe_bins_broad_behavior", "warn"), testCase.name).toBe(testCase.expected);
       }),
     );
   });
@@ -777,9 +752,7 @@ description: test skill
           },
         } satisfies EasyConfig,
         assert: (res: SecurityAuditReport) => {
-          const finding = res.findings.find(
-            (f) => f.checkId === "tools.exec.safe_bin_trusted_dirs_risky",
-          );
+          const finding = res.findings.find((f) => f.checkId === "tools.exec.safe_bin_trusted_dirs_risky");
           expect(finding?.severity).toBe("warn");
           expect(finding?.detail).toContain(riskyGlobalTrustedDirs[0]);
           expect(finding?.detail).toContain(riskyGlobalTrustedDirs[1]);
@@ -912,10 +885,7 @@ description: test skill
     const cases: Array<{
       name: string;
       cfg: EasyConfig;
-      checkId:
-        | "gateway.trusted_proxies_missing"
-        | "gateway.loopback_no_auth"
-        | "logging.redact_off";
+      checkId: "gateway.trusted_proxies_missing" | "gateway.loopback_no_auth" | "logging.redact_off";
       severity: "warn" | "critical";
       opts?: Omit<SecurityAuditOptions, "config">;
     }> = [
@@ -1003,11 +973,9 @@ description: test skill
           };
         },
         assert: (res: SecurityAuditReport) => {
-          expect(
-            res.findings.some(
-              (f) => f.checkId === "fs.state_dir.perms_readable" && f.severity === "warn",
-            ),
-          ).toBe(true);
+          expect(res.findings.some((f) => f.checkId === "fs.state_dir.perms_readable" && f.severity === "warn")).toBe(
+            true,
+          );
         },
       },
     ] as const;
@@ -1042,8 +1010,7 @@ description: test skill
       {
         name: "warns when sandbox browser containers have missing or stale hash labels",
         run: async () => {
-          const { stateDir, configPath } =
-            await createFilesystemAuditFixture("browser-hash-labels");
+          const { stateDir, configPath } = await createFilesystemAuditFixture("browser-hash-labels");
           return runSecurityAudit({
             config: {},
             includeFilesystem: true,
@@ -1053,9 +1020,7 @@ description: test skill
             execDockerRawFn: (async (args: string[]) => {
               if (args[0] === "ps") {
                 return {
-                  stdout: Buffer.from(
-                    "openclaw-sbx-browser-old\nopenclaw-sbx-browser-missing-hash\n",
-                  ),
+                  stdout: Buffer.from("openclaw-sbx-browser-old\nopenclaw-sbx-browser-missing-hash\n"),
                   stderr: Buffer.alloc(0),
                   code: 0,
                 };
@@ -1083,22 +1048,16 @@ description: test skill
           });
         },
         assert: (res: SecurityAuditReport) => {
-          expect(hasFinding(res, "sandbox.browser_container.hash_label_missing", "warn")).toBe(
-            true,
-          );
+          expect(hasFinding(res, "sandbox.browser_container.hash_label_missing", "warn")).toBe(true);
           expect(hasFinding(res, "sandbox.browser_container.hash_epoch_stale", "warn")).toBe(true);
-          const staleEpoch = res.findings.find(
-            (f) => f.checkId === "sandbox.browser_container.hash_epoch_stale",
-          );
+          const staleEpoch = res.findings.find((f) => f.checkId === "sandbox.browser_container.hash_epoch_stale");
           expect(staleEpoch?.detail).toContain("openclaw-sbx-browser-old");
         },
       },
       {
         name: "skips sandbox browser hash label checks when docker inspect is unavailable",
         run: async () => {
-          const { stateDir, configPath } = await createFilesystemAuditFixture(
-            "browser-hash-labels-skip",
-          );
+          const { stateDir, configPath } = await createFilesystemAuditFixture("browser-hash-labels-skip");
           return runSecurityAudit({
             config: {},
             includeFilesystem: true,
@@ -1118,9 +1077,7 @@ description: test skill
       {
         name: "flags sandbox browser containers with non-loopback published ports",
         run: async () => {
-          const { stateDir, configPath } = await createFilesystemAuditFixture(
-            "browser-non-loopback-publish",
-          );
+          const { stateDir, configPath } = await createFilesystemAuditFixture("browser-non-loopback-publish");
           return runSecurityAudit({
             config: {},
             includeFilesystem: true,
@@ -1158,9 +1115,7 @@ description: test skill
           });
         },
         assert: (res: SecurityAuditReport) => {
-          expect(
-            hasFinding(res, "sandbox.browser_container.non_loopback_publish", "critical"),
-          ).toBe(true);
+          expect(hasFinding(res, "sandbox.browser_container.non_loopback_publish", "critical")).toBe(true);
         },
       },
       {
@@ -1177,9 +1132,7 @@ description: test skill
             },
           }),
         assert: (res: SecurityAuditReport) => {
-          const finding = res.findings.find(
-            (f) => f.checkId === "sandbox.browser_cdp_bridge_unrestricted",
-          );
+          const finding = res.findings.find((f) => f.checkId === "sandbox.browser_cdp_bridge_unrestricted");
           expect(finding?.severity).toBe("warn");
           expect(finding?.detail).toContain("agents.defaults.sandbox.browser");
         },
@@ -1236,9 +1189,7 @@ description: test skill
       execDockerRawFn: execDockerRawUnavailable,
     });
 
-    expect(res.findings).toEqual(
-      expect.arrayContaining([expect.objectContaining({ checkId: "fs.config.symlink" })]),
-    );
+    expect(res.findings).toEqual(expect.arrayContaining([expect.objectContaining({ checkId: "fs.config.symlink" })]));
     expect(res.findings.some((f) => f.checkId === "fs.config.perms_writable")).toBe(false);
     expect(res.findings.some((f) => f.checkId === "fs.config.perms_world_readable")).toBe(false);
     expect(res.findings.some((f) => f.checkId === "fs.config.perms_group_readable")).toBe(false);
@@ -1283,11 +1234,7 @@ description: test skill
           const workspaceDir = path.join(tmp, "workspace");
           await fs.mkdir(stateDir, { recursive: true, mode: 0o700 });
           await fs.mkdir(path.join(workspaceDir, "skills", "safe"), { recursive: true });
-          await fs.writeFile(
-            path.join(workspaceDir, "skills", "safe", "SKILL.md"),
-            "# in workspace\n",
-            "utf-8",
-          );
+          await fs.writeFile(path.join(workspaceDir, "skills", "safe", "SKILL.md"), "# in workspace\n", "utf-8");
           return { stateDir, workspaceDir };
         },
         assert: (res: SecurityAuditReport) => {
@@ -1448,9 +1395,7 @@ description: test skill
         const res = await audit(testCase.cfg);
         if (testCase.expectedFindings.length > 0) {
           expect(res.findings, testCase.name).toEqual(
-            expect.arrayContaining(
-              testCase.expectedFindings.map((finding) => expect.objectContaining(finding)),
-            ),
+            expect.arrayContaining(testCase.expectedFindings.map((finding) => expect.objectContaining(finding))),
           );
         }
         const expectedAbsent = "expectedAbsent" in testCase ? testCase.expectedAbsent : [];
@@ -1502,9 +1447,7 @@ description: test skill
     await Promise.all(
       cases.map(async (testCase) => {
         const res = await audit(testCase.cfg);
-        const finding = res.findings.find(
-          (f) => f.checkId === "gateway.nodes.deny_commands_ineffective",
-        );
+        const finding = res.findings.find((f) => f.checkId === "gateway.nodes.deny_commands_ineffective");
         expect(finding?.severity, testCase.name).toBe("warn");
         for (const text of testCase.detailIncludes) {
           expect(finding?.detail, `${testCase.name}:${text}`).toContain(text);
@@ -1560,15 +1503,12 @@ description: test skill
           expectNoFinding(res, "gateway.nodes.allow_commands_dangerous");
           return;
         }
-        const expectedSeverity =
-          "expectedSeverity" in testCase ? testCase.expectedSeverity : undefined;
+        const expectedSeverity = "expectedSeverity" in testCase ? testCase.expectedSeverity : undefined;
         if (!expectedSeverity) {
           return;
         }
 
-        const finding = res.findings.find(
-          (f) => f.checkId === "gateway.nodes.allow_commands_dangerous",
-        );
+        const finding = res.findings.find((f) => f.checkId === "gateway.nodes.allow_commands_dangerous");
         expect(finding?.severity, testCase.name).toBe(expectedSeverity);
         expect(finding?.detail, testCase.name).toContain("camera.snap");
         expect(finding?.detail, testCase.name).toContain("screen.record");
@@ -1673,8 +1613,7 @@ description: test skill
         browser: {
           profiles: {
             remote: {
-              cdpUrl:
-                "http://169.254.169.254:9222/json/version?token=supersecrettokenvalue1234567890",
+              cdpUrl: "http://169.254.169.254:9222/json/version?token=supersecrettokenvalue1234567890",
               color: "#0066CC",
             },
           },
@@ -1690,9 +1629,7 @@ description: test skill
     const res = await audit(testCase.cfg, { env: {} });
 
     if (testCase.expectedFinding) {
-      expect(res.findings).toEqual(
-        expect.arrayContaining([expect.objectContaining(testCase.expectedFinding)]),
-      );
+      expect(res.findings).toEqual(expect.arrayContaining([expect.objectContaining(testCase.expectedFinding)]));
     }
     if (testCase.expectedNoFinding) {
       expectNoFinding(res, testCase.expectedNoFinding);
@@ -1758,9 +1695,7 @@ description: test skill
             expect.arrayContaining([expect.objectContaining(testCase.expectedFinding)]),
           );
         }
-        const finding = res.findings.find(
-          (f) => f.checkId === "config.insecure_or_dangerous_flags",
-        );
+        const finding = res.findings.find((f) => f.checkId === "config.insecure_or_dangerous_flags");
         expect(finding, testCase.name).toBeTruthy();
         expect(finding?.severity, testCase.name).toBe("warn");
         for (const detail of testCase.expectedDangerousDetails) {
@@ -1814,9 +1749,7 @@ description: test skill
     },
   ])("$name", async (testCase) => {
     const res = await audit(testCase.cfg);
-    expect(res.findings).toEqual(
-      expect.arrayContaining([expect.objectContaining(testCase.expectedFinding)]),
-    );
+    expect(res.findings).toEqual(expect.arrayContaining([expect.objectContaining(testCase.expectedFinding)]));
     if (testCase.expectedNoFinding) {
       expectNoFinding(res, testCase.expectedNoFinding);
     }
@@ -1837,9 +1770,7 @@ description: test skill
     expectFinding(res, "gateway.control_ui.host_header_origin_fallback", "critical");
     expectNoFinding(res, "gateway.control_ui.allowed_origins_required");
     const flags = res.findings.find((f) => f.checkId === "config.insecure_or_dangerous_flags");
-    expect(flags?.detail ?? "").toContain(
-      "gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback=true",
-    );
+    expect(flags?.detail ?? "").toContain("gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback=true");
   });
 
   it.each([
@@ -2095,10 +2026,7 @@ description: test skill
     await Promise.all(
       cases.map(async (testCase) => {
         const res = await audit(testCase.cfg);
-        expect(
-          hasFinding(res, testCase.expectedCheckId, testCase.expectedSeverity),
-          testCase.name,
-        ).toBe(true);
+        expect(hasFinding(res, testCase.expectedCheckId, testCase.expectedSeverity), testCase.name).toBe(true);
         if (testCase.suppressesGenericSharedSecretFindings) {
           expect(hasFinding(res, "gateway.bind_no_auth"), testCase.name).toBe(false);
           expect(hasFinding(res, "gateway.auth_no_rate_limit"), testCase.name).toBe(false);
@@ -2153,13 +2081,9 @@ description: test skill
       plugins,
     });
 
-    expect(res.findings.map((finding) => finding.checkId)).not.toContain(
-      "channels.whatsapp.dm.scope_main_multiuser",
-    );
+    expect(res.findings.map((finding) => finding.checkId)).not.toContain("channels.whatsapp.dm.scope_main_multiuser");
     expect(
-      res.findings.some((finding) =>
-        `${finding.detail ?? ""}${finding.remediation ?? ""}`.includes("session.dmScope"),
-      ),
+      res.findings.some((finding) => `${finding.detail ?? ""}${finding.remediation ?? ""}`.includes("session.dmScope")),
     ).toBe(false);
   });
 
@@ -2218,9 +2142,7 @@ description: test skill
         });
 
         expect(
-          res.findings.some(
-            (finding) => finding.checkId === "channels.discord.commands.native.no_allowlists",
-          ),
+          res.findings.some((finding) => finding.checkId === "channels.discord.commands.native.no_allowlists"),
           testCase.name,
         ).toBe(testCase.expectFinding);
       });
@@ -2272,24 +2194,14 @@ description: test skill
               return {
                 accountId: "default",
                 enabled: true,
-                configured:
-                  Boolean(token) &&
-                  typeof token === "object" &&
-                  !Array.isArray(token) &&
-                  "source" in token,
+                configured: Boolean(token) && typeof token === "object" && !Array.isArray(token) && "source" in token,
                 token: "",
                 tokenSource:
-                  Boolean(token) &&
-                  typeof token === "object" &&
-                  !Array.isArray(token) &&
-                  "source" in token
+                  Boolean(token) && typeof token === "object" && !Array.isArray(token) && "source" in token
                     ? "config"
                     : "none",
                 tokenStatus:
-                  Boolean(token) &&
-                  typeof token === "object" &&
-                  !Array.isArray(token) &&
-                  "source" in token
+                  Boolean(token) && typeof token === "object" && !Array.isArray(token) && "source" in token
                     ? "configured_unavailable"
                     : "missing",
                 config: channel,
@@ -2465,9 +2377,7 @@ description: test skill
       plugins: [plugin],
     });
 
-    const finding = res.findings.find(
-      (entry) => entry.checkId === "channels.zalouser.account.read_only_resolution",
-    );
+    const finding = res.findings.find((entry) => entry.checkId === "channels.zalouser.account.read_only_resolution");
     expect(finding?.severity).toBe("warn");
     expect(finding?.title).toContain("could not be fully resolved");
     expect(finding?.detail).toContain("zalouser:default: failed to resolve account");
@@ -2639,9 +2549,7 @@ description: test skill
       }
 
       if (testCase.expectFindingMatch) {
-        expect(res.findings).toEqual(
-          expect.arrayContaining([expect.objectContaining(testCase.expectFindingMatch)]),
-        );
+        expect(res.findings).toEqual(expect.arrayContaining([expect.objectContaining(testCase.expectFindingMatch)]));
       }
     });
   });
@@ -2694,9 +2602,7 @@ description: test skill
   ])("$name", async (testCase) => {
     await withChannelSecurityStateDir(async () => {
       const res = await runChannelSecurityAudit(testCase.cfg, [synologyChatPlugin]);
-      expect(res.findings).toEqual(
-        expect.arrayContaining([expect.objectContaining(testCase.expectedMatch)]),
-      );
+      expect(res.findings).toEqual(expect.arrayContaining([expect.objectContaining(testCase.expectedMatch)]));
     });
   });
 
@@ -2786,9 +2692,7 @@ description: test skill
   ])("$name", async (testCase) => {
     await withChannelSecurityStateDir(async () => {
       const res = await runChannelSecurityAudit(testCase.cfg, [zalouserPlugin]);
-      const finding = res.findings.find(
-        (entry) => entry.checkId === "channels.zalouser.groups.mutable_entries",
-      );
+      const finding = res.findings.find((entry) => entry.checkId === "channels.zalouser.groups.mutable_entries");
 
       expect(finding).toBeDefined();
       expect(finding?.severity).toBe(testCase.expectedSeverity);
@@ -2799,9 +2703,7 @@ description: test skill
         expect(finding?.detail).not.toContain(snippet);
       }
       if (testCase.expectFindingMatch) {
-        expect(res.findings).toEqual(
-          expect.arrayContaining([expect.objectContaining(testCase.expectFindingMatch)]),
-        );
+        expect(res.findings).toEqual(expect.arrayContaining([expect.objectContaining(testCase.expectFindingMatch)]));
       }
     });
   });
@@ -2912,9 +2814,7 @@ description: test skill
     await withChannelSecurityStateDir(async () => {
       const res = await runChannelSecurityAudit(testCase.cfg, testCase.plugins);
 
-      expect(res.findings).toEqual(
-        expect.arrayContaining([expect.objectContaining(testCase.expectedFinding)]),
-      );
+      expect(res.findings).toEqual(expect.arrayContaining([expect.objectContaining(testCase.expectedFinding)]));
     });
   });
 
@@ -3092,11 +2992,7 @@ description: test skill
         const res = await audit(testCase.cfg, env ? { env } : undefined);
         expectFinding(res, testCase.expectedFinding, testCase.expectedSeverity);
         if ("expectedExtraFinding" in testCase) {
-          expectFinding(
-            res,
-            testCase.expectedExtraFinding.checkId,
-            testCase.expectedExtraFinding.severity,
-          );
+          expectFinding(res, testCase.expectedExtraFinding.checkId, testCase.expectedExtraFinding.severity);
         }
       }),
     );
@@ -3163,13 +3059,9 @@ description: test skill
     const res = await audit(testCase.cfg, testCase.auditOptions);
 
     if (testCase.expectedFinding) {
-      expect(res.findings).toEqual(
-        expect.arrayContaining([expect.objectContaining(testCase.expectedFinding)]),
-      );
+      expect(res.findings).toEqual(expect.arrayContaining([expect.objectContaining(testCase.expectedFinding)]));
       if (testCase.detailIncludes) {
-        const finding = res.findings.find(
-          (entry) => entry.checkId === testCase.expectedFinding?.checkId,
-        );
+        const finding = res.findings.find((entry) => entry.checkId === testCase.expectedFinding?.checkId);
         for (const text of testCase.detailIncludes) {
           expect(finding?.detail, `${testCase.name}:${text}`).toContain(text);
         }
@@ -3234,21 +3126,15 @@ description: test skill
       stateDir,
       configPath,
       platform: isWindows ? "win32" : undefined,
-      env: isWindows
-        ? { ...process.env, USERNAME: "Tester", USERDOMAIN: "DESKTOP-TEST" }
-        : undefined,
+      env: isWindows ? { ...process.env, USERNAME: "Tester", USERDOMAIN: "DESKTOP-TEST" } : undefined,
       execIcacls,
       execDockerRawFn: execDockerRawUnavailable,
     });
 
-    const expectedCheckId = isWindows
-      ? "fs.config_include.perms_writable"
-      : "fs.config_include.perms_world_readable";
+    const expectedCheckId = isWindows ? "fs.config_include.perms_writable" : "fs.config_include.perms_world_readable";
 
     expect(res.findings).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ checkId: expectedCheckId, severity: "critical" }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ checkId: expectedCheckId, severity: "critical" })]),
     );
   });
 
@@ -3428,9 +3314,7 @@ description: test skill
           tools: { profile: "coding" },
         } satisfies EasyConfig,
         assert: (res: SecurityAuditReport) => {
-          expect(
-            res.findings.some((f) => f.checkId === "plugins.tools_reachable_permissive_policy"),
-          ).toBe(false);
+          expect(res.findings.some((f) => f.checkId === "plugins.tools_reachable_permissive_policy")).toBe(false);
         },
       },
       {
@@ -3534,16 +3418,14 @@ description: test skill
               },
         ) => {
           const pluginFinding = result.pluginFindings.find(
-            (finding) =>
-              finding.checkId === "plugins.code_safety" && finding.severity === "critical",
+            (finding) => finding.checkId === "plugins.code_safety" && finding.severity === "critical",
           );
           expect(pluginFinding).toBeDefined();
           expect(pluginFinding?.detail).toContain("dangerous-exec");
           expect(pluginFinding?.detail).toMatch(/\.hidden[\\/]+index\.js:\d+/);
 
           const skillFinding = result.skillFindings.find(
-            (finding) =>
-              finding.checkId === "skills.code_safety" && finding.severity === "critical",
+            (finding) => finding.checkId === "skills.code_safety" && finding.severity === "critical",
           );
           expect(skillFinding).toBeDefined();
           expect(skillFinding?.detail).toContain("dangerous-exec");
@@ -3573,9 +3455,7 @@ description: test skill
       {
         name: "reports scan_failed when plugin code scanner throws during deep audit",
         run: async () => {
-          const scanSpy = vi
-            .spyOn(skillScanner, "scanDirectoryWithSummary")
-            .mockRejectedValueOnce(new Error("boom"));
+          const scanSpy = vi.spyOn(skillScanner, "scanDirectoryWithSummary").mockRejectedValueOnce(new Error("boom"));
           try {
             const tmpDir = await makeTmpDir("audit-scanner-throws");
             const pluginDir = path.join(tmpDir, "extensions", "scanfail-plugin");
@@ -3664,11 +3544,9 @@ description: test skill
           },
         } satisfies EasyConfig,
         assert: (res: SecurityAuditReport) => {
-          expect(
-            res.findings.some(
-              (f) => f.checkId === "security.exposure.open_groups_with_runtime_or_fs",
-            ),
-          ).toBe(false);
+          expect(res.findings.some((f) => f.checkId === "security.exposure.open_groups_with_runtime_or_fs")).toBe(
+            false,
+          );
         },
       },
       {
@@ -3683,11 +3561,9 @@ description: test skill
           },
         } satisfies EasyConfig,
         assert: (res: SecurityAuditReport) => {
-          expect(
-            res.findings.some(
-              (f) => f.checkId === "security.exposure.open_groups_with_runtime_or_fs",
-            ),
-          ).toBe(false);
+          expect(res.findings.some((f) => f.checkId === "security.exposure.open_groups_with_runtime_or_fs")).toBe(
+            false,
+          );
         },
       },
       {
@@ -3708,13 +3584,9 @@ description: test skill
           tools: { elevated: { enabled: false } },
         } satisfies EasyConfig,
         assert: (res: SecurityAuditReport) => {
-          const finding = res.findings.find(
-            (f) => f.checkId === "security.trust_model.multi_user_heuristic",
-          );
+          const finding = res.findings.find((f) => f.checkId === "security.trust_model.multi_user_heuristic");
           expect(finding?.severity).toBe("warn");
-          expect(finding?.detail).toContain(
-            'channels.discord.groupPolicy="allowlist" with configured group targets',
-          );
+          expect(finding?.detail).toContain('channels.discord.groupPolicy="allowlist" with configured group targets');
           expect(finding?.detail).toContain("personal-assistant");
           expect(finding?.remediation).toContain('agents.defaults.sandbox.mode="all"');
         },
@@ -3747,10 +3619,7 @@ description: test skill
     const makeProbeCapture = () => {
       let capturedAuth: { token?: string; password?: string } | undefined;
       return {
-        probeGatewayFn: async (opts: {
-          url: string;
-          auth?: { token?: string; password?: string };
-        }) => {
+        probeGatewayFn: async (opts: { url: string; auth?: { token?: string; password?: string } }) => {
           capturedAuth = opts.auth;
           return successfulProbeResult(opts.url);
         },
@@ -3886,9 +3755,7 @@ description: test skill
         env: {},
       });
 
-      const warning = res.findings.find(
-        (finding) => finding.checkId === "gateway.probe_auth_secretref_unavailable",
-      );
+      const warning = res.findings.find((finding) => finding.checkId === "gateway.probe_auth_secretref_unavailable");
       expect(warning?.severity).toBe("warn");
       expect(warning?.detail).toContain("gateway.auth.token");
     });

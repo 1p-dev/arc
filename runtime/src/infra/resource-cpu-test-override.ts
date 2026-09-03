@@ -72,8 +72,7 @@ function parsePersisted(value: unknown): PersistedCpuTestOverride | null {
   return {
     v: 1,
     throttledPercent,
-    updatedAtMs:
-      typeof raw.updatedAtMs === "number" && Number.isFinite(raw.updatedAtMs) ? raw.updatedAtMs : 0,
+    updatedAtMs: typeof raw.updatedAtMs === "number" && Number.isFinite(raw.updatedAtMs) ? raw.updatedAtMs : 0,
   };
 }
 
@@ -119,9 +118,7 @@ export async function setCpuTestOverride(
   });
 }
 
-export async function clearCpuTestOverride(options?: {
-  stateDir?: string;
-}): Promise<CpuTestOverrideStatus> {
+export async function clearCpuTestOverride(options?: { stateDir?: string }): Promise<CpuTestOverrideStatus> {
   const filePath = resolveOverridePath(options?.stateDir);
   return await withLock(async () => {
     await fs.rm(filePath, { force: true });

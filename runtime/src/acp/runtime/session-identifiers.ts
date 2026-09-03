@@ -9,28 +9,23 @@ type SessionResumeHintResolver = (params: { agentSessionId: string }) => string;
 const ACP_AGENT_RESUME_HINT_BY_KEY = new Map<string, SessionResumeHintResolver>([
   [
     "codex",
-    ({ agentSessionId }) =>
-      `resume in Codex CLI: \`codex resume ${agentSessionId}\` (continues this conversation).`,
+    ({ agentSessionId }) => `resume in Codex CLI: \`codex resume ${agentSessionId}\` (continues this conversation).`,
   ],
   [
     "openai-codex",
-    ({ agentSessionId }) =>
-      `resume in Codex CLI: \`codex resume ${agentSessionId}\` (continues this conversation).`,
+    ({ agentSessionId }) => `resume in Codex CLI: \`codex resume ${agentSessionId}\` (continues this conversation).`,
   ],
   [
     "codex-cli",
-    ({ agentSessionId }) =>
-      `resume in Codex CLI: \`codex resume ${agentSessionId}\` (continues this conversation).`,
+    ({ agentSessionId }) => `resume in Codex CLI: \`codex resume ${agentSessionId}\` (continues this conversation).`,
   ],
   [
     "kimi",
-    ({ agentSessionId }) =>
-      `resume in Kimi CLI: \`kimi resume ${agentSessionId}\` (continues this conversation).`,
+    ({ agentSessionId }) => `resume in Kimi CLI: \`kimi resume ${agentSessionId}\` (continues this conversation).`,
   ],
   [
     "moonshot-kimi",
-    ({ agentSessionId }) =>
-      `resume in Kimi CLI: \`kimi resume ${agentSessionId}\` (continues this conversation).`,
+    ({ agentSessionId }) => `resume in Kimi CLI: \`kimi resume ${agentSessionId}\` (continues this conversation).`,
   ],
 ]);
 
@@ -50,10 +45,7 @@ function normalizeAgentHintKey(value: unknown): string | undefined {
   return normalized.toLowerCase().replace(/[\s_]+/g, "-");
 }
 
-function resolveAcpAgentResumeHintLine(params: {
-  agentId?: string;
-  agentSessionId?: string;
-}): string | undefined {
+function resolveAcpAgentResumeHintLine(params: { agentId?: string; agentSessionId?: string }): string | undefined {
   const agentSessionId = normalizeText(params.agentSessionId);
   const agentKey = normalizeAgentHintKey(params.agentId);
   if (!agentSessionId || !agentKey) {
@@ -63,10 +55,7 @@ function resolveAcpAgentResumeHintLine(params: {
   return resolver ? resolver({ agentSessionId }) : undefined;
 }
 
-export function resolveAcpSessionIdentifierLines(params: {
-  sessionKey: string;
-  meta?: SessionAcpMeta;
-}): string[] {
+export function resolveAcpSessionIdentifierLines(params: { sessionKey: string; meta?: SessionAcpMeta }): string[] {
   const backend = normalizeText(params.meta?.backend) ?? "backend";
   const identity = resolveSessionIdentityFromMeta(params.meta);
   return resolveAcpSessionIdentifierLinesFromIdentity({
@@ -115,10 +104,7 @@ export function resolveAcpSessionCwd(meta?: SessionAcpMeta): string | undefined 
   return normalizeText(meta?.cwd);
 }
 
-export function resolveAcpThreadSessionDetailLines(params: {
-  sessionKey: string;
-  meta?: SessionAcpMeta;
-}): string[] {
+export function resolveAcpThreadSessionDetailLines(params: { sessionKey: string; meta?: SessionAcpMeta }): string[] {
   const meta = params.meta;
   const identity = resolveSessionIdentityFromMeta(meta);
   const backend = normalizeText(meta?.backend) ?? "backend";

@@ -54,9 +54,7 @@ function seedStore(agentDir: string): void {
 }
 
 function readStoreFile(agentDir: string): Record<string, unknown> {
-  return JSON.parse(
-    fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"),
-  ) as Record<string, unknown>;
+  return JSON.parse(fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8")) as Record<string, unknown>;
 }
 
 function withTempAgentDir(run: (agentDir: string) => Promise<void>): () => Promise<void> {

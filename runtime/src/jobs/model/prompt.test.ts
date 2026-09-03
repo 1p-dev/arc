@@ -12,10 +12,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  closeOrchestrationDb,
-  setOrchestrationDbPathForTests,
-} from "../../easy-db/orchestration-store.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
 import type { Job, Run, Task } from "../../orchestration/types.js";
 import { createProject, linkEntity } from "../../projects/store.js";
 import { buildJobResumePrompt, buildJobSystemPrompt, formatTaskWorkspaceRefs } from "./prompt.js";
@@ -49,9 +46,7 @@ function job(over: Partial<Job> = {}): Job {
     status: "active",
     createdAt: T,
     updatedAt: T,
-    workspaces: [
-      { provider: "local", uri: "/w", path: "jobs/x", workspaceId: "ws-1", label: "Main" },
-    ],
+    workspaces: [{ provider: "local", uri: "/w", path: "jobs/x", workspaceId: "ws-1", label: "Main" }],
     team: {
       coordinator: { agentId: "coord", role: "lead", mode: "normal" },
       members: [],
@@ -91,10 +86,7 @@ function task(over: Partial<Task> = {}): Task {
   };
 }
 
-function teamWith(
-  config: Partial<Job["team"]["config"]>,
-  members: Job["team"]["members"] = [],
-): Job["team"] {
+function teamWith(config: Partial<Job["team"]["config"]>, members: Job["team"]["members"] = []): Job["team"] {
   return {
     coordinator: { agentId: "coord", role: "lead", mode: "normal" },
     members,
@@ -133,9 +125,7 @@ describe("formatTaskWorkspaceRefs", () => {
     // produces one line. Pinned as the string a coordinator would actually be
     // shown. (coordination-context's own worker-context builder DOES reach its
     // equivalent fallback, because it filters missing workspaces out first.)
-    expect(formatTaskWorkspaceRefs(task({ workspaceIndexes: [] }), [])).toBe(
-      "- [0] (invalid workspace index)",
-    );
+    expect(formatTaskWorkspaceRefs(task({ workspaceIndexes: [] }), [])).toBe("- [0] (invalid workspace index)");
   });
 });
 
@@ -180,9 +170,7 @@ describe("buildJobSystemPrompt", () => {
   });
 
   it("includes the run's own plan when it has one", async () => {
-    expect(await buildJobSystemPrompt(job(), run({ plan: "do A then B" }), "s")).toContain(
-      "Run plan:\ndo A then B",
-    );
+    expect(await buildJobSystemPrompt(job(), run({ plan: "do A then B" }), "s")).toContain("Run plan:\ndo A then B");
   });
 
   it("excerpts the living plan from Status to the first Decisions heading, and says where the rest is", async () => {
@@ -220,23 +208,17 @@ describe("buildJobSystemPrompt", () => {
   });
 
   it("adds the consultation block only when planning is required", async () => {
-    expect(await buildJobSystemPrompt(job(), run(), "s")).not.toContain(
-      "## Operator Consultation Required",
-    );
-    const text = await buildJobSystemPrompt(
-      job({ team: teamWith({ requirePlanning: true }) }),
-      run(),
-      "s",
-    );
+    expect(await buildJobSystemPrompt(job(), run(), "s")).not.toContain("## Operator Consultation Required");
+    const text = await buildJobSystemPrompt(job({ team: teamWith({ requirePlanning: true }) }), run(), "s");
     expect(text).toContain("## Operator Consultation Required");
     expect(text).toContain("operator_ask(question, context, urgency)");
   });
 
   it("adds the approval block only when plan approval is on", async () => {
     expect(await buildJobSystemPrompt(job(), run(), "s")).not.toContain("## Plan Approval");
-    expect(
-      await buildJobSystemPrompt(job({ team: teamWith({ planApproval: true }) }), run(), "s"),
-    ).toContain("## Plan Approval");
+    expect(await buildJobSystemPrompt(job({ team: teamWith({ planApproval: true }) }), run(), "s")).toContain(
+      "## Plan Approval",
+    );
   });
 
   it("builds the sandbox section from the job's own settings", async () => {
@@ -290,9 +272,7 @@ describe("buildJobSystemPrompt", () => {
 describe("buildJobResumePrompt", () => {
   it("loads the resume template, prefixes it and interpolates the job title", async () => {
     const text = await buildJobResumePrompt(job(), []);
-    expect(
-      text.startsWith('[Subagent Context] You are resuming coordination of job: "Ship the thing".'),
-    ).toBe(true);
+    expect(text.startsWith('[Subagent Context] You are resuming coordination of job: "Ship the thing".')).toBe(true);
     expect(text).not.toContain("{{jobTitle}}");
     expect(text.endsWith("\nJob ID: job-1")).toBe(true);
   });
@@ -300,23 +280,15 @@ describe("buildJobResumePrompt", () => {
   it("surfaces the resume reason, which is where an operator's answer arrives", async () => {
     // Without this the coordinator resumes blind, sees no answer and
     // re-escalates the same question (invoice-chaser 0e9b0a28).
-    const text = await buildJobResumePrompt(
-      job(),
-      [],
-      undefined,
-      "The operator said: use haiku form",
-    );
+    const text = await buildJobResumePrompt(job(), [], undefined, "The operator said: use haiku form");
     expect(text).toContain("## Why you're being resumed");
     expect(text).toContain("The operator said: use haiku form");
   });
 
-  it.each([[undefined], [""], ["   "], ["Unknown"]])(
-    "omits the reason block for %s",
-    async (reason) => {
-      const text = await buildJobResumePrompt(job(), [], undefined, reason as string | undefined);
-      expect(text).not.toContain("## Why you're being resumed");
-    },
-  );
+  it.each([[undefined], [""], ["   "], ["Unknown"]])("omits the reason block for %s", async (reason) => {
+    const text = await buildJobResumePrompt(job(), [], undefined, reason as string | undefined);
+    expect(text).not.toContain("## Why you're being resumed");
+  });
 
   it("renders each pending task with its status, ids, dependencies and workspaces", async () => {
     const text = await buildJobResumePrompt(job(), [
@@ -349,9 +321,7 @@ describe("buildJobResumePrompt", () => {
   it("always tells the coordinator to prefer resuming a worker over spawning one", async () => {
     const text = await buildJobResumePrompt(job(), []);
     expect(text).toContain("worker_list({ jobId, runId, includeTerminal: true })");
-    expect(text).toContain(
-      "Prefer resuming an existing worker session over spawning a replacement.",
-    );
+    expect(text).toContain("Prefer resuming an existing worker session over spawning a replacement.");
   });
 
   it("names a previous session when there was one, and warns off session_digest", async () => {

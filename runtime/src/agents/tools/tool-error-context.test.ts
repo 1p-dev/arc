@@ -14,10 +14,7 @@ describe("classifyToolError", () => {
     ["rate limit exceeded, try again later", "transient"],
     ["Gmail auth failed: no credentials found", "config"],
     ["web_search is disabled in config.", "config"],
-    [
-      "web_search has no provider available (configure a web-search provider or API key).",
-      "config",
-    ],
+    ["web_search has no provider available (configure a web-search provider or API key).", "config"],
     ["something totally generic happened", undefined],
     ["", undefined],
   ];

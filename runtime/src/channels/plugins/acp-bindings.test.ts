@@ -20,8 +20,7 @@ vi.mock("./index.js", () => ({
 
 vi.mock("../../plugins/runtime.js", () => ({
   getActivePluginRegistry: (...args: unknown[]) => getActivePluginRegistryMock(...args),
-  getActivePluginRegistryVersion: (...args: unknown[]) =>
-    getActivePluginRegistryVersionMock(...args),
+  getActivePluginRegistryVersion: (...args: unknown[]) => getActivePluginRegistryVersionMock(...args),
 }));
 
 async function importConfiguredBindings() {

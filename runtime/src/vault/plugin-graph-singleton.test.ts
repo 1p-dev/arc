@@ -8,15 +8,8 @@ import {
   type AgentExecVaultUseInput,
 } from "./agent-exec-use.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
-import {
-  clearVaultItemReferenceSourcesForTests,
-  listRegisteredVaultItemReferences,
-} from "./references.js";
-import {
-  closeVaultRuntimeForTests,
-  getVaultService,
-  setVaultRuntimeOptionsForTests,
-} from "./runtime.js";
+import { clearVaultItemReferenceSourcesForTests, listRegisteredVaultItemReferences } from "./references.js";
+import { closeVaultRuntimeForTests, getVaultService, setVaultRuntimeOptionsForTests } from "./runtime.js";
 import type { VaultStoredItem } from "./types.js";
 
 /**
@@ -64,9 +57,7 @@ describe("vault state across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of these modules in its graph.
-    expect(aliasMap["easy/plugin-sdk/vault"]?.replace(/\\/g, "/")).toMatch(
-      /\/src\/plugin-sdk\/vault\.ts$/,
-    );
+    expect(aliasMap["easy/plugin-sdk/vault"]?.replace(/\\/g, "/")).toMatch(/\/src\/plugin-sdk\/vault\.ts$/);
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
@@ -172,8 +163,6 @@ describe("vault state across plugin loader module graphs", () => {
     });
 
     dispose();
-    await expect(prepareAgentExecVaultUse(EXEC_INPUT)).rejects.toThrow(
-      /broker bridge is not registered/,
-    );
+    await expect(prepareAgentExecVaultUse(EXEC_INPUT)).rejects.toThrow(/broker bridge is not registered/);
   });
 });

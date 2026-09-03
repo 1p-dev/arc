@@ -79,15 +79,12 @@ describe("method scope resolution", () => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
   });
 
-  it.each([
-    "project.list",
-    "project.get",
-    "project.links.list",
-    "project.members.list",
-    "project.membership.get",
-  ])("classifies project read method %s", (method) => {
-    expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.read"]);
-  });
+  it.each(["project.list", "project.get", "project.links.list", "project.members.list", "project.membership.get"])(
+    "classifies project read method %s",
+    (method) => {
+      expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.read"]);
+    },
+  );
 
   it.each([
     ["context_connections.inspect", ["operator.read"]],
@@ -160,24 +157,22 @@ describe("method scope resolution", () => {
   });
 
   it("allows context connection reads while bulk updates require write", () => {
-    expect(
-      authorizeOperatorScopesForMethod("context_connections.inspect", ["operator.read"]),
-    ).toEqual({ allowed: true });
-    expect(
-      authorizeOperatorScopesForMethod("context_connections.entity_projects", ["operator.read"]),
-    ).toEqual({ allowed: true });
-    expect(
-      authorizeOperatorScopesForMethod("context_connections.preview", ["operator.read"]),
-    ).toEqual({ allowed: true });
-    expect(
-      authorizeOperatorScopesForMethod("context_connections.bulk_update", ["operator.read"]),
-    ).toEqual({
+    expect(authorizeOperatorScopesForMethod("context_connections.inspect", ["operator.read"])).toEqual({
+      allowed: true,
+    });
+    expect(authorizeOperatorScopesForMethod("context_connections.entity_projects", ["operator.read"])).toEqual({
+      allowed: true,
+    });
+    expect(authorizeOperatorScopesForMethod("context_connections.preview", ["operator.read"])).toEqual({
+      allowed: true,
+    });
+    expect(authorizeOperatorScopesForMethod("context_connections.bulk_update", ["operator.read"])).toEqual({
       allowed: false,
       missingScope: "operator.write",
     });
-    expect(
-      authorizeOperatorScopesForMethod("context_connections.bulk_update", ["operator.write"]),
-    ).toEqual({ allowed: true });
+    expect(authorizeOperatorScopesForMethod("context_connections.bulk_update", ["operator.write"])).toEqual({
+      allowed: true,
+    });
   });
 
   it.each([
@@ -228,34 +223,30 @@ describe("operator scope authorization", () => {
   });
 
   it("requires owner scope for Workspace Google Drive setup", () => {
-    expect(
-      authorizeOperatorScopesForMethod("workspace.googleDrive.connect", ["operator.write"]),
-    ).toEqual({
+    expect(authorizeOperatorScopesForMethod("workspace.googleDrive.connect", ["operator.write"])).toEqual({
       allowed: false,
       missingScope: "operator.admin",
     });
-    expect(
-      authorizeOperatorScopesForMethod("workspace.googleDrive.connect", ["operator.admin"]),
-    ).toEqual({
+    expect(authorizeOperatorScopesForMethod("workspace.googleDrive.connect", ["operator.admin"])).toEqual({
       allowed: true,
     });
   });
 
   it("keeps Engram diagnosis read-only and its global safety controls admin-only", () => {
-    expect(
-      authorizeOperatorScopesForMethod("engram.coordinator.status", ["operator.read"]),
-    ).toEqual({
+    expect(authorizeOperatorScopesForMethod("engram.coordinator.status", ["operator.read"])).toEqual({
       allowed: true,
     });
     expect(authorizeOperatorScopesForMethod("engram.trigger", ["operator.write"])).toEqual({
       allowed: true,
     });
-    expect(
-      authorizeOperatorScopesForMethod("engram.coordinator.cooldown.clear", ["operator.write"]),
-    ).toEqual({ allowed: false, missingScope: "operator.admin" });
-    expect(
-      authorizeOperatorScopesForMethod("engram.coordinator.reenable", ["operator.write"]),
-    ).toEqual({ allowed: false, missingScope: "operator.admin" });
+    expect(authorizeOperatorScopesForMethod("engram.coordinator.cooldown.clear", ["operator.write"])).toEqual({
+      allowed: false,
+      missingScope: "operator.admin",
+    });
+    expect(authorizeOperatorScopesForMethod("engram.coordinator.reenable", ["operator.write"])).toEqual({
+      allowed: false,
+      missingScope: "operator.admin",
+    });
   });
 
   it("requires approvals scope for approval methods", () => {
@@ -297,16 +288,12 @@ describe("core gateway method classification", () => {
   });
 
   it("classifies every exposed core gateway handler method", () => {
-    const unclassified = Object.keys(coreGatewayHandlers).filter(
-      (method) => !isGatewayMethodClassified(method),
-    );
+    const unclassified = Object.keys(coreGatewayHandlers).filter((method) => !isGatewayMethodClassified(method));
     expect(unclassified).toEqual([]);
   });
 
   it("classifies every listed gateway method name", () => {
-    const unclassified = listGatewayMethods().filter(
-      (method) => !isGatewayMethodClassified(method),
-    );
+    const unclassified = listGatewayMethods().filter((method) => !isGatewayMethodClassified(method));
     expect(unclassified).toEqual([]);
   });
 
@@ -325,11 +312,7 @@ describe("operator diagnostics scope split", () => {
     "debug.session.tokenUsage",
   ] as const;
 
-  const SIDE_EFFECTING_DEBUG = [
-    "debug.heapsnapshot",
-    "debug.profile.start",
-    "debug.profile.stop",
-  ] as const;
+  const SIDE_EFFECTING_DEBUG = ["debug.heapsnapshot", "debug.profile.start", "debug.profile.stop"] as const;
 
   it.each(READ_ONLY_DEBUG)("allows %s with only operator.read", (method) => {
     expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({ allowed: true });

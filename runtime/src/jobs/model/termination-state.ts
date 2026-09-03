@@ -36,9 +36,7 @@ export type TerminationState =
  * told. All of them failing is materially different from some of them landing,
  * and is the case a caller must not read as "stopped".
  */
-export function terminationStateFromStops(
-  stops: ReadonlyArray<{ error?: string }>,
-): TerminationState {
+export function terminationStateFromStops(stops: ReadonlyArray<{ error?: string }>): TerminationState {
   if (stops.length === 0) {
     // Nothing was running to stop. The job's own state is still cancelled;
     // there was simply no target to signal.

@@ -12,10 +12,7 @@ import type { CoreConfig } from "./types.js";
 
 const channel = "matrix" as const;
 
-export function validateMatrixSetupInput(params: {
-  accountId: string;
-  input: ChannelSetupInput;
-}): string | null {
+export function validateMatrixSetupInput(params: { accountId: string; input: ChannelSetupInput }): string | null {
   if (params.input.useEnv) {
     const envReadiness = resolveMatrixEnvAuthReadiness(params.accountId, process.env);
     return envReadiness.ready ? null : envReadiness.missingMessage;
@@ -81,9 +78,7 @@ export function applyMatrixSetupAccountConfig(params: {
     enabled: true,
     homeserver: params.input.homeserver?.trim(),
     allowPrivateNetwork:
-      typeof params.input.allowPrivateNetwork === "boolean"
-        ? params.input.allowPrivateNetwork
-        : undefined,
+      typeof params.input.allowPrivateNetwork === "boolean" ? params.input.allowPrivateNetwork : undefined,
     userId: password && !userId ? null : userId,
     accessToken: accessToken || (password ? null : undefined),
     password: password || (accessToken ? null : undefined),

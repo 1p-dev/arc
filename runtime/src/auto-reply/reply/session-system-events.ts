@@ -1,15 +1,8 @@
 import { resolveUserTimezone } from "../../agents/date-time.js";
 import type { EasyConfig } from "../../config/config.js";
 import { buildChannelSummary } from "../../infra/channel-summary.js";
-import {
-  formatUtcTimestamp,
-  formatZonedTimestamp,
-  resolveTimezone,
-} from "../../infra/format-time/format-datetime.ts";
-import {
-  drainSystemEventEntries,
-  type SystemEventRunAuthority,
-} from "../../infra/system-events.js";
+import { formatUtcTimestamp, formatZonedTimestamp, resolveTimezone } from "../../infra/format-time/format-datetime.ts";
+import { drainSystemEventEntries, type SystemEventRunAuthority } from "../../infra/system-events.js";
 
 /** Drain queued system events, format as `System:` lines, return the block (or undefined). */
 export async function drainFormattedSystemEvents(params: {
@@ -76,10 +69,7 @@ export async function drainFormattedSystemEvents(params: {
     if (zone.mode === "local") {
       return formatZonedTimestamp(date, { displaySeconds: true }) ?? "unknown-time";
     }
-    return (
-      formatZonedTimestamp(date, { timeZone: zone.timeZone, displaySeconds: true }) ??
-      "unknown-time"
-    );
+    return formatZonedTimestamp(date, { timeZone: zone.timeZone, displaySeconds: true }) ?? "unknown-time";
   };
 
   const systemLines: string[] = [];
@@ -112,7 +102,5 @@ export async function drainFormattedSystemEvents(params: {
   // so these gateway-originated lines are distinguishable by the model.
   // Each sub-line of a multi-line event gets its own System: prefix so continuation
   // lines can't be mistaken for user content.
-  return systemLines
-    .flatMap((line) => line.split("\n").map((subline) => `System: ${subline}`))
-    .join("\n");
+  return systemLines.flatMap((line) => line.split("\n").map((subline) => `System: ${subline}`)).join("\n");
 }

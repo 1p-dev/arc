@@ -45,8 +45,7 @@ export function markStartupDegraded(entry: StartupDegradedEntry): void {
   }
   seen.add(dedupeKey);
   entries.push(entry);
-  const detailSuffix =
-    entry.detail && entry.detail.length > 0 ? ` [${entry.detail.join(", ")}]` : "";
+  const detailSuffix = entry.detail && entry.detail.length > 0 ? ` [${entry.detail.join(", ")}]` : "";
   log.warn(`[STARTUP_DEGRADED] ${entry.code}: ${entry.message}${detailSuffix}`);
 }
 

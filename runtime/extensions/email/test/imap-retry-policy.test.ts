@@ -54,10 +54,9 @@ describe("classifyImapFailure", () => {
   );
 
   it("does not mistake SiteGround-style inactivity or connect timeout for bad credentials", () => {
-    const inactivity = Object.assign(
-      new Error("Login aborted: Inactivity (auth failed, 1 attempts in 180 secs)"),
-      { authenticationFailed: true },
-    );
+    const inactivity = Object.assign(new Error("Login aborted: Inactivity (auth failed, 1 attempts in 180 secs)"), {
+      authenticationFailed: true,
+    });
     const timeout = Object.assign(new Error("Failed to establish connection in required time"), {
       code: "CONNECT_TIMEOUT",
       authenticationFailed: true,
@@ -81,10 +80,9 @@ describe("classifyImapFailure", () => {
   });
 
   it("treats known local credential setup failures as configuration", () => {
-    const error = Object.assign(
-      new Error("failed to resolve SecretRef (file:/redacted): file is empty"),
-      { name: "SecretResolutionError" },
-    );
+    const error = Object.assign(new Error("failed to resolve SecretRef (file:/redacted): file is empty"), {
+      name: "SecretResolutionError",
+    });
 
     expect(classifyImapFailure(error, "connect")).toMatchObject({
       kind: "configuration",
@@ -126,9 +124,9 @@ describe("decideImapRetry", () => {
       }),
     );
 
-    expect(decisions.slice(0, 9).map((decision) =>
-      decision.action === "retry" ? decision.delayMs : null,
-    )).toEqual([5_000, 30_000, 120_000, 600_000, 1_800_000, 3_600_000, 10_800_000, 21_600_000, 43_200_000]);
+    expect(decisions.slice(0, 9).map((decision) => (decision.action === "retry" ? decision.delayMs : null))).toEqual([
+      5_000, 30_000, 120_000, 600_000, 1_800_000, 3_600_000, 10_800_000, 21_600_000, 43_200_000,
+    ]);
     expect(decisions[9]).toEqual({
       action: "fail",
       kind: "transient",
@@ -209,9 +207,10 @@ describe("decideImapRetry", () => {
       signal: "throttle",
       minimumDelayMs: 90_000,
     });
-    expect(
-      decideImapRetry({ classification, failureCount: 1, nowMs: 1_000, random: () => 0 }),
-    ).toMatchObject({ delayMs: 90_000, retryAt: 91_000 });
+    expect(decideImapRetry({ classification, failureCount: 1, nowMs: 1_000, random: () => 0 })).toMatchObject({
+      delayMs: 90_000,
+      retryAt: 91_000,
+    });
   });
 
   it("clamps oversized provider cooldown hints below the Node timer ceiling", () => {
@@ -248,9 +247,7 @@ describe("decideImapRetry", () => {
     // has to sit well under the shortest session a provider really produces.
     expect(DEFAULT_IMAP_RETRY_POLICY.watchCycleFloorMs).toBe(15_000);
     expect(DEFAULT_IMAP_RETRY_POLICY.watchCycleFloorMs).toBeLessThan(91_000);
-    expect(DEFAULT_IMAP_RETRY_POLICY.watchCycleFloorMs).toBeLessThan(
-      DEFAULT_IMAP_RETRY_POLICY.stableAfterMs,
-    );
+    expect(DEFAULT_IMAP_RETRY_POLICY.watchCycleFloorMs).toBeLessThan(DEFAULT_IMAP_RETRY_POLICY.stableAfterMs);
   });
 
   it("enters cooldown at thirty minutes", () => {

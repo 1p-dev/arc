@@ -32,11 +32,7 @@ type AcpDispatchDeliveryState = {
 
 export type AcpDispatchDeliveryCoordinator = {
   startReplyLifecycle: () => Promise<void>;
-  deliver: (
-    kind: ReplyDispatchKind,
-    payload: ReplyPayload,
-    meta?: AcpDispatchDeliveryMeta,
-  ) => Promise<boolean>;
+  deliver: (kind: ReplyDispatchKind, payload: ReplyPayload, meta?: AcpDispatchDeliveryMeta) => Promise<boolean>;
   getBlockCount: () => number;
   getAccumulatedBlockText: () => string;
   getRoutedCounts: () => Record<ReplyDispatchKind, number>;
@@ -75,10 +71,7 @@ export function createAcpDispatchDeliveryCoordinator(params: {
     await params.onReplyStart?.();
   };
 
-  const tryEditToolMessage = async (
-    payload: ReplyPayload,
-    toolCallId: string,
-  ): Promise<boolean> => {
+  const tryEditToolMessage = async (payload: ReplyPayload, toolCallId: string): Promise<boolean> => {
     if (!params.shouldRouteToOriginating || !params.originatingChannel || !params.originatingTo) {
       return false;
     }
@@ -161,9 +154,7 @@ export function createAcpDispatchDeliveryCoordinator(params: {
         mirror: true,
       });
       if (!result.ok) {
-        logVerbose(
-          `dispatch-acp: route-reply (acp/${kind}) failed: ${result.error ?? "unknown error"}`,
-        );
+        logVerbose(`dispatch-acp: route-reply (acp/${kind}) failed: ${result.error ?? "unknown error"}`);
         return false;
       }
       if (kind === "tool" && meta?.toolCallId && result.messageId) {

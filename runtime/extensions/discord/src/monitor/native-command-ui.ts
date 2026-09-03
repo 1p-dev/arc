@@ -77,14 +77,9 @@ export type DispatchDiscordCommandInteractionParams = {
   suppressReplies?: boolean;
 };
 
-export type DispatchDiscordCommandInteraction = (
-  params: DispatchDiscordCommandInteractionParams,
-) => Promise<void>;
+export type DispatchDiscordCommandInteraction = (params: DispatchDiscordCommandInteractionParams) => Promise<void>;
 
-export type SafeDiscordInteractionCall = <T>(
-  label: string,
-  fn: () => Promise<T>,
-) => Promise<T | null>;
+export type SafeDiscordInteractionCall = <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
 
 function createCommandArgsWithValue(params: { argName: string; value: string }): CommandArgs {
   const values: CommandArgValues = { [params.argName]: params.value };
@@ -123,8 +118,7 @@ function parseDiscordCommandArgData(
   if (!data || typeof data !== "object") {
     return null;
   }
-  const coerce = (value: unknown) =>
-    typeof value === "string" || typeof value === "number" ? String(value) : "";
+  const coerce = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
   const rawCommand = coerce(data.command);
   const rawArg = coerce(data.arg);
   const rawValue = coerce(data.value);
@@ -176,10 +170,7 @@ export function shouldOpenDiscordModelPickerFromCommand(params: {
   return serializedArgs ? null : context;
 }
 
-function buildDiscordModelPickerCurrentModel(
-  defaultProvider: string,
-  defaultModel: string,
-): string {
+function buildDiscordModelPickerCurrentModel(defaultProvider: string, defaultModel: string): string {
   return `${defaultProvider}/${defaultModel}`;
 }
 
@@ -252,9 +243,7 @@ async function resolveDiscordModelPickerRoute(params: {
     threadParentId = parentInfo.id;
   }
 
-  const threadBinding = isThreadChannel
-    ? params.threadBindings.getByThreadId(rawChannelId)
-    : undefined;
+  const threadBinding = isThreadChannel ? params.threadBindings.getByThreadId(rawChannelId) : undefined;
   return resolveDiscordBoundConversationRoute({
     cfg,
     accountId,
@@ -357,9 +346,7 @@ export async function replyWithDiscordModelPickerProviders(params: {
   });
 }
 
-function resolveModelPickerSelectionValue(
-  interaction: ButtonInteraction | StringSelectMenuInteraction,
-): string | null {
+function resolveModelPickerSelectionValue(interaction: ButtonInteraction | StringSelectMenuInteraction): string | null {
   const rawValues = (interaction as { values?: string[] }).values;
   if (!Array.isArray(rawValues) || rawValues.length === 0) {
     return null;
@@ -376,8 +363,7 @@ function buildDiscordModelPickerSelectionCommand(params: {
   modelRef: string;
 }): { command: ChatCommandDefinition; args: CommandArgs; prompt: string } | null {
   const commandDefinition =
-    findCommandByNativeName("model", "discord") ??
-    listChatCommands().find((entry) => entry.key === "model");
+    findCommandByNativeName("model", "discord") ?? listChatCommands().find((entry) => entry.key === "model");
   if (!commandDefinition) {
     return null;
   }
@@ -462,9 +448,7 @@ export async function handleDiscordModelPickerInteraction(params: {
   if (!parsed) {
     await params.safeInteractionCall("model picker update", () =>
       interaction.update(
-        buildDiscordModelPickerNoticePayload(
-          "Sorry, that model picker interaction is no longer available.",
-        ),
+        buildDiscordModelPickerNoticePayload("Sorry, that model picker interaction is no longer available."),
       ),
     );
     return;
@@ -534,9 +518,7 @@ export async function handleDiscordModelPickerInteraction(params: {
 
   if (parsed.action === "back" && parsed.view === "models") {
     const provider =
-      parsed.provider ??
-      splitDiscordModelRef(currentModelRef ?? "")?.provider ??
-      pickerData.resolvedDefault.provider;
+      parsed.provider ?? splitDiscordModelRef(currentModelRef ?? "")?.provider ?? pickerData.resolvedDefault.provider;
 
     const rendered = renderDiscordModelPickerModelsView({
       command: parsed.command,
@@ -559,9 +541,7 @@ export async function handleDiscordModelPickerInteraction(params: {
     const selectedProvider = resolveModelPickerSelectionValue(interaction) ?? parsed.provider;
     if (!selectedProvider || !pickerData.byProvider.has(selectedProvider)) {
       await params.safeInteractionCall("model picker update", () =>
-        interaction.update(
-          buildDiscordModelPickerNoticePayload("Sorry, that provider isn't available anymore."),
-        ),
+        interaction.update(buildDiscordModelPickerNoticePayload("Sorry, that provider isn't available anymore.")),
       );
       return;
     }
@@ -588,9 +568,7 @@ export async function handleDiscordModelPickerInteraction(params: {
     const provider = parsed.provider;
     if (!provider || !selectedModel) {
       await params.safeInteractionCall("model picker update", () =>
-        interaction.update(
-          buildDiscordModelPickerNoticePayload("Sorry, I couldn't read that model selection."),
-        ),
+        interaction.update(buildDiscordModelPickerNoticePayload("Sorry, I couldn't read that model selection.")),
       );
       return;
     }
@@ -602,9 +580,7 @@ export async function handleDiscordModelPickerInteraction(params: {
     });
     if (!modelIndex) {
       await params.safeInteractionCall("model picker update", () =>
-        interaction.update(
-          buildDiscordModelPickerNoticePayload("Sorry, that model isn't available anymore."),
-        ),
+        interaction.update(buildDiscordModelPickerNoticePayload("Sorry, that model isn't available anymore.")),
       );
       return;
     }
@@ -656,15 +632,10 @@ export async function handleDiscordModelPickerInteraction(params: {
       modelRef = provider && selectedModel ? `${provider}/${selectedModel}` : null;
     }
     const parsedModelRef = modelRef ? splitDiscordModelRef(modelRef) : null;
-    if (
-      !parsedModelRef ||
-      !pickerData.byProvider.get(parsedModelRef.provider)?.has(parsedModelRef.model)
-    ) {
+    if (!parsedModelRef || !pickerData.byProvider.get(parsedModelRef.provider)?.has(parsedModelRef.model)) {
       await params.safeInteractionCall("model picker update", () =>
         interaction.update(
-          buildDiscordModelPickerNoticePayload(
-            "That selection expired. Please choose a model again.",
-          ),
+          buildDiscordModelPickerNoticePayload("That selection expired. Please choose a model again."),
         ),
       );
       return;
@@ -677,17 +648,13 @@ export async function handleDiscordModelPickerInteraction(params: {
     });
     if (!selectionCommand) {
       await params.safeInteractionCall("model picker update", () =>
-        interaction.update(
-          buildDiscordModelPickerNoticePayload("Sorry, /model is unavailable right now."),
-        ),
+        interaction.update(buildDiscordModelPickerNoticePayload("Sorry, /model is unavailable right now.")),
       );
       return;
     }
 
     const updateResult = await params.safeInteractionCall("model picker update", () =>
-      interaction.update(
-        buildDiscordModelPickerNoticePayload(`Applying model change to ${resolvedModelRef}...`),
-      ),
+      interaction.update(buildDiscordModelPickerNoticePayload(`Applying model change to ${resolvedModelRef}...`)),
     );
     if (updateResult === null) {
       return;
@@ -911,8 +878,7 @@ export function buildDiscordCommandArgMenu(params: {
     );
     return new Row(buttons);
   });
-  const content =
-    menu.title ?? `Choose ${menu.arg.description || menu.arg.name} for /${commandLabel}.`;
+  const content = menu.title ?? `Choose ${menu.arg.description || menu.arg.name} for /${commandLabel}.`;
   return { content, components: rows };
 }
 

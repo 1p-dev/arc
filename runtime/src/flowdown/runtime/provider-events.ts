@@ -1,3 +1,4 @@
+import { getAllFlowTriggerSubscriptions } from "../list.js";
 /**
  * Emitting a provider event: validate it against the manifest, sanitise the
  * payload, enforce the declared rate limits, record it, and dispatch it to
@@ -22,7 +23,6 @@ import {
   updateFlowProviderEventDispatch,
   type FlowProvider,
 } from "../store/provider-registry.js";
-import { getAllFlowTriggerSubscriptions } from "../list.js";
 import { subscriptionMatchesProviderEvent } from "./provider-approval.js";
 import { fireCompiledTrigger } from "./trigger-fire.js";
 
@@ -30,16 +30,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-export async function emitProviderEvent(
-  params: {
-    providerId: string;
-    type: string;
-    payload: unknown;
-    dedupeKey?: string | null;
-    occurredAt?: string | null;
-    agentId?: string;
-  },
-) {
+export async function emitProviderEvent(params: {
+  providerId: string;
+  type: string;
+  payload: unknown;
+  dedupeKey?: string | null;
+  occurredAt?: string | null;
+  agentId?: string;
+}) {
   await discoverFlowProviders();
   const provider = getFlowProvider(params.providerId);
   if (!provider) throw new Error(`provider not found: ${params.providerId}`);

@@ -59,9 +59,7 @@ export function resolveServableImageGenerationResolution(params: {
     return params.resolution;
   }
   const modeCaps =
-    params.inputImageCount > 0
-      ? params.provider.capabilities.edit
-      : params.provider.capabilities.generate;
+    params.inputImageCount > 0 ? params.provider.capabilities.edit : params.provider.capabilities.generate;
   if (!modeCaps.supportsResolution) {
     return undefined;
   }
@@ -102,8 +100,7 @@ export function findImageGenerationCapabilityIssue(
   }
 
   if (isEdit) {
-    const maxInputImages =
-      provider.capabilities.edit.maxInputImages ?? IMAGE_GENERATION_MAX_INPUT_IMAGES;
+    const maxInputImages = provider.capabilities.edit.maxInputImages ?? IMAGE_GENERATION_MAX_INPUT_IMAGES;
     if (request.inputImageCount > maxInputImages) {
       return `${provider.id} edit supports at most ${maxInputImages} reference image${maxInputImages === 1 ? "" : "s"}.`;
     }
@@ -122,10 +119,7 @@ export function findImageGenerationCapabilityIssue(
     if (!modeCaps.supportsAspectRatio) {
       return `${provider.id} ${mode} does not support aspectRatio overrides.`;
     }
-    if (
-      (geometry?.aspectRatios?.length ?? 0) > 0 &&
-      !geometry?.aspectRatios?.includes(request.aspectRatio)
-    ) {
+    if ((geometry?.aspectRatios?.length ?? 0) > 0 && !geometry?.aspectRatios?.includes(request.aspectRatio)) {
       return `${provider.id} ${mode} aspectRatio must be one of ${geometry?.aspectRatios?.join(", ")}.`;
     }
   }
@@ -134,10 +128,7 @@ export function findImageGenerationCapabilityIssue(
     if (!modeCaps.supportsResolution) {
       return `${provider.id} ${mode} does not support resolution overrides.`;
     }
-    if (
-      (geometry?.resolutions?.length ?? 0) > 0 &&
-      !geometry?.resolutions?.includes(request.resolution)
-    ) {
+    if ((geometry?.resolutions?.length ?? 0) > 0 && !geometry?.resolutions?.includes(request.resolution)) {
       return `${provider.id} ${mode} resolution must be one of ${geometry?.resolutions?.join("/")}.`;
     }
   }

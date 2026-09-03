@@ -36,18 +36,14 @@ function resolveOllamaApiKey(options: EmbeddingProviderOptions): string | undefi
   if (remoteApiKey) {
     return remoteApiKey;
   }
-  const providerApiKey = normalizeOptionalSecretInput(
-    options.config.models?.providers?.ollama?.apiKey,
-  );
+  const providerApiKey = normalizeOptionalSecretInput(options.config.models?.providers?.ollama?.apiKey);
   if (providerApiKey) {
     return providerApiKey;
   }
   return resolveEnvApiKey("ollama")?.apiKey;
 }
 
-function resolveOllamaEmbeddingClient(
-  options: EmbeddingProviderOptions,
-): OllamaEmbeddingClientConfig {
+function resolveOllamaEmbeddingClient(options: EmbeddingProviderOptions): OllamaEmbeddingClientConfig {
   const providerConfig = options.config.models?.providers?.ollama;
   const rawBaseUrl = options.remote?.baseUrl?.trim() || providerConfig?.baseUrl?.trim();
   const baseUrl = resolveOllamaApiBase(rawBaseUrl);

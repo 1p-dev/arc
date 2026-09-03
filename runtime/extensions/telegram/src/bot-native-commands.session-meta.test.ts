@@ -19,11 +19,8 @@ type EnsureConfiguredBindingRouteReadyFn =
   typeof import("easy/plugin-sdk/conversation-runtime").ensureConfiguredBindingRouteReady;
 type DispatchReplyWithBufferedBlockDispatcherFn =
   typeof import("../../../src/auto-reply/reply/provider-dispatcher.js").dispatchReplyWithBufferedBlockDispatcher;
-type DispatchReplyWithBufferedBlockDispatcherParams =
-  Parameters<DispatchReplyWithBufferedBlockDispatcherFn>[0];
-type DispatchReplyWithBufferedBlockDispatcherResult = Awaited<
-  ReturnType<DispatchReplyWithBufferedBlockDispatcherFn>
->;
+type DispatchReplyWithBufferedBlockDispatcherParams = Parameters<DispatchReplyWithBufferedBlockDispatcherFn>[0];
+type DispatchReplyWithBufferedBlockDispatcherResult = Awaited<ReturnType<DispatchReplyWithBufferedBlockDispatcherFn>>;
 type DeliverRepliesFn = typeof import("./bot/delivery.js").deliverReplies;
 type DeliverRepliesParams = Parameters<DeliverRepliesFn>[0];
 
@@ -54,9 +51,7 @@ const deliveryMocks = vi.hoisted(() => ({
   deliverReplies: vi.fn<DeliverRepliesFn>(async () => ({ delivered: true })),
 }));
 const sessionBindingMocks = vi.hoisted(() => ({
-  resolveByConversation: vi.fn<
-    (ref: unknown) => { bindingId: string; targetSessionKey: string } | null
-  >(() => null),
+  resolveByConversation: vi.fn<(ref: unknown) => { bindingId: string; targetSessionKey: string } | null>(() => null),
   touch: vi.fn(),
 }));
 const conversationStoreMocks = vi.hoisted(() => ({
@@ -129,9 +124,7 @@ vi.mock("../../../src/pairing/pairing-store.js", async (importOriginal) => ({
   readChannelAllowFromStore: vi.fn(async () => []),
 }));
 vi.mock("../../../src/infra/outbound/session-binding-service.js", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../src/infra/outbound/session-binding-service.js")
-  >()),
+  ...(await importOriginal<typeof import("../../../src/infra/outbound/session-binding-service.js")>()),
   getSessionBindingService: () => ({
     bind: vi.fn(),
     getCapabilities: vi.fn(),
@@ -194,15 +187,8 @@ function registerAndResolveCommandHandlerBase(params: {
   handler: TelegramCommandHandler;
   sendMessage: ReturnType<typeof vi.fn>;
 } {
-  const {
-    commandName,
-    cfg,
-    allowFrom,
-    groupAllowFrom,
-    useAccessGroups,
-    telegramCfg,
-    resolveTelegramGroupConfig,
-  } = params;
+  const { commandName, cfg, allowFrom, groupAllowFrom, useAccessGroups, telegramCfg, resolveTelegramGroupConfig } =
+    params;
   const commandHandlers = new Map<string, TelegramCommandHandler>();
   const sendMessage = vi.fn().mockResolvedValue(undefined);
   const telegramDeps: TelegramBotDeps = {
@@ -259,15 +245,8 @@ function registerAndResolveCommandHandler(params: {
   handler: TelegramCommandHandler;
   sendMessage: ReturnType<typeof vi.fn>;
 } {
-  const {
-    commandName,
-    cfg,
-    allowFrom,
-    groupAllowFrom,
-    useAccessGroups,
-    telegramCfg,
-    resolveTelegramGroupConfig,
-  } = params;
+  const { commandName, cfg, allowFrom, groupAllowFrom, useAccessGroups, telegramCfg, resolveTelegramGroupConfig } =
+    params;
   return registerAndResolveCommandHandlerBase({
     commandName,
     cfg,
@@ -333,9 +312,7 @@ function createConfiguredBindingRoute(
             bindingConversationId: binding.spec.conversationId,
             target: {
               conversationId: binding.spec.conversationId,
-              ...(binding.spec.parentConversationId
-                ? { parentConversationId: binding.spec.parentConversationId }
-                : {}),
+              ...(binding.spec.parentConversationId ? { parentConversationId: binding.spec.parentConversationId } : {}),
             },
             agentId: binding.spec.agentId,
             provider: {
@@ -367,9 +344,7 @@ function createConfiguredBindingRoute(
           },
           match: {
             conversationId: binding.spec.conversationId,
-            ...(binding.spec.parentConversationId
-              ? { parentConversationId: binding.spec.parentConversationId }
-              : {}),
+            ...(binding.spec.parentConversationId ? { parentConversationId: binding.spec.parentConversationId } : {}),
           },
           record: binding.record,
           statefulTarget: {
@@ -408,9 +383,7 @@ describe("registerTelegramNativeCommands — session metadata", () => {
     persistentBindingMocks.ensureConfiguredBindingRouteReady.mockResolvedValue({ ok: true });
     sessionMocks.recordSessionMetaFromInbound.mockClear().mockResolvedValue(undefined);
     sessionMocks.resolveStorePath.mockClear().mockReturnValue("/tmp/openclaw-sessions.json");
-    replyMocks.dispatchReplyWithBufferedBlockDispatcher
-      .mockClear()
-      .mockResolvedValue(dispatchReplyResult);
+    replyMocks.dispatchReplyWithBufferedBlockDispatcher.mockClear().mockResolvedValue(dispatchReplyResult);
     sessionBindingMocks.resolveByConversation.mockReset().mockReturnValue(null);
     sessionBindingMocks.touch.mockReset();
     deliveryMocks.deliverReplies.mockClear().mockResolvedValue({ delivered: true });
@@ -479,9 +452,7 @@ describe("registerTelegramNativeCommands — session metadata", () => {
     });
     await handler(createTelegramPrivateCommandContext());
 
-    const deliveredCall = deliveryMocks.deliverReplies.mock.calls[0]?.[0] as
-      | DeliverRepliesParams
-      | undefined;
+    const deliveredCall = deliveryMocks.deliverReplies.mock.calls[0]?.[0] as DeliverRepliesParams | undefined;
     const deliveredPayload = deliveredCall?.replies?.[0];
     expect(deliveredPayload).toBeTruthy();
     expect(deliveredPayload?.["text"]).toContain("/approve 7f423fdc allow-once");
@@ -546,9 +517,7 @@ describe("registerTelegramNativeCommands — session metadata", () => {
     });
     await handler(createTelegramPrivateCommandContext());
 
-    const deliveredCall = deliveryMocks.deliverReplies.mock.calls[0]?.[0] as
-      | DeliverRepliesParams
-      | undefined;
+    const deliveredCall = deliveryMocks.deliverReplies.mock.calls[0]?.[0] as DeliverRepliesParams | undefined;
     expect(deliveredCall).toEqual(
       expect.objectContaining({
         silent: true,
@@ -588,9 +557,7 @@ describe("registerTelegramNativeCommands — session metadata", () => {
     )[0]?.[0];
     expect(dispatchCall?.ctx?.CommandTargetSessionKey).toBe(boundSessionKey);
     const sessionMetaCall = (
-      sessionMocks.recordSessionMetaFromInbound.mock.calls as unknown as Array<
-        [{ sessionKey?: string }]
-      >
+      sessionMocks.recordSessionMetaFromInbound.mock.calls as unknown as Array<[{ sessionKey?: string }]>
     )[0]?.[0];
     expect(sessionMetaCall?.sessionKey).toBe("agent:codex:telegram:slash:200");
   });
@@ -612,9 +579,7 @@ describe("registerTelegramNativeCommands — session metadata", () => {
         [{ ctx?: { CommandTargetSessionKey?: string } }]
       >
     )[0]?.[0];
-    expect(dispatchCall?.ctx?.CommandTargetSessionKey).toBe(
-      "agent:zu:telegram:group:-1001234567890:topic:42",
-    );
+    expect(dispatchCall?.ctx?.CommandTargetSessionKey).toBe("agent:zu:telegram:group:-1001234567890:topic:42");
   });
 
   it("routes Telegram native commands through bound topic sessions", async () => {
@@ -641,10 +606,7 @@ describe("registerTelegramNativeCommands — session metadata", () => {
       >
     )[0]?.[0];
     expect(dispatchCall?.ctx?.CommandTargetSessionKey).toBe("agent:codex-acp:session-1");
-    expect(sessionBindingMocks.touch).toHaveBeenCalledWith(
-      "default:-1001234567890:topic:42",
-      undefined,
-    );
+    expect(sessionBindingMocks.touch).toHaveBeenCalledWith("default:-1001234567890:topic:42", undefined);
   });
 
   it("aborts native command dispatch when configured ACP topic binding cannot initialize", async () => {

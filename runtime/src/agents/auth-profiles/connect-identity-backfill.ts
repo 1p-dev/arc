@@ -46,8 +46,7 @@ async function backfillIdentitiesForConnect(
   }
   const accounts = store.accounts ?? {};
   const targets = Object.keys(store.profiles).filter((pid) => {
-    const credProvider =
-      (store.profiles[pid] as { provider?: string } | undefined)?.provider ?? pid.split(":")[0];
+    const credProvider = (store.profiles[pid] as { provider?: string } | undefined)?.provider ?? pid.split(":")[0];
     return credProvider === provider && !accounts[pid];
   });
   if (targets.length === 0) return false;

@@ -1,6 +1,6 @@
 import { askOperator } from "../../channels/operator/registry.js";
-import { ensureAgentRuntimePrincipal } from "../../runtime-principals/provision.js";
 import { secureAgentRuntimePrincipalId } from "../../runtime-principals/identity.js";
+import { ensureAgentRuntimePrincipal } from "../../runtime-principals/provision.js";
 import {
   createVaultAgentContext,
   isVaultAgentSurfaceAllowed,
@@ -20,10 +20,7 @@ import {
   type VaultGenerateSpec,
 } from "../../vault/generate.js";
 import { getVaultService } from "../../vault/runtime.js";
-import {
-  VaultAccessDeniedError,
-  type VaultSearchPage,
-} from "../../vault/service.js";
+import { VaultAccessDeniedError, type VaultSearchPage } from "../../vault/service.js";
 import {
   VAULT_ITEM_KINDS,
   type VaultAccessRequestStatus,
@@ -54,29 +51,18 @@ import {
   VAULT_USE_HELP,
   vaultReviewPath,
 } from "./oc-vault-tool.prompts.js";
-import {
-  describeThrownVaultError,
-  errorResult,
-  jsonResult,
-} from "./oc-vault-tool.results.js";
+import { describeThrownVaultError, errorResult, jsonResult } from "./oc-vault-tool.results.js";
 
 type OcVaultDependencies = {
-  notifyOperator?: (
-    input: Parameters<typeof askOperator>[0],
-  ) => Promise<{ requestId: string; deduplicated: boolean }>;
+  notifyOperator?: (input: Parameters<typeof askOperator>[0]) => Promise<{ requestId: string; deduplicated: boolean }>;
   /** Compatibility injection name retained for older focused tests. */
-  notifyMain?: (
-    input: Parameters<typeof askOperator>[0],
-  ) => Promise<{ requestId: string; deduplicated: boolean }>;
+  notifyMain?: (input: Parameters<typeof askOperator>[0]) => Promise<{ requestId: string; deduplicated: boolean }>;
   ensureRuntimePrincipal?: typeof ensureAgentRuntimePrincipal;
   broker?: Pick<VaultBrokerControlClient, "revoke">;
   resolveProjectId?: VaultProjectIdResolver;
 };
 
-export function createOcVaultTool(
-  context: VaultToolContext,
-  dependencies: OcVaultDependencies = {},
-) {
+export function createOcVaultTool(context: VaultToolContext, dependencies: OcVaultDependencies = {}) {
   if (!isVaultAgentSurfaceAllowed(context)) return null;
 
   return {
@@ -142,15 +128,13 @@ export function createOcVaultTool(
         cursor: {
           type: "string",
           maxLength: 2000,
-          description:
-            "Opaque nextCursor from a previous search. Keep the same query, kind and tags.",
+          description: "Opaque nextCursor from a previous search. Keep the same query, kind and tags.",
         },
         ref: VAULT_REF_SCHEMA,
         sessionId: {
           type: "string",
           maxLength: 200,
-          description:
-            "Compatibility recovery only. Ordinary exec closes its internal broker session automatically.",
+          description: "Compatibility recovery only. Ordinary exec closes its internal broker session automatically.",
         },
         consumer: {
           type: "string",
@@ -265,8 +249,7 @@ export function createOcVaultTool(
               ? {
                   action: "search",
                   omit: ["query", "cursor"],
-                  instruction:
-                    "Browse all discoverable items because migrated names and descriptions may be generic.",
+                  instruction: "Browse all discoverable items because migrated names and descriptions may be generic.",
                 }
               : undefined;
           return jsonResult({
@@ -388,11 +371,8 @@ export function createOcVaultTool(
               status: "already_granted",
               binding: requested.binding,
               item: publicItem(access.item),
-              ...(requested.binding.principalType === "agent"
-                ? { scope: VAULT_AGENT_BINDING_SCOPE }
-                : {}),
-              ...(requested.binding.policy.protocol === "http" &&
-              requested.binding.policy.transport === "proxy"
+              ...(requested.binding.principalType === "agent" ? { scope: VAULT_AGENT_BINDING_SCOPE } : {}),
+              ...(requested.binding.policy.protocol === "http" && requested.binding.policy.transport === "proxy"
                 ? {
                     execution: {
                       tool: "exec",
@@ -425,11 +405,7 @@ export function createOcVaultTool(
             purpose,
             policy,
           };
-          const notification = await (
-            dependencies.notifyOperator ??
-            dependencies.notifyMain ??
-            askOperator
-          )({
+          const notification = await (dependencies.notifyOperator ?? dependencies.notifyMain ?? askOperator)({
             question: useRequestQuestion({
               context,
               requesterAgentId,
@@ -471,16 +447,12 @@ export function createOcVaultTool(
           if (!ref || !access) {
             return errorResult("invalid_request", {
               reason: !ref ? "missing_ref" : "unknown_access",
-              message: !ref
-                ? "pass the item's native ref"
-                : "access must be one of: use, read, owner, block",
+              message: !ref ? "pass the item's native ref" : "access must be one of: use, read, owner, block",
             });
           }
           const authorization = createVaultAgentContext(context, {
             consumer: "oc_vault",
-            purpose:
-              text(raw.reason) ??
-              (raw.action === "share" ? "share vault access" : "request vault access"),
+            purpose: text(raw.reason) ?? (raw.action === "share" ? "share vault access" : "request vault access"),
           });
           const principalType = (text(raw.principalType) ?? "agent") as VaultPrincipalType;
           if (principalType !== "agent" && principalType !== "project") {
@@ -501,9 +473,7 @@ export function createOcVaultTool(
           }
           const requestedPrincipal =
             text(raw.principalId) ??
-            (principalType === "project"
-              ? requestedProject
-              : (text(context.agentId) ?? authorization.principalId));
+            (principalType === "project" ? requestedProject : (text(context.agentId) ?? authorization.principalId));
           const principalId =
             principalType === "project"
               ? requestedPrincipal
@@ -514,10 +484,7 @@ export function createOcVaultTool(
                 : undefined;
           if (!principalId) {
             return errorResult("invalid_request", {
-              reason:
-                principalType === "project"
-                  ? "recipient_project_not_found"
-                  : "recipient_agent_not_found",
+              reason: principalType === "project" ? "recipient_project_not_found" : "recipient_agent_not_found",
               message:
                 principalType === "project"
                   ? "Choose an existing project by its exact name or ID."
@@ -561,11 +528,7 @@ export function createOcVaultTool(
           }
           const requesterAgentId = text(context.agentId);
           if (!requesterAgentId) return errorResult("access_denied");
-          const notification = await (
-            dependencies.notifyOperator ??
-            dependencies.notifyMain ??
-            askOperator
-          )({
+          const notification = await (dependencies.notifyOperator ?? dependencies.notifyMain ?? askOperator)({
             question: accessRequestQuestion({
               context,
               requesterAgentId,
@@ -635,9 +598,7 @@ export function createOcVaultTool(
               reason: !sessionId ? "missing_session_id" : "runtime_context_unavailable",
             });
           }
-          const resolution = await (
-            dependencies.ensureRuntimePrincipal ?? ensureAgentRuntimePrincipal
-          )({
+          const resolution = await (dependencies.ensureRuntimePrincipal ?? ensureAgentRuntimePrincipal)({
             agentId: secureAgentRuntimePrincipalId(agentId),
             workspaceRoot,
             legacyCredentialAccess: false,
@@ -712,9 +673,7 @@ export function createOcVaultTool(
           });
         }
         return errorResult(
-          raw.action === "request" || raw.action === "access_request"
-            ? "invalid_request"
-            : "vault_unavailable",
+          raw.action === "request" || raw.action === "access_request" ? "invalid_request" : "vault_unavailable",
           {
             ...(described.errorName ? { errorName: described.errorName } : {}),
             ...(described.message ? { message: described.message } : {}),
@@ -725,4 +684,3 @@ export function createOcVaultTool(
     },
   };
 }
-

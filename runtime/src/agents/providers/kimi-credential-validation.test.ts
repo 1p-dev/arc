@@ -79,9 +79,9 @@ describe("validateKimiProviderCredential", () => {
     await expect(
       validateKimiProviderCredential({ provider: "kimi", apiKey: "api-key", fetchFn }),
     ).rejects.toBeInstanceOf(KimiCredentialValidationError);
-    await expect(
-      validateKimiProviderCredential({ provider: "kimi", apiKey: "api-key", fetchFn }),
-    ).rejects.toThrow(/Kimi API pay-as-you-go key.*Kimi Code subscription key/i);
+    await expect(validateKimiProviderCredential({ provider: "kimi", apiKey: "api-key", fetchFn })).rejects.toThrow(
+      /Kimi API pay-as-you-go key.*Kimi Code subscription key/i,
+    );
   });
 
   it("identifies a Kimi Code key pasted into Kimi API", async () => {
@@ -92,37 +92,34 @@ describe("validateKimiProviderCredential", () => {
         }),
     );
 
-    await expect(
-      validateKimiProviderCredential({ provider: "moonshot", apiKey: "code-key", fetchFn }),
-    ).rejects.toThrow(/Kimi Code subscription key.*Kimi API pay-as-you-go key/i);
+    await expect(validateKimiProviderCredential({ provider: "moonshot", apiKey: "code-key", fetchFn })).rejects.toThrow(
+      /Kimi Code subscription key.*Kimi API pay-as-you-go key/i,
+    );
   });
 
   it("rejects a key accepted by neither product with the correct console", async () => {
     const fetchFn = vi.fn(async () => new Response("", { status: 401 }));
 
-    await expect(
-      validateKimiProviderCredential({ provider: "moonshot", apiKey: "bad-key", fetchFn }),
-    ).rejects.toThrow(/platform\.kimi\.ai\/console\/api-keys/);
+    await expect(validateKimiProviderCredential({ provider: "moonshot", apiKey: "bad-key", fetchFn })).rejects.toThrow(
+      /platform\.kimi\.ai\/console\/api-keys/,
+    );
   });
 
-  it.each([429, 500])(
-    "classifies HTTP %s as unavailable without probing another product",
-    async (status) => {
-      const fetchFn = vi.fn(async () => new Response("", { status }));
+  it.each([429, 500])("classifies HTTP %s as unavailable without probing another product", async (status) => {
+    const fetchFn = vi.fn(async () => new Response("", { status }));
 
-      await expect(
-        validateKimiProviderCredential({ provider: "kimi", apiKey: "key", fetchFn }),
-      ).rejects.toBeInstanceOf(KimiCredentialValidationUnavailableError);
-      expect(fetchFn).toHaveBeenCalledTimes(1);
-    },
-  );
+    await expect(validateKimiProviderCredential({ provider: "kimi", apiKey: "key", fetchFn })).rejects.toBeInstanceOf(
+      KimiCredentialValidationUnavailableError,
+    );
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
 
   it("treats HTTP 403 as unavailable rather than a wrong-product key", async () => {
     const fetchFn = vi.fn(async () => new Response("", { status: 403 }));
 
-    await expect(
-      validateKimiProviderCredential({ provider: "kimi", apiKey: "key", fetchFn }),
-    ).rejects.toBeInstanceOf(KimiCredentialValidationUnavailableError);
+    await expect(validateKimiProviderCredential({ provider: "kimi", apiKey: "key", fetchFn })).rejects.toBeInstanceOf(
+      KimiCredentialValidationUnavailableError,
+    );
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
@@ -131,9 +128,9 @@ describe("validateKimiProviderCredential", () => {
       throw new Error("network unavailable");
     });
 
-    await expect(
-      validateKimiProviderCredential({ provider: "kimi", apiKey: "key", fetchFn }),
-    ).rejects.toBeInstanceOf(KimiCredentialValidationUnavailableError);
+    await expect(validateKimiProviderCredential({ provider: "kimi", apiKey: "key", fetchFn })).rejects.toBeInstanceOf(
+      KimiCredentialValidationUnavailableError,
+    );
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 });

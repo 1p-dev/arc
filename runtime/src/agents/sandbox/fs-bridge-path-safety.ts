@@ -67,9 +67,7 @@ export class SandboxFsPathGuard {
     await this.assertGuardedPathSafety(target, options, guarded);
   }
 
-  async openReadableFile(
-    target: SandboxResolvedFsPath,
-  ): Promise<BoundaryFileOpenResult & { ok: true }> {
+  async openReadableFile(target: SandboxResolvedFsPath): Promise<BoundaryFileOpenResult & { ok: true }> {
     const opened = await this.openBoundaryWithinRequiredMount(target, "read files");
     if (!opened.ok) {
       throw opened.error instanceof Error
@@ -96,9 +94,7 @@ export class SandboxFsPathGuard {
   }): PinnedSandboxEntry {
     const relativeParentPath = path.posix.relative(params.mount.containerRoot, params.parentPath);
     if (relativeParentPath.startsWith("..") || path.posix.isAbsolute(relativeParentPath)) {
-      throw new Error(
-        `Sandbox path escapes allowed mounts; cannot ${params.action}: ${params.targetPath}`,
-      );
+      throw new Error(`Sandbox path escapes allowed mounts; cannot ${params.action}: ${params.targetPath}`);
     }
     return {
       mountRootPath: params.mount.containerRoot,
@@ -119,9 +115,7 @@ export class SandboxFsPathGuard {
         if (!canFallbackToDirectoryStat) {
           throw guarded.error instanceof Error
             ? guarded.error
-            : new Error(
-                `Sandbox boundary checks failed; cannot ${options.action}: ${target.containerPath}`,
-              );
+            : new Error(`Sandbox boundary checks failed; cannot ${options.action}: ${target.containerPath}`);
         }
       }
     } else {
@@ -134,9 +128,7 @@ export class SandboxFsPathGuard {
     });
     const canonicalMount = this.resolveRequiredMount(canonicalContainerPath, options.action);
     if (options.requireWritable && !canonicalMount.writable) {
-      throw new Error(
-        `Sandbox path is read-only; cannot ${options.action}: ${target.containerPath}`,
-      );
+      throw new Error(`Sandbox path is read-only; cannot ${options.action}: ${target.containerPath}`);
     }
   }
 
@@ -175,10 +167,7 @@ export class SandboxFsPathGuard {
     });
   }
 
-  async resolveAnchoredSandboxEntry(
-    target: SandboxResolvedFsPath,
-    action: string,
-  ): Promise<AnchoredSandboxEntry> {
+  async resolveAnchoredSandboxEntry(target: SandboxResolvedFsPath, action: string): Promise<AnchoredSandboxEntry> {
     const basename = path.posix.basename(target.containerPath);
     if (!basename || basename === "." || basename === "/") {
       throw new Error(`Invalid sandbox entry target: ${target.containerPath}`);
@@ -195,10 +184,7 @@ export class SandboxFsPathGuard {
     };
   }
 
-  async resolveAnchoredPinnedEntry(
-    target: SandboxResolvedFsPath,
-    action: string,
-  ): Promise<PinnedSandboxEntry> {
+  async resolveAnchoredPinnedEntry(target: SandboxResolvedFsPath, action: string): Promise<PinnedSandboxEntry> {
     const anchoredTarget = await this.resolveAnchoredSandboxEntry(target, action);
     const mount = this.resolveRequiredMount(anchoredTarget.canonicalParentPath, action);
     return this.finalizePinnedEntry({
@@ -210,16 +196,11 @@ export class SandboxFsPathGuard {
     });
   }
 
-  resolvePinnedDirectoryEntry(
-    target: SandboxResolvedFsPath,
-    action: string,
-  ): PinnedSandboxDirectoryEntry {
+  resolvePinnedDirectoryEntry(target: SandboxResolvedFsPath, action: string): PinnedSandboxDirectoryEntry {
     const mount = this.resolveRequiredMount(target.containerPath, action);
     const relativePath = path.posix.relative(mount.containerRoot, target.containerPath);
     if (relativePath.startsWith("..") || path.posix.isAbsolute(relativePath)) {
-      throw new Error(
-        `Sandbox path escapes allowed mounts; cannot ${action}: ${target.containerPath}`,
-      );
+      throw new Error(`Sandbox path escapes allowed mounts; cannot ${action}: ${target.containerPath}`);
     }
     return {
       mountRootPath: mount.containerRoot,

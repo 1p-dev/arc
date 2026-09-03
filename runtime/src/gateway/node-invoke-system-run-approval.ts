@@ -1,10 +1,7 @@
 import { resolveSystemRunApprovalRuntimeContext } from "../infra/system-run-approval-context.js";
 import { resolveSystemRunCommandRequest } from "../infra/system-run-command.js";
 import type { ExecApprovalRecord } from "./exec-approval-manager.js";
-import {
-  systemRunApprovalGuardError,
-  systemRunApprovalRequired,
-} from "./node-invoke-system-run-approval-errors.js";
+import { systemRunApprovalGuardError, systemRunApprovalRequired } from "./node-invoke-system-run-approval-errors.js";
 import {
   evaluateSystemRunApprovalMatch,
   toSystemRunApprovalMismatchError,
@@ -99,9 +96,7 @@ export function sanitizeSystemRunParamsForForwarding(opts: {
   client: ApprovalClient | null;
   execApprovalManager?: ApprovalLookup;
   nowMs?: number;
-}):
-  | { ok: true; params: unknown }
-  | { ok: false; message: string; details?: Record<string, unknown> } {
+}): { ok: true; params: unknown } | { ok: false; message: string; details?: Record<string, unknown> } {
   const obj = asRecord(opts.rawParams);
   if (!obj) {
     return { ok: true, params: opts.rawParams };
@@ -201,10 +196,7 @@ export function sanitizeSystemRunParamsForForwarding(opts: {
         details: { runId },
       });
     }
-  } else if (
-    snapshot.requestedByConnId &&
-    snapshot.requestedByConnId !== (opts.client?.connId ?? null)
-  ) {
+  } else if (snapshot.requestedByConnId && snapshot.requestedByConnId !== (opts.client?.connId ?? null)) {
     return systemRunApprovalGuardError({
       code: "APPROVAL_CLIENT_MISMATCH",
       message: "approval id not valid for this client",
@@ -285,15 +277,8 @@ export function sanitizeSystemRunParamsForForwarding(opts: {
   // If the approval request timed out (decision=null), allow askFallback-driven
   // "allow-once" ONLY for clients that are allowed to use exec approvals.
   const timedOut =
-    snapshot.resolvedAtMs !== undefined &&
-    snapshot.decision === undefined &&
-    snapshot.resolvedBy === null;
-  if (
-    timedOut &&
-    approved &&
-    requestedDecision === "allow-once" &&
-    clientHasApprovals(opts.client)
-  ) {
+    snapshot.resolvedAtMs !== undefined && snapshot.decision === undefined && snapshot.resolvedBy === null;
+  if (timedOut && approved && requestedDecision === "allow-once" && clientHasApprovals(opts.client)) {
     next.approved = true;
     next.approvalDecision = "allow-once";
     return { ok: true, params: next };

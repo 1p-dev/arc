@@ -10,9 +10,7 @@ function loadPatternListFile(filePath: string, label: string): string[] {
   return parsed.filter((value): value is string => typeof value === "string" && value.length > 0);
 }
 
-export function loadIncludePatternsFromEnv(
-  env: Record<string, string | undefined> = process.env,
-): string[] | null {
+export function loadIncludePatternsFromEnv(env: Record<string, string | undefined> = process.env): string[] | null {
   const includeFile = env.OPENCLAW_VITEST_INCLUDE_FILE?.trim();
   if (!includeFile) {
     return null;

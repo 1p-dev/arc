@@ -13,7 +13,5 @@ export type MSTeamsActivity = TurnContext["activity"];
 export type MSTeamsTurnContext = {
   activity: MSTeamsActivity;
   sendActivity: (textOrActivity: string | object) => Promise<unknown>;
-  sendActivities: (
-    activities: Array<{ type: string } & Record<string, unknown>>,
-  ) => Promise<unknown>;
+  sendActivities: (activities: Array<{ type: string } & Record<string, unknown>>) => Promise<unknown>;
 };

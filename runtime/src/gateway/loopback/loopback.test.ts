@@ -47,11 +47,8 @@ vi.mock("../client.js", () => ({
 }));
 
 const { withLoopbackGateway } = await import("./client.js");
-const {
-  createLoopbackGatewaySubagentBackend,
-  createPluginSubagentBackend,
-  shouldFallbackToLoopbackSubagent,
-} = await import("./subagent-backend.js");
+const { createLoopbackGatewaySubagentBackend, createPluginSubagentBackend, shouldFallbackToLoopbackSubagent } =
+  await import("./subagent-backend.js");
 
 const ENV_KEYS = [
   "EASY_GATEWAY_PORT",
@@ -104,9 +101,7 @@ describe("withLoopbackGateway", () => {
   });
 
   it("refuses to connect at all with no token, rather than dialling anonymously", async () => {
-    await expect(withLoopbackGateway(async () => undefined)).rejects.toThrow(
-      /EASY_GATEWAY_TOKEN is not set/,
-    );
+    await expect(withLoopbackGateway(async () => undefined)).rejects.toThrow(/EASY_GATEWAY_TOKEN is not set/);
     expect(constructed).toHaveLength(0);
   });
 
@@ -115,12 +110,7 @@ describe("withLoopbackGateway", () => {
     await withLoopbackGateway(async () => undefined);
     expect(constructed[0].role).toBe("operator");
     expect(constructed[0].mode).toBe("backend");
-    expect(constructed[0].scopes).toEqual([
-      "operator.admin",
-      "operator.read",
-      "operator.write",
-      "operator.approvals",
-    ]);
+    expect(constructed[0].scopes).toEqual(["operator.admin", "operator.read", "operator.write", "operator.approvals"]);
     expect(constructed[0].caps).toEqual(["tool-events"]);
   });
 
@@ -200,7 +190,12 @@ describe("createPluginSubagentBackend", () => {
     const run = vi.fn(async () => ({ runId: "r1" }));
     const waitForRun = vi.fn(async () => ({ status: "ok" as const }));
     const getSessionMessages = vi.fn(async () => ({ messages: [] }));
-    return { api: { runtime: { subagent: { run, waitForRun, getSessionMessages } } }, run, waitForRun, getSessionMessages };
+    return {
+      api: { runtime: { subagent: { run, waitForRun, getSessionMessages } } },
+      run,
+      waitForRun,
+      getSessionMessages,
+    };
   };
 
   it("declares itself the plugin-runtime backend", () => {
@@ -235,9 +230,7 @@ describe("shouldFallbackToLoopbackSubagent", () => {
   });
 
   it("matches regardless of case or surrounding text", () => {
-    expect(
-      shouldFallbackToLoopbackSubagent(new Error("Error: NO SCOPE SET (while healing flow f1)")),
-    ).toBe(true);
+    expect(shouldFallbackToLoopbackSubagent(new Error("Error: NO SCOPE SET (while healing flow f1)"))).toBe(true);
   });
 
   it("reads a thrown non-Error too", () => {
@@ -246,13 +239,7 @@ describe("shouldFallbackToLoopbackSubagent", () => {
   });
 
   it("does not divert a real failure onto a different transport", () => {
-    for (const message of [
-      "agent not found",
-      "rate limited",
-      "scope",
-      "gateway request failed",
-      "",
-    ]) {
+    for (const message of ["agent not found", "rate limited", "scope", "gateway request failed", ""]) {
       expect(shouldFallbackToLoopbackSubagent(new Error(message))).toBe(false);
     }
     expect(shouldFallbackToLoopbackSubagent(undefined)).toBe(false);

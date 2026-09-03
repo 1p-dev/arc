@@ -75,9 +75,7 @@ export function withStrictGuardedFetchMode(params: GuardedFetchPresetOptions): G
   return { ...params, mode: GUARDED_FETCH_MODE.STRICT };
 }
 
-export function withTrustedEnvProxyGuardedFetchMode(
-  params: GuardedFetchPresetOptions,
-): GuardedFetchOptions {
+export function withTrustedEnvProxyGuardedFetchMode(params: GuardedFetchPresetOptions): GuardedFetchOptions {
   return { ...params, mode: GUARDED_FETCH_MODE.TRUSTED_ENV_PROXY };
 }
 
@@ -96,14 +94,8 @@ function assertExplicitProxySupportsPinnedDns(
   dispatcherPolicy?: PinnedDispatcherPolicy,
   pinDns?: boolean,
 ): void {
-  if (
-    pinDns !== false &&
-    dispatcherPolicy?.mode === "explicit-proxy" &&
-    url.protocol !== "https:"
-  ) {
-    throw new Error(
-      "Explicit proxy SSRF pinning requires HTTPS targets; plain HTTP targets are not supported",
-    );
+  if (pinDns !== false && dispatcherPolicy?.mode === "explicit-proxy" && url.protocol !== "https:") {
+    throw new Error("Explicit proxy SSRF pinning requires HTTPS targets; plain HTTP targets are not supported");
   }
 }
 
@@ -211,8 +203,7 @@ export async function fetchWithSsrFGuard(params: GuardedFetchOptions): Promise<G
         lookupFn: params.lookupFn,
         policy: params.policy,
       });
-      const canUseTrustedEnvProxy =
-        mode === GUARDED_FETCH_MODE.TRUSTED_ENV_PROXY && hasProxyEnvConfigured();
+      const canUseTrustedEnvProxy = mode === GUARDED_FETCH_MODE.TRUSTED_ENV_PROXY && hasProxyEnvConfigured();
       if (canUseTrustedEnvProxy) {
         const { EnvHttpProxyAgent } = loadUndiciRuntimeDeps();
         dispatcher = new EnvHttpProxyAgent();

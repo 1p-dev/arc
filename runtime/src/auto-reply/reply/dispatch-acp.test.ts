@@ -21,9 +21,7 @@ const managerMocks = vi.hoisted(() => ({
 
 const policyMocks = vi.hoisted(() => ({
   resolveAcpDispatchPolicyError: vi.fn<(cfg: EasyConfig) => AcpRuntimeError | null>(() => null),
-  resolveAcpAgentPolicyError: vi.fn<(cfg: EasyConfig, agent: string) => AcpRuntimeError | null>(
-    () => null,
-  ),
+  resolveAcpAgentPolicyError: vi.fn<(cfg: EasyConfig, agent: string) => AcpRuntimeError | null>(() => null),
 }));
 
 const routeMocks = vi.hoisted(() => ({
@@ -43,9 +41,9 @@ const ttsMocks = vi.hoisted(() => ({
 }));
 
 const sessionMetaMocks = vi.hoisted(() => ({
-  readAcpSessionEntry: vi.fn<
-    (params: { sessionKey: string; cfg?: EasyConfig }) => AcpSessionStoreEntry | null
-  >(() => null),
+  readAcpSessionEntry: vi.fn<(params: { sessionKey: string; cfg?: EasyConfig }) => AcpSessionStoreEntry | null>(
+    () => null,
+  ),
 }));
 
 const bindingServiceMocks = vi.hoisted(() => ({
@@ -57,10 +55,8 @@ vi.mock("../../acp/control-plane/manager.js", () => ({
 }));
 
 vi.mock("../../acp/policy.js", () => ({
-  resolveAcpDispatchPolicyError: (cfg: EasyConfig) =>
-    policyMocks.resolveAcpDispatchPolicyError(cfg),
-  resolveAcpAgentPolicyError: (cfg: EasyConfig, agent: string) =>
-    policyMocks.resolveAcpAgentPolicyError(cfg, agent),
+  resolveAcpDispatchPolicyError: (cfg: EasyConfig) => policyMocks.resolveAcpDispatchPolicyError(cfg),
+  resolveAcpAgentPolicyError: (cfg: EasyConfig, agent: string) => policyMocks.resolveAcpAgentPolicyError(cfg, agent),
 }));
 
 vi.mock("./route-reply.js", () => ({
@@ -149,9 +145,7 @@ async function runDispatch(params: {
     sessionKey,
     inboundAudio: false,
     shouldRouteToOriginating: params.shouldRouteToOriginating ?? false,
-    ...(params.shouldRouteToOriginating
-      ? { originatingChannel: "telegram", originatingTo: "telegram:thread-1" }
-      : {}),
+    ...(params.shouldRouteToOriginating ? { originatingChannel: "telegram", originatingTo: "telegram:thread-1" } : {}),
     shouldSendToolSummaries: true,
     bypassForCommand: false,
     ...(params.onReplyStart ? { onReplyStart: params.onReplyStart } : {}),
@@ -160,10 +154,7 @@ async function runDispatch(params: {
   });
 }
 
-async function emitToolLifecycleEvents(
-  onEvent: (event: unknown) => Promise<void>,
-  toolCallId: string,
-) {
+async function emitToolLifecycleEvents(onEvent: (event: unknown) => Promise<void>, toolCallId: string) {
   await onEvent({
     type: "tool_call",
     tag: "tool_call",
@@ -184,20 +175,16 @@ async function emitToolLifecycleEvents(
 }
 
 function mockToolLifecycleTurn(toolCallId: string) {
-  managerMocks.runTurn.mockImplementation(
-    async ({ onEvent }: { onEvent: (event: unknown) => Promise<void> }) => {
-      await emitToolLifecycleEvents(onEvent, toolCallId);
-    },
-  );
+  managerMocks.runTurn.mockImplementation(async ({ onEvent }: { onEvent: (event: unknown) => Promise<void> }) => {
+    await emitToolLifecycleEvents(onEvent, toolCallId);
+  });
 }
 
 function mockVisibleTextTurn(text = "visible") {
-  managerMocks.runTurn.mockImplementationOnce(
-    async ({ onEvent }: { onEvent: (event: unknown) => Promise<void> }) => {
-      await onEvent({ type: "text_delta", text, tag: "agent_message_chunk" });
-      await onEvent({ type: "done" });
-    },
-  );
+  managerMocks.runTurn.mockImplementationOnce(async ({ onEvent }: { onEvent: (event: unknown) => Promise<void> }) => {
+    await onEvent({ type: "text_delta", text, tag: "agent_message_chunk" });
+    await onEvent({ type: "done" });
+  });
 }
 
 async function dispatchVisibleTurn(onReplyStart: () => void) {
@@ -236,12 +223,10 @@ describe("tryDispatchAcpReply", () => {
 
   it("routes ACP block output to originating channel", async () => {
     setReadyAcpResolution();
-    managerMocks.runTurn.mockImplementation(
-      async ({ onEvent }: { onEvent: (event: unknown) => Promise<void> }) => {
-        await onEvent({ type: "text_delta", text: "hello", tag: "agent_message_chunk" });
-        await onEvent({ type: "done" });
-      },
-    );
+    managerMocks.runTurn.mockImplementation(async ({ onEvent }: { onEvent: (event: unknown) => Promise<void> }) => {
+      await onEvent({ type: "text_delta", text: "hello", tag: "agent_message_chunk" });
+      await onEvent({ type: "done" });
+    });
 
     const { dispatcher } = createDispatcher();
     const result = await runDispatch({
@@ -309,18 +294,16 @@ describe("tryDispatchAcpReply", () => {
     const onReplyStart = vi.fn();
     const { dispatcher } = createDispatcher();
 
-    managerMocks.runTurn.mockImplementationOnce(
-      async ({ onEvent }: { onEvent: (event: unknown) => Promise<void> }) => {
-        await onEvent({
-          type: "status",
-          tag: "usage_update",
-          text: "usage updated: 1/100",
-          used: 1,
-          size: 100,
-        });
-        await onEvent({ type: "done" });
-      },
-    );
+    managerMocks.runTurn.mockImplementationOnce(async ({ onEvent }: { onEvent: (event: unknown) => Promise<void> }) => {
+      await onEvent({
+        type: "status",
+        tag: "usage_update",
+        text: "usage updated: 1/100",
+        used: 1,
+        size: 100,
+      });
+      await onEvent({ type: "done" });
+    });
     await runDispatch({
       bodyForAgent: "hidden",
       dispatcher,

@@ -14,14 +14,8 @@ export type MatrixLegacyCryptoInspectionResult = {
   decryptionKeyBase64: string | null;
 };
 
-function resolveLegacyMachineStorePath(params: {
-  cryptoRootDir: string;
-  deviceId: string;
-}): string | null {
-  const hashedDir = path.join(
-    params.cryptoRootDir,
-    crypto.createHash("sha256").update(params.deviceId).digest("hex"),
-  );
+function resolveLegacyMachineStorePath(params: { cryptoRootDir: string; deviceId: string }): string | null {
+  const hashedDir = path.join(params.cryptoRootDir, crypto.createHash("sha256").update(params.deviceId).digest("hex"));
   if (fs.existsSync(path.join(hashedDir, "matrix-sdk-crypto.sqlite3"))) {
     return hashedDir;
   }
@@ -32,8 +26,7 @@ function resolveLegacyMachineStorePath(params: {
     .readdirSync(params.cryptoRootDir, { withFileTypes: true })
     .find(
       (entry) =>
-        entry.isDirectory() &&
-        fs.existsSync(path.join(params.cryptoRootDir, entry.name, "matrix-sdk-crypto.sqlite3")),
+        entry.isDirectory() && fs.existsSync(path.join(params.cryptoRootDir, entry.name, "matrix-sdk-crypto.sqlite3")),
     );
   return match ? path.join(params.cryptoRootDir, match.name) : null;
 }
@@ -68,10 +61,7 @@ export async function inspectLegacyMatrixCryptoStore(params: {
   );
 
   try {
-    const [backupKeys, roomKeyCounts] = await Promise.all([
-      machine.getBackupKeys(),
-      machine.roomKeyCounts(),
-    ]);
+    const [backupKeys, roomKeyCounts] = await Promise.all([machine.getBackupKeys(), machine.roomKeyCounts()]);
     return {
       deviceId: params.deviceId,
       roomKeyCounts: roomKeyCounts

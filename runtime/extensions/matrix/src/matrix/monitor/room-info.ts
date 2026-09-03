@@ -41,9 +41,7 @@ export function createMatrixRoomInfoResolver(client: MatrixClient) {
     return name;
   };
 
-  const getRoomAliases = async (
-    roomId: string,
-  ): Promise<Pick<MatrixRoomInfo, "canonicalAlias" | "altAliases">> => {
+  const getRoomAliases = async (roomId: string): Promise<Pick<MatrixRoomInfo, "canonicalAlias" | "altAliases">> => {
     const cached = roomAliasCache.get(roomId);
     if (cached) {
       return cached;
@@ -51,9 +49,7 @@ export function createMatrixRoomInfoResolver(client: MatrixClient) {
     let canonicalAlias: string | undefined;
     let altAliases: string[] = [];
     try {
-      const aliasState = await client
-        .getRoomStateEvent(roomId, "m.room.canonical_alias", "")
-        .catch(() => null);
+      const aliasState = await client.getRoomStateEvent(roomId, "m.room.canonical_alias", "").catch(() => null);
       if (aliasState && typeof aliasState.alias === "string") {
         canonicalAlias = aliasState.alias;
       }
@@ -69,10 +65,7 @@ export function createMatrixRoomInfoResolver(client: MatrixClient) {
     return info;
   };
 
-  const getRoomInfo = async (
-    roomId: string,
-    opts: { includeAliases?: boolean } = {},
-  ): Promise<MatrixRoomInfo> => {
+  const getRoomInfo = async (roomId: string, opts: { includeAliases?: boolean } = {}): Promise<MatrixRoomInfo> => {
     const name = await getRoomName(roomId);
     if (!opts.includeAliases) {
       return { name, altAliases: [] };
@@ -88,16 +81,9 @@ export function createMatrixRoomInfoResolver(client: MatrixClient) {
       return cached;
     }
     try {
-      const memberState = await client
-        .getRoomStateEvent(roomId, "m.room.member", userId)
-        .catch(() => null);
+      const memberState = await client.getRoomStateEvent(roomId, "m.room.member", userId).catch(() => null);
       if (memberState && typeof memberState.displayname === "string") {
-        rememberBounded(
-          memberDisplayNameCache,
-          cacheKey,
-          memberState.displayname,
-          MAX_TRACKED_MEMBER_DISPLAY_NAMES,
-        );
+        rememberBounded(memberDisplayNameCache, cacheKey, memberState.displayname, MAX_TRACKED_MEMBER_DISPLAY_NAMES);
         return memberState.displayname;
       }
       return userId;

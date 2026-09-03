@@ -18,19 +18,19 @@
  *   flow_triggers_fire             manually fire a trigger
  */
 
+import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
+import { FlowdownIngressInputSchema } from "../../../flowdown/ingress/contract.js";
+import {
+  assertFlowTriggerActivationReady,
+  buildChannelMessageTriggerInput,
+} from "../../../flowdown/ingress/trigger-matching.js";
+import { getAllFlowTriggerSubscriptions } from "../../../flowdown/list.js";
 import {
   setFlowTriggerState,
   unregisterFlowTriggerStatesForFlow,
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
 } from "../../../flowdown/store/trigger-registry.js";
-import {
-  assertFlowTriggerActivationReady,
-  buildChannelMessageTriggerInput,
-} from "../../../flowdown/ingress/trigger-matching.js";
-import { FlowdownIngressInputSchema } from "../../../flowdown/ingress/contract.js";
-import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
-import { getAllFlowTriggerSubscriptions } from "../../../flowdown/list.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import {
   listAccessibleWorkspaces,
@@ -53,9 +53,7 @@ function ok(payload: unknown) {
 }
 function err(message: string, extra?: Record<string, unknown>) {
   return {
-    content: [
-      { type: "text", text: JSON.stringify({ ok: false, error: message, ...extra }, null, 2) },
-    ],
+    content: [{ type: "text", text: JSON.stringify({ ok: false, error: message, ...extra }, null, 2) }],
   };
 }
 
@@ -82,10 +80,7 @@ async function requireSubscription(id: string): Promise<FlowTriggerSubscription>
 // flow_triggers_list
 // ---------------------------------------------------------------------------
 
-export function createFlowTriggersListTool(
-  _workspaceDir: string,
-  context: WorkspaceCallerContext = {},
-) {
+export function createFlowTriggersListTool(_workspaceDir: string, context: WorkspaceCallerContext = {}) {
   return {
     name: "flow_triggers_list",
     label: "List flow triggers",
@@ -106,9 +101,7 @@ export function createFlowTriggersListTool(
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         const requestedWorkspaceId =
-          typeof params.workspaceId === "string"
-            ? params.workspaceId.trim() || undefined
-            : undefined;
+          typeof params.workspaceId === "string" ? params.workspaceId.trim() || undefined : undefined;
         const workspaceId = requestedWorkspaceId
           ? (await requireWorkspaceAccess(requestedWorkspaceId, context, "use")).workspace.id
           : undefined;
@@ -131,10 +124,7 @@ export function createFlowTriggersListTool(
 // flow_triggers_unregister_flow
 // ---------------------------------------------------------------------------
 
-export function createFlowTriggersUnregisterFlowTool(
-  _workspaceDir: string,
-  context: WorkspaceCallerContext = {},
-) {
+export function createFlowTriggersUnregisterFlowTool(_workspaceDir: string, context: WorkspaceCallerContext = {}) {
   return {
     name: "flow_triggers_unregister_flow",
     label: "Unregister all triggers for a flow",
@@ -160,13 +150,9 @@ export function createFlowTriggersUnregisterFlowTool(
         const flowName = typeof params.flowName === "string" ? params.flowName : "";
         if (!flowName) return err("flowName is required");
         const requestedWorkspaceId =
-          typeof params.workspaceId === "string"
-            ? params.workspaceId.trim() || undefined
-            : undefined;
+          typeof params.workspaceId === "string" ? params.workspaceId.trim() || undefined : undefined;
         if (requestedWorkspaceId) {
-          const workspaceId = (
-            await requireWorkspaceAccess(requestedWorkspaceId, context, "manage")
-          ).workspace.id;
+          const workspaceId = (await requireWorkspaceAccess(requestedWorkspaceId, context, "manage")).workspace.id;
           const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId })).filter(
             (subscription) => subscription.flowName === flowName,
           );
@@ -200,8 +186,7 @@ export function createFlowTriggersUnregisterFlowTool(
             allSubscriptions
               .filter(
                 (subscription) =>
-                  subscription.flowName === flowName &&
-                  allowedWorkspaceIds.has(subscription.workspaceId),
+                  subscription.flowName === flowName && allowedWorkspaceIds.has(subscription.workspaceId),
               )
               .map((subscription) => subscription.workspaceId),
           ),
@@ -213,8 +198,7 @@ export function createFlowTriggersUnregisterFlowTool(
               workspaceId,
               flowName,
               subscriptions: allSubscriptions.filter(
-                (subscription) =>
-                  subscription.workspaceId === workspaceId && subscription.flowName === flowName,
+                (subscription) => subscription.workspaceId === workspaceId && subscription.flowName === flowName,
               ),
             }),
           0,
@@ -243,10 +227,7 @@ export function createFlowTriggersUnregisterFlowTool(
 // flow_triggers_set_state  (pause / resume)
 // ---------------------------------------------------------------------------
 
-export function createFlowTriggersSetStateTool(
-  _workspaceDir: string,
-  context: WorkspaceCallerContext = {},
-) {
+export function createFlowTriggersSetStateTool(_workspaceDir: string, context: WorkspaceCallerContext = {}) {
   return {
     name: "flow_triggers_set_state",
     label: "Set flow trigger state",
@@ -309,10 +290,7 @@ export function createFlowTriggersSetStateTool(
 // flow_triggers_fire
 // ---------------------------------------------------------------------------
 
-export function createFlowTriggersTestFireTool(
-  _workspaceDir: string,
-  context: WorkspaceCallerContext = {},
-) {
+export function createFlowTriggersTestFireTool(_workspaceDir: string, context: WorkspaceCallerContext = {}) {
   return {
     name: "flow_triggers_fire",
     label: "Manually fire a flow trigger",
@@ -411,9 +389,7 @@ export function bindFlowTriggerFire(fire: FireCompiledTrigger): void {
   FIRE_REF.current = fire;
 }
 
-function fireCompiledTrigger(
-  ...args: Parameters<FireCompiledTrigger>
-): ReturnType<FireCompiledTrigger> {
+function fireCompiledTrigger(...args: Parameters<FireCompiledTrigger>): ReturnType<FireCompiledTrigger> {
   const fire = FIRE_REF.current;
   if (!fire) throw new Error("flow_trigger_fire_unbound: bindFlowTriggerFire was never called");
   return fire(...args);

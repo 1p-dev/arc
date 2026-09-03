@@ -9,10 +9,7 @@ export {
 } from "../channels/plugins/config-helpers.js";
 export { createAccountListHelpers } from "../channels/plugins/account-helpers.js";
 export { buildChannelConfigSchema } from "../channels/plugins/config-schema.js";
-export {
-  formatPairingApproveHint,
-  parseOptionalDelimitedEntries,
-} from "../channels/plugins/helpers.js";
+export { formatPairingApproveHint, parseOptionalDelimitedEntries } from "../channels/plugins/helpers.js";
 export {
   addWildcardAllowFrom,
   setTopLevelChannelAllowFrom,
@@ -58,15 +55,8 @@ export type { EasyPluginApi } from "../plugins/types.js";
 export { DEFAULT_ACCOUNT_ID } from "../routing/session-key.js";
 export type { RuntimeEnv } from "../runtime.js";
 export { createAccountStatusSink, runPassiveAccountLifecycle } from "./channel-lifecycle.js";
-export {
-  listIrcAccountIds,
-  resolveDefaultIrcAccountId,
-  resolveIrcAccount,
-} from "../../extensions/irc/api.js";
-export {
-  readStoreAllowFromForDmPolicy,
-  resolveEffectiveAllowFromLists,
-} from "../security/dm-policy-shared.js";
+export { listIrcAccountIds, resolveDefaultIrcAccountId, resolveIrcAccount } from "../../extensions/irc/api.js";
+export { readStoreAllowFromForDmPolicy, resolveEffectiveAllowFromLists } from "../security/dm-policy-shared.js";
 export { formatDocsLink } from "../terminal/links.js";
 export type { WizardPrompter } from "../wizard/prompts.js";
 export { createChannelPairingController } from "./channel-pairing.js";

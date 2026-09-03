@@ -49,8 +49,7 @@ export function createSubagentsTool(opts?: { agentSessionKey?: string }): AnyAge
         ? Math.max(1, Math.min(MAX_RECENT_MINUTES, Math.floor(recentMinutesRaw)))
         : DEFAULT_RECENT_MINUTES;
       const pendingDescendantCount = createPendingDescendantCounter();
-      const isActive = (entry: (typeof runs)[number]) =>
-        isActiveSubagentRun(entry, pendingDescendantCount);
+      const isActive = (entry: (typeof runs)[number]) => isActiveSubagentRun(entry, pendingDescendantCount);
 
       if (action === "list") {
         const list = buildSubagentList({

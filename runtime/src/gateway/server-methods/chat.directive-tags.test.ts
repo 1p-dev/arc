@@ -4,14 +4,10 @@ import path from "node:path";
 import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MsgContext } from "../../auto-reply/templating.js";
-import {
-  GATEWAY_CLIENT_CAPS,
-  GATEWAY_CLIENT_MODES,
-  GATEWAY_CLIENT_NAMES,
-} from "../protocol/client-info.js";
+import { setEasyDbPathForTests } from "../../easy-db/database.js";
+import { GATEWAY_CLIENT_CAPS, GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../protocol/client-info.js";
 import { ErrorCodes } from "../protocol/index.js";
 import { CHAT_SEND_SESSION_KEY_MAX_LENGTH } from "../protocol/schema/primitives.js";
-import { setEasyDbPathForTests } from "../../easy-db/database.js";
 import type { GatewayRequestContext } from "./types.js";
 
 const mockState = vi.hoisted(() => ({
@@ -21,12 +17,7 @@ const mockState = vi.hoisted(() => ({
   finalText: "[[reply_to_current]]",
   recordExternalUserActivity: vi.fn(),
   triggerAgentRunStart: false,
-  steerRejectReason: null as
-    | "no_active_run"
-    | "not_streaming"
-    | "compacting"
-    | "origin_mismatch"
-    | null,
+  steerRejectReason: null as "no_active_run" | "not_streaming" | "compacting" | "origin_mismatch" | null,
   agentRunId: "run-agent-1",
   sessionEntry: {} as Record<string, unknown>,
   lastDispatchCtx: undefined as MsgContext | undefined,
@@ -105,11 +96,7 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
             to?: string;
             threadId?: string | number;
           };
-          onRejected?: (reason:
-            | "no_active_run"
-            | "not_streaming"
-            | "compacting"
-            | "origin_mismatch") => void;
+          onRejected?: (reason: "no_active_run" | "not_streaming" | "compacting" | "origin_mismatch") => void;
         };
         images?: Array<{ mimeType: string; data: string }>;
       };
@@ -134,12 +121,7 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
 
 vi.mock("../../sessions/transcript-events.js", () => ({
   emitSessionTranscriptUpdate: vi.fn(
-    (update: {
-      sessionFile: string;
-      sessionKey?: string;
-      message?: unknown;
-      messageId?: string;
-    }) => {
+    (update: { sessionFile: string; sessionKey?: string; message?: unknown; messageId?: string }) => {
       mockState.emittedTranscriptUpdates.push(update);
     },
   ),
@@ -151,10 +133,7 @@ vi.mock("../../media/store.js", async (importOriginal) => {
     ...original,
     saveMediaBuffer: vi.fn(async (buffer: Buffer, contentType?: string, subdir?: string) => {
       mockState.activeSaveMediaCalls += 1;
-      mockState.maxActiveSaveMediaCalls = Math.max(
-        mockState.maxActiveSaveMediaCalls,
-        mockState.activeSaveMediaCalls,
-      );
+      mockState.maxActiveSaveMediaCalls = Math.max(mockState.maxActiveSaveMediaCalls, mockState.activeSaveMediaCalls);
       if (mockState.saveMediaWait) {
         await mockState.saveMediaWait;
       }
@@ -228,11 +207,7 @@ function createTranscriptFixture(prefix: string) {
   mockState.transcriptPath = transcriptPath;
 }
 
-function appendTranscriptMessage(params: {
-  id: string;
-  parentId: string | null;
-  message: Record<string, unknown>;
-}) {
+function appendTranscriptMessage(params: { id: string; parentId: string | null; message: Record<string, unknown> }) {
   fs.appendFileSync(
     mockState.transcriptPath,
     `${JSON.stringify({
@@ -340,9 +315,7 @@ async function runNonStreamingChatSend(params: {
       ...sendParams,
       ...params.requestParams,
     },
-    respond: params.respond as unknown as Parameters<
-      (typeof chatHandlers)["chat.send"]
-    >[0]["respond"],
+    respond: params.respond as unknown as Parameters<(typeof chatHandlers)["chat.send"]>[0]["respond"],
     req: {} as never,
     client: (params.client ?? null) as never,
     isWebchatConnect: () => false,
@@ -361,9 +334,7 @@ async function runNonStreamingChatSend(params: {
   }
 
   await waitForAssertion(() => {
-    expect(
-      (params.context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.length,
-    ).toBe(1);
+    expect((params.context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
   });
 
   const chatCall = (params.context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
@@ -496,12 +467,9 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         }),
       );
     });
-    expect(respond).toHaveBeenCalledWith(
-      true,
-      { runId: "idem-steer-rejected", status: "started" },
-      undefined,
-      { runId: "idem-steer-rejected" },
-    );
+    expect(respond).toHaveBeenCalledWith(true, { runId: "idem-steer-rejected", status: "started" }, undefined, {
+      runId: "idem-steer-rejected",
+    });
     await waitForAssertion(() => {
       expect(context.dedupe.has("chat:idem-steer-rejected")).toBe(true);
     });
@@ -1113,9 +1081,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
       }),
     );
     expect(mockState.lastSteerOrigin).toEqual({ provider: "webchat" });
-    expect(mockState.lastSteerSessionKey).toBe(
-      "agent:main:discord:direct:1234567890",
-    );
+    expect(mockState.lastSteerSessionKey).toBe("agent:main:discord:direct:1234567890");
   });
 
   it("chat.send does not inherit external routes for webchat clients on channel-scoped sessions", async () => {
@@ -1338,8 +1304,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         attachments: [
           {
             mimeType: "image/png",
-            content:
-              "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYoYAAAAASUVORK5CYII=",
+            content: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYoYAAAAASUVORK5CYII=",
           },
           {
             mimeType: "image/jpeg",
@@ -1356,14 +1321,11 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         expect.objectContaining({ contentType: "image/png", subdir: "inbound" }),
         expect.objectContaining({ contentType: "image/jpeg", subdir: "inbound" }),
       ]);
-      expect(mockState.savedMediaCalls.map((entry) => entry.size)).toEqual([
-        expect.any(Number),
-        expect.any(Number),
-      ]);
-    // On the agent-run path the embedded runner owns the user turn now; the
-    // runtime only injects one when no agent run starts (slash commands), and
-    // afterwards rewrites media paths onto the runner-written turn (covered by
-    // "rewrites the persisted user turn with saved media paths after dispatch").
+      expect(mockState.savedMediaCalls.map((entry) => entry.size)).toEqual([expect.any(Number), expect.any(Number)]);
+      // On the agent-run path the embedded runner owns the user turn now; the
+      // runtime only injects one when no agent run starts (slash commands), and
+      // afterwards rewrites media paths onto the runner-written turn (covered by
+      // "rewrites the persisted user turn with saved media paths after dispatch").
       const userUpdate = mockState.emittedTranscriptUpdates.find(
         (update) =>
           typeof update.message === "object" &&
@@ -1398,9 +1360,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
       },
     });
     mockState.finalText = "ok";
-    mockState.savedMediaResults = [
-      { path: "/tmp/chat-send-image-a.png", contentType: "image/png" },
-    ];
+    mockState.savedMediaResults = [{ path: "/tmp/chat-send-image-a.png", contentType: "image/png" }];
     const respond = vi.fn();
     const context = createChatContext();
 
@@ -1413,8 +1373,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         attachments: [
           {
             mimeType: "image/png",
-            content:
-              "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYoYAAAAASUVORK5CYII=",
+            content: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYoYAAAAASUVORK5CYII=",
           },
         ],
       },
@@ -1440,9 +1399,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
     createTranscriptFixture("easy-chat-send-user-transcript-acp-images-");
     mockState.finalText = "ok";
     mockState.triggerAgentRunStart = true;
-    mockState.savedMediaResults = [
-      { path: "/tmp/should-not-be-used.png", contentType: "image/png" },
-    ];
+    mockState.savedMediaResults = [{ path: "/tmp/should-not-be-used.png", contentType: "image/png" }];
     const respond = vi.fn();
     const context = createChatContext();
 
@@ -1465,8 +1422,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         attachments: [
           {
             mimeType: "image/png",
-            content:
-              "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYoYAAAAASUVORK5CYII=",
+            content: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYoYAAAAASUVORK5CYII=",
           },
         ],
       },
@@ -1481,10 +1437,10 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
           (update.message as { role?: unknown }).role === "user",
       );
       expect(mockState.savedMediaCalls).toEqual([]);
-    // On the agent-run path the embedded runner owns the user turn now; the
-    // runtime only injects one when no agent run starts (slash commands), and
-    // afterwards rewrites media paths onto the runner-written turn (covered by
-    // "rewrites the persisted user turn with saved media paths after dispatch").
+      // On the agent-run path the embedded runner owns the user turn now; the
+      // runtime only injects one when no agent run starts (slash commands), and
+      // afterwards rewrites media paths onto the runner-written turn (covered by
+      // "rewrites the persisted user turn with saved media paths after dispatch").
       expect(userUpdate).toBeUndefined();
     });
   });
@@ -1492,9 +1448,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
   it("waits for the user transcript update before final broadcast on non-agent attachment sends", async () => {
     createTranscriptFixture("easy-chat-send-no-agent-images-order-");
     mockState.finalText = "ok";
-    mockState.savedMediaResults = [
-      { path: "/tmp/chat-send-image-a.png", contentType: "image/png" },
-    ];
+    mockState.savedMediaResults = [{ path: "/tmp/chat-send-image-a.png", contentType: "image/png" }];
     let releaseSave = () => {};
     mockState.saveMediaWait = new Promise<void>((resolve) => {
       releaseSave = resolve;
@@ -1511,8 +1465,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         attachments: [
           {
             mimeType: "image/png",
-            content:
-              "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYoYAAAAASUVORK5CYII=",
+            content: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYoYAAAAASUVORK5CYII=",
           },
         ],
       },
@@ -1525,9 +1478,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
 
     await waitForAssertion(() => {
       expect((context.broadcast as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
-      expect(
-        mockState.emittedTranscriptUpdates.find((update) => update.message !== undefined),
-      ).toBeDefined();
+      expect(mockState.emittedTranscriptUpdates.find((update) => update.message !== undefined)).toBeDefined();
     });
   });
 
@@ -1554,8 +1505,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         attachments: [
           {
             mimeType: "image/png",
-            content:
-              "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYoYAAAAASUVORK5CYII=",
+            content: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYoYAAAAASUVORK5CYII=",
           },
           {
             mimeType: "image/jpeg",

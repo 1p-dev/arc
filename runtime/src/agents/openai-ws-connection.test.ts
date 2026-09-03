@@ -714,9 +714,7 @@ describe("OpenAIWebSocketManager", () => {
 
       const lastSent = JSON.parse(sock.sentMessages[1] ?? "{}") as ResponseCreateEvent;
       expect(lastSent.previous_response_id).toBe("resp_1");
-      expect(lastSent.input).toEqual([
-        { type: "function_call_output", call_id: "call_99", output: "tool result" },
-      ]);
+      expect(lastSent.input).toEqual([{ type: "function_call_output", call_id: "call_99", output: "tool result" }]);
     });
   });
 });

@@ -109,11 +109,7 @@ describe("config cli integration", () => {
     const configPath = path.join(tempDir, "openclaw.json");
     const envSnapshot = captureEnv(["EASY_CONFIG_PATH", "EASY_TEST_FAST"]);
     try {
-      fs.writeFileSync(
-        configPath,
-        '{"tools":{"profile":"coding","alsoAllow":["alpha","beta"]}}\n',
-        "utf8",
-      );
+      fs.writeFileSync(configPath, '{"tools":{"profile":"coding","alsoAllow":["alpha","beta"]}}\n', "utf8");
       process.env.EASY_CONFIG_PATH = configPath;
       process.env.EASY_TEST_FAST = "1";
       clearConfigCache();
@@ -229,11 +225,7 @@ describe("config cli integration", () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-config-cli-int-"));
     const configPath = path.join(tempDir, "openclaw.json");
     const batchPath = path.join(tempDir, "batch.json");
-    const envSnapshot = captureEnv([
-      "EASY_CONFIG_PATH",
-      "EASY_TEST_FAST",
-      "DISCORD_BOT_TOKEN",
-    ]);
+    const envSnapshot = captureEnv(["EASY_CONFIG_PATH", "EASY_TEST_FAST", "DISCORD_BOT_TOKEN"]);
     try {
       fs.writeFileSync(
         configPath,
@@ -287,9 +279,7 @@ describe("config cli integration", () => {
       const afterDryRun = fs.readFileSync(configPath, "utf8");
       expect(afterDryRun).toBe(before);
       expect(runtime.errors).toEqual([]);
-      expect(runtime.logs.some((line) => line.includes("Dry run successful: 2 update(s)"))).toBe(
-        true,
-      );
+      expect(runtime.logs.some((line) => line.includes("Dry run successful: 2 update(s)"))).toBe(true);
 
       await runConfigSet({
         cliOptions: {
@@ -317,11 +307,7 @@ describe("config cli integration", () => {
   it("keeps file unchanged when real-file dry-run fails and reports JSON error payload", async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-config-cli-int-fail-"));
     const configPath = path.join(tempDir, "openclaw.json");
-    const envSnapshot = captureEnv([
-      "EASY_CONFIG_PATH",
-      "EASY_TEST_FAST",
-      "MISSING_TEST_SECRET",
-    ]);
+    const envSnapshot = captureEnv(["EASY_CONFIG_PATH", "EASY_TEST_FAST", "MISSING_TEST_SECRET"]);
     try {
       fs.writeFileSync(
         configPath,
@@ -374,9 +360,7 @@ describe("config cli integration", () => {
       expect(payload.ok).toBe(false);
       expect(payload.checks?.resolvability).toBe(true);
       expect(payload.errors?.some((entry) => entry.kind === "resolvability")).toBe(true);
-      expect(payload.errors?.some((entry) => entry.ref?.includes("MISSING_TEST_SECRET"))).toBe(
-        true,
-      );
+      expect(payload.errors?.some((entry) => entry.ref?.includes("MISSING_TEST_SECRET"))).toBe(true);
     } finally {
       envSnapshot.restore();
       clearConfigCache();
@@ -403,11 +387,7 @@ describe("config cli integration", () => {
         )}\n`,
         "utf8",
       );
-      fs.writeFileSync(
-        batchPath,
-        `${JSON.stringify(createExecDryRunBatch({ markerPath }), null, 2)}\n`,
-        "utf8",
-      );
+      fs.writeFileSync(batchPath, `${JSON.stringify(createExecDryRunBatch({ markerPath }), null, 2)}\n`, "utf8");
 
       process.env.EASY_TEST_FAST = "1";
       process.env.EASY_CONFIG_PATH = configPath;
@@ -428,9 +408,7 @@ describe("config cli integration", () => {
       expect(after).toBe(before);
       expect(fs.existsSync(markerPath)).toBe(false);
       expect(
-        runtime.logs.some((line) =>
-          line.includes("Dry run note: skipped 1 exec SecretRef resolvability check(s)."),
-        ),
+        runtime.logs.some((line) => line.includes("Dry run note: skipped 1 exec SecretRef resolvability check(s).")),
       ).toBe(true);
     } finally {
       envSnapshot.restore();
@@ -458,11 +436,7 @@ describe("config cli integration", () => {
         )}\n`,
         "utf8",
       );
-      fs.writeFileSync(
-        batchPath,
-        `${JSON.stringify(createExecDryRunBatch({ markerPath }), null, 2)}\n`,
-        "utf8",
-      );
+      fs.writeFileSync(batchPath, `${JSON.stringify(createExecDryRunBatch({ markerPath }), null, 2)}\n`, "utf8");
 
       process.env.EASY_TEST_FAST = "1";
       process.env.EASY_CONFIG_PATH = configPath;
@@ -484,9 +458,7 @@ describe("config cli integration", () => {
       expect(after).toBe(before);
       expect(fs.existsSync(markerPath)).toBe(true);
       expect(
-        runtime.logs.some((line) =>
-          line.includes("Dry run note: skipped 1 exec SecretRef resolvability check(s)."),
-        ),
+        runtime.logs.some((line) => line.includes("Dry run note: skipped 1 exec SecretRef resolvability check(s).")),
       ).toBe(false);
     } finally {
       envSnapshot.restore();

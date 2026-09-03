@@ -242,9 +242,7 @@ describe("usage-format", () => {
     const curatedCost = CURATED.anthropic.find((model) => model.id === "claude-opus-4-8")?.cost;
     expect(curatedCost).toBeTruthy();
 
-    expect(resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-4-8" })).toEqual(
-      curatedCost,
-    );
+    expect(resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-4-8" })).toEqual(curatedCost);
 
     __setGatewayModelPricingForTest([
       {
@@ -253,8 +251,6 @@ describe("usage-format", () => {
         pricing: { input: 999, output: 999, cacheRead: 999, cacheWrite: 999 },
       },
     ]);
-    expect(resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-4-8" })).toEqual(
-      curatedCost,
-    );
+    expect(resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-4-8" })).toEqual(curatedCost);
   });
 });

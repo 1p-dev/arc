@@ -2,7 +2,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-
 import { applyOwnerOnlyToolPolicy } from "../../tool-policy.js";
 import type { AnyAgentTool } from "../common.js";
 import { recordPluginTool } from "../registry/catalog.js";

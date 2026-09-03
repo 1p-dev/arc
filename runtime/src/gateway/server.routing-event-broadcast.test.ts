@@ -1,11 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { WebSocket } from "ws";
 import { emitRouteEvent } from "../agents/routing/events.js";
-import {
-  installGatewayTestHooks,
-  onceMessage,
-  startConnectedServerWithClient,
-} from "./test-helpers.server.js";
+import { installGatewayTestHooks, onceMessage, startConnectedServerWithClient } from "./test-helpers.server.js";
 
 installGatewayTestHooks({ scope: "suite" });
 
@@ -48,9 +44,7 @@ describe("routing.event on the operator socket", () => {
     const tableUpdated = onceMessage<RoutingEventFrame>(
       ws,
       (frame) =>
-        frame.type === "event" &&
-        frame.event === "routing.event" &&
-        frame.payload?.type === "route.table_updated",
+        frame.type === "event" && frame.event === "routing.event" && frame.payload?.type === "route.table_updated",
     );
 
     emitRouteEvent({

@@ -31,17 +31,13 @@ function formatFallbackAttemptSummary(attempt: RuntimeFallbackAttempt): string {
 
 export function buildFallbackReasonSummary(attempts: RuntimeFallbackAttempt[]): string {
   const firstAttempt = attempts[0];
-  const firstReason = firstAttempt
-    ? formatFallbackAttemptReason(firstAttempt)
-    : "Selected model unavailable";
+  const firstReason = firstAttempt ? formatFallbackAttemptReason(firstAttempt) : "Selected model unavailable";
   const moreAttempts = attempts.length > 1 ? ` (+${attempts.length - 1} more attempts)` : "";
   return `${truncateFallbackReasonPart(firstReason)}${moreAttempts}`;
 }
 
 export function buildFallbackAttemptSummaries(attempts: RuntimeFallbackAttempt[]): string[] {
-  return attempts.map((attempt) =>
-    truncateFallbackReasonPart(formatFallbackAttemptSummary(attempt)),
-  );
+  return attempts.map((attempt) => truncateFallbackReasonPart(formatFallbackAttemptSummary(attempt)));
 }
 
 // shouldPromoteFallback is shared with the agent-command (homepage chat) path;
@@ -134,10 +130,8 @@ export function resolveFallbackTransition(params: {
   const fallbackActive = selectedModelRef !== activeModelRef;
   const fallbackTransitioned =
     fallbackActive &&
-    (previousState.selectedModel !== selectedModelRef ||
-      previousState.activeModel !== activeModelRef);
-  const fallbackCleared =
-    !fallbackActive && Boolean(previousState.selectedModel || previousState.activeModel);
+    (previousState.selectedModel !== selectedModelRef || previousState.activeModel !== activeModelRef);
+  const fallbackCleared = !fallbackActive && Boolean(previousState.selectedModel || previousState.activeModel);
   const reasonSummary = buildFallbackReasonSummary(params.attempts);
   const attemptSummaries = buildFallbackAttemptSummaries(params.attempts);
   const nextState = fallbackActive

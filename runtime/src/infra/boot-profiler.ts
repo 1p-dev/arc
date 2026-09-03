@@ -40,8 +40,8 @@
 
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { getGate, gateWidthFromEnv } from "./request-gate.js";
 import * as nodePath from "node:path";
+import { getGate, gateWidthFromEnv } from "./request-gate.js";
 
 const MB = 1024 * 1024;
 const SAMPLE_INTERVAL_MS = 250;
@@ -166,9 +166,17 @@ function samplerGC(st: ProfilerState, rssNow: number): void {
   st.lastGCAt = nowMs();
   st.bootGCs = (st.bootGCs ?? 0) + 1;
   const gc = getGC();
-  if (!gc) { st.logger.warn?.(`[boot] gc UNAVAILABLE (rss=${rssNow}MB)`); return; }
+  if (!gc) {
+    st.logger.warn?.(`[boot] gc UNAVAILABLE (rss=${rssNow}MB)`);
+    return;
+  }
   const heapBefore = Math.round(process.memoryUsage().heapUsed / MB);
-  try { gc(); } catch (err) { st.logger.warn?.(`[boot] gc threw: ${err}`); return; }
+  try {
+    gc();
+  } catch (err) {
+    st.logger.warn?.(`[boot] gc threw: ${err}`);
+    return;
+  }
   const after = rssMb();
   const heapAfter = Math.round(process.memoryUsage().heapUsed / MB);
   st.logger.info?.(
@@ -466,8 +474,7 @@ function logSummary(st: ProfilerState, reason: string): void {
       `cpuTotal=${totalCpu}ms lastEnd=+${lastEnd}ms`,
   );
 
-  const header =
-    `  ${pad("name", 34)} ${padL("start", 8)} ${padL("wall", 8)} ${padL("cpu", 7)} ${padL("rssΔ", 8)} ${padL("rss", 8)}`;
+  const header = `  ${pad("name", 34)} ${padL("start", 8)} ${padL("wall", 8)} ${padL("cpu", 7)} ${padL("rssΔ", 8)} ${padL("rss", 8)}`;
 
   // Primary view: by wall time.
   lines.push("[boot] -- by wall time --");

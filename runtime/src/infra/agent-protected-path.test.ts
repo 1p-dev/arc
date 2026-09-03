@@ -71,9 +71,7 @@ describe("agent protected path policy", () => {
         mkdir: true,
       });
 
-      await expect(policy.readFile({ path: target, operation: "read" })).resolves.toEqual(
-        Buffer.from("allowed"),
-      );
+      await expect(policy.readFile({ path: target, operation: "read" })).resolves.toEqual(Buffer.from("allowed"));
     }
   });
 
@@ -90,10 +88,7 @@ describe("agent protected path policy", () => {
     ["OAuth store", () => path.join(externalDir, "oauth", "oauth.json")],
     ["explicit config", () => path.join(externalDir, "gateway.json")],
     ["explicit vault key", () => path.join(externalDir, "vault-key.json")],
-    [
-      "canonical auth store",
-      () => path.join(homeDir, ".openclaw", "agents", "default", "agent", "auth-profiles.json"),
-    ],
+    ["canonical auth store", () => path.join(homeDir, ".openclaw", "agents", "default", "agent", "auth-profiles.json")],
   ])("blocks missing and existing %s paths", async (_label, resolveTarget) => {
     const policy = createPolicy();
     const target = resolveTarget();
@@ -106,9 +101,7 @@ describe("agent protected path policy", () => {
 
   it("keeps credentials and agent runtime stores protected without blocking workspaces", async () => {
     const broadPolicy = createPolicy([stateDir]);
-    const credentialCapabilityPolicy = createPolicy([
-      path.join(stateDir, "credentials", "inbound"),
-    ]);
+    const credentialCapabilityPolicy = createPolicy([path.join(stateDir, "credentials", "inbound")]);
     const agentStoreCapabilityPolicy = createPolicy([path.join(stateDir, "agents", "main")]);
 
     await expect(
@@ -140,28 +133,25 @@ describe("agent protected path policy", () => {
     ).resolves.toMatchObject({ exists: false });
   });
 
-  it.runIf(process.platform !== "win32")(
-    "canonicalizes symlink parents before allowing missing targets",
-    async () => {
-      const policy = createPolicy();
-      const credentialDir = path.join(stateDir, "credentials");
-      const alias = path.join(workspaceDir, "alias");
-      await fs.mkdir(credentialDir, { recursive: true });
-      await fs.symlink(credentialDir, alias);
+  it.runIf(process.platform !== "win32")("canonicalizes symlink parents before allowing missing targets", async () => {
+    const policy = createPolicy();
+    const credentialDir = path.join(stateDir, "credentials");
+    const alias = path.join(workspaceDir, "alias");
+    await fs.mkdir(credentialDir, { recursive: true });
+    await fs.symlink(credentialDir, alias);
 
-      await expect(
-        policy.writeFile({
-          path: path.join(alias, "new-secret.txt"),
-          operation: "write",
-          data: "blocked",
-          mkdir: true,
-        }),
-      ).rejects.toBeInstanceOf(AgentProtectedPathError);
-      await expect(fs.stat(path.join(credentialDir, "new-secret.txt"))).rejects.toMatchObject({
-        code: "ENOENT",
-      });
-    },
-  );
+    await expect(
+      policy.writeFile({
+        path: path.join(alias, "new-secret.txt"),
+        operation: "write",
+        data: "blocked",
+        mkdir: true,
+      }),
+    ).rejects.toBeInstanceOf(AgentProtectedPathError);
+    await expect(fs.stat(path.join(credentialDir, "new-secret.txt"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
 
   it.runIf(process.platform !== "win32")(
     "does not let an agent workspace symlink reach a protected runtime sibling",
@@ -171,10 +161,7 @@ describe("agent protected path policy", () => {
       const agentWorkspace = path.join(agentRoot, "workspace");
       const sessionsDir = path.join(agentRoot, "sessions");
       const alias = path.join(agentWorkspace, "session-alias");
-      await Promise.all([
-        fs.mkdir(agentWorkspace, { recursive: true }),
-        fs.mkdir(sessionsDir, { recursive: true }),
-      ]);
+      await Promise.all([fs.mkdir(agentWorkspace, { recursive: true }), fs.mkdir(sessionsDir, { recursive: true })]);
       await fs.writeFile(path.join(sessionsDir, "private.jsonl"), "private");
       await fs.symlink(sessionsDir, alias);
 
@@ -194,12 +181,8 @@ describe("agent protected path policy", () => {
     await fs.writeFile(vaultPath, "ciphertext");
     await fs.link(vaultPath, aliasPath);
 
-    await expect(policy.readFile({ path: aliasPath, operation: "read" })).rejects.toThrow(
-      /hardlink|protected/i,
-    );
-    await expect(policy.remove({ path: aliasPath, operation: "delete" })).rejects.toThrow(
-      /hardlink|protected/i,
-    );
+    await expect(policy.readFile({ path: aliasPath, operation: "read" })).rejects.toThrow(/hardlink|protected/i);
+    await expect(policy.remove({ path: aliasPath, operation: "delete" })).rejects.toThrow(/hardlink|protected/i);
     await expect(fs.readFile(vaultPath, "utf8")).resolves.toBe("ciphertext");
   });
 

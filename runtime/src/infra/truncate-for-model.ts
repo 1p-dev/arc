@@ -49,11 +49,7 @@ export type TruncateForModelOptions = {
  * edge: a 60-character cut carries a ~70-character sentence, so for anything
  * under roughly twice the limit the honest answer is to send the whole thing.
  */
-export function truncateForModel(
-  text: string,
-  limit: number,
-  options?: TruncateForModelOptions,
-): string {
+export function truncateForModel(text: string, limit: number, options?: TruncateForModelOptions): string {
   if (text.length <= (options?.when ?? limit)) {
     return text;
   }

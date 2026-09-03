@@ -6,10 +6,7 @@ import { hasTerminalOAuthRefreshEvidence } from "../../canon/availability.js";
 import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/displacement.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
-import {
-  ensureRuntimePluginsLoadedForAgent,
-  resolveGenericPluginHookRunner,
-} from "../../engram/runtime-policy.js";
+import { ensureRuntimePluginsLoadedForAgent, resolveGenericPluginHookRunner } from "../../engram/runtime-policy.js";
 import { emitAgentEvent, getAgentRunContext } from "../../infra/agent-events.js";
 import { computeBackoff, sleepWithAbort, type BackoffPolicy } from "../../infra/backoff.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
@@ -43,24 +40,12 @@ import {
   subscribeToAuthProfileCredentialUpdates,
   type AuthProfileCredentialUpdate,
 } from "../auth-profiles/runtime-credential-updates.js";
-import {
-  loadAuthProfileStoreForRuntime,
-  resolveAuthProfileStoreIdentityForProfile,
-} from "../auth-profiles/store.js";
+import { loadAuthProfileStoreForRuntime, resolveAuthProfileStoreIdentityForProfile } from "../auth-profiles/store.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
-import {
-  isCompactionImpossibleFitReason,
-  type CompactionImpossibleFitReason,
-} from "../compaction-policy.js";
+import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "../compaction-policy.js";
 import { createEasyCompactionContinuationGate } from "../compaction-scheduler.js";
-import {
-  appendCompactionStatusToTranscript,
-  emitCompactionActivity,
-} from "../compaction-status.js";
-import {
-  describeUnknownOverflowShape,
-  detectContextOverflow,
-} from "../context-overflow-detection.js";
+import { appendCompactionStatusToTranscript, emitCompactionActivity } from "../compaction-status.js";
+import { describeUnknownOverflowShape, detectContextOverflow } from "../context-overflow-detection.js";
 import {
   CONTEXT_WINDOW_HARD_MIN_TOKENS,
   CONTEXT_WINDOW_WARN_BELOW_TOKENS,
@@ -69,10 +54,7 @@ import {
 } from "../context-window-guard.js";
 import { createProviderAccountFailureReporter } from "../cooldown/provider-account-failure.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
-import {
-  buildDiskSafeguardBlockedRunResult,
-  checkDiskSafeguardAdmission,
-} from "../disk-safeguard.js";
+import { buildDiskSafeguardBlockedRunResult, checkDiskSafeguardAdmission } from "../disk-safeguard.js";
 import {
   coerceToFailoverError,
   describeFailoverError,
@@ -81,11 +63,7 @@ import {
   resolveFailoverStatus,
 } from "../failover-error.js";
 import { shouldAllowCooldownProbeForReason } from "../failover-policy.js";
-import {
-  fallbackDropsToolSupport,
-  fallbackToolSupportErrorMessage,
-} from "../fallback-tool-support.js";
-import { passthroughStopReason } from "./runtime-stop-reason.js";
+import { fallbackDropsToolSupport, fallbackToolSupportErrorMessage } from "../fallback-tool-support.js";
 import { detectMalformedToolCall } from "../malformed-tool-call.js";
 import {
   applyLocalNoAuthHeaderOverride,
@@ -128,6 +106,7 @@ import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
 import { buildEmbeddedRunPayloads } from "./run/payloads.js";
 import { buildResolvedRunTerminalErrorData } from "./run/terminal-lifecycle.js";
+import { passthroughStopReason } from "./runtime-stop-reason.js";
 import { classifySelectionFailure } from "./selection-failure.js";
 import { isPreemptiveContextOverflowError } from "./tool-result-context-guard.js";
 import {
@@ -169,16 +148,10 @@ function scrubAnthropicRefusalMagic(prompt: string): string {
   if (!prompt.includes(ANTHROPIC_MAGIC_STRING_TRIGGER_REFUSAL)) {
     return prompt;
   }
-  return prompt.replaceAll(
-    ANTHROPIC_MAGIC_STRING_TRIGGER_REFUSAL,
-    ANTHROPIC_MAGIC_STRING_REPLACEMENT,
-  );
+  return prompt.replaceAll(ANTHROPIC_MAGIC_STRING_TRIGGER_REFUSAL, ANTHROPIC_MAGIC_STRING_REPLACEMENT);
 }
 
-function resolveResolvedRunTerminalError(
-  result: EmbeddedPiRunResult,
-  lastAttemptError?: string,
-): string | undefined {
+function resolveResolvedRunTerminalError(result: EmbeddedPiRunResult, lastAttemptError?: string): string | undefined {
   const hasTerminalError = result.meta.stopReason === "error" || result.meta.error !== undefined;
   if (!hasTerminalError) {
     return undefined;
@@ -186,15 +159,8 @@ function resolveResolvedRunTerminalError(
   if (result.meta.error && isCompactionImpossibleFitReason(result.meta.error.kind)) {
     return result.meta.error.message.trim();
   }
-  const payloadError = result.payloads?.find(
-    (payload) => payload.isError === true && payload.text?.trim(),
-  )?.text;
-  return (
-    payloadError?.trim() ||
-    result.meta.error?.message.trim() ||
-    lastAttemptError?.trim() ||
-    "LLM request failed."
-  );
+  const payloadError = result.payloads?.find((payload) => payload.isError === true && payload.text?.trim())?.text;
+  return payloadError?.trim() || result.meta.error?.message.trim() || lastAttemptError?.trim() || "LLM request failed.";
 }
 
 type EmbeddedAgentEventCallback = NonNullable<RunEmbeddedPiAgentParams["onAgentEvent"]>;
@@ -278,9 +244,7 @@ const MIN_RUN_RETRY_ITERATIONS = 32;
 const MAX_RUN_RETRY_ITERATIONS = 160;
 
 function resolveMaxRunRetryIterations(profileCandidateCount: number): number {
-  const scaled =
-    BASE_RUN_RETRY_ITERATIONS +
-    Math.max(1, profileCandidateCount) * RUN_RETRY_ITERATIONS_PER_PROFILE;
+  const scaled = BASE_RUN_RETRY_ITERATIONS + Math.max(1, profileCandidateCount) * RUN_RETRY_ITERATIONS_PER_PROFILE;
   return Math.min(MAX_RUN_RETRY_ITERATIONS, Math.max(MIN_RUN_RETRY_ITERATIONS, scaled));
 }
 
@@ -292,10 +256,7 @@ const hasUsageValues = (
     (value) => typeof value === "number" && Number.isFinite(value) && value > 0,
   );
 
-const mergeUsageIntoAccumulator = (
-  target: UsageAccumulator,
-  usage: ReturnType<typeof normalizeUsage>,
-) => {
+const mergeUsageIntoAccumulator = (target: UsageAccumulator, usage: ReturnType<typeof normalizeUsage>) => {
   if (!hasUsageValues(usage)) {
     return;
   }
@@ -304,8 +265,7 @@ const mergeUsageIntoAccumulator = (
   target.cacheRead += usage.cacheRead ?? 0;
   target.cacheWrite += usage.cacheWrite ?? 0;
   target.total +=
-    usage.total ??
-    (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+    usage.total ?? (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
   // Track the most recent API call's cache fields for accurate context-size reporting.
   // Accumulated cache totals inflate context size when there are multiple tool-call round-trips,
   // since each call reports cacheRead ≈ current_context_size.
@@ -316,11 +276,7 @@ const mergeUsageIntoAccumulator = (
 
 const toNormalizedUsage = (usage: UsageAccumulator) => {
   const hasUsage =
-    usage.input > 0 ||
-    usage.output > 0 ||
-    usage.cacheRead > 0 ||
-    usage.cacheWrite > 0 ||
-    usage.total > 0;
+    usage.input > 0 || usage.output > 0 || usage.cacheRead > 0 || usage.cacheWrite > 0 || usage.total > 0;
   if (!hasUsage) {
     return undefined;
   }
@@ -375,9 +331,7 @@ function buildErrorAgentMeta(params: {
   if (usage && params.lastTurnTotal && params.lastTurnTotal > 0) {
     usage.total = params.lastTurnTotal;
   }
-  const lastCallUsage = params.lastAssistant
-    ? normalizeUsage(params.lastAssistant.usage as UsageLike)
-    : undefined;
+  const lastCallUsage = params.lastAssistant ? normalizeUsage(params.lastAssistant.usage as UsageLike) : undefined;
   const promptTokens = derivePromptTokens(params.lastRunPromptUsage);
   return {
     sessionId: params.sessionId,
@@ -437,13 +391,9 @@ function buildCompactionImpossibleFitRunResult(params: {
   };
 }
 
-export async function runEmbeddedPiAgent(
-  params: RunEmbeddedPiAgentParams,
-): Promise<EmbeddedPiRunResult> {
+export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Promise<EmbeddedPiRunResult> {
   assertEngramExecutionAdmission({
-    agentId:
-      params.agentId ??
-      (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined),
+    agentId: params.agentId ?? (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined),
     sessionKey: params.sessionKey,
   });
   let terminalLifecycleObserved = false;
@@ -458,28 +408,19 @@ export async function runEmbeddedPiAgent(
     ) {
       lastAttemptError = event.data.error.trim() || undefined;
     }
-    if (
-      event.stream === "lifecycle" &&
-      (event.data.phase === "end" || event.data.phase === "error")
-    ) {
+    if (event.stream === "lifecycle" && (event.data.phase === "end" || event.data.phase === "error")) {
       terminalLifecycleObserved = true;
     }
     params.onAgentEvent?.(event);
   };
   const sessionLane = resolveSessionLane(params.sessionKey?.trim() || params.sessionId);
   const globalLane = resolveGlobalLane(params.lane);
-  const enqueueGlobal =
-    params.enqueue ?? ((task, opts) => enqueueCommandInLane(globalLane, task, opts));
-  const enqueueSession =
-    params.enqueue ?? ((task, opts) => enqueueCommandInLane(sessionLane, task, opts));
+  const enqueueGlobal = params.enqueue ?? ((task, opts) => enqueueCommandInLane(globalLane, task, opts));
+  const enqueueSession = params.enqueue ?? ((task, opts) => enqueueCommandInLane(sessionLane, task, opts));
   const channelHint = params.messageChannel ?? params.messageProvider;
   const resolvedToolResultFormat =
     params.toolResultFormat ??
-    (channelHint
-      ? isMarkdownCapableMessageChannel(channelHint)
-        ? "markdown"
-        : "plain"
-      : "markdown");
+    (channelHint ? (isMarkdownCapableMessageChannel(channelHint) ? "markdown" : "plain") : "markdown");
   const isProbeSession = params.sessionId?.startsWith("probe-") ?? false;
 
   // G1 patch (turn-timing): measure how long the run sits queued behind the
@@ -573,9 +514,7 @@ export async function runEmbeddedPiAgent(
             //
             // Legacy compatibility: before_agent_start is also checked for override
             // fields if present. New hook takes precedence when both are set.
-            let modelResolveOverride:
-              | { providerOverride?: string; modelOverride?: string }
-              | undefined;
+            let modelResolveOverride: { providerOverride?: string; modelOverride?: string } | undefined;
             let legacyBeforeAgentStartResult: PluginHookBeforeAgentStartResult | undefined;
             const hookRunner = resolveGenericPluginHookRunner({
               agentId: workspaceResolution.agentId,
@@ -592,32 +531,21 @@ export async function runEmbeddedPiAgent(
             };
             if (hookRunner?.hasHooks("before_model_resolve")) {
               try {
-                modelResolveOverride = await hookRunner.runBeforeModelResolve(
-                  { prompt: params.prompt },
-                  hookCtx,
-                );
+                modelResolveOverride = await hookRunner.runBeforeModelResolve({ prompt: params.prompt }, hookCtx);
               } catch (hookErr) {
                 log.warn(`before_model_resolve hook failed: ${String(hookErr)}`);
               }
             }
             if (hookRunner?.hasHooks("before_agent_start")) {
               try {
-                legacyBeforeAgentStartResult = await hookRunner.runBeforeAgentStart(
-                  { prompt: params.prompt },
-                  hookCtx,
-                );
+                legacyBeforeAgentStartResult = await hookRunner.runBeforeAgentStart({ prompt: params.prompt }, hookCtx);
                 modelResolveOverride = {
                   providerOverride:
-                    modelResolveOverride?.providerOverride ??
-                    legacyBeforeAgentStartResult?.providerOverride,
-                  modelOverride:
-                    modelResolveOverride?.modelOverride ??
-                    legacyBeforeAgentStartResult?.modelOverride,
+                    modelResolveOverride?.providerOverride ?? legacyBeforeAgentStartResult?.providerOverride,
+                  modelOverride: modelResolveOverride?.modelOverride ?? legacyBeforeAgentStartResult?.modelOverride,
                 };
               } catch (hookErr) {
-                log.warn(
-                  `before_agent_start hook (legacy model resolve path) failed: ${String(hookErr)}`,
-                );
+                log.warn(`before_agent_start hook (legacy model resolve path) failed: ${String(hookErr)}`);
               }
             }
             // Hook overrides only apply to the primary attempt. A fallback retry is
@@ -628,9 +556,7 @@ export async function runEmbeddedPiAgent(
             // <override>"). The override had its chance on attempt one.
             if (params.isFallbackRetry) {
               if (modelResolveOverride?.providerOverride || modelResolveOverride?.modelOverride) {
-                log.info(
-                  `[hooks] ignoring model override on fallback retry (candidate ${provider}/${modelId} stands)`,
-                );
+                log.info(`[hooks] ignoring model override on fallback retry (candidate ${provider}/${modelId} stands)`);
               }
             } else {
               if (modelResolveOverride?.providerOverride) {
@@ -730,8 +656,7 @@ export async function runEmbeddedPiAgent(
             // when the account is healthy, otherwise rotates to a non-cooled sibling
             // (notifying when a user pin was passed over), and the pin recovers
             // automatically once its cooldown lifts.
-            const preferredSource: AccountPreferenceSource =
-              params.authProfileIdSource === "user" ? "user" : "auto";
+            const preferredSource: AccountPreferenceSource = params.authProfileIdSource === "user" ? "user" : "auto";
             // The cooldown-aware candidate order (available first, cooled last). Used
             // for the retry-cap scale and the all-cooled failover reason; the per-pick
             // account choice goes through `selectAuthProfile` below.
@@ -740,9 +665,7 @@ export async function runEmbeddedPiAgent(
               store: authStore,
               provider,
             });
-            const isIsolatedAuthProfileProbe = Boolean(
-              params.authProfileProbe && preferredProfileId,
-            );
+            const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && preferredProfileId);
             const profileCandidates = isIsolatedAuthProfileProbe
               ? [preferredProfileId as string]
               : allProfileCandidates;
@@ -814,9 +737,7 @@ export async function runEmbeddedPiAgent(
                   },
                 });
                 if (!preparedAuth?.apiKey) {
-                  throw new Error(
-                    `Provider "${runtimeModel.provider}" does not support runtime auth refresh.`,
-                  );
+                  throw new Error(`Provider "${runtimeModel.provider}" does not support runtime auth refresh.`);
                 }
                 authStorage.setRuntimeApiKey(runtimeModel.provider, preparedAuth.apiKey);
                 if (preparedAuth.baseUrl) {
@@ -835,9 +756,7 @@ export async function runEmbeddedPiAgent(
                 }
               })()
                 .catch((err) => {
-                  log.warn(
-                    `Runtime auth refresh failed for ${runtimeModel.provider}: ${describeUnknownError(err)}`,
-                  );
+                  log.warn(`Runtime auth refresh failed for ${runtimeModel.provider}: ${describeUnknownError(err)}`);
                   throw err;
                 })
                 .finally(() => {
@@ -942,9 +861,7 @@ export async function runEmbeddedPiAgent(
                 if (
                   candidateIds.length > 0 &&
                   candidateIds.every((id) =>
-                    hasTerminalOAuthRefreshEvidence(
-                      authStore.usageStats?.[id]?.oauthRefreshFailure,
-                    ),
+                    hasTerminalOAuthRefreshEvidence(authStore.usageStats?.[id]?.oauthRefreshFailure),
                   )
                 ) {
                   return `OAuth session for ${provider} can no longer be refreshed on any account. Reconnect this provider's accounts.`;
@@ -958,9 +875,7 @@ export async function runEmbeddedPiAgent(
                 }
                 // Every account usage-limited -> the sentence stands alone; a mix of
                 // usage and transient cooldowns keeps the generic lead-in as context.
-                const allUsageCooled = candidateIds.every((id) =>
-                  isProfileInUsageCooldown(authStore, id),
-                );
+                const allUsageCooled = candidateIds.every((id) => isProfileInUsageCooldown(authStore, id));
                 return allUsageCooled ? usageMessage : `${generic} ${usageMessage}`;
               })();
               const message =
@@ -1029,10 +944,7 @@ export async function runEmbeddedPiAgent(
                 env: process.env,
                 context: update.credential,
               });
-              const apiKey =
-                typeof formatted === "string" && formatted.trim()
-                  ? formatted
-                  : update.credential.access;
+              const apiKey = typeof formatted === "string" && formatted.trim() ? formatted : update.credential.access;
               latestRuntimeApiKeys.set(update.profileId, {
                 revision: update.revision,
                 apiKey,
@@ -1171,8 +1083,7 @@ export async function runEmbeddedPiAgent(
             // transient reasons only, a deliberate usage cooldown is never probed away
             // here -- instead of hard-failing. Reason-gated + one-shot, as before.
             const allCandidatesCooled =
-              hasAuthProfiles &&
-              profileCandidates.every((id) => isProfileInCooldown(authStore, id));
+              hasAuthProfiles && profileCandidates.every((id) => isProfileInCooldown(authStore, id));
             const unavailableReason = allCandidatesCooled
               ? (resolveProfilesUnavailableReason({
                   store: authStore,
@@ -1195,10 +1106,7 @@ export async function runEmbeddedPiAgent(
 
             // Surface a one-line notice when a USER pin is passed over because it is
             // cooled (or rotated off mid-run) and a healthy sibling is used instead.
-            const notifyPinYield = (
-              pinnedProfileId: string,
-              servedProfileId: string | undefined,
-            ) => {
+            const notifyPinYield = (pinnedProfileId: string, servedProfileId: string | undefined) => {
               log.warn(
                 `auth profile "${pinnedProfileId}" is rate-limited or temporarily unavailable for ${provider}/${modelId}; using "${
                   servedProfileId ?? "fallback"
@@ -1224,9 +1132,7 @@ export async function runEmbeddedPiAgent(
                 if (announcedTerminalExclusions.has(id)) {
                   continue;
                 }
-                if (
-                  !hasTerminalOAuthRefreshEvidence(authStore.usageStats?.[id]?.oauthRefreshFailure)
-                ) {
+                if (!hasTerminalOAuthRefreshEvidence(authStore.usageStats?.[id]?.oauthRefreshFailure)) {
                   continue;
                 }
                 announcedTerminalExclusions.add(id);
@@ -1313,8 +1219,7 @@ export async function runEmbeddedPiAgent(
                     // -- no profile, a model-property reason -- still propagates at
                     // once, exactly as before.
                     if (
-                      classifySelectionFailure({ error: err, selectedProfileId: sel.profileId }) !==
-                      "account_scoped"
+                      classifySelectionFailure({ error: err, selectedProfileId: sel.profileId }) !== "account_scoped"
                     ) {
                       throw err;
                     }
@@ -1352,9 +1257,7 @@ export async function runEmbeddedPiAgent(
             // else is usable, so the caller falls through to model fallback / surface.
             const advanceAuthProfile = async (): Promise<boolean> => {
               const rotatingOffPin =
-                preferredSource === "user" &&
-                typeof lastProfileId === "string" &&
-                lastProfileId === preferredProfileId;
+                preferredSource === "user" && typeof lastProfileId === "string" && lastProfileId === preferredProfileId;
               // A user pin is honoured until its OWN account is actually benched (in
               // cooldown -- a genuine rate-limit or a transient failover backoff have
               // already marked it by the time we get here). For failures that do NOT
@@ -1433,9 +1336,7 @@ export async function runEmbeddedPiAgent(
             let toolResultTruncationAttempted = false;
             let bootstrapPromptWarningSignaturesSeen =
               params.bootstrapPromptWarningSignaturesSeen ??
-              (params.bootstrapPromptWarningSignature
-                ? [params.bootstrapPromptWarningSignature]
-                : []);
+              (params.bootstrapPromptWarningSignature ? [params.bootstrapPromptWarningSignature] : []);
             const usageAccumulator = createUsageAccumulator();
             let lastRunPromptUsage: ReturnType<typeof normalizeUsage> | undefined;
             let autoCompactionCount = 0;
@@ -1446,10 +1347,7 @@ export async function runEmbeddedPiAgent(
                 return;
               }
               overloadFailoverAttempts += 1;
-              const delayMs = computeBackoff(
-                OVERLOAD_FAILOVER_BACKOFF_POLICY,
-                overloadFailoverAttempts,
-              );
+              const delayMs = computeBackoff(OVERLOAD_FAILOVER_BACKOFF_POLICY, overloadFailoverAttempts);
               log.warn(
                 `overload backoff before failover for ${provider}/${modelId}: attempt=${overloadFailoverAttempts} delayMs=${delayMs}`,
               );
@@ -1498,8 +1396,7 @@ export async function runEmbeddedPiAgent(
               while (true) {
                 if (runLoopIterations >= MAX_RUN_LOOP_ITERATIONS) {
                   const message =
-                    `Exceeded retry limit after ${runLoopIterations} attempts ` +
-                    `(max=${MAX_RUN_LOOP_ITERATIONS}).`;
+                    `Exceeded retry limit after ${runLoopIterations} attempts ` + `(max=${MAX_RUN_LOOP_ITERATIONS}).`;
                   log.error(
                     `[run-retry-limit] sessionKey=${params.sessionKey ?? params.sessionId} ` +
                       `provider=${provider}/${modelId} attempts=${runLoopIterations} ` +
@@ -1534,10 +1431,7 @@ export async function runEmbeddedPiAgent(
                 attemptedThinking.add(thinkLevel);
                 await fs.mkdir(resolvedWorkspace, { recursive: true });
 
-                const prompt =
-                  provider === "anthropic"
-                    ? scrubAnthropicRefusalMagic(params.prompt)
-                    : params.prompt;
+                const prompt = provider === "anthropic" ? scrubAnthropicRefusalMagic(params.prompt) : params.prompt;
 
                 const attemptProfileId = lastProfileId;
                 const attemptFailureReporter = createProviderAccountFailureReporter({
@@ -1610,9 +1504,7 @@ export async function runEmbeddedPiAgent(
                 // Mutate if present: the runner never registers a context it does
                 // not own, and a run without one keeps the reader's existing
                 // fall-back-to-the-requested-id path.
-                const activeRunContext = params.runId
-                  ? getAgentRunContext(params.runId)
-                  : undefined;
+                const activeRunContext = params.runId ? getAgentRunContext(params.runId) : undefined;
                 if (activeRunContext) {
                   activeRunContext.activeProvider = provider;
                   activeRunContext.activeModel = modelId;
@@ -1660,8 +1552,7 @@ export async function runEmbeddedPiAgent(
                   allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
                   contextEngine,
                   contextTokenBudget: ctxInfo.tokens,
-                  suppressEasyCompaction:
-                    easyCompactionContinuationGate.consumeThresholdSuppression(),
+                  suppressEasyCompaction: easyCompactionContinuationGate.consumeThresholdSuppression(),
                   skillsSnapshot: params.skillsSnapshot,
                   prompt,
                   inputSystemEntry: params.inputSystemEntry,
@@ -1676,9 +1567,7 @@ export async function runEmbeddedPiAgent(
                   authProfileId: lastProfileId,
                   credentialType,
                   authProfileIdSource:
-                    preferredSource === "user" && lastProfileId === preferredProfileId
-                      ? "user"
-                      : "auto",
+                    preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
                   authStorage,
                   modelRegistry,
                   agentId: workspaceResolution.agentId,
@@ -1717,9 +1606,7 @@ export async function runEmbeddedPiAgent(
                   enforceFinalTag: params.enforceFinalTag,
                   bootstrapPromptWarningSignaturesSeen,
                   bootstrapPromptWarningSignature:
-                    bootstrapPromptWarningSignaturesSeen[
-                      bootstrapPromptWarningSignaturesSeen.length - 1
-                    ],
+                    bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
                 });
 
                 const {
@@ -1735,10 +1622,7 @@ export async function runEmbeddedPiAgent(
                   attempt.bootstrapPromptWarningSignaturesSeen ??
                   (attempt.bootstrapPromptWarningSignature
                     ? Array.from(
-                        new Set([
-                          ...bootstrapPromptWarningSignaturesSeen,
-                          attempt.bootstrapPromptWarningSignature,
-                        ]),
+                        new Set([...bootstrapPromptWarningSignaturesSeen, attempt.bootstrapPromptWarningSignature]),
                       )
                     : bootstrapPromptWarningSignaturesSeen);
                 const lastAssistantUsage = normalizeUsage(lastAssistant?.usage as UsageLike);
@@ -1795,8 +1679,7 @@ export async function runEmbeddedPiAgent(
                 // compaction before reaching this fallback.
                 if (contextOverflowError) {
                   const providerConfirmedOverflow =
-                    contextOverflowError.source === "assistantError" ||
-                    !isPreemptiveContextOverflowError(promptError);
+                    contextOverflowError.source === "assistantError" || !isPreemptiveContextOverflowError(promptError);
                   if (attempt.preflightImpossibleFitReason && providerConfirmedOverflow) {
                     return buildCompactionImpossibleFitRunResult({
                       reason: attempt.preflightImpossibleFitReason,
@@ -1904,8 +1787,7 @@ export async function runEmbeddedPiAgent(
                       return statusResult.ok;
                     };
                     if (overflowEngineOwnsCompaction) {
-                      durableOverflowCompactionStarted =
-                        writeDurableOverflowCompactionStatus("running");
+                      durableOverflowCompactionStarted = writeDurableOverflowCompactionStatus("running");
                     }
                     // See the local_easy path: attached clients need a live signal,
                     // not only the durable entry they may not read until afterwards.
@@ -1917,9 +1799,7 @@ export async function runEmbeddedPiAgent(
                           hookCtx,
                         );
                       } catch (hookErr) {
-                        log.warn(
-                          `before_compaction hook failed during overflow recovery: ${String(hookErr)}`,
-                        );
+                        log.warn(`before_compaction hook failed during overflow recovery: ${String(hookErr)}`);
                       }
                     }
                     try {
@@ -1949,9 +1829,7 @@ export async function runEmbeddedPiAgent(
                         }),
                         runId: params.runId,
                         trigger: "overflow",
-                        ...(observedOverflowTokens !== undefined
-                          ? { currentTokenCount: observedOverflowTokens }
-                          : {}),
+                        ...(observedOverflowTokens !== undefined ? { currentTokenCount: observedOverflowTokens } : {}),
                         diagId: overflowDiagId,
                         attempt: overflowCompactionAttempts,
                         maxAttempts: MAX_OVERFLOW_COMPACTION_ATTEMPTS,
@@ -1961,9 +1839,7 @@ export async function runEmbeddedPiAgent(
                         sessionKey: params.sessionKey,
                         sessionFile: params.sessionFile,
                         tokenBudget: ctxInfo.tokens,
-                        ...(observedOverflowTokens !== undefined
-                          ? { currentTokenCount: observedOverflowTokens }
-                          : {}),
+                        ...(observedOverflowTokens !== undefined ? { currentTokenCount: observedOverflowTokens } : {}),
                         force: true,
                         compactionTarget: "budget",
                         runtimeContext: overflowCompactionRuntimeContext,
@@ -2016,9 +1892,7 @@ export async function runEmbeddedPiAgent(
                           hookCtx,
                         );
                       } catch (hookErr) {
-                        log.warn(
-                          `after_compaction hook failed during overflow recovery: ${String(hookErr)}`,
-                        );
+                        log.warn(`after_compaction hook failed during overflow recovery: ${String(hookErr)}`);
                       }
                     }
                     if (compactResult.compacted) {
@@ -2031,10 +1905,8 @@ export async function runEmbeddedPiAgent(
                       // overflow forever, so a non-reductive result retires the
                       // compaction remedy and leaves the other remedies (tool-result
                       // truncation, terminal capacity failure) to run.
-                      const reductionBefore =
-                        /* secret-scan-ok -- token count */ compactResult.result?.tokensBefore;
-                      const reductionAfter =
-                        /* secret-scan-ok -- token count */ compactResult.result?.tokensAfter;
+                      const reductionBefore = /* secret-scan-ok -- token count */ compactResult.result?.tokensBefore;
+                      const reductionAfter = /* secret-scan-ok -- token count */ compactResult.result?.tokensAfter;
                       if (
                         typeof reductionBefore === "number" &&
                         typeof reductionAfter === "number" &&
@@ -2047,9 +1919,7 @@ export async function runEmbeddedPiAgent(
                         );
                         overflowCompactionAttempts = MAX_OVERFLOW_COMPACTION_ATTEMPTS;
                       }
-                      log.info(
-                        `auto-compaction succeeded for ${provider}/${modelId}; retrying prompt`,
-                      );
+                      log.info(`auto-compaction succeeded for ${provider}/${modelId}; retrying prompt`);
                       // Bubble the same "Compacted" line the manual /compact handler
                       // emits, so the chat shows a "⚙️ Auto-compacted (X → Y) •
                       // Context …" line and the user sees that auto-compaction ran.
@@ -2058,12 +1928,9 @@ export async function runEmbeddedPiAgent(
                       // why the prompt window suddenly shrank.
                       try {
                         const sessionKeyForEvent =
-                          typeof params.sessionKey === "string" && params.sessionKey.trim()
-                            ? params.sessionKey
-                            : null;
+                          typeof params.sessionKey === "string" && params.sessionKey.trim() ? params.sessionKey : null;
                         if (sessionKeyForEvent) {
-                          const tokensBefore =
-                            observedOverflowTokens ?? compactResult.result?.tokensBefore;
+                          const tokensBefore = observedOverflowTokens ?? compactResult.result?.tokensBefore;
                           const tokensAfter = compactResult.result?.tokensAfter;
                           const label =
                             tokensBefore != null && tokensAfter != null
@@ -2073,18 +1940,14 @@ export async function runEmbeddedPiAgent(
                                 : "Auto-compacted";
                           const contextSummary = formatContextUsageShort(
                             typeof tokensAfter === "number" && tokensAfter > 0 ? tokensAfter : null,
-                            typeof ctxInfo.tokens === "number" && ctxInfo.tokens > 0
-                              ? ctxInfo.tokens
-                              : null,
+                            typeof ctxInfo.tokens === "number" && ctxInfo.tokens > 0 ? ctxInfo.tokens : null,
                           );
                           enqueueSystemEvent(`⚙️ ${label} • ${contextSummary}`, {
                             sessionKey: sessionKeyForEvent,
                           });
                         }
                       } catch (eventErr) {
-                        log.warn(
-                          `enqueueSystemEvent failed after auto-compaction: ${String(eventErr)}`,
-                        );
+                        log.warn(`enqueueSystemEvent failed after auto-compaction: ${String(eventErr)}`);
                       }
                       continue;
                     }
@@ -2226,8 +2089,7 @@ export async function runEmbeddedPiAgent(
                   const imageSizeError = parseImageSizeError(errorText);
                   if (imageSizeError) {
                     const maxMb = imageSizeError.maxMb;
-                    const maxMbLabel =
-                      typeof maxMb === "number" && Number.isFinite(maxMb) ? `${maxMb}` : null;
+                    const maxMbLabel = typeof maxMb === "number" && Number.isFinite(maxMb) ? `${maxMb}` : null;
                     const maxBytesHint = maxMbLabel ? ` (max ${maxMbLabel}MB)` : "";
                     return {
                       payloads: [
@@ -2254,16 +2116,13 @@ export async function runEmbeddedPiAgent(
                       },
                     };
                   }
-                  const promptFailureVerdict = await reportThroughSeam(
-                    normalizedPromptFailover ?? promptError,
-                  );
+                  const promptFailureVerdict = await reportThroughSeam(normalizedPromptFailover ?? promptError);
                   const promptFailoverReason =
                     promptFailureVerdict.failoverReason ??
                     promptErrorDetails.reason ??
                     classifyFailoverReason(errorText);
                   const promptProfileFailureReason = promptFailureVerdict.profileFailureReason;
-                  const promptFailoverFailure =
-                    promptFailoverReason !== null || isFailoverErrorMessage(errorText);
+                  const promptFailoverFailure = promptFailoverReason !== null || isFailoverErrorMessage(errorText);
                   // Capture the failing profile before auth-profile rotation mutates `lastProfileId`.
                   const failedPromptProfileId = attemptProfileId;
                   const logPromptFailoverDecision = createFailoverDecisionLogger({
@@ -2283,11 +2142,7 @@ export async function runEmbeddedPiAgent(
                     logPromptFailoverDecision("refresh_rescue");
                     continue;
                   }
-                  if (
-                    promptFailoverFailure &&
-                    promptFailoverReason !== "timeout" &&
-                    (await advanceAuthProfile())
-                  ) {
+                  if (promptFailoverFailure && promptFailoverReason !== "timeout" && (await advanceAuthProfile())) {
                     logPromptFailoverDecision("rotate_profile");
                     await maybeBackoffBeforeOverloadFailover(promptFailoverReason);
                     continue;
@@ -2332,9 +2187,7 @@ export async function runEmbeddedPiAgent(
                   attempted: attemptedThinking,
                 });
                 if (fallbackThinking && !aborted) {
-                  log.warn(
-                    `unsupported thinking level for ${provider}/${modelId}; retrying with ${fallbackThinking}`,
-                  );
+                  log.warn(`unsupported thinking level for ${provider}/${modelId}; retrying with ${fallbackThinking}`);
                   thinkLevel = fallbackThinking;
                   continue;
                 }
@@ -2343,20 +2196,13 @@ export async function runEmbeddedPiAgent(
                 const rateLimitFailure = isRateLimitAssistantError(lastAssistant);
                 const billingFailure = isBillingAssistantError(lastAssistant);
                 const failoverFailure = isFailoverAssistantError(lastAssistant);
-                const preliminaryAssistantFailoverReason = classifyFailoverReason(
-                  lastAssistant?.errorMessage ?? "",
-                );
+                const preliminaryAssistantFailoverReason = classifyFailoverReason(lastAssistant?.errorMessage ?? "");
                 const cloudCodeAssistFormatError = attempt.cloudCodeAssistFormatError;
-                const imageDimensionError = parseImageDimensionError(
-                  lastAssistant?.errorMessage ?? "",
-                );
+                const imageDimensionError = parseImageDimensionError(lastAssistant?.errorMessage ?? "");
 
                 if (
                   authFailure &&
-                  (await maybeRefreshRuntimeAuthForAuthError(
-                    lastAssistant?.errorMessage ?? "",
-                    runtimeAuthRetry,
-                  ))
+                  (await maybeRefreshRuntimeAuthForAuthError(lastAssistant?.errorMessage ?? "", runtimeAuthRetry))
                 ) {
                   authRetryPending = true;
                   continue;
@@ -2366,26 +2212,22 @@ export async function runEmbeddedPiAgent(
                     ? await reportThroughSeam(
                         lastAssistant?.errorMessage?.trim()
                           ? lastAssistant.errorMessage
-                          : new FailoverError(
-                              timedOut ? "LLM request timed out." : "LLM request failed.",
-                              {
-                                reason: timedOut
-                                  ? "timeout"
-                                  : rateLimitFailure
-                                    ? "rate_limit"
-                                    : billingFailure
-                                      ? "billing"
-                                      : authFailure
-                                        ? "auth"
-                                        : (preliminaryAssistantFailoverReason ?? "unknown"),
-                              },
-                            ),
+                          : new FailoverError(timedOut ? "LLM request timed out." : "LLM request failed.", {
+                              reason: timedOut
+                                ? "timeout"
+                                : rateLimitFailure
+                                  ? "rate_limit"
+                                  : billingFailure
+                                    ? "billing"
+                                    : authFailure
+                                      ? "auth"
+                                      : (preliminaryAssistantFailoverReason ?? "unknown"),
+                            }),
                       )
                     : undefined;
                 const assistantFailoverReason =
                   assistantFailureVerdict?.failoverReason ?? preliminaryAssistantFailoverReason;
-                const assistantProfileFailureReason =
-                  assistantFailureVerdict?.profileFailureReason ?? null;
+                const assistantProfileFailureReason = assistantFailureVerdict?.profileFailureReason ?? null;
                 // Capture the failing profile before auth-profile rotation mutates `lastProfileId`.
                 const failedAssistantProfileId = attemptProfileId;
                 const logAssistantFailoverDecision = createFailoverDecisionLogger({
@@ -2415,9 +2257,7 @@ export async function runEmbeddedPiAgent(
                   ]
                     .filter(Boolean)
                     .join(" ");
-                  log.warn(
-                    `Profile ${lastProfileId} rejected image payload${details ? ` (${details})` : ""}.`,
-                  );
+                  log.warn(`Profile ${lastProfileId} rejected image payload${details ? ` (${details})` : ""}.`);
                 }
 
                 if (assistantFailureVerdict?.rescued && !aborted) {
@@ -2429,8 +2269,7 @@ export async function runEmbeddedPiAgent(
                 // Retryable path failures may still try another account in this turn,
                 // but only the account-failure reporter decides whether that account
                 // is benched or receives a deliberate usage cooldown.
-                const shouldFailover =
-                  (!aborted && failoverFailure) || (timedOut && !timedOutDuringCompaction);
+                const shouldFailover = (!aborted && failoverFailure) || (timedOut && !timedOutDuringCompaction);
 
                 if (shouldFailover) {
                   if (cloudCodeAssistFormatError && lastProfileId) {
@@ -2464,10 +2303,7 @@ export async function runEmbeddedPiAgent(
                         : rateLimitFailure
                           ? "LLM request rate limited."
                           : billingFailure
-                            ? formatBillingErrorMessage(
-                                activeErrorContext.provider,
-                                activeErrorContext.model,
-                              )
+                            ? formatBillingErrorMessage(activeErrorContext.provider, activeErrorContext.model)
                             : authFailure
                               ? "LLM request unauthorized."
                               : "LLM request failed.");
@@ -2576,9 +2412,7 @@ export async function runEmbeddedPiAgent(
                         hookCtx,
                       );
                     } catch (hookError) {
-                      log.warn(
-                        `before_compaction hook failed during local Easy compaction: ${String(hookError)}`,
-                      );
+                      log.warn(`before_compaction hook failed during local Easy compaction: ${String(hookError)}`);
                     }
                   }
                   let compactResult: Awaited<ReturnType<typeof contextEngine.compact>>;
@@ -2612,9 +2446,7 @@ export async function runEmbeddedPiAgent(
                     }
                   } catch (error) {
                     compactResult = { ok: false, compacted: false, reason: String(error) };
-                    log.warn(
-                      `[compaction] mechanism=local_easy outcome=failed error=${describeUnknownError(error)}`,
-                    );
+                    log.warn(`[compaction] mechanism=local_easy outcome=failed error=${describeUnknownError(error)}`);
                   }
                   emitCompactionActivity({
                     runId: params.runId,
@@ -2649,18 +2481,14 @@ export async function runEmbeddedPiAgent(
                         hookCtx,
                       );
                     } catch (hookError) {
-                      log.warn(
-                        `after_compaction hook failed during local Easy compaction: ${String(hookError)}`,
-                      );
+                      log.warn(`after_compaction hook failed during local Easy compaction: ${String(hookError)}`);
                     }
                   }
                   if (attempt.easyCompactionPaused) {
-                    const pausedResolution = easyCompactionContinuationGate.resolvePausedCompaction(
-                      {
-                        ...compactResult,
-                        cause: request.cause,
-                      },
-                    );
+                    const pausedResolution = easyCompactionContinuationGate.resolvePausedCompaction({
+                      ...compactResult,
+                      cause: request.cause,
+                    });
                     if (pausedResolution.action === "resume_after_compaction") {
                       // The persisted assistant/tool batch remains the active turn.
                       // Reload it and continue before the provider subcall we paused.
@@ -2733,8 +2561,7 @@ export async function runEmbeddedPiAgent(
                       suppressToolErrorWarnings: params.suppressToolErrorWarnings,
                       inlineToolResultsAllowed: false,
                       didSendViaMessagingTool: attempt.didSendViaMessagingTool,
-                      didSendDeterministicApprovalPrompt:
-                        attempt.didSendDeterministicApprovalPrompt,
+                      didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,
                     });
                 const malformedToolCall = detectMalformedToolCall(attempt.lastAssistant);
 
@@ -2799,8 +2626,7 @@ export async function runEmbeddedPiAgent(
                     agentMeta,
                     aborted,
                     abortReason: aborted
-                      ? (abortReason ??
-                        (timedOut && !timedOutDuringCompaction ? "request_timeout" : undefined))
+                      ? (abortReason ?? (timedOut && !timedOutDuringCompaction ? "request_timeout" : undefined))
                       : undefined,
                     systemPromptReport: attempt.systemPromptReport,
                     // Handle client tool calls (OpenResponses hosted tools)
@@ -2848,18 +2674,10 @@ export async function runEmbeddedPiAgent(
           // boundary that knows OAuth/account/thinking/overflow retries are exhausted
           // for the model. Throws stay non-terminal because the outer model-fallback
           // or caller recovery loop may still continue under the same runId.
-          emitResolvedRunTerminalError(
-            params,
-            terminalError,
-            trackedOnAgentEvent,
-            queuedResult.meta.malformedToolCall,
-          );
+          emitResolvedRunTerminalError(params, terminalError, trackedOnAgentEvent, queuedResult.meta.malformedToolCall);
         } else if (
           queuedResult.meta.stopReason === "timeout" &&
-          !(
-            params.deferAttemptTimeoutLifecycle === true &&
-            queuedResult.meta.abortReason === "candidate_timeout"
-          )
+          !(params.deferAttemptTimeoutLifecycle === true && queuedResult.meta.abortReason === "candidate_timeout")
         ) {
           emitResolvedRunTimeoutEnd(params, queuedResult, trackedOnAgentEvent);
         }

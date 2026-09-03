@@ -1,12 +1,6 @@
-import {
-  getSubagentRunByChildSessionKey,
-  replaceSubagentRunAfterSteer,
-} from "../agents/subagent-registry.js";
+import { getSubagentRunByChildSessionKey, replaceSubagentRunAfterSteer } from "../agents/subagent-registry.js";
 
-export function reactivateCompletedSubagentSession(params: {
-  sessionKey: string;
-  runId?: string;
-}): boolean {
+export function reactivateCompletedSubagentSession(params: { sessionKey: string; runId?: string }): boolean {
   const runId = params.runId?.trim();
   if (!runId) {
     return false;

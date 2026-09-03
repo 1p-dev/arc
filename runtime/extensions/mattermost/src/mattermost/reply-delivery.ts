@@ -1,7 +1,4 @@
-import {
-  deliverTextOrMediaReply,
-  resolveSendableOutboundReplyParts,
-} from "easy/plugin-sdk/reply-payload";
+import { deliverTextOrMediaReply, resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
 import type { EasyConfig, PluginRuntime, ReplyPayload } from "../runtime-api.js";
 import { getAgentScopedMediaLocalRoots } from "../runtime-api.js";
 
@@ -31,22 +28,14 @@ export async function deliverMattermostReplyPayload(params: {
   sendMessage: SendMattermostMessage;
 }): Promise<void> {
   const reply = resolveSendableOutboundReplyParts(params.payload, {
-    text: params.core.channel.text.convertMarkdownTables(
-      params.payload.text ?? "",
-      params.tableMode,
-    ),
+    text: params.core.channel.text.convertMarkdownTables(params.payload.text ?? "", params.tableMode),
   });
   const mediaLocalRoots = getAgentScopedMediaLocalRoots(params.cfg, params.agentId);
-  const chunkMode = params.core.channel.text.resolveChunkMode(
-    params.cfg,
-    "mattermost",
-    params.accountId,
-  );
+  const chunkMode = params.core.channel.text.resolveChunkMode(params.cfg, "mattermost", params.accountId);
   await deliverTextOrMediaReply({
     payload: params.payload,
     text: reply.text,
-    chunkText: (value) =>
-      params.core.channel.text.chunkMarkdownTextWithMode(value, params.textLimit, chunkMode),
+    chunkText: (value) => params.core.channel.text.chunkMarkdownTextWithMode(value, params.textLimit, chunkMode),
     sendText: async (chunk) => {
       await params.sendMessage(params.to, chunk, {
         accountId: params.accountId,

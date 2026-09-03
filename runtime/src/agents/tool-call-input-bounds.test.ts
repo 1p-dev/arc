@@ -1,10 +1,7 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import {
-  MAX_PERSISTED_TOOL_CALL_INPUT_CHARS,
-  capToolCallInputSize,
-} from "./tool-call-input-bounds.js";
+import { describe, expect, it } from "vitest";
+import { MAX_PERSISTED_TOOL_CALL_INPUT_CHARS, capToolCallInputSize } from "./tool-call-input-bounds.js";
 
 function assistantWithToolCall(input: unknown, type = "toolCall"): AgentMessage {
   return {
@@ -56,18 +53,14 @@ describe("capToolCallInputSize", () => {
 
     const result = capToolCallInputSize(assistantWithToolCall({ content: payload }));
 
-    expect((toolCallBlock(result).input as { content: string }).content).toContain(
-      `sha256:${expected}`,
-    );
+    expect((toolCallBlock(result).input as { content: string }).content).toContain(`sha256:${expected}`);
   });
 
   it("keeps a readable leading preview of the elided value", () => {
     const payload = `HEADER-MARKER${"x".repeat(MAX_PERSISTED_TOOL_CALL_INPUT_CHARS)}`;
     const result = capToolCallInputSize(assistantWithToolCall({ content: payload }));
 
-    expect((toolCallBlock(result).input as { content: string }).content).toMatch(
-      /^HEADER-MARKER/,
-    );
+    expect((toolCallBlock(result).input as { content: string }).content).toMatch(/^HEADER-MARKER/);
   });
 
   it("does not disturb sibling arguments that are within the limit", () => {
@@ -102,9 +95,8 @@ describe("capToolCallInputSize", () => {
         content: [{ type, id: "c", name: "write", arguments: { content: big } }],
       } as unknown as AgentMessage;
 
-      const block = (
-        capToolCallInputSize(message) as unknown as { content: Array<Record<string, unknown>> }
-      ).content[0];
+      const block = (capToolCallInputSize(message) as unknown as { content: Array<Record<string, unknown>> })
+        .content[0];
 
       expect((block.arguments as { content: string }).content).toContain("stored by reference");
     }
@@ -132,7 +124,7 @@ describe("capToolCallInputSize", () => {
     const sizes = [1, 4, 16].map((mb) => mb * 1024 * 1024);
     const lengths = sizes.map((size) => {
       const result = capToolCallInputSize(assistantWithToolCall({ content: "x".repeat(size) }));
-      return ((toolCallBlock(result).input as { content: string }).content).length;
+      return (toolCallBlock(result).input as { content: string }).content.length;
     });
 
     // Only the rendered byte count varies, by a digit or two -- never with the

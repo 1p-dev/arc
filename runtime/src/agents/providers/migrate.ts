@@ -79,8 +79,6 @@ export function seedProvidersStoreAfterRecovery(cfg?: EasyConfig): void {
   }
   const result = migrateProvidersStore(config);
   if (result.migrated) {
-    log.info(
-      `providers store recovered and seeded (${result.seeded.length} from config)`,
-    );
+    log.info(`providers store recovered and seeded (${result.seeded.length} from config)`);
   }
 }

@@ -42,11 +42,7 @@ function normalizeMentionPatterns(patterns: string[]): string[] {
   return patterns.map(normalizeMentionPattern);
 }
 
-function warnRejectedMentionPattern(
-  pattern: string,
-  flags: string,
-  reason: ConfigRegexRejectReason,
-) {
+function warnRejectedMentionPattern(pattern: string, flags: string, reason: ConfigRegexRejectReason) {
   const key = `${flags}::${reason}::${pattern}`;
   if (mentionPatternWarningCache.has(key)) {
     return;
@@ -63,11 +59,7 @@ function warnRejectedMentionPattern(
   });
 }
 
-function cacheMentionRegexes(
-  cache: Map<string, RegExp[]>,
-  cacheKey: string,
-  regexes: RegExp[],
-): RegExp[] {
+function cacheMentionRegexes(cache: Map<string, RegExp[]>, cacheKey: string, regexes: RegExp[]): RegExp[] {
   cache.set(cacheKey, regexes);
   if (cache.size > MAX_MENTION_REGEX_COMPILE_CACHE_KEYS) {
     cache.clear();
@@ -201,12 +193,7 @@ export function stripStructuralPrefixes(text: string): string {
     .trim();
 }
 
-export function stripMentions(
-  text: string,
-  ctx: MsgContext,
-  cfg: EasyConfig | undefined,
-  agentId?: string,
-): string {
+export function stripMentions(text: string, ctx: MsgContext, cfg: EasyConfig | undefined, agentId?: string): string {
   let result = text;
   const providerId = ctx.Provider ? normalizeChannelId(ctx.Provider) : null;
   const providerMentions = providerId ? getChannelPlugin(providerId)?.mentions : undefined;
@@ -219,9 +206,7 @@ export function stripMentions(
   const providerRegexes =
     providerMentions?.stripRegexes?.({ ctx, cfg, agentId }) ??
     compileMentionPatternsCached({
-      patterns: normalizeMentionPatterns(
-        providerMentions?.stripPatterns?.({ ctx, cfg, agentId }) ?? [],
-      ),
+      patterns: normalizeMentionPatterns(providerMentions?.stripPatterns?.({ ctx, cfg, agentId }) ?? []),
       flags: "gi",
       cache: mentionStripRegexCompileCache,
       warnRejected: false,

@@ -100,9 +100,7 @@ function scanLine(line: string, lineNum: number, scriptPath: string): Finding[] 
 
   // 2. External skill references: ~/.openclaw/skills/<name>/...
   //    or $HOME/.openclaw/skills/<name>/... or absolute /<...>/.openclaw/skills/<name>/...
-  const skillRefMatch = line.match(
-    /(?:[~$]HOME|~|\/[^\s'"`)]*?)\/\.openclaw\/skills\/([a-zA-Z0-9_-]+)\/([^\s'"`)]+)/,
-  );
+  const skillRefMatch = line.match(/(?:[~$]HOME|~|\/[^\s'"`)]*?)\/\.openclaw\/skills\/([a-zA-Z0-9_-]+)\/([^\s'"`)]+)/);
   if (skillRefMatch) {
     findings.push({
       script: scriptPath,
@@ -218,9 +216,7 @@ export function createFlowdownScanScriptsTool(workspaceDir: string) {
       }
       // Resolve relative to workspace if not absolute; allow either
       // the flow dir or the FLOW.md file path.
-      const resolved = nodePath.isAbsolute(rawPath)
-        ? rawPath
-        : nodePath.join(workspaceDir, rawPath);
+      const resolved = nodePath.isAbsolute(rawPath) ? rawPath : nodePath.join(workspaceDir, rawPath);
       let flowDir = resolved;
       try {
         const stat = nodeFs.statSync(resolved);
@@ -232,9 +228,7 @@ export function createFlowdownScanScriptsTool(workspaceDir: string) {
       }
 
       const scriptDirs = [nodePath.join(flowDir, "scripts")];
-      const extra = Array.isArray(params.extraScriptDirs)
-        ? (params.extraScriptDirs as string[])
-        : [];
+      const extra = Array.isArray(params.extraScriptDirs) ? (params.extraScriptDirs as string[]) : [];
       for (const d of extra) {
         scriptDirs.push(nodePath.isAbsolute(d) ? d : nodePath.join(workspaceDir, d));
       }

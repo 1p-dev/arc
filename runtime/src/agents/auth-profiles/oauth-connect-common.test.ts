@@ -8,9 +8,7 @@ import { preferredProfileIdForConnect } from "./oauth-connect-common.js";
  */
 describe("preferredProfileIdForConnect", () => {
   it("prefers the row the reconnect was started from", () => {
-    expect(preferredProfileIdForConnect("anthropic", { profileId: "anthropic:work" })).toBe(
-      "anthropic:work",
-    );
+    expect(preferredProfileIdForConnect("anthropic", { profileId: "anthropic:work" })).toBe("anthropic:work");
   });
 
   it("falls back to the provider's default row when there was no intent", () => {
@@ -29,8 +27,6 @@ describe("preferredProfileIdForConnect", () => {
     // helper is the join between those two and must not add a third opinion --
     // a filter here would silently diverge from the one that was applied at
     // start, which is how two guards become no guard.
-    expect(preferredProfileIdForConnect("anthropic", { profileId: "anthropic:second" })).toBe(
-      "anthropic:second",
-    );
+    expect(preferredProfileIdForConnect("anthropic", { profileId: "anthropic:second" })).toBe("anthropic:second");
   });
 });

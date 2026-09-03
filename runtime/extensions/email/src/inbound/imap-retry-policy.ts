@@ -1,10 +1,6 @@
 export type ImapFailureStage = "connect" | "mailbox" | "watch";
 
-export type ImapFailureKind =
-  | "authentication"
-  | "configuration"
-  | "transient"
-  | "unknown";
+export type ImapFailureKind = "authentication" | "configuration" | "transient" | "unknown";
 
 export type ImapFailureSignal =
   | "server-authentication"
@@ -116,31 +112,13 @@ type ErrorLike = {
   cause?: unknown;
 };
 
-const AUTHENTICATION_RESPONSE_CODES = new Set([
-  "AUTHENTICATIONFAILED",
-  "AUTHORIZATIONFAILED",
-  "EXPIRED",
-]);
+const AUTHENTICATION_RESPONSE_CODES = new Set(["AUTHENTICATIONFAILED", "AUTHORIZATIONFAILED", "EXPIRED"]);
 
-const CONFIGURATION_RESPONSE_CODES = new Set([
-  "NONEXISTENT",
-  "NOPERM",
-  "PRIVACYREQUIRED",
-]);
+const CONFIGURATION_RESPONSE_CODES = new Set(["NONEXISTENT", "NOPERM", "PRIVACYREQUIRED"]);
 
-const MAILBOX_CONFIGURATION_RESPONSE_CODES = new Set([
-  "CANNOT",
-  "CLIENTBUG",
-  "TRYCREATE",
-]);
+const MAILBOX_CONFIGURATION_RESPONSE_CODES = new Set(["CANNOT", "CLIENTBUG", "TRYCREATE"]);
 
-const TRANSIENT_RESPONSE_CODES = new Set([
-  "INUSE",
-  "SERVERBUG",
-  "TEMPFAIL",
-  "TRYLATER",
-  "UNAVAILABLE",
-]);
+const TRANSIENT_RESPONSE_CODES = new Set(["INUSE", "SERVERBUG", "TEMPFAIL", "TRYLATER", "UNAVAILABLE"]);
 
 const TRANSIENT_ERROR_CODES = new Set([
   "CONNECT_TIMEOUT",
@@ -168,11 +146,7 @@ const TRANSIENT_ERROR_CODES = new Set([
   "UPGRADE_TIMEOUT",
 ]);
 
-const LOCAL_CREDENTIAL_ERROR_CODES = new Set([
-  "EIMAPCREDENTIALS",
-  "ERR_IMAP_CREDENTIALS",
-  "MISSING_CREDENTIALS",
-]);
+const LOCAL_CREDENTIAL_ERROR_CODES = new Set(["EIMAPCREDENTIALS", "ERR_IMAP_CREDENTIALS", "MISSING_CREDENTIALS"]);
 
 const SAFE_DIAGNOSTIC_CODES = new Set([
   ...AUTHENTICATION_RESPONSE_CODES,
@@ -274,10 +248,7 @@ function throttleResetMs(chain: ErrorLike[]): number | undefined {
  * marker by itself. ImapFlow attaches that marker to some connection-stage
  * failures, so a timeout or closed socket must remain retryable.
  */
-export function classifyImapFailure(
-  error: unknown,
-  stage: ImapFailureStage,
-): ImapFailureClassification {
+export function classifyImapFailure(error: unknown, stage: ImapFailureStage): ImapFailureClassification {
   const chain = errorChain(error);
   const code = firstCode(chain, "code");
   const serverResponseCode = firstCode(chain, "serverResponseCode");
@@ -425,23 +396,12 @@ export function decideImapRetry(input: {
     };
   }
 
-  const baseDelayMs = Math.min(
-    MAX_IMAP_RETRY_DELAY_MS,
-    Math.max(0, delays[failureCount - 1] ?? 0),
-  );
+  const baseDelayMs = Math.min(MAX_IMAP_RETRY_DELAY_MS, Math.max(0, delays[failureCount - 1] ?? 0));
   const sampledRandom = input.random?.() ?? Math.random();
-  const randomValue = Number.isFinite(sampledRandom)
-    ? Math.min(1, Math.max(0, sampledRandom))
-    : 0;
+  const randomValue = Number.isFinite(sampledRandom) ? Math.min(1, Math.max(0, sampledRandom)) : 0;
   const jitterMs = Math.floor(baseDelayMs * Math.max(0, policy.jitterRatio) * randomValue);
-  const minimumDelayMs = Math.min(
-    MAX_IMAP_RETRY_DELAY_MS,
-    Math.max(0, classification.minimumDelayMs ?? 0),
-  );
-  const delayMs = Math.min(
-    MAX_IMAP_RETRY_DELAY_MS,
-    Math.max(baseDelayMs + jitterMs, minimumDelayMs),
-  );
+  const minimumDelayMs = Math.min(MAX_IMAP_RETRY_DELAY_MS, Math.max(0, classification.minimumDelayMs ?? 0));
+  const delayMs = Math.min(MAX_IMAP_RETRY_DELAY_MS, Math.max(baseDelayMs + jitterMs, minimumDelayMs));
   const nowMs = input.nowMs ?? Date.now();
   if (!Number.isFinite(nowMs) || nowMs < 0) {
     throw new RangeError("nowMs must be a non-negative finite number");

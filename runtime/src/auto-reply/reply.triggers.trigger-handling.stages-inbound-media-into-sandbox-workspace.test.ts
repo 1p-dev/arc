@@ -57,11 +57,7 @@ function setupSandboxWorkspace(home: string): {
   return { cfg, workspaceDir, sandboxDir };
 }
 
-async function writeInboundMedia(
-  home: string,
-  fileName: string,
-  payload: string | Buffer,
-): Promise<string> {
+async function writeInboundMedia(home: string, fileName: string, payload: string | Buffer): Promise<string> {
   const inboundDir = join(home, ".openclaw", "media", "inbound");
   await fs.mkdir(inboundDir, { recursive: true });
   const mediaPath = join(inboundDir, fileName);
@@ -91,9 +87,7 @@ describe("stageSandboxMedia", () => {
         expect(sessionCtx.MediaPath).toBe(stagedPath);
         expect(ctx.MediaUrl).toBe(stagedPath);
         expect(sessionCtx.MediaUrl).toBe(stagedPath);
-        await expect(
-          fs.stat(join(sandboxDir, "media", "inbound", basename(mediaPath))),
-        ).resolves.toBeTruthy();
+        await expect(fs.stat(join(sandboxDir, "media", "inbound", basename(mediaPath)))).resolves.toBeTruthy();
       }
 
       {
@@ -109,9 +103,7 @@ describe("stageSandboxMedia", () => {
           workspaceDir,
         });
 
-        await expect(
-          fs.stat(join(sandboxDir, "media", "inbound", basename(sensitiveFile))),
-        ).rejects.toThrow();
+        await expect(fs.stat(join(sandboxDir, "media", "inbound", basename(sensitiveFile)))).rejects.toThrow();
         expect(ctx.MediaPath).toBe(sensitiveFile);
       }
 
@@ -172,11 +164,7 @@ describe("stageSandboxMedia", () => {
     await withSandboxMediaTempHome("easy-triggers-", async (home) => {
       const { cfg, workspaceDir, sandboxDir } = setupSandboxWorkspace(home);
 
-      const mediaPath = await writeInboundMedia(
-        home,
-        "oversized.bin",
-        Buffer.alloc(MEDIA_MAX_BYTES + 1, 0x41),
-      );
+      const mediaPath = await writeInboundMedia(home, "oversized.bin", Buffer.alloc(MEDIA_MAX_BYTES + 1, 0x41));
 
       const { ctx, sessionCtx } = createSandboxMediaContexts(mediaPath);
       await stageSandboxMedia({
@@ -187,9 +175,7 @@ describe("stageSandboxMedia", () => {
         workspaceDir,
       });
 
-      await expect(
-        fs.stat(join(sandboxDir, "media", "inbound", basename(mediaPath))),
-      ).rejects.toThrow();
+      await expect(fs.stat(join(sandboxDir, "media", "inbound", basename(mediaPath)))).rejects.toThrow();
       expect(ctx.MediaPath).toBe(mediaPath);
       expect(sessionCtx.MediaPath).toBe(mediaPath);
     });

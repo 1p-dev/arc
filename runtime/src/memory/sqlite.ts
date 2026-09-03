@@ -11,9 +11,8 @@ export function requireNodeSqlite(): typeof import("node:sqlite") {
     const message = err instanceof Error ? err.message : String(err);
     // Node distributions can ship without the experimental builtin SQLite module.
     // Surface an actionable error instead of the generic "unknown builtin module".
-    throw new Error(
-      `SQLite support is unavailable in this Node runtime (missing node:sqlite). ${message}`,
-      { cause: err },
-    );
+    throw new Error(`SQLite support is unavailable in this Node runtime (missing node:sqlite). ${message}`, {
+      cause: err,
+    });
   }
 }

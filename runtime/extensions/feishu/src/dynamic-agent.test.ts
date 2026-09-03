@@ -18,9 +18,7 @@ afterEach(async () => {
   clearRuntimeConfigSnapshot();
   clearConfigCache();
   clearConfigSnapshotCache();
-  await Promise.all(
-    temporaryRoots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryRoots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
 });
 
 async function withTempDynamicConfig(run: (root: string) => Promise<void>) {
@@ -81,10 +79,7 @@ describe("Feishu dynamic-agent config transaction", () => {
       const sourceConfig = loadConfig();
       const runtime = {
         config: {
-          writeConfigFile: async (
-            config: Parameters<typeof writeConfigFile>[0],
-            options: object,
-          ) => {
+          writeConfigFile: async (config: Parameters<typeof writeConfigFile>[0], options: object) => {
             await writeConfigFile(config, options);
           },
         },

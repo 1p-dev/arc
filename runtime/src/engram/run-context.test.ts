@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
-  type MemorySpaceSnapshot,
-} from "../memory-spaces/provider.js";
+import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY, type MemorySpaceSnapshot } from "../memory-spaces/provider.js";
 import { buildEngramSessionContextEntry } from "./run-context.js";
 import { targetBindingFromMemorySpaceSnapshot } from "./target-binding.js";
 
@@ -49,10 +46,7 @@ function snapshot(
     ],
     contracts: {
       readme: "# Travel memory\n\nUseful travel context.\n",
-      summary:
-        params.summary === undefined
-          ? "Travel preferences, plans and past outcomes.\n"
-          : params.summary,
+      summary: params.summary === undefined ? "Travel preferences, plans and past outcomes.\n" : params.summary,
       recall:
         params.recall === undefined
           ? "# Recall\n\n## Core\n\n## Conscious\n\n## Subconscious\n\n## Short-term\n"
@@ -83,11 +77,7 @@ function snapshot(
   };
 }
 
-function buildEntry(
-  target: MemorySpaceSnapshot,
-  ownerRole: string | null,
-  cleanupInstructions: string | null = null,
-) {
+function buildEntry(target: MemorySpaceSnapshot, ownerRole: string | null, cleanupInstructions: string | null = null) {
   return buildEngramSessionContextEntry({
     snapshot: target,
     binding: targetBindingFromMemorySpaceSnapshot(target),
@@ -118,8 +108,7 @@ describe("Engram session context", () => {
   it("carries exact files, target authority and admitted work as the sole turn", () => {
     const target = snapshot();
     target.zones.push({ path: "mounted-reference", policy: "curated", mount: "source-archive" });
-    target.contracts.read =
-      "# Read\nBefore marker.\n<!-- site-context: valid source-file comment -->\nAfter marker.\n";
+    target.contracts.read = "# Read\nBefore marker.\n<!-- site-context: valid source-file comment -->\nAfter marker.\n";
     const entry = buildEntry(target, "# Travel agent\nPlan carefully.\n");
 
     expect(entry.type).toBe("engram-session-context");
@@ -161,10 +150,7 @@ describe("Engram session context", () => {
     expect(
       (entry.data as { files: Array<Record<string, unknown>> }).files.every(
         (file) =>
-          !("contentStart" in file) &&
-          !("contentLength" in file) &&
-          !("toolPath" in file) &&
-          !("sourcePath" in file),
+          !("contentStart" in file) && !("contentLength" in file) && !("toolPath" in file) && !("sourcePath" in file),
       ),
     ).toBe(true);
     expect(entry.text).not.toContain("## Target identity");
@@ -180,13 +166,9 @@ describe("Engram session context", () => {
     expect(entry.text).toContain("This file is read-only in this run.");
     expect(entry.text).toContain("Scoped workspace tool path: `SUMMARY.md`");
     expect(entry.text).toContain("Scoped workspace tool path: `RECALL.md`");
-    expect(entry.text).toContain(
-      "The Memory Space's purpose and remember/recall guidance is injected here:",
-    );
+    expect(entry.text).toContain("The Memory Space's purpose and remember/recall guidance is injected here:");
     expect(entry.text).toContain("Scoped workspace tool path: `READ.md`");
-    expect(entry.text).toContain(
-      "The Memory Space's intake and retrievable-note guidance is injected here:",
-    );
+    expect(entry.text).toContain("The Memory Space's intake and retrievable-note guidance is injected here:");
     expect(entry.text).toContain("Scoped workspace tool path: `WRITE.md`");
     expect(entry.text).not.toContain("recall-routing contract");
     expect(entry.text).not.toContain("filing contract");
@@ -195,16 +177,12 @@ describe("Engram session context", () => {
     expect(entry.text).toContain("scoped workspace tool path `memory/inbox/holiday-note.md`");
     expect(entry.text).toContain('"holiday-note.md" (149 bytes at launch)');
     expect(entry.text).toContain("scoped workspace tool path `memory/drop/receipt.pdf`");
-    expect(entry.text).toContain(
-      "Manifest scoped workspace tool path: `memory/drop/.organized.json`",
-    );
+    expect(entry.text).toContain("Manifest scoped workspace tool path: `memory/drop/.organized.json`");
     expect(entry.text).not.toContain("Canonical write protocol");
     expect(entry.text).not.toContain("Legacy maintenance protocol");
     expect(entry.text).not.toContain("memory-style-travel");
     expect(entry.text).not.toContain("File durable travel knowledge by subject.");
-    expect(entry.text).toContain(
-      "Injected read-only; unavailable through the scoped workspace tools.",
-    );
+    expect(entry.text).toContain("Injected read-only; unavailable through the scoped workspace tools.");
     expect(entry.text).toContain("Process the admitted work now.");
     expect(entry.text).toMatch(
       /Process the admitted work now\.[^\n]*\n\n\[system\] time: 2:37:00pm 1\/May\/2026 UTC \[\/system\]$/,
@@ -235,9 +213,7 @@ describe("Engram session context", () => {
     expect(entry.data).toMatchObject({ cleanupDue: true });
     expect(entry.text.match(/# Cleanup sentinel/g)).toHaveLength(1);
     expect(entry.text).toContain("clean first, then process the admitted work");
-    expect(entry.text).toContain(
-      "Call `memory_system_sleep_complete` exactly once after both parts",
-    );
+    expect(entry.text).toContain("Call `memory_system_sleep_complete` exactly once after both parts");
   });
 
   it("identifies a coordinator-owned initial cleanup even without a WRITE marker", () => {
@@ -254,16 +230,9 @@ describe("Engram session context", () => {
   });
 
   it("omits absent summary, notes and owner role for shared Memory Spaces", () => {
-    const entry = buildEntry(
-      snapshot({ kind: "shared", notes: null, recall: null, summary: null }),
-      null,
-    );
+    const entry = buildEntry(snapshot({ kind: "shared", notes: null, recall: null, summary: null }), null);
 
-    expect(injectedFiles(entry).map((file) => file.name)).toEqual([
-      "README.md",
-      "READ.md",
-      "WRITE.md",
-    ]);
+    expect(injectedFiles(entry).map((file) => file.name)).toEqual(["README.md", "READ.md", "WRITE.md"]);
     expect(entry.data).toMatchObject({ cleanupDue: false });
     expect(entry.text).not.toContain("The agent's role file is injected here:");
     expect(entry.text).not.toContain("Scoped workspace tool path: `SUMMARY.md`");

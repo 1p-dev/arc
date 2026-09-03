@@ -37,4 +37,3 @@ export interface EntityApplier {
   /** Restore the entity from staging. Returns true on write, false on skip. */
   apply(entity: ManifestEntity, ctx: ApplyContext): Promise<boolean>;
 }
-

@@ -184,9 +184,7 @@ describe("derivePromptTokens", () => {
 
   it("ignores negative cache counters and saturates oversized totals", () => {
     expect(derivePromptTokens({ input: 100, cacheRead: -50 })).toBe(100);
-    expect(derivePromptTokens({ input: Number.MAX_VALUE, cacheRead: Number.MAX_VALUE })).toBe(
-      Number.MAX_SAFE_INTEGER,
-    );
+    expect(derivePromptTokens({ input: Number.MAX_VALUE, cacheRead: Number.MAX_VALUE })).toBe(Number.MAX_SAFE_INTEGER);
   });
 });
 

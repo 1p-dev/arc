@@ -45,11 +45,7 @@ describe("diffs viewer URL helpers", () => {
   });
 
   it("rejects base URLs with query/hash", () => {
-    expect(() => normalizeViewerBaseUrl("https://example.com?a=1")).toThrow(
-      "baseUrl must not include query/hash",
-    );
-    expect(() => normalizeViewerBaseUrl("https://example.com#frag")).toThrow(
-      "baseUrl must not include query/hash",
-    );
+    expect(() => normalizeViewerBaseUrl("https://example.com?a=1")).toThrow("baseUrl must not include query/hash");
+    expect(() => normalizeViewerBaseUrl("https://example.com#frag")).toThrow("baseUrl must not include query/hash");
   });
 });

@@ -96,8 +96,7 @@ describe("OpenAI Codex image-generation provider", () => {
     mockCodexAuth("acct-123");
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
-      text: async () =>
-        sseStream([imageDoneEvent(Buffer.from("edited").toString("base64"), { action: "edit" })]),
+      text: async () => sseStream([imageDoneEvent(Buffer.from("edited").toString("base64"), { action: "edit" })]),
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -172,8 +171,7 @@ describe("OpenAI Codex image-generation provider", () => {
       "fetch",
       vi.fn().mockResolvedValue({
         ok: true,
-        text: async () =>
-          sseStream([{ type: "response.failed", error: { message: "moderation_blocked" } }]),
+        text: async () => sseStream([{ type: "response.failed", error: { message: "moderation_blocked" } }]),
       }),
     );
 

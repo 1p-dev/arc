@@ -78,10 +78,7 @@ function isHorizontalWhitespace(value: string | undefined): boolean {
   return value === " " || value === "\t";
 }
 
-function parsePackedFlagValue(
-  command: string,
-  flagEnd: number,
-): { value: string; end: number } | null {
+function parsePackedFlagValue(command: string, flagEnd: number): { value: string; end: number } | null {
   let valueStart = flagEnd;
   if (command[valueStart] === "=") {
     valueStart += 1;
@@ -139,10 +136,7 @@ function extractPackedFlagValues(command: string): string[] | null {
 }
 
 export function extractBrowserUserDataDir(cmdline: string[]): string | null {
-  const values =
-    cmdline.length === 1
-      ? extractPackedFlagValues(cmdline[0] ?? "")
-      : extractExactFlagValues(cmdline);
+  const values = cmdline.length === 1 ? extractPackedFlagValues(cmdline[0] ?? "") : extractExactFlagValues(cmdline);
   return values ? uniqueFlagValue(values) : null;
 }
 
@@ -174,8 +168,7 @@ function extractPackedExecutable(command: string): string {
 }
 
 function looksLikeBrowserProcess(cmdline: string[]): boolean {
-  const executableArg =
-    cmdline.length === 1 ? extractPackedExecutable(cmdline[0] ?? "") : (cmdline[0] ?? "");
+  const executableArg = cmdline.length === 1 ? extractPackedExecutable(cmdline[0] ?? "") : (cmdline[0] ?? "");
   const executable = path
     .basename(executableArg)
     .toLowerCase()
@@ -186,9 +179,7 @@ function looksLikeBrowserProcess(cmdline: string[]): boolean {
 
   const hasExactMcpExecutable = cmdline.some((arg) => {
     const normalized = arg.replaceAll("\\", "/").toLowerCase();
-    return normalized
-      .split("/")
-      .some((segment) => /^(?:chrome-devtools-mcp|chrome-devtools-mcp@[^/]+)$/.test(segment));
+    return normalized.split("/").some((segment) => /^(?:chrome-devtools-mcp|chrome-devtools-mcp@[^/]+)$/.test(segment));
   });
   if (hasExactMcpExecutable) {
     return true;
@@ -216,9 +207,7 @@ function parseLinuxProcStat(stat: string): {
   const startTimeTicks = fieldsAfterCommand[19];
   const parsedParentPid = Number.parseInt(fieldsAfterCommand[1] ?? "", 10);
   return {
-    ...(Number.isSafeInteger(parsedParentPid) && parsedParentPid > 0
-      ? { parentPid: parsedParentPid }
-      : {}),
+    ...(Number.isSafeInteger(parsedParentPid) && parsedParentPid > 0 ? { parentPid: parsedParentPid } : {}),
     ...(startTimeTicks ? { startTimeTicks } : {}),
   };
 }
@@ -274,10 +263,7 @@ export function selectBrowserProcessDescendants(params: {
   return params.processes
     .filter(
       (entry) =>
-        entry.pid > 1 &&
-        entry.pid !== selfPid &&
-        looksLikeBrowserProcess(entry.cmdline) &&
-        descendsFromRoot(entry),
+        entry.pid > 1 && entry.pid !== selfPid && looksLikeBrowserProcess(entry.cmdline) && descendsFromRoot(entry),
     )
     .map((entry) => entry.pid);
 }
@@ -303,9 +289,7 @@ export function selectOwnedBrowserProcesses(params: {
   selfPid?: number;
 }): { reap: number[]; declined: Array<{ pid: number; reason: string }> } {
   const exclude = new Set(params.excludePids ?? []);
-  const excludeDirs = new Set(
-    Array.from(params.excludeUserDataDirs ?? [], (dir) => path.resolve(dir)),
-  );
+  const excludeDirs = new Set(Array.from(params.excludeUserDataDirs ?? [], (dir) => path.resolve(dir)));
   const includeDirs = params.includeUserDataDirs
     ? new Set(Array.from(params.includeUserDataDirs, (dir) => path.resolve(dir)))
     : null;
@@ -383,10 +367,7 @@ export function selectOwnedBrowserProcesses(params: {
   return { reap, declined };
 }
 
-function readBrowserProcessTableInternal(
-  procRoot: string,
-  options: { required: boolean },
-): BrowserProcessSnapshot {
+function readBrowserProcessTableInternal(procRoot: string, options: { required: boolean }): BrowserProcessSnapshot {
   if (process.platform !== "linux") {
     if (options.required) {
       throw new Error("browser process inspection requires Linux /proc");
@@ -493,8 +474,7 @@ export async function terminateOwnedBrowserProcesses(params: {
   signal?: (pid: number, sig: NodeJS.Signals) => void;
   wait?: (ms: number) => Promise<void>;
 }): Promise<TerminateOwnedBrowserProcessesResult> {
-  const read =
-    params.readProcesses ?? (() => params.processes ?? readBrowserProcessTableRequired());
+  const read = params.readProcesses ?? (() => params.processes ?? readBrowserProcessTableRequired());
   const scan = () => {
     const processes = read();
     return {
@@ -514,9 +494,7 @@ export async function terminateOwnedBrowserProcesses(params: {
     return { matched: [], terminated: [], remaining: [], declined: initial.declined };
   }
   const initialByPid = new Map(
-    initialScan.processes
-      .filter((entry) => initial.reap.includes(entry.pid))
-      .map((entry) => [entry.pid, entry]),
+    initialScan.processes.filter((entry) => initial.reap.includes(entry.pid)).map((entry) => [entry.pid, entry]),
   );
   const isSameInitialProcess = (entry: BrowserProcessEntry): boolean => {
     const original = initialByPid.get(entry.pid);
@@ -543,8 +521,7 @@ export async function terminateOwnedBrowserProcesses(params: {
     ((pid: number, sig: NodeJS.Signals) => {
       process.kill(pid, sig);
     });
-  const wait =
-    params.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const wait = params.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const signalAll = (pids: number[], sig: NodeJS.Signals) => {
     for (const pid of pids) {
       try {

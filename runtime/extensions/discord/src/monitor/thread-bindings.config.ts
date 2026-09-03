@@ -6,16 +6,9 @@ import {
 } from "easy/plugin-sdk/conversation-runtime";
 import { normalizeAccountId } from "easy/plugin-sdk/routing";
 
-export {
-  resolveThreadBindingIdleTimeoutMs,
-  resolveThreadBindingMaxAgeMs,
-  resolveThreadBindingsEnabled,
-};
+export { resolveThreadBindingIdleTimeoutMs, resolveThreadBindingMaxAgeMs, resolveThreadBindingsEnabled };
 
-export function resolveDiscordThreadBindingIdleTimeoutMs(params: {
-  cfg: EasyConfig;
-  accountId?: string;
-}): number {
+export function resolveDiscordThreadBindingIdleTimeoutMs(params: { cfg: EasyConfig; accountId?: string }): number {
   const accountId = normalizeAccountId(params.accountId);
   const root = params.cfg.channels?.discord?.threadBindings;
   const account = params.cfg.channels?.discord?.accounts?.[accountId]?.threadBindings;
@@ -25,10 +18,7 @@ export function resolveDiscordThreadBindingIdleTimeoutMs(params: {
   });
 }
 
-export function resolveDiscordThreadBindingMaxAgeMs(params: {
-  cfg: EasyConfig;
-  accountId?: string;
-}): number {
+export function resolveDiscordThreadBindingMaxAgeMs(params: { cfg: EasyConfig; accountId?: string }): number {
   const accountId = normalizeAccountId(params.accountId);
   const root = params.cfg.channels?.discord?.threadBindings;
   const account = params.cfg.channels?.discord?.accounts?.[accountId]?.threadBindings;

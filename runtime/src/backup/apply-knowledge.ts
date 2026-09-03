@@ -2,41 +2,24 @@
 //
 // Memory Spaces, contact lists and scheduled tasks.
 
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
 import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import {
-  getOrchestrationDb as getDb,
-  sqlParams,
-} from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { getContactList } from "../flowdown/runtime/contacts.js";
 import {
   applySettingsToRow,
   getMemorySystem,
   readSettings,
   registerMemorySystem,
 } from "../knowledge/memory-systems.js";
-import { getContactList } from "../flowdown/runtime/contacts.js";
-import {
-  getScheduledTaskAdapter,
-  type PortableScheduledTask,
-} from "./scheduled-task-adapter.js";
-import { restoreRedacted } from "./redact.js";
-import { flowArchiveSegment } from "./pack.js";
 import { upsertRow } from "./apply-entities.js";
-import type { EntityType, ManifestEntity } from "./manifest.js";
+import { assertUnder, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./apply-fs.js";
 import type { ApplyContext, EntityApplier } from "./apply-types.js";
-import {
-  assertUnder,
-  mappedId,
-  mergeDirWithUndo,
-  readJsonFromStaging,
-} from "./apply-fs.js";
+import type { EntityType, ManifestEntity } from "./manifest.js";
+import { flowArchiveSegment } from "./pack.js";
+import { restoreRedacted } from "./redact.js";
+import { getScheduledTaskAdapter, type PortableScheduledTask } from "./scheduled-task-adapter.js";
 
 // ---------------------------------------------------------------------------
 // Memory Space applier
@@ -65,13 +48,11 @@ export const memorySystemApplier: EntityApplier = {
     }
     if (ctx.resolution === "skip" && this.exists(targetId)) return false;
     const segment = flowArchiveSegment(entity.id);
-    const bundle = readJsonFromStaging<MemorySystemBundle>(
-      ctx.stagingDir,
-      `memorySystems/${segment}/metadata.json`,
-    );
+    const bundle = readJsonFromStaging<MemorySystemBundle>(ctx.stagingDir, `memorySystems/${segment}/metadata.json`);
     if (bundle.slug !== entity.id) throw new Error(`memory space id mismatch: ${entity.id}`);
     const targetWorkspaceId = mappedId(ctx, "workspace", bundle.workspaceId) ?? bundle.workspaceId;
-    const workspace = getDb().prepare("SELECT id, localPath FROM workspaces WHERE id = ?")
+    const workspace = getDb()
+      .prepare("SELECT id, localPath FROM workspaces WHERE id = ?")
       .get(...sqlParams(targetWorkspaceId)) as { id: string; localPath: string } | undefined;
     if (!workspace) throw new Error(`memory space target workspace not found: ${targetWorkspaceId}`);
     const targetRoot = assertUnder(workspace.localPath, bundle.rootRelativeToWorkspace);
@@ -83,8 +64,7 @@ export const memorySystemApplier: EntityApplier = {
     const settings = readSettings(targetRoot);
     if (
       bundle.spaceKind !== undefined &&
-      (bundle.spaceKind !== settings.space_kind ||
-        (bundle.ownerAgentId ?? null) !== settings.owner_agent_id)
+      (bundle.spaceKind !== settings.space_kind || (bundle.ownerAgentId ?? null) !== settings.owner_agent_id)
     ) {
       throw new Error(`memory space identity mismatch: ${entity.id}`);
     }
@@ -96,8 +76,12 @@ export const memorySystemApplier: EntityApplier = {
         access.owners = access.owners.map((id) => mappedId(ctx, "agent", id) ?? id);
       }
       if (access.agents && typeof access.agents === "object" && !Array.isArray(access.agents)) {
-        access.agents = Object.fromEntries(Object.entries(access.agents as Record<string, unknown>)
-          .map(([id, value]) => [id === "*" ? id : mappedId(ctx, "agent", id) ?? id, value]));
+        access.agents = Object.fromEntries(
+          Object.entries(access.agents as Record<string, unknown>).map(([id, value]) => [
+            id === "*" ? id : (mappedId(ctx, "agent", id) ?? id),
+            value,
+          ]),
+        );
       }
       writeFileSync(accessPath, `${JSON.stringify(access, null, 2)}\n`, "utf-8");
     }
@@ -150,13 +134,15 @@ export const contactListApplier: EntityApplier = {
     const targetAccountByChannelId = new Map<string, unknown>();
     for (const contact of bundle.contacts) {
       const sourceId = String(contact.id ?? "");
-      const existing = db.prepare("SELECT listId FROM contacts WHERE id = ?")
-        .get(...sqlParams(sourceId)) as { listId: string } | undefined;
+      const existing = db.prepare("SELECT listId FROM contacts WHERE id = ?").get(...sqlParams(sourceId)) as
+        | { listId: string }
+        | undefined;
       contactIdMap.set(sourceId, existing && existing.listId !== targetId ? randomUUID() : sourceId);
     }
     for (const channel of bundle.channels) {
       const sourceId = String(channel.id ?? "");
-      const existing = db.prepare("SELECT listId, account FROM contact_channels WHERE id = ?")
+      const existing = db
+        .prepare("SELECT listId, account FROM contact_channels WHERE id = ?")
         .get(...sqlParams(sourceId)) as { listId: string; account?: unknown } | undefined;
       channelIdMap.set(sourceId, existing && existing.listId !== targetId ? randomUUID() : sourceId);
       if (existing?.listId === targetId) targetAccountByChannelId.set(sourceId, existing.account ?? null);
@@ -186,11 +172,12 @@ export const contactListApplier: EntityApplier = {
     }
     for (const channel of bundle.channels) {
       if (typeof channel.notifyVia === "string" && channel.notifyVia) {
-        db.prepare("UPDATE contact_channels SET notifyVia = ? WHERE id = ?")
-          .run(...sqlParams(
+        db.prepare("UPDATE contact_channels SET notifyVia = ? WHERE id = ?").run(
+          ...sqlParams(
             channelIdMap.get(channel.notifyVia) ?? channel.notifyVia,
             channelIdMap.get(String(channel.id ?? "")) ?? channel.id,
-          ));
+          ),
+        );
       }
     }
     return true;
@@ -235,4 +222,3 @@ export const scheduledTaskApplier: EntityApplier = {
     return true;
   },
 };
-

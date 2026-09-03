@@ -10,9 +10,7 @@ const BUNDLED_WEB_SEARCH_PROVIDER_PLUGIN_IDS = {
   tavily: "tavily",
 } as const satisfies Record<string, string>;
 
-export function resolveBundledWebSearchPluginId(
-  providerId: string | undefined,
-): string | undefined {
+export function resolveBundledWebSearchPluginId(providerId: string | undefined): string | undefined {
   if (!providerId) {
     return undefined;
   }

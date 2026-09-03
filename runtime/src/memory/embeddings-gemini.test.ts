@@ -74,9 +74,7 @@ function mockResolvedProviderKey(apiKey = "test-key") {
   });
 }
 
-type GeminiFetchMock =
-  | ReturnType<typeof createGeminiFetchMock>
-  | ReturnType<typeof createGeminiBatchFetchMock>;
+type GeminiFetchMock = ReturnType<typeof createGeminiFetchMock> | ReturnType<typeof createGeminiBatchFetchMock>;
 
 async function createProviderWithFetch(
   fetchMock: GeminiFetchMock,
@@ -136,10 +134,7 @@ describe("buildGeminiEmbeddingRequest", () => {
     ).toEqual({
       model: "models/gemini-embedding-2-preview",
       content: {
-        parts: [
-          { text: "Image file: diagram.png" },
-          { inlineData: { mimeType: "image/png", data: "abc123" } },
-        ],
+        parts: [{ text: "Image file: diagram.png" }, { inlineData: { mimeType: "image/png", data: "abc123" } }],
       },
       taskType: "RETRIEVAL_DOCUMENT",
       outputDimensionality: 1536,
@@ -380,10 +375,7 @@ describe("gemini-embedding-2-preview provider", () => {
       {
         model: "models/gemini-embedding-2-preview",
         content: {
-          parts: [
-            { text: "Image file: diagram.png" },
-            { inlineData: { mimeType: "image/png", data: "img" } },
-          ],
+          parts: [{ text: "Image file: diagram.png" }, { inlineData: { mimeType: "image/png", data: "img" } }],
         },
         taskType: "RETRIEVAL_DOCUMENT",
         outputDimensionality: 3072,
@@ -391,10 +383,7 @@ describe("gemini-embedding-2-preview provider", () => {
       {
         model: "models/gemini-embedding-2-preview",
         content: {
-          parts: [
-            { text: "Audio file: note.wav" },
-            { inlineData: { mimeType: "audio/wav", data: "aud" } },
-          ],
+          parts: [{ text: "Audio file: note.wav" }, { inlineData: { mimeType: "audio/wav", data: "aud" } }],
         },
         taskType: "RETRIEVAL_DOCUMENT",
         outputDimensionality: 3072,
@@ -417,12 +406,7 @@ describe("gemini-embedding-2-preview provider", () => {
   });
 
   it("sanitizes non-finite values before normalization", async () => {
-    const fetchMock = createGeminiFetchMock([
-      1,
-      Number.NaN,
-      Number.POSITIVE_INFINITY,
-      Number.NEGATIVE_INFINITY,
-    ]);
+    const fetchMock = createGeminiFetchMock([1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]);
     const provider = await createProviderWithFetch(fetchMock, {
       model: "gemini-embedding-2-preview",
     });
@@ -441,9 +425,7 @@ describe("gemini-embedding-2-preview provider", () => {
     await provider.embedQuery("test");
 
     const { url } = readFirstFetchRequest(fetchMock);
-    expect(url).toBe(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2-preview:embedContent",
-    );
+    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2-preview:embedContent");
   });
 
   it("allows taskType override via options", async () => {

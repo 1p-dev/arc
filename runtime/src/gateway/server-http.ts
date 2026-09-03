@@ -10,18 +10,11 @@ import type { TlsOptions } from "node:tls";
 import type { WebSocketServer } from "ws";
 import { handleSlackHttpRequest } from "../../extensions/slack/api.js";
 import { resolveAgentAvatar } from "../agents/identity-avatar.js";
-import {
-  handleBrowserLoginHttpRequest,
-  handleBrowserLoginUpgrade,
-} from "../browser/human-login.js";
-import { CANVAS_WS_PATH } from "../canvas-host/surface.js";
+import { handleBrowserLoginHttpRequest, handleBrowserLoginUpgrade } from "../browser/human-login.js";
 import type { CanvasHostHandler } from "../canvas-host/server.js";
+import { CANVAS_WS_PATH } from "../canvas-host/surface.js";
 import { loadConfig } from "../config/config.js";
-import {
-  isRequestBodyLimitError,
-  readRequestBodyWithLimit,
-  requestBodyErrorToText,
-} from "../infra/http-body.js";
+import { isRequestBodyLimitError, readRequestBodyWithLimit, requestBodyErrorToText } from "../infra/http-body.js";
 import {
   getEndpointByName,
   recordEndpointFireByName,
@@ -44,11 +37,7 @@ import {
   type ResolvedGatewayAuth,
 } from "./auth.js";
 import { normalizeCanvasScopedUrl } from "./canvas-capability.js";
-import {
-  handleControlUiAvatarRequest,
-  handleControlUiHttpRequest,
-  type ControlUiRootState,
-} from "./control-ui.js";
+import { handleControlUiAvatarRequest, handleControlUiHttpRequest, type ControlUiRootState } from "./control-ui.js";
 import { applyHookMappings } from "./hooks-mapping.js";
 import {
   extractHookToken,
@@ -82,11 +71,7 @@ import { handleOpenAiModelsHttpRequest } from "./openai-models-http.js";
 import { handleOpenResponsesHttpRequest } from "./openresponses-http.js";
 import { handleProtocolProxyHttpRequest } from "./protocol-proxy-http.js";
 import { DEDUPE_MAX, DEDUPE_TTL_MS } from "./server-constants.js";
-import {
-  authorizeCanvasRequest,
-  enforcePluginRouteGatewayAuth,
-  isCanvasPath,
-} from "./server/http-auth.js";
+import { authorizeCanvasRequest, enforcePluginRouteGatewayAuth, isCanvasPath } from "./server/http-auth.js";
 import {
   isProtectedPluginRoutePathFromContext,
   resolvePluginRoutePathContext,
@@ -102,10 +87,7 @@ import { dispatchRegistryEndpoint } from "./webhook-dispatch.js";
 
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
 
-export type EasyHttpRequestHandler = (
-  req: IncomingMessage,
-  res: ServerResponse,
-) => Promise<boolean>;
+export type EasyHttpRequestHandler = (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
 
 const HOOK_AUTH_FAILURE_LIMIT = 20;
 const HOOK_AUTH_FAILURE_WINDOW_MS = 60_000;
@@ -126,8 +108,7 @@ function resolveMappedHookExternalContentSource(params: {
   payload: Record<string, unknown>;
   sessionKey: string;
 }) {
-  const payloadSource =
-    typeof params.payload.source === "string" ? params.payload.source.trim().toLowerCase() : "";
+  const payloadSource = typeof params.payload.source === "string" ? params.payload.source.trim().toLowerCase() : "";
   if (params.subPath === "gmail" || payloadSource === "gmail") {
     return "gmail" as const;
   }
@@ -165,9 +146,7 @@ const GATEWAY_PROBE_STATUS_BY_PATH = new Map<string, "live" | "ready">([
 ]);
 const MATTERMOST_SLASH_CALLBACK_PATH = "/api/channels/mattermost/command";
 
-function resolveMattermostSlashCallbackPaths(
-  configSnapshot: ReturnType<typeof loadConfig>,
-): Set<string> {
+function resolveMattermostSlashCallbackPaths(configSnapshot: ReturnType<typeof loadConfig>): Set<string> {
   const callbackPaths = new Set<string>([MATTERMOST_SLASH_CALLBACK_PATH]);
   const isMattermostCommandCallbackPath = (path: string): boolean =>
     path === MATTERMOST_SLASH_CALLBACK_PATH || path.startsWith("/api/channels/mattermost/");
@@ -294,9 +273,7 @@ async function handleGatewayProbeRequest(
       body = JSON.stringify(includeDetails ? result : { ready: result.ready });
     } catch {
       statusCode = 503;
-      body = JSON.stringify(
-        includeDetails ? { ready: false, failing: ["internal"], uptimeMs: 0 } : { ready: false },
-      );
+      body = JSON.stringify(includeDetails ? { ready: false, failing: ["internal"], uptimeMs: 0 } : { ready: false });
     }
   } else {
     statusCode = 200;
@@ -307,10 +284,7 @@ async function handleGatewayProbeRequest(
   return true;
 }
 
-function writeUpgradeAuthFailure(
-  socket: { write: (chunk: string) => void },
-  auth: GatewayAuthResult,
-) {
+function writeUpgradeAuthFailure(socket: { write: (chunk: string) => void }, auth: GatewayAuthResult) {
   if (auth.rateLimited) {
     const retryAfterSeconds =
       auth.retryAfterMs && auth.retryAfterMs > 0 ? Math.ceil(auth.retryAfterMs / 1000) : undefined;
@@ -344,9 +318,7 @@ type GatewayHttpRequestStage = {
   run: () => Promise<boolean> | boolean;
 };
 
-async function runGatewayHttpRequestStages(
-  stages: readonly GatewayHttpRequestStage[],
-): Promise<boolean> {
+async function runGatewayHttpRequestStages(stages: readonly GatewayHttpRequestStage[]): Promise<boolean> {
   for (const stage of stages) {
     if (await stage.run()) {
       return true;
@@ -379,13 +351,8 @@ function buildPluginRequestStages(params: {
         if (params.mattermostSlashCallbackPaths.has(params.requestPath)) {
           return false;
         }
-        const pathContext =
-          params.pluginPathContext ?? resolvePluginRoutePathContext(params.requestPath);
-        if (
-          !(params.shouldEnforcePluginGatewayAuth ?? shouldEnforceDefaultPluginGatewayAuth)(
-            pathContext,
-          )
-        ) {
+        const pathContext = params.pluginPathContext ?? resolvePluginRoutePathContext(params.requestPath);
+        if (!(params.shouldEnforcePluginGatewayAuth ?? shouldEnforceDefaultPluginGatewayAuth)(pathContext)) {
           return false;
         }
         const pluginAuthOk = await enforcePluginRouteGatewayAuth({
@@ -406,8 +373,7 @@ function buildPluginRequestStages(params: {
     {
       name: "plugin-http",
       run: () => {
-        const pathContext =
-          params.pluginPathContext ?? resolvePluginRoutePathContext(params.requestPath);
+        const pathContext = params.pluginPathContext ?? resolvePluginRoutePathContext(params.requestPath);
         return (
           params.handlePluginRequest?.(params.req, params.res, pathContext, {
             gatewayAuthSatisfied: pluginGatewayAuthSatisfied,
@@ -469,10 +435,7 @@ type GatewayRegistryLookup =
  * mapping path, which is their source of truth -- claiming those here would
  * answer for an endpoint `hooks.mappings` still legitimately serves.
  */
-function lookupGatewayRegistryEndpoint(
-  name: string,
-  nowMs: number = Date.now(),
-): GatewayRegistryLookup | null {
+function lookupGatewayRegistryEndpoint(name: string, nowMs: number = Date.now()): GatewayRegistryLookup | null {
   try {
     const active = resolveEndpoint(name, nowMs);
     if (active) {
@@ -513,14 +476,7 @@ export function createHooksRequestHandler(
     getClientIpConfig?: () => HookClientIpConfig;
   } & HookDispatchers,
 ): HooksRequestHandler {
-  const {
-    getHooksConfig,
-    logHooks,
-    dispatchAgentHook,
-    dispatchWakeHook,
-    dispatchNotifyHook,
-    getClientIpConfig,
-  } = opts;
+  const { getHooksConfig, logHooks, dispatchAgentHook, dispatchWakeHook, dispatchNotifyHook, getClientIpConfig } = opts;
   const hookReplayCache = new Map<string, HookReplayEntry>();
   const hookAuthLimiter = createAuthRateLimiter({
     maxAttempts: HOOK_AUTH_FAILURE_LIMIT,
@@ -534,11 +490,8 @@ export function createHooksRequestHandler(
   const resolveHookClientKey = (req: IncomingMessage): string => {
     const clientIpConfig = getClientIpConfig?.();
     const clientIp =
-      resolveRequestClientIp(
-        req,
-        clientIpConfig?.trustedProxies,
-        clientIpConfig?.allowRealIpFallback === true,
-      ) ?? req.socket?.remoteAddress;
+      resolveRequestClientIp(req, clientIpConfig?.trustedProxies, clientIpConfig?.allowRealIpFallback === true) ??
+      req.socket?.remoteAddress;
     return normalizeRateLimitClientIp(clientIp);
   };
 
@@ -620,8 +573,7 @@ export function createHooksRequestHandler(
       rawText = await readRequestBodyWithLimit(req, { maxBytes: endpoint.maxBytes });
     } catch (err) {
       if (isRequestBodyLimitError(err)) {
-        const status =
-          err.code === "PAYLOAD_TOO_LARGE" ? 413 : err.code === "REQUEST_BODY_TIMEOUT" ? 408 : 400;
+        const status = err.code === "PAYLOAD_TOO_LARGE" ? 413 : err.code === "REQUEST_BODY_TIMEOUT" ? 408 : 400;
         sendJson(res, status, { ok: false, error: requestBodyErrorToText(err.code) });
         return true;
       }
@@ -634,11 +586,7 @@ export function createHooksRequestHandler(
     const clientKey = resolveHookClientKey(req);
     const clientIpConfig = getClientIpConfig?.();
     const clientIp =
-      resolveRequestClientIp(
-        req,
-        clientIpConfig?.trustedProxies,
-        clientIpConfig?.allowRealIpFallback === true,
-      ) ??
+      resolveRequestClientIp(req, clientIpConfig?.trustedProxies, clientIpConfig?.allowRealIpFallback === true) ??
       req.socket?.remoteAddress ??
       null;
     const now = Date.now();
@@ -706,9 +654,7 @@ export function createHooksRequestHandler(
     // Deliberately not `!onBasePath &&`: an operator who sets hooks.path to
     // /webhooks makes both true, and the ownership check has to win there or the
     // runtime would answer 401 for every plugin-owned endpoint on the prefix.
-    const onPublicPrefix =
-      url.pathname === PUBLIC_HOOKS_PREFIX ||
-      url.pathname.startsWith(`${PUBLIC_HOOKS_PREFIX}/`);
+    const onPublicPrefix = url.pathname === PUBLIC_HOOKS_PREFIX || url.pathname.startsWith(`${PUBLIC_HOOKS_PREFIX}/`);
     if (!onBasePath && !onPublicPrefix) {
       return false;
     }
@@ -759,10 +705,7 @@ export function createHooksRequestHandler(
     // hooks.mappings entry) are intentionally left to the existing path.
     if (subPath !== "wake" && subPath !== "agent") {
       const lookup = lookupGatewayRegistryEndpoint(subPath);
-      if (
-        lookup?.kind === "active" &&
-        (lookup.endpoint.source === "agent" || lookup.endpoint.source === "runtime")
-      ) {
+      if (lookup?.kind === "active" && (lookup.endpoint.source === "agent" || lookup.endpoint.source === "runtime")) {
         return await handleRegistryEndpoint(req, res, lookup.endpoint, subPath, url, hooksConfig);
       }
       // Exists, but not callable: say which, instead of leaving the caller to read
@@ -801,12 +744,7 @@ export function createHooksRequestHandler(
 
     const body = await readJsonBody(req, hooksConfig.maxBodyBytes);
     if (!body.ok) {
-      const status =
-        body.error === "payload too large"
-          ? 413
-          : body.error === "request body timeout"
-            ? 408
-            : 400;
+      const status = body.error === "payload too large" ? 413 : body.error === "request body timeout" ? 408 : 400;
       sendJson(res, status, { ok: false, error: body.error });
       return true;
     }
@@ -857,8 +795,7 @@ export function createHooksRequestHandler(
         idempotencyKey,
         dispatchScope: {
           agentId: targetAgentId ?? null,
-          sessionKey:
-            normalized.value.sessionKey ?? hooksConfig.sessionPolicy.defaultSessionKey ?? null,
+          sessionKey: normalized.value.sessionKey ?? hooksConfig.sessionPolicy.defaultSessionKey ?? null,
           message: normalized.value.message,
           name: normalized.value.name,
           wakeMode: normalized.value.wakeMode,
@@ -982,8 +919,7 @@ export function createHooksRequestHandler(
             idempotencyKey,
             dispatchScope: {
               agentId: targetAgentId ?? null,
-              sessionKey:
-                mapped.action.sessionKey ?? hooksConfig.sessionPolicy.defaultSessionKey ?? null,
+              sessionKey: mapped.action.sessionKey ?? hooksConfig.sessionPolicy.defaultSessionKey ?? null,
               message: mapped.action.message,
               name: mapped.action.name ?? "Hook",
               wakeMode: mapped.action.wakeMode,
@@ -1144,9 +1080,7 @@ export function createGatewayHttpServer(opts: {
       }
       const requestPath = new URL(req.url ?? "/", "http://localhost").pathname;
       const mattermostSlashCallbackPaths = resolveMattermostSlashCallbackPaths(configSnapshot);
-      const pluginPathContext = handlePluginRequest
-        ? resolvePluginRoutePathContext(requestPath)
-        : null;
+      const pluginPathContext = handlePluginRequest ? resolvePluginRoutePathContext(requestPath) : null;
       const requestStages: GatewayHttpRequestStage[] = [
         ...(handleConnectionRequest
           ? [

@@ -16,11 +16,9 @@
  * within the same conversation, not across cold boots.
  */
 
+import { truncateForModel } from "../../infra/truncate-for-model.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "../tools/policy/not-found.js";
-import {
-  truncateForModel,
-} from "../../infra/truncate-for-model.js";
 
 interface FailureRecord {
   toolName: string;
@@ -51,10 +49,10 @@ interface FailureStore {
  * graph and the "you have already tried this" hint never shown from the other:
  * silent, and the repetition it exists to stop is the visible symptom.
  */
-const store = resolveGlobalSingleton<FailureStore>(
-  Symbol.for("easy.agents.memory.turn-failures"),
-  () => ({ map: new Map(), hintShown: new Set() }),
-);
+const store = resolveGlobalSingleton<FailureStore>(Symbol.for("easy.agents.memory.turn-failures"), () => ({
+  map: new Map(),
+  hintShown: new Set(),
+}));
 
 function prune(records: FailureRecord[]): FailureRecord[] {
   const cutoff = Date.now() - FAILURE_TTL_MS;
@@ -133,18 +131,10 @@ export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
 /** The structured failure kinds the runtime producer attaches to a tool result.
  *  Mirrored here (not imported) because the plugin bundle cannot reach
  *  runtime/src — see tools/tool-error-context.ts for the source of truth. */
-const TOOL_ERROR_KINDS: ReadonlySet<string> = new Set([
-  "missing",
-  "unsupported",
-  "policy",
-  "transient",
-  "config",
-]);
+const TOOL_ERROR_KINDS: ReadonlySet<string> = new Set(["missing", "unsupported", "policy", "transient", "config"]);
 
 function asPlainObject(value: unknown): Record<string, any> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, any>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, any>) : undefined;
 }
 
 /** Read the structured kind off a result's `errorContext`, if present + valid. */
@@ -349,13 +339,14 @@ export function detectToolFailure(input: {
   if (result && typeof result === "object" && !Array.isArray(result)) {
     const r = result as any;
     if (r.status === "error" || r.error || r.isError === true) {
-      const code = typeof r.code === "string"
-        ? r.code
-        : typeof r.error?.code === "string"
-          ? r.error.code
-          : typeof r.error === "string"
-            ? r.error
-            : "";
+      const code =
+        typeof r.code === "string"
+          ? r.code
+          : typeof r.error?.code === "string"
+            ? r.error.code
+            : typeof r.error === "string"
+              ? r.error
+              : "";
       const summary = summariseError(r.error?.message ?? r.message ?? r.error ?? r);
       return {
         summary,
@@ -386,8 +377,12 @@ export function detectToolFailure(input: {
       .join("\n");
   }
   const leadingError = !!text && /^\s*error\b/i.test(text);
-  const shellFailure = !!text && shouldScanShellFailureText(input?.toolName) &&
-    /unexpected EOF|command not found|permission denied|connection refused|HTTP\/[\d.]+\s+[45]\d\d|\(Command exited with code [^0]/i.test(text);
+  const shellFailure =
+    !!text &&
+    shouldScanShellFailureText(input?.toolName) &&
+    /unexpected EOF|command not found|permission denied|connection refused|HTTP\/[\d.]+\s+[45]\d\d|\(Command exited with code [^0]/i.test(
+      text,
+    );
   if (text && (leadingError || shellFailure)) {
     return {
       summary: summariseError(text),
@@ -421,7 +416,11 @@ function summariseError(err: unknown): string {
   else if (typeof err === "string") raw = err;
   else if (err instanceof Error) raw = err.message;
   else if (typeof err === "object") {
-    try { raw = JSON.stringify(err); } catch { raw = String(err); }
+    try {
+      raw = JSON.stringify(err);
+    } catch {
+      raw = String(err);
+    }
   } else raw = String(err);
   raw = raw.replace(/\s+/g, " ").trim();
   return truncateForModel(raw, 240, { what: "error" });
@@ -500,9 +499,7 @@ export function buildFailuresWarning(sessionKey: string): string {
   const failures = getRecentFailures(sessionKey);
   if (failures.length === 0) return "";
 
-  const lines = failures.map((f) =>
-    `- \`${f.toolName}\` failed: ${f.errorSummary}`,
-  );
+  const lines = failures.map((f) => `- \`${f.toolName}\` failed: ${f.errorSummary}`);
 
   return [
     "## ⚠ MANDATORY: save the fix before your next user-facing message",

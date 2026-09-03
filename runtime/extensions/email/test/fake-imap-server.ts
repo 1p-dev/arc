@@ -225,10 +225,7 @@ export class FakeImapServer {
         const user = this.options.user;
         const pass = this.options.pass;
         const ok = !user || !pass || (args?.[1] === user && args?.[2] === pass);
-        this.write(
-          conn,
-          ok ? `${tag} OK LOGIN completed` : `${tag} NO [AUTHENTICATIONFAILED] bad credentials`,
-        );
+        this.write(conn, ok ? `${tag} OK LOGIN completed` : `${tag} NO [AUTHENTICATIONFAILED] bad credentials`);
         return;
       }
       case "LIST":

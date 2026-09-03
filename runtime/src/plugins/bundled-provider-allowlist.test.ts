@@ -32,14 +32,7 @@ import { resolveBundledProviderCompatPluginIds } from "./providers.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Easy-authored: easy-models was created in this repository on 2026-05-29, so
 // it carries the Easy spelling of the manifest pair.
-const EASY_MODELS_MANIFEST = path.resolve(
-  here,
-  "..",
-  "..",
-  "extensions",
-  "easy-models",
-  "easy.plugin.json",
-);
+const EASY_MODELS_MANIFEST = path.resolve(here, "..", "..", "extensions", "easy-models", "easy.plugin.json");
 
 describe("the shipped easy-models manifest", () => {
   it("is a bundled extension that DECLARES providers, which is what the selection keys on", () => {
@@ -60,8 +53,7 @@ describe("the shipped easy-models manifest", () => {
 });
 
 describe("withBundledPluginAllowlistCompat", () => {
-  const config = (allow?: string[]) =>
-    ({ plugins: allow === undefined ? {} : { allow } }) as never;
+  const config = (allow?: string[]) => ({ plugins: allow === undefined ? {} : { allow } }) as never;
 
   it("force-adds a bundled provider plugin the operator never listed", () => {
     const next = withBundledPluginAllowlistCompat({
@@ -95,9 +87,7 @@ describe("withBundledPluginAllowlistCompat", () => {
     // install as well as on a configured one.
     for (const allow of [undefined, []]) {
       const input = config(allow);
-      expect(withBundledPluginAllowlistCompat({ config: input, pluginIds: ["easy-models"] })).toBe(
-        input,
-      );
+      expect(withBundledPluginAllowlistCompat({ config: input, pluginIds: ["easy-models"] })).toBe(input);
     }
   });
 });

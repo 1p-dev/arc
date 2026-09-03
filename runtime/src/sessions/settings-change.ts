@@ -67,24 +67,16 @@ export type SessionSettingsOrigin = "agent";
 
 // Canonical agent-facing event texts. The slash-directive path re-exports and
 // uses these too — one wording everywhere.
-export const formatModelSwitchEvent = (
-  label: string,
-  alias?: string,
-  initiatedBy?: SessionSettingsOrigin,
-) => {
+export const formatModelSwitchEvent = (label: string, alias?: string, initiatedBy?: SessionSettingsOrigin) => {
   const target = alias ? `${alias} (${label})` : label;
   // These events are drained into the next prompt body, and the web UI renders
   // that block verbatim as a "System event" card, so this one string is read by
   // both the agent ("I did this") and the operator ("the agent did this").
-  return initiatedBy === "agent"
-    ? `Model switched to ${target} by the agent.`
-    : `Model switched to ${target}.`;
+  return initiatedBy === "agent" ? `Model switched to ${target} by the agent.` : `Model switched to ${target}.`;
 };
 
 export const formatThinkingSwitchEvent = (level: string | undefined) =>
-  !level || level === "off"
-    ? "Thinking disabled."
-    : `Thinking level set to ${level}.`;
+  !level || level === "off" ? "Thinking disabled." : `Thinking level set to ${level}.`;
 
 export const formatFastModeSwitchEvent = (enabled: boolean | undefined) =>
   enabled ? "Fast mode enabled." : "Fast mode disabled.";

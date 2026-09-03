@@ -16,10 +16,7 @@ async function resolveRealStorePath(sessionsDir: string): Promise<string> {
   return fsSync.realpathSync.native(path.join(sessionsDir, "sessions.json"));
 }
 
-async function createAgentSessionStores(
-  root: string,
-  agentIds: string[],
-): Promise<Record<string, string>> {
+async function createAgentSessionStores(root: string, agentIds: string[]): Promise<Record<string, string>> {
   const storePaths: Record<string, string> = {};
   for (const agentId of agentIds) {
     const sessionsDir = path.join(root, "agents", agentId, "sessions");
@@ -66,13 +63,11 @@ function expectTargetsToContainStores(
 const discoveryResolvers = [
   {
     label: "async",
-    resolve: async (cfg: EasyConfig, env: NodeJS.ProcessEnv) =>
-      await resolveAllAgentSessionStoreTargets(cfg, { env }),
+    resolve: async (cfg: EasyConfig, env: NodeJS.ProcessEnv) => await resolveAllAgentSessionStoreTargets(cfg, { env }),
   },
   {
     label: "sync",
-    resolve: async (cfg: EasyConfig, env: NodeJS.ProcessEnv) =>
-      resolveAllAgentSessionStoreTargetsSync(cfg, { env }),
+    resolve: async (cfg: EasyConfig, env: NodeJS.ProcessEnv) => resolveAllAgentSessionStoreTargetsSync(cfg, { env }),
   },
 ] as const;
 
@@ -132,9 +127,9 @@ describe("resolveSessionStoreTargets", () => {
     expect(() => resolveSessionStoreTargets({}, { agent: "main", allAgents: true })).toThrow(
       /cannot be used together/i,
     );
-    expect(() =>
-      resolveSessionStoreTargets({}, { store: "/tmp/sessions.json", allAgents: true }),
-    ).toThrow(/cannot be combined/i);
+    expect(() => resolveSessionStoreTargets({}, { store: "/tmp/sessions.json", allAgents: true })).toThrow(
+      /cannot be combined/i,
+    );
   });
 });
 
@@ -168,10 +163,7 @@ describe("resolveAllAgentSessionStoreTargets", () => {
 
   it("keeps the actual on-disk store path for discovered retired agents", async () => {
     await withTempHome(async (home) => {
-      const { storePaths, targets } = await resolveTargetsForCustomRoot(home, [
-        "ops",
-        "Retired Agent",
-      ]);
+      const { storePaths, targets } = await resolveTargetsForCustomRoot(home, ["ops", "Retired Agent"]);
 
       expect(targets).toEqual(
         expect.arrayContaining([
@@ -305,9 +297,7 @@ describe("resolveAllAgentSessionStoreTargets", () => {
         agentId: "main",
         storePath: mainStorePath,
       });
-      expect(
-        targets.some((target) => target.storePath === path.join(junkSessionsDir, "sessions.json")),
-      ).toBe(false);
+      expect(targets.some((target) => target.storePath === path.join(junkSessionsDir, "sessions.json"))).toBe(false);
     });
   });
 });

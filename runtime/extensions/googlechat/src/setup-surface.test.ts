@@ -33,9 +33,7 @@ describe("googlechat setup wizard", () => {
 
     expect(result.accountId).toBe("default");
     expect(result.cfg.channels?.googlechat?.enabled).toBe(true);
-    expect(result.cfg.channels?.googlechat?.serviceAccountFile).toBe(
-      "/tmp/googlechat-service-account.json",
-    );
+    expect(result.cfg.channels?.googlechat?.serviceAccountFile).toBe("/tmp/googlechat-service-account.json");
     expect(result.cfg.channels?.googlechat?.audienceType).toBe("app-url");
     expect(result.cfg.channels?.googlechat?.audience).toBe("https://example.com/googlechat");
   });

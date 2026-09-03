@@ -64,10 +64,7 @@ async function ensureDevWorkspace(dir: string) {
       "AGENTS.dev.md",
       `# AGENTS.md - Easy Dev Workspace\n\nDefault dev workspace for openclaw gateway --dev.\n`,
     ),
-    loadDevTemplate(
-      "USER.dev.md",
-      `# USER.md - User Profile\n\n- Name:\n- Preferred address:\n- Notes:\n`,
-    ),
+    loadDevTemplate("USER.dev.md", `# USER.md - User Profile\n\n- Name:\n- Preferred address:\n- Notes:\n`),
   ]);
 
   await writeFileIfMissing(path.join(resolvedDir, "AGENTS.md"), agents);

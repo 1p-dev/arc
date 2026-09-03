@@ -111,7 +111,12 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
     inject: [{ entity: { kind: "model", modelId: "alpha" }, class: "outcome", reason: "overloaded" }],
     servedBy: "easy-test-harness/beta",
     decisions: [
-      { decision: "candidate_failed", candidate: "easy-test-harness/alpha", reason: "overloaded", next: "easy-test-harness/beta" },
+      {
+        decision: "candidate_failed",
+        candidate: "easy-test-harness/alpha",
+        reason: "overloaded",
+        next: "easy-test-harness/beta",
+      },
       { decision: "candidate_succeeded", candidate: "easy-test-harness/beta", next: "none" },
     ],
   },
@@ -125,12 +130,15 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "of the scenario above produced exactly this walk, because both candidates share the provider.",
     status: "pins-current",
     route: ["easy-test-harness/alpha", "easy-test-harness/beta"],
-    inject: [
-      { entity: { kind: "provider", provider: "easy-test-harness" }, class: "outcome", reason: "overloaded" },
-    ],
+    inject: [{ entity: { kind: "provider", provider: "easy-test-harness" }, class: "outcome", reason: "overloaded" }],
     servedBy: null,
     decisions: [
-      { decision: "candidate_failed", candidate: "easy-test-harness/alpha", reason: "overloaded", next: "easy-test-harness/beta" },
+      {
+        decision: "candidate_failed",
+        candidate: "easy-test-harness/alpha",
+        reason: "overloaded",
+        next: "easy-test-harness/beta",
+      },
       { decision: "candidate_failed", candidate: "easy-test-harness/beta", reason: "overloaded", next: "none" },
     ],
     failsStructured: { next: "none" },
@@ -242,7 +250,11 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       { id: "easy-test-harness:b", provider: "easy-test-harness", type: "oauth" },
     ],
     inject: [
-      { entity: { kind: "account", profileId: "easy-test-harness:a", provider: "easy-test-harness" }, class: "outcome", reason: "overloaded" },
+      {
+        entity: { kind: "account", profileId: "easy-test-harness:a", provider: "easy-test-harness" },
+        class: "outcome",
+        reason: "overloaded",
+      },
     ],
     servedBy: "easy-test-harness/alpha",
     // The disk half of the non-durability ruling, pinned: a successful dispatch
@@ -266,9 +278,7 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "Class P wiring (the fault is a predicate) AND the runner supports a second dispatch after " +
       "injected-clock expiry -- two conditions, both named.",
     route: ["easy-test-harness/alpha"],
-    inject: [
-      { entity: { kind: "provider", provider: "easy-test-harness" }, class: "predicate", state: "unavailable" },
-    ],
+    inject: [{ entity: { kind: "provider", provider: "easy-test-harness" }, class: "predicate", state: "unavailable" }],
     servedBy: "easy-test-harness/alpha",
   },
 
@@ -281,16 +291,12 @@ export const WHOLE_FLOW_SCENARIOS: WholeFlowScenario[] = [
       "system-ROW half (each reason producing its correct transcript row, meaningful because of " +
       "ruling 15's no-drill-row) is recorded intent, NOT asserted: SystemRowAssertion is guarded as " +
       "unenforceable until row capture lands, and a pins-current scenario may not carry one. When " +
-      "capture exists, add `systemRows: [{ reason: \"auth\" }]` back and expand per reason.",
+      'capture exists, add `systemRows: [{ reason: "auth" }]` back and expand per reason.',
     status: "pins-current",
     route: ["easy-test-harness/alpha"],
-    inject: [
-      { entity: { kind: "provider", provider: "easy-test-harness" }, class: "outcome", reason: "auth" },
-    ],
+    inject: [{ entity: { kind: "provider", provider: "easy-test-harness" }, class: "outcome", reason: "auth" }],
     servedBy: null,
-    decisions: [
-      { decision: "candidate_failed", candidate: "easy-test-harness/alpha", reason: "auth", next: "none" },
-    ],
+    decisions: [{ decision: "candidate_failed", candidate: "easy-test-harness/alpha", reason: "auth", next: "none" }],
     failsStructured: { next: "none" },
   },
 ];

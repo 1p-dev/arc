@@ -62,9 +62,7 @@ describe("browser client", () => {
       } as unknown as Response),
     );
 
-    await expect(
-      browserSnapshot("http://127.0.0.1:18791", { format: "aria", limit: 1 }),
-    ).rejects.toThrow(/conflict/i);
+    await expect(browserSnapshot("http://127.0.0.1:18791", { format: "aria", limit: 1 })).rejects.toThrow(/conflict/i);
   });
 
   it("adds labels + efficient mode query params to snapshots", async () => {
@@ -246,38 +244,42 @@ describe("browser client", () => {
     });
 
     await expect(browserTabs("http://127.0.0.1:18791")).resolves.toHaveLength(1);
-    await expect(
-      browserOpenTab("http://127.0.0.1:18791", "https://example.com"),
-    ).resolves.toMatchObject({ targetId: "t2" });
+    await expect(browserOpenTab("http://127.0.0.1:18791", "https://example.com")).resolves.toMatchObject({
+      targetId: "t2",
+    });
 
-    await expect(
-      browserSnapshot("http://127.0.0.1:18791", { format: "aria", limit: 1 }),
-    ).resolves.toMatchObject({ ok: true, format: "aria" });
+    await expect(browserSnapshot("http://127.0.0.1:18791", { format: "aria", limit: 1 })).resolves.toMatchObject({
+      ok: true,
+      format: "aria",
+    });
 
-    await expect(
-      browserNavigate("http://127.0.0.1:18791", { url: "https://example.com" }),
-    ).resolves.toMatchObject({ ok: true, targetId: "t1" });
-    await expect(
-      browserAct("http://127.0.0.1:18791", { kind: "click", ref: "1" }),
-    ).resolves.toMatchObject({ ok: true, targetId: "t1", results: [{ ok: true }] });
+    await expect(browserNavigate("http://127.0.0.1:18791", { url: "https://example.com" })).resolves.toMatchObject({
+      ok: true,
+      targetId: "t1",
+    });
+    await expect(browserAct("http://127.0.0.1:18791", { kind: "click", ref: "1" })).resolves.toMatchObject({
+      ok: true,
+      targetId: "t1",
+      results: [{ ok: true }],
+    });
     await expect(
       browserArmFileChooser("http://127.0.0.1:18791", {
         paths: ["/tmp/a.txt"],
       }),
     ).resolves.toMatchObject({ ok: true });
-    await expect(
-      browserArmDialog("http://127.0.0.1:18791", { accept: true }),
-    ).resolves.toMatchObject({ ok: true });
-    await expect(
-      browserConsoleMessages("http://127.0.0.1:18791", { level: "error" }),
-    ).resolves.toMatchObject({ ok: true, targetId: "t1" });
+    await expect(browserArmDialog("http://127.0.0.1:18791", { accept: true })).resolves.toMatchObject({ ok: true });
+    await expect(browserConsoleMessages("http://127.0.0.1:18791", { level: "error" })).resolves.toMatchObject({
+      ok: true,
+      targetId: "t1",
+    });
     await expect(browserPdfSave("http://127.0.0.1:18791")).resolves.toMatchObject({
       ok: true,
       path: "/tmp/a.pdf",
     });
-    await expect(
-      browserScreenshotAction("http://127.0.0.1:18791", { fullPage: true }),
-    ).resolves.toMatchObject({ ok: true, path: "/tmp/a.png" });
+    await expect(browserScreenshotAction("http://127.0.0.1:18791", { fullPage: true })).resolves.toMatchObject({
+      ok: true,
+      path: "/tmp/a.png",
+    });
 
     expect(calls.some((c) => c.url.endsWith("/tabs"))).toBe(true);
     const open = calls.find((c) => c.url.endsWith("/tabs/open"));

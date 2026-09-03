@@ -3,10 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { defaultRuntime } from "../../runtime.js";
-import {
-  createChannelTestPluginBase,
-  createTestRegistry,
-} from "../../test-utils/channel-plugins.js";
+import { createChannelTestPluginBase, createTestRegistry } from "../../test-utils/channel-plugins.js";
 import {
   __testing,
   channelSupportsMessageCapability,
@@ -80,11 +77,7 @@ describe("message action capability checks", () => {
   it("aggregates capabilities across plugins", () => {
     activateMessageActionTestRegistry();
 
-    expect(listChannelMessageCapabilities({} as EasyConfig).toSorted()).toEqual([
-      "buttons",
-      "cards",
-      "interactive",
-    ]);
+    expect(listChannelMessageCapabilities({} as EasyConfig).toSorted()).toEqual(["buttons", "cards", "interactive"]);
     expect(channelSupportsMessageCapability({} as EasyConfig, "interactive")).toBe(true);
     expect(channelSupportsMessageCapability({} as EasyConfig, "buttons")).toBe(true);
     expect(channelSupportsMessageCapability({} as EasyConfig, "cards")).toBe(true);
@@ -106,38 +99,21 @@ describe("message action capability checks", () => {
       }),
     ).toEqual(["cards"]);
     expect(
-      channelSupportsMessageCapabilityForChannel(
-        { cfg: {} as EasyConfig, channel: "discord" },
-        "interactive",
-      ),
+      channelSupportsMessageCapabilityForChannel({ cfg: {} as EasyConfig, channel: "discord" }, "interactive"),
     ).toBe(true);
     expect(
-      channelSupportsMessageCapabilityForChannel(
-        { cfg: {} as EasyConfig, channel: "telegram" },
-        "interactive",
-      ),
+      channelSupportsMessageCapabilityForChannel({ cfg: {} as EasyConfig, channel: "telegram" }, "interactive"),
     ).toBe(false);
-    expect(
-      channelSupportsMessageCapabilityForChannel(
-        { cfg: {} as EasyConfig, channel: "discord" },
-        "buttons",
-      ),
-    ).toBe(true);
-    expect(
-      channelSupportsMessageCapabilityForChannel(
-        { cfg: {} as EasyConfig, channel: "telegram" },
-        "buttons",
-      ),
-    ).toBe(false);
-    expect(
-      channelSupportsMessageCapabilityForChannel(
-        { cfg: {} as EasyConfig, channel: "telegram" },
-        "cards",
-      ),
-    ).toBe(true);
-    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as EasyConfig }, "cards")).toBe(
+    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as EasyConfig, channel: "discord" }, "buttons")).toBe(
+      true,
+    );
+    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as EasyConfig, channel: "telegram" }, "buttons")).toBe(
       false,
     );
+    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as EasyConfig, channel: "telegram" }, "cards")).toBe(
+      true,
+    );
+    expect(channelSupportsMessageCapabilityForChannel({ cfg: {} as EasyConfig }, "cards")).toBe(false);
   });
 
   it("normalizes channel aliases for per-channel capability checks", () => {
@@ -185,9 +161,7 @@ describe("message action capability checks", () => {
         }),
       },
     };
-    setActivePluginRegistry(
-      createTestRegistry([{ pluginId: "discord", source: "test", plugin: unifiedPlugin }]),
-    );
+    setActivePluginRegistry(createTestRegistry([{ pluginId: "discord", source: "test", plugin: unifiedPlugin }]));
 
     expect(listChannelMessageActions({} as EasyConfig)).toEqual(["send", "broadcast", "react"]);
     expect(listChannelMessageCapabilities({} as EasyConfig)).toEqual(["interactive"]);
@@ -215,9 +189,7 @@ describe("message action capability checks", () => {
         },
       },
     };
-    setActivePluginRegistry(
-      createTestRegistry([{ pluginId: "discord", source: "test", plugin: crashingPlugin }]),
-    );
+    setActivePluginRegistry(createTestRegistry([{ pluginId: "discord", source: "test", plugin: crashingPlugin }]));
 
     expect(listChannelMessageActions({} as EasyConfig)).toEqual(["send", "broadcast"]);
     expect(listChannelMessageCapabilities({} as EasyConfig)).toEqual([]);

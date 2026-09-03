@@ -35,9 +35,7 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of these modules in its graph.
-  expect(aliasMap["easy/plugin-sdk/projects"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/projects\.ts$/,
-  );
+  expect(aliasMap["easy/plugin-sdk/projects"]?.replace(/\\/g, "/")).toMatch(/\/src\/plugin-sdk\/projects\.ts$/);
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
@@ -78,9 +76,7 @@ describe("entity presence registry across plugin loader module graphs", () => {
 
     expect(projectEntityPresence("job", "job-real")).toBe("present");
     expect(projectEntityPresence("job", "job-ghost")).toBe("absent");
-    expect(() => linkEntity("job", "job-ghost", project.id)).toThrow(
-      "project_entity_not_found:job:job-ghost",
-    );
+    expect(() => linkEntity("job", "job-ghost", project.id)).toThrow("project_entity_not_found:job:job-ghost");
     linkEntity("job", "job-real", project.id);
     expect(bulkMembership("job")).toEqual({ "job-real": [project.id] });
   });

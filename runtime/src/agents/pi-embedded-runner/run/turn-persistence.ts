@@ -68,10 +68,7 @@ export function observeTurnPersistence(params: {
 
   const originalAppend = params.sessionManager.appendMessage;
   const sessionFile = params.sessionManager.getSessionFile();
-  const isFileBacked =
-    params.sessionManager.isPersisted() &&
-    typeof sessionFile === "string" &&
-    sessionFile.length > 0;
+  const isFileBacked = params.sessionManager.isPersisted() && typeof sessionFile === "string" && sessionFile.length > 0;
   const userWrite = createLatch();
   const assistantWrite = createLatch();
   let coreUserEnded = false;
@@ -90,9 +87,7 @@ export function observeTurnPersistence(params: {
     params.onTurnPersisted?.();
   };
 
-  const wrappedAppend: SessionManager["appendMessage"] = ((
-    message: Parameters<SessionManager["appendMessage"]>[0],
-  ) => {
+  const wrappedAppend: SessionManager["appendMessage"] = ((message: Parameters<SessionManager["appendMessage"]>[0]) => {
     const result = originalAppend.call(params.sessionManager, message);
     if (notified || !isFileBacked || typeof result !== "string") {
       return result;
@@ -104,18 +99,14 @@ export function observeTurnPersistence(params: {
       return result;
     }
 
-    const persistedIdempotencyKey = (persisted.message as { idempotencyKey?: unknown })
-      .idempotencyKey;
+    const persistedIdempotencyKey = (persisted.message as { idempotencyKey?: unknown }).idempotencyKey;
     const isRequiredUserWrite =
-      !params.requiredUserMessageIdempotencyKey ||
-      persistedIdempotencyKey === params.requiredUserMessageIdempotencyKey;
+      !params.requiredUserMessageIdempotencyKey || persistedIdempotencyKey === params.requiredUserMessageIdempotencyKey;
     if (persisted.message.role === "user" && !userWriteObserved && isRequiredUserWrite) {
       userWriteObserved = true;
       pendingUserEntryId = result;
       userWrite.resolve();
-      const hasAssistant = entries.some(
-        (entry) => entry.type === "message" && entry.message.role === "assistant",
-      );
+      const hasAssistant = entries.some((entry) => entry.type === "message" && entry.message.role === "assistant");
       if (hasAssistant) {
         notify();
       }
@@ -125,9 +116,7 @@ export function observeTurnPersistence(params: {
     if (persisted.message.role === "assistant" && pendingUserEntryId && !assistantWriteObserved) {
       assistantWriteObserved = true;
       assistantWrite.resolve();
-      const pendingUserIsPresent = entries.some(
-        (entry) => entry.type === "message" && entry.id === pendingUserEntryId,
-      );
+      const pendingUserIsPresent = entries.some((entry) => entry.type === "message" && entry.id === pendingUserEntryId);
       if (pendingUserIsPresent) {
         notify();
       }
@@ -157,12 +146,7 @@ export function observeTurnPersistence(params: {
       if (coreUserEnded && !userWriteObserved) {
         await waitForLatch(userWrite.promise);
       }
-      if (
-        !notified &&
-        userWriteObserved &&
-        coreAssistantEndedAfterUser &&
-        !assistantWriteObserved
-      ) {
+      if (!notified && userWriteObserved && coreAssistantEndedAfterUser && !assistantWriteObserved) {
         await waitForLatch(assistantWrite.promise);
       }
     },

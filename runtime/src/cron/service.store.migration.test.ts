@@ -62,11 +62,7 @@ async function migrateLegacyJob(legacyJob: Record<string, unknown>) {
   }
 }
 
-async function expectDefaultCronStaggerForLegacySchedule(params: {
-  id: string;
-  name: string;
-  expr: string;
-}) {
+async function expectDefaultCronStaggerForLegacySchedule(params: { id: string; name: string; expr: string }) {
   const createdAtMs = 1_700_000_000_000;
   const migrated = await migrateLegacyJob(
     makeLegacyJob({

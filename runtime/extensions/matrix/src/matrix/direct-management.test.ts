@@ -101,11 +101,7 @@ describe("repairMatrixDirectRooms", () => {
     const setAccountData = vi.fn(async () => undefined);
     const client = createClient({
       getJoinedRooms: vi.fn(async () => ["!shared:example.org"]),
-      getJoinedRoomMembers: vi.fn(async () => [
-        "@bot:example.org",
-        "@alice:example.org",
-        "@mallory:example.org",
-      ]),
+      getJoinedRoomMembers: vi.fn(async () => ["@bot:example.org", "@alice:example.org", "@mallory:example.org"]),
       createDirectRoom,
       setAccountData,
     });

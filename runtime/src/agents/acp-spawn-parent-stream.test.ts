@@ -1,10 +1,7 @@
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emitAgentEvent } from "../infra/agent-events.js";
-import {
-  resolveAcpSpawnStreamLogPath,
-  startAcpSpawnParentStreamRelay,
-} from "./acp-spawn-parent-stream.js";
+import { resolveAcpSpawnStreamLogPath, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
 
 const deliverSystemSessionInputMock = vi.fn(async (_params: unknown) => ({
   deliveryId: "delivery-1",
@@ -128,9 +125,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
     });
 
     vi.advanceTimersByTime(1_500);
-    expect(collectedTexts().some((text) => text.includes("has produced no output for 1s"))).toBe(
-      true,
-    );
+    expect(collectedTexts().some((text) => text.includes("has produced no output for 1s"))).toBe(true);
 
     emitAgentEvent({
       runId: "run-2",
@@ -170,9 +165,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
     });
 
     vi.advanceTimersByTime(1_001);
-    expect(collectedTexts().some((text) => text.includes("stream relay timed out after 1s"))).toBe(
-      true,
-    );
+    expect(collectedTexts().some((text) => text.includes("stream relay timed out after 1s"))).toBe(true);
 
     const before = deliverSystemSessionInputMock.mock.calls.length;
     emitAgentEvent({
@@ -358,9 +351,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
         sessionFile: "/tmp/openclaw/agents/codex/sessions/sess-123.jsonl",
       },
     });
-    resolveSessionFilePathMock.mockReturnValue(
-      "/tmp/openclaw/agents/codex/sessions/sess-123.jsonl",
-    );
+    resolveSessionFilePathMock.mockReturnValue("/tmp/openclaw/agents/codex/sessions/sess-123.jsonl");
 
     const resolved = resolveAcpSpawnStreamLogPath({
       childSessionKey: "agent:codex:acp:child-1",

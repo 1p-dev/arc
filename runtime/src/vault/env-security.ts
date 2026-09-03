@@ -7,10 +7,7 @@ import { requireEasyEnvAlias } from "../canon/env-names.js";
  * named only one of them would let the raw key through under the other.
  */
 const VAULT_KEY_ENV = requireEasyEnvAlias("EASY_VAULT_KEY");
-const VAULT_KEY_MATERIAL_ENVIRONMENT_VARIABLES = new Set([
-  VAULT_KEY_ENV.easy,
-  VAULT_KEY_ENV.legacy,
-]);
+const VAULT_KEY_MATERIAL_ENVIRONMENT_VARIABLES = new Set([VAULT_KEY_ENV.easy, VAULT_KEY_ENV.legacy]);
 
 /** Raw KEKs must never be copied into durable service definitions or child environments. */
 export function isVaultKeyMaterialEnvironmentVariable(name: string): boolean {

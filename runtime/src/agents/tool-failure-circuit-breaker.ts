@@ -114,9 +114,7 @@ export function recordToolFailureForAbort(
   state.anyStreak += 1;
   state.notFoundStreak = isNotFound ? state.notFoundStreak + 1 : 0;
 
-  const fingerprint = isNotFound
-    ? `nf:${toolName}`
-    : `err:${toolName}:${hashShort(errorMessage.slice(0, 400))}`;
+  const fingerprint = isNotFound ? `nf:${toolName}` : `err:${toolName}:${hashShort(errorMessage.slice(0, 400))}`;
   if (fingerprint === state.lastFingerprint) {
     state.sameStreak += 1;
   } else {

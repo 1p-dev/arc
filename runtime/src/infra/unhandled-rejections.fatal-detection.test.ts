@@ -1,10 +1,7 @@
 import process from "node:process";
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import { withChannelErrorBoundary } from "./channel-error-boundary.js";
-import {
-  installUncaughtExceptionHandler,
-  installUnhandledRejectionHandler,
-} from "./unhandled-rejections.js";
+import { installUncaughtExceptionHandler, installUnhandledRejectionHandler } from "./unhandled-rejections.js";
 
 describe("installUnhandledRejectionHandler - fatal detection", () => {
   let exitCalls: Array<string | number | null> = [];
@@ -116,9 +113,7 @@ describe("installUnhandledRejectionHandler - fatal detection", () => {
       ];
 
       // Wrapped fetch-failed (e.g. Discord: "Failed to get runtime information from Discord: fetch failed")
-      transientCases.push(
-        new Error("Failed to get gateway information from Discord: fetch failed"),
-      );
+      transientCases.push(new Error("Failed to get gateway information from Discord: fetch failed"));
 
       for (const transientErr of transientCases) {
         expectExitCodeFromUnhandled(transientErr, []);
@@ -164,12 +159,9 @@ describe("installUnhandledRejectionHandler - fatal detection", () => {
     });
 
     it("exits on non-transient Slack request errors", () => {
-      const slackErr = Object.assign(
-        new Error("A request error occurred: invalid request payload"),
-        {
-          code: "slack_webapi_request_error",
-        },
-      );
+      const slackErr = Object.assign(new Error("A request error occurred: invalid request payload"), {
+        code: "slack_webapi_request_error",
+      });
 
       expectExitCodeFromUnhandled(slackErr, [1]);
     });
@@ -231,10 +223,7 @@ describe("installUncaughtExceptionHandler - transient leniency", () => {
   }
 
   it("does NOT exit on a transient socket ECONNRESET (the email/IMAP crash)", () => {
-    expectExitCodeFromUncaught(
-      Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }),
-      [],
-    );
+    expectExitCodeFromUncaught(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }), []);
     expect(consoleWarnSpy).toHaveBeenCalledWith(
       "[openclaw] Non-fatal uncaught exception (continuing):",
       expect.stringContaining("ECONNRESET"),
@@ -242,10 +231,7 @@ describe("installUncaughtExceptionHandler - transient leniency", () => {
   });
 
   it("still exits on fatal runtime codes", () => {
-    expectExitCodeFromUncaught(
-      Object.assign(new Error("Out of memory"), { code: "ERR_OUT_OF_MEMORY" }),
-      [1],
-    );
+    expectExitCodeFromUncaught(Object.assign(new Error("Out of memory"), { code: "ERR_OUT_OF_MEMORY" }), [1]);
   });
 
   it("still exits on generic errors without a code", () => {

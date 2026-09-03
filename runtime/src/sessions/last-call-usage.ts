@@ -22,11 +22,8 @@
 export function derivePromptTokensFromRawUsage(raw: unknown): number {
   if (!raw || typeof raw !== "object") return 0;
   const u = raw as Record<string, any>;
-  const num = (x: unknown): number =>
-    typeof x === "number" && Number.isFinite(x) && x > 0 ? x : 0;
-  const input = num(
-    u.input ?? u.inputTokens ?? u.input_tokens ?? u.promptTokens ?? u.prompt_tokens,
-  );
+  const num = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : 0);
+  const input = num(u.input ?? u.inputTokens ?? u.input_tokens ?? u.promptTokens ?? u.prompt_tokens);
   const cacheRead = num(
     u.cacheRead ??
       u.cache_read ??

@@ -31,10 +31,7 @@ export function buildCloudflareAiGatewayModelDefinition(params?: {
   };
 }
 
-export function resolveCloudflareAiGatewayBaseUrl(params: {
-  accountId: string;
-  gatewayId: string;
-}): string {
+export function resolveCloudflareAiGatewayBaseUrl(params: { accountId: string; gatewayId: string }): string {
   const accountId = params.accountId.trim();
   const gatewayId = params.gatewayId.trim();
   if (!accountId || !gatewayId) {

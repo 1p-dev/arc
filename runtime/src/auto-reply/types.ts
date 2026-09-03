@@ -1,9 +1,9 @@
-import type { EnqueueCommandOptions } from "../process/command-queue.js";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { EmbeddedRunOrigin } from "../agents/pi-embedded-runner/runs.js";
 import type { MidTurnSteerLostReason } from "../agents/steering-pending.js";
 import type { MidTurnSteerRejectReason } from "../agents/steering.js";
 import type { InteractiveReply } from "../interactive/payload.js";
+import type { EnqueueCommandOptions } from "../process/command-queue.js";
 import type { TypingController } from "./reply/typing.js";
 
 export type BlockReplyContext = {
@@ -18,12 +18,7 @@ export type ModelSelectedContext = {
   thinkLevel: string | undefined;
 };
 
-export type TypingPolicy =
-  | "auto"
-  | "user_message"
-  | "system_event"
-  | "internal_webchat"
-  | "heartbeat";
+export type TypingPolicy = "auto" | "user_message" | "system_event" | "internal_webchat" | "heartbeat";
 
 export type GetReplyOptions = {
   /** Override run id for agent events (defaults to random UUID). */

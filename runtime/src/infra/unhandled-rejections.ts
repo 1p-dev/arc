@@ -1,11 +1,6 @@
 import process from "node:process";
 import { handleScopedChannelError } from "./channel-error-boundary.js";
-import {
-  collectErrorGraphCandidates,
-  extractErrorCode,
-  formatUncaughtError,
-  readErrorName,
-} from "./errors.js";
+import { collectErrorGraphCandidates, extractErrorCode, formatUncaughtError, readErrorName } from "./errors.js";
 
 type UnhandledRejectionHandler = (reason: unknown) => boolean;
 
@@ -152,13 +147,7 @@ export function isTransientNetworkError(err: unknown): boolean {
     return false;
   }
   for (const candidate of collectErrorGraphCandidates(err, (current) => {
-    const nested: Array<unknown> = [
-      current.cause,
-      current.reason,
-      current.original,
-      current.error,
-      current.data,
-    ];
+    const nested: Array<unknown> = [current.cause, current.reason, current.original, current.error, current.data];
     if (Array.isArray(current.errors)) {
       nested.push(...current.errors);
     }
@@ -251,10 +240,7 @@ export function installUnhandledRejectionHandler(): void {
     }
 
     if (isTransientNetworkError(reason)) {
-      console.warn(
-        "[openclaw] Non-fatal unhandled rejection (continuing):",
-        formatUncaughtError(reason),
-      );
+      console.warn("[openclaw] Non-fatal unhandled rejection (continuing):", formatUncaughtError(reason));
       return;
     }
 
@@ -302,10 +288,7 @@ export function installUncaughtExceptionHandler(): void {
     }
 
     if (isTransientNetworkError(error)) {
-      console.warn(
-        "[openclaw] Non-fatal uncaught exception (continuing):",
-        formatUncaughtError(error),
-      );
+      console.warn("[openclaw] Non-fatal uncaught exception (continuing):", formatUncaughtError(error));
       return;
     }
 

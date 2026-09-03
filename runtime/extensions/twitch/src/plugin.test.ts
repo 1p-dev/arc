@@ -81,9 +81,7 @@ describe("twitchPlugin.config configured state", () => {
     } as EasyConfig;
     const account = twitchPlugin.config.resolveAccount(cfg, "secondary");
 
-    await expect(Promise.resolve(twitchPlugin.config.isConfigured?.(account, cfg))).resolves.toBe(
-      true,
-    );
+    await expect(Promise.resolve(twitchPlugin.config.isConfigured?.(account, cfg))).resolves.toBe(true);
     expect(twitchPlugin.config.describeAccount?.(account, cfg)?.configured).toBe(true);
   });
 
@@ -108,9 +106,7 @@ describe("twitchPlugin.config configured state", () => {
     } as EasyConfig;
     const account = twitchPlugin.config.resolveAccount(cfg, "secondary");
 
-    await expect(Promise.resolve(twitchPlugin.config.isConfigured?.(account, cfg))).resolves.toBe(
-      false,
-    );
+    await expect(Promise.resolve(twitchPlugin.config.isConfigured?.(account, cfg))).resolves.toBe(false);
     expect(twitchPlugin.config.describeAccount?.(account, cfg)?.configured).toBe(false);
   });
 });

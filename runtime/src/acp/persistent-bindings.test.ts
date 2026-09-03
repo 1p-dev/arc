@@ -48,12 +48,8 @@ let persistentBindingsResolveModule: Pick<
 >;
 
 type ConfiguredBinding = NonNullable<EasyConfig["bindings"]>[number];
-type BindingRecordInput = Parameters<
-  PersistentBindingsModule["resolveConfiguredAcpBindingRecord"]
->[0];
-type BindingSpec = Parameters<
-  PersistentBindingsModule["ensureConfiguredAcpBindingSession"]
->[0]["spec"];
+type BindingRecordInput = Parameters<PersistentBindingsModule["resolveConfiguredAcpBindingRecord"]>[0];
+type BindingSpec = Parameters<PersistentBindingsModule["ensureConfiguredAcpBindingSession"]>[0]["spec"];
 
 const baseCfg = {
   session: { mainKey: "main", scope: "per-sender" },
@@ -140,9 +136,7 @@ const feishuBindings: ChannelConfiguredBindingProvider = {
     return {
       conversationId: parsed.canonicalConversationId,
       parentConversationId:
-        parsed.scope === "group_topic" || parsed.scope === "group_topic_sender"
-          ? parsed.chatId
-          : undefined,
+        parsed.scope === "group_topic" || parsed.scope === "group_topic_sender" ? parsed.chatId : undefined,
     };
   },
   matchInboundConversation: ({ compiledBinding, conversationId, parentConversationId }) => {
@@ -158,8 +152,7 @@ const feishuBindings: ChannelConfiguredBindingProvider = {
     ) {
       return null;
     }
-    const matchesCanonicalConversation =
-      compiledBinding.conversationId === incoming.canonicalConversationId;
+    const matchesCanonicalConversation = compiledBinding.conversationId === incoming.canonicalConversationId;
     const matchesParentTopicForSenderScopedConversation =
       incoming.scope === "group_topic_sender" &&
       compiledBinding.parentConversationId === incoming.chatId &&
@@ -172,9 +165,7 @@ const feishuBindings: ChannelConfiguredBindingProvider = {
         ? compiledBinding.conversationId
         : incoming.canonicalConversationId,
       parentConversationId:
-        incoming.scope === "group_topic" || incoming.scope === "group_topic_sender"
-          ? incoming.chatId
-          : undefined,
+        incoming.scope === "group_topic" || incoming.scope === "group_topic_sender" ? incoming.chatId : undefined,
       matchPriority: matchesCanonicalConversation ? 2 : 1,
     };
   },
@@ -190,10 +181,7 @@ function createConfiguredBindingTestPlugin(
   };
 }
 
-function createCfgWithBindings(
-  bindings: ConfiguredBinding[],
-  overrides?: Partial<EasyConfig>,
-): EasyConfig {
+function createCfgWithBindings(bindings: ConfiguredBinding[], overrides?: Partial<EasyConfig>): EasyConfig {
   return {
     ...baseCfg,
     ...overrides,
@@ -267,10 +255,7 @@ function resolveBindingRecord(cfg: EasyConfig, overrides: Partial<BindingRecordI
   });
 }
 
-function resolveDiscordBindingSpecBySession(
-  cfg: EasyConfig,
-  conversationId = defaultDiscordConversationId,
-) {
+function resolveDiscordBindingSpecBySession(cfg: EasyConfig, conversationId = defaultDiscordConversationId) {
   const resolved = resolveBindingRecord(cfg, { conversationId });
   return persistentBindings.resolveConfiguredAcpBindingSpecBySessionKey({
     cfg,
@@ -289,11 +274,7 @@ function createDiscordPersistentSpec(overrides: Partial<BindingSpec> = {}): Bind
   } as BindingSpec;
 }
 
-function mockReadySession(params: {
-  spec: BindingSpec;
-  cwd: string;
-  state?: "idle" | "running" | "error";
-}) {
+function mockReadySession(params: { spec: BindingSpec; cwd: string; state?: "idle" | "running" | "error" }) {
   const sessionKey = buildConfiguredAcpSessionKey(params.spec);
   managerMocks.resolveSession.mockReturnValue({
     kind: "ready",
@@ -316,8 +297,7 @@ beforeEach(async () => {
   persistentBindingsResolveModule = await import("./persistent-bindings.resolve.js");
   lifecycleBindingsModule = await import("./persistent-bindings.lifecycle.js");
   persistentBindings = {
-    resolveConfiguredAcpBindingRecord:
-      persistentBindingsResolveModule.resolveConfiguredAcpBindingRecord,
+    resolveConfiguredAcpBindingRecord: persistentBindingsResolveModule.resolveConfiguredAcpBindingRecord,
     resolveConfiguredAcpBindingSpecBySessionKey:
       persistentBindingsResolveModule.resolveConfiguredAcpBindingSpecBySessionKey,
     ensureConfiguredAcpBindingSession: lifecycleBindingsModule.ensureConfiguredAcpBindingSession,
@@ -428,9 +408,7 @@ describe("resolveConfiguredAcpBindingRecord", () => {
       parentConversationId: "oc_group_chat",
     });
 
-    expect(resolved?.spec.conversationId).toBe(
-      "oc_group_chat:topic:om_topic_root:sender:ou_sender_1",
-    );
+    expect(resolved?.spec.conversationId).toBe("oc_group_chat:topic:om_topic_root:sender:ou_sender_1");
     expect(resolved?.spec.agentId).toBe("claude");
   });
 

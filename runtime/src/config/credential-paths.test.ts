@@ -53,16 +53,8 @@ describe("resolveCredentialLayout", () => {
       stateCredentialsDir: path.resolve("/data/state/credentials"),
       oauthDir: path.resolve("/data/state/credentials"),
       legacyHomeCredentialsDir: path.join(home, ".openclaw", "credentials"),
-      legacyUserPromptCredentialsDir: path.join(
-        home,
-        ".openclaw",
-        "credentials",
-        "user-prompt",
-      ),
-      allCredentialDirs: [
-        path.resolve("/data/state/credentials"),
-        path.join(home, ".openclaw", "credentials"),
-      ],
+      legacyUserPromptCredentialsDir: path.join(home, ".openclaw", "credentials", "user-prompt"),
+      allCredentialDirs: [path.resolve("/data/state/credentials"), path.join(home, ".openclaw", "credentials")],
     });
   });
 
@@ -115,12 +107,8 @@ describe("resolveCredentialLayout", () => {
         env: { EASY_HOME: scratch, HOME: legacyHome() },
       });
 
-      expect(layout.legacyHomeCredentialsDir).toBe(
-        path.join(scratch, ".openclaw", "credentials"),
-      );
-      expect(layout.legacyUserPromptCredentialsDir).toBe(
-        path.join(scratch, ".openclaw", "credentials", "user-prompt"),
-      );
+      expect(layout.legacyHomeCredentialsDir).toBe(path.join(scratch, ".openclaw", "credentials"));
+      expect(layout.legacyUserPromptCredentialsDir).toBe(path.join(scratch, ".openclaw", "credentials", "user-prompt"));
     });
 
     it("names no MUTATION target outside the scoped home", () => {
@@ -151,9 +139,7 @@ describe("resolveCredentialLayout", () => {
         legacyHomeDir: explicit,
       });
 
-      expect(layout.legacyHomeCredentialsDir).toBe(
-        path.join(explicit, ".openclaw", "credentials"),
-      );
+      expect(layout.legacyHomeCredentialsDir).toBe(path.join(explicit, ".openclaw", "credentials"));
     });
 
     it("still resolves to the real home when nothing scopes the run", () => {
@@ -187,9 +173,7 @@ describe("resolveCredentialLayout", () => {
     // The claim is about the ROOT the layout falls back to, not the config-home
     // directory under it: this case cannot seed the OS home, so pinning the
     // spelling would make it read whichever home the worker happens to have.
-    expect(layout.legacyHomeCredentialsDir.startsWith(`${path.resolve(os.homedir())}${path.sep}`)).toBe(
-      true,
-    );
+    expect(layout.legacyHomeCredentialsDir.startsWith(`${path.resolve(os.homedir())}${path.sep}`)).toBe(true);
     expect(layout.legacyHomeCredentialsDir.startsWith(path.resolve(process.cwd()))).toBe(false);
   });
 });

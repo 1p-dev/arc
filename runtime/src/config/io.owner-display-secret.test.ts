@@ -54,8 +54,7 @@ async function listStateDir(stateDir: string, prefix = ""): Promise<string[]> {
 
 async function readPersistedSecret(configPath: string): Promise<string | undefined> {
   const raw = await fs.readFile(configPath, "utf-8").catch(() => "{}");
-  return (JSON.parse(raw) as { commands?: { ownerDisplaySecret?: string } }).commands
-    ?.ownerDisplaySecret;
+  return (JSON.parse(raw) as { commands?: { ownerDisplaySecret?: string } }).commands?.ownerDisplaySecret;
 }
 
 async function waitUntilSecretIsReadable(configPath: string, secret: string): Promise<void> {

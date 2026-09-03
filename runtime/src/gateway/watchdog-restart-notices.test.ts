@@ -28,9 +28,7 @@ describe("watchdog restart report (#468)", () => {
     const logger = { error: vi.fn() };
     expect(reportWatchdogRestart({ marker, windowSeconds: 120, logger })).toBe(true);
     expect(logger.error).toHaveBeenCalledTimes(1);
-    expect(String(logger.error.mock.calls[0]?.[0])).toContain(
-      "gateway restarted itself: event loop blocked >120s",
-    );
+    expect(String(logger.error.mock.calls[0]?.[0])).toContain("gateway restarted itself: event loop blocked >120s");
   });
 
   it("reads the marker from the env when none is injected: no env, nothing to report", () => {

@@ -9,10 +9,7 @@ export const XAI_UNSUPPORTED_SCHEMA_KEYWORDS = new Set([
   "maxContains",
 ]);
 
-export function stripUnsupportedSchemaKeywords(
-  schema: unknown,
-  unsupportedKeywords: ReadonlySet<string>,
-): unknown {
+export function stripUnsupportedSchemaKeywords(schema: unknown, unsupportedKeywords: ReadonlySet<string>): unknown {
   if (!schema || typeof schema !== "object") {
     return schema;
   }
@@ -41,9 +38,7 @@ export function stripUnsupportedSchemaKeywords(
       continue;
     }
     if ((key === "anyOf" || key === "oneOf" || key === "allOf") && Array.isArray(value)) {
-      cleaned[key] = value.map((entry) =>
-        stripUnsupportedSchemaKeywords(entry, unsupportedKeywords),
-      );
+      cleaned[key] = value.map((entry) => stripUnsupportedSchemaKeywords(entry, unsupportedKeywords));
       continue;
     }
     cleaned[key] = value;

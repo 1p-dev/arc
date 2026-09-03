@@ -1,8 +1,5 @@
 import { describe, expect, test } from "vitest";
-import {
-  stripInlineDirectiveTagsForDisplay,
-  stripInlineDirectiveTagsFromMessageForDisplay,
-} from "./directive-tags.js";
+import { stripInlineDirectiveTagsForDisplay, stripInlineDirectiveTagsFromMessageForDisplay } from "./directive-tags.js";
 
 describe("stripInlineDirectiveTagsForDisplay", () => {
   test("removes reply and audio directives", () => {

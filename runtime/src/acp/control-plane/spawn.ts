@@ -30,9 +30,7 @@ export async function cleanupFailedAcpSpawn(params: {
         reason: "spawn-failed",
       })
       .catch((err) => {
-        logVerbose(
-          `acp-spawn: runtime cleanup close failed for ${params.sessionKey}: ${String(err)}`,
-        );
+        logVerbose(`acp-spawn: runtime cleanup close failed for ${params.sessionKey}: ${String(err)}`);
       });
   }
 
@@ -46,9 +44,7 @@ export async function cleanupFailedAcpSpawn(params: {
       requireAcpSession: false,
     })
     .catch((err) => {
-      logVerbose(
-        `acp-spawn: manager cleanup close failed for ${params.sessionKey}: ${String(err)}`,
-      );
+      logVerbose(`acp-spawn: manager cleanup close failed for ${params.sessionKey}: ${String(err)}`);
     });
 
   await getSessionBindingService()
@@ -57,9 +53,7 @@ export async function cleanupFailedAcpSpawn(params: {
       reason: "spawn-failed",
     })
     .catch((err) => {
-      logVerbose(
-        `acp-spawn: binding cleanup unbind failed for ${params.sessionKey}: ${String(err)}`,
-      );
+      logVerbose(`acp-spawn: binding cleanup unbind failed for ${params.sessionKey}: ${String(err)}`);
     });
 
   if (!params.shouldDeleteSession) {
@@ -80,9 +74,7 @@ export async function cleanupFailedAcpSpawn(params: {
     // Best-effort cleanup, but never silent: a surviving row keeps its label
     // reserved and every same-label retry then fails with "label already in
     // use" even though the spawn produced nothing usable.
-    logVerbose(
-      `acp-spawn: failed-spawn session delete failed for ${params.sessionKey}: ${String(deleteError)}`,
-    );
+    logVerbose(`acp-spawn: failed-spawn session delete failed for ${params.sessionKey}: ${String(deleteError)}`);
     await releaseFailedSpawnLabelBestEffort(params);
   }
 }
@@ -94,10 +86,7 @@ export async function cleanupFailedAcpSpawn(params: {
  * label field; the store row check avoids re-creating a row that a slow
  * server-side delete removed after the client call timed out.
  */
-async function releaseFailedSpawnLabelBestEffort(params: {
-  cfg: EasyConfig;
-  sessionKey: string;
-}): Promise<void> {
+async function releaseFailedSpawnLabelBestEffort(params: { cfg: EasyConfig; sessionKey: string }): Promise<void> {
   try {
     const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;
     const storePath = resolveStorePath(params.cfg.session?.store, { agentId });
@@ -114,8 +103,6 @@ async function releaseFailedSpawnLabelBestEffort(params: {
       timeoutMs: 10_000,
     });
   } catch (labelError) {
-    logVerbose(
-      `acp-spawn: failed-spawn label release failed for ${params.sessionKey}: ${String(labelError)}`,
-    );
+    logVerbose(`acp-spawn: failed-spawn label release failed for ${params.sessionKey}: ${String(labelError)}`);
   }
 }

@@ -65,11 +65,7 @@ export type SandboxBackendManager = {
     config: EasyConfig;
     agentId?: string;
   }): Promise<SandboxBackendRuntimeInfo>;
-  removeRuntime(params: {
-    entry: SandboxRegistryEntry;
-    config: EasyConfig;
-    agentId?: string;
-  }): Promise<void>;
+  removeRuntime(params: { entry: SandboxRegistryEntry; config: EasyConfig; agentId?: string }): Promise<void>;
 };
 
 export type CreateSandboxBackendParams = {
@@ -80,9 +76,7 @@ export type CreateSandboxBackendParams = {
   cfg: SandboxConfig;
 };
 
-export type SandboxBackendFactory = (
-  params: CreateSandboxBackendParams,
-) => Promise<SandboxBackendHandle>;
+export type SandboxBackendFactory = (params: CreateSandboxBackendParams) => Promise<SandboxBackendHandle>;
 
 export type SandboxBackendRegistration =
   | SandboxBackendFactory
@@ -106,10 +100,7 @@ function normalizeSandboxBackendId(id: string): SandboxBackendId {
   return normalized;
 }
 
-export function registerSandboxBackend(
-  id: string,
-  registration: SandboxBackendRegistration,
-): () => void {
+export function registerSandboxBackend(id: string, registration: SandboxBackendRegistration): () => void {
   const normalizedId = normalizeSandboxBackendId(id);
   const resolved = typeof registration === "function" ? { factory: registration } : registration;
   const previous = SANDBOX_BACKEND_FACTORIES.get(normalizedId);

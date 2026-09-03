@@ -201,8 +201,7 @@ describe("inbound context contract (providers + extensions)", () => {
 
 const getLineData = (result: ReturnType<typeof parseLineDirectives>) =>
   (result.channelData?.line as Record<string, unknown> | undefined) ?? {};
-const getSlackInteractive = (result: ReturnType<typeof parseSlackDirectives>) =>
-  result.interactive?.blocks ?? [];
+const getSlackInteractive = (result: ReturnType<typeof parseSlackDirectives>) => result.interactive?.blocks ?? [];
 
 describe("hasLineDirectives", () => {
   it("matches expected detection across directive patterns", () => {
@@ -362,9 +361,7 @@ describe("parseLineDirectives", () => {
 
       for (const testCase of cases) {
         const result = parseLineDirectives({ text: testCase.text });
-        expect(getLineData(result).templateMessage, testCase.name).toEqual(
-          testCase.expectedTemplate,
-        );
+        expect(getLineData(result).templateMessage, testCase.name).toEqual(testCase.expectedTemplate);
         expect(result.text, testCase.name).toBe(testCase.expectedText);
       }
     });
@@ -423,14 +420,10 @@ describe("parseLineDirectives", () => {
           expect(templateMessage, testCase.name).toEqual(testCase.expectedTemplate);
         }
         if ("expectedFirstAction" in testCase) {
-          expect(templateMessage?.actions?.[0], testCase.name).toEqual(
-            testCase.expectedFirstAction,
-          );
+          expect(templateMessage?.actions?.[0], testCase.name).toEqual(testCase.expectedFirstAction);
         }
         if ("expectedActionCount" in testCase) {
-          expect(templateMessage?.actions?.length, testCase.name).toBe(
-            testCase.expectedActionCount,
-          );
+          expect(templateMessage?.actions?.length, testCase.name).toBe(testCase.expectedActionCount);
         }
       }
     });
@@ -816,11 +809,13 @@ describe("followup queue deduplication", () => {
     };
     expect(enqueueFollowupRun(key, queued, { mode: "steer", debounceMs: 0 })).toBe(true);
 
-    expect(cancelPendingFollowupRuns({
-      key,
-      runIds: new Set(["queued-run"]),
-      disposition: "cancelled",
-    })).toEqual(["queued-run"]);
+    expect(
+      cancelPendingFollowupRuns({
+        key,
+        runIds: new Set(["queued-run"]),
+        disposition: "cancelled",
+      }),
+    ).toEqual(["queued-run"]);
     expect(getFollowupQueueDepth(key)).toBe(0);
     expect(settle).toHaveBeenCalledTimes(1);
     expect(isQueuedFollowupCancelledError(settle.mock.calls[0]?.[0])).toBe(true);
@@ -832,11 +827,13 @@ describe("followup queue deduplication", () => {
       settle,
     };
     expect(enqueueFollowupRun(key, started, { mode: "steer", debounceMs: 0 })).toBe(true);
-    expect(cancelPendingFollowupRuns({
-      key,
-      runIds: new Set(["started-run"]),
-      disposition: "cancelled",
-    })).toEqual([]);
+    expect(
+      cancelPendingFollowupRuns({
+        key,
+        runIds: new Set(["started-run"]),
+        disposition: "cancelled",
+      }),
+    ).toEqual([]);
     expect(getFollowupQueueDepth(key)).toBe(1);
     clearFollowupQueue(key);
   });
@@ -1529,13 +1526,7 @@ describe("followup queue drain restart after idle window", () => {
     // callback in the same branch that deletes the emptied queue, so the
     // restart runs on the callback the enqueue carries -- which is exactly what
     // both agent-runner.ts call sites pass.
-    enqueueFollowupRun(
-      key,
-      createRun({ prompt: "after-idle" }),
-      settings,
-      "message-id",
-      runFollowup,
-    );
+    enqueueFollowupRun(key, createRun({ prompt: "after-idle" }), settings, "message-id", runFollowup);
 
     // kickFollowupDrainIfIdle should have restarted the drain automatically.
     await secondProcessed.promise;
@@ -1569,13 +1560,7 @@ describe("followup queue drain restart after idle window", () => {
     await firstProcessed.promise;
     await new Promise<void>((resolve) => setImmediate(resolve));
 
-    enqueueFollowupRun(
-      key,
-      createRun({ prompt: "after-idle" }),
-      settings,
-      "message-id",
-      freshFollowup,
-    );
+    enqueueFollowupRun(key, createRun({ prompt: "after-idle" }), settings, "message-id", freshFollowup);
     await secondProcessed.promise;
 
     expect(staleCalls).toHaveLength(1);
@@ -1597,14 +1582,7 @@ describe("followup queue drain restart after idle window", () => {
       freshCalls.push(run);
     };
 
-    enqueueFollowupRun(
-      key,
-      createRun({ prompt: "queued-while-busy" }),
-      settings,
-      "message-id",
-      freshFollowup,
-      false,
-    );
+    enqueueFollowupRun(key, createRun({ prompt: "queued-while-busy" }), settings, "message-id", freshFollowup, false);
 
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(freshCalls).toHaveLength(0);
@@ -1651,13 +1629,7 @@ describe("followup queue drain restart after idle window", () => {
 
       // Same contract as the single-module case above: the emptied drain drops
       // its cached callback, so the restarting enqueue carries it.
-      enqueueB.enqueueFollowupRun(
-        key,
-        createRun({ prompt: "after-idle" }),
-        settings,
-        "message-id",
-        runFollowup,
-      );
+      enqueueB.enqueueFollowupRun(key, createRun({ prompt: "after-idle" }), settings, "message-id", runFollowup);
 
       await vi.waitFor(
         () => {
@@ -1893,8 +1865,7 @@ describe("createReplyDispatcher", () => {
   });
 
   it("fires onIdle when the queue drains", async () => {
-    const deliver: Parameters<typeof createReplyDispatcher>[0]["deliver"] = async () =>
-      await Promise.resolve();
+    const deliver: Parameters<typeof createReplyDispatcher>[0]["deliver"] = async () => await Promise.resolve();
     const onIdle = vi.fn();
     const dispatcher = createReplyDispatcher({ deliver, onIdle });
 
@@ -2015,9 +1986,7 @@ describe("resolveReplyToMode", () => {
       { cfg: legacyDmCfg, channel: "slack", chatType: "channel", expected: "off" },
     ];
     for (const testCase of cases) {
-      expect(resolveReplyToMode(testCase.cfg, testCase.channel, null, testCase.chatType)).toBe(
-        testCase.expected,
-      );
+      expect(resolveReplyToMode(testCase.cfg, testCase.channel, null, testCase.chatType)).toBe(testCase.expected);
     }
   });
 });

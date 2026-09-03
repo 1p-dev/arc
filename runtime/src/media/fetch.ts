@@ -136,26 +136,18 @@ export async function fetchRemoteMedia(options: FetchMediaOptions): Promise<Fetc
         result = await runGuardedFetch(attempts[i]);
         break;
       } catch (err) {
-        if (
-          typeof shouldRetryFetchError !== "function" ||
-          !shouldRetryFetchError(err) ||
-          i === attempts.length - 1
-        ) {
+        if (typeof shouldRetryFetchError !== "function" || !shouldRetryFetchError(err) || i === attempts.length - 1) {
           if (attemptErrors.length > 0) {
-            const combined = new Error(
-              `Primary fetch failed and fallback fetch also failed for ${sourceUrl}`,
-              { cause: err },
-            );
+            const combined = new Error(`Primary fetch failed and fallback fetch also failed for ${sourceUrl}`, {
+              cause: err,
+            });
             (
               combined as Error & {
                 primaryError?: unknown;
                 attemptErrors?: unknown[];
               }
             ).primaryError = attemptErrors[0];
-            (combined as Error & { attemptErrors?: unknown[] }).attemptErrors = [
-              ...attemptErrors,
-              err,
-            ];
+            (combined as Error & { attemptErrors?: unknown[] }).attemptErrors = [...attemptErrors, err];
             throw combined;
           }
           throw err;
@@ -167,13 +159,9 @@ export async function fetchRemoteMedia(options: FetchMediaOptions): Promise<Fetc
     finalUrl = result.finalUrl;
     release = result.release;
   } catch (err) {
-    throw new MediaFetchError(
-      "fetch_failed",
-      `Failed to fetch media from ${sourceUrl}: ${formatErrorMessage(err)}`,
-      {
-        cause: err,
-      },
-    );
+    throw new MediaFetchError("fetch_failed", `Failed to fetch media from ${sourceUrl}: ${formatErrorMessage(err)}`, {
+      cause: err,
+    });
   }
 
   try {
@@ -238,8 +226,7 @@ export async function fetchRemoteMedia(options: FetchMediaOptions): Promise<Fetc
     }
 
     const headerFileName = parseContentDispositionFileName(res.headers.get("content-disposition"));
-    let fileName =
-      headerFileName || fileNameFromUrl || (filePathHint ? path.basename(filePathHint) : undefined);
+    let fileName = headerFileName || fileNameFromUrl || (filePathHint ? path.basename(filePathHint) : undefined);
 
     const filePathForMime =
       headerFileName && path.extname(headerFileName) ? headerFileName : (filePathHint ?? finalUrl);

@@ -41,11 +41,7 @@ export function parseRequiredStorageMutationRequest(
   };
 }
 
-function parseStorageMutationOrRespond(
-  res: BrowserResponse,
-  kindParam: unknown,
-  body: Record<string, unknown>,
-) {
+function parseStorageMutationOrRespond(res: BrowserResponse, kindParam: unknown, body: Record<string, unknown>) {
   const parsed = parseRequiredStorageMutationRequest(kindParam, body);
   if (!parsed) {
     jsonError(res, 400, "kind must be local|session");
@@ -63,10 +59,7 @@ function parseStorageMutationFromRequest(req: BrowserRequest, res: BrowserRespon
   return { body, parsed };
 }
 
-export function registerBrowserAgentStorageRoutes(
-  app: BrowserRouteRegistrar,
-  ctx: BrowserRouteContext,
-) {
+export function registerBrowserAgentStorageRoutes(app: BrowserRouteRegistrar, ctx: BrowserRouteContext) {
   app.get("/cookies", async (req, res) => {
     const targetId = resolveTargetIdFromQuery(req.query);
     await withPlaywrightRouteContext({
@@ -116,9 +109,7 @@ export function registerBrowserAgentStorageRoutes(
             httpOnly: toBoolean(cookie.httpOnly) ?? undefined,
             secure: toBoolean(cookie.secure) ?? undefined,
             sameSite:
-              cookie.sameSite === "Lax" ||
-              cookie.sameSite === "None" ||
-              cookie.sameSite === "Strict"
+              cookie.sameSite === "Lax" || cookie.sameSite === "None" || cookie.sameSite === "Strict"
                 ? cookie.sameSite
                 : undefined,
           },

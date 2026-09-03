@@ -49,9 +49,7 @@ export async function fallbackDropsToolSupport(params: {
 /** Operator-facing reason recorded against the skipped candidate. */
 export function fallbackToolSupportErrorMessage(transition: ModelFallbackTransition): string {
   const to = [transition.toProvider.trim(), transition.toModel.trim()].filter(Boolean).join("/");
-  const from = [transition.fromProvider.trim(), transition.fromModel.trim()]
-    .filter(Boolean)
-    .join("/");
+  const from = [transition.fromProvider.trim(), transition.fromModel.trim()].filter(Boolean).join("/");
   return (
     `Fallback candidate ${to} cannot use tools, and ${from} could. ` +
     `Continuing here would leave this chat without any of its tools.`

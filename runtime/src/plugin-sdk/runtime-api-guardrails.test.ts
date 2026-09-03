@@ -137,18 +137,14 @@ function readExportStatements(path: string): string[] {
       return element.isTypeOnly ? `type ${alias}` : alias;
     });
     const exportPrefix = statement.isTypeOnly ? "export type" : "export";
-    return [
-      `${exportPrefix} { ${specifiers.join(", ")} } from ${moduleSpecifier.getText(sourceFile)};`,
-    ];
+    return [`${exportPrefix} { ${specifiers.join(", ")} } from ${moduleSpecifier.getText(sourceFile)};`];
   });
 }
 
 describe("runtime api guardrails", () => {
   it("keeps runtime api surfaces on an explicit export allowlist", () => {
     const runtimeApiFiles = collectRuntimeApiFiles();
-    expect(runtimeApiFiles).toEqual(
-      expect.arrayContaining(Object.keys(RUNTIME_API_EXPORT_GUARDS).toSorted()),
-    );
+    expect(runtimeApiFiles).toEqual(expect.arrayContaining(Object.keys(RUNTIME_API_EXPORT_GUARDS).toSorted()));
 
     for (const file of Object.keys(RUNTIME_API_EXPORT_GUARDS).toSorted()) {
       expect(readExportStatements(file), `${file} runtime api exports changed`).toEqual(

@@ -23,7 +23,10 @@
  */
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-
+import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
+import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
+import { captureCacheKey, getLlmInputCache, loadCaptureFromDisk } from "./capture.js";
 import {
   type AgentRoleHint,
   type PromptConfig,
@@ -36,11 +39,7 @@ import {
   readPromptConfig,
   writePromptConfig,
 } from "./config.js";
-import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
-import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
-import { captureCacheKey, getLlmInputCache, loadCaptureFromDisk } from "./capture.js";
 import { resolveRoleHint, resolveSkillsRoleHint } from "./roles.js";
-import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 
 /**
  * Register every `prompt-config.*` runtime method. Backs the per-agent
@@ -79,9 +78,7 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     // "latest" capture (whichever session most recently fired). The JSON
     // payload now always carries `sessionKey` so callers can tell which
     // session's view they got back.
-    const sessionKey = typeof params?.sessionKey === "string" && params.sessionKey
-      ? params.sessionKey
-      : undefined;
+    const sessionKey = typeof params?.sessionKey === "string" && params.sessionKey ? params.sessionKey : undefined;
     const cache = getLlmInputCache();
     let cached = sessionKey ? cache.get(captureCacheKey(agentId, sessionKey)) : undefined;
     if (!cached && !sessionKey) {
@@ -94,7 +91,7 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
       }
       cached = best;
     }
-    if (!cached) cached = await loadCaptureFromDisk(agentId, sessionKey) ?? undefined;
+    if (!cached) cached = (await loadCaptureFromDisk(agentId, sessionKey)) ?? undefined;
     if (!cached) return respond(true, { agentId, systemPrompt: null, capturedAt: null });
     respond(true, {
       agentId,
@@ -125,7 +122,9 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
       try {
         await fs.access(nodePath.join(workspaceDir, filename));
         availableFiles.push(filename);
-      } catch { /* missing */ }
+      } catch {
+        /* missing */
+      }
     }
 
     respond(true, {
@@ -138,7 +137,8 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
   "prompt-config.set": async ({ params, respond }: any) => {
     const { agentId, config } = (params ?? {}) as { agentId?: string; config?: PromptConfig };
     if (!agentId) return respond(false, { error: "missing_agent_id" });
-    if (agentId === ENGRAM_AGENT_ID) return respond(false, { error: "protected_system_agent", message: "Engram's base prompt is fixed." });
+    if (agentId === ENGRAM_AGENT_ID)
+      return respond(false, { error: "protected_system_agent", message: "Engram's base prompt is fixed." });
     if (!config || (config.version !== 1 && config.version !== 2)) return respond(false, { error: "invalid_config" });
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
     try {
@@ -166,12 +166,16 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
 
   /** Update only the skills config within an agent's prompt-config.json. */
   "prompt-config.update-skills": async ({ params, respond }: any) => {
-    const { agentId, skills } = (params ?? {}) as { agentId?: string; skills?: { forceLoaded: string[]; hinted: string[] } };
+    const { agentId, skills } = (params ?? {}) as {
+      agentId?: string;
+      skills?: { forceLoaded: string[]; hinted: string[] };
+    };
     if (!agentId) return respond(false, { error: "missing_agent_id" });
-    if (agentId === ENGRAM_AGENT_ID) return respond(false, { error: "protected_system_agent", message: "Engram does not load configurable skills." });
+    if (agentId === ENGRAM_AGENT_ID)
+      return respond(false, { error: "protected_system_agent", message: "Engram does not load configurable skills." });
     if (!skills) return respond(false, { error: "missing_skills" });
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
-    const config = await readPromptConfig(workspaceDir) ?? getDefaultConfig(resolveRoleHint(agentId));
+    const config = (await readPromptConfig(workspaceDir)) ?? getDefaultConfig(resolveRoleHint(agentId));
     config.skills = { forceLoaded: skills.forceLoaded ?? [], hinted: skills.hinted ?? [] };
     try {
       await writePromptConfig(workspaceDir, config);
@@ -185,14 +189,19 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     const agentId = params?.agentId;
     if (!agentId) return respond(false, { error: "missing_agent_id" });
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
-    const config = await readPromptConfig(workspaceDir) ?? getDefaultConfig(resolveRoleHint(agentId));
+    const config = (await readPromptConfig(workspaceDir)) ?? getDefaultConfig(resolveRoleHint(agentId));
 
     const sections: Array<{ name: string; chars: number; enabled: boolean }> = [];
 
     // Base prompt
     sections.push({
       name: "Base System Prompt",
-      chars: config.basePrompt.mode === "custom" ? (config.basePrompt.customText?.length ?? 0) : config.basePrompt.mode === "none" ? 0 : -1,
+      chars:
+        config.basePrompt.mode === "custom"
+          ? (config.basePrompt.customText?.length ?? 0)
+          : config.basePrompt.mode === "none"
+            ? 0
+            : -1,
       enabled: config.basePrompt.mode !== "none",
     });
 
@@ -205,7 +214,9 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
         const content = await fs.readFile(nodePath.join(workspaceDir, filename), "utf-8");
         chars = content.length;
         exists = true;
-      } catch { /* missing */ }
+      } catch {
+        /* missing */
+      }
       if (!exists) continue; // Don't show phantom files
       sections.push({ name: filename, chars, enabled });
     }
@@ -228,8 +239,10 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     sections.push({ name: "Job Context", chars: -1, enabled: config.plugin.jobContext });
     sections.push({ name: "Updates", chars: -1, enabled: config.plugin.updates ?? false });
     sections.push({ name: "Skill Preload", chars: -1, enabled: config.plugin.skillPreload });
-    if (config.plugin.prependText) sections.push({ name: "Prepend Text", chars: config.plugin.prependText.length, enabled: true });
-    if (config.plugin.appendText) sections.push({ name: "Append Text", chars: config.plugin.appendText.length, enabled: true });
+    if (config.plugin.prependText)
+      sections.push({ name: "Prepend Text", chars: config.plugin.prependText.length, enabled: true });
+    if (config.plugin.appendText)
+      sections.push({ name: "Append Text", chars: config.plugin.appendText.length, enabled: true });
 
     respond(true, { agentId, sections, config });
   },
@@ -246,7 +259,8 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     const fromDir = await resolveAgentWorkspaceDir(fromAgentId);
     const toDir = await resolveAgentWorkspaceDir(toAgentId);
     const config = await readPromptConfig(fromDir);
-    if (!config) return respond(false, { error: "source_not_found", message: `No prompt config found for ${fromAgentId}` });
+    if (!config)
+      return respond(false, { error: "source_not_found", message: `No prompt config found for ${fromAgentId}` });
     try {
       await writePromptConfig(toDir, config);
       respond(true, { fromAgentId, toAgentId, copied: true });
@@ -259,9 +273,16 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
     const agentId = params?.agentId;
     if (!agentId) return respond(false, { error: "missing_agent_id" });
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
-    const config = await readPromptConfig(workspaceDir) ?? getDefaultConfig(resolveRoleHint(agentId));
+    const config = (await readPromptConfig(workspaceDir)) ?? getDefaultConfig(resolveRoleHint(agentId));
 
-    type InspectSection = { name: string; kind: string; chars: number; tokens: number; enabled: boolean; content: string | null };
+    type InspectSection = {
+      name: string;
+      kind: string;
+      chars: number;
+      tokens: number;
+      enabled: boolean;
+      content: string | null;
+    };
     const sections: InspectSection[] = [];
 
     // Toggleable bootstrap files -- only show files that exist on disk
@@ -287,20 +308,57 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
         const raw = await fs.readFile(nodePath.join(workspaceDir, custom.path), "utf-8");
         content = raw;
         chars = raw.length;
-      } catch { /* missing */ }
-      sections.push({ name: custom.path, kind: "custom", chars, tokens: Math.ceil(chars / 4), enabled: custom.enabled, content });
+      } catch {
+        /* missing */
+      }
+      sections.push({
+        name: custom.path,
+        kind: "custom",
+        chars,
+        tokens: Math.ceil(chars / 4),
+        enabled: custom.enabled,
+        content,
+      });
     }
 
     // Plugin context flags (dynamic, no file content)
-    sections.push({ name: "Job Context", kind: "plugin", chars: -1, tokens: -1, enabled: config.plugin.jobContext, content: null });
-    sections.push({ name: "Skill Preload", kind: "plugin", chars: -1, tokens: -1, enabled: config.plugin.skillPreload, content: null });
+    sections.push({
+      name: "Job Context",
+      kind: "plugin",
+      chars: -1,
+      tokens: -1,
+      enabled: config.plugin.jobContext,
+      content: null,
+    });
+    sections.push({
+      name: "Skill Preload",
+      kind: "plugin",
+      chars: -1,
+      tokens: -1,
+      enabled: config.plugin.skillPreload,
+      content: null,
+    });
     if (config.plugin.prependText) {
       const c = config.plugin.prependText;
-      sections.push({ name: "Prepend Text", kind: "plugin-text", chars: c.length, tokens: Math.ceil(c.length / 4), enabled: true, content: c });
+      sections.push({
+        name: "Prepend Text",
+        kind: "plugin-text",
+        chars: c.length,
+        tokens: Math.ceil(c.length / 4),
+        enabled: true,
+        content: c,
+      });
     }
     if (config.plugin.appendText) {
       const c = config.plugin.appendText;
-      sections.push({ name: "Append Text", kind: "plugin-text", chars: c.length, tokens: Math.ceil(c.length / 4), enabled: true, content: c });
+      sections.push({
+        name: "Append Text",
+        kind: "plugin-text",
+        chars: c.length,
+        tokens: Math.ceil(c.length / 4),
+        enabled: true,
+        content: c,
+      });
     }
 
     // Include cached system prompt if available (latest across any session
@@ -311,19 +369,21 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
       if (!k.startsWith(`${agentId}::`)) continue;
       if (!cached || v.capturedAt > cached.capturedAt) cached = v;
     }
-    if (!cached) cached = await loadCaptureFromDisk(agentId) ?? undefined;
-    const baseSystemPrompt = cached ? {
-      content: cached.systemPrompt,
-      userPrompt: cached.userPrompt,
-      historyCount: cached.historyCount,
-      provider: cached.provider,
-      model: cached.model,
-      imagesCount: cached.imagesCount,
-      tools: cached.tools ?? [],
-      capturedAt: cached.capturedAt,
-      inputTokens: cached.inputTokens ?? null,
-      outputTokens: cached.outputTokens ?? null,
-    } : null;
+    if (!cached) cached = (await loadCaptureFromDisk(agentId)) ?? undefined;
+    const baseSystemPrompt = cached
+      ? {
+          content: cached.systemPrompt,
+          userPrompt: cached.userPrompt,
+          historyCount: cached.historyCount,
+          provider: cached.provider,
+          model: cached.model,
+          imagesCount: cached.imagesCount,
+          tools: cached.tools ?? [],
+          capturedAt: cached.capturedAt,
+          inputTokens: cached.inputTokens ?? null,
+          outputTokens: cached.outputTokens ?? null,
+        }
+      : null;
 
     respond(true, { agentId, sections, config, basePromptMode: config.basePrompt.mode, baseSystemPrompt });
   },

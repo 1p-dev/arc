@@ -37,11 +37,7 @@ vi.mock("../logging/subsystem.js", () => ({
   }),
 }));
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
-import {
-  dropIndex,
-  pruneMissingChatHistoryIndexesForTests,
-  readHistoryPage,
-} from "./chat-history-index.js";
+import { dropIndex, pruneMissingChatHistoryIndexesForTests, readHistoryPage } from "./chat-history-index.js";
 import { archiveFileOnDisk as archiveSessionFile } from "./session-archive.fs.js";
 import { archiveFileOnDisk as archiveGatewaySessionFile } from "./session-utils.fs.js";
 
@@ -63,9 +59,9 @@ function writeTranscript(count: number, filePath = transcriptPath): void {
 }
 
 function indexedRowCount(table: "chat_history_index" | "chat_history_offsets", sessionId: string) {
-  const row = getEasyDb()
-    .prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE sessionId = ?`)
-    .get(sessionId) as { count: number };
+  const row = getEasyDb().prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE sessionId = ?`).get(sessionId) as {
+    count: number;
+  };
   return Number(row.count);
 }
 
@@ -96,9 +92,7 @@ describe("chat history index guards", () => {
   it("rebuilds an exact-snapshot header when an offset row is missing", () => {
     writeTranscript(3);
     readHistoryPage("partial-index", transcriptPath, { limit: 50 });
-    getEasyDb()
-      .prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ? AND seq = ?`)
-      .run("partial-index", 2);
+    getEasyDb().prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ? AND seq = ?`).run("partial-index", 2);
 
     const page = readHistoryPage("partial-index", transcriptPath, { limit: 50 });
 
@@ -212,9 +206,9 @@ describe("chat history index guards", () => {
       "a restart before every pass must not stop the walk reaching row 35",
     ).toBe(0);
     // And it removed only the orphan: the other 39 point at a file that exists.
-    const remaining = getEasyDb()
-      .prepare("SELECT COUNT(*) AS count FROM chat_history_index")
-      .get() as { count: number };
+    const remaining = getEasyDb().prepare("SELECT COUNT(*) AS count FROM chat_history_index").get() as {
+      count: number;
+    };
     expect(Number(remaining.count)).toBe(39);
   });
 
@@ -232,8 +226,7 @@ describe("chat history index guards", () => {
     expect(indexedRowCount("chat_history_index", "unreadable")).toBe(1);
 
     sweepLog.warn.mockClear();
-    statOverride.impl = () =>
-      Promise.reject(Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }));
+    statOverride.impl = () => Promise.reject(Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }));
     try {
       await pruneMissingChatHistoryIndexesForTests();
     } finally {

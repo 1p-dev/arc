@@ -16,13 +16,9 @@
  */
 
 import * as path from "node:path";
-
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import type { WorkspaceRef } from "../orchestration/types.js";
-import {
-  requireWorkspaceAccess,
-  type WorkspaceCallerContext,
-} from "../workspaces/access.js";
+import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../workspaces/access.js";
 import { writeWorkspaceFileFromBuffer } from "../workspaces/files.js";
 import { ensureDefaultWorkspace, getAgentWorkspaceIdSync } from "../workspaces/manager.js";
 import { getAgentVoiceConfig } from "./config.js";
@@ -43,16 +39,19 @@ const AudioSayInput = {
   properties: {
     text: {
       type: "string",
-      description: "What to speak. Keep short (a sentence or two) -- this is for inline replies, not long-form narration.",
+      description:
+        "What to speak. Keep short (a sentence or two) -- this is for inline replies, not long-form narration.",
     },
     voiceId: {
       type: "string",
-      description: "Optional voice override. Falls back to the agent's voice-config ttsVoiceId, then to the provider's house default.",
+      description:
+        "Optional voice override. Falls back to the agent's voice-config ttsVoiceId, then to the provider's house default.",
     },
     provider: {
       type: "string",
       enum: ["elevenlabs", "openai"],
-      description: "Optional provider override. Default: agent voice-config ttsProvider, else whichever provider has a credential configured.",
+      description:
+        "Optional provider override. Default: agent voice-config ttsProvider, else whichever provider has a credential configured.",
     },
     model: {
       type: "string",
@@ -78,11 +77,13 @@ function fail(code: string, message: string, extra?: Record<string, unknown>) {
 }
 
 function slugify(text: string, maxLen = 40): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, maxLen) || "audio";
+  return (
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, maxLen) || "audio"
+  );
 }
 
 function pickProvider(
@@ -123,9 +124,11 @@ async function synthesizeElevenLabs(input: {
     if (!response.ok) {
       let detail = `${response.status} ${response.statusText}`;
       try {
-        const body = await response.json() as { detail?: { message?: string }; message?: string };
+        const body = (await response.json()) as { detail?: { message?: string }; message?: string };
         detail = body.detail?.message ?? body.message ?? detail;
-      } catch { /* non-JSON error body */ }
+      } catch {
+        /* non-JSON error body */
+      }
       throw new Error(`ElevenLabs TTS failed: ${detail}`);
     }
     const arrayBuffer = await response.arrayBuffer();
@@ -165,9 +168,11 @@ async function synthesizeOpenAI(input: {
     if (!response.ok) {
       let detail = `${response.status} ${response.statusText}`;
       try {
-        const body = await response.json() as { error?: { message?: string } };
+        const body = (await response.json()) as { error?: { message?: string } };
         detail = body.error?.message ?? detail;
-      } catch { /* non-JSON error body */ }
+      } catch {
+        /* non-JSON error body */
+      }
       throw new Error(`OpenAI TTS failed: ${detail}`);
     }
     const arrayBuffer = await response.arrayBuffer();
@@ -194,9 +199,8 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       // Resolve and authorise the write target before making a billable TTS
       // request. An explicit unrelated Workspace must fail without generating
       // audio first.
-      const explicitWsId = typeof params.workspaceId === "string" && params.workspaceId.trim()
-        ? params.workspaceId.trim()
-        : undefined;
+      const explicitWsId =
+        typeof params.workspaceId === "string" && params.workspaceId.trim() ? params.workspaceId.trim() : undefined;
       let workspaceId = explicitWsId ?? getAgentWorkspaceIdSync(agentId) ?? undefined;
       if (!workspaceId) {
         const defaultWs = await ensureDefaultWorkspace();
@@ -234,11 +238,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
 
       // Provider selection: explicit > agent voice-config > first available.
       const agentVoice = getAgentVoiceConfig(agentId);
-      const provider = pickProvider(
-        params.provider as string | undefined,
-        agentVoice?.ttsProvider,
-        availableProviders,
-      );
+      const provider = pickProvider(params.provider as string | undefined, agentVoice?.ttsProvider, availableProviders);
       if (!provider) {
         return fail("no_supported_provider", "Configured credentials are not for a supported TTS provider.", {
           supportedProviders: SUPPORTED,
@@ -274,17 +274,19 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       // Synthesize.
       let mp3: Buffer;
       try {
-        mp3 = provider === "elevenlabs"
-          ? await synthesizeElevenLabs({ text, voiceId, model, apiKey, baseUrl })
-          : await synthesizeOpenAI({ text, voiceId, model, apiKey, baseUrl });
+        mp3 =
+          provider === "elevenlabs"
+            ? await synthesizeElevenLabs({ text, voiceId, model, apiKey, baseUrl })
+            : await synthesizeOpenAI({ text, voiceId, model, apiKey, baseUrl });
       } catch (error) {
         return fail("tts_failed", (error as Error).message, { provider, voiceId });
       }
 
       // File path: audio/<yyyymmdd>-<hhmmss>-<slug>.mp3 to keep clips browsable.
-      const explicitFilename = typeof params.filename === "string" && params.filename.trim()
-        ? params.filename.trim().replace(/\.mp3$/i, "")
-        : "";
+      const explicitFilename =
+        typeof params.filename === "string" && params.filename.trim()
+          ? params.filename.trim().replace(/\.mp3$/i, "")
+          : "";
       const now = new Date();
       const stamp = `${now.toISOString().slice(0, 19).replace(/[-:T]/g, "")}`;
       const baseName = explicitFilename || `${stamp}-${slugify(text)}`;

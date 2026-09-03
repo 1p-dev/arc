@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { EasyConfig } from "../../config/config.js";
-import { isPlatformCredentialEnvironmentKey } from "../platform-credential-env.js";
 import { getProviderRotationEnvSpec, PROVIDER_ENV_VARS } from "../../secrets/provider-env-vars.js";
+import { isPlatformCredentialEnvironmentKey } from "../platform-credential-env.js";
 import { isKnownIntegrationEnvironmentName } from "./integration-env.js";
 import type {
   VaultMigrationCandidate,
@@ -17,8 +17,7 @@ const EXTRA_PROVIDER_ENV_VARS: Record<string, readonly string[]> = {
   novita: ["NOVITA_API_KEY"],
 };
 
-const SECRET_LIKE_ENV_NAME =
-  /(?:API_?KEY|TOKEN|SECRET|PASSWORD|PRIVATE_?KEY|CREDENTIAL|ACCESS_?KEY)/iu;
+const SECRET_LIKE_ENV_NAME = /(?:API_?KEY|TOKEN|SECRET|PASSWORD|PRIVATE_?KEY|CREDENTIAL|ACCESS_?KEY)/iu;
 
 const PROVIDER_LABELS: Record<string, string> = {
   anthropic: "Anthropic",
@@ -72,9 +71,7 @@ function sourceValues(input: ProviderEnvironmentDiscoveryInput): Array<{
   ];
 }
 
-function providersByEnvironmentName(
-  config?: EasyConfig,
-): Map<string, Array<{ provider: string; precedence: number }>> {
+function providersByEnvironmentName(config?: EasyConfig): Map<string, Array<{ provider: string; precedence: number }>> {
   const result = new Map<string, Array<{ provider: string; precedence: number }>>();
   const registry = { ...PROVIDER_ENV_VARS, ...EXTRA_PROVIDER_ENV_VARS };
   for (const [provider, names] of Object.entries(registry)) {
@@ -128,10 +125,7 @@ function matchRotationEnvironment(params: {
       list = true;
       continue;
     }
-    if (
-      params.sourceName.startsWith(names.prefix) &&
-      params.sourceName.length > names.prefix.length
-    ) {
+    if (params.sourceName.startsWith(names.prefix) && params.sourceName.length > names.prefix.length) {
       matched.push({ provider, precedence: 1 });
     }
   }
@@ -243,9 +237,7 @@ export function markVaultMigrationRelationships(candidates: VaultMigrationCandid
   }
   for (let index = 0; index < candidates.length; index += 1) {
     const candidate = candidates[index];
-    const duplicate = candidates
-      .slice(0, index)
-      .find((other) => other.material.equals(candidate.material));
+    const duplicate = candidates.slice(0, index).find((other) => other.material.equals(candidate.material));
     if (duplicate) candidate.duplicateSourceId = duplicate.sourceId;
   }
 
@@ -261,9 +253,10 @@ export function markVaultMigrationRelationships(candidates: VaultMigrationCandid
 }
 
 /** Discovers only declared provider credentials. Values never enter its report. */
-export function discoverProviderEnvironmentCandidates(
-  input: ProviderEnvironmentDiscoveryInput = {},
-): { candidates: VaultMigrationCandidate[]; unknown: VaultMigrationUnknownCandidate[] } {
+export function discoverProviderEnvironmentCandidates(input: ProviderEnvironmentDiscoveryInput = {}): {
+  candidates: VaultMigrationCandidate[];
+  unknown: VaultMigrationUnknownCandidate[];
+} {
   const providerMap = providersByEnvironmentName(input.config);
   const candidates: VaultMigrationCandidate[] = [];
   const unknown: VaultMigrationUnknownCandidate[] = [];
@@ -276,9 +269,7 @@ export function discoverProviderEnvironmentCandidates(
         ? undefined
         : matchRotationEnvironment({ sourceName, value, providerMap, config: input.config });
       if (providers?.length) {
-        candidates.push(
-          makeCandidate({ sourceType: source.sourceType, sourceName, value, providers }),
-        );
+        candidates.push(makeCandidate({ sourceType: source.sourceType, sourceName, value, providers }));
       } else if (rotation) {
         rotation.values.forEach((entry, index) => {
           const expanded = rotation.values.length > 1;
@@ -296,10 +287,7 @@ export function discoverProviderEnvironmentCandidates(
             }),
           );
         });
-      } else if (
-        SECRET_LIKE_ENV_NAME.test(sourceName) &&
-        !isKnownIntegrationEnvironmentName(sourceName)
-      ) {
+      } else if (SECRET_LIKE_ENV_NAME.test(sourceName) && !isKnownIntegrationEnvironmentName(sourceName)) {
         candidates.push(
           makeLegacyEnvironmentCandidate({
             sourceType: source.sourceType,
@@ -311,17 +299,12 @@ export function discoverProviderEnvironmentCandidates(
     }
   }
   markVaultMigrationRelationships(candidates);
-  candidates.sort(
-    (left, right) =>
-      left.precedence - right.precedence || left.sourceId.localeCompare(right.sourceId),
-  );
+  candidates.sort((left, right) => left.precedence - right.precedence || left.sourceId.localeCompare(right.sourceId));
   unknown.sort((left, right) => left.sourceId.localeCompare(right.sourceId));
   return { candidates, unknown };
 }
 
-export function migrationCandidateReport(
-  candidate: VaultMigrationCandidate,
-): VaultMigrationCandidateReport {
+export function migrationCandidateReport(candidate: VaultMigrationCandidate): VaultMigrationCandidateReport {
   return {
     sourceId: candidate.sourceId,
     sourceType: candidate.sourceType,

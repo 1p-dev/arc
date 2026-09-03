@@ -182,17 +182,10 @@ type HistorySummaryRow = {
   expand: HistoryToolInvocation;
 };
 
-const SYSTEM_HISTORY_KINDS = new Set([
-  "system",
-  "compaction",
-  "model_change",
-  "thinking_level_change",
-]);
+const SYSTEM_HISTORY_KINDS = new Set(["system", "compaction", "model_change", "thinking_level_change"]);
 
 function historyRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
 function isSystemHistoryMessage(value: unknown): boolean {
@@ -206,10 +199,7 @@ function isSystemHistoryMessage(value: unknown): boolean {
   return typeof marker?.kind === "string" && SYSTEM_HISTORY_KINDS.has(marker.kind);
 }
 
-function isChatHistoryMessage(
-  value: unknown,
-  opts: { includeSystem: boolean; includeTools: boolean },
-): boolean {
+function isChatHistoryMessage(value: unknown, opts: { includeSystem: boolean; includeTools: boolean }): boolean {
   const message = historyRecord(value);
   if (!message) return false;
   if (isSystemHistoryMessage(message)) return opts.includeSystem;
@@ -226,11 +216,7 @@ function historyBlockText(block: unknown, includeTools: boolean): string | undef
   if (record.type === "image") return "[Image omitted]";
   if (!includeTools) return undefined;
   const toolName =
-    typeof record.name === "string"
-      ? record.name
-      : typeof record.toolName === "string"
-        ? record.toolName
-        : undefined;
+    typeof record.name === "string" ? record.name : typeof record.toolName === "string" ? record.toolName : undefined;
   if (record.type === "toolCall" || record.type === "tool_use") {
     return `[Tool call${toolName ? `: ${toolName}` : ""}]`;
   }
@@ -259,9 +245,7 @@ function historyMessageLabel(value: unknown): string {
   const message = historyRecord(value);
   if (!message) return "Message";
   if (isSystemHistoryMessage(message)) {
-    const system =
-      historyRecord(message.openclawSystem) ??
-      historyRecord(historyRecord(message.__openclaw)?.system);
+    const system = historyRecord(message.openclawSystem) ?? historyRecord(historyRecord(message.__openclaw)?.system);
     const type = typeof system?.type === "string" ? system.type : undefined;
     return type ? `System:${type}` : "System";
   }
@@ -318,14 +302,10 @@ function readHistorySourceOmission(value: unknown): {
 
 function readHistorySystemFields(
   value: unknown,
-): Pick<
-  HistorySummaryRow,
-  "eventType" | "eventState" | "eventSeverity" | "eventReason" | "operationId"
-> {
+): Pick<HistorySummaryRow, "eventType" | "eventState" | "eventSeverity" | "eventReason" | "operationId"> {
   const message = historyRecord(value);
   const marker = historyRecord(message?.__openclaw);
-  const system =
-    historyRecord(message?.openclawSystem) ?? historyRecord(historyRecord(marker)?.system);
+  const system = historyRecord(message?.openclawSystem) ?? historyRecord(historyRecord(marker)?.system);
   const data = historyRecord(system?.data);
   const eventType =
     typeof system?.type === "string" && system.type
@@ -334,17 +314,9 @@ function readHistorySystemFields(
         ? marker.kind
         : "system";
   const eventState =
-    typeof data?.state === "string"
-      ? data.state
-      : typeof system?.state === "string"
-        ? system.state
-        : undefined;
+    typeof data?.state === "string" ? data.state : typeof system?.state === "string" ? system.state : undefined;
   const eventReason =
-    typeof data?.reason === "string"
-      ? data.reason
-      : typeof system?.reason === "string"
-        ? system.reason
-        : undefined;
+    typeof data?.reason === "string" ? data.reason : typeof system?.reason === "string" ? system.reason : undefined;
   const operationId =
     typeof data?.operationId === "string"
       ? data.operationId
@@ -373,15 +345,12 @@ function buildHistorySummaryRow(params: {
   const text = historyMessageText(message, params.includeTools);
   const nonText = text === "[Non-text message omitted]";
   const needsExcerpt = text.length > SESSIONS_HISTORY_SUMMARY_EXCERPT_CHARS;
-  const excerptText = needsExcerpt
-    ? truncateUtf16Safe(text, SESSIONS_HISTORY_SUMMARY_EXCERPT_CHARS - 1)
-    : text;
+  const excerptText = needsExcerpt ? truncateUtf16Safe(text, SESSIONS_HISTORY_SUMMARY_EXCERPT_CHARS - 1) : text;
   const excerpt = needsExcerpt ? `${excerptText}…` : excerptText;
   const sourceUnavailable = sourceOmission.reason === "oversized" || nonText;
   const omitted = sourceOmission.omitted || needsExcerpt || nonText;
   const timestamp =
-    marker?.ts ??
-    (Number.isSafeInteger(message?.timestamp) ? (message?.timestamp as number) : undefined);
+    marker?.ts ?? (Number.isSafeInteger(message?.timestamp) ? (message?.timestamp as number) : undefined);
   const role = system
     ? "system"
     : message?.role === "assistant"
@@ -745,9 +714,7 @@ function sanitizeHistoryMessage(
     truncated ||= res.truncated;
     redacted ||= res.redacted;
   } else if (Array.isArray(entry.content)) {
-    const blocks = opts.includeReasoning
-      ? entry.content
-      : entry.content.filter((block) => !isReasoningBlock(block));
+    const blocks = opts.includeReasoning ? entry.content : entry.content.filter((block) => !isReasoningBlock(block));
     // A reasoning-only message has nothing left to show once its thinking
     // blocks are excluded; drop it rather than returning an empty shell.
     if (blocks.length === 0 && entry.content.length > 0) {
@@ -992,9 +959,7 @@ export function createSessionsHistoryTool(opts?: {
           error: "aroundEntry, turnRange, range, and cursor are mutually exclusive",
         });
       }
-      const explicitAroundEntry = hasAroundEntryParam
-        ? readAroundEntryParam(params.aroundEntry)
-        : undefined;
+      const explicitAroundEntry = hasAroundEntryParam ? readAroundEntryParam(params.aroundEntry) : undefined;
       const turnRange = hasTurnRange ? readTurnRangeParam(params.turnRange) : undefined;
       const range = hasRange ? readHistoryRangeParam(params.range) : undefined;
       const cursor = hasCursor ? readHistoryCursorParam(params.cursor) : undefined;
@@ -1080,12 +1045,8 @@ export function createSessionsHistoryTool(opts?: {
                     ...(range.lineage ? { afterLineage: range.lineage } : {}),
                   }
                 : {}),
-              ...(cursor?.direction === "before"
-                ? { before: cursor.seq, beforeLineage: cursor.lineage }
-                : {}),
-              ...(cursor?.direction === "after"
-                ? { after: cursor.seq, afterLineage: cursor.lineage }
-                : {}),
+              ...(cursor?.direction === "before" ? { before: cursor.seq, beforeLineage: cursor.lineage } : {}),
+              ...(cursor?.direction === "after" ? { after: cursor.seq, afterLineage: cursor.lineage } : {}),
             }
           : { sessionKey: resolvedKey, limit },
       });
@@ -1141,30 +1102,19 @@ export function createSessionsHistoryTool(opts?: {
       const sanitizedItems = sanitizedMessages.map((entry) => entry.message);
       const projectedItems =
         outputFormat === "summary"
-          ? sanitizedItems.map((message) =>
-              buildHistorySummaryRow({ message, sessionKey: displayKey, includeTools }),
-            )
+          ? sanitizedItems.map((message) => buildHistorySummaryRow({ message, sessionKey: displayKey, includeTools }))
           : sanitizedItems;
-      const readOutputMarker =
-        outputFormat === "summary" ? readHistorySummaryMarker : readHistoryMarker;
-      const retainOldest = Boolean(
-        aroundEntry || turnRange || range || cursor?.direction === "after",
-      );
+      const readOutputMarker = outputFormat === "summary" ? readHistorySummaryMarker : readHistoryMarker;
+      const retainOldest = Boolean(aroundEntry || turnRange || range || cursor?.direction === "after");
       let cappedMessages = capHistoryItemsByDirection(projectedItems, maxBytes, retainOldest);
       const resolvedAnchorId = result.resolvedEntryId ?? aroundEntry?.entryId;
       if (
         resolvedAnchorId &&
         !cappedMessages.items.some((message) => readOutputMarker(message)?.id === resolvedAnchorId)
       ) {
-        const anchorIndex = projectedItems.findIndex(
-          (message) => readOutputMarker(message)?.id === resolvedAnchorId,
-        );
+        const anchorIndex = projectedItems.findIndex((message) => readOutputMarker(message)?.id === resolvedAnchorId);
         if (anchorIndex >= 0) {
-          cappedMessages = capHistoryItemsByDirection(
-            projectedItems.slice(anchorIndex),
-            maxBytes,
-            true,
-          );
+          cappedMessages = capHistoryItemsByDirection(projectedItems.slice(anchorIndex), maxBytes, true);
         }
       }
       // Byte-budget drops only: reasoning-only messages excluded by the
@@ -1214,10 +1164,7 @@ export function createSessionsHistoryTool(opts?: {
       const lineage = typeof result.lineage === "string" ? result.lineage : null;
       const hasMoreBefore = firstSeq !== null && firstSeq > 1;
       const hasMoreAfter =
-        lastSeq !== null &&
-        latestSeq !== null &&
-        Number.isSafeInteger(latestSeq) &&
-        lastSeq < latestSeq;
+        lastSeq !== null && latestSeq !== null && Number.isSafeInteger(latestSeq) && lastSeq < latestSeq;
       const page = pageMode
         ? {
             lineage,
@@ -1237,16 +1184,13 @@ export function createSessionsHistoryTool(opts?: {
             ...(range && lineage && lastSeq !== null && latestSeq !== null
               ? {
                   rangeContinuation:
-                    lastSeq < Math.min(range.to, latestSeq)
-                      ? { from: lastSeq + 1, to: range.to, lineage }
-                      : null,
+                    lastSeq < Math.min(range.to, latestSeq) ? { from: lastSeq + 1, to: range.to, lineage } : null,
                 }
               : {}),
           }
         : undefined;
       const excerptsTruncated =
-        outputFormat === "summary" &&
-        projectedItems.some((item) => historyRecord(item)?.omitted === true);
+        outputFormat === "summary" && projectedItems.some((item) => historyRecord(item)?.omitted === true);
       if (outputFormat === "summary") {
         const actions = buildHistorySummaryActions({
           sessionKey: displayKey,
@@ -1264,8 +1208,7 @@ export function createSessionsHistoryTool(opts?: {
           rows: hardened.items as HistorySummaryRow[],
           ...(page ? { page } : {}),
           actions,
-          truncated:
-            droppedMessages || contentTruncated || excerptsTruncated || hardened.hardCapped,
+          truncated: droppedMessages || contentTruncated || excerptsTruncated || hardened.hardCapped,
           droppedMessages: droppedMessages || hardened.hardCapped,
           contentTruncated,
           contentRedacted,

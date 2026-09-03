@@ -86,9 +86,7 @@ vi.mock("easy/plugin-sdk/config-runtime", async () => {
 });
 
 vi.mock("easy/plugin-sdk/reply-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/reply-runtime")>(
-    "easy/plugin-sdk/reply-runtime",
-  );
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/reply-runtime")>("easy/plugin-sdk/reply-runtime");
   return {
     ...actual,
     getReplyFromConfig: (...args: unknown[]) => replyMock(...args),
@@ -159,9 +157,7 @@ vi.mock("./daemon.js", async () => {
 });
 
 vi.mock("easy/plugin-sdk/infra-runtime", async () => {
-  const actual = await vi.importActual<typeof import("easy/plugin-sdk/infra-runtime")>(
-    "easy/plugin-sdk/infra-runtime",
-  );
+  const actual = await vi.importActual<typeof import("easy/plugin-sdk/infra-runtime")>("easy/plugin-sdk/infra-runtime");
   return {
     ...actual,
     waitForTransportReady: (...args: unknown[]) => waitForTransportReadyMock(...args),

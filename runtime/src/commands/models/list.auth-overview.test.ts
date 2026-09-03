@@ -45,9 +45,7 @@ describe("resolveProviderAuthOverview", () => {
   });
 
   it("renders marker-backed models.json auth as marker detail", () => {
-    const overview = withEnv({ OPENAI_API_KEY: undefined }, () =>
-      resolveOpenAiOverview(NON_ENV_SECRETREF_MARKER),
-    );
+    const overview = withEnv({ OPENAI_API_KEY: undefined }, () => resolveOpenAiOverview(NON_ENV_SECRETREF_MARKER));
 
     expect(overview.effective.kind).toBe("missing");
     expect(overview.effective.detail).toBe("missing");
@@ -55,9 +53,7 @@ describe("resolveProviderAuthOverview", () => {
   });
 
   it("keeps env-var-shaped models.json values masked to avoid accidental plaintext exposure", () => {
-    const overview = withEnv({ OPENAI_API_KEY: undefined }, () =>
-      resolveOpenAiOverview("OPENAI_API_KEY"),
-    );
+    const overview = withEnv({ OPENAI_API_KEY: undefined }, () => resolveOpenAiOverview("OPENAI_API_KEY"));
 
     expect(overview.effective.kind).toBe("missing");
     expect(overview.effective.detail).toBe("missing");

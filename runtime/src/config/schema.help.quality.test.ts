@@ -432,15 +432,7 @@ const ENUM_EXPECTATIONS: Record<string, string[]> = {
   "wizard.lastRunMode": ['"local"', '"remote"'],
   "diagnostics.otel.protocol": ['"http/protobuf"', '"grpc"'],
   "logging.level": ['"silent"', '"fatal"', '"error"', '"warn"', '"info"', '"debug"', '"trace"'],
-  "logging.consoleLevel": [
-    '"silent"',
-    '"fatal"',
-    '"error"',
-    '"warn"',
-    '"info"',
-    '"debug"',
-    '"trace"',
-  ],
+  "logging.consoleLevel": ['"silent"', '"fatal"', '"error"', '"warn"', '"info"', '"debug"', '"trace"'],
   "logging.consoleStyle": ['"pretty"', '"compact"', '"json"'],
   "logging.redactSensitive": ['"off"', '"tools"'],
   "cli.banner.taglineMode": ['"random"', '"default"', '"off"'],
@@ -578,19 +570,12 @@ const FINAL_BACKLOG_TARGET_KEYS = [
 const RETIRED_DM_ROUTING_KEYS = ["session.dmScope", "session.identityLinks"] as const;
 
 describe("config help copy quality", () => {
-  function expectOperationalGuidance(
-    keys: readonly string[],
-    guidancePattern: RegExp,
-    minLength = 80,
-  ) {
+  function expectOperationalGuidance(keys: readonly string[], guidancePattern: RegExp, minLength = 80) {
     for (const key of keys) {
       const help = FIELD_HELP[key];
       expect(help, `missing help for ${key}`).toBeDefined();
       expect(help.length, `help too short for ${key}`).toBeGreaterThanOrEqual(minLength);
-      expect(
-        guidancePattern.test(help),
-        `help should include operational guidance for ${key}`,
-      ).toBe(true);
+      expect(guidancePattern.test(help), `help should include operational guidance for ${key}`).toBe(true);
     }
   }
 
@@ -608,10 +593,7 @@ describe("config help copy quality", () => {
   });
 
   it("covers the target confusing fields with non-trivial explanations", () => {
-    expectOperationalGuidance(
-      TARGET_KEYS,
-      /(default|keep|use|enable|disable|controls|selects|sets|defines)/i,
-    );
+    expectOperationalGuidance(TARGET_KEYS, /(default|keep|use|enable|disable|controls|selects|sets|defines)/i);
   });
 
   it("covers tools/hooks help keys with non-trivial operational guidance", () => {
@@ -658,9 +640,7 @@ describe("config help copy quality", () => {
     expect(FIELD_HELP["memory.qmd.paths.pattern"].includes("**/*.md")).toBe(true);
     expect(FIELD_HELP["memory.qmd.update.interval"].includes("5m")).toBe(true);
     expect(FIELD_HELP["memory.qmd.update.embedInterval"].includes("60m")).toBe(true);
-    expect(FIELD_HELP["agents.defaults.memorySearch.store.path"]).toContain(
-      "~/.openclaw/memory/{agentId}.sqlite",
-    );
+    expect(FIELD_HELP["agents.defaults.memorySearch.store.path"]).toContain("~/.openclaw/memory/{agentId}.sqlite");
   });
 
   it("documents cron deprecation, migration, and retention formats", () => {
@@ -850,10 +830,7 @@ describe("config help copy quality", () => {
       expect(help, `missing help for ${key}`).toBeDefined();
       expect(/deprecated/i.test(help), `${key} help must say it is deprecated`).toBe(true);
       expect(/ignored/i.test(help), `${key} help must say it is ignored`).toBe(true);
-      expect(
-        /deprecated/i.test(FIELD_LABELS[key] ?? ""),
-        `${key} label must flag the deprecation`,
-      ).toBe(true);
+      expect(/deprecated/i.test(FIELD_LABELS[key] ?? ""), `${key} label must flag the deprecation`).toBe(true);
     }
   });
 

@@ -67,9 +67,7 @@ function mutationBeforeCommit(params: {
   };
 }
 
-async function verifyReadStillActive(params: {
-  assertActive: () => Promise<MemorySpaceSnapshot>;
-}): Promise<void> {
+async function verifyReadStillActive(params: { assertActive: () => Promise<MemorySpaceSnapshot> }): Promise<void> {
   await params.assertActive();
 }
 
@@ -391,8 +389,7 @@ export function createEngramWorkspaceDeleteFileTool(
   return {
     name: "workspace_delete_file",
     label: "Delete Memory Space File",
-    description:
-      "Delete one regular file from the active Memory Space after preserving its useful content.",
+    description: "Delete one regular file from the active Memory Space after preserving its useful content.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -429,8 +426,7 @@ export function createEngramWorkspaceCreateDirectoryTool(
   return {
     name: "workspace_create_directory",
     label: "Create Memory Space Directory",
-    description:
-      "Create one exact directory inside a mutable Memory Space zone. Its parent must already exist.",
+    description: "Create one exact directory inside a mutable Memory Space zone. Its parent must already exist.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -467,8 +463,7 @@ export function createEngramWorkspaceDeleteDirectoryTool(
   return {
     name: "workspace_delete_directory",
     label: "Delete Empty Memory Space Directory",
-    description:
-      "Delete one exact empty, unprotected directory inside a mutable Memory Space zone.",
+    description: "Delete one exact empty, unprotected directory inside a mutable Memory Space zone.",
     parameters: {
       type: "object",
       additionalProperties: false,

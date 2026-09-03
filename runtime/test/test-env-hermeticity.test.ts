@@ -34,19 +34,14 @@ const PROVIDER_API_KEY_ENV_KEYS = [
 
 describe("test environment isolation", () => {
   it("clears every provider credential the curated gates read", () => {
-    const leaked = PROVIDER_API_KEY_ENV_KEYS.filter(
-      (key) => (process.env[key] ?? "").trim().length > 0,
-    );
+    const leaked = PROVIDER_API_KEY_ENV_KEYS.filter((key) => (process.env[key] ?? "").trim().length > 0);
     expect(leaked).toEqual([]);
   });
 
   it("keeps the gate list in step with the discovery source", () => {
     // If a new provider gate starts reading an env var, it has to be cleared
     // too, or the auth-gate suites silently start measuring the shell again.
-    const discovery = fs.readFileSync(
-      path.join(repoRoot, "src", "agents", "pi-model-discovery.ts"),
-      "utf8",
-    );
+    const discovery = fs.readFileSync(path.join(repoRoot, "src", "agents", "pi-model-discovery.ts"), "utf8");
     const gateSection = discovery.slice(
       discovery.indexOf("registerMoonshot: boolean"),
       discovery.indexOf("const credentials = resolvePiCredentials"),

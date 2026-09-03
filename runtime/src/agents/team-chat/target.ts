@@ -144,10 +144,7 @@ export async function resolveAgentChatTarget(params: {
   label?: string;
   agentId?: string;
   callGateway?: GatewayCaller;
-}): Promise<
-  | { ok: true; target: AgentChatTarget }
-  | { ok: false; status: string; error: string; sessionKey?: string }
-> {
+}): Promise<{ ok: true; target: AgentChatTarget } | { ok: false; status: string; error: string; sessionKey?: string }> {
   const gatewayCall = params.callGateway ?? callGateway;
   const sessionKeyParam = params.sessionKey?.trim();
   const labelParam = params.label?.trim();
@@ -188,9 +185,7 @@ export async function resolveAgentChatTarget(params: {
         params: {
           label: labelParam,
           ...(agentIdParam ? { agentId: normalizeAgentId(agentIdParam) } : {}),
-          ...(params.context.restrictToSpawned
-            ? { spawnedBy: params.context.requesterSessionKey }
-            : {}),
+          ...(params.context.restrictToSpawned ? { spawnedBy: params.context.requesterSessionKey } : {}),
         },
         timeoutMs: 10_000,
       });

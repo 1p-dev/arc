@@ -1,16 +1,8 @@
 import { setCliSessionId } from "../../agents/cli-session.js";
-import {
-  deriveSessionTokenUsageSnapshot,
-  hasNonzeroUsage,
-  type NormalizedUsage,
-} from "../../agents/usage.js";
+import { deriveSessionTokenUsageSnapshot, hasNonzeroUsage, type NormalizedUsage } from "../../agents/usage.js";
 import type { EasyConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
-import {
-  type SessionSystemPromptReport,
-  type SessionEntry,
-  updateSessionStoreEntry,
-} from "../../config/sessions.js";
+import { type SessionSystemPromptReport, type SessionEntry, updateSessionStoreEntry } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 

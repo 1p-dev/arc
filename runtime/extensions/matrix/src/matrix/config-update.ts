@@ -97,11 +97,7 @@ export function resolveMatrixConfigPath(cfg: CoreConfig, accountId: string): str
   return `channels.matrix.accounts.${normalizedAccountId}`;
 }
 
-export function resolveMatrixConfigFieldPath(
-  cfg: CoreConfig,
-  accountId: string,
-  fieldPath: string,
-): string {
+export function resolveMatrixConfigFieldPath(cfg: CoreConfig, accountId: string, fieldPath: string): string {
   const suffix = fieldPath.trim().replace(/^\.+/, "");
   if (!suffix) {
     return resolveMatrixConfigPath(cfg, accountId);
@@ -109,11 +105,7 @@ export function resolveMatrixConfigFieldPath(
   return `${resolveMatrixConfigPath(cfg, accountId)}.${suffix}`;
 }
 
-export function updateMatrixAccountConfig(
-  cfg: CoreConfig,
-  accountId: string,
-  patch: MatrixAccountPatch,
-): CoreConfig {
+export function updateMatrixAccountConfig(cfg: CoreConfig, accountId: string, patch: MatrixAccountPatch): CoreConfig {
   const matrix = cfg.channels?.matrix ?? {};
   const normalizedAccountId = normalizeAccountId(accountId);
   const existingAccount = (findMatrixAccountConfig(cfg, normalizedAccountId) ??
@@ -212,8 +204,7 @@ export function updateMatrixAccountConfig(
   const nextAccounts = Object.fromEntries(
     Object.entries(matrix.accounts ?? {}).filter(
       ([rawAccountId]) =>
-        rawAccountId === normalizedAccountId ||
-        normalizeAccountId(rawAccountId) !== normalizedAccountId,
+        rawAccountId === normalizedAccountId || normalizeAccountId(rawAccountId) !== normalizedAccountId,
     ),
   );
 

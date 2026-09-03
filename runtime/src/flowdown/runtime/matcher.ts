@@ -29,10 +29,7 @@ export function matchEvent(matcher: EventMatcher, event: FlowEvent): boolean {
   }
 }
 
-function matchChannelMessage(
-  matcher: Extract<EventMatcher, { kind: "channel_message" }>,
-  event: FlowEvent,
-): boolean {
+function matchChannelMessage(matcher: Extract<EventMatcher, { kind: "channel_message" }>, event: FlowEvent): boolean {
   if (event.type !== "channel.message") return false;
   const p = event.payload as Record<string, unknown>;
 
@@ -61,10 +58,7 @@ function matchChannelMessage(
  * For any_of matchers, identify which child matcher won. Returns the
  * winning child or null if none matches.
  */
-export function findWinningChildMatcher(
-  matcher: EventMatcher,
-  event: FlowEvent,
-): EventMatcher | null {
+export function findWinningChildMatcher(matcher: EventMatcher, event: FlowEvent): EventMatcher | null {
   if (matcher.kind !== "any_of") return matchEvent(matcher, event) ? matcher : null;
   for (const child of matcher.matchers) {
     if (matchEvent(child, event)) return child;

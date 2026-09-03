@@ -1,5 +1,5 @@
-import { isSecretRefShape } from "./redact-snapshot.secret-ref.js";
 import { REDACTED_SENTINEL } from "./redact-snapshot.js";
+import { isSecretRefShape } from "./redact-snapshot.secret-ref.js";
 
 /**
  * `config.get` hands out a redacted view: every secret reference keeps its

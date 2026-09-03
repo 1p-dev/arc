@@ -81,9 +81,7 @@ describe("readGatewayBootConfigSnapshot", () => {
       expect(snapshot.droppedPaths ?? []).toEqual([]);
       expect(snapshot.sanitized).toBeFalsy();
       expect(snapshot.config.channels?.whatsapp?.dmPolicy).toBe("allowlist");
-      expect(((snapshot.config.channels?.telegram ?? {}) as { botToken?: string }).botToken).toBe(
-        "tg-token-value",
-      );
+      expect(((snapshot.config.channels?.telegram ?? {}) as { botToken?: string }).botToken).toBe("tg-token-value");
       expect(snapshot.config.gateway?.auth?.token).toBe("a-secret-token");
     });
   });
@@ -110,24 +108,16 @@ describe("readGatewayBootConfigSnapshot", () => {
       expect(snapshot.valid).toBe(true);
       expect(snapshot.sanitized).toBe(true);
       expect(snapshot.droppedPaths).toEqual(
-        expect.arrayContaining([
-          "identity",
-          "agent",
-          "staleFeatureFlagFromOldVersion",
-          "channels.whatsapp.dmPolicy",
-        ]),
+        expect.arrayContaining(["identity", "agent", "staleFeatureFlagFromOldVersion", "channels.whatsapp.dmPolicy"]),
       );
       // The bad value is gone...
       expect(
-        (snapshot.config as { staleFeatureFlagFromOldVersion?: unknown })
-          .staleFeatureFlagFromOldVersion,
+        (snapshot.config as { staleFeatureFlagFromOldVersion?: unknown }).staleFeatureFlagFromOldVersion,
       ).toBeUndefined();
       expect(snapshot.config.channels?.whatsapp?.dmPolicy).not.toBe("not-a-real-policy");
       // ...but every valid field survives, including the security allowlist.
       expect(snapshot.config.channels?.whatsapp?.allowFrom).toEqual(["+15555550123"]);
-      expect(((snapshot.config.channels?.telegram ?? {}) as { botToken?: string }).botToken).toBe(
-        "tg-token-value",
-      );
+      expect(((snapshot.config.channels?.telegram ?? {}) as { botToken?: string }).botToken).toBe("tg-token-value");
       expect(snapshot.config.gateway?.auth?.token).toBe("a-secret-token");
     });
   });
@@ -169,9 +159,7 @@ describe("readGatewayBootConfigSnapshot", () => {
         expect(snapshot.sanitized).toBe(true);
         expect(snapshot.droppedPaths).toEqual(["models.providers.openai-codex.models.1"]);
         expect(snapshot.config.models?.providers?.["openai-codex"]?.models).toHaveLength(1);
-        expect(snapshot.config.models?.providers?.["openai-codex"]?.models?.[0]).toMatchObject(
-          validModel,
-        );
+        expect(snapshot.config.models?.providers?.["openai-codex"]?.models?.[0]).toMatchObject(validModel);
       },
     );
   });

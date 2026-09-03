@@ -45,9 +45,7 @@ export function getCoreRegistrarIdentity(): PluginInstanceIdentity {
 }
 
 /** Return the stable, process-local capability for this exact resolved record. */
-export function getPluginInstanceIdentity(
-  record: PluginRecordIdentitySource,
-): PluginInstanceIdentity {
+export function getPluginInstanceIdentity(record: PluginRecordIdentitySource): PluginInstanceIdentity {
   const existing = identities.get(record);
   if (existing) return existing;
 

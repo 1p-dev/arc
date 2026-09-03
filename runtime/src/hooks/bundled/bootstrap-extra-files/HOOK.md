@@ -20,9 +20,7 @@ Loads additional bootstrap files into `Project Context` during `agent:bootstrap`
 
 ## Why
 
-Use this when your workspace has multiple context roots (for example monorepos) and
-you want to include extra `AGENTS.md`/`TOOLS.md`-class files without changing the
-workspace root.
+Use this when your workspace has multiple context roots (for example monorepos) and you want to include extra `AGENTS.md`/`TOOLS.md`-class files without changing the workspace root.
 
 ## Configuration
 
@@ -48,6 +46,4 @@ workspace root.
 - `patterns` (string[]): alias of `paths`.
 - `files` (string[]): alias of `paths`.
 
-All paths are resolved from the workspace and must stay inside it (including realpath checks).
-Only recognized bootstrap basenames are loaded (`AGENTS.md`, `SOUL.md`, `TOOLS.md`,
-`IDENTITY.md`, `USER.md`, `HEARTBEAT.md`, `BOOTSTRAP.md`, `MEMORY.md`, `memory.md`).
+All paths are resolved from the workspace and must stay inside it (including realpath checks). Only recognized bootstrap basenames are loaded (`AGENTS.md`, `SOUL.md`, `TOOLS.md`, `IDENTITY.md`, `USER.md`, `HEARTBEAT.md`, `BOOTSTRAP.md`, `MEMORY.md`, `memory.md`).

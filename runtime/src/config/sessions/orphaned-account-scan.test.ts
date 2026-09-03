@@ -13,14 +13,10 @@ import { scanOrphanedAccountSessions } from "./orphaned-account-scan.js";
 const created: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(
-    created.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true }).catch(() => {})),
-  );
+  await Promise.all(created.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true }).catch(() => {})));
 });
 
-async function makeStateDir(
-  stores: Record<string, Record<string, unknown>>,
-): Promise<NodeJS.ProcessEnv> {
+async function makeStateDir(stores: Record<string, Record<string, unknown>>): Promise<NodeJS.ProcessEnv> {
   const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "orphan-scan-"));
   created.push(stateDir);
   for (const [agentId, store] of Object.entries(stores)) {
@@ -61,9 +57,7 @@ describe("scanOrphanedAccountSessions", () => {
     const env = await makeStateDir({
       main: { "agent:main:telegram:frank-mai-test:direct:1": {} },
     });
-    expect(
-      (await scanOrphanedAccountSessions({ channels: { telegram: { token: "x" } }, env })).orphaned,
-    ).toEqual([]);
+    expect((await scanOrphanedAccountSessions({ channels: { telegram: { token: "x" } }, env })).orphaned).toEqual([]);
   });
 
   it("treats an unreadable or malformed store as no keys rather than an error", async () => {
@@ -102,8 +96,7 @@ describe("scanOrphanedAccountSessions", () => {
     setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
     try {
       const storePath = resolveDefaultSessionStorePath("main");
-      expect(dbUpsertEntry(storePath, "agent:main:telegram:frank-mai-test:direct:1", {} as never))
-        .toBe(true);
+      expect(dbUpsertEntry(storePath, "agent:main:telegram:frank-mai-test:direct:1", {} as never)).toBe(true);
 
       const scan = await scanOrphanedAccountSessions({ channels: renamed, env });
       expect(scan.sessionStoreFound).toBe(true);

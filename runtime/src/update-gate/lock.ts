@@ -113,9 +113,7 @@ export async function beginUpdateWalkthrough(params: {
     }
 
     const lock = readLock(db);
-    const targetsCurrentVersion = lock
-      ? isUpdateLockForVersion(lock, params.targetVersion)
-      : false;
+    const targetsCurrentVersion = lock ? isUpdateLockForVersion(lock, params.targetVersion) : false;
     const isOwn = targetsCurrentVersion && lock?.sessionKey === params.sessionKey;
     const fresh = lock ? isUpdateLockFresh(lock, now) : false;
 
@@ -166,12 +164,7 @@ export async function refreshUpdateLockIfMine(params: {
     const dbPath = updateDbPath(params.mainWorkspace);
     const db = await readUpdateDb(dbPath).catch(() => null);
     const lock = readLock(db);
-    if (
-      !db ||
-      !lock ||
-      lock.sessionKey !== params.sessionKey ||
-      !isUpdateLockForVersion(lock, params.targetVersion)
-    ) {
+    if (!db || !lock || lock.sessionKey !== params.sessionKey || !isUpdateLockForVersion(lock, params.targetVersion)) {
       return;
     }
     const now = Date.now();

@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  evaluateMattermostMentionGate,
-  mapMattermostChannelTypeToChatType,
-} from "./monitor-gating.js";
+import { evaluateMattermostMentionGate, mapMattermostChannelTypeToChatType } from "./monitor-gating.js";
 
 describe("mattermost monitor gating", () => {
   it("maps mattermost channel types to chat types", () => {

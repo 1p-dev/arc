@@ -16,9 +16,7 @@ function includesOnboardingScope(
   onboardingScopes: readonly ("text-inference" | "image-generation")[] | undefined,
   scope: "text-inference" | "image-generation",
 ): boolean {
-  return onboardingScopes
-    ? onboardingScopes.includes(scope)
-    : scope === DEFAULT_AUTH_CHOICE_ONBOARDING_SCOPE;
+  return onboardingScopes ? onboardingScopes.includes(scope) : scope === DEFAULT_AUTH_CHOICE_ONBOARDING_SCOPE;
 }
 
 function compareOptionLabels(a: AuthChoiceOption, b: AuthChoiceOption): number {
@@ -35,9 +33,7 @@ function resolveManifestProviderChoiceOptions(params?: {
   env?: NodeJS.ProcessEnv;
 }): AuthChoiceOption[] {
   return resolveManifestProviderAuthChoices(params ?? {})
-    .filter((choice) =>
-      includesOnboardingScope(choice.onboardingScopes, DEFAULT_AUTH_CHOICE_ONBOARDING_SCOPE),
-    )
+    .filter((choice) => includesOnboardingScope(choice.onboardingScopes, DEFAULT_AUTH_CHOICE_ONBOARDING_SCOPE))
     .map((choice) => ({
       value: choice.choiceId as AuthChoice,
       label: choice.choiceLabel,
@@ -54,9 +50,7 @@ function resolveRuntimeFallbackProviderChoiceOptions(params?: {
   env?: NodeJS.ProcessEnv;
 }): AuthChoiceOption[] {
   return resolveProviderWizardOptions(params ?? {})
-    .filter((option) =>
-      includesOnboardingScope(option.onboardingScopes, DEFAULT_AUTH_CHOICE_ONBOARDING_SCOPE),
-    )
+    .filter((option) => includesOnboardingScope(option.onboardingScopes, DEFAULT_AUTH_CHOICE_ONBOARDING_SCOPE))
     .map((option) => ({
       value: option.value as AuthChoice,
       label: option.label,
@@ -111,9 +105,7 @@ export function buildAuthChoiceOptions(params: {
     }
   }
 
-  const options: AuthChoiceOption[] = Array.from(optionByValue.values()).toSorted(
-    compareOptionLabels,
-  );
+  const options: AuthChoiceOption[] = Array.from(optionByValue.values()).toSorted(compareOptionLabels);
 
   if (params.includeSkip) {
     options.push({ value: "skip", label: "Skip for now" });

@@ -29,21 +29,14 @@ import {
   withCdpSocket,
 } from "./cdp.helpers.js";
 import { normalizeCdpWsUrl } from "./cdp.js";
-import {
-  type BrowserExecutable,
-  resolveBrowserExecutableForPlatform,
-} from "./chrome.executables.js";
+import { type BrowserExecutable, resolveBrowserExecutableForPlatform } from "./chrome.executables.js";
 import {
   isChromiumProcessAlive,
   purgeStaleChromiumProcessSingleton,
   readLiveChromiumProcessSingletonOwner,
   removeOwnedChromiumProcessSingleton,
 } from "./chrome.process-singleton.js";
-import {
-  decorateEasyProfile,
-  ensureProfileCleanExit,
-  isProfileDecorated,
-} from "./chrome.profile-decoration.js";
+import { decorateEasyProfile, ensureProfileCleanExit, isProfileDecorated } from "./chrome.profile-decoration.js";
 import type { ResolvedBrowserConfig, ResolvedBrowserProfile } from "./config.js";
 import {
   DEFAULT_BROWSER_WINDOW_HEIGHT,
@@ -61,11 +54,7 @@ export {
   findChromeExecutableWindows,
   resolveBrowserExecutableForPlatform,
 } from "./chrome.executables.js";
-export {
-  decorateEasyProfile,
-  ensureProfileCleanExit,
-  isProfileDecorated,
-} from "./chrome.profile-decoration.js";
+export { decorateEasyProfile, ensureProfileCleanExit, isProfileDecorated } from "./chrome.profile-decoration.js";
 
 function exists(filePath: string) {
   try {
@@ -170,9 +159,7 @@ export function attachManagedBrowserProcessDiagnostics(params: {
       try {
         removeOwnedChromiumProcessSingleton(userDataDir, { pid });
       } catch (error) {
-        log.warn(
-          `failed to clean Chromium ProcessSingleton files for profile "${profileName}": ${String(error)}`,
-        );
+        log.warn(`failed to clean Chromium ProcessSingleton files for profile "${profileName}": ${String(error)}`);
       }
     }
     // Chromium writes its dying words just before exit, and that output can
@@ -333,10 +320,7 @@ export async function getChromeWebSocketUrl(
   return normalizeCdpWsUrl(wsUrl, cdpUrl);
 }
 
-async function canRunCdpHealthCommand(
-  wsUrl: string,
-  timeoutMs = CHROME_WS_READY_TIMEOUT_MS,
-): Promise<boolean> {
+async function canRunCdpHealthCommand(wsUrl: string, timeoutMs = CHROME_WS_READY_TIMEOUT_MS): Promise<boolean> {
   return await new Promise<boolean>((resolve) => {
     const ws = openCdpWebSocket(wsUrl, {
       handshakeTimeoutMs: timeoutMs,
@@ -433,9 +417,7 @@ export async function launchEasyChrome(
 
   const exe = resolveBrowserExecutable(resolved);
   if (!exe) {
-    throw new Error(
-      "No supported browser found (Chrome/Brave/Edge/Chromium on macOS, Linux, or Windows).",
-    );
+    throw new Error("No supported browser found (Chrome/Brave/Edge/Chromium on macOS, Linux, or Windows).");
   }
 
   const userDataDir = resolveEasyUserDataDir(profile.name, profile.userDataDir);
@@ -547,9 +529,7 @@ export async function launchEasyChrome(
 
   if (!(await isChromeReachable(profile.cdpUrl))) {
     const stderrOutput = diagnostics.readStderrTail();
-    const stderrHint = stderrOutput
-      ? `\nChrome stderr:\n${stderrOutput.slice(0, CHROME_STDERR_HINT_MAX_CHARS)}`
-      : "";
+    const stderrHint = stderrOutput ? `\nChrome stderr:\n${stderrOutput.slice(0, CHROME_STDERR_HINT_MAX_CHARS)}` : "";
     const sandboxHint =
       process.platform === "linux" && !resolved.noSandbox
         ? "\nHint: If running in a container or as root, try setting browser.noSandbox: true in config."
@@ -586,10 +566,7 @@ export async function launchEasyChrome(
   };
 }
 
-export async function stopEasyChrome(
-  running: RunningChrome,
-  timeoutMs = CHROME_STOP_TIMEOUT_MS,
-) {
+export async function stopEasyChrome(running: RunningChrome, timeoutMs = CHROME_STOP_TIMEOUT_MS) {
   markManagedBrowserStopRequested(running.proc);
   if (hasRunningChromeExited(running)) {
     return;
@@ -712,17 +689,12 @@ function liveProcessIds(processIds: readonly number[]): number[] {
   return processIds.filter((pid) => isChromiumProcessAlive(pid));
 }
 
-async function waitForProcessIdsToExit(
-  processIds: readonly number[],
-  deadline: number,
-): Promise<boolean> {
+async function waitForProcessIdsToExit(processIds: readonly number[], deadline: number): Promise<boolean> {
   while (Date.now() < deadline) {
     if (liveProcessIds(processIds).length === 0) {
       return true;
     }
-    await new Promise((resolve) =>
-      setTimeout(resolve, Math.max(1, Math.min(50, deadline - Date.now()))),
-    );
+    await new Promise((resolve) => setTimeout(resolve, Math.max(1, Math.min(50, deadline - Date.now()))));
   }
   return liveProcessIds(processIds).length === 0;
 }
@@ -755,13 +727,8 @@ async function useOwnedChromeByCdp(
     return null;
   }
   const deadline = Date.now() + Math.max(1, timeoutMs);
-  const probeTimeoutMs = Math.max(
-    1,
-    Math.min(CHROME_REACHABILITY_TIMEOUT_MS, deadline - Date.now()),
-  );
-  const wsUrl = await getChromeWebSocketUrl(params.cdpUrl, probeTimeoutMs, params.ssrfPolicy).catch(
-    () => null,
-  );
+  const probeTimeoutMs = Math.max(1, Math.min(CHROME_REACHABILITY_TIMEOUT_MS, deadline - Date.now()));
+  const wsUrl = await getChromeWebSocketUrl(params.cdpUrl, probeTimeoutMs, params.ssrfPolicy).catch(() => null);
   if (!wsUrl) {
     return null;
   }
@@ -803,9 +770,7 @@ async function useOwnedChromeByCdp(
         }
         processIds = Array.from(
           new Set(
-            rows
-              .map((row) => row.id)
-              .filter((pid): pid is number => Number.isSafeInteger(pid) && Number(pid) > 0),
+            rows.map((row) => row.id).filter((pid): pid is number => Number.isSafeInteger(pid) && Number(pid) > 0),
           ),
         );
         await onOwned(send, processIds, commandTimeoutMs);
@@ -826,13 +791,10 @@ export async function isOwnedChromeByCdp(params: OwnedChromeByCdpParams): Promis
 export async function closeOwnedChromeByCdp(params: OwnedChromeByCdpParams): Promise<boolean> {
   let closeSent = false;
   const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
-  const processIds = await useOwnedChromeByCdp(
-    params,
-    async (send, _processIds, commandTimeoutMs) => {
-      closeSent = true;
-      await withCommandTimeout(send("Browser.close"), commandTimeoutMs);
-    },
-  );
+  const processIds = await useOwnedChromeByCdp(params, async (send, _processIds, commandTimeoutMs) => {
+    closeSent = true;
+    await withCommandTimeout(send("Browser.close"), commandTimeoutMs);
+  });
   if (!closeSent || !processIds) {
     return false;
   }
@@ -849,11 +811,7 @@ export async function closeOwnedChromeByCdp(params: OwnedChromeByCdpParams): Pro
   }
 
   const processesGone = liveProcessIds(processIds).length === 0;
-  const cdpGone = !(await isChromeReachable(
-    params.cdpUrl,
-    CHROME_STOP_PROBE_TIMEOUT_MS,
-    params.ssrfPolicy,
-  ));
+  const cdpGone = !(await isChromeReachable(params.cdpUrl, CHROME_STOP_PROBE_TIMEOUT_MS, params.ssrfPolicy));
   return processesGone && cdpGone;
 }
 

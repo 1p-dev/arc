@@ -191,9 +191,7 @@ describe("admission", () => {
     const waiting = [0, 1].map(() => gate.run({ maxQueueDepth: 2 }, async () => undefined));
     await sleep(5);
 
-    await expect(
-      gate.run({ maxQueueDepth: 2 }, async () => undefined),
-    ).rejects.toBeInstanceOf(GateQueueFullError);
+    await expect(gate.run({ maxQueueDepth: 2 }, async () => undefined)).rejects.toBeInstanceOf(GateQueueFullError);
 
     held.resolve();
     await Promise.all([first, ...waiting]);
@@ -210,9 +208,9 @@ describe("admission", () => {
 
     // One waiter that sheds quickly; it must leave the queue when it does,
     // rather than sitting there until a release() sweeps past it.
-    await expect(
-      gate.run({ admitWithinMs: 10, maxQueueDepth: 1 }, async () => undefined),
-    ).rejects.toBeInstanceOf(GateSkippedError);
+    await expect(gate.run({ admitWithinMs: 10, maxQueueDepth: 1 }, async () => undefined)).rejects.toBeInstanceOf(
+      GateSkippedError,
+    );
 
     const later = gate.run({ maxQueueDepth: 1 }, async () => "ok");
     held.resolve();

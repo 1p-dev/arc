@@ -57,27 +57,23 @@ function writeStoreRecording(value: string): void {
 /** Every table in the file, so "untouched" can be asserted rather than assumed. */
 function tableNames(): string[] {
   const db: DatabaseSync = new Sqlite(dbFile);
-  const rows = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
-    .all() as { name: string }[];
+  const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as {
+    name: string;
+  }[];
   db.close();
   return rows.map((row) => row.name);
 }
 
 function recordedStoreVersion(): unknown {
   const db: DatabaseSync = new Sqlite(dbFile);
-  const row = db.prepare("SELECT value FROM meta WHERE key = 'store_version'").get() as
-    | { value: string }
-    | undefined;
+  const row = db.prepare("SELECT value FROM meta WHERE key = 'store_version'").get() as { value: string } | undefined;
   db.close();
   return row === undefined ? undefined : JSON.parse(row.value);
 }
 
 describe("#576 orchestration store version gate", () => {
   it("refuses a store written by a newer build, and leaves it untouched", () => {
-    writeStoreRecording(
-      JSON.stringify({ version: ORCHESTRATION_STORE_VERSION + 1, build: "9.9.9" }),
-    );
+    writeStoreRecording(JSON.stringify({ version: ORCHESTRATION_STORE_VERSION + 1, build: "9.9.9" }));
     const before = tableNames();
     expect(before).toEqual(["meta"]);
 
@@ -190,9 +186,7 @@ describe("#576 orchestration store version gate", () => {
   });
 
   it("opens a store recording exactly this version and re-stamps which build has it", () => {
-    writeStoreRecording(
-      JSON.stringify({ version: ORCHESTRATION_STORE_VERSION, build: "earlier", commit: "earlier" }),
-    );
+    writeStoreRecording(JSON.stringify({ version: ORCHESTRATION_STORE_VERSION, build: "earlier", commit: "earlier" }));
     expect(() => getOrchestrationDb()).not.toThrow();
     // Written on every open so a store that changes hands says so.
     const stamped = recordedStoreVersion() as { version: number; build: string; commit: string };

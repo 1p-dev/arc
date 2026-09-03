@@ -1,7 +1,4 @@
-import {
-  type ProviderResolveDynamicModelContext,
-  type ProviderRuntimeModel,
-} from "easy/plugin-sdk/plugin-entry";
+import { type ProviderResolveDynamicModelContext, type ProviderRuntimeModel } from "easy/plugin-sdk/plugin-entry";
 import { createProviderApiKeyAuthMethod } from "easy/plugin-sdk/provider-auth";
 import {
   applyOpenAIConfig,
@@ -52,9 +49,7 @@ function normalizeOpenAITransport(model: ProviderRuntimeModel): ProviderRuntimeM
   };
 }
 
-function resolveOpenAIForwardCompatModel(
-  ctx: ProviderResolveDynamicModelContext,
-): ProviderRuntimeModel | undefined {
+function resolveOpenAIForwardCompatModel(ctx: ProviderResolveDynamicModelContext): ProviderRuntimeModel | undefined {
   const trimmedModelId = ctx.modelId.trim();
   const lower = trimmedModelId.toLowerCase();
   let templateIds: readonly string[];
@@ -182,8 +177,7 @@ export function buildOpenAIProvider(): ProviderPlugin {
     capabilities: {
       providerFamily: "openai",
     },
-    wrapStreamFn: (ctx) =>
-      createOpenAIAttributionHeadersWrapper(createOpenAIDefaultTransportWrapper(ctx.streamFn)),
+    wrapStreamFn: (ctx) => createOpenAIAttributionHeadersWrapper(createOpenAIDefaultTransportWrapper(ctx.streamFn)),
     buildMissingAuthMessage: (ctx) => {
       if (ctx.provider !== PROVIDER_ID || ctx.listProfileIds("openai-codex").length === 0) {
         return undefined;

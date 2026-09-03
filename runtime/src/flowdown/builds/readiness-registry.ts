@@ -16,10 +16,7 @@ export type IssuedFlowReadinessReport = FlowdownPrebuildReadinessRecord & {
   issuedAt: number;
 };
 
-type FlowReadinessReportToIssue = Omit<
-  IssuedFlowReadinessReport,
-  "issuedAt" | "readyForActivation" | "buildId"
-> & {
+type FlowReadinessReportToIssue = Omit<IssuedFlowReadinessReport, "issuedAt" | "readyForActivation" | "buildId"> & {
   readyForActivation?: boolean;
   buildId?: string | null;
 };
@@ -154,8 +151,7 @@ export function verifyIssuedFlowReadinessReport(input: {
     return {
       ok: false,
       reason: "readiness_not_issued",
-      message:
-        "The readiness report id was not issued by flowdown_check_readiness on this instance.",
+      message: "The readiness report id was not issued by flowdown_check_readiness on this instance.",
     };
   }
   if (!issued.readyForBuild || issued.phase !== "prebuild") {
@@ -175,8 +171,7 @@ export function verifyIssuedFlowReadinessReport(input: {
     return {
       ok: false,
       reason: "readiness_stale",
-      message:
-        "The issued readiness report does not match this source, ingress contract, path or Workspace.",
+      message: "The issued readiness report does not match this source, ingress contract, path or Workspace.",
     };
   }
   if (input.requireFresh) {
@@ -186,8 +181,7 @@ export function verifyIssuedFlowReadinessReport(input: {
       return {
         ok: false,
         reason: "readiness_expired",
-        message:
-          "The issued readiness report is too old for a new compile job. Re-run it in the build chat.",
+        message: "The issued readiness report is too old for a new compile job. Re-run it in the build chat.",
       };
     }
   }
@@ -208,8 +202,7 @@ export function verifyIssuedFlowActivationReadinessReport(input: {
     return {
       ok: false,
       reason: "activation_readiness_required",
-      message:
-        "External ingress stays disabled until flowdown_check_readiness phase=activation issues a ready report.",
+      message: "External ingress stays disabled until flowdown_check_readiness phase=activation issues a ready report.",
     };
   }
   const issued = getIssuedFlowReadinessReport(input.reportId.trim().toLowerCase());
@@ -217,8 +210,7 @@ export function verifyIssuedFlowActivationReadinessReport(input: {
     return {
       ok: false,
       reason: "activation_readiness_not_issued",
-      message:
-        "The activation readiness report id was not issued by flowdown_check_readiness on this instance.",
+      message: "The activation readiness report id was not issued by flowdown_check_readiness on this instance.",
     };
   }
   if (issued.phase !== "activation" || !issued.readyForActivation || !issued.buildId) {

@@ -83,9 +83,7 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
     expect(warning).toBeDefined();
     // The unresolved surface is cleared so channel startup sees "no token"
     // rather than an unresolved SecretRef object.
-    expect(
-      ((snapshot.config.channels?.telegram ?? {}) as { botToken?: unknown }).botToken,
-    ).toBeUndefined();
+    expect(((snapshot.config.channels?.telegram ?? {}) as { botToken?: unknown }).botToken).toBeUndefined();
   });
 
   it("resolves the channel secret normally when the env var is present", async () => {
@@ -104,9 +102,7 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
       loadAuthStore: emptyAuthStore,
     });
 
-    expect(((snapshot.config.channels?.telegram ?? {}) as { botToken?: unknown }).botToken).toBe(
-      "tg-secret-value",
-    );
+    expect(((snapshot.config.channels?.telegram ?? {}) as { botToken?: unknown }).botToken).toBe("tg-secret-value");
     expect(snapshot.warnings.some((entry) => entry.code === CHANNEL_DEGRADED)).toBe(false);
   });
 
@@ -182,9 +178,7 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
       loadAuthStore: emptyAuthStore,
     });
 
-    const accounts = snapshot.config.channels?.telegram?.accounts as
-      | Record<string, { botToken?: unknown }>
-      | undefined;
+    const accounts = snapshot.config.channels?.telegram?.accounts as Record<string, { botToken?: unknown }> | undefined;
     expect(accounts?.disabled?.botToken).toEqual(envRef("TEST_DISABLED_TG_TOKEN_PRESENT"));
     expect(accounts?.work?.botToken).toBe("work-token");
   });
@@ -238,17 +232,11 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
 
     // Telegram degraded + cleared...
     expect(
-      snapshot.warnings.some(
-        (entry) => entry.code === CHANNEL_DEGRADED && entry.path === "channels.telegram.botToken",
-      ),
+      snapshot.warnings.some((entry) => entry.code === CHANNEL_DEGRADED && entry.path === "channels.telegram.botToken"),
     ).toBe(true);
-    expect(
-      ((snapshot.config.channels?.telegram ?? {}) as { botToken?: unknown }).botToken,
-    ).toBeUndefined();
+    expect(((snapshot.config.channels?.telegram ?? {}) as { botToken?: unknown }).botToken).toBeUndefined();
     // ...Discord resolved.
-    expect(((snapshot.config.channels?.discord ?? {}) as { token?: unknown }).token).toBe(
-      "discord-secret",
-    );
+    expect(((snapshot.config.channels?.discord ?? {}) as { token?: unknown }).token).toBe("discord-secret");
   });
 
   it("does not inherit top-level Slack credentials when an account's own refs fail", async () => {
@@ -449,9 +437,7 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
         (entry) => entry.code === CHANNEL_DEGRADED && entry.path === "channels.telegram.botToken",
       );
       expect(warning).toBeDefined();
-      expect(
-        ((snapshot.config.channels?.telegram ?? {}) as { botToken?: unknown }).botToken,
-      ).toBeUndefined();
+      expect(((snapshot.config.channels?.telegram ?? {}) as { botToken?: unknown }).botToken).toBeUndefined();
     },
   );
 

@@ -1,16 +1,8 @@
 import { fetch as realFetch } from "undici";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "./constants.js";
-import {
-  installAgentContractHooks,
-  postJson,
-  startServerAndBase,
-} from "./server.agent-contract.test-harness.js";
-import {
-  getBrowserControlServerTestState,
-  getCdpMocks,
-  getPwMocks,
-} from "./server.control-server.test-harness.js";
+import { installAgentContractHooks, postJson, startServerAndBase } from "./server.agent-contract.test-harness.js";
+import { getBrowserControlServerTestState, getCdpMocks, getPwMocks } from "./server.control-server.test-harness.js";
 
 const state = getBrowserControlServerTestState();
 const cdpMocks = getCdpMocks();
@@ -22,9 +14,10 @@ describe("browser control server", () => {
   it("agent contract: snapshot endpoints", async () => {
     const base = await startServerAndBase();
 
-    const snapAria = (await realFetch(`${base}/snapshot?format=aria&limit=1`).then((r) =>
-      r.json(),
-    )) as { ok: boolean; format?: string };
+    const snapAria = (await realFetch(`${base}/snapshot?format=aria&limit=1`).then((r) => r.json())) as {
+      ok: boolean;
+      format?: string;
+    };
     expect(snapAria.ok).toBe(true);
     expect(snapAria.format).toBe("aria");
     expect(cdpMocks.snapshotAria).toHaveBeenCalledWith({
@@ -45,9 +38,10 @@ describe("browser control server", () => {
       maxChars: DEFAULT_AI_SNAPSHOT_MAX_CHARS,
     });
 
-    const snapAiZero = (await realFetch(`${base}/snapshot?format=ai&maxChars=0`).then((r) =>
-      r.json(),
-    )) as { ok: boolean; format?: string };
+    const snapAiZero = (await realFetch(`${base}/snapshot?format=ai&maxChars=0`).then((r) => r.json())) as {
+      ok: boolean;
+      format?: string;
+    };
     expect(snapAiZero.ok).toBe(true);
     expect(snapAiZero.format).toBe("ai");
     const [lastCall] = pwMocks.snapshotAiViaPlaywright.mock.calls.at(-1) ?? [];

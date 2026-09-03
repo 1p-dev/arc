@@ -59,9 +59,7 @@ describe("executeSendAction", () => {
       mediaUrls: string[];
     }>,
   ) {
-    expect(mocks.appendAssistantMessageToSessionTranscript).toHaveBeenCalledWith(
-      expect.objectContaining(expected),
-    );
+    expect(mocks.appendAssistantMessageToSessionTranscript).toHaveBeenCalledWith(expect.objectContaining(expected));
   }
 
   async function executePluginMirroredSend(params: {

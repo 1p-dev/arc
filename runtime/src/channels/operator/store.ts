@@ -37,9 +37,7 @@ export function resolveOperatorChannelConfigPaths(): OperatorChannelConfigPaths 
   };
 }
 
-type ParsedDocument =
-  | { status: "valid"; document: OperatorChannelConfigDocument }
-  | { status: "missing" | "invalid" };
+type ParsedDocument = { status: "valid"; document: OperatorChannelConfigDocument } | { status: "missing" | "invalid" };
 
 function parseDocument(file: string): ParsedDocument {
   try {
@@ -80,10 +78,7 @@ export function readOperatorChannelConfig(
 
   const legacy = parseDocument(paths.legacy);
   if (legacy.status !== "valid") return {};
-  if (
-    canonical.status === "missing" &&
-    path.resolve(paths.canonical) !== path.resolve(paths.legacy)
-  ) {
+  if (canonical.status === "missing" && path.resolve(paths.canonical) !== path.resolve(paths.legacy)) {
     try {
       writeDocumentAtomic(paths.canonical, legacy.document);
       console.info("[operator-config] recovered the historical config into the resolved state dir");
@@ -110,10 +105,7 @@ export async function writeOperatorChannelConfig(
   paths: OperatorChannelConfigPaths = resolveOperatorChannelConfigPaths(),
 ): Promise<void> {
   writeDocumentAtomic(paths.canonical, document);
-  if (
-    path.resolve(paths.canonical) !== path.resolve(paths.legacy) &&
-    fs.existsSync(paths.legacy)
-  ) {
+  if (path.resolve(paths.canonical) !== path.resolve(paths.legacy) && fs.existsSync(paths.legacy)) {
     try {
       writeDocumentAtomic(paths.legacy, document);
     } catch (error) {

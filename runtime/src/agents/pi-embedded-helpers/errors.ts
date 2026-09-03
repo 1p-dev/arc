@@ -72,10 +72,7 @@ export function extractProviderStatedRefusal(raw: string): string | undefined {
   }
   const withoutStatus = extractLeadingHttpStatus(trimmed)?.rest ?? trimmed;
   const unquoted = withoutStatus.replace(/^(["'])([\s\S]*)\1$/, "$2").trim();
-  if (
-    unquoted.length < PROVIDER_STATED_MIN_LENGTH ||
-    unquoted.length > PROVIDER_STATED_MAX_LENGTH
-  ) {
+  if (unquoted.length < PROVIDER_STATED_MIN_LENGTH || unquoted.length > PROVIDER_STATED_MAX_LENGTH) {
     return undefined;
   }
   if (/[{}]|"\s*:\s*|\bhtml\b|<[a-z]/i.test(unquoted)) {
@@ -101,8 +98,7 @@ export function formatBillingErrorMessage(
 ): string {
   const providerName = provider?.trim();
   const modelName = model?.trim();
-  const providerLabel =
-    providerName && modelName ? `${providerName} (${modelName})` : providerName || undefined;
+  const providerLabel = providerName && modelName ? `${providerName} (${modelName})` : providerName || undefined;
   const stated = opts?.providerStated?.trim();
   if (stated) {
     // One owner for the sentence, and the remedy is the provider's, because
@@ -194,8 +190,7 @@ export function formatCompactionFailureReason(rawReason: string | undefined): st
 }
 
 const RATE_LIMIT_ERROR_USER_MESSAGE = "⚠️ API rate limit reached. Please try again later.";
-const OVERLOADED_ERROR_USER_MESSAGE =
-  "The AI service is temporarily overloaded. Please try again in a moment.";
+const OVERLOADED_ERROR_USER_MESSAGE = "The AI service is temporarily overloaded. Please try again in a moment.";
 // Anthropic's bare `rate_limit_error`/"Rate limited" is usually a transient
 // server-side throttle, not the caller's usage limit (see
 // isTransientProviderLimitMessage). Say so plainly — the "(not your usage limit)"
@@ -229,11 +224,7 @@ function formatTransportErrorCopy(raw: string): string | undefined {
   }
   const lower = raw.toLowerCase();
 
-  if (
-    /\beconnrefused\b/i.test(raw) ||
-    lower.includes("connection refused") ||
-    lower.includes("actively refused")
-  ) {
+  if (/\beconnrefused\b/i.test(raw) || lower.includes("connection refused") || lower.includes("actively refused")) {
     return "LLM request failed: connection refused by the provider endpoint.";
   }
 
@@ -323,9 +314,7 @@ export function isContextOverflowError(errorMessage?: string): boolean {
 
   const hasRequestSizeExceeds = lower.includes("request size exceeds");
   const hasContextWindow =
-    lower.includes("context window") ||
-    lower.includes("context length") ||
-    lower.includes("maximum context length");
+    lower.includes("context window") || lower.includes("context length") || lower.includes("maximum context length");
   return (
     lower.includes("request_too_large") ||
     lower.includes("request exceeds the maximum size") ||
@@ -354,8 +343,7 @@ export function isContextOverflowError(errorMessage?: string): boolean {
   );
 }
 
-const RETRY_DELAY_CAP_PREFIX_RE =
-  /^server requested \d+(?:\.\d+)?s? retry delay \(max: [^)]+\)\.?\s*/i;
+const RETRY_DELAY_CAP_PREFIX_RE = /^server requested \d+(?:\.\d+)?s? retry delay \(max: [^)]+\)\.?\s*/i;
 const CONTEXT_WINDOW_TOO_SMALL_RE = /context window.*(too small|minimum is)/i;
 const CONTEXT_OVERFLOW_HINT_RE =
   // The last alternative carries the EXCEED-FIRST word order. Every other
@@ -490,23 +478,13 @@ const BILLING_402_HINTS = [
   "add more credits",
   "top up",
 ] as const;
-const BILLING_402_PLAN_HINTS = [
-  "upgrade your plan",
-  "upgrade plan",
-  "current plan",
-  "subscription",
-] as const;
+const BILLING_402_PLAN_HINTS = ["upgrade your plan", "upgrade plan", "current plan", "subscription"] as const;
 
 const PERIODIC_402_HINTS = ["daily", "weekly", "monthly"] as const;
 const RETRYABLE_402_RETRY_HINTS = ["try again", "retry", "temporary", "cooldown"] as const;
 const RETRYABLE_402_LIMIT_HINTS = ["usage limit", "rate limit", "organization usage"] as const;
 const RETRYABLE_402_SCOPED_HINTS = ["organization", "workspace"] as const;
-const RETRYABLE_402_SCOPED_RESULT_HINTS = [
-  "billing period",
-  "exceeded",
-  "reached",
-  "exhausted",
-] as const;
+const RETRYABLE_402_SCOPED_RESULT_HINTS = ["billing period", "exceeded", "reached", "exhausted"] as const;
 const RAW_402_MARKER_RE =
   /["']?(?:status|code)["']?\s*[:=]\s*402\b|\bhttp\s*402\b|\berror(?:\s+code)?\s*[:=]?\s*402\b|\b(?:got|returned|received)\s+(?:a\s+)?402\b|^\s*402\s+payment required\b|^\s*402\s+.*used up your points\b/i;
 const LEADING_402_WRAPPER_RE =
@@ -538,8 +516,7 @@ function hasRetryable402TransientSignal(text: string): boolean {
   const hasSpendLimit = text.includes("spend limit") || text.includes("spending limit");
   const hasScopedHint = includesAnyHint(text, RETRYABLE_402_SCOPED_HINTS);
   return (
-    (includesAnyHint(text, RETRYABLE_402_RETRY_HINTS) &&
-      includesAnyHint(text, RETRYABLE_402_LIMIT_HINTS)) ||
+    (includesAnyHint(text, RETRYABLE_402_RETRY_HINTS) && includesAnyHint(text, RETRYABLE_402_LIMIT_HINTS)) ||
     (hasPeriodicHint && (text.includes("usage limit") || hasSpendLimit)) ||
     (hasPeriodicHint && text.includes("limit") && text.includes("reset")) ||
     (hasScopedHint &&
@@ -785,21 +762,13 @@ export function formatAssistantErrorText(
 
   if (isReasoningConstraintErrorMessage(raw)) {
     return (
-      "Reasoning is required for this model endpoint. " +
-      "Use /think minimal (or any non-off level) and try again."
+      "Reasoning is required for this model endpoint. " + "Use /think minimal (or any non-off level) and try again."
     );
   }
 
   // Catch role ordering errors - including JSON-wrapped and "400" prefix variants
-  if (
-    /incorrect role information|roles must alternate|400.*role|"message".*role.*information/i.test(
-      raw,
-    )
-  ) {
-    return (
-      "Message ordering conflict - please try again. " +
-      "If this persists, use /new to start a fresh session."
-    );
+  if (/incorrect role information|roles must alternate|400.*role|"message".*role.*information/i.test(raw)) {
+    return "Message ordering conflict - please try again. " + "If this persists, use /new to start a fresh session.";
   }
 
   if (isMissingToolCallInputError(raw)) {
@@ -895,10 +864,7 @@ export function sanitizeUserFacingText(text: string, opts?: { errorContext?: boo
   // Otherwise we risk swallowing legitimate assistant text that merely *mentions* these errors.
   if (errorContext) {
     if (/incorrect role information|roles must alternate/i.test(trimmed)) {
-      return (
-        "Message ordering conflict - please try again. " +
-        "If this persists, use /new to start a fresh session."
-      );
+      return "Message ordering conflict - please try again. " + "If this persists, use /new to start a fresh session.";
     }
 
     if (shouldRewriteContextOverflowText(trimmed)) {
@@ -942,13 +908,10 @@ export function isRateLimitAssistantError(msg: AssistantMessage | undefined): bo
   return isRateLimitErrorMessage(msg.errorMessage ?? "");
 }
 
-const TOOL_CALL_INPUT_MISSING_RE =
-  /tool_(?:use|call)\.(?:input|arguments).*?(?:field required|required)/i;
-const TOOL_CALL_INPUT_PATH_RE =
-  /messages\.\d+\.content\.\d+\.tool_(?:use|call)\.(?:input|arguments)/i;
+const TOOL_CALL_INPUT_MISSING_RE = /tool_(?:use|call)\.(?:input|arguments).*?(?:field required|required)/i;
+const TOOL_CALL_INPUT_PATH_RE = /messages\.\d+\.content\.\d+\.tool_(?:use|call)\.(?:input|arguments)/i;
 
-const IMAGE_DIMENSION_ERROR_RE =
-  /image dimensions exceed max allowed size for many-image requests:\s*(\d+)\s*pixels/i;
+const IMAGE_DIMENSION_ERROR_RE = /image dimensions exceed max allowed size for many-image requests:\s*(\d+)\s*pixels/i;
 const IMAGE_DIMENSION_PATH_RE = /messages\.(\d+)\.content\.(\d+)\.image/i;
 const IMAGE_SIZE_ERROR_RE = /image exceeds\s*(\d+(?:\.\d+)?)\s*mb/i;
 
@@ -1087,10 +1050,7 @@ export function isModelNotFoundErrorMessage(raw: string): boolean {
   // is not available in your region."'): the credential is fine and other
   // models on the provider still work, so this is model-scoped. Requires the
   // word "model" so endpoint/account-level region blocks keep their own class.
-  if (
-    lower.includes("model") &&
-    /not (?:available|supported) in your (?:region|country)/.test(lower)
-  ) {
+  if (lower.includes("model") && /not (?:available|supported) in your (?:region|country)/.test(lower)) {
     return true;
   }
 

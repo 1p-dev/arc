@@ -54,10 +54,7 @@ describe("discoverProviderModels", () => {
   it("sends the apiKey as a bearer token when provided", async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ data: [{ id: "x" }] }));
     vi.stubGlobal("fetch", fetchMock);
-    await discoverProviderModels(
-      { type: "openai_compat", baseUrl: "http://h/v1" },
-      { apiKey: "sk-secret" },
-    );
+    await discoverProviderModels({ type: "openai_compat", baseUrl: "http://h/v1" }, { apiKey: "sk-secret" });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("http://h/v1/models");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer sk-secret");

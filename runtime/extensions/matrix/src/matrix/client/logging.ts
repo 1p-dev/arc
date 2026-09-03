@@ -61,8 +61,7 @@ function applyMatrixJsSdkRootLoggerMode(): void {
     matrixSdkRootMethodFactory = rootLogger.methodFactory;
     matrixSdkRootLoggerInitialized = true;
   }
-  rootLogger.methodFactory =
-    matrixSdkLogMode === "quiet" ? matrixSdkSilentMethodFactory : matrixSdkRootMethodFactory;
+  rootLogger.methodFactory = matrixSdkLogMode === "quiet" ? matrixSdkSilentMethodFactory : matrixSdkRootMethodFactory;
   rootLogger.rebuild?.();
 }
 
@@ -98,10 +97,7 @@ function createMatrixJsSdkLoggerInstance(prefix: string): MatrixJsSdkLogger {
     if (matrixSdkLogMode === "quiet") {
       return;
     }
-    (matrixSdkBaseLogger[method] as (module: string, ...args: unknown[]) => void)(
-      prefix,
-      ...messageOrObject,
-    );
+    (matrixSdkBaseLogger[method] as (module: string, ...args: unknown[]) => void)(prefix, ...messageOrObject);
   };
 
   return {

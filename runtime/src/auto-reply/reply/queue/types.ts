@@ -1,8 +1,8 @@
-import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { ExecToolDefaults } from "../../../agents/bash-tools.js";
 import type { SkillSnapshot } from "../../../agents/skills.js";
 import type { EasyConfig } from "../../../config/config.js";
 import type { SessionEntry } from "../../../config/sessions.js";
+import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
 import type { OriginatingChannelType } from "../../templating.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "../directives.js";
@@ -34,9 +34,7 @@ export class QueuedFollowupCancelledError extends Error {
   }
 }
 
-export function isQueuedFollowupCancelledError(
-  error: unknown,
-): error is QueuedFollowupCancelledError {
+export function isQueuedFollowupCancelledError(error: unknown): error is QueuedFollowupCancelledError {
   return (
     typeof error === "object" &&
     error !== null &&

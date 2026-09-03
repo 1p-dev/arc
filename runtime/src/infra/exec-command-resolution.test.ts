@@ -13,11 +13,7 @@ import {
   resolvePolicyTargetCandidatePath,
 } from "./exec-approvals.js";
 
-function buildNestedEnvShellCommand(params: {
-  envExecutable: string;
-  depth: number;
-  payload: string;
-}): string[] {
+function buildNestedEnvShellCommand(params: { envExecutable: string; depth: number; payload: string }): string[] {
   return [...Array(params.depth).fill(params.envExecutable), "/bin/sh", "-c", params.payload];
 }
 
@@ -28,11 +24,7 @@ function analyzeEnvWrapperAllowlist(params: { argv: string[]; envPath: string; c
       {
         raw: params.argv.join(" "),
         argv: params.argv,
-        resolution: resolveCommandResolutionFromArgv(
-          params.argv,
-          params.cwd,
-          makePathEnv(params.envPath),
-        ),
+        resolution: resolveCommandResolutionFromArgv(params.argv, params.cwd, makePathEnv(params.envPath)),
       },
     ],
   };
@@ -138,12 +130,7 @@ describe("exec-command-resolution", () => {
     expect(envResolution?.execution.resolvedPath).toBe(fixture.exePath);
     expect(envResolution?.execution.executableName).toBe(fixture.exeName);
 
-    const niceResolution = resolveCommandResolutionFromArgv([
-      "/usr/bin/nice",
-      "bash",
-      "-lc",
-      "echo hi",
-    ]);
+    const niceResolution = resolveCommandResolutionFromArgv(["/usr/bin/nice", "bash", "-lc", "echo hi"]);
     expect(niceResolution?.execution.rawExecutable).toBe("bash");
     expect(niceResolution?.execution.executableName.toLowerCase()).toContain("bash");
 
@@ -208,13 +195,7 @@ describe("exec-command-resolution", () => {
   });
 
   it("blocks semantic env wrappers, env -S, and deep transparent-wrapper chains", () => {
-    const blockedEnv = resolveCommandResolutionFromArgv([
-      "/usr/bin/env",
-      "FOO=bar",
-      "rg",
-      "-n",
-      "needle",
-    ]);
+    const blockedEnv = resolveCommandResolutionFromArgv(["/usr/bin/env", "FOO=bar", "rg", "-n", "needle"]);
     expect(blockedEnv?.policyBlocked).toBe(true);
     expect(blockedEnv?.execution.rawExecutable).toBe("/usr/bin/env");
 
@@ -357,17 +338,13 @@ describe("exec-command-resolution", () => {
         argv,
         resolution,
       };
-      expect(
-        resolveExecutionTargetCandidatePath(resolution ?? null, dir),
-        `${testCase.name} execution`,
-      ).toBe(testCase.expectedExecutionPath);
-      expect(
-        resolvePolicyTargetCandidatePath(resolution ?? null, dir),
-        `${testCase.name} policy`,
-      ).toBe(testCase.expectedPolicyPath);
-      expect(resolvePlannedSegmentArgv(segment), `${testCase.name} planned argv`).toEqual(
-        testCase.expectedPlannedArgv,
+      expect(resolveExecutionTargetCandidatePath(resolution ?? null, dir), `${testCase.name} execution`).toBe(
+        testCase.expectedExecutionPath,
       );
+      expect(resolvePolicyTargetCandidatePath(resolution ?? null, dir), `${testCase.name} policy`).toBe(
+        testCase.expectedPolicyPath,
+      );
+      expect(resolvePlannedSegmentArgv(segment), `${testCase.name} planned argv`).toEqual(testCase.expectedPlannedArgv);
       const evaluation = evaluateExecAllowlist({
         analysis: { ok: true, segments: [segment] },
         allowlist: [{ pattern: testCase.allowlistPattern }],
@@ -375,9 +352,7 @@ describe("exec-command-resolution", () => {
         cwd: dir,
         env: testCase.env,
       });
-      expect(evaluation.allowlistSatisfied, `${testCase.name} allowlist`).toBe(
-        testCase.allowlistSatisfied,
-      );
+      expect(evaluation.allowlistSatisfied, `${testCase.name} allowlist`).toBe(testCase.allowlistSatisfied);
     }
   });
 

@@ -7,16 +7,11 @@ import {
   createDirectTextMediaOutbound,
   createScopedChannelMediaMaxBytesResolver,
 } from "../../plugin-sdk/media-runtime.js";
-import {
-  resolveOutboundSendDep,
-  type OutboundSendDeps,
-} from "../../plugin-sdk/outbound-runtime.js";
+import { resolveOutboundSendDep, type OutboundSendDeps } from "../../plugin-sdk/outbound-runtime.js";
 import { sendMessageIMessage } from "./runtime-stubs.js";
 
 function resolveIMessageSender(deps: OutboundSendDeps | undefined) {
-  return (
-    resolveOutboundSendDep<typeof sendMessageIMessage>(deps, "imessage") ?? sendMessageIMessage
-  );
+  return resolveOutboundSendDep<typeof sendMessageIMessage>(deps, "imessage") ?? sendMessageIMessage;
 }
 
 export const imessageOutbound = createDirectTextMediaOutbound({

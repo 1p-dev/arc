@@ -43,16 +43,11 @@ function normalizeSkillEmoji(emoji?: string): string {
   return (emoji ?? "📦").replaceAll("\uFE0E", "\uFE0F");
 }
 
-const REMAINING_ESC_SEQUENCE_REGEX = new RegExp(
-  String.raw`\u001b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])`,
-  "g",
-);
+const REMAINING_ESC_SEQUENCE_REGEX = new RegExp(String.raw`\u001b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])`, "g");
 const JSON_CONTROL_CHAR_REGEX = new RegExp(String.raw`[\u0000-\u001f\u007f-\u009f]`, "g");
 
 function sanitizeJsonString(value: string): string {
-  return stripAnsi(value)
-    .replace(REMAINING_ESC_SEQUENCE_REGEX, "")
-    .replace(JSON_CONTROL_CHAR_REGEX, "");
+  return stripAnsi(value).replace(REMAINING_ESC_SEQUENCE_REGEX, "").replace(JSON_CONTROL_CHAR_REGEX, "");
 }
 
 function sanitizeJsonValue(value: unknown): unknown {
@@ -63,9 +58,7 @@ function sanitizeJsonValue(value: unknown): unknown {
     return value.map((item) => sanitizeJsonValue(item));
   }
   if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, entryValue]) => [key, sanitizeJsonValue(entryValue)]),
-    );
+    return Object.fromEntries(Object.entries(value).map(([key, entryValue]) => [key, sanitizeJsonValue(entryValue)]));
   }
   return value;
 }
@@ -149,9 +142,7 @@ export function formatSkillsList(report: SkillStatusReport, opts: SkillsListOpti
   }
 
   const lines: string[] = [];
-  lines.push(
-    `${theme.heading("Skills")} ${theme.muted(`(${eligible.length}/${skills.length} ready)`)}`,
-  );
+  lines.push(`${theme.heading("Skills")} ${theme.muted(`(${eligible.length}/${skills.length} ready)`)}`);
   lines.push(
     renderTable({
       width: tableWidth,
@@ -163,11 +154,7 @@ export function formatSkillsList(report: SkillStatusReport, opts: SkillsListOpti
   return appendClawHubHint(lines.join("\n"), opts.json);
 }
 
-export function formatSkillInfo(
-  report: SkillStatusReport,
-  skillName: string,
-  opts: SkillInfoOptions,
-): string {
+export function formatSkillInfo(report: SkillStatusReport, skillName: string, opts: SkillInfoOptions): string {
   const skill = report.skills.find((s) => s.name === skillName || s.skillKey === skillName);
 
   if (!skill) {
@@ -272,9 +259,7 @@ export function formatSkillsCheck(report: SkillStatusReport, opts: SkillsCheckOp
   const eligible = report.skills.filter((s) => s.eligible);
   const disabled = report.skills.filter((s) => s.disabled);
   const blocked = report.skills.filter((s) => s.blockedByAllowlist && !s.disabled);
-  const missingReqs = report.skills.filter(
-    (s) => !s.eligible && !s.disabled && !s.blockedByAllowlist,
-  );
+  const missingReqs = report.skills.filter((s) => !s.eligible && !s.disabled && !s.blockedByAllowlist);
 
   if (opts.json) {
     return JSON.stringify(

@@ -60,9 +60,7 @@ export type SystemdWatchdogConfig = {
  * `WATCHDOG_USEC` (set only when the unit has `WatchdogSec=`). Returns null
  * when either is missing, which is every non-systemd and every k8s run.
  */
-export function resolveSystemdWatchdogConfig(
-  env: NodeJS.ProcessEnv = process.env,
-): SystemdWatchdogConfig | null {
+export function resolveSystemdWatchdogConfig(env: NodeJS.ProcessEnv = process.env): SystemdWatchdogConfig | null {
   const notifySocket = env.NOTIFY_SOCKET?.trim();
   if (!notifySocket) {
     return null;
@@ -106,9 +104,7 @@ export type StartSystemdWatchdogOptions = {
  * runtime restarts re-run startup but must not stack timers. Returns null when
  * systemd did not ask for a watchdog.
  */
-export function startSystemdWatchdog(
-  opts: StartSystemdWatchdogOptions = {},
-): SystemdWatchdogHandle | null {
+export function startSystemdWatchdog(opts: StartSystemdWatchdogOptions = {}): SystemdWatchdogHandle | null {
   const env = opts.env ?? process.env;
   const config = resolveSystemdWatchdogConfig(env);
   if (!config) {
@@ -156,9 +152,7 @@ export function startSystemdWatchdog(
         // the right outcome -- the unit asked for heartbeats we cannot send.
         if (t - lastSendErrorAt > 10 * 60_000) {
           lastSendErrorAt = t;
-          logger.error(
-            `watchdog heartbeat failed (systemd will restart the gateway if this persists): ${String(err)}`,
-          );
+          logger.error(`watchdog heartbeat failed (systemd will restart the gateway if this persists): ${String(err)}`);
         }
         return;
       }

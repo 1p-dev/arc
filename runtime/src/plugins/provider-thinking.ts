@@ -1,10 +1,6 @@
 import { normalizeProviderId } from "../agents/provider-id.js";
 import { getActivePluginRegistry } from "./runtime.js";
-import type {
-  ProviderDefaultThinkingPolicyContext,
-  ProviderPlugin,
-  ProviderThinkingPolicyContext,
-} from "./types.js";
+import type { ProviderDefaultThinkingPolicyContext, ProviderPlugin, ProviderThinkingPolicyContext } from "./types.js";
 
 function matchesProviderId(provider: ProviderPlugin, providerId: string): boolean {
   const normalized = normalizeProviderId(providerId);
@@ -36,22 +32,16 @@ type ThinkingHookParams<TContext> = {
   context: TContext;
 };
 
-export function resolveActiveProviderBinaryThinking(
-  params: ThinkingHookParams<ProviderThinkingPolicyContext>,
-) {
+export function resolveActiveProviderBinaryThinking(params: ThinkingHookParams<ProviderThinkingPolicyContext>) {
   return resolveActiveThinkingProvider(params.provider)?.isBinaryThinking?.(params.context);
 }
 
-export function resolveActiveProviderXHighThinking(
-  params: ThinkingHookParams<ProviderThinkingPolicyContext>,
-) {
+export function resolveActiveProviderXHighThinking(params: ThinkingHookParams<ProviderThinkingPolicyContext>) {
   return resolveActiveThinkingProvider(params.provider)?.supportsXHighThinking?.(params.context);
 }
 
 export function resolveActiveProviderDefaultThinkingLevel(
   params: ThinkingHookParams<ProviderDefaultThinkingPolicyContext>,
 ) {
-  return resolveActiveThinkingProvider(params.provider)?.resolveDefaultThinkingLevel?.(
-    params.context,
-  );
+  return resolveActiveThinkingProvider(params.provider)?.resolveDefaultThinkingLevel?.(params.context);
 }

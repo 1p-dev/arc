@@ -16,19 +16,9 @@ import {
 import type { CoreConfig, MatrixRoomConfig, ReplyToMode } from "../../types.js";
 import { formatMatrixMediaUnavailableText } from "../media-text.js";
 import { fetchMatrixPollSnapshot } from "../poll-summary.js";
-import {
-  formatPollAsText,
-  isPollEventType,
-  isPollStartType,
-  parsePollStartContent,
-} from "../poll-types.js";
+import { formatPollAsText, isPollEventType, isPollStartType, parsePollStartContent } from "../poll-types.js";
 import type { LocationMessageEventContent, MatrixClient } from "../sdk.js";
-import {
-  reactMatrixMessage,
-  sendMessageMatrix,
-  sendReadReceiptMatrix,
-  sendTypingMatrix,
-} from "../send.js";
+import { reactMatrixMessage, sendMessageMatrix, sendReadReceiptMatrix, sendTypingMatrix } from "../send.js";
 import { resolveMatrixMonitorAccessState } from "./access-state.js";
 import { resolveMatrixAckReactionConfig } from "./ack-config.js";
 import type { MatrixInboundEventDeduper } from "./inbound-dedupe.js";
@@ -76,11 +66,7 @@ export type MatrixMonitorHandlerParams = {
   dropPreStartupMessages: boolean;
   inboundDeduper?: Pick<MatrixInboundEventDeduper, "claimEvent" | "commitEvent" | "releaseEvent">;
   directTracker: {
-    isDirectMessage: (params: {
-      roomId: string;
-      senderId: string;
-      selfUserId: string;
-    }) => Promise<boolean>;
+    isDirectMessage: (params: { roomId: string; senderId: string; selfUserId: string }) => Promise<boolean>;
   };
   getRoomInfo: (
     roomId: string,
@@ -238,17 +224,10 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
       const isLocationEvent =
         eventType === EventType.Location ||
         (eventType === EventType.RoomMessage && locationContent.msgtype === EventType.Location);
-      if (
-        eventType !== EventType.RoomMessage &&
-        !isPollEvent &&
-        !isLocationEvent &&
-        !isReactionEvent
-      ) {
+      if (eventType !== EventType.RoomMessage && !isPollEvent && !isLocationEvent && !isReactionEvent) {
         return;
       }
-      logVerboseMessage(
-        `matrix: inbound event room=${roomId} type=${eventType} id=${event.event_id ?? "unknown"}`,
-      );
+      logVerboseMessage(`matrix: inbound event room=${roomId} type=${eventType} id=${event.event_id ?? "unknown"}`);
       if (event.unsigned?.redacted_because) {
         return;
       }
@@ -273,11 +252,7 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
         if (typeof eventTs === "number" && eventTs < startupMs - startupGraceMs) {
           return;
         }
-        if (
-          typeof eventTs !== "number" &&
-          typeof eventAge === "number" &&
-          eventAge > startupGraceMs
-        ) {
+        if (typeof eventTs !== "number" && typeof eventAge === "number" && eventAge > startupGraceMs) {
           return;
         }
       }
@@ -327,9 +302,7 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
       }
 
       const roomInfoForConfig =
-        isRoom && needsRoomAliasesForConfig
-          ? await getRoomInfo(roomId, { includeAliases: true })
-          : undefined;
+        isRoom && needsRoomAliasesForConfig ? await getRoomInfo(roomId, { includeAliases: true }) : undefined;
       const roomAliasesForConfig = roomInfoForConfig
         ? [roomInfoForConfig.canonicalAlias ?? "", ...roomInfoForConfig.altAliases].filter(Boolean)
         : [];
@@ -344,9 +317,7 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
       const allowBotsMode = resolveMatrixAllowBotsMode(roomConfig?.allowBots ?? accountAllowBots);
       const isConfiguredBotSender = configuredBotUserIds.has(senderId);
       const roomMatchMeta = roomConfigInfo
-        ? `matchKey=${roomConfigInfo.matchKey ?? "none"} matchSource=${
-            roomConfigInfo.matchSource ?? "none"
-          }`
+        ? `matchKey=${roomConfigInfo.matchKey ?? "none"} matchSource=${roomConfigInfo.matchSource ?? "none"}`
         : "matchKey=none matchSource=none";
 
       if (isConfiguredBotSender && allowBotsMode === "off") {
@@ -446,9 +417,7 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
                   return;
                 }
               } else {
-                logVerboseMessage(
-                  `matrix pairing reminder suppressed sender=${senderId} (cooldown)`,
-                );
+                logVerboseMessage(`matrix pairing reminder suppressed sender=${senderId} (cooldown)`);
                 await commitInboundEventIfClaimed();
               }
             }
@@ -472,12 +441,7 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
         await commitInboundEventIfClaimed();
         return;
       }
-      if (
-        isRoom &&
-        groupPolicy === "allowlist" &&
-        effectiveRoomUsers.length === 0 &&
-        groupAllowConfigured
-      ) {
+      if (isRoom && groupPolicy === "allowlist" && effectiveRoomUsers.length === 0 && groupAllowConfigured) {
         if (groupAllowMatch && !groupAllowMatch.allowed) {
           logVerboseMessage(
             `matrix: blocked sender ${senderId} (groupAllowFrom, ${roomMatchMeta}, ${formatAllowlistMatchMeta(
@@ -516,12 +480,9 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
         content,
         locationText: locationPayload?.text,
       });
-      const contentUrl =
-        "url" in content && typeof content.url === "string" ? content.url : undefined;
+      const contentUrl = "url" in content && typeof content.url === "string" ? content.url : undefined;
       const contentFile =
-        "file" in content && content.file && typeof content.file === "object"
-          ? content.file
-          : undefined;
+        "file" in content && content.file && typeof content.file === "object" ? content.file : undefined;
       const mediaUrl = contentUrl ?? contentFile?.url;
       if (!mentionPrecheckText && !mediaUrl && !isPollEvent) {
         await commitInboundEventIfClaimed();
@@ -552,12 +513,7 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
         text: mentionPrecheckText,
         mentionRegexes: agentMentionRegexes,
       });
-      if (
-        isConfiguredBotSender &&
-        allowBotsMode === "mentions" &&
-        !isDirectMessage &&
-        !wasMentioned
-      ) {
+      if (isConfiguredBotSender && allowBotsMode === "mentions" && !isDirectMessage && !wasMentioned) {
         logVerboseMessage(
           `matrix: drop configured bot sender=${senderId} (allowBots=mentions, missing mention, ${roomMatchMeta})`,
         );
@@ -569,10 +525,7 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
         surface: "matrix",
       });
       const useAccessGroups = cfg.commands?.useAccessGroups !== false;
-      const hasControlCommandInMessage = core.channel.text.hasControlCommand(
-        mentionPrecheckText,
-        cfg,
-      );
+      const hasControlCommandInMessage = core.channel.text.hasControlCommand(mentionPrecheckText, cfg);
       const commandGate = resolveControlCommandGate({
         useAccessGroups,
         authorizers: commandAuthorizers,
@@ -636,12 +589,9 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
         placeholder: string;
       } | null = null;
       let mediaDownloadFailed = false;
-      const finalContentUrl =
-        "url" in content && typeof content.url === "string" ? content.url : undefined;
+      const finalContentUrl = "url" in content && typeof content.url === "string" ? content.url : undefined;
       const finalContentFile =
-        "file" in content && content.file && typeof content.file === "object"
-          ? content.file
-          : undefined;
+        "file" in content && content.file && typeof content.file === "object" ? content.file : undefined;
       const finalMediaUrl = finalContentUrl ?? finalContentFile?.url;
       const contentInfo =
         "info" in content && content.info && typeof content.info === "object"
@@ -675,8 +625,7 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
         }
       }
 
-      const rawBody =
-        locationPayload?.text ?? (typeof content.body === "string" ? content.body.trim() : "");
+      const rawBody = locationPayload?.text ?? (typeof content.body === "string" ? content.body.trim() : "");
       const bodyText = resolveMatrixInboundBodyText({
         rawBody,
         filename: typeof content.filename === "string" ? content.filename : undefined,
@@ -833,9 +782,7 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
 
       if (_messageId) {
         sendReadReceiptMatrix(roomId, _messageId, client).catch((err) => {
-          logVerboseMessage(
-            `matrix: read receipt failed room=${roomId} id=${_messageId}: ${String(err)}`,
-          );
+          logVerboseMessage(`matrix: read receipt failed room=${roomId} id=${_messageId}: ${String(err)}`);
         });
       }
 
@@ -945,9 +892,7 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
         return;
       }
       const finalCount = counts.final;
-      logVerboseMessage(
-        `matrix: delivered ${finalCount} reply${finalCount === 1 ? "" : "ies"} to ${replyTarget}`,
-      );
+      logVerboseMessage(`matrix: delivered ${finalCount} reply${finalCount === 1 ? "" : "ies"} to ${replyTarget}`);
       await commitInboundEventIfClaimed();
     } catch (err) {
       runtime.error?.(`matrix handler failed: ${String(err)}`);

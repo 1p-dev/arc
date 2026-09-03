@@ -44,8 +44,7 @@ export function parseAudioSourceProbe(stdout: string): AudioSourceProbe {
   if (!audioStream) {
     throw new Error("Media source has no audio stream");
   }
-  const durationSeconds =
-    parsePositiveSeconds(parsed.format?.duration) ?? parsePositiveSeconds(audioStream.duration);
+  const durationSeconds = parsePositiveSeconds(parsed.format?.duration) ?? parsePositiveSeconds(audioStream.duration);
   if (!durationSeconds) {
     throw new Error("Audio source has no finite positive duration");
   }
@@ -136,9 +135,7 @@ function mergeTranscriptPair(left: string, right: string, maxOverlapWords: numbe
   for (let overlap = overlapLimit; overlap >= 2; overlap -= 1) {
     let matches = true;
     for (let offset = 0; offset < overlap; offset += 1) {
-      const leftWord = normalizeTranscriptWord(
-        leftWords[leftWords.length - overlap + offset] ?? "",
-      );
+      const leftWord = normalizeTranscriptWord(leftWords[leftWords.length - overlap + offset] ?? "");
       const rightWord = normalizeTranscriptWord(rightWords[offset] ?? "");
       if (!leftWord || leftWord !== rightWord) {
         matches = false;
@@ -161,10 +158,7 @@ export function mergeOverlappingTranscripts(
   if (!Number.isSafeInteger(maxOverlapWords) || maxOverlapWords < 0) {
     throw new Error("maxOverlapWords must be a non-negative integer");
   }
-  return transcripts.reduce(
-    (merged, transcript) => mergeTranscriptPair(merged, transcript, maxOverlapWords),
-    "",
-  );
+  return transcripts.reduce((merged, transcript) => mergeTranscriptPair(merged, transcript, maxOverlapWords), "");
 }
 
 function formatFfmpegSeconds(milliseconds: number): string {

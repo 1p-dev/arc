@@ -97,17 +97,10 @@ function parseBashRequest(raw: string): BashRequest | null {
   return { action: "run", command: rest };
 }
 
-function resolveRawCommandBody(params: {
-  ctx: MsgContext;
-  cfg: EasyConfig;
-  agentId?: string;
-  isGroup: boolean;
-}) {
+function resolveRawCommandBody(params: { ctx: MsgContext; cfg: EasyConfig; agentId?: string; isGroup: boolean }) {
   const source = params.ctx.CommandBody ?? params.ctx.RawBody ?? params.ctx.Body ?? "";
   const stripped = stripStructuralPrefixes(source);
-  return params.isGroup
-    ? stripMentions(stripped, params.ctx, params.cfg, params.agentId)
-    : stripped;
+  return params.isGroup ? stripMentions(stripped, params.ctx, params.cfg, params.agentId) : stripped;
 }
 
 function getScopedSession(sessionId: string) {
@@ -235,8 +228,7 @@ export async function handleBashChatCommand(params: {
   }
 
   if (request.action === "poll") {
-    const sessionId =
-      request.sessionId?.trim() || (liveJob?.state === "running" ? liveJob.sessionId : "");
+    const sessionId = request.sessionId?.trim() || (liveJob?.state === "running" ? liveJob.sessionId : "");
     if (!sessionId) {
       return { text: "⚙️ No active bash job." };
     }
@@ -278,8 +270,7 @@ export async function handleBashChatCommand(params: {
   }
 
   if (request.action === "stop") {
-    const sessionId =
-      request.sessionId?.trim() || (liveJob?.state === "running" ? liveJob.sessionId : "");
+    const sessionId = request.sessionId?.trim() || (liveJob?.state === "running" ? liveJob.sessionId : "");
     if (!sessionId) {
       return { text: "⚙️ No active bash job." };
     }
@@ -312,8 +303,7 @@ export async function handleBashChatCommand(params: {
 
   // request.action === "run"
   if (liveJob) {
-    const label =
-      liveJob.state === "running" ? formatSessionSnippet(liveJob.sessionId) : "starting";
+    const label = liveJob.state === "running" ? formatSessionSnippet(liveJob.sessionId) : "starting";
     return {
       text: `⚠️ A bash job is already running (${label}). Use !poll / !stop (or /bash poll / /bash stop).`,
     };
@@ -382,11 +372,7 @@ export async function handleBashChatCommand(params: {
         ? result.details.aggregated
         : result.content.map((chunk) => (chunk.type === "text" ? chunk.text : "")).join("\n");
     return {
-      text: [
-        `⚙️ bash: ${commandText}`,
-        `Exit: ${exitCode}`,
-        formatOutputBlock(output || "(no output)"),
-      ].join("\n"),
+      text: [`⚙️ bash: ${commandText}`, `Exit: ${exitCode}`, formatOutputBlock(output || "(no output)")].join("\n"),
     };
   } catch (err) {
     activeJob = null;

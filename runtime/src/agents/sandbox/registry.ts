@@ -125,10 +125,7 @@ async function writeRegistryFile<T extends RegistryEntry>(
 }
 
 export async function readRegistry(): Promise<SandboxRegistry> {
-  const registry = await readRegistryFromFile<SandboxRegistryEntry>(
-    SANDBOX_REGISTRY_PATH,
-    "fallback",
-  );
+  const registry = await readRegistryFromFile<SandboxRegistryEntry>(SANDBOX_REGISTRY_PATH, "fallback");
   return {
     entries: registry.entries.map((entry) => normalizeSandboxRegistryEntry(entry)),
   };
@@ -168,9 +165,7 @@ async function withRegistryMutation<T extends RegistryEntry>(
 }
 
 export async function updateRegistry(entry: SandboxRegistryEntry) {
-  await withRegistryMutation<SandboxRegistryEntry>(SANDBOX_REGISTRY_PATH, (entries) =>
-    upsertEntry(entries, entry),
-  );
+  await withRegistryMutation<SandboxRegistryEntry>(SANDBOX_REGISTRY_PATH, (entries) => upsertEntry(entries, entry));
 }
 
 export async function removeRegistryEntry(containerName: string) {
@@ -184,28 +179,21 @@ export async function removeRegistryEntry(containerName: string) {
 }
 
 export async function readBrowserRegistry(): Promise<SandboxBrowserRegistry> {
-  return await readRegistryFromFile<SandboxBrowserRegistryEntry>(
-    SANDBOX_BROWSER_REGISTRY_PATH,
-    "fallback",
-  );
+  return await readRegistryFromFile<SandboxBrowserRegistryEntry>(SANDBOX_BROWSER_REGISTRY_PATH, "fallback");
 }
 
 export async function updateBrowserRegistry(entry: SandboxBrowserRegistryEntry) {
-  await withRegistryMutation<SandboxBrowserRegistryEntry>(
-    SANDBOX_BROWSER_REGISTRY_PATH,
-    (entries) => upsertEntry(entries, entry),
+  await withRegistryMutation<SandboxBrowserRegistryEntry>(SANDBOX_BROWSER_REGISTRY_PATH, (entries) =>
+    upsertEntry(entries, entry),
   );
 }
 
 export async function removeBrowserRegistryEntry(containerName: string) {
-  await withRegistryMutation<SandboxBrowserRegistryEntry>(
-    SANDBOX_BROWSER_REGISTRY_PATH,
-    (entries) => {
-      const next = removeEntry(entries, containerName);
-      if (next.length === entries.length) {
-        return null;
-      }
-      return next;
-    },
-  );
+  await withRegistryMutation<SandboxBrowserRegistryEntry>(SANDBOX_BROWSER_REGISTRY_PATH, (entries) => {
+    const next = removeEntry(entries, containerName);
+    if (next.length === entries.length) {
+      return null;
+    }
+    return next;
+  });
 }

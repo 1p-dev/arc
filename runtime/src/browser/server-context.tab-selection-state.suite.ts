@@ -9,21 +9,14 @@ import "./server-context.chrome-test-harness.js";
 import * as cdpModule from "./cdp.js";
 import { InvalidBrowserNavigationUrlError } from "./navigation-guard.js";
 import { createBrowserRouteContext } from "./server-context.js";
-import {
-  makeManagedTabsWithNew,
-  makeState,
-  originalFetch,
-} from "./server-context.remote-tab-ops.harness.js";
+import { makeManagedTabsWithNew, makeState, originalFetch } from "./server-context.remote-tab-ops.harness.js";
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
   vi.restoreAllMocks();
 });
 
-function seedRunningProfileState(
-  state: ReturnType<typeof makeState>,
-  profileName = "openclaw",
-): void {
+function seedRunningProfileState(state: ReturnType<typeof makeState>, profileName = "openclaw"): void {
   (state.profiles as Map<string, unknown>).set(profileName, {
     profile: { name: profileName },
     running: { pid: 1234, proc: { on: vi.fn() } },
@@ -33,10 +26,7 @@ function seedRunningProfileState(
 
 async function expectOldManagedTabClose(fetchMock: ReturnType<typeof vi.fn>): Promise<void> {
   await vi.waitFor(() => {
-    expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining("/json/close/OLD1"),
-      expect.any(Object),
-    );
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/json/close/OLD1"), expect.any(Object));
   });
 }
 
@@ -75,10 +65,7 @@ function createManagedTabListFetchMock(params: {
   });
 }
 
-async function openManagedTabWithRunningProfile(params: {
-  fetchMock: ReturnType<typeof vi.fn>;
-  url?: string;
-}) {
+async function openManagedTabWithRunningProfile(params: { fetchMock: ReturnType<typeof vi.fn>; url?: string }) {
   global.fetch = withFetchPreconnect(params.fetchMock);
   const state = makeState("openclaw");
   seedRunningProfileState(state);
@@ -89,9 +76,7 @@ async function openManagedTabWithRunningProfile(params: {
 
 describe("browser server-context tab selection state", () => {
   it("updates lastTargetId when openTab is created via CDP", async () => {
-    const createTargetViaCdp = vi
-      .spyOn(cdpModule, "createTargetViaCdp")
-      .mockResolvedValue({ targetId: "CREATED" });
+    const createTargetViaCdp = vi.spyOn(cdpModule, "createTargetViaCdp").mockResolvedValue({ targetId: "CREATED" });
 
     const fetchMock = vi.fn(async (url: unknown) => {
       const u = String(url);
@@ -145,10 +130,7 @@ describe("browser server-context tab selection state", () => {
     const opened = await openManagedTabWithRunningProfile({ fetchMock });
     expect(opened.targetId).toBe("NEW");
     await expectOldManagedTabClose(fetchMock);
-    expect(fetchMock).not.toHaveBeenCalledWith(
-      expect.stringContaining("/json/close/NEW"),
-      expect.anything(),
-    );
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/json/close/NEW"), expect.anything());
   });
 
   it("does not fail tab open when managed-tab cleanup list fails", async () => {
@@ -206,10 +188,7 @@ describe("browser server-context tab selection state", () => {
 
     const opened = await openclaw.openTab("http://127.0.0.1:3009");
     expect(opened.targetId).toBe("NEW");
-    expect(fetchMock).not.toHaveBeenCalledWith(
-      expect.stringContaining("/json/close/"),
-      expect.anything(),
-    );
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/json/close/"), expect.anything());
   });
 
   it("does not block openTab on slow best-effort cleanup closes", async () => {
@@ -245,9 +224,7 @@ describe("browser server-context tab selection state", () => {
     const ctx = createBrowserRouteContext({ getState: () => state });
     const openclaw = ctx.forProfile("openclaw");
 
-    await expect(openclaw.openTab("file:///etc/passwd")).rejects.toBeInstanceOf(
-      InvalidBrowserNavigationUrlError,
-    );
+    await expect(openclaw.openTab("file:///etc/passwd")).rejects.toBeInstanceOf(InvalidBrowserNavigationUrlError);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

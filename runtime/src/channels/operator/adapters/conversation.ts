@@ -3,11 +3,7 @@ import {
   findSolePendingForChannelTarget,
   isConfiguredOperatorChannelTarget,
 } from "../registry.js";
-import type {
-  AdapterInboundMatch,
-  OperatorChannelInboundEvent,
-  OperatorChannelReturnAdapter,
-} from "./contract.js";
+import type { AdapterInboundMatch, OperatorChannelInboundEvent, OperatorChannelReturnAdapter } from "./contract.js";
 
 export type ConversationReplyAdapterConfig = {
   channel: string;
@@ -16,9 +12,7 @@ export type ConversationReplyAdapterConfig = {
 };
 
 /** Correlate a reply while leaving the conversation owned by its channel agent. */
-export function createConversationReplyAdapter(
-  cfg: ConversationReplyAdapterConfig,
-): OperatorChannelReturnAdapter {
+export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConfig): OperatorChannelReturnAdapter {
   const channel = cfg.channel.trim().toLowerCase();
   return {
     id: channel,
@@ -45,9 +39,7 @@ export function createConversationReplyAdapter(
           replyToMessageId: event.replyToMessageId,
         });
         if (request) {
-          cfg.log?.info(
-            `native-reply match request=${request.id} conversation=${conversationId}`,
-          );
+          cfg.log?.info(`native-reply match request=${request.id} conversation=${conversationId}`);
           return {
             matched: true,
             requestId: request.id,

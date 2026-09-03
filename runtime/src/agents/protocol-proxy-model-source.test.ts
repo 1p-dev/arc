@@ -8,10 +8,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import {
-  registerProtocolProxyModelSource,
-  requireProtocolProxyModelSource,
-} from "./protocol-proxy-model-source.js";
+import { registerProtocolProxyModelSource, requireProtocolProxyModelSource } from "./protocol-proxy-model-source.js";
 
 const SLOT = Symbol.for("easy.agents.protocol-proxy-model-source");
 
@@ -21,9 +18,7 @@ describe("the protocol-proxy model source slot", () => {
     const saved = state.source;
     try {
       state.source = undefined;
-      expect(() => requireProtocolProxyModelSource()).toThrow(
-        /protocol-proxy model source is not registered/,
-      );
+      expect(() => requireProtocolProxyModelSource()).toThrow(/protocol-proxy model source is not registered/);
 
       const lister = (async () => []) as never;
       registerProtocolProxyModelSource(lister);

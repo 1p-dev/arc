@@ -82,9 +82,7 @@ describe("pw-tools-core", () => {
   });
   it("rewrites covered/hidden errors into interactable hints", async () => {
     const click = vi.fn(async () => {
-      throw new Error(
-        "Element is not receiving pointer events because another element intercepts pointer events",
-      );
+      throw new Error("Element is not receiving pointer events because another element intercepts pointer events");
     });
     setPwToolsCoreCurrentRefLocator({ click });
     setPwToolsCoreCurrentPage({});

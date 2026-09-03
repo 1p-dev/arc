@@ -35,8 +35,6 @@ describe("resolveNormalizedAccountEntry", () => {
     const inherited = { default: { id: "polluted" } };
     const accounts = Object.create(inherited) as Record<string, { id: string }>;
 
-    expect(
-      resolveNormalizedAccountEntry(accounts, "default", (accountId) => accountId),
-    ).toBeUndefined();
+    expect(resolveNormalizedAccountEntry(accounts, "default", (accountId) => accountId)).toBeUndefined();
   });
 });

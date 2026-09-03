@@ -9,8 +9,7 @@ vi.mock("./npm-registry-spec.js", () => ({
 }));
 
 vi.mock("./npm-pack-install.js", () => ({
-  installFromNpmSpecArchiveWithInstaller: (...args: unknown[]) =>
-    installFromNpmSpecArchiveWithInstallerMock(...args),
+  installFromNpmSpecArchiveWithInstaller: (...args: unknown[]) => installFromNpmSpecArchiveWithInstallerMock(...args),
   finalizeNpmSpecArchiveInstall: (...args: unknown[]) => finalizeNpmSpecArchiveInstallMock(...args),
 }));
 

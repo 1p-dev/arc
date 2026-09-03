@@ -9,15 +9,11 @@ import {
 import type { ProviderPlugin, ProviderRuntimeModel } from "./types.js";
 
 type ResolvePluginProviders = typeof import("./providers.runtime.js").resolvePluginProviders;
-type ResolveNonBundledProviderPluginIds =
-  typeof import("./providers.js").resolveNonBundledProviderPluginIds;
-type ResolveOwningPluginIdsForProvider =
-  typeof import("./providers.js").resolveOwningPluginIdsForProvider;
+type ResolveNonBundledProviderPluginIds = typeof import("./providers.js").resolveNonBundledProviderPluginIds;
+type ResolveOwningPluginIdsForProvider = typeof import("./providers.js").resolveOwningPluginIdsForProvider;
 
 const resolvePluginProvidersMock = vi.fn<ResolvePluginProviders>((_) => [] as ProviderPlugin[]);
-const resolveNonBundledProviderPluginIdsMock = vi.fn<ResolveNonBundledProviderPluginIds>(
-  (_) => [] as string[],
-);
+const resolveNonBundledProviderPluginIdsMock = vi.fn<ResolveNonBundledProviderPluginIds>((_) => [] as string[]);
 const resolveOwningPluginIdsForProviderMock = vi.fn<ResolveOwningPluginIdsForProvider>(
   (_) => undefined as string[] | undefined,
 );
@@ -62,10 +58,8 @@ describe("provider-runtime", () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.doMock("./providers.js", () => ({
-      resolveNonBundledProviderPluginIds: (params: unknown) =>
-        resolveNonBundledProviderPluginIdsMock(params as never),
-      resolveOwningPluginIdsForProvider: (params: unknown) =>
-        resolveOwningPluginIdsForProviderMock(params as never),
+      resolveNonBundledProviderPluginIds: (params: unknown) => resolveNonBundledProviderPluginIdsMock(params as never),
+      resolveOwningPluginIdsForProvider: (params: unknown) => resolveOwningPluginIdsForProviderMock(params as never),
     }));
     vi.doMock("./providers.runtime.js", () => ({
       resolvePluginProviders: (params: unknown) => resolvePluginProvidersMock(params as never),
@@ -228,11 +222,9 @@ describe("provider-runtime", () => {
             ...model,
             api: "openai-codex-responses",
           }),
-          formatApiKey: (cred) =>
-            cred.type === "oauth" ? JSON.stringify({ token: cred.access }) : "",
+          formatApiKey: (cred) => (cred.type === "oauth" ? JSON.stringify({ token: cred.access }) : ""),
           refreshOAuth,
-          buildAuthDoctorHint: ({ provider, profileId }) =>
-            provider === "demo" ? `Repair ${profileId}` : undefined,
+          buildAuthDoctorHint: ({ provider, profileId }) => (provider === "demo" ? `Repair ${profileId}` : undefined),
           prepareRuntimeAuth,
           resolveUsageAuth,
           fetchUsageSnapshot,
@@ -246,8 +238,7 @@ describe("provider-runtime", () => {
           id: "openai",
           label: "OpenAI",
           auth: [],
-          buildMissingAuthMessage: () =>
-            `No API key found for provider "openai". Use ${CODEX_MISSING_AUTH_HINT_REF}.`,
+          buildMissingAuthMessage: () => `No API key found for provider "openai". Use ${CODEX_MISSING_AUTH_HINT_REF}.`,
           suppressBuiltInModel: ({ provider, modelId }) =>
             provider === "azure-openai-responses" && modelId === "gpt-5.3-codex-spark"
               ? { suppress: true, errorMessage: "openai-codex/gpt-5.3-codex-spark" }
@@ -490,10 +481,7 @@ describe("provider-runtime", () => {
 
     expect(prepareDynamicModel).toHaveBeenCalledTimes(1);
     expect(refreshOAuth).toHaveBeenCalledTimes(1);
-    expect(refreshOAuth).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: "demo" }),
-      refreshSignal,
-    );
+    expect(refreshOAuth).toHaveBeenCalledWith(expect.objectContaining({ provider: "demo" }), refreshSignal);
     expect(prepareRuntimeAuth).toHaveBeenCalledTimes(1);
     expect(resolveUsageAuth).toHaveBeenCalledTimes(1);
     expect(fetchUsageSnapshot).toHaveBeenCalledTimes(1);

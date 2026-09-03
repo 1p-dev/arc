@@ -1,10 +1,6 @@
 import { getUsageDb, usageStatement } from "./database.js";
 import type { PromptSummary } from "./prompt-summary.js";
-import {
-  readMeteringChangedAt,
-  USAGE_EVENT_RETENTION_DAYS,
-  USAGE_EVENT_ROW_CEILING,
-} from "./schema.js";
+import { readMeteringChangedAt, USAGE_EVENT_RETENTION_DAYS, USAGE_EVENT_ROW_CEILING } from "./schema.js";
 
 // Reads and writes over usage.db.
 //
@@ -340,14 +336,11 @@ export function listUsageEvents(query: UsageLogQuery = {}): UsageLogPage {
         : USAGE_LOG_DEFAULT_LIMIT,
     ),
   );
-  const skip = Math.max(
-    0,
-    typeof query.skip === "number" && Number.isFinite(query.skip) ? Math.floor(query.skip) : 0,
-  );
+  const skip = Math.max(0, typeof query.skip === "number" && Number.isFinite(query.skip) ? Math.floor(query.skip) : 0);
   const { where, values } = buildLogFilter(query);
-  const totalRow = usageStatement(`SELECT COUNT(*) AS total FROM usage_events ${where}`).get(
-    ...values,
-  ) as { total?: number } | undefined;
+  const totalRow = usageStatement(`SELECT COUNT(*) AS total FROM usage_events ${where}`).get(...values) as
+    | { total?: number }
+    | undefined;
   const rows = usageStatement(
     `SELECT id, ts, source, subject_id, session_key, model, channel,
               input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
@@ -386,11 +379,7 @@ export function listUsageRollups(params: {
   const endDay = usageDay(Math.max(params.startMs, params.endMs));
   const values: Array<string | number> = [startDay, endDay];
   let sourceClause = "";
-  const sources = params.source
-    ? Array.isArray(params.source)
-      ? params.source
-      : [params.source]
-    : [];
+  const sources = params.source ? (Array.isArray(params.source) ? params.source : [params.source]) : [];
   if (sources.length > 0) {
     sourceClause = ` AND source IN (${sources.map(() => "?").join(", ")})`;
     values.push(...sources);
@@ -425,11 +414,10 @@ export function listUsageRollups(params: {
  * Deletes run in bounded batches so the write lock is never held long enough to
  * stall a live call.
  */
-export function pruneUsageEvents(params?: {
-  now?: number;
-  retentionDays?: number;
-  rowCeiling?: number;
-}): { deletedByAge: number; deletedByCeiling: number } {
+export function pruneUsageEvents(params?: { now?: number; retentionDays?: number; rowCeiling?: number }): {
+  deletedByAge: number;
+  deletedByCeiling: number;
+} {
   const now = params?.now ?? Date.now();
   const retentionDays = params?.retentionDays ?? USAGE_EVENT_RETENTION_DAYS;
   const rowCeiling = params?.rowCeiling ?? USAGE_EVENT_ROW_CEILING;
@@ -449,9 +437,7 @@ export function pruneUsageEvents(params?: {
   }
 
   let deletedByCeiling = 0;
-  const countRow = usageStatement(`SELECT COUNT(*) AS total FROM usage_events`).get() as
-    | { total?: number }
-    | undefined;
+  const countRow = usageStatement(`SELECT COUNT(*) AS total FROM usage_events`).get() as { total?: number } | undefined;
   let excess = Number(countRow?.total ?? 0) - rowCeiling;
   while (excess > 0) {
     const batch = Math.min(excess, PRUNE_BATCH_ROWS);

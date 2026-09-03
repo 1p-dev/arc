@@ -65,22 +65,15 @@ type RestartRecord = {
 };
 
 function resolveTimingPolicy(
-  deps: Pick<
-    ChannelHealthMonitorDeps,
-    "startupGraceMs" | "channelStartupGraceMs" | "staleEventThresholdMs" | "timing"
-  >,
+  deps: Pick<ChannelHealthMonitorDeps, "startupGraceMs" | "channelStartupGraceMs" | "staleEventThresholdMs" | "timing">,
 ): ChannelHealthTimingPolicy {
   return {
     monitorStartupGraceMs:
       deps.timing?.monitorStartupGraceMs ?? deps.startupGraceMs ?? DEFAULT_MONITOR_STARTUP_GRACE_MS,
     channelConnectGraceMs:
-      deps.timing?.channelConnectGraceMs ??
-      deps.channelStartupGraceMs ??
-      DEFAULT_CHANNEL_CONNECT_GRACE_MS,
+      deps.timing?.channelConnectGraceMs ?? deps.channelStartupGraceMs ?? DEFAULT_CHANNEL_CONNECT_GRACE_MS,
     staleEventThresholdMs:
-      deps.timing?.staleEventThresholdMs ??
-      deps.staleEventThresholdMs ??
-      DEFAULT_CHANNEL_STALE_EVENT_THRESHOLD_MS,
+      deps.timing?.staleEventThresholdMs ?? deps.staleEventThresholdMs ?? DEFAULT_CHANNEL_STALE_EVENT_THRESHOLD_MS,
   };
 }
 
@@ -225,9 +218,7 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
             restartRecords.set(key, record);
             if (!terminalSkipLogged.has(key)) {
               terminalSkipLogged.add(key);
-              const recovery = describeTerminalChannelRecovery(
-                CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE,
-              );
+              const recovery = describeTerminalChannelRecovery(CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE);
               log.warn?.(
                 `[${channelId}:${accountId}] health-monitor: not auto-restarting (${CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE}, reason: gave-up); ${recovery}`,
               );
@@ -255,9 +246,7 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
             restartRecords.set(key, record);
             channelManager.markChannelRestartExhausted(channel, accountId, diagnostic);
             terminalSkipLogged.add(key);
-            const recovery = describeTerminalChannelRecovery(
-              CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE,
-            );
+            const recovery = describeTerminalChannelRecovery(CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE);
             log.warn?.(
               `[${channelId}:${accountId}] health-monitor: not auto-restarting (${CHANNEL_RESTART_EXHAUSTED_HEALTH_STATE}, reason: ${reason}); ${recovery}`,
             );

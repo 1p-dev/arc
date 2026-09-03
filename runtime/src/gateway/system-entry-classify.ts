@@ -94,10 +94,7 @@ export function classifyErrorToSystemEntry(
     type = "usage-limit";
   } else if (isAuthErrorMessage(raw)) {
     type = "auth";
-  } else if (
-    isCloudflareOrHtmlErrorPage(raw) ||
-    (/\bunavailable\b/i.test(raw) && /\b50[234]\b/.test(raw))
-  ) {
+  } else if (isCloudflareOrHtmlErrorPage(raw) || (/\bunavailable\b/i.test(raw) && /\b50[234]\b/.test(raw))) {
     // Cloudflare/HTML 5xx pages, and the formatted "service temporarily
     // unavailable (HTTP 50x)" message (the upstream formatter strips the raw
     // HTML signature before we see it) -- both are infrastructure/transport.

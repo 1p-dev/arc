@@ -19,11 +19,7 @@ vi.mock("../plugins/provider-runtime.js", () => ({
 // Static import (no vi.resetModules) so this file and provider-usage.auth.js
 // share ONE auth-profile store module instance -- otherwise the runtime
 // snapshot we inject lands on a different module's Map than the resolver reads.
-import {
-  __testing,
-  describeProviderUsageAuthResolutionIssue,
-  resolveProviderAuths,
-} from "./provider-usage.auth.js";
+import { __testing, describeProviderUsageAuthResolutionIssue, resolveProviderAuths } from "./provider-usage.auth.js";
 
 const pluginsOff = { plugins: { enabled: false } } as never;
 
@@ -47,9 +43,7 @@ describe("resolveProviderAuths multi-account fan-out", () => {
     const terminal = describeProviderUsageAuthResolutionIssue({
       provider: "anthropic",
       credentialType: "oauth",
-      error: new Error(
-        "OAuth refresh token was revoked. Authorization: Bearer example-sensitive-value-for-redaction",
-      ),
+      error: new Error("OAuth refresh token was revoked. Authorization: Bearer example-sensitive-value-for-redaction"),
     });
     const transient = describeProviderUsageAuthResolutionIssue({
       provider: "anthropic",

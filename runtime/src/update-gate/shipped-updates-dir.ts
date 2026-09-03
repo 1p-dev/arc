@@ -14,10 +14,7 @@
  * plugin's answer in a source checkout.
  */
 
-import {
-  easyBundledContentDirCandidates,
-  resolveEasyBundledContentDir,
-} from "../canon/bundled-content-dir.js";
+import { easyBundledContentDirCandidates, resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
 import { VERSION_UPDATES_DIRNAME } from "./shipped-notes.js";
 
 type Env = NodeJS.ProcessEnv;
@@ -29,10 +26,7 @@ type Env = NodeJS.ProcessEnv;
  * as a runtime asset). Exported so the layout can be pinned without a real
  * install.
  */
-export function easyShippedUpdatesDirCandidates(
-  packageRoot: string | null,
-  env: Env = process.env,
-): string[] {
+export function easyShippedUpdatesDirCandidates(packageRoot: string | null, env: Env = process.env): string[] {
   return easyBundledContentDirCandidates(packageRoot, VERSION_UPDATES_DIRNAME, env);
 }
 

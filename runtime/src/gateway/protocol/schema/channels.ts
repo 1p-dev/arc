@@ -140,10 +140,7 @@ const ChannelIngressAdmissionCheckSchema = Type.Object(
     status: Type.Union([Type.Literal("pass"), Type.Literal("block"), Type.Literal("unknown")]),
     message: NonEmptyString,
     evidence: Type.Optional(
-      Type.Record(
-        Type.String(),
-        Type.Union([Type.String(), Type.Number(), Type.Boolean(), Type.Null()]),
-      ),
+      Type.Record(Type.String(), Type.Union([Type.String(), Type.Number(), Type.Boolean(), Type.Null()])),
     ),
   },
   { additionalProperties: false },

@@ -58,9 +58,7 @@ describe("tsdown config", () => {
     expect(configs.some((config) => config.outDir === "dist/plugin-sdk")).toBe(false);
     expect(
       configs.some((config) =>
-        Array.isArray(config.entry)
-          ? config.entry.some((entry) => entry.includes("src/hooks/"))
-          : false,
+        Array.isArray(config.entry) ? config.entry.some((entry) => entry.includes("src/hooks/")) : false,
       ),
     ).toBe(false);
   });

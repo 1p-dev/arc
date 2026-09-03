@@ -22,11 +22,11 @@ import { resumeBudgetExhausted } from "../model/safety.js";
 import { listJobs, saveJob } from "../store/jobs.js";
 import { listRuns } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
+import { canSetNeedsResume, clearCompletedResumeAttention } from "./attention.js";
 import { queueJobCancellationTurn, queueJobCompletionTurn } from "./completion-turn.js";
 import type { SessionInputDeliver } from "./completion-turn.js";
-import { governorHoldsRecovery } from "./resource-governor.js";
-import { canSetNeedsResume, clearCompletedResumeAttention } from "./attention.js";
 import { checkJob } from "./health-check.js";
+import { governorHoldsRecovery } from "./resource-governor.js";
 import { resumeJob } from "./resume.js";
 import { resetTask } from "./task-recovery.js";
 import { MAX_RESUME_ATTEMPTS, POLL_INTERVAL_MS } from "./timings.js";
@@ -95,10 +95,7 @@ async function startupRecovery(log: TaggedLogger): Promise<void> {
             operatorAlertedAt: undefined,
           }
         : {}),
-      taskResumeNudges: [
-        ...(job.orchestrator?.taskResumeNudges ?? []),
-        ...nudges,
-      ],
+      taskResumeNudges: [...(job.orchestrator?.taskResumeNudges ?? []), ...nudges],
     };
     await saveJob(job);
   }
@@ -111,14 +108,9 @@ export interface OrchestrationServiceDeps {
   sessionInputDeliver?: SessionInputDeliver;
 }
 
-async function deliverCompletedJobTurn(
-  job: Job,
-  deliver: SessionInputDeliver,
-  log: TaggedLogger,
-): Promise<void> {
+async function deliverCompletedJobTurn(job: Job, deliver: SessionInputDeliver, log: TaggedLogger): Promise<void> {
   const runs = await listRuns(job.id);
-  const summary = [...runs].reverse().find((run) => run.status === "done")?.summary ??
-    "Job completed.";
+  const summary = [...runs].reverse().find((run) => run.status === "done")?.summary ?? "Job completed.";
   try {
     const result = await queueJobCompletionTurn({
       job,
@@ -140,10 +132,7 @@ async function deliverCompletedJobTurn(
     if (result === "queued") {
       job.updatedAt = new Date().toISOString();
       await saveJob(job);
-      log.info(
-        { evt: "job-completion-turn-queued", job: job.id, session: resolveJobOperatorSession(job) },
-        job.title,
-      );
+      log.info({ evt: "job-completion-turn-queued", job: job.id, session: resolveJobOperatorSession(job) }, job.title);
     } else if (result === "abandoned") {
       job.updatedAt = new Date().toISOString();
       await saveJob(job);
@@ -174,21 +163,14 @@ async function deliverCompletedJobTurn(
   }
 }
 
-async function deliverCancelledJobTurn(
-  job: Job,
-  deliver: SessionInputDeliver,
-  log: TaggedLogger,
-): Promise<void> {
+async function deliverCancelledJobTurn(job: Job, deliver: SessionInputDeliver, log: TaggedLogger): Promise<void> {
   const runs = await listRuns(job.id);
   const runReason = [...runs]
     .reverse()
     .find((run) => run.status === "cancelled" && run.summary?.trim())
     ?.summary?.replace(/^Cancelled:\s*/i, "")
     .trim();
-  const reason =
-    job.orchestrator?.cancellationReason?.trim() ||
-    runReason ||
-    "Cancelled by the operator.";
+  const reason = job.orchestrator?.cancellationReason?.trim() || runReason || "Cancelled by the operator.";
   try {
     const result = await queueJobCancellationTurn({
       job,
@@ -267,10 +249,7 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
           // Completion deliveries still drain; resumeJob has its own gate.
           const recoveryHeld = await governorHoldsRecovery();
           if (recoveryHeld) {
-            log.info(
-              { evt: "recovery-held-by-governor" },
-              "resource safeguard: skipping job recovery this tick",
-            );
+            log.info({ evt: "recovery-held-by-governor" }, "resource safeguard: skipping job recovery this tick");
           }
           const jobs = await listJobs();
           for (const job of jobs) {

@@ -2,10 +2,7 @@ import type { UsageSummary } from "../../infra/provider-usage.types.js";
 import { loadAuthProfileStoreForRuntime } from "../auth-profiles/store.js";
 import { clearProfileUsageCooldown, markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import { emitCooldownEvent } from "./events.js";
-import {
-  usageMeterStrategy,
-  usageSnapshotShowsAvailableCapacity,
-} from "./strategies/usage-meter.js";
+import { usageMeterStrategy, usageSnapshotShowsAvailableCapacity } from "./strategies/usage-meter.js";
 
 /**
  * Synchronize per-account usage cooldowns from authoritative meter reads. A
@@ -59,11 +56,7 @@ export async function reconcileProviderUsageCooldowns(
     });
     if (decision) {
       const existingUntil = stats?.usageCooldownUntil;
-      if (
-        typeof existingUntil !== "number" ||
-        !Number.isFinite(existingUntil) ||
-        existingUntil < decision.until
-      ) {
+      if (typeof existingUntil !== "number" || !Number.isFinite(existingUntil) || existingUntil < decision.until) {
         await markProfileUsageCooldown({
           store,
           profileId,
@@ -89,8 +82,7 @@ export async function reconcileProviderUsageCooldowns(
       continue;
     }
     const lastFailureAt = stats?.lastFailureAt;
-    const lastSuccessfulObservation =
-      snapshot.lastSuccessAt ?? snapshot.observedAt ?? summary.updatedAt;
+    const lastSuccessfulObservation = snapshot.lastSuccessAt ?? snapshot.observedAt ?? summary.updatedAt;
     if (
       typeof lastFailureAt === "number" &&
       Number.isFinite(lastFailureAt) &&

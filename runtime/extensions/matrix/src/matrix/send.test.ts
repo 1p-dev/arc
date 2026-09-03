@@ -11,12 +11,8 @@ const loadConfigMock = vi.fn(() => ({}));
 const getImageMetadataMock = vi.fn().mockResolvedValue(null);
 const resizeToJpegMock = vi.fn();
 const mediaKindFromMimeMock = vi.fn((_: string | null | undefined) => "image");
-const isVoiceCompatibleAudioMock = vi.fn(
-  (_: { contentType?: string | null; fileName?: string | null }) => false,
-);
-const resolveTextChunkLimitMock = vi.fn<
-  (cfg: unknown, channel: unknown, accountId?: unknown) => number
->(() => 4000);
+const isVoiceCompatibleAudioMock = vi.fn((_: { contentType?: string | null; fileName?: string | null }) => false);
+const resolveTextChunkLimitMock = vi.fn<(cfg: unknown, channel: unknown, accountId?: unknown) => number>(() => 4000);
 
 const runtimeStub = {
   config: {

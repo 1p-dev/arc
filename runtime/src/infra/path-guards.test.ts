@@ -25,15 +25,9 @@ afterEach(() => {
 
 describe("normalizeWindowsPathForComparison", () => {
   it("normalizes extended-length and UNC windows paths", () => {
-    expect(normalizeWindowsPathForComparison("\\\\?\\C:\\Users\\Peter/Repo")).toBe(
-      "c:\\users\\peter\\repo",
-    );
-    expect(normalizeWindowsPathForComparison("\\\\?\\UNC\\Server\\Share\\Folder")).toBe(
-      "\\\\server\\share\\folder",
-    );
-    expect(normalizeWindowsPathForComparison("\\\\?\\unc\\Server\\Share\\Folder")).toBe(
-      "\\\\server\\share\\folder",
-    );
+    expect(normalizeWindowsPathForComparison("\\\\?\\C:\\Users\\Peter/Repo")).toBe("c:\\users\\peter\\repo");
+    expect(normalizeWindowsPathForComparison("\\\\?\\UNC\\Server\\Share\\Folder")).toBe("\\\\server\\share\\folder");
+    expect(normalizeWindowsPathForComparison("\\\\?\\unc\\Server\\Share\\Folder")).toBe("\\\\server\\share\\folder");
   });
 });
 
@@ -72,14 +66,8 @@ describe("isPathInside", () => {
     setPlatform("win32");
 
     expect(isPathInside(String.raw`C:\workspace\root`, String.raw`C:\workspace\root`)).toBe(true);
-    expect(
-      isPathInside(String.raw`C:\workspace\root`, String.raw`C:\workspace\root\Nested\File.txt`),
-    ).toBe(true);
-    expect(
-      isPathInside(String.raw`C:\workspace\root`, String.raw`C:\workspace\root\..\escape.txt`),
-    ).toBe(false);
-    expect(
-      isPathInside(String.raw`C:\workspace\root`, String.raw`D:\workspace\root\file.txt`),
-    ).toBe(false);
+    expect(isPathInside(String.raw`C:\workspace\root`, String.raw`C:\workspace\root\Nested\File.txt`)).toBe(true);
+    expect(isPathInside(String.raw`C:\workspace\root`, String.raw`C:\workspace\root\..\escape.txt`)).toBe(false);
+    expect(isPathInside(String.raw`C:\workspace\root`, String.raw`D:\workspace\root\file.txt`)).toBe(false);
   });
 });

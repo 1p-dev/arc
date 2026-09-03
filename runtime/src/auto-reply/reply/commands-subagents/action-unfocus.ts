@@ -1,9 +1,6 @@
 import { getSessionBindingService } from "../../../infra/outbound/session-binding-service.js";
 import type { CommandHandlerResult } from "../commands-types.js";
-import {
-  resolveMatrixConversationId,
-  resolveMatrixParentConversationId,
-} from "../matrix-context.js";
+import { resolveMatrixConversationId, resolveMatrixParentConversationId } from "../matrix-context.js";
 import {
   type SubagentsCommandContext,
   isDiscordSurface,
@@ -15,9 +12,7 @@ import {
   stopWithText,
 } from "./shared.js";
 
-export async function handleSubagentsUnfocusAction(
-  ctx: SubagentsCommandContext,
-): Promise<CommandHandlerResult> {
+export async function handleSubagentsUnfocusAction(ctx: SubagentsCommandContext): Promise<CommandHandlerResult> {
   const { params } = ctx;
   const channel = resolveCommandSurfaceChannel(params);
   if (channel !== "discord" && channel !== "matrix" && channel !== "telegram") {
@@ -81,9 +76,7 @@ export async function handleSubagentsUnfocusAction(
     channel,
     accountId,
     conversationId,
-    ...(parentConversationId && parentConversationId !== conversationId
-      ? { parentConversationId }
-      : {}),
+    ...(parentConversationId && parentConversationId !== conversationId ? { parentConversationId } : {}),
   });
   if (!binding) {
     return stopWithText(
@@ -96,8 +89,7 @@ export async function handleSubagentsUnfocusAction(
   }
 
   const senderId = params.command.senderId?.trim() || "";
-  const boundBy =
-    typeof binding.metadata?.boundBy === "string" ? binding.metadata.boundBy.trim() : "";
+  const boundBy = typeof binding.metadata?.boundBy === "string" ? binding.metadata.boundBy.trim() : "";
   if (boundBy && boundBy !== "system" && senderId && senderId !== boundBy) {
     return stopWithText(
       channel === "discord"
@@ -113,8 +105,6 @@ export async function handleSubagentsUnfocusAction(
     reason: "manual",
   });
   return stopWithText(
-    channel === "discord" || channel === "matrix"
-      ? "✅ Thread unfocused."
-      : "✅ Conversation unfocused.",
+    channel === "discord" || channel === "matrix" ? "✅ Thread unfocused." : "✅ Conversation unfocused.",
   );
 }

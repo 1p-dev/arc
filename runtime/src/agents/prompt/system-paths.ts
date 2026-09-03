@@ -21,9 +21,7 @@ export interface SystemPathPromptSections {
 }
 
 /** Build cache-ordered system-path guidance without reading process state. */
-export function buildSystemPathPromptSections(
-  options: SystemPathPromptOptions,
-): SystemPathPromptSections {
+export function buildSystemPathPromptSections(options: SystemPathPromptOptions): SystemPathPromptSections {
   const { stateDir, configFile, workspaceDir } = options;
   // Spelling-aware, and asking the real question: does the config file LIVE
   // in the state dir? The old test compared the whole path against a

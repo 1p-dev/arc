@@ -5,10 +5,7 @@ import {
   setTelegramThreadBindingMaxAgeBySessionKey,
   telegramMessageActions,
 } from "../../plugin-sdk/telegram.js";
-import {
-  createLazyRuntimeMethodBinder,
-  createLazyRuntimeSurface,
-} from "../../shared/lazy-runtime.js";
+import { createLazyRuntimeMethodBinder, createLazyRuntimeSurface } from "../../shared/lazy-runtime.js";
 import { createTelegramTypingLease } from "./runtime-telegram-typing.js";
 import type { PluginRuntimeChannel } from "./types-channel.js";
 
@@ -22,21 +19,15 @@ const bindTelegramRuntimeMethod = createLazyRuntimeMethodBinder(loadRuntimeTeleg
 const auditGroupMembershipLazy = bindTelegramRuntimeMethod(
   (runtimeTelegramOps) => runtimeTelegramOps.auditGroupMembership,
 );
-const probeTelegramLazy = bindTelegramRuntimeMethod(
-  (runtimeTelegramOps) => runtimeTelegramOps.probeTelegram,
-);
+const probeTelegramLazy = bindTelegramRuntimeMethod((runtimeTelegramOps) => runtimeTelegramOps.probeTelegram);
 const sendMessageTelegramLazy = bindTelegramRuntimeMethod(
   (runtimeTelegramOps) => runtimeTelegramOps.sendMessageTelegram,
 );
-const sendPollTelegramLazy = bindTelegramRuntimeMethod(
-  (runtimeTelegramOps) => runtimeTelegramOps.sendPollTelegram,
-);
+const sendPollTelegramLazy = bindTelegramRuntimeMethod((runtimeTelegramOps) => runtimeTelegramOps.sendPollTelegram);
 const monitorTelegramProviderLazy = bindTelegramRuntimeMethod(
   (runtimeTelegramOps) => runtimeTelegramOps.monitorTelegramProvider,
 );
-const sendTypingTelegramLazy = bindTelegramRuntimeMethod(
-  (runtimeTelegramOps) => runtimeTelegramOps.typing.pulse,
-);
+const sendTypingTelegramLazy = bindTelegramRuntimeMethod((runtimeTelegramOps) => runtimeTelegramOps.typing.pulse);
 const editMessageTelegramLazy = bindTelegramRuntimeMethod(
   (runtimeTelegramOps) => runtimeTelegramOps.conversationActions.editMessage,
 );

@@ -1,16 +1,11 @@
-import { normalizeExplicitDiscordSessionKey } from "./explicit-session-key-normalization.discord.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
+import { normalizeExplicitDiscordSessionKey } from "./explicit-session-key-normalization.discord.js";
 
 type ExplicitSessionKeyNormalizer = (sessionKey: string, ctx: MsgContext) => string;
 type ExplicitSessionKeyNormalizerEntry = {
   provider: string;
   normalize: ExplicitSessionKeyNormalizer;
-  matches: (params: {
-    sessionKey: string;
-    provider?: string;
-    surface?: string;
-    from: string;
-  }) => boolean;
+  matches: (params: { sessionKey: string; provider?: string; surface?: string; from: string }) => boolean;
 };
 
 const EXPLICIT_SESSION_KEY_NORMALIZERS: ExplicitSessionKeyNormalizerEntry[] = [

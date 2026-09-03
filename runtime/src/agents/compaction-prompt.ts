@@ -135,19 +135,11 @@ function normalizeBody(value: string | undefined, fallback = "none"): string {
 }
 
 function escapeMarkerAttribute(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
 function unescapeMarkerAttribute(value: string): string {
-  return value
-    .replaceAll("&quot;", '"')
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&amp;", "&");
+  return value.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 }
 
 function normalizeMarkerTimestamp(value: string | number): string {
@@ -171,10 +163,7 @@ export function renderCanonicalCompactionSystemInstruction(params: {
   reportInstructions?: string;
   additionalInstructions?: readonly string[];
 }): string {
-  const summaryFocus = normalizeBody(
-    params.reportInstructions,
-    readCompactionPromptAsset(SUMMARY_FOCUS_ASSET),
-  );
+  const summaryFocus = normalizeBody(params.reportInstructions, readCompactionPromptAsset(SUMMARY_FOCUS_ASSET));
 
   const additionalInstructions = (params.additionalInstructions ?? [])
     .map((instruction) => instruction.trim())
@@ -285,10 +274,7 @@ export function parseProvisionalCompactionEntryMarkers(
   return markers;
 }
 
-export function prefixCompactionMarkerToMessage(
-  message: AgentMessage,
-  marker: string,
-): AgentMessage {
+export function prefixCompactionMarkerToMessage(message: AgentMessage, marker: string): AgentMessage {
   const content = (message as { content?: unknown }).content;
   const cloned = { ...message } as Record<string, unknown>;
   if (typeof content === "string") {
@@ -337,8 +323,7 @@ function checkpointSections(
   checkpoint: string,
 ): Partial<Record<(typeof EASY_COMPACTION_CHECKPOINT_HEADINGS)[number], string>> {
   const lines = checkpoint.split(/\r?\n/u);
-  const sections: Partial<Record<(typeof EASY_COMPACTION_CHECKPOINT_HEADINGS)[number], string>> =
-    {};
+  const sections: Partial<Record<(typeof EASY_COMPACTION_CHECKPOINT_HEADINGS)[number], string>> = {};
   for (let index = 0; index < EASY_COMPACTION_CHECKPOINT_HEADINGS.length; index += 1) {
     const heading = EASY_COMPACTION_CHECKPOINT_HEADINGS[index];
     const start = lines.findIndex((line) => line.trim() === heading);
@@ -412,9 +397,7 @@ export function validateCheckpointStructure(
   }
   let cursor = 0;
   for (const heading of EASY_COMPACTION_CHECKPOINT_HEADINGS) {
-    const headingIndexes = lines.flatMap((line, lineIndex) =>
-      line === heading ? [lineIndex] : [],
-    );
+    const headingIndexes = lines.flatMap((line, lineIndex) => (line === heading ? [lineIndex] : []));
     if (headingIndexes.length === 0) {
       reasons.push(`missing_section:${heading}`);
     } else if (headingIndexes.length > 1) {
@@ -442,14 +425,8 @@ export function validateCheckpointStructure(
   };
 }
 
-export function sanitizeCheckpointLocatorMetadata(
-  checkpoint: string,
-  expectedNonce: string,
-): string {
-  const withoutMarkers = checkpoint.replace(
-    new RegExp(PROVISIONAL_EASY_ENTRY_MARKER_PATTERN, "gu"),
-    "",
-  );
+export function sanitizeCheckpointLocatorMetadata(checkpoint: string, expectedNonce: string): string {
+  const withoutMarkers = checkpoint.replace(new RegExp(PROVISIONAL_EASY_ENTRY_MARKER_PATTERN, "gu"), "");
   return expectedNonce ? withoutMarkers.replaceAll(expectedNonce, "") : withoutMarkers;
 }
 
@@ -606,9 +583,7 @@ export function validateCompactionReport(params: {
     reasons.push("covered_range_not_serialized");
   }
   const inheritedCitations = new Set(
-    (params.allowedInheritedCitations ?? []).map(
-      (citation) => `${citation.fromEntryId}\u0000${citation.toEntryId}`,
-    ),
+    (params.allowedInheritedCitations ?? []).map((citation) => `${citation.fromEntryId}\u0000${citation.toEntryId}`),
   );
   let currentCitationCount = 0;
   for (const citation of citations) {
@@ -659,8 +634,7 @@ export function salvageCompactionReport(params: {
   const reasons: string[] = [];
   if (!params.report.trim()) reasons.push("empty_report");
   if (reportItems.invalidLineCount > 0) reasons.push("invalid_report_item_format");
-  const coveredRangeIsValid =
-    coveredStart !== undefined && coveredEnd !== undefined && coveredStart <= coveredEnd;
+  const coveredRangeIsValid = coveredStart !== undefined && coveredEnd !== undefined && coveredStart <= coveredEnd;
   if (!coveredRangeIsValid) reasons.push("covered_range_not_serialized");
 
   for (const item of reportItems.items) {
@@ -694,8 +668,7 @@ export function salvageCompactionReport(params: {
     citations: acceptedCitations,
     markerIds,
     validItemCount: acceptedItems.length,
-    rejectedItemCount:
-      reportItems.items.length - acceptedItems.length + reportItems.invalidLineCount,
+    rejectedItemCount: reportItems.items.length - acceptedItems.length + reportItems.invalidLineCount,
     reasons: [...new Set(reasons)],
   };
 }

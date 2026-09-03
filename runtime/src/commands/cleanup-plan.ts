@@ -1,10 +1,5 @@
 import type { EasyConfig } from "../config/config.js";
-import {
-  loadConfig,
-  resolveConfigPath,
-  resolveCredentialLayout,
-  resolveStateDir,
-} from "../config/config.js";
+import { loadConfig, resolveConfigPath, resolveCredentialLayout, resolveStateDir } from "../config/config.js";
 import { buildCleanupPlan } from "./cleanup-utils.js";
 
 export function resolveCleanupPlanFromDisk(): {

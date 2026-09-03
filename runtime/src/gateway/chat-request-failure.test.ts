@@ -15,9 +15,7 @@ const sessionState = vi.hoisted(() => ({
       useSessionFile?: boolean;
     }
   >(),
-  afterSessionGet: undefined as
-    | ((params: { sessionKey: string; call: number }) => void)
-    | undefined,
+  afterSessionGet: undefined as ((params: { sessionKey: string; call: number }) => void) | undefined,
   sessionGetCalls: 0,
 }));
 
@@ -30,10 +28,7 @@ vi.mock("./session-utils.js", async (importOriginal) => {
       return {
         cfg: {
           agents: {
-            list: [
-              { id: "main", default: true },
-              ...(sessionKey.includes(":engram:") ? [{ id: "engram" }] : []),
-            ],
+            list: [{ id: "main", default: true }, ...(sessionKey.includes(":engram:") ? [{ id: "engram" }] : [])],
           },
         },
         storePath: fixture?.storePath,
@@ -160,18 +155,12 @@ describe("persistChatRequestFailure", () => {
 
   beforeEach(async () => {
     vi.resetModules();
-    ({
-      closeChatCatalogDbForTests,
-      deleteChats,
-      getChat,
-      recordExternalUserActivity,
-      setChatCatalogDbPathForTests,
-    } = await import("../chat-catalog/store.js"));
+    ({ closeChatCatalogDbForTests, deleteChats, getChat, recordExternalUserActivity, setChatCatalogDbPathForTests } =
+      await import("../chat-catalog/store.js"));
     const catalogDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-chat-server-failure-db-"));
     tempDirs.push(catalogDir);
     setChatCatalogDbPathForTests(path.join(catalogDir, "easy.db"));
-    ({ persistChatRequestFailure, persistChatRequestFailureInSessionLane } =
-      await import("./chat-request-failure.js"));
+    ({ persistChatRequestFailure, persistChatRequestFailureInSessionLane } = await import("./chat-request-failure.js"));
   });
 
   afterEach(() => {
@@ -244,9 +233,7 @@ describe("persistChatRequestFailure", () => {
     const first = persistChatRequestFailure(params);
     const replay = persistChatRequestFailure(params);
     const entries = readEntries(transcriptPath);
-    const userRows = entries.filter(
-      (entry) => entry.message?.idempotencyKey === params.idempotencyKey,
-    );
+    const userRows = entries.filter((entry) => entry.message?.idempotencyKey === params.idempotencyKey);
     const systemRows = entries.filter(
       (entry) => entry.message?.idempotencyKey === `${params.idempotencyKey}:system-error`,
     );
@@ -324,12 +311,10 @@ describe("persistChatRequestFailure", () => {
     const entries = readEntries(transcriptPath);
 
     expect(result).toMatchObject({ ok: true, recorded: true });
-    expect(
-      entries.filter((entry) => entry.message?.clientMessageId === idempotencyKey),
-    ).toHaveLength(1);
-    expect(
-      entries.filter((entry) => entry.message?.idempotencyKey === `${idempotencyKey}:system-error`),
-    ).toHaveLength(1);
+    expect(entries.filter((entry) => entry.message?.clientMessageId === idempotencyKey)).toHaveLength(1);
+    expect(entries.filter((entry) => entry.message?.idempotencyKey === `${idempotencyKey}:system-error`)).toHaveLength(
+      1,
+    );
   });
 
   it("recognises an accepted mid-turn chat.send row", () => {
@@ -356,12 +341,10 @@ describe("persistChatRequestFailure", () => {
     const entries = readEntries(transcriptPath);
 
     expect(result).toMatchObject({ ok: true, recorded: true });
-    expect(
-      entries.filter((entry) => entry.message?.idempotencyKey === idempotencyKey),
-    ).toHaveLength(0);
-    expect(
-      entries.filter((entry) => entry.message?.idempotencyKey === `${idempotencyKey}:system-error`),
-    ).toHaveLength(1);
+    expect(entries.filter((entry) => entry.message?.idempotencyKey === idempotencyKey)).toHaveLength(0);
+    expect(entries.filter((entry) => entry.message?.idempotencyKey === `${idempotencyKey}:system-error`)).toHaveLength(
+      1,
+    );
   });
 
   it("repairs a zero-byte transcript before recording the first failed turn", () => {
@@ -380,13 +363,9 @@ describe("persistChatRequestFailure", () => {
 
     expect(result).toMatchObject({ ok: true, recorded: true });
     expect(entries[0]?.type).toBe("session");
+    expect(entries.filter((entry) => entry.message?.idempotencyKey === "empty-transcript-turn")).toHaveLength(1);
     expect(
-      entries.filter((entry) => entry.message?.idempotencyKey === "empty-transcript-turn"),
-    ).toHaveLength(1);
-    expect(
-      entries.filter(
-        (entry) => entry.message?.idempotencyKey === "empty-transcript-turn:system-error",
-      ),
+      entries.filter((entry) => entry.message?.idempotencyKey === "empty-transcript-turn:system-error"),
     ).toHaveLength(1);
   });
 
@@ -405,8 +384,7 @@ describe("persistChatRequestFailure", () => {
     });
     const fixture = sessionState.entries.get(sessionKey);
     const sessionId = fixture?.sessionId;
-    const transcriptPath =
-      fixture && sessionId ? path.join(path.dirname(fixture.storePath), `${sessionId}.jsonl`) : "";
+    const transcriptPath = fixture && sessionId ? path.join(path.dirname(fixture.storePath), `${sessionId}.jsonl`) : "";
     if (!result.ok) {
       throw new Error(result.error);
     }
@@ -417,9 +395,7 @@ describe("persistChatRequestFailure", () => {
     };
 
     expect(sessionId).toBeTruthy();
-    expect(sessionState.entries.get(sessionKey)?.easySessionVersion).toBe(
-      CURRENT_EASY_SESSION_VERSION,
-    );
+    expect(sessionState.entries.get(sessionKey)?.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
     expect(header.id).toBe(sessionId);
     expect(header.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
     expect(getChat(sessionKey)?.sessionId).toBe(sessionId);
@@ -467,10 +443,7 @@ describe("persistChatRequestFailure", () => {
     let materializedTranscriptPath = "";
     sessionState.afterSessionGet = ({ call }) => {
       if (call === 1 && fixture.sessionId) {
-        materializedTranscriptPath = path.join(
-          path.dirname(fixture.storePath),
-          `${fixture.sessionId}.jsonl`,
-        );
+        materializedTranscriptPath = path.join(path.dirname(fixture.storePath), `${fixture.sessionId}.jsonl`);
         deleteChats([sessionKey]);
       }
     };

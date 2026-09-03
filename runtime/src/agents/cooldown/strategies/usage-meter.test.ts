@@ -36,11 +36,9 @@ describe("usageMeterStrategy", () => {
   });
 
   it("cools down until the weekly reset when the weekly window is maxed", () => {
-    expect(
-      usageMeterStrategy.evaluate(
-        ctx("anthropic", [{ label: "Week", usedPercent: 100, resetAt: WEEK }]),
-      ),
-    ).toEqual({ until: WEEK, reason: "weekly-limit" });
+    expect(usageMeterStrategy.evaluate(ctx("anthropic", [{ label: "Week", usedPercent: 100, resetAt: WEEK }]))).toEqual(
+      { until: WEEK, reason: "weekly-limit" },
+    );
   });
 
   it("picks the latest reset when several windows are maxed", () => {
@@ -56,18 +54,14 @@ describe("usageMeterStrategy", () => {
 
   it("works for ChatGPT/Codex windows (Day/Week labels)", () => {
     expect(
-      usageMeterStrategy.evaluate(
-        ctx("openai-codex", [{ label: "Day", usedPercent: 100, resetAt: FIVE_H }]),
-      ),
+      usageMeterStrategy.evaluate(ctx("openai-codex", [{ label: "Day", usedPercent: 100, resetAt: FIVE_H }])),
     ).toEqual({ until: FIVE_H, reason: "day-limit" });
   });
 
   it("ignores maxed supplemental windows even when they have a reset time", () => {
     expect(
       usageMeterStrategy.evaluate(
-        ctx("anthropic", [
-          { label: "Fable 5", usedPercent: 100, resetAt: WEEK, accountWide: false },
-        ]),
+        ctx("anthropic", [{ label: "Fable 5", usedPercent: 100, resetAt: WEEK, accountWide: false }]),
       ),
     ).toBeNull();
   });
@@ -84,9 +78,7 @@ describe("usageMeterStrategy", () => {
 
   it("ignores a maxed window whose reset is already in the past", () => {
     expect(
-      usageMeterStrategy.evaluate(
-        ctx("anthropic", [{ label: "5h", usedPercent: 100, resetAt: NOW - 1 }]),
-      ),
+      usageMeterStrategy.evaluate(ctx("anthropic", [{ label: "5h", usedPercent: 100, resetAt: NOW - 1 }])),
     ).toBeNull();
   });
 

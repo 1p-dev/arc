@@ -5,6 +5,7 @@
 // walk, and the per-job resume budget -- is one decision and stays one
 // function, because each rung's fall-through is what the next one assumes.
 
+import { randomUUID } from "crypto";
 import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job } from "../../orchestration/types.js";
 import { ensureJobWorkspace, makeCoordinationSessionKey } from "../model/coordination-context.js";
@@ -13,11 +14,10 @@ import { resolveMaxResumeAttempts, resumeBudgetExhausted } from "../model/safety
 import { getJob, saveJob } from "../store/jobs.js";
 import { listRuns } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
+import { alertOperator, bubbleAttentionToCaller, clearCompletedResumeAttention, syncJobSnapshot } from "./attention.js";
 import { withJobLock } from "./job-mutex.js";
 import { chainCapacityHold, providerCapacityHold } from "./provider-capacity.js";
 import { governorCheck } from "./resource-governor.js";
-import { randomUUID } from "crypto";
-import { alertOperator, bubbleAttentionToCaller, clearCompletedResumeAttention, syncJobSnapshot } from "./attention.js";
 import { parkResumeWithNoRunnableRun } from "./task-recovery.js";
 import { MAX_RESUME_ATTEMPTS } from "./timings.js";
 import type { SubagentRun } from "./timings.js";
@@ -42,10 +42,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   // resume budget -- the next tick after pressure clears retries naturally.
   const governor = await governorCheck("job-resume");
   if (governor && !governor.allow) {
-    log.info(
-      { evt: "resume-held-by-governor", job: job.id },
-      "memory pressure: resume deferred by the load governor",
-    );
+    log.info({ evt: "resume-held-by-governor", job: job.id }, "memory pressure: resume deferred by the load governor");
     return false;
   }
 
@@ -142,9 +139,9 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
           const latest = await getJob(job.id);
           if (!latest || latest.status !== "active") return;
           const refundHere =
-            !!spentAt
-            && latest.orchestrator?.refundedResumeAt !== spentAt
-            && latest.orchestrator?.lastResumedAt === spentAt;
+            !!spentAt &&
+            latest.orchestrator?.refundedResumeAt !== spentAt &&
+            latest.orchestrator?.lastResumedAt === spentAt;
           const attempts = latest.orchestrator?.resumeAttempts ?? 0;
           const refunded = Math.max(0, attempts - 1);
           latest.orchestrator = {
@@ -212,8 +209,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
         needsResumeReason: undefined,
         needsResumeSince: undefined,
         needsOperatorAt: latest.orchestrator?.needsOperatorAt ?? nowIso,
-        needsOperatorReason:
-          latest.orchestrator?.needsOperatorReason ?? `Resume blocked by maxResumeAttempts=${cap}.`,
+        needsOperatorReason: latest.orchestrator?.needsOperatorReason ?? `Resume blocked by maxResumeAttempts=${cap}.`,
         operatorAlertedAt: latest.orchestrator?.operatorAlertedAt ?? nowIso,
         operatorBubbleAt: latest.orchestrator?.operatorBubbleAt ?? (bubbled ? nowIso : undefined),
       };
@@ -257,8 +253,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   const newestRunWithCoordinator = [...allRuns]
     .filter((r) => r.coordinatorSessionKey)
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
-  const existingSessionKey =
-    activeRuns[0]?.coordinatorSessionKey ?? newestRunWithCoordinator?.coordinatorSessionKey;
+  const existingSessionKey = activeRuns[0]?.coordinatorSessionKey ?? newestRunWithCoordinator?.coordinatorSessionKey;
 
   // A resume has to land in a run that EXISTS. This used to fall back to
   // `resume-${randomUUID()}` when there was no active run and no pending task
@@ -281,9 +276,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   const resumeRunId = existingSessionKey
     ? undefined
     : (pendingTasks.find((task) => task.runId && knownRunIds.has(task.runId))?.runId ??
-      [...allRuns].sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      )[0]?.id);
+      [...allRuns].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0]?.id);
   // Only a job with no runs at all has nowhere to go.
   if (!existingSessionKey && !resumeRunId) {
     return await parkResumeWithNoRunnableRun(job, subagentRun, log, allRuns.length);
@@ -296,11 +289,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   if (existingSessionKey) {
     targetSessionKey = existingSessionKey;
   } else {
-    targetSessionKey = makeCoordinationSessionKey(
-      job.team.coordinator.agentId,
-      job.id,
-      resumeRunId as string,
-    );
+    targetSessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, job.id, resumeRunId as string);
     agentId = job.team.coordinator.agentId;
   }
 

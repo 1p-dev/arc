@@ -40,11 +40,7 @@ function normalizeModelWithinProvider(provider: string, modelRaw: string): strin
   return model;
 }
 
-function normalizeModelRef(
-  rawModel: string,
-  fallbackProvider: string,
-  parseEmbeddedProvider = false,
-): ModelRef {
+function normalizeModelRef(rawModel: string, fallbackProvider: string, parseEmbeddedProvider = false): ModelRef {
   const trimmed = String(rawModel ?? "").trim();
   const slashIndex = parseEmbeddedProvider ? trimmed.indexOf("/") : -1;
   if (slashIndex > 0) {

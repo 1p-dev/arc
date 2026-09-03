@@ -26,18 +26,11 @@ import type { EasyConfig } from "../config/config.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../routing/session-key.js";
 import { normalizeStringEntries } from "../shared/string-normalization.js";
 
-export {
-  authorizeConfigWrite,
-  canBypassConfigWritePolicy,
-  formatConfigWriteDeniedMessage,
-  resolveChannelConfigWrites,
-};
+export { authorizeConfigWrite, canBypassConfigWritePolicy, formatConfigWriteDeniedMessage, resolveChannelConfigWrites };
 export type { ConfigWriteAuthorizationResult, ConfigWriteScope, ConfigWriteTarget };
 
 /** Coerce mixed allowlist config values into plain strings without trimming or deduping. */
-export function mapAllowFromEntries(
-  allowFrom: Array<string | number> | null | undefined,
-): string[] {
+export function mapAllowFromEntries(allowFrom: Array<string | number> | null | undefined): string[] {
   return (allowFrom ?? []).map((entry) => String(entry));
 }
 
@@ -47,9 +40,7 @@ export function formatTrimmedAllowFromEntries(allowFrom: Array<string | number>)
 }
 
 /** Collapse nullable config scalars into a trimmed optional string. */
-export function resolveOptionalConfigString(
-  value: string | number | null | undefined,
-): string | undefined {
+export function resolveOptionalConfigString(value: string | number | null | undefined): string | undefined {
   if (value == null) {
     return undefined;
   }
@@ -65,25 +56,16 @@ export function adaptScopedAccountAccessor<Result, Config extends EasyConfig = E
 }
 
 /** Build the shared allowlist/default target adapter surface for account-scoped channel configs. */
-export function createScopedAccountConfigAccessors<
-  ResolvedAccount,
-  Config extends EasyConfig = EasyConfig,
->(params: {
+export function createScopedAccountConfigAccessors<ResolvedAccount, Config extends EasyConfig = EasyConfig>(params: {
   resolveAccount: (params: { cfg: Config; accountId?: string | null }) => ResolvedAccount;
   resolveAllowFrom: (account: ResolvedAccount) => Array<string | number> | null | undefined;
   formatAllowFrom: (allowFrom: Array<string | number>) => string[];
   resolveDefaultTo?: (account: ResolvedAccount) => string | number | null | undefined;
-}): Pick<
-  ChannelConfigAdapter<ResolvedAccount>,
-  "resolveAllowFrom" | "formatAllowFrom" | "resolveDefaultTo"
-> {
+}): Pick<ChannelConfigAdapter<ResolvedAccount>, "resolveAllowFrom" | "formatAllowFrom" | "resolveDefaultTo"> {
   const base = {
     resolveAllowFrom: ({ cfg, accountId }: { cfg: EasyConfig; accountId?: string | null }) =>
-      mapAllowFromEntries(
-        params.resolveAllowFrom(params.resolveAccount({ cfg: cfg as Config, accountId })),
-      ),
-    formatAllowFrom: ({ allowFrom }: { allowFrom: Array<string | number> }) =>
-      params.formatAllowFrom(allowFrom),
+      mapAllowFromEntries(params.resolveAllowFrom(params.resolveAccount({ cfg: cfg as Config, accountId }))),
+    formatAllowFrom: ({ allowFrom }: { allowFrom: Array<string | number> }) => params.formatAllowFrom(allowFrom),
   };
 
   if (!params.resolveDefaultTo) {
@@ -93,17 +75,12 @@ export function createScopedAccountConfigAccessors<
   return {
     ...base,
     resolveDefaultTo: ({ cfg, accountId }) =>
-      resolveOptionalConfigString(
-        params.resolveDefaultTo?.(params.resolveAccount({ cfg: cfg as Config, accountId })),
-      ),
+      resolveOptionalConfigString(params.resolveDefaultTo?.(params.resolveAccount({ cfg: cfg as Config, accountId }))),
   };
 }
 
 /** Build the common CRUD/config helpers for channels that store multiple named accounts. */
-export function createScopedChannelConfigBase<
-  ResolvedAccount,
-  Config extends EasyConfig = EasyConfig,
->(params: {
+export function createScopedChannelConfigBase<ResolvedAccount, Config extends EasyConfig = EasyConfig>(params: {
   sectionKey: string;
   listAccountIds: (cfg: Config) => string[];
   resolveAccount: (cfg: Config, accountId?: string | null) => ResolvedAccount;
@@ -113,12 +90,7 @@ export function createScopedChannelConfigBase<
   allowTopLevel?: boolean;
 }): Pick<
   ChannelConfigAdapter<ResolvedAccount>,
-  | "listAccountIds"
-  | "resolveAccount"
-  | "inspectAccount"
-  | "defaultAccountId"
-  | "setAccountEnabled"
-  | "deleteAccount"
+  "listAccountIds" | "resolveAccount" | "inspectAccount" | "defaultAccountId" | "setAccountEnabled" | "deleteAccount"
 > {
   return {
     listAccountIds: (cfg) => params.listAccountIds(cfg as Config),
@@ -254,10 +226,7 @@ function clearTopLevelChannelConfigFields<Config extends EasyConfig>(params: {
 }
 
 /** Build CRUD/config helpers for top-level single-account channels. */
-export function createTopLevelChannelConfigBase<
-  ResolvedAccount,
-  Config extends EasyConfig = EasyConfig,
->(params: {
+export function createTopLevelChannelConfigBase<ResolvedAccount, Config extends EasyConfig = EasyConfig>(params: {
   sectionKey: string;
   resolveAccount: (cfg: Config) => ResolvedAccount;
   listAccountIds?: (cfg: Config) => string[];
@@ -267,19 +236,12 @@ export function createTopLevelChannelConfigBase<
   clearBaseFields?: string[];
 }): Pick<
   ChannelConfigAdapter<ResolvedAccount>,
-  | "listAccountIds"
-  | "resolveAccount"
-  | "inspectAccount"
-  | "defaultAccountId"
-  | "setAccountEnabled"
-  | "deleteAccount"
+  "listAccountIds" | "resolveAccount" | "inspectAccount" | "defaultAccountId" | "setAccountEnabled" | "deleteAccount"
 > {
   return {
     listAccountIds: (cfg) => params.listAccountIds?.(cfg as Config) ?? [DEFAULT_ACCOUNT_ID],
     resolveAccount: (cfg) => params.resolveAccount(cfg as Config),
-    inspectAccount: params.inspectAccount
-      ? (cfg) => params.inspectAccount?.(cfg as Config)
-      : undefined,
+    inspectAccount: params.inspectAccount ? (cfg) => params.inspectAccount?.(cfg as Config) : undefined,
     defaultAccountId: (cfg) => params.defaultAccountId?.(cfg as Config) ?? DEFAULT_ACCOUNT_ID,
     setAccountEnabled: ({ cfg, enabled }) =>
       setTopLevelChannelEnabledInConfigSection({
@@ -332,8 +294,7 @@ export function createTopLevelChannelConfigAdapter<
 > {
   const resolveAccessorAccount =
     params.resolveAccessorAccount ??
-    (({ cfg }: { cfg: Config; accountId?: string | null }) =>
-      params.resolveAccount(cfg) as unknown as AccessorAccount);
+    (({ cfg }: { cfg: Config; accountId?: string | null }) => params.resolveAccount(cfg) as unknown as AccessorAccount);
 
   return {
     ...createTopLevelChannelConfigBase<ResolvedAccount, Config>({
@@ -355,10 +316,7 @@ export function createTopLevelChannelConfigAdapter<
 }
 
 /** Build CRUD/config helpers for channels where the default account lives at channel root and named accounts live under `accounts`. */
-export function createHybridChannelConfigBase<
-  ResolvedAccount,
-  Config extends EasyConfig = EasyConfig,
->(params: {
+export function createHybridChannelConfigBase<ResolvedAccount, Config extends EasyConfig = EasyConfig>(params: {
   sectionKey: string;
   listAccountIds: (cfg: Config) => string[];
   resolveAccount: (cfg: Config, accountId?: string | null) => ResolvedAccount;
@@ -368,12 +326,7 @@ export function createHybridChannelConfigBase<
   preserveSectionOnDefaultDelete?: boolean;
 }): Pick<
   ChannelConfigAdapter<ResolvedAccount>,
-  | "listAccountIds"
-  | "resolveAccount"
-  | "inspectAccount"
-  | "defaultAccountId"
-  | "setAccountEnabled"
-  | "deleteAccount"
+  "listAccountIds" | "resolveAccount" | "inspectAccount" | "defaultAccountId" | "setAccountEnabled" | "deleteAccount"
 > {
   return {
     listAccountIds: (cfg) => params.listAccountIds(cfg as Config),
@@ -477,9 +430,7 @@ export function createHybridChannelConfigAdapter<
 }
 
 /** Convert account-specific DM security fields into the shared runtime policy resolver shape. */
-export function createScopedDmSecurityResolver<
-  ResolvedAccount extends { accountId?: string | null },
->(params: {
+export function createScopedDmSecurityResolver<ResolvedAccount extends { accountId?: string | null }>(params: {
   channelKey: string;
   resolvePolicy: (account: ResolvedAccount) => string | null | undefined;
   resolveAllowFrom: (account: ResolvedAccount) => Array<string | number> | null | undefined;
@@ -491,15 +442,7 @@ export function createScopedDmSecurityResolver<
   approveHint?: string;
   normalizeEntry?: (raw: string) => string;
 }) {
-  return ({
-    cfg,
-    accountId,
-    account,
-  }: {
-    cfg: EasyConfig;
-    accountId?: string | null;
-    account: ResolvedAccount;
-  }) =>
+  return ({ cfg, accountId, account }: { cfg: EasyConfig; accountId?: string | null; account: ResolvedAccount }) =>
     buildAccountScopedDmSecurityPolicy({
       cfg,
       channelKey: params.channelKey,
@@ -526,10 +469,7 @@ export {
 };
 
 /** Read the effective WhatsApp allowlist through the active plugin contract. */
-export function resolveWhatsAppConfigAllowFrom(params: {
-  cfg: EasyConfig;
-  accountId?: string | null;
-}): string[] {
+export function resolveWhatsAppConfigAllowFrom(params: { cfg: EasyConfig; accountId?: string | null }): string[] {
   const account = getChannelPlugin("whatsapp")?.config.resolveAccount(params.cfg, params.accountId);
   return account && typeof account === "object" && Array.isArray(account.allowFrom)
     ? account.allowFrom.map(String)
@@ -553,10 +493,7 @@ export function resolveWhatsAppConfigDefaultTo(params: {
 }
 
 /** Read iMessage allowlist entries from the active plugin's resolved account view. */
-export function resolveIMessageConfigAllowFrom(params: {
-  cfg: EasyConfig;
-  accountId?: string | null;
-}): string[] {
+export function resolveIMessageConfigAllowFrom(params: { cfg: EasyConfig; accountId?: string | null }): string[] {
   const account = getChannelPlugin("imessage")?.config.resolveAccount(params.cfg, params.accountId);
   if (!account || typeof account !== "object" || !("config" in account)) {
     return [];

@@ -65,10 +65,7 @@ function getToolResultText(msg: AgentMessage): string {
 }
 
 function makeGuardableAgent(
-  transformContext?: (
-    messages: AgentMessage[],
-    signal: AbortSignal,
-  ) => AgentMessage[] | Promise<AgentMessage[]>,
+  transformContext?: (messages: AgentMessage[], signal: AbortSignal) => AgentMessage[] | Promise<AgentMessage[]>,
 ) {
   return { transformContext };
 }
@@ -89,10 +86,7 @@ async function applyGuardToContext(
     agent,
     contextWindowTokens: 1_000,
   });
-  const transformed = await agent.transformContext?.(
-    contextForNextCall,
-    new AbortController().signal,
-  );
+  const transformed = await agent.transformContext?.(contextForNextCall, new AbortController().signal);
   if (!Array.isArray(transformed)) {
     throw new Error("expected transformed provider context");
   }
@@ -184,9 +178,7 @@ describe("installToolResultContextGuard", () => {
     expect(toolResultTexts[0]).toBe(PREEMPTIVE_TOOL_RESULT_COMPACTION_PLACEHOLDER);
     expect(toolResultTexts[3]?.length).toBe(95_000);
     expect(toolResultTexts.join("\n")).not.toContain(CONTEXT_LIMIT_TRUNCATION_NOTICE);
-    expect(sourceToolResultTexts.map((text) => text.length)).toEqual([
-      95_000, 95_000, 95_000, 95_000,
-    ]);
+    expect(sourceToolResultTexts.map((text) => text.length)).toEqual([95_000, 95_000, 95_000, 95_000]);
   });
 
   it("truncates an individually oversized tool result with a context-limit notice", async () => {
@@ -358,10 +350,7 @@ describe("installToolResultContextGuard", () => {
     });
 
     const contextForNextCall = [makeUser("u".repeat(3_700)), makeToolResult("call_1", "small")];
-    const transformed = await agent.transformContext?.(
-      contextForNextCall,
-      new AbortController().signal,
-    );
+    const transformed = await agent.transformContext?.(contextForNextCall, new AbortController().signal);
 
     expect(transformed).not.toBe(contextForNextCall);
     expect(allowProviderOverflowConfirmation).not.toHaveBeenCalled();
@@ -375,10 +364,7 @@ describe("installToolResultContextGuard", () => {
       contextWindowTokens: 1_000,
     });
 
-    const contextForNextCall = [
-      makeUser("u".repeat(3_700)),
-      makeToolResult("call_old", "x".repeat(2_000)),
-    ];
+    const contextForNextCall = [makeUser("u".repeat(3_700)), makeToolResult("call_old", "x".repeat(2_000))];
 
     const transformed = (await agent.transformContext?.(
       contextForNextCall,

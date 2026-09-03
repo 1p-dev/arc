@@ -41,10 +41,7 @@ export function clearPluginCommandsForPlugin(pluginId: string): void {
   }
 }
 
-function resolvePluginNativeName(
-  command: EasyPluginCommandDefinition,
-  provider?: string,
-): string {
+function resolvePluginNativeName(command: EasyPluginCommandDefinition, provider?: string): string {
   const providerName = provider?.trim().toLowerCase();
   const providerOverride = providerName ? command.nativeNames?.[providerName] : undefined;
   if (typeof providerOverride === "string" && providerOverride.trim()) {

@@ -55,12 +55,7 @@ function createRuntimeHooks() {
   });
 }
 
-function resolveModelForTest(
-  provider: string,
-  modelId: string,
-  agentDir?: string,
-  cfg?: EasyConfig,
-) {
+function resolveModelForTest(provider: string, modelId: string, agentDir?: string, cfg?: EasyConfig) {
   return resolveModel(provider, modelId, agentDir, cfg, {
     // The mocked discoverModels returns the registry object synchronously.
     modelRegistry: discoverModels(
@@ -133,11 +128,7 @@ describe("resolveModel forward-compat errors and overrides", () => {
 
   it("rejects azure openai gpt-5.3-codex-spark with a codex-only hint", () => {
     seedSparkSuppression("azure-openai-responses");
-    const result = resolveModelForTest(
-      "azure-openai-responses",
-      "gpt-5.3-codex-spark",
-      "/tmp/agent",
-    );
+    const result = resolveModelForTest("azure-openai-responses", "gpt-5.3-codex-spark", "/tmp/agent");
 
     expect(result.model).toBeUndefined();
     expect(result.error).toBe(

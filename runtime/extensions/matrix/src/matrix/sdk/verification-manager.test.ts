@@ -1,8 +1,5 @@
 import { EventEmitter } from "node:events";
-import {
-  VerificationPhase,
-  VerificationRequestEvent,
-} from "matrix-js-sdk/lib/crypto-api/verification.js";
+import { VerificationPhase, VerificationRequestEvent } from "matrix-js-sdk/lib/crypto-api/verification.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   MatrixVerificationManager,
@@ -248,9 +245,7 @@ describe("MatrixVerificationManager", () => {
       expect(
         summaries.some(
           (summary) =>
-            summary.transactionId === "txn-summary-listener" &&
-            summary.roomId === "!dm:example.org" &&
-            summary.hasSas,
+            summary.transactionId === "txn-summary-listener" && summary.roomId === "!dm:example.org" && summary.hasSas,
         ),
       ).toBe(true);
     });
@@ -293,9 +288,7 @@ describe("MatrixVerificationManager", () => {
     request.emit(VerificationRequestEvent.Change);
 
     await vi.waitFor(() => {
-      expect(manager.listVerifications().find((item) => item.id === tracked.id)?.phase).toBe(
-        VerificationPhase.Ready,
-      );
+      expect(manager.listVerifications().find((item) => item.id === tracked.id)?.phase).toBe(VerificationPhase.Ready);
     });
     expect(request.startVerification).not.toHaveBeenCalled();
     expect(verify).not.toHaveBeenCalled();

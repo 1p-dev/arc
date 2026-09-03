@@ -2,12 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import {
-  approveNodePairing,
-  getPairedNode,
-  requestNodePairing,
-  verifyNodeToken,
-} from "./node-pairing.js";
+import { approveNodePairing, getPairedNode, requestNodePairing, verifyNodeToken } from "./node-pairing.js";
 
 async function setupPairedNode(baseDir: string): Promise<string> {
   const request = await requestNodePairing(

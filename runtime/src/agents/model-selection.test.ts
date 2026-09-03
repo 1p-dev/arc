@@ -76,11 +76,7 @@ function resolveAnthropicOpusThinking(cfg: EasyConfig) {
  * only the picker allowlist record. Seeds the store with the default chain
  * and, when agentFallbacks are given, an agent-scoped rule for "coder".
  */
-function createAgentFallbackConfig(params: {
-  primary?: string;
-  fallbacks?: string[];
-  agentFallbacks?: string[];
-}) {
+function createAgentFallbackConfig(params: { primary?: string; fallbacks?: string[]; agentFallbacks?: string[] }) {
   const primary = params.primary ?? "openai/gpt-4o";
   seedRoutingStore({
     rules: params.agentFallbacks
@@ -218,10 +214,7 @@ describe("model-selection", () => {
       },
       {
         name: "normalizes deprecated xai grok 4.20 beta ids",
-        variants: [
-          "xai/grok-4.20-experimental-beta-0304-reasoning",
-          "grok-4.20-experimental-beta-0304-reasoning",
-        ],
+        variants: ["xai/grok-4.20-experimental-beta-0304-reasoning", "grok-4.20-experimental-beta-0304-reasoning"],
         defaultProvider: "xai",
         expected: { provider: "xai", model: "grok-4.20-beta-latest-reasoning" },
       },
@@ -286,9 +279,7 @@ describe("model-selection", () => {
     it("round-trips normalized refs through modelKey", () => {
       const parsed = parseModelRef(" opus-4.6 ", "anthropic");
       expect(parsed).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
-      expect(modelKey(parsed?.provider ?? "", parsed?.model ?? "")).toBe(
-        "anthropic/claude-opus-4-6",
-      );
+      expect(modelKey(parsed?.provider ?? "", parsed?.model ?? "")).toBe("anthropic/claude-opus-4-6");
     });
     it.each(["", "  ", "/", "anthropic/", "/model"])("returns null for invalid ref %j", (raw) => {
       expect(parseModelRef(raw, "anthropic")).toBeNull();
@@ -442,11 +433,7 @@ describe("model-selection", () => {
       expect(result.allowAny).toBe(false);
       expect(result.allowedCatalog).toEqual(catalog);
       expect(result.allowedKeys).toEqual(
-        new Set([
-          "openai-codex/gpt-5.6-sol",
-          "openai-codex/gpt-5.6-terra",
-          "openai-codex/gpt-5.6-luna",
-        ]),
+        new Set(["openai-codex/gpt-5.6-sol", "openai-codex/gpt-5.6-terra", "openai-codex/gpt-5.6-luna"]),
       );
     });
 
@@ -574,9 +561,7 @@ describe("model-selection", () => {
   describe("resolveModelRefFromString", () => {
     it("should resolve from string with alias", () => {
       const index = {
-        byAlias: new Map([
-          ["fast", { alias: "fast", ref: { provider: "anthropic", model: "sonnet" } }],
-        ]),
+        byAlias: new Map([["fast", { alias: "fast", ref: { provider: "anthropic", model: "sonnet" } }]]),
         byKey: new Map(),
       };
 
@@ -652,9 +637,7 @@ describe("model-selection", () => {
 
     it("strips profile suffix before alias resolution", () => {
       const index = {
-        byAlias: new Map([
-          ["kimi", { alias: "kimi", ref: { provider: "nvidia", model: "moonshotai/kimi-k2.5" } }],
-        ]),
+        byAlias: new Map([["kimi", { alias: "kimi", ref: { provider: "nvidia", model: "moonshotai/kimi-k2.5" } }]]),
         byKey: new Map(),
       };
 
@@ -899,9 +882,7 @@ describe("normalizeModelSelection", () => {
   });
 
   it("extracts primary from object", () => {
-    expect(normalizeModelSelection({ primary: "google/gemini-2.5-flash" })).toBe(
-      "google/gemini-2.5-flash",
-    );
+    expect(normalizeModelSelection({ primary: "google/gemini-2.5-flash" })).toBe("google/gemini-2.5-flash");
   });
 
   it("returns undefined for object without primary", () => {
@@ -928,16 +909,12 @@ describe("buildConfiguredModelCatalog curated snapshot", () => {
     const catalog = buildConfiguredModelCatalog({ cfg });
     const keys = new Set(catalog.map((entry) => modelKey(entry.provider, entry.id)));
     for (const model of INJECTED_CURATED) {
-      expect(keys.has(modelKey(model.provider, model.id)), `${model.provider}/${model.id}`).toBe(
-        true,
-      );
+      expect(keys.has(modelKey(model.provider, model.id)), `${model.provider}/${model.id}`).toBe(true);
     }
     // Conditional providers (auth-gated google, operator-added cloud-ollama) are
     // NOT merged here -- they would not be behaviour-neutral while inject runs.
     expect(catalog.some((entry) => normalizeProviderId(entry.provider) === "google")).toBe(false);
-    expect(catalog.some((entry) => normalizeProviderId(entry.provider) === "cloud-ollama")).toBe(
-      false,
-    );
+    expect(catalog.some((entry) => normalizeProviderId(entry.provider) === "cloud-ollama")).toBe(false);
   });
 
   it("returns empty when no providers block is configured (preserves catalogue fallthrough)", () => {
@@ -957,9 +934,7 @@ describe("buildConfiguredModelCatalog curated snapshot", () => {
     } as unknown as EasyConfig;
 
     const catalog = buildConfiguredModelCatalog({ cfg });
-    const matches = catalog.filter(
-      (entry) => modelKey(entry.provider, entry.id) === modelKey("anthropic", curatedId),
-    );
+    const matches = catalog.filter((entry) => modelKey(entry.provider, entry.id) === modelKey("anthropic", curatedId));
     expect(matches).toHaveLength(1);
     expect(matches[0]?.name).toBe("Operator Override");
   });
@@ -970,14 +945,10 @@ describe("buildConfiguredModelCatalog curated snapshot", () => {
     } as unknown as EasyConfig;
 
     const catalog = buildConfiguredModelCatalog({ cfg });
-    expect(
-      catalog.some((entry) => entry.provider === "my-proxy" && entry.id === "house-model"),
-    ).toBe(true);
+    expect(catalog.some((entry) => entry.provider === "my-proxy" && entry.id === "house-model")).toBe(true);
     const flagship = CURATED.anthropic[0];
     expect(
-      catalog.some(
-        (entry) => modelKey(entry.provider, entry.id) === modelKey(flagship.provider, flagship.id),
-      ),
+      catalog.some((entry) => modelKey(entry.provider, entry.id) === modelKey(flagship.provider, flagship.id)),
     ).toBe(true);
   });
 });

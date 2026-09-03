@@ -21,9 +21,7 @@ function normalizeText(value: string | undefined): string | undefined {
 }
 
 function normalizeTextList(values: string[] | undefined): string[] | undefined {
-  const normalized = Array.from(
-    new Set((values ?? []).map((value) => value.trim()).filter(Boolean)),
-  );
+  const normalized = Array.from(new Set((values ?? []).map((value) => value.trim()).filter(Boolean)));
   return normalized.length > 0 ? normalized : undefined;
 }
 
@@ -74,24 +72,12 @@ function normalizeProviderWizardSetup(params: {
     });
   }
   return {
-    ...(normalizeText(params.setup.choiceId)
-      ? { choiceId: normalizeText(params.setup.choiceId) }
-      : {}),
-    ...(normalizeText(params.setup.choiceLabel)
-      ? { choiceLabel: normalizeText(params.setup.choiceLabel) }
-      : {}),
-    ...(normalizeText(params.setup.choiceHint)
-      ? { choiceHint: normalizeText(params.setup.choiceHint) }
-      : {}),
-    ...(normalizeText(params.setup.groupId)
-      ? { groupId: normalizeText(params.setup.groupId) }
-      : {}),
-    ...(normalizeText(params.setup.groupLabel)
-      ? { groupLabel: normalizeText(params.setup.groupLabel) }
-      : {}),
-    ...(normalizeText(params.setup.groupHint)
-      ? { groupHint: normalizeText(params.setup.groupHint) }
-      : {}),
+    ...(normalizeText(params.setup.choiceId) ? { choiceId: normalizeText(params.setup.choiceId) } : {}),
+    ...(normalizeText(params.setup.choiceLabel) ? { choiceLabel: normalizeText(params.setup.choiceLabel) } : {}),
+    ...(normalizeText(params.setup.choiceHint) ? { choiceHint: normalizeText(params.setup.choiceHint) } : {}),
+    ...(normalizeText(params.setup.groupId) ? { groupId: normalizeText(params.setup.groupId) } : {}),
+    ...(normalizeText(params.setup.groupLabel) ? { groupLabel: normalizeText(params.setup.groupLabel) } : {}),
+    ...(normalizeText(params.setup.groupHint) ? { groupHint: normalizeText(params.setup.groupHint) } : {}),
     ...(methodId && params.auth.some((method) => method.id === methodId) ? { methodId } : {}),
     ...(normalizeOnboardingScopes(params.setup.onboardingScopes)
       ? { onboardingScopes: normalizeOnboardingScopes(params.setup.onboardingScopes) }
@@ -104,9 +90,7 @@ function normalizeProviderWizardSetup(params: {
               : {}),
             ...(normalizeTextList(params.setup.modelAllowlist.initialSelections)
               ? {
-                  initialSelections: normalizeTextList(
-                    params.setup.modelAllowlist.initialSelections,
-                  ),
+                  initialSelections: normalizeTextList(params.setup.modelAllowlist.initialSelections),
                 }
               : {}),
             ...(normalizeText(params.setup.modelAllowlist.message)

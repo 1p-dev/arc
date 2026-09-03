@@ -31,9 +31,7 @@ function loadSnapshotMarker(filePath: string): MatrixMigrationSnapshotMarker | n
     if (!fs.existsSync(filePath)) {
       return null;
     }
-    const parsed = JSON.parse(
-      fs.readFileSync(filePath, "utf8"),
-    ) as Partial<MatrixMigrationSnapshotMarker>;
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8")) as Partial<MatrixMigrationSnapshotMarker>;
     if (
       parsed.version !== 1 ||
       typeof parsed.createdAt !== "string" ||
@@ -54,24 +52,17 @@ function loadSnapshotMarker(filePath: string): MatrixMigrationSnapshotMarker | n
   }
 }
 
-export function resolveMatrixMigrationSnapshotMarkerPath(
-  env: NodeJS.ProcessEnv = process.env,
-): string {
+export function resolveMatrixMigrationSnapshotMarkerPath(env: NodeJS.ProcessEnv = process.env): string {
   const stateDir = resolveStateDir(env, os.homedir);
   return path.join(stateDir, "matrix", "migration-snapshot.json");
 }
 
-export function resolveMatrixMigrationSnapshotOutputDir(
-  env: NodeJS.ProcessEnv = process.env,
-): string {
+export function resolveMatrixMigrationSnapshotOutputDir(env: NodeJS.ProcessEnv = process.env): string {
   const homeDir = resolveRequiredHomeDir(env, os.homedir);
   return path.join(homeDir, "Backups", MATRIX_MIGRATION_SNAPSHOT_DIRNAME);
 }
 
-export function hasPendingMatrixMigration(params: {
-  cfg: EasyConfig;
-  env?: NodeJS.ProcessEnv;
-}): boolean {
+export function hasPendingMatrixMigration(params: { cfg: EasyConfig; env?: NodeJS.ProcessEnv }): boolean {
   const env = params.env ?? process.env;
   const legacyState = detectLegacyMatrixState({ cfg: params.cfg, env });
   if (legacyState) {
@@ -81,10 +72,7 @@ export function hasPendingMatrixMigration(params: {
   return legacyCrypto.plans.length > 0 || legacyCrypto.warnings.length > 0;
 }
 
-export function hasActionableMatrixMigration(params: {
-  cfg: EasyConfig;
-  env?: NodeJS.ProcessEnv;
-}): boolean {
+export function hasActionableMatrixMigration(params: { cfg: EasyConfig; env?: NodeJS.ProcessEnv }): boolean {
   const env = params.env ?? process.env;
   const legacyState = detectLegacyMatrixState({ cfg: params.cfg, env });
   if (legacyState && !("warning" in legacyState)) {
@@ -110,9 +98,7 @@ export async function maybeCreateMatrixMigrationSnapshot(params: {
   const markerPath = resolveMatrixMigrationSnapshotMarkerPath(env);
   const existingMarker = loadSnapshotMarker(markerPath);
   if (existingMarker?.archivePath && fs.existsSync(existingMarker.archivePath)) {
-    params.log?.info?.(
-      `matrix: reusing existing pre-migration backup snapshot: ${existingMarker.archivePath}`,
-    );
+    params.log?.info?.(`matrix: reusing existing pre-migration backup snapshot: ${existingMarker.archivePath}`);
     return {
       created: false,
       archivePath: existingMarker.archivePath,

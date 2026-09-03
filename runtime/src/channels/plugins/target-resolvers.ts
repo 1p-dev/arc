@@ -1,9 +1,6 @@
 import type { ChannelResolveResult } from "./types.adapters.js";
 
-export function buildUnresolvedTargetResults(
-  inputs: string[],
-  note: string,
-): ChannelResolveResult[] {
+export function buildUnresolvedTargetResults(inputs: string[], note: string): ChannelResolveResult[] {
   return inputs.map((input) => ({
     input,
     resolved: false,

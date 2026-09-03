@@ -16,13 +16,11 @@
 // triggered by an authenticated tool call instead of a channel message.
 
 import { timingSafeEqual } from "node:crypto";
-import { getRunByCode, getRunKey } from "../../../flowdown/store/runs.js";
-import { listAsks, markCompleted } from "../../../flowdown/runtime/pending-asks.js";
 import { publishEvent } from "../../../flowdown/runtime/event-bus.js";
+import { listAsks, markCompleted } from "../../../flowdown/runtime/pending-asks.js";
+import { getRunByCode, getRunKey } from "../../../flowdown/store/runs.js";
 
-type ToolResult =
-  | { status: "ok"; [k: string]: unknown }
-  | { status: "error"; error: string; message: string };
+type ToolResult = { status: "ok"; [k: string]: unknown } | { status: "error"; error: string; message: string };
 
 function ok(data: Record<string, unknown> = {}): ToolResult {
   return { status: "ok", ...data };
@@ -55,11 +53,15 @@ export function createFlowResponseTool() {
       required: ["code", "key", "result"],
       properties: {
         code: { type: "string", description: "The run's short reference code, e.g. 'FL2483'." },
-        key: { type: "string", description: "The run's private key (the secret the flow gave you). Authorises the completion." },
+        key: {
+          type: "string",
+          description: "The run's private key (the secret the flow gave you). Authorises the completion.",
+        },
         result: { description: "The response payload to deliver to the awaiting run (object or value)." },
         correlationId: {
           type: "string",
-          description: "Optional: which open ask to complete, when the run is awaiting more than one. Defaults to the most recent open ask.",
+          description:
+            "Optional: which open ask to complete, when the run is awaiting more than one. Defaults to the most recent open ask.",
         },
       },
     },
@@ -85,12 +87,9 @@ export function createFlowResponseTool() {
       // so fetch all for the run and drop the terminal ones.)
       const terminal = new Set(["completed", "timed_out", "cancelled", "failed"]);
       const open = listAsks({ ownerRunId: run.id }).filter((a) => !terminal.has(a.status));
-      const wantedId = typeof params.correlationId === "string" && params.correlationId.trim()
-        ? params.correlationId.trim()
-        : null;
-      const ask = wantedId
-        ? open.find((a) => a.correlationId === wantedId) ?? null
-        : open[0] ?? null;
+      const wantedId =
+        typeof params.correlationId === "string" && params.correlationId.trim() ? params.correlationId.trim() : null;
+      const ask = wantedId ? (open.find((a) => a.correlationId === wantedId) ?? null) : (open[0] ?? null);
       if (!ask) {
         return err(
           "no_open_ask",

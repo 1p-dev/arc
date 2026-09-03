@@ -7,8 +7,8 @@
 
 import { loadConfig } from "../../config/config.js";
 import type { WebhookAuth } from "../../infra/webhook-endpoints.js";
-import { createWebhookEndpoint, type WebhookCreateKind } from "../webhook-create.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { createWebhookEndpoint, type WebhookCreateKind } from "../webhook-create.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 function asStringArray(v: unknown): string[] | undefined {
@@ -37,11 +37,7 @@ export const webhookHandlers: GatewayRequestHandlers = {
       return;
     }
     if (typeof p.target !== "object" || p.target === null || Array.isArray(p.target)) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "webhook.create requires a target object"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "webhook.create requires a target object"));
       return;
     }
     // Domain outcomes (capability gate, abuse guard, name collision) are returned
@@ -54,8 +50,7 @@ export const webhookHandlers: GatewayRequestHandlers = {
         target: p.target as Record<string, unknown>,
         auth: asAuth(p.auth),
         creator: typeof p.creator === "string" ? p.creator : undefined,
-        expiresMs:
-          typeof p.expiresMs === "number" && Number.isFinite(p.expiresMs) ? p.expiresMs : undefined,
+        expiresMs: typeof p.expiresMs === "number" && Number.isFinite(p.expiresMs) ? p.expiresMs : undefined,
         ipAllowlist: asStringArray(p.ipAllowlist),
         contentTypes: asStringArray(p.contentTypes),
         maxBytes: typeof p.maxBytes === "number" && Number.isFinite(p.maxBytes) ? p.maxBytes : undefined,

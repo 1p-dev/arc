@@ -10,9 +10,7 @@ type StdioMcpServerLaunchConfig = {
   cwd?: string;
 };
 
-type StdioMcpServerLaunchResult =
-  | { ok: true; config: StdioMcpServerLaunchConfig }
-  | { ok: false; reason: string };
+type StdioMcpServerLaunchResult = { ok: true; config: StdioMcpServerLaunchConfig } | { ok: false; reason: string };
 
 type PreparedStdioMcpServerLaunch = {
   command: string;
@@ -102,8 +100,7 @@ export function resolveStdioMcpServerLaunchConfig(raw: unknown): StdioMcpServerL
 }
 
 export function describeStdioMcpServerLaunchConfig(config: StdioMcpServerLaunchConfig): string {
-  const args =
-    Array.isArray(config.args) && config.args.length > 0 ? ` ${config.args.join(" ")}` : "";
+  const args = Array.isArray(config.args) && config.args.length > 0 ? ` ${config.args.join(" ")}` : "";
   const cwd = config.cwd ? ` (cwd=${config.cwd})` : "";
   return `${config.command}${args}${cwd}`;
 }
@@ -172,9 +169,7 @@ export async function prepareStdioMcpServerLaunch(
   });
   if (runtime.mode !== "isolated") {
     if ((params.platform ?? process.platform) === "linux") {
-      throw new Error(
-        `MCP child execution requires OS identity separation (${runtime.identityReason})`,
-      );
+      throw new Error(`MCP child execution requires OS identity separation (${runtime.identityReason})`);
     }
     return {
       command: params.config.command,

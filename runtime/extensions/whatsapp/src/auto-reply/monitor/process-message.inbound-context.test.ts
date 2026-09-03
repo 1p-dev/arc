@@ -54,8 +54,7 @@ function makeProcessMessageArgs(params: {
     // oxlint-disable-next-line typescript/no-explicit-any
     replyLogger: defaultReplyLogger as any,
     backgroundTasks,
-    rememberSentText:
-      params.rememberSentText ?? ((_text: string | undefined, _opts: unknown) => {}),
+    rememberSentText: params.rememberSentText ?? ((_text: string | undefined, _opts: unknown) => {}),
     echoHas: () => false,
     echoForget: () => {},
     buildCombinedEchoKey: () => "echo",
@@ -444,11 +443,7 @@ describe("web processMessage inbound context", () => {
     expect(updateLastRouteMock).not.toHaveBeenCalled();
   });
 
-  function makePinnedMainScopeArgs(params: {
-    groupHistoryKey: string;
-    messageId: string;
-    from: string;
-  }) {
+  function makePinnedMainScopeArgs(params: { groupHistoryKey: string; messageId: string; from: string }) {
     const args = makeProcessMessageArgs({
       routeSessionKey: "agent:main:main",
       groupHistoryKey: params.groupHistoryKey,

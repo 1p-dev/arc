@@ -30,11 +30,7 @@ describe("feishu setAccountEnabled override preserves write provenance", () => {
     const configPath = path.join(home, "openclaw.json");
     await fs.writeFile(
       configPath,
-      `${JSON.stringify(
-        { channels: { feishu: { enabled: true, appId: "cli_probe" } } },
-        null,
-        2,
-      )}\n`,
+      `${JSON.stringify({ channels: { feishu: { enabled: true, appId: "cli_probe" } } }, null, 2)}\n`,
       "utf8",
     );
 

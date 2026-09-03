@@ -6,10 +6,7 @@ import {
   removeFallbackCommand,
 } from "./fallbacks-shared.js";
 
-export async function modelsImageFallbacksListCommand(
-  opts: { json?: boolean; plain?: boolean },
-  runtime: RuntimeEnv,
-) {
+export async function modelsImageFallbacksListCommand(opts: { json?: boolean; plain?: boolean }, runtime: RuntimeEnv) {
   return await listFallbacksCommand({ label: "Image fallbacks", key: "imageModel" }, opts, runtime);
 }
 
@@ -35,8 +32,5 @@ export async function modelsImageFallbacksRemoveCommand(modelRaw: string, runtim
 }
 
 export async function modelsImageFallbacksClearCommand(runtime: RuntimeEnv) {
-  return await clearFallbacksCommand(
-    { key: "imageModel", clearedMessage: "Image fallback list cleared." },
-    runtime,
-  );
+  return await clearFallbacksCommand({ key: "imageModel", clearedMessage: "Image fallback list cleared." }, runtime);
 }

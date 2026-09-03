@@ -148,9 +148,7 @@ describe("auth profiles read-only external CLI sync", () => {
 
       expect(persisted?.profiles["qwen-portal:default"]).toBeDefined();
       expect(
-        (JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore).profiles[
-          "qwen-portal:default"
-        ],
+        (JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore).profiles["qwen-portal:default"],
       ).toBeDefined();
     } finally {
       fs.rmSync(agentDir, { recursive: true, force: true });

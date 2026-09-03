@@ -1,10 +1,6 @@
 import path from "node:path";
 import { definePluginEntry, resolveManagedEasyTmpDir, type EasyPluginApi } from "./api.js";
-import {
-  diffsPluginConfigSchema,
-  resolveDiffsPluginDefaults,
-  resolveDiffsPluginSecurity,
-} from "./src/config.js";
+import { diffsPluginConfigSchema, resolveDiffsPluginDefaults, resolveDiffsPluginSecurity } from "./src/config.js";
 import { createDiffsHttpHandler } from "./src/http.js";
 import { DIFFS_AGENT_GUIDANCE } from "./src/prompt-guidance.js";
 import { DiffArtifactStore } from "./src/store.js";

@@ -37,12 +37,7 @@ export type ManagedTempReapResult = {
 };
 
 function isNodeErrorWithCode(error: unknown, code: string): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: string }).code === code
-  );
+  return typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code === code;
 }
 
 function currentUid(): number | undefined {
@@ -121,9 +116,7 @@ export function resolveManagedEasyTmpDir(): string {
 }
 
 export async function createManagedTempDir(prefix: string): Promise<string> {
-  const directory = await fsp.mkdtemp(
-    path.join(resolveManagedEasyTmpDir(), sanitizePrefix(prefix)),
-  );
+  const directory = await fsp.mkdtemp(path.join(resolveManagedEasyTmpDir(), sanitizePrefix(prefix)));
   await fsp.chmod(directory, PRIVATE_DIRECTORY_MODE);
   return directory;
 }
@@ -166,10 +159,7 @@ async function assertRootIdentity(root: string, expected: DirectoryIdentity): Pr
   }
 }
 
-async function openManagedRootAnchor(
-  canonicalRoot: string,
-  expected: DirectoryIdentity,
-): Promise<ManagedRootAnchor> {
+async function openManagedRootAnchor(canonicalRoot: string, expected: DirectoryIdentity): Promise<ManagedRootAnchor> {
   if (process.platform !== "linux") {
     return {
       accessRoot: canonicalRoot,
@@ -242,11 +232,7 @@ async function reapStaleManagedTempEntriesInRoot(
           result.skipped += 1;
           continue;
         }
-        if (
-          !initialStats.isDirectory() &&
-          !initialStats.isFile() &&
-          !initialStats.isSymbolicLink()
-        ) {
+        if (!initialStats.isDirectory() && !initialStats.isFile() && !initialStats.isSymbolicLink()) {
           result.skipped += 1;
           continue;
         }
@@ -267,10 +253,7 @@ async function reapStaleManagedTempEntriesInRoot(
         }
 
         const finalStats = await fsp.lstat(candidate);
-        if (
-          !sameIdentity(initialStats, finalStats) ||
-          nowMs - newestIdentityTime(finalStats) <= maxAgeMs
-        ) {
+        if (!sameIdentity(initialStats, finalStats) || nowMs - newestIdentityTime(finalStats) <= maxAgeMs) {
           result.skipped += 1;
           continue;
         }

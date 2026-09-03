@@ -21,10 +21,7 @@ export function isConfigPathTruthy(config: EasyConfig | undefined, pathStr: stri
   return isConfigPathTruthyWithDefaults(config, pathStr, DEFAULT_CONFIG_VALUES);
 }
 
-export function resolveSkillConfig(
-  config: EasyConfig | undefined,
-  skillKey: string,
-): SkillConfig | undefined {
+export function resolveSkillConfig(config: EasyConfig | undefined, skillKey: string): SkillConfig | undefined {
   const skills = config?.skills?.entries;
   if (!skills || typeof skills !== "object") {
     return undefined;

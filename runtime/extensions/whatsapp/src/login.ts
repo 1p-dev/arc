@@ -35,9 +35,7 @@ export async function loginWeb(
   } catch (err) {
     const code = getStatusCode(err);
     if (code === 515) {
-      console.log(
-        info("WhatsApp asked for a restart after pairing (code 515); waiting for creds to save…"),
-      );
+      console.log(info("WhatsApp asked for a restart after pairing (code 515); waiting for creds to save…"));
       try {
         sock.ws?.close();
       } catch {

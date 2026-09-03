@@ -52,9 +52,7 @@ export function resolveLegacyDmAllowlistConfigPaths(scope: "dm" | "group") {
 }
 
 /** Coerce stored allowlist entries into presentable non-empty strings. */
-export function readConfiguredAllowlistEntries(
-  entries: Array<string | number> | null | undefined,
-): string[] {
+export function readConfiguredAllowlistEntries(entries: Array<string | number> | null | undefined): string[] {
   return (entries ?? []).map(String).filter(Boolean);
 }
 
@@ -182,9 +180,7 @@ function resolveAccountScopedWriteTarget(
     };
   }
   const accounts = (channel.accounts ??= {}) as Record<string, unknown>;
-  const existingAccount = Object.hasOwn(accounts, normalizedAccountId)
-    ? accounts[normalizedAccountId]
-    : undefined;
+  const existingAccount = Object.hasOwn(accounts, normalizedAccountId) ? accounts[normalizedAccountId] : undefined;
   if (!existingAccount || typeof existingAccount !== "object") {
     accounts[normalizedAccountId] = {};
   }
@@ -210,10 +206,7 @@ function getNestedValue(root: Record<string, unknown>, path: string[]): unknown 
   return current;
 }
 
-function ensureNestedObject(
-  root: Record<string, unknown>,
-  path: string[],
-): Record<string, unknown> {
+function ensureNestedObject(root: Record<string, unknown>, path: string[]): Record<string, unknown> {
   let current = root;
   for (const key of path) {
     const existing = current[key];
@@ -261,11 +254,7 @@ function applyAccountScopedAllowlistConfigEdit(params: {
   normalize: (values: Array<string | number>) => string[];
   paths: AllowlistConfigPaths;
 }): NonNullable<Awaited<ReturnType<NonNullable<ChannelAllowlistAdapter["applyConfigEdit"]>>>> {
-  const resolvedTarget = resolveAccountScopedWriteTarget(
-    params.parsedConfig,
-    params.channelId,
-    params.accountId,
-  );
+  const resolvedTarget = resolveAccountScopedWriteTarget(params.parsedConfig, params.channelId, params.accountId);
   const existing: string[] = [];
   for (const path of params.paths.readPaths) {
     const existingRaw = getNestedValue(resolvedTarget.target, path);
@@ -358,14 +347,11 @@ function buildAccountAllowlistAdapter<ResolvedAccount>(params: {
   normalize: AllowlistNormalizer;
   supportsScope: NonNullable<ChannelAllowlistAdapter["supportsScope"]>;
   resolvePaths: (scope: "dm" | "group") => AllowlistConfigPaths | null;
-  readConfig: (
-    account: ResolvedAccount,
-  ) => Awaited<ReturnType<NonNullable<ChannelAllowlistAdapter["readConfig"]>>>;
+  readConfig: (account: ResolvedAccount) => Awaited<ReturnType<NonNullable<ChannelAllowlistAdapter["readConfig"]>>>;
 }): Pick<ChannelAllowlistAdapter, "supportsScope" | "readConfig" | "applyConfigEdit"> {
   return {
     supportsScope: params.supportsScope,
-    readConfig: ({ cfg, accountId }) =>
-      params.readConfig(params.resolveAccount({ cfg, accountId })),
+    readConfig: ({ cfg, accountId }) => params.readConfig(params.resolveAccount({ cfg, accountId })),
     applyConfigEdit: buildAccountScopedAllowlistConfigEditor({
       channelId: params.channelId,
       normalize: params.normalize,

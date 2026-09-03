@@ -35,9 +35,9 @@ describe("plugins cli install", () => {
   });
 
   it("exits when marketplace install fails", async () => {
-    await expect(
-      runPluginsCommand(["plugins", "install", "alpha", "--marketplace", "local/repo"]),
-    ).rejects.toThrow("__exit__:1");
+    await expect(runPluginsCommand(["plugins", "install", "alpha", "--marketplace", "local/repo"])).rejects.toThrow(
+      "__exit__:1",
+    );
 
     expect(installPluginFromMarketplace).toHaveBeenCalledWith(
       expect.objectContaining({

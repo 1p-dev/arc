@@ -78,9 +78,7 @@ function resolveChangedPathsBase(params = {}) {
   }
 
   if (fallbackBaseRef) {
-    const remoteBaseRef = fallbackBaseRef.startsWith("origin/")
-      ? fallbackBaseRef
-      : `origin/${fallbackBaseRef}`;
+    const remoteBaseRef = fallbackBaseRef.startsWith("origin/") ? fallbackBaseRef : `origin/${fallbackBaseRef}`;
     if (hasGitCommit(remoteBaseRef)) {
       const mergeBase = runGit(["merge-base", remoteBaseRef, head]).trim();
       if (hasGitCommit(mergeBase)) {
@@ -202,9 +200,7 @@ function resolveExtensionDirectory(targetArg, cwd = process.cwd()) {
     current = parent;
   }
 
-  throw new Error(
-    "No extension target provided, and current working directory is not inside extensions/.",
-  );
+  throw new Error("No extension target provided, and current working directory is not inside extensions/.");
 }
 
 export function resolveExtensionTestPlan(params = {}) {
@@ -240,9 +236,7 @@ function printUsage() {
   console.error("Usage: pnpm test:extension <extension-name|path> [vitest args...]");
   console.error("       node scripts/test-extension.mjs [extension-name|path] [vitest args...]");
   console.error("       node scripts/test-extension.mjs --list");
-  console.error(
-    "       node scripts/test-extension.mjs --list-changed --base <git-ref> [--head <git-ref>]",
-  );
+  console.error("       node scripts/test-extension.mjs --list-changed --base <git-ref> [--head <git-ref>]");
   console.error("       node scripts/test-extension.mjs <extension> --require-tests");
 }
 
@@ -259,9 +253,7 @@ function printNoTestsMessage(plan, requireTests) {
 async function run() {
   const rawArgs = process.argv.slice(2);
   const dryRun = rawArgs.includes("--dry-run");
-  const requireTests =
-    rawArgs.includes("--require-tests") ||
-    process.env.OPENCLAW_TEST_EXTENSION_REQUIRE_TESTS === "1";
+  const requireTests = rawArgs.includes("--require-tests") || process.env.OPENCLAW_TEST_EXTENSION_REQUIRE_TESTS === "1";
   const json = rawArgs.includes("--json");
   const list = rawArgs.includes("--list");
   const listChanged = rawArgs.includes("--list-changed");
@@ -364,16 +356,12 @@ async function run() {
     `[test-extension] Running ${plan.testFiles.length} test files for ${plan.extensionId} with ${plan.config}`,
   );
 
-  const child = spawn(
-    pnpm,
-    ["exec", "vitest", "run", "--config", plan.config, ...plan.testFiles, ...passthroughArgs],
-    {
-      cwd: repoRoot,
-      stdio: "inherit",
-      shell: process.platform === "win32",
-      env: process.env,
-    },
-  );
+  const child = spawn(pnpm, ["exec", "vitest", "run", "--config", plan.config, ...plan.testFiles, ...passthroughArgs], {
+    cwd: repoRoot,
+    stdio: "inherit",
+    shell: process.platform === "win32",
+    env: process.env,
+  });
 
   child.on("exit", (code, signal) => {
     if (signal) {

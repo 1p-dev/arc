@@ -1,6 +1,4 @@
 import { createHash } from "crypto";
-import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-
 import {
   getClientForSource,
   listSources,
@@ -9,9 +7,13 @@ import {
   syncSources,
   type ContextSource,
 } from "../../context-sources/service.js";
+import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import {
-  getOrchestrationDb as getDb,
-} from "../../easy-db/orchestration-store.js";
+  listProjects as listEasyProjects,
+  listProjectsForEntity,
+  type Project as EasyProject,
+} from "../../projects/store.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
   FoldApiError,
   getFoldBaseUrl,
@@ -23,19 +25,8 @@ import {
   type FoldProjectTokenUsageRange,
   type FoldProjectTokenUsageTotals,
 } from "../fold-client.js";
-import {
-  listMemorySystems,
-  type MemorySystemRow,
-} from "../memory-systems.js";
-import {
-  listProjects as listEasyProjects,
-  listProjectsForEntity,
-  type Project as EasyProject,
-} from "../../projects/store.js";
-import {
-  reindexFoldProject,
-  type FoldReindexActionResult,
-} from "./reindex.js";
+import { listMemorySystems, type MemorySystemRow } from "../memory-systems.js";
+import { reindexFoldProject, type FoldReindexActionResult } from "./reindex.js";
 import { resolveCandidateProject, type FoldRuntimeReason } from "./resolve-candidate.js";
 
 const INVENTORY_CACHE_MS = 5_000;
@@ -77,12 +68,7 @@ export type FoldRuntimeItem = {
   associations: FoldRuntimeAssociations;
 };
 
-export type FoldRuntimeErrorCode =
-  | "connection_problem"
-  | "read_only"
-  | "unavailable"
-  | "invalid_request"
-  | "failed";
+export type FoldRuntimeErrorCode = "connection_problem" | "read_only" | "unavailable" | "invalid_request" | "failed";
 
 export type FoldRuntimeItemError = {
   code: FoldRuntimeErrorCode;
@@ -254,16 +240,11 @@ export function emptyFoldUsageTotals(): FoldProjectTokenUsageTotals {
   };
 }
 
-function addUsageTotals(
-  target: FoldProjectTokenUsageTotals,
-  source: FoldProjectTokenUsageTotals,
-): void {
+function addUsageTotals(target: FoldProjectTokenUsageTotals, source: FoldProjectTokenUsageTotals): void {
   for (const field of USAGE_COUNTERS) target[field] += source[field];
 }
 
-export function aggregateFoldRuntimeUsage(
-  items: readonly FoldRuntimeUsageItem[],
-): FoldRuntimeUsageAggregate {
+export function aggregateFoldRuntimeUsage(items: readonly FoldRuntimeUsageItem[]): FoldRuntimeUsageAggregate {
   const totals = emptyFoldUsageTotals();
   const daily = new Map<string, FoldProjectTokenUsageDay>();
   let from: string | null = null;
@@ -339,16 +320,13 @@ export async function mapFoldRuntimeWithConcurrency<T, R>(
 ): Promise<R[]> {
   const output = new Array<R>(values.length);
   let next = 0;
-  const workers = Array.from(
-    { length: Math.min(Math.max(1, concurrency), Math.max(1, values.length)) },
-    async () => {
-      while (true) {
-        const index = next++;
-        if (index >= values.length) return;
-        output[index] = await fn(values[index], index);
-      }
-    },
-  );
+  const workers = Array.from({ length: Math.min(Math.max(1, concurrency), Math.max(1, values.length)) }, async () => {
+    while (true) {
+      const index = next++;
+      if (index >= values.length) return;
+      output[index] = await fn(values[index], index);
+    }
+  });
   await Promise.all(workers);
   return output;
 }
@@ -358,11 +336,7 @@ function sourceEndpoint(source: ContextSource): string {
   return normaliseEndpoint(source.endpointUrl ?? config.url ?? getFoldBaseUrl());
 }
 
-function syntheticSource(
-  id: string,
-  endpoint: string | null,
-  tokenVar?: string | null,
-): ContextSource {
+function syntheticSource(id: string, endpoint: string | null, tokenVar?: string | null): ContextSource {
   const now = new Date(0).toISOString();
   return {
     id,
@@ -383,9 +357,7 @@ function candidateKey(endpointKey: string, projectRef: string): string {
   return `${endpointKey}\u0000${projectRef}`;
 }
 
-function publicAssociations(
-  associations: Candidate["associations"],
-): FoldRuntimeAssociations {
+function publicAssociations(associations: Candidate["associations"]): FoldRuntimeAssociations {
   const sortByName = <T extends { name: string }>(values: Iterable<T>) =>
     [...values].sort((a, b) => a.name.localeCompare(b.name) || JSON.stringify(a).localeCompare(JSON.stringify(b)));
   return {
@@ -396,10 +368,7 @@ function publicAssociations(
   };
 }
 
-function mergeAssociations(
-  target: Candidate["associations"],
-  source: Candidate["associations"],
-): void {
+function mergeAssociations(target: Candidate["associations"], source: Candidate["associations"]): void {
   for (const [key, value] of source.projects) target.projects.set(key, value);
   for (const [key, value] of source.memories) target.memories.set(key, value);
   for (const [key, value] of source.workspaces) target.workspaces.set(key, value);
@@ -501,11 +470,7 @@ export class FoldRuntimeService {
 
     const endpoints = await resolveFoldEndpoints().catch(() => []);
     await mapFoldRuntimeWithConcurrency(endpoints, FAN_OUT_CONCURRENCY, async (endpoint, index) => {
-      const source = syntheticSource(
-        `fold-runtime-catalogue-${index}`,
-        endpoint.url,
-        endpoint.tokenVar,
-      );
+      const source = syntheticSource(`fold-runtime-catalogue-${index}`, endpoint.url, endpoint.tokenVar);
       const client = await getClientForSource(source).catch(() => null);
       if (!client) return;
       try {
@@ -542,11 +507,9 @@ export class FoldRuntimeService {
             ? (matchingSource.endpointUrl ?? (matchingSource.config as { url?: string }).url)
             : getFoldBaseUrl()),
       );
-      const source = matchingSource ?? syntheticSource(
-        `fold-runtime-memory-${memory.memory_id}`,
-        memory.fold_endpoint_url,
-        memory.fold_token_var,
-      );
+      const source =
+        matchingSource ??
+        syntheticSource(`fold-runtime-memory-${memory.memory_id}`, memory.fold_endpoint_url, memory.fold_token_var);
       const client = await getClientForSource(source).catch(() => null);
       const candidate = addCandidate({
         endpointKey,
@@ -569,13 +532,8 @@ export class FoldRuntimeService {
     const workspaces = listWorkspaceFoldRows();
     for (const workspace of workspaces) {
       const matchingSource = (sourcesByProject.get(workspace.foldProjectId) ?? [])[0];
-      const endpointKey = matchingSource
-        ? sourceEndpoint(matchingSource)
-        : normaliseEndpoint(getFoldBaseUrl());
-      const source = matchingSource ?? syntheticSource(
-        `fold-runtime-workspace-${workspace.id}`,
-        getFoldBaseUrl(),
-      );
+      const endpointKey = matchingSource ? sourceEndpoint(matchingSource) : normaliseEndpoint(getFoldBaseUrl());
+      const source = matchingSource ?? syntheticSource(`fold-runtime-workspace-${workspace.id}`, getFoldBaseUrl());
       const client = await getClientForSource(source).catch(() => null);
       const candidate = addCandidate({
         endpointKey,
@@ -611,8 +569,7 @@ export class FoldRuntimeService {
       for (const sourceId of sourceIds) {
         const source = sources.find((value) => value.id === sourceId);
         if (!source) continue;
-        const projectRef = sourceFoldProjectId(source) ||
-          (source.config as { slug?: string }).slug?.trim();
+        const projectRef = sourceFoldProjectId(source) || (source.config as { slug?: string }).slug?.trim();
         if (!projectRef) continue;
         const candidate = candidates.get(candidateKey(sourceEndpoint(source), projectRef));
         candidate?.associations.projects.set(easyProject.id, {
@@ -685,10 +642,7 @@ export class FoldRuntimeService {
               "Search index",
           },
           available: candidate.available && candidate.client !== null,
-          reason:
-            candidate.client === null && !candidate.available
-              ? "endpoint_unavailable"
-              : candidate.reason,
+          reason: candidate.client === null && !candidate.available ? "endpoint_unavailable" : candidate.reason,
           stale_ref: candidate.staleRef,
           mutation_allowed: !this.readOnlyRuntimeIds.has(runtimeId),
           memory_count: candidate.project?.memory_count ?? null,
@@ -717,10 +671,7 @@ export class FoldRuntimeService {
     };
   }
 
-  private async select(
-    runtimeIds?: readonly string[],
-    all = runtimeIds === undefined,
-  ): Promise<FoldRuntimeInternal[]> {
+  private async select(runtimeIds?: readonly string[], all = runtimeIds === undefined): Promise<FoldRuntimeInternal[]> {
     const items = await this.buildInventory(false);
     if (all) return items;
     const requested = [...new Set((runtimeIds ?? []).map((id) => id.trim()).filter(Boolean))];
@@ -775,9 +726,7 @@ export class FoldRuntimeService {
                   ...(typeof statsResult.files_skipped === "number"
                     ? { files_skipped: statsResult.files_skipped }
                     : {}),
-                  ...(statsResult.skipped_by_reason
-                    ? { skipped_by_reason: statsResult.skipped_by_reason }
-                    : {}),
+                  ...(statsResult.skipped_by_reason ? { skipped_by_reason: statsResult.skipped_by_reason } : {}),
                 },
               }
             : {}),
@@ -801,12 +750,14 @@ export class FoldRuntimeService {
     };
   }
 
-  async usage(options: {
-    runtime_ids?: readonly string[];
-    range?: "24h" | "7d";
-    from?: string;
-    until?: string;
-  } = {}): Promise<{ items: FoldRuntimeUsageItem[]; aggregate: FoldRuntimeUsageAggregate }> {
+  async usage(
+    options: {
+      runtime_ids?: readonly string[];
+      range?: "24h" | "7d";
+      from?: string;
+      until?: string;
+    } = {},
+  ): Promise<{ items: FoldRuntimeUsageItem[]; aggregate: FoldRuntimeUsageAggregate }> {
     const targets = await this.select(options.runtime_ids);
     const query = {
       ...(options.range ? { range: options.range } : {}),
@@ -846,12 +797,16 @@ export class FoldRuntimeService {
       requested: items.length,
       succeeded: items.filter((item) => item.ok).length,
       read_only: items.filter((item) => item.error?.code === "read_only").length,
-      unavailable: items.filter((item) => item.error?.code === "unavailable" || item.error?.code === "connection_problem").length,
-      failed: items.filter((item) =>
-        !item.ok &&
-        item.error?.code !== "read_only" &&
-        item.error?.code !== "unavailable" &&
-        item.error?.code !== "connection_problem").length,
+      unavailable: items.filter(
+        (item) => item.error?.code === "unavailable" || item.error?.code === "connection_problem",
+      ).length,
+      failed: items.filter(
+        (item) =>
+          !item.ok &&
+          item.error?.code !== "read_only" &&
+          item.error?.code !== "unavailable" &&
+          item.error?.code !== "connection_problem",
+      ).length,
     };
   }
 
@@ -861,11 +816,7 @@ export class FoldRuntimeService {
       runtime_ids?: readonly string[];
       all?: boolean;
       until?: string | null;
-      progress?: (event: {
-        completed: number;
-        total: number;
-        item: FoldRuntimeMutationItem;
-      }) => void;
+      progress?: (event: { completed: number; total: number; item: FoldRuntimeMutationItem }) => void;
     },
   ): Promise<FoldRuntimeMutationResult> {
     const targets = await this.select(options.runtime_ids, options.all === true);
@@ -891,9 +842,7 @@ export class FoldRuntimeService {
           if (action === "pause") {
             const response = await target.client.pauseProject(
               target.project.id,
-              Object.prototype.hasOwnProperty.call(options, "until")
-                ? { until: options.until ?? null }
-                : undefined,
+              Object.prototype.hasOwnProperty.call(options, "until") ? { until: options.until ?? null } : undefined,
             );
             item = {
               runtime_id: target.runtime_id,
@@ -937,11 +886,7 @@ export class FoldRuntimeService {
     runtime_ids?: readonly string[];
     all?: boolean;
     until?: string | null;
-    progress?: (event: {
-      completed: number;
-      total: number;
-      item: FoldRuntimeMutationItem;
-    }) => void;
+    progress?: (event: { completed: number; total: number; item: FoldRuntimeMutationItem }) => void;
   }): Promise<FoldRuntimeMutationResult> {
     return this.mutate("pause", options);
   }
@@ -949,11 +894,7 @@ export class FoldRuntimeService {
   async resume(options: {
     runtime_ids?: readonly string[];
     all?: boolean;
-    progress?: (event: {
-      completed: number;
-      total: number;
-      item: FoldRuntimeMutationItem;
-    }) => void;
+    progress?: (event: { completed: number; total: number; item: FoldRuntimeMutationItem }) => void;
   }): Promise<FoldRuntimeMutationResult> {
     return this.mutate("resume", options);
   }
@@ -999,17 +940,14 @@ export class FoldRuntimeService {
     const endpointKey = normaliseEndpoint(memory.fold_endpoint_url ?? getFoldBaseUrl());
     const inventory = await this.buildInventory(false);
     const target =
-      inventory.find((item) =>
-        item.project.id === memory.fold_project_id &&
-        item.endpointKey === endpointKey) ??
-      inventory.find((item) =>
-        item.project.id === memory.fold_project_id &&
-        item.associations.memories.some((association) => association.slug === slug));
-    if (!target) {
-      throw new FoldRuntimeServiceError(
-        "runtime_unavailable",
-        "This Memory Space's Fold search index is unavailable.",
+      inventory.find((item) => item.project.id === memory.fold_project_id && item.endpointKey === endpointKey) ??
+      inventory.find(
+        (item) =>
+          item.project.id === memory.fold_project_id &&
+          item.associations.memories.some((association) => association.slug === slug),
       );
+    if (!target) {
+      throw new FoldRuntimeServiceError("runtime_unavailable", "This Memory Space's Fold search index is unavailable.");
     }
     const { endpointKey: _endpointKey, client: _client, ...item } = target;
     return item;

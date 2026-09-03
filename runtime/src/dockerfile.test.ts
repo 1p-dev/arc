@@ -40,9 +40,7 @@ describe("Dockerfile", () => {
     expect(installIndex).toBeGreaterThan(-1);
     expect(browserArgIndex).toBeGreaterThan(-1);
     expect(browserArgIndex).toBeGreaterThan(installIndex);
-    expect(dockerfile).toContain(
-      "node /app/node_modules/playwright-core/cli.js install --with-deps chromium",
-    );
+    expect(dockerfile).toContain("node /app/node_modules/playwright-core/cli.js install --with-deps chromium");
     expect(dockerfile).toContain("tigervnc-standalone-server tigervnc-tools websockify");
     expect(dockerfile).toContain("wmctrl x11-xserver-utils");
   });
@@ -73,9 +71,7 @@ describe("Dockerfile", () => {
     expect(dockerfile).toContain("FROM build AS runtime-assets");
     expect(dockerfile).toContain("CI=true pnpm prune --prod");
     expect(dockerfile).not.toContain('npm install --prefix "extensions/$ext" --omit=dev --silent');
-    expect(dockerfile).toContain(
-      "COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules",
-    );
+    expect(dockerfile).toContain("COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules");
   });
 
   it("pins bundled plugin discovery to copied source extensions in runtime images", async () => {
@@ -83,9 +79,7 @@ describe("Dockerfile", () => {
     // Deliberately the legacy spelling (1.2 flip): an image-baked EASY_*
     // default would outrank a chart-set legacy override under the Easy-wins
     // mapping in start.sh. Composed from the canon pair.
-    expect(dockerfile).toContain(
-      `ENV ${requireEasyEnvAlias("EASY_BUNDLED_PLUGINS_DIR").legacy}=/app/extensions`,
-    );
+    expect(dockerfile).toContain(`ENV ${requireEasyEnvAlias("EASY_BUNDLED_PLUGINS_DIR").legacy}=/app/extensions`);
   });
 
   it("normalizes plugin and agent paths permissions in image layers", async () => {

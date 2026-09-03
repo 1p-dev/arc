@@ -1,12 +1,19 @@
-
-import { createSubsystemLogger } from "../../logging/subsystem.js";
-import type { GatewayRequestHandlers } from "./types.js";
+import {
+  deleteCoordinatedMemory,
+  readCoordinatedMemoryState,
+  readCoordinatedMemoryStates,
+  readCoordinatedMemorySettings,
+  triggerCoordinatedSleep,
+  writeCoordinatedMemorySettings,
+} from "../../engram/coordinator-bridge.js";
+import { emitMemorySystemsUpdated } from "../../infra/domain-events/publishers.js";
+import { FoldReindexActionError } from "../../knowledge/fold-runtime/reindex.js";
 import {
   FoldRuntimeServiceError,
   getFoldRuntimeService,
   sanitiseFoldRuntimeError,
 } from "../../knowledge/fold-runtime/service.js";
-import { FoldReindexActionError } from "../../knowledge/fold-runtime/reindex.js";
+import { validateLegacyMemoryAccessUpdate } from "../../knowledge/memory-system-access.js";
 import {
   countInboxFiles,
   deleteMemorySystem,
@@ -23,21 +30,13 @@ import {
   type AccessJson,
   type MemorySystemSettings,
 } from "../../knowledge/memory-systems.js";
-import {
-  deleteCoordinatedMemory,
-  readCoordinatedMemoryState,
-  readCoordinatedMemoryStates,
-  readCoordinatedMemorySettings,
-  triggerCoordinatedSleep,
-  writeCoordinatedMemorySettings,
-} from "../../engram/coordinator-bridge.js";
-import { emitMemorySystemsUpdated } from "../../infra/domain-events/publishers.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   getGlobalMemoryAccess,
   listGlobalMemoryAccesses,
   setGlobalMemoryAccess,
 } from "../../projects/memory-access.js";
-import { validateLegacyMemoryAccessUpdate } from "../../knowledge/memory-system-access.js";
+import type { GatewayRequestHandlers } from "./types.js";
 
 /**
  * Register every `memory_systems.*` runtime method. Backs the Memories UI
@@ -100,12 +99,13 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
           sleep_running: sleepRunning,
           sleep_queue_status: queue?.status ?? null,
           sleep_session_key: queue?.sessionKey ?? null,
-          global_access: row.space_kind === "shared"
-            ? globalAccessByMemory.get(row.slug) ?? {
-                enabled: false,
-                linkPolicy: "use" as const,
-              }
-            : { enabled: false, linkPolicy: "use" as const },
+          global_access:
+            row.space_kind === "shared"
+              ? (globalAccessByMemory.get(row.slug) ?? {
+                  enabled: false,
+                  linkPolicy: "use" as const,
+                })
+              : { enabled: false, linkPolicy: "use" as const },
         };
       });
       const active = [...coordinated.entries()]
@@ -132,10 +132,16 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
   // --- Get (with file contents for detail view) ---
   "memory_systems.get": async ({ params, respond }: any) => {
     const { slug } = (params ?? {}) as { slug?: string };
-    if (!slug) { respond(false, { error: "missing slug", message: "slug is required." }); return; }
+    if (!slug) {
+      respond(false, { error: "missing slug", message: "slug is required." });
+      return;
+    }
     try {
       const detail = getMemorySystemDetail(slug);
-      if (!detail) { respond(false, { error: `memory system not found: ${slug}` }); return; }
+      if (!detail) {
+        respond(false, { error: `memory system not found: ${slug}` });
+        return;
+      }
       // Enrich with the on-disk inbox file count + settings + current
       // sleep flag (UI shows the "Sleeping…" indicator from this).
       const inbox_count = countInboxFiles(detail);
@@ -166,10 +172,16 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
   // --- Settings get/set ---
   "memory_systems.settings_get": async ({ params, respond }: any) => {
     const { slug } = (params ?? {}) as { slug?: string };
-    if (!slug) { respond(false, { error: "missing slug" }); return; }
+    if (!slug) {
+      respond(false, { error: "missing slug" });
+      return;
+    }
     try {
       const row = getMemorySystem(slug);
-      if (!row) { respond(false, { error: `memory system not found: ${slug}` }); return; }
+      if (!row) {
+        respond(false, { error: `memory system not found: ${slug}` });
+        return;
+      }
       const settings = await readCoordinatedMemorySettings(row.slug);
       respond(true, { settings });
     } catch (err: any) {
@@ -179,10 +191,16 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
 
   "memory_systems.settings_set": async ({ params, respond }: any) => {
     const p = (params ?? {}) as { slug?: string; settings?: MemorySystemSettings };
-    if (!p.slug || !p.settings) { respond(false, { error: "slug and settings are required" }); return; }
+    if (!p.slug || !p.settings) {
+      respond(false, { error: "slug and settings are required" });
+      return;
+    }
     try {
       const row = getMemorySystem(p.slug);
-      if (!row) { respond(false, { error: `memory system not found: ${p.slug}` }); return; }
+      if (!row) {
+        respond(false, { error: `memory system not found: ${p.slug}` });
+        return;
+      }
       const settings = await writeCoordinatedMemorySettings(p.slug, p.settings);
       emitMemorySystemsUpdated(p.slug, { action: "settings_set" });
       respond(true, { ok: true, settings });
@@ -193,7 +211,10 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
 
   "memory_systems.sleep_trigger": async ({ params, respond }: any) => {
     const { slug } = (params ?? {}) as { slug?: string };
-    if (!slug) { respond(false, { error: "missing slug" }); return; }
+    if (!slug) {
+      respond(false, { error: "missing slug" });
+      return;
+    }
     try {
       const result = await triggerCoordinatedSleep(slug);
       respond(true, { ok: true, result });
@@ -223,7 +244,9 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
         fold_project: p.fold_project ?? null,
         is_legacy_engram: !!p.is_legacy_engram,
       });
-      log.info(`[memory-systems] register slug=${p.slug} system_root=${p.system_root} legacy_engram=${!!p.is_legacy_engram}`);
+      log.info(
+        `[memory-systems] register slug=${p.slug} system_root=${p.system_root} legacy_engram=${!!p.is_legacy_engram}`,
+      );
       emitMemorySystemsUpdated(p.slug, { action: "register" });
       respond(true, { ok: true, system: row });
     } catch (err: any) {
@@ -241,9 +264,15 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     }
     try {
       const current = getMemorySystem(p.slug);
-      if (!current) { respond(false, { error: `memory system not found: ${p.slug}` }); return; }
+      if (!current) {
+        respond(false, { error: `memory system not found: ${p.slug}` });
+        return;
+      }
       const validated = parseAccessJson(JSON.stringify(p.access));
-      if (!validated.ok) { respond(false, { error: "invalid_access", message: validated.error }); return; }
+      if (!validated.ok) {
+        respond(false, { error: "invalid_access", message: validated.error });
+        return;
+      }
       const permitted = validateLegacyMemoryAccessUpdate({
         memoryId: p.slug,
         spaceKind: current.space_kind,
@@ -266,7 +295,10 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
   // --- Explicit global shared-Memory scope ---
   "memory_systems.global_access_get": async ({ params, respond }: any) => {
     const slug = trimOrNull((params ?? {}).slug);
-    if (!slug) { respond(false, { error: "slug is required" }); return; }
+    if (!slug) {
+      respond(false, { error: "slug is required" });
+      return;
+    }
     try {
       respond(true, getGlobalMemoryAccess(slug));
     } catch (err: any) {
@@ -324,18 +356,26 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
   //     also moves <root>/ to <workspace>/.trash/memory-systems/<slug>-<ts>/) ---
   "memory_systems.delete": async ({ params, respond }: any) => {
     const { slug, trash } = (params ?? {}) as { slug?: string; trash?: boolean };
-    if (!slug) { respond(false, { error: "missing slug" }); return; }
+    if (!slug) {
+      respond(false, { error: "missing slug" });
+      return;
+    }
     try {
       const { getMemorySystem } = await import("../../knowledge/memory-systems.js");
       const row = getMemorySystem(slug);
-      if (!row) { respond(false, { message: `memory system not found: ${slug}` }); return; }
+      if (!row) {
+        respond(false, { message: `memory system not found: ${slug}` });
+        return;
+      }
       // Coordinator row first, before anything on disk moves: a failure here
       // leaves the Space wholly untouched and retryable, where a failure after
       // the trash would strand a registered Space with a missing system_root.
       try {
         await deleteCoordinatedMemory(slug);
       } catch (err: any) {
-        respond(false, { message: `coordinator unreachable; the Space was not unregistered, delete again when the gateway is up (${err?.message ?? err})` });
+        respond(false, {
+          message: `coordinator unreachable; the Space was not unregistered, delete again when the gateway is up (${err?.message ?? err})`,
+        });
         return;
       }
 
@@ -478,7 +518,9 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
         fold_project: nextSlug,
         fold_project_id: nextId,
       });
-      console.log(`[memory-systems] set_fold_project slug=${p.slug} fold_project=${nextSlug} project_id=${nextId} url=${nextUrl}`);
+      console.log(
+        `[memory-systems] set_fold_project slug=${p.slug} fold_project=${nextSlug} project_id=${nextId} url=${nextUrl}`,
+      );
       respond(true, { ok: true, system: updated });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to set fold_project" });
@@ -491,11 +533,17 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
   //     for the open detail page only, never for the list. ---
   "memory_systems.fold_status": async ({ params, respond }: any) => {
     const { slug } = (params ?? {}) as { slug?: string };
-    if (!slug) { respond(false, { error: "missing slug" }); return; }
+    if (!slug) {
+      respond(false, { error: "missing slug" });
+      return;
+    }
     try {
       const { getMemorySystemFoldStatus } = await import("../../knowledge/fold-manager.js");
       const status = await getMemorySystemFoldStatus(slug);
-      if (!status) { respond(false, { error: `memory system not found: ${slug}` }); return; }
+      if (!status) {
+        respond(false, { error: `memory system not found: ${slug}` });
+        return;
+      }
       let runtime_id: string | null = null;
       let runtime_health: unknown = null;
       try {
@@ -516,7 +564,10 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
 
   "memory_systems.fold_usage": async ({ params, respond }: any) => {
     const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
-    if (!slug) { respond(false, { error: "slug_required", message: "slug is required" }); return; }
+    if (!slug) {
+      respond(false, { error: "slug_required", message: "slug is required" });
+      return;
+    }
     const range = params?.range;
     if (range !== undefined && range !== "24h" && range !== "7d") {
       respond(false, { error: "invalid_range", message: "range must be 24h or 7d" });
@@ -542,7 +593,10 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
 
   "memory_systems.fold_pause": async ({ params, respond, context }: any) => {
     const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
-    if (!slug) { respond(false, { error: "slug_required", message: "slug is required" }); return; }
+    if (!slug) {
+      respond(false, { error: "slug_required", message: "slug is required" });
+      return;
+    }
     if (
       Object.prototype.hasOwnProperty.call(params ?? {}, "until") &&
       params.until !== null &&
@@ -574,7 +628,10 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
 
   "memory_systems.fold_resume": async ({ params, respond, context }: any) => {
     const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
-    if (!slug) { respond(false, { error: "slug_required", message: "slug is required" }); return; }
+    if (!slug) {
+      respond(false, { error: "slug_required", message: "slug is required" });
+      return;
+    }
     try {
       const runtime = await getFoldRuntimeService().runtimeForMemory(slug);
       const result = await getFoldRuntimeService().resume({
@@ -595,7 +652,10 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
 
   "memory_systems.fold_reindex": async ({ params, respond, context }: any) => {
     const slug = typeof params?.slug === "string" ? params.slug.trim() : "";
-    if (!slug) { respond(false, { error: "slug_required", message: "slug is required" }); return; }
+    if (!slug) {
+      respond(false, { error: "slug_required", message: "slug is required" });
+      return;
+    }
     try {
       const runtime = await getFoldRuntimeService().runtimeForMemory(slug);
       const result = await getFoldRuntimeService().reindex({
@@ -618,19 +678,31 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
   //     roots → adopt) and then triggers + verifies initial indexing. ---
   "memory_systems.attach_fold": async ({ params, respond }: any) => {
     const { slug } = (params ?? {}) as { slug?: string };
-    if (!slug) { respond(false, { error: "missing slug" }); return; }
+    if (!slug) {
+      respond(false, { error: "missing slug" });
+      return;
+    }
     try {
       const row = getMemorySystem(slug);
-      if (!row) { respond(false, { error: `memory system not found: ${slug}` }); return; }
-      const { attachFoldToMemorySystem, ensureMemorySystemIndexed, getMemorySystemFoldStatus } = await import("../../knowledge/fold-manager.js");
+      if (!row) {
+        respond(false, { error: `memory system not found: ${slug}` });
+        return;
+      }
+      const { attachFoldToMemorySystem, ensureMemorySystemIndexed, getMemorySystemFoldStatus } =
+        await import("../../knowledge/fold-manager.js");
       const project = await attachFoldToMemorySystem(slug);
       if (!project) {
-        respond(false, { error: "attach_failed", message: `Fold attach for "${slug}" did not complete — Fold may not be configured on this install.` });
+        respond(false, {
+          error: "attach_failed",
+          message: `Fold attach for "${slug}" did not complete — Fold may not be configured on this install.`,
+        });
         return;
       }
       const indexing = await ensureMemorySystemIndexed(slug, { poll: true, timeoutMs: 15_000 });
       const status = await getMemorySystemFoldStatus(slug);
-      log.info(`[memory-systems] attach_fold slug=${slug} project=${project.slug} (${project.id}) indexing=${indexing.status}`);
+      log.info(
+        `[memory-systems] attach_fold slug=${slug} project=${project.slug} (${project.id}) indexing=${indexing.status}`,
+      );
       emitMemorySystemsUpdated(slug, { action: "attach_fold" });
       respond(true, { ok: true, system: getMemorySystem(slug), status, indexing });
     } catch (err: any) {
@@ -705,12 +777,18 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
         return;
       }
       const { handleSearchWithHits } = await import("../../search/context-search.js");
-      const { text, hits } = await handleSearchWithHits(p.agent_id || "main", {
-        query: p.query,
-        limit: p.limit,
-        sources: [sourceId],
-        providers: { fold: p.limit ?? 10, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, forge_templates: 0 },
-      }, undefined, undefined, { kind: "operator_memory", sourceId });
+      const { text, hits } = await handleSearchWithHits(
+        p.agent_id || "main",
+        {
+          query: p.query,
+          limit: p.limit,
+          sources: [sourceId],
+          providers: { fold: p.limit ?? 10, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, forge_templates: 0 },
+        },
+        undefined,
+        undefined,
+        { kind: "operator_memory", sourceId },
+      );
       // `hits` carries the same results structured (file_path, line_start/
       // line_end, sections) so the UI can build deep links instead of parsing
       // the markdown; `indexed_root` is the absolute root those file_paths are

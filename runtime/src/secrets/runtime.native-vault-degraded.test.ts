@@ -70,10 +70,8 @@ describe("prepareSecretsRuntimeSnapshot - unavailable native vault items", () =>
         }),
       ]),
     );
-    expect(
-      snapshot.warnings.filter(
-        (warning) => warning.code === "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
-      ),
-    ).toHaveLength(2);
+    expect(snapshot.warnings.filter((warning) => warning.code === "NATIVE_VAULT_REF_UNRESOLVED_DISABLED")).toHaveLength(
+      2,
+    );
   });
 });

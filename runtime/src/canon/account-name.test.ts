@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  authProfileDisplayName,
-  carryForwardOperatorMetadata,
-  withAuthProfileDisplayName,
-} from "./account-name.js";
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
+import { authProfileDisplayName, carryForwardOperatorMetadata, withAuthProfileDisplayName } from "./account-name.js";
 
 const cred = (metadata?: Record<string, string>): AuthProfileCredential => ({
   type: "api_key",
@@ -22,16 +18,10 @@ describe("the operator-name carry rule", () => {
   });
 
   it("lets a writer that states the key win, including an explicit empty", () => {
-    const stated = carryForwardOperatorMetadata(
-      cred({ displayName: "Work" }),
-      cred({ displayName: "Personal" }),
-    );
+    const stated = carryForwardOperatorMetadata(cred({ displayName: "Work" }), cred({ displayName: "Personal" }));
     expect(authProfileDisplayName(stated)).toBe("Personal");
 
-    const cleared = carryForwardOperatorMetadata(
-      cred({ displayName: "Work" }),
-      cred({ displayName: "" }),
-    );
+    const cleared = carryForwardOperatorMetadata(cred({ displayName: "Work" }), cred({ displayName: "" }));
     // The stated empty wins the carry; the accessor then reads it as unset.
     expect(authProfileDisplayName(cleared)).toBeUndefined();
   });

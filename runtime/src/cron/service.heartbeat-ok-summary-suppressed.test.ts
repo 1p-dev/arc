@@ -8,11 +8,7 @@ const { logger, makeStorePath } = setupCronServiceSuite({
 });
 type CronServiceParams = ConstructorParameters<typeof CronService>[0];
 
-function createDueIsolatedAnnounceJob(params: {
-  id: string;
-  message: string;
-  now: number;
-}): CronJob {
+function createDueIsolatedAnnounceJob(params: { id: string; message: string; now: number }): CronJob {
   return {
     id: params.id,
     name: params.id,

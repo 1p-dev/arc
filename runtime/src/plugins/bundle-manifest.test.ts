@@ -8,11 +8,7 @@ import {
   detectBundleManifestFormat,
   loadBundleManifest,
 } from "./bundle-manifest.js";
-import {
-  cleanupTrackedTempDirs,
-  makeTrackedTempDir,
-  mkdirSafeDir,
-} from "./test-helpers/fs-fixtures.js";
+import { cleanupTrackedTempDirs, makeTrackedTempDir, mkdirSafeDir } from "./test-helpers/fs-fixtures.js";
 
 const tempDirs: string[] = [];
 
@@ -159,14 +155,7 @@ describe("bundle manifest parsing", () => {
       bundleFormat: "cursor",
       skills: ["skills", ".cursor/commands"],
       hooks: [],
-      capabilities: expect.arrayContaining([
-        "skills",
-        "commands",
-        "agents",
-        "rules",
-        "hooks",
-        "mcpServers",
-      ]),
+      capabilities: expect.arrayContaining(["skills", "commands", "agents", "rules", "hooks", "mcpServers"]),
     });
   });
 
@@ -186,9 +175,7 @@ describe("bundle manifest parsing", () => {
     expect(result.manifest.id).toBe(path.basename(rootDir).toLowerCase());
     expect(result.manifest.skills).toEqual(["skills", "commands"]);
     expect(result.manifest.settingsFiles).toEqual(["settings.json"]);
-    expect(result.manifest.capabilities).toEqual(
-      expect.arrayContaining(["skills", "commands", "settings"]),
-    );
+    expect(result.manifest.capabilities).toEqual(expect.arrayContaining(["skills", "commands", "settings"]));
   });
 
   it("resolves Claude bundle hooks from default and declared paths", () => {

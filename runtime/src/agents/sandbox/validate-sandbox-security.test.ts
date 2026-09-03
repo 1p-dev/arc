@@ -18,9 +18,7 @@ function expectBindMountsToThrow(binds: string[], expected: RegExp, label: strin
 describe("getBlockedBindReason", () => {
   it("blocks common Docker socket directories", () => {
     expect(getBlockedBindReason("/run:/run")).toEqual(expect.objectContaining({ kind: "targets" }));
-    expect(getBlockedBindReason("/var/run:/var/run:ro")).toEqual(
-      expect.objectContaining({ kind: "targets" }),
-    );
+    expect(getBlockedBindReason("/var/run:/var/run:ro")).toEqual(expect.objectContaining({ kind: "targets" }));
   });
 
   it("does not block /var by default", () => {
@@ -194,10 +192,7 @@ describe("validateBindMounts", () => {
 
   it("blocks reserved container target paths by default", () => {
     expect(() =>
-      validateBindMounts([
-        "/home/user/project:/workspace:rw",
-        "/home/user/project:/agent/cache:rw",
-      ]),
+      validateBindMounts(["/home/user/project:/workspace:rw", "/home/user/project:/agent/cache:rw"]),
     ).toThrow(/reserved container path/);
   });
 

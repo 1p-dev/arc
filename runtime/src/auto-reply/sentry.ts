@@ -73,9 +73,7 @@ function stripTokenAtEdges(raw: string, token: string): { text: string; didStrip
     return { text: "", didStrip: false };
   }
 
-  const tokenAtEndWithOptionalTrailingPunctuation = new RegExp(
-    `${escapeRegExp(token)}[^\\w]{0,4}$`,
-  );
+  const tokenAtEndWithOptionalTrailingPunctuation = new RegExp(`${escapeRegExp(token)}[^\\w]{0,4}$`);
   if (!text.includes(token)) {
     return { text, didStrip: false };
   }
@@ -114,10 +112,7 @@ function stripTokenAtEdges(raw: string, token: string): { text: string; didStrip
   return { text: collapsed, didStrip };
 }
 
-export function stripSentryToken(
-  raw?: string,
-  opts: { mode?: StripSentryMode; maxAckChars?: number } = {},
-) {
+export function stripSentryToken(raw?: string, opts: { mode?: StripSentryMode; maxAckChars?: number } = {}) {
   if (!raw) {
     return { shouldSkip: true, text: "", didStrip: false };
   }
@@ -128,8 +123,7 @@ export function stripSentryToken(
 
   const mode: StripSentryMode = opts.mode ?? "message";
   const maxAckCharsRaw = opts.maxAckChars;
-  const parsedAckChars =
-    typeof maxAckCharsRaw === "string" ? Number(maxAckCharsRaw) : maxAckCharsRaw;
+  const parsedAckChars = typeof maxAckCharsRaw === "string" ? Number(maxAckCharsRaw) : maxAckCharsRaw;
   const maxAckChars = Math.max(
     0,
     typeof parsedAckChars === "number" && Number.isFinite(parsedAckChars)
@@ -150,9 +144,7 @@ export function stripSentryToken(
       .replace(/[*`~_]+$/, "");
 
   const trimmedNormalized = stripMarkup(trimmed);
-  const hasToken = SENTRY_TOKENS.some(
-    (token) => trimmed.includes(token) || trimmedNormalized.includes(token),
-  );
+  const hasToken = SENTRY_TOKENS.some((token) => trimmed.includes(token) || trimmedNormalized.includes(token));
   if (!hasToken) {
     return { shouldSkip: false, text: trimmed, didStrip: false };
   }
@@ -162,8 +154,7 @@ export function stripSentryToken(
   for (const token of SENTRY_TOKENS) {
     const strippedOriginal = stripTokenAtEdges(trimmed, token);
     const strippedNormalized = stripTokenAtEdges(trimmedNormalized, token);
-    const candidate =
-      strippedOriginal.didStrip && strippedOriginal.text ? strippedOriginal : strippedNormalized;
+    const candidate = strippedOriginal.didStrip && strippedOriginal.text ? strippedOriginal : strippedNormalized;
     if (candidate.didStrip) {
       picked = candidate;
       break;

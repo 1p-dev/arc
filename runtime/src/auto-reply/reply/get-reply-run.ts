@@ -5,10 +5,7 @@ import { buildAgentRequestTimeContext } from "../../agents/current-time.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import type { EasyConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
-import {
-  resolveSessionFilePath,
-  resolveSessionFilePathOptions,
-} from "../../config/sessions/paths.js";
+import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions/paths.js";
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { logVerbose } from "../../globals.js";
@@ -49,12 +46,10 @@ import { appendUntrustedContext } from "./untrusted-context.js";
 type AgentDefaults = NonNullable<EasyConfig["agents"]>["defaults"];
 type ExecOverrides = Pick<ExecToolDefaults, "host" | "security" | "ask" | "node">;
 
-let piEmbeddedRuntimePromise: Promise<typeof import("../../agents/pi-embedded.runtime.js")> | null =
-  null;
+let piEmbeddedRuntimePromise: Promise<typeof import("../../agents/pi-embedded.runtime.js")> | null = null;
 let agentRunnerRuntimePromise: Promise<typeof import("./agent-runner.runtime.js")> | null = null;
 let routeReplyRuntimePromise: Promise<typeof import("./route-reply.runtime.js")> | null = null;
-let sessionUpdatesRuntimePromise: Promise<typeof import("./session-updates.runtime.js")> | null =
-  null;
+let sessionUpdatesRuntimePromise: Promise<typeof import("./session-updates.runtime.js")> | null = null;
 
 function loadPiEmbeddedRuntime() {
   piEmbeddedRuntimePromise ??= import("../../agents/pi-embedded.runtime.js");
@@ -89,18 +84,13 @@ function buildResetSessionNoticeText(params: {
     : `✅ New session started · model: ${modelLabel} (default: ${defaultLabel})`;
 }
 
-function resolveResetSessionNoticeRoute(params: {
-  ctx: MsgContext;
-  command: ReturnType<typeof buildCommandContext>;
-}): {
+function resolveResetSessionNoticeRoute(params: { ctx: MsgContext; command: ReturnType<typeof buildCommandContext> }): {
   channel: RouteReplyParams["channel"];
   to: string;
 } | null {
   const commandChannel = params.command.channel?.trim().toLowerCase();
   const fallbackChannel =
-    commandChannel && commandChannel !== "webchat"
-      ? (commandChannel as RouteReplyParams["channel"])
-      : undefined;
+    commandChannel && commandChannel !== "webchat" ? (commandChannel as RouteReplyParams["channel"]) : undefined;
   const channel = params.ctx.OriginatingChannel ?? fallbackChannel;
   const to = params.ctx.OriginatingTo ?? params.command.from ?? params.command.to;
   if (!channel || channel === "webchat" || !to) {
@@ -291,12 +281,7 @@ export async function runPreparedReply(
   const inboundMetaPrompt = buildInboundMetaSystemPrompt(
     isNewSession ? sessionCtx : { ...sessionCtx, ThreadStarterBody: undefined },
   );
-  const extraSystemPromptParts = [
-    inboundMetaPrompt,
-    groupChatContext,
-    groupIntro,
-    groupSystemPrompt,
-  ].filter(Boolean);
+  const extraSystemPromptParts = [inboundMetaPrompt, groupChatContext, groupIntro, groupSystemPrompt].filter(Boolean);
   const baseBody = sessionCtx.BodyStripped ?? sessionCtx.Body ?? "";
   // Use CommandBody/RawBody for bare reset detection (clean message without structural context).
   const rawBodyTrimmed = (ctx.CommandBody ?? ctx.RawBody ?? ctx.Body ?? "").trim();
@@ -314,17 +299,14 @@ export async function runPreparedReply(
   }
   const isBareNewOrReset = rawBodyTrimmed === "/new" || rawBodyTrimmed === "/reset";
   const isBareSessionReset =
-    isNewSession &&
-    ((baseBodyTrimmedRaw.length === 0 && rawBodyTrimmed.length > 0) || isBareNewOrReset);
+    isNewSession && ((baseBodyTrimmedRaw.length === 0 && rawBodyTrimmed.length > 0) || isBareNewOrReset);
   const baseBodyFinal = isBareSessionReset ? buildBareSessionResetPrompt(cfg) : baseBody;
   const envelopeOptions = resolveEnvelopeFormatOptions(cfg);
   const inboundUserContext = buildInboundUserContextPrefix(
     isNewSession
       ? {
           ...sessionCtx,
-          ...(sessionCtx.ThreadHistoryBody?.trim()
-            ? { InboundHistory: undefined, ThreadStarterBody: undefined }
-            : {}),
+          ...(sessionCtx.ThreadHistoryBody?.trim() ? { InboundHistory: undefined, ThreadStarterBody: undefined } : {}),
         }
       : { ...sessionCtx, ThreadStarterBody: undefined },
     envelopeOptions,
@@ -451,12 +433,7 @@ export async function runPreparedReply(
     }
     const previousLevel = resolvedThinkLevel;
     resolvedThinkLevel = reconciledThink.level;
-    if (
-      sessionEntry &&
-      sessionStore &&
-      sessionKey &&
-      sessionEntry.thinkingLevel === previousLevel
-    ) {
+    if (sessionEntry && sessionStore && sessionKey && sessionEntry.thinkingLevel === previousLevel) {
       sessionEntry.thinkingLevel = reconciledThink.level;
       sessionEntry.updatedAt = Date.now();
       sessionStore[sessionKey] = sessionEntry;
@@ -506,18 +483,11 @@ export async function runPreparedReply(
   // A mid-turn steer injects TEXT only, so a message carrying an image/document
   // would lose the attachment. Keep media messages on the full-run path: fall
   // back to collect (deferred followup) so the runner injects + persists them.
-  if (
-    hasMediaAttachment &&
-    (resolvedQueue.mode === "steer" || resolvedQueue.mode === "steer-backlog")
-  ) {
+  if (hasMediaAttachment && (resolvedQueue.mode === "steer" || resolvedQueue.mode === "steer-backlog")) {
     resolvedQueue.mode = "collect";
   }
-  const {
-    abortEmbeddedPiRun,
-    isEmbeddedPiRunActive,
-    isEmbeddedPiRunStreaming,
-    resolveEmbeddedSessionLane,
-  } = await loadPiEmbeddedRuntime();
+  const { abortEmbeddedPiRun, isEmbeddedPiRunActive, isEmbeddedPiRunStreaming, resolveEmbeddedSessionLane } =
+    await loadPiEmbeddedRuntime();
   const sessionLaneKey = resolveEmbeddedSessionLane(sessionKey ?? sessionIdFinal);
   const laneSize = getQueueSize(sessionLaneKey);
   if (resolvedQueue.mode === "interrupt" && laneSize > 0) {
@@ -530,9 +500,7 @@ export async function runPreparedReply(
   const isStreaming = isEmbeddedPiRunStreaming(sessionIdFinal);
   const shouldSteer = resolvedQueue.mode === "steer" || resolvedQueue.mode === "steer-backlog";
   const shouldFollowup =
-    resolvedQueue.mode === "followup" ||
-    resolvedQueue.mode === "collect" ||
-    resolvedQueue.mode === "steer-backlog";
+    resolvedQueue.mode === "followup" || resolvedQueue.mode === "collect" || resolvedQueue.mode === "steer-backlog";
   const authProfileId = await resolveSessionAuthProfileOverride({
     cfg,
     provider,

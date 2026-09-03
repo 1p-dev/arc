@@ -26,9 +26,7 @@ const INTERPRETER_INLINE_EVAL_SPECS: readonly InterpreterFlagSpec[] = [
   { names: ["osascript"], exactFlags: new Set(["-e"]) },
 ];
 
-const INTERPRETER_INLINE_EVAL_NAMES = new Set(
-  INTERPRETER_INLINE_EVAL_SPECS.flatMap((entry) => entry.names),
-);
+const INTERPRETER_INLINE_EVAL_NAMES = new Set(INTERPRETER_INLINE_EVAL_SPECS.flatMap((entry) => entry.names));
 
 function findInterpreterSpec(executable: string): InterpreterFlagSpec | null {
   const normalized = normalizeExecutableToken(executable);
@@ -40,9 +38,7 @@ function findInterpreterSpec(executable: string): InterpreterFlagSpec | null {
   return null;
 }
 
-export function detectInterpreterInlineEvalArgv(
-  argv: string[] | undefined | null,
-): InterpreterInlineEvalHit | null {
+export function detectInterpreterInlineEvalArgv(argv: string[] | undefined | null): InterpreterInlineEvalHit | null {
   if (!Array.isArray(argv) || argv.length === 0) {
     return null;
   }

@@ -1,12 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import {
-  estimateTokens,
-  type CompactionPreparation,
-} from "@earendil-works/pi-coding-agent/core/compaction/compaction";
-import {
-  sessionEntryToContextMessages,
-  type SessionEntry,
-} from "@earendil-works/pi-coding-agent/core/session-manager";
+import { estimateTokens, type CompactionPreparation } from "@earendil-works/pi-coding-agent/core/compaction/compaction";
+import { sessionEntryToContextMessages, type SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { isExternalUserConversationalMessage } from "../sessions/external-user-input.js";
 import type { CompactableTurnSpan } from "./compaction-policy.js";
 import { extractToolCallsFromAssistant } from "./tool-call-id.js";
@@ -31,15 +25,11 @@ export function resolveCompactionBranchBoundaryStart(entries: readonly SessionEn
   if (previousCompaction?.type !== "compaction") {
     return previousCompactionIndex + 1;
   }
-  const firstKeptEntryIndex = entries.findIndex(
-    (entry) => entry.id === previousCompaction.firstKeptEntryId,
-  );
+  const firstKeptEntryIndex = entries.findIndex((entry) => entry.id === previousCompaction.firstKeptEntryId);
   return firstKeptEntryIndex >= 0 ? firstKeptEntryIndex : previousCompactionIndex + 1;
 }
 
-export function collectCompactionBranchTurns(
-  entries: readonly SessionEntry[],
-): CompactionBranchTurn[] {
+export function collectCompactionBranchTurns(entries: readonly SessionEntry[]): CompactionBranchTurn[] {
   const turns: CompactionBranchTurn[] = [];
   const boundaryStart = resolveCompactionBranchBoundaryStart(entries);
   let current:

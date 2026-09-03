@@ -3,11 +3,7 @@ import { resolveAgentConfig } from "../agent-scope.js";
 import { compileGlobPatterns, matchesAnyGlobPattern } from "../glob-pattern.js";
 import { expandToolGroups } from "../tool-policy.js";
 import { DEFAULT_TOOL_ALLOW, DEFAULT_TOOL_DENY } from "./constants.js";
-import type {
-  SandboxToolPolicy,
-  SandboxToolPolicyResolved,
-  SandboxToolPolicySource,
-} from "./types.js";
+import type { SandboxToolPolicy, SandboxToolPolicyResolved, SandboxToolPolicySource } from "./types.js";
 
 function normalizeGlob(value: string) {
   return value.trim().toLowerCase();
@@ -32,10 +28,7 @@ export function isToolAllowed(policy: SandboxToolPolicy, name: string) {
   return matchesAnyGlobPattern(normalized, allow);
 }
 
-export function resolveSandboxToolPolicyForAgent(
-  cfg?: EasyConfig,
-  agentId?: string,
-): SandboxToolPolicyResolved {
+export function resolveSandboxToolPolicyForAgent(cfg?: EasyConfig, agentId?: string): SandboxToolPolicyResolved {
   const agentConfig = cfg && agentId ? resolveAgentConfig(cfg, agentId) : undefined;
   const agentAllow = agentConfig?.tools?.sandbox?.tools?.allow;
   const agentDeny = agentConfig?.tools?.sandbox?.tools?.deny;
@@ -72,11 +65,7 @@ export function resolveSandboxToolPolicyForAgent(
           key: "tools.sandbox.tools.deny",
         } satisfies SandboxToolPolicySource);
 
-  const deny = Array.isArray(agentDeny)
-    ? agentDeny
-    : Array.isArray(globalDeny)
-      ? globalDeny
-      : [...DEFAULT_TOOL_DENY];
+  const deny = Array.isArray(agentDeny) ? agentDeny : Array.isArray(globalDeny) ? globalDeny : [...DEFAULT_TOOL_DENY];
   const allow = Array.isArray(agentAllow)
     ? agentAllow
     : Array.isArray(globalAllow)

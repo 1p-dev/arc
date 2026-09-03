@@ -10,16 +10,9 @@ import type { BackoffPolicy } from "easy/plugin-sdk/infra-runtime";
 import { waitForTransportReady } from "easy/plugin-sdk/infra-runtime";
 import { saveMediaBuffer } from "easy/plugin-sdk/media-runtime";
 import { DEFAULT_GROUP_HISTORY_LIMIT, type HistoryEntry } from "easy/plugin-sdk/reply-history";
-import {
-  deliverTextOrMediaReply,
-  resolveSendableOutboundReplyParts,
-} from "easy/plugin-sdk/reply-payload";
+import { deliverTextOrMediaReply, resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
 import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
-import {
-  chunkTextWithMode,
-  resolveChunkMode,
-  resolveTextChunkLimit,
-} from "easy/plugin-sdk/reply-runtime";
+import { chunkTextWithMode, resolveChunkMode, resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
 import { createNonExitingRuntime, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
 import { normalizeStringEntries } from "easy/plugin-sdk/text-runtime";
 import { normalizeE164 } from "easy/plugin-sdk/text-runtime";
@@ -28,11 +21,7 @@ import { signalCheck, signalRpcRequest } from "./client.js";
 import { formatSignalDaemonExit, spawnSignalDaemon, type SignalDaemonHandle } from "./daemon.js";
 import { isSignalSenderAllowed, type resolveSignalSender } from "./identity.js";
 import { createSignalEventHandler } from "./monitor/event-handler.js";
-import type {
-  SignalAttachment,
-  SignalReactionMessage,
-  SignalReactionTarget,
-} from "./monitor/event-handler.types.js";
+import type { SignalAttachment, SignalReactionMessage, SignalReactionTarget } from "./monitor/event-handler.types.js";
 import { sendMessageSignal } from "./send.js";
 import { runSignalSseLoop } from "./sse-reconnect.js";
 
@@ -63,10 +52,7 @@ function resolveRuntime(opts: MonitorSignalOpts): RuntimeEnv {
   return opts.runtime ?? createNonExitingRuntime();
 }
 
-function mergeAbortSignals(
-  a?: AbortSignal,
-  b?: AbortSignal,
-): { signal?: AbortSignal; dispose: () => void } {
+function mergeAbortSignals(a?: AbortSignal, b?: AbortSignal): { signal?: AbortSignal; dispose: () => void } {
   if (!a && !b) {
     return { signal: undefined, dispose: () => {} };
   }
@@ -280,12 +266,7 @@ async function fetchAttachment(params: {
     return null;
   }
   const buffer = Buffer.from(result.data, "base64");
-  const saved = await saveMediaBuffer(
-    buffer,
-    attachment.contentType ?? undefined,
-    "inbound",
-    params.maxBytes,
-  );
+  const saved = await saveMediaBuffer(buffer, attachment.contentType ?? undefined, "inbound", params.maxBytes);
   return { path: saved.path, contentType: saved.contentType };
 }
 
@@ -300,8 +281,7 @@ async function deliverReplies(params: {
   textLimit: number;
   chunkMode: "length" | "newline";
 }) {
-  const { replies, target, baseUrl, account, accountId, runtime, maxBytes, textLimit, chunkMode } =
-    params;
+  const { replies, target, baseUrl, account, accountId, runtime, maxBytes, textLimit, chunkMode } = params;
   for (const payload of replies) {
     const reply = resolveSendableOutboundReplyParts(payload);
     const delivered = await deliverTextOrMediaReply({
@@ -341,9 +321,7 @@ export async function monitorSignalProvider(opts: MonitorSignalOpts = {}): Promi
   });
   const historyLimit = Math.max(
     0,
-    accountInfo.config.historyLimit ??
-      cfg.messages?.groupChat?.historyLimit ??
-      DEFAULT_GROUP_HISTORY_LIMIT,
+    accountInfo.config.historyLimit ?? cfg.messages?.groupChat?.historyLimit ?? DEFAULT_GROUP_HISTORY_LIMIT,
   );
   const groupHistories = new Map<string, HistoryEntry[]>();
   const textLimit = resolveTextChunkLimit(cfg, "signal", accountInfo.accountId);
@@ -355,17 +333,14 @@ export async function monitorSignalProvider(opts: MonitorSignalOpts = {}): Promi
   const groupAllowFrom = normalizeAllowList(
     opts.groupAllowFrom ??
       accountInfo.config.groupAllowFrom ??
-      (accountInfo.config.allowFrom && accountInfo.config.allowFrom.length > 0
-        ? accountInfo.config.allowFrom
-        : []),
+      (accountInfo.config.allowFrom && accountInfo.config.allowFrom.length > 0 ? accountInfo.config.allowFrom : []),
   );
   const defaultGroupPolicy = resolveDefaultGroupPolicy(cfg);
-  const { groupPolicy, providerMissingFallbackApplied } =
-    resolveAllowlistProviderRuntimeGroupPolicy({
-      providerConfigPresent: cfg.channels?.signal !== undefined,
-      groupPolicy: accountInfo.config.groupPolicy,
-      defaultGroupPolicy,
-    });
+  const { groupPolicy, providerMissingFallbackApplied } = resolveAllowlistProviderRuntimeGroupPolicy({
+    providerConfigPresent: cfg.channels?.signal !== undefined,
+    groupPolicy: accountInfo.config.groupPolicy,
+    defaultGroupPolicy,
+  });
   warnMissingProviderGroupPolicyFallbackOnce({
     providerMissingFallbackApplied,
     providerKey: "signal",

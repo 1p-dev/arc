@@ -25,13 +25,7 @@ export function resolvePowerShellPath(): string {
 
   const systemRoot = process.env.SystemRoot || process.env.WINDIR;
   if (systemRoot) {
-    const candidate = path.join(
-      systemRoot,
-      "System32",
-      "WindowsPowerShell",
-      "v1.0",
-      "powershell.exe",
-    );
+    const candidate = path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
     if (fs.existsSync(candidate)) {
       return candidate;
     }

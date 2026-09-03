@@ -38,8 +38,7 @@ export function collectConfigVaultGrantTargets(config: EasyConfig): ConfigVaultG
   const targets: ConfigVaultGrantTarget[] = [];
 
   for (const target of discoverConfigSecretTargets(config)) {
-    const ref =
-      coerceSecretRef(target.refValue, defaults) ?? coerceSecretRef(target.value, defaults);
+    const ref = coerceSecretRef(target.refValue, defaults) ?? coerceSecretRef(target.value, defaults);
     if (!ref || !isNativeEasyVaultRef(ref)) {
       continue;
     }
@@ -96,9 +95,7 @@ export async function reconcileConfigVaultGrants(params: {
   for (const target of targets) {
     try {
       const grants = await service.listItemGrants(params.context, target.itemId);
-      const matchingGrants = grants.filter((grant) =>
-        isMatchingIntegrationGrant(grant, target.principalId),
-      );
+      const matchingGrants = grants.filter((grant) => isMatchingIntegrationGrant(grant, target.principalId));
       const now = Date.now();
       const activeUseDeny = matchingGrants.some(
         (grant) =>
@@ -106,10 +103,7 @@ export async function reconcileConfigVaultGrants(params: {
           grant.actions.includes("use") &&
           (grant.expiresAt === undefined || grant.expiresAt > now),
       );
-      if (
-        !activeUseDeny &&
-        matchingGrants.some((grant) => authorizesProjectlessRuntimeUse(grant, now))
-      ) {
+      if (!activeUseDeny && matchingGrants.some((grant) => authorizesProjectlessRuntimeUse(grant, now))) {
         result.alreadyGranted += 1;
         continue;
       }
@@ -128,9 +122,7 @@ export async function reconcileConfigVaultGrants(params: {
         actions: ["use"],
       });
       result.granted.push(target);
-      params.logger?.info(
-        `vault: granted ${target.principalId} use of the secret at ${target.configPath}`,
-      );
+      params.logger?.info(`vault: granted ${target.principalId} use of the secret at ${target.configPath}`);
     } catch (error) {
       result.failures.push({ target, error: String(error) });
       params.logger?.warn(

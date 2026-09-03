@@ -47,9 +47,7 @@ export function collectKnownLongFlags(
   return Array.from(known);
 }
 
-export function buildLongFlagPrefixMap(
-  knownLongFlags: readonly string[],
-): ReadonlyMap<string, string | null> {
+export function buildLongFlagPrefixMap(knownLongFlags: readonly string[]): ReadonlyMap<string, string | null> {
   const prefixMap = new Map<string, string | null>();
   for (const flag of knownLongFlags) {
     if (!flag.startsWith("--") || flag.length <= 2) {
@@ -85,9 +83,7 @@ function compileSafeBinProfile(fixture: SafeBinProfileFixture): SafeBinProfile {
   };
 }
 
-function compileSafeBinProfiles(
-  fixtures: Record<string, SafeBinProfileFixture>,
-): Record<string, SafeBinProfile> {
+function compileSafeBinProfiles(fixtures: Record<string, SafeBinProfileFixture>): Record<string, SafeBinProfile> {
   return Object.fromEntries(
     Object.entries(fixtures).map(([name, fixture]) => [name, compileSafeBinProfile(fixture)]),
   ) as Record<string, SafeBinProfile>;
@@ -97,15 +93,7 @@ export const SAFE_BIN_PROFILE_FIXTURES: Record<string, SafeBinProfileFixture> = 
   jq: {
     maxPositional: 1,
     allowedValueFlags: ["--arg", "--argjson", "--argstr"],
-    deniedFlags: [
-      "--argfile",
-      "--rawfile",
-      "--slurpfile",
-      "--from-file",
-      "--library-path",
-      "-L",
-      "-f",
-    ],
+    deniedFlags: ["--argfile", "--rawfile", "--slurpfile", "--from-file", "--library-path", "-L", "-f"],
   },
   grep: {
     // Keep grep stdin-only: pattern must come from -e/--regexp.
@@ -158,16 +146,7 @@ export const SAFE_BIN_PROFILE_FIXTURES: Record<string, SafeBinProfileFixture> = 
   },
   sort: {
     maxPositional: 0,
-    allowedValueFlags: [
-      "--key",
-      "--field-separator",
-      "--buffer-size",
-      "--parallel",
-      "--batch-size",
-      "-k",
-      "-t",
-      "-S",
-    ],
+    allowedValueFlags: ["--key", "--field-separator", "--buffer-size", "--parallel", "--batch-size", "-k", "-t", "-S"],
     // --compress-program can invoke an external executable and breaks stdin-only guarantees.
     // --random-source/--temporary-directory/-T are filesystem-dependent and not stdin-only.
     deniedFlags: [
@@ -182,15 +161,7 @@ export const SAFE_BIN_PROFILE_FIXTURES: Record<string, SafeBinProfileFixture> = 
   },
   uniq: {
     maxPositional: 0,
-    allowedValueFlags: [
-      "--skip-fields",
-      "--skip-chars",
-      "--check-chars",
-      "--group",
-      "-f",
-      "-s",
-      "-w",
-    ],
+    allowedValueFlags: ["--skip-fields", "--skip-chars", "--check-chars", "--group", "-f", "-s", "-w"],
   },
   head: {
     maxPositional: 0,
@@ -198,15 +169,7 @@ export const SAFE_BIN_PROFILE_FIXTURES: Record<string, SafeBinProfileFixture> = 
   },
   tail: {
     maxPositional: 0,
-    allowedValueFlags: [
-      "--lines",
-      "--bytes",
-      "--sleep-interval",
-      "--max-unchanged-stats",
-      "--pid",
-      "-n",
-      "-c",
-    ],
+    allowedValueFlags: ["--lines", "--bytes", "--sleep-interval", "--max-unchanged-stats", "--pid", "-n", "-c"],
   },
   tr: {
     minPositional: 1,
@@ -218,8 +181,7 @@ export const SAFE_BIN_PROFILE_FIXTURES: Record<string, SafeBinProfileFixture> = 
   },
 };
 
-export const SAFE_BIN_PROFILES: Record<string, SafeBinProfile> =
-  compileSafeBinProfiles(SAFE_BIN_PROFILE_FIXTURES);
+export const SAFE_BIN_PROFILES: Record<string, SafeBinProfile> = compileSafeBinProfiles(SAFE_BIN_PROFILE_FIXTURES);
 
 function normalizeSafeBinProfileName(raw: string): string | null {
   const name = raw.trim().toLowerCase();
@@ -234,15 +196,13 @@ function normalizeFixtureLimit(raw: number | undefined): number | undefined {
   return next >= 0 ? next : undefined;
 }
 
-function normalizeFixtureFlags(
-  flags: readonly string[] | undefined,
-): readonly string[] | undefined {
+function normalizeFixtureFlags(flags: readonly string[] | undefined): readonly string[] | undefined {
   if (!Array.isArray(flags) || flags.length === 0) {
     return undefined;
   }
-  const normalized = Array.from(
-    new Set(flags.map((flag) => flag.trim()).filter((flag) => flag.length > 0)),
-  ).toSorted((a, b) => a.localeCompare(b));
+  const normalized = Array.from(new Set(flags.map((flag) => flag.trim()).filter((flag) => flag.length > 0))).toSorted(
+    (a, b) => a.localeCompare(b),
+  );
   return normalized.length > 0 ? normalized : undefined;
 }
 
@@ -250,9 +210,7 @@ function normalizeSafeBinProfileFixture(fixture: SafeBinProfileFixture): SafeBin
   const minPositional = normalizeFixtureLimit(fixture.minPositional);
   const maxPositionalRaw = normalizeFixtureLimit(fixture.maxPositional);
   const maxPositional =
-    minPositional !== undefined &&
-    maxPositionalRaw !== undefined &&
-    maxPositionalRaw < minPositional
+    minPositional !== undefined && maxPositionalRaw !== undefined && maxPositionalRaw < minPositional
       ? minPositional
       : maxPositionalRaw;
   return {
@@ -280,9 +238,7 @@ export function normalizeSafeBinProfileFixtures(
   return normalized;
 }
 
-export function resolveSafeBinProfiles(
-  fixtures?: SafeBinProfileFixtures | null,
-): Record<string, SafeBinProfile> {
+export function resolveSafeBinProfiles(fixtures?: SafeBinProfileFixtures | null): Record<string, SafeBinProfile> {
   const normalizedFixtures = normalizeSafeBinProfileFixtures(fixtures);
   if (Object.keys(normalizedFixtures).length === 0) {
     return SAFE_BIN_PROFILES;
@@ -311,13 +267,9 @@ export function renderSafeBinDeniedFlagsDocBullets(
 ): string {
   const deniedByBin = resolveSafeBinDeniedFlags(fixtures);
   const bins = Object.keys(deniedByBin).toSorted();
-  return bins
-    .map((bin) => `- \`${bin}\`: ${deniedByBin[bin].map((flag) => `\`${flag}\``).join(", ")}`)
-    .join("\n");
+  return bins.map((bin) => `- \`${bin}\`: ${deniedByBin[bin].map((flag) => `\`${flag}\``).join(", ")}`).join("\n");
 }
 
-export function renderDefaultSafeBinsDocText(
-  defaults: readonly string[] = DEFAULT_SAFE_BINS,
-): string {
+export function renderDefaultSafeBinsDocText(defaults: readonly string[] = DEFAULT_SAFE_BINS): string {
   return defaults.map((bin) => `\`${bin}\``).join(", ");
 }

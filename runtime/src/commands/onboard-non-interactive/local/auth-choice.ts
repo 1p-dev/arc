@@ -19,9 +19,7 @@ import { resolveNonInteractiveApiKey } from "../api-keys.js";
 import { applySimpleNonInteractiveApiKeyChoice } from "./auth-choice.api-key-providers.js";
 import { applyNonInteractivePluginProviderChoice } from "./auth-choice.plugin-providers.js";
 
-type ResolvedNonInteractiveApiKey = NonNullable<
-  Awaited<ReturnType<typeof resolveNonInteractiveApiKey>>
->;
+type ResolvedNonInteractiveApiKey = NonNullable<Awaited<ReturnType<typeof resolveNonInteractiveApiKey>>>;
 
 export async function applyNonInteractiveAuthChoice(params: {
   nextConfig: EasyConfig;
@@ -44,9 +42,7 @@ export async function applyNonInteractiveAuthChoice(params: {
     runtime.exit(1);
     return null;
   }
-  const apiKeyStorageOptions = requestedSecretInputMode
-    ? { secretInputMode: requestedSecretInputMode }
-    : undefined;
+  const apiKeyStorageOptions = requestedSecretInputMode ? { secretInputMode: requestedSecretInputMode } : undefined;
   const toStoredSecretInput = (resolved: ResolvedNonInteractiveApiKey): SecretInput | null => {
     const storePlaintextSecret = requestedSecretInputMode !== "ref"; // pragma: allowlist secret
     if (storePlaintextSecret) {
@@ -216,13 +212,7 @@ export async function applyNonInteractiveAuthChoice(params: {
       if (!stored) {
         return null;
       }
-      await setCloudflareAiGatewayConfig(
-        accountId,
-        gatewayId,
-        stored,
-        undefined,
-        apiKeyStorageOptions,
-      );
+      await setCloudflareAiGatewayConfig(accountId, gatewayId, stored, undefined, apiKeyStorageOptions);
     }
     nextConfig = applyAuthProfileConfig(nextConfig, {
       profileId: "cloudflare-ai-gateway:default",
@@ -246,9 +236,7 @@ export async function applyNonInteractiveAuthChoice(params: {
   };
   if (Object.prototype.hasOwnProperty.call(REMOVED_MINIMAX_CHOICES, authChoice as string)) {
     const replacement = REMOVED_MINIMAX_CHOICES[authChoice as string];
-    runtime.error(
-      `"${authChoice as string}" is no longer supported. Use --auth-choice ${replacement} instead.`,
-    );
+    runtime.error(`"${authChoice as string}" is no longer supported. Use --auth-choice ${replacement} instead.`);
     runtime.exit(1);
     return null;
   }

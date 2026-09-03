@@ -120,9 +120,7 @@ export async function applyManagerRuntimeControls(params: {
   const runtimeMode = normalizeText(options.runtimeMode);
   const configOptions = buildRuntimeConfigOptionPairs(options);
   const advertisedKeys = new Set(
-    (capabilities.configOptionKeys ?? [])
-      .map((entry) => normalizeText(entry))
-      .filter(Boolean) as string[],
+    (capabilities.configOptionKeys ?? []).map((entry) => normalizeText(entry)).filter(Boolean) as string[],
   );
 
   try {
@@ -142,10 +140,7 @@ export async function applyManagerRuntimeControls(params: {
         }
 
         if (configOptions.length > 0) {
-          if (
-            !capabilities.controls.includes("session/set_config_option") ||
-            !params.runtime.setConfigOption
-          ) {
+          if (!capabilities.controls.includes("session/set_config_option") || !params.runtime.setConfigOption) {
             throw createUnsupportedControlError({
               backend,
               control: "session/set_config_option",

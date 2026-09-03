@@ -19,10 +19,7 @@ function hasStringValue(value: unknown): boolean {
 
 // Infer auth choice from explicit provider API key flags.
 export function inferAuthChoiceFromFlags(opts: OnboardOptions): AuthChoiceInference {
-  const flags = [
-    ...CORE_ONBOARD_AUTH_FLAGS,
-    ...resolveManifestProviderOnboardAuthFlags(),
-  ] as ReadonlyArray<{
+  const flags = [...CORE_ONBOARD_AUTH_FLAGS, ...resolveManifestProviderOnboardAuthFlags()] as ReadonlyArray<{
     optionKey: string;
     authChoice: string;
     cliFlag: string;
@@ -35,11 +32,7 @@ export function inferAuthChoiceFromFlags(opts: OnboardOptions): AuthChoiceInfere
       label: flag.cliFlag,
     }));
 
-  if (
-    hasStringValue(opts.customBaseUrl) ||
-    hasStringValue(opts.customModelId) ||
-    hasStringValue(opts.customApiKey)
-  ) {
+  if (hasStringValue(opts.customBaseUrl) || hasStringValue(opts.customModelId) || hasStringValue(opts.customApiKey)) {
     matches.push({
       optionKey: "customBaseUrl",
       authChoice: "custom-api-key",

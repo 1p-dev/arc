@@ -1,9 +1,5 @@
 import { listDeliveryBindings } from "../config/bindings.js";
-import {
-  isConfigWriteConflictError,
-  readConfigFileSnapshotForWrite,
-  writeConfigFile,
-} from "../config/config.js";
+import { isConfigWriteConflictError, readConfigFileSnapshotForWrite, writeConfigFile } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import type { AgentBinding, AgentDeliveryBinding } from "../config/types.js";
@@ -11,9 +7,7 @@ import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { defaultRuntime } from "../runtime.js";
 import { requireValidConfig } from "./agents.command-shared.js";
 
-type ConfigWriteBaseline = Awaited<
-  ReturnType<typeof readConfigFileSnapshotForWrite>
->["writeOptions"];
+type ConfigWriteBaseline = Awaited<ReturnType<typeof readConfigFileSnapshotForWrite>>["writeOptions"];
 
 /**
  * Reads the config through the write-scoped reader so the write that follows is a
@@ -100,10 +94,7 @@ function failWith(runtime: RuntimeEnv, json: boolean | undefined, message: strin
   runtime.exit(1);
 }
 
-export async function agentsPinDeliveryCommand(
-  opts: AgentsPinDeliveryOptions,
-  runtime: RuntimeEnv = defaultRuntime,
-) {
+export async function agentsPinDeliveryCommand(opts: AgentsPinDeliveryOptions, runtime: RuntimeEnv = defaultRuntime) {
   const loaded = await loadConfigForWrite(runtime, opts.json);
   if (!loaded) {
     return;
@@ -133,8 +124,7 @@ export async function agentsPinDeliveryCommand(
   // One destination per session: a second binding for the same chat would make
   // the destination ambiguous, and resolution refuses to guess between them.
   const others = (cfg.bindings ?? []).filter(
-    (existing: AgentBinding) =>
-      existing.type !== "delivery" || normalizeSessionKey(existing.sessionKey) !== sessionKey,
+    (existing: AgentBinding) => existing.type !== "delivery" || normalizeSessionKey(existing.sessionKey) !== sessionKey,
   );
   const replaced = (cfg.bindings ?? []).length !== others.length;
   const nextConfig = { ...cfg, bindings: [...others, binding] };
@@ -181,8 +171,7 @@ export async function agentsUnpinDeliveryCommand(
   }
   const bindings = cfg.bindings ?? [];
   const remaining = bindings.filter(
-    (existing: AgentBinding) =>
-      existing.type !== "delivery" || normalizeSessionKey(existing.sessionKey) !== sessionKey,
+    (existing: AgentBinding) => existing.type !== "delivery" || normalizeSessionKey(existing.sessionKey) !== sessionKey,
   );
   if (remaining.length === bindings.length) {
     if (opts.json) {
@@ -211,10 +200,7 @@ export async function agentsUnpinDeliveryCommand(
   runtime.log(`Removed delivery binding for ${sessionKey}.`);
 }
 
-export async function agentsListDeliveryCommand(
-  opts: { json?: boolean },
-  runtime: RuntimeEnv = defaultRuntime,
-) {
+export async function agentsListDeliveryCommand(opts: { json?: boolean }, runtime: RuntimeEnv = defaultRuntime) {
   const cfg = await requireValidConfig(runtime);
   if (!cfg) {
     return;

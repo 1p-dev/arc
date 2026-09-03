@@ -203,9 +203,7 @@ describe("Engram scheduling policy", () => {
     expect(
       isPeriodicEngramCleanupDue({
         successfulRunsSinceCleanup: 14,
-        lastCleanupAttemptAt: new Date(
-          NOW - ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS + 1,
-        ).toISOString(),
+        lastCleanupAttemptAt: new Date(NOW - ENGRAM_PERIODIC_CLEANUP_MIN_INTERVAL_MS + 1).toISOString(),
         now: NOW,
       }),
     ).toBe(false);

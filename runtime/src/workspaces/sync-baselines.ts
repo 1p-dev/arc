@@ -117,9 +117,7 @@ export function recordSyncBaseline(params: {
 export function hasSyncBaselineForPair(jobId: string, remoteId: string, direction: string): boolean {
   return Boolean(
     getDb()
-      .prepare(
-        "SELECT 1 AS hit FROM sync_baselines WHERE jobId = ? AND remoteId = ? AND direction = ? LIMIT 1",
-      )
+      .prepare("SELECT 1 AS hit FROM sync_baselines WHERE jobId = ? AND remoteId = ? AND direction = ? LIMIT 1")
       .get(jobId, remoteId, direction),
   );
 }
@@ -129,9 +127,7 @@ export function hasSyncBaselineForPair(jobId: string, remoteId: string, directio
  * Throws on a database error, for the reason above.
  */
 export function hasSyncBaselineForMount(mountId: string): boolean {
-  return Boolean(
-    getDb().prepare("SELECT 1 AS hit FROM sync_baselines WHERE mountId = ? LIMIT 1").get(mountId),
-  );
+  return Boolean(getDb().prepare("SELECT 1 AS hit FROM sync_baselines WHERE mountId = ? LIMIT 1").get(mountId));
 }
 
 /**

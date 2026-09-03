@@ -11,10 +11,7 @@ import {
   type VaultRef,
   type VaultStoredItem,
 } from "./types.js";
-import {
-  assertValidUserPromptCredentialName,
-  InvalidCredentialNameError,
-} from "./user-prompt-credentials.js";
+import { assertValidUserPromptCredentialName, InvalidCredentialNameError } from "./user-prompt-credentials.js";
 
 const USER_PROMPT_TAG = "user-prompt";
 const USER_SUPPLIED_TAG = "user-supplied";
@@ -40,10 +37,7 @@ export interface SaveUserPromptVaultCredentialInput {
   source?: VaultCredentialSource;
 }
 
-export type SaveAgentImportedVaultCredentialInput = Omit<
-  SaveUserPromptVaultCredentialInput,
-  "source"
->;
+export type SaveAgentImportedVaultCredentialInput = Omit<SaveUserPromptVaultCredentialInput, "source">;
 
 export interface SavedUserPromptVaultCredential {
   name: string;
@@ -61,11 +55,7 @@ function normalizedOptionalText(value: unknown): string | undefined {
 }
 
 function uniqueStrings(values: Array<string | undefined>): string[] {
-  return [
-    ...new Set(
-      values.map(normalizedOptionalText).filter((value): value is string => Boolean(value)),
-    ),
-  ];
+  return [...new Set(values.map(normalizedOptionalText).filter((value): value is string => Boolean(value)))];
 }
 
 function persistenceContext(
@@ -100,11 +90,7 @@ function canGrantAgent(agentId: string | undefined): agentId is string {
   return Boolean(agentId && agentId !== PASSTHROUGH_AGENT_ID && !isAgentSandboxed(agentId));
 }
 
-function hasAgentGrant(
-  grants: readonly VaultGrant[],
-  agentId: string,
-  projectId?: string,
-): boolean {
+function hasAgentGrant(grants: readonly VaultGrant[], agentId: string, projectId?: string): boolean {
   return grants.some(
     (grant) =>
       grant.effect === "allow" &&
@@ -126,11 +112,7 @@ export function userPromptVaultSourceId(name: string, projectId?: string): strin
     : `user-prompt:${canonicalName}`;
 }
 
-export function agentImportedVaultSourceId(
-  name: string,
-  agentId: string,
-  projectId: string,
-): string {
+export function agentImportedVaultSourceId(name: string, agentId: string, projectId: string): string {
   assertValidUserPromptCredentialName(name);
   const canonicalName = name.toLocaleLowerCase();
   return `agent-import:project:${encodeURIComponent(projectId)}:agent:${encodeURIComponent(agentId)}:${canonicalName}`;
@@ -144,10 +126,7 @@ export async function saveUserPromptVaultCredential(
   } = {},
 ): Promise<SavedUserPromptVaultCredential> {
   assertValidUserPromptCredentialName(input.name);
-  if (
-    (typeof input.value !== "string" && !(input.value instanceof Uint8Array)) ||
-    input.value.length === 0
-  ) {
+  if ((typeof input.value !== "string" && !(input.value instanceof Uint8Array)) || input.value.length === 0) {
     throw new Error("Credential value must be a non-empty string.");
   }
   if (input.kind !== undefined && !VAULT_ITEM_KINDS.includes(input.kind as VaultItemKind)) {
@@ -186,9 +165,7 @@ export async function saveUserPromptVaultCredential(
     description: normalizedOptionalText(input.description) ?? existingMetadata?.description,
     tags: uniqueStrings([
       ...(existingMetadata?.tags ?? []),
-      ...(source === "agent-import"
-        ? [AGENT_IMPORT_TAG]
-        : [USER_PROMPT_TAG, USER_SUPPLIED_TAG]),
+      ...(source === "agent-import" ? [AGENT_IMPORT_TAG] : [USER_PROMPT_TAG, USER_SUPPLIED_TAG]),
       ...(input.tags ?? []),
     ]),
     aliases: uniqueStrings([
@@ -207,8 +184,7 @@ export async function saveUserPromptVaultCredential(
       consumers: uniqueStrings([...(existingMetadata?.provenance?.consumers ?? []), agentId]),
     },
   };
-  const material =
-    typeof input.value === "string" ? Buffer.from(input.value, "utf8") : Buffer.from(input.value);
+  const material = typeof input.value === "string" ? Buffer.from(input.value, "utf8") : Buffer.from(input.value);
   try {
     const item = existing
       ? await service.replaceItem(context, existing.id, {
@@ -220,9 +196,7 @@ export async function saveUserPromptVaultCredential(
           metadata,
           material,
           expiresAt: input.expiresAt,
-          creator: canGrantAgent(agentId)
-            ? { principalType: "agent", principalId: agentId, projectId }
-            : undefined,
+          creator: canGrantAgent(agentId) ? { principalType: "agent", principalId: agentId, projectId } : undefined,
           initialAccess: canGrantAgent(agentId) ? "creator" : undefined,
         });
 

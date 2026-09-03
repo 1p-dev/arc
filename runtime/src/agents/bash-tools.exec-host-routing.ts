@@ -102,10 +102,7 @@ const OPERATOR_FIX_KEYS = [
   "agents.list[].tools.exec.host -- per-agent override for this agent",
 ];
 
-function noExecutionRoute(params: {
-  requestedHost?: ExecHost;
-  configuredHost: ExecHost;
-}): ExecHostRefusal {
+function noExecutionRoute(params: { requestedHost?: ExecHost; configuredHost: ExecHost }): ExecHostRefusal {
   return {
     code: "no_execution_route",
     // Keeps the two long-standing phrases ("exec host=sandbox is configured",
@@ -141,8 +138,7 @@ function noExecutionRoute(params: {
  * allows it.
  */
 export function resolveExecHostRouting(params: ExecHostRoutingParams): ExecHostRoutingDecision {
-  const { requestedHost, configuredHost, configuredHostIsExplicit, sandboxRuntimeAvailable } =
-    params;
+  const { requestedHost, configuredHost, configuredHostIsExplicit, sandboxRuntimeAvailable } = params;
 
   if (configuredHost === "sandbox" && configuredHostIsExplicit && !sandboxRuntimeAvailable) {
     return { kind: "refuse", refusal: noExecutionRoute({ requestedHost, configuredHost }) };

@@ -127,14 +127,9 @@ export function setFlowProviderState(params: {
   const provider = getFlowProvider(params.providerId);
   if (!provider) throw new Error(`provider not found: ${params.providerId}`);
   const approvedAt = params.state === "active" ? nowIso() : provider.approvedAt;
-  const approvedBy =
-    params.state === "active" ? (params.approvedBy ?? "operator") : provider.approvedBy;
+  const approvedBy = params.state === "active" ? (params.approvedBy ?? "operator") : provider.approvedBy;
   const lastError =
-    params.lastError !== undefined
-      ? params.lastError
-      : params.state === "active"
-        ? null
-        : provider.lastError;
+    params.lastError !== undefined ? params.lastError : params.state === "active" ? null : provider.lastError;
   getDb()
     .prepare(
       "UPDATE flow_providers SET state = ?, approvedAt = ?, approvedBy = ?, lastError = ?, updatedAt = ? WHERE id = ?",
@@ -240,9 +235,9 @@ export function updateFlowProviderEventDispatch(params: {
       params.droppedReason ?? null,
       params.eventId,
     );
-  const row = getDb()
-    .prepare("SELECT * FROM flow_provider_events WHERE id = ?")
-    .get(params.eventId) as Record<string, unknown> | undefined;
+  const row = getDb().prepare("SELECT * FROM flow_provider_events WHERE id = ?").get(params.eventId) as
+    | Record<string, unknown>
+    | undefined;
   if (!row) throw new Error(`provider event not found: ${params.eventId}`);
   return rowToEvent(row);
 }
@@ -269,9 +264,7 @@ export function listFlowProviderEvents(
   const limit = Math.min(Math.max(params.limit ?? 100, 1), 1000);
   const offset = Math.max(params.offset ?? 0, 0);
   const rows = getDb()
-    .prepare(
-      `SELECT * FROM flow_provider_events ${where} ORDER BY createdAt DESC LIMIT ${limit} OFFSET ${offset}`,
-    )
+    .prepare(`SELECT * FROM flow_provider_events ${where} ORDER BY createdAt DESC LIMIT ${limit} OFFSET ${offset}`)
     .all(...args) as Record<string, unknown>[];
   return rows.map(rowToEvent);
 }
@@ -342,17 +335,11 @@ export function createFlowProviderRun(params: {
 }
 
 export function setFlowProviderRunPid(runId: string, pid: number | null): FlowProviderRun {
-  getDb()
-    .prepare("UPDATE flow_provider_runs SET pid = ?, lastHeartbeatAt = ? WHERE id = ?")
-    .run(pid, nowIso(), runId);
+  getDb().prepare("UPDATE flow_provider_runs SET pid = ?, lastHeartbeatAt = ? WHERE id = ?").run(pid, nowIso(), runId);
   return requireFlowProviderRun(runId);
 }
 
-export function appendFlowProviderRunOutput(
-  runId: string,
-  stream: "stdout" | "stderr",
-  text: string,
-): FlowProviderRun {
+export function appendFlowProviderRunOutput(runId: string, stream: "stdout" | "stderr", text: string): FlowProviderRun {
   const run = requireFlowProviderRun(runId);
   const next = `${stream === "stdout" ? run.stdout : run.stderr}${text}`.slice(-64_000);
   getDb()
@@ -412,9 +399,7 @@ export function listFlowProviderRuns(
   const limit = Math.min(Math.max(params.limit ?? 100, 1), 1000);
   const offset = Math.max(params.offset ?? 0, 0);
   const rows = getDb()
-    .prepare(
-      `SELECT * FROM flow_provider_runs ${where} ORDER BY startedAt DESC LIMIT ${limit} OFFSET ${offset}`,
-    )
+    .prepare(`SELECT * FROM flow_provider_runs ${where} ORDER BY startedAt DESC LIMIT ${limit} OFFSET ${offset}`)
     .all(...args) as Record<string, unknown>[];
   return rows.map(rowToRun);
 }
@@ -452,9 +437,7 @@ export function deleteFlowProviderStateValue(providerId: string, key: string): n
  * it.
  */
 function readProviderColumns(id: string): Record<string, unknown> | undefined {
-  return getDb().prepare("SELECT * FROM flow_providers WHERE id = ?").get(id) as
-    | Record<string, unknown>
-    | undefined;
+  return getDb().prepare("SELECT * FROM flow_providers WHERE id = ?").get(id) as Record<string, unknown> | undefined;
 }
 
 /**
@@ -496,13 +479,10 @@ function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
   // reconcile silently wipes the auto-disable reason. Paired with the
   // `lastError = excluded.lastError` clause below.
   const lastError =
-    state === "disabled"
-      ? (existing?.lastError ?? discovered.lastError ?? null)
-      : (discovered.lastError ?? null);
+    state === "disabled" ? (existing?.lastError ?? discovered.lastError ?? null) : (discovered.lastError ?? null);
   const managedBy = existing?.managedBy ?? discovered.managedBy ?? "compiled-artifact";
   const manifestJson = JSON.stringify(discovered.manifest);
-  const artifactJson =
-    discovered.artifact === undefined ? null : JSON.stringify(discovered.artifact);
+  const artifactJson = discovered.artifact === undefined ? null : JSON.stringify(discovered.artifact);
   if (
     upsertWouldChangeNothing(readProviderColumns(discovered.id), {
       workspaceId: discovered.workspaceId,
@@ -636,9 +616,10 @@ export function upsertChannelAdapterProvider(provider: FlowProvider): FlowProvid
 
 /** List provider rows owned by a specific managedBy value. */
 export function listFlowProvidersByManagedBy(managedBy: FlowProviderManagedBy): FlowProvider[] {
-  const rows = getDb()
-    .prepare("SELECT * FROM flow_providers WHERE managedBy = ?")
-    .all(managedBy) as Record<string, unknown>[];
+  const rows = getDb().prepare("SELECT * FROM flow_providers WHERE managedBy = ?").all(managedBy) as Record<
+    string,
+    unknown
+  >[];
   return rows.map(rowToProvider);
 }
 

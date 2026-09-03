@@ -1,3 +1,26 @@
+import { releaseConversationLock } from "../../channels/flow-conversation-locks.js";
+import { checkFlowExecutionProjectBinding } from "../../flowdown/builds/execution-project.js";
+import { computeFlowSourceHash, getLatestSuccessfulFlowBuild } from "../../flowdown/builds/registry.js";
+import {
+  assertFlowTriggerActivationReady,
+  buildChannelMessageTriggerInput,
+  channelEventMatches,
+  normaliseMessageReceivedEvent,
+} from "../../flowdown/ingress/trigger-matching.js";
+import { getAllFlowTriggerSubscriptions, listFlows } from "../../flowdown/list.js";
+import { startArtifactRun } from "../../flowdown/runtime/artifact-runner.js";
+import { publishEvent } from "../../flowdown/runtime/event-bus.js";
+import { requestFlowRunHealing } from "../../flowdown/runtime/healing.js";
+import { fireCompiledTrigger } from "../../flowdown/runtime/trigger-fire.js";
+import {
+  defaultFlowTriggerRegistrationState,
+  disableFlowTriggers,
+  getFlowTriggerState,
+  recordFlowTriggerFire,
+  setFlowTriggerState,
+  unregisterFlowTriggerStatesForFlow,
+} from "../../flowdown/store/trigger-registry.js";
+import type { FlowTriggerRuntimeState, FlowTriggerSubscription } from "../../flowdown/store/trigger-registry.js";
 /**
  * The half of the trigger runtime that needs the plugin api.
  *
@@ -9,17 +32,6 @@
  * on 2026-08-30 and is reached through the seam.
  */
 import type { EasyPluginApi } from "../../plugins/types.js";
-import { assertFlowTriggerActivationReady, buildChannelMessageTriggerInput, channelEventMatches, normaliseMessageReceivedEvent } from "../../flowdown/ingress/trigger-matching.js";
-import { checkFlowExecutionProjectBinding } from "../../flowdown/builds/execution-project.js";
-import { computeFlowSourceHash, getLatestSuccessfulFlowBuild } from "../../flowdown/builds/registry.js";
-import { fireCompiledTrigger } from "../../flowdown/runtime/trigger-fire.js";
-import { publishEvent } from "../../flowdown/runtime/event-bus.js";
-import { requestFlowRunHealing } from "../../flowdown/runtime/healing.js";
-import { startArtifactRun } from "../../flowdown/runtime/artifact-runner.js";
-import { defaultFlowTriggerRegistrationState, disableFlowTriggers, getFlowTriggerState, recordFlowTriggerFire, setFlowTriggerState, unregisterFlowTriggerStatesForFlow } from "../../flowdown/store/trigger-registry.js";
-import type { FlowTriggerRuntimeState, FlowTriggerSubscription } from "../../flowdown/store/trigger-registry.js";
-import { getAllFlowTriggerSubscriptions, listFlows } from "../../flowdown/list.js";
-import { releaseConversationLock } from "../../channels/flow-conversation-locks.js";
 
 /** A three-line generic guard, kept local rather than exported across the seam. */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -190,12 +202,7 @@ function publishChannelMessageToV4(message: Record<string, unknown>) {
             ? message.from
             : undefined,
       messageId: typeof message.messageId === "string" ? message.messageId : undefined,
-      messageType:
-        typeof message.messageType === "string"
-          ? message.messageType
-          : message.text
-            ? "text"
-            : "unknown",
+      messageType: typeof message.messageType === "string" ? message.messageType : message.text ? "text" : "unknown",
       text:
         typeof message.text === "string"
           ? message.text
@@ -310,10 +317,7 @@ async function dispatchChannelEvent(
           : "";
     if (channel && conversationId) {
       try {
-        const released = await releaseConversationLock(
-          { channel, accountId, conversationId },
-          "flow_consumed_inbound",
-        );
+        const released = await releaseConversationLock({ channel, accountId, conversationId }, "flow_consumed_inbound");
         if (released) {
           api.logger?.info?.(
             `[flow-conversation-lock] released after inbound match channel=${channel} accountId=${accountId ?? "*"} conversationId=${conversationId}`,
@@ -382,9 +386,7 @@ function claimLiveMessage(message: Record<string, unknown>): boolean {
   const messageId = typeof message.messageId === "string" ? message.messageId : "";
   const text = typeof message.text === "string" ? message.text : "";
   const timestamp =
-    typeof message.timestamp === "number" && Number.isFinite(message.timestamp)
-      ? String(message.timestamp)
-      : "";
+    typeof message.timestamp === "number" && Number.isFinite(message.timestamp) ? String(message.timestamp) : "";
   const key = [channel, accountId, chatId, messageId || `${timestamp}:${text}`].join(":");
   if (!channel || !key.trim()) return false;
   if (seen.has(key)) return false;

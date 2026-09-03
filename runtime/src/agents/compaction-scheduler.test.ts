@@ -114,9 +114,7 @@ describe("createEasyCompactionScheduler", () => {
     });
 
     expect(scheduler.observeProjectedInputTokens(128_000)).toBeUndefined();
-    expect(
-      scheduler.requestImmediateCompaction("output_allowance_exhausted"),
-    ).toBeUndefined();
+    expect(scheduler.requestImmediateCompaction("output_allowance_exhausted")).toBeUndefined();
   });
 
   it("does not trigger during an explicit one-attempt continuation bypass", () => {
@@ -149,9 +147,7 @@ describe("createEasyCompactionScheduler", () => {
     expect(scheduler.observeProjectedInputTokens(0)).toMatchObject({
       cause: "output_allowance_exhausted",
     });
-    expect(() => pauseForPendingEasyCompaction(scheduler)).toThrowError(
-      EasyCompactionSafeSeamPause,
-    );
+    expect(() => pauseForPendingEasyCompaction(scheduler)).toThrowError(EasyCompactionSafeSeamPause);
     expect(onTrigger).toHaveBeenCalledOnce();
   });
 
@@ -162,9 +158,7 @@ describe("createEasyCompactionScheduler", () => {
     // finish before compaction. The following pre-call transform is the safe seam.
     scheduler.observeProjectedInputTokens(108_000);
 
-    expect(() => pauseForPendingEasyCompaction(scheduler)).toThrowError(
-      EasyCompactionSafeSeamPause,
-    );
+    expect(() => pauseForPendingEasyCompaction(scheduler)).toThrowError(EasyCompactionSafeSeamPause);
     expect(scheduler.getPendingRequest()).toMatchObject({
       mechanism: "local_easy",
       cause: "estimated_threshold",
@@ -207,9 +201,7 @@ describe("createEasyCompactionScheduler", () => {
     });
     agent.subscribe((event) => {
       if (event.type === "message_end") {
-        sessionManager.appendMessage(
-          event.message as Parameters<SessionManager["appendMessage"]>[0],
-        );
+        sessionManager.appendMessage(event.message as Parameters<SessionManager["appendMessage"]>[0]);
         if (event.message.role === "assistant") {
           syntheticAssistant = event.message;
           scheduler.observeProjectedInputTokens(event.message.usage.input);
@@ -256,9 +248,7 @@ describe("createEasyCompactionScheduler", () => {
       expect(sessionFile).toBeTypeOf("string");
       const reopened = SessionManager.open(sessionFile!);
       expect(reopened.getLeafEntry()).toMatchObject({ type: "message" });
-      expect(reopened.buildSessionContext().messages).toEqual([
-        expect.objectContaining({ role: "user" }),
-      ]);
+      expect(reopened.buildSessionContext().messages).toEqual([expect.objectContaining({ role: "user" })]);
       expect(
         reopened
           .getEntries()
@@ -359,9 +349,7 @@ describe("createEasyCompactionScheduler", () => {
         model: "claude-haiku-4-5-20251001",
       }),
     ).toBe(true);
-    expect(session.agent.state.messages).toEqual([
-      expect.objectContaining({ role: "user", timestamp: 1 }),
-    ]);
+    expect(session.agent.state.messages).toEqual([expect.objectContaining({ role: "user", timestamp: 1 })]);
     expect(sessionManager.buildSessionContext().messages).toEqual([
       expect.objectContaining({ role: "user", timestamp: 1 }),
     ]);

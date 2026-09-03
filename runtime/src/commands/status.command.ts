@@ -13,10 +13,7 @@ import {
   resolveMemoryVectorState,
   type Tone,
 } from "../memory/status-format.js";
-import {
-  formatPluginCompatibilityNotice,
-  summarizePluginCompatibility,
-} from "../plugins/status.js";
+import { formatPluginCompatibilityNotice, summarizePluginCompatibility } from "../plugins/status.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { getTerminalTableWidth, renderTable } from "../terminal/table.js";
 import { theme } from "../terminal/theme.js";
@@ -26,18 +23,9 @@ import { statusAllCommand } from "./status-all.js";
 import { groupChannelIssuesByChannel } from "./status-all/channel-issues.js";
 import { formatGatewayAuthUsed } from "./status-all/format.js";
 import { getDaemonStatusSummary, getNodeDaemonStatusSummary } from "./status.daemon.js";
-import {
-  formatDuration,
-  formatKTokens,
-  formatTokensCompact,
-  shortenText,
-} from "./status.format.js";
+import { formatDuration, formatKTokens, formatTokensCompact, shortenText } from "./status.format.js";
 import { scanStatus } from "./status.scan.js";
-import {
-  formatUpdateAvailableHint,
-  formatUpdateOneLiner,
-  resolveUpdateAvailability,
-} from "./status.update.js";
+import { formatUpdateAvailableHint, formatUpdateOneLiner, resolveUpdateAvailability } from "./status.update.js";
 
 let providerUsagePromise: Promise<typeof import("../infra/provider-usage.js")> | undefined;
 let securityAuditModulePromise: Promise<typeof import("../security/audit.runtime.js")> | undefined;
@@ -74,8 +62,7 @@ function resolvePairingRecoveryContext(params: {
     return null;
   }
   const requestIdMatch = source.match(/requestId:\s*([^\s)]+)/i);
-  const requestId =
-    requestIdMatch && requestIdMatch[1] ? sanitizeRequestId(requestIdMatch[1]) : null;
+  const requestId = requestIdMatch && requestIdMatch[1] ? sanitizeRequestId(requestIdMatch[1]) : null;
   return { requestId: requestId || null };
 }
 
@@ -95,10 +82,7 @@ export async function statusCommand(
     return;
   }
 
-  const scan = await scanStatus(
-    { json: opts.json, timeoutMs: opts.timeoutMs, all: opts.all },
-    runtime,
-  );
+  const scan = await scanStatus({ json: opts.json, timeoutMs: opts.timeoutMs, all: opts.all }, runtime);
   const runSecurityAudit = async () =>
     await loadSecurityAuditModule().then(({ runSecurityAudit }) =>
       runSecurityAudit({
@@ -192,10 +176,7 @@ export async function statusCommand(
   });
 
   if (opts.json) {
-    const [daemon, nodeDaemon] = await Promise.all([
-      getDaemonStatusSummary(),
-      getNodeDaemonStatusSummary(),
-    ]);
+    const [daemon, nodeDaemon] = await Promise.all([getDaemonStatusSummary(), getNodeDaemonStatusSummary()]);
     writeRuntimeJson(runtime, {
       ...summary,
       os: osSummary,
@@ -276,10 +257,7 @@ export async function statusCommand(
       : gatewayReachable
         ? ok(`reachable ${formatDuration(gatewayProbe?.connectLatencyMs)}`)
         : warn(gatewayProbe?.error ? `unreachable (${gatewayProbe.error})` : "unreachable");
-    const auth =
-      gatewayReachable && !remoteUrlMissing
-        ? ` · auth ${formatGatewayAuthUsed(gatewayProbeAuth)}`
-        : "";
+    const auth = gatewayReachable && !remoteUrlMissing ? ` · auth ${formatGatewayAuthUsed(gatewayProbeAuth)}` : "";
     const self =
       gatewaySelf?.host || gatewaySelf?.version || gatewaySelf?.platform
         ? [
@@ -310,10 +288,7 @@ export async function statusCommand(
     return `${agentStatus.agents.length} · ${pending} · sessions ${agentStatus.totalSessions}${defSuffix}`;
   })();
 
-  const [daemon, nodeDaemon] = await Promise.all([
-    getDaemonStatusSummary(),
-    getNodeDaemonStatusSummary(),
-  ]);
+  const [daemon, nodeDaemon] = await Promise.all([getDaemonStatusSummary(), getNodeDaemonStatusSummary()]);
   const daemonValue = (() => {
     if (daemon.installed === false) {
       return `${daemon.label} not installed`;
@@ -330,11 +305,8 @@ export async function statusCommand(
   })();
 
   const defaults = summary.sessions.defaults;
-  const defaultCtx = defaults.contextTokens
-    ? ` (${formatKTokens(defaults.contextTokens)} ctx)`
-    : "";
-  const eventsValue =
-    summary.queuedSystemEvents.length > 0 ? `${summary.queuedSystemEvents.length} queued` : "none";
+  const defaultCtx = defaults.contextTokens ? ` (${formatKTokens(defaults.contextTokens)} ctx)` : "";
+  const eventsValue = summary.queuedSystemEvents.length > 0 ? `${summary.queuedSystemEvents.length} queued` : "none";
 
   const probesValue = health ? ok("enabled") : muted("skipped (use --deep)");
 
@@ -446,9 +418,7 @@ export async function statusCommand(
       Value: updateAvailability.available ? warn(`available · ${updateLine}`) : updateLine,
     },
     { Item: "Gateway", Value: gatewayValue },
-    ...(gatewayProbeAuthWarning
-      ? [{ Item: "Gateway auth warning", Value: warn(gatewayProbeAuthWarning) }]
-      : []),
+    ...(gatewayProbeAuthWarning ? [{ Item: "Gateway auth warning", Value: warn(gatewayProbeAuthWarning) }] : []),
     { Item: "Gateway service", Value: daemonValue },
     { Item: "Node service", Value: nodeDaemonValue },
     { Item: "Agents", Value: agentsValue },
@@ -495,9 +465,7 @@ export async function statusCommand(
     runtime.log(theme.warn("Gateway pairing approval required."));
     if (pairingRecovery.requestId) {
       runtime.log(
-        theme.muted(
-          `Recovery: ${formatCliCommand(`openclaw devices approve ${pairingRecovery.requestId}`)}`,
-        ),
+        theme.muted(`Recovery: ${formatCliCommand(`openclaw devices approve ${pairingRecovery.requestId}`)}`),
       );
     }
     runtime.log(theme.muted(`Fallback: ${formatCliCommand("openclaw devices approve --latest")}`));
@@ -515,9 +483,7 @@ export async function statusCommand(
     return parts.join(" · ");
   };
   runtime.log(theme.muted(`Summary: ${fmtSummary(securityAudit.summary)}`));
-  const importantFindings = securityAudit.findings.filter(
-    (f) => f.severity === "critical" || f.severity === "warn",
-  );
+  const importantFindings = securityAudit.findings.filter((f) => f.severity === "critical" || f.severity === "warn");
   if (importantFindings.length === 0) {
     runtime.log(theme.muted("No critical or warn findings detected."));
   } else {
@@ -530,11 +496,8 @@ export async function statusCommand(
       }
       return theme.muted("INFO");
     };
-    const sevRank = (sev: "critical" | "warn" | "info") =>
-      sev === "critical" ? 0 : sev === "warn" ? 1 : 2;
-    const sorted = [...importantFindings].toSorted(
-      (a, b) => sevRank(a.severity) - sevRank(b.severity),
-    );
+    const sevRank = (sev: "critical" | "warn" | "info") => (sev === "critical" ? 0 : sev === "warn" ? 1 : 2);
+    const sorted = [...importantFindings].toSorted((a, b) => sevRank(a.severity) - sevRank(b.severity));
     const shown = sorted.slice(0, 6);
     for (const f of shown) {
       runtime.log(`  ${severityLabel(f.severity)} ${f.title}`);
@@ -566,9 +529,7 @@ export async function statusCommand(
         const issues = channelIssuesByChannel.get(row.id) ?? [];
         const effectiveState = row.state === "off" ? "off" : issues.length > 0 ? "warn" : row.state;
         const issueSuffix =
-          issues.length > 0
-            ? ` · ${warn(`gateway: ${shortenText(issues[0]?.message ?? "issue", 84)}`)}`
-            : "";
+          issues.length > 0 ? ` · ${warn(`gateway: ${shortenText(issues[0]?.message ?? "issue", 84)}`)}` : "";
         return {
           Channel: row.label,
           Enabled: row.enabled ? ok("ON") : muted("OFF"),

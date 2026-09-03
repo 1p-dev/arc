@@ -204,11 +204,7 @@ async function pullOllamaModelCore(params: {
 }
 
 /** Pull a model from Ollama, streaming progress updates. */
-async function pullOllamaModel(
-  baseUrl: string,
-  modelName: string,
-  prompter: WizardPrompter,
-): Promise<boolean> {
+async function pullOllamaModel(baseUrl: string, modelName: string, prompter: WizardPrompter): Promise<boolean> {
   const spinner = prompter.progress(`Downloading ${modelName}...`);
   const result = await pullOllamaModelCore({
     baseUrl,
@@ -245,13 +241,8 @@ async function pullOllamaModelNonInteractive(
   return true;
 }
 
-function buildOllamaModelsConfig(
-  modelNames: string[],
-  discoveredModelsByName?: Map<string, OllamaModelWithContext>,
-) {
-  return modelNames.map((name) =>
-    buildOllamaModelDefinition(name, discoveredModelsByName?.get(name)?.contextWindow),
-  );
+function buildOllamaModelsConfig(modelNames: string[], discoveredModelsByName?: Map<string, OllamaModelWithContext>) {
+  return modelNames.map((name) => buildOllamaModelDefinition(name, discoveredModelsByName?.get(name)?.contextWindow));
 }
 
 function applyOllamaProviderConfig(
@@ -346,10 +337,7 @@ export async function promptAndConfigureOllama(params: {
         if (!isRemoteEnvironment()) {
           await openUrl(authResult.signinUrl);
         }
-        await prompter.note(
-          ["Sign in to Ollama Cloud:", authResult.signinUrl].join("\n"),
-          "Ollama Cloud",
-        );
+        await prompter.note(["Sign in to Ollama Cloud:", authResult.signinUrl].join("\n"), "Ollama Cloud");
         const confirmed = await prompter.confirm({
           message: "Have you signed in?",
         });
@@ -390,20 +378,10 @@ export async function promptAndConfigureOllama(params: {
   // back to local defaults so the user isn't steered toward cloud models
   // that may fail at runtime.
   const suggestedModels =
-    mode === "local" || !cloudAuthVerified
-      ? OLLAMA_SUGGESTED_MODELS_LOCAL
-      : OLLAMA_SUGGESTED_MODELS_CLOUD;
-  const orderedModelNames = [
-    ...suggestedModels,
-    ...modelNames.filter((name) => !suggestedModels.includes(name)),
-  ];
+    mode === "local" || !cloudAuthVerified ? OLLAMA_SUGGESTED_MODELS_LOCAL : OLLAMA_SUGGESTED_MODELS_CLOUD;
+  const orderedModelNames = [...suggestedModels, ...modelNames.filter((name) => !suggestedModels.includes(name))];
 
-  const config = applyOllamaProviderConfig(
-    params.cfg,
-    baseUrl,
-    orderedModelNames,
-    discoveredModelsByName,
-  );
+  const config = applyOllamaProviderConfig(params.cfg, baseUrl, orderedModelNames, discoveredModelsByName);
   return { config };
 }
 
@@ -414,10 +392,7 @@ export async function configureOllamaNonInteractive(params: {
   runtime: RuntimeEnv;
 }): Promise<EasyConfig> {
   const { opts, runtime } = params;
-  const configuredBaseUrl = (opts.customBaseUrl?.trim() || OLLAMA_DEFAULT_BASE_URL).replace(
-    /\/+$/,
-    "",
-  );
+  const configuredBaseUrl = (opts.customBaseUrl?.trim() || OLLAMA_DEFAULT_BASE_URL).replace(/\/+$/, "");
   const baseUrl = resolveOllamaApiBase(configuredBaseUrl);
 
   const { reachable, models } = await fetchOllamaModels(baseUrl);
@@ -425,10 +400,7 @@ export async function configureOllamaNonInteractive(params: {
 
   if (!reachable) {
     runtime.error(
-      [
-        `Ollama could not be reached at ${baseUrl}.`,
-        "Download it at https://ollama.com/download",
-      ].join("\n"),
+      [`Ollama could not be reached at ${baseUrl}.`, "Download it at https://ollama.com/download"].join("\n"),
     );
     runtime.exit(1);
     return params.nextConfig;
@@ -442,10 +414,7 @@ export async function configureOllamaNonInteractive(params: {
 
   // Apply local suggested model ordering.
   const suggestedModels = OLLAMA_SUGGESTED_MODELS_LOCAL;
-  const orderedModelNames = [
-    ...suggestedModels,
-    ...modelNames.filter((name) => !suggestedModels.includes(name)),
-  ];
+  const orderedModelNames = [...suggestedModels, ...modelNames.filter((name) => !suggestedModels.includes(name))];
 
   const requestedDefaultModelId = explicitModel ?? suggestedModels[0];
   let pulledRequestedModel = false;
@@ -458,11 +427,7 @@ export async function configureOllamaNonInteractive(params: {
 
   // Pull if model not in discovered list and Ollama is reachable
   if (!requestedCloudModel && !modelNames.includes(requestedDefaultModelId)) {
-    pulledRequestedModel = await pullOllamaModelNonInteractive(
-      baseUrl,
-      requestedDefaultModelId,
-      runtime,
-    );
+    pulledRequestedModel = await pullOllamaModelNonInteractive(baseUrl, requestedDefaultModelId, runtime);
     if (pulledRequestedModel) {
       availableModelNames.add(requestedDefaultModelId);
     }
@@ -470,39 +435,25 @@ export async function configureOllamaNonInteractive(params: {
 
   let allModelNames = orderedModelNames;
   let defaultModelId = requestedDefaultModelId;
-  if (
-    (pulledRequestedModel || requestedCloudModel) &&
-    !allModelNames.includes(requestedDefaultModelId)
-  ) {
+  if ((pulledRequestedModel || requestedCloudModel) && !allModelNames.includes(requestedDefaultModelId)) {
     allModelNames = [...allModelNames, requestedDefaultModelId];
   }
   if (!availableModelNames.has(requestedDefaultModelId)) {
     if (availableModelNames.size > 0) {
       const firstAvailableModel =
-        allModelNames.find((name) => availableModelNames.has(name)) ??
-        Array.from(availableModelNames)[0];
+        allModelNames.find((name) => availableModelNames.has(name)) ?? Array.from(availableModelNames)[0];
       defaultModelId = firstAvailableModel;
-      runtime.log(
-        `Ollama model ${requestedDefaultModelId} was not available; using ${defaultModelId} instead.`,
-      );
+      runtime.log(`Ollama model ${requestedDefaultModelId} was not available; using ${defaultModelId} instead.`);
     } else {
       runtime.error(
-        [
-          `No Ollama models are available at ${baseUrl}.`,
-          "Pull a model first, then re-run setup.",
-        ].join("\n"),
+        [`No Ollama models are available at ${baseUrl}.`, "Pull a model first, then re-run setup."].join("\n"),
       );
       runtime.exit(1);
       return params.nextConfig;
     }
   }
 
-  const config = applyOllamaProviderConfig(
-    params.nextConfig,
-    baseUrl,
-    allModelNames,
-    discoveredModelsByName,
-  );
+  const config = applyOllamaProviderConfig(params.nextConfig, baseUrl, allModelNames, discoveredModelsByName);
   const modelRef = `ollama/${defaultModelId}`;
   runtime.log(`Default Ollama model: ${defaultModelId}`);
   return applyAgentDefaultModelPrimary(config, modelRef);

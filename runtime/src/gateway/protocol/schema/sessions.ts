@@ -159,19 +159,11 @@ export const SessionsPatchParamsSchema = Type.Object(
     appendChildSessionKey: Type.Optional(NonEmptyString),
     spawnedWorkspaceDir: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     spawnDepth: Type.Optional(Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])),
-    subagentRole: Type.Optional(
-      Type.Union([Type.Literal("orchestrator"), Type.Literal("leaf"), Type.Null()]),
-    ),
-    subagentControlScope: Type.Optional(
-      Type.Union([Type.Literal("children"), Type.Literal("none"), Type.Null()]),
-    ),
+    subagentRole: Type.Optional(Type.Union([Type.Literal("orchestrator"), Type.Literal("leaf"), Type.Null()])),
+    subagentControlScope: Type.Optional(Type.Union([Type.Literal("children"), Type.Literal("none"), Type.Null()])),
     subagentRoutingScope: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
-    sendPolicy: Type.Optional(
-      Type.Union([Type.Literal("allow"), Type.Literal("deny"), Type.Null()]),
-    ),
-    groupActivation: Type.Optional(
-      Type.Union([Type.Literal("mention"), Type.Literal("always"), Type.Null()]),
-    ),
+    sendPolicy: Type.Optional(Type.Union([Type.Literal("allow"), Type.Literal("deny"), Type.Null()])),
+    groupActivation: Type.Optional(Type.Union([Type.Literal("mention"), Type.Literal("always"), Type.Null()])),
   },
   { additionalProperties: false },
 );
@@ -229,10 +221,7 @@ export const SessionsReloadParamsSchema = Type.Object({}, { additionalProperties
 // size + maxSize, hits/misses/evictions, hit rate.
 export const SessionsCacheStatusParamsSchema = Type.Object({}, { additionalProperties: false });
 
-export const SessionGroupGetParamsSchema = Type.Object(
-  { key: NonEmptyString },
-  { additionalProperties: false },
-);
+export const SessionGroupGetParamsSchema = Type.Object({ key: NonEmptyString }, { additionalProperties: false });
 
 export const SessionsDeleteParamsSchema = Type.Object(
   {
@@ -248,9 +237,7 @@ export const SessionsDeleteParamsSchema = Type.Object(
      * Explicit bypass for server-authorised ephemeral cleanup or a caller that
      * has already proved the transcript absent. Ordinary chat deletion uses Trash.
      */
-    internalDeleteKind: Type.Optional(
-      Type.Union([Type.Literal("ephemeral"), Type.Literal("stale_absent")]),
-    ),
+    internalDeleteKind: Type.Optional(Type.Union([Type.Literal("ephemeral"), Type.Literal("stale_absent")])),
     /** Parent key retained by typed Trash, used to remove stale child backlinks on purge retry. */
     parentKey: Type.Optional(NonEmptyString),
     // Internal control: when false, still unbind thread bindings but skip hook emission.
@@ -276,9 +263,7 @@ export const SessionsUsageParamsSchema = Type.Object(
     /** End date for range filter (YYYY-MM-DD). */
     endDate: Type.Optional(Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" })),
     /** How start/end dates should be interpreted. Defaults to UTC when omitted. */
-    mode: Type.Optional(
-      Type.Union([Type.Literal("utc"), Type.Literal("gateway"), Type.Literal("specific")]),
-    ),
+    mode: Type.Optional(Type.Union([Type.Literal("utc"), Type.Literal("gateway"), Type.Literal("specific")])),
     /** UTC offset to use when mode is `specific` (for example, UTC-4 or UTC+5:30). */
     utcOffset: Type.Optional(Type.String({ pattern: "^UTC[+-]\\d{1,2}(?::[0-5]\\d)?$" })),
     /** Maximum sessions to return (default 50). */

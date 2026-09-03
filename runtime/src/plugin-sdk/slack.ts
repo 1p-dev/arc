@@ -28,22 +28,10 @@ export {
   resolveConfiguredFromCredentialStatuses,
   resolveConfiguredFromRequiredCredentialStatuses,
 } from "../channels/account-snapshot-fields.js";
-export {
-  looksLikeSlackTargetId,
-  normalizeSlackMessagingTarget,
-} from "../channels/plugins/normalize/slack.js";
-export {
-  listSlackDirectoryGroupsFromConfig,
-  listSlackDirectoryPeersFromConfig,
-} from "../../extensions/slack/api.js";
-export {
-  resolveDefaultGroupPolicy,
-  resolveOpenProviderRuntimeGroupPolicy,
-} from "../config/runtime-group-policy.js";
-export {
-  resolveSlackGroupRequireMention,
-  resolveSlackGroupToolPolicy,
-} from "../../extensions/slack/api.js";
+export { looksLikeSlackTargetId, normalizeSlackMessagingTarget } from "../channels/plugins/normalize/slack.js";
+export { listSlackDirectoryGroupsFromConfig, listSlackDirectoryPeersFromConfig } from "../../extensions/slack/api.js";
+export { resolveDefaultGroupPolicy, resolveOpenProviderRuntimeGroupPolicy } from "../config/runtime-group-policy.js";
+export { resolveSlackGroupRequireMention, resolveSlackGroupToolPolicy } from "../../extensions/slack/api.js";
 export { SlackConfigSchema } from "../config/zod-schema.providers-core.js";
 export { buildComputedAccountStatusSnapshot } from "./status-helpers.js";
 

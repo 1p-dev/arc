@@ -18,8 +18,7 @@ let CURRENT_MESSAGE_MARKER: typeof import("../../../src/auto-reply/reply/mention
 let monitorSlackProvider: typeof import("./monitor.js").monitorSlackProvider;
 
 const slackTestState = getSlackTestState();
-const { sendMock, replyMock, reactMock, removeReactionMock, upsertPairingRequestMock } =
-  slackTestState;
+const { sendMock, replyMock, reactMock, removeReactionMock, upsertPairingRequestMock } = slackTestState;
 
 beforeEach(() => {
   vi.resetModules();
@@ -59,10 +58,7 @@ describe("monitorSlackProvider tool results", () => {
     return { ...baseSlackMessageEvent, ...overrides };
   }
 
-  function setDirectMessageReplyMode(
-    replyToMode: "off" | "all" | "first",
-    typingReaction?: string,
-  ) {
+  function setDirectMessageReplyMode(replyToMode: "off" | "all" | "first", typingReaction?: string) {
     slackTestState.config = {
       messages: {
         responsePrefix: "PFX",
@@ -119,10 +115,7 @@ describe("monitorSlackProvider tool results", () => {
     });
   }
 
-  async function runChannelMessageEvent(
-    text: string,
-    overrides: Partial<SlackMessageEvent> = {},
-  ): Promise<void> {
+  async function runChannelMessageEvent(text: string, overrides: Partial<SlackMessageEvent> = {}): Promise<void> {
     await runSlackMessageOnce(monitorSlackProvider, {
       event: makeSlackMessageEvent({
         text,
@@ -222,9 +215,7 @@ describe("monitorSlackProvider tool results", () => {
 
   function expectSingleSendWithThread(threadTs: string | undefined) {
     expect(sendMock).toHaveBeenCalledTimes(1);
-    expect((sendMock.mock.calls[0]?.[2] as { threadTs?: string } | undefined)?.threadTs).toBe(
-      threadTs,
-    );
+    expect((sendMock.mock.calls[0]?.[2] as { threadTs?: string } | undefined)?.threadTs).toBe(threadTs);
   }
 
   async function runDefaultMessageAndExpectSentText(expectedText: string) {

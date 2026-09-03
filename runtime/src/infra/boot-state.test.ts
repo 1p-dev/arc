@@ -69,9 +69,7 @@ describe("boot-state", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    const second = (await jiti.import(
-      join(dirname(modulePath), "boot-state.ts"),
-    )) as typeof import("./boot-state.js");
+    const second = (await jiti.import(join(dirname(modulePath), "boot-state.ts"))) as typeof import("./boot-state.js");
     // Not the same module object -- that is the point of the proof.
     expect(second.promptSuppressSections).not.toBe(promptSuppressSections);
     // ...but the same state underneath.

@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
-import {
-  __testing as authProfileUsageTesting,
-  isProfileInCooldown,
-} from "../auth-profiles/usage.js";
+import { __testing as authProfileUsageTesting, isProfileInCooldown } from "../auth-profiles/usage.js";
 import { noteProviderRateLimitAsync, resetCooldownCoordinatorForTests } from "./on-failure.js";
 import { resetRateLimitLogForTests } from "./rate-limit-log.js";
 import { setAccountUsageProviderForTests } from "./usage-provider.js";

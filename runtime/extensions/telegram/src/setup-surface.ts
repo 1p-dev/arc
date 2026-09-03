@@ -12,11 +12,7 @@ import {
 import type { ChannelSetupDmPolicy, ChannelSetupWizard } from "easy/plugin-sdk/setup";
 import { formatCliCommand, formatDocsLink } from "easy/plugin-sdk/setup-tools";
 import { inspectTelegramAccount } from "./account-inspect.js";
-import {
-  listTelegramAccountIds,
-  mergeTelegramAccountConfig,
-  resolveTelegramAccount,
-} from "./accounts.js";
+import { listTelegramAccountIds, mergeTelegramAccountConfig, resolveTelegramAccount } from "./accounts.js";
 import {
   parseTelegramAllowFromId,
   promptTelegramAllowFromForAccount,
@@ -28,10 +24,7 @@ import {
 
 const channel = "telegram" as const;
 
-function ensureTelegramDefaultGroupMentionGate(
-  cfg: EasyConfig,
-  accountId: string,
-): EasyConfig {
+function ensureTelegramDefaultGroupMentionGate(cfg: EasyConfig, accountId: string): EasyConfig {
   const resolved = resolveTelegramAccount({ cfg, accountId });
   const wildcardGroup = resolved.config.groups?.["*"];
   if (wildcardGroup?.requireMention !== undefined) {
@@ -56,16 +49,12 @@ function ensureTelegramDefaultGroupMentionGate(
 function shouldShowTelegramDmAccessWarning(cfg: EasyConfig, accountId: string): boolean {
   const merged = mergeTelegramAccountConfig(cfg, accountId);
   const policy = merged.dmPolicy ?? "pairing";
-  const hasAllowFrom =
-    Array.isArray(merged.allowFrom) && merged.allowFrom.some((e) => String(e).trim());
+  const hasAllowFrom = Array.isArray(merged.allowFrom) && merged.allowFrom.some((e) => String(e).trim());
   return policy === "pairing" && !hasAllowFrom;
 }
 
 function buildTelegramDmAccessWarningLines(accountId: string): string[] {
-  const configBase =
-    accountId === DEFAULT_ACCOUNT_ID
-      ? "channels.telegram"
-      : `channels.telegram.accounts.${accountId}`;
+  const configBase = accountId === DEFAULT_ACCOUNT_ID ? "channels.telegram" : `channels.telegram.accounts.${accountId}`;
   return [
     "Your bot is using DM policy: pairing.",
     "Any Telegram user who discovers the bot can send pairing requests.",
@@ -126,16 +115,12 @@ export const telegramSetupWizard: ChannelSetupWizard = {
       inspect: ({ cfg, accountId }) => {
         const resolved = resolveTelegramAccount({ cfg, accountId });
         const hasConfiguredBotToken = hasConfiguredSecretInput(resolved.config.botToken);
-        const hasConfiguredValue =
-          hasConfiguredBotToken || Boolean(resolved.config.tokenFile?.trim());
+        const hasConfiguredValue = hasConfiguredBotToken || Boolean(resolved.config.tokenFile?.trim());
         return {
           accountConfigured: Boolean(resolved.token) || hasConfiguredValue,
           hasConfiguredValue,
           resolvedValue: resolved.token?.trim() || undefined,
-          envValue:
-            accountId === DEFAULT_ACCOUNT_ID
-              ? process.env.TELEGRAM_BOT_TOKEN?.trim() || undefined
-              : undefined,
+          envValue: accountId === DEFAULT_ACCOUNT_ID ? process.env.TELEGRAM_BOT_TOKEN?.trim() || undefined : undefined,
         };
       },
     },
@@ -146,8 +131,7 @@ export const telegramSetupWizard: ChannelSetupWizard = {
     credentialInputKey: "token",
     message: "Telegram allowFrom (numeric sender id; @username resolves to id)",
     placeholder: "@username",
-    invalidWithoutCredentialNote:
-      "Telegram token missing; use numeric sender ids (usernames require a bot token).",
+    invalidWithoutCredentialNote: "Telegram token missing; use numeric sender ids (usernames require a bot token).",
     parseInputs: splitSetupEntries,
     parseId: parseTelegramAllowFromId,
     resolveEntries: async ({ cfg, accountId, credentialValues, entries }) =>
@@ -168,10 +152,7 @@ export const telegramSetupWizard: ChannelSetupWizard = {
     if (!shouldShowTelegramDmAccessWarning(cfg, accountId)) {
       return;
     }
-    await prompter.note(
-      buildTelegramDmAccessWarningLines(accountId).join("\n"),
-      "Telegram DM access warning",
-    );
+    await prompter.note(buildTelegramDmAccessWarningLines(accountId).join("\n"), "Telegram DM access warning");
   },
   dmPolicy,
   disable: (cfg) => setSetupChannelEnabled(cfg, channel, false),

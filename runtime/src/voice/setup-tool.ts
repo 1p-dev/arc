@@ -13,22 +13,13 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-
 import { resolveEasyStateDir } from "../canon/paths.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { getVaultService } from "../vault/runtime.js";
 import type { VaultService } from "../vault/service.js";
-import type {
-  VaultAuthorizationContext,
-  VaultItemMetadata,
-  VaultRef,
-} from "../vault/types.js";
+import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef } from "../vault/types.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
-import {
-  listProviderVoices,
-  listVoiceCredentials,
-  validateVoiceCredential,
-} from "./credentials.js";
+import { listProviderVoices, listVoiceCredentials, validateVoiceCredential } from "./credentials.js";
 
 type VoiceProviderDefaults = {
   sttModel: string;
@@ -120,9 +111,7 @@ function parseVoiceCredentialRef(value: unknown): VaultRef {
   }
   const candidate = value as Record<string, unknown>;
   if (Object.keys(candidate).some((key) => !NATIVE_VAULT_REF_KEYS.has(key))) {
-    throw new VoiceCredentialRefInputError(
-      "credentialRef must contain only source, provider, and id",
-    );
+    throw new VoiceCredentialRefInputError("credentialRef must contain only source, provider, and id");
   }
   const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
   if (candidate.source !== "vault" || candidate.provider !== "easy" || !id || id.length > 200) {
@@ -140,11 +129,7 @@ function normaliseVoiceProvider(value: unknown): "elevenlabs" | "openai" {
 }
 
 function unique(values: Array<string | undefined>): string[] {
-  return [
-    ...new Set(
-      values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)),
-    ),
-  ];
+  return [...new Set(values.map((value) => value?.trim()).filter((value): value is string => Boolean(value)))];
 }
 
 function rejectsRawCredentialInput(params: Record<string, unknown>): boolean {
@@ -184,17 +169,18 @@ async function ensureVoiceUseGrant(
   if (
     grants.some(
       (grant) =>
-        grant.principalType === "integration" &&
-        grant.principalId === principalId &&
-        grant.actions.includes("use"),
+        grant.principalType === "integration" && grant.principalId === principalId && grant.actions.includes("use"),
     )
-  ) return undefined;
-  return (await service.grantItem(context, {
-    itemId,
-    principalType: "integration",
-    principalId,
-    actions: ["use"],
-  })).id;
+  )
+    return undefined;
+  return (
+    await service.grantItem(context, {
+      itemId,
+      principalType: "integration",
+      principalId,
+      actions: ["use"],
+    })
+  ).id;
 }
 
 async function revokeVoiceUseGrants(
@@ -213,10 +199,7 @@ async function revokeVoiceUseGrants(
 }
 
 function voiceBindingsPath(stateDir: string): string {
-  return path.join(
-    resolveCredentialLayout({ stateDir }).stateCredentialsDir,
-    VOICE_BINDINGS_FILENAME,
-  );
+  return path.join(resolveCredentialLayout({ stateDir }).stateCredentialsDir, VOICE_BINDINGS_FILENAME);
 }
 
 function readVoiceBindings(stateDir: string): VoiceBindingStore {
@@ -255,20 +238,13 @@ function voiceMetadata(input: {
   return {
     kind: "api-key",
     title: input.previous.title,
-    description:
-      input.previous.description ?? `Credential used for shared ${input.provider} voice requests.`,
+    description: input.previous.description ?? `Credential used for shared ${input.provider} voice requests.`,
     tags: unique([...input.previous.tags, "voice", input.provider, "shared"]),
-    aliases: unique([
-      ...input.previous.aliases,
-      input.credentialId,
-      input.provider,
-      `${input.provider} voice`,
-    ]),
+    aliases: unique([...input.previous.aliases, input.credentialId, input.provider, `${input.provider} voice`]),
     provenance: {
       ...input.previous.provenance,
       sourceType: input.previous.provenance?.sourceType ?? "voice-credential",
-      sourceId:
-        input.previous.provenance?.sourceId ?? `voice-credential:${input.credentialId}`,
+      sourceId: input.previous.provenance?.sourceId ?? `voice-credential:${input.credentialId}`,
       sourceName: input.previous.provenance?.sourceName ?? input.credentialId,
       provider: input.provider,
       accountHint: input.previous.provenance?.accountHint ?? "default",
@@ -308,14 +284,10 @@ export async function linkVoiceCredentialRef(
   }
   const provenanceProvider = item.metadata.provenance?.provider?.trim().toLowerCase();
   if (provenanceProvider && provenanceProvider !== provider) {
-    throw new VoiceCredentialRefInputError(
-      "credentialRef provenance belongs to a different provider",
-    );
+    throw new VoiceCredentialRefInputError("credentialRef provenance belongs to a different provider");
   }
   if (item.metadata.kind !== "api-key" && item.metadata.kind !== "secret-text") {
-    throw new VoiceCredentialRefInputError(
-      "credentialRef must reference an API key or captured secret item",
-    );
+    throw new VoiceCredentialRefInputError("credentialRef must reference an API key or captured secret item");
   }
 
   const addedGrantId = await ensureVoiceUseGrant(service, context, item.id, provider);
@@ -432,10 +404,7 @@ export function createVoiceCredentialSaveTool(
         try {
           credentialRef = parseVoiceCredentialRef(params.credentialRef);
         } catch (error) {
-          return fail(
-            "invalid_credential_ref",
-            error instanceof Error ? error.message : String(error),
-          );
+          return fail("invalid_credential_ref", error instanceof Error ? error.message : String(error));
         }
       }
       try {
@@ -448,8 +417,7 @@ export function createVoiceCredentialSaveTool(
             const r = await (dependencies.linkCredential ?? linkVoiceCredentialRef)({
               provider,
               credentialRef,
-              projectId:
-                typeof params.projectId === "string" ? params.projectId.trim() || undefined : undefined,
+              projectId: typeof params.projectId === "string" ? params.projectId.trim() || undefined : undefined,
             });
             return ok({
               credentialId: r.credentialId,
@@ -481,9 +449,7 @@ export function createVoiceCredentialSaveTool(
                 "provider is required when setting a voice or TTS model. Use 'elevenlabs' or 'openai'.",
               );
             }
-            const defaults = provider
-              ? PROVIDER_DEFAULTS[provider as keyof typeof PROVIDER_DEFAULTS]
-              : undefined;
+            const defaults = provider ? PROVIDER_DEFAULTS[provider as keyof typeof PROVIDER_DEFAULTS] : undefined;
             if (provider && !defaults) {
               return fail("invalid_provider", "provider must be 'elevenlabs' or 'openai'");
             }
@@ -493,9 +459,7 @@ export function createVoiceCredentialSaveTool(
                 `No ${provider} credential is connected. Link and validate a captured credential first.`,
               );
             }
-            const rawVoiceId = typeof params.ttsVoiceId === "string"
-              ? params.ttsVoiceId.trim()
-              : "";
+            const rawVoiceId = typeof params.ttsVoiceId === "string" ? params.ttsVoiceId.trim() : "";
             // OpenAI's built-in IDs are lowercase names. ElevenLabs IDs are
             // opaque and case-sensitive, so never normalise those values.
             const voiceId = provider === "openai" ? rawVoiceId.toLowerCase() : rawVoiceId;

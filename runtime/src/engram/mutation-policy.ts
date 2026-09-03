@@ -68,9 +68,7 @@ function resolvePathPolicy(
     return { targetPath, relativeToIndex: null, zone: null, contract: "notes" };
   }
   const legacyIndexes =
-    binding.indexedRoot === "."
-      ? ["memory.md", "engram/memory.md"]
-      : [`${binding.indexedRoot}/memory.md`];
+    binding.indexedRoot === "." ? ["memory.md", "engram/memory.md"] : [`${binding.indexedRoot}/memory.md`];
   if (binding.layout === "legacy" && legacyIndexes.includes(targetPath)) {
     return { targetPath, relativeToIndex: "memory.md", zone: null, contract: "legacy-index" };
   }
@@ -88,20 +86,14 @@ function resolvePathPolicy(
           relativeToIndex.startsWith(`${candidate.path}/`),
       )
       .sort(
-        (left, right) =>
-          (right.path === "*" ? -1 : right.path.length) -
-          (left.path === "*" ? -1 : left.path.length),
+        (left, right) => (right.path === "*" ? -1 : right.path.length) - (left.path === "*" ? -1 : left.path.length),
       )[0] ?? null;
   return { targetPath, relativeToIndex, zone, contract: null };
 }
 
 function organizeOncePending(target: NativeEngramActiveTarget, zonePath: string): Set<string> {
   const prefix = `zone:${zonePath}:`;
-  return new Set(
-    target.pendingSnapshot
-      .filter((key) => key.startsWith(prefix))
-      .map((key) => key.slice(prefix.length)),
-  );
+  return new Set(target.pendingSnapshot.filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)));
 }
 
 function isManifestPath(policy: ResolvedPathPolicy): boolean {
@@ -154,11 +146,7 @@ function assertSingleMutation(
   deny(policy.targetPath);
 }
 
-function assertMoveMutation(
-  target: NativeEngramActiveTarget,
-  rawSource: unknown,
-  rawDestination: unknown,
-): void {
+function assertMoveMutation(target: NativeEngramActiveTarget, rawSource: unknown, rawDestination: unknown): void {
   const source = resolvePathPolicy(target.targetBinding, rawSource);
   const destination = resolvePathPolicy(target.targetBinding, rawDestination);
   if (source.contract || destination.contract) {
@@ -188,10 +176,7 @@ function assertMoveMutation(
   }
 }
 
-function isProtectedDirectoryRoot(
-  binding: EngramTargetBinding,
-  policy: ResolvedPathPolicy,
-): boolean {
+function isProtectedDirectoryRoot(binding: EngramTargetBinding, policy: ResolvedPathPolicy): boolean {
   if (!policy.relativeToIndex) return true;
   if (
     binding.zoneRootsExplicit !== false &&
@@ -233,20 +218,13 @@ function assertDirectoryMutation(
     if (policy.zone.policy === "curated" || policy.zone.policy === "sharded") return;
     deny(policy.targetPath);
   }
-  if (
-    policy.zone.policy === "curated" ||
-    policy.zone.policy === "sharded" ||
-    policy.zone.policy === "organize-once"
-  ) {
+  if (policy.zone.policy === "curated" || policy.zone.policy === "sharded" || policy.zone.policy === "organize-once") {
     return;
   }
   deny(policy.targetPath);
 }
 
-export function assertEngramMutationAllowed(
-  target: NativeEngramActiveTarget,
-  request: EngramMutationRequest,
-): void {
+export function assertEngramMutationAllowed(target: NativeEngramActiveTarget, request: EngramMutationRequest): void {
   if (request.kind === "move") {
     assertMoveMutation(target, request.path, request.destinationPath);
     return;
@@ -283,9 +261,7 @@ function canonicalJson(value: unknown): string {
   if (value && typeof value === "object") {
     return `{${Object.keys(value)
       .sort()
-      .map(
-        (key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`,
-      )
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`)
       .join(",")}}`;
   }
   return JSON.stringify(value) ?? "undefined";
@@ -376,10 +352,7 @@ export function assertEngramManifestWriteIsMonotonic(
     if (!pathIsWithin(physicalRoot, physicalManifest) || !statSync(physicalManifest).isFile()) {
       throw new Error("engram_manifest_path_invalid");
     }
-    existing = parseJson(
-      readFileSync(physicalManifest, "utf8"),
-      "engram_manifest_existing_json_invalid",
-    );
+    existing = parseJson(readFileSync(physicalManifest, "utf8"), "engram_manifest_existing_json_invalid");
   }
 
   const additions = appendedManifestEntries(existing, proposed);

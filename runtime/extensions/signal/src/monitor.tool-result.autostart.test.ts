@@ -14,8 +14,7 @@ installSignalToolResultTestHooks();
 vi.resetModules();
 const { monitorSignalProvider } = await import("./monitor.js");
 
-const { waitForTransportReadyMock, spawnSignalDaemonMock, streamMock } =
-  getSignalToolResultTestMocks();
+const { waitForTransportReadyMock, spawnSignalDaemonMock, streamMock } = getSignalToolResultTestMocks();
 
 const SIGNAL_BASE_URL = "http://127.0.0.1:8080";
 type MonitorSignalProviderOptions = Parameters<typeof monitorSignalProvider>[0];
@@ -145,21 +144,19 @@ describe("monitorSignalProvider autostart", () => {
         isExited: () => true,
       }),
     );
-    waitForTransportReadyMock.mockImplementationOnce(
-      async (params: { abortSignal?: AbortSignal | null }) => {
-        await new Promise<void>((_resolve, reject) => {
-          if (params.abortSignal?.aborted) {
-            reject(params.abortSignal.reason);
-            return;
-          }
-          params.abortSignal?.addEventListener(
-            "abort",
-            () => reject(params.abortSignal?.reason ?? new Error("aborted")),
-            { once: true },
-          );
-        });
-      },
-    );
+    waitForTransportReadyMock.mockImplementationOnce(async (params: { abortSignal?: AbortSignal | null }) => {
+      await new Promise<void>((_resolve, reject) => {
+        if (params.abortSignal?.aborted) {
+          reject(params.abortSignal.reason);
+          return;
+        }
+        params.abortSignal?.addEventListener(
+          "abort",
+          () => reject(params.abortSignal?.reason ?? new Error("aborted")),
+          { once: true },
+        );
+      });
+    });
 
     await expect(
       runMonitorWithMocks({

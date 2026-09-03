@@ -1,8 +1,4 @@
-import {
-  isSentryActionWakeReason,
-  normalizeSentryWakeReason,
-  resolveSentryReasonKind,
-} from "./sentry-reason.js";
+import { isSentryActionWakeReason, normalizeSentryWakeReason, resolveSentryReasonKind } from "./sentry-reason.js";
 
 export type SentryRunResult =
   | { status: "ran"; durationMs: number }

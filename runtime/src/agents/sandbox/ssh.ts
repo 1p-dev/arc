@@ -38,9 +38,7 @@ export type RunSshSandboxCommandParams = {
 function normalizeInlineSshMaterial(contents: string, filename: string): string {
   const withoutBom = contents.replace(/^\uFEFF/, "");
   const normalizedNewlines = withoutBom.replace(/\r\n?/g, "\n");
-  const normalizedEscapedNewlines = normalizedNewlines
-    .replace(/\\r\\n/g, "\\n")
-    .replace(/\\r/g, "\\n");
+  const normalizedEscapedNewlines = normalizedNewlines.replace(/\\r\\n/g, "\\n").replace(/\\r/g, "\\n");
   const expanded =
     filename === "identity" || filename === "certificate.pub"
       ? normalizedEscapedNewlines.replace(/\\n/g, "\n")
@@ -56,12 +54,7 @@ function buildSshFailureMessage(stderr: string, exitCode?: number): string {
   ) {
     return `${trimmed}\nSSH sandbox failed to load the configured identity. The private key contents may be malformed (for example CRLF or escaped newlines). Prefer identityFile when possible.`;
   }
-  return (
-    trimmed ||
-    (exitCode !== undefined
-      ? `ssh exited with code ${exitCode}`
-      : "ssh exited with a non-zero status")
-  );
+  return trimmed || (exitCode !== undefined ? `ssh exited with code ${exitCode}` : "ssh exited with a non-zero status");
 }
 
 export function shellEscape(value: string): string {
@@ -77,18 +70,10 @@ export function buildExecRemoteCommand(params: {
   workdir?: string;
   env: Record<string, string>;
 }): string {
-  const body = params.workdir
-    ? `cd ${shellEscape(params.workdir)} && ${params.command}`
-    : params.command;
+  const body = params.workdir ? `cd ${shellEscape(params.workdir)} && ${params.command}` : params.command;
   const argv =
     Object.keys(params.env).length > 0
-      ? [
-          "env",
-          ...Object.entries(params.env).map(([key, value]) => `${key}=${value}`),
-          "/bin/sh",
-          "-c",
-          body,
-        ]
+      ? ["env", ...Object.entries(params.env).map(([key, value]) => `${key}=${value}`), "/bin/sh", "-c", body]
       : ["/bin/sh", "-c", body];
   return buildRemoteCommand(argv);
 }
@@ -130,9 +115,7 @@ export async function createSshSandboxSessionFromConfigText(params: {
   };
 }
 
-export async function createSshSandboxSessionFromSettings(
-  settings: SshSandboxSettings,
-): Promise<SshSandboxSession> {
+export async function createSshSandboxSessionFromSettings(settings: SshSandboxSettings): Promise<SshSandboxSession> {
   const parsed = parseSshTarget(settings.target);
   if (!parsed) {
     throw new Error(`Invalid sandbox SSH target: ${settings.target}`);
@@ -150,10 +133,8 @@ export async function createSshSandboxSessionFromSettings(
       ? await writeSecretMaterial(configDir, "known_hosts", settings.knownHostsData)
       : undefined;
     const identityFile = materializedIdentity ?? resolveOptionalLocalPath(settings.identityFile);
-    const certificateFile =
-      materializedCertificate ?? resolveOptionalLocalPath(settings.certificateFile);
-    const knownHostsFile =
-      materializedKnownHosts ?? resolveOptionalLocalPath(settings.knownHostsFile);
+    const certificateFile = materializedCertificate ?? resolveOptionalLocalPath(settings.certificateFile);
+    const knownHostsFile = materializedKnownHosts ?? resolveOptionalLocalPath(settings.knownHostsFile);
     const hostAlias = "openclaw-sandbox";
     const configPath = path.join(configDir, "config");
     const lines = [
@@ -204,9 +185,7 @@ export async function disposeSshSandboxSession(session: SshSandboxSession): Prom
   await fs.rm(path.dirname(session.configPath), { recursive: true, force: true });
 }
 
-export async function runSshSandboxCommand(
-  params: RunSshSandboxCommandParams,
-): Promise<SandboxBackendCommandResult> {
+export async function runSshSandboxCommand(params: RunSshSandboxCommandParams): Promise<SandboxBackendCommandResult> {
   const argv = buildSshSandboxArgv({
     session: params.session,
     remoteCommand: params.remoteCommand,
@@ -314,19 +293,11 @@ export async function uploadDirectoryToSshTarget(params: {
         return;
       }
       if (tarCode !== 0) {
-        reject(
-          new Error(
-            Buffer.concat(tarStderr).toString("utf8").trim() || `tar exited with code ${tarCode}`,
-          ),
-        );
+        reject(new Error(Buffer.concat(tarStderr).toString("utf8").trim() || `tar exited with code ${tarCode}`));
         return;
       }
       if (sshCode !== 0) {
-        reject(
-          new Error(
-            Buffer.concat(sshStderr).toString("utf8").trim() || `ssh exited with code ${sshCode}`,
-          ),
-        );
+        reject(new Error(Buffer.concat(sshStderr).toString("utf8").trim() || `ssh exited with code ${sshCode}`));
         return;
       }
       resolve();
@@ -348,11 +319,7 @@ function resolveOptionalLocalPath(value: string | undefined): string | undefined
   return trimmed ? resolveUserPath(trimmed) : undefined;
 }
 
-async function writeSecretMaterial(
-  dir: string,
-  filename: string,
-  contents: string,
-): Promise<string> {
+async function writeSecretMaterial(dir: string, filename: string, contents: string): Promise<string> {
   const pathname = path.join(dir, filename);
   await fs.writeFile(pathname, normalizeInlineSshMaterial(contents, filename), {
     encoding: "utf8",

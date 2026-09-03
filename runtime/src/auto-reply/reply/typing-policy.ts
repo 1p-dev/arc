@@ -14,9 +14,7 @@ export type ResolvedRunTypingPolicy = {
   suppressTyping: boolean;
 };
 
-export function resolveRunTypingPolicy(
-  params: ResolveRunTypingPolicyParams,
-): ResolvedRunTypingPolicy {
+export function resolveRunTypingPolicy(params: ResolveRunTypingPolicyParams): ResolvedRunTypingPolicy {
   const typingPolicy = params.isSentry
     ? "heartbeat"
     : params.originatingChannel === INTERNAL_MESSAGE_CHANNEL

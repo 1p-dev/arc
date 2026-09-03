@@ -84,8 +84,7 @@ const AcpBindingSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["match", "channel"],
-        message:
-          'ACP bindings currently support only "discord", "telegram", and "feishu" channels.',
+        message: 'ACP bindings currently support only "discord", "telegram", and "feishu" channels.',
       });
       return;
     }
@@ -93,8 +92,7 @@ const AcpBindingSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["match", "peer", "id"],
-        message:
-          "Telegram ACP bindings require canonical topic IDs in the form -1001234567890:topic:42.",
+        message: "Telegram ACP bindings require canonical topic IDs in the form -1001234567890:topic:42.",
       });
     }
     if (channel === "feishu") {
@@ -104,8 +102,7 @@ const AcpBindingSchema = z
         /^[^:]+$/.test(peerId) &&
         !peerId.startsWith("oc_") &&
         !peerId.startsWith("on_");
-      const isTopicId =
-        peerKind === "group" && /^oc_[^:]+:topic:[^:]+(?::sender:ou_[^:]+)?$/.test(peerId);
+      const isTopicId = peerKind === "group" && /^oc_[^:]+:topic:[^:]+(?::sender:ou_[^:]+)?$/.test(peerId);
       if (!isDirectId && !isTopicId) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

@@ -29,20 +29,14 @@ type SerializedComponent = {
 };
 
 function extractContainerRows(components?: SerializedComponent[]): SerializedComponent[] {
-  const container = components?.find(
-    (component) => component.type === Number(ComponentType.Container),
-  );
+  const container = components?.find((component) => component.type === Number(ComponentType.Container));
   if (!container) {
     return [];
   }
-  return (container.components ?? []).filter(
-    (component) => component.type === Number(ComponentType.ActionRow),
-  );
+  return (container.components ?? []).filter((component) => component.type === Number(ComponentType.ActionRow));
 }
 
-function renderModelsViewRows(
-  params: Parameters<typeof renderDiscordModelPickerModelsView>[0],
-): SerializedComponent[] {
+function renderModelsViewRows(params: Parameters<typeof renderDiscordModelPickerModelsView>[0]): SerializedComponent[] {
   const rendered = renderDiscordModelPickerModelsView(params);
   const payload = serializePayload(toDiscordModelPickerMessagePayload(rendered)) as {
     components?: SerializedComponent[];
@@ -71,9 +65,7 @@ describe("loadDiscordModelPickerData", () => {
   it("reuses buildModelsProviderData as source of truth with agent scope", async () => {
     const expected = createModelsProviderData({ openai: ["gpt-4o"] });
     const cfg = {} as EasyConfig;
-    const spy = vi
-      .spyOn(modelsCommandModule, "buildModelsProviderData")
-      .mockResolvedValue(expected);
+    const spy = vi.spyOn(modelsCommandModule, "buildModelsProviderData").mockResolvedValue(expected);
 
     const result = await loadDiscordModelPickerData(cfg, "support");
 
@@ -295,8 +287,7 @@ describe("model paging", () => {
   it("sorts models and paginates with Discord select-option constraints", () => {
     const models = Array.from(
       { length: DISCORD_MODEL_PICKER_MODEL_PAGE_SIZE + 4 },
-      (_, idx) =>
-        `model-${String(DISCORD_MODEL_PICKER_MODEL_PAGE_SIZE + 4 - idx).padStart(2, "0")}`,
+      (_, idx) => `model-${String(DISCORD_MODEL_PICKER_MODEL_PAGE_SIZE + 4 - idx).padStart(2, "0")}`,
     );
     const data = createModelsProviderData({ openai: models });
 
@@ -358,10 +349,7 @@ describe("Discord model picker rendering", () => {
     };
 
     expect(payload.content).toBeUndefined();
-    const firstComponent = requireValue(
-      payload.components?.[0],
-      "provider view should render a container component",
-    );
+    const firstComponent = requireValue(payload.components?.[0], "provider view should render a container component");
     expect(firstComponent.type).toBe(ComponentType.Container);
 
     const rows = extractContainerRows(payload.components);
@@ -382,9 +370,7 @@ describe("Discord model picker rendering", () => {
       return parsed?.action === "provider";
     });
     expect(providerButtons).toHaveLength(Object.keys(entries).length);
-    expect(allButtons.some((component) => (component.custom_id ?? "").includes(";a=nav;"))).toBe(
-      false,
-    );
+    expect(allButtons.some((component) => (component.custom_id ?? "").includes(";a=nav;"))).toBe(false);
   });
 
   it("does not render navigation buttons even when provider count exceeds one page", () => {
@@ -409,9 +395,7 @@ describe("Discord model picker rendering", () => {
     expect(rows.length).toBeGreaterThan(0);
 
     const allButtons = rows.flatMap((row) => row.components ?? []);
-    expect(allButtons.some((component) => (component.custom_id ?? "").includes(";a=nav;"))).toBe(
-      false,
-    );
+    expect(allButtons.some((component) => (component.custom_id ?? "").includes(";a=nav;"))).toBe(false);
   });
 
   it("supports classic fallback rendering with content + action rows", () => {
@@ -430,10 +414,7 @@ describe("Discord model picker rendering", () => {
     };
 
     expect(payload.content).toContain("Model Picker");
-    const firstComponent = requireValue(
-      payload.components?.[0],
-      "classic provider view should render an action row",
-    );
+    const firstComponent = requireValue(payload.components?.[0], "classic provider view should render an action row");
     expect(firstComponent.type).toBe(ComponentType.ActionRow);
   });
 
@@ -491,9 +472,7 @@ describe("Discord model picker rendering", () => {
     const parsedProviderState = parseDiscordModelPickerCustomId(providerSelect.custom_id ?? "");
     expect(parsedProviderState?.action).toBe("provider");
 
-    const modelSelect = rows[1]?.components?.find(
-      (component) => component.type === Number(ComponentType.StringSelect),
-    );
+    const modelSelect = rows[1]?.components?.find((component) => component.type === Number(ComponentType.StringSelect));
     if (!modelSelect) {
       throw new Error("models view did not render a model select");
     }
@@ -538,10 +517,7 @@ describe("Discord model picker rendering", () => {
     const rows = extractContainerRows(payload.components);
     expect(rows).toHaveLength(1);
 
-    const backButton = requireValue(
-      rows[0]?.components?.[0],
-      "models view should render a back button row",
-    );
+    const backButton = requireValue(rows[0]?.components?.[0], "models view should render a back button row");
     expect(backButton.type).toBe(ComponentType.Button);
 
     const state = requireValue(
@@ -599,9 +575,7 @@ describe("Discord model picker rendering", () => {
     const buttons = buttonRow?.components ?? [];
     expect(buttons).toHaveLength(3);
 
-    const allActions = buttons.map(
-      (b) => parseDiscordModelPickerCustomId(b?.custom_id ?? "")?.action,
-    );
+    const allActions = buttons.map((b) => parseDiscordModelPickerCustomId(b?.custom_id ?? "")?.action);
     expect(allActions).not.toContain("recents");
   });
 });
@@ -625,10 +599,7 @@ describe("Discord model picker recents view", () => {
     expect(rows).toHaveLength(4);
 
     // First row: default model button (slot 1).
-    const defaultBtn = requireValue(
-      rows[0]?.components?.[0],
-      "recents view should render a default model button",
-    );
+    const defaultBtn = requireValue(rows[0]?.components?.[0], "recents view should render a default model button");
     expect(defaultBtn.type).toBe(ComponentType.Button);
     const defaultState = requireValue(
       parseDiscordModelPickerCustomId(defaultBtn.custom_id ?? ""),
@@ -639,10 +610,7 @@ describe("Discord model picker recents view", () => {
     expect(defaultState.recentSlot).toBe(1);
 
     // Second row: first recent (slot 2).
-    const recentBtn1 = requireValue(
-      rows[1]?.components?.[0],
-      "recents view should render first recent button",
-    );
+    const recentBtn1 = requireValue(rows[1]?.components?.[0], "recents view should render first recent button");
     const recentState1 = requireValue(
       parseDiscordModelPickerCustomId(recentBtn1.custom_id ?? ""),
       "first recent custom id should parse",
@@ -650,10 +618,7 @@ describe("Discord model picker recents view", () => {
     expect(recentState1.recentSlot).toBe(2);
 
     // Third row: second recent (slot 3).
-    const recentBtn2 = requireValue(
-      rows[2]?.components?.[0],
-      "recents view should render second recent button",
-    );
+    const recentBtn2 = requireValue(rows[2]?.components?.[0], "recents view should render second recent button");
     const recentState2 = requireValue(
       parseDiscordModelPickerCustomId(recentBtn2.custom_id ?? ""),
       "second recent custom id should parse",
@@ -661,10 +626,7 @@ describe("Discord model picker recents view", () => {
     expect(recentState2.recentSlot).toBe(3);
 
     // Fourth row (after divider): Back button.
-    const backBtn = requireValue(
-      rows[3]?.components?.[0],
-      "recents view should render a back button",
-    );
+    const backBtn = requireValue(rows[3]?.components?.[0], "recents view should render a back button");
     const backState = requireValue(
       parseDiscordModelPickerCustomId(backBtn.custom_id ?? ""),
       "recents back button custom id should parse",

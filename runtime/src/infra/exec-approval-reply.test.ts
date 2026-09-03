@@ -9,9 +9,7 @@ import {
 
 describe("exec approval reply helpers", () => {
   it("returns the approver DM notice text", () => {
-    expect(getExecApprovalApproverDmNoticeText()).toBe(
-      "Approval required. I sent the allowed approvers DMs.",
-    );
+    expect(getExecApprovalApproverDmNoticeText()).toBe("Approval required. I sent the allowed approvers DMs.");
   });
 
   it("returns null for invalid reply metadata payloads", () => {
@@ -120,14 +118,12 @@ describe("exec approval reply helpers", () => {
       {
         reason: "initiating-platform-unsupported" as const,
         channelLabel: undefined,
-        expected:
-          "Exec approval is required, but this platform does not support chat exec approvals.",
+        expected: "Exec approval is required, but this platform does not support chat exec approvals.",
       },
       {
         reason: "no-approval-route" as const,
         channelLabel: undefined,
-        expected:
-          "Exec approval is required, but no interactive approval client is currently available.",
+        expected: "Exec approval is required, but no interactive approval client is currently available.",
       },
     ];
 

@@ -45,9 +45,7 @@ export function avatarAssetRelativePaths(): { source: string; dist: string } {
 }
 
 /** Resolve the avatars directory, or throw naming both places it looked. */
-export function resolveAvatarAssetsDir(
-  options: { packageRoot?: string; preferDist?: boolean } = {},
-): string {
+export function resolveAvatarAssetsDir(options: { packageRoot?: string; preferDist?: boolean } = {}): string {
   const packageRoot =
     options.packageRoot ??
     resolveEasyPackageRootSync({
@@ -68,15 +66,11 @@ export function resolveAvatarAssetsDir(
     }
   }
   throw new Error(
-    `avatar_assets_missing: looked in ${order
-      .map((relativePath) => path.join(packageRoot, relativePath))
-      .join(", ")}`,
+    `avatar_assets_missing: looked in ${order.map((relativePath) => path.join(packageRoot, relativePath)).join(", ")}`,
   );
 }
 
 /** Resolve the spare-avatar pool directory, or throw. */
-export function resolveAvatarPoolDir(
-  options: { packageRoot?: string; preferDist?: boolean } = {},
-): string {
+export function resolveAvatarPoolDir(options: { packageRoot?: string; preferDist?: boolean } = {}): string {
   return path.join(resolveAvatarAssetsDir(options), AVATAR_POOL_DIRNAME);
 }

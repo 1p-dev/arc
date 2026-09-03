@@ -28,19 +28,14 @@ const GLM5_MODEL_ID = "glm-5";
 const GLM5_TEMPLATE_MODEL_ID = "glm-4.7";
 const PROFILE_ID = "zai:default";
 
-function resolveGlm5ForwardCompatModel(
-  ctx: ProviderResolveDynamicModelContext,
-): ProviderRuntimeModel | undefined {
+function resolveGlm5ForwardCompatModel(ctx: ProviderResolveDynamicModelContext): ProviderRuntimeModel | undefined {
   const trimmedModelId = ctx.modelId.trim();
   const lower = trimmedModelId.toLowerCase();
   if (lower !== GLM5_MODEL_ID && !lower.startsWith(`${GLM5_MODEL_ID}-`)) {
     return undefined;
   }
 
-  const template = ctx.modelRegistry.find(
-    PROVIDER_ID,
-    GLM5_TEMPLATE_MODEL_ID,
-  ) as ProviderRuntimeModel | null;
+  const template = ctx.modelRegistry.find(PROVIDER_ID, GLM5_TEMPLATE_MODEL_ID) as ProviderRuntimeModel | null;
   if (template) {
     return normalizeModelCompat({
       ...template,
@@ -101,16 +96,11 @@ async function runZaiApiKeyAuth(
   let capturedCredential = false;
   let capturedMode: "plaintext" | "ref" | undefined;
   const apiKey = await ensureApiKeyFromOptionEnvOrPrompt({
-    token:
-      normalizeOptionalSecretInput(ctx.opts?.zaiApiKey) ??
-      normalizeOptionalSecretInput(ctx.opts?.token),
+    token: normalizeOptionalSecretInput(ctx.opts?.zaiApiKey) ?? normalizeOptionalSecretInput(ctx.opts?.token),
     tokenProvider: normalizeOptionalSecretInput(ctx.opts?.zaiApiKey)
       ? PROVIDER_ID
       : normalizeOptionalSecretInput(ctx.opts?.tokenProvider),
-    secretInputMode:
-      ctx.allowSecretRefPrompt === false
-        ? (ctx.secretInputMode ?? "plaintext")
-        : ctx.secretInputMode,
+    secretInputMode: ctx.allowSecretRefPrompt === false ? (ctx.secretInputMode ?? "plaintext") : ctx.secretInputMode,
     config: ctx.config,
     expectedProviders: [PROVIDER_ID, "z-ai"],
     provider: PROVIDER_ID,
@@ -154,10 +144,7 @@ async function runZaiApiKeyAuth(
   };
 }
 
-async function runZaiApiKeyAuthNonInteractive(
-  ctx: ProviderAuthMethodNonInteractiveContext,
-  endpoint?: ZaiEndpointId,
-) {
+async function runZaiApiKeyAuthNonInteractive(ctx: ProviderAuthMethodNonInteractiveContext, endpoint?: ZaiEndpointId) {
   const resolved = await ctx.resolveApiKey({
     provider: PROVIDER_ID,
     flagValue: normalizeOptionalSecretInput(ctx.opts.zaiApiKey),
@@ -281,8 +268,7 @@ export default definePluginEntry({
           tool_stream: true,
         };
       },
-      wrapStreamFn: (ctx) =>
-        createZaiToolStreamWrapper(ctx.streamFn, ctx.extraParams?.tool_stream !== false),
+      wrapStreamFn: (ctx) => createZaiToolStreamWrapper(ctx.streamFn, ctx.extraParams?.tool_stream !== false),
       isBinaryThinking: () => true,
       isModernModelRef: ({ modelId }) => {
         const lower = modelId.trim().toLowerCase();

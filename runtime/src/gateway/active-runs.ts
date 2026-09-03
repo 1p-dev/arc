@@ -48,11 +48,7 @@ import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
-import {
-  appendSystemEntry,
-  appendSystemEntryInSessionLane,
-  type AppendSystemEntryParams,
-} from "./system-entry.js";
+import { appendSystemEntry, appendSystemEntryInSessionLane, type AppendSystemEntryParams } from "./system-entry.js";
 
 const log = createSubsystemLogger("active-runs");
 const GATEWAY_RESTART_RUN_SUFFIX = ":gateway-restart";
@@ -162,8 +158,7 @@ function isGatewayRestartRecoveryRun(run: ActiveRun): boolean {
 
 function gatewayRestartRecoveryMetadata(run: ActiveRun): GatewayRestartChainMetadata {
   return {
-    rootRunId:
-      isGatewayRestartRecoveryRun(run) && run.recoveryRootRunId ? run.recoveryRootRunId : run.runId,
+    rootRunId: isGatewayRestartRecoveryRun(run) && run.recoveryRootRunId ? run.recoveryRootRunId : run.runId,
     restartCount:
       isGatewayRestartRecoveryRun(run) && run.recoveryRestartCount
         ? run.recoveryRestartCount
@@ -182,9 +177,7 @@ function newestRun(runs: ActiveRun[]): ActiveRun {
 }
 
 /** Tag the next lifecycle record for a queue-owned runtime restart turn. */
-export function registerGatewayRestartRecoveryRun(
-  item: QueuedSessionInput,
-): (() => void) | undefined {
+export function registerGatewayRestartRecoveryRun(item: QueuedSessionInput): (() => void) | undefined {
   const runDispatchId = resolveSessionInputRunDispatchId(item);
   const authorityRegistration = hasTrustedOwnerRunAuthority(item.payload)
     ? {
@@ -209,9 +202,7 @@ export function registerGatewayRestartRecoveryRun(
   const rootRunId = typeof data?.rootRunId === "string" ? data.rootRunId : undefined;
   const restartId = typeof data?.restartId === "string" ? data.restartId : undefined;
   const restartCount =
-    typeof data?.restartCount === "number" &&
-    Number.isInteger(data.restartCount) &&
-    data.restartCount > 0
+    typeof data?.restartCount === "number" && Number.isInteger(data.restartCount) && data.restartCount > 0
       ? data.restartCount
       : undefined;
   const isCurrentRestartItem =
@@ -220,8 +211,7 @@ export function registerGatewayRestartRecoveryRun(
     restartCount !== undefined &&
     item.idempotencyKey === gatewayRestartIdempotencyKey(rootRunId, restartId);
   const isLegacyRestartItem =
-    interruptedRunId !== undefined &&
-    item.idempotencyKey === `${interruptedRunId}${GATEWAY_RESTART_RUN_SUFFIX}`;
+    interruptedRunId !== undefined && item.idempotencyKey === `${interruptedRunId}${GATEWAY_RESTART_RUN_SUFFIX}`;
   if (
     !item.consumedOnClaim ||
     input.kind !== "system" ||
@@ -243,9 +233,7 @@ export function registerGatewayRestartRecoveryRun(
       text: input.text,
       ...(input.severity ? { severity: input.severity } : {}),
       ...(input.rollupKey ? { rollupKey: input.rollupKey } : {}),
-      ...(input.modelContextLimit !== undefined
-        ? { modelContextLimit: input.modelContextLimit }
-        : {}),
+      ...(input.modelContextLimit !== undefined ? { modelContextLimit: input.modelContextLimit } : {}),
       ...(input.data ? { data: input.data } : {}),
       idempotencyKey: item.idempotencyKey,
     },
@@ -283,9 +271,7 @@ export function countActiveAgentsForInstance(
   instanceId: string,
 ): number {
   return new Set(
-    runs
-      .filter((run) => run.instanceId === instanceId)
-      .map((run) => resolveAgentIdFromSessionKey(run.sessionKey)),
+    runs.filter((run) => run.instanceId === instanceId).map((run) => resolveAgentIdFromSessionKey(run.sessionKey)),
   ).size;
 }
 
@@ -307,10 +293,7 @@ function writeActiveRuns(runs: ActiveRun[]): void {
 }
 
 /** One canonical model-facing input for both automatic and lazy recovery. */
-function buildGatewayRestartText(
-  restartCount: number,
-  interruptedBy?: GatewayInterruptionCause,
-): string {
+function buildGatewayRestartText(restartCount: number, interruptedBy?: GatewayInterruptionCause): string {
   // A deliberate stop is not a recovery: nothing is resuming this turn until
   // the instance is running again, so telling the model to "resume from where
   // it left off" would have it act on a continuation that never comes (#546).
@@ -490,17 +473,12 @@ export function noteGatewayInterruptedRun(params: {
       allowWhileDraining: true,
     });
   } catch (error) {
-    logRestartNoticeFailure(
-      params.sessionKey,
-      error instanceof Error ? error.message : String(error),
-    );
+    logRestartNoticeFailure(params.sessionKey, error instanceof Error ? error.message : String(error));
   }
 }
 
 function logRestartNoticeFailure(sessionKey: string, error: string | undefined): void {
-  log.warn(
-    `gateway-restart: failed to surface interrupted run on ${sessionKey}: ${error ?? "unknown error"}`,
-  );
+  log.warn(`gateway-restart: failed to surface interrupted run on ${sessionKey}: ${error ?? "unknown error"}`);
 }
 
 function surfaceGatewayRestartEntry(params: {
@@ -544,10 +522,7 @@ function surfaceGatewayRestartEntry(params: {
       log.info(`gateway-restart: surfaced interrupted run on ${entry.sessionKey}`);
     })
     .catch((error: unknown) => {
-      logRestartNoticeFailure(
-        entry.sessionKey,
-        error instanceof Error ? error.message : String(error),
-      );
+      logRestartNoticeFailure(entry.sessionKey, error instanceof Error ? error.message : String(error));
     });
   log.info(`gateway-restart: queued interrupted run notice on ${entry.sessionKey}`);
 }
@@ -568,9 +543,7 @@ function detectInterruptedRun(
   sessionKey: string,
   mode: "before-dispatch" | "after-active-run",
 ): ActiveRun[] {
-  const stale = runs.filter(
-    (r) => r.sessionKey === sessionKey && r.instanceId !== CURRENT_INSTANCE_ID,
-  );
+  const stale = runs.filter((r) => r.sessionKey === sessionKey && r.instanceId !== CURRENT_INSTANCE_ID);
   if (stale.length === 0) {
     return runs;
   }
@@ -635,9 +608,7 @@ export function prepareGatewayRestartRecoveryForOperatorTurn(params: {
     });
     const active = params.chatAbortControllers.get(runId);
     if (active && !active.controller.signal.aborted) {
-      active.controller.abort(
-        makeAbortReason("superseded", "gateway restart recovery replaced by operator turn"),
-      );
+      active.controller.abort(makeAbortReason("superseded", "gateway restart recovery replaced by operator turn"));
       log.info(`gateway-restart: operator turn superseded automatic recovery on ${sessionKey}`);
     }
   }
@@ -656,9 +627,7 @@ export function isGatewayRestartRecoveryRunSuperseded(runId: string): boolean {
  * available as fallback. Queue-first ordering plus the stable idempotency key
  * covers the cross-store crash window before the JSON marker is removed.
  */
-export async function recoverInterruptedRuns(
-  delivery: InterruptedRunDelivery,
-): Promise<InterruptedRunRecoverySummary> {
+export async function recoverInterruptedRuns(delivery: InterruptedRunDelivery): Promise<InterruptedRunRecoverySummary> {
   const runs = readActiveRuns();
   const staleBySession = new Map<string, ActiveRun[]>();
   for (const run of runs) {
@@ -687,9 +656,7 @@ export async function recoverInterruptedRuns(
     if (isEngramAgentId(resolveAgentIdFromSessionKey(sessionKey))) {
       settledSessions.add(sessionKey);
       summary.suppressed += 1;
-      log.info(
-        `gateway-restart: discarded marker for coordinator-owned Engram session ${sessionKey}`,
-      );
+      log.info(`gateway-restart: discarded marker for coordinator-owned Engram session ${sessionKey}`);
       continue;
     }
     const marker = newestRun(sessionRuns);
@@ -746,9 +713,7 @@ export async function recoverInterruptedRuns(
 
   if (settledSessions.size > 0) {
     writeActiveRuns(
-      runs.filter(
-        (run) => run.instanceId === CURRENT_INSTANCE_ID || !settledSessions.has(run.sessionKey),
-      ),
+      runs.filter((run) => run.instanceId === CURRENT_INSTANCE_ID || !settledSessions.has(run.sessionKey)),
     );
   }
   return summary;
@@ -770,18 +735,14 @@ export function markRunActive(params: { sessionKey: string; runId: string }): vo
     const recovery = gatewayRestartRecoveryRuns.get(params.runId);
     const authorityRegistration = gatewayRunAuthorityRegistrations.get(params.runId);
     const runAuthority =
-      authorityRegistration?.sessionKey === params.sessionKey
-        ? authorityRegistration.runAuthority
-        : undefined;
+      authorityRegistration?.sessionKey === params.sessionKey ? authorityRegistration.runAuthority : undefined;
     if (recovery) {
       recovery.started = true;
     }
     const isRecovery = recovery !== undefined;
     let runs = readActiveRuns().filter((r) => r.runId !== params.runId);
     runs = isRecovery
-      ? runs.filter(
-          (run) => run.sessionKey !== params.sessionKey || run.instanceId === CURRENT_INSTANCE_ID,
-        )
+      ? runs.filter((run) => run.sessionKey !== params.sessionKey || run.instanceId === CURRENT_INSTANCE_ID)
       : detectInterruptedRun(runs, params.sessionKey, "after-active-run");
     runs.push({
       sessionKey: params.sessionKey,

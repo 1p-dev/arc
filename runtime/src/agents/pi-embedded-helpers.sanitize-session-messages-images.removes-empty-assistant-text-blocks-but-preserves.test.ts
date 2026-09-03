@@ -1,14 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import {
-  sanitizeGoogleTurnOrdering,
-  sanitizeSessionMessagesImages,
-} from "./pi-embedded-helpers.js";
-import {
-  castAgentMessages,
-  makeAgentAssistantMessage,
-} from "./test-helpers/agent-message-fixtures.js";
+import { sanitizeGoogleTurnOrdering, sanitizeSessionMessagesImages } from "./pi-embedded-helpers.js";
+import { castAgentMessages, makeAgentAssistantMessage } from "./test-helpers/agent-message-fixtures.js";
 
 let testTimestamp = 1;
 const nextTimestamp = () => testTimestamp++;
@@ -108,9 +102,7 @@ describe("sanitizeSessionMessagesImages", () => {
 
   it("does not synthesize tool call input when missing", async () => {
     const input = castAgentMessages([
-      makeOpenAiResponsesAssistantMessage([
-        { type: "toolCall", id: "call_1", name: "read", arguments: {} },
-      ]),
+      makeOpenAiResponsesAssistantMessage([{ type: "toolCall", id: "call_1", name: "read", arguments: {} }]),
     ]);
 
     const out = await sanitizeSessionMessagesImages(input, "test");
@@ -180,10 +172,7 @@ describe("sanitizeSessionMessagesImages", () => {
     });
 
     const assistant = out[0];
-    const toolCall =
-      assistant?.role === "assistant"
-        ? assistant.content.find((b) => b.type === "toolCall")
-        : undefined;
+    const toolCall = assistant?.role === "assistant" ? assistant.content.find((b) => b.type === "toolCall") : undefined;
     expect(toolCall?.id).toBe("call123fc456");
 
     const toolResult = out[1];
@@ -340,13 +329,7 @@ describe("sanitizeSessionMessagesImages", () => {
 
       expect(out).toHaveLength(1);
       const content = (out[0] as { content?: Array<{ type?: string; text?: string }> }).content;
-      expect(content?.map((block) => block.type)).toEqual([
-        "thinking",
-        "text",
-        "text",
-        "redacted_thinking",
-        "text",
-      ]);
+      expect(content?.map((block) => block.type)).toEqual(["thinking", "text", "text", "redacted_thinking", "text"]);
       expect(content?.[0]).toMatchObject({
         type: "thinking",
         thinking: "first",

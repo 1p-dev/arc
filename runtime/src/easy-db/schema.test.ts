@@ -12,9 +12,7 @@ describe("easy.db schema", () => {
     migrateEasyDb(db);
 
     const tables = db
-      .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'chat_history_%' ORDER BY name",
-      )
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'chat_history_%' ORDER BY name")
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
@@ -65,10 +63,7 @@ describe("easy.db schema", () => {
             ORDER BY name`,
         )
         .all(),
-    ).toEqual([
-      { name: "idx_chat_history_offsets_entry_id" },
-      { name: "idx_compaction_reports_created_at" },
-    ]);
+    ).toEqual([{ name: "idx_chat_history_offsets_entry_id" }, { name: "idx_compaction_reports_created_at" }]);
     expect(db.prepare("PRAGMA table_info(session_index)").all()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: "lastExternalUserAt" }),
@@ -169,9 +164,7 @@ describe("easy.db schema", () => {
     migrateEasyDb(db);
 
     expect(db.prepare("PRAGMA table_info(session_index)").all()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ name: "contextProjectionSource", dflt_value: null }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ name: "contextProjectionSource", dflt_value: null })]),
     );
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
       value: "36",
@@ -246,45 +239,40 @@ describe("easy.db schema", () => {
     ).run();
     expect(() =>
       db
-        .prepare(
-          "INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)",
-        )
+        .prepare("INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)")
         .run(engramKey, "other-project", "2026-01-01"),
     ).toThrow("engram_session_project_immutable");
 
-    db.prepare(
-      "INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)",
-    ).run(engramKey, DEFAULT_PROJECT_ID, "2026-01-01");
+    db.prepare("INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)").run(
+      engramKey,
+      DEFAULT_PROJECT_ID,
+      "2026-01-01",
+    );
     db.prepare("INSERT INTO session_index (sessionKey, createdAt, updatedAt) VALUES (?, ?, ?)").run(
       engramKey,
       "2026-01-01",
       "2026-01-01",
     );
     expect(() =>
-      db
-        .prepare("UPDATE session_projects SET project_id = ? WHERE session_key = ?")
-        .run("other-project", engramKey),
+      db.prepare("UPDATE session_projects SET project_id = ? WHERE session_key = ?").run("other-project", engramKey),
     ).toThrow("engram_session_project_immutable");
 
     db.exec(`
       DROP TRIGGER trg_session_projects_engram_default_insert;
       DROP TRIGGER trg_session_projects_engram_default_update;
     `);
-    db.prepare("UPDATE session_projects SET project_id = ? WHERE session_key = ?").run(
-      "other-project",
-      engramKey,
-    );
-    expect(
-      db.prepare("SELECT projectId FROM session_index WHERE sessionKey = ?").get(engramKey),
-    ).toEqual({ projectId: "other-project" });
+    db.prepare("UPDATE session_projects SET project_id = ? WHERE session_key = ?").run("other-project", engramKey);
+    expect(db.prepare("SELECT projectId FROM session_index WHERE sessionKey = ?").get(engramKey)).toEqual({
+      projectId: "other-project",
+    });
 
     migrateEasyDb(db);
-    expect(
-      db.prepare("SELECT project_id FROM session_projects WHERE session_key = ?").get(engramKey),
-    ).toEqual({ project_id: DEFAULT_PROJECT_ID });
-    expect(
-      db.prepare("SELECT projectId FROM session_index WHERE sessionKey = ?").get(engramKey),
-    ).toEqual({ projectId: DEFAULT_PROJECT_ID });
+    expect(db.prepare("SELECT project_id FROM session_projects WHERE session_key = ?").get(engramKey)).toEqual({
+      project_id: DEFAULT_PROJECT_ID,
+    });
+    expect(db.prepare("SELECT projectId FROM session_index WHERE sessionKey = ?").get(engramKey)).toEqual({
+      projectId: DEFAULT_PROJECT_ID,
+    });
     db.close();
   });
 
@@ -323,14 +311,14 @@ describe("easy.db schema", () => {
         circuit_disabled_at: null,
       }),
     );
-    const coordinatorColumns = db
-      .prepare("PRAGMA table_info(engram_coordinator_settings)")
-      .all() as Array<{ name: string }>;
+    const coordinatorColumns = db.prepare("PRAGMA table_info(engram_coordinator_settings)").all() as Array<{
+      name: string;
+    }>;
     expect(coordinatorColumns.map((column) => column.name)).not.toContain("run_timeout_minutes");
     expect(
-      (
-        db.prepare("PRAGMA table_info(engram_memory_settings)").all() as Array<{ name: string }>
-      ).map((column) => column.name),
+      (db.prepare("PRAGMA table_info(engram_memory_settings)").all() as Array<{ name: string }>).map(
+        (column) => column.name,
+      ),
     ).toEqual(
       expect.arrayContaining([
         "discovered_at",
@@ -355,9 +343,7 @@ describe("easy.db schema", () => {
       ]),
     );
     expect(
-      (db.prepare("PRAGMA table_info(engram_queue)").all() as Array<{ name: string }>).map(
-        (column) => column.name,
-      ),
+      (db.prepare("PRAGMA table_info(engram_queue)").all() as Array<{ name: string }>).map((column) => column.name),
     ).toEqual(
       expect.arrayContaining([
         "last_checkpoint_at",
@@ -367,9 +353,7 @@ describe("easy.db schema", () => {
       ]),
     );
     expect(
-      (db.prepare("PRAGMA table_info(engram_runs)").all() as Array<{ name: string }>).map(
-        (column) => column.name,
-      ),
+      (db.prepare("PRAGMA table_info(engram_runs)").all() as Array<{ name: string }>).map((column) => column.name),
     ).toEqual(
       expect.arrayContaining([
         "target_binding_json",
@@ -584,9 +568,9 @@ describe("easy.db schema", () => {
     migrateEasyDb(db);
     migrateEasyDb(db);
 
-    expect(
-      db.prepare("SELECT COUNT(*) AS count FROM engram_runs WHERE slug = 'history-space'").get(),
-    ).toEqual({ count: 201 });
+    expect(db.prepare("SELECT COUNT(*) AS count FROM engram_runs WHERE slug = 'history-space'").get()).toEqual({
+      count: 201,
+    });
     expect(
       db
         .prepare(
@@ -595,11 +579,7 @@ describe("easy.db schema", () => {
         .get(),
     ).toEqual({ count: 200 });
     expect(
-      db
-        .prepare(
-          "SELECT COUNT(*) AS count FROM engram_run_history_daily WHERE slug = 'history-space'",
-        )
-        .get(),
+      db.prepare("SELECT COUNT(*) AS count FROM engram_run_history_daily WHERE slug = 'history-space'").get(),
     ).toEqual({ count: 200 });
     expect(
       db
@@ -625,9 +605,9 @@ describe("easy.db schema", () => {
     expect(db.prepare("SELECT status FROM engram_runs WHERE id = 'active-run'").get()).toEqual({
       status: "running",
     });
-    expect(
-      db.prepare("SELECT history_aggregated FROM engram_runs WHERE id = 'invalid-time-run'").get(),
-    ).toEqual({ history_aggregated: 0 });
+    expect(db.prepare("SELECT history_aggregated FROM engram_runs WHERE id = 'invalid-time-run'").get()).toEqual({
+      history_aggregated: 0,
+    });
     db.close();
   });
 
@@ -648,9 +628,7 @@ describe("easy.db schema", () => {
     expect(tables).toEqual([{ name: "session_input_queue" }, { name: "session_input_receipts" }]);
     expect(
       db
-        .prepare(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'media_audio_transcript_checkpoints'",
-        )
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'media_audio_transcript_checkpoints'")
         .get(),
     ).toEqual({ name: "media_audio_transcript_checkpoints" });
     expect(db.prepare("PRAGMA table_info(session_input_queue)").all()).toEqual(
@@ -746,16 +724,12 @@ describe("easy.db schema", () => {
     ]);
     expect(
       db
-        .prepare(
-          "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_session_index_unread_recency'",
-        )
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_session_index_unread_recency'")
         .get(),
     ).toEqual(expect.objectContaining({ sql: expect.stringContaining("unreadAgentCount > 0") }));
     expect(
       db
-        .prepare(
-          "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_session_index_pinned_recency'",
-        )
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_session_index_pinned_recency'")
         .get(),
     ).toEqual(expect.objectContaining({ sql: expect.stringContaining("isPinned = 1") }));
     db.close();
@@ -790,9 +764,7 @@ describe("easy.db schema", () => {
         }),
       ]),
     );
-    expect(
-      db.prepare("SELECT default_workspace_id FROM projects WHERE id = 'legacy'").get(),
-    ).toEqual({
+    expect(db.prepare("SELECT default_workspace_id FROM projects WHERE id = 'legacy'").get()).toEqual({
       default_workspace_id: null,
     });
     expect(
@@ -800,12 +772,8 @@ describe("easy.db schema", () => {
         (foreignKey) => foreignKey.from === "default_workspace_id",
       ),
     ).toBe(false);
-    db.prepare("UPDATE projects SET default_workspace_id = ? WHERE id = 'legacy'").run(
-      "opaque-plugin-workspace-id",
-    );
-    expect(
-      db.prepare("SELECT default_workspace_id FROM projects WHERE id = 'legacy'").get(),
-    ).toEqual({
+    db.prepare("UPDATE projects SET default_workspace_id = ? WHERE id = 'legacy'").run("opaque-plugin-workspace-id");
+    expect(db.prepare("SELECT default_workspace_id FROM projects WHERE id = 'legacy'").get()).toEqual({
       default_workspace_id: "opaque-plugin-workspace-id",
     });
     db.close();
@@ -881,11 +849,7 @@ describe("easy.db schema", () => {
     migrateEasyDb(db);
 
     expect(
-      db
-        .prepare(
-          "SELECT access FROM project_links WHERE project_id = 'legacy' AND entity_id = 'memory-one'",
-        )
-        .get(),
+      db.prepare("SELECT access FROM project_links WHERE project_id = 'legacy' AND entity_id = 'memory-one'").get(),
     ).toEqual({ access: "use" });
     expect(db.prepare("PRAGMA table_info(global_links)").all()).toEqual(
       expect.arrayContaining([
@@ -936,11 +900,9 @@ describe("easy.db schema", () => {
 
     migrateEasyDb(db);
 
-    expect(
-      db
-        .prepare("SELECT entity_type, entity_id FROM global_links ORDER BY entity_type, entity_id")
-        .all(),
-    ).toEqual([{ entity_type: "memory", entity_id: "shared-memory" }]);
+    expect(db.prepare("SELECT entity_type, entity_id FROM global_links ORDER BY entity_type, entity_id").all()).toEqual(
+      [{ entity_type: "memory", entity_id: "shared-memory" }],
+    );
     db.close();
   });
 
@@ -977,12 +939,7 @@ describe("easy.db schema", () => {
     const linkColumns = db.prepare("PRAGMA table_info(project_fold_sources)").all() as Array<{
       name: string;
     }>;
-    expect(linkColumns.map((column) => column.name)).toEqual([
-      "project_id",
-      "source_id",
-      "priority",
-      "created_at",
-    ]);
+    expect(linkColumns.map((column) => column.name)).toEqual(["project_id", "source_id", "priority", "created_at"]);
 
     expect(db.prepare("PRAGMA foreign_key_list(project_fold_sources)").all()).toEqual(
       expect.arrayContaining([
@@ -1009,9 +966,7 @@ describe("easy.db schema", () => {
     ).toEqual({ name: "idx_project_fold_sources_project_priority" });
     expect(
       db
-        .prepare(
-          "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_fold_sources_endpoint_project'",
-        )
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_fold_sources_endpoint_project'")
         .get(),
     ).toEqual({ name: "idx_fold_sources_endpoint_project" });
 
@@ -1237,11 +1192,11 @@ describe("easy.db schema", () => {
 
     migrateEasyDb(db);
 
-    expect(
-      db
-        .prepare("SELECT avatar_kind, avatar_value, is_pinned FROM projects WHERE id = 'legacy'")
-        .get(),
-    ).toEqual({ avatar_kind: "icon", avatar_value: "lucide:brain", is_pinned: 0 });
+    expect(db.prepare("SELECT avatar_kind, avatar_value, is_pinned FROM projects WHERE id = 'legacy'").get()).toEqual({
+      avatar_kind: "icon",
+      avatar_value: "lucide:brain",
+      is_pinned: 0,
+    });
     db.close();
   });
 
@@ -1266,9 +1221,7 @@ describe("easy.db schema", () => {
         FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
       );
     `);
-    const insertProject = db.prepare(
-      "INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
-    );
+    const insertProject = db.prepare("INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)");
     insertProject.run(DEFAULT_PROJECT_ID, "Default", "2026-01-01", "2026-01-01");
     insertProject.run("one", "One", "2026-01-01", "2026-01-01");
     insertProject.run("two", "Two", "2026-01-01", "2026-01-01");
@@ -1296,17 +1249,11 @@ describe("easy.db schema", () => {
     });
 
     expect(
-      db
-        .prepare(
-          "SELECT project_id FROM project_links WHERE entity_type = 'job' AND entity_id = 'job-1'",
-        )
-        .all(),
+      db.prepare("SELECT project_id FROM project_links WHERE entity_type = 'job' AND entity_id = 'job-1'").all(),
     ).toEqual([{ project_id: "one" }]);
     expect(
       db
-        .prepare(
-          "SELECT project_id FROM project_links WHERE entity_type = 'scheduled_task' AND entity_id = 'task-1'",
-        )
+        .prepare("SELECT project_id FROM project_links WHERE entity_type = 'scheduled_task' AND entity_id = 'task-1'")
         .all(),
     ).toEqual([{ project_id: "two" }]);
     expect(
@@ -1316,9 +1263,7 @@ describe("easy.db schema", () => {
         )
         .all(),
     ).toEqual([{ project_id: "one" }, { project_id: "two" }]);
-    expect(() => insertLink.run("two", "job", "job-1", "2026-04-01")).toThrow(
-      /UNIQUE constraint failed/,
-    );
+    expect(() => insertLink.run("two", "job", "job-1", "2026-04-01")).toThrow(/UNIQUE constraint failed/);
     db.close();
   });
 });

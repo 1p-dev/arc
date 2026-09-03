@@ -84,9 +84,7 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
 
       if (!response.ok) {
         const text = await response.text().catch(() => "");
-        throw new Error(
-          `OpenAI image generation failed (${response.status}): ${text || response.statusText}`,
-        );
+        throw new Error(`OpenAI image generation failed (${response.status}): ${text || response.statusText}`);
       }
 
       const data = (await response.json()) as OpenAIImageApiResponse;

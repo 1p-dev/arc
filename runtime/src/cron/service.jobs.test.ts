@@ -413,9 +413,7 @@ describe("cron agent admission", () => {
       isAgentIdAllowed: (agentId) => agentId === "main",
     });
 
-    expect(() => createJob(state, isolatedJobInput("ghost"))).toThrow(
-      'cron: unavailable agent id "ghost"',
-    );
+    expect(() => createJob(state, isolatedJobInput("ghost"))).toThrow('cron: unavailable agent id "ghost"');
   });
 
   it("rejects an invalid agent id before creating a job", () => {
@@ -424,9 +422,7 @@ describe("cron agent admission", () => {
       isAgentIdAllowed: (agentId) => agentId === "main",
     });
 
-    expect(() => createJob(state, isolatedJobInput("../../"))).toThrow(
-      'cron: invalid agent id "../../"',
-    );
+    expect(() => createJob(state, isolatedJobInput("../../"))).toThrow('cron: invalid agent id "../../"');
   });
 
   it("rejects changing an existing job to an unavailable agent", () => {
@@ -454,9 +450,7 @@ describe("cron agent admission", () => {
   it("rejects an invalid agent patch without mutating the job", () => {
     const job = createJob(createMockState(now), isolatedJobInput("main"));
 
-    expect(() => applyJobPatch(job, { agentId: "../../" }, {})).toThrow(
-      'cron: invalid agent id "../../"',
-    );
+    expect(() => applyJobPatch(job, { agentId: "../../" }, {})).toThrow('cron: invalid agent id "../../"');
     expect(job.agentId).toBe("main");
   });
 

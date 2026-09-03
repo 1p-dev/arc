@@ -70,24 +70,18 @@ describe("resolveMainSessionAlias", () => {
 
 describe("session key display/internal mapping", () => {
   it("maps alias and main key to display main", () => {
-    expect(resolveDisplaySessionKey({ key: "global", alias: "global", mainKey: "main" })).toBe(
-      "main",
+    expect(resolveDisplaySessionKey({ key: "global", alias: "global", mainKey: "main" })).toBe("main");
+    expect(resolveDisplaySessionKey({ key: "main", alias: "global", mainKey: "main" })).toBe("main");
+    expect(resolveDisplaySessionKey({ key: "agent:ops:main", alias: "global", mainKey: "main" })).toBe(
+      "agent:ops:main",
     );
-    expect(resolveDisplaySessionKey({ key: "main", alias: "global", mainKey: "main" })).toBe(
-      "main",
-    );
-    expect(
-      resolveDisplaySessionKey({ key: "agent:ops:main", alias: "global", mainKey: "main" }),
-    ).toBe("agent:ops:main");
   });
 
   it("maps input main to alias for internal routing", () => {
-    expect(resolveInternalSessionKey({ key: "main", alias: "global", mainKey: "main" })).toBe(
-      "global",
+    expect(resolveInternalSessionKey({ key: "main", alias: "global", mainKey: "main" })).toBe("global");
+    expect(resolveInternalSessionKey({ key: "agent:ops:main", alias: "global", mainKey: "main" })).toBe(
+      "agent:ops:main",
     );
-    expect(
-      resolveInternalSessionKey({ key: "agent:ops:main", alias: "global", mainKey: "main" }),
-    ).toBe("agent:ops:main");
   });
 
   it("maps current to requester session key", () => {
@@ -102,9 +96,7 @@ describe("session key display/internal mapping", () => {
   });
 
   it("preserves literal current when no requester key is provided", () => {
-    expect(resolveInternalSessionKey({ key: "current", alias: "global", mainKey: "main" })).toBe(
-      "current",
-    );
+    expect(resolveInternalSessionKey({ key: "current", alias: "global", mainKey: "main" })).toBe("current");
   });
 });
 
@@ -191,19 +183,13 @@ describe("resolved session visibility checks", () => {
 describe("resolveMainAliasTargetKey", () => {
   it("resolves requester-relative: the requester agent's own main session", () => {
     const cfg = {} as EasyConfig;
-    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe(
-      "agent:ops:main",
-    );
-    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:main" })).toBe(
-      "agent:ops:main",
-    );
+    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe("agent:ops:main");
+    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:main" })).toBe("agent:ops:main");
   });
 
   it("honors a custom session.mainKey", () => {
     const cfg = { session: { mainKey: "work" } } as EasyConfig;
-    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe(
-      "agent:ops:work",
-    );
+    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe("agent:ops:work");
   });
 
   it("falls back to the configured default agent's main (not the literal id 'main')", () => {
@@ -212,16 +198,12 @@ describe("resolveMainAliasTargetKey", () => {
     } as unknown as EasyConfig;
     expect(resolveMainAliasTargetKey({ cfg })).toBe("agent:primary:main");
     // Bare aliases carry no agent id, so they also use the config default.
-    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "main" })).toBe(
-      "agent:primary:main",
-    );
+    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "main" })).toBe("agent:primary:main");
   });
 
   it("returns global under global session scope", () => {
     const cfg = { session: { scope: "global" } } as EasyConfig;
-    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe(
-      "global",
-    );
+    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe("global");
   });
 });
 
@@ -337,9 +319,9 @@ describe("listSpawnedSessionKeys failure signaling", () => {
         sessions: [{ key: "agent:main:subagent:a" }, { key: " agent:main:subagent:b " }],
       })) as never,
     });
-    await expect(
-      listSpawnedSessionKeys({ requesterSessionKey: "agent:main:main" }),
-    ).resolves.toEqual(new Set(["agent:main:subagent:a", "agent:main:subagent:b"]));
+    await expect(listSpawnedSessionKeys({ requesterSessionKey: "agent:main:main" })).resolves.toEqual(
+      new Set(["agent:main:subagent:a", "agent:main:subagent:b"]),
+    );
   });
 
   it("returns null (not an empty set) when the gateway listing fails", async () => {
@@ -348,9 +330,7 @@ describe("listSpawnedSessionKeys failure signaling", () => {
         throw new Error("gateway down");
       }) as never,
     });
-    await expect(
-      listSpawnedSessionKeys({ requesterSessionKey: "agent:main:main" }),
-    ).resolves.toBeNull();
+    await expect(listSpawnedSessionKeys({ requesterSessionKey: "agent:main:main" })).resolves.toBeNull();
   });
 
   it("fails closed in isRequesterSpawnedSessionVisible when the listing fails", async () => {
@@ -409,9 +389,7 @@ describe("listSpawnedSessionKeys failure signaling", () => {
     });
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.error).toBe(
-        "Session not visible from this sandboxed agent session: agent:sandy:subagent:abc",
-      );
+      expect(result.error).toBe("Session not visible from this sandboxed agent session: agent:sandy:subagent:abc");
     }
   });
 });

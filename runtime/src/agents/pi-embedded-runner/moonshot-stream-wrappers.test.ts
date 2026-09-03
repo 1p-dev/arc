@@ -1,10 +1,7 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import {
-  createMoonshotThinkingWrapper,
-  resolveMoonshotThinkingType,
-} from "./moonshot-stream-wrappers.js";
+import { createMoonshotThinkingWrapper, resolveMoonshotThinkingType } from "./moonshot-stream-wrappers.js";
 
 type MoonshotThinkingType = "enabled" | "disabled";
 
@@ -42,12 +39,12 @@ const ALWAYS_ON_MODELS = ["kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k3
 
 describe("moonshot thinking wrapper", () => {
   it("writes the resolved thinking type when the model may be disabled", () => {
-    expect(
-      patchMoonshotPayload({ modelId: UNCURATED_MODEL, thinkingType: "enabled" }).thinking,
-    ).toEqual({ type: "enabled" });
-    expect(
-      patchMoonshotPayload({ modelId: UNCURATED_MODEL, thinkingType: "disabled" }).thinking,
-    ).toEqual({ type: "disabled" });
+    expect(patchMoonshotPayload({ modelId: UNCURATED_MODEL, thinkingType: "enabled" }).thinking).toEqual({
+      type: "enabled",
+    });
+    expect(patchMoonshotPayload({ modelId: UNCURATED_MODEL, thinkingType: "disabled" }).thinking).toEqual({
+      type: "disabled",
+    });
   });
 
   // Regression: always-on rows 400 with "invalid thinking: only type=enabled is
@@ -57,9 +54,7 @@ describe("moonshot thinking wrapper", () => {
   // came from the resolved level or was already sitting on the payload.
   it.each(ALWAYS_ON_MODELS)("never sends a disabled payload for always-on %s", (modelId) => {
     expect(patchMoonshotPayload({ modelId, thinkingType: "disabled" }).thinking).toBeUndefined();
-    expect(
-      patchMoonshotPayload({ modelId, payload: { thinking: { type: "disabled" } } }).thinking,
-    ).toBeUndefined();
+    expect(patchMoonshotPayload({ modelId, payload: { thinking: { type: "disabled" } } }).thinking).toBeUndefined();
   });
 
   // Moonshot refuses thinking together with a pinned tool choice. Which side
@@ -76,18 +71,15 @@ describe("moonshot thinking wrapper", () => {
     expect(payload.tool_choice).toEqual(PINNED_TOOL_CHOICE);
   });
 
-  it.each(ALWAYS_ON_MODELS)(
-    "relaxes a pinned tool choice instead of disabling always-on %s",
-    (modelId) => {
-      const payload = patchMoonshotPayload({
-        modelId,
-        thinkingType: "enabled",
-        payload: { tool_choice: { ...PINNED_TOOL_CHOICE } },
-      });
-      expect(payload.thinking).toEqual({ type: "enabled" });
-      expect(payload.tool_choice).toBe("auto");
-    },
-  );
+  it.each(ALWAYS_ON_MODELS)("relaxes a pinned tool choice instead of disabling always-on %s", (modelId) => {
+    const payload = patchMoonshotPayload({
+      modelId,
+      thinkingType: "enabled",
+      payload: { tool_choice: { ...PINNED_TOOL_CHOICE } },
+    });
+    expect(payload.thinking).toEqual({ type: "enabled" });
+    expect(payload.tool_choice).toBe("auto");
+  });
 
   it("relaxes tool_choice=required on every model, thinking untouched", () => {
     for (const modelId of [UNCURATED_MODEL, "kimi-k2.7-code"]) {
@@ -127,21 +119,11 @@ describe("moonshot thinking wrapper", () => {
 
 describe("resolveMoonshotThinkingType", () => {
   it("maps the think level, with configured thinking winning", () => {
-    expect(
-      resolveMoonshotThinkingType({ configuredThinking: undefined, thinkingLevel: "off" }),
-    ).toBe("disabled");
-    expect(
-      resolveMoonshotThinkingType({ configuredThinking: undefined, thinkingLevel: "adaptive" }),
-    ).toBe("enabled");
-    expect(
-      resolveMoonshotThinkingType({ configuredThinking: undefined, thinkingLevel: "high" }),
-    ).toBe("enabled");
-    expect(resolveMoonshotThinkingType({ configuredThinking: false, thinkingLevel: "high" })).toBe(
-      "disabled",
-    );
-    expect(resolveMoonshotThinkingType({ configuredThinking: { type: "enabled" } })).toBe(
-      "enabled",
-    );
+    expect(resolveMoonshotThinkingType({ configuredThinking: undefined, thinkingLevel: "off" })).toBe("disabled");
+    expect(resolveMoonshotThinkingType({ configuredThinking: undefined, thinkingLevel: "adaptive" })).toBe("enabled");
+    expect(resolveMoonshotThinkingType({ configuredThinking: undefined, thinkingLevel: "high" })).toBe("enabled");
+    expect(resolveMoonshotThinkingType({ configuredThinking: false, thinkingLevel: "high" })).toBe("disabled");
+    expect(resolveMoonshotThinkingType({ configuredThinking: { type: "enabled" } })).toBe("enabled");
     expect(resolveMoonshotThinkingType({ configuredThinking: undefined })).toBeUndefined();
   });
 });

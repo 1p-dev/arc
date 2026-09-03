@@ -16,9 +16,7 @@ const JSON_PARSE_ERROR_PATTERNS = [
 ];
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
 function cleanText(value: unknown, maxLength: number): string | undefined {

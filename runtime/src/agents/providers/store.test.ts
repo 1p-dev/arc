@@ -66,10 +66,7 @@ describe("providers store", () => {
   });
 
   it("preserves booleans, omits empty optionals, and appends new providers last", () => {
-    upsertProvider(
-      { id: "anthropic", type: "anthropic", enabled: true, discovery: false },
-      "operator",
-    ); // pos 0
+    upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator"); // pos 0
     upsertProvider(
       {
         id: "vllm-local",
@@ -93,10 +90,7 @@ describe("providers store", () => {
 
   it("upsert replaces an existing row", () => {
     upsertProvider({ id: "openai", type: "openai", enabled: true, discovery: false }, "operator");
-    upsertProvider(
-      { id: "openai", type: "openai", enabled: false, discovery: false, position: 0 },
-      "operator",
-    );
+    upsertProvider({ id: "openai", type: "openai", enabled: false, discovery: false, position: 0 }, "operator");
     expect(getProvider("openai")?.enabled).toBe(false);
     expect(countProviders()).toBe(1);
   });

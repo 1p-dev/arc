@@ -20,10 +20,7 @@ describe("setDefaultSecurityHeaders", () => {
     setDefaultSecurityHeaders(res);
     // camera and geolocation stay fully denied; the microphone is granted to the
     // runtime's own origin only (the Control UI audio recorder), never to embeds.
-    expect(setHeader).toHaveBeenCalledWith(
-      "Permissions-Policy",
-      "camera=(), microphone=(self), geolocation=()",
-    );
+    expect(setHeader).toHaveBeenCalledWith("Permissions-Policy", "camera=(), microphone=(self), geolocation=()");
   });
 
   it("sets Strict-Transport-Security when provided", () => {
@@ -31,10 +28,7 @@ describe("setDefaultSecurityHeaders", () => {
     setDefaultSecurityHeaders(res, {
       strictTransportSecurity: "max-age=63072000; includeSubDomains; preload",
     });
-    expect(setHeader).toHaveBeenCalledWith(
-      "Strict-Transport-Security",
-      "max-age=63072000; includeSubDomains; preload",
-    );
+    expect(setHeader).toHaveBeenCalledWith("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
   });
 
   it("does not set Strict-Transport-Security when not provided", () => {

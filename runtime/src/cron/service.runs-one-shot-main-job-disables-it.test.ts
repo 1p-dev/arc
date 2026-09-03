@@ -8,9 +8,7 @@ import { createDeferred, createNoopLogger, installCronTestHooks } from "./servic
 const noopLogger = createNoopLogger();
 installCronTestHooks({ logger: noopLogger });
 
-type FakeFsEntry =
-  | { kind: "file"; content: string; mtimeMs: number }
-  | { kind: "dir"; mtimeMs: number };
+type FakeFsEntry = { kind: "file"; content: string; mtimeMs: number } | { kind: "dir"; mtimeMs: number };
 
 const fsState = vi.hoisted(() => ({
   entries: new Map<string, FakeFsEntry>(),
@@ -272,9 +270,7 @@ async function createMainOneShotHarness() {
   return { ...harness, events: harness.events };
 }
 
-async function createIsolatedAnnounceHarness(
-  runIsolatedAgentJob: CronServiceDeps["runIsolatedAgentJob"],
-) {
+async function createIsolatedAnnounceHarness(runIsolatedAgentJob: CronServiceDeps["runIsolatedAgentJob"]) {
   const harness = await createCronHarness({
     runIsolatedAgentJob,
   });
@@ -374,10 +370,7 @@ async function addMainOneShotHelloJob(
 }
 
 function expectMainSystemEventPosted(enqueueSystemEvent: unknown, text: string) {
-  expect(enqueueSystemEvent).toHaveBeenCalledWith(
-    text,
-    expect.objectContaining({ agentId: undefined }),
-  );
+  expect(enqueueSystemEvent).toHaveBeenCalledWith(text, expect.objectContaining({ agentId: undefined }));
 }
 
 async function stopCronAndCleanup(cron: CronService, store: { cleanup: () => Promise<void> }) {
@@ -385,10 +378,7 @@ async function stopCronAndCleanup(cron: CronService, store: { cleanup: () => Pro
   await store.cleanup();
 }
 
-function createStartedCronService(
-  storePath: string,
-  runIsolatedAgentJob?: CronServiceDeps["runIsolatedAgentJob"],
-) {
+function createStartedCronService(storePath: string, runIsolatedAgentJob?: CronServiceDeps["runIsolatedAgentJob"]) {
   return new CronService({
     storePath,
     cronEnabled: true,
@@ -414,8 +404,9 @@ async function expectNoMainSummaryForIsolatedRun(params: {
   runIsolatedAgentJob: CronServiceDeps["runIsolatedAgentJob"];
   name: string;
 }) {
-  const { store, cron, enqueueSystemEvent, requestSentryNow, events } =
-    await createIsolatedAnnounceHarness(params.runIsolatedAgentJob);
+  const { store, cron, enqueueSystemEvent, requestSentryNow, events } = await createIsolatedAnnounceHarness(
+    params.runIsolatedAgentJob,
+  );
   await runIsolatedAnnounceScenario({
     cron,
     events,
@@ -428,11 +419,10 @@ async function expectNoMainSummaryForIsolatedRun(params: {
 
 describe("CronService", () => {
   it("runs a one-shot main job and disables it after success when requested", async () => {
-    const { store, cron, enqueueSystemEvent, requestSentryNow, events, atMs, job } =
-      await createMainOneShotJobHarness({
-        name: "one-shot hello",
-        deleteAfterRun: false,
-      });
+    const { store, cron, enqueueSystemEvent, requestSentryNow, events, atMs, job } = await createMainOneShotJobHarness({
+      name: "one-shot hello",
+      deleteAfterRun: false,
+    });
 
     expect(job.state.nextRunAtMs).toBe(atMs);
 
@@ -451,10 +441,9 @@ describe("CronService", () => {
   });
 
   it("runs a one-shot job and deletes it after success by default", async () => {
-    const { store, cron, enqueueSystemEvent, requestSentryNow, events, job } =
-      await createMainOneShotJobHarness({
-        name: "one-shot delete",
-      });
+    const { store, cron, enqueueSystemEvent, requestSentryNow, events, job } = await createMainOneShotJobHarness({
+      name: "one-shot delete",
+    });
 
     vi.setSystemTime(new Date("2025-12-13T00:00:02.000Z"));
     await vi.runOnlyPendingTimersAsync();
@@ -484,11 +473,10 @@ describe("CronService", () => {
       });
     });
 
-    const { store, cron, enqueueSystemEvent, requestSentryNow } =
-      await createWakeModeNowMainHarness({
-        runSentryOnce,
-        nowMs,
-      });
+    const { store, cron, enqueueSystemEvent, requestSentryNow } = await createWakeModeNowMainHarness({
+      runSentryOnce,
+      nowMs,
+    });
     const job = await addWakeModeNowMainSystemEventJob(cron, { name: "wakeMode now waits" });
 
     const runPromise = cron.run(job.id, "force");

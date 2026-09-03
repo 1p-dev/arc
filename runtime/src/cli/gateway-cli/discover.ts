@@ -60,9 +60,7 @@ export function renderBeaconLines(beacon: GatewayBonjourBeacon, rich: boolean): 
   }
 
   if (target.wsUrl) {
-    lines.push(
-      `  ${colorize(rich, theme.muted, "ws")}: ${colorize(rich, theme.command, target.wsUrl)}`,
-    );
+    lines.push(`  ${colorize(rich, theme.muted, "ws")}: ${colorize(rich, theme.command, target.wsUrl)}`);
   }
   if (beacon.role) {
     lines.push(`  ${colorize(rich, theme.muted, "role")}: ${beacon.role}`);
@@ -71,9 +69,7 @@ export function renderBeaconLines(beacon: GatewayBonjourBeacon, rich: boolean): 
     lines.push(`  ${colorize(rich, theme.muted, "transport")}: ${beacon.transport}`);
   }
   if (beacon.gatewayTls) {
-    const fingerprint = beacon.gatewayTlsFingerprintSha256
-      ? `sha256 ${beacon.gatewayTlsFingerprintSha256}`
-      : "enabled";
+    const fingerprint = beacon.gatewayTlsFingerprintSha256 ? `sha256 ${beacon.gatewayTlsFingerprintSha256}` : "enabled";
     lines.push(`  ${colorize(rich, theme.muted, "tls")}: ${fingerprint}`);
   }
   if (target.endpoint && target.sshPort) {

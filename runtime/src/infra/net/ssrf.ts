@@ -15,11 +15,7 @@ import {
 import { normalizeHostname } from "./hostname.js";
 import { loadUndiciRuntimeDeps } from "./undici-runtime.js";
 
-type LookupCallback = (
-  err: NodeJS.ErrnoException | null,
-  address: string | LookupAddress[],
-  family?: number,
-) => void;
+type LookupCallback = (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
 
 export class SsrFBlockedError extends Error {
   constructor(message: string) {
@@ -38,11 +34,7 @@ export type SsrFPolicy = {
   hostnameAllowlist?: string[];
 };
 
-const BLOCKED_HOSTNAMES = new Set([
-  "localhost",
-  "localhost.localdomain",
-  "metadata.google.internal",
-]);
+const BLOCKED_HOSTNAMES = new Set(["localhost", "localhost.localdomain", "metadata.google.internal"]);
 
 function normalizeHostnameSet(values?: string[]): Set<string> {
   if (!values || values.length === 0) {
@@ -69,10 +61,7 @@ export function isPrivateNetworkAllowedByPolicy(policy?: SsrFPolicy): boolean {
 }
 
 function shouldSkipPrivateNetworkChecks(hostname: string, policy?: SsrFPolicy): boolean {
-  return (
-    isPrivateNetworkAllowedByPolicy(policy) ||
-    normalizeHostnameSet(policy?.allowedHostnames).has(hostname)
-  );
+  return isPrivateNetworkAllowedByPolicy(policy) || normalizeHostnameSet(policy?.allowedHostnames).has(hostname);
 }
 
 function resolveIpv4SpecialUseBlockOptions(policy?: SsrFPolicy): Ipv4SpecialUseBlockOptions {
@@ -164,11 +153,7 @@ function isBlockedHostnameNormalized(normalized: string): boolean {
   if (BLOCKED_HOSTNAMES.has(normalized)) {
     return true;
   }
-  return (
-    normalized.endsWith(".localhost") ||
-    normalized.endsWith(".local") ||
-    normalized.endsWith(".internal")
-  );
+  return normalized.endsWith(".localhost") || normalized.endsWith(".local") || normalized.endsWith(".internal");
 }
 
 export function isBlockedHostnameOrIp(hostname: string, policy?: SsrFPolicy): boolean {
@@ -188,10 +173,7 @@ function assertAllowedHostOrIpOrThrow(hostnameOrIp: string, policy?: SsrFPolicy)
   }
 }
 
-function assertAllowedResolvedAddressesOrThrow(
-  results: readonly LookupAddress[],
-  policy?: SsrFPolicy,
-): void {
+function assertAllowedResolvedAddressesOrThrow(results: readonly LookupAddress[], policy?: SsrFPolicy): void {
   for (const entry of results) {
     // Reuse the exact same host/IP classifier as the pre-DNS check to avoid drift.
     if (isBlockedHostnameOrIp(entry.address, policy)) {
@@ -210,10 +192,7 @@ export function createPinnedLookup(params: {
     throw new Error(`Pinned lookup requires at least one address for ${params.hostname}`);
   }
   const fallback = params.fallback ?? dnsLookupCb;
-  const fallbackLookup = fallback as unknown as (
-    hostname: string,
-    callback: LookupCallback,
-  ) => void;
+  const fallbackLookup = fallback as unknown as (hostname: string, callback: LookupCallback) => void;
   const fallbackWithOptions = fallback as unknown as (
     hostname: string,
     options: unknown,
@@ -239,12 +218,8 @@ export function createPinnedLookup(params: {
       return fallbackWithOptions(host, options, cb);
     }
 
-    const opts =
-      typeof options === "object" && options !== null
-        ? (options as { all?: boolean; family?: number })
-        : {};
-    const requestedFamily =
-      typeof options === "number" ? options : typeof opts.family === "number" ? opts.family : 0;
+    const opts = typeof options === "object" && options !== null ? (options as { all?: boolean; family?: number }) : {};
+    const requestedFamily = typeof options === "number" ? options : typeof opts.family === "number" ? opts.family : 0;
     const candidates =
       requestedFamily === 4 || requestedFamily === 6
         ? records.filter((entry) => entry.family === requestedFamily)
@@ -354,10 +329,7 @@ export async function resolvePinnedHostnameWithPolicy(
   };
 }
 
-export async function resolvePinnedHostname(
-  hostname: string,
-  lookupFn: LookupFn = dnsLookup,
-): Promise<PinnedHostname> {
+export async function resolvePinnedHostname(hostname: string, lookupFn: LookupFn = dnsLookup): Promise<PinnedHostname> {
   return await resolvePinnedHostnameWithPolicy(hostname, { lookupFn });
 }
 
@@ -449,9 +421,6 @@ export async function closeDispatcher(dispatcher?: Dispatcher | null): Promise<v
   }
 }
 
-export async function assertPublicHostname(
-  hostname: string,
-  lookupFn: LookupFn = dnsLookup,
-): Promise<void> {
+export async function assertPublicHostname(hostname: string, lookupFn: LookupFn = dnsLookup): Promise<void> {
   await resolvePinnedHostname(hostname, lookupFn);
 }

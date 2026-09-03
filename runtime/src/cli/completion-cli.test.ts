@@ -39,9 +39,7 @@ describe("completion-cli", () => {
   it("generates fish completions for root and nested command contexts", () => {
     const script = getCompletionScript("fish", createCompletionProgram());
 
-    expect(script).toContain(
-      'complete -c openclaw -n "__fish_use_subcommand" -a "gateway" -d \'Gateway commands\'',
-    );
+    expect(script).toContain('complete -c openclaw -n "__fish_use_subcommand" -a "gateway" -d \'Gateway commands\'');
     expect(script).toContain(
       'complete -c openclaw -n "__fish_seen_subcommand_from gateway" -a "status" -d \'Show gateway status\'',
     );

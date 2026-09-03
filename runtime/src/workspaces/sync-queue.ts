@@ -46,15 +46,12 @@ type SyncQueueState = {
  * pair that this file exists to prevent. `sync-queue.plugin-graph-singleton.test.ts`
  * proves the two graphs share it, in both directions.
  */
-const state = resolveGlobalSingleton<SyncQueueState>(
-  Symbol.for("easy.workspaces.sync-queue.state"),
-  () => ({
-    pending: [],
-    pendingByKey: new Map<string, QueueItem>(),
-    runningKeys: new Set<string>(),
-    runningCount: 0,
-  }),
-);
+const state = resolveGlobalSingleton<SyncQueueState>(Symbol.for("easy.workspaces.sync-queue.state"), () => ({
+  pending: [],
+  pendingByKey: new Map<string, QueueItem>(),
+  runningKeys: new Set<string>(),
+  runningCount: 0,
+}));
 
 function syncConcurrency(): number {
   const raw = Number.parseInt(process.env.WORKSPACE_SYNC_CONCURRENCY ?? "", 10);

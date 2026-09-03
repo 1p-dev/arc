@@ -1,10 +1,4 @@
-import {
-  getAgentTags,
-  getAllAgentTags,
-  listTags,
-  reorderTags,
-  setAgentTags,
-} from "../../agents/tags/store.js";
+import { getAgentTags, getAllAgentTags, listTags, reorderTags, setAgentTags } from "../../agents/tags/store.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**

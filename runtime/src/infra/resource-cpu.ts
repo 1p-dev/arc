@@ -94,8 +94,7 @@ export class CpuPressureTracker {
     }
 
     // Ticks are evenly spaced, so a simple mean is an honest trailing average.
-    const avg =
-      this.points.reduce((sum, p) => sum + p.throttledPct, 0) / this.points.length;
+    const avg = this.points.reduce((sum, p) => sum + p.throttledPct, 0) / this.points.length;
 
     const target: CpuPressureState =
       avg >= CPU_THROTTLED_HIGH_PCT ? "high" : avg >= CPU_THROTTLED_ELEVATED_PCT ? "elevated" : "ok";
@@ -121,10 +120,7 @@ export class CpuPressureTracker {
 }
 
 /** The joined state the governor postures on: worst of memory and CPU. */
-export function joinPressureStates(
-  memory: PressureState,
-  cpu: CpuPressureState | null | undefined,
-): PressureState {
+export function joinPressureStates(memory: PressureState, cpu: CpuPressureState | null | undefined): PressureState {
   if (!cpu || cpu === "ok") {
     return memory;
   }

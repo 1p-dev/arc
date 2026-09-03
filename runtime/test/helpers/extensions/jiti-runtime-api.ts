@@ -3,18 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 
-const JITI_EXTENSIONS = [
-  ".ts",
-  ".tsx",
-  ".mts",
-  ".cts",
-  ".mtsx",
-  ".ctsx",
-  ".js",
-  ".mjs",
-  ".cjs",
-  ".json",
-] as const;
+const JITI_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".mtsx", ".ctsx", ".js", ".mjs", ".cjs", ".json"] as const;
 
 // Both package names the SDK answers to (R1 step 4): the canonical `easy` and,
 // for one release, `openclaw`. A source file may import either spelling, and
@@ -136,10 +125,7 @@ function collectSourceModuleRefs(filePath: string): SourceModuleRef[] {
   return refs;
 }
 
-function collectPluginSdkAliases(params: {
-  modulePath: string;
-  root: string;
-}): Record<string, string> {
+function collectPluginSdkAliases(params: { modulePath: string; root: string }): Record<string, string> {
   const realSpecifiers = new Set<string>();
   const stubSpecifiers = new Set<string>();
   const visitedFiles = new Set<string>();

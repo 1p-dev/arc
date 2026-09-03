@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
-import {
-  prepareOutboundMirrorRoute,
-  resolveAndApplyOutboundThreadId,
-} from "./message-action-threading.js";
+import { prepareOutboundMirrorRoute, resolveAndApplyOutboundThreadId } from "./message-action-threading.js";
 
 const ensureOutboundSessionEntry = vi.fn(async () => undefined);
 const resolveOutboundSessionRoute = vi.fn();
@@ -113,8 +110,7 @@ describe("message action threading helpers", () => {
       cfg: telegramConfig,
       to: testCase.target,
       toolContext: defaultTelegramToolContext,
-      resolveAutoThreadId: ({ to, toolContext }) =>
-        to.includes("123") ? toolContext?.currentThreadTs : undefined,
+      resolveAutoThreadId: ({ to, toolContext }) => (to.includes("123") ? toolContext?.currentThreadTs : undefined),
     });
 
     expect(actionParams.threadId).toBe(testCase.expectedThreadId);

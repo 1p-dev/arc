@@ -54,9 +54,7 @@ describe("provider seeding vs the operator's enabled bit", () => {
     );
     setProviderEnabled("vllm-local", false, "operator");
 
-    const result = seedProvidersStore(
-      cfgWith({ "vllm-local": { baseUrl: "http://127.0.0.1:8000" } }),
-    );
+    const result = seedProvidersStore(cfgWith({ "vllm-local": { baseUrl: "http://127.0.0.1:8000" } }));
 
     expect(result.skipped).toContain("vllm-local");
     expect(result.seeded).not.toContain("vllm-local");

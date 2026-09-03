@@ -50,9 +50,7 @@ describe("discord components", () => {
 
     const trigger = result.entries.find((entry) => entry.kind === "modal-trigger");
     expect(trigger?.modalId).toBe(result.modals[0]?.id);
-    expect(result.entries.find((entry) => entry.kind === "button")?.callbackData).toBe(
-      "codex:approve",
-    );
+    expect(result.entries.find((entry) => entry.kind === "button")?.callbackData).toBe("codex:approve");
     expect(result.modals[0]?.callbackData).toBe("codex:modal");
     expect(result.modals[0]?.allowedUsers).toEqual(["discord:user-1"]);
   });
@@ -128,12 +126,10 @@ describe("discord component registry", () => {
       modals: [],
     });
 
-    expect(second.resolveDiscordComponentEntry({ id: "btn_shared", consume: false })).toMatchObject(
-      {
-        id: "btn_shared",
-        label: "Shared",
-      },
-    );
+    expect(second.resolveDiscordComponentEntry({ id: "btn_shared", consume: false })).toMatchObject({
+      id: "btn_shared",
+      label: "Shared",
+    });
 
     second.clearDiscordComponentEntries();
   });

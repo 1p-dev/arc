@@ -91,36 +91,30 @@ const synologyChatConfigAdapter = createHybridChannelConfigAdapter<ResolvedSynol
     "allowInsecureSsl",
   ],
   resolveAllowFrom: (account) => account.allowedUserIds,
-  formatAllowFrom: (allowFrom) =>
-    allowFrom.map((entry) => String(entry).trim().toLowerCase()).filter(Boolean),
+  formatAllowFrom: (allowFrom) => allowFrom.map((entry) => String(entry).trim().toLowerCase()).filter(Boolean),
 });
 
-const collectSynologyChatSecurityWarnings =
-  createConditionalWarningCollector<ResolvedSynologyChatAccount>(
-    (account) =>
-      !account.token &&
-      "- Synology Chat: token is not configured. The webhook will reject all requests.",
-    (account) =>
-      !account.incomingUrl &&
-      "- Synology Chat: incomingUrl is not configured. The bot cannot send replies.",
-    (account) =>
-      account.allowInsecureSsl &&
-      "- Synology Chat: SSL verification is disabled (allowInsecureSsl=true). Only use this for local NAS with self-signed certificates.",
-    (account) =>
-      account.dangerouslyAllowNameMatching &&
-      "- Synology Chat: dangerouslyAllowNameMatching=true re-enables mutable username/nickname recipient matching for replies. Prefer stable numeric user IDs.",
-    (account) =>
-      account.dangerouslyAllowInheritedWebhookPath &&
-      account.webhookPathSource === "inherited-base" &&
-      "- Synology Chat: dangerouslyAllowInheritedWebhookPath=true opts a named account into a shared inherited webhook path. Prefer an explicit per-account webhookPath.",
-    (account) =>
-      account.dmPolicy === "open" &&
-      '- Synology Chat: dmPolicy="open" allows any user to message the bot. Consider "allowlist" for production use.',
-    (account) =>
-      account.dmPolicy === "allowlist" &&
-      account.allowedUserIds.length === 0 &&
-      '- Synology Chat: dmPolicy="allowlist" with empty allowedUserIds blocks all senders. Add users or set dmPolicy="open".',
-  );
+const collectSynologyChatSecurityWarnings = createConditionalWarningCollector<ResolvedSynologyChatAccount>(
+  (account) => !account.token && "- Synology Chat: token is not configured. The webhook will reject all requests.",
+  (account) => !account.incomingUrl && "- Synology Chat: incomingUrl is not configured. The bot cannot send replies.",
+  (account) =>
+    account.allowInsecureSsl &&
+    "- Synology Chat: SSL verification is disabled (allowInsecureSsl=true). Only use this for local NAS with self-signed certificates.",
+  (account) =>
+    account.dangerouslyAllowNameMatching &&
+    "- Synology Chat: dangerouslyAllowNameMatching=true re-enables mutable username/nickname recipient matching for replies. Prefer stable numeric user IDs.",
+  (account) =>
+    account.dangerouslyAllowInheritedWebhookPath &&
+    account.webhookPathSource === "inherited-base" &&
+    "- Synology Chat: dangerouslyAllowInheritedWebhookPath=true opts a named account into a shared inherited webhook path. Prefer an explicit per-account webhookPath.",
+  (account) =>
+    account.dmPolicy === "open" &&
+    '- Synology Chat: dmPolicy="open" allows any user to message the bot. Consider "allowlist" for production use.',
+  (account) =>
+    account.dmPolicy === "allowlist" &&
+    account.allowedUserIds.length === 0 &&
+    '- Synology Chat: dmPolicy="allowlist" with empty allowedUserIds blocks all senders. Add users or set dmPolicy="open".',
+);
 
 type SynologyChatOutboundResult = {
   channel: typeof CHANNEL_ID;
@@ -143,10 +137,7 @@ type SynologyChatPlugin = Omit<
       allowFrom?: Array<string | number>;
       normalizeEntry?: (raw: string) => string;
     } | null;
-    collectWarnings: (params: {
-      cfg: EasyConfig;
-      account: ResolvedSynologyChatAccount;
-    }) => string[];
+    collectWarnings: (params: { cfg: EasyConfig; account: ResolvedSynologyChatAccount }) => string[];
   };
   messaging: {
     normalizeTarget: (target: string) => string | undefined;
@@ -184,10 +175,7 @@ const collectSynologyChatRoutingWarnings = projectAccountConfigWarningCollector<
   ({ account, cfg }) => collectSynologyGatewayRoutingWarnings({ account, cfg }),
 );
 
-function resolveOutboundAccount(
-  cfg: EasyConfig,
-  accountId?: string | null,
-): ResolvedSynologyChatAccount {
+function resolveOutboundAccount(cfg: EasyConfig, accountId?: string | null): ResolvedSynologyChatAccount {
   return resolveAccount(cfg ?? {}, accountId);
 }
 
@@ -261,9 +249,7 @@ export function createSynologyChatPlugin(): SynologyChatPlugin {
             return waitUntilAbort(abortSignal);
           }
 
-          log?.info?.(
-            `Starting Synology Chat channel (account: ${accountId}, path: ${account.webhookPath})`,
-          );
+          log?.info?.(`Starting Synology Chat channel (account: ${accountId}, path: ${account.webhookPath})`);
           const unregister = registerSynologyWebhookRoute({ account, accountId, log });
 
           log?.info?.(`Registered HTTP route: ${account.webhookPath} for Synology Chat`);

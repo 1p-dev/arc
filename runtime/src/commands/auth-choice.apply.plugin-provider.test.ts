@@ -238,10 +238,7 @@ describe("applyAuthChoiceLoadedPluginProvider", () => {
       provider: "ollama",
       mode: "api_key",
     });
-    expect(note).toHaveBeenCalledWith(
-      "Detected local Ollama runtime.\nPulled model metadata.",
-      "Provider notes",
-    );
+    expect(note).toHaveBeenCalledWith("Detected local Ollama runtime.\nPulled model metadata.", "Provider notes");
   });
 
   it("returns an agent-scoped override for plugin auth choices when default model application is deferred", async () => {
@@ -276,10 +273,7 @@ describe("applyAuthChoiceLoadedPluginProvider", () => {
       },
     });
     expect(runProviderModelSelectedHook).not.toHaveBeenCalled();
-    expect(note).toHaveBeenCalledWith(
-      'Default model set to ollama/qwen3:4b for agent "worker".',
-      "Model configured",
-    );
+    expect(note).toHaveBeenCalledWith('Default model set to ollama/qwen3:4b for agent "worker".', "Model configured");
   });
 
   it("stops early when the plugin is disabled in config", async () => {

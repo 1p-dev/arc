@@ -1,10 +1,14 @@
 import { randomUUID } from "crypto";
+import { emitJobUpdated } from "../../../infra/domain-events/publishers.js";
+import {
+  describeOutstandingPlanItems,
+  MAX_LISTED_PLAN_ITEMS,
+  readJobPlanProgress,
+} from "../../../jobs/model/plan-progress.js";
+import { clearOperatorAttention } from "../../../jobs/model/safety.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import { listMessages, saveMessages } from "../../../jobs/store/mailbox.js";
 import { listRuns, updateRun } from "../../../jobs/store/runs.js";
-import { describeOutstandingPlanItems, MAX_LISTED_PLAN_ITEMS, readJobPlanProgress } from "../../../jobs/model/plan-progress.js";
-import { clearOperatorAttention } from "../../../jobs/model/safety.js";
-import { emitJobUpdated } from "../../../infra/domain-events/publishers.js";
 
 export function createJobCloseTool() {
   return {
@@ -51,7 +55,12 @@ export function createJobCloseTool() {
 
       if (job.status !== "active") {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "invalid_status", message: `Job is already ${job.status}.` }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ error: "invalid_status", message: `Job is already ${job.status}.` }),
+            },
+          ],
         };
       }
 
@@ -59,14 +68,16 @@ export function createJobCloseTool() {
       const activeRuns = runs.filter((run) => run.status === "active");
       if (activeRuns.length > 0) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "active_runs",
-              message: "job_close refuses active runs. Use job_cancel to stop/cancel active work.",
-              activeRunIds: activeRuns.map((run) => run.id),
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "active_runs",
+                message: "job_close refuses active runs. Use job_cancel to stop/cancel active work.",
+                activeRunIds: activeRuns.map((run) => run.id),
+              }),
+            },
+          ],
         };
       }
 
@@ -77,39 +88,43 @@ export function createJobCloseTool() {
         const progress = await readJobPlanProgress(job);
         if (progress.outstanding.length > 0 && progress.location) {
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "plan_stages_outstanding",
-                message:
-                  `This job's plan still has ${progress.outstanding.length} unchecked item(s) in ` +
-                  `${progress.location.relPath}:\n` +
-                  describeOutstandingPlanItems(progress.outstanding) +
-                  "\n\nDo the outstanding work, or edit the plan: tick an item that is already " +
-                  "done, or strike one that is genuinely not needed (`- [-] <item> -- dropped: <why>`) " +
-                  "so the plan records the decision. If neither fits, call job_close again with " +
-                  "planStagesResolved=true and planStagesResolvedReason=<why>.",
-                planPath: progress.location.relPath,
-                workspaceId: progress.location.workspaceId ?? null,
-                outstanding: progress.outstanding.slice(0, MAX_LISTED_PLAN_ITEMS),
-                outstandingCount: progress.outstanding.length,
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "plan_stages_outstanding",
+                  message:
+                    `This job's plan still has ${progress.outstanding.length} unchecked item(s) in ` +
+                    `${progress.location.relPath}:\n` +
+                    describeOutstandingPlanItems(progress.outstanding) +
+                    "\n\nDo the outstanding work, or edit the plan: tick an item that is already " +
+                    "done, or strike one that is genuinely not needed (`- [-] <item> -- dropped: <why>`) " +
+                    "so the plan records the decision. If neither fits, call job_close again with " +
+                    "planStagesResolved=true and planStagesResolvedReason=<why>.",
+                  planPath: progress.location.relPath,
+                  workspaceId: progress.location.workspaceId ?? null,
+                  outstanding: progress.outstanding.slice(0, MAX_LISTED_PLAN_ITEMS),
+                  outstandingCount: progress.outstanding.length,
+                }),
+              },
+            ],
           };
         }
       }
 
       if (planStagesResolved && !planStagesResolvedReason?.trim()) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "plan_override_needs_reason",
-              message:
-                "planStagesResolved=true requires planStagesResolvedReason explaining why the " +
-                "unchecked plan items do not block closing.",
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "plan_override_needs_reason",
+                message:
+                  "planStagesResolved=true requires planStagesResolvedReason explaining why the " +
+                  "unchecked plan items do not block closing.",
+              }),
+            },
+          ],
         };
       }
 
@@ -162,14 +177,20 @@ export function createJobCloseTool() {
       await saveMessages(jobId, messages);
 
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            closed: true,
-            jobId,
-            summary,
-          }, null, 2),
-        }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                closed: true,
+                jobId,
+                summary,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
       };
     },
   };

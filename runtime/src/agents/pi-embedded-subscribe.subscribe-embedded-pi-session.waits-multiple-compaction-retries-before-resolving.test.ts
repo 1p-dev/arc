@@ -85,11 +85,7 @@ describe("subscribeEmbeddedPiSession", () => {
 
     stop();
 
-    expect(events).toEqual([
-      { phase: "start" },
-      { phase: "end", willRetry: true },
-      { phase: "end", willRetry: false },
-    ]);
+    expect(events).toEqual([{ phase: "start" }, { phase: "end", willRetry: true }, { phase: "end", willRetry: false }]);
   });
 
   it("rejects compaction wait with AbortError when unsubscribed", async () => {

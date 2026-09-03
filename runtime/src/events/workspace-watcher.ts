@@ -1,14 +1,18 @@
 import * as fs from "node:fs";
-import { isWithin, relativeWithin } from "../canon/paths.js";
 import * as nodePath from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
-import type { PluginLogger } from "../plugins/types.js";
+import { isWithin, relativeWithin } from "../canon/paths.js";
 import { subscribeDomainEvents } from "../infra/domain-events/bus.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
-import { workspaceGet, workspaceList } from "../workspaces/manager.js";
-import { resolveWorkspaceBase } from "../workspaces/files.js";
 import { updatePlanTimestampForWorkspace } from "../jobs/store/jobs.js";
-import { createFoldChangeNotifier, type FoldChangeNotifier, type FoldChangeNotifierStats } from "./fold-change-notifier.js";
+import type { PluginLogger } from "../plugins/types.js";
+import { resolveWorkspaceBase } from "../workspaces/files.js";
+import { workspaceGet, workspaceList } from "../workspaces/manager.js";
+import {
+  createFoldChangeNotifier,
+  type FoldChangeNotifier,
+  type FoldChangeNotifierStats,
+} from "./fold-change-notifier.js";
 
 const DEBOUNCE_MS = 3000;
 const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
@@ -138,7 +142,9 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         msLoadedAt = Date.now();
       })
       .catch((err) => {
-        logger?.warn?.(`[workspace-watcher] memory-system cache refresh failed: ${err instanceof Error ? err.message : String(err)}`);
+        logger?.warn?.(
+          `[workspace-watcher] memory-system cache refresh failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
       })
       .finally(() => {
         msRefreshing = false;
@@ -226,8 +232,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
           // Shared legacy bindings (0.2.2 bound engrams to the agent's own
           // corpus project): the workspace path below notifies the same
           // project with the same relative paths — skip the duplicate.
-          const sharedWithWorkspace =
-            !!ws?.foldProjectId && ms.foldProjectId === ws.foldProjectId;
+          const sharedWithWorkspace = !!ws?.foldProjectId && ms.foldProjectId === ws.foldProjectId;
           if (!sharedWithWorkspace) {
             if (isFileRemoval) foldNotifier.recordMemorySystemRemoval(ms.slug, ms.indexedRoot, changed);
             else foldNotifier.recordMemorySystemChange(ms.slug, ms.indexedRoot, changed);
@@ -249,7 +254,9 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
           // an empty string for that case.
           const planBasePath = basePath === "." ? "" : basePath;
           updatePlanTimestampForWorkspace(ws.localPath, planBasePath).catch((err) => {
-            logger?.warn?.(`[workspace-watcher] plan.md trigger failed for ws=${ws.id} basePath=${planBasePath}: ${err instanceof Error ? err.message : String(err)}`);
+            logger?.warn?.(
+              `[workspace-watcher] plan.md trigger failed for ws=${ws.id} basePath=${planBasePath}: ${err instanceof Error ? err.message : String(err)}`,
+            );
           });
         }
 
@@ -285,14 +292,20 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
       watcherEntries.set(root, entries);
       logger?.info?.(`[workspace-watcher] watching root=${root} (${entries.length} workspaces)`);
     } catch (err) {
-      logger?.warn?.(`[workspace-watcher] failed to watch root=${root}: ${err instanceof Error ? err.message : String(err)}`);
+      logger?.warn?.(
+        `[workspace-watcher] failed to watch root=${root}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 
   function stopWatcher(root: string): void {
     const watcher = watchers.get(root);
     if (watcher) {
-      try { watcher.close(); } catch { /* ignore */ }
+      try {
+        watcher.close();
+      } catch {
+        /* ignore */
+      }
       watchers.delete(root);
     }
     watcherEntries.delete(root);
@@ -403,7 +416,12 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
       workspaceGet(event.workspaceId)
         .then((ws) => {
           if (ws?.localPath && ws.kind !== "files") {
-            addWorkspace({ id: ws.id, localPath: ws.localPath, foldProjectId: ws.foldProjectId, foldSubdir: ws.foldSubdir });
+            addWorkspace({
+              id: ws.id,
+              localPath: ws.localPath,
+              foldProjectId: ws.foldProjectId,
+              foldSubdir: ws.foldSubdir,
+            });
           }
         })
         .catch(() => undefined);
@@ -424,14 +442,21 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         // Skip agent config directories -- they don't need watching or indexing
         if (ws.kind === "files") continue;
         if (ws.localPath && fs.existsSync(ws.localPath)) {
-          valid.push({ id: ws.id, localPath: ws.localPath, foldProjectId: ws.foldProjectId, foldSubdir: ws.foldSubdir });
+          valid.push({
+            id: ws.id,
+            localPath: ws.localPath,
+            foldProjectId: ws.foldProjectId,
+            foldSubdir: ws.foldSubdir,
+          });
         }
       }
       setupWatchers(valid);
       logger?.info?.(`[workspace-watcher] started: ${watchers.size} watchers covering ${valid.length} workspaces`);
     })
     .catch((err) => {
-      logger?.warn?.(`[workspace-watcher] failed to list workspaces: ${err instanceof Error ? err.message : String(err)}`);
+      logger?.warn?.(
+        `[workspace-watcher] failed to list workspaces: ${err instanceof Error ? err.message : String(err)}`,
+      );
     });
 
   return {

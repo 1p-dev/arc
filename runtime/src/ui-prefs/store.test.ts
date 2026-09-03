@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { migrateEasyDb } from "../easy-db/schema.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { onUiPrefsUpdated } from "./events.js";
@@ -72,9 +71,9 @@ describe("easy.db UI preferences store", () => {
   it("rejects an oversized patch without changing stored preferences", () => {
     patchUiPrefs({ density: "compact" }, db);
 
-    expect(() =>
-      patchUiPrefs({ oversized: "x".repeat(MAX_UI_PREFS_BYTES) }, db),
-    ).toThrow(`ui prefs exceed ${MAX_UI_PREFS_BYTES} bytes`);
+    expect(() => patchUiPrefs({ oversized: "x".repeat(MAX_UI_PREFS_BYTES) }, db)).toThrow(
+      `ui prefs exceed ${MAX_UI_PREFS_BYTES} bytes`,
+    );
     expect(readUiPrefs(db)).toEqual({ density: "compact" });
   });
 
@@ -83,11 +82,7 @@ describe("easy.db UI preferences store", () => {
     const events: unknown[] = [];
     const unsubscribe = onUiPrefsUpdated((event) => events.push(event));
 
-    const updated = updateUiPref(
-      "density",
-      (current) => `${String(current)}-wide`,
-      db,
-    );
+    const updated = updateUiPref("density", (current) => `${String(current)}-wide`, db);
     unsubscribe();
 
     expect(updated).toBe("compact-wide");

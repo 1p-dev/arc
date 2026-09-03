@@ -274,9 +274,7 @@ describe("handleInlineActions", () => {
     );
 
     expect(result).toEqual({ kind: "reply", reply: { text: "done" } });
-    expect(ctx.Body).toBe(
-      "Act as an engineering advisor.\n\nFocus on:\nbuild me a deployment plan",
-    );
+    expect(ctx.Body).toBe("Act as an engineering advisor.\n\nFocus on:\nbuild me a deployment plan");
     expect(handleCommandsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         ctx: expect.objectContaining({

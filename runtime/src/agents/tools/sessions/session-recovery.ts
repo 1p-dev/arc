@@ -97,8 +97,7 @@ interface SessionsReloadPayload {
 }
 
 /** Loopback rationale + lifecycle live in runtime/src/gateway/loopback/client.ts. */
-const withGateway = <T>(fn: (client: LoopbackGatewayClient) => Promise<T>): Promise<T> =>
-  withLoopbackGateway(fn);
+const withGateway = <T>(fn: (client: LoopbackGatewayClient) => Promise<T>): Promise<T> => withLoopbackGateway(fn);
 
 /**
  * Populate the runtime-owned chat catalogue immediately after a transcript is
@@ -120,9 +119,7 @@ async function indexAdoptedSession(
     includeDerivedTitles: true,
     includeLastMessage: true,
   });
-  const row = listed?.sessions?.find(
-    (candidate) => candidate.key === key && candidate.sessionId === sessionId,
-  );
+  const row = listed?.sessions?.find((candidate) => candidate.key === key && candidate.sessionId === sessionId);
   if (!row) {
     throw new Error(`adopted session was not returned by sessions.list: ${key}`);
   }
@@ -141,9 +138,7 @@ async function indexAdoptedSession(
 
   const label = typeof row.label === "string" && row.label.trim() ? row.label.trim() : undefined;
   const derivedTitle =
-    typeof row.derivedTitle === "string" && row.derivedTitle.trim()
-      ? row.derivedTitle.trim()
-      : undefined;
+    typeof row.derivedTitle === "string" && row.derivedTitle.trim() ? row.derivedTitle.trim() : undefined;
   const title = label ?? derivedTitle;
   const updatedAtRaw = row.updatedAt;
   const updatedAt =
@@ -162,8 +157,7 @@ async function indexAdoptedSession(
       model: typeof row.model === "string" ? row.model : undefined,
       updatedAt,
       firstText: derivedTitle,
-      lastText:
-        typeof row.lastMessagePreview === "string" ? row.lastMessagePreview : undefined,
+      lastText: typeof row.lastMessagePreview === "string" ? row.lastMessagePreview : undefined,
       messageCount: transcript.total,
     },
   ]);
@@ -191,15 +185,12 @@ async function adoptSession(
   payload: SessionsRepointPayload & { created?: boolean };
   indexed: AdoptedSessionIndexResult;
 }> {
-  const payload = await c.request<SessionsRepointPayload & { created?: boolean }>(
-    "sessions.repoint",
-    {
-      key: params.key,
-      sessionId: params.sessionId,
-      create: true,
-      ...(params.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
-    },
-  );
+  const payload = await c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
+    key: params.key,
+    sessionId: params.sessionId,
+    create: true,
+    ...(params.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+  });
   const canonicalKey = payload?.key ?? params.key;
   const canonicalSessionId = payload?.sessionId ?? params.sessionId;
   try {
@@ -247,8 +238,7 @@ export function createSessionsRepointTool() {
       const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
       const skipExistenceCheck = params.skipExistenceCheck === true;
       if (!key) return err("missing_argument", "Pass `key` (the sessionKey to repoint).");
-      if (!sessionId)
-        return err("missing_argument", "Pass `sessionId` (the target JSONL filename UUID).");
+      if (!sessionId) return err("missing_argument", "Pass `sessionId` (the target JSONL filename UUID).");
       try {
         const payload = await withGateway((c) =>
           c.request<SessionsRepointPayload>("sessions.repoint", {
@@ -288,9 +278,7 @@ export function createSessionsReloadTool() {
     },
     async execute(_id: string, _params: Record<string, unknown>) {
       try {
-        const payload = await withGateway((c) =>
-          c.request<SessionsReloadPayload>("sessions.reload", {}),
-        );
+        const payload = await withGateway((c) => c.request<SessionsReloadPayload>("sessions.reload", {}));
         return ok({ clearedAt: payload?.clearedAt, cache: payload?.cache });
       } catch (e) {
         return err("gateway_error", e instanceof Error ? e.message : String(e));
@@ -366,11 +354,13 @@ async function resolveTrashTree(
   requestedKey: string,
 ): Promise<{ rootKey: string; items: TrashTreeItem[] }> {
   let rootKey = requestedKey;
-  let items: TrashTreeItem[] = [{
-    key: requestedKey,
-    parentKey: null,
-    parentRelation: null,
-  }];
+  let items: TrashTreeItem[] = [
+    {
+      key: requestedKey,
+      parentKey: null,
+      parentRelation: null,
+    },
+  ];
   let previousKeys = new Set(items.map((item) => item.key));
   for (let round = 0; round < 8; round++) {
     for (const item of items) await c.request("chat.abort", { sessionKey: item.key });
@@ -429,8 +419,8 @@ async function resolveTrashTree(
       if (!item.title && row?.title) item.title = row.title;
     }
     const currentKeys = new Set(items.map((item) => item.key));
-    const stable = previousKeys.size === currentKeys.size
-      && [...currentKeys].every((itemKey) => previousKeys.has(itemKey));
+    const stable =
+      previousKeys.size === currentKeys.size && [...currentKeys].every((itemKey) => previousKeys.has(itemKey));
     if (stable) return { rootKey, items };
     previousKeys = currentKeys;
   }
@@ -452,17 +442,17 @@ async function syncTrashTree(c: LoopbackGatewayClient, key: string) {
   });
   const alreadyAbsentKeys = Array.isArray(moved?.alreadyAbsentKeys)
     ? moved.alreadyAbsentKeys
-      .filter((candidate): candidate is string => typeof candidate === "string")
-      .map((candidate) => candidate.trim())
-      .filter(Boolean)
+        .filter((candidate): candidate is string => typeof candidate === "string")
+        .map((candidate) => candidate.trim())
+        .filter(Boolean)
     : [];
   if (moved?.alreadyAbsent === true) {
     const expected = new Set(resolved.items.map((item) => item.key));
     const actual = new Set(alreadyAbsentKeys);
     if (
-      expected.size === 0
-      || actual.size !== expected.size
-      || [...expected].some((sessionKey) => !actual.has(sessionKey))
+      expected.size === 0 ||
+      actual.size !== expected.size ||
+      [...expected].some((sessionKey) => !actual.has(sessionKey))
     ) {
       throw new Error("trash_already_absent_tree_unverified");
     }
@@ -471,10 +461,7 @@ async function syncTrashTree(c: LoopbackGatewayClient, key: string) {
         .filter((item) => item && typeof item.key === "string" && item.key.trim())
         .map((item) => [item.key.trim(), item]),
     );
-    if (
-      identities.size !== expected.size
-      || [...expected].some((sessionKey) => !identities.has(sessionKey))
-    ) {
+    if (identities.size !== expected.size || [...expected].some((sessionKey) => !identities.has(sessionKey))) {
       throw new Error("trash_already_absent_identities_unverified");
     }
     resolved.items = resolved.items.map((item) => ({
@@ -488,9 +475,7 @@ async function syncTrashTree(c: LoopbackGatewayClient, key: string) {
     moved: moved?.moved === true,
     alreadyAbsent: moved?.alreadyAbsent === true,
     alreadyAbsentKeys,
-    items: moved?.alreadyAbsent === true
-      ? resolved.items
-      : Array.isArray(moved?.items) ? moved.items : [],
+    items: moved?.alreadyAbsent === true ? resolved.items : Array.isArray(moved?.items) ? moved.items : [],
   };
 }
 
@@ -510,10 +495,7 @@ async function readExistingTrashTree(c: LoopbackGatewayClient, key: string) {
   };
 }
 
-async function verifyAlreadyAbsentTree(
-  c: LoopbackGatewayClient,
-  items: TrashTreeItem[],
-): Promise<void> {
+async function verifyAlreadyAbsentTree(c: LoopbackGatewayClient, items: TrashTreeItem[]): Promise<void> {
   for (const item of orderTrashTree(items, true)) {
     if (!item.sessionId) throw new Error(`missing_session_id:${item.key}`);
     const deleted = await c.request<{
@@ -529,14 +511,12 @@ async function verifyAlreadyAbsentTree(
       ...(item.parentKey ? { parentKey: item.parentKey } : {}),
     });
     if (
-      deleted?.storeVerified !== true
-      || deleted?.purgeVerified !== true
-      || deleted?.linksVerified !== true
-      || deleted?.purgeOutcome !== "already_absent"
+      deleted?.storeVerified !== true ||
+      deleted?.purgeVerified !== true ||
+      deleted?.linksVerified !== true ||
+      deleted?.purgeOutcome !== "already_absent"
     ) {
-      throw new Error(
-        `already_absent_delete_unverified:${item.key}:${deleted?.purgeOutcome ?? "missing_outcome"}`,
-      );
+      throw new Error(`already_absent_delete_unverified:${item.key}:${deleted?.purgeOutcome ?? "missing_outcome"}`);
     }
   }
 }
@@ -564,12 +544,8 @@ async function runRestoreFromTrashOp(
       sessionId: item.sessionId,
       create: true,
       restoreDeletedArchive: true,
-      ...(item.parentKey && item.parentRelation === "spawnedBy"
-        ? { spawnedBy: item.parentKey }
-        : {}),
-      ...(item.parentKey && item.parentRelation === "parentSessionKey"
-        ? { parentSessionKey: item.parentKey }
-        : {}),
+      ...(item.parentKey && item.parentRelation === "spawnedBy" ? { spawnedBy: item.parentKey } : {}),
+      ...(item.parentKey && item.parentRelation === "parentSessionKey" ? { parentSessionKey: item.parentKey } : {}),
     });
     if (restored?.sessionId && restored.sessionId !== item.sessionId) {
       throw new Error(`trash_restore_generation_conflict:${item.key}`);
@@ -579,19 +555,19 @@ async function runRestoreFromTrashOp(
     }
   }
 
-  const restored = await c.request<{ restored?: boolean; sessionKeys?: string[] }>(
-    "trash.restore",
-    { type: "chat", key: tree.rootKey },
-  );
+  const restored = await c.request<{ restored?: boolean; sessionKeys?: string[] }>("trash.restore", {
+    type: "chat",
+    key: tree.rootKey,
+  });
   const restoredSessionKeys = Array.isArray(restored?.sessionKeys)
     ? restored.sessionKeys.filter((candidate): candidate is string => typeof candidate === "string")
     : [];
   const expected = new Set(tree.items.map((item) => item.key));
   const actual = new Set(restoredSessionKeys);
   if (
-    restored?.restored !== true
-    || actual.size !== expected.size
-    || [...expected].some((sessionKey) => !actual.has(sessionKey))
+    restored?.restored !== true ||
+    actual.size !== expected.size ||
+    [...expected].some((sessionKey) => !actual.has(sessionKey))
   ) {
     throw new Error("trash_restore_tree_unverified");
   }
@@ -614,30 +590,25 @@ async function runDeleteOp(
   alreadyAbsent: boolean;
 }> {
   const forceTrashGeneration = mode === "force_permanent";
-  let tree = forceTrashGeneration
-    ? await readExistingTrashTree(c, key)
-    : await syncTrashTree(c, key);
+  let tree = forceTrashGeneration ? await readExistingTrashTree(c, key) : await syncTrashTree(c, key);
   if (tree.alreadyAbsent) {
     await verifyAlreadyAbsentTree(c, tree.items);
     const verifiedSessionKeys = tree.items.map((item) => item.key);
-    const cleaned = await c.request<{ cleaned?: boolean; sessionKeys?: string[] }>(
-      "trash.cleanupAbsent",
-      {
-        type: "chat",
-        key: tree.rootKey,
-        items: tree.items,
-        verifiedSessionKeys,
-      },
-    );
+    const cleaned = await c.request<{ cleaned?: boolean; sessionKeys?: string[] }>("trash.cleanupAbsent", {
+      type: "chat",
+      key: tree.rootKey,
+      items: tree.items,
+      verifiedSessionKeys,
+    });
     const cleanedKeys = new Set(
       Array.isArray(cleaned?.sessionKeys)
         ? cleaned.sessionKeys.filter((candidate): candidate is string => typeof candidate === "string")
         : [],
     );
     if (
-      cleaned?.cleaned !== true
-      || cleanedKeys.size !== verifiedSessionKeys.length
-      || verifiedSessionKeys.some((sessionKey) => !cleanedKeys.has(sessionKey))
+      cleaned?.cleaned !== true ||
+      cleanedKeys.size !== verifiedSessionKeys.length ||
+      verifiedSessionKeys.some((sessionKey) => !cleanedKeys.has(sessionKey))
     ) {
       throw new Error("trash_absent_cleanup_unverified");
     }
@@ -683,20 +654,16 @@ async function runDeleteOp(
         ...(item.parentKey ? { parentKey: item.parentKey } : {}),
       });
       if (
-        deleted?.storeVerified !== true
-        || deleted?.purgeVerified !== true
-        || deleted?.linksVerified !== true
-        || (deleted?.purgeOutcome !== "deleted" && deleted?.purgeOutcome !== "already_absent")
+        deleted?.storeVerified !== true ||
+        deleted?.purgeVerified !== true ||
+        deleted?.linksVerified !== true ||
+        (deleted?.purgeOutcome !== "deleted" && deleted?.purgeOutcome !== "already_absent")
       ) {
-        throw new Error(
-          `permanent_delete_unverified:${item.key}:${deleted?.purgeOutcome ?? "missing_outcome"}`,
-        );
+        throw new Error(`permanent_delete_unverified:${item.key}:${deleted?.purgeOutcome ?? "missing_outcome"}`);
       }
       verifiedSessionKeys.add(item.key);
     }
-    tree = forceTrashGeneration
-      ? await readExistingTrashTree(c, tree.rootKey)
-      : await syncTrashTree(c, tree.rootKey);
+    tree = forceTrashGeneration ? await readExistingTrashTree(c, tree.rootKey) : await syncTrashTree(c, tree.rootKey);
     stable = tree.items.every((item) => verifiedSessionKeys.has(item.key));
     if (stable) break;
   }
@@ -713,9 +680,9 @@ async function runDeleteOp(
       : [],
   );
   if (
-    purged?.purged !== true
-    || purgedKeys.size !== verifiedSessionKeys.size
-    || [...verifiedSessionKeys].some((sessionKey) => !purgedKeys.has(sessionKey))
+    purged?.purged !== true ||
+    purgedKeys.size !== verifiedSessionKeys.size ||
+    [...verifiedSessionKeys].some((sessionKey) => !purgedKeys.has(sessionKey))
   ) {
     throw new Error("trash_purge_tree_unverified");
   }
@@ -733,8 +700,7 @@ export function createSessionsBatchTool() {
   return {
     name: "oc_sessions_batch",
     label: "Session Recovery Batch",
-    description:
-      `Run up to ${BATCH_MAX_OPS} manually reviewed session-recovery operations on one gateway connection. Start catalogue-drift work with an oc_session_index_repair dry-run. Use typed Trash restore/delete for removed chats; never derive destructive operations from the retired divergence scanners. Each operation runs sequentially and failures do not stop the batch. Supported operations are "repoint" (swap an existing entry's sessionId), "adopt" (create an entry from an existing JSONL), and "delete" (move to Trash by default; set \`mode: "permanent"\` only for explicit irreversible deletion). A delete with a wrong or truncated key returns \`not_found\`. Use the dedicated rename and repoint flow for "restore_from_archive" operations.`,
+    description: `Run up to ${BATCH_MAX_OPS} manually reviewed session-recovery operations on one gateway connection. Start catalogue-drift work with an oc_session_index_repair dry-run. Use typed Trash restore/delete for removed chats; never derive destructive operations from the retired divergence scanners. Each operation runs sequentially and failures do not stop the batch. Supported operations are "repoint" (swap an existing entry's sessionId), "adopt" (create an entry from an existing JSONL), and "delete" (move to Trash by default; set \`mode: "permanent"\` only for explicit irreversible deletion). A delete with a wrong or truncated key returns \`not_found\`. Use the dedicated rename and repoint flow for "restore_from_archive" operations.`,
     parameters: {
       type: "object",
       properties: {
@@ -751,7 +717,8 @@ export function createSessionsBatchTool() {
               mode: {
                 type: "string",
                 enum: ["trash", "permanent", "force_permanent"],
-                description: "Delete mode. Defaults to reversible Trash. force_permanent is only for a broken typed Trash record and preserves any different current generation at the same key.",
+                description:
+                  "Delete mode. Defaults to reversible Trash. force_permanent is only for a broken typed Trash record and preserves any different current generation at the same key.",
               },
             },
             required: ["do", "key"],
@@ -767,10 +734,7 @@ export function createSessionsBatchTool() {
         return err("missing_argument", "Pass `ops` (an array of operations).");
       }
       if (ops.length > BATCH_MAX_OPS) {
-        return err(
-          "too_many_ops",
-          `Batch size cap is ${BATCH_MAX_OPS}; split into chunks (got ${ops.length}).`,
-        );
+        return err("too_many_ops", `Batch size cap is ${BATCH_MAX_OPS}; split into chunks (got ${ops.length}).`);
       }
       try {
         const results = await withGateway(async (c) => {
@@ -783,8 +747,7 @@ export function createSessionsBatchTool() {
             }
             try {
               if (op.do === "repoint" || op.do === "adopt") {
-                const sessionId =
-                  typeof op.sessionId === "string" ? op.sessionId.trim() : "";
+                const sessionId = typeof op.sessionId === "string" ? op.sessionId.trim() : "";
                 if (!sessionId) {
                   out.push({
                     key,
@@ -803,14 +766,11 @@ export function createSessionsBatchTool() {
                           skipExistenceCheck: op.skipExistenceCheck,
                         })
                       ).payload
-                    : await c.request<SessionsRepointPayload & { created?: boolean }>(
-                        "sessions.repoint",
-                        {
-                          key,
-                          sessionId,
-                          ...(op.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
-                        },
-                      );
+                    : await c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
+                        key,
+                        sessionId,
+                        ...(op.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+                      });
                 out.push({
                   key,
                   do: op.do,
@@ -832,9 +792,7 @@ export function createSessionsBatchTool() {
                   ok: matched,
                   deleted: matched,
                   alreadyAbsent,
-                  ...(matched
-                    ? {}
-                    : { error: "not_found: no session matched this key (nothing deleted)" }),
+                  ...(matched ? {} : { error: "not_found: no session matched this key (nothing deleted)" }),
                 });
               } else {
                 out.push({
@@ -894,8 +852,7 @@ export function createSessionsRecoverAllTool() {
   return {
     name: "oc_sessions_recover_all",
     label: "Recover All Sessions (one call)",
-    description:
-      `Apply a manually reviewed legacy recovery action list in one call. For current catalogue drift, start with an oc_session_index_repair dry-run; for removed chats, use typed Trash restore/delete. Do not source actions from the retired divergence scanners. This tool splits work into ${BATCH_MAX_OPS}-op chunks on one gateway connection. Filters by \`phase\`: "auto" (default) handles repoint + adopt, "delete" uses reversible Trash deletion unless an action explicitly requests permanent mode, and "all" runs both. \`restore_from_archive\` actions are always skipped; use the dedicated tool for those.`,
+    description: `Apply a manually reviewed legacy recovery action list in one call. For current catalogue drift, start with an oc_session_index_repair dry-run; for removed chats, use typed Trash restore/delete. Do not source actions from the retired divergence scanners. This tool splits work into ${BATCH_MAX_OPS}-op chunks on one gateway connection. Filters by \`phase\`: "auto" (default) handles repoint + adopt, "delete" uses reversible Trash deletion unless an action explicitly requests permanent mode, and "all" runs both. \`restore_from_archive\` actions are always skipped; use the dedicated tool for those.`,
     parameters: {
       type: "object",
       properties: {
@@ -933,12 +890,9 @@ export function createSessionsRecoverAllTool() {
       required: ["actions"],
     },
     async execute(_id: string, params: Record<string, unknown>) {
-      const actions = Array.isArray(params.actions)
-        ? (params.actions as RecoverableAction[])
-        : [];
+      const actions = Array.isArray(params.actions) ? (params.actions as RecoverableAction[]) : [];
       const phaseRaw = typeof params.phase === "string" ? params.phase : "auto";
-      const phase: "auto" | "delete" | "all" =
-        phaseRaw === "delete" || phaseRaw === "all" ? phaseRaw : "auto";
+      const phase: "auto" | "delete" | "all" = phaseRaw === "delete" || phaseRaw === "all" ? phaseRaw : "auto";
 
       if (actions.length === 0) {
         return err("missing_argument", "Pass a manually reviewed `actions` array.");
@@ -957,15 +911,13 @@ export function createSessionsRecoverAllTool() {
         return op.do === "repoint" || op.do === "adopt" || op.do === "delete";
       };
 
-      const ops: BatchOp[] = actions
-        .filter(allow)
-        .map((a) => ({
-          do: a.do as BatchOp["do"],
-          key: a.key,
-          ...(a.sessionId ? { sessionId: a.sessionId } : {}),
-          ...(a.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
-          ...(a.mode ? { mode: a.mode } : {}),
-        }));
+      const ops: BatchOp[] = actions.filter(allow).map((a) => ({
+        do: a.do as BatchOp["do"],
+        key: a.key,
+        ...(a.sessionId ? { sessionId: a.sessionId } : {}),
+        ...(a.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+        ...(a.mode ? { mode: a.mode } : {}),
+      }));
 
       const skipped = actions.length - ops.length;
 
@@ -991,8 +943,7 @@ export function createSessionsRecoverAllTool() {
               }
               try {
                 if (op.do === "repoint" || op.do === "adopt") {
-                  const sessionId =
-                    typeof op.sessionId === "string" ? op.sessionId.trim() : "";
+                  const sessionId = typeof op.sessionId === "string" ? op.sessionId.trim() : "";
                   if (!sessionId) {
                     out.push({
                       key,
@@ -1011,14 +962,11 @@ export function createSessionsRecoverAllTool() {
                             skipExistenceCheck: op.skipExistenceCheck,
                           })
                         ).payload
-                      : await c.request<SessionsRepointPayload & { created?: boolean }>(
-                          "sessions.repoint",
-                          {
-                            key,
-                            sessionId,
-                            ...(op.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
-                          },
-                        );
+                      : await c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
+                          key,
+                          sessionId,
+                          ...(op.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+                        });
                   out.push({
                     key,
                     do: op.do,
@@ -1040,9 +988,7 @@ export function createSessionsRecoverAllTool() {
                     ok: matched,
                     deleted: matched,
                     alreadyAbsent,
-                    ...(matched
-                      ? {}
-                      : { error: "not_found: no session matched this key (nothing deleted)" }),
+                    ...(matched ? {} : { error: "not_found: no session matched this key (nothing deleted)" }),
                   });
                 }
               } catch (e) {
@@ -1114,8 +1060,7 @@ export function createSessionsAdoptTool() {
       const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
       const skipExistenceCheck = params.skipExistenceCheck === true;
       if (!key) return err("missing_argument", "Pass `key` (the sessionKey to adopt).");
-      if (!sessionId)
-        return err("missing_argument", "Pass `sessionId` (the target JSONL filename UUID).");
+      if (!sessionId) return err("missing_argument", "Pass `sessionId` (the target JSONL filename UUID).");
       try {
         const { payload, indexed } = await withGateway((c) =>
           adoptSession(c, {
@@ -1160,8 +1105,7 @@ export function createSessionsRestoreFromArchiveTool() {
         },
         archive: {
           type: "string",
-          description:
-            "Absolute path to the archive JSONL (e.g. /home/.../<sid>.jsonl.reset.<ts>).",
+          description: "Absolute path to the archive JSONL (e.g. /home/.../<sid>.jsonl.reset.<ts>).",
         },
         sessionId: {
           type: "string",
@@ -1177,8 +1121,7 @@ export function createSessionsRestoreFromArchiveTool() {
       const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
       if (!key) return err("missing_argument", "Pass `key` (the sessionKey to reconnect).");
       if (!archive) return err("missing_argument", "Pass `archive` (path to the .reset/.deleted file).");
-      if (!sessionId)
-        return err("missing_argument", "Pass `sessionId` (the JSONL filename UUID).");
+      if (!sessionId) return err("missing_argument", "Pass `sessionId` (the JSONL filename UUID).");
       if (getTrashItem("chat", key)) {
         return err(
           "trash_restore_required",
@@ -1279,9 +1222,7 @@ export function createSessionsRestoreFromArchiveTool() {
 
       try {
         const canonicalKey = payload?.key ?? key;
-        const indexed = await withGateway((c) =>
-          indexAdoptedSession(c, canonicalKey, payload?.sessionId ?? sessionId),
-        );
+        const indexed = await withGateway((c) => indexAdoptedSession(c, canonicalKey, payload?.sessionId ?? sessionId));
         return ok({
           key: canonicalKey,
           sessionId,
@@ -1313,7 +1254,7 @@ export function createSessionsDeleteTool() {
     name: "oc_sessions_delete",
     label: "Trash or Permanently Delete Chat",
     description:
-      "Move a chat and every linked child chat to the global Trash, or permanently delete the complete subtree's runtime entries, captured transcript generations, typed Trash records, parent links and chat-catalogue rows. `mode` defaults to `trash`, which is reversible and preserves live transcripts. Use `mode: \"permanent\"` only when the operator explicitly wants irreversible deletion. Use `mode: \"force_permanent\"` only when the operator explicitly asks to remove a broken typed Trash record that normal permanent deletion refused. It purges only the immutable trashed generations and preserves a different current generation at the same key. If the entire requested tree is authoritatively absent, the tool verifies `sessions.delete` for every exact runtime identity and returns `alreadyAbsent: true` without creating a Trash marker. Permission, database and filesystem uncertainty remain errors. Never edit `sessions.db`, `easy.db` or transcript files by hand.",
+      'Move a chat and every linked child chat to the global Trash, or permanently delete the complete subtree\'s runtime entries, captured transcript generations, typed Trash records, parent links and chat-catalogue rows. `mode` defaults to `trash`, which is reversible and preserves live transcripts. Use `mode: "permanent"` only when the operator explicitly wants irreversible deletion. Use `mode: "force_permanent"` only when the operator explicitly asks to remove a broken typed Trash record that normal permanent deletion refused. It purges only the immutable trashed generations and preserves a different current generation at the same key. If the entire requested tree is authoritatively absent, the tool verifies `sessions.delete` for every exact runtime identity and returns `alreadyAbsent: true` without creating a Trash marker. Permission, database and filesystem uncertainty remain errors. Never edit `sessions.db`, `easy.db` or transcript files by hand.',
     parameters: {
       type: "object",
       properties: {
@@ -1334,15 +1275,12 @@ export function createSessionsDeleteTool() {
       const key = typeof params.key === "string" ? params.key.trim() : "";
       const mode = sessionDeleteMode(params.mode);
       if (
-        params.mode !== undefined
-        && params.mode !== "trash"
-        && params.mode !== "permanent"
-        && params.mode !== "force_permanent"
+        params.mode !== undefined &&
+        params.mode !== "trash" &&
+        params.mode !== "permanent" &&
+        params.mode !== "force_permanent"
       ) {
-        return err(
-          "invalid_argument",
-          "`mode` must be `trash`, `permanent` or `force_permanent`.",
-        );
+        return err("invalid_argument", "`mode` must be `trash`, `permanent` or `force_permanent`.");
       }
       if (!key) return err("missing_argument", "Pass `key` (the sessionKey to delete).");
       try {
@@ -1435,9 +1373,7 @@ export function createSessionsCacheStatusTool() {
     },
     async execute(_id: string, _params: Record<string, unknown>) {
       try {
-        const payload = await withGateway((c) =>
-          c.request<SessionsCacheStatusPayload>("sessions.cache_status", {}),
-        );
+        const payload = await withGateway((c) => c.request<SessionsCacheStatusPayload>("sessions.cache_status", {}));
         return ok({ cache: payload?.cache });
       } catch (e) {
         return err("gateway_error", e instanceof Error ? e.message : String(e));
@@ -1513,12 +1449,8 @@ export function createSessionsFindResetStubsTool() {
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
-      const agentId =
-        typeof params.agentId === "string" && params.agentId.trim()
-          ? params.agentId.trim()
-          : "main";
-      const keyPrefix =
-        typeof params.sessionKeyPrefix === "string" ? params.sessionKeyPrefix.trim() : "";
+      const agentId = typeof params.agentId === "string" && params.agentId.trim() ? params.agentId.trim() : "main";
+      const keyPrefix = typeof params.sessionKeyPrefix === "string" ? params.sessionKeyPrefix.trim() : "";
 
       const fs = await import("node:fs");
       const path = await import("node:path");
@@ -1542,7 +1474,12 @@ export function createSessionsFindResetStubsTool() {
       // Index the archives once: sid -> best (largest) archive, plus a flat
       // list for timestamp matching.
       const archiveRe = /^(.+)\.jsonl\.(reset|deleted)\.(.+)$/;
-      interface Arch { path: string; sid: string; tsMs: number | null; bytes: number }
+      interface Arch {
+        path: string;
+        sid: string;
+        tsMs: number | null;
+        bytes: number;
+      }
       const archives: Arch[] = [];
       const archiveBySid = new Map<string, Arch>();
       let dirEntries: string[] = [];
@@ -1656,12 +1593,7 @@ export function createSessionsFindResetStubsTool() {
             if (!msg || typeof msg !== "object") continue;
             if (msg.role === "user") {
               const c = msg.content;
-              const txt =
-                typeof c === "string"
-                  ? c
-                  : Array.isArray(c) && c[0]?.text
-                    ? String(c[0].text)
-                    : "";
+              const txt = typeof c === "string" ? c : Array.isArray(c) && c[0]?.text ? String(c[0].text) : "";
               if (!txt.startsWith("/model") && !txt.includes("[[oc:")) realTurns++;
             } else if (msg.role === "assistant") {
               // A directive ack is gateway-injected; a real reply has a real model.

@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ChannelId, type ChannelPlugin } from "../channels/plugins/types.js";
 import { handleScopedChannelError } from "../infra/channel-error-boundary.js";
-import {
-  createSubsystemLogger,
-  type SubsystemLogger,
-  runtimeForLogger,
-} from "../logging/subsystem.js";
+import { createSubsystemLogger, type SubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
 import { createEmptyPluginRegistry, type PluginRegistry } from "../plugins/registry.js";
 import { getActivePluginRegistry, setActivePluginRegistry } from "../plugins/runtime.js";
 import type { PluginRuntime } from "../plugins/runtime/types.js";
@@ -119,18 +115,13 @@ function createManager(options?: {
   const log = options?.log ?? createSubsystemLogger("gateway/server-channels-test");
   const channelLogs = { discord: log, slack: log } as Record<ChannelId, SubsystemLogger>;
   const runtime = runtimeForLogger(log);
-  const channelRuntimeEnvs = { discord: runtime, slack: runtime } as unknown as Record<
-    ChannelId,
-    RuntimeEnv
-  >;
+  const channelRuntimeEnvs = { discord: runtime, slack: runtime } as unknown as Record<ChannelId, RuntimeEnv>;
   return createChannelManager({
     loadConfig: () => options?.loadConfig?.() ?? {},
     channelLogs,
     channelRuntimeEnvs,
     ...(options?.channelRuntime ? { channelRuntime: options.channelRuntime } : {}),
-    ...(options?.resolveChannelRuntime
-      ? { resolveChannelRuntime: options.resolveChannelRuntime }
-      : {}),
+    ...(options?.resolveChannelRuntime ? { resolveChannelRuntime: options.resolveChannelRuntime } : {}),
   });
 }
 
@@ -174,18 +165,14 @@ describe("server-channels auto restart", () => {
       healthState: "restart-exhausted",
       lastError: "channel stopped without reporting an error",
     });
-    expect(hoisted.computeBackoff.mock.calls.map((call) => call[1])).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
-    ]);
+    expect(hoisted.computeBackoff.mock.calls.map((call) => call[1])).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 
     await vi.advanceTimersByTimeAsync(61 * 60_000);
     expect(startAccount).toHaveBeenCalledTimes(11);
 
     recovered = true;
     await manager.startChannel("discord", DEFAULT_ACCOUNT_ID);
-    expect(
-      manager.getRuntimeSnapshot().channelAccounts.discord?.[DEFAULT_ACCOUNT_ID],
-    ).toMatchObject({
+    expect(manager.getRuntimeSnapshot().channelAccounts.discord?.[DEFAULT_ACCOUNT_ID]).toMatchObject({
       running: true,
       reconnectAttempts: 0,
       healthState: undefined,
@@ -207,15 +194,9 @@ describe("server-channels auto restart", () => {
     const manager = createManager();
 
     await manager.startChannels();
-    expect(manager.getRuntimeSnapshot().channelAccounts.discord?.default?.lastError).toBe(
-      "not configured",
-    );
+    expect(manager.getRuntimeSnapshot().channelAccounts.discord?.default?.lastError).toBe("not configured");
 
-    manager.markChannelRestartExhausted(
-      "discord",
-      DEFAULT_ACCOUNT_ID,
-      "health monitor stop timed out",
-    );
+    manager.markChannelRestartExhausted("discord", DEFAULT_ACCOUNT_ID, "health monitor stop timed out");
 
     expect(manager.getRuntimeSnapshot().channelAccounts.discord?.default).toMatchObject({
       healthState: "restart-exhausted",
@@ -501,9 +482,10 @@ describe("server-channels auto restart", () => {
     expect(capturedSignal?.aborted).toBe(true);
     expect(taskSettled).toBe(true);
     expect(stopAccount).not.toHaveBeenCalled();
-    expect(manager.getRuntimeSnapshot().channelAccounts.discord?.["removed-account"]).toMatchObject(
-      { running: false, restartPending: false },
-    );
+    expect(manager.getRuntimeSnapshot().channelAccounts.discord?.["removed-account"]).toMatchObject({
+      running: false,
+      restartPending: false,
+    });
   });
 
   it("settles and cleans up an aborted account task before propagating a stop hook failure", async () => {
@@ -549,9 +531,10 @@ describe("server-channels auto restart", () => {
 
     expect(stopOutcome).toBe("rejected");
     expect(taskSettled).toBe(true);
-    expect(
-      manager.getRuntimeSnapshot().channelAccounts.discord?.[DEFAULT_ACCOUNT_ID],
-    ).toMatchObject({ running: false, restartPending: false });
+    expect(manager.getRuntimeSnapshot().channelAccounts.discord?.[DEFAULT_ACCOUNT_ID]).toMatchObject({
+      running: false,
+      restartPending: false,
+    });
   });
 
   it("does not resolve channelRuntime until a channel starts", async () => {
@@ -585,10 +568,7 @@ describe("server-channels auto restart", () => {
             cfg as {
               channels?: {
                 discord?: {
-                  accounts?: Record<
-                    string,
-                    TestAccount & { healthMonitor?: { enabled?: boolean } }
-                  >;
+                  accounts?: Record<string, TestAccount & { healthMonitor?: { enabled?: boolean } }>;
                 };
               };
             }
@@ -601,9 +581,7 @@ describe("server-channels auto restart", () => {
             return direct;
           }
           const normalized = (accountId ?? DEFAULT_ACCOUNT_ID).toLowerCase().replaceAll(" ", "-");
-          const matchKey = Object.keys(accounts).find(
-            (key) => key.toLowerCase().replaceAll(" ", "-") === normalized,
-          );
+          const matchKey = Object.keys(accounts).find((key) => key.toLowerCase().replaceAll(" ", "-") === normalized);
           return matchKey ? (accounts[matchKey] ?? { enabled: true, configured: true }) : {};
         },
       }),

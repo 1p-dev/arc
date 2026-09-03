@@ -3,10 +3,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
 import type { EasyConfig } from "../config/config.js";
-import {
-  DEFAULT_TEST_MODEL_CATALOG,
-  loadModelCatalog,
-} from "./reply.directive.directive-behavior.e2e-harness.js";
+import { DEFAULT_TEST_MODEL_CATALOG, loadModelCatalog } from "./reply.directive.directive-behavior.e2e-harness.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 import { getReplyFromConfig } from "./reply.js";
 

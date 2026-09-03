@@ -91,9 +91,7 @@ describe("parsePreparedSystemRunPayload", () => {
   });
 
   test("rejects legacy payloads missing argv or command text", () => {
-    expect(parsePreparedSystemRunPayload({ plan: { argv: [] }, commandText: "jq --version" })).toBe(
-      null,
-    );
+    expect(parsePreparedSystemRunPayload({ plan: { argv: [] }, commandText: "jq --version" })).toBe(null);
     expect(
       parsePreparedSystemRunPayload({
         plan: { argv: ["jq", "--version"] },

@@ -19,10 +19,7 @@ vi.mock("../../pairing/pairing-store.js", () => ({
 
 import { channelPairingHandlers } from "./channel-pairing.js";
 
-async function callHandler(
-  method: keyof typeof channelPairingHandlers,
-  params: Record<string, unknown>,
-) {
+async function callHandler(method: keyof typeof channelPairingHandlers, params: Record<string, unknown>) {
   const respond = vi.fn();
   await channelPairingHandlers[method]({
     params,
@@ -57,11 +54,7 @@ describe("channel pairing gateway methods", () => {
       accountId: "support",
     });
 
-    expect(pairingMocks.listChannelPairingRequests).toHaveBeenCalledWith(
-      "slack",
-      process.env,
-      "support",
-    );
+    expect(pairingMocks.listChannelPairingRequests).toHaveBeenCalledWith("slack", process.env, "support");
     expect(respond).toHaveBeenCalledWith(
       true,
       {
@@ -104,11 +97,7 @@ describe("channel pairing gateway methods", () => {
       code: "ABCD2345",
     });
     expect(pairingMocks.notifyPairingApproved).not.toHaveBeenCalled();
-    expect(respond).toHaveBeenCalledWith(
-      true,
-      { channel: "slack", accountId: "support", id: "sender-1" },
-      undefined,
-    );
+    expect(respond).toHaveBeenCalledWith(true, { channel: "slack", accountId: "support", id: "sender-1" }, undefined);
   });
 
   it("returns a bounded error when the code is not pending", async () => {

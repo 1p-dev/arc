@@ -1,10 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { isAccountUsable, resolveAccountAvailability } from "../canon/availability.js";
 import { upsertAuthProfile } from "./auth-profiles.js";
-import {
-  hashOAuthRefreshCredential,
-  resolveOAuthRefreshFailureGate,
-} from "./auth-profiles/oauth-refresh-failure.js";
+import { hashOAuthRefreshCredential, resolveOAuthRefreshFailureGate } from "./auth-profiles/oauth-refresh-failure.js";
 import {
   installRefusingFetch,
   loadEmbeddedRunner,
@@ -97,9 +94,7 @@ const writeTerminalFirstStore = async (
     },
     usageStats: {
       "openai:p1": { lastUsed: 1, oauthRefreshFailure: evidence },
-      "openai:p2": opts?.bothDead
-        ? { lastUsed: 2, oauthRefreshFailure: evidence }
-        : { lastUsed: 2 },
+      "openai:p2": opts?.bothDead ? { lastUsed: 2, oauthRefreshFailure: evidence } : { lastUsed: 2 },
     },
   };
   await fs.writeFile(path.join(agentDir, "auth-profiles.json"), JSON.stringify(payload));

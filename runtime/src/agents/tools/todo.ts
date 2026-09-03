@@ -1,4 +1,12 @@
-import { TodoRevisionConflictError, TodoUnknownItemError, TodoSessionNotFoundError, TodoValidationError, todoResult, todoService, type ConversationTodoEditItem } from "../../sessions/todos.js";
+import {
+  TodoRevisionConflictError,
+  TodoUnknownItemError,
+  TodoSessionNotFoundError,
+  TodoValidationError,
+  todoResult,
+  todoService,
+  type ConversationTodoEditItem,
+} from "../../sessions/todos.js";
 
 export function createTodoTool(
   registrationCtx?: { sessionKey?: string; agentId?: string },
@@ -47,10 +55,7 @@ export function createTodoTool(
       },
     } as const,
     async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
-      const sessionKey =
-        (typeof ctx?.sessionKey === "string" && ctx.sessionKey) ||
-        registrationCtx?.sessionKey ||
-        "";
+      const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationCtx?.sessionKey || "";
       const agentId = (typeof ctx?.agentId === "string" && ctx.agentId) || registrationCtx?.agentId;
       if (!sessionKey) {
         return {
@@ -76,8 +81,7 @@ export function createTodoTool(
             message: "action=edit requires the complete items array.",
           };
         }
-        const expectedRevision =
-          typeof params.expectedRevision === "number" ? params.expectedRevision : undefined;
+        const expectedRevision = typeof params.expectedRevision === "number" ? params.expectedRevision : undefined;
         const state = await service.edit(sessionKey, params.items as ConversationTodoEditItem[], {
           agentId,
           expectedRevision,

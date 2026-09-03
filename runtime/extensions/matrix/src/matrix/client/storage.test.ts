@@ -102,22 +102,13 @@ describe("matrix client storage paths", () => {
     });
 
     expect(storagePaths.rootDir).toBe(
-      path.join(
-        stateDir,
-        "matrix",
-        "accounts",
-        "ops",
-        "matrix.example.org__bot_example.org",
-        storagePaths.tokenHash,
-      ),
+      path.join(stateDir, "matrix", "accounts", "ops", "matrix.example.org__bot_example.org", storagePaths.tokenHash),
     );
     expect(storagePaths.storagePath).toBe(path.join(storagePaths.rootDir, "bot-storage.json"));
     expect(storagePaths.cryptoPath).toBe(path.join(storagePaths.rootDir, "crypto"));
     expect(storagePaths.metaPath).toBe(path.join(storagePaths.rootDir, "storage-meta.json"));
     expect(storagePaths.recoveryKeyPath).toBe(path.join(storagePaths.rootDir, "recovery-key.json"));
-    expect(storagePaths.idbSnapshotPath).toBe(
-      path.join(storagePaths.rootDir, "crypto-idb-snapshot.json"),
-    );
+    expect(storagePaths.idbSnapshotPath).toBe(path.join(storagePaths.rootDir, "crypto-idb-snapshot.json"));
   });
 
   it("falls back to migrating the older flat matrix storage layout", async () => {
@@ -138,9 +129,7 @@ describe("matrix client storage paths", () => {
       env,
     });
 
-    expect(createBackupArchiveMock).toHaveBeenCalledWith(
-      expect.objectContaining({ includeWorkspace: false }),
-    );
+    expect(createBackupArchiveMock).toHaveBeenCalledWith(expect.objectContaining({ includeWorkspace: false }));
     expect(fs.existsSync(path.join(legacyRoot, "bot-storage.json"))).toBe(false);
     expect(fs.readFileSync(storagePaths.storagePath, "utf8")).toBe('{"legacy":true}');
     expect(fs.existsSync(storagePaths.cryptoPath)).toBe(true);
@@ -165,9 +154,7 @@ describe("matrix client storage paths", () => {
       env,
     });
 
-    expect(createBackupArchiveMock).toHaveBeenCalledWith(
-      expect.objectContaining({ includeWorkspace: false }),
-    );
+    expect(createBackupArchiveMock).toHaveBeenCalledWith(expect.objectContaining({ includeWorkspace: false }));
     expect(fs.readFileSync(storagePaths.storagePath, "utf8")).toBe('{"new":true}');
     expect(fs.existsSync(path.join(legacyRoot, "crypto"))).toBe(false);
     expect(fs.existsSync(storagePaths.cryptoPath)).toBe(true);

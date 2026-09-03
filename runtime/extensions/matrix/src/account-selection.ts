@@ -1,8 +1,4 @@
-import {
-  DEFAULT_ACCOUNT_ID,
-  normalizeAccountId,
-  normalizeOptionalAccountId,
-} from "easy/plugin-sdk/account-id";
+import { DEFAULT_ACCOUNT_ID, normalizeAccountId, normalizeOptionalAccountId } from "easy/plugin-sdk/account-id";
 import {
   listCombinedAccountIds,
   listConfiguredAccountIds,
@@ -20,10 +16,7 @@ export function resolveMatrixChannelConfig(cfg: EasyConfig): Record<string, unkn
   return isRecord(cfg.channels?.matrix) ? cfg.channels.matrix : null;
 }
 
-export function findMatrixAccountEntry(
-  cfg: EasyConfig,
-  accountId: string,
-): Record<string, unknown> | null {
+export function findMatrixAccountEntry(cfg: EasyConfig, accountId: string): Record<string, unknown> | null {
   const channel = resolveMatrixChannelConfig(cfg);
   if (!channel) {
     return null;
@@ -37,10 +30,7 @@ export function findMatrixAccountEntry(
   return isRecord(entry) ? entry : null;
 }
 
-export function resolveConfiguredMatrixAccountIds(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv = process.env,
-): string[] {
+export function resolveConfiguredMatrixAccountIds(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): string[] {
   const channel = resolveMatrixChannelConfig(cfg);
   return listCombinedAccountIds({
     configuredAccountIds: listConfiguredAccountIds({
@@ -52,10 +42,7 @@ export function resolveConfiguredMatrixAccountIds(
   });
 }
 
-export function resolveMatrixDefaultOrOnlyAccountId(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv = process.env,
-): string {
+export function resolveMatrixDefaultOrOnlyAccountId(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): string {
   const channel = resolveMatrixChannelConfig(cfg);
   if (!channel) {
     return DEFAULT_ACCOUNT_ID;
@@ -72,10 +59,7 @@ export function resolveMatrixDefaultOrOnlyAccountId(
   });
 }
 
-export function requiresExplicitMatrixDefaultAccount(
-  cfg: EasyConfig,
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
+export function requiresExplicitMatrixDefaultAccount(cfg: EasyConfig, env: NodeJS.ProcessEnv = process.env): boolean {
   const channel = resolveMatrixChannelConfig(cfg);
   if (!channel) {
     return false;

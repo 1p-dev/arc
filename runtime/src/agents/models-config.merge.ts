@@ -33,10 +33,7 @@ function getProviderModelId(model: unknown): string {
   return typeof id === "string" ? id.trim() : "";
 }
 
-export function mergeProviderModels(
-  implicit: ProviderConfig,
-  explicit: ProviderConfig,
-): ProviderConfig {
+export function mergeProviderModels(implicit: ProviderConfig, explicit: ProviderConfig): ProviderConfig {
   const implicitModels = Array.isArray(implicit.models) ? implicit.models : [];
   const explicitModels = Array.isArray(explicit.models) ? explicit.models : [];
   const implicitHeaders =
@@ -63,9 +60,7 @@ export function mergeProviderModels(
   }
 
   const implicitById = new Map(
-    implicitModels
-      .map((model) => [getProviderModelId(model), model] as const)
-      .filter(([id]) => Boolean(id)),
+    implicitModels.map((model) => [getProviderModelId(model), model] as const).filter(([id]) => Boolean(id)),
   );
   const seen = new Set<string>();
 
@@ -166,9 +161,7 @@ function resolveModelApiSurface(entry: { models?: unknown } | undefined): string
   return apis.length > 0 ? JSON.stringify(apis) : undefined;
 }
 
-function resolveProviderApiSurface(
-  entry: ExistingProviderConfig | ProviderConfig | undefined,
-): string | undefined {
+function resolveProviderApiSurface(entry: ExistingProviderConfig | ProviderConfig | undefined): string | undefined {
   return resolveProviderApi(entry) ?? resolveModelApiSurface(entry);
 }
 
@@ -217,8 +210,7 @@ export function mergeWithExistingProviderSecrets(params: {
   secretRefManagedProviders: ReadonlySet<string>;
   explicitBaseUrlProviders: ReadonlySet<string>;
 }): Record<string, ProviderConfig> {
-  const { nextProviders, existingProviders, secretRefManagedProviders, explicitBaseUrlProviders } =
-    params;
+  const { nextProviders, existingProviders, secretRefManagedProviders, explicitBaseUrlProviders } = params;
   const mergedProviders: Record<string, ProviderConfig> = {};
   for (const [key, entry] of Object.entries(existingProviders)) {
     mergedProviders[key] = entry;

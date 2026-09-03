@@ -67,10 +67,7 @@ function callerInputRefusalMap(): Map<string, { error: string; message: string }
 
 /** Test seam: record a refusal as the bridge's catch would, so the
  *  bridge-records-then-healing-reads path can be exercised whole. */
-export function recordCallerInputRefusalForTests(
-  runId: string,
-  refusal: { error: string; message: string },
-): void {
+export function recordCallerInputRefusalForTests(runId: string, refusal: { error: string; message: string }): void {
   callerInputRefusalMap().set(runId, refusal);
 }
 
@@ -81,9 +78,7 @@ export function takeCallerInputRefusal(runId: string): { error: string; message:
   return found;
 }
 
-export function registerFlowRuntimeLocalBridgeHandlers(
-  handlers: Map<string, FlowRuntimeMethodHandler>,
-): void {
+export function registerFlowRuntimeLocalBridgeHandlers(handlers: Map<string, FlowRuntimeMethodHandler>): void {
   const state = bridgeState();
   for (const [method, handler] of handlers) {
     state.registeredHandlers.set(method, handler);
@@ -122,9 +117,7 @@ export function startFlowRuntimeLocalBridge(
         const body = await readRequestBody(req);
         const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
         const method = typeof parsed.method === "string" ? parsed.method : "";
-        const params = isPlainObject(parsed.params)
-          ? (parsed.params as Record<string, unknown>)
-          : {};
+        const params = isPlainObject(parsed.params) ? (parsed.params as Record<string, unknown>) : {};
         requestRunId = typeof params.runId === "string" ? params.runId : null;
         const grantId =
           typeof req.headers["x-flowdown-grant"] === "string"
@@ -263,9 +256,7 @@ function validateBridgeGrant(params: {
   return runtime.status === 401 && provider.status !== 401 ? provider : runtime;
 }
 
-export function getFlowRuntimeLocalBridgeHandlerForTests(
-  method: string,
-): FlowRuntimeMethodHandler | undefined {
+export function getFlowRuntimeLocalBridgeHandlerForTests(method: string): FlowRuntimeMethodHandler | undefined {
   return bridgeState().registeredHandlers.get(method);
 }
 

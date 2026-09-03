@@ -10,9 +10,7 @@ export function castAgentMessages(messages: unknown[]): AgentMessage[] {
   return messages as AgentMessage[];
 }
 
-export function makeAgentUserMessage(
-  overrides: Partial<UserMessage> & Pick<UserMessage, "content">,
-): UserMessage {
+export function makeAgentUserMessage(overrides: Partial<UserMessage> & Pick<UserMessage, "content">): UserMessage {
   return {
     role: "user",
     timestamp: 0,
@@ -36,8 +34,7 @@ export function makeAgentAssistantMessage(
 }
 
 export function makeAgentToolResultMessage(
-  overrides: Partial<ToolResultMessage> &
-    Pick<ToolResultMessage, "toolCallId" | "toolName" | "content">,
+  overrides: Partial<ToolResultMessage> & Pick<ToolResultMessage, "toolCallId" | "toolName" | "content">,
 ): ToolResultMessage {
   const { toolCallId, toolName, content, ...rest } = overrides;
   return {

@@ -136,14 +136,7 @@ function seedV3Store(): void {
     INSERT INTO team_chat_posts (
       post_id, thread_id, target_session_key, descriptor_json, created_at, delivered_at
     ) VALUES (?, ?, ?, ?, ?, ?)
-  `).run(
-    "post-before-upgrade",
-    "thread-closed",
-    "agent:researcher:subagent:a2a-thread-closed",
-    descriptor,
-    150,
-    null,
-  );
+  `).run("post-before-upgrade", "thread-closed", "agent:researcher:subagent:a2a-thread-closed", descriptor, 150, null);
   db.close();
 }
 
@@ -154,9 +147,7 @@ describe("team chat thread store", () => {
     expect(first.created).toBe(true);
     expect(second.created).toBe(false);
     expect(second.thread.threadId).toBe(first.thread.threadId);
-    expect(first.thread.targetSessionKey).toBe(
-      `agent:researcher:subagent:a2a-${first.thread.threadId}`,
-    );
+    expect(first.thread.targetSessionKey).toBe(`agent:researcher:subagent:a2a-${first.thread.threadId}`);
     expect(
       findPairTeamChatThread({
         requesterSessionKey: "agent:main:main",
@@ -260,9 +251,9 @@ describe("team chat thread store", () => {
           last_run_id: "run-paused",
         },
       ]);
-      expect(
-        db.prepare(`SELECT value_json FROM team_chat_settings WHERE key = 'schema_version'`).get(),
-      ).toEqual({ value_json: "4" });
+      expect(db.prepare(`SELECT value_json FROM team_chat_settings WHERE key = 'schema_version'`).get()).toEqual({
+        value_json: "4",
+      });
       expect(
         db
           .prepare(`

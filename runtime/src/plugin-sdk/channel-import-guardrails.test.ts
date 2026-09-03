@@ -52,38 +52,23 @@ type GuardedSource = {
 const SAME_CHANNEL_SDK_GUARDS: GuardedSource[] = [
   {
     path: "extensions/discord/src/shared.ts",
-    forbiddenPatterns: [
-      /["'](?:easy|openclaw)\/plugin-sdk\/discord["']/,
-      /plugin-sdk-internal\/discord/,
-    ],
+    forbiddenPatterns: [/["'](?:easy|openclaw)\/plugin-sdk\/discord["']/, /plugin-sdk-internal\/discord/],
   },
   {
     path: "extensions/slack/src/shared.ts",
-    forbiddenPatterns: [
-      /["'](?:easy|openclaw)\/plugin-sdk\/slack["']/,
-      /plugin-sdk-internal\/slack/,
-    ],
+    forbiddenPatterns: [/["'](?:easy|openclaw)\/plugin-sdk\/slack["']/, /plugin-sdk-internal\/slack/],
   },
   {
     path: "extensions/telegram/src/shared.ts",
-    forbiddenPatterns: [
-      /["'](?:easy|openclaw)\/plugin-sdk\/telegram["']/,
-      /plugin-sdk-internal\/telegram/,
-    ],
+    forbiddenPatterns: [/["'](?:easy|openclaw)\/plugin-sdk\/telegram["']/, /plugin-sdk-internal\/telegram/],
   },
   {
     path: "extensions/whatsapp/src/shared.ts",
-    forbiddenPatterns: [
-      /["'](?:easy|openclaw)\/plugin-sdk\/whatsapp["']/,
-      /plugin-sdk-internal\/whatsapp/,
-    ],
+    forbiddenPatterns: [/["'](?:easy|openclaw)\/plugin-sdk\/whatsapp["']/, /plugin-sdk-internal\/whatsapp/],
   },
   {
     path: "extensions/signal/src/shared.ts",
-    forbiddenPatterns: [
-      /["'](?:easy|openclaw)\/plugin-sdk\/signal["']/,
-      /plugin-sdk-internal\/signal/,
-    ],
+    forbiddenPatterns: [/["'](?:easy|openclaw)\/plugin-sdk\/signal["']/, /plugin-sdk-internal\/signal/],
   },
 ];
 
@@ -94,12 +79,7 @@ const SETUP_BARREL_GUARDS: GuardedSource[] = [
   },
   {
     path: "extensions/signal/src/setup-surface.ts",
-    forbiddenPatterns: [
-      /\bdetectBinary\b/,
-      /\binstallSignalCli\b/,
-      /\bformatCliCommand\b/,
-      /\bformatDocsLink\b/,
-    ],
+    forbiddenPatterns: [/\bdetectBinary\b/, /\binstallSignalCli\b/, /\bformatCliCommand\b/, /\bformatDocsLink\b/],
   },
   {
     path: "extensions/slack/src/setup-core.ts",
@@ -349,9 +329,7 @@ function collectExtensionFiles(extensionId: string): string[] {
 }
 
 function collectExtensionImports(text: string): string[] {
-  return [...text.matchAll(/["']([^"']*extensions\/[^"']+\.(?:[cm]?[jt]sx?))["']/g)].map(
-    (match) => match[1] ?? "",
-  );
+  return [...text.matchAll(/["']([^"']*extensions\/[^"']+\.(?:[cm]?[jt]sx?))["']/g)].map((match) => match[1] ?? "");
 }
 
 function collectImportSpecifiers(text: string): string[] {
@@ -361,9 +339,7 @@ function collectImportSpecifiers(text: string): string[] {
 function expectOnlyApprovedExtensionSeams(file: string, imports: string[]): void {
   for (const specifier of imports) {
     const normalized = specifier.replaceAll("\\", "/");
-    const resolved = specifier.startsWith(".")
-      ? resolve(dirname(file), specifier).replaceAll("\\", "/")
-      : normalized;
+    const resolved = specifier.startsWith(".") ? resolve(dirname(file), specifier).replaceAll("\\", "/") : normalized;
     const extensionId = resolved.match(/extensions\/([^/]+)\//)?.[1] ?? null;
     if (!extensionId || !GUARDED_CHANNEL_EXTENSIONS.has(extensionId)) {
       continue;
@@ -409,9 +385,7 @@ describe("channel import guardrails", () => {
     for (const source of SETUP_BARREL_GUARDS) {
       const importBlock = readSetupBarrelImportBlock(source.path);
       for (const pattern of source.forbiddenPatterns) {
-        expect(importBlock, `${source.path} setup import should not match ${pattern}`).not.toMatch(
-          pattern,
-        );
+        expect(importBlock, `${source.path} setup import should not match ${pattern}`).not.toMatch(pattern);
       }
     }
   });
@@ -432,18 +406,14 @@ describe("channel import guardrails", () => {
     const legacyCoreSendDepsImport = /["'][^"']*src\/infra\/outbound\/send-deps\.[cm]?[jt]s["']/;
     for (const file of collectExtensionSourceFiles()) {
       const text = readSource(file);
-      expect(text, `${file} should not import src/infra/outbound/send-deps.*`).not.toMatch(
-        legacyCoreSendDepsImport,
-      );
+      expect(text, `${file} should not import src/infra/outbound/send-deps.*`).not.toMatch(legacyCoreSendDepsImport);
     }
   });
 
   it("keeps core production files off extension private src imports", () => {
     for (const file of collectCoreSourceFiles()) {
       const text = readSource(file);
-      expect(text, `${file} should not import extensions/*/src`).not.toMatch(
-        /["'][^"']*extensions\/[^/"']+\/src\//,
-      );
+      expect(text, `${file} should not import extensions/*/src`).not.toMatch(/["'][^"']*extensions\/[^/"']+\/src\//);
     }
   });
 
@@ -482,10 +452,9 @@ describe("channel import guardrails", () => {
           continue;
         }
         const text = readSource(file);
-        expect(
-          text,
-          `${normalized} should import ${extensionId} helpers via the local api barrel`,
-        ).not.toMatch(new RegExp(`["'](?:easy|openclaw)/plugin-sdk/${extensionId}["']`, "u"));
+        expect(text, `${normalized} should import ${extensionId} helpers via the local api barrel`).not.toMatch(
+          new RegExp(`["'](?:easy|openclaw)/plugin-sdk/${extensionId}["']`, "u"),
+        );
       }
     }
   });

@@ -43,11 +43,7 @@ function renderJsonBlock(label: string, value: unknown): string {
   return `${label}\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\``;
 }
 
-function buildPluginInspectJson(params: {
-  id: string;
-  config: EasyConfig;
-  report: PluginStatusReport;
-}): {
+function buildPluginInspectJson(params: { id: string; config: EasyConfig; report: PluginStatusReport }): {
   inspect: NonNullable<ReturnType<typeof buildPluginInspectReport>>;
   compatibilityWarnings: Array<{
     code: string;
@@ -75,10 +71,7 @@ function buildPluginInspectJson(params: {
   };
 }
 
-function buildAllPluginInspectJson(params: {
-  config: EasyConfig;
-  report: PluginStatusReport;
-}): Array<{
+function buildAllPluginInspectJson(params: { config: EasyConfig; report: PluginStatusReport }): Array<{
   inspect: ReturnType<typeof buildAllPluginInspectReports>[number];
   compatibilityWarnings: Array<{
     code: string;
@@ -131,9 +124,7 @@ function findPlugin(report: PluginStatusReport, rawName: string): PluginRecord |
   if (!target) {
     return undefined;
   }
-  return report.plugins.find(
-    (plugin) => plugin.id.toLowerCase() === target || plugin.name.toLowerCase() === target,
-  );
+  return report.plugins.find((plugin) => plugin.id.toLowerCase() === target || plugin.name.toLowerCase() === target);
 }
 
 function looksLikeLocalPluginInstallSpec(raw: string): boolean {
@@ -425,11 +416,7 @@ export const handlePluginsCommand: CommandHandler = async (params, allowTextComm
     };
   }
 
-  const next = setPluginEnabledInConfig(
-    structuredClone(loaded.config),
-    plugin.id,
-    pluginsCommand.action === "enable",
-  );
+  const next = setPluginEnabledInConfig(structuredClone(loaded.config), plugin.id, pluginsCommand.action === "enable");
   const validated = validateConfigObjectWithPlugins(next);
   if (!validated.ok) {
     const issue = validated.issues[0];

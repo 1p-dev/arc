@@ -6,24 +6,13 @@ import type { ChannelPlugin } from "easy/plugin-sdk/core";
 import { createLoggerBackedRuntime } from "easy/plugin-sdk/runtime";
 import { monitorTlonProvider } from "./monitor/index.js";
 import { tlonSetupWizard } from "./setup-surface.js";
-import {
-  formatTargetHint,
-  normalizeShip,
-  parseTlonTarget,
-  resolveTlonOutboundTarget,
-} from "./targets.js";
+import { formatTargetHint, normalizeShip, parseTlonTarget, resolveTlonOutboundTarget } from "./targets.js";
 import { configureClient } from "./tlon-api.js";
 import { resolveTlonAccount } from "./types.js";
 import { authenticate } from "./urbit/auth.js";
 import { ssrfPolicyFromAllowPrivateNetwork } from "./urbit/context.js";
 import { urbitFetch } from "./urbit/fetch.js";
-import {
-  buildMediaStory,
-  sendDm,
-  sendDmWithStory,
-  sendGroupMessage,
-  sendGroupMessageWithStory,
-} from "./urbit/send.js";
+import { buildMediaStory, sendDm, sendDmWithStory, sendGroupMessage, sendGroupMessageWithStory } from "./urbit/send.js";
 import { uploadImageFromUrl } from "./urbit/upload.js";
 
 type ResolvedTlonAccount = ReturnType<typeof resolveTlonAccount>;
@@ -33,12 +22,7 @@ type ConfiguredTlonAccount = ResolvedTlonAccount & {
   code: string;
 };
 
-async function createHttpPokeApi(params: {
-  url: string;
-  code: string;
-  ship: string;
-  allowPrivateNetwork?: boolean;
-}) {
+async function createHttpPokeApi(params: { url: string; code: string; ship: string; allowPrivateNetwork?: boolean }) {
   const ssrfPolicy = ssrfPolicyFromAllowPrivateNetwork(params.allowPrivateNetwork);
   const cookie = await authenticate(params.url, params.code, { ssrfPolicy });
   const channelId = `${Math.floor(Date.now() / 1000)}-${crypto.randomUUID()}`;
@@ -89,11 +73,7 @@ async function createHttpPokeApi(params: {
   };
 }
 
-function resolveOutboundContext(params: {
-  cfg: EasyConfig;
-  accountId?: string | null;
-  to: string;
-}) {
+function resolveOutboundContext(params: { cfg: EasyConfig; accountId?: string | null; to: string }) {
   const account = resolveTlonAccount(params.cfg, params.accountId ?? undefined);
   if (!account.configured || !account.ship || !account.url || !account.code) {
     throw new Error("Tlon account not configured");

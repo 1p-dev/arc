@@ -1,8 +1,5 @@
 import { formatAllowFromLowercase } from "easy/plugin-sdk/allow-from";
-import {
-  adaptScopedAccountAccessor,
-  createScopedChannelConfigAdapter,
-} from "easy/plugin-sdk/channel-config-helpers";
+import { adaptScopedAccountAccessor, createScopedChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
 import { createChannelPluginBase } from "easy/plugin-sdk/core";
 import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/routing";
 import { hasConfiguredSecretInput } from "easy/plugin-sdk/secret-input";
@@ -35,10 +32,7 @@ export function isResolvedTelegramAccountConfigured(account: ResolvedTelegramAcc
   );
 }
 
-export function findTelegramTokenOwnerAccountId(params: {
-  cfg: EasyConfig;
-  accountId: string;
-}): string | null {
+export function findTelegramTokenOwnerAccountId(params: { cfg: EasyConfig; accountId: string }): string | null {
   const normalizedAccountId = normalizeAccountId(params.accountId);
   const tokenOwners = new Map<string, string>();
   for (const id of listTelegramAccountIds(params.cfg)) {
@@ -59,10 +53,7 @@ export function findTelegramTokenOwnerAccountId(params: {
   return null;
 }
 
-export function formatDuplicateTelegramTokenReason(params: {
-  accountId: string;
-  ownerAccountId: string;
-}): string {
+export function formatDuplicateTelegramTokenReason(params: { accountId: string; ownerAccountId: string }): string {
   return (
     `Duplicate Telegram bot token: account "${params.accountId}" shares a token with ` +
     `account "${params.ownerAccountId}". Keep one owner account per bot token.`
@@ -77,8 +68,7 @@ export const telegramConfigAdapter = createScopedChannelConfigAdapter<ResolvedTe
   defaultAccountId: resolveDefaultTelegramAccountId,
   clearBaseFields: ["botToken", "tokenFile", "name"],
   resolveAllowFrom: (account: ResolvedTelegramAccount) => account.config.allowFrom,
-  formatAllowFrom: (allowFrom) =>
-    formatAllowFromLowercase({ allowFrom, stripPrefixRe: /^(telegram|tg):/i }),
+  formatAllowFrom: (allowFrom) => formatAllowFromLowercase({ allowFrom, stripPrefixRe: /^(telegram|tg):/i }),
   resolveDefaultTo: (account: ResolvedTelegramAccount) => account.config.defaultTo,
 });
 

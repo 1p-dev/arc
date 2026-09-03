@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
-
+import { terminationStateFromStops, type TerminationState } from "../model/termination-state.js";
+import {
+  queueJobCancellationTurn,
+  type JobCancellationTurnResult,
+  type SessionInputDeliver,
+} from "../orchestrator/completion-turn.js";
 import { appendActivity, buildActivity } from "../store/activities.js";
 import { getJob, saveJob } from "../store/jobs.js";
 import { listMessages, saveMessages } from "../store/mailbox.js";
 import { listRuns, saveRuns } from "../store/runs.js";
 import { listTasks, saveTasks } from "../store/tasks.js";
 import { listWorkerRuns, markWorkerTerminal } from "../store/worker-ledger.js";
-import { queueJobCancellationTurn, type JobCancellationTurnResult, type SessionInputDeliver } from "../orchestrator/completion-turn.js";
-import { terminationStateFromStops, type TerminationState } from "../model/termination-state.js";
 
 /**
  * Starting a job cancellation, owned once.
@@ -131,7 +134,11 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
   const job = await getJob(jobId);
   if (!job) return { status: "error", error: "not_found", message: `Job ${jobId} not found.` };
   if (job.status !== "active") {
-    return { status: "error", error: "invalid_status", message: `Job is ${job.status}; only active jobs can be cancelled.` };
+    return {
+      status: "error",
+      error: "invalid_status",
+      message: `Job is ${job.status}; only active jobs can be cancelled.`,
+    };
   }
 
   const now = new Date().toISOString();
@@ -148,7 +155,12 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
 
   const cancelledTaskIds: string[] = [];
   for (const task of tasks) {
-    if (task.status === "pending" || task.status === "planning" || task.status === "approved" || task.status === "claimed") {
+    if (
+      task.status === "pending" ||
+      task.status === "planning" ||
+      task.status === "approved" ||
+      task.status === "claimed"
+    ) {
       task.status = "cancelled";
       task.completedAt = now;
       task.result = `Cancelled: ${reason}`;
@@ -208,7 +220,10 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
 
   for (const taskId of cancelledTaskIds) {
     try {
-      await appendActivity(jobId, buildActivity(jobId, taskId, "cancelled", "orchestrator", reason.slice(0, 120), callerSessionKey));
+      await appendActivity(
+        jobId,
+        buildActivity(jobId, taskId, "cancelled", "orchestrator", reason.slice(0, 120), callerSessionKey),
+      );
     } catch (err) {
       stateWarnings.push({ step: "activity", target: taskId, error: (err as Error)?.message ?? String(err) });
     }

@@ -15,9 +15,7 @@ export type ImplicitPassthroughModelFailure = {
  * its model, generic passthrough exhausted its fallback chain, and the terminal
  * failure is a missing model. Attempt-level agent_end events remain unchanged.
  */
-export async function reportImplicitPassthroughModelFailure(
-  params: ImplicitPassthroughModelFailure,
-): Promise<boolean> {
+export async function reportImplicitPassthroughModelFailure(params: ImplicitPassthroughModelFailure): Promise<boolean> {
   if (params.requestedModel?.trim()) {
     return false;
   }

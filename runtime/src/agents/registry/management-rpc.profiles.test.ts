@@ -98,17 +98,19 @@ async function registerAndCapture(): Promise<Map<string, Handler>> {
     // Injected so this suite never runs the real creation pipeline.
     createAgentFromSpec: vi.fn(),
   };
-  return new Map(Object.entries(buildAgentManagementHandlers(overrides as never))) as Map<
-    string,
-    Handler
-  >;
+  return new Map(Object.entries(buildAgentManagementHandlers(overrides as never))) as Map<string, Handler>;
 }
 
 async function call(handlers: Map<string, Handler>, method: string, params?: unknown) {
   const handler = handlers.get(method);
   if (!handler) throw new Error(`no handler registered for ${method}`);
   let result: { ok: boolean; data: Record<string, unknown> } | undefined;
-  await handler({ params, respond: (ok, data) => { result = { ok, data }; } });
+  await handler({
+    params,
+    respond: (ok, data) => {
+      result = { ok, data };
+    },
+  });
   if (!result) throw new Error(`${method} never responded`);
   return result;
 }

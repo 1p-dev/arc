@@ -2,8 +2,8 @@
 // the System Logs page. Easy owns file discovery and rollover reads; this
 // tool only parses records, applies diagnostic filters, and bounds its output.
 
-import { LogsQueryInput } from "./registry/tool-schemas.js";
 import { toolErrorResult } from "./registry/tool-result.js";
+import { LogsQueryInput } from "./registry/tool-schemas.js";
 
 const DEFAULT_SINCE = "1h";
 const DEFAULT_LIMIT = 100;
@@ -191,23 +191,16 @@ function parseOuterLine(rawOuter: string, readerTime: string): ParsedLine | null
     return null;
   }
 
-  const meta = outer._meta && typeof outer._meta === "object"
-    ? (outer._meta as Record<string, unknown>)
-    : undefined;
-  const timestamp = typeof outer.time === "string"
-    ? outer.time
-    : typeof meta?.date === "string"
-      ? meta.date
-      : readerTime;
+  const meta = outer._meta && typeof outer._meta === "object" ? (outer._meta as Record<string, unknown>) : undefined;
+  const timestamp =
+    typeof outer.time === "string" ? outer.time : typeof meta?.date === "string" ? meta.date : readerTime;
   const timestampMs = Date.parse(timestamp);
   if (!Number.isFinite(timestampMs)) return null;
 
   const contextFromZero = parseContext(outer["0"]);
   const contextFromMeta = parseContext(meta?.name);
-  const subsystem = contextFromZero.subsystem
-    ?? contextFromZero.module
-    ?? contextFromMeta.subsystem
-    ?? contextFromMeta.module;
+  const subsystem =
+    contextFromZero.subsystem ?? contextFromZero.module ?? contextFromMeta.subsystem ?? contextFromMeta.module;
 
   const numericKeys = Object.keys(outer)
     .filter((key) => /^\d+$/.test(key))
@@ -284,8 +277,7 @@ function matchesId(filter: string | undefined, value: string | undefined): boole
   if (!value) return false;
   const wanted = filter.toLowerCase();
   const actual = value.toLowerCase();
-  return wanted === actual
-    || (wanted.length >= 8 && actual.length >= 8 && wanted.slice(0, 8) === actual.slice(0, 8));
+  return wanted === actual || (wanted.length >= 8 && actual.length >= 8 && wanted.slice(0, 8) === actual.slice(0, 8));
 }
 
 function applyFilters(line: ParsedLine, filters: Filters): boolean {
@@ -332,9 +324,8 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
         task: typeof params.task === "string" ? params.task : undefined,
         component: typeof params.component === "string" ? params.component : undefined,
         evt: typeof params.evt === "string" ? params.evt : undefined,
-        level: params.level === "info" || params.level === "warn" || params.level === "error"
-          ? params.level
-          : undefined,
+        level:
+          params.level === "info" || params.level === "warn" || params.level === "error" ? params.level : undefined,
       };
       const limit = clampLimit(params.limit);
       const historicalRange = params.until !== undefined || nowMs - sinceMs > 2 * 60 * 60 * 1_000;
@@ -355,16 +346,10 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
           selectLine,
         });
       } catch {
-        return toolErrorResult(
-          "logs_unavailable",
-          "The Easy log source could not be read.",
-        );
+        return toolErrorResult("logs_unavailable", "The Easy log source could not be read.");
       }
       if (!source.available) {
-        return toolErrorResult(
-          "logs_unavailable",
-          "No Easy log file is currently available.",
-        );
+        return toolErrorResult("logs_unavailable", "No Easy log file is currently available.");
       }
 
       let totalMatched = 0;
@@ -372,12 +357,7 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
       for (const item of source.lines) {
         const parsed = parseOuterLine(item.line, item.time);
         const timestamp = parsed ? Date.parse(parsed.ts) : Number.NaN;
-        if (
-          !parsed
-          || timestamp < sinceMs
-          || timestamp >= untilMs
-          || !applyFilters(parsed, filters)
-        ) {
+        if (!parsed || timestamp < sinceMs || timestamp >= untilMs || !applyFilters(parsed, filters)) {
           continue;
         }
         totalMatched += 1;
@@ -385,8 +365,7 @@ export function createLogsQueryTool(dependencies: LogsQueryDependencies) {
         if (entries.length > limit) entries.shift();
       }
 
-      const scanIncomplete =
-        source.scanTruncated || source.readErrors > 0 || !source.rangeStartReached;
+      const scanIncomplete = source.scanTruncated || source.readErrors > 0 || !source.rangeStartReached;
       const scan = {
         scannedBytes: source.scannedBytes,
         filesScanned: source.filesScanned,

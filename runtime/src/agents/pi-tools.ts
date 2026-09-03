@@ -12,24 +12,13 @@ import { isSubagentSessionKey } from "../routing/session-key.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
 import { resolveGatewayMessageChannel } from "../utils/message-channel.js";
 import { resolveAgentConfig } from "./agent-scope.js";
-import {
-  OPERATOR_NOTIFY_TOOL_NAME,
-  requiredRuntimeToolNames,
-  TEAMMATE_TOOL_NAME,
-  TOOLS_LOAD_NAME,
-} from "./required-runtime-tools.js";
 import { createApplyPatchTool } from "./apply-patch.js";
-import {
-  createExecTool,
-  createProcessTool,
-  type ExecToolDefaults,
-  type ProcessToolDefaults,
-} from "./bash-tools.js";
+import { createExecTool, createProcessTool, type ExecToolDefaults, type ProcessToolDefaults } from "./bash-tools.js";
 import { listChannelAgentTools } from "./channel-tools.js";
+import { createEasyTools } from "./easy-tools.js";
 import { resolveImageSanitizationLimits } from "./image-sanitization.js";
 import type { ModelAuthMode } from "./model-auth.js";
 import { hasNativeWebSearchTool } from "./model-compat.js";
-import { createEasyTools } from "./easy-tools.js";
 import { wrapToolWithAbortSignal } from "./pi-tools.abort.js";
 import { wrapToolWithBeforeToolCallHook } from "./pi-tools.before-tool-call.js";
 import {
@@ -56,12 +45,15 @@ import {
 import { cleanToolSchemaForGemini, normalizeToolParameters } from "./pi-tools.schema.js";
 import { createSandboxedSearchTool } from "./pi-tools.search.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
+import {
+  OPERATOR_NOTIFY_TOOL_NAME,
+  requiredRuntimeToolNames,
+  TEAMMATE_TOOL_NAME,
+  TOOLS_LOAD_NAME,
+} from "./required-runtime-tools.js";
 import type { SandboxContext } from "./sandbox.js";
 import { createToolFsPolicy, resolveToolFsConfig } from "./tool-fs-policy.js";
-import {
-  applyToolPolicyPipeline,
-  buildDefaultToolPolicyPipelineSteps,
-} from "./tool-policy-pipeline.js";
+import { applyToolPolicyPipeline, buildDefaultToolPolicyPipelineSteps } from "./tool-policy-pipeline.js";
 import {
   applyOwnerOnlyToolPolicy,
   collectExplicitAllowlist,
@@ -89,10 +81,7 @@ function normalizeMessageProvider(messageProvider?: string): string | undefined 
   return normalized && normalized.length > 0 ? normalized : undefined;
 }
 
-function applyMessageProviderToolPolicy(
-  tools: AnyAgentTool[],
-  messageProvider?: string,
-): AnyAgentTool[] {
+function applyMessageProviderToolPolicy(tools: AnyAgentTool[], messageProvider?: string): AnyAgentTool[] {
   const normalizedProvider = normalizeMessageProvider(messageProvider);
   if (!normalizedProvider) {
     return tools;
@@ -117,11 +106,7 @@ function applyModelProviderToolPolicy(
   return tools.filter((tool) => !TOOL_DENY_FOR_XAI_PROVIDERS.has(tool.name));
 }
 
-function isApplyPatchAllowedForModel(params: {
-  modelProvider?: string;
-  modelId?: string;
-  allowModels?: string[];
-}) {
+function isApplyPatchAllowedForModel(params: { modelProvider?: string; modelId?: string; allowModels?: string[] }) {
   const allowModels = Array.isArray(params.allowModels) ? params.allowModels : [];
   if (allowModels.length === 0) {
     return true;
@@ -133,9 +118,7 @@ function isApplyPatchAllowedForModel(params: {
   const normalizedModelId = modelId.toLowerCase();
   const provider = params.modelProvider?.trim().toLowerCase();
   const normalizedFull =
-    provider && !normalizedModelId.includes("/")
-      ? `${provider}/${normalizedModelId}`
-      : normalizedModelId;
+    provider && !normalizedModelId.includes("/") ? `${provider}/${normalizedModelId}` : normalizedModelId;
   return allowModels.some((entry) => {
     const normalized = entry.trim().toLowerCase();
     if (!normalized) {
@@ -148,8 +131,7 @@ function isApplyPatchAllowedForModel(params: {
 function resolveExecConfig(params: { cfg?: EasyConfig; agentId?: string }) {
   const cfg = params.cfg;
   const globalExec = cfg?.tools?.exec;
-  const agentExec =
-    cfg && params.agentId ? resolveAgentConfig(cfg, params.agentId)?.tools?.exec : undefined;
+  const agentExec = cfg && params.agentId ? resolveAgentConfig(cfg, params.agentId)?.tools?.exec : undefined;
   return {
     host: agentExec?.host ?? globalExec?.host,
     security: agentExec?.security ?? globalExec?.security,
@@ -165,12 +147,10 @@ function resolveExecConfig(params: { cfg?: EasyConfig; agentId?: string }) {
     }),
     backgroundMs: agentExec?.backgroundMs ?? globalExec?.backgroundMs,
     timeoutSec: agentExec?.timeoutSec ?? globalExec?.timeoutSec,
-    approvalRunningNoticeMs:
-      agentExec?.approvalRunningNoticeMs ?? globalExec?.approvalRunningNoticeMs,
+    approvalRunningNoticeMs: agentExec?.approvalRunningNoticeMs ?? globalExec?.approvalRunningNoticeMs,
     cleanupMs: agentExec?.cleanupMs ?? globalExec?.cleanupMs,
     notifyOnExit: agentExec?.notifyOnExit ?? globalExec?.notifyOnExit,
-    notifyOnExitEmptySuccess:
-      agentExec?.notifyOnExitEmptySuccess ?? globalExec?.notifyOnExitEmptySuccess,
+    notifyOnExitEmptySuccess: agentExec?.notifyOnExitEmptySuccess ?? globalExec?.notifyOnExitEmptySuccess,
     applyPatch: agentExec?.applyPatch ?? globalExec?.applyPatch,
   };
 }
@@ -181,9 +161,7 @@ export function resolveToolLoopDetectionConfig(params: {
 }): ToolLoopDetectionConfig | undefined {
   const global = params.cfg?.tools?.loopDetection;
   const agent =
-    params.agentId && params.cfg
-      ? resolveAgentConfig(params.cfg, params.agentId)?.tools?.loopDetection
-      : undefined;
+    params.agentId && params.cfg ? resolveAgentConfig(params.cfg, params.agentId)?.tools?.loopDetection : undefined;
 
   if (!agent) {
     return global;
@@ -334,15 +312,11 @@ export function createEasyCodingTools(options?: {
   const providerProfilePolicy = resolveToolProfilePolicy(providerProfile);
 
   const profilePolicyWithAlsoAllow = mergeAlsoAllowPolicy(profilePolicy, profileAlsoAllow);
-  const providerProfilePolicyWithAlsoAllow = mergeAlsoAllowPolicy(
-    providerProfilePolicy,
-    providerProfileAlsoAllow,
-  );
+  const providerProfilePolicyWithAlsoAllow = mergeAlsoAllowPolicy(providerProfilePolicy, providerProfileAlsoAllow);
   const requiredToolNames = requiredRuntimeToolNames(options?.config, agentId, !!sandbox);
   // Prefer sessionKey for process isolation scope to prevent cross-session process visibility/killing.
   // Fallback to agentId if no sessionKey is available (e.g. legacy or global contexts).
-  const scopeKey =
-    options?.exec?.scopeKey ?? options?.sessionKey ?? (agentId ? `agent:${agentId}` : undefined);
+  const scopeKey = options?.exec?.scopeKey ?? options?.sessionKey ?? (agentId ? `agent:${agentId}` : undefined);
   const subagentPolicy =
     isSubagentSessionKey(options?.sessionKey) && options?.sessionKey
       ? resolveSubagentToolPolicyForSession(options.config, options.sessionKey)
@@ -368,9 +342,7 @@ export function createEasyCodingTools(options?: {
   const allowWorkspaceWrites = sandbox?.workspaceAccess !== "ro";
   const workspaceRoot = resolveWorkspaceRoot(options?.workspaceDir);
   const protectedPathPolicy = createAgentProtectedPathPolicy({
-    capabilityRoots: [
-      ...new Set([workspaceRoot, sandboxRoot].filter((value): value is string => !!value)),
-    ],
+    capabilityRoots: [...new Set([workspaceRoot, sandboxRoot].filter((value): value is string => !!value))],
     additionalProtectedPaths: options?.agentDir?.trim()
       ? [
           {
@@ -411,8 +383,7 @@ export function createEasyCodingTools(options?: {
     : createHostWorkspaceReadTool(workspaceRoot, {
         workspaceOnly,
         protectedPathPolicy,
-        modelContextWindowTokens /* secret-scan-ok: token-count limit */:
-          options?.modelContextWindowTokens,
+        modelContextWindowTokens /* secret-scan-ok: token-count limit */: options?.modelContextWindowTokens,
         imageSanitization,
       });
   const guardedRead = sandboxRoot
@@ -434,8 +405,7 @@ export function createEasyCodingTools(options?: {
       workspaceOnly,
       protectedPathPolicy,
     });
-    const notice = (tool: AnyAgentTool) =>
-      wrapToolWorkspaceWriteNotice(tool, workspaceRoot, options?.sessionKey);
+    const notice = (tool: AnyAgentTool) => wrapToolWorkspaceWriteNotice(tool, workspaceRoot, options?.sessionKey);
     base.push(
       notice(workspaceOnly ? wrapToolWorkspaceRootGuard(edit, workspaceRoot) : edit),
       notice(workspaceOnly ? wrapToolWorkspaceRootGuard(write, workspaceRoot) : write),
@@ -464,11 +434,9 @@ export function createEasyCodingTools(options?: {
     accountId: options?.agentAccountId,
     backgroundMs: options?.exec?.backgroundMs ?? execConfig.backgroundMs,
     timeoutSec: options?.exec?.timeoutSec ?? execConfig.timeoutSec,
-    approvalRunningNoticeMs:
-      options?.exec?.approvalRunningNoticeMs ?? execConfig.approvalRunningNoticeMs,
+    approvalRunningNoticeMs: options?.exec?.approvalRunningNoticeMs ?? execConfig.approvalRunningNoticeMs,
     notifyOnExit: options?.exec?.notifyOnExit ?? execConfig.notifyOnExit,
-    notifyOnExitEmptySuccess:
-      options?.exec?.notifyOnExitEmptySuccess ?? execConfig.notifyOnExitEmptySuccess,
+    notifyOnExitEmptySuccess: options?.exec?.notifyOnExitEmptySuccess ?? execConfig.notifyOnExitEmptySuccess,
     sandbox: sandbox
       ? {
           containerName: sandbox.containerName,
@@ -489,10 +457,7 @@ export function createEasyCodingTools(options?: {
       ? null
       : createApplyPatchTool({
           cwd: sandboxRoot ?? workspaceRoot,
-          sandbox:
-            sandboxRoot && allowWorkspaceWrites
-              ? { root: sandboxRoot, bridge: sandboxFsBridge! }
-              : undefined,
+          sandbox: sandboxRoot && allowWorkspaceWrites ? { root: sandboxRoot, bridge: sandboxFsBridge! } : undefined,
           workspaceOnly: applyPatchWorkspaceOnly,
           protectedPathPolicy,
         });
@@ -541,9 +506,7 @@ export function createEasyCodingTools(options?: {
     // sandbox_search: read-only workspace search for jailed agents (fills their
     // no-search gap). Constructed whenever sandboxed (no write access needed);
     // reachability is still gated by the jail allowlist (SANDBOX_BUILTINS).
-    ...(sandboxRoot
-      ? [createSandboxedSearchTool({ root: sandboxRoot, bridge: sandboxFsBridge! })]
-      : []),
+    ...(sandboxRoot ? [createSandboxedSearchTool({ root: sandboxRoot, bridge: sandboxFsBridge! })] : []),
     ...(applyPatchTool ? [applyPatchTool as unknown as AnyAgentTool] : []),
     execTool as unknown as AnyAgentTool,
     processTool as unknown as AnyAgentTool,
@@ -569,9 +532,7 @@ export function createEasyCodingTools(options?: {
       sandboxFsBridge,
       fsPolicy,
       workspaceDir: workspaceRoot,
-      spawnWorkspaceDir: options?.spawnWorkspaceDir
-        ? resolveWorkspaceRoot(options.spawnWorkspaceDir)
-        : undefined,
+      spawnWorkspaceDir: options?.spawnWorkspaceDir ? resolveWorkspaceRoot(options.spawnWorkspaceDir) : undefined,
       sandboxed: !!sandbox,
       config: options?.config,
       pluginToolAllowlist: [
@@ -660,9 +621,7 @@ export function createEasyCodingTools(options?: {
     ),
   );
   const withAbort = options?.abortSignal
-    ? withHooks.map((tool) =>
-        inheritPluginToolMeta(tool, wrapToolWithAbortSignal(tool, options.abortSignal)),
-      )
+    ? withHooks.map((tool) => inheritPluginToolMeta(tool, wrapToolWithAbortSignal(tool, options.abortSignal)))
     : withHooks;
 
   // NOTE: Keep canonical (lowercase) tool names here.

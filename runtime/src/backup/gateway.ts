@@ -6,14 +6,9 @@
 
 import { serveFilePath } from "../agents/tools/serve-file.js";
 import { listAudit, type AuditAction } from "./audit.js";
+import { writeAudit } from "./audit.js";
 import { startExport } from "./export.js";
-import {
-  applyImport,
-  createImportRecord,
-  planImport,
-  previewImport,
-  type ImportResolution,
-} from "./import.js";
+import { applyImport, createImportRecord, planImport, previewImport, type ImportResolution } from "./import.js";
 import {
   SELECTION_KEY_BY_TYPE,
   type EntityType,
@@ -21,24 +16,14 @@ import {
   type ExportScope,
   type Selection,
 } from "./manifest.js";
+import { deleteExport, getExport, listExports, listExportParts, getImport } from "./registry.js";
+import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
   captureExportProjectGraph,
   eligibleIdsByEntityType,
   validateExportScope,
   validateSelectionAgainstProjectGraph,
 } from "./scope.js";
-import {
-  deleteExport,
-  getExport,
-  listExports,
-  listExportParts,
-  getImport,
-} from "./registry.js";
-import { writeAudit } from "./audit.js";
-import {
-  configureScheduledTaskAdapter,
-  type ScheduledTaskAdapter,
-} from "./scheduled-task-adapter.js";
 
 interface GatewayApi {
   registerGatewayMethod: (
@@ -62,10 +47,7 @@ function configureBackupRuntime(context?: { cron?: ScheduledTaskAdapter }): void
   if (context?.cron) configureScheduledTaskAdapter(context.cron);
 }
 
-export function registerBackupGatewayMethods(
-  api: GatewayApi,
-  options: BackupGatewayOptions,
-): void {
+export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGatewayOptions): void {
   const { platformVersion } = options;
 
   // -------------------------------------------------------------------------

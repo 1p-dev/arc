@@ -1,10 +1,7 @@
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging.js";
-import {
-  resolveChannelPluginIds,
-  resolveConfiguredChannelPluginIds,
-} from "../plugins/channel-plugin-ids.js";
+import { resolveChannelPluginIds, resolveConfiguredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { loadEasyPlugins } from "../plugins/loader.js";
 import { getActivePluginRegistry } from "../plugins/runtime.js";
 import type { PluginLogger } from "../plugins/types.js";

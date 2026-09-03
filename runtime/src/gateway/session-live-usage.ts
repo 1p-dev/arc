@@ -67,9 +67,7 @@ export class LiveSessionUsageTracker {
       return null;
     }
     const usageRaw =
-      message.usage && typeof message.usage === "object" && !Array.isArray(message.usage)
-        ? message.usage
-        : undefined;
+      message.usage && typeof message.usage === "object" && !Array.isArray(message.usage) ? message.usage : undefined;
     const usage = normalizeUsage(usageRaw as UsageLike | undefined);
     const totalTokens = resolvePositiveNumber(deriveSessionTotalTokens({ usage })); // secret-scan-ok: usage count
     const messageCost = readUsageCost(usageRaw);

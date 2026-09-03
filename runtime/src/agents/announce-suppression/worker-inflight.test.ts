@@ -19,12 +19,7 @@
  *     mute its coordinator for the life of the process.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import {
-  clearWorkerInFlight,
-  hasInFlightWorker,
-  markWorkerInFlight,
-} from "./worker-inflight.js";
+import { clearWorkerInFlight, hasInFlightWorker, markWorkerInFlight } from "./worker-inflight.js";
 
 const COORD = "agent:coordinator:job-1:run-1";
 const OTHER_COORD = "agent:coordinator:job-2:run-1";

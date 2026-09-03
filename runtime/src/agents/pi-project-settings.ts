@@ -36,10 +36,7 @@ function sanitizeProjectSettings(settings: PiSettingsSnapshot): PiSettingsSnapsh
   return sanitizePiSettingsSnapshot(settings);
 }
 
-function loadBundleSettingsFile(params: {
-  rootDir: string;
-  relativePath: string;
-}): PiSettingsSnapshot | null {
+function loadBundleSettingsFile(params: { rootDir: string; relativePath: string }): PiSettingsSnapshot | null {
   const absolutePath = path.join(params.rootDir, params.relativePath);
   const opened = openBoundaryFileSync({
     absolutePath,
@@ -66,10 +63,7 @@ function loadBundleSettingsFile(params: {
   }
 }
 
-export function loadEnabledBundlePiSettingsSnapshot(params: {
-  cwd: string;
-  cfg?: EasyConfig;
-}): PiSettingsSnapshot {
+export function loadEnabledBundlePiSettingsSnapshot(params: { cwd: string; cfg?: EasyConfig }): PiSettingsSnapshot {
   const workspaceDir = params.cwd.trim();
   if (!workspaceDir) {
     return {};
@@ -127,9 +121,7 @@ export function loadEnabledBundlePiSettingsSnapshot(params: {
   return snapshot;
 }
 
-export function resolveEmbeddedPiProjectSettingsPolicy(
-  cfg?: EasyConfig,
-): EmbeddedPiProjectSettingsPolicy {
+export function resolveEmbeddedPiProjectSettingsPolicy(cfg?: EasyConfig): EmbeddedPiProjectSettingsPolicy {
   const raw = cfg?.agents?.defaults?.embeddedPi?.projectSettingsPolicy;
   if (raw === "trusted" || raw === "sanitize" || raw === "ignore") {
     return raw;

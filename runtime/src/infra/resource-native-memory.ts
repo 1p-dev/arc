@@ -85,9 +85,7 @@ export function parseSmapsForNativeMemory(smaps: string): NativeMemoryBreakdown 
   return { mainArenaBytes, largestAnonBytes, totalAnonBytes, largeAnonRegions };
 }
 
-export function readNativeMemoryBreakdown(
-  pid: number | "self" = "self",
-): NativeMemoryBreakdown | null {
+export function readNativeMemoryBreakdown(pid: number | "self" = "self"): NativeMemoryBreakdown | null {
   if (process.platform !== "linux") {
     return null;
   }

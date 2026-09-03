@@ -1,15 +1,7 @@
 import { resolveAgentDir } from "easy/plugin-sdk/agent-runtime";
-import {
-  findModelInCatalog,
-  loadModelCatalog,
-  modelSupportsVision,
-} from "easy/plugin-sdk/agent-runtime";
+import { findModelInCatalog, loadModelCatalog, modelSupportsVision } from "easy/plugin-sdk/agent-runtime";
 import { resolveDefaultModelForAgent } from "easy/plugin-sdk/agent-runtime";
-import {
-  logAckFailure,
-  logTypingFailure,
-  removeAckReactionAfterReply,
-} from "easy/plugin-sdk/channel-feedback";
+import { logAckFailure, logTypingFailure, removeAckReactionAfterReply } from "easy/plugin-sdk/channel-feedback";
 import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
 import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
 import { getSessionEntry, resolveStorePath } from "easy/plugin-sdk/config-runtime";
@@ -87,15 +79,9 @@ export function pruneStickerMediaFromContext(
   if (opts?.stickerMediaIncluded === false) {
     return;
   }
-  const nextMediaPaths = Array.isArray(ctxPayload.MediaPaths)
-    ? ctxPayload.MediaPaths.slice(1)
-    : undefined;
-  const nextMediaUrls = Array.isArray(ctxPayload.MediaUrls)
-    ? ctxPayload.MediaUrls.slice(1)
-    : undefined;
-  const nextMediaTypes = Array.isArray(ctxPayload.MediaTypes)
-    ? ctxPayload.MediaTypes.slice(1)
-    : undefined;
+  const nextMediaPaths = Array.isArray(ctxPayload.MediaPaths) ? ctxPayload.MediaPaths.slice(1) : undefined;
+  const nextMediaUrls = Array.isArray(ctxPayload.MediaUrls) ? ctxPayload.MediaUrls.slice(1) : undefined;
+  const nextMediaTypes = Array.isArray(ctxPayload.MediaTypes) ? ctxPayload.MediaTypes.slice(1) : undefined;
   ctxPayload.MediaPaths = nextMediaPaths && nextMediaPaths.length > 0 ? nextMediaPaths : undefined;
   ctxPayload.MediaUrls = nextMediaUrls && nextMediaUrls.length > 0 ? nextMediaUrls : undefined;
   ctxPayload.MediaTypes = nextMediaTypes && nextMediaTypes.length > 0 ? nextMediaTypes : undefined;
@@ -296,8 +282,7 @@ export const dispatchTelegramMessage = async ({
     }
     return {
       segments,
-      suppressedReasoningOnly:
-        Boolean(split.reasoningText) && suppressReasoning && !split.answerText,
+      suppressedReasoningOnly: Boolean(split.reasoningText) && suppressReasoning && !split.answerText,
     };
   };
   const resetDraftLaneState = (lane: DraftLaneState) => {
@@ -311,10 +296,7 @@ export const dispatchTelegramMessage = async ({
       // so it remains visible across tool boundaries.
       const materializedId = await answerLane.stream?.materialize?.();
       const previewMessageId = materializedId ?? answerLane.stream?.messageId();
-      if (
-        typeof previewMessageId === "number" &&
-        activePreviewLifecycleByLane.answer === "transient"
-      ) {
+      if (typeof previewMessageId === "number" && activePreviewLifecycleByLane.answer === "transient") {
         archivedAnswerPreviews.push({
           messageId: previewMessageId,
           textSnapshot: answerLane.lastPartialText,
@@ -345,11 +327,7 @@ export const dispatchTelegramMessage = async ({
     // Some providers briefly emit a shorter prefix snapshot (for example
     // "Sure." -> "Sure" -> "Sure."). Keep the longer preview to avoid
     // visible punctuation flicker.
-    if (
-      lane.lastPartialText &&
-      lane.lastPartialText.startsWith(text) &&
-      text.length < lane.lastPartialText.length
-    ) {
+    if (lane.lastPartialText && lane.lastPartialText.startsWith(text) && text.length < lane.lastPartialText.length) {
       return;
     }
     lane.lastPartialText = text;
@@ -443,9 +421,7 @@ export const dispatchTelegramMessage = async ({
   }
 
   const replyQuoteText =
-    ctxPayload.ReplyToIsQuote && ctxPayload.ReplyToBody
-      ? ctxPayload.ReplyToBody.trim() || undefined
-      : undefined;
+    ctxPayload.ReplyToIsQuote && ctxPayload.ReplyToBody ? ctxPayload.ReplyToBody.trim() || undefined : undefined;
   const deliveryState = createLaneDeliveryStateTracker();
   const clearGroupHistory = () => {
     if (isGroup && historyKey) {
@@ -555,9 +531,7 @@ export const dispatchTelegramMessage = async ({
         logVerbose("auto-topic-label: SessionKey is absent, skipping first-turn detection");
       }
     } catch (err) {
-      logVerbose(
-        `auto-topic-label: session store error: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      logVerbose(`auto-topic-label: session store error: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -609,9 +583,8 @@ export const dispatchTelegramMessage = async ({
             queuedFinal = true;
             return;
           }
-          const previewButtons = (
-            payload.channelData?.telegram as { buttons?: TelegramInlineButtons } | undefined
-          )?.buttons;
+          const previewButtons = (payload.channelData?.telegram as { buttons?: TelegramInlineButtons } | undefined)
+            ?.buttons;
           const split = splitTextIntoLaneSegments(payload.text);
           const segments = split.segments;
           const reply = resolveSendableOutboundReplyParts(payload);
@@ -623,9 +596,7 @@ export const dispatchTelegramMessage = async ({
               return;
             }
             const bufferedButtons = (
-              buffered.payload.channelData?.telegram as
-                | { buttons?: TelegramInlineButtons }
-                | undefined
+              buffered.payload.channelData?.telegram as { buttons?: TelegramInlineButtons } | undefined
             )?.buttons;
             await deliverLaneText({
               laneName: "answer",
@@ -638,11 +609,7 @@ export const dispatchTelegramMessage = async ({
           };
 
           for (const segment of segments) {
-            if (
-              segment.lane === "answer" &&
-              info.kind === "final" &&
-              reasoningStepState.shouldBufferFinalAnswer()
-            ) {
+            if (segment.lane === "answer" && info.kind === "final" && reasoningStepState.shouldBufferFinalAnswer()) {
               reasoningStepState.bufferFinalAnswer({
                 payload,
                 text: segment.text,
@@ -778,9 +745,7 @@ export const dispatchTelegramMessage = async ({
               await statusReactionController.setTool(payload.name);
             }
           : undefined,
-        onCompactionStart: statusReactionController
-          ? () => statusReactionController.setCompacting()
-          : undefined,
+        onCompactionStart: statusReactionController ? () => statusReactionController.setCompacting() : undefined,
         onCompactionEnd: statusReactionController
           ? async () => {
               statusReactionController.cancelPending();
@@ -798,10 +763,7 @@ export const dispatchTelegramMessage = async ({
     // before stream cleanup so boundary rotations/materialization complete first.
     await draftLaneEventQueue;
     // Must stop() first to flush debounced content before clear() wipes state.
-    const streamCleanupStates = new Map<
-      NonNullable<DraftLaneState["stream"]>,
-      { shouldClear: boolean }
-    >();
+    const streamCleanupStates = new Map<NonNullable<DraftLaneState["stream"]>, { shouldClear: boolean }>();
     const lanesToCleanup: Array<{ laneName: LaneName; lane: DraftLaneState }> = [
       { laneName: "answer", lane: answerLane },
       { laneName: "reasoning", lane: reasoningLane },
@@ -817,11 +779,8 @@ export const dispatchTelegramMessage = async ({
       const hasBoundaryFinalizedActivePreview =
         laneState.laneName === "answer" &&
         typeof activePreviewMessageId === "number" &&
-        archivedAnswerPreviews.some(
-          (p) => p.deleteIfUnused === false && p.messageId === activePreviewMessageId,
-        );
-      const shouldClear =
-        !retainPreviewOnCleanupByLane[laneState.laneName] && !hasBoundaryFinalizedActivePreview;
+        archivedAnswerPreviews.some((p) => p.deleteIfUnused === false && p.messageId === activePreviewMessageId);
+      const shouldClear = !retainPreviewOnCleanupByLane[laneState.laneName] && !hasBoundaryFinalizedActivePreview;
       const existing = streamCleanupStates.get(stream);
       if (!existing) {
         streamCleanupStates.set(stream, { shouldClear });
@@ -842,18 +801,14 @@ export const dispatchTelegramMessage = async ({
       try {
         await bot.api.deleteMessage(chatId, archivedPreview.messageId);
       } catch (err) {
-        logVerbose(
-          `telegram: archived answer preview cleanup failed (${archivedPreview.messageId}): ${String(err)}`,
-        );
+        logVerbose(`telegram: archived answer preview cleanup failed (${archivedPreview.messageId}): ${String(err)}`);
       }
     }
     for (const messageId of archivedReasoningPreviewIds) {
       try {
         await bot.api.deleteMessage(chatId, messageId);
       } catch (err) {
-        logVerbose(
-          `telegram: archived reasoning preview cleanup failed (${messageId}): ${String(err)}`,
-        );
+        logVerbose(`telegram: archived reasoning preview cleanup failed (${messageId}): ${String(err)}`);
       }
     }
   }
@@ -861,8 +816,7 @@ export const dispatchTelegramMessage = async ({
   const deliverySummary = deliveryState.snapshot();
   if (
     dispatchError ||
-    (!deliverySummary.delivered &&
-      (deliverySummary.skippedNonSilent > 0 || deliverySummary.failedNonSilent > 0))
+    (!deliverySummary.delivered && (deliverySummary.skippedNonSilent > 0 || deliverySummary.failedNonSilent > 0))
   ) {
     const fallbackText = dispatchError
       ? "Something went wrong while processing your request. Please try again."
@@ -897,10 +851,7 @@ export const dispatchTelegramMessage = async ({
       const directConfig = !isGroup ? (groupConfig as TelegramDirectConfig | undefined) : undefined;
       const directAutoTopicLabel = directConfig?.autoTopicLabel;
       const accountAutoTopicLabel = telegramCfg?.autoTopicLabel;
-      const autoTopicConfig = resolveAutoTopicLabelConfig(
-        directAutoTopicLabel,
-        accountAutoTopicLabel,
-      );
+      const autoTopicConfig = resolveAutoTopicLabelConfig(directAutoTopicLabel, accountAutoTopicLabel);
       if (autoTopicConfig) {
         const topicThreadId = threadSpec.id!;
         void (async () => {
@@ -920,9 +871,7 @@ export const dispatchTelegramMessage = async ({
             await bot.api.editForumTopic(chatId, topicThreadId, { name: label });
             logVerbose(`auto-topic-label: renamed topic ${chatId}/${topicThreadId}`);
           } catch (err) {
-            logVerbose(
-              `auto-topic-label: failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
+            logVerbose(`auto-topic-label: failed: ${err instanceof Error ? err.message : String(err)}`);
           }
         })();
       }

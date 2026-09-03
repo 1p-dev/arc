@@ -54,11 +54,7 @@ describe("stageBundledPluginRuntime", () => {
   it("writes wrappers that forward plugin entry imports into canonical dist files", async () => {
     const repoRoot = makeRepoRoot("easy-stage-bundled-runtime-chunks-");
     fs.mkdirSync(path.join(repoRoot, "dist", "extensions", "diffs"), { recursive: true });
-    fs.writeFileSync(
-      path.join(repoRoot, "dist", "chunk-abc.js"),
-      "export const value = 1;\n",
-      "utf8",
-    );
+    fs.writeFileSync(path.join(repoRoot, "dist", "chunk-abc.js"), "export const value = 1;\n", "utf8");
     fs.writeFileSync(
       path.join(repoRoot, "dist", "extensions", "diffs", "index.js"),
       "export { value } from '../../chunk-abc.js';\n",
@@ -68,9 +64,7 @@ describe("stageBundledPluginRuntime", () => {
     stageBundledPluginRuntime({ repoRoot });
 
     const runtimeEntryPath = path.join(repoRoot, "dist-runtime", "extensions", "diffs", "index.js");
-    expect(fs.readFileSync(runtimeEntryPath, "utf8")).toContain(
-      "../../../dist/extensions/diffs/index.js",
-    );
+    expect(fs.readFileSync(runtimeEntryPath, "utf8")).toContain("../../../dist/extensions/diffs/index.js");
     expect(fs.existsSync(path.join(repoRoot, "dist-runtime", "chunk-abc.js"))).toBe(false);
 
     const runtimeModule = await import(`${pathToFileURL(runtimeEntryPath).href}?t=${Date.now()}`);
@@ -82,16 +76,8 @@ describe("stageBundledPluginRuntime", () => {
     const distPluginDir = path.join(repoRoot, "dist", "extensions", "whatsapp");
     fs.mkdirSync(distPluginDir, { recursive: true });
     fs.writeFileSync(path.join(distPluginDir, "index.js"), "export default {};\n", "utf8");
-    fs.writeFileSync(
-      path.join(distPluginDir, "light-runtime-api.js"),
-      "export const light = true;\n",
-      "utf8",
-    );
-    fs.writeFileSync(
-      path.join(distPluginDir, "runtime-api.js"),
-      "export const heavy = true;\n",
-      "utf8",
-    );
+    fs.writeFileSync(path.join(distPluginDir, "light-runtime-api.js"), "export const light = true;\n", "utf8");
+    fs.writeFileSync(path.join(distPluginDir, "runtime-api.js"), "export const heavy = true;\n", "utf8");
 
     stageBundledPluginRuntime({ repoRoot });
 
@@ -168,14 +154,10 @@ describe("stageBundledPluginRuntime", () => {
     const runtimeEntryPath = path.join(repoRoot, "dist-runtime", "extensions", "demo", "index.js");
     const canonicalCommandsPath = path.join(repoRoot, "dist", "plugins", "commands.js");
 
-    expect(fs.existsSync(path.join(repoRoot, "dist-runtime", "plugins", "commands.js"))).toBe(
-      false,
-    );
+    expect(fs.existsSync(path.join(repoRoot, "dist-runtime", "plugins", "commands.js"))).toBe(false);
 
     const runtimeModule = await import(`${pathToFileURL(runtimeEntryPath).href}?t=${Date.now()}`);
-    const commandsModule = (await import(
-      `${pathToFileURL(canonicalCommandsPath).href}?t=${Date.now()}`
-    )) as {
+    const commandsModule = (await import(`${pathToFileURL(canonicalCommandsPath).href}?t=${Date.now()}`)) as {
       clearPluginCommands: () => void;
       getPluginCommandSpecs: (provider?: string) => Array<{
         name: string;
@@ -219,11 +201,7 @@ describe("stageBundledPluginRuntime", () => {
     fs.mkdirSync(path.join(distPluginDir, "assets"), { recursive: true });
     fs.writeFileSync(
       path.join(distPluginDir, "package.json"),
-      JSON.stringify(
-        { name: "@openclaw/diffs", openclaw: { extensions: ["./index.js"] } },
-        null,
-        2,
-      ),
+      JSON.stringify({ name: "@openclaw/diffs", openclaw: { extensions: ["./index.js"] } }, null, 2),
       "utf8",
     );
     fs.writeFileSync(path.join(distPluginDir, "openclaw.plugin.json"), "{}\n", "utf8");
@@ -231,28 +209,9 @@ describe("stageBundledPluginRuntime", () => {
 
     stageBundledPluginRuntime({ repoRoot });
 
-    const runtimePackagePath = path.join(
-      repoRoot,
-      "dist-runtime",
-      "extensions",
-      "diffs",
-      "package.json",
-    );
-    const runtimeManifestPath = path.join(
-      repoRoot,
-      "dist-runtime",
-      "extensions",
-      "diffs",
-      "openclaw.plugin.json",
-    );
-    const runtimeAssetPath = path.join(
-      repoRoot,
-      "dist-runtime",
-      "extensions",
-      "diffs",
-      "assets",
-      "info.txt",
-    );
+    const runtimePackagePath = path.join(repoRoot, "dist-runtime", "extensions", "diffs", "package.json");
+    const runtimeManifestPath = path.join(repoRoot, "dist-runtime", "extensions", "diffs", "openclaw.plugin.json");
+    const runtimeAssetPath = path.join(repoRoot, "dist-runtime", "extensions", "diffs", "assets", "info.txt");
 
     expect(fs.lstatSync(runtimePackagePath).isSymbolicLink()).toBe(false);
     expect(fs.readFileSync(runtimePackagePath, "utf8")).toContain('"extensions": [');
@@ -317,24 +276,14 @@ describe("stageBundledPluginRuntime", () => {
       candidates: discovery.candidates,
       diagnostics: discovery.diagnostics,
     });
-    const expectedRuntimeMainPath = fs.realpathSync(
-      path.join(runtimeExtensionsDir, "demo", "main.js"),
-    );
-    const expectedRuntimeSetupPath = fs.realpathSync(
-      path.join(runtimeExtensionsDir, "demo", "setup.js"),
-    );
+    const expectedRuntimeMainPath = fs.realpathSync(path.join(runtimeExtensionsDir, "demo", "main.js"));
+    const expectedRuntimeSetupPath = fs.realpathSync(path.join(runtimeExtensionsDir, "demo", "setup.js"));
 
     expect(discovery.candidates).toHaveLength(1);
     expect(fs.realpathSync(discovery.candidates[0]?.source ?? "")).toBe(expectedRuntimeMainPath);
-    expect(fs.realpathSync(discovery.candidates[0]?.setupSource ?? "")).toBe(
-      expectedRuntimeSetupPath,
-    );
-    expect(fs.realpathSync(manifestRegistry.plugins[0]?.setupSource ?? "")).toBe(
-      expectedRuntimeSetupPath,
-    );
-    expect(manifestRegistry.plugins[0]?.startupDeferConfiguredChannelFullLoadUntilAfterListen).toBe(
-      true,
-    );
+    expect(fs.realpathSync(discovery.candidates[0]?.setupSource ?? "")).toBe(expectedRuntimeSetupPath);
+    expect(fs.realpathSync(manifestRegistry.plugins[0]?.setupSource ?? "")).toBe(expectedRuntimeSetupPath);
+    expect(manifestRegistry.plugins[0]?.startupDeferConfiguredChannelFullLoadUntilAfterListen).toBe(true);
     // The sibling flag rides the same `startup` block; absent here, so false.
     expect(manifestRegistry.plugins[0]?.startupRegisterChannelBeforeConfigured).toBe(false);
   });

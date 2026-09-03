@@ -18,11 +18,7 @@ import {
   OPEN_TAB_DISCOVERY_POLL_MS,
   OPEN_TAB_DISCOVERY_WINDOW_MS,
 } from "./server-context.constants.js";
-import type {
-  BrowserServerState,
-  BrowserTab,
-  ProfileRuntimeState,
-} from "./server-context.types.js";
+import type { BrowserServerState, BrowserTab, ProfileRuntimeState } from "./server-context.types.js";
 
 type TabOpsDeps = {
   profile: ResolvedBrowserProfile;
@@ -67,11 +63,7 @@ type CdpTarget = {
   parentId?: string;
 };
 
-export function createProfileTabOps({
-  profile,
-  state,
-  getProfileState,
-}: TabOpsDeps): ProfileTabOps {
+export function createProfileTabOps({ profile, state, getProfileState }: TabOpsDeps): ProfileTabOps {
   const cdpHttpBase = normalizeCdpHttpBaseForJsonEndpoints(profile.cdpUrl);
   const capabilities = getBrowserProfileCapabilities(profile);
 
@@ -137,11 +129,7 @@ export function createProfileTabOps({
 
   const enforceManagedTabLimit = async (keepTargetId: string): Promise<void> => {
     const profileState = getProfileState();
-    if (
-      !capabilities.supportsManagedTabLimit ||
-      state().resolved.attachOnly ||
-      !profileState.running
-    ) {
+    if (!capabilities.supportsManagedTabLimit || state().resolved.attachOnly || !profileState.running) {
       return;
     }
 

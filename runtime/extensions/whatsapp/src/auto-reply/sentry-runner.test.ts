@@ -23,8 +23,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("easy/plugin-sdk/agent-runtime", () => ({
-  appendCronStyleCurrentTimeLine: (body: string) =>
-    `${body}\nCurrent time: 2026-02-15T00:00:00Z (mock)`,
+  appendCronStyleCurrentTimeLine: (body: string) => `${body}\nCurrent time: 2026-02-15T00:00:00Z (mock)`,
 }));
 
 // Perf: this module otherwise pulls a large dependency graph that we don't need
@@ -274,9 +273,7 @@ describe("runWebSentryOnce", () => {
     senderMock.mockRejectedValueOnce(new Error("nope"));
     await expect(runWebSentryOnce(buildRunArgs())).rejects.toThrow("nope");
     expect(state.events).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ status: "failed", reason: "ERR:Error: nope" }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ status: "failed", reason: "ERR:Error: nope" })]),
     );
   });
 

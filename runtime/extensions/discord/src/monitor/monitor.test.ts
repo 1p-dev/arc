@@ -1,9 +1,4 @@
-import type {
-  ButtonInteraction,
-  ComponentData,
-  ModalInteraction,
-  StringSelectMenuInteraction,
-} from "@buape/carbon";
+import type { ButtonInteraction, ComponentData, ModalInteraction, StringSelectMenuInteraction } from "@buape/carbon";
 import type { Client } from "@buape/carbon";
 import { ChannelType } from "discord-api-types/v10";
 import type { GatewayPresenceUpdate } from "discord-api-types/v10";
@@ -25,17 +20,8 @@ import {
   createDiscordComponentModal,
 } from "./agent-components.js";
 import type { DiscordChannelConfigResolved } from "./allow-list.js";
-import {
-  resolveDiscordMemberAllowed,
-  resolveDiscordOwnerAllowFrom,
-  resolveDiscordRoleAllowed,
-} from "./allow-list.js";
-import {
-  clearGateways,
-  getGateway,
-  registerGateway,
-  unregisterGateway,
-} from "./gateway-registry.js";
+import { resolveDiscordMemberAllowed, resolveDiscordOwnerAllowFrom, resolveDiscordRoleAllowed } from "./allow-list.js";
+import { clearGateways, getGateway, registerGateway, unregisterGateway } from "./gateway-registry.js";
 import { clearPresences, getPresence, presenceCacheSize, setPresence } from "./presence-cache.js";
 import { resolveDiscordPresenceUpdate } from "./presence.js";
 import {
@@ -82,8 +68,7 @@ vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
     upsertChannelPairingRequest: (...args: unknown[]) => upsertPairingRequestMock(...args),
     resolvePluginConversationBindingApproval: (...args: unknown[]) =>
       resolvePluginConversationBindingApprovalMock(...args),
-    buildPluginBindingResolvedText: (...args: unknown[]) =>
-      buildPluginBindingResolvedTextMock(...args),
+    buildPluginBindingResolvedText: (...args: unknown[]) => buildPluginBindingResolvedTextMock(...args),
     recordInboundSession: (...args: unknown[]) => recordInboundSessionMock(...args),
   };
 });
@@ -94,8 +79,7 @@ vi.mock("easy/plugin-sdk/conversation-runtime.js", async (importOriginal) => {
     upsertChannelPairingRequest: (...args: unknown[]) => upsertPairingRequestMock(...args),
     resolvePluginConversationBindingApproval: (...args: unknown[]) =>
       resolvePluginConversationBindingApprovalMock(...args),
-    buildPluginBindingResolvedText: (...args: unknown[]) =>
-      buildPluginBindingResolvedTextMock(...args),
+    buildPluginBindingResolvedText: (...args: unknown[]) => buildPluginBindingResolvedTextMock(...args),
     recordInboundSession: (...args: unknown[]) => recordInboundSessionMock(...args),
   };
 });
@@ -126,10 +110,7 @@ vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
 // agent-components.ts can bind the core dispatcher via reply-runtime re-exports,
 // so keep this direct mock to avoid hitting real embedded-agent dispatch in tests.
 vi.mock("../../../../src/auto-reply/reply/provider-dispatcher.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import("../../../../src/auto-reply/reply/provider-dispatcher.js")
-    >();
+  const actual = await importOriginal<typeof import("../../../../src/auto-reply/reply/provider-dispatcher.js")>();
   return {
     ...actual,
     dispatchReplyWithBufferedBlockDispatcher: (...args: unknown[]) => dispatchReplyMock(...args),
@@ -149,8 +130,7 @@ vi.mock("easy/plugin-sdk/plugin-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("easy/plugin-sdk/plugin-runtime")>();
   return {
     ...actual,
-    dispatchPluginInteractiveHandler: (...args: unknown[]) =>
-      dispatchPluginInteractiveHandlerMock(...args),
+    dispatchPluginInteractiveHandler: (...args: unknown[]) => dispatchPluginInteractiveHandlerMock(...args),
   };
 });
 
@@ -178,9 +158,7 @@ describe("discord component interactions", () => {
     };
   };
 
-  const createComponentContext = (
-    overrides?: Partial<Parameters<typeof createDiscordComponentButton>[0]>,
-  ) =>
+  const createComponentContext = (overrides?: Partial<Parameters<typeof createDiscordComponentButton>[0]>) =>
     ({
       cfg: createCfg(),
       accountId: "default",
@@ -213,9 +191,7 @@ describe("discord component interactions", () => {
     return { interaction, defer, reply };
   };
 
-  const createComponentSelectInteraction = (
-    overrides: Partial<StringSelectMenuInteraction> = {},
-  ) => {
+  const createComponentSelectInteraction = (overrides: Partial<StringSelectMenuInteraction> = {}) => {
     const reply = vi.fn().mockResolvedValue(undefined);
     const defer = vi.fn().mockResolvedValue(undefined);
     const rest = {
@@ -266,9 +242,7 @@ describe("discord component interactions", () => {
     return { interaction, acknowledge, reply };
   };
 
-  const createButtonEntry = (
-    overrides: Partial<DiscordComponentEntry> = {},
-  ): DiscordComponentEntry => ({
+  const createButtonEntry = (overrides: Partial<DiscordComponentEntry> = {}): DiscordComponentEntry => ({
     id: "btn_1",
     kind: "button",
     label: "Approve",
@@ -298,12 +272,10 @@ describe("discord component interactions", () => {
   });
 
   beforeEach(() => {
-    editDiscordComponentMessageMock = vi
-      .spyOn(sendComponents, "editDiscordComponentMessage")
-      .mockResolvedValue({
-        messageId: "msg-1",
-        channelId: "dm-channel",
-      });
+    editDiscordComponentMessageMock = vi.spyOn(sendComponents, "editDiscordComponentMessage").mockResolvedValue({
+      messageId: "msg-1",
+      channelId: "dm-channel",
+    });
     clearDiscordComponentEntries();
     lastDispatchCtx = undefined;
     readAllowFromStoreMock.mockClear().mockResolvedValue([]);

@@ -1,8 +1,4 @@
-import {
-  compileSafeRegexDetailed,
-  type SafeRegexCompileResult,
-  type SafeRegexRejectReason,
-} from "./safe-regex.js";
+import { compileSafeRegexDetailed, type SafeRegexCompileResult, type SafeRegexRejectReason } from "./safe-regex.js";
 
 export type ConfigRegexRejectReason = Exclude<SafeRegexRejectReason, "empty">;
 

@@ -149,16 +149,20 @@ describe("selectAuthProfile", () => {
         },
       },
     };
-    expect(
-      selectAuthProfile({ store, provider: "openai", preferredProfile: "openai:dead", now: 10 }),
-    ).toMatchObject({ profileId: "openai:live", allInCooldown: false, isProbe: false });
+    expect(selectAuthProfile({ store, provider: "openai", preferredProfile: "openai:dead", now: 10 })).toMatchObject({
+      profileId: "openai:live",
+      allInCooldown: false,
+      isProbe: false,
+    });
     // Alone and dead: no probe target, nothing to select.
     const dead: AuthProfileStore = {
       ...store,
       profiles: { "openai:dead": store.profiles["openai:dead"] },
     };
-    expect(
-      selectAuthProfile({ store: dead, provider: "openai", allowCooldownProbe: true, now: 10 }),
-    ).toMatchObject({ profileId: undefined, allInCooldown: true, isProbe: false });
+    expect(selectAuthProfile({ store: dead, provider: "openai", allowCooldownProbe: true, now: 10 })).toMatchObject({
+      profileId: undefined,
+      allInCooldown: true,
+      isProbe: false,
+    });
   });
 });

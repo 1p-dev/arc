@@ -101,13 +101,10 @@ export async function runGmailSetup(opts: GmailSetupOptions) {
   const parsedTopic = parseTopicPath(topicInput);
   const topicName = parsedTopic?.topicName ?? topicInput;
 
-  const projectId =
-    opts.project ?? parsedTopic?.projectId ?? (await resolveProjectIdFromGogCredentials());
+  const projectId = opts.project ?? parsedTopic?.projectId ?? (await resolveProjectIdFromGogCredentials());
   // Gmail watch requires the Pub/Sub topic to live in the OAuth client project.
   if (!projectId) {
-    throw new Error(
-      "GCP project id required (use --project or ensure gog credentials are available)",
-    );
+    throw new Error("GCP project id required (use --project or ensure gog credentials are available)");
   }
 
   const topicPath = buildTopicPath(projectId, topicName);
@@ -115,15 +112,12 @@ export async function runGmailSetup(opts: GmailSetupOptions) {
   const subscription = opts.subscription ?? DEFAULT_GMAIL_SUBSCRIPTION;
   const label = opts.label ?? DEFAULT_GMAIL_LABEL;
   const hookUrl =
-    opts.hookUrl ??
-    baseConfig.hooks?.gmail?.hookUrl ??
-    buildDefaultHookUrl(hooksPath, resolveGatewayPort(baseConfig));
+    opts.hookUrl ?? baseConfig.hooks?.gmail?.hookUrl ?? buildDefaultHookUrl(hooksPath, resolveGatewayPort(baseConfig));
 
   const serveBind = opts.bind ?? DEFAULT_GMAIL_SERVE_BIND;
   const servePort = opts.port ?? DEFAULT_GMAIL_SERVE_PORT;
   const configuredServePath = opts.path ?? baseConfig.hooks?.gmail?.serve?.path;
-  const configuredTailscaleTarget =
-    opts.tailscaleTarget ?? baseConfig.hooks?.gmail?.tailscale?.target;
+  const configuredTailscaleTarget = opts.tailscaleTarget ?? baseConfig.hooks?.gmail?.tailscale?.target;
   const normalizedServePath =
     typeof configuredServePath === "string" && configuredServePath.trim().length > 0
       ? normalizeServePath(configuredServePath)
@@ -360,10 +354,7 @@ function spawnGogServe(cfg: GmailHookRuntimeConfig) {
   return spawn("gog", args, { stdio: "inherit" });
 }
 
-async function startGmailWatch(
-  cfg: Pick<GmailHookRuntimeConfig, "account" | "label" | "topic">,
-  fatal = false,
-) {
+async function startGmailWatch(cfg: Pick<GmailHookRuntimeConfig, "account" | "label" | "topic">, fatal = false) {
   const args = ["gog", ...buildGogWatchStartArgs(cfg)];
   const result = await runCommandWithTimeout(args, { timeoutMs: 120_000 });
   if (result.code !== 0) {

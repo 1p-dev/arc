@@ -1,15 +1,10 @@
 import { describe, expect, it } from "vitest";
-import {
-  resolveThreadBindingPersona,
-  resolveThreadBindingPersonaFromRecord,
-} from "./thread-bindings.persona.js";
+import { resolveThreadBindingPersona, resolveThreadBindingPersonaFromRecord } from "./thread-bindings.persona.js";
 import type { ThreadBindingRecord } from "./thread-bindings.types.js";
 
 describe("thread binding persona", () => {
   it("prefers explicit label and prefixes with gear", () => {
-    expect(resolveThreadBindingPersona({ label: "codex thread", agentId: "codex" })).toBe(
-      "⚙️ codex thread",
-    );
+    expect(resolveThreadBindingPersona({ label: "codex thread", agentId: "codex" })).toBe("⚙️ codex thread");
   });
 
   it("falls back to agent id when label is missing", () => {

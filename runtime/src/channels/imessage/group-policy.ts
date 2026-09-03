@@ -24,9 +24,7 @@ export function resolveIMessageGroupRequireMention(params: IMessageGroupContext)
   });
 }
 
-export function resolveIMessageGroupToolPolicy(
-  params: IMessageGroupContext,
-): GroupToolPolicyConfig | undefined {
+export function resolveIMessageGroupToolPolicy(params: IMessageGroupContext): GroupToolPolicyConfig | undefined {
   return resolveChannelGroupToolsPolicy({
     cfg: params.cfg,
     channel: "imessage",

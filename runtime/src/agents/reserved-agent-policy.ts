@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { agentFilesMode, type AgentFilesMode } from "../config/agent-files.js";
+import { listAgentTargetedBindings } from "../config/bindings.js";
 import type { EasyConfig } from "../config/types.easy.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { normalizeAgentId } from "../routing/session-key.js";
-import { listAgentTargetedBindings } from "../config/bindings.js";
 
 type AgentEntry = NonNullable<NonNullable<EasyConfig["agents"]>["list"]>[number];
 
@@ -40,7 +40,6 @@ export function changesReservedEngramAgent(params: {
   if (mode !== "off" && nextEntry === undefined) return false;
 
   const currentEntry =
-    findAgentEntry(params.currentSource, ENGRAM_AGENT_ID) ??
-    findAgentEntry(params.currentRuntime, ENGRAM_AGENT_ID);
+    findAgentEntry(params.currentSource, ENGRAM_AGENT_ID) ?? findAgentEntry(params.currentRuntime, ENGRAM_AGENT_ID);
   return !isDeepStrictEqual(nextEntry, currentEntry);
 }

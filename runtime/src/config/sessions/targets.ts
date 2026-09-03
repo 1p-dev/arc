@@ -38,14 +38,7 @@ export type SessionStoreTargetDiscoveryResult = {
   issues: SessionStoreDiscoveryIssue[];
 };
 
-const NON_FATAL_DISCOVERY_ERROR_CODES = new Set([
-  "EACCES",
-  "ELOOP",
-  "ENOENT",
-  "ENOTDIR",
-  "EPERM",
-  "ESTALE",
-]);
+const NON_FATAL_DISCOVERY_ERROR_CODES = new Set(["EACCES", "ELOOP", "ENOENT", "ENOTDIR", "EPERM", "ESTALE"]);
 
 function dedupeTargetsByStorePath(targets: SessionStoreTarget[]): SessionStoreTarget[] {
   const deduped = new Map<string, SessionStoreTarget>();
@@ -111,9 +104,7 @@ function resolveLogicalStorePathWithinRootSync(params: {
   try {
     const realSessionsDir = fsSync.realpathSync.native(params.sessionsDir);
     const realAgentsRoot = params.realAgentsRoot ?? fsSync.realpathSync.native(params.agentsRoot);
-    return isWithinRoot(realSessionsDir, realAgentsRoot)
-      ? path.join(realSessionsDir, "sessions.json")
-      : undefined;
+    return isWithinRoot(realSessionsDir, realAgentsRoot) ? path.join(realSessionsDir, "sessions.json") : undefined;
   } catch (err) {
     if (shouldSkipDiscoveryError(err)) {
       return undefined;
@@ -157,9 +148,7 @@ async function resolveLogicalStorePathWithinRoot(params: {
   try {
     const realSessionsDir = await fs.realpath(params.sessionsDir);
     const realAgentsRoot = params.realAgentsRoot ?? (await fs.realpath(params.agentsRoot));
-    return isWithinRoot(realSessionsDir, realAgentsRoot)
-      ? path.join(realSessionsDir, "sessions.json")
-      : undefined;
+    return isWithinRoot(realSessionsDir, realAgentsRoot) ? path.join(realSessionsDir, "sessions.json") : undefined;
   } catch (err) {
     if (shouldSkipDiscoveryError(err)) {
       return undefined;
@@ -190,10 +179,7 @@ function resolveSessionStoreDiscoveryState(
   };
 }
 
-function toDiscoveredSessionStoreTarget(
-  sessionsDir: string,
-  storePath: string,
-): SessionStoreTarget | undefined {
+function toDiscoveredSessionStoreTarget(sessionsDir: string, storePath: string): SessionStoreTarget | undefined {
   const dirName = path.basename(path.dirname(sessionsDir));
   const agentId = normalizeAgentId(dirName);
   if (shouldSkipDiscoveredAgentDirName(dirName, agentId)) {
@@ -258,9 +244,7 @@ export function resolveAllAgentSessionStoreTargetsSync(
           agentsRoot: agentsDir,
           realAgentsRoot,
         });
-        const target = validatedStorePath
-          ? toDiscoveredSessionStoreTarget(sessionsDir, validatedStorePath)
-          : undefined;
+        const target = validatedStorePath ? toDiscoveredSessionStoreTarget(sessionsDir, validatedStorePath) : undefined;
         return target ? [target] : [];
       });
     } catch (err) {
@@ -294,21 +278,14 @@ export function resolveAllAgentSessionStoreTargetsSyncWithDiagnostics(
       return fsSync.realpathSync.native(storePath);
     } catch {
       try {
-        return path.join(
-          fsSync.realpathSync.native(path.dirname(storePath)),
-          path.basename(storePath),
-        );
+        return path.join(fsSync.realpathSync.native(path.dirname(storePath)), path.basename(storePath));
       } catch {
         return path.resolve(storePath);
       }
     }
   };
 
-  const recordFsIssue = (
-    code: SessionStoreDiscoveryIssue["code"],
-    error: unknown,
-    agentId?: string,
-  ): void => {
+  const recordFsIssue = (code: SessionStoreDiscoveryIssue["code"], error: unknown, agentId?: string): void => {
     const errno = (error as NodeJS.ErrnoException | undefined)?.code;
     issues.push({
       code,
@@ -385,10 +362,7 @@ export function resolveAllAgentSessionStoreTargetsSyncWithDiagnostics(
       }
       if (!validatedStorePath) continue;
       const existing = targets.get(agentId);
-      if (
-        existing &&
-        comparableStorePath(existing.storePath) !== comparableStorePath(validatedStorePath)
-      ) {
+      if (existing && comparableStorePath(existing.storePath) !== comparableStorePath(validatedStorePath)) {
         issues.push({ code: "target_invalid", agentId });
         continue;
       }
@@ -469,9 +443,7 @@ export async function resolveAllAgentSessionStoreTargets(
                   agentsRoot: agentsDir,
                   realAgentsRoot,
                 });
-                return validatedStorePath
-                  ? toDiscoveredSessionStoreTarget(sessionsDir, validatedStorePath)
-                  : undefined;
+                return validatedStorePath ? toDiscoveredSessionStoreTarget(sessionsDir, validatedStorePath) : undefined;
               }),
             )
           ).filter((target): target is SessionStoreTarget => Boolean(target));
@@ -525,9 +497,7 @@ export function resolveSessionStoreTargets(
     const knownAgents = listAgentIds(cfg);
     const requested = normalizeAgentId(opts.agent ?? "");
     if (!knownAgents.includes(requested)) {
-      throw new Error(
-        `Unknown agent id "${opts.agent}". Use "openclaw agents list" to see configured agents.`,
-      );
+      throw new Error(`Unknown agent id "${opts.agent}". Use "openclaw agents list" to see configured agents.`);
     }
     return [
       {

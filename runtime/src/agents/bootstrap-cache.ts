@@ -1,8 +1,4 @@
-import {
-  createExpiringMapCache,
-  resolveCacheTtlMs,
-  type ExpiringMapCache,
-} from "../config/cache-utils.js";
+import { createExpiringMapCache, resolveCacheTtlMs, type ExpiringMapCache } from "../config/cache-utils.js";
 import { loadWorkspaceBootstrapFiles, type WorkspaceBootstrapFile } from "./workspace.js";
 
 // Retention fix (planning/gateway-memory-retention): this snapshot used to be
@@ -33,10 +29,7 @@ function getBootstrapSnapshotTtlMs(): number {
 }
 
 function resolveBootstrapSnapshotPruneInterval(ttlMs: number): number {
-  return Math.min(
-    Math.max(ttlMs, MIN_BOOTSTRAP_SNAPSHOT_PRUNE_INTERVAL_MS),
-    MAX_BOOTSTRAP_SNAPSHOT_PRUNE_INTERVAL_MS,
-  );
+  return Math.min(Math.max(ttlMs, MIN_BOOTSTRAP_SNAPSHOT_PRUNE_INTERVAL_MS), MAX_BOOTSTRAP_SNAPSHOT_PRUNE_INTERVAL_MS);
 }
 
 /**
@@ -71,9 +64,7 @@ export function createBootstrapSnapshotCache(options?: {
   ttlMs?: number | (() => number);
 }): BootstrapSnapshotCache {
   const getTtlMs = () =>
-    typeof options?.ttlMs === "function"
-      ? options.ttlMs()
-      : (options?.ttlMs ?? getBootstrapSnapshotTtlMs());
+    typeof options?.ttlMs === "function" ? options.ttlMs() : (options?.ttlMs ?? getBootstrapSnapshotTtlMs());
   return createExpiringMapCache<string, WorkspaceBootstrapFile[]>({
     ttlMs: getTtlMs,
     pruneIntervalMs: resolveBootstrapSnapshotPruneInterval,
@@ -97,9 +88,7 @@ async function getOrLoadBootstrapFilesInto(
     return [...existing];
   }
 
-  const files = internBootstrapFileContents(
-    await loadWorkspaceBootstrapFiles(params.workspaceDir),
-  );
+  const files = internBootstrapFileContents(await loadWorkspaceBootstrapFiles(params.workspaceDir));
   cache.set(params.sessionKey, files);
   // Hand out a copy so a hook that mutates the array in place cannot grow or
   // poison the cached snapshot (the file objects themselves stay shared).

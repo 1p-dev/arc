@@ -59,19 +59,14 @@ export type ResolveMemoryConnectionsInput = {
 };
 
 function assertMemoryConnectionAccess(value: unknown): MemoryConnectionAccess {
-  if (
-    typeof value === "string" &&
-    MEMORY_CONNECTION_ACCESS.includes(value as MemoryConnectionAccess)
-  ) {
+  if (typeof value === "string" && MEMORY_CONNECTION_ACCESS.includes(value as MemoryConnectionAccess)) {
     return value as MemoryConnectionAccess;
   }
   throw new Error("invalid_memory_connection_access");
 }
 
 function toResourceAccess(access: MemoryConnectionAccess | undefined): ResourceAccessPolicy {
-  return assertMemoryConnectionAccess(access ?? "knowledge") === "knowledge_write"
-    ? "manage"
-    : "use";
+  return assertMemoryConnectionAccess(access ?? "knowledge") === "knowledge_write" ? "manage" : "use";
 }
 
 function toMemoryAccess(access: ResourceAccessPolicy): MemoryConnectionAccess {
@@ -98,10 +93,7 @@ function globalConnectionFromLink(link: GlobalLink): GlobalMemoryConnection {
   };
 }
 
-export function getProjectMemoryConnection(
-  projectId: string,
-  memoryId: string,
-): ProjectMemoryConnection | null {
+export function getProjectMemoryConnection(projectId: string, memoryId: string): ProjectMemoryConnection | null {
   const link = getProjectLink(projectId, "memory", memoryId);
   return link ? projectConnectionFromLink(link) : null;
 }
@@ -110,9 +102,7 @@ export function listProjectMemoryConnections(projectId: string): ProjectMemoryCo
   return listLinksForProject(projectId, "memory").map(projectConnectionFromLink);
 }
 
-export function setProjectMemoryConnection(
-  input: SetProjectMemoryConnectionInput,
-): ProjectMemoryConnection {
+export function setProjectMemoryConnection(input: SetProjectMemoryConnectionInput): ProjectMemoryConnection {
   return projectConnectionFromLink(
     setProjectLink({
       projectId: input.projectId,
@@ -136,9 +126,7 @@ export function listGlobalMemoryConnections(): GlobalMemoryConnection[] {
   return listGlobalLinks("memory").map(globalConnectionFromLink);
 }
 
-export function setGlobalMemoryConnection(
-  input: SetGlobalMemoryConnectionInput,
-): GlobalMemoryConnection {
+export function setGlobalMemoryConnection(input: SetGlobalMemoryConnectionInput): GlobalMemoryConnection {
   return globalConnectionFromLink(
     setGlobalLink({
       entityType: "memory",
@@ -152,9 +140,7 @@ export function deleteGlobalMemoryConnection(memoryId: string): boolean {
   return deleteGlobalLink("memory", memoryId);
 }
 
-export function resolveMemoryConnections(
-  input: ResolveMemoryConnectionsInput,
-): ResolvedMemoryConnection[] {
+export function resolveMemoryConnections(input: ResolveMemoryConnectionsInput): ResolvedMemoryConnection[] {
   return resolveEntityLinks({ ...input, entityType: "memory" }).map((link) => ({
     memoryId: link.entityId,
     access: toMemoryAccess(link.access),

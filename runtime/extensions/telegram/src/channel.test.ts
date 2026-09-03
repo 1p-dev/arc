@@ -96,16 +96,14 @@ function installGatewayRuntime(params?: { probeOk?: boolean; botUsername?: strin
       unresolvedGroups: 0,
       hasWildcardUnmentionedGroups: false,
     }));
-  const auditGroupMembership = vi
-    .spyOn(auditModule, "auditTelegramGroupMembership")
-    .mockImplementation(async () => ({
-      ok: true,
-      checkedGroups: 0,
-      unresolvedGroups: 0,
-      hasWildcardUnmentionedGroups: false,
-      groups: [],
-      elapsedMs: 0,
-    }));
+  const auditGroupMembership = vi.spyOn(auditModule, "auditTelegramGroupMembership").mockImplementation(async () => ({
+    ok: true,
+    checkedGroups: 0,
+    unresolvedGroups: 0,
+    hasWildcardUnmentionedGroups: false,
+    groups: [],
+    elapsedMs: 0,
+  }));
   installTelegramRuntime();
   return {
     monitorTelegramProvider,
@@ -135,9 +133,7 @@ function createOpsProxyAccount() {
   };
 }
 
-function installSendMessageRuntime(
-  sendMessageTelegram: ReturnType<typeof vi.fn>,
-): ReturnType<typeof vi.fn> {
+function installSendMessageRuntime(sendMessageTelegram: ReturnType<typeof vi.fn>): ReturnType<typeof vi.fn> {
   installTelegramRuntime({
     sendMessageTelegram,
   });
@@ -234,9 +230,7 @@ describe("telegramPlugin duplicate token guard", () => {
     expect(await telegramPlugin.config.isConfigured!(workAccount, cfg)).toBe(false);
     expect(await telegramPlugin.config.isConfigured!(opsAccount, cfg)).toBe(true);
 
-    expect(telegramPlugin.config.unconfiguredReason?.(workAccount, cfg)).toContain(
-      'account "alerts"',
-    );
+    expect(telegramPlugin.config.unconfiguredReason?.(workAccount, cfg)).toContain('account "alerts"');
   });
 
   it("surfaces duplicate-token reason in status snapshot", async () => {
@@ -396,9 +390,7 @@ describe("telegramPlugin duplicate token guard", () => {
   });
 
   it("forwards mediaLocalRoots to sendMessageTelegram for outbound media sends", async () => {
-    const sendMessageTelegram = installSendMessageRuntime(
-      vi.fn(async () => ({ messageId: "tg-1" })),
-    );
+    const sendMessageTelegram = installSendMessageRuntime(vi.fn(async () => ({ messageId: "tg-1" })));
 
     const result = await telegramPlugin.outbound!.sendMedia!({
       cfg: createCfg(),
@@ -421,9 +413,7 @@ describe("telegramPlugin duplicate token guard", () => {
   });
 
   it("preserves buttons for outbound text payload sends", async () => {
-    const sendMessageTelegram = installSendMessageRuntime(
-      vi.fn(async () => ({ messageId: "tg-2" })),
-    );
+    const sendMessageTelegram = installSendMessageRuntime(vi.fn(async () => ({ messageId: "tg-2" })));
 
     const result = await telegramPlugin.outbound!.sendPayload!({
       cfg: createCfg(),
@@ -501,9 +491,7 @@ describe("telegramPlugin duplicate token guard", () => {
         silent: true,
       }),
     );
-    expect(
-      (sendMessageTelegram.mock.calls[1]?.[2] as Record<string, unknown>)?.buttons,
-    ).toBeUndefined();
+    expect((sendMessageTelegram.mock.calls[1]?.[2] as Record<string, unknown>)?.buttons).toBeUndefined();
     expect(result).toMatchObject({ channel: "telegram", messageId: "tg-4" });
   });
 
@@ -547,9 +535,7 @@ describe("telegramPlugin duplicate token guard", () => {
 
 describe("telegramPlugin outbound sendPayload forceDocument", () => {
   it("forwards forceDocument to the underlying send call when channelData is present", async () => {
-    const sendMessageTelegram = installSendMessageRuntime(
-      vi.fn(async () => ({ messageId: "tg-fd" })),
-    );
+    const sendMessageTelegram = installSendMessageRuntime(vi.fn(async () => ({ messageId: "tg-fd" })));
 
     await telegramPlugin.outbound!.sendPayload!({
       cfg: createCfg(),

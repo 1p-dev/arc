@@ -3,13 +3,7 @@ import { findCodeRegions, isInsideCode } from "./code-regions.js";
 
 describe("shared/text/code-regions", () => {
   it("finds fenced and inline code regions without double-counting inline code inside fences", () => {
-    const text = [
-      "before `inline` after",
-      "```ts",
-      "const a = `inside fence`;",
-      "```",
-      "tail",
-    ].join("\n");
+    const text = ["before `inline` after", "```ts", "const a = `inside fence`;", "```", "tail"].join("\n");
 
     const regions = findCodeRegions(text);
 

@@ -31,8 +31,7 @@ function supportsDeveloperRole(model: Model<Api>): boolean | undefined {
 }
 
 function supportsUsageInStreaming(model: Model<Api>): boolean | undefined {
-  return (model.compat as { supportsUsageInStreaming?: boolean } | undefined)
-    ?.supportsUsageInStreaming;
+  return (model.compat as { supportsUsageInStreaming?: boolean } | undefined)?.supportsUsageInStreaming;
 }
 
 function supportsStrictMode(model: Model<Api>): boolean | undefined {
@@ -382,9 +381,7 @@ describe("isModernModelRef", () => {
   it("includes plugin-advertised modern models", () => {
     providerRuntimeMocks.resolveProviderModernModelRef.mockImplementation(({ provider, context }) =>
       provider === "openai" &&
-      ["gpt-5.5", "gpt-5.5-pro", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-mini", "gpt-5.4-nano"].includes(
-        context.modelId,
-      )
+      ["gpt-5.5", "gpt-5.5-pro", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-mini", "gpt-5.4-nano"].includes(context.modelId)
         ? true
         : provider === "openai-codex" && ["gpt-5.5", "gpt-5.4"].includes(context.modelId)
           ? true

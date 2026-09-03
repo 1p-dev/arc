@@ -3,12 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { EASY_HOME_ENV, EASY_STATE_DIR_ENV, requireEasyEnvAlias } from "./env-names.js";
 import { resolveDefaultAgentWorkspaceDir } from "../agents/workspace.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { resolveSessionTranscriptCandidates } from "../gateway/session-utils.fs.js";
 import { resolveDefaultDiskTargets } from "../infra/resource-disk.js";
 import { resolveConfigDir } from "../utils.js";
+import { EASY_HOME_ENV, EASY_STATE_DIR_ENV, requireEasyEnvAlias } from "./env-names.js";
 import { easyConfigHomeUnder, resolveEasyConfigHome } from "./paths.js";
 
 /**
@@ -122,10 +122,7 @@ describe("the disk sampler measures the canon's config home", () => {
           .filter((target) => target.label === "workspace")
           .map((target) => target.path);
         expect(`${layout.name}: ${workspaceRoots.join(",")}`).toBe(
-          `${layout.name}: ${[
-            path.join(configHome, "workspace"),
-            path.join(configHome, "workspaces"),
-          ].join(",")}`,
+          `${layout.name}: ${[path.join(configHome, "workspace"), path.join(configHome, "workspaces")].join(",")}`,
         );
       });
     }
@@ -149,9 +146,7 @@ describe("resolveConfigDir is the canon's config home, plus the state override",
       const expected = layout.env.EASY_STATE_DIR
         ? path.resolve(layout.env.EASY_STATE_DIR)
         : resolveEasyConfigHome(layout.env);
-      expect(`${layout.name}: ${resolveConfigDir(layout.env)}`).toBe(
-        `${layout.name}: ${expected}`,
-      );
+      expect(`${layout.name}: ${resolveConfigDir(layout.env)}`).toBe(`${layout.name}: ${expected}`);
     }
   });
 
@@ -188,9 +183,7 @@ describe("the legacy credentials root hangs off the canon's config home", () => 
       [EASY_HOME_ENV.legacy]: makeHome(),
     } as NodeJS.ProcessEnv;
     const layout = resolveCredentialLayout({ env, legacyHomeDir: handed });
-    expect(layout.legacyHomeCredentialsDir).toBe(
-      path.join(easyConfigHomeUnder(handed), "credentials"),
-    );
+    expect(layout.legacyHomeCredentialsDir).toBe(path.join(easyConfigHomeUnder(handed), "credentials"));
     expect(layout.legacyHomeCredentialsDir.startsWith(handed)).toBe(true);
   });
 
@@ -211,9 +204,7 @@ describe("the legacy sessions dir hangs off the canon's config home", () => {
     for (const layout of layouts(home)) {
       withProcessEnv(layout.env, () => {
         const candidates = resolveSessionTranscriptCandidates("abc123", undefined);
-        expect(`${layout.name}: ${candidates.join("|")}`).toContain(
-          path.join(resolveEasyConfigHome(), "sessions"),
-        );
+        expect(`${layout.name}: ${candidates.join("|")}`).toContain(path.join(resolveEasyConfigHome(), "sessions"));
       });
     }
   });
@@ -239,10 +230,7 @@ describe("none of the five builds the config home by hand any more", () => {
 
   it("carries no quoted `.openclaw` literal", () => {
     for (const file of files) {
-      const source = fs.readFileSync(
-        fileURLToPath(new URL(`../${file}`, import.meta.url)),
-        "utf8",
-      );
+      const source = fs.readFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), "utf8");
       // Prose in a comment may still name the directory; a string literal is
       // the thing that resolves a path, and that must come from the canon.
       expect(`${file}: ${/["'`]\.openclaw["'`]/u.test(source)}`).toBe(`${file}: false`);

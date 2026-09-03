@@ -28,18 +28,15 @@
 
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { setLoggerOverride } from "../../logging/logger.js";
-import { MODEL_CONTEXT_TOKEN_CACHE } from "../context-cache.js";
 import { MODEL_FIT_DOWNSIZE_MARGIN } from "../../sessions/model-fit-check.js";
-import { formatRouteDropReason, routeDropCause } from "../routing/drop-reason.js";
 import { collectModelAvailabilityAnnotations } from "../availability-annotation.js";
+import { MODEL_CONTEXT_TOKEN_CACHE } from "../context-cache.js";
+import { runWithModelFallback } from "../model-fallback.js";
+import { formatRouteDropReason, routeDropCause } from "../routing/drop-reason.js";
 import { markRouteModelUnavailable, resolveRoute } from "../routing/router.js";
 import { setModelIgnored, writeRoutingTable } from "../routing/store.js";
-import { runWithModelFallback } from "../model-fallback.js";
+import { makeModelFallbackCfg, resetModelFallbackFixture } from "../test-helpers/model-fallback-config-fixture.js";
 import { captureDecisions } from "./decisions.js";
-import {
-  makeModelFallbackCfg,
-  resetModelFallbackFixture,
-} from "../test-helpers/model-fallback-config-fixture.js";
 
 const PRIMARY = "easy-test-harness/alpha";
 const FALLBACK = "easy-test-harness/beta";
@@ -126,9 +123,7 @@ describe("combination: fallback flow + the reported story (#496 family)", () => 
     // the intent tone renders differently from the fault tone. (#496 was
     // exactly this collapsing: a deliberate ignore presented as an outage.)
     expect(routeDropCause("operator_ignored")).toBe("operator_intent");
-    expect(formatRouteDropReason("operator_ignored")).not.toBe(
-      formatRouteDropReason("flagged_unavailable"),
-    );
+    expect(formatRouteDropReason("operator_ignored")).not.toBe(formatRouteDropReason("flagged_unavailable"));
   });
 
   it("A2: a flagged-unavailable primary is dropped BROKEN, and rejoins only at the back", async () => {
@@ -351,9 +346,7 @@ describe("combination B3: the compiled route and the choosing surface AGREE (rul
     // The compile side: intent is a hard block -- not primary, not fallback,
     // not last resort.
     const chain = [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
-    expect(chain, "compile side diverged from the annotation: ignored model still in chain").not.toContain(
-      PRIMARY,
-    );
+    expect(chain, "compile side diverged from the annotation: ignored model still in chain").not.toContain(PRIMARY);
   });
 
   it("an automatic flag: annotated as automatic, and allowed at the BACK only", async () => {

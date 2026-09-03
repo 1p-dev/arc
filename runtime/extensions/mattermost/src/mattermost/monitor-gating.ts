@@ -45,9 +45,7 @@ type MattermostMentionGateDecision = {
   dropReason: "onchar-not-triggered" | "missing-mention" | null;
 };
 
-export function evaluateMattermostMentionGate(
-  params: MattermostMentionGateInput,
-): MattermostMentionGateDecision {
+export function evaluateMattermostMentionGate(params: MattermostMentionGateInput): MattermostMentionGateDecision {
   const shouldRequireMention =
     params.kind !== "direct" &&
     params.resolveRequireMention({
@@ -58,18 +56,9 @@ export function evaluateMattermostMentionGate(
       requireMentionOverride: params.requireMentionOverride,
     });
   const shouldBypassMention =
-    params.isControlCommand &&
-    shouldRequireMention &&
-    !params.wasMentioned &&
-    params.commandAuthorized;
-  const effectiveWasMentioned =
-    params.wasMentioned || shouldBypassMention || params.oncharTriggered;
-  if (
-    params.oncharEnabled &&
-    !params.oncharTriggered &&
-    !params.wasMentioned &&
-    !params.isControlCommand
-  ) {
+    params.isControlCommand && shouldRequireMention && !params.wasMentioned && params.commandAuthorized;
+  const effectiveWasMentioned = params.wasMentioned || shouldBypassMention || params.oncharTriggered;
+  if (params.oncharEnabled && !params.oncharTriggered && !params.wasMentioned && !params.isControlCommand) {
     return {
       shouldRequireMention,
       shouldBypassMention,
@@ -77,12 +66,7 @@ export function evaluateMattermostMentionGate(
       dropReason: "onchar-not-triggered",
     };
   }
-  if (
-    params.kind !== "direct" &&
-    shouldRequireMention &&
-    params.canDetectMention &&
-    !effectiveWasMentioned
-  ) {
+  if (params.kind !== "direct" && shouldRequireMention && params.canDetectMention && !effectiveWasMentioned) {
     return {
       shouldRequireMention,
       shouldBypassMention,

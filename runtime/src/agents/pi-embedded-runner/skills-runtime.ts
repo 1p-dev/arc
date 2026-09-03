@@ -14,8 +14,6 @@ export function resolveEmbeddedRunSkillEntries(params: {
   const config = resolveSkillRuntimeConfig(params.config);
   return {
     shouldLoadSkillEntries,
-    skillEntries: shouldLoadSkillEntries
-      ? loadWorkspaceSkillEntries(params.workspaceDir, { config })
-      : [],
+    skillEntries: shouldLoadSkillEntries ? loadWorkspaceSkillEntries(params.workspaceDir, { config }) : [],
   };
 }

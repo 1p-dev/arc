@@ -61,9 +61,7 @@ describe("session input target creation", () => {
 
   function transcriptFiles(): string[] {
     const directory = path.dirname(storePath);
-    return fs.existsSync(directory)
-      ? fs.readdirSync(directory).filter((name) => name.endsWith(".jsonl"))
-      : [];
+    return fs.existsSync(directory) ? fs.readdirSync(directory).filter((name) => name.endsWith(".jsonl")) : [];
   }
 
   it("binds one matching Store, transcript, and catalogue generation across retries", async () => {
@@ -75,14 +73,13 @@ describe("session input target creation", () => {
       ensureSessionInputTarget({ sessionKey: SESSION_KEY }),
     ]);
     const entry = SessionStore.get(storePath, SESSION_KEY);
-    const header = JSON.parse(
-      fs.readFileSync(transcriptPath(first.sessionId), "utf8").split("\n")[0] ?? "{}",
-    ) as { id?: string; easySessionVersion?: number };
+    const header = JSON.parse(fs.readFileSync(transcriptPath(first.sessionId), "utf8").split("\n")[0] ?? "{}") as {
+      id?: string;
+      easySessionVersion?: number;
+    };
 
     expect(retry).toEqual(first);
-    expect(first.sessionId).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-    );
+    expect(first.sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(entry?.sessionId).toBe(first.sessionId);
     expect(entry?.easySessionVersion).toBe(1);
     expect(header).toMatchObject({ id: first.sessionId, easySessionVersion: 1 });
@@ -90,9 +87,7 @@ describe("session input target creation", () => {
   });
 
   it("requires a live catalogue row and rolls back a generation created by this call", async () => {
-    await expect(ensureSessionInputTarget({ sessionKey: SESSION_KEY })).rejects.toThrow(
-      "catalogue row disappeared",
-    );
+    await expect(ensureSessionInputTarget({ sessionKey: SESSION_KEY })).rejects.toThrow("catalogue row disappeared");
 
     expect(SessionStore.get(storePath, SESSION_KEY)).toBeUndefined();
     expect(transcriptFiles()).toEqual([]);

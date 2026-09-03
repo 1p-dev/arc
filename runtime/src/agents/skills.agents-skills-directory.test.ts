@@ -39,11 +39,7 @@ describe("buildWorkspaceSkillsPrompt — .agents/skills/ directories", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    await Promise.all(
-      tempDirs
-        .splice(0, tempDirs.length)
-        .map((dir) => fs.rm(dir, { recursive: true, force: true })),
-    );
+    await Promise.all(tempDirs.splice(0, tempDirs.length).map((dir) => fs.rm(dir, { recursive: true, force: true })));
   });
 
   it("loads project .agents/skills/ above managed and below workspace", async () => {

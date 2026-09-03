@@ -9,11 +9,7 @@ import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { createApiKey } from "./api-keys-store.js";
 import { readHistoryPage } from "./chat-history-index.js";
 import { testState } from "./test-helpers.mocks.js";
-import {
-  createGatewaySuiteHarness,
-  installGatewayTestHooks,
-  writeSessionStore,
-} from "./test-helpers.server.js";
+import { createGatewaySuiteHarness, installGatewayTestHooks, writeSessionStore } from "./test-helpers.server.js";
 
 installGatewayTestHooks();
 
@@ -21,9 +17,7 @@ const AUTH_HEADER = { Authorization: "Bearer test-gateway-token-1234567890" };
 const cleanupDirs: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(
-    cleanupDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
-  );
+  await Promise.all(cleanupDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
 async function createSessionStoreFile(): Promise<string> {
@@ -186,10 +180,7 @@ describe("session history HTTP endpoints", () => {
     await seedSession({ text: "private history" });
     const harness = await createGatewaySuiteHarness();
     try {
-      for (const pathname of [
-        "/sessions/catalog",
-        `/sessions/${encodeURIComponent("agent:main:main")}/reports`,
-      ]) {
+      for (const pathname of ["/sessions/catalog", `/sessions/${encodeURIComponent("agent:main:main")}/reports`]) {
         const response = await fetch(`http://127.0.0.1:${harness.port}${pathname}`, {
           headers: AUTH_HEADER,
         });
@@ -278,9 +269,7 @@ describe("session history HTTP endpoints", () => {
         nextCursor?: string;
         hasMore?: boolean;
       };
-      expect(secondBody.items?.map((message) => message.content?.[0]?.text)).toEqual([
-        "first message",
-      ]);
+      expect(secondBody.items?.map((message) => message.content?.[0]?.text)).toEqual(["first message"]);
       expect(secondBody.messages?.map((message) => message.__openclaw?.seq)).toEqual([1]);
       expect(secondBody.hasMore).toBe(false);
       expect(secondBody.nextCursor).toBeUndefined();
@@ -398,9 +387,9 @@ describe("session history HTTP endpoints", () => {
       sessionId: "sess-exact-catalog",
     });
     expect(sessionFile).toBeTruthy();
-    expect(
-      await SessionStore.setTitle(storePath, "agent:main:main", "Exact title", "user"),
-    ).toMatchObject({ state: "changed" });
+    expect(await SessionStore.setTitle(storePath, "agent:main:main", "Exact title", "user")).toMatchObject({
+      state: "changed",
+    });
     const indexed = readHistoryPage(sessionId, sessionFile!, { limit: 1 });
     getEasyDb()
       .prepare(
@@ -591,11 +580,7 @@ describe("session history HTTP endpoints", () => {
         },
       };
     });
-    await fs.writeFile(
-      seeded.sessionFile,
-      `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`,
-      "utf8",
-    );
+    await fs.writeFile(seeded.sessionFile, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`, "utf8");
 
     const harness = await createGatewaySuiteHarness();
     try {
@@ -675,8 +660,8 @@ describe("session history HTTP endpoints", () => {
       const historyEvent = await readSseEvent(reader!, streamState);
       expect(historyEvent.event).toBe("history");
       expect(
-        (historyEvent.data as { messages?: Array<{ content?: Array<{ text?: string }> }> })
-          .messages?.[0]?.content?.[0]?.text,
+        (historyEvent.data as { messages?: Array<{ content?: Array<{ text?: string }> }> }).messages?.[0]?.content?.[0]
+          ?.text,
       ).toBe("second message");
 
       const appended = await appendAssistantMessageToSessionTranscript({
@@ -689,8 +674,8 @@ describe("session history HTTP endpoints", () => {
       const nextEvent = await readSseEvent(reader!, streamState);
       expect(nextEvent.event).toBe("history");
       expect(
-        (nextEvent.data as { messages?: Array<{ content?: Array<{ text?: string }> }> })
-          .messages?.[0]?.content?.[0]?.text,
+        (nextEvent.data as { messages?: Array<{ content?: Array<{ text?: string }> }> }).messages?.[0]?.content?.[0]
+          ?.text,
       ).toBe("third message");
 
       await reader?.cancel();
@@ -724,11 +709,7 @@ describe("session history HTTP endpoints", () => {
       expect(initial.event).toBe("history");
 
       const transcript = await fs.readFile(sessionFile, "utf8");
-      await fs.writeFile(
-        sessionFile,
-        transcript.replace("before rewrite", "after structural rewrite"),
-        "utf8",
-      );
+      await fs.writeFile(sessionFile, transcript.replace("before rewrite", "after structural rewrite"), "utf8");
       emitSessionTranscriptUpdate({
         sessionFile,
         sessionKey: "agent:main:main",
@@ -737,8 +718,8 @@ describe("session history HTTP endpoints", () => {
       const rewritten = await readSseEvent(reader!, streamState);
       expect(rewritten.event).toBe("history");
       expect(
-        (rewritten.data as { messages?: Array<{ content?: Array<{ text?: string }> }> })
-          .messages?.[0]?.content?.[0]?.text,
+        (rewritten.data as { messages?: Array<{ content?: Array<{ text?: string }> }> }).messages?.[0]?.content?.[0]
+          ?.text,
       ).toBe("after structural rewrite");
 
       await reader?.cancel();
@@ -770,8 +751,8 @@ describe("session history HTTP endpoints", () => {
       const historyEvent = await readSseEvent(reader!, streamState);
       expect(historyEvent.event).toBe("history");
       expect(
-        (historyEvent.data as { messages?: Array<{ content?: Array<{ text?: string }> }> })
-          .messages?.[0]?.content?.[0]?.text,
+        (historyEvent.data as { messages?: Array<{ content?: Array<{ text?: string }> }> }).messages?.[0]?.content?.[0]
+          ?.text,
       ).toBe("first message");
 
       const appended = await appendAssistantMessageToSessionTranscript({
@@ -792,8 +773,7 @@ describe("session history HTTP endpoints", () => {
         ).sessionKey,
       ).toBe("agent:main:main");
       expect(
-        (messageEvent.data as { message?: { content?: Array<{ text?: string }> } }).message
-          ?.content?.[0]?.text,
+        (messageEvent.data as { message?: { content?: Array<{ text?: string }> } }).message?.content?.[0]?.text,
       ).toBe("second message");
       expect((messageEvent.data as { messageSeq?: number }).messageSeq).toBe(2);
       if (!appended.ok) {
@@ -848,8 +828,7 @@ describe("session history HTTP endpoints", () => {
       const update = await readSseEvent(reader!, streamState);
       expect(update.event).toBe("history");
       expect(
-        (update.data as { messages?: Array<{ content?: Array<{ text?: string }> }> }).messages?.[0]
-          ?.content?.[0]?.text,
+        (update.data as { messages?: Array<{ content?: Array<{ text?: string }> }> }).messages?.[0]?.content?.[0]?.text,
       ).toBe("persisted row");
 
       await reader?.cancel();

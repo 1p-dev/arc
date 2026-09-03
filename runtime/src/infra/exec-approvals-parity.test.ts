@@ -14,9 +14,7 @@ describe("exec approvals shell parser parity fixture", () => {
       const res = analyzeShellCommand({ command: fixture.command });
       expect(res.ok).toBe(fixture.ok);
       if (fixture.ok) {
-        const executables = res.segments.map((segment) =>
-          path.basename(segment.argv[0] ?? "").toLowerCase(),
-        );
+        const executables = res.segments.map((segment) => path.basename(segment.argv[0] ?? "").toLowerCase());
         expect(executables).toEqual(fixture.executables.map((entry) => entry.toLowerCase()));
       } else {
         expect(res.segments).toHaveLength(0);

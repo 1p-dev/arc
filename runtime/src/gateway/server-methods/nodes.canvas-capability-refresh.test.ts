@@ -54,9 +54,7 @@ describe("node.canvas.capability.refresh", () => {
       isWebchatConnect: () => false,
     });
 
-    const call = respond.mock.calls[0] as
-      | [boolean, unknown, { code?: number; message?: string }]
-      | undefined;
+    const call = respond.mock.calls[0] as [boolean, unknown, { code?: number; message?: string }] | undefined;
     expect(call?.[0]).toBe(false);
     expect(call?.[2]?.code).toBe(ErrorCodes.UNAVAILABLE);
   });

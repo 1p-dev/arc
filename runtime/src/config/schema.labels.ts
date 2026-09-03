@@ -243,8 +243,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "gateway.controlUi.basePath": "Control UI Base Path",
   "gateway.controlUi.root": "Control UI Assets Root",
   "gateway.controlUi.allowedOrigins": "Control UI Allowed Origins",
-  "gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback":
-    "Dangerously Allow Host-Header Origin Fallback",
+  "gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback": "Dangerously Allow Host-Header Origin Fallback",
   "gateway.controlUi.allowInsecureAuth": "Insecure Control UI Auth Toggle",
   "gateway.controlUi.dangerouslyDisableDeviceAuth": "Dangerously Disable Control UI Device Auth",
   "gateway.push": "Gateway Push Delivery",
@@ -255,21 +254,14 @@ export const FIELD_LABELS: Record<string, string> = {
   "gateway.http.endpoints.chatCompletions.enabled": "OpenAI Chat Completions Endpoint",
   "gateway.http.endpoints.chatCompletions.maxBodyBytes": "OpenAI Chat Completions Max Body Bytes",
   "gateway.http.endpoints.chatCompletions.maxImageParts": "OpenAI Chat Completions Max Image Parts",
-  "gateway.http.endpoints.chatCompletions.maxTotalImageBytes":
-    "OpenAI Chat Completions Max Total Image Bytes",
+  "gateway.http.endpoints.chatCompletions.maxTotalImageBytes": "OpenAI Chat Completions Max Total Image Bytes",
   "gateway.http.endpoints.chatCompletions.images": "OpenAI Chat Completions Image Limits",
-  "gateway.http.endpoints.chatCompletions.images.allowUrl":
-    "OpenAI Chat Completions Allow Image URLs",
-  "gateway.http.endpoints.chatCompletions.images.urlAllowlist":
-    "OpenAI Chat Completions Image URL Allowlist",
-  "gateway.http.endpoints.chatCompletions.images.allowedMimes":
-    "OpenAI Chat Completions Image MIME Allowlist",
-  "gateway.http.endpoints.chatCompletions.images.maxBytes":
-    "OpenAI Chat Completions Image Max Bytes",
-  "gateway.http.endpoints.chatCompletions.images.maxRedirects":
-    "OpenAI Chat Completions Image Max Redirects",
-  "gateway.http.endpoints.chatCompletions.images.timeoutMs":
-    "OpenAI Chat Completions Image Timeout (ms)",
+  "gateway.http.endpoints.chatCompletions.images.allowUrl": "OpenAI Chat Completions Allow Image URLs",
+  "gateway.http.endpoints.chatCompletions.images.urlAllowlist": "OpenAI Chat Completions Image URL Allowlist",
+  "gateway.http.endpoints.chatCompletions.images.allowedMimes": "OpenAI Chat Completions Image MIME Allowlist",
+  "gateway.http.endpoints.chatCompletions.images.maxBytes": "OpenAI Chat Completions Image Max Bytes",
+  "gateway.http.endpoints.chatCompletions.images.maxRedirects": "OpenAI Chat Completions Image Max Redirects",
+  "gateway.http.endpoints.chatCompletions.images.timeoutMs": "OpenAI Chat Completions Image Timeout (ms)",
   "gateway.reload.mode": "Config Reload Mode",
   "gateway.reload.debounceMs": "Config Reload Debounce (ms)",
   "gateway.reload.deferralTimeoutMs": "Restart Deferral Timeout (ms)",
@@ -326,8 +318,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "agents.defaults.memorySearch.multimodal.enabled": "Enable Memory Search Multimodal",
   "agents.defaults.memorySearch.multimodal.modalities": "Memory Search Multimodal Modalities",
   "agents.defaults.memorySearch.multimodal.maxFileBytes": "Memory Search Multimodal Max File Bytes",
-  "agents.defaults.memorySearch.experimental.sessionMemory":
-    "Memory Search Session Index (Experimental)",
+  "agents.defaults.memorySearch.experimental.sessionMemory": "Memory Search Session Index (Experimental)",
   "agents.defaults.memorySearch.provider": "Memory Search Provider",
   "agents.defaults.memorySearch.remote.baseUrl": "Remote Embedding Base URL",
   "agents.defaults.memorySearch.remote.apiKey": "Remote Embedding API Key",
@@ -352,15 +343,13 @@ export const FIELD_LABELS: Record<string, string> = {
   "agents.defaults.memorySearch.sync.watchDebounceMs": "Memory Watch Debounce (ms)",
   "agents.defaults.memorySearch.sync.sessions.deltaBytes": "Session Delta Bytes",
   "agents.defaults.memorySearch.sync.sessions.deltaMessages": "Session Delta Messages",
-  "agents.defaults.memorySearch.sync.sessions.postCompactionForce":
-    "Force Reindex After Compaction",
+  "agents.defaults.memorySearch.sync.sessions.postCompactionForce": "Force Reindex After Compaction",
   "agents.defaults.memorySearch.query.maxResults": "Memory Search Max Results",
   "agents.defaults.memorySearch.query.minScore": "Memory Search Min Score",
   "agents.defaults.memorySearch.query.hybrid.enabled": "Memory Search Hybrid",
   "agents.defaults.memorySearch.query.hybrid.vectorWeight": "Memory Search Vector Weight",
   "agents.defaults.memorySearch.query.hybrid.textWeight": "Memory Search Text Weight",
-  "agents.defaults.memorySearch.query.hybrid.candidateMultiplier":
-    "Memory Search Hybrid Candidate Multiplier",
+  "agents.defaults.memorySearch.query.hybrid.candidateMultiplier": "Memory Search Hybrid Candidate Multiplier",
   "agents.defaults.memorySearch.query.hybrid.mmr.enabled": "Memory Search MMR Re-ranking",
   "agents.defaults.memorySearch.query.hybrid.mmr.lambda": "Memory Search MMR Lambda",
   "agents.defaults.memorySearch.query.hybrid.temporalDecay.enabled": "Memory Search Temporal Decay",
@@ -464,8 +453,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "agents.defaults.compaction.reserveTokens": "Compaction Reserve Tokens",
   "agents.defaults.compaction.keepRecentTokens": "Compaction Keep Recent Tokens",
   "agents.defaults.compaction.triggerTokens": "Compaction Trigger Tokens",
-  "agents.defaults.compaction.checkpointOutputAllowanceTokens":
-    "Compaction Checkpoint Output Target",
+  "agents.defaults.compaction.checkpointOutputAllowanceTokens": "Compaction Checkpoint Output Target",
   "agents.defaults.compaction.reportOutputAllowanceTokens": "Compaction History Output Target",
   "agents.defaults.compaction.reportInstructions": "Compaction History Instructions",
   "agents.defaults.compaction.openaiServerCompaction": "OpenAI Server Compaction",
@@ -481,8 +469,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "agents.defaults.compaction.postCompactionSections": "Post-Compaction Context Sections",
   "agents.defaults.compaction.timeoutSeconds": "Compaction Timeout (Seconds)",
   "agents.defaults.compaction.model": "Compaction Model (Deprecated, Ignored)",
-  "agents.defaults.compaction.truncateAfterCompaction":
-    "Transcript Truncation (Deprecated, Ignored)",
+  "agents.defaults.compaction.truncateAfterCompaction": "Transcript Truncation (Deprecated, Ignored)",
   "agents.defaults.embeddedPi": "Embedded Pi",
   "agents.defaults.embeddedPi.projectSettingsPolicy": "Embedded Pi Project Settings Policy",
   "agents.defaults.sentry.directPolicy": "Sentry Direct Policy",
@@ -805,8 +792,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "channels.discord.status": "Discord Presence Status",
   "channels.discord.autoPresence.enabled": "Discord Auto Presence Enabled",
   "channels.discord.autoPresence.intervalMs": "Discord Auto Presence Check Interval (ms)",
-  "channels.discord.autoPresence.minUpdateIntervalMs":
-    "Discord Auto Presence Min Update Interval (ms)",
+  "channels.discord.autoPresence.minUpdateIntervalMs": "Discord Auto Presence Min Update Interval (ms)",
   "channels.discord.autoPresence.healthyText": "Discord Auto Presence Healthy Text",
   "channels.discord.autoPresence.degradedText": "Discord Auto Presence Degraded Text",
   "channels.discord.autoPresence.exhaustedText": "Discord Auto Presence Exhausted Text",

@@ -1,33 +1,20 @@
 import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
+import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { isSamePath } from "../canon/paths.js";
-import {
-  getOrchestrationDb as getDb,
-  sqlParams,
-} from "../easy-db/orchestration-store.js";
-import {
-  deleteLinksForEntity,
-  listProjects,
-  resolveProjectIdByIdOrName,
-} from "../projects/store.js";
-import {
-  ensureProjectEntityLinked,
-} from "../projects/entity-links.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import {
   emitWorkspaceDeleted,
   emitWorkspaceFilesUpdated,
   emitWorkspaceUpdated,
 } from "../infra/domain-events/publishers.js";
-import {
-  SyncDirection,
-  SyncOperationStatus,
-  Workspace,
-  WorkspaceMountPoint,
-} from "../orchestration/types.js";
-import {
-  resolveWorkspaceBase,
-} from "./files.js";
+import { isFoldConfigured } from "../knowledge/fold-client.js";
+import { foldDetach } from "../knowledge/fold-manager.js";
+import { SyncDirection, SyncOperationStatus, Workspace, WorkspaceMountPoint } from "../orchestration/types.js";
+import { ensureProjectEntityLinked } from "../projects/entity-links.js";
+import { deleteLinksForEntity, listProjects, resolveProjectIdByIdOrName } from "../projects/store.js";
+import { resolveWorkspaceBase } from "./files.js";
 import {
   assessMountMirror,
   assessWorkspaceMountCapacity,
@@ -41,13 +28,8 @@ import {
   type MountPathInfo,
   type WorkspaceMountCapacityDecision,
 } from "./mounts.js";
-import {
-  enqueueSync,
-} from "./sync-queue.js";
-import {
-  forgetSyncStateForMount,
-  forgetSyncStateForWorkspace,
-} from "./sync-baselines.js";
+import { forgetSyncStateForMount, forgetSyncStateForWorkspace } from "./sync-baselines.js";
+import { enqueueSync } from "./sync-queue.js";
 import {
   pollOperationToCompletion,
   rcloneRc,
@@ -57,13 +39,6 @@ import {
   workspaceRemoteSize,
   workspaceSyncMount,
 } from "./sync.js";
-import { foldDetach } from "../knowledge/fold-manager.js";
-import {
-  isFoldConfigured,
-} from "../knowledge/fold-client.js";
-import {
-  ENGRAM_AGENT_ID,
-} from "../agents/policy/system-agents.js";
 
 function assertMutableWorkspace(row: Record<string, unknown>): void {
   if (row.agentId === ENGRAM_AGENT_ID) {
@@ -84,14 +59,16 @@ function toIsoNow(): string {
 }
 
 function toSlug(name: string): string {
-  return name
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/-{2,}/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 64) || "workspace";
+  return (
+    name
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/-{2,}/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 64) || "workspace"
+  );
 }
 
 function normaliseLocalPath(localPath: string): string {
@@ -154,7 +131,9 @@ function rowToMountPoint(row: Record<string, unknown>): WorkspaceMountPoint {
  */
 export async function ensureDefaultWorkspace(): Promise<Workspace> {
   const db = getDb();
-  const existing = db.prepare("SELECT * FROM workspaces WHERE isDefault = 1").get() as Record<string, unknown> | undefined;
+  const existing = db.prepare("SELECT * FROM workspaces WHERE isDefault = 1").get() as
+    | Record<string, unknown>
+    | undefined;
   if (existing) {
     const workspace = rowToWorkspace(existing);
     ensureProjectEntityLinked("workspace", workspace.id);
@@ -174,7 +153,18 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
   ).run(id, slug, "Default", "Default workspace for all jobs", localPath, now, now);
   ensureProjectEntityLinked("workspace", id);
 
-  return { id, slug, name: "Default", description: "Default workspace for all jobs", localPath, isDefault: true, isManual: false, isPinned: true, createdAt: now, updatedAt: now };
+  return {
+    id,
+    slug,
+    name: "Default",
+    description: "Default workspace for all jobs",
+    localPath,
+    isDefault: true,
+    isManual: false,
+    isPinned: true,
+    createdAt: now,
+    updatedAt: now,
+  };
 }
 
 /**
@@ -225,9 +215,9 @@ export async function ensureAgentWorkspaces(
     // may race past the "does the row exist" check and each create a fresh
     // workspace row for the same agent. Collapse any duplicates upfront so
     // we always converge on one canonical row per agent, ordered by createdAt.
-    const dupes = db.prepare(
-      "SELECT id FROM workspaces WHERE agentId = ? AND kind = 'agent' ORDER BY createdAt ASC",
-    ).all(agent.id) as Array<{ id: string }>;
+    const dupes = db
+      .prepare("SELECT id FROM workspaces WHERE agentId = ? AND kind = 'agent' ORDER BY createdAt ASC")
+      .all(agent.id) as Array<{ id: string }>;
     if (dupes.length > 1) {
       const keeper = dupes[0];
       const rest = dupes.slice(1).map((r) => r.id);
@@ -249,9 +239,9 @@ export async function ensureAgentWorkspaces(
       skipped++;
     } else {
       // Check for a legacy row (agentId set but kind still "workspace") and upgrade it
-      const legacy = db.prepare(
-        "SELECT id FROM workspaces WHERE agentId = ? AND kind = 'workspace'",
-      ).get(agent.id) as { id: string } | undefined;
+      const legacy = db.prepare("SELECT id FROM workspaces WHERE agentId = ? AND kind = 'workspace'").get(agent.id) as
+        | { id: string }
+        | undefined;
 
       if (legacy) {
         const now = toIsoNow();
@@ -277,9 +267,9 @@ export async function ensureAgentWorkspaces(
           // if someone else beat us to it, drop the row we just created so
           // we don't leave an orphan row with the same localPath but no
           // agentId mapping.
-          const winnerNow = db.prepare(
-            "SELECT id FROM workspaces WHERE agentId = ? AND kind = 'agent'",
-          ).get(agent.id) as { id: string } | undefined;
+          const winnerNow = db
+            .prepare("SELECT id FROM workspaces WHERE agentId = ? AND kind = 'agent'")
+            .get(agent.id) as { id: string } | undefined;
           if (winnerNow && winnerNow.id !== ws.id) {
             deleteLinksForEntity("workspace", ws.id);
             db.prepare("DELETE FROM workspaces WHERE id = ?").run(ws.id);
@@ -288,7 +278,9 @@ export async function ensureAgentWorkspaces(
           } else {
             const now = toIsoNow();
             db.prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?").run(
-              agent.id, now, ws.id,
+              agent.id,
+              now,
+              ws.id,
             );
             registered++;
           }
@@ -314,7 +306,9 @@ export async function workspaceAutoPinMain(mainAgentId: string): Promise<void> {
   // Pin the default workspace (covers pre-existing rows)
   db.prepare("UPDATE workspaces SET isPinned = 1 WHERE isDefault = 1 AND isPinned = 0").run();
   // Pin the main agent's workspace
-  db.prepare("UPDATE workspaces SET isPinned = 1 WHERE agentId = ? AND kind = 'agent' AND isPinned = 0").run(mainAgentId);
+  db.prepare("UPDATE workspaces SET isPinned = 1 WHERE agentId = ? AND kind = 'agent' AND isPinned = 0").run(
+    mainAgentId,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -339,9 +333,7 @@ export async function workspaceCreate(params: {
   const db = getDb();
   const base = resolveWorkspaceBase();
   const slug = toSlug(name);
-  const localPath = params.localPath?.trim()
-    ? nodePath.resolve(params.localPath)
-    : nodePath.join(base, slug);
+  const localPath = params.localPath?.trim() ? nodePath.resolve(params.localPath) : nodePath.join(base, slug);
 
   // Create the workspace root directory
   await fs.mkdir(localPath, { recursive: true });
@@ -350,7 +342,7 @@ export async function workspaceCreate(params: {
   const now = toIsoNow();
   const isDefault = params.isDefault ?? false;
   const isManual = params.isManual ?? false;
-  const agentId = isDefault ? null : (params.agentId?.trim() || null);
+  const agentId = isDefault ? null : params.agentId?.trim() || null;
   const projectLinkMode = isDefault ? "standalone" : (params.projectLinkMode ?? "standalone");
 
   if (isDefault) {
@@ -420,9 +412,9 @@ export async function ensureNamedWorkspaceForLocalPath(params: {
   if (existing) {
     const agentId = params.agentId?.trim();
     if (agentId && !existing.isDefault) {
-      getDb().prepare(
-        "UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?",
-      ).run(agentId, toIsoNow(), existing.id);
+      getDb()
+        .prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?")
+        .run(agentId, toIsoNow(), existing.id);
     }
     if (existing.isDefault) {
       ensureProjectEntityLinked("workspace", existing.id, params.projectIds);
@@ -446,9 +438,9 @@ export async function ensureNamedWorkspaceForLocalPath(params: {
 
 export async function workspaceList(): Promise<Workspace[]> {
   const db = getDb();
-  const rows = db.prepare(
-    "SELECT * FROM workspaces ORDER BY isPinned DESC, lastUsedAt DESC, updatedAt DESC, createdAt ASC",
-  ).all() as Record<string, unknown>[];
+  const rows = db
+    .prepare("SELECT * FROM workspaces ORDER BY isPinned DESC, lastUsedAt DESC, updatedAt DESC, createdAt ASC")
+    .all() as Record<string, unknown>[];
   return rows.map(rowToWorkspace);
 }
 
@@ -465,7 +457,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export async function workspaceGet(idOrSlug: string): Promise<Workspace | null> {
   const db = getDb();
   if (UUID_RE.test(idOrSlug)) {
-    const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(idOrSlug) as Record<string, unknown> | undefined;
+    const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(idOrSlug) as
+      | Record<string, unknown>
+      | undefined;
     return row ? rowToWorkspace(row) : null;
   }
   const row = db
@@ -494,9 +488,9 @@ export function getAgentWorkspaceIdSync(agentId: string): string | null {
   if (!agentId) return null;
   try {
     const db = getDb();
-    const row = db.prepare(
-      "SELECT id FROM workspaces WHERE agentId = ? AND kind = 'agent' LIMIT 1",
-    ).get(agentId) as { id?: string } | undefined;
+    const row = db.prepare("SELECT id FROM workspaces WHERE agentId = ? AND kind = 'agent' LIMIT 1").get(agentId) as
+      | { id?: string }
+      | undefined;
     return row?.id ?? null;
   } catch {
     return null;
@@ -514,9 +508,9 @@ export function getAgentWorkspacePathSync(agentId: string): string | null {
   if (!agentId) return null;
   try {
     const db = getDb();
-    const row = db.prepare(
-      "SELECT localPath FROM workspaces WHERE agentId = ? AND kind = 'agent' LIMIT 1",
-    ).get(agentId) as { localPath?: string } | undefined;
+    const row = db
+      .prepare("SELECT localPath FROM workspaces WHERE agentId = ? AND kind = 'agent' LIMIT 1")
+      .get(agentId) as { localPath?: string } | undefined;
     return row?.localPath ?? null;
   } catch {
     return null;
@@ -672,9 +666,9 @@ export async function workspaceMountCapacityPreflight(params: {
   }
 
   const db = getDb();
-  const workspace = db
-    .prepare("SELECT localPath FROM workspaces WHERE id = ?")
-    .get(params.workspaceId) as { localPath?: string } | undefined;
+  const workspace = db.prepare("SELECT localPath FROM workspaces WHERE id = ?").get(params.workspaceId) as
+    | { localPath?: string }
+    | undefined;
   if (!workspace) throw new Error("workspace_not_found");
   if (!workspace.localPath) {
     throw new Error("Workspace storage could not be measured. No sync was started.");
@@ -711,11 +705,12 @@ export async function workspaceMountCapacityPreflight(params: {
   const percentage = Number.isFinite(assessment.fractionOfAvailable)
     ? Math.ceil(assessment.fractionOfAvailable * 100)
     : 100;
-  const message = assessment.decision === "block"
-    ? `${selection} contains about ${formatCapacityBytes(remoteBytes)}, which would use ${percentage}% of the ${formatCapacityBytes(availableBytes)} currently available. Choose smaller folders or free some space before syncing.`
-    : assessment.decision === "warn"
-      ? `${selection} contains about ${formatCapacityBytes(remoteBytes)}, which may use ${percentage}% of the ${formatCapacityBytes(availableBytes)} currently available.`
-      : undefined;
+  const message =
+    assessment.decision === "block"
+      ? `${selection} contains about ${formatCapacityBytes(remoteBytes)}, which would use ${percentage}% of the ${formatCapacityBytes(availableBytes)} currently available. Choose smaller folders or free some space before syncing.`
+      : assessment.decision === "warn"
+        ? `${selection} contains about ${formatCapacityBytes(remoteBytes)}, which may use ${percentage}% of the ${formatCapacityBytes(availableBytes)} currently available.`
+        : undefined;
 
   return {
     applies: true,
@@ -741,7 +736,9 @@ export async function workspaceMountAdd(params: {
 }): Promise<WorkspaceMountPoint & { warnings?: string[] }> {
   const db = getDb();
 
-  const workspaceRow = db.prepare("SELECT id, agentId FROM workspaces WHERE id = ?").get(params.workspaceId) as Record<string, unknown> | undefined;
+  const workspaceRow = db.prepare("SELECT id, agentId FROM workspaces WHERE id = ?").get(params.workspaceId) as
+    | Record<string, unknown>
+    | undefined;
   if (!workspaceRow) throw new Error("workspace_not_found");
   assertMutableWorkspace(workspaceRow);
 
@@ -770,7 +767,9 @@ export async function workspaceMountAdd(params: {
     throw new Error(describeMountConflict(overlaps.conflicts[0]));
   }
   const warnings = overlaps.crossWorkspaceOverlaps.map((overlap) => {
-    const wsRow = db.prepare("SELECT name FROM workspaces WHERE id = ?").get(overlap.mount.workspaceId) as { name?: string } | undefined;
+    const wsRow = db.prepare("SELECT name FROM workspaces WHERE id = ?").get(overlap.mount.workspaceId) as
+      | { name?: string }
+      | undefined;
     const wsName = wsRow?.name ? `"${wsRow.name}"` : "another workspace";
     return `This cloud folder overlaps one already synced into ${wsName} — changes will propagate between both workspaces.`;
   });
@@ -796,7 +795,16 @@ export async function workspaceMountAdd(params: {
   db.prepare(
     `INSERT INTO workspace_mount_points (id, workspaceId, remoteId, remotePath, localSubPath, direction, label, createdAt)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, params.workspaceId, params.remoteId, remotePath, localSubPath, direction, params.label?.trim() || null, now);
+  ).run(
+    id,
+    params.workspaceId,
+    params.remoteId,
+    remotePath,
+    localSubPath,
+    direction,
+    params.label?.trim() || null,
+    now,
+  );
 
   db.prepare("UPDATE workspaces SET updatedAt = ? WHERE id = ?").run(now, params.workspaceId);
 
@@ -806,7 +814,9 @@ export async function workspaceMountAdd(params: {
   // list. Without this, rclone aborts with `directory not found` and the
   // mount sits in failed state until the operator manually creates the
   // missing folder.
-  const wsRow = db.prepare("SELECT localPath FROM workspaces WHERE id = ?").get(params.workspaceId) as { localPath?: string } | undefined;
+  const wsRow = db.prepare("SELECT localPath FROM workspaces WHERE id = ?").get(params.workspaceId) as
+    | { localPath?: string }
+    | undefined;
   const localBasePath = wsRow?.localPath || "";
   if (localBasePath) {
     const localFull = nodePath.join(localBasePath, localSubPath);
@@ -814,12 +824,16 @@ export async function workspaceMountAdd(params: {
       // mkdir is best-effort; if it fails the sync layer will surface a real error
     });
   }
-  const remoteRowFull = db.prepare("SELECT remoteName FROM workspace_remotes WHERE id = ?").get(params.remoteId) as { remoteName?: string } | undefined;
+  const remoteRowFull = db.prepare("SELECT remoteName FROM workspace_remotes WHERE id = ?").get(params.remoteId) as
+    | { remoteName?: string }
+    | undefined;
   if (remoteRowFull?.remoteName && remotePath) {
-    await workspaceRemoteMkdir({ remoteId: params.remoteId, path: remotePath, projectId: params.projectId }).catch(() => {
-      // Mkdir on the remote side is best-effort -- some providers auto-create
-      // on first write. A real auth/scope failure will resurface in the sync.
-    });
+    await workspaceRemoteMkdir({ remoteId: params.remoteId, path: remotePath, projectId: params.projectId }).catch(
+      () => {
+        // Mkdir on the remote side is best-effort -- some providers auto-create
+        // on first write. A real auth/scope failure will resurface in the sync.
+      },
+    );
   }
 
   // Fire-and-forget initial sync so the user doesn't have to trigger it
@@ -845,10 +859,14 @@ export async function workspaceMountRemove(params: {
   mountId: string;
 }): Promise<{ removed: true; mountId: string }> {
   const db = getDb();
-  const workspaceRow = db.prepare("SELECT id, agentId FROM workspaces WHERE id = ?").get(params.workspaceId) as Record<string, unknown> | undefined;
+  const workspaceRow = db.prepare("SELECT id, agentId FROM workspaces WHERE id = ?").get(params.workspaceId) as
+    | Record<string, unknown>
+    | undefined;
   if (!workspaceRow) throw new Error("workspace_not_found");
   assertMutableWorkspace(workspaceRow);
-  const row = db.prepare("SELECT * FROM workspace_mount_points WHERE id = ? AND workspaceId = ?").get(params.mountId, params.workspaceId) as Record<string, unknown> | undefined;
+  const row = db
+    .prepare("SELECT * FROM workspace_mount_points WHERE id = ? AND workspaceId = ?")
+    .get(params.mountId, params.workspaceId) as Record<string, unknown> | undefined;
   if (!row) throw new Error("mount_point_not_found");
 
   db.prepare("DELETE FROM workspace_mount_points WHERE id = ?").run(params.mountId);
@@ -864,7 +882,9 @@ export async function workspaceMountRemove(params: {
 
 export async function workspaceMountList(workspaceId: string): Promise<WorkspaceMountPoint[]> {
   const db = getDb();
-  const rows = db.prepare("SELECT * FROM workspace_mount_points WHERE workspaceId = ? ORDER BY createdAt ASC").all(workspaceId) as Record<string, unknown>[];
+  const rows = db
+    .prepare("SELECT * FROM workspace_mount_points WHERE workspaceId = ? ORDER BY createdAt ASC")
+    .all(workspaceId) as Record<string, unknown>[];
   const lastSyncStmt = db.prepare(
     "SELECT status, startedAt, completedAt, error, bytesTransferred, resync FROM sync_operations WHERE mountId = ? ORDER BY startedAt DESC LIMIT 1",
   );
@@ -947,14 +967,19 @@ function isLostOutcomeRow(row: { status: string; error: string | null }): boolea
  * most recent FINISHED pass (any status) -- the latter two drive
  * duration-aware pacing (see scheduledSyncPacingMs).
  */
-function mountRecentSyncSignals(db: ReturnType<typeof getDb>, mountId: string): {
+function mountRecentSyncSignals(
+  db: ReturnType<typeof getDb>,
+  mountId: string,
+): {
   failures: number;
   lastAttemptAtMs: number | null;
   lastCompletedAtMs: number | null;
   lastDurationMs: number | null;
 } {
   const rows = db
-    .prepare("SELECT status, startedAt, completedAt, error FROM sync_operations WHERE mountId = ? AND status != 'running' ORDER BY startedAt DESC LIMIT 12")
+    .prepare(
+      "SELECT status, startedAt, completedAt, error FROM sync_operations WHERE mountId = ? AND status != 'running' ORDER BY startedAt DESC LIMIT 12",
+    )
     .all(mountId) as Array<{ status: string; startedAt: string; completedAt: string | null; error: string | null }>;
   let failures = 0;
   for (const row of rows) {
@@ -975,7 +1000,8 @@ function mountRecentSyncSignals(db: ReturnType<typeof getDb>, mountId: string): 
   const lastFinished = rows.find((row) => row.completedAt && !isLostOutcomeRow(row));
   const completedMs = lastFinished?.completedAt ? Date.parse(lastFinished.completedAt) : NaN;
   const startedMs = lastFinished?.startedAt ? Date.parse(lastFinished.startedAt) : NaN;
-  const durationMs = Number.isFinite(completedMs) && Number.isFinite(startedMs) ? Math.max(0, completedMs - startedMs) : NaN;
+  const durationMs =
+    Number.isFinite(completedMs) && Number.isFinite(startedMs) ? Math.max(0, completedMs - startedMs) : NaN;
   return {
     failures,
     lastAttemptAtMs: Number.isFinite(lastAttemptAt) ? lastAttemptAt : null,
@@ -1002,14 +1028,20 @@ export async function workspaceSyncAll(params: {
 }): Promise<WorkspaceSyncSummary[]> {
   const db = getDb();
 
-  const workspaceRow = db.prepare("SELECT id, localPath, agentId FROM workspaces WHERE id = ?").get(params.workspaceId) as Record<string, unknown> | undefined;
+  const workspaceRow = db
+    .prepare("SELECT id, localPath, agentId FROM workspaces WHERE id = ?")
+    .get(params.workspaceId) as Record<string, unknown> | undefined;
   if (!workspaceRow) throw new Error("workspace_not_found");
   assertMutableWorkspace(workspaceRow);
   const localBasePath = workspaceRow.localPath as string;
 
   const mountRows = params.mountId
-    ? (db.prepare("SELECT * FROM workspace_mount_points WHERE id = ? AND workspaceId = ?").all(params.mountId, params.workspaceId) as Record<string, unknown>[])
-    : (db.prepare("SELECT * FROM workspace_mount_points WHERE workspaceId = ? ORDER BY createdAt ASC").all(params.workspaceId) as Record<string, unknown>[]);
+    ? (db
+        .prepare("SELECT * FROM workspace_mount_points WHERE id = ? AND workspaceId = ?")
+        .all(params.mountId, params.workspaceId) as Record<string, unknown>[])
+    : (db
+        .prepare("SELECT * FROM workspace_mount_points WHERE workspaceId = ? ORDER BY createdAt ASC")
+        .all(params.workspaceId) as Record<string, unknown>[]);
 
   if (mountRows.length === 0) return [];
 
@@ -1046,8 +1078,7 @@ export async function workspaceSyncAll(params: {
       // evicted before the bisync error text lands in `sync_operations.error`.
       // Evaluated inside the queued task so an earlier queued pass counts.
       const initialResync =
-        mount.direction === "bisync" &&
-        (params.forceResync === true || !workspaceMountHasSuccessfulSync(mount.id));
+        mount.direction === "bisync" && (params.forceResync === true || !workspaceMountHasSuccessfulSync(mount.id));
 
       let { operationId } = await workspaceSyncMount({
         ...syncParams,
@@ -1087,9 +1118,20 @@ export async function workspaceSyncAll(params: {
         }
       }
 
-      return { mountId: mount.id, operationId, status: status?.status ?? "failed", error: status?.error, bytesTransferred: status?.bytesTransferred };
+      return {
+        mountId: mount.id,
+        operationId,
+        status: status?.status ?? "failed",
+        error: status?.error,
+        bytesTransferred: status?.bytesTransferred,
+      };
     } catch (error) {
-      return { mountId: mount.id, operationId: "", status: "failed", error: error instanceof Error ? error.message : "sync_failed" };
+      return {
+        mountId: mount.id,
+        operationId: "",
+        status: "failed",
+        error: error instanceof Error ? error.message : "sync_failed",
+      };
     }
   };
 
@@ -1102,7 +1144,15 @@ export async function workspaceSyncAll(params: {
     const mount = rowToMountPoint(mountRow);
     if (params.scheduled) {
       const { failures, lastAttemptAtMs, lastCompletedAtMs, lastDurationMs } = mountRecentSyncSignals(db, mount.id);
-      if (shouldSkipScheduledSync({ consecutiveFailures: failures, lastAttemptAtMs, nowMs: Date.now(), lastCompletedAtMs, lastDurationMs })) {
+      if (
+        shouldSkipScheduledSync({
+          consecutiveFailures: failures,
+          lastAttemptAtMs,
+          nowMs: Date.now(),
+          lastCompletedAtMs,
+          lastDurationMs,
+        })
+      ) {
         const reason = isScheduledSyncCircuitOpen(failures)
           ? `automatic sync paused after ${failures} consecutive failures; use Sync now to retry`
           : failures >= 3

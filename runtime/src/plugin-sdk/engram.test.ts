@@ -5,10 +5,7 @@ import {
   registerEngramCoreBridge,
   type EngramCoreBridge,
 } from "../engram/adapter-registry.js";
-import {
-  setTrustedEngramPluginInstance,
-  TRUSTED_ENGRAM_PLUGIN_ID,
-} from "../engram/trusted-plugin.js";
+import { setTrustedEngramPluginInstance, TRUSTED_ENGRAM_PLUGIN_ID } from "../engram/trusted-plugin.js";
 import type { EngramMemorySettings } from "../engram/types.js";
 import { getPluginInstanceIdentity } from "../plugins/plugin-instance.js";
 
@@ -77,9 +74,7 @@ describe("Engram core bridge", () => {
     const first = coreBridge();
     cleanups.push(registerEngramCoreBridge(first));
 
-    expect(() => registerEngramCoreBridge(coreBridge())).toThrow(
-      "engram_core_bridge_already_registered",
-    );
+    expect(() => registerEngramCoreBridge(coreBridge())).toThrow("engram_core_bridge_already_registered");
     expect(getEngramCoreBridge()).toBe(first);
   });
 
@@ -157,12 +152,8 @@ describe("Engram core bridge", () => {
     const runtime = createPluginScopedEngramRuntime(impostorIdentity);
 
     expect(() => runtime.getMemoryStates([])).toThrow("engram_runtime_plugin_not_authorized");
-    expect(() => runtime.triggerSleep({ slug: "legal-memory" })).toThrow(
-      "engram_runtime_plugin_not_authorized",
-    );
-    expect(() => runtime.updateMemorySettings("legal-memory", {})).toThrow(
-      "engram_runtime_plugin_not_authorized",
-    );
+    expect(() => runtime.triggerSleep({ slug: "legal-memory" })).toThrow("engram_runtime_plugin_not_authorized");
+    expect(() => runtime.updateMemorySettings("legal-memory", {})).toThrow("engram_runtime_plugin_not_authorized");
   });
 
   it("does not export active-target or completion bridge functions from the public SDK", async () => {

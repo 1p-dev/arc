@@ -20,9 +20,7 @@ export type SentryEventPayload = {
   indicatorType?: SentryIndicatorType;
 };
 
-export function resolveIndicatorType(
-  status: SentryEventPayload["status"],
-): SentryIndicatorType | undefined {
+export function resolveIndicatorType(status: SentryEventPayload["status"]): SentryIndicatorType | undefined {
   switch (status) {
     case "ok-empty":
     case "ok-token":

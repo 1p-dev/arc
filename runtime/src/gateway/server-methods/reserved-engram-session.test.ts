@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { handleGatewayRequest } from "../server-methods.js";
-import type {
-  GatewayRequestContext,
-  GatewayRequestHandler,
-  GatewayRequestHandlers,
-  RespondFn,
-} from "./types.js";
+import type { GatewayRequestContext, GatewayRequestHandler, GatewayRequestHandlers, RespondFn } from "./types.js";
 
 const mocks = vi.hoisted(() => ({
   config: {
@@ -24,10 +19,7 @@ vi.mock("../../config/config.js", async (importOriginal) => {
 });
 
 import { chatHandlers } from "./chat.js";
-import {
-  ENGRAM_SESSION_READ_ONLY_ERROR,
-  rejectReservedEngramSessionMutation,
-} from "./reserved-engram-session.js";
+import { ENGRAM_SESSION_READ_ONLY_ERROR, rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import { sessionsHandlers } from "./sessions.js";
 
 const ENGRAM_KEY = "agent:engram:sleep:test-memory:queue-1";
@@ -97,16 +89,8 @@ describe("reserved Engram session mutation policy", () => {
     ["chat.inject", chatHandlers["chat.inject"], { sessionKey: ENGRAM_KEY, message: "note" }],
     ["sessions.abort", sessionsHandlers["sessions.abort"], { key: ENGRAM_KEY }],
     ["sessions.patch", sessionsHandlers["sessions.patch"], { key: ENGRAM_KEY, label: "x" }],
-    [
-      "sessions.title.set",
-      sessionsHandlers["sessions.title.set"],
-      { sessionKey: ENGRAM_KEY, title: "x" },
-    ],
-    [
-      "sessions.repoint",
-      sessionsHandlers["sessions.repoint"],
-      { key: ENGRAM_KEY, sessionId: "replacement-session" },
-    ],
+    ["sessions.title.set", sessionsHandlers["sessions.title.set"], { sessionKey: ENGRAM_KEY, title: "x" }],
+    ["sessions.repoint", sessionsHandlers["sessions.repoint"], { key: ENGRAM_KEY, sessionId: "replacement-session" }],
     ["sessions.reset", sessionsHandlers["sessions.reset"], { key: ENGRAM_KEY }],
     ["sessions.delete", sessionsHandlers["sessions.delete"], { key: ENGRAM_KEY }],
     ["sessions.compact", sessionsHandlers["sessions.compact"], { key: ENGRAM_KEY }],
@@ -128,10 +112,7 @@ describe("reserved Engram session mutation policy", () => {
     ["session_index.purge", { sessionKey: ENGRAM_KEY }],
     ["session_index.restore", { sessionKey: ENGRAM_KEY }],
     ["session_index.setProject", { sessionKey: ENGRAM_KEY }],
-    [
-      "session_index.setProjects",
-      { sessionKeys: ["agent:main:ordinary-chat", ENGRAM_KEY], projectId: "destination" },
-    ],
+    ["session_index.setProjects", { sessionKeys: ["agent:main:ordinary-chat", ENGRAM_KEY], projectId: "destination" }],
     ["sessions.title.set", { sessionKey: ENGRAM_KEY }],
     ["session_index.unpin", { sessionKey: ENGRAM_KEY }],
     ["session_index.unarchive", { sessionKey: ENGRAM_KEY }],
@@ -173,20 +154,13 @@ describe("reserved Engram session mutation policy", () => {
     ["malformed scoped", "agent:ghost", "chat.appendMessage noncanonical session key"],
     ["bare Engram", "engram", ENGRAM_SESSION_READ_ONLY_ERROR],
     ["unsafe ACP", "agent:../../:acp:x", "chat.appendMessage invalid session agent id"],
-  ])(
-    "blocks %s chat.appendMessage identity before plugin dispatch",
-    async (_case, sessionKey, message) => {
-      const result = await invokePluginMethod("chat.appendMessage", {
-        sessionKey,
-        message: "do not append",
-      });
+  ])("blocks %s chat.appendMessage identity before plugin dispatch", async (_case, sessionKey, message) => {
+    const result = await invokePluginMethod("chat.appendMessage", {
+      sessionKey,
+      message: "do not append",
+    });
 
-      expect(result.respond).toHaveBeenCalledWith(
-        false,
-        undefined,
-        expect.objectContaining({ message }),
-      );
-      expect(result.handler).not.toHaveBeenCalled();
-    },
-  );
+    expect(result.respond).toHaveBeenCalledWith(false, undefined, expect.objectContaining({ message }));
+    expect(result.handler).not.toHaveBeenCalled();
+  });
 });

@@ -13,9 +13,7 @@ import {
 
 const bootstrapAttempts = new Set<string>();
 
-export function normalizeDeliverableOutboundChannel(
-  raw?: string | null,
-): DeliverableMessageChannel | undefined {
+export function normalizeDeliverableOutboundChannel(raw?: string | null): DeliverableMessageChannel | undefined {
   const normalized = normalizeMessageChannel(raw);
   if (!normalized || !isDeliverableMessageChannel(normalized)) {
     return undefined;
@@ -23,19 +21,14 @@ export function normalizeDeliverableOutboundChannel(
   return normalized;
 }
 
-function maybeBootstrapChannelPlugin(params: {
-  channel: DeliverableMessageChannel;
-  cfg?: EasyConfig;
-}): void {
+function maybeBootstrapChannelPlugin(params: { channel: DeliverableMessageChannel; cfg?: EasyConfig }): void {
   const cfg = params.cfg;
   if (!cfg) {
     return;
   }
 
   const activeRegistry = getActivePluginRegistry();
-  const activeHasRequestedChannel = activeRegistry?.channels?.some(
-    (entry) => entry?.plugin?.id === params.channel,
-  );
+  const activeHasRequestedChannel = activeRegistry?.channels?.some((entry) => entry?.plugin?.id === params.channel);
   if (activeHasRequestedChannel) {
     return;
   }
@@ -64,9 +57,7 @@ function maybeBootstrapChannelPlugin(params: {
   }
 }
 
-function resolveDirectFromActiveRegistry(
-  channel: DeliverableMessageChannel,
-): ChannelPlugin | undefined {
+function resolveDirectFromActiveRegistry(channel: DeliverableMessageChannel): ChannelPlugin | undefined {
   const activeRegistry = getActivePluginRegistry();
   if (!activeRegistry) {
     return undefined;
@@ -80,10 +71,7 @@ function resolveDirectFromActiveRegistry(
   return undefined;
 }
 
-export function resolveOutboundChannelPlugin(params: {
-  channel: string;
-  cfg?: EasyConfig;
-}): ChannelPlugin | undefined {
+export function resolveOutboundChannelPlugin(params: { channel: string; cfg?: EasyConfig }): ChannelPlugin | undefined {
   const normalized = normalizeDeliverableOutboundChannel(params.channel);
   if (!normalized) {
     return undefined;

@@ -48,10 +48,7 @@ export function registerAgentCommands(program: Command, args: { agentChannelOpti
     .option("-t, --to <number>", "Recipient number in E.164 used to derive the session key")
     .option("--session-id <id>", "Use an explicit session id")
     .option("--agent <id>", "Agent id (overrides routing bindings)")
-    .option(
-      "--thinking <level>",
-      "Thinking level: off | minimal | low | medium | high | xhigh | max",
-    )
+    .option("--thinking <level>", "Thinking level: off | minimal | low | medium | high | xhigh | max")
     .option("--verbose <on|off>", "Persist agent verbose level for the session")
     .option(
       "--channel <channel>",
@@ -60,17 +57,10 @@ export function registerAgentCommands(program: Command, args: { agentChannelOpti
     .option("--reply-to <target>", "Delivery target override (separate from session routing)")
     .option("--reply-channel <channel>", "Delivery channel override (separate from routing)")
     .option("--reply-account <id>", "Delivery account id override")
-    .option(
-      "--local",
-      "Run the embedded agent locally (requires model provider API keys in your shell)",
-      false,
-    )
+    .option("--local", "Run the embedded agent locally (requires model provider API keys in your shell)", false)
     .option("--deliver", "Send the agent's reply back to the selected channel", false)
     .option("--json", "Output result as JSON", false)
-    .option(
-      "--timeout <seconds>",
-      "Override agent command timeout (seconds, default 600 or config value)",
-    )
+    .option("--timeout <seconds>", "Override agent command timeout (seconds, default 600 or config value)")
     .addHelpText(
       "after",
       () =>
@@ -111,8 +101,7 @@ ${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.openclaw.ai/cli/age
     .description("Manage isolated agents (workspaces + auth + routing)")
     .addHelpText(
       "after",
-      () =>
-        `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/agents", "docs.openclaw.ai/cli/agents")}\n`,
+      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/agents", "docs.openclaw.ai/cli/agents")}\n`,
     );
 
   agents
@@ -122,10 +111,7 @@ ${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.openclaw.ai/cli/age
     .option("--bindings", "Include routing bindings", false)
     .action(async (opts) => {
       await runCommandWithRuntime(defaultRuntime, async () => {
-        await agentsListCommand(
-          { json: Boolean(opts.json), bindings: Boolean(opts.bindings) },
-          defaultRuntime,
-        );
+        await agentsListCommand({ json: Boolean(opts.json), bindings: Boolean(opts.bindings) }, defaultRuntime);
       });
     });
 
@@ -273,13 +259,7 @@ ${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.openclaw.ai/cli/age
       await runCommandWithRuntime(
         defaultRuntime,
         async () => {
-          const hasFlags = hasExplicitOptions(command, [
-            "workspace",
-            "model",
-            "agentDir",
-            "bind",
-            "nonInteractive",
-          ]);
+          const hasFlags = hasExplicitOptions(command, ["workspace", "model", "agentDir", "bind", "nonInteractive"]);
           await agentsAddCommand(
             {
               name: typeof name === "string" ? name : undefined,

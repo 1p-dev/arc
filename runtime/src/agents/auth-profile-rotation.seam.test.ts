@@ -5,10 +5,10 @@ import {
   type AuthProfileRotationEvent,
   runWithAuthProfileRotation,
 } from "./auth-profile-rotation.js";
+import type { AuthProfileStore } from "./auth-profiles.js";
 import { __testing as rescueTesting } from "./auth-profiles/oauth-refresh-rescue.js";
 import type { ProviderOAuthRefreshResult } from "./auth-profiles/provider-refresh.js";
 import { providerAccountFailureTesting } from "./cooldown/provider-account-failure.js";
-import type { AuthProfileStore } from "./auth-profiles.js";
 
 const MODEL = { provider: "acme", id: "acme-1", api: "openai-completions" } as never;
 
@@ -147,11 +147,7 @@ describe("oauth refresh rescue at the rotation seam (#498)", () => {
     };
   }
 
-  function wireOAuthDeps(
-    mark: ReturnType<typeof vi.fn>,
-    store: AuthProfileStore,
-    seenStores: AuthProfileStore[],
-  ) {
+  function wireOAuthDeps(mark: ReturnType<typeof vi.fn>, store: AuthProfileStore, seenStores: AuthProfileStore[]) {
     rotationTesting.setDepsForTest({
       loadAuthProfileStoreForRuntime: () => store,
       getApiKeyForModel: async (params: { profileId?: string; store: AuthProfileStore }) => {
@@ -253,9 +249,7 @@ describe("oauth refresh rescue at the rotation seam (#498)", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
     // The verdict is earned: the original failure benches and rotation runs.
     expect(mark).toHaveBeenCalledTimes(1);
-    expect(mark).toHaveBeenCalledWith(
-      expect.objectContaining({ profileId: "acme:a", reason: "auth" }),
-    );
+    expect(mark).toHaveBeenCalledWith(expect.objectContaining({ profileId: "acme:a", reason: "auth" }));
     expect(events[0]).toEqual({
       kind: "refresh_rescue",
       profileId: "acme:a",

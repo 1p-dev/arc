@@ -72,9 +72,7 @@ describe("runServiceRestart token drift", () => {
 
     expect(loadConfig).toHaveBeenCalledTimes(1);
     const payload = readJsonLog<{ warnings?: string[] }>();
-    expect(payload.warnings).toEqual(
-      expect.arrayContaining([expect.stringContaining("gateway install --force")]),
-    );
+    expect(payload.warnings).toEqual(expect.arrayContaining([expect.stringContaining("gateway install --force")]));
   });
 
   it("compares restart drift against config token even when caller env is set", async () => {
@@ -94,9 +92,7 @@ describe("runServiceRestart token drift", () => {
     await runServiceRestart(createServiceRunArgs(true));
 
     const payload = readJsonLog<{ warnings?: string[] }>();
-    expect(payload.warnings).toEqual(
-      expect.arrayContaining([expect.stringContaining("gateway install --force")]),
-    );
+    expect(payload.warnings).toEqual(expect.arrayContaining([expect.stringContaining("gateway install --force")]));
   });
 
   it("skips drift warning when disabled", async () => {

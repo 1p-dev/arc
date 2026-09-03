@@ -30,10 +30,7 @@ export type FeishuCardActionEvent = {
 
 const FEISHU_APPROVAL_CARD_TTL_MS = 5 * 60_000;
 const FEISHU_CARD_ACTION_TOKEN_TTL_MS = 15 * 60_000;
-const processedCardActionTokens = new Map<
-  string,
-  { status: "inflight" | "completed"; expiresAt: number }
->();
+const processedCardActionTokens = new Map<string, { status: "inflight" | "completed"; expiresAt: number }>();
 
 export function resetProcessedFeishuCardActionTokensForTests(): void {
   processedCardActionTokens.clear();
@@ -47,11 +44,7 @@ function pruneProcessedCardActionTokens(now: number): void {
   }
 }
 
-function beginFeishuCardActionToken(params: {
-  token: string;
-  accountId: string;
-  now?: number;
-}): boolean {
+function beginFeishuCardActionToken(params: { token: string; accountId: string; now?: number }): boolean {
   const now = params.now ?? Date.now();
   pruneProcessedCardActionTokens(now);
   const normalizedToken = params.token.trim();
@@ -70,11 +63,7 @@ function beginFeishuCardActionToken(params: {
   return true;
 }
 
-function completeFeishuCardActionToken(params: {
-  token: string;
-  accountId: string;
-  now?: number;
-}): void {
+function completeFeishuCardActionToken(params: { token: string; accountId: string; now?: number }): void {
   const now = params.now ?? Date.now();
   const normalizedToken = params.token.trim();
   if (!normalizedToken) {
@@ -188,9 +177,7 @@ export async function handleFeishuCardAction(params: {
 
   try {
     if (decoded.kind === "invalid") {
-      log(
-        `feishu[${account.accountId}]: rejected card action from ${event.operator.open_id}: ${decoded.reason}`,
-      );
+      log(`feishu[${account.accountId}]: rejected card action from ${event.operator.open_id}: ${decoded.reason}`);
       await sendInvalidInteractionNotice({
         cfg,
         event,
@@ -203,9 +190,7 @@ export async function handleFeishuCardAction(params: {
 
     if (decoded.kind === "structured") {
       const { envelope } = decoded;
-      log(
-        `feishu[${account.accountId}]: handling structured card action ${envelope.a} from ${event.operator.open_id}`,
-      );
+      log(`feishu[${account.accountId}]: handling structured card action ${envelope.a} from ${event.operator.open_id}`);
 
       if (envelope.a === FEISHU_APPROVAL_REQUEST_ACTION) {
         const command = typeof envelope.m?.command === "string" ? envelope.m.command.trim() : "";
@@ -290,9 +275,7 @@ export async function handleFeishuCardAction(params: {
 
     const content = buildFeishuCardActionTextFallback(event);
 
-    log(
-      `feishu[${account.accountId}]: handling card action from ${event.operator.open_id}: ${content}`,
-    );
+    log(`feishu[${account.accountId}]: handling card action from ${event.operator.open_id}: ${content}`);
 
     await dispatchSyntheticCommand({
       cfg,

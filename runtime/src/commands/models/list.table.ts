@@ -10,11 +10,7 @@ const CTX_PAD = 8;
 const LOCAL_PAD = 5;
 const AUTH_PAD = 5;
 
-export function printModelTable(
-  rows: ModelRow[],
-  runtime: RuntimeEnv,
-  opts: { json?: boolean; plain?: boolean } = {},
-) {
+export function printModelTable(rows: ModelRow[], runtime: RuntimeEnv, opts: { json?: boolean; plain?: boolean } = {}) {
   if (opts.json) {
     writeRuntimeJson(runtime, {
       count: rows.length,
@@ -50,17 +46,9 @@ export function printModelTable(
     const authText = row.available === null ? "-" : row.available ? "yes" : "no";
     const authLabel = pad(authText, AUTH_PAD);
     const tagsLabel =
-      row.tags.length > 0
-        ? rich
-          ? row.tags.map((tag) => formatTag(tag, rich)).join(",")
-          : row.tags.join(",")
-        : "";
+      row.tags.length > 0 ? (rich ? row.tags.map((tag) => formatTag(tag, rich)).join(",") : row.tags.join(",")) : "";
 
-    const coloredInput = colorize(
-      rich,
-      row.input.includes("image") ? theme.accentBright : theme.info,
-      inputLabel,
-    );
+    const coloredInput = colorize(rich, row.input.includes("image") ? theme.accentBright : theme.info, inputLabel);
     const coloredLocal = colorize(
       rich,
       row.local === null ? theme.muted : row.local ? theme.success : theme.muted,

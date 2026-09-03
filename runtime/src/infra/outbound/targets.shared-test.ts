@@ -47,9 +47,7 @@ export function installResolveOutboundTargetPluginRegistryHooks(): void {
             config: {
               listAccountIds: () => [],
               resolveDefaultTo: ({ cfg }: { cfg: EasyConfig }) =>
-                typeof cfg.channels?.whatsapp?.defaultTo === "string"
-                  ? cfg.channels.whatsapp.defaultTo
-                  : undefined,
+                typeof cfg.channels?.whatsapp?.defaultTo === "string" ? cfg.channels.whatsapp.defaultTo : undefined,
             },
           },
           source: "test",
@@ -66,9 +64,7 @@ export function installResolveOutboundTargetPluginRegistryHooks(): void {
             config: {
               listAccountIds: () => [],
               resolveDefaultTo: ({ cfg }: { cfg: EasyConfig }) =>
-                typeof cfg.channels?.telegram?.defaultTo === "string"
-                  ? cfg.channels.telegram.defaultTo
-                  : undefined,
+                typeof cfg.channels?.telegram?.defaultTo === "string" ? cfg.channels.telegram.defaultTo : undefined,
             },
           },
           source: "test",

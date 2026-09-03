@@ -129,9 +129,7 @@ describe("provider auth-profile vault cutover", () => {
         protection: "memory",
       }),
     });
-    await expect(
-      resolveApiKeyForProvider({ provider: "openai", cfg: {}, store: authStore }),
-    ).resolves.toMatchObject({
+    await expect(resolveApiKeyForProvider({ provider: "openai", cfg: {}, store: authStore })).resolves.toMatchObject({
       apiKey: "vault-backed-openai-key", // secret-scan-ok
       source: `profile:${applied.records[0]!.profileId}`,
       environmentFallbacksDisabled: true,
@@ -146,9 +144,9 @@ describe("provider auth-profile vault cutover", () => {
     ).resolves.toBe("vault-backed-openai-key");
 
     setVaultRuntimeOptionsForTests({ dbPath });
-    await expect(
-      resolveApiKeyForProvider({ provider: "openai", cfg: {}, store: authStore }),
-    ).rejects.toThrow(/Vault-backed credentials/u);
+    await expect(resolveApiKeyForProvider({ provider: "openai", cfg: {}, store: authStore })).rejects.toThrow(
+      /Vault-backed credentials/u,
+    );
   });
 
   it("binds ENV credentials only to configured web surfaces", () => {
@@ -278,14 +276,8 @@ describe("provider auth-profile vault cutover", () => {
       authStore: { version: 1, profiles: {} },
     });
     const refs = new Map<string, VaultRef>([
-      [
-        "process-env:TELEGRAM_BOT_TOKEN",
-        { source: "vault", provider: "easy", id: "telegram-process-item" },
-      ],
-      [
-        "config-env:TELEGRAM_BOT_TOKEN",
-        { source: "vault", provider: "easy", id: "telegram-config-item" },
-      ],
+      ["process-env:TELEGRAM_BOT_TOKEN", { source: "vault", provider: "easy", id: "telegram-process-item" }],
+      ["config-env:TELEGRAM_BOT_TOKEN", { source: "vault", provider: "easy", id: "telegram-config-item" }],
     ]);
 
     expect(discovered.candidates).toHaveLength(2);

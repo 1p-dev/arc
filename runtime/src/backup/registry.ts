@@ -1,9 +1,6 @@
 // CRUD for backup_exports, backup_export_parts, and backup_imports tables.
 
-import {
-  getOrchestrationDb as getDb,
-  sqlParams,
-} from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 
 // ---------------------------------------------------------------------------
@@ -84,9 +81,7 @@ function rowToExport(row: ExportRow): ExportRecord {
     createdAt: row.createdAt,
     createdBy: row.createdBy,
     selection: JSON.parse(row.selectionJson) as Selection,
-    scope: row.scopeJson
-      ? JSON.parse(row.scopeJson) as ExportScope
-      : { kind: "allProjects" },
+    scope: row.scopeJson ? (JSON.parse(row.scopeJson) as ExportScope) : { kind: "allProjects" },
     flags: {
       includeSecrets: row.includeSecrets === 1,
       includeWorkspaceFiles: row.includeWorkspaceFiles === 1,
@@ -143,9 +138,7 @@ export function createExport(
 
 export function getExport(id: string): ExportRecord | null {
   const db = getDb();
-  const row = db
-    .prepare(`SELECT * FROM backup_exports WHERE id = ?`)
-    .get(...sqlParams(id)) as ExportRow | undefined;
+  const row = db.prepare(`SELECT * FROM backup_exports WHERE id = ?`).get(...sqlParams(id)) as ExportRow | undefined;
   return row ? rowToExport(row) : null;
 }
 
@@ -161,12 +154,7 @@ export function listExports(limit = 50, offset = 0): ExportRecord[] {
   return rows.map(rowToExport);
 }
 
-export function markExportReady(
-  id: string,
-  partCount: number,
-  totalBytes: number,
-  ttlExpiresAt: number,
-): void {
+export function markExportReady(id: string, partCount: number, totalBytes: number, ttlExpiresAt: number): void {
   const db = getDb();
   db.prepare(
     `UPDATE backup_exports
@@ -177,25 +165,19 @@ export function markExportReady(
 
 export function markExportFailed(id: string, error: string): void {
   const db = getDb();
-  db.prepare(
-    `UPDATE backup_exports SET status = 'failed', error = ? WHERE id = ?`,
-  ).run(...sqlParams(error, id));
+  db.prepare(`UPDATE backup_exports SET status = 'failed', error = ? WHERE id = ?`).run(...sqlParams(error, id));
 }
 
 export function markExportExpired(id: string): void {
   const db = getDb();
-  db.prepare(
-    `UPDATE backup_exports SET status = 'expired' WHERE id = ?`,
-  ).run(...sqlParams(id));
+  db.prepare(`UPDATE backup_exports SET status = 'expired' WHERE id = ?`).run(...sqlParams(id));
 }
 
 export function deleteExport(id: string): void {
   const db = getDb();
   db.exec("BEGIN");
   try {
-    db.prepare(`DELETE FROM backup_export_parts WHERE exportId = ?`).run(
-      ...sqlParams(id),
-    );
+    db.prepare(`DELETE FROM backup_export_parts WHERE exportId = ?`).run(...sqlParams(id));
     db.prepare(`DELETE FROM backup_exports WHERE id = ?`).run(...sqlParams(id));
     db.exec("COMMIT");
   } catch (err) {
@@ -225,16 +207,7 @@ export function addExportPart(part: ExportPartRecord): void {
     `INSERT INTO backup_export_parts
        (exportId, partNumber, filename, sha256, bytes, serveToken)
      VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(
-    ...sqlParams(
-      part.exportId,
-      part.partNumber,
-      part.filename,
-      part.sha256,
-      part.bytes,
-      part.serveToken,
-    ),
-  );
+  ).run(...sqlParams(part.exportId, part.partNumber, part.filename, part.sha256, part.bytes, part.serveToken));
 }
 
 export function listExportParts(exportId: string): ExportPartRecord[] {
@@ -276,16 +249,19 @@ export function createImport(id: string, createdBy: string): ImportRecord {
 
 export function getImport(id: string): ImportRecord | null {
   const db = getDb();
-  const row = db
-    .prepare(`SELECT * FROM backup_imports WHERE id = ?`)
-    .get(...sqlParams(id)) as ImportRecord | undefined;
+  const row = db.prepare(`SELECT * FROM backup_imports WHERE id = ?`).get(...sqlParams(id)) as ImportRecord | undefined;
   return row ?? null;
 }
 
 export function updateImportStatus(
   id: string,
   status: ImportStatus,
-  patch: Partial<Pick<ImportRecord, "exportId" | "partCount" | "partsReceived" | "diffJson" | "resolutionJson" | "error" | "appliedAt">> = {},
+  patch: Partial<
+    Pick<
+      ImportRecord,
+      "exportId" | "partCount" | "partsReceived" | "diffJson" | "resolutionJson" | "error" | "appliedAt"
+    >
+  > = {},
 ): void {
   const db = getDb();
   const sets: string[] = ["status = ?"];
@@ -296,18 +272,14 @@ export function updateImportStatus(
     params.push(value);
   }
   params.push(id);
-  db.prepare(
-    `UPDATE backup_imports SET ${sets.join(", ")} WHERE id = ?`,
-  ).run(...sqlParams(...params));
+  db.prepare(`UPDATE backup_imports SET ${sets.join(", ")} WHERE id = ?`).run(...sqlParams(...params));
 }
 
 export function incrementImportPartsReceived(id: string): number {
   const db = getDb();
-  db.prepare(
-    `UPDATE backup_imports SET partsReceived = partsReceived + 1 WHERE id = ?`,
-  ).run(...sqlParams(id));
-  const row = db
-    .prepare(`SELECT partsReceived FROM backup_imports WHERE id = ?`)
-    .get(...sqlParams(id)) as { partsReceived: number } | undefined;
+  db.prepare(`UPDATE backup_imports SET partsReceived = partsReceived + 1 WHERE id = ?`).run(...sqlParams(id));
+  const row = db.prepare(`SELECT partsReceived FROM backup_imports WHERE id = ?`).get(...sqlParams(id)) as
+    | { partsReceived: number }
+    | undefined;
   return row?.partsReceived ?? 0;
 }

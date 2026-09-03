@@ -144,10 +144,7 @@ export async function getSlackHandlerOrThrow(name: string) {
   return handler;
 }
 
-export async function stopSlackMonitor(params: {
-  controller: AbortController;
-  run: Promise<unknown>;
-}) {
+export async function stopSlackMonitor(params: { controller: AbortController; run: Promise<unknown> }) {
   await flush();
   params.controller.abort();
   await params.run;
@@ -261,9 +258,7 @@ vi.mock("easy/plugin-sdk/reply-runtime", async (importOriginal) => {
         ...params,
         replyResolver,
       }),
-    dispatchInboundMessageWithDispatcher: (
-      params: Parameters<typeof actual.dispatchInboundMessageWithDispatcher>[0],
-    ) =>
+    dispatchInboundMessageWithDispatcher: (params: Parameters<typeof actual.dispatchInboundMessageWithDispatcher>[0]) =>
       actual.dispatchInboundMessageWithDispatcher({
         ...params,
         replyResolver,
@@ -297,10 +292,8 @@ vi.mock("easy/plugin-sdk/conversation-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("easy/plugin-sdk/conversation-runtime")>();
   return {
     ...actual,
-    readChannelAllowFromStore: (...args: unknown[]) =>
-      slackTestState.readAllowFromStoreMock(...args),
-    upsertChannelPairingRequest: (...args: unknown[]) =>
-      slackTestState.upsertPairingRequestMock(...args),
+    readChannelAllowFromStore: (...args: unknown[]) => slackTestState.readAllowFromStoreMock(...args),
+    upsertChannelPairingRequest: (...args: unknown[]) => slackTestState.upsertPairingRequestMock(...args),
   };
 });
 

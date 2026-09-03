@@ -210,9 +210,7 @@ describe("buildChannelSummary", () => {
 
   it("preserves Slack HTTP signing-secret unavailable state from source config", async () => {
     setActivePluginRegistry(
-      createTestRegistry([
-        { pluginId: "slack", plugin: makeSlackHttpSummaryPlugin(), source: "test" },
-      ]),
+      createTestRegistry([{ pluginId: "slack", plugin: makeSlackHttpSummaryPlugin(), source: "test" }]),
     );
 
     const lines = await buildChannelSummary({ marker: "resolved", channels: {} } as never, {

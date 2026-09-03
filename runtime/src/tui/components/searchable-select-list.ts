@@ -232,10 +232,7 @@ export class SearchableSelectList implements Component {
     // Calculate visible range with scrolling
     const startIndex = Math.max(
       0,
-      Math.min(
-        this.selectedIndex - Math.floor(this.maxVisible / 2),
-        this.filteredItems.length - this.maxVisible,
-      ),
+      Math.min(this.selectedIndex - Math.floor(this.maxVisible / 2), this.filteredItems.length - this.maxVisible),
     );
     const endIndex = Math.min(startIndex + this.maxVisible, this.filteredItems.length);
 
@@ -258,12 +255,7 @@ export class SearchableSelectList implements Component {
     return lines;
   }
 
-  private renderItemLine(
-    item: SelectItem,
-    isSelected: boolean,
-    width: number,
-    query: string,
-  ): string {
+  private renderItemLine(item: SelectItem, isSelected: boolean, width: number, query: string): string {
     const prefix = isSelected ? "→ " : "  ";
     const prefixWidth = prefix.length;
     const displayValue = this.getItemLabel(item);
@@ -306,14 +298,9 @@ export class SearchableSelectList implements Component {
       return null;
     }
 
-    const availableWidth = Math.max(
-      1,
-      width - prefixWidth - SearchableSelectList.RIGHT_MARGIN_WIDTH,
-    );
+    const availableWidth = Math.max(1, width - prefixWidth - SearchableSelectList.RIGHT_MARGIN_WIDTH);
     const maxValueWidth =
-      availableWidth -
-      SearchableSelectList.DESCRIPTION_MIN_WIDTH -
-      SearchableSelectList.DESCRIPTION_SPACING_WIDTH;
+      availableWidth - SearchableSelectList.DESCRIPTION_MIN_WIDTH - SearchableSelectList.DESCRIPTION_SPACING_WIDTH;
 
     if (maxValueWidth < 1) {
       return null;
@@ -334,21 +321,13 @@ export class SearchableSelectList implements Component {
     const allowVimNav = !this.searchInput.getValue().trim();
 
     // Navigation keys
-    if (
-      matchesKey(keyData, "up") ||
-      matchesKey(keyData, "ctrl+p") ||
-      (allowVimNav && keyData === "k")
-    ) {
+    if (matchesKey(keyData, "up") || matchesKey(keyData, "ctrl+p") || (allowVimNav && keyData === "k")) {
       this.selectedIndex = Math.max(0, this.selectedIndex - 1);
       this.notifySelectionChange();
       return;
     }
 
-    if (
-      matchesKey(keyData, "down") ||
-      matchesKey(keyData, "ctrl+n") ||
-      (allowVimNav && keyData === "j")
-    ) {
+    if (matchesKey(keyData, "down") || matchesKey(keyData, "ctrl+n") || (allowVimNav && keyData === "j")) {
       this.selectedIndex = Math.min(this.filteredItems.length - 1, this.selectedIndex + 1);
       this.notifySelectionChange();
       return;

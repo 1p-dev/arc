@@ -5,9 +5,7 @@ function isSessionStoreRecord(value: unknown): value is Record<string, SessionEn
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-export function readSessionStoreReadOnly(
-  storePath: string,
-): Record<string, SessionEntry | undefined> {
+export function readSessionStoreReadOnly(storePath: string): Record<string, SessionEntry | undefined> {
   try {
     const raw = fs.readFileSync(storePath, "utf-8");
     if (!raw.trim()) {

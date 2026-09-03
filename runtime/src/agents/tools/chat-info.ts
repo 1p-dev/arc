@@ -11,9 +11,14 @@
  * byte-offset index, whose stale-index fallback streams in fixed chunks.
  */
 
-import { getSessionTranscriptStats } from "../../gateway/chat-history-index.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
-import { loadSessionMetaPoint, parseAgentIdFromKey, resolveSessionFile, type SessionMeta } from "../../sessions/session-files.js";
+import { getSessionTranscriptStats } from "../../gateway/chat-history-index.js";
+import {
+  loadSessionMetaPoint,
+  parseAgentIdFromKey,
+  resolveSessionFile,
+  type SessionMeta,
+} from "../../sessions/session-files.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -37,8 +42,7 @@ function nonNegativeInteger(value: unknown): number | null {
 }
 
 export function createChatInfoTool(registrationCtx?: { sessionKey?: string }) {
-  const registrationSessionKey =
-    typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
+  const registrationSessionKey = typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
   return {
     name: "chat_info",
     label: "Current chat info",
@@ -47,8 +51,7 @@ export function createChatInfoTool(registrationCtx?: { sessionKey?: string }) {
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>, ctx?: any) {
       try {
-        const sessionKey =
-          (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
+        const sessionKey = (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
         if (!sessionKey) {
           return err(
             "no_session_key",
@@ -92,10 +95,8 @@ export function createChatInfoTool(registrationCtx?: { sessionKey?: string }) {
         }
 
         const title = meta?.title !== undefined ? meta.title : (indexed?.title ?? null);
-        const titleSource =
-          meta?.titleSource !== undefined ? meta.titleSource : (indexed?.titleSource ?? null);
-        const compactionCount =
-          nonNegativeInteger(meta?.compactionCount) ?? transcriptStats?.compactionCount ?? null;
+        const titleSource = meta?.titleSource !== undefined ? meta.titleSource : (indexed?.titleSource ?? null);
+        const compactionCount = nonNegativeInteger(meta?.compactionCount) ?? transcriptStats?.compactionCount ?? null;
 
         return ok({
           sessionKey,

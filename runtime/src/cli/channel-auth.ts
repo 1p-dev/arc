@@ -1,9 +1,5 @@
 import { resolveChannelDefaultAccountId } from "../channels/plugins/helpers.js";
-import {
-  getChannelPlugin,
-  listChannelPlugins,
-  normalizeChannelId,
-} from "../channels/plugins/index.js";
+import { getChannelPlugin, listChannelPlugins, normalizeChannelId } from "../channels/plugins/index.js";
 import { resolveInstallableChannelPlugin } from "../commands/channel-setup/channel-plugin-resolution.js";
 import { loadConfig, writeConfigFile, type EasyConfig } from "../config/config.js";
 import { setVerbose } from "../globals.js";
@@ -27,11 +23,7 @@ function supportsChannelAuthMode(plugin: ChannelPlugin, mode: ChannelAuthMode): 
 function isConfiguredAuthPlugin(plugin: ChannelPlugin, cfg: EasyConfig): boolean {
   const channels = cfg.channels as Record<string, unknown> | undefined;
   const key = plugin.id;
-  if (
-    !channels ||
-    isBlockedObjectKey(key) ||
-    !Object.prototype.hasOwnProperty.call(channels, key)
-  ) {
+  if (!channels || isBlockedObjectKey(key) || !Object.prototype.hasOwnProperty.call(channels, key)) {
     return false;
   }
   const channelCfg = channels[key];
@@ -71,9 +63,7 @@ function resolveConfiguredAuthChannelInput(cfg: EasyConfig, mode: ChannelAuthMod
     throw new Error(`Channel is required (no configured channels support ${mode}).`);
   }
   const safeIds = configured.map(sanitizeForLog);
-  throw new Error(
-    `Channel is required when multiple configured channels support ${mode}: ${safeIds.join(", ")}`,
-  );
+  throw new Error(`Channel is required when multiple configured channels support ${mode}: ${safeIds.join(", ")}`);
 }
 
 async function resolveChannelPluginForMode(
@@ -117,19 +107,12 @@ async function resolveChannelPluginForMode(
   };
 }
 
-function resolveAccountContext(
-  plugin: ChannelPlugin,
-  opts: ChannelAuthOptions,
-  cfg: EasyConfig,
-) {
+function resolveAccountContext(plugin: ChannelPlugin, opts: ChannelAuthOptions, cfg: EasyConfig) {
   const accountId = opts.account?.trim() || resolveChannelDefaultAccountId({ plugin, cfg });
   return { accountId };
 }
 
-export async function runChannelLogin(
-  opts: ChannelAuthOptions,
-  runtime: RuntimeEnv = defaultRuntime,
-) {
+export async function runChannelLogin(opts: ChannelAuthOptions, runtime: RuntimeEnv = defaultRuntime) {
   const loadedCfg = loadConfig();
   const { cfg, configChanged, channelInput, plugin } = await resolveChannelPluginForMode(
     opts,
@@ -156,10 +139,7 @@ export async function runChannelLogin(
   });
 }
 
-export async function runChannelLogout(
-  opts: ChannelAuthOptions,
-  runtime: RuntimeEnv = defaultRuntime,
-) {
+export async function runChannelLogout(opts: ChannelAuthOptions, runtime: RuntimeEnv = defaultRuntime) {
   const loadedCfg = loadConfig();
   const { cfg, configChanged, channelInput, plugin } = await resolveChannelPluginForMode(
     opts,

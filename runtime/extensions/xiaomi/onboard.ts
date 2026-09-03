@@ -1,7 +1,4 @@
-import {
-  createDefaultModelsPresetAppliers,
-  type EasyConfig,
-} from "easy/plugin-sdk/provider-onboard";
+import { createDefaultModelsPresetAppliers, type EasyConfig } from "easy/plugin-sdk/provider-onboard";
 import { buildXiaomiProvider, XIAOMI_DEFAULT_MODEL_ID } from "./provider-catalog.js";
 
 export const XIAOMI_DEFAULT_MODEL_REF = `xiaomi/${XIAOMI_DEFAULT_MODEL_ID}`;

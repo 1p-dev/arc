@@ -40,12 +40,9 @@ export async function runStartupMatrixMigration(params: {
   };
 }): Promise<void> {
   const env = params.env ?? process.env;
-  const createSnapshot =
-    params.deps?.maybeCreateMatrixMigrationSnapshot ?? maybeCreateMatrixMigrationSnapshot;
-  const migrateLegacyState =
-    params.deps?.autoMigrateLegacyMatrixState ?? autoMigrateLegacyMatrixState;
-  const prepareLegacyCrypto =
-    params.deps?.autoPrepareLegacyMatrixCrypto ?? autoPrepareLegacyMatrixCrypto;
+  const createSnapshot = params.deps?.maybeCreateMatrixMigrationSnapshot ?? maybeCreateMatrixMigrationSnapshot;
+  const migrateLegacyState = params.deps?.autoMigrateLegacyMatrixState ?? autoMigrateLegacyMatrixState;
+  const prepareLegacyCrypto = params.deps?.autoPrepareLegacyMatrixCrypto ?? autoPrepareLegacyMatrixCrypto;
   const trigger = params.trigger?.trim() || "gateway-startup";
   const logPrefix = params.logPrefix?.trim() || "gateway";
   const actionable = hasActionableMatrixMigration({ cfg: params.cfg, env });
@@ -55,9 +52,7 @@ export async function runStartupMatrixMigration(params: {
     return;
   }
   if (!actionable) {
-    params.log.info?.(
-      "matrix: migration remains in a warning-only state; no pre-migration snapshot was needed yet",
-    );
+    params.log.info?.("matrix: migration remains in a warning-only state; no pre-migration snapshot was needed yet");
     return;
   }
 

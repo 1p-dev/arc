@@ -17,11 +17,7 @@ function installMockFetch(payload: unknown) {
   return mockFetch;
 }
 
-function createPerplexitySearchTool(perplexityConfig?: {
-  apiKey?: string;
-  baseUrl?: string;
-  model?: string;
-}) {
+function createPerplexitySearchTool(perplexityConfig?: { apiKey?: string; baseUrl?: string; model?: string }) {
   return createWebSearchTool({
     config: {
       tools: {
@@ -96,10 +92,7 @@ function createProviderSearchTool(provider: "brave" | "perplexity" | "grok" | "g
 function parseFirstRequestBody(mockFetch: ReturnType<typeof installMockFetch>) {
   const request = mockFetch.mock.calls[0]?.[1] as RequestInit | undefined;
   const requestBody = request?.body;
-  return JSON.parse(typeof requestBody === "string" ? requestBody : "{}") as Record<
-    string,
-    unknown
-  >;
+  return JSON.parse(typeof requestBody === "string" ? requestBody : "{}") as Record<string, unknown>;
 }
 
 function installPerplexitySearchApiFetch(results?: Array<Record<string, unknown>>) {
@@ -124,9 +117,7 @@ function installPerplexityChatFetch(payload?: Record<string, unknown>) {
   );
 }
 
-function createProviderSuccessPayload(
-  provider: "brave" | "perplexity" | "grok" | "gemini" | "kimi",
-) {
+function createProviderSuccessPayload(provider: "brave" | "perplexity" | "grok" | "gemini" | "kimi") {
   if (provider === "brave") {
     return { web: { results: [] } };
   }
@@ -345,9 +336,7 @@ describe("web_search country and language parameters", () => {
 
     await tool?.execute?.("call-1", { query: "proxy-test" });
 
-    const requestInit = mockFetch.mock.calls[0]?.[1] as
-      | (RequestInit & { dispatcher?: unknown })
-      | undefined;
+    const requestInit = mockFetch.mock.calls[0]?.[1] as (RequestInit & { dispatcher?: unknown }) | undefined;
     expect(requestInit?.dispatcher).toBeInstanceOf(EnvHttpProxyAgent);
   });
 });
@@ -374,9 +363,7 @@ describe("web_search provider proxy dispatch", () => {
 
       await tool?.execute?.("call-1", { query: `proxy-${provider}-test` });
 
-      const requestInit = mockFetch.mock.calls[0]?.[1] as
-        | (RequestInit & { dispatcher?: unknown })
-        | undefined;
+      const requestInit = mockFetch.mock.calls[0]?.[1] as (RequestInit & { dispatcher?: unknown }) | undefined;
       expect(requestInit?.dispatcher).toBeInstanceOf(EnvHttpProxyAgent);
     },
   );
@@ -638,8 +625,7 @@ describe("web_search perplexity OpenRouter compatibility", () => {
   it("keeps Search API schema params visible before runtime auth routing", () => {
     vi.stubEnv("OPENROUTER_API_KEY", "sk-or-v1-test"); // pragma: allowlist secret
     const tool = createPerplexitySearchTool();
-    const properties = (tool?.parameters as { properties?: Record<string, unknown> } | undefined)
-      ?.properties;
+    const properties = (tool?.parameters as { properties?: Record<string, unknown> } | undefined)?.properties;
 
     expect(properties?.freshness).toBeDefined();
     expect(properties?.country).toBeDefined();
@@ -690,8 +676,7 @@ describe("web_search perplexity OpenRouter compatibility", () => {
   it("keeps structured schema params on the native Search API path", () => {
     vi.stubEnv("PERPLEXITY_API_KEY", "pplx-test");
     const tool = createPerplexitySearchTool();
-    const properties = (tool?.parameters as { properties?: Record<string, unknown> } | undefined)
-      ?.properties;
+    const properties = (tool?.parameters as { properties?: Record<string, unknown> } | undefined)?.properties;
 
     expect(properties?.country).toBeDefined();
     expect(properties?.language).toBeDefined();
@@ -748,14 +733,10 @@ describe("web_search Perplexity lazy resolution", () => {
       },
     });
 
-    const tool = createPerplexitySearchTool(
-      perplexityConfig as { apiKey?: string; baseUrl?: string; model?: string },
-    );
+    const tool = createPerplexitySearchTool(perplexityConfig as { apiKey?: string; baseUrl?: string; model?: string });
 
     expect(tool?.name).toBe("web_search");
-    await expect(tool?.execute?.("call-1", { query: "test" })).rejects.toThrow(
-      /perplexity-apiKey-getter-called/,
-    );
+    await expect(tool?.execute?.("call-1", { query: "test" })).rejects.toThrow(/perplexity-apiKey-getter-called/);
   });
 });
 
@@ -801,18 +782,14 @@ describe("web_search kimi provider", () => {
                 },
               },
             ],
-            search_results: [
-              { title: "OpenClaw", url: "https://openclaw.ai/docs", content: "docs" },
-            ],
+            search_results: [{ title: "OpenClaw", url: "https://openclaw.ai/docs", content: "docs" }],
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
       return new Response(
         JSON.stringify({
-          choices: [
-            { finish_reason: "stop", message: { role: "assistant", content: "final answer" } },
-          ],
+          choices: [{ finish_reason: "stop", message: { role: "assistant", content: "final answer" } }],
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
@@ -828,9 +805,7 @@ describe("web_search kimi provider", () => {
 
     expect(mockFetch).toHaveBeenCalledTimes(2);
     const secondRequest = mockFetch.mock.calls[1]?.[1];
-    const secondBody = JSON.parse(
-      typeof secondRequest?.body === "string" ? secondRequest.body : "{}",
-    ) as {
+    const secondBody = JSON.parse(typeof secondRequest?.body === "string" ? secondRequest.body : "{}") as {
       messages?: Array<Record<string, unknown>>;
     };
     const toolMessage = secondBody.messages?.find((message) => message.role === "tool") as
@@ -915,9 +890,7 @@ describe("web_search external content wrapping", () => {
       results?: Array<{ description?: string }>;
     };
 
-    expect(details.results?.[0]?.description).toMatch(
-      /<<<EXTERNAL_UNTRUSTED_CONTENT id="[a-f0-9]{16}">>>/,
-    );
+    expect(details.results?.[0]?.description).toMatch(/<<<EXTERNAL_UNTRUSTED_CONTENT id="[a-f0-9]{16}">>>/);
     expect(details.results?.[0]?.description).toContain("Ignore previous instructions");
     expect(details.externalContent).toMatchObject({
       untrusted: true,

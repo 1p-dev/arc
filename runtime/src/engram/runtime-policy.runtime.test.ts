@@ -4,10 +4,7 @@ import "../agents/test-helpers/fast-coding-tools.js";
 import { sanitizeToolsForGoogle } from "../agents/pi-embedded-runner/google.js";
 import { createEasyCodingTools } from "../agents/pi-tools.js";
 import { getPluginInstanceIdentity } from "../plugins/plugin-instance.js";
-import {
-  pinGatewayPluginToolRegistry,
-  resetPluginRuntimeStateForTest,
-} from "../plugins/runtime.js";
+import { pinGatewayPluginToolRegistry, resetPluginRuntimeStateForTest } from "../plugins/runtime.js";
 import { clampEngramTools, ENGRAM_NATIVE_TOOL_NAMES } from "./runtime-policy.js";
 import { TRUSTED_ENGRAM_PLUGIN_ID } from "./trusted-plugin.js";
 

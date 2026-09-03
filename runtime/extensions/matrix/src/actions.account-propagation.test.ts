@@ -14,9 +14,7 @@ const { matrixMessageActions } = await import("./actions.js");
 
 const profileAction = "set-profile" as ChannelMessageActionContext["action"];
 
-function createContext(
-  overrides: Partial<ChannelMessageActionContext>,
-): ChannelMessageActionContext {
+function createContext(overrides: Partial<ChannelMessageActionContext>): ChannelMessageActionContext {
   return {
     channel: "matrix",
     action: "send",

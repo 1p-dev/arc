@@ -33,23 +33,13 @@ export function isSentryEnabledForAgent(cfg: EasyConfig, agentId?: string): bool
   const list = cfg.agents?.list ?? [];
   const hasExplicit = hasExplicitSentryAgents(cfg);
   if (hasExplicit) {
-    return list.some(
-      (entry) => Boolean(entry?.sentry) && normalizeAgentId(entry?.id) === resolvedAgentId,
-    );
+    return list.some((entry) => Boolean(entry?.sentry) && normalizeAgentId(entry?.id) === resolvedAgentId);
   }
   return resolvedAgentId === resolveDefaultAgentId(cfg);
 }
 
-export function resolveSentryIntervalMs(
-  cfg: EasyConfig,
-  overrideEvery?: string,
-  sentry?: SentryConfig,
-) {
-  const raw =
-    overrideEvery ??
-    sentry?.every ??
-    cfg.agents?.defaults?.sentry?.every ??
-    DEFAULT_SENTRY_EVERY;
+export function resolveSentryIntervalMs(cfg: EasyConfig, overrideEvery?: string, sentry?: SentryConfig) {
+  const raw = overrideEvery ?? sentry?.every ?? cfg.agents?.defaults?.sentry?.every ?? DEFAULT_SENTRY_EVERY;
   if (!raw) {
     return null;
   }
@@ -69,10 +59,7 @@ export function resolveSentryIntervalMs(
   return ms;
 }
 
-export function resolveSentrySummaryForAgent(
-  cfg: EasyConfig,
-  agentId?: string,
-): SentrySummary {
+export function resolveSentrySummaryForAgent(cfg: EasyConfig, agentId?: string): SentrySummary {
   const defaults = cfg.agents?.defaults?.sentry;
   const overrides = agentId ? resolveAgentConfig(cfg, agentId)?.sentry : undefined;
   const enabled = isSentryEnabledForAgent(cfg, agentId);
@@ -92,18 +79,12 @@ export function resolveSentrySummaryForAgent(
   const merged = defaults || overrides ? { ...defaults, ...overrides } : undefined;
   const every = merged?.every ?? defaults?.every ?? overrides?.every ?? DEFAULT_SENTRY_EVERY;
   const everyMs = resolveSentryIntervalMs(cfg, undefined, merged);
-  const prompt = resolveSentryPromptText(
-    merged?.prompt ?? defaults?.prompt ?? overrides?.prompt,
-  );
-  const target =
-    merged?.target ?? defaults?.target ?? overrides?.target ?? DEFAULT_SENTRY_TARGET;
+  const prompt = resolveSentryPromptText(merged?.prompt ?? defaults?.prompt ?? overrides?.prompt);
+  const target = merged?.target ?? defaults?.target ?? overrides?.target ?? DEFAULT_SENTRY_TARGET;
   const model = merged?.model ?? defaults?.model ?? overrides?.model;
   const ackMaxChars = Math.max(
     0,
-    merged?.ackMaxChars ??
-      defaults?.ackMaxChars ??
-      overrides?.ackMaxChars ??
-      DEFAULT_SENTRY_ACK_MAX_CHARS,
+    merged?.ackMaxChars ?? defaults?.ackMaxChars ?? overrides?.ackMaxChars ?? DEFAULT_SENTRY_ACK_MAX_CHARS,
   );
 
   return {

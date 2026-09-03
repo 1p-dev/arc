@@ -57,8 +57,7 @@ describe("InboundTurnCadenceTracker", () => {
       scopeKey: ({ context }) => context.scope,
       shouldTrigger: ({ state }) =>
         state.matchingTurnCount === 1 ||
-        (state.lastTriggeredAt !== undefined &&
-          state.lastMatchedAt - state.lastTriggeredAt >= 1_000),
+        (state.lastTriggeredAt !== undefined && state.lastMatchedAt - state.lastTriggeredAt >= 1_000),
     };
 
     expect(tracker.evaluate(elapsedPolicy, event("user", "session-a", 1_000))).toBe(true);

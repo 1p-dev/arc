@@ -16,10 +16,7 @@ const ALL_PACKAGE_NAMES = [PRIMARY_PACKAGE_NAME] as const;
 const GLOBAL_RENAME_PREFIX = ".";
 export const OPENCLAW_MAIN_PACKAGE_SPEC = "github:openclaw/openclaw#main";
 const NPM_GLOBAL_INSTALL_QUIET_FLAGS = ["--no-fund", "--no-audit", "--loglevel=error"] as const;
-const NPM_GLOBAL_INSTALL_OMIT_OPTIONAL_FLAGS = [
-  "--omit=optional",
-  ...NPM_GLOBAL_INSTALL_QUIET_FLAGS,
-] as const;
+const NPM_GLOBAL_INSTALL_OMIT_OPTIONAL_FLAGS = ["--omit=optional", ...NPM_GLOBAL_INSTALL_QUIET_FLAGS] as const;
 
 function normalizePackageTarget(value: string): string {
   return value.trim();
@@ -49,9 +46,7 @@ export function canResolveRegistryVersionForPackageTarget(value: string): boolea
   return !isMainPackageTarget(trimmed) && !isExplicitPackageInstallSpec(trimmed);
 }
 
-async function resolvePortableGitPathPrepend(
-  env: NodeJS.ProcessEnv | undefined,
-): Promise<string[]> {
+async function resolvePortableGitPathPrepend(env: NodeJS.ProcessEnv | undefined): Promise<string[]> {
   if (process.platform !== "win32") {
     return [];
   }
@@ -91,9 +86,7 @@ export function resolveGlobalInstallSpec(params: {
   tag: string;
   env?: NodeJS.ProcessEnv;
 }): string {
-  const override =
-    params.env?.EASY_UPDATE_PACKAGE_SPEC?.trim() ||
-    process.env.EASY_UPDATE_PACKAGE_SPEC?.trim();
+  const override = params.env?.EASY_UPDATE_PACKAGE_SPEC?.trim() || process.env.EASY_UPDATE_PACKAGE_SPEC?.trim();
   if (override) {
     return override;
   }
@@ -107,9 +100,7 @@ export function resolveGlobalInstallSpec(params: {
   return `${params.packageName}@${target}`;
 }
 
-export async function createGlobalInstallEnv(
-  env?: NodeJS.ProcessEnv,
-): Promise<NodeJS.ProcessEnv | undefined> {
+export async function createGlobalInstallEnv(env?: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv | undefined> {
   const pathPrepend = await resolvePortableGitPathPrepend(env);
   if (pathPrepend.length === 0 && process.platform !== "win32") {
     return env;
@@ -248,10 +239,7 @@ export function globalInstallArgs(manager: GlobalInstallManager, spec: string): 
   return ["npm", "i", "-g", spec, ...NPM_GLOBAL_INSTALL_QUIET_FLAGS];
 }
 
-export function globalInstallFallbackArgs(
-  manager: GlobalInstallManager,
-  spec: string,
-): string[] | null {
+export function globalInstallFallbackArgs(manager: GlobalInstallManager, spec: string): string[] | null {
   if (manager !== "npm") {
     return null;
   }

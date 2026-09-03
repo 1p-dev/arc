@@ -36,10 +36,7 @@ interface CacheState {
 
 const AGENT_SKILL_ROLE_STATE_KEY = Symbol.for("easy.agents.skill-role-cache");
 
-const state = resolveGlobalSingleton<{ cache: CacheState | null }>(
-  AGENT_SKILL_ROLE_STATE_KEY,
-  () => ({ cache: null }),
-);
+const state = resolveGlobalSingleton<{ cache: CacheState | null }>(AGENT_SKILL_ROLE_STATE_KEY, () => ({ cache: null }));
 
 function readAndCache(): CacheState {
   const configPath = resolveEasyConfigPath();

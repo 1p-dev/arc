@@ -6,12 +6,9 @@ import {
   resolveCommandArgMenu as resolveCommandArgMenuImpl,
 } from "easy/plugin-sdk/command-auth";
 
-type BuildCommandTextFromArgs =
-  typeof import("easy/plugin-sdk/command-auth").buildCommandTextFromArgs;
-type FindCommandByNativeName =
-  typeof import("easy/plugin-sdk/command-auth").findCommandByNativeName;
-type ListNativeCommandSpecsForConfig =
-  typeof import("easy/plugin-sdk/command-auth").listNativeCommandSpecsForConfig;
+type BuildCommandTextFromArgs = typeof import("easy/plugin-sdk/command-auth").buildCommandTextFromArgs;
+type FindCommandByNativeName = typeof import("easy/plugin-sdk/command-auth").findCommandByNativeName;
+type ListNativeCommandSpecsForConfig = typeof import("easy/plugin-sdk/command-auth").listNativeCommandSpecsForConfig;
 type ParseCommandArgs = typeof import("easy/plugin-sdk/command-auth").parseCommandArgs;
 type ResolveCommandArgMenu = typeof import("easy/plugin-sdk/command-auth").resolveCommandArgMenu;
 
@@ -33,14 +30,10 @@ export function listNativeCommandSpecsForConfig(
   return listNativeCommandSpecsForConfigImpl(...args);
 }
 
-export function parseCommandArgs(
-  ...args: Parameters<ParseCommandArgs>
-): ReturnType<ParseCommandArgs> {
+export function parseCommandArgs(...args: Parameters<ParseCommandArgs>): ReturnType<ParseCommandArgs> {
   return parseCommandArgsImpl(...args);
 }
 
-export function resolveCommandArgMenu(
-  ...args: Parameters<ResolveCommandArgMenu>
-): ReturnType<ResolveCommandArgMenu> {
+export function resolveCommandArgMenu(...args: Parameters<ResolveCommandArgMenu>): ReturnType<ResolveCommandArgMenu> {
   return resolveCommandArgMenuImpl(...args);
 }

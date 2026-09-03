@@ -150,13 +150,11 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     // write a thin-but-real "# Role" from the spec's description/domain. This
     // is the lightweight stand-in for the deferred blank-shell guard (operator:
     // "some definition is enough") -- every forged agent gets identity + a role.
-    const roleDefinition = roleBody || [
-      "",
-      "# Role",
-      "",
-      description || `A ${(draft.domain ?? "general").trim() || "general"} specialist.`,
-      "",
-    ].join("\n");
+    const roleDefinition =
+      roleBody ||
+      ["", "# Role", "", description || `A ${(draft.domain ?? "general").trim() || "general"} specialist.`, ""].join(
+        "\n",
+      );
     const fullRole = `${identityHeader}${roleDefinition}`;
     await fs.writeFile(nodePath.join(workspaceDir, "ROLE.md"), fullRole + "\n", "utf-8");
   } catch (err) {
@@ -250,9 +248,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     }
     if (!categoryTag) {
       const domain = (draft.domain ?? "").trim();
-      categoryTag = domain
-        ? domain.charAt(0).toUpperCase() + domain.slice(1)
-        : "Custom";
+      categoryTag = domain ? domain.charAt(0).toUpperCase() + domain.slice(1) : "Custom";
     }
     if (!tags.includes(categoryTag)) tags.push(categoryTag);
     if (tags.length > 0) setAgentTags(newAgentId, tags);
@@ -281,7 +277,9 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
       // A pack's force-loaded `<craft>-core` skill is a ROUTER that loads its branch
       // skills on demand, so the branches must be on disk even though they are not
       // listed in skills.yaml `hinted`. Enumerate the pack's skills/ dir directly.
-      const packSkillDirEntries = await fs.readdir(packSkillsDir, { withFileTypes: true }).catch(() => [] as Array<{ isDirectory(): boolean; name: string }>);
+      const packSkillDirEntries = await fs
+        .readdir(packSkillsDir, { withFileTypes: true })
+        .catch(() => [] as Array<{ isDirectory(): boolean; name: string }>);
       const packSkillSlugs = packSkillDirEntries.filter((e) => e.isDirectory()).map((e) => e.name);
       for (const slug of packSkillSlugs) {
         const src = nodePath.join(packSkillsDir, slug);
@@ -289,7 +287,9 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
         try {
           await fs.access(dest);
           continue; // already present -- leave operator edits alone
-        } catch { /* not installed yet */ }
+        } catch {
+          /* not installed yet */
+        }
         try {
           await fs.access(nodePath.join(src, "SKILL.md"));
         } catch {
@@ -316,9 +316,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
               const nameLine = /^name:\s*(.*)$/m.exec(fm);
               const currentName = nameLine ? nameLine[1].trim().replace(/^["']|["']$/g, "") : null;
               if (currentName !== slug) {
-                const newFm = nameLine
-                  ? fm.replace(/^name:\s*.*$/m, `name: ${slug}`)
-                  : `name: ${slug}\n${fm}`;
+                const newFm = nameLine ? fm.replace(/^name:\s*.*$/m, `name: ${slug}`) : `name: ${slug}\n${fm}`;
                 const rewritten = raw.replace(fmMatch[0], `---\n${newFm}\n---`);
                 await fs.writeFile(destSkillMd, rewritten, "utf-8");
                 logger.info(`[forge.commit] normalised SKILL.md name for ${slug} (was: ${currentName ?? "(none)"})`);
@@ -333,7 +331,9 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
         }
       }
       if (installedSkills.length > 0) {
-        logger.info(`[forge.commit] installed ${installedSkills.length} pack skill(s) for ${newAgentId}: ${installedSkills.join(", ")}`);
+        logger.info(
+          `[forge.commit] installed ${installedSkills.length} pack skill(s) for ${newAgentId}: ${installedSkills.join(", ")}`,
+        );
         // Refresh the search index so the UI sees the new skills on
         // the next skills.status call, without needing a restart.
         try {
@@ -368,9 +368,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
         if (filename === "avatar.png") {
           await mutateConfigFile(
             (fresh) => {
-              const entry = (fresh.agents?.list ?? []).find(
-                (agent: any) => agent.id === newAgentId,
-              );
+              const entry = (fresh.agents?.list ?? []).find((agent: any) => agent.id === newAgentId);
               if (!entry?.identity || entry.identity.avatar === "avatar.png") {
                 return SKIP_WRITE;
               }
@@ -424,12 +422,14 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
       try {
         const userPath = nodePath.join(workspaceDir, "USER.md");
         let existing = "";
-        try { existing = await fs.readFile(userPath, "utf-8"); } catch { /* none seeded yet */ }
+        try {
+          existing = await fs.readFile(userPath, "utf-8");
+        } catch {
+          /* none seeded yet */
+        }
         if (!existing.includes("## About the owner")) {
           const base = existing.trimEnd();
-          const next = base
-            ? `${base}\n\n${ownerSection}`
-            : `# USER.md - About Your Human\n\n${ownerSection}`;
+          const next = base ? `${base}\n\n${ownerSection}` : `# USER.md - About Your Human\n\n${ownerSection}`;
           await fs.writeFile(userPath, next + "\n", "utf-8");
           logger.info(`[forge.commit] seeded USER.md owner facts for ${newAgentId}`);
         }
@@ -471,5 +471,12 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     logger.warn(`[forge.commit] failed to install example-prompts.md for ${newAgentId}: ${err}`);
   }
 
-  return { forceLoaded, hinted, knowledgeWritten: knowledge.length, installedSkills, welcomeMeeting, examplePromptsWritten };
+  return {
+    forceLoaded,
+    hinted,
+    knowledgeWritten: knowledge.length,
+    installedSkills,
+    welcomeMeeting,
+    examplePromptsWritten,
+  };
 }

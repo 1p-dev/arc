@@ -46,13 +46,7 @@ export function parseChatSessionOverrides(
         return { ok: false, message: "sessionOverrides.fastMode must be a boolean or null" };
       }
     } else if (key === "responseUsage") {
-      if (
-        value !== null &&
-        value !== "off" &&
-        value !== "tokens" &&
-        value !== "full" &&
-        value !== "on"
-      ) {
+      if (value !== null && value !== "off" && value !== "tokens" && value !== "full" && value !== "on") {
         return {
           ok: false,
           message: "sessionOverrides.responseUsage must be off, tokens, full, on, or null",

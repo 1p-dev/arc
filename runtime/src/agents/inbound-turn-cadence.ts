@@ -44,10 +44,7 @@ export class InboundTurnCadenceTracker {
     this.#stateLimit = stateLimit;
   }
 
-  evaluate<TContext>(
-    policy: InboundTurnCadencePolicy<TContext>,
-    event: InboundTurnCadenceEvent<TContext>,
-  ): boolean {
+  evaluate<TContext>(policy: InboundTurnCadencePolicy<TContext>, event: InboundTurnCadenceEvent<TContext>): boolean {
     if (!policy.sources.includes(event.source)) {
       return false;
     }
@@ -62,9 +59,7 @@ export class InboundTurnCadenceTracker {
     const state: InboundTurnCadenceState = {
       matchingTurnCount: (previous?.matchingTurnCount ?? 0) + 1,
       lastMatchedAt: nowMs,
-      ...(previous?.lastTriggeredAt !== undefined
-        ? { lastTriggeredAt: previous.lastTriggeredAt }
-        : {}),
+      ...(previous?.lastTriggeredAt !== undefined ? { lastTriggeredAt: previous.lastTriggeredAt } : {}),
     };
     const triggered = policy.shouldTrigger({ event, state });
     if (triggered) {
@@ -88,9 +83,7 @@ export class InboundTurnCadenceTracker {
   }
 }
 
-export function firstAndEveryMatchingTurn<TContext>(
-  interval: number,
-): InboundTurnCadenceAlgorithm<TContext> {
+export function firstAndEveryMatchingTurn<TContext>(interval: number): InboundTurnCadenceAlgorithm<TContext> {
   if (!Number.isSafeInteger(interval) || interval < 1) {
     throw new RangeError("Inbound turn cadence interval must be a positive integer.");
   }

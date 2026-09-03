@@ -86,17 +86,7 @@ describe("browser state option collisions", () => {
   it("resolves --url via parent when addGatewayClientOptions captures it", async () => {
     const program = createStateProgram({ withGatewayUrl: true });
     await program.parseAsync(
-      [
-        "browser",
-        "--url",
-        "ws://gw",
-        "cookies",
-        "set",
-        "session",
-        "abc",
-        "--url",
-        "https://example.com",
-      ],
+      ["browser", "--url", "ws://gw", "cookies", "set", "session", "abc", "--url", "https://example.com"],
       { from: "user" },
     );
     const call = mocks.callBrowserRequest.mock.calls.at(-1);
@@ -118,12 +108,7 @@ describe("browser state option collisions", () => {
   });
 
   it("accepts legacy parent `--json` by parsing payload via positional headers fallback", async () => {
-    const request = (await runBrowserCommandAndGetRequest([
-      "set",
-      "headers",
-      "--json",
-      '{"x-auth":"ok"}',
-    ])) as {
+    const request = (await runBrowserCommandAndGetRequest(["set", "headers", "--json", '{"x-auth":"ok"}'])) as {
       body?: { headers?: Record<string, string> };
     };
     expect(request.body?.headers).toEqual({ "x-auth": "ok" });
@@ -153,9 +138,7 @@ describe("browser state option collisions", () => {
     await runBrowserCommand(["set", "media", "sepia"]);
 
     expect(mocks.callBrowserRequest).not.toHaveBeenCalled();
-    expect(getRuntime().error).toHaveBeenCalledWith(
-      expect.stringContaining("Expected dark|light|none"),
-    );
+    expect(getRuntime().error).toHaveBeenCalledWith(expect.stringContaining("Expected dark|light|none"));
     expect(getRuntime().exit).toHaveBeenCalledWith(1);
   });
 
@@ -163,9 +146,7 @@ describe("browser state option collisions", () => {
     await runBrowserCommand(["set", "headers"]);
 
     expect(mocks.callBrowserRequest).not.toHaveBeenCalled();
-    expect(getRuntime().error).toHaveBeenCalledWith(
-      expect.stringContaining("Missing headers JSON"),
-    );
+    expect(getRuntime().error).toHaveBeenCalledWith(expect.stringContaining("Missing headers JSON"));
     expect(getRuntime().exit).toHaveBeenCalledWith(1);
   });
 
@@ -173,9 +154,7 @@ describe("browser state option collisions", () => {
     await runBrowserCommand(["set", "headers", "--json", "[]"]);
 
     expect(mocks.callBrowserRequest).not.toHaveBeenCalled();
-    expect(getRuntime().error).toHaveBeenCalledWith(
-      expect.stringContaining("Headers JSON must be a JSON object"),
-    );
+    expect(getRuntime().error).toHaveBeenCalledWith(expect.stringContaining("Headers JSON must be a JSON object"));
     expect(getRuntime().exit).toHaveBeenCalledWith(1);
   });
 });

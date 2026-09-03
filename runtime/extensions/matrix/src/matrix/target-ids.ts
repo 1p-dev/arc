@@ -51,12 +51,7 @@ export function normalizeMatrixResolvableTarget(raw: string): string {
 }
 
 export function normalizeMatrixMessagingTarget(raw: string): string | undefined {
-  const normalized = stripKnownPrefixes(raw, [
-    MATRIX_PREFIX,
-    ROOM_PREFIX,
-    CHANNEL_PREFIX,
-    USER_PREFIX,
-  ]);
+  const normalized = stripKnownPrefixes(raw, [MATRIX_PREFIX, ROOM_PREFIX, CHANNEL_PREFIX, USER_PREFIX]);
   return normalized || undefined;
 }
 

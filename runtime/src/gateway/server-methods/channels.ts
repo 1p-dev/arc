@@ -43,10 +43,7 @@ export type ChannelIngressCheckPayload = ChannelIngressAdmissionResult & {
   accountId: string;
 };
 
-function channelAccountCheckError(base: {
-  channel: string;
-  accountId: string;
-}): ChannelIngressCheckPayload {
+function channelAccountCheckError(base: { channel: string; accountId: string }): ChannelIngressCheckPayload {
   return {
     ...base,
     decision: "unknown",
@@ -108,9 +105,7 @@ export async function checkChannelIngress(params: {
   try {
     enabled = params.plugin.config.isEnabled
       ? params.plugin.config.isEnabled(account, params.cfg)
-      : !account ||
-        typeof account !== "object" ||
-        (account as { enabled?: boolean }).enabled !== false;
+      : !account || typeof account !== "object" || (account as { enabled?: boolean }).enabled !== false;
   } catch {
     return channelAccountCheckError(base);
   }
@@ -308,9 +303,7 @@ export const channelsHandlers: GatewayRequestHandlers = {
     const cfg = loadConfig();
     const runtime = context.getRuntimeSnapshot();
     const plugins = listChannelPlugins();
-    const pluginMap = new Map<ChannelId, ChannelPlugin>(
-      plugins.map((plugin) => [plugin.id, plugin]),
-    );
+    const pluginMap = new Map<ChannelId, ChannelPlugin>(plugins.map((plugin) => [plugin.id, plugin]));
     const failedChannelPlugins = new Map<
       string,
       NonNullable<ReturnType<typeof getActivePluginRegistry>>["plugins"][number]
@@ -329,8 +322,7 @@ export const channelsHandlers: GatewayRequestHandlers = {
     ): ChannelAccountSnapshot | undefined => {
       const accounts = runtime.channelAccounts[channelId];
       const defaultRuntime = runtime.channels[channelId];
-      const raw =
-        accounts?.[accountId] ?? (accountId === defaultAccountId ? defaultRuntime : undefined);
+      const raw = accounts?.[accountId] ?? (accountId === defaultAccountId ? defaultRuntime : undefined);
       if (!raw) {
         return undefined;
       }
@@ -340,9 +332,7 @@ export const channelsHandlers: GatewayRequestHandlers = {
     const isAccountEnabled = (plugin: ChannelPlugin, account: unknown) =>
       plugin.config.isEnabled
         ? plugin.config.isEnabled(account, cfg)
-        : !account ||
-          typeof account !== "object" ||
-          (account as { enabled?: boolean }).enabled !== false;
+        : !account || typeof account !== "object" || (account as { enabled?: boolean }).enabled !== false;
 
     const buildChannelAccounts = async (channelId: ChannelId) => {
       const plugin = pluginMap.get(channelId);
@@ -421,8 +411,7 @@ export const channelsHandlers: GatewayRequestHandlers = {
         }
         accounts.push(snapshot);
       }
-      const defaultAccount =
-        accounts.find((entry) => entry.accountId === defaultAccountId) ?? accounts[0];
+      const defaultAccount = accounts.find((entry) => entry.accountId === defaultAccountId) ?? accounts[0];
       return { accounts, defaultAccountId, defaultAccount, resolvedAccounts };
     };
 
@@ -471,8 +460,7 @@ export const channelsHandlers: GatewayRequestHandlers = {
       defaultAccountIdMap[entry.id] = DEFAULT_ACCOUNT_ID;
     }
     for (const plugin of plugins) {
-      const { accounts, defaultAccountId, defaultAccount, resolvedAccounts } =
-        await buildChannelAccounts(plugin.id);
+      const { accounts, defaultAccountId, defaultAccount, resolvedAccounts } = await buildChannelAccounts(plugin.id);
       // Lazy + guarded: some plugins (email) THROW from resolveAccount for an
       // unconfigured account id rather than returning undefined, and the
       // fallback id here can be the synthetic "default" on a zero-account
@@ -533,31 +521,19 @@ export const channelsHandlers: GatewayRequestHandlers = {
     const rawChannel = (params as { channel?: unknown }).channel;
     const channelId = typeof rawChannel === "string" ? normalizeChannelId(rawChannel) : null;
     if (!channelId) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "invalid channels.logout channel"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "invalid channels.logout channel"));
       return;
     }
     const plugin = getChannelPlugin(channelId);
     if (!plugin?.gateway?.logoutAccount) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `channel ${channelId} does not support logout`),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `channel ${channelId} does not support logout`));
       return;
     }
     const accountIdRaw = (params as { accountId?: unknown }).accountId;
     const accountId = typeof accountIdRaw === "string" ? accountIdRaw.trim() : undefined;
     const snapshot = await readConfigFileSnapshot();
     if (!snapshot.valid) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "config invalid; fix it before logging out"),
-      );
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "config invalid; fix it before logging out"));
       return;
     }
     try {

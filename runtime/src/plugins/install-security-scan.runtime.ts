@@ -50,9 +50,7 @@ export async function scanPackageInstallSourceRuntime(params: {
   for (const entry of params.extensions) {
     const resolvedEntry = path.resolve(params.packageDir, entry);
     if (!isPathInside(params.packageDir, resolvedEntry)) {
-      params.logger.warn?.(
-        `extension entry escapes plugin directory and will not be scanned: ${entry}`,
-      );
+      params.logger.warn?.(`extension entry escapes plugin directory and will not be scanned: ${entry}`);
       continue;
     }
     if (extensionUsesSkippedScannerPath(entry)) {

@@ -109,10 +109,7 @@ export function extractTextPayloads(calls: Array<unknown[]>): string[] {
     .filter((text): text is string => Boolean(text));
 }
 
-export function emitMessageStartAndEndForAssistantText(params: {
-  emit: (evt: unknown) => void;
-  text: string;
-}): void {
+export function emitMessageStartAndEndForAssistantText(params: { emit: (evt: unknown) => void; text: string }): void {
   const assistantMessage = {
     role: "assistant",
     content: [{ type: "text", text: params.text }],
@@ -121,10 +118,7 @@ export function emitMessageStartAndEndForAssistantText(params: {
   params.emit({ type: "message_end", message: assistantMessage });
 }
 
-export function emitAssistantTextDeltaAndEnd(params: {
-  emit: (evt: unknown) => void;
-  text: string;
-}): void {
+export function emitAssistantTextDeltaAndEnd(params: { emit: (evt: unknown) => void; text: string }): void {
   params.emit({
     type: "message_update",
     message: { role: "assistant" },
@@ -140,10 +134,7 @@ export function emitAssistantTextDeltaAndEnd(params: {
   params.emit({ type: "message_end", message: assistantMessage });
 }
 
-export function emitAssistantTextDelta(params: {
-  emit: (evt: unknown) => void;
-  delta: string;
-}): void {
+export function emitAssistantTextDelta(params: { emit: (evt: unknown) => void; delta: string }): void {
   params.emit({
     type: "message_update",
     message: { role: "assistant" },
@@ -151,17 +142,12 @@ export function emitAssistantTextDelta(params: {
   });
 }
 
-export function emitAssistantTextEnd(params: {
-  emit: (evt: unknown) => void;
-  content?: string;
-}): void {
+export function emitAssistantTextEnd(params: { emit: (evt: unknown) => void; content?: string }): void {
   params.emit({
     type: "message_update",
     message: { role: "assistant" },
     assistantMessageEvent:
-      typeof params.content === "string"
-        ? { type: "text_end", content: params.content }
-        : { type: "text_end" },
+      typeof params.content === "string" ? { type: "text_end", content: params.content } : { type: "text_end" },
   });
 }
 

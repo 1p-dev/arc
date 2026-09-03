@@ -1,3 +1,4 @@
+import { carryForwardOperatorMetadata } from "../../canon/account-name.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
 import {
@@ -7,7 +8,6 @@ import {
   storeOAuthCredential,
 } from "../../vault/oauth-credentials.js";
 import { storeProviderVaultCredential } from "../../vault/provider-credentials.js";
-import { carryForwardOperatorMetadata } from "../../canon/account-name.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
 import {
   chooseOAuthProfileId,
@@ -37,12 +37,7 @@ import {
   resolveAuthProfileStoreIdentity,
   updateAuthProfileStoreWithLock,
 } from "./store.js";
-import type {
-  AuthProfileCredential,
-  AuthProfileStore,
-  OAuthCredential,
-  ResolvedOAuthCredential,
-} from "./types.js";
+import type { AuthProfileCredential, AuthProfileStore, OAuthCredential, ResolvedOAuthCredential } from "./types.js";
 
 export function dedupeProfileIds(profileIds: string[]): string[] {
   return [...new Set(profileIds)];
@@ -54,8 +49,7 @@ export async function setAuthProfileOrder(params: {
   order?: string[] | null;
 }): Promise<AuthProfileStore | null> {
   const providerKey = normalizeProviderId(params.provider);
-  const sanitized =
-    params.order && Array.isArray(params.order) ? normalizeStringEntries(params.order) : [];
+  const sanitized = params.order && Array.isArray(params.order) ? normalizeStringEntries(params.order) : [];
   const deduped = dedupeProfileIds(sanitized);
 
   return await updateAuthProfileStoreWithLock({
@@ -85,11 +79,7 @@ export async function setAuthProfileOrder(params: {
  * that has an explicit order, append it -- otherwise connecting an account
  * silently strands it outside rotation and off the usage surfaces.
  */
-export function appendNewProfileToExplicitOrder(
-  store: AuthProfileStore,
-  profileId: string,
-  provider: string,
-): boolean {
+export function appendNewProfileToExplicitOrder(store: AuthProfileStore, profileId: string, provider: string): boolean {
   if (!store.order) {
     return false;
   }
@@ -167,9 +157,7 @@ export async function upsertAuthProfile(params: {
     params.credential.type === "api_key"
       ? {
           ...params.credential,
-          ...(typeof params.credential.key === "string"
-            ? { key: normalizeSecretInput(params.credential.key) }
-            : {}),
+          ...(typeof params.credential.key === "string" ? { key: normalizeSecretInput(params.credential.key) } : {}),
         }
       : params.credential.type === "token"
         ? { ...params.credential, token: normalizeSecretInput(params.credential.token) }
@@ -289,9 +277,7 @@ function accountUpdateForOAuthCredential(
   update?: StoredProviderAccount,
 ): StoredProviderAccount | undefined {
   const email = optionalCredentialString(credential.email);
-  const accountId =
-    optionalCredentialString(credential.accountId) ??
-    optionalCredentialString(credential.projectId);
+  const accountId = optionalCredentialString(credential.accountId) ?? optionalCredentialString(credential.projectId);
   const userId = optionalCredentialString(credential.userId);
   const accountUserId = optionalCredentialString(credential.accountUserId);
   if (!update && !email && !accountId && !userId && !accountUserId) {
@@ -367,11 +353,10 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
         const currentAccount = params.replaceAccountMetadata
           ? withoutRefreshableAccountMetadata(accounts[selectedProfileId])
           : accounts[selectedProfileId];
-        (store as AuthProfileStore & { accounts: Record<string, StoredProviderAccount> }).accounts =
-          {
-            ...accounts,
-            [selectedProfileId]: mergeStoredProviderAccount(currentAccount, accountUpdate),
-          };
+        (store as AuthProfileStore & { accounts: Record<string, StoredProviderAccount> }).accounts = {
+          ...accounts,
+          [selectedProfileId]: mergeStoredProviderAccount(currentAccount, accountUpdate),
+        };
       }
       return true;
     },
@@ -513,8 +498,7 @@ export async function upsertAuthProfileAccount(params: {
         ...accounts,
         [params.profileId]: mergeStoredProviderAccount(currentAccount, params.account),
       };
-      (store as AuthProfileStore & { accounts: Record<string, StoredProviderAccount> }).accounts =
-        nextAccounts;
+      (store as AuthProfileStore & { accounts: Record<string, StoredProviderAccount> }).accounts = nextAccounts;
       upserted = true;
       return true;
     },
@@ -528,8 +512,7 @@ async function upsertAuthProfileWithLockInternal(params: {
   runtimeCredential?: ResolvedOAuthCredential; // secret-scan-ok: in-process runtime value
   agentDir?: string;
 }): Promise<AuthProfileStore | null> {
-  const runtimeCredential =
-    params.runtimeCredential ?? resolveInlineOAuthCredential(params.credential);
+  const runtimeCredential = params.runtimeCredential ?? resolveInlineOAuthCredential(params.credential);
   return await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
@@ -630,8 +613,7 @@ function resolveOAuthRefreshBootstrapCredential(params: {
     credential.type !== "oauth" ||
     typeof credential.provider !== "string" ||
     !credential.provider.trim() ||
-    normalizeProviderIdForAuth(credential.provider) !==
-      normalizeProviderIdForAuth(params.expectedProvider) ||
+    normalizeProviderIdForAuth(credential.provider) !== normalizeProviderIdForAuth(params.expectedProvider) ||
     typeof credential.expires !== "number" ||
     !Number.isFinite(credential.expires) ||
     credential.expires <= 0
@@ -812,9 +794,7 @@ async function refreshOAuthProfileOwned(
         prepared.status = "profile_not_found";
         return false;
       }
-      if (
-        normalizeProviderIdForAuth(current.provider) !== normalizeProviderIdForAuth(params.provider)
-      ) {
+      if (normalizeProviderIdForAuth(current.provider) !== normalizeProviderIdForAuth(params.provider)) {
         prepared.status = "provider_mismatch";
         return false;
       }
@@ -902,10 +882,7 @@ async function refreshOAuthProfileOwned(
   }
   const attempt = prepared.attempt;
 
-  const commitFailure = async (
-    error: unknown,
-    forceTerminal = false,
-  ): Promise<RefreshOAuthProfileResult> => {
+  const commitFailure = async (error: unknown, forceTerminal = false): Promise<RefreshOAuthProfileResult> => {
     type CommitStatus = "pending" | "committed" | "superseded" | "credential_unavailable";
     let commitStatus: CommitStatus = "pending";
     const readCommitStatus = (): CommitStatus => commitStatus;
@@ -995,10 +972,7 @@ async function refreshOAuthProfileOwned(
     !Number.isFinite(refreshed.expires) ||
     refreshed.expires <= Date.now()
   ) {
-    return await commitFailure(
-      new Error("OAuth exchange returned an invalid credential update"),
-      true,
-    );
+    return await commitFailure(new Error("OAuth exchange returned an invalid credential update"), true);
   }
 
   const committed: {
@@ -1199,8 +1173,7 @@ export async function deleteAuthProfile(params: {
       if (credential.type === "oauth") {
         const account = readStoredAccounts(store)[params.profileId];
         const rawAccountId = (credential as { accountId?: unknown }).accountId;
-        const accountId =
-          account?.accountId ?? (typeof rawAccountId === "string" ? rawAccountId : undefined);
+        const accountId = account?.accountId ?? (typeof rawAccountId === "string" ? rawAccountId : undefined);
         const email = account?.email ?? credential.email;
         store.externalCliRemoved = {
           ...store.externalCliRemoved,
@@ -1255,9 +1228,7 @@ export async function deleteAuthProfilesForProvider(params: {
           if (cred.type === "oauth") {
             const accounts = readStoredAccounts(store)[profileId];
             const credAccountId = (cred as { accountId?: unknown }).accountId;
-            const accountId =
-              accounts?.accountId ??
-              (typeof credAccountId === "string" ? credAccountId : undefined);
+            const accountId = accounts?.accountId ?? (typeof credAccountId === "string" ? credAccountId : undefined);
             const email = accounts?.email ?? cred.email;
             store.externalCliRemoved = {
               ...store.externalCliRemoved,

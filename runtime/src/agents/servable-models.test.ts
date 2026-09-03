@@ -47,9 +47,7 @@ beforeEach(() => {
 describe("listServableModels", () => {
   it("lists a catalogue member as a qualified provider/model id", async () => {
     catalogue([{ provider: "anthropic", id: "claude-sonnet-5" }]);
-    expect(await listServableModels({ cfg })).toEqual([
-      { id: "anthropic/claude-sonnet-5", provider: "anthropic" },
-    ]);
+    expect(await listServableModels({ cfg })).toEqual([{ id: "anthropic/claude-sonnet-5", provider: "anthropic" }]);
   });
 
   it("omits a model whose provider the operator switched off", async () => {
@@ -67,9 +65,7 @@ describe("listServableModels", () => {
       { provider: "anthropic", id: "claude-sonnet-5" },
       { provider: "anthropic", id: "claude-opus-4-8" },
     ]);
-    readOperatorIgnoredModelKeys.mockReturnValue(
-      new Set([modelKey("anthropic", "claude-opus-4-8")]),
-    );
+    readOperatorIgnoredModelKeys.mockReturnValue(new Set([modelKey("anthropic", "claude-opus-4-8")]));
     const ids = (await listServableModels({ cfg })).map((entry) => entry.id);
     expect(ids).toEqual(["anthropic/claude-sonnet-5"]);
   });

@@ -21,8 +21,7 @@ vi.mock("./auth-profiles/external-cli-sync.js", () => ({
   syncExternalCliCredentials: mocks.syncExternalCliCredentials,
 }));
 
-const { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } =
-  await import("./auth-profiles.js");
+const { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } = await import("./auth-profiles.js");
 
 describe("auth profile store cache", () => {
   afterEach(() => {

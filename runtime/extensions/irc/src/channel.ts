@@ -16,10 +16,7 @@ import {
   listResolvedDirectoryEntriesFromSources,
 } from "easy/plugin-sdk/directory-runtime";
 import { runStoppablePassiveMonitor } from "easy/plugin-sdk/extension-shared";
-import {
-  createComputedAccountStatusAdapter,
-  createDefaultChannelRuntimeState,
-} from "easy/plugin-sdk/status-helpers";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
 import {
   listIrcAccountIds,
   resolveDefaultIrcAccountId,
@@ -61,11 +58,7 @@ function normalizePairingTarget(raw: string): string {
   return normalized.split(/[!@]/, 1)[0]?.trim() ?? "";
 }
 
-const ircConfigAdapter = createScopedChannelConfigAdapter<
-  ResolvedIrcAccount,
-  ResolvedIrcAccount,
-  CoreConfig
->({
+const ircConfigAdapter = createScopedChannelConfigAdapter<ResolvedIrcAccount, ResolvedIrcAccount, CoreConfig>({
   sectionKey: "irc",
   listAccountIds: listIrcAccountIds,
   resolveAccount: adaptScopedAccountAccessor(resolveIrcAccount),
@@ -99,16 +92,15 @@ const resolveIrcDmPolicy = createScopedDmSecurityResolver<ResolvedIrcAccount>({
   normalizeEntry: (raw) => normalizeIrcAllowEntry(raw),
 });
 
-const collectIrcGroupPolicyWarnings =
-  createAllowlistProviderOpenWarningCollector<ResolvedIrcAccount>({
-    providerConfigPresent: (cfg) => cfg.channels?.irc !== undefined,
-    resolveGroupPolicy: (account) => account.config.groupPolicy,
-    buildOpenWarning: {
-      surface: "IRC channels",
-      openBehavior: "allows all channels and senders (mention-gated)",
-      remediation: 'Prefer channels.irc.groupPolicy="allowlist" with channels.irc.groups',
-    },
-  });
+const collectIrcGroupPolicyWarnings = createAllowlistProviderOpenWarningCollector<ResolvedIrcAccount>({
+  providerConfigPresent: (cfg) => cfg.channels?.irc !== undefined,
+  resolveGroupPolicy: (account) => account.config.groupPolicy,
+  buildOpenWarning: {
+    surface: "IRC channels",
+    openBehavior: "allows all channels and senders (mention-gated)",
+    remediation: 'Prefer channels.irc.groupPolicy="allowlist" with channels.irc.groups',
+  },
+});
 
 const collectIrcSecurityWarnings = composeAccountWarningCollectors<
   ResolvedIrcAccount,
@@ -119,8 +111,7 @@ const collectIrcSecurityWarnings = composeAccountWarningCollectors<
 >(
   collectIrcGroupPolicyWarnings,
   (account) =>
-    !account.config.tls &&
-    "- IRC TLS is disabled (channels.irc.tls=false); traffic and credentials are plaintext.",
+    !account.config.tls && "- IRC TLS is disabled (channels.irc.tls=false); traffic and credentials are plaintext.",
   (account) =>
     account.config.nickserv?.register &&
     '- IRC NickServ registration is enabled (channels.irc.nickserv.register=true); this sends "REGISTER" on every connect. Disable after first successful registration.',
@@ -244,10 +235,7 @@ export const ircPlugin: ChannelPlugin<ResolvedIrcAccount, IrcProbe> = createChat
           ...params,
           kind: "group",
           resolveAccount: adaptScopedAccountAccessor(resolveIrcAccount),
-          resolveSources: (account) => [
-            account.config.channels ?? [],
-            Object.keys(account.config.groups ?? {}),
-          ],
+          resolveSources: (account) => [account.config.channels ?? [], Object.keys(account.config.groups ?? {})],
           normalizeId: (entry) => {
             const normalized = normalizeIrcMessagingTarget(entry);
             return normalized && isChannelTarget(normalized) ? normalized : null;

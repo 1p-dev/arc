@@ -6,18 +6,13 @@ import { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getActiveTaskCount, getTotalQueuedTaskCount } from "../process/command-queue.js";
-import { setTurnBackgroundHold } from "../process/turn-budget.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
 import type { RunRecord } from "../process/supervisor/types.js";
+import { setTurnBackgroundHold } from "../process/turn-budget.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeJsonAtomic } from "./json-files.js";
 import { ResourceAlertTracker, type AlertAction } from "./resource-alerts.js";
 import { CgroupReader, type ContainerProcess } from "./resource-cgroup.js";
-import {
-  CpuPressureTracker,
-  joinPressureStates,
-  type CpuPressureState,
-} from "./resource-cpu.js";
 import {
   applyCpuTestOverride,
   getCpuTestOverrideStatus,
@@ -25,6 +20,7 @@ import {
   resetCpuTestOverrideForTests,
   type CpuTestOverrideStatus,
 } from "./resource-cpu-test-override.js";
+import { CpuPressureTracker, joinPressureStates, type CpuPressureState } from "./resource-cpu.js";
 import {
   DISK_TEST_OVERRIDE_MOUNT_PATH,
   completeDiskTestOverrideRecovery,
@@ -293,10 +289,7 @@ export function updateRecentPressurePeak(params: {
   return current && atMs - current.atMs <= RECENT_PEAK_RETENTION_MS ? current : null;
 }
 
-export function attributeProcessesToRuns(
-  processes: ContainerProcess[],
-  records: RunRecord[],
-): ResourceProcess[] {
+export function attributeProcessesToRuns(processes: ContainerProcess[], records: RunRecord[]): ResourceProcess[] {
   const activeRoots = new Map(
     records
       .filter((record) => record.pid && (record.state === "running" || record.state === "exiting"))
@@ -360,8 +353,7 @@ export function resolveResourcesConfig(cfg?: EasyConfig): ResolvedResourcesConfi
       ? Math.min(Math.max(Math.floor(raw.sampleSeconds), 2), 300)
       : 10;
   const cooldownMinutes =
-    typeof alertsRaw.episodeCooldownMinutes === "number" &&
-    Number.isFinite(alertsRaw.episodeCooldownMinutes)
+    typeof alertsRaw.episodeCooldownMinutes === "number" && Number.isFinite(alertsRaw.episodeCooldownMinutes)
       ? Math.min(Math.max(Math.floor(alertsRaw.episodeCooldownMinutes), 0), 24 * 60)
       : 30;
   const diskRaw = (raw.disk ?? {}) as Record<string, unknown>;
@@ -578,10 +570,7 @@ function emitResourceDiskAlert(event: ResourceDiskAlertEvent): void {
  * A snapshot older than three sample intervals means the sampler is wedged
  * or disabled; consumers must treat resources as unknown (fail open).
  */
-export function isResourceSnapshotStale(
-  snapshot: ResourceSnapshot | null,
-  nowMs = Date.now(),
-): boolean {
+export function isResourceSnapshotStale(snapshot: ResourceSnapshot | null, nowMs = Date.now()): boolean {
   if (!snapshot) {
     return true;
   }
@@ -691,11 +680,9 @@ export function startResourceMonitor(opts: {
   const statfsFn = opts.statfs ?? (process.env.VITEST ? null : undefined);
   const selfHelpFn = opts.diskSelfHelp ?? (process.env.VITEST ? null : runDiskSelfHelp);
   const npxPruneFn = opts.npxPrune ?? (process.env.VITEST ? null : pruneNpxInstallTrees);
-  const attributionFn =
-    opts.diskAttribution ?? (process.env.VITEST ? null : measureDiskAttribution);
+  const attributionFn = opts.diskAttribution ?? (process.env.VITEST ? null : measureDiskAttribution);
 
-  const markerPath =
-    opts.markerPath ?? path.join(resolveStateDir(), "resource-monitor", PRESSURE_MARKER_FILENAME);
+  const markerPath = opts.markerPath ?? path.join(resolveStateDir(), "resource-monitor", PRESSURE_MARKER_FILENAME);
 
   // The tick and the detached disk leg both write the marker; serialise them
   // so a disk-less tick write cannot land AFTER (and clobber) the disk leg's
@@ -784,9 +771,7 @@ export function startResourceMonitor(opts: {
     return update;
   };
 
-  const sampleDisk = async (
-    atMs: number,
-  ): Promise<{ changed: boolean; previous: PressureState } | null> => {
+  const sampleDisk = async (atMs: number): Promise<{ changed: boolean; previous: PressureState } | null> => {
     if (statfsFn === null) {
       return null;
     }
@@ -821,8 +806,7 @@ export function startResourceMonitor(opts: {
       if (
         selfHelpFn !== null &&
         fraction !== null &&
-        pressureLevelIndex(levelForFraction(fraction, resolved.disk.thresholds)) >=
-          pressureLevelIndex("high") &&
+        pressureLevelIndex(levelForFraction(fraction, resolved.disk.thresholds)) >= pressureLevelIndex("high") &&
         atMs - lastSelfHelpMs >= DISK_SELF_HELP_MIN_INTERVAL_MS
       ) {
         lastSelfHelpMs = atMs;
@@ -877,8 +861,7 @@ export function startResourceMonitor(opts: {
       if (
         attributionFn !== null &&
         (attribution === undefined ||
-          atMs - (attributionAtMs ?? 0) >=
-            (underPressure ? DISK_ATTRIBUTION_TTL_MS : DISK_ATTRIBUTION_HEALTHY_TTL_MS))
+          atMs - (attributionAtMs ?? 0) >= (underPressure ? DISK_ATTRIBUTION_TTL_MS : DISK_ATTRIBUTION_HEALTHY_TTL_MS))
       ) {
         attribution = await attributionFn();
         if (token !== diskSampleToken) {
@@ -909,9 +892,7 @@ export function startResourceMonitor(opts: {
   };
 
   /** A hung statfs/mount must not wedge the MEMORY leg of the monitor. */
-  const sampleDiskWithTimeout = async (
-    atMs: number,
-  ): Promise<{ changed: boolean; previous: PressureState } | null> => {
+  const sampleDiskWithTimeout = async (atMs: number): Promise<{ changed: boolean; previous: PressureState } | null> => {
     let timer: NodeJS.Timeout | null = null;
     try {
       return await Promise.race([
@@ -923,9 +904,7 @@ export function startResourceMonitor(opts: {
             diskSampleToken += 1;
             lastDisk = null;
             commitDiskSafeguardSample([], Date.now());
-            log.warn(
-              `disk sample timed out after ${DISK_SAMPLE_TIMEOUT_MS}ms; treating disk as unknown`,
-            );
+            log.warn(`disk sample timed out after ${DISK_SAMPLE_TIMEOUT_MS}ms; treating disk as unknown`);
             resolve(null);
           }, DISK_SAMPLE_TIMEOUT_MS);
           timer.unref?.();
@@ -984,9 +963,7 @@ export function startResourceMonitor(opts: {
         });
         log.info(
           `disk pressure ${diskResult.previous} -> ${diskState}` +
-            (disk?.fraction != null
-              ? ` (worst mount ${(disk.fraction * 100).toFixed(1)}% used)`
-              : ""),
+            (disk?.fraction != null ? ` (worst mount ${(disk.fraction * 100).toFixed(1)}% used)` : ""),
         );
         try {
           opts.onDiskStateChange?.(snapshot, diskResult.previous);
@@ -1026,15 +1003,11 @@ export function startResourceMonitor(opts: {
       // deduped inside the setter.
       setTurnBackgroundHold(
         "disk-critical",
-        diskTracker.current === "critical"
-          ? "disk critical: free space is nearly exhausted"
-          : null,
+        diskTracker.current === "critical" ? "disk critical: free space is nearly exhausted" : null,
       );
       setTurnBackgroundHold(
         "disk-safeguard",
-        sharedState.diskSafeguard.active
-          ? "disk safeguard: agent work is blocked until space is freed"
-          : null,
+        sharedState.diskSafeguard.active ? "disk safeguard: agent work is blocked until space is freed" : null,
       );
 
       if (sharedState.diskSafeguard.active || diskTracker.current === "critical") {
@@ -1102,10 +1075,7 @@ export function startResourceMonitor(opts: {
         if (lastCpu && atMs > lastCpu.atMs) {
           const wallUsec = (atMs - lastCpu.atMs) * 1000;
           const cpus = cpuRaw.cpuLimit ?? os.cpus().length ?? 1;
-          cpuPercent = Math.max(
-            0,
-            Math.min(100, ((cpuRaw.usageUsec - lastCpu.usageUsec) / (wallUsec * cpus)) * 100),
-          );
+          cpuPercent = Math.max(0, Math.min(100, ((cpuRaw.usageUsec - lastCpu.usageUsec) / (wallUsec * cpus)) * 100));
           throttledPercent = Math.max(
             0,
             Math.min(100, ((cpuRaw.throttledUsec - lastCpu.throttledUsec) / wallUsec) * 100),
@@ -1157,11 +1127,8 @@ export function startResourceMonitor(opts: {
       // would make freshly published snapshots read stale (staleness cutoff
       // is max(3x interval, 30s)). The continuation enriches the shared
       // snapshot when it completes.
-      const urgentDiskSampling =
-        sharedState.diskSafeguard.active || diskTracker.current === "critical";
-      const diskDue =
-        resolved.disk.enabled &&
-        (urgentDiskSampling || tickCount % resolved.disk.sampleEveryTicks === 0);
+      const urgentDiskSampling = sharedState.diskSafeguard.active || diskTracker.current === "critical";
+      const diskDue = resolved.disk.enabled && (urgentDiskSampling || tickCount % resolved.disk.sampleEveryTicks === 0);
       tickCount += 1;
       if (diskDue) {
         void requestDiskLeg(atMs);
@@ -1193,10 +1160,10 @@ export function startResourceMonitor(opts: {
           activeTasks: getActiveTaskCount(),
           queuedTasks: getTotalQueuedTaskCount(),
         },
-        topProcesses: attributeProcessesToRuns(
-          reader.listProcesses(512),
-          getProcessSupervisor().listRecords(),
-        ).slice(0, TOP_PROCESS_COUNT),
+        topProcesses: attributeProcessesToRuns(reader.listProcesses(512), getProcessSupervisor().listRecords()).slice(
+          0,
+          TOP_PROCESS_COUNT,
+        ),
         gateway: readGatewayMemory(),
         projectedMsToLimit: update.projectedMsToLimit,
         ...(recentPressurePeak ? { recentPressurePeak } : {}),
@@ -1281,9 +1248,7 @@ export function startResourceMonitor(opts: {
             episodeId: action.episodeId,
             persistedHigh: action.persistedHigh,
           });
-          log.info(
-            `pressure alert: ${action.kind} at ${action.level} (episode ${action.episodeId})`,
-          );
+          log.info(`pressure alert: ${action.kind} at ${action.level} (episode ${action.episodeId})`);
           emitResourcePressureAlert({
             action,
             snapshot,
@@ -1322,16 +1287,12 @@ export function startResourceMonitor(opts: {
     } catch (err) {
       consecutiveFailures += 1;
       if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-        log.error(
-          `resource monitor disabled after ${consecutiveFailures} consecutive failures: ${String(err)}`,
-        );
+        log.error(`resource monitor disabled after ${consecutiveFailures} consecutive failures: ${String(err)}`);
         recordResourceEvent("monitor-disabled", { error: String(err) });
         stop();
         return;
       }
-      log.warn(
-        `resource sample failed (${consecutiveFailures}/${MAX_CONSECUTIVE_FAILURES}): ${String(err)}`,
-      );
+      log.warn(`resource sample failed (${consecutiveFailures}/${MAX_CONSECUTIVE_FAILURES}): ${String(err)}`);
     }
   };
 
@@ -1408,8 +1369,7 @@ export function startResourceMonitor(opts: {
     updateConfig: (cfg: EasyConfig) => {
       const next = resolveResourcesConfig(cfg);
       const wasEnabled = resolved.enabled;
-      const thresholdsChanged =
-        JSON.stringify(next.thresholds) !== JSON.stringify(resolved.thresholds);
+      const thresholdsChanged = JSON.stringify(next.thresholds) !== JSON.stringify(resolved.thresholds);
       const cooldownChanged = next.alerts.cooldownMs !== resolved.alerts.cooldownMs;
       // Both sides come from resolveResourcesConfig, so key order is stable.
       const diskChanged = JSON.stringify(next.disk) !== JSON.stringify(resolved.disk);

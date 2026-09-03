@@ -87,8 +87,7 @@ function findDistChunkByPrefix(prefix) {
   try {
     const entries = fs.readdirSync(distRoot, { withFileTypes: true });
     const match = entries.find(
-      (entry) =>
-        entry.isFile() && entry.name.startsWith(`${prefix}-`) && entry.name.endsWith(".js"),
+      (entry) => entry.isFile() && entry.name.startsWith(`${prefix}-`) && entry.name.endsWith(".js"),
     );
     return match ? path.join(distRoot, match.name) : null;
   } catch {
@@ -181,18 +180,10 @@ function loadDiagnosticEventsModule() {
     return diagnosticEventsModule;
   }
 
-  const directDistCandidate = path.resolve(
-    __dirname,
-    "..",
-    "..",
-    "dist",
-    "infra",
-    "diagnostic-events.js",
-  );
+  const directDistCandidate = path.resolve(__dirname, "..", "..", "dist", "infra", "diagnostic-events.js");
   if (!shouldPreferSourceInTests) {
     const distCandidate =
-      (fs.existsSync(directDistCandidate) && directDistCandidate) ||
-      findDistChunkByPrefix("diagnostic-events");
+      (fs.existsSync(directDistCandidate) && directDistCandidate) || findDistChunkByPrefix("diagnostic-events");
     if (distCandidate) {
       try {
         diagnosticEventsModule = normalizeDiagnosticEventsModule(getJiti(true)(distCandidate));

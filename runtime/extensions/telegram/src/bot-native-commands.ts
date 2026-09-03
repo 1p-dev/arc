@@ -28,16 +28,9 @@ import type {
   TelegramGroupConfig,
   TelegramTopicConfig,
 } from "easy/plugin-sdk/config-runtime";
-import {
-  ensureConfiguredBindingRouteReady,
-  recordInboundSessionMetaSafe,
-} from "easy/plugin-sdk/conversation-runtime";
+import { ensureConfiguredBindingRouteReady, recordInboundSessionMetaSafe } from "easy/plugin-sdk/conversation-runtime";
 import { getAgentScopedMediaLocalRoots } from "easy/plugin-sdk/media-runtime";
-import {
-  executePluginCommand,
-  getPluginCommandSpecs,
-  matchPluginCommand,
-} from "easy/plugin-sdk/plugin-runtime";
+import { executePluginCommand, getPluginCommandSpecs, matchPluginCommand } from "easy/plugin-sdk/plugin-runtime";
 import { resolveChunkMode } from "easy/plugin-sdk/reply-runtime";
 import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
 import { resolveAgentRoute } from "easy/plugin-sdk/routing";
@@ -68,16 +61,10 @@ import {
   resolveTelegramThreadSpec,
 } from "./bot/helpers.js";
 import type { TelegramContext } from "./bot/types.js";
-import {
-  resolveTelegramConversationBaseSessionKey,
-  resolveTelegramConversationRoute,
-} from "./conversation-route.js";
+import { resolveTelegramConversationBaseSessionKey, resolveTelegramConversationRoute } from "./conversation-route.js";
 import { shouldSuppressLocalTelegramExecApprovalPrompt } from "./exec-approvals.js";
 import type { TelegramTransport } from "./fetch.js";
-import {
-  evaluateTelegramGroupBaseAccess,
-  evaluateTelegramGroupPolicyAccess,
-} from "./group-access.js";
+import { evaluateTelegramGroupBaseAccess, evaluateTelegramGroupPolicyAccess } from "./group-access.js";
 import { resolveTelegramGroupPromptSettings } from "./group-config-helpers.js";
 import { buildInlineKeyboard } from "./send.js";
 
@@ -331,9 +318,7 @@ async function resolveTelegramCommandAuth(params: {
         useAccessGroups,
         authorizers: [
           { configured: dmAllow.hasEntries, allowed: senderAllowed },
-          ...(isGroup
-            ? [{ configured: effectiveGroupAllow.hasEntries, allowed: groupSenderAllowed }]
-            : []),
+          ...(isGroup ? [{ configured: effectiveGroupAllow.hasEntries, allowed: groupSenderAllowed }] : []),
         ],
         modeWhenAccessGroupsOff: "configured",
       });
@@ -375,9 +360,7 @@ export const registerTelegramNativeCommands = ({
   opts,
 }: RegisterTelegramNativeCommandsParams) => {
   const boundRoute =
-    nativeEnabled && nativeSkillsEnabled
-      ? resolveAgentRoute({ cfg, channel: "telegram", accountId })
-      : null;
+    nativeEnabled && nativeSkillsEnabled ? resolveAgentRoute({ cfg, channel: "telegram", accountId }) : null;
   if (nativeEnabled && nativeSkillsEnabled && !boundRoute) {
     runtime.log?.(
       "nativeSkillsEnabled is true but no agent route is bound for this Telegram account; skill commands will not appear in the native menu.",
@@ -444,9 +427,7 @@ export const registerTelegramNativeCommands = ({
         const normalized = normalizeTelegramCommandName(command.name);
         if (!TELEGRAM_COMMAND_NAME_PATTERN.test(normalized)) {
           runtime.error?.(
-            danger(
-              `Native command "${command.name}" is invalid for Telegram (resolved to "${normalized}"). Skipping.`,
-            ),
+            danger(`Native command "${command.name}" is invalid for Telegram (resolved to "${normalized}"). Skipping.`),
           );
           return null;
         }
@@ -459,10 +440,9 @@ export const registerTelegramNativeCommands = ({
     ...(nativeEnabled ? pluginCatalog.commands : []),
     ...customCommands,
   ];
-  const { commandsToRegister, totalCommands, maxCommands, overflowCount } =
-    buildCappedTelegramMenuCommands({
-      allCommands: allCommandsFull,
-    });
+  const { commandsToRegister, totalCommands, maxCommands, overflowCount } = buildCappedTelegramMenuCommands({
+    allCommands: allCommandsFull,
+  });
   if (overflowCount > 0) {
     runtime.log?.(
       `Telegram limits bots to ${maxCommands} commands. ` +
@@ -769,16 +749,11 @@ export const registerTelegramNativeCommands = ({
             agentId: route.agentId,
             sessionKey: ctxPayload.SessionKey ?? route.sessionKey,
             ctx: ctxPayload,
-            onError: (err) =>
-              runtime.error?.(
-                danger(`telegram slash: failed updating session meta: ${String(err)}`),
-              ),
+            onError: (err) => runtime.error?.(danger(`telegram slash: failed updating session meta: ${String(err)}`)),
           });
 
           const disableBlockStreaming =
-            typeof runtimeTelegramCfg.blockStreaming === "boolean"
-              ? !runtimeTelegramCfg.blockStreaming
-              : undefined;
+            typeof runtimeTelegramCfg.blockStreaming === "boolean" ? !runtimeTelegramCfg.blockStreaming : undefined;
           const deliveryState = {
             delivered: false,
             skippedNonSilent: 0,
@@ -810,8 +785,7 @@ export const registerTelegramNativeCommands = ({
                 const result = await deliverReplies({
                   replies: [payload],
                   ...deliveryBaseOptions,
-                  silent:
-                    runtimeTelegramCfg.silentErrorReplies === true && payload.isError === true,
+                  silent: runtimeTelegramCfg.silentErrorReplies === true && payload.isError === true,
                 });
                 if (result.delivered) {
                   deliveryState.delivered = true;
@@ -907,9 +881,7 @@ export const registerTelegramNativeCommands = ({
             chunkMode,
             linkPreview: runtimeTelegramCfg.linkPreview,
           });
-          const from = isGroup
-            ? buildTelegramGroupFrom(chatId, threadSpec.id)
-            : `telegram:${chatId}`;
+          const from = isGroup ? buildTelegramGroupFrom(chatId, threadSpec.id) : `telegram:${chatId}`;
           const to = `telegram:${chatId}`;
 
           const result = await executePluginCommand({

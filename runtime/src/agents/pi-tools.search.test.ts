@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { createHostSandboxFsBridge } from "./test-helpers/host-sandbox-fs-bridge.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createSandboxedSearchTool } from "./pi-tools.search.js";
+import { createHostSandboxFsBridge } from "./test-helpers/host-sandbox-fs-bridge.js";
 
 type SearchResult = {
   ok: boolean;
@@ -93,9 +93,7 @@ describe("sandbox_search", () => {
 
   it("supports case-insensitive regex when regex:true", async () => {
     fs.writeFileSync(path.join(root, "log.txt"), "error code 4041\nok\nERROR code 5002\n");
-    const result = parseResult(
-      await makeTool().execute("t", { query: "error code \\d+", regex: true }),
-    );
+    const result = parseResult(await makeTool().execute("t", { query: "error code \\d+", regex: true }));
     expect(result.ok).toBe(true);
     const contentHits = result.hits!.filter((h) => h.match === "content" && h.path === "log.txt");
     expect(contentHits.length).toBe(2);

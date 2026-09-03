@@ -249,20 +249,15 @@ let research = session: researcher
 
 ```
 
-Execution scope:
-execution_id: 43
-block: process
-depth: 3
+Execution scope: execution_id: 43 block: process depth: 3
 
-Write your output to:
-.prose/runs/20260115-143052-a7b3c9/bindings/result\_\_43.md
+Write your output to: .prose/runs/20260115-143052-a7b3c9/bindings/result\_\_43.md
 
 Format:
 
 # result
 
-kind: let
-execution_id: 43
+kind: let execution_id: 43
 
 source:
 
@@ -282,11 +277,9 @@ For persistent agents with `resume:`:
 
 ```
 
-Your memory is at:
-.prose/runs/20260115-143052-a7b3c9/agents/captain/memory.md
+Your memory is at: .prose/runs/20260115-143052-a7b3c9/agents/captain/memory.md
 
-Read it first to understand your prior context. When done, update it
-with your compacted state following the guidelines in primitives/session.md.
+Read it first to understand your prior context. When done, update it with your compacted state following the guidelines in primitives/session.md.
 
 ```
 
@@ -300,19 +293,14 @@ The subagent:
 **What the subagent sends to the VM through the explicit teammate callback:**
 ```
 
-Binding written: research
-Location: .prose/runs/20260115-143052-a7b3c9/bindings/research.md
-Summary: AI safety research covering alignment, robustness, and interpretability
+Binding written: research Location: .prose/runs/20260115-143052-a7b3c9/bindings/research.md Summary: AI safety research covering alignment, robustness, and interpretability
 
 ```
 
 **When inside a block invocation**, include execution_id:
 ```
 
-Binding written: result
-Location: .prose/runs/20260115-143052-a7b3c9/bindings/result\_\_43.md
-Execution ID: 43
-Summary: Processed chunk into 3 parts
+Binding written: result Location: .prose/runs/20260115-143052-a7b3c9/bindings/result\_\_43.md Execution ID: 43 Summary: Processed chunk into 3 parts
 
 ```
 
@@ -333,94 +321,53 @@ The VM:
 
 program := statement\*
 
-statement := useStatement | inputDecl | agentDef | session | resumeStmt
-| letBinding | constBinding | assignment | outputBinding
-| parallelBlock | repeatBlock | forEachBlock | loopBlock
-| tryBlock | choiceBlock | ifStatement | doBlock | blockDef
-| throwStatement | comment
+statement := useStatement | inputDecl | agentDef | session | resumeStmt | letBinding | constBinding | assignment | outputBinding | parallelBlock | repeatBlock | forEachBlock | loopBlock | tryBlock | choiceBlock | ifStatement | doBlock | blockDef | throwStatement | comment
 
 # Program Composition
 
-useStatement := "use" STRING ("as" NAME)?
-inputDecl := "input" NAME ":" STRING
-outputBinding := "output" NAME "=" expression
+useStatement := "use" STRING ("as" NAME)? inputDecl := "input" NAME ":" STRING outputBinding := "output" NAME "=" expression
 
 # Definitions
 
-agentDef := "agent" NAME ":" INDENT property* DEDENT
-blockDef := "block" NAME params? ":" INDENT statement* DEDENT
-params := "(" NAME ("," NAME)\* ")"
+agentDef := "agent" NAME ":" INDENT property* DEDENT blockDef := "block" NAME params? ":" INDENT statement* DEDENT params := "(" NAME ("," NAME)\* ")"
 
 # Agent Properties
 
-property := "model:" ("sonnet" | "opus" | "haiku")
-| "prompt:" STRING
-| "persist:" ("true" | "project" | "user" | STRING)
-| "context:" (NAME | "[" NAME* "]" | "{" NAME* "}")
-| "retry:" NUMBER
-| "backoff:" ("none" | "linear" | "exponential")
-| "skills:" "[" STRING* "]"
-| "permissions:" INDENT permission\* DEDENT
+property := "model:" ("sonnet" | "opus" | "haiku") | "prompt:" STRING | "persist:" ("true" | "project" | "user" | STRING) | "context:" (NAME | "[" NAME* "]" | "{" NAME* "}") | "retry:" NUMBER | "backoff:" ("none" | "linear" | "exponential") | "skills:" "[" STRING* "]" | "permissions:" INDENT permission\* DEDENT
 
 # Sessions
 
-session := "session" (STRING | ":" NAME) properties?
-resumeStmt := "resume" ":" NAME properties?
-properties := INDENT property\* DEDENT
+session := "session" (STRING | ":" NAME) properties? resumeStmt := "resume" ":" NAME properties? properties := INDENT property\* DEDENT
 
 # Bindings
 
-letBinding := "let" NAME "=" expression
-constBinding:= "const" NAME "=" expression
-assignment := NAME "=" expression
+letBinding := "let" NAME "=" expression constBinding:= "const" NAME "=" expression assignment := NAME "=" expression
 
 # Control Flow
 
-parallelBlock := "parallel" modifiers? ":" INDENT branch* DEDENT
-modifiers := "(" (strategy | "on-fail:" policy | "count:" N)* ")"
-strategy := "all" | "first" | "any"
-policy := "fail-fast" | "continue" | "ignore"
-branch := (NAME "=")? statement
+parallelBlock := "parallel" modifiers? ":" INDENT branch* DEDENT modifiers := "(" (strategy | "on-fail:" policy | "count:" N)* ")" strategy := "all" | "first" | "any" policy := "fail-fast" | "continue" | "ignore" branch := (NAME "=")? statement
 
-repeatBlock := "repeat" N ("as" NAME)? ":" INDENT statement* DEDENT
-forEachBlock:= "parallel"? "for" NAME ("," NAME)? "in" collection ":" INDENT statement* DEDENT
-loopBlock := "loop" condition? ("(" "max:" N ")")? ("as" NAME)? ":" INDENT statement\* DEDENT
-condition := ("until" | "while") discretion
+repeatBlock := "repeat" N ("as" NAME)? ":" INDENT statement* DEDENT forEachBlock:= "parallel"? "for" NAME ("," NAME)? "in" collection ":" INDENT statement* DEDENT loopBlock := "loop" condition? ("(" "max:" N ")")? ("as" NAME)? ":" INDENT statement\* DEDENT condition := ("until" | "while") discretion
 
 # Error Handling
 
-tryBlock := "try:" INDENT statement* DEDENT catch? finally?
-catch := "catch" ("as" NAME)? ":" INDENT statement* DEDENT
-finally := "finally:" INDENT statement\* DEDENT
-throwStatement := "throw" STRING?
+tryBlock := "try:" INDENT statement* DEDENT catch? finally? catch := "catch" ("as" NAME)? ":" INDENT statement* DEDENT finally := "finally:" INDENT statement\* DEDENT throwStatement := "throw" STRING?
 
 # Conditionals
 
-choiceBlock := "choice" discretion ":" INDENT option* DEDENT
-option := "option" STRING ":" INDENT statement* DEDENT
-ifStatement := "if" discretion ":" INDENT statement* DEDENT elif* else?
-elif := "elif" discretion ":" INDENT statement* DEDENT
-else := "else:" INDENT statement* DEDENT
+choiceBlock := "choice" discretion ":" INDENT option* DEDENT option := "option" STRING ":" INDENT statement* DEDENT ifStatement := "if" discretion ":" INDENT statement* DEDENT elif* else? elif := "elif" discretion ":" INDENT statement* DEDENT else := "else:" INDENT statement* DEDENT
 
 # Composition
 
-doBlock := "do" (":" INDENT statement* DEDENT | NAME args?)
-args := "(" expression* ")"
-arrowExpr := session "->" session ("->" session)_
-programCall := NAME "(" (NAME ":" expression)_ ")"
+doBlock := "do" (":" INDENT statement* DEDENT | NAME args?) args := "(" expression* ")" arrowExpr := session "->" session ("->" session)_ programCall := NAME "(" (NAME ":" expression)_ ")"
 
 # Pipelines
 
-pipeExpr := collection ("|" pipeOp)+
-pipeOp := ("map" | "filter" | "pmap") ":" INDENT statement* DEDENT
-| "reduce" "(" NAME "," NAME ")" ":" INDENT statement* DEDENT
+pipeExpr := collection ("|" pipeOp)+ pipeOp := ("map" | "filter" | "pmap") ":" INDENT statement* DEDENT | "reduce" "(" NAME "," NAME ")" ":" INDENT statement* DEDENT
 
 # Primitives
 
-discretion := "**" TEXT "**" | "**_" TEXT "_**"
-STRING := '"' ... '"' | '"""' ... '"""'
-collection := NAME | "[" expression* "]"
-comment := "#" TEXT
+discretion := "**" TEXT "**" | "**_" TEXT "_**" STRING := '"' ... '"' | '"""' ... '"""' collection := NAME | "[" expression* "]" comment := "#" TEXT
 
 ````
 

@@ -1,20 +1,13 @@
 import type { AgentEvent, AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
-import {
-  createAssistantMessageEventStream,
-  type AssistantMessage,
-  type Model,
-} from "@earendil-works/pi-ai";
-import { createAgentSession } from "@earendil-works/pi-coding-agent/core/sdk";
-import { DefaultResourceLoader } from "@earendil-works/pi-coding-agent/core/resource-loader";
+import { createAssistantMessageEventStream, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
+import { DefaultResourceLoader } from "@earendil-works/pi-coding-agent/core/resource-loader";
+import { createAgentSession } from "@earendil-works/pi-coding-agent/core/sdk";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
 import { describe, expect, it, vi } from "vitest";
 import { createTestModelRuntime } from "../../test-helpers/pi-test-model-runtime.js";
-import {
-  installAgentReplyTimeContext,
-  REPLY_TIME_CONTEXT_CUSTOM_TYPE,
-} from "./reply-time-context.js";
+import { installAgentReplyTimeContext, REPLY_TIME_CONTEXT_CUSTOM_TYPE } from "./reply-time-context.js";
 
 const minuteStart = Date.UTC(2026, 6, 6, 13, 30, 0, 0);
 const statementContext = "[system] time: 1:30:00pm 6/Jul/2026 UTC [/system]";
@@ -102,9 +95,7 @@ function turnEndEvent(toolResultCount: number): AgentEvent {
 }
 
 function readContext(message: AgentMessage | undefined): string | undefined {
-  return message?.role === "custom" && typeof message.content === "string"
-    ? message.content
-    : undefined;
+  return message?.role === "custom" && typeof message.content === "string" ? message.content : undefined;
 }
 
 describe("agent reply time context", () => {
@@ -156,17 +147,13 @@ describe("agent reply time context", () => {
 
     harness.emit(agentStartEvent());
     const firstReply = harness.agent.steeringQueue.drain();
-    expect(readContext(firstReply.at(-1))).toBe(
-      "[system] time: 1:31:00pm 6/Jul/2026 UTC [/system]",
-    );
+    expect(readContext(firstReply.at(-1))).toBe("[system] time: 1:31:00pm 6/Jul/2026 UTC [/system]");
     harness.accept(firstReply);
 
     harness.setNow(minuteStart + 120_000);
     harness.emit(turnEndEvent(1));
     const toolLoopReply = harness.agent.steeringQueue.drain();
-    expect(readContext(toolLoopReply.at(-1))).toBe(
-      "[system] time: 1:32:00pm 6/Jul/2026 UTC [/system]",
-    );
+    expect(readContext(toolLoopReply.at(-1))).toBe("[system] time: 1:32:00pm 6/Jul/2026 UTC [/system]");
     harness.remove();
   });
 
@@ -333,10 +320,7 @@ describe("agent reply time context with the real Pi loop", () => {
       ]);
       const replyEntry = sessionManager
         .getBranch()
-        .find(
-          (entry) =>
-            entry.type === "custom_message" && entry.customType === REPLY_TIME_CONTEXT_CUSTOM_TYPE,
-        );
+        .find((entry) => entry.type === "custom_message" && entry.customType === REPLY_TIME_CONTEXT_CUSTOM_TYPE);
       expect(replyEntry).toMatchObject({ display: false, content: openingReplyContext });
     } finally {
       remove();

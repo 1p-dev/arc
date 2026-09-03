@@ -6,13 +6,7 @@ export function sanitizeForConsole(text: string | undefined, maxChars = 200): st
   const withoutControlChars = Array.from(trimmed)
     .filter((char) => {
       const code = char.charCodeAt(0);
-      return !(
-        code <= 0x08 ||
-        code === 0x0b ||
-        code === 0x0c ||
-        (code >= 0x0e && code <= 0x1f) ||
-        code === 0x7f
-      );
+      return !(code <= 0x08 || code === 0x0b || code === 0x0c || (code >= 0x0e && code <= 0x1f) || code === 0x7f);
     })
     .join("");
   const sanitized = withoutControlChars

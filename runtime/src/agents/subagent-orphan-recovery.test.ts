@@ -27,11 +27,7 @@ vi.mock("../config/sessions.js", () => ({
   SessionStore: {
     get: vi.fn((_storePath: string, key: string) => storeState.entries[key]),
     update: vi.fn(
-      async (
-        _storePath: string,
-        key: string,
-        updater: (entry: Record<string, unknown>) => Record<string, unknown>,
-      ) => {
+      async (_storePath: string, key: string, updater: (entry: Record<string, unknown>) => Record<string, unknown>) => {
         if (storeState.updateError) {
           throw storeState.updateError;
         }
@@ -240,9 +236,7 @@ describe("subagent-orphan-recovery", () => {
     // abortedLastRun flag should NOT be cleared on failure,
     // so the next restart can retry the recovery
     expect(sessions.SessionStore.update).not.toHaveBeenCalled();
-    expect(
-      storeState.entries["agent:main:subagent:test-session-1"]?.abortedLastRun,
-    ).toBe(true);
+    expect(storeState.entries["agent:main:subagent:test-session-1"]?.abortedLastRun).toBe(true);
   });
 
   it("returns empty results when no active runs exist", async () => {
@@ -296,9 +290,7 @@ describe("subagent-orphan-recovery", () => {
     const [storePath, key] = vi.mocked(sessions.SessionStore.update).mock.calls[0];
     expect(storePath).toBe("/tmp/test-sessions.json");
     expect(key).toBe("agent:main:subagent:test-session-1");
-    expect(
-      storeState.entries["agent:main:subagent:test-session-1"]?.abortedLastRun,
-    ).toBe(false);
+    expect(storeState.entries["agent:main:subagent:test-session-1"]?.abortedLastRun).toBe(false);
   });
 
   it("truncates long task descriptions in resume message", async () => {

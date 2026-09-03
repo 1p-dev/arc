@@ -119,11 +119,7 @@ export function resetAgentRunContextForTest() {
 }
 
 function isTerminalErrorEvent(event: AgentEventInput): boolean {
-  return (
-    event.stream === "lifecycle" &&
-    event.data.phase === "error" &&
-    event.data.fallbackPending !== true
-  );
+  return event.stream === "lifecycle" && event.data.phase === "error" && event.data.fallbackPending !== true;
 }
 
 /**

@@ -5,12 +5,7 @@ import type { Page } from "playwright-core";
 import { resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
 import { writeViaSiblingTempPath } from "./output-atomic.js";
 import { DEFAULT_UPLOAD_DIR, resolveStrictExistingPathsWithinRoot } from "./paths.js";
-import {
-  ensurePageState,
-  getPageForTargetId,
-  refLocator,
-  restoreRoleRefsForTarget,
-} from "./pw-session.js";
+import { ensurePageState, getPageForTargetId, refLocator, restoreRoleRefsForTarget } from "./pw-session.js";
 import {
   bumpDialogArmId,
   bumpDownloadArmId,
@@ -168,10 +163,7 @@ export async function armFileUploadViaPlaywright(opts: {
       }
       await fileChooser.setFiles(uploadPathsResult.paths);
       try {
-        const input =
-          typeof fileChooser.element === "function"
-            ? await Promise.resolve(fileChooser.element())
-            : null;
+        const input = typeof fileChooser.element === "function" ? await Promise.resolve(fileChooser.element()) : null;
         if (input) {
           await input.evaluate((el) => {
             el.dispatchEvent(new Event("input", { bubbles: true }));

@@ -54,9 +54,7 @@ describe("onboard-hooks", () => {
     },
     eligible: boolean,
   ) => ({
-    blockedReason: (eligible
-      ? undefined
-      : "missing requirements") as HookStatusEntry["blockedReason"],
+    blockedReason: (eligible ? undefined : "missing requirements") as HookStatusEntry["blockedReason"],
     ...params,
     source: "openclaw-bundled" as const,
     pluginId: undefined,
@@ -117,15 +115,9 @@ describe("onboard-hooks", () => {
     ],
   });
 
-  async function runSetupInternalHooks(params: {
-    selected: string[];
-    cfg?: EasyConfig;
-    eligible?: boolean;
-  }) {
+  async function runSetupInternalHooks(params: { selected: string[]; cfg?: EasyConfig; eligible?: boolean }) {
     const { buildWorkspaceHookStatus } = await import("../hooks/hooks-status.js");
-    vi.mocked(buildWorkspaceHookStatus).mockReturnValue(
-      createMockHookReport(params.eligible ?? true),
-    );
+    vi.mocked(buildWorkspaceHookStatus).mockReturnValue(createMockHookReport(params.eligible ?? true));
 
     const cfg = params.cfg ?? {};
     const prompter = createMockPrompter(params.selected);

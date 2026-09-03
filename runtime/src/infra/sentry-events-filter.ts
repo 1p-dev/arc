@@ -18,10 +18,7 @@ export function buildCronEventPrompt(
         `Handle this internally and reply ${SENTRY_TOKEN} when nothing needs user-facing follow-up.`
       );
     }
-    return (
-      "A scheduled cron event was triggered, but no event content was found. " +
-      `Reply ${SENTRY_TOKEN}.`
-    );
+    return "A scheduled cron event was triggered, but no event content was found. " + `Reply ${SENTRY_TOKEN}.`;
   }
   if (!deliverToUser) {
     return (
@@ -53,9 +50,7 @@ export function buildExecEventPrompt(opts?: { deliverToUser?: boolean }): string
 }
 
 // Ack token prefixes accepted on input, lowercased for case-insensitive matching.
-const SENTRY_OK_PREFIXES = [SENTRY_TOKEN, SENTRY_ACK_TOKEN, LEGACY_SENTRY_TOKEN].map((token) =>
-  token.toLowerCase(),
-);
+const SENTRY_OK_PREFIXES = [SENTRY_TOKEN, SENTRY_ACK_TOKEN, LEGACY_SENTRY_TOKEN].map((token) => token.toLowerCase());
 
 // Detect Sentry-specific noise so cron reminders don't trigger on non-reminder events.
 function isSentryAckEvent(evt: string): boolean {

@@ -151,9 +151,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
       senderIsOwner: false,
     });
 
-    expect(
-      loadSessionStore(storePath, { skipCache: true })[sessionKey]?.ownerAuthority,
-    ).toBeUndefined();
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]?.ownerAuthority).toBeUndefined();
   });
 
   it("increments the memory reminder reply count from the live session row", async () => {
@@ -341,13 +339,8 @@ describe("updateSessionStoreAfterAgentRun", () => {
     });
 
     const persisted = loadSessionStore(storePath, { skipCache: true })[sessionKey];
-    expect(persisted?.systemPromptReport?.bootstrapTruncation?.warningSignaturesSeen).toEqual([
-      "sig-a",
-      "sig-b",
-    ]);
-    expect(sessionStore[sessionKey]?.systemPromptReport?.bootstrapTruncation?.warningMode).toBe(
-      "once",
-    );
+    expect(persisted?.systemPromptReport?.bootstrapTruncation?.warningSignaturesSeen).toEqual(["sig-a", "sig-b"]);
+    expect(sessionStore[sessionKey]?.systemPromptReport?.bootstrapTruncation?.warningMode).toBe("once");
   });
 
   it("updates run accounting without restoring stale lifecycle state", async () => {
@@ -483,9 +476,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
     };
 
     await updateSessionStoreAfterAgentRun(runParams);
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toEqual(
-      asStoredEntry(replacement),
-    );
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toEqual(asStoredEntry(replacement));
     expect(sessionStore[sessionKey]).toEqual(asStoredEntry(replacement));
 
     await deleteSessionStoreEntries({ storePath, sessionKeys: [sessionKey] });
@@ -517,74 +508,67 @@ describe("updateSessionStoreAfterAgentRun", () => {
         authProfileOverrideSource: undefined,
       },
     },
-  ])(
-    "keeps selection-derived runtime fields cleared after a concurrent $name",
-    async (testCase) => {
-      const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-selection-"));
-      const storePath = path.join(dir, "sessions.json");
-      const sessionKey = `agent:legal:main:${randomUUID()}`;
-      const runStart: SessionEntry = {
-        sessionId: randomUUID(),
-        updatedAt: 100,
-        providerOverride: "anthropic",
-        modelOverride: "claude-primary",
-        authProfileOverride: "anthropic:account-a",
-        authProfileOverrideSource: "auto",
-        modelProvider: "anthropic",
-        model: "claude-primary",
-        contextTokens: 200_000,
-        inputTokens: 20,
-      };
-      const live: SessionEntry = {
-        ...runStart,
-        ...testCase.selection,
-        updatedAt: 5_000,
-        modelProvider: undefined,
-        model: undefined,
-        contextTokens: undefined,
-      };
-      await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: live }, null, 2), "utf8");
-      const sessionStore = { [sessionKey]: runStart };
+  ])("keeps selection-derived runtime fields cleared after a concurrent $name", async (testCase) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-selection-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const runStart: SessionEntry = {
+      sessionId: randomUUID(),
+      updatedAt: 100,
+      providerOverride: "anthropic",
+      modelOverride: "claude-primary",
+      authProfileOverride: "anthropic:account-a",
+      authProfileOverrideSource: "auto",
+      modelProvider: "anthropic",
+      model: "claude-primary",
+      contextTokens: 200_000,
+      inputTokens: 20,
+    };
+    const live: SessionEntry = {
+      ...runStart,
+      ...testCase.selection,
+      updatedAt: 5_000,
+      modelProvider: undefined,
+      model: undefined,
+      contextTokens: undefined,
+    };
+    await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: live }, null, 2), "utf8");
+    const sessionStore = { [sessionKey]: runStart };
 
-      await updateSessionStoreAfterAgentRun({
-        cfg: {} as never,
-        sessionId: runStart.sessionId,
-        sessionKey,
-        storePath,
-        sessionStore,
-        expectedSelection: captureSessionSelectionSnapshot(runStart),
-        defaultProvider: "anthropic",
-        defaultModel: "claude-primary",
-        result: {
-          payloads: [],
-          meta: {
-            aborted: false,
-            agentMeta: {
-              provider: "anthropic",
-              model: "claude-primary",
-              usage: { input: 30, output: 4 },
-            },
+    await updateSessionStoreAfterAgentRun({
+      cfg: {} as never,
+      sessionId: runStart.sessionId,
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(runStart),
+      defaultProvider: "anthropic",
+      defaultModel: "claude-primary",
+      result: {
+        payloads: [],
+        meta: {
+          aborted: false,
+          agentMeta: {
+            provider: "anthropic",
+            model: "claude-primary",
+            usage: { input: 30, output: 4 },
           },
-        } as never,
-      });
+        },
+      } as never,
+    });
 
-      const persisted = loadSessionStore(storePath, { skipCache: true })[sessionKey];
-      expect(persisted?.providerOverride).toBe(
-        testCase.selection.providerOverride ?? live.providerOverride,
-      );
-      expect(persisted?.modelOverride).toBe(testCase.selection.modelOverride ?? live.modelOverride);
-      expect(persisted?.authProfileOverride).toBe(
-        testCase.selection.authProfileOverride ?? live.authProfileOverride,
-      );
-      expect(persisted?.authProfileOverrideSource).toBe(
-        testCase.selection.authProfileOverrideSource ?? live.authProfileOverrideSource,
-      );
-      expect(persisted?.modelProvider).toBeUndefined();
-      expect(persisted?.model).toBeUndefined();
-      expect(persisted?.contextTokens).toBeUndefined();
-      expect(persisted?.inputTokens).toBe(30);
-    },
-  );
+    const persisted = loadSessionStore(storePath, { skipCache: true })[sessionKey];
+    expect(persisted?.providerOverride).toBe(testCase.selection.providerOverride ?? live.providerOverride);
+    expect(persisted?.modelOverride).toBe(testCase.selection.modelOverride ?? live.modelOverride);
+    expect(persisted?.authProfileOverride).toBe(testCase.selection.authProfileOverride ?? live.authProfileOverride);
+    expect(persisted?.authProfileOverrideSource).toBe(
+      testCase.selection.authProfileOverrideSource ?? live.authProfileOverrideSource,
+    );
+    expect(persisted?.modelProvider).toBeUndefined();
+    expect(persisted?.model).toBeUndefined();
+    expect(persisted?.contextTokens).toBeUndefined();
+    expect(persisted?.inputTokens).toBe(30);
+  });
 });
 
 describe("promoteSessionFallbackModel", () => {
@@ -671,11 +655,7 @@ describe("promoteSessionFallbackModel", () => {
       modelOverride: "gpt-manual",
       authProfileOverride: "openai:account-b",
     };
-    await fs.writeFile(
-      storePath,
-      JSON.stringify({ [sessionKey]: operatorChanged }, null, 2),
-      "utf8",
-    );
+    await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: operatorChanged }, null, 2), "utf8");
     const sessionStore = { [sessionKey]: runStart };
 
     const result = await promoteSessionFallbackModel({
@@ -725,9 +705,7 @@ describe("promoteSessionFallbackModel", () => {
     const replaced = await promoteSessionFallbackModel(params);
     expect(replaced.promoted).toBe(false);
     expect(replaced.entry).toEqual(asStoredEntry(replacement));
-    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toEqual(
-      asStoredEntry(replacement),
-    );
+    expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toEqual(asStoredEntry(replacement));
 
     await deleteSessionStoreEntries({ storePath, sessionKeys: [sessionKey] });
     sessionStore[sessionKey] = oldSession;

@@ -39,9 +39,7 @@ export function normalizeConfiguredMcpServers(value: unknown): ConfigMcpServers 
  * looks for, so every MCP write has to thread this through explicitly or it is
  * refused as an untracked candidate (#439).
  */
-type ConfigWriteBaseline = Awaited<
-  ReturnType<typeof readConfigFileSnapshotForWrite>
->["writeOptions"];
+type ConfigWriteBaseline = Awaited<ReturnType<typeof readConfigFileSnapshotForWrite>>["writeOptions"];
 
 type ConfigMcpWriteLoad =
   | (Extract<ConfigMcpReadResult, { ok: true }> & { writeOptions: ConfigWriteBaseline })
@@ -82,10 +80,7 @@ export async function listConfiguredMcpServers(): Promise<ConfigMcpReadResult> {
   };
 }
 
-export async function setConfiguredMcpServer(params: {
-  name: string;
-  server: unknown;
-}): Promise<ConfigMcpWriteResult> {
+export async function setConfiguredMcpServer(params: { name: string; server: unknown }): Promise<ConfigMcpWriteResult> {
   const name = params.name.trim();
   if (!name) {
     return { ok: false, path: "", error: "MCP server name is required." };
@@ -125,9 +120,7 @@ export async function setConfiguredMcpServer(params: {
   };
 }
 
-export async function unsetConfiguredMcpServer(params: {
-  name: string;
-}): Promise<ConfigMcpWriteResult> {
+export async function unsetConfiguredMcpServer(params: { name: string }): Promise<ConfigMcpWriteResult> {
   const name = params.name.trim();
   if (!name) {
     return { ok: false, path: "", error: "MCP server name is required." };

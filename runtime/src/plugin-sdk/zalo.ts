@@ -63,10 +63,7 @@ export type { WizardPrompter } from "../wizard/prompts.js";
 export { formatAllowFromLowercase, isNormalizedSenderAllowed } from "./allow-from.js";
 export { zaloSetupAdapter } from "../../extensions/zalo/api.js";
 export { zaloSetupWizard } from "../../extensions/zalo/api.js";
-export {
-  resolveDirectDmAuthorizationOutcome,
-  resolveSenderCommandAuthorizationWithRuntime,
-} from "./command-auth.js";
+export { resolveDirectDmAuthorizationOutcome, resolveSenderCommandAuthorizationWithRuntime } from "./command-auth.js";
 export { resolveChannelAccountConfigBasePath } from "./config-paths.js";
 export { evaluateSenderGroupAccess } from "./group-access.js";
 export type { SenderGroupAccessDecision } from "./group-access.js";
@@ -81,10 +78,7 @@ export {
   sendMediaWithLeadingCaption,
   sendPayloadWithChunkedTextAndMedia,
 } from "./reply-payload.js";
-export {
-  buildBaseAccountStatusSnapshot,
-  buildTokenChannelStatusSummary,
-} from "./status-helpers.js";
+export { buildBaseAccountStatusSnapshot, buildTokenChannelStatusSummary } from "./status-helpers.js";
 export { chunkTextForOutbound } from "./text-chunking.js";
 export { extractToolSend } from "./tool-send.js";
 export {
@@ -102,7 +96,4 @@ export {
   WEBHOOK_RATE_LIMIT_DEFAULTS,
   withResolvedWebhookRequestPipeline,
 } from "./webhook-ingress.js";
-export type {
-  RegisterWebhookPluginRouteOptions,
-  RegisterWebhookTargetOptions,
-} from "./webhook-ingress.js";
+export type { RegisterWebhookPluginRouteOptions, RegisterWebhookTargetOptions } from "./webhook-ingress.js";

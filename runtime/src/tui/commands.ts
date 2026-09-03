@@ -25,9 +25,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   elev: "elevated",
 };
 
-function createLevelCompletion(
-  levels: string[],
-): NonNullable<SlashCommand["getArgumentCompletions"]> {
+function createLevelCompletion(levels: string[]): NonNullable<SlashCommand["getArgumentCompletions"]> {
   return (prefix) =>
     levels
       .filter((value) => value.startsWith(prefix.toLowerCase()))
@@ -74,9 +72,7 @@ export function getSlashCommands(options: SlashCommandOptions = {}): SlashComman
       name: "think",
       description: "Set thinking level",
       getArgumentCompletions: (prefix) =>
-        thinkLevels
-          .filter((v) => v.startsWith(prefix.toLowerCase()))
-          .map((value) => ({ value, label: value })),
+        thinkLevels.filter((v) => v.startsWith(prefix.toLowerCase())).map((value) => ({ value, label: value })),
     },
     {
       name: "fast",

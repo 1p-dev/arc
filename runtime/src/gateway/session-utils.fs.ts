@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { deriveSessionTotalTokens, hasNonzeroUsage, normalizeUsage } from "../agents/usage.js";
 import { relativeWithin } from "../canon/paths.js";
 import { resolveEasyConfigHome } from "../canon/paths.js";
-import { deriveSessionTotalTokens, hasNonzeroUsage, normalizeUsage } from "../agents/usage.js";
 import {
   formatSessionArchiveTimestamp,
   parseSessionArchiveTimestamp,
@@ -13,10 +13,7 @@ import {
 } from "../config/sessions.js";
 import { jsonUtf8Bytes } from "../infra/json-utf8-bytes.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
-import {
-  hasInterSessionUserProvenance,
-  normalizeInputProvenance,
-} from "../sessions/input-provenance.js";
+import { hasInterSessionUserProvenance, normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
@@ -47,10 +44,7 @@ type SessionTitleFieldsCacheEntry = SessionTitleFields & {
 const sessionTitleFieldsCache = new Map<string, SessionTitleFieldsCacheEntry>();
 const MAX_SESSION_TITLE_FIELDS_CACHE_ENTRIES = 5000;
 
-function readSessionTitleFieldsCacheKey(
-  filePath: string,
-  opts?: { includeInterSession?: boolean },
-) {
+function readSessionTitleFieldsCacheKey(filePath: string, opts?: { includeInterSession?: boolean }) {
   const includeInterSession = opts?.includeInterSession === true ? "1" : "0";
   return `${filePath}\t${includeInterSession}`;
 }
@@ -88,10 +82,7 @@ function setCachedSessionTitleFields(cacheKey: string, stat: fs.Stats, value: Se
   }
 }
 
-export function attachEasyTranscriptMeta(
-  message: unknown,
-  meta: Record<string, unknown>,
-): unknown {
+export function attachEasyTranscriptMeta(message: unknown, meta: Record<string, unknown>): unknown {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return message;
   }
@@ -121,9 +112,7 @@ export function attachEasyTranscriptMeta(
  * types mark the session's model: native `model_change` records and the
  * embedded runner's `model-snapshot` custom records.
  */
-function readModelMarker(
-  parsed: Record<string, unknown>,
-): {
+function readModelMarker(parsed: Record<string, unknown>): {
   provider?: string;
   modelId?: string;
   credentialType?: string;
@@ -184,11 +173,7 @@ function readThinkingMarker(parsed: Record<string, unknown>): string | null {
  * high") — the runtime's indexed reader emits the exact same text; keep them
  * in lockstep.
  */
-function modelSwitchText(
-  label: string | undefined,
-  thinkingLevel?: string | null,
-  initiatedBy?: "agent",
-): string {
+function modelSwitchText(label: string | undefined, thinkingLevel?: string | null, initiatedBy?: "agent"): string {
   const base = `Switched to ${label}`;
   const withEffort = thinkingLevel ? `${base} · effort ${thinkingLevel}` : base;
   return initiatedBy === "agent" ? `${withEffort} · by the agent` : withEffort;
@@ -245,9 +230,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
     // Surface a system entry (errors, limits, restarts, notices) under
     // __openclaw.kind so the UI can render it as a system notice rather than
     // a normal user bubble. See sessions/system-entry.ts.
-    const systemMeta = normalizeSystemEntryMeta(
-      (parsed.message as Record<string, unknown>).openclawSystem,
-    );
+    const systemMeta = normalizeSystemEntryMeta((parsed.message as Record<string, unknown>).openclawSystem);
     st.messages.push(
       attachEasyTranscriptMeta(parsed.message, {
         ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
@@ -258,8 +241,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
     return;
   }
 
-  const midTurnDisplayText =
-    parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
+  const midTurnDisplayText = parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
   if (midTurnDisplayText) {
     st.sawConversation = true;
     st.messageSeq += 1;
@@ -325,8 +307,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
   // suppressed or display-folded marker must keep its slot: only the emitted
   // ITEM folds away, never the number.
   const isModelMarkerRecord =
-    parsed?.type === "model_change" ||
-    (parsed?.type === "custom" && parsed.customType === "model-snapshot");
+    parsed?.type === "model_change" || (parsed?.type === "custom" && parsed.customType === "model-snapshot");
   if (isModelMarkerRecord) {
     st.messageSeq += 1;
     const marker = readModelMarker(parsed);
@@ -336,8 +317,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
     const isSwitch =
       st.sawConversation &&
       st.lastModelMarker !== null &&
-      (st.lastModelMarker.provider !== marker.provider ||
-        st.lastModelMarker.modelId !== marker.modelId);
+      (st.lastModelMarker.provider !== marker.provider || st.lastModelMarker.modelId !== marker.modelId);
     st.lastModelMarker = marker;
     if (isSwitch && (marker.modelId || marker.provider)) {
       const ts = typeof parsed.timestamp === "string" ? Date.parse(parsed.timestamp) : Number.NaN;
@@ -358,11 +338,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
         content: [
           {
             type: "text",
-            text: modelSwitchText(
-              marker.modelId ?? marker.provider,
-              st.lastThinkingMarker,
-              marker.initiatedBy,
-            ),
+            text: modelSwitchText(marker.modelId ?? marker.provider, st.lastThinkingMarker, marker.initiatedBy),
           },
         ],
         timestamp,
@@ -400,10 +376,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
     if (thinkingMarker === null) {
       return;
     }
-    const isSwitch =
-      st.sawConversation &&
-      st.lastThinkingMarker !== null &&
-      st.lastThinkingMarker !== thinkingMarker;
+    const isSwitch = st.sawConversation && st.lastThinkingMarker !== null && st.lastThinkingMarker !== thinkingMarker;
     st.lastThinkingMarker = thinkingMarker;
     if (isSwitch) {
       // Simultaneous-change fold, other order: the runner writes the model
@@ -413,10 +386,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
       const prev = st.messages[st.messages.length - 1] as
         | {
             content?: Array<{ type?: string; text?: string }>;
-            __openclaw?: { kind?: string; provider?: string; modelId?: string } & Record<
-              string,
-              unknown
-            >;
+            __openclaw?: { kind?: string; provider?: string; modelId?: string } & Record<string, unknown>;
           }
         | undefined;
       if (prev?.__openclaw?.kind === "model_change") {
@@ -444,11 +414,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
   }
 }
 
-export function readSessionMessages(
-  sessionId: string,
-  storePath: string | undefined,
-  sessionFile?: string,
-): unknown[] {
+export function readSessionMessages(sessionId: string, storePath: string | undefined, sessionFile?: string): unknown[] {
   const filePath = resolveExistingSessionTranscriptPath(sessionId, storePath, sessionFile);
   if (!filePath) {
     return [];
@@ -527,15 +493,11 @@ export function resolveSessionTranscriptCandidates(
   if (storePath) {
     const sessionsDir = path.dirname(storePath);
     if (sessionFile && sessionFileState !== "stale") {
-      pushCandidate(() =>
-        resolveSessionFilePath(sessionId, { sessionFile }, { sessionsDir, agentId }),
-      );
+      pushCandidate(() => resolveSessionFilePath(sessionId, { sessionFile }, { sessionsDir, agentId }));
     }
     pushCandidate(() => resolveSessionTranscriptPathInDir(sessionId, sessionsDir));
     if (sessionFile && sessionFileState === "stale") {
-      pushCandidate(() =>
-        resolveSessionFilePath(sessionId, { sessionFile }, { sessionsDir, agentId }),
-      );
+      pushCandidate(() => resolveSessionFilePath(sessionId, { sessionFile }, { sessionsDir, agentId }));
     }
   } else if (sessionFile) {
     if (agentId) {
@@ -565,10 +527,7 @@ export function resolveSessionTranscriptCandidates(
 
 export type ArchiveFileReason = SessionArchiveReason;
 
-function classifySessionTranscriptCandidate(
-  sessionId: string,
-  sessionFile?: string,
-): "current" | "stale" | "custom" {
+function classifySessionTranscriptCandidate(sessionId: string, sessionFile?: string): "current" | "stale" | "custom" {
   const transcriptSessionId = extractGeneratedTranscriptSessionId(sessionFile);
   if (!transcriptSessionId) {
     return "custom";
@@ -591,9 +550,7 @@ function extractGeneratedTranscriptSessionId(sessionFile?: string): string | und
     const topicSessionId = withoutExt.slice(0, topicIndex);
     return looksLikeGeneratedSessionId(topicSessionId) ? topicSessionId : undefined;
   }
-  const forkMatch = withoutExt.match(
-    /^(\d{4}-\d{2}-\d{2}T[\w-]+(?:Z|[+-]\d{2}(?:-\d{2})?)?)_(.+)$/,
-  );
+  const forkMatch = withoutExt.match(/^(\d{4}-\d{2}-\d{2}T[\w-]+(?:Z|[+-]\d{2}(?:-\d{2})?)?)_(.+)$/);
   if (forkMatch?.[2]) {
     return looksLikeGeneratedSessionId(forkMatch[2]) ? forkMatch[2] : undefined;
   }
@@ -642,9 +599,7 @@ export function archiveSessionTranscripts(opts: {
 }): string[] {
   const archived: string[] = [];
   const storeDir =
-    opts.restrictToStoreDir && opts.storePath
-      ? canonicalizePathForComparison(path.dirname(opts.storePath))
-      : null;
+    opts.restrictToStoreDir && opts.storePath ? canonicalizePathForComparison(path.dirname(opts.storePath)) : null;
   for (const candidate of resolveSessionTranscriptCandidates(
     opts.sessionId,
     opts.storePath,
@@ -743,12 +698,7 @@ export function restoreExactDeletedSessionTranscript(opts: {
   if (!archiveStat.isFile() || archiveStat.isSymbolicLink()) {
     throw new Error("deleted_archive_is_not_a_regular_file");
   }
-  const livePaths = resolveSessionTranscriptCandidates(
-    opts.sessionId,
-    opts.storePath,
-    opts.sessionFile,
-    opts.agentId,
-  )
+  const livePaths = resolveSessionTranscriptCandidates(opts.sessionId, opts.storePath, opts.sessionFile, opts.agentId)
     .map((candidatePath) => path.resolve(candidatePath))
     .filter((candidatePath) => {
       if (path.dirname(candidatePath) !== path.dirname(archivePath)) {
@@ -757,8 +707,7 @@ export function restoreExactDeletedSessionTranscript(opts: {
       const archiveName = path.basename(archivePath);
       const liveName = path.basename(candidatePath);
       return (
-        archiveName.startsWith(`${liveName}.deleted.`) &&
-        parseSessionArchiveTimestamp(archiveName, "deleted") !== null
+        archiveName.startsWith(`${liveName}.deleted.`) && parseSessionArchiveTimestamp(archiveName, "deleted") !== null
       );
     });
   const uniqueLivePaths = [...new Set(livePaths)];
@@ -886,10 +835,7 @@ export async function cleanupArchivedSessionTranscripts(opts: {
   return { removed, scanned };
 }
 
-export function capArrayByJsonBytes<T>(
-  items: T[],
-  maxBytes: number,
-): { items: T[]; bytes: number } {
+export function capArrayByJsonBytes<T>(items: T[], maxBytes: number): { items: T[]; bytes: number } {
   if (items.length === 0) {
     return { items, bytes: 2 };
   }
@@ -1109,10 +1055,7 @@ export function readFirstUserMessageFromTranscript(
 const LAST_MSG_MAX_BYTES = 16384;
 const LAST_MSG_MAX_LINES = 20;
 
-function readLastMessagePreviewFromOpenTranscript(params: {
-  fd: number;
-  size: number;
-}): string | null {
+function readLastMessagePreviewFromOpenTranscript(params: { fd: number; size: number }): string | null {
   const readStart = Math.max(0, params.size - LAST_MSG_MAX_BYTES);
   const readLen = Math.min(params.size, LAST_MSG_MAX_BYTES);
   const buf = Buffer.alloc(readLen);
@@ -1193,9 +1136,7 @@ function resolvePositiveUsageNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
-function extractLatestUsageFromTranscriptChunk(
-  chunk: string,
-): SessionTranscriptUsageSnapshot | null {
+function extractLatestUsageFromTranscriptChunk(chunk: string): SessionTranscriptUsageSnapshot | null {
   const lines = chunk.split(/\r?\n/).filter((line) => line.trim().length > 0);
   const snapshot: SessionTranscriptUsageSnapshot = {};
   let sawSnapshot = false;

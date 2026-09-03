@@ -64,9 +64,7 @@ export async function resolveNonInteractiveApiKey(params: {
   const flagKey = normalizeOptionalSecretInput(params.flagValue);
   const envResolved = resolveEnvApiKey(params.provider);
   const explicitEnvVar = params.envVarName?.trim();
-  const explicitEnvKey = explicitEnvVar
-    ? normalizeOptionalSecretInput(process.env[explicitEnvVar])
-    : undefined;
+  const explicitEnvKey = explicitEnvVar ? normalizeOptionalSecretInput(process.env[explicitEnvVar]) : undefined;
   const resolvedEnvKey = envResolved?.apiKey ?? explicitEnvKey;
   const resolvedEnvVarName = parseEnvVarNameFromSourceLabel(envResolved?.source) ?? explicitEnvVar;
 
@@ -120,8 +118,7 @@ export async function resolveNonInteractiveApiKey(params: {
     return null;
   }
 
-  const profileHint =
-    params.allowProfile === false ? "" : `, or existing ${params.provider} API-key profile`;
+  const profileHint = params.allowProfile === false ? "" : `, or existing ${params.provider} API-key profile`;
   params.runtime.error(`Missing ${params.flagName} (or ${params.envVar} in env${profileHint}).`);
   params.runtime.exit(1);
   return null;

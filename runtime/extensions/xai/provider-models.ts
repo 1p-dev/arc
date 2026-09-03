@@ -1,7 +1,4 @@
-import type {
-  ProviderResolveDynamicModelContext,
-  ProviderRuntimeModel,
-} from "easy/plugin-sdk/core";
+import type { ProviderResolveDynamicModelContext, ProviderRuntimeModel } from "easy/plugin-sdk/core";
 import { applyXaiModelCompat, normalizeModelCompat } from "easy/plugin-sdk/provider-models";
 import { resolveXaiCatalogEntry, XAI_BASE_URL } from "./model-definitions.js";
 

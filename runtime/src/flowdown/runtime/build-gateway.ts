@@ -21,10 +21,7 @@
  *   build-shared       trigger state, the email allow-list, two generics
  */
 
-export {
-  runAcceptanceSmoke,
-  runAcceptanceSmokeSuite,
-} from "./acceptance-smoke.js";
+export { runAcceptanceSmoke, runAcceptanceSmokeSuite } from "./acceptance-smoke.js";
 export {
   createFlowdownCompilerBuildAdmission,
   executeInstalledFlowRuntimeCredentialRequest,
@@ -35,23 +32,12 @@ export type {
   FlowRuntimeCredentialExecutorInput,
   FlowdownBuildAdmission,
 } from "./build-admission.js";
-export {
-  runFlowInstantiate,
-  runFlowPatchConfig,
-} from "./build-patch.js";
-export {
-  assertFlowdownModernBuildAcceptance,
-  runFlowBuild,
-} from "./build-run.js";
+export { runFlowInstantiate, runFlowPatchConfig } from "./build-patch.js";
+export { assertFlowdownModernBuildAcceptance, runFlowBuild } from "./build-run.js";
 export {
   collectFlowArtifactSecurityFindings,
   validateAgentSafeFlowArtifact,
   validateDeclaredCredentialsAreUsed,
 } from "./build-security.js";
-export type {
-  FlowArtifactSecurityFinding,
-} from "./build-security.js";
-export {
-  isEmailSenderAllowed,
-  resolveAcceptedBuildTriggerState,
-} from "./build-shared.js";
+export type { FlowArtifactSecurityFinding } from "./build-security.js";
+export { isEmailSenderAllowed, resolveAcceptedBuildTriggerState } from "./build-shared.js";

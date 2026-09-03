@@ -49,10 +49,7 @@ describe("fetchTelegramChatId", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await fetchTelegramChatId({ token: "abc", chatId: "@user" });
-    expect(fetchMock).toHaveBeenCalledWith(
-      "https://api.telegram.org/botabc/getChat?chat_id=%40user",
-      undefined,
-    );
+    expect(fetchMock).toHaveBeenCalledWith("https://api.telegram.org/botabc/getChat?chat_id=%40user", undefined);
   });
 
   it("uses caller-provided fetch impl when present", async () => {
@@ -73,9 +70,6 @@ describe("fetchTelegramChatId", () => {
       fetchImpl: customFetch as unknown as typeof fetch,
     });
 
-    expect(customFetch).toHaveBeenCalledWith(
-      "https://api.telegram.org/botabc/getChat?chat_id=%40user",
-      undefined,
-    );
+    expect(customFetch).toHaveBeenCalledWith("https://api.telegram.org/botabc/getChat?chat_id=%40user", undefined);
   });
 });

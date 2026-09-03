@@ -2,7 +2,6 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import type { EasyPluginApi } from "../../plugins/types.js";
-
 import {
   FORCE_DISABLED_FILES,
   STANDARD_BOOTSTRAP_FILES,
@@ -10,9 +9,9 @@ import {
   getPromptConfigCached,
   isBootstrapFileEnabled,
 } from "../prompt-config/config.js";
+import { rendersInstructionHierarchy } from "../prompt-config/instruction-files.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
 import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
-import { rendersInstructionHierarchy } from "../prompt-config/instruction-files.js";
 
 /**
  * Filter and inject bootstrap files based on each agent's prompt config.
@@ -72,7 +71,7 @@ export function installAgentBootstrapHook(api: EasyPluginApi): void {
       // bootstrap call.  Without dedup the same custom file gets appended
       // on each invocation.
       const existingPaths = new Set(
-        (ctx.bootstrapFiles as any[]).map((f: any) => typeof f.path === "string" ? f.path : ""),
+        (ctx.bootstrapFiles as any[]).map((f: any) => (typeof f.path === "string" ? f.path : "")),
       );
 
       // ROLE.md is not a standard Easy bootstrap file, so we inject it
@@ -99,6 +98,9 @@ export function installAgentBootstrapHook(api: EasyPluginApi): void {
         }
       }
     },
-    { name: "team-orchestration.prompt-config.bootstrap", description: "Filter and inject bootstrap files based on per-agent prompt config" },
+    {
+      name: "team-orchestration.prompt-config.bootstrap",
+      description: "Filter and inject bootstrap files based on per-agent prompt config",
+    },
   );
 }

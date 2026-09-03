@@ -1,18 +1,9 @@
 import type { IncomingMessage } from "node:http";
-import type {
-  GatewayAuthConfig,
-  GatewayTailscaleMode,
-  GatewayTrustedProxyConfig,
-} from "../config/config.js";
+import type { GatewayAuthConfig, GatewayTailscaleMode, GatewayTrustedProxyConfig } from "../config/config.js";
 import { resolveSecretInputRef } from "../config/types.secrets.js";
 import { readTailscaleWhoisIdentity, type TailscaleWhoisIdentity } from "../infra/tailscale.js";
 import { safeEqualSecret } from "../security/secret-equal.js";
-import {
-  API_KEY_TOKEN_PREFIX,
-  resolveApiKeyByToken,
-  touchApiKeyUsage,
-  type ApiKeyScope,
-} from "./api-keys-store.js";
+import { API_KEY_TOKEN_PREFIX, resolveApiKeyByToken, touchApiKeyUsage, type ApiKeyScope } from "./api-keys-store.js";
 import {
   AUTH_RATE_LIMIT_SCOPE_API_KEY,
   AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET,
@@ -30,12 +21,7 @@ import {
 } from "./net.js";
 
 export type ResolvedGatewayAuthMode = "none" | "token" | "password" | "trusted-proxy";
-export type ResolvedGatewayAuthModeSource =
-  | "override"
-  | "config"
-  | "password"
-  | "token"
-  | "default";
+export type ResolvedGatewayAuthModeSource = "override" | "config" | "password" | "token" | "default";
 
 export type ResolvedGatewayAuth = {
   mode: ResolvedGatewayAuthMode;
@@ -141,9 +127,7 @@ export function isLocalDirectRequest(
   }
 
   const hasForwarded = Boolean(
-    req.headers?.["x-forwarded-for"] ||
-    req.headers?.["x-real-ip"] ||
-    req.headers?.["x-forwarded-host"],
+    req.headers?.["x-forwarded-for"] || req.headers?.["x-real-ip"] || req.headers?.["x-forwarded-host"],
   );
 
   const remoteIsTrustedProxy = isTrustedProxyAddress(req.socket?.remoteAddress, trustedProxies);
@@ -172,11 +156,7 @@ function hasTailscaleProxyHeaders(req?: IncomingMessage): boolean {
   if (!req) {
     return false;
   }
-  return Boolean(
-    req.headers["x-forwarded-for"] &&
-    req.headers["x-forwarded-proto"] &&
-    req.headers["x-forwarded-host"],
-  );
+  return Boolean(req.headers["x-forwarded-for"] && req.headers["x-forwarded-proto"] && req.headers["x-forwarded-host"]);
 }
 
 function isTailscaleProxyRequest(req?: IncomingMessage): boolean {
@@ -282,8 +262,7 @@ export function resolveGatewayAuth(params: {
   }
 
   const allowTailscale =
-    authConfig.allowTailscale ??
-    (params.tailscaleMode === "serve" && mode !== "password" && mode !== "trusted-proxy");
+    authConfig.allowTailscale ?? (params.tailscaleMode === "serve" && mode !== "password" && mode !== "trusted-proxy");
 
   return {
     mode,
@@ -295,10 +274,7 @@ export function resolveGatewayAuth(params: {
   };
 }
 
-export function assertGatewayAuthConfigured(
-  auth: ResolvedGatewayAuth,
-  rawAuthConfig?: GatewayAuthConfig | null,
-): void {
+export function assertGatewayAuthConfigured(auth: ResolvedGatewayAuth, rawAuthConfig?: GatewayAuthConfig | null): void {
   if (auth.mode === "token" && !auth.token) {
     if (auth.allowTailscale) {
       return;
@@ -379,9 +355,7 @@ function shouldAllowTailscaleHeaderAuth(authSurface: GatewayAuthSurface): boolea
   return authSurface === "ws-control-ui";
 }
 
-export async function authorizeGatewayConnect(
-  params: AuthorizeGatewayConnectParams,
-): Promise<GatewayAuthResult> {
+export async function authorizeGatewayConnect(params: AuthorizeGatewayConnectParams): Promise<GatewayAuthResult> {
   const { auth, connectAuth, req, trustedProxies } = params;
   const tailscaleWhois = params.tailscaleWhois ?? readTailscaleWhoisIdentity;
   const authSurface = params.authSurface ?? "http";
@@ -393,11 +367,7 @@ export async function authorizeGatewayConnect(
   ) {
     return { ok: false, reason: "unauthorized" };
   }
-  const localDirect = isLocalDirectRequest(
-    req,
-    trustedProxies,
-    params.allowRealIpFallback === true,
-  );
+  const localDirect = isLocalDirectRequest(req, trustedProxies, params.allowRealIpFallback === true);
 
   if (auth.mode === "trusted-proxy") {
     if (!auth.trustedProxy) {

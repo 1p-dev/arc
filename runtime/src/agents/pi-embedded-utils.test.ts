@@ -82,9 +82,7 @@ describe("extractAssistantText", () => {
     });
 
     const result = extractAssistantText(msg);
-    expect(result).toBe(
-      `Example:\n<invoke name="Bash">\n<parameter name="command">ls</parameter>\n</invoke>`,
-    );
+    expect(result).toBe(`Example:\n<invoke name="Bash">\n<parameter name="command">ls</parameter>\n</invoke>`);
   });
 
   it("preserves normal text without tool invocations", () => {
@@ -510,9 +508,7 @@ describe("formatReasoningMessage", () => {
   });
 
   it("wraps single line in italics", () => {
-    expect(formatReasoningMessage("Single line of reasoning")).toBe(
-      "Reasoning:\n_Single line of reasoning_",
-    );
+    expect(formatReasoningMessage("Single line of reasoning")).toBe("Reasoning:\n_Single line of reasoning_");
   });
 
   it("wraps each line separately for multiline text (Telegram fix)", () => {
@@ -522,9 +518,7 @@ describe("formatReasoningMessage", () => {
   });
 
   it("preserves empty lines between reasoning text", () => {
-    expect(formatReasoningMessage("First block\n\nSecond block")).toBe(
-      "Reasoning:\n_First block_\n\n_Second block_",
-    );
+    expect(formatReasoningMessage("First block\n\nSecond block")).toBe("Reasoning:\n_First block_\n\n_Second block_");
   });
 
   it("handles mixed empty and non-empty lines", () => {
@@ -532,9 +526,7 @@ describe("formatReasoningMessage", () => {
   });
 
   it("trims leading/trailing whitespace", () => {
-    expect(formatReasoningMessage("  \n  Reasoning here  \n  ")).toBe(
-      "Reasoning:\n_Reasoning here_",
-    );
+    expect(formatReasoningMessage("  \n  Reasoning here  \n  ")).toBe("Reasoning:\n_Reasoning here_");
   });
 });
 

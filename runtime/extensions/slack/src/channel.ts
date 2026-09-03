@@ -3,33 +3,21 @@ import {
   createAccountScopedAllowlistNameResolver,
   createFlatAllowlistOverrideResolver,
 } from "easy/plugin-sdk/allowlist-config-edit";
-import {
-  adaptScopedAccountAccessor,
-  createScopedDmSecurityResolver,
-} from "easy/plugin-sdk/channel-config-helpers";
+import { adaptScopedAccountAccessor, createScopedDmSecurityResolver } from "easy/plugin-sdk/channel-config-helpers";
 import { createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
 import { createOpenProviderConfiguredRouteWarningCollector } from "easy/plugin-sdk/channel-policy";
 import { resolveTargetsWithOptionalToken } from "easy/plugin-sdk/channel-targets";
 import { createChatChannelPlugin } from "easy/plugin-sdk/core";
-import {
-  createChannelDirectoryAdapter,
-  createRuntimeDirectoryLiveAdapter,
-} from "easy/plugin-sdk/directory-runtime";
+import { createChannelDirectoryAdapter, createRuntimeDirectoryLiveAdapter } from "easy/plugin-sdk/directory-runtime";
 import { buildPassiveProbedChannelStatusSummary } from "easy/plugin-sdk/extension-shared";
-import {
-  createRuntimeOutboundDelegates,
-  resolveOutboundSendDep,
-} from "easy/plugin-sdk/outbound-runtime";
+import { createRuntimeOutboundDelegates, resolveOutboundSendDep } from "easy/plugin-sdk/outbound-runtime";
 import {
   buildOutboundBaseSessionKey,
   normalizeOutboundThreadId,
   resolveThreadSessionKeys,
   type RoutePeer,
 } from "easy/plugin-sdk/routing";
-import {
-  createComputedAccountStatusAdapter,
-  createDefaultChannelRuntimeState,
-} from "easy/plugin-sdk/status-helpers";
+import { createComputedAccountStatusAdapter, createDefaultChannelRuntimeState } from "easy/plugin-sdk/status-helpers";
 import {
   listEnabledSlackAccounts,
   resolveSlackAccount,
@@ -40,10 +28,7 @@ import type { SlackActionContext } from "./action-runtime.js";
 import { parseSlackBlocksInput } from "./blocks-input.js";
 import { createSlackActions } from "./channel-actions.js";
 import { createSlackWebClient } from "./client.js";
-import {
-  listSlackDirectoryGroupsFromConfig,
-  listSlackDirectoryPeersFromConfig,
-} from "./directory-config.js";
+import { listSlackDirectoryGroupsFromConfig, listSlackDirectoryPeersFromConfig } from "./directory-config.js";
 import { resolveSlackGroupRequireMention, resolveSlackGroupToolPolicy } from "./group-policy.js";
 import { isSlackInteractiveRepliesEnabled } from "./interactive-replies.js";
 import { SLACK_TEXT_LIMIT } from "./limits.js";
@@ -64,12 +49,7 @@ import { getSlackRuntime } from "./runtime.js";
 import { fetchSlackScopes } from "./scopes.js";
 import { slackSetupAdapter } from "./setup-core.js";
 import { slackSetupWizard } from "./setup-surface.js";
-import {
-  createSlackPluginBase,
-  isSlackPluginAccountConfigured,
-  slackConfigAdapter,
-  SLACK_CHANNEL,
-} from "./shared.js";
+import { createSlackPluginBase, isSlackPluginAccountConfigured, slackConfigAdapter, SLACK_CHANNEL } from "./shared.js";
 import { parseSlackTarget } from "./targets.js";
 import { buildSlackThreadingToolContext } from "./threading-tool-context.js";
 
@@ -88,10 +68,7 @@ const resolveSlackDmPolicy = createScopedDmSecurityResolver<ResolvedSlackAccount
 });
 
 // Select the appropriate Slack token for read/write operations.
-function getTokenForOperation(
-  account: ResolvedSlackAccount,
-  operation: "read" | "write",
-): string | undefined {
+function getTokenForOperation(account: ResolvedSlackAccount, operation: "read" | "write"): string | undefined {
   const userToken = account.config.userToken?.trim() || undefined;
   const botToken = account.botToken?.trim();
   const allowUserWrites = account.config.userTokenReadOnly === false;
@@ -114,8 +91,7 @@ function resolveSlackSendContext(params: {
   threadId?: string | number | null;
 }) {
   const send =
-    resolveOutboundSendDep<SlackSendFn>(params.deps, "slack") ??
-    getSlackRuntime().channel.slack.sendMessageSlack;
+    resolveOutboundSendDep<SlackSendFn>(params.deps, "slack") ?? getSlackRuntime().channel.slack.sendMessageSlack;
   const account = resolveSlackAccount({ cfg: params.cfg, accountId: params.accountId });
   const token = getTokenForOperation(account, "write");
   const botToken = account.botToken?.trim();
@@ -319,30 +295,27 @@ const resolveSlackAllowlistGroupOverrides = createFlatAllowlistOverrideResolver(
 
 const resolveSlackAllowlistNames = createAccountScopedAllowlistNameResolver({
   resolveAccount: resolveSlackAccount,
-  resolveToken: (account: ResolvedSlackAccount) =>
-    account.config.userToken?.trim() || account.botToken?.trim(),
+  resolveToken: (account: ResolvedSlackAccount) => account.config.userToken?.trim() || account.botToken?.trim(),
   resolveNames: ({ token, entries }) => resolveSlackUserAllowlist({ token, entries }),
 });
 
-const collectSlackSecurityWarnings =
-  createOpenProviderConfiguredRouteWarningCollector<ResolvedSlackAccount>({
-    providerConfigPresent: (cfg) => cfg.channels?.slack !== undefined,
-    resolveGroupPolicy: (account) => account.config.groupPolicy,
-    resolveRouteAllowlistConfigured: (account) =>
-      Boolean(account.config.channels) && Object.keys(account.config.channels ?? {}).length > 0,
-    configureRouteAllowlist: {
-      surface: "Slack channels",
-      openScope: "any channel not explicitly denied",
-      groupPolicyPath: "channels.slack.groupPolicy",
-      routeAllowlistPath: "channels.slack.channels",
-    },
-    missingRouteAllowlist: {
-      surface: "Slack channels",
-      openBehavior: "with no channel allowlist; any channel can trigger (mention-gated)",
-      remediation:
-        'Set channels.slack.groupPolicy="allowlist" and configure channels.slack.channels',
-    },
-  });
+const collectSlackSecurityWarnings = createOpenProviderConfiguredRouteWarningCollector<ResolvedSlackAccount>({
+  providerConfigPresent: (cfg) => cfg.channels?.slack !== undefined,
+  resolveGroupPolicy: (account) => account.config.groupPolicy,
+  resolveRouteAllowlistConfigured: (account) =>
+    Boolean(account.config.channels) && Object.keys(account.config.channels ?? {}).length > 0,
+  configureRouteAllowlist: {
+    surface: "Slack channels",
+    openScope: "any channel not explicitly denied",
+    groupPolicyPath: "channels.slack.groupPolicy",
+    routeAllowlistPath: "channels.slack.channels",
+  },
+  missingRouteAllowlist: {
+    surface: "Slack channels",
+    openBehavior: "with no channel allowlist; any channel can trigger (mention-gated)",
+    remediation: 'Set channels.slack.groupPolicy="allowlist" and configure channels.slack.channels',
+  },
+});
 
 export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = createChatChannelPlugin<
   ResolvedSlackAccount,
@@ -375,8 +348,7 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
       parseExplicitTarget: ({ raw }) => parseSlackExplicitTarget(raw),
       inferTargetChatType: ({ to }) => parseSlackExplicitTarget(to)?.chatType,
       resolveOutboundSessionRoute: async (params) => await resolveSlackOutboundSessionRoute(params),
-      enableInteractiveReplies: ({ cfg, accountId }) =>
-        isSlackInteractiveRepliesEnabled({ cfg, accountId }),
+      enableInteractiveReplies: ({ cfg, accountId }) => isSlackInteractiveRepliesEnabled({ cfg, accountId }),
       hasStructuredReplyPayload: ({ payload }) => {
         const slackData = payload.channelData?.slack;
         if (!slackData || typeof slackData !== "object" || Array.isArray(slackData)) {
@@ -415,9 +387,7 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
     }),
     resolver: {
       resolveTargets: async ({ cfg, accountId, inputs, kind }) => {
-        const toResolvedTarget = <
-          T extends { input: string; resolved: boolean; id?: string; name?: string },
-        >(
+        const toResolvedTarget = <T extends { input: string; resolved: boolean; id?: string; name?: string }>(
           entry: T,
           note?: string,
         ) => ({
@@ -438,8 +408,7 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
                 token,
                 entries: inputs,
               }),
-            mapResolved: (entry) =>
-              toResolvedTarget(entry, entry.archived ? "archived" : undefined),
+            mapResolved: (entry) => toResolvedTarget(entry, entry.archived ? "archived" : undefined),
           });
         }
         return resolveTargetsWithOptionalToken({
@@ -510,14 +479,9 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
         const mode = account.config.mode ?? "socket";
         const configured =
           (mode === "http"
-            ? resolveConfiguredFromRequiredCredentialStatuses(account, [
-                "botTokenStatus",
-                "signingSecretStatus",
-              ])
-            : resolveConfiguredFromRequiredCredentialStatuses(account, [
-                "botTokenStatus",
-                "appTokenStatus",
-              ])) ?? isSlackPluginAccountConfigured(account);
+            ? resolveConfiguredFromRequiredCredentialStatuses(account, ["botTokenStatus", "signingSecretStatus"])
+            : resolveConfiguredFromRequiredCredentialStatuses(account, ["botTokenStatus", "appTokenStatus"])) ??
+          isSlackPluginAccountConfigured(account);
         return {
           accountId: account.accountId,
           name: account.name,
@@ -622,17 +586,7 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
           ...(tokenOverride ? { token: tokenOverride } : {}),
         });
       },
-      sendMedia: async ({
-        to,
-        text,
-        mediaUrl,
-        mediaLocalRoots,
-        accountId,
-        deps,
-        replyToId,
-        threadId,
-        cfg,
-      }) => {
+      sendMedia: async ({ to, text, mediaUrl, mediaLocalRoots, accountId, deps, replyToId, threadId, cfg }) => {
         const { send, threadTsValue, tokenOverride } = resolveSlackSendContext({
           cfg,
           accountId: accountId ?? undefined,

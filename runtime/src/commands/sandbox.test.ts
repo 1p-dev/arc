@@ -190,10 +190,7 @@ describe("sandboxRecreateCommand", () => {
     });
 
     it("should error if multiple filters specified", async () => {
-      await sandboxRecreateCommand(
-        { all: true, session: "test", browser: false, force: false },
-        runtime as never,
-      );
+      await sandboxRecreateCommand({ all: true, session: "test", browser: false, force: false }, runtime as never);
 
       expectErrorContains(runtime, "Please specify only one of: --all, --session, --agent");
       expect(runtime.exit).toHaveBeenCalledWith(1);
@@ -223,10 +220,7 @@ describe("sandboxRecreateCommand", () => {
       const other = createContainer({ sessionKey: "test-session" });
       mocks.listSandboxContainers.mockResolvedValue([agent, agentSub, other]);
 
-      await sandboxRecreateCommand(
-        { agent: "work", all: false, browser: false, force: true },
-        runtime as never,
-      );
+      await sandboxRecreateCommand({ agent: "work", all: false, browser: false, force: true }, runtime as never);
 
       expect(mocks.removeSandboxContainer).toHaveBeenCalledTimes(2);
       expect(mocks.removeSandboxContainer).toHaveBeenCalledWith(agent.containerName);
@@ -308,9 +302,7 @@ describe("sandboxRecreateCommand", () => {
         createContainer({ containerName: "success" }),
         createContainer({ containerName: "failure" }),
       ]);
-      mocks.removeSandboxContainer
-        .mockResolvedValueOnce(undefined)
-        .mockRejectedValueOnce(new Error("Removal failed"));
+      mocks.removeSandboxContainer.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Removal failed"));
 
       await sandboxRecreateCommand({ all: true, browser: false, force: true }, runtime as never);
 

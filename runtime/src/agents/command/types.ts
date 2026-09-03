@@ -1,8 +1,8 @@
-import type { EnqueueCommandOptions } from "../../process/command-queue.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import type { ClientToolDefinition } from "../../agents/pi-embedded-runner/run/params.js";
 import type { SpawnedRunMetadata } from "../../agents/spawned-context.js";
 import type { ChannelOutboundTargetMode } from "../../channels/plugins/types.js";
+import type { EnqueueCommandOptions } from "../../process/command-queue.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../sessions/team-chat.js";
@@ -150,10 +150,7 @@ export type AgentCommandOpts = {
   allowGatewaySubagentBinding?: boolean;
 };
 
-export type AgentCommandIngressOpts = Omit<
-  AgentCommandOpts,
-  "senderIsOwner" | "allowModelOverride"
-> & {
+export type AgentCommandIngressOpts = Omit<AgentCommandOpts, "senderIsOwner" | "allowModelOverride"> & {
   /** Ingress callsites must always pass explicit owner-tool authorization state. */
   senderIsOwner: boolean;
   /** Ingress callsites must always pass explicit model-override authorization state. */

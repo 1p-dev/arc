@@ -15,12 +15,7 @@ import {
   AGENTS_BACKUP_PENDING_BASENAME,
   createAgentsListStandingBackupArtifact,
 } from "./agent-files-backup.js";
-import {
-  type AgentEntry,
-  type AgentEntryFileReadResult,
-  agentFilesMode,
-  listAgentEntryFiles,
-} from "./agent-files.js";
+import { type AgentEntry, type AgentEntryFileReadResult, agentFilesMode, listAgentEntryFiles } from "./agent-files.js";
 import { writeRawConfigStructuralTransaction } from "./io.js";
 import type { EasyConfig, ConfigFileSnapshot } from "./types.js";
 import { hashConfigSourceRaw, type ConfigSourceIdentity } from "./write-transaction.js";
@@ -51,11 +46,7 @@ function configuredEntries(config: EasyConfig): AgentEntry[] {
 }
 
 function cloneRawRoot(snapshot: ConfigFileSnapshot): Record<string, unknown> {
-  if (
-    typeof snapshot.parsed !== "object" ||
-    snapshot.parsed === null ||
-    Array.isArray(snapshot.parsed)
-  ) {
+  if (typeof snapshot.parsed !== "object" || snapshot.parsed === null || Array.isArray(snapshot.parsed)) {
     throw new Error("agent-files migration requires an object config root");
   }
   return structuredClone(snapshot.parsed) as Record<string, unknown>;
@@ -211,10 +202,7 @@ function assertBackupArtifactPathSafe(
   if (artifactLstat.isSymbolicLink()) {
     throw new Error("agent-files migration backup path must not be a symbolic link");
   }
-  const [artifactRealPath, artifactStat] = [
-    fs.realpathSync(resolvedArtifactPath),
-    fs.statSync(resolvedArtifactPath),
-  ];
+  const [artifactRealPath, artifactStat] = [fs.realpathSync(resolvedArtifactPath), fs.statSync(resolvedArtifactPath)];
   for (const protectedPath of protectedPaths) {
     let protectedStat: fs.Stats;
     let protectedRealPath: string;
@@ -278,9 +266,7 @@ function recoverPendingAgentsBackup(params: {
     pending = JSON.parse(fs.readFileSync(pendingPath, "utf-8")) as typeof pending;
   } catch (error) {
     unlinkAndSyncDirectory(pendingPath);
-    params.logger.warn(
-      `agent-files-migration: removed invalid staged standing backup: ${String(error)}`,
-    );
+    params.logger.warn(`agent-files-migration: removed invalid staged standing backup: ${String(error)}`);
     return;
   }
   const valid =
@@ -306,9 +292,7 @@ function recoverPendingAgentsBackup(params: {
     publishPendingBackup(pendingPath, path.join(dir, AGENTS_BACKUP_BASENAME), canonicalConfigPath, [
       params.sourceIdentity,
     ]);
-    params.logger.info(
-      "agent-files-migration: finalized the standing agents backup from an interrupted prior commit",
-    );
+    params.logger.info("agent-files-migration: finalized the standing agents backup from an interrupted prior commit");
   }
 }
 
@@ -346,9 +330,7 @@ export async function migrateAgentsListToFiles(params: {
         const sourceEntries = configuredEntries(snapshot.config);
         const beforeFiles = listAgentEntryFiles(env);
         const sourceIds = new Set(sourceEntries.map((entry) => normalizeAgentId(entry.id)));
-        const fileOnly = beforeFiles.entries.filter(
-          (entry) => !sourceIds.has(normalizeAgentId(entry.id)),
-        );
+        const fileOnly = beforeFiles.entries.filter((entry) => !sourceIds.has(normalizeAgentId(entry.id)));
 
         let nextRaw = snapshot.raw ?? "";
         let prunedFromConfig = 0;
@@ -415,8 +397,7 @@ export async function migrateAgentsListToFiles(params: {
         return {
           raw: nextRaw,
           agentConfig: configWithAgentList(snapshot.config, stagedEntries),
-          requiredAgentFileEntries:
-            mode === "only" && prunedFromConfig > 0 ? sourceEntries : undefined,
+          requiredAgentFileEntries: mode === "only" && prunedFromConfig > 0 ? sourceEntries : undefined,
           postCommitArtifact,
           result: { prunedFromConfig, rematerialized },
         };
@@ -424,9 +405,7 @@ export async function migrateAgentsListToFiles(params: {
     });
     transactionSucceeded = true;
   } catch (error) {
-    persisted = Boolean(
-      error && typeof error === "object" && "persisted" in error && error.persisted === true,
-    );
+    persisted = Boolean(error && typeof error === "object" && "persisted" in error && error.persisted === true);
     const failedPlan = planState.current;
     if (persisted && failedPlan) {
       committedCounts = {
@@ -437,9 +416,7 @@ export async function migrateAgentsListToFiles(params: {
         `agent-files-migration: config transaction persisted but finalization failed; it will recover on the next boot: ${String(error)}`,
       );
     } else {
-      logger.warn(
-        `agent-files-migration: config changed or migration failed; retry next boot: ${String(error)}`,
-      );
+      logger.warn(`agent-files-migration: config changed or migration failed; retry next boot: ${String(error)}`);
     }
   }
 

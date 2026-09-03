@@ -44,11 +44,7 @@ function inspectTokenFile(pathValue: unknown): {
   };
 }
 
-function canResolveEnvSecretRefInReadOnlyPath(params: {
-  cfg: EasyConfig;
-  provider: string;
-  id: string;
-}): boolean {
+function canResolveEnvSecretRefInReadOnlyPath(params: { cfg: EasyConfig; provider: string; id: string }): boolean {
   const providerConfig = params.cfg.secrets?.providers?.[params.provider];
   if (!providerConfig) {
     return params.provider === resolveDefaultSecretProviderAlias(params.cfg, "env");

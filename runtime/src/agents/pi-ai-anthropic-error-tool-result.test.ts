@@ -45,9 +45,7 @@ function sseEvent(name: string, data: Record<string, unknown>): string {
   return `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
-function buildCapturingClient(captured: {
-  params?: { messages?: WireMessage[] };
-}): AnthropicClient {
+function buildCapturingClient(captured: { params?: { messages?: WireMessage[] } }): AnthropicClient {
   const body =
     sseEvent("message_start", {
       type: "message_start",
@@ -134,16 +132,12 @@ function illegalErrorToolResults(messages: WireMessage[] | undefined): WireToolR
       return false;
     }
     return block.content.some(
-      (inner) =>
-        !inner || typeof inner !== "object" || (inner as { type?: unknown }).type !== "text",
+      (inner) => !inner || typeof inner !== "object" || (inner as { type?: unknown }).type !== "text",
     );
   });
 }
 
-async function capturePayload(params: {
-  messages: unknown[];
-  tools?: unknown[];
-}): Promise<WireMessage[] | undefined> {
+async function capturePayload(params: { messages: unknown[]; tools?: unknown[] }): Promise<WireMessage[] | undefined> {
   const captured: { params?: { messages?: WireMessage[] } } = {};
   await streamAnthropic(
     buildModel(),

@@ -28,20 +28,15 @@ export const FULL_UTILIZATION = 100;
  * force must be below the limit. Unbounded and expired windows are
  * inconclusive rather than evidence of recovery.
  */
-export function usageSnapshotShowsAvailableCapacity(
-  snapshot: ProviderUsageSnapshot | null,
-  now: number,
-): boolean {
+export function usageSnapshotShowsAvailableCapacity(snapshot: ProviderUsageSnapshot | null, now: number): boolean {
   if (!snapshot) {
     return false;
   }
   const activeBoundedWindows = snapshot.windows.filter(
-    (window) =>
-      window.accountWide !== false && typeof window.resetAt === "number" && window.resetAt > now,
+    (window) => window.accountWide !== false && typeof window.resetAt === "number" && window.resetAt > now,
   );
   return (
-    activeBoundedWindows.length > 0 &&
-    activeBoundedWindows.every((window) => window.usedPercent < FULL_UTILIZATION)
+    activeBoundedWindows.length > 0 && activeBoundedWindows.every((window) => window.usedPercent < FULL_UTILIZATION)
   );
 }
 

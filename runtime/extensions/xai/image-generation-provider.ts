@@ -33,23 +33,13 @@ function resolveXaiBaseUrl(cfg: Parameters<typeof resolveApiKeyForProvider>[0]["
 // xAI returns base64 image bytes with no content-type, so detect the format from
 // the magic bytes (matching how fal/google derive the mime) rather than assuming.
 function sniffImageMime(buffer: Buffer): string {
-  if (
-    buffer.length >= 4 &&
-    buffer[0] === 0x89 &&
-    buffer[1] === 0x50 &&
-    buffer[2] === 0x4e &&
-    buffer[3] === 0x47
-  ) {
+  if (buffer.length >= 4 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
     return "image/png";
   }
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
     return "image/jpeg";
   }
-  if (
-    buffer.length >= 12 &&
-    buffer.toString("ascii", 0, 4) === "RIFF" &&
-    buffer.toString("ascii", 8, 12) === "WEBP"
-  ) {
+  if (buffer.length >= 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") {
     return "image/webp";
   }
   return "image/png";
@@ -138,9 +128,7 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
 
       if (!response.ok) {
         const text = await response.text().catch(() => "");
-        throw new Error(
-          `xAI image generation failed (${response.status}): ${text || response.statusText}`,
-        );
+        throw new Error(`xAI image generation failed (${response.status}): ${text || response.statusText}`);
       }
 
       const data = (await response.json()) as XaiImageApiResponse;

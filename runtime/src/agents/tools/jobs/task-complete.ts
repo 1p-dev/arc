@@ -1,19 +1,22 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { TaskCompleteInput } from "../registry/tool-schemas.js";
+import { classifyTerminal, clearOperatorAttention, hasPendingOperatorWork } from "../../../jobs/model/safety.js";
+import { authoriseTaskMutation, refusedContent } from "../../../jobs/model/task-authorise.js";
+import {
+  type SessionInputDeliverFn,
+  wakeCoordinatorForTaskEvent,
+} from "../../../jobs/orchestrator/coordinator-wake.js";
+import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
 import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import { listRuns } from "../../../jobs/store/runs.js";
 import { recordTaskSession } from "../../../jobs/store/task-sessions.js";
 import { listTasks, updateTaskFields } from "../../../jobs/store/tasks.js";
-import type { Job } from "../../../orchestration/types.js";
-import { getTaggedLogger } from "../../../logging/tagged-log.js";
-import { type SessionInputDeliverFn, wakeCoordinatorForTaskEvent } from "../../../jobs/orchestrator/coordinator-wake.js";
-import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
-import { classifyTerminal, clearOperatorAttention, hasPendingOperatorWork } from "../../../jobs/model/safety.js";
-import { authoriseTaskMutation, refusedContent } from "../../../jobs/model/task-authorise.js";
-import { clearWorkerInFlight } from "../../announce-suppression/worker-inflight.js";
 import { markWorkerTerminal, workerCancellationRequested } from "../../../jobs/store/worker-ledger.js";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
+import type { Job } from "../../../orchestration/types.js";
+import { clearWorkerInFlight } from "../../announce-suppression/worker-inflight.js";
+import { TaskCompleteInput } from "../registry/tool-schemas.js";
 
 const log = getTaggedLogger("task-complete");
 
@@ -31,7 +34,10 @@ function normaliseDeclaredPath(raw: string, workspaceId: string): string {
     if (link[1] !== workspaceId) return "";
     rel = link[2];
   }
-  return rel.replace(/^\.\//, "").replace(/^\/+/, "").replace(/[.,;]+$/, "");
+  return rel
+    .replace(/^\.\//, "")
+    .replace(/^\/+/, "")
+    .replace(/[.,;]+$/, "");
 }
 
 /**
@@ -63,9 +69,7 @@ export async function findMissingDeclaredOutputs(
   if (!ws || ws.provider !== "local" || !ws.uri || !ws.workspaceId) return [];
   const workspaceId = ws.workspaceId;
   const acknowledged = new Set(
-    (deletedOutputs ?? [])
-      .map((raw) => normaliseDeclaredPath(raw, workspaceId))
-      .filter((rel) => rel.length > 0),
+    (deletedOutputs ?? []).map((raw) => normaliseDeclaredPath(raw, workspaceId)).filter((rel) => rel.length > 0),
   );
   const missing: string[] = [];
   const seen = new Set<string>();
@@ -96,8 +100,7 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
   return {
     name: "task_complete",
     label: "Complete Task",
-    description:
-      "Mark a claimed task as done. Returns the updated task and a list of tasks that are now unblocked.",
+    description: "Mark a claimed task as done. Returns the updated task and a list of tasks that are now unblocked.",
     parameters: TaskCompleteInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { taskId, jobId, result, deletedOutputs } = params as {
@@ -115,14 +118,23 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
       const task = tasks.find((t) => t.id === taskId);
       if (!task) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) }],
+          content: [
+            { type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) },
+          ],
         };
       }
 
       const auth = await authoriseTaskMutation(task, ctxSessionKey);
       if (!auth.ok) {
         log.warn(
-          { evt: "task-mutation-refused", tool: "task_complete", job: jobId, task: taskId, session: ctxSessionKey, run: auth.run?.id },
+          {
+            evt: "task-mutation-refused",
+            tool: "task_complete",
+            job: jobId,
+            task: taskId,
+            session: ctxSessionKey,
+            run: auth.run?.id,
+          },
           auth.reason ?? "cross-lane mutation",
         );
         return refusedContent(auth);
@@ -130,19 +142,29 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
 
       if (task.status !== "claimed") {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "invalid_status", message: `Task is "${task.status}"; only claimed tasks can be completed.` }) }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "invalid_status",
+                message: `Task is "${task.status}"; only claimed tasks can be completed.`,
+              }),
+            },
+          ],
         };
       }
 
       if (workerCancellationRequested(ctxSessionKey)) {
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "worker_cancelled",
-              message: "This worker has a cancellation request recorded; late task_complete ignored.",
-            }),
-          }],
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "worker_cancelled",
+                message: "This worker has a cancellation request recorded; late task_complete ignored.",
+              }),
+            },
+          ],
         };
       }
 
@@ -158,22 +180,30 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
         const missing = await findMissingDeclaredOutputs(job, result, acknowledgedDeletions);
         if (missing.length > 0) {
           log.warn(
-            { evt: "task-complete-output-missing", job: jobId, task: taskId, session: ctxSessionKey, missing: missing.join(",") },
+            {
+              evt: "task-complete-output-missing",
+              job: jobId,
+              task: taskId,
+              session: ctxSessionKey,
+              missing: missing.join(","),
+            },
             task.title,
           );
           return {
-            content: [{
-              type: "text",
-              text: JSON.stringify({
-                error: "output_not_found",
-                message:
-                  `Cannot complete: your result references ${missing.length} workspace file(s) that do not exist at the resolved workspace path: ${missing.join(", ")}. ` +
-                  `Either the file never reached the workspace -- most often a raw read/write/exec tool writing to a path built from the workspaceId, a phantom "workspaces/<uuid>/..." directory, instead of the workspace tools -- or you deleted it yourself before completing. ` +
-                  `If it should be there, re-write each file with workspace_write_file({ workspaceId, basePath, path }) using the workspaceId + basePath from your spawn brief's WORKSPACE CONTRACT, then call task_complete again. ` +
-                  `If you removed it on purpose, leave your result as it is and call task_complete again with deletedOutputs: [${missing.map((p) => JSON.stringify(p)).join(", ")}].`,
-                missing,
-              }),
-            }],
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  error: "output_not_found",
+                  message:
+                    `Cannot complete: your result references ${missing.length} workspace file(s) that do not exist at the resolved workspace path: ${missing.join(", ")}. ` +
+                    `Either the file never reached the workspace -- most often a raw read/write/exec tool writing to a path built from the workspaceId, a phantom "workspaces/<uuid>/..." directory, instead of the workspace tools -- or you deleted it yourself before completing. ` +
+                    `If it should be there, re-write each file with workspace_write_file({ workspaceId, basePath, path }) using the workspaceId + basePath from your spawn brief's WORKSPACE CONTRACT, then call task_complete again. ` +
+                    `If you removed it on purpose, leave your result as it is and call task_complete again with deletedOutputs: [${missing.map((p) => JSON.stringify(p)).join(", ")}].`,
+                  missing,
+                }),
+              },
+            ],
           };
         }
       }
@@ -185,7 +215,10 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
       // downstream unblocked/terminal computation, but persist only this row's
       // changed columns rather than rewriting the whole array.
       await updateTaskFields(jobId, taskId, { status: "done", completedAt: task.completedAt, result });
-      await appendActivity(jobId, buildActivity(jobId, taskId, "completed", task.assignedTo ?? "unknown", result.slice(0, 120), ctxSessionKey));
+      await appendActivity(
+        jobId,
+        buildActivity(jobId, taskId, "completed", task.assignedTo ?? "unknown", result.slice(0, 120), ctxSessionKey),
+      );
       recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "complete", agentId: task.assignedTo });
       markWorkerTerminal({ workerSessionKey: ctxSessionKey, status: "done" });
       // Worker is done -- stop suppressing its coordinator's run-end announce.
@@ -226,7 +259,7 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
           t.dependsOn.every((depId) => {
             const dep = tasks.find((d) => d.id === depId);
             return dep?.status === "done";
-          })
+          }),
       );
 
       // Auto-complete only when every task AND run is terminal AND clean (#29).
@@ -238,11 +271,7 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
           // Re-read every terminal input under the same lock used by operator
           // input transitions. This prevents a final task from completing the
           // job with a stale snapshot while a question is being raised.
-          const [runs, currentTasks, job] = await Promise.all([
-            listRuns(jobId),
-            listTasks(jobId),
-            getJob(jobId),
-          ]);
+          const [runs, currentTasks, job] = await Promise.all([listRuns(jobId), listTasks(jobId), getJob(jobId)]);
           const term = classifyTerminal(runs, currentTasks);
           if (!term.allTerminal || !job || job.status !== "active") return;
 
@@ -266,13 +295,19 @@ export function createTaskCompleteTool(ctxSessionKey?: string, sessionInputDeliv
       }
 
       return {
-        content: [{
-          type: "text",
-          text: JSON.stringify({
-            completed: task,
-            unblocked: unblocked.map((t) => ({ id: t.id, title: t.title })),
-          }, null, 2),
-        }],
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              {
+                completed: task,
+                unblocked: unblocked.map((t) => ({ id: t.id, title: t.title })),
+              },
+              null,
+              2,
+            ),
+          },
+        ],
       };
     },
   };

@@ -37,10 +37,7 @@ function normalizeCommandText(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-function normalizeCommandPreview(
-  value: string | null | undefined,
-  authoritative: string,
-): string | null {
+function normalizeCommandPreview(value: string | null | undefined, authoritative: string): string | null {
   const preview = normalizeNonEmptyString(value);
   if (!preview || preview === authoritative) {
     return null;
@@ -91,8 +88,7 @@ export function resolveSystemRunApprovalRequestContext(params: {
   sessionKey?: unknown;
 }): SystemRunApprovalRequestContext {
   const host = normalizeNonEmptyString(params.host) ?? "";
-  const normalizedPlan =
-    host === "node" ? normalizeSystemRunApprovalPlan(params.systemRunPlan) : null;
+  const normalizedPlan = host === "node" ? normalizeSystemRunApprovalPlan(params.systemRunPlan) : null;
   const fallbackArgv = normalizeStringArray(params.commandArgv);
   const fallbackCommand = normalizeCommandText(params.command);
   const commandText = normalizedPlan

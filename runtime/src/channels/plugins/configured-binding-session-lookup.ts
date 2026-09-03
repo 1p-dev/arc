@@ -35,10 +35,7 @@ export function resolveConfiguredBindingRecordBySessionKeyFromRegistry(params: {
       if (rule.targetFactory.driverId !== consumer.id) {
         continue;
       }
-      const accountMatchPriority = resolveAccountMatchPriority(
-        rule.accountPattern,
-        parsed.accountId,
-      );
+      const accountMatchPriority = resolveAccountMatchPriority(rule.accountPattern, parsed.accountId);
       if (accountMatchPriority === 0) {
         continue;
       }

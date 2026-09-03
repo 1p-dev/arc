@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import type { EasyConfig } from "../config/config.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { resolveInboundSessionProjectId } from "./bindings.js";
@@ -19,22 +18,28 @@ function cfg(bindings: unknown[]): EasyConfig {
 
 describe("resolveInboundSessionProjectId", () => {
   it("uses the Project named by the account-scoped binding", () => {
-    const config = cfg([
-      { agentId: "bot", projectId: TESTING, match: { channel: "telegram", accountId: "bot-acct" } },
-    ]);
-    expect(resolveInboundSessionProjectId({
-      cfg: config, agentId: "bot", channel: "telegram", accountId: "bot-acct",
-    })).toBe(TESTING);
+    const config = cfg([{ agentId: "bot", projectId: TESTING, match: { channel: "telegram", accountId: "bot-acct" } }]);
+    expect(
+      resolveInboundSessionProjectId({
+        cfg: config,
+        agentId: "bot",
+        channel: "telegram",
+        accountId: "bot-acct",
+      }),
+    ).toBe(TESTING);
   });
 
   it("falls back to the default Project when the binding names none", () => {
     // Every binding written before the field existed behaves exactly as before.
-    const config = cfg([
-      { agentId: "bot", match: { channel: "telegram", accountId: "bot-acct" } },
-    ]);
-    expect(resolveInboundSessionProjectId({
-      cfg: config, agentId: "bot", channel: "telegram", accountId: "bot-acct",
-    })).toBe(DEFAULT_PROJECT_ID);
+    const config = cfg([{ agentId: "bot", match: { channel: "telegram", accountId: "bot-acct" } }]);
+    expect(
+      resolveInboundSessionProjectId({
+        cfg: config,
+        agentId: "bot",
+        channel: "telegram",
+        accountId: "bot-acct",
+      }),
+    ).toBe(DEFAULT_PROJECT_ID);
   });
 
   it("prefers the account-scoped binding over a channel-wide one", () => {
@@ -43,13 +48,23 @@ describe("resolveInboundSessionProjectId", () => {
       { agentId: "bot", projectId: OTHER, match: { channel: "telegram" } },
       { agentId: "bot", projectId: TESTING, match: { channel: "telegram", accountId: "bot-acct" } },
     ]);
-    expect(resolveInboundSessionProjectId({
-      cfg: config, agentId: "bot", channel: "telegram", accountId: "bot-acct",
-    })).toBe(TESTING);
+    expect(
+      resolveInboundSessionProjectId({
+        cfg: config,
+        agentId: "bot",
+        channel: "telegram",
+        accountId: "bot-acct",
+      }),
+    ).toBe(TESTING);
     // A different account on the same channel still gets the channel-wide one.
-    expect(resolveInboundSessionProjectId({
-      cfg: config, agentId: "bot", channel: "telegram", accountId: "other-acct",
-    })).toBe(OTHER);
+    expect(
+      resolveInboundSessionProjectId({
+        cfg: config,
+        agentId: "bot",
+        channel: "telegram",
+        accountId: "other-acct",
+      }),
+    ).toBe(OTHER);
   });
 
   it("never borrows another agent's or another channel's binding", () => {
@@ -57,9 +72,14 @@ describe("resolveInboundSessionProjectId", () => {
       { agentId: "someone-else", projectId: TESTING, match: { channel: "telegram", accountId: "bot-acct" } },
       { agentId: "bot", projectId: TESTING, match: { channel: "whatsapp", accountId: "bot-acct" } },
     ]);
-    expect(resolveInboundSessionProjectId({
-      cfg: config, agentId: "bot", channel: "telegram", accountId: "bot-acct",
-    })).toBe(DEFAULT_PROJECT_ID);
+    expect(
+      resolveInboundSessionProjectId({
+        cfg: config,
+        agentId: "bot",
+        channel: "telegram",
+        accountId: "bot-acct",
+      }),
+    ).toBe(DEFAULT_PROJECT_ID);
   });
 
   it("ignores acp bindings and matches case-insensitively", () => {
@@ -67,19 +87,33 @@ describe("resolveInboundSessionProjectId", () => {
       { type: "acp", agentId: "bot", projectId: OTHER, match: { channel: "telegram", accountId: "bot-acct" } },
       { agentId: "Bot", projectId: TESTING, match: { channel: "Telegram", accountId: "Bot-Acct" } },
     ]);
-    expect(resolveInboundSessionProjectId({
-      cfg: config, agentId: "bot", channel: "telegram", accountId: "bot-acct",
-    })).toBe(TESTING);
+    expect(
+      resolveInboundSessionProjectId({
+        cfg: config,
+        agentId: "bot",
+        channel: "telegram",
+        accountId: "bot-acct",
+      }),
+    ).toBe(TESTING);
   });
 
   it("returns the default when there is nothing to go on", () => {
-    expect(resolveInboundSessionProjectId({
-      cfg: cfg([]), agentId: "bot", channel: "telegram", accountId: "bot-acct",
-    })).toBe(DEFAULT_PROJECT_ID);
-    expect(resolveInboundSessionProjectId({
-      cfg: cfg([{ agentId: "bot", projectId: TESTING, match: { channel: "telegram" } }]),
-      agentId: "bot", channel: "", accountId: "",
-    })).toBe(DEFAULT_PROJECT_ID);
+    expect(
+      resolveInboundSessionProjectId({
+        cfg: cfg([]),
+        agentId: "bot",
+        channel: "telegram",
+        accountId: "bot-acct",
+      }),
+    ).toBe(DEFAULT_PROJECT_ID);
+    expect(
+      resolveInboundSessionProjectId({
+        cfg: cfg([{ agentId: "bot", projectId: TESTING, match: { channel: "telegram" } }]),
+        agentId: "bot",
+        channel: "",
+        accountId: "",
+      }),
+    ).toBe(DEFAULT_PROJECT_ID);
   });
 });
 
@@ -98,16 +132,21 @@ describe("CLI-authored bindings", () => {
     expect(fallback.bindings[0]?.projectId).toBe(DEFAULT_PROJECT_ID);
 
     const explicit = parseBindingSpecs({
-      agentId: "bot", specs: ["telegram"], config, projectId: TESTING,
+      agentId: "bot",
+      specs: ["telegram"],
+      config,
+      projectId: TESTING,
     });
     expect(explicit.bindings[0]?.projectId).toBe(TESTING);
 
     // ...and the value round-trips through the resolver that reads it back.
-    expect(resolveInboundSessionProjectId({
-      cfg: { bindings: explicit.bindings } as unknown as EasyConfig,
-      agentId: "bot",
-      channel: "telegram",
-      accountId: explicit.bindings[0]?.match.accountId,
-    })).toBe(TESTING);
+    expect(
+      resolveInboundSessionProjectId({
+        cfg: { bindings: explicit.bindings } as unknown as EasyConfig,
+        agentId: "bot",
+        channel: "telegram",
+        accountId: explicit.bindings[0]?.match.accountId,
+      }),
+    ).toBe(TESTING);
   });
 });

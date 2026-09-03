@@ -82,9 +82,7 @@ export const handleApproveCommand: CommandHandler = async (params, allowTextComm
     return null;
   }
   if (!params.command.isAuthorizedSender) {
-    logVerbose(
-      `Ignoring /approve from unauthorized sender: ${params.command.senderId || "<unknown>"}`,
-    );
+    logVerbose(`Ignoring /approve from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
 
@@ -93,9 +91,7 @@ export const handleApproveCommand: CommandHandler = async (params, allowTextComm
   }
 
   if (params.command.channel === "telegram") {
-    if (
-      !isTelegramExecApprovalClientEnabled({ cfg: params.cfg, accountId: params.ctx.AccountId })
-    ) {
+    if (!isTelegramExecApprovalClientEnabled({ cfg: params.cfg, accountId: params.ctx.AccountId })) {
       return {
         shouldContinue: false,
         reply: { text: "❌ Telegram exec approvals are not enabled for this bot account." },

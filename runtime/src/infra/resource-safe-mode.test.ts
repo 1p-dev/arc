@@ -107,9 +107,7 @@ describe("boot classification", () => {
     writeSentinel(now - 10_000);
     const status = evaluateBootSafeMode({ nowMs: now, stateDir });
     expect(status.active).toBe(false);
-    expect(fs.existsSync(path.join(stateDir, "resource-monitor", CLEAN_SHUTDOWN_FILENAME))).toBe(
-      false,
-    );
+    expect(fs.existsSync(path.join(stateDir, "resource-monitor", CLEAN_SHUTDOWN_FILENAME))).toBe(false);
   });
 
   it("boots normally on a stale marker, a calm marker, or no marker", () => {
@@ -499,9 +497,7 @@ describe("governor floor integration", () => {
     const now = Date.now();
     writeMarker("critical", now - 30_000);
     evaluateBootSafeMode({ nowMs: now, stateDir });
-    expect(
-      checkGovernor("subagent-spawn", { idempotencyKey: "resource-pressure-guard-x" }).allow,
-    ).toBe(true);
+    expect(checkGovernor("subagent-spawn", { idempotencyKey: "resource-pressure-guard-x" }).allow).toBe(true);
   });
 });
 
@@ -540,9 +536,7 @@ describe("breaker-lock amnesty", () => {
     expect(isSafeModeActive(checkAt)).toBe(false);
     expect(getSafeModeStatus(checkAt).locked).toBe(false);
     // Persisted like an operator clear: the next boot starts unlocked.
-    const history = JSON.parse(
-      fs.readFileSync(path.join(stateDir, "resource-monitor", BOOT_HISTORY_FILENAME), "utf8"),
-    );
+    const history = JSON.parse(fs.readFileSync(path.join(stateDir, "resource-monitor", BOOT_HISTORY_FILENAME), "utf8"));
     expect(history.lock).toBeNull();
   });
 

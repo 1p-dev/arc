@@ -1,3 +1,4 @@
+import * as path from "node:path";
 /**
  * Stop and Resume on the job page, as runtime methods.
  *
@@ -15,19 +16,17 @@
  * that fails first if anyone copies the body back out.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as path from "node:path";
-
+import { createJobCancelTool } from "../agents/tools/jobs/job-cancel.js";
+import { createJobResumeTool } from "../agents/tools/jobs/job-resume.js";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../easy-db/orchestration-store.js";
-import { createJobCancelTool } from "../agents/tools/jobs/job-cancel.js";
-import { createJobResumeTool } from "../agents/tools/jobs/job-resume.js";
 import { registerJobRpcs } from "./rpc-job.js";
 import { getJob, saveJob } from "./store/jobs.js";
 import { listRuns, saveRuns } from "./store/runs.js";
-import { listTasks, saveTasks } from "./store/tasks.js";
 import { dropTempStore, makeTempStoreDir, mkJob, mkRun, mkTask } from "./store/store-test-support.js";
+import { listTasks, saveTasks } from "./store/tasks.js";
 import { recordWorkerSpawn } from "./store/worker-ledger.js";
 
 let directory: string | undefined;
@@ -219,8 +218,7 @@ describe("job.cancel", () => {
     const stop = String(
       toolDeliver.mock.calls
         .map(([params]) => params as any)
-        .find((params) => params?.sessionKey === "agent:worker:subagent:job-tool-stopped-1")?.input
-        ?.text ?? "",
+        .find((params) => params?.sessionKey === "agent:worker:subagent:job-tool-stopped-1")?.input?.text ?? "",
     );
     expect(stop).toContain(`has been cancelled by ${coordinator}.`);
     expect(stop).not.toContain("the operator");
@@ -299,7 +297,11 @@ describe("job.resume", () => {
     await saveJob(
       mkJob("shared-resume", {
         orchestrator: {
-          pendingReview: { summary: "which database?", questions: ["Postgres?"], requestedAt: new Date().toISOString() },
+          pendingReview: {
+            summary: "which database?",
+            questions: ["Postgres?"],
+            requestedAt: new Date().toISOString(),
+          },
         },
       }),
     );

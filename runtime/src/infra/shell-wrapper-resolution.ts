@@ -83,9 +83,7 @@ export type ShellMultiplexerUnwrapResult =
   | { kind: "blocked"; wrapper: string }
   | { kind: "unwrapped"; wrapper: string; argv: string[] };
 
-export function unwrapKnownShellMultiplexerInvocation(
-  argv: string[],
-): ShellMultiplexerUnwrapResult {
+export function unwrapKnownShellMultiplexerInvocation(argv: string[]): ShellMultiplexerUnwrapResult {
   const token0 = argv[0]?.trim();
   if (!token0) {
     return { kind: "not-wrapper" };
@@ -174,11 +172,7 @@ function hasEnvManipulationBeforeShellWrapperInternal(
   }
   if (dispatchUnwrap.kind === "unwrapped") {
     const nextEnvManipulationSeen = envManipulationSeen || hasDispatchEnvManipulation(argv);
-    return hasEnvManipulationBeforeShellWrapperInternal(
-      dispatchUnwrap.argv,
-      depth + 1,
-      nextEnvManipulationSeen,
-    );
+    return hasEnvManipulationBeforeShellWrapperInternal(dispatchUnwrap.argv, depth + 1, nextEnvManipulationSeen);
   }
 
   const shellMultiplexerUnwrap = unwrapKnownShellMultiplexerInvocation(argv);
@@ -186,11 +180,7 @@ function hasEnvManipulationBeforeShellWrapperInternal(
     return false;
   }
   if (shellMultiplexerUnwrap.kind === "unwrapped") {
-    return hasEnvManipulationBeforeShellWrapperInternal(
-      shellMultiplexerUnwrap.argv,
-      depth + 1,
-      envManipulationSeen,
-    );
+    return hasEnvManipulationBeforeShellWrapperInternal(shellMultiplexerUnwrap.argv, depth + 1, envManipulationSeen);
   }
 
   const wrapper = findShellWrapperSpec(normalizeExecutableToken(token0));
@@ -256,9 +246,6 @@ export function extractShellWrapperInlineCommand(argv: string[]): string | null 
   return extracted.isWrapper ? extracted.command : null;
 }
 
-export function extractShellWrapperCommand(
-  argv: string[],
-  rawCommand?: string | null,
-): ShellWrapperCommand {
+export function extractShellWrapperCommand(argv: string[], rawCommand?: string | null): ShellWrapperCommand {
   return extractShellWrapperCommandInternal(argv, normalizeRawCommand(rawCommand), 0);
 }

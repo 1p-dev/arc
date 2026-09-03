@@ -29,57 +29,24 @@
 import * as fs from "fs/promises";
 import fsSync from "node:fs";
 import * as nodePath from "path";
-import type { PluginLogger } from "../plugins/types.js";
-import type { EasyConfig } from "../config/types.easy.js";
-import {
-  composeAgentsIntoConfig,
-  mutateConfigFile,
-  SKIP_WRITE,
-} from "../config/mutate.js";
-import { resolveEasyConfigPath, resolveEasyStateDir, easyWorkspaceStatePath } from "../canon/paths.js";
-import { resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
-import {
-  resolveDefaultAgentId,
-  resolveDefaultAgentWorkspaceDirSync,
-} from "../agents/registry/agent-workspace.js";
 import { listAgentIds } from "../agents/agent-scope.js";
-import { getEasyBuildInfo } from "../platform/build-info.js";
-import { initializePluginEvents } from "../events/init.js";
-import { startComponentVersionRefresh } from "../platform/component-versions.js";
-import { ensureOrchestrationSkills } from "../agents/skills/sync.js";
-import { ensureSandboxCliCurrent } from "../agents/sandbox/cli-install.js";
-import { enforceCustomModeOnDisk } from "../agents/prompt-config/config.js";
-import {
-  loadPreloadSkillsFromConfig,
-  profilesForRegisteredAgents,
-} from "../agents/registry/profiles.js";
-import type { AgentProfile } from "../agents/registry/builtin-profiles.js";
-import { ensureCoreAgents } from "../agents/registry/provision.js";
-import {
-  ensureAgentWorkspaces,
-  ensureDefaultWorkspace,
-  ensureMemorySystemsWorkspace,
-  workspaceAutoPinMain,
-} from "../workspaces/manager.js";
-import { prepareAuthProfilesForBoot } from "../agents/auth-profiles/boot-prepare.js";
 import { startAuthHealthCheck } from "../agents/auth-profiles/auth-health.js";
+import { prepareAuthProfilesForBoot } from "../agents/auth-profiles/boot-prepare.js";
+import { enforceCustomModeOnDisk } from "../agents/prompt-config/config.js";
+import { resolveDefaultAgentId, resolveDefaultAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
+import type { AgentProfile } from "../agents/registry/builtin-profiles.js";
+import { loadPreloadSkillsFromConfig, profilesForRegisteredAgents } from "../agents/registry/profiles.js";
+import { ensureCoreAgents } from "../agents/registry/provision.js";
+import { ensureSandboxCliCurrent } from "../agents/sandbox/cli-install.js";
+import { ensureOrchestrationSkills } from "../agents/skills/sync.js";
+import { resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
+import { resolveEasyConfigPath, resolveEasyStateDir, easyWorkspaceStatePath } from "../canon/paths.js";
 import { sessionIndexReconcileProjectMirror } from "../chat-catalog/session-index.js";
-import { startPassthroughReaper } from "../sessions/passthrough-reaper.js";
-import { checkUpdateGate } from "../update-gate/gate.js";
-import { seedUpdateDbIfMissing } from "../update-gate/db.js";
-import { initUpdates } from "../update-gate/agent-updates.js";
-import { resolveEasyShippedUpdatesDir } from "../update-gate/shipped-updates-dir.js";
-import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
-import { bootTime, bootTimeSync, bootRun, setBootLogger } from "../infra/boot-profiler.js";
-import { initialiseFoldEndpointCredentials } from "../knowledge/fold-endpoint-credentials.js";
-import { startVaultBrokerControl } from "../vault/broker-control.js";
-import { registerVaultExecUseBridge } from "../vault/exec-use.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
+import type { EasyConfig } from "../config/types.easy.js";
 import { projectConnectionBrokerMaterial } from "../connections/material-projector.js";
-import { reconcileAgentProjectLinks } from "../projects/entity-links.js";
-import {
-  ensureProjectDefaults,
-  registerProjectDefaultWorkspaceReconciler,
-} from "../projects/setup.js";
+import { initializePluginEvents } from "../events/init.js";
+import { bootTime, bootTimeSync, bootRun, setBootLogger } from "../infra/boot-profiler.js";
 import {
   armProfilesReady,
   isOnboardingDone,
@@ -88,6 +55,26 @@ import {
   setPromptSuppressSections,
   setUpdateGateTarget,
 } from "../infra/boot-state.js";
+import { initialiseFoldEndpointCredentials } from "../knowledge/fold-endpoint-credentials.js";
+import { getEasyBuildInfo } from "../platform/build-info.js";
+import { startComponentVersionRefresh } from "../platform/component-versions.js";
+import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
+import type { PluginLogger } from "../plugins/types.js";
+import { reconcileAgentProjectLinks } from "../projects/entity-links.js";
+import { ensureProjectDefaults, registerProjectDefaultWorkspaceReconciler } from "../projects/setup.js";
+import { startPassthroughReaper } from "../sessions/passthrough-reaper.js";
+import { initUpdates } from "../update-gate/agent-updates.js";
+import { seedUpdateDbIfMissing } from "../update-gate/db.js";
+import { checkUpdateGate } from "../update-gate/gate.js";
+import { resolveEasyShippedUpdatesDir } from "../update-gate/shipped-updates-dir.js";
+import { startVaultBrokerControl } from "../vault/broker-control.js";
+import { registerVaultExecUseBridge } from "../vault/exec-use.js";
+import {
+  ensureAgentWorkspaces,
+  ensureDefaultWorkspace,
+  ensureMemorySystemsWorkspace,
+  workspaceAutoPinMain,
+} from "../workspaces/manager.js";
 
 /**
  * The plugin's bundled content root -- the canon's three-layout answer (source
@@ -97,13 +84,7 @@ import {
  */
 const bundledRoots = () => [resolveEasyBundledContentDir("")];
 
-export function runEasyBootSequence({
-  cfg,
-  log,
-}: {
-  cfg: EasyConfig;
-  log: PluginLogger;
-}): void {
+export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: PluginLogger }): void {
   setBootLogger(log);
   const stateDir = resolveEasyStateDir();
 
@@ -116,9 +97,7 @@ export function runEasyBootSequence({
   void bootRun("vault:fold-credentials", initialiseFoldEndpointCredentials)
     .then((report) => {
       if (report.imported > 0 || report.rotated > 0) {
-        log.info(
-          `[vault] Fold credential migration imported=${report.imported} rotated=${report.rotated}`,
-        );
+        log.info(`[vault] Fold credential migration imported=${report.imported} rotated=${report.rotated}`);
       }
     })
     .catch((error: unknown) => {
@@ -173,9 +152,7 @@ export function runEasyBootSequence({
       const { reconcileDevFakeProvider } = await import("../dev-fake/index.js");
       await reconcileDevFakeProvider(log);
     } catch (err) {
-      log.warn(
-        `[dev-fake] reconcile failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      log.warn(`[dev-fake] reconcile failed: ${err instanceof Error ? err.message : String(err)}`);
     }
 
     // Model Router migration cleanup: once the runtime has migrated the
@@ -184,19 +161,13 @@ export function runEasyBootSequence({
     // above so config read-modify-writes never race. Fail-open: any doubt
     // leaves the config untouched (the keys are schema-accepted, unread).
     try {
-      const { cleanupLegacyModelKeys } = await import(
-        "../catalog/cleanup-legacy-model-keys.js"
-      );
-      const result = await bootTime("cleanup-legacy-model-keys", () =>
-        cleanupLegacyModelKeys({ logger: log }),
-      );
+      const { cleanupLegacyModelKeys } = await import("../catalog/cleanup-legacy-model-keys.js");
+      const result = await bootTime("cleanup-legacy-model-keys", () => cleanupLegacyModelKeys({ logger: log }));
       if (!result.changed && result.reason !== "no legacy model keys") {
         log.info(`[model-router] legacy key cleanup skipped (${result.reason})`);
       }
     } catch (err) {
-      log.warn(
-        `[model-router] legacy key cleanup failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      log.warn(`[model-router] legacy key cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   })();
 
@@ -223,9 +194,7 @@ export function runEasyBootSequence({
         log.info(`[model-routing] all references fresh`);
       }
     } catch (err) {
-      log.warn(
-        `[model-routing] check failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      log.warn(`[model-routing] check failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   })();
 
@@ -254,19 +223,13 @@ export function runEasyBootSequence({
     bootRun("prompt-mode:enforce", () => enforceCustomModeOnDisk(targets))
       .then((rewritten) => {
         if (rewritten.length === 0) {
-          log.info(
-            `[prompt-mode] all ${targets.length} agent configs already use custom mode`,
-          );
+          log.info(`[prompt-mode] all ${targets.length} agent configs already use custom mode`);
         } else {
-          log.info(
-            `[prompt-mode] coerced ${rewritten.length} agent config(s) to custom: ${rewritten.join(", ")}`,
-          );
+          log.info(`[prompt-mode] coerced ${rewritten.length} agent config(s) to custom: ${rewritten.join(", ")}`);
         }
       })
       .catch((err) =>
-        log.warn(
-          `[prompt-mode] enforcement failed: ${err instanceof Error ? err.message : String(err)}`,
-        ),
+        log.warn(`[prompt-mode] enforcement failed: ${err instanceof Error ? err.message : String(err)}`),
       );
   }
 
@@ -282,8 +245,7 @@ export function runEasyBootSequence({
   // authority. profile.json only enriches those registered agents.
   void bootRun("agent-profile-hydration", async () => {
     try {
-      const { listPersistedAgentProfiles, writeAgentProfile } =
-        await import("../agents/agent-registry.js");
+      const { listPersistedAgentProfiles, writeAgentProfile } = await import("../agents/agent-registry.js");
       const { BUILTIN_PROFILES } = await import("../agents/registry/builtin-profiles.js");
 
       const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
@@ -305,10 +267,7 @@ export function runEasyBootSequence({
       } catch {
         /* first run */
       }
-      const preloadMap: Record<string, string[]> = (pluginState?.preloadSkills ?? {}) as Record<
-        string,
-        string[]
-      >;
+      const preloadMap: Record<string, string[]> = (pluginState?.preloadSkills ?? {}) as Record<string, string[]>;
 
       // 1. Load existing profiles from disk
       const persistedProfiles = await listPersistedAgentProfiles();
@@ -356,13 +315,8 @@ export function runEasyBootSequence({
       // memory -- and nothing that can go stale when an agent is created out
       // of process. The openclaw.json model.primary override is applied at
       // read time from the agent's registration entry, not pinned here.
-      const registeredProfiles = profilesForRegisteredAgents(
-        persistedProfiles as AgentProfile[],
-        registeredAgentIds,
-      );
-      log.info(
-        `[startup] ${registeredProfiles.length} registered agent profile(s) on disk`,
-      );
+      const registeredProfiles = profilesForRegisteredAgents(persistedProfiles as AgentProfile[], registeredAgentIds);
+      log.info(`[startup] ${registeredProfiles.length} registered agent profile(s) on disk`);
     } catch (err) {
       log.warn(`[startup] profile hydration failed: ${err}`);
     } finally {
@@ -380,8 +334,7 @@ export function runEasyBootSequence({
       try {
         const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
         const config = composeAgentsIntoConfig(JSON.parse(raw));
-        const agents: Array<{ id: string; name: string; workspace: string; agentDir?: string }> =
-          [];
+        const agents: Array<{ id: string; name: string; workspace: string; agentDir?: string }> = [];
         for (const entry of config?.agents?.list ?? []) {
           if (entry?.id && entry?.workspace) {
             agents.push({
@@ -409,18 +362,11 @@ export function runEasyBootSequence({
                 /* first run */
               }
               const preloadMap = (pluginState.preloadSkills ?? {}) as Record<string, string[]>;
-              const legacyMap = (freshConfig.pluginData.preloadSkills ?? {}) as Record<
-                string,
-                string[]
-              >;
+              const legacyMap = (freshConfig.pluginData.preloadSkills ?? {}) as Record<string, string[]>;
               if (Object.keys(legacyMap).length > 0) {
                 const merged = { ...preloadMap, ...legacyMap };
                 pluginState.preloadSkills = merged;
-                await fs.writeFile(
-                  pluginStatePath,
-                  JSON.stringify(pluginState, null, 2) + "\n",
-                  "utf-8",
-                );
+                await fs.writeFile(pluginStatePath, JSON.stringify(pluginState, null, 2) + "\n", "utf-8");
                 await loadPreloadSkillsFromConfig(
                   Object.entries(merged).map(([id, skills]) => ({ id, preloadSkills: skills })),
                 );
@@ -433,59 +379,37 @@ export function runEasyBootSequence({
         } catch (error) {
           if ((error as { persisted?: unknown } | null)?.persisted !== true) throw error;
           pluginDataMigration = true;
-          log.warn(
-            `[startup] pluginData removal persisted but runtime refresh failed: ${error}`,
-          );
+          log.warn(`[startup] pluginData removal persisted but runtime refresh failed: ${error}`);
         }
         if (pluginDataMigration !== SKIP_WRITE) {
           log.info("[startup] removed pluginData from openclaw.json");
         }
         if (agents.length > 0) {
-          const result = await bootTime("agent-workspaces:register", () =>
-            ensureAgentWorkspaces(agents),
-          );
-          if (result.registered > 0)
-            log.info(`[workspace] registered ${result.registered} agent workspace(s)`);
+          const result = await bootTime("agent-workspaces:register", () => ensureAgentWorkspaces(agents));
+          if (result.registered > 0) log.info(`[workspace] registered ${result.registered} agent workspace(s)`);
           if (result.cleanedUp > 0)
-            log.info(
-              `[workspace] cleaned up ${result.cleanedUp} duplicate agent workspace row(s)`,
-            );
+            log.info(`[workspace] cleaned up ${result.cleanedUp} duplicate agent workspace row(s)`);
           await workspaceAutoPinMain(resolveDefaultAgentId(config));
 
           // Auto-attach Fold to every agent workspace's `fold/` subdir if it
           // isn't already attached. Best-effort; never blocks startup. Skips
           // silently when Fold is not configured (no FOLD_URL).
           try {
-            const { ensureFoldAttachedForAgentWorkspaces } =
-              await import("../knowledge/fold-manager.js");
-            const fa = await bootTime("fold:auto-attach", () =>
-              ensureFoldAttachedForAgentWorkspaces(log),
-            );
-            if (fa.attached > 0)
-              log.info(
-                `[workspace] auto-attached Fold to ${fa.attached} agent workspace(s)`,
-              );
-            if (fa.failed > 0)
-              log.warn(
-                `[workspace] Fold auto-attach failed for ${fa.failed} workspace(s)`,
-              );
+            const { ensureFoldAttachedForAgentWorkspaces } = await import("../knowledge/fold-manager.js");
+            const fa = await bootTime("fold:auto-attach", () => ensureFoldAttachedForAgentWorkspaces(log));
+            if (fa.attached > 0) log.info(`[workspace] auto-attached Fold to ${fa.attached} agent workspace(s)`);
+            if (fa.failed > 0) log.warn(`[workspace] Fold auto-attach failed for ${fa.failed} workspace(s)`);
           } catch (err) {
-            log.warn(
-              `[workspace] Fold auto-attach pass failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
+            log.warn(`[workspace] Fold auto-attach pass failed: ${err instanceof Error ? err.message : String(err)}`);
           }
         }
 
-        const allAgentIds = (config?.agents?.list ?? [])
-          .filter((a: any) => a.id)
-          .map((a: any) => a.id as string);
+        const allAgentIds = (config?.agents?.list ?? []).filter((a: any) => a.id).map((a: any) => a.id as string);
         const projectLinksAdded = bootTimeSync("projects:reconcile-agents", () =>
           reconcileAgentProjectLinks(allAgentIds),
         );
         if (projectLinksAdded > 0) {
-          log.info(
-            `[projects] linked ${projectLinksAdded} orphan agent(s) to Default Project`,
-          );
+          log.info(`[projects] linked ${projectLinksAdded} orphan agent(s) to Default Project`);
         }
         await bootTime("updates:init", () => initUpdates(allAgentIds, log));
       } catch (err) {
@@ -500,9 +424,7 @@ export function runEasyBootSequence({
     await ensureDefaultWorkspace();
     const projectDefaults = await ensureProjectDefaults();
     if (projectDefaults.failures.length > 0) {
-      log.warn(
-        `[projects] ${projectDefaults.failures.length} default Workspace repair(s) failed`,
-      );
+      log.warn(`[projects] ${projectDefaults.failures.length} default Workspace repair(s) failed`);
     }
   }).catch((err: unknown) => console.error("[workspace] startup migration failed:", err));
 
@@ -514,13 +436,9 @@ export function runEasyBootSequence({
     },
   });
 
-  void bootRun("projects:reconcile-session-index", async () =>
-    sessionIndexReconcileProjectMirror(),
-  )
+  void bootRun("projects:reconcile-session-index", async () => sessionIndexReconcileProjectMirror())
     .then((result) => {
-      log.info(
-        `[projects] reconciled session Project mirror (${result.updated}/${result.scanned} repaired)`,
-      );
+      log.info(`[projects] reconciled session Project mirror (${result.updated}/${result.scanned} repaired)`);
     })
     .catch((error: unknown) => {
       log.warn(
@@ -530,8 +448,8 @@ export function runEasyBootSequence({
 
   // Ensure the shared "Memory systems" workspace exists + is pinned — the home
   // for new operator-created memory systems. Idempotent; safe to run each boot.
-  bootRun("memory-systems-workspace:ensure", () => ensureMemorySystemsWorkspace()).catch(
-    (err: unknown) => console.error("[workspace] memory-systems workspace ensure failed:", err),
+  bootRun("memory-systems-workspace:ensure", () => ensureMemorySystemsWorkspace()).catch((err: unknown) =>
+    console.error("[workspace] memory-systems workspace ensure failed:", err),
   );
 
   // Auth-profiles centralisation. The single canonical store is the DEFAULT, so
@@ -544,12 +462,9 @@ export function runEasyBootSequence({
       logger: log,
       afterPreparation: () => startAuthHealthCheck(log),
     }),
-  )
-    .catch((err: unknown) => {
-      log.warn(
-        `[auth-profiles] locked boot migration failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    });
+  ).catch((err: unknown) => {
+    log.warn(`[auth-profiles] locked boot migration failed: ${err instanceof Error ? err.message : String(err)}`);
+  });
 
   // Hard-remove stale passthrough sessions -- store row + transcript + index
   // (72h retention, hourly sweep). Scoped to the `passthrough` agent only.
@@ -585,14 +500,10 @@ export function runEasyBootSequence({
         backfillMemoryRecallContracts(),
       );
       if (recallBackfill.updated.length > 0) {
-        log.info(
-          `[memory-systems] backfilled RECALL.md for ${recallBackfill.updated.length} system(s)`,
-        );
+        log.info(`[memory-systems] backfilled RECALL.md for ${recallBackfill.updated.length} system(s)`);
       }
       for (const failure of recallBackfill.errors) {
-        log.warn(
-          `[memory-systems] RECALL.md backfill failed for ${failure.slug}: ${failure.error}`,
-        );
+        log.warn(`[memory-systems] RECALL.md backfill failed for ${failure.slug}: ${failure.error}`);
       }
     } catch (err) {
       log.warn(`[memory-systems] boot contract backfill failed: ${String(err)}`);
@@ -622,9 +533,7 @@ export function runEasyBootSequence({
       const { backfillFoldBinding } = await import("../knowledge/memory-systems.js");
       const updated = bootTimeSync("memory-systems:fold-backfill", () => backfillFoldBinding());
       if (updated.length > 0) {
-        log.info(
-          `[memory-systems] backfilled Fold binding for ${updated.length} system(s): ${updated.join(", ")}`,
-        );
+        log.info(`[memory-systems] backfilled Fold binding for ${updated.length} system(s): ${updated.join(", ")}`);
       }
     } catch (err) {
       log.warn(`[memory-systems] fold-binding backfill failed: ${String(err)}`);
@@ -659,9 +568,7 @@ export function runEasyBootSequence({
       if (!sweep.ran && sweep.reason && sweep.reason !== "already_done") {
         log.info(`[fold-heal] binding sweep skipped (${sweep.reason})`);
       }
-      const probe = await bootTime("fold-heal:empty-index-probe", () =>
-        runFoldEmptyIndexProbe({ logger: log }),
-      );
+      const probe = await bootTime("fold-heal:empty-index-probe", () => runFoldEmptyIndexProbe({ logger: log }));
       if (probe.reindexed.length > 0 || probe.errors.length > 0) {
         log.info(
           `[fold-heal] empty-index probe: checked=${probe.checked} reindexed=${probe.reindexed.length} errors=${probe.errors.length}`,
@@ -677,9 +584,7 @@ export function runEasyBootSequence({
         log.info(`[fold-heal] no-chunks heal skipped (${heal.reason})`);
       }
     } catch (err) {
-      log.warn(
-        `[fold-heal] boot sweep failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      log.warn(`[fold-heal] boot sweep failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   })();
 
@@ -731,13 +636,10 @@ export function runEasyBootSequence({
         seedUpdateDbIfMissing({ mainWorkspace: mainWs, currentVersion, logger: log }),
       )
         .then((result) => {
-          if (!result)
-            log.info(`[update-gate] onboarding not complete -- update db already seeded`);
+          if (!result) log.info(`[update-gate] onboarding not complete -- update db already seeded`);
         })
         .catch((err) =>
-          log.warn(
-            `[update-gate] install seed failed: ${err instanceof Error ? err.message : String(err)}`,
-          ),
+          log.warn(`[update-gate] install seed failed: ${err instanceof Error ? err.message : String(err)}`),
         );
     } else {
       void bootRun("update-gate:check", () =>
@@ -747,11 +649,7 @@ export function runEasyBootSequence({
           shippedUpdatesDir: resolveEasyShippedUpdatesDir(),
           logger: log,
         }),
-      ).catch((err) =>
-        log.warn(
-          `[update-gate] check failed: ${err instanceof Error ? err.message : String(err)}`,
-        ),
-      );
+      ).catch((err) => log.warn(`[update-gate] check failed: ${err instanceof Error ? err.message : String(err)}`));
     }
     setUpdateGateTarget(mainWs, currentVersion);
   }
@@ -782,9 +680,7 @@ export function runEasyBootSequence({
           v8.writeHeapSnapshot(p);
           log.info(`[heap] snapshot written: ${p}`);
         } catch (err) {
-          log.warn(
-            `[heap] capture failed: ${err instanceof Error ? err.message : String(err)}`,
-          );
+          log.warn(`[heap] capture failed: ${err instanceof Error ? err.message : String(err)}`);
         }
       })();
     }, 60_000);

@@ -209,8 +209,7 @@ describe("registerPluginCommand", () => {
       }),
     ).toEqual({
       ok: false,
-      error:
-        'Native command alias "telegram" invalid: Command name "help" is reserved by a built-in command',
+      error: 'Native command alias "telegram" invalid: Command name "help" is reserved by a built-in command',
     });
   });
 

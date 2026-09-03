@@ -30,9 +30,7 @@ async function readImage(buffer: Buffer, name: string) {
     const readTool = createEasyCodingTools().find((tool) => tool.name === "read");
     expect(readTool).toBeDefined();
     const result = await readTool?.execute("call-1", { path: file });
-    return (result?.content ?? [])
-      .map((block) => (block as { text?: string }).text ?? "")
-      .join("\n");
+    return (result?.content ?? []).map((block) => (block as { text?: string }).text ?? "").join("\n");
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

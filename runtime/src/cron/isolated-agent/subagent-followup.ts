@@ -1,7 +1,4 @@
-import {
-  listActiveDescendantRunsSince,
-  listDescendantRunsForRequester,
-} from "../../agents/subagent-registry.js";
+import { listActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { readLatestAssistantReply } from "../../agents/tools/agent-step.js";
 import { SILENT_REPLY_TOKEN } from "../../auto-reply/tokens.js";
 import { callGateway } from "../../gateway/call.js";
@@ -91,9 +88,7 @@ export async function readDescendantSubagentFallbackReply(params: {
   }
 
   const replies: string[] = [];
-  const latestRuns = [...latestByChild.values()]
-    .toSorted((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0))
-    .slice(-4);
+  const latestRuns = [...latestByChild.values()].toSorted((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0)).slice(-4);
   for (const entry of latestRuns) {
     let reply = (await readLatestAssistantReply({ sessionKey: entry.childSessionKey }))?.trim();
     // Fall back to the registry's frozen result text when the session transcript
@@ -136,12 +131,10 @@ export async function waitForDescendantSubagentSummary(params: {
   // stale `endedAt:null` orphan left by a PRIOR run must not be treated as
   // active, or the wait below spins until the deadline and the agent's real
   // reply is discarded. Mirrors the run-scoped read path above.
-  const getActiveRuns = () =>
-    listActiveDescendantRunsSince(params.sessionKey, params.runStartedAt);
+  const getActiveRuns = () => listActiveDescendantRunsSince(params.sessionKey, params.runStartedAt);
 
   const initialActiveRuns = getActiveRuns();
-  const sawActiveDescendants =
-    params.observedActiveDescendants === true || initialActiveRuns.length > 0;
+  const sawActiveDescendants = params.observedActiveDescendants === true || initialActiveRuns.length > 0;
 
   if (!sawActiveDescendants) {
     // No active descendants and none were observed before the call – nothing to wait for.

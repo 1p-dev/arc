@@ -251,9 +251,7 @@ export function decideFailure(params: {
   }
   // In-band `error` / `error <type>` / `fail <mode>` user-message directive.
   if (params.messageDirective) {
-    return params.messageDirective === "random"
-      ? pickRandomFailMode()
-      : params.messageDirective;
+    return params.messageDirective === "random" ? pickRandomFailMode() : params.messageDirective;
   }
   const config = params.config ?? readFailEveryConfig();
   return shouldFailEvery(params.count, config.failEvery) ? config.mode : undefined;

@@ -42,10 +42,7 @@ vi.mock("easy/plugin-sdk/agent-runtime", async (importOriginal) => {
   };
 });
 
-export async function rmDirWithRetries(
-  dir: string,
-  opts?: { attempts?: number; delayMs?: number },
-): Promise<void> {
+export async function rmDirWithRetries(dir: string, opts?: { attempts?: number; delayMs?: number }): Promise<void> {
   const attempts = opts?.attempts ?? 10;
   const delayMs = opts?.delayMs ?? 5;
   // Some tests can leave async session-store writes in-flight; recursive deletion can race and throw ENOTEMPTY.
@@ -136,18 +133,16 @@ export function installWebAutoReplyUnitTestHooks(opts?: { pinDns?: boolean }) {
     _resetBaileysMocks();
     _resetLoadConfigMock();
     if (opts?.pinDns) {
-      resolvePinnedHostnameSpy = vi
-        .spyOn(ssrf, "resolvePinnedHostname")
-        .mockImplementation(async (hostname) => {
-          // SSRF guard pins DNS; stub resolution to avoid live lookups in unit tests.
-          const normalized = hostname.trim().toLowerCase().replace(/\.$/, "");
-          const addresses = [TEST_NET_IP];
-          return {
-            hostname: normalized,
-            addresses,
-            lookup: ssrf.createPinnedLookup({ hostname: normalized, addresses }),
-          };
-        });
+      resolvePinnedHostnameSpy = vi.spyOn(ssrf, "resolvePinnedHostname").mockImplementation(async (hostname) => {
+        // SSRF guard pins DNS; stub resolution to avoid live lookups in unit tests.
+        const normalized = hostname.trim().toLowerCase().replace(/\.$/, "");
+        const addresses = [TEST_NET_IP];
+        return {
+          hostname: normalized,
+          addresses,
+          lookup: ssrf.createPinnedLookup({ hostname: normalized, addresses }),
+        };
+      });
     }
   });
 
@@ -162,9 +157,7 @@ export function installWebAutoReplyUnitTestHooks(opts?: { pinDns?: boolean }) {
 
 export function createWebListenerFactoryCapture(): AnyExport {
   let capturedOnMessage: ((msg: WebInboundMessage) => Promise<void>) | undefined;
-  const listenerFactory = async (opts: {
-    onMessage: (msg: WebInboundMessage) => Promise<void>;
-  }) => {
+  const listenerFactory = async (opts: { onMessage: (msg: WebInboundMessage) => Promise<void> }) => {
     capturedOnMessage = opts.onMessage;
     return { close: vi.fn() };
   };
@@ -192,23 +185,21 @@ export function createScriptedWebListenerFactory(): AnyExport {
   const closeResolvers: Array<(reason: unknown) => void> = [];
   const listeners: MockWebListener[] = [];
 
-  const listenerFactory = vi.fn(
-    async (opts: { onMessage: (msg: WebInboundMessage) => Promise<void> }) => {
-      onMessages.push(opts.onMessage);
-      let resolveClose: (reason: unknown) => void = () => {};
-      const onClose = new Promise<WebListenerCloseReason>((res) => {
-        resolveClose = res as (reason: unknown) => void;
-        closeResolvers.push(resolveClose);
-      });
-      const listener: MockWebListener = {
-        ...createMockWebListener(),
-        onClose,
-        signalClose: vi.fn((reason?: unknown) => resolveClose(reason)),
-      };
-      listeners.push(listener);
-      return listener;
-    },
-  );
+  const listenerFactory = vi.fn(async (opts: { onMessage: (msg: WebInboundMessage) => Promise<void> }) => {
+    onMessages.push(opts.onMessage);
+    let resolveClose: (reason: unknown) => void = () => {};
+    const onClose = new Promise<WebListenerCloseReason>((res) => {
+      resolveClose = res as (reason: unknown) => void;
+      closeResolvers.push(resolveClose);
+    });
+    const listener: MockWebListener = {
+      ...createMockWebListener(),
+      onClose,
+      signalClose: vi.fn((reason?: unknown) => resolveClose(reason)),
+    };
+    listeners.push(listener);
+    return listener;
+  });
 
   return {
     listenerFactory,

@@ -1,7 +1,4 @@
-import {
-  registerChannelAuthPresenceProbe,
-  unregisterChannelAuthPresenceProbe,
-} from "./channel-auth-presence.js";
+import { registerChannelAuthPresenceProbe, unregisterChannelAuthPresenceProbe } from "./channel-auth-presence.js";
 import { whatsappAuthPresenceProbe } from "./whatsapp-auth-presence.js";
 
 export function ensureChannelAuthPresenceBuiltinsRegistered(): void {

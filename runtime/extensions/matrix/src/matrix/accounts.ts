@@ -1,13 +1,6 @@
 import { resolveMergedAccountConfig } from "easy/plugin-sdk/account-resolution";
-import {
-  resolveConfiguredMatrixAccountIds,
-  resolveMatrixDefaultOrOnlyAccountId,
-} from "../account-selection.js";
-import {
-  DEFAULT_ACCOUNT_ID,
-  hasConfiguredSecretInput,
-  normalizeAccountId,
-} from "../runtime-api.js";
+import { resolveConfiguredMatrixAccountIds, resolveMatrixDefaultOrOnlyAccountId } from "../account-selection.js";
+import { DEFAULT_ACCOUNT_ID, hasConfiguredSecretInput, normalizeAccountId } from "../runtime-api.js";
 import type { CoreConfig, MatrixConfig } from "../types.js";
 import { resolveMatrixBaseConfig } from "./account-config.js";
 import { resolveMatrixConfigForAccount } from "./client.js";
@@ -90,10 +83,7 @@ export function resolveConfiguredMatrixBotUserIds(params: {
   return ids;
 }
 
-export function resolveMatrixAccount(params: {
-  cfg: CoreConfig;
-  accountId?: string | null;
-}): ResolvedMatrixAccount {
+export function resolveMatrixAccount(params: { cfg: CoreConfig; accountId?: string | null }): ResolvedMatrixAccount {
   const accountId = normalizeAccountId(params.accountId);
   const matrixBase = resolveMatrixBaseConfig(params.cfg);
   const base = resolveMatrixAccountConfig({ cfg: params.cfg, accountId });
@@ -127,16 +117,11 @@ export function resolveMatrixAccount(params: {
   };
 }
 
-export function resolveMatrixAccountConfig(params: {
-  cfg: CoreConfig;
-  accountId?: string | null;
-}): MatrixConfig {
+export function resolveMatrixAccountConfig(params: { cfg: CoreConfig; accountId?: string | null }): MatrixConfig {
   const accountId = normalizeAccountId(params.accountId);
   return resolveMergedAccountConfig<MatrixConfig>({
     channelConfig: resolveMatrixBaseConfig(params.cfg),
-    accounts: params.cfg.channels?.matrix?.accounts as
-      | Record<string, Partial<MatrixConfig>>
-      | undefined,
+    accounts: params.cfg.channels?.matrix?.accounts as Record<string, Partial<MatrixConfig>> | undefined,
     accountId,
     normalizeAccountId,
     nestedObjectKeys: ["dm", "actions"],

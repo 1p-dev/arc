@@ -76,10 +76,7 @@ export function resolveVaultProjectId(
 }
 
 /** Resolve an exact configured agent ID or one unambiguous exact display name. */
-export function resolveConfiguredVaultAgentId(
-  config: AgentConfig | undefined,
-  value: string,
-): string | undefined {
+export function resolveConfiguredVaultAgentId(config: AgentConfig | undefined, value: string): string | undefined {
   const normalized = nonEmptyString(value);
   if (!normalized) return undefined;
   const agents = configuredAgents(config);
@@ -101,10 +98,7 @@ function isConfiguredVaultAgentId(config: AgentConfig | undefined, value: string
   );
 }
 
-function isCurrentVaultProjectId(
-  value: string | undefined,
-  resolver: VaultProjectIdResolver,
-): boolean {
+function isCurrentVaultProjectId(value: string | undefined, resolver: VaultProjectIdResolver): boolean {
   const normalized = nonEmptyString(value);
   return Boolean(normalized && resolveVaultProjectId(normalized, resolver) === normalized);
 }
@@ -115,11 +109,7 @@ export function validateVaultAccessRequestIdentities(
   request: VaultAccessRequest,
   resolver: VaultProjectIdResolver = defaultProjectIdResolver,
 ): VaultAccessRequestIdentityValidation {
-  if (
-    request.requester.principalType !== "agent" ||
-    !request.requester.principalId ||
-    !request.requester.projectId
-  ) {
+  if (request.requester.principalType !== "agent" || !request.requester.principalId || !request.requester.projectId) {
     return { ok: false, reason: "requester_invalid" };
   }
   if (!isConfiguredVaultAgentId(config, request.requester.principalId)) {
@@ -153,9 +143,7 @@ export function validateVaultAccessRequestIdentities(
 }
 
 export function resolveDefaultAgentId(config?: AgentConfig): string {
-  const configured = config?.agents?.list?.find(
-    (entry) => entry.default === true && nonEmptyString(entry.id),
-  );
+  const configured = config?.agents?.list?.find((entry) => entry.default === true && nonEmptyString(entry.id));
   return nonEmptyString(configured?.id) ?? "main";
 }
 

@@ -52,9 +52,7 @@ describe("createBrowserRuntimeState", () => {
     });
     expect(state.resolved).toBe(resolved);
     expect(chromeMcpMocks.resumeChromeMcpSessions).toHaveBeenCalledOnce();
-    expect(sweeperMocks.startChromeMcpSweeper).toHaveBeenCalledWith(
-      expect.objectContaining({ resolved, onWarn }),
-    );
+    expect(sweeperMocks.startChromeMcpSweeper).toHaveBeenCalledWith(expect.objectContaining({ resolved, onWarn }));
     expect(lifecycleMocks.reapUntrackedBrowserProfiles.mock.invocationCallOrder[0]).toBeLessThan(
       chromeMcpMocks.resumeChromeMcpSessions.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER,
     );
@@ -90,9 +88,7 @@ describe("createBrowserRuntimeState", () => {
     // The managed browsers come from this state, and a stop resolves its profile
     // through the route context so it gets the same guards as an explicit stop.
     expect(params.nativeRuntimes.listRuntimes(Date.now())).toEqual([]);
-    await expect(params.nativeRuntimes.stopRuntime("missing", {})).rejects.toThrow(
-      'Profile "missing" not found',
-    );
+    await expect(params.nativeRuntimes.stopRuntime("missing", {})).rejects.toThrow('Profile "missing" not found');
   });
 
   it("keeps exactly one sweeper when runtime state is rebuilt", async () => {
@@ -105,8 +101,7 @@ describe("createBrowserRuntimeState", () => {
     expect(sweeperMocks.startChromeMcpSweeper).toHaveBeenCalledTimes(2);
     expect(sweeperMocks.stop).toHaveBeenCalledTimes(1);
     expect(sweeperMocks.stop.mock.invocationCallOrder[0]).toBeLessThan(
-      lifecycleMocks.ensureExtensionRelayForProfiles.mock.invocationCallOrder[1] ??
-        Number.MAX_SAFE_INTEGER,
+      lifecycleMocks.ensureExtensionRelayForProfiles.mock.invocationCallOrder[1] ?? Number.MAX_SAFE_INTEGER,
     );
   });
 
@@ -119,9 +114,7 @@ describe("createBrowserRuntimeState", () => {
     await createBrowserRuntimeState({ resolved, port: 18791, onWarn });
 
     expect(sweeperMocks.startChromeMcpSweeper).toHaveBeenCalledTimes(2);
-    expect(onWarn).toHaveBeenCalledWith(
-      expect.stringContaining("process lifecycle sweep could not stop"),
-    );
+    expect(onWarn).toHaveBeenCalledWith(expect.stringContaining("process lifecycle sweep could not stop"));
   });
 });
 
@@ -142,12 +135,10 @@ describe("stopBrowserRuntime", () => {
     expect(chromeMcpMocks.stopAllChromeMcpSessions).toHaveBeenCalledWith({ preventNew: true });
     expect(lifecycleMocks.stopKnownBrowserProfiles).toHaveBeenCalledOnce();
     expect(sweeperMocks.stop.mock.invocationCallOrder[0]).toBeLessThan(
-      chromeMcpMocks.stopAllChromeMcpSessions.mock.invocationCallOrder[0] ??
-        Number.MAX_SAFE_INTEGER,
+      chromeMcpMocks.stopAllChromeMcpSessions.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER,
     );
     expect(chromeMcpMocks.stopAllChromeMcpSessions.mock.invocationCallOrder[0]).toBeLessThan(
-      lifecycleMocks.stopKnownBrowserProfiles.mock.invocationCallOrder[0] ??
-        Number.MAX_SAFE_INTEGER,
+      lifecycleMocks.stopKnownBrowserProfiles.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER,
     );
   });
 
@@ -180,8 +171,6 @@ describe("stopBrowserRuntime", () => {
 
     expect(chromeMcpMocks.stopAllChromeMcpSessions).toHaveBeenCalledOnce();
     expect(lifecycleMocks.stopKnownBrowserProfiles).toHaveBeenCalledOnce();
-    expect(onWarn).toHaveBeenCalledWith(
-      expect.stringContaining("process lifecycle sweep could not stop"),
-    );
+    expect(onWarn).toHaveBeenCalledWith(expect.stringContaining("process lifecycle sweep could not stop"));
   });
 });

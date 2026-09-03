@@ -42,10 +42,7 @@ function normalizeCooldownHours(value: number | undefined): number {
   return Math.max(0, value);
 }
 
-function resolveStartupVerificationStatePath(params: {
-  auth: MatrixAuth;
-  env?: NodeJS.ProcessEnv;
-}): string {
+function resolveStartupVerificationStatePath(params: { auth: MatrixAuth; env?: NodeJS.ProcessEnv }): string {
   const storagePaths = resolveMatrixStoragePaths({
     homeserver: params.auth.homeserver,
     userId: params.auth.userId,
@@ -57,13 +54,8 @@ function resolveStartupVerificationStatePath(params: {
   return path.join(storagePaths.rootDir, STARTUP_VERIFICATION_STATE_FILENAME);
 }
 
-async function readStartupVerificationState(
-  filePath: string,
-): Promise<MatrixStartupVerificationState | null> {
-  const { value } = await readJsonFileWithFallback<MatrixStartupVerificationState | null>(
-    filePath,
-    null,
-  );
+async function readStartupVerificationState(filePath: string): Promise<MatrixStartupVerificationState | null> {
+  const { value } = await readJsonFileWithFallback<MatrixStartupVerificationState | null>(filePath, null);
   return value && typeof value === "object" ? value : null;
 }
 
@@ -71,21 +63,14 @@ async function clearStartupVerificationState(filePath: string): Promise<void> {
   await fs.rm(filePath, { force: true }).catch(() => {});
 }
 
-function resolveStateCooldownMs(
-  state: MatrixStartupVerificationState | null,
-  cooldownMs: number,
-): number {
+function resolveStateCooldownMs(state: MatrixStartupVerificationState | null, cooldownMs: number): number {
   if (state?.outcome === "failed") {
     return Math.min(cooldownMs, DEFAULT_STARTUP_VERIFICATION_FAILURE_COOLDOWN_MS);
   }
   return cooldownMs;
 }
 
-function resolveRetryAfterMs(params: {
-  attemptedAt?: string;
-  cooldownMs: number;
-  nowMs: number;
-}): number | undefined {
+function resolveRetryAfterMs(params: { attemptedAt?: string; cooldownMs: number; nowMs: number }): number | undefined {
   const attemptedAtMs = Date.parse(params.attemptedAt ?? "");
   if (!Number.isFinite(attemptedAtMs)) {
     return undefined;
@@ -103,18 +88,10 @@ function shouldHonorCooldown(params: {
   if (!params.state || params.stateCooldownMs <= 0) {
     return false;
   }
-  if (
-    params.state.userId &&
-    params.verification.userId &&
-    params.state.userId !== params.verification.userId
-  ) {
+  if (params.state.userId && params.verification.userId && params.state.userId !== params.verification.userId) {
     return false;
   }
-  if (
-    params.state.deviceId &&
-    params.verification.deviceId &&
-    params.state.deviceId !== params.verification.deviceId
-  ) {
+  if (params.state.deviceId && params.verification.deviceId && params.state.deviceId !== params.verification.deviceId) {
     return false;
   }
   return (
@@ -134,8 +111,7 @@ function hasPendingSelfVerification(
   }>,
 ): boolean {
   return verifications.some(
-    (entry) =>
-      entry.isSelfVerification === true && entry.completed !== true && entry.pending !== false,
+    (entry) => entry.isSelfVerification === true && entry.completed !== true && entry.pending !== false,
   );
 }
 
@@ -184,9 +160,7 @@ export async function ensureMatrixStartupVerification(params: {
     };
   }
 
-  const cooldownHours = normalizeCooldownHours(
-    params.accountConfig.startupVerificationCooldownHours,
-  );
+  const cooldownHours = normalizeCooldownHours(params.accountConfig.startupVerificationCooldownHours);
   const cooldownMs = cooldownHours * 60 * 60 * 1000;
   const nowMs = params.nowMs ?? Date.now();
   const state = await readStartupVerificationState(statePath);

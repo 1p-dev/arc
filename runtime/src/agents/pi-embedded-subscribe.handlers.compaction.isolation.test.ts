@@ -8,10 +8,7 @@ const hookMocks = {
   },
 };
 
-import {
-  handleAutoCompactionEnd,
-  handleAutoCompactionStart,
-} from "./pi-embedded-subscribe.handlers.compaction.js";
+import { handleAutoCompactionEnd, handleAutoCompactionStart } from "./pi-embedded-subscribe.handlers.compaction.js";
 
 function createContext(agentId: string) {
   return {
@@ -54,11 +51,14 @@ describe("auto-compaction plugin isolation", () => {
     const ctx = createContext("engram");
 
     handleAutoCompactionStart(ctx as never, { reason: "overflow" });
-    handleAutoCompactionEnd(ctx as never, {
-      type: "agent_end",
-      result: { summary: "compacted" },
-      willRetry: false,
-    } as never);
+    handleAutoCompactionEnd(
+      ctx as never,
+      {
+        type: "agent_end",
+        result: { summary: "compacted" },
+        willRetry: false,
+      } as never,
+    );
 
     expect(hookMocks.runner.hasHooks).not.toHaveBeenCalled();
     expect(hookMocks.runner.runBeforeCompaction).not.toHaveBeenCalled();
@@ -69,11 +69,14 @@ describe("auto-compaction plugin isolation", () => {
     const ctx = createContext("main");
 
     handleAutoCompactionStart(ctx as never, { reason: "overflow" });
-    handleAutoCompactionEnd(ctx as never, {
-      type: "agent_end",
-      result: { summary: "compacted" },
-      willRetry: false,
-    } as never);
+    handleAutoCompactionEnd(
+      ctx as never,
+      {
+        type: "agent_end",
+        result: { summary: "compacted" },
+        willRetry: false,
+      } as never,
+    );
 
     await vi.waitFor(() => {
       expect(hookMocks.runner.runBeforeCompaction).toHaveBeenCalledOnce();

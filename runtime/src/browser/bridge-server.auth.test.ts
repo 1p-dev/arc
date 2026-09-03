@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { startBrowserBridgeServer, stopBrowserBridgeServer } from "./bridge-server.js";
 import type { ResolvedBrowserConfig } from "./config.js";
-import {
-  DEFAULT_EASY_BROWSER_COLOR,
-  DEFAULT_EASY_BROWSER_PROFILE_NAME,
-} from "./constants.js";
+import { DEFAULT_EASY_BROWSER_COLOR, DEFAULT_EASY_BROWSER_PROFILE_NAME } from "./constants.js";
 
 function buildResolvedConfig(): ResolvedBrowserConfig {
   return {
@@ -68,17 +65,11 @@ describe("startBrowserBridgeServer auth", () => {
   });
 
   it("accepts x-openclaw-password when authPassword is set", async () => {
-    await expectAuthFlow(
-      { authPassword: "secret-password" },
-      { "x-openclaw-password": "secret-password" },
-    );
+    await expectAuthFlow({ authPassword: "secret-password" }, { "x-openclaw-password": "secret-password" });
   });
 
   it("accepts x-easy-password when authPassword is set", async () => {
-    await expectAuthFlow(
-      { authPassword: "secret-password" },
-      { "x-easy-password": "secret-password" },
-    );
+    await expectAuthFlow({ authPassword: "secret-password" }, { "x-easy-password": "secret-password" });
   });
 
   it("requires auth params", async () => {
@@ -110,9 +101,7 @@ describe("startBrowserBridgeServer auth", () => {
 
     const body = await res.text();
     expect(body).toContain("window.location.replace");
-    expect(body).toContain(
-      "http://127.0.0.1:45678/vnc.html#autoconnect=1&resize=remote&password=Abc123xy",
-    );
+    expect(body).toContain("http://127.0.0.1:45678/vnc.html#autoconnect=1&resize=remote&password=Abc123xy");
     expect(body).not.toContain("?password=");
   });
 });

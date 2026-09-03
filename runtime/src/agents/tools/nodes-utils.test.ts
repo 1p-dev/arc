@@ -54,12 +54,10 @@ describe("resolveNodeIdFromList defaults", () => {
 
 describe("listNodes", () => {
   it("falls back to node.pair.list only when node.list is unavailable", async () => {
-    gatewayMocks.callGatewayTool
-      .mockRejectedValueOnce(new Error("unknown method: node.list"))
-      .mockResolvedValueOnce({
-        pending: [],
-        paired: [{ nodeId: "pair-1", displayName: "Pair 1", platform: "ios", remoteIp: "1.2.3.4" }],
-      });
+    gatewayMocks.callGatewayTool.mockRejectedValueOnce(new Error("unknown method: node.list")).mockResolvedValueOnce({
+      pending: [],
+      paired: [{ nodeId: "pair-1", displayName: "Pair 1", platform: "ios", remoteIp: "1.2.3.4" }],
+    });
 
     await expect(listNodes({})).resolves.toEqual([
       {
@@ -74,9 +72,7 @@ describe("listNodes", () => {
   });
 
   it("rethrows unexpected node.list failures without fallback", async () => {
-    gatewayMocks.callGatewayTool.mockRejectedValueOnce(
-      new Error("gateway closed (1008): unauthorized"),
-    );
+    gatewayMocks.callGatewayTool.mockRejectedValueOnce(new Error("gateway closed (1008): unauthorized"));
 
     await expect(listNodes({})).rejects.toThrow("gateway closed (1008): unauthorized");
     expect(gatewayMocks.callGatewayTool).toHaveBeenCalledTimes(1);

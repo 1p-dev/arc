@@ -175,9 +175,7 @@ describe("routing table diagnostics", () => {
         }),
       ]),
     );
-    const collapsed = diagnostics.find(
-      (diagnostic) => diagnostic.code === "flowdown_stages_collapsed",
-    );
+    const collapsed = diagnostics.find((diagnostic) => diagnostic.code === "flowdown_stages_collapsed");
     expect(collapsed?.message).toContain("planning and compilation");
     expect(collapsed?.message).not.toContain("coordination");
   });

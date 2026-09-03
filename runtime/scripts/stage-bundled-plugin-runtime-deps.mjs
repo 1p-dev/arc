@@ -87,14 +87,7 @@ function installPluginRuntimeDeps(pluginDir, pluginId) {
   sanitizeBundledManifestForRuntimeInstall(pluginDir);
   const result = spawnSync(
     "npm",
-    [
-      "install",
-      "--omit=dev",
-      "--silent",
-      "--ignore-scripts",
-      "--legacy-peer-deps",
-      "--package-lock=false",
-    ],
+    ["install", "--omit=dev", "--silent", "--ignore-scripts", "--legacy-peer-deps", "--package-lock=false"],
     {
       cwd: pluginDir,
       encoding: "utf8",
@@ -106,9 +99,7 @@ function installPluginRuntimeDeps(pluginDir, pluginId) {
     return;
   }
   const output = [result.stderr, result.stdout].filter(Boolean).join("\n").trim();
-  throw new Error(
-    `failed to stage bundled runtime deps for ${pluginId}: ${output || "npm install failed"}`,
-  );
+  throw new Error(`failed to stage bundled runtime deps for ${pluginId}: ${output || "npm install failed"}`);
 }
 
 export function stageBundledPluginRuntimeDeps(params = {}) {

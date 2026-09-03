@@ -1,6 +1,17 @@
-import { deleteProject, listProjects, reconcileRequiredAgentProjectLinks, resolveProjectIdByIdOrName, updateProject, type ProjectAvatar } from "../../projects/store.js";
+import {
+  createProvisionedProject,
+  ensureProjectDefaults,
+  setManagedProjectDefaultWorkspace,
+} from "../../projects/setup.js";
+import {
+  deleteProject,
+  listProjects,
+  reconcileRequiredAgentProjectLinks,
+  resolveProjectIdByIdOrName,
+  updateProject,
+  type ProjectAvatar,
+} from "../../projects/store.js";
 import { repairRequiredSystemAgentTags } from "../tags/store.js";
-import { createProvisionedProject, ensureProjectDefaults, setManagedProjectDefaultWorkspace } from "../../projects/setup.js";
 
 function required(value: unknown, error: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(error);
@@ -17,13 +28,13 @@ function avatarInput(raw: Record<string, unknown>): ProjectAvatar | undefined {
   throw new Error("invalid_project_avatar_kind");
 }
 
-export type ProjectAdminResourceRepair = (
-  requiredAgentIds: string[],
-) => Promise<Record<string, unknown>>;
+export type ProjectAdminResourceRepair = (requiredAgentIds: string[]) => Promise<Record<string, unknown>>;
 
-export function createProjectAdminTool(options: {
-  repairRequiredAgentResources?: ProjectAdminResourceRepair;
-} = {}) {
+export function createProjectAdminTool(
+  options: {
+    repairRequiredAgentResources?: ProjectAdminResourceRepair;
+  } = {},
+) {
   return {
     name: "project_admin",
     label: "Manage Projects",
@@ -33,10 +44,14 @@ export function createProjectAdminTool(options: {
       type: "object",
       properties: {
         action: { type: "string", enum: ["create", "update", "set_default_workspace", "delete", "repair_defaults"] },
-        project: { type: "string", description: "Project id or exact name for update, default Workspace selection, or delete." },
+        project: {
+          type: "string",
+          description: "Project id or exact name for update, default Workspace selection, or delete.",
+        },
         workspace: {
           type: "string",
-          description: "Workspace UUID, slug or exact name for set_default_workspace. Omit to provision or repair a missing canonical Project Workspace.",
+          description:
+            "Workspace UUID, slug or exact name for set_default_workspace. Omit to provision or repair a missing canonical Project Workspace.",
         },
         name: { type: "string", description: "Name for create, or replacement name for update." },
         description: { type: "string", description: "Description for create/update. Blank clears it." },
@@ -73,17 +88,23 @@ export function createProjectAdminTool(options: {
             }
           }
           return {
-            content: [{
-              type: "text" as const,
-              text: JSON.stringify({
-                ok: true,
-                repaired: true,
-                mainLinksRestored: repair.primaryLinksAdded,
-                systemAgents: repair.systemAgentIds,
-                projectDefaults,
-                resources,
-              }, null, 2),
-            }],
+            content: [
+              {
+                type: "text" as const,
+                text: JSON.stringify(
+                  {
+                    ok: true,
+                    repaired: true,
+                    mainLinksRestored: repair.primaryLinksAdded,
+                    systemAgents: repair.systemAgentIds,
+                    projectDefaults,
+                    resources,
+                  },
+                  null,
+                  2,
+                ),
+              },
+            ],
           };
         }
         if (action === "create") {
@@ -99,9 +120,7 @@ export function createProjectAdminTool(options: {
         if (action === "set_default_workspace") {
           const result = await setManagedProjectDefaultWorkspace({
             project: projectId,
-            ...(typeof raw.workspace === "string" && raw.workspace.trim()
-              ? { workspace: raw.workspace.trim() }
-              : {}),
+            ...(typeof raw.workspace === "string" && raw.workspace.trim() ? { workspace: raw.workspace.trim() } : {}),
           });
           return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
         }
@@ -119,11 +138,18 @@ export function createProjectAdminTool(options: {
         if (action !== "delete") throw new Error("invalid_project_action");
         deleteProject(projectId);
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({ deleted: projectId, projects: listProjects() }, null, 2) }],
+          content: [
+            { type: "text" as const, text: JSON.stringify({ deleted: projectId, projects: listProjects() }, null, 2) },
+          ],
         };
       } catch (error) {
         return {
-          content: [{ type: "text" as const, text: JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }) }],
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) }),
+            },
+          ],
           isError: true,
         };
       }

@@ -41,9 +41,7 @@ describe("browser server-context remote profile tab operations", () => {
     const launchMock = vi.mocked(chromeModule.launchEasyChrome);
     const ctx = createBrowserRouteContext({ getState: () => state });
 
-    await expect(ctx.forProfile("openclaw").ensureBrowserAvailable()).rejects.toThrow(
-      /attachOnly is enabled/i,
-    );
+    await expect(ctx.forProfile("openclaw").ensureBrowserAvailable()).rejects.toThrow(/attachOnly is enabled/i);
     expect(reachableMock).toHaveBeenCalled();
     expect(launchMock).not.toHaveBeenCalled();
   });
@@ -246,18 +244,14 @@ describe("browser server-context remote profile tab operations", () => {
     const { state, remote, fetchMock } = createRemoteRouteHarness();
     state.resolved.ssrfPolicy = {};
 
-    await expect(remote.openTab("https://example.com")).rejects.toBeInstanceOf(
-      InvalidBrowserNavigationUrlError,
-    );
+    await expect(remote.openTab("https://example.com")).rejects.toBeInstanceOf(InvalidBrowserNavigationUrlError);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("does not enforce managed tab cap for remote openclaw profiles", async () => {
     const listPagesViaPlaywright = vi
       .fn()
-      .mockResolvedValueOnce([
-        { targetId: "T1", title: "1", url: "https://1.example", type: "page" },
-      ])
+      .mockResolvedValueOnce([{ targetId: "T1", title: "1", url: "https://1.example", type: "page" }])
       .mockResolvedValueOnce([
         { targetId: "T1", title: "1", url: "https://1.example", type: "page" },
         { targetId: "T2", title: "2", url: "https://2.example", type: "page" },

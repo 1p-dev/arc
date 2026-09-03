@@ -6,12 +6,7 @@ import {
 import type { EasyConfig } from "easy/plugin-sdk/account-resolution";
 import { resolveAccountEntry } from "easy/plugin-sdk/account-resolution";
 import { tryReadSecretFileSync } from "easy/plugin-sdk/infra-runtime";
-import type {
-  LineAccountConfig,
-  LineConfig,
-  LineTokenSource,
-  ResolvedLineAccount,
-} from "./types.js";
+import type { LineAccountConfig, LineConfig, LineTokenSource, ResolvedLineAccount } from "./types.js";
 
 export { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/account-id";
 
@@ -19,11 +14,10 @@ function readFileIfExists(filePath: string | undefined): string | undefined {
   return tryReadSecretFileSync(filePath, "LINE credential file", { rejectSymlink: true });
 }
 
-function resolveToken(params: {
-  accountId: string;
-  baseConfig?: LineConfig;
-  accountConfig?: LineAccountConfig;
-}): { token: string; tokenSource: LineTokenSource } {
+function resolveToken(params: { accountId: string; baseConfig?: LineConfig; accountConfig?: LineAccountConfig }): {
+  token: string;
+  tokenSource: LineTokenSource;
+} {
   const { accountId, baseConfig, accountConfig } = params;
 
   if (accountConfig?.channelAccessToken?.trim()) {
@@ -89,16 +83,12 @@ function resolveSecret(params: {
   return "";
 }
 
-export function resolveLineAccount(params: {
-  cfg: EasyConfig;
-  accountId?: string;
-}): ResolvedLineAccount {
+export function resolveLineAccount(params: { cfg: EasyConfig; accountId?: string }): ResolvedLineAccount {
   const cfg = params.cfg;
   const accountId = normalizeSharedAccountId(params.accountId);
   const lineConfig = cfg.channels?.line as LineConfig | undefined;
   const accounts = lineConfig?.accounts;
-  const accountConfig =
-    accountId !== DEFAULT_ACCOUNT_ID ? resolveAccountEntry(accounts, accountId) : undefined;
+  const accountConfig = accountId !== DEFAULT_ACCOUNT_ID ? resolveAccountEntry(accounts, accountId) : undefined;
 
   const { token, tokenSource } = resolveToken({
     accountId,
@@ -125,12 +115,9 @@ export function resolveLineAccount(params: {
     ...accountConfig,
   };
 
-  const enabled =
-    accountConfig?.enabled ??
-    (accountId === DEFAULT_ACCOUNT_ID ? (lineConfig?.enabled ?? true) : false);
+  const enabled = accountConfig?.enabled ?? (accountId === DEFAULT_ACCOUNT_ID ? (lineConfig?.enabled ?? true) : false);
 
-  const name =
-    accountConfig?.name ?? (accountId === DEFAULT_ACCOUNT_ID ? lineConfig?.name : undefined);
+  const name = accountConfig?.name ?? (accountId === DEFAULT_ACCOUNT_ID ? lineConfig?.name : undefined);
 
   return {
     accountId,
@@ -166,13 +153,8 @@ export function listLineAccountIds(cfg: EasyConfig): string[] {
 }
 
 export function resolveDefaultLineAccountId(cfg: EasyConfig): string {
-  const preferred = normalizeOptionalAccountId(
-    (cfg.channels?.line as LineConfig | undefined)?.defaultAccount,
-  );
-  if (
-    preferred &&
-    listLineAccountIds(cfg).some((accountId) => normalizeSharedAccountId(accountId) === preferred)
-  ) {
+  const preferred = normalizeOptionalAccountId((cfg.channels?.line as LineConfig | undefined)?.defaultAccount);
+  if (preferred && listLineAccountIds(cfg).some((accountId) => normalizeSharedAccountId(accountId) === preferred)) {
     return preferred;
   }
   const ids = listLineAccountIds(cfg);

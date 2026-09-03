@@ -1,4 +1,1 @@
-export {
-  collectInstalledSkillsCodeSafetyFindings,
-  collectPluginsCodeSafetyFindings,
-} from "./audit-extra.async.js";
+export { collectInstalledSkillsCodeSafetyFindings, collectPluginsCodeSafetyFindings } from "./audit-extra.async.js";

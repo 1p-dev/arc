@@ -1,13 +1,9 @@
 import os from "node:os";
-import { createSyntheticSourceInfo } from "@earendil-works/pi-coding-agent/core/source-info";
 import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent/core/skills";
+import { createSyntheticSourceInfo } from "@earendil-works/pi-coding-agent/core/source-info";
 import { describe, expect, it } from "vitest";
 import type { SkillEntry } from "./types.js";
-import {
-  formatSkillsCompact,
-  buildWorkspaceSkillsPrompt,
-  buildWorkspaceSkillSnapshot,
-} from "./workspace.js";
+import { formatSkillsCompact, buildWorkspaceSkillsPrompt, buildWorkspaceSkillSnapshot } from "./workspace.js";
 
 function makeSkill(name: string, desc = "A skill", filePath = `/skills/${name}/SKILL.md`): Skill {
   return {
@@ -24,10 +20,7 @@ function makeEntry(skill: Skill): SkillEntry {
   return { skill, frontmatter: {} };
 }
 
-function buildPrompt(
-  skills: Skill[],
-  limits: { maxChars?: number; maxCount?: number } = {},
-): string {
+function buildPrompt(skills: Skill[], limits: { maxChars?: number; maxCount?: number } = {}): string {
   return buildWorkspaceSkillsPrompt("/fake", {
     entries: skills.map(makeEntry),
     config: {
@@ -182,11 +175,7 @@ describe("applySkillsPromptLimits (via buildWorkspaceSkillsPrompt)", () => {
     // skills that actually fit after compaction.
     const home = os.homedir();
     const skills = Array.from({ length: 30 }, (_, i) =>
-      makeSkill(
-        `skill-${i}`,
-        "A".repeat(200),
-        `${home}/.openclaw/workspace/skills/skill-${i}/SKILL.md`,
-      ),
+      makeSkill(`skill-${i}`, "A".repeat(200), `${home}/.openclaw/workspace/skills/skill-${i}/SKILL.md`),
     );
     // Compute compacted lengths (what the prompt will actually contain)
     const compactedSkills = skills.map((s) => ({

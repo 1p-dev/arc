@@ -81,8 +81,7 @@ export async function buildChannelAccountSnapshot<ResolvedAccount>(params: {
   audit?: unknown;
 }): Promise<ChannelAccountSnapshot> {
   const inspectedAccount = await inspectChannelAccount(params);
-  const account =
-    inspectedAccount ?? params.plugin.config.resolveAccount(params.cfg, params.accountId);
+  const account = inspectedAccount ?? params.plugin.config.resolveAccount(params.cfg, params.accountId);
   return await buildSnapshotFromAccount({
     ...params,
     account,

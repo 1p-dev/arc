@@ -90,10 +90,7 @@ describe("agents add command", () => {
   it("refuses to create or update the reserved Engram agent", async () => {
     readConfigFileSnapshotMock.mockResolvedValue({ ...baseConfigSnapshot });
 
-    await agentsAddCommand(
-      { name: "Engram", workspace: "/tmp/replacement-engram", nonInteractive: true },
-      runtime,
-    );
+    await agentsAddCommand({ name: "Engram", workspace: "/tmp/replacement-engram", nonInteractive: true }, runtime);
 
     expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining('"engram" is reserved'));
     expect(runtime.exit).toHaveBeenCalledWith(1);

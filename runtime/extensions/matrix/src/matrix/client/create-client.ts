@@ -3,11 +3,7 @@ import type { SsrFPolicy } from "../../runtime-api.js";
 import { MatrixClient } from "../sdk.js";
 import { resolveValidatedMatrixHomeserverUrl } from "./config.js";
 import { ensureMatrixSdkLoggingConfigured } from "./logging.js";
-import {
-  maybeMigrateLegacyStorage,
-  resolveMatrixStoragePaths,
-  writeStorageMeta,
-} from "./storage.js";
+import { maybeMigrateLegacyStorage, resolveMatrixStoragePaths, writeStorageMeta } from "./storage.js";
 
 export async function createMatrixClient(params: {
   homeserver: string;
