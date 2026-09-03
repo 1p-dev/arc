@@ -295,7 +295,7 @@ describe("resolvePreferredEasyTmpDir", () => {
         lstatSync,
         fallbackLstatSync,
       }),
-    ).toThrow(/Unsafe fallback OpenClaw temp dir/);
+    ).toThrow(/Unsafe fallback Easy temp dir/);
   });
 
   it("creates fallback directory when missing, then validates ownership and mode", () => {
@@ -424,6 +424,6 @@ describe("resolvePreferredEasyTmpDir", () => {
         tmpdir: vi.fn(() => "/var/fallback"),
         warn: vi.fn(),
       }),
-    ).toThrow(/Unable to create fallback OpenClaw temp dir/);
+    ).toThrow(/Unable to create fallback Easy temp dir/);
   });
 });

@@ -80,7 +80,7 @@ describe("resolveSandboxedMediaSource", () => {
       expected: path.join(easyTmpDir, "image.png"),
     },
     {
-      name: "file:// URLs pointing to preferred OpenClaw tmp root",
+      name: "file:// URLs pointing to preferred Easy tmp root",
       media: pathToFileURL(path.join(easyTmpDir, "photo.png")).href,
       expected: path.join(easyTmpDir, "photo.png"),
     },

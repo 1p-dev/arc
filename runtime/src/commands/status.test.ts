@@ -561,7 +561,7 @@ describe("statusCommand", () => {
     ]);
     const logs = await runStatusAndGetLogs();
     for (const token of [
-      "OpenClaw status",
+      "Easy status",
       "Overview",
       "Security audit",
       "Summary:",

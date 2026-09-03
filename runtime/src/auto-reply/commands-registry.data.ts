@@ -556,7 +556,7 @@ function buildChatCommands(): ChatCommandDefinition[] {
     defineChatCommand({
       key: "restart",
       nativeName: "restart",
-      description: "Restart OpenClaw.",
+      description: "Restart Easy.",
       textAlias: "/restart",
       category: "tools",
     }),

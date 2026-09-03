@@ -399,7 +399,7 @@ export function buildAgentSystemPrompt(params: {
   }
 
   const lines = [
-    // G1 patch: removed "You are a personal assistant running inside Easy."
+    // G1 patch: removed "You are a personal assistant running inside OpenClaw."
     "",
     "## Tooling",
     "Tool availability (filtered by policy):",

@@ -343,7 +343,7 @@ export async function runConfigureWizard(
   runtime: RuntimeEnv = defaultRuntime,
 ) {
   try {
-    intro(opts.command === "update" ? "Easy update wizard" : "OpenClaw configure");
+    intro(opts.command === "update" ? "Easy update wizard" : "Easy configure");
     const prompter = createClackPrompter();
 
     const snapshot = await readConfigFileSnapshot();
