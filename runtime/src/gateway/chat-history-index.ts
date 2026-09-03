@@ -2994,6 +2994,19 @@ function takeHintedCatchupCandidate(hints: Map<string, true>): SessionLocatorCat
   return null;
 }
 
+/**
+ * #684. This picker used to demand `hi.schemaVersion = SCHEMA_VERSION - 1`, the
+ * one version the v6 -> v7 promotion below can walk. That promotion is complete
+ * on every install measured (mai and tenant 1a2b3c4e, 2026-09-04: not one row
+ * below v7), so the predicate selected nothing and a row left at 'unindexed' or
+ * 'indexing' could never be drained.
+ *
+ * It was never load-bearing. `runCatchupForCandidate` terminates every version
+ * it meets in a single slice: the current one marks ready, the previous one
+ * promotes, anything older marks stale for the foreground rebuild. Bounding the
+ * pick by version could therefore only strand rows, so the bound is now just
+ * "not from the future", which a downgraded install could still produce.
+ */
 function selectPersistedCatchupCandidate(): SessionLocatorCatchupCandidate | null {
   try {
     const retryBefore = new Date(Date.now() - LOCATOR_CATCHUP_FAILED_RETRY_MS).toISOString();
@@ -3005,7 +3018,7 @@ function selectPersistedCatchupCandidate(): SessionLocatorCatchupCandidate | nul
              JOIN session_index si ON si.sessionKey = sl.sessionKey
              JOIN chat_history_index hi ON hi.sessionId = si.sessionId
             WHERE si.deletedAt IS NULL
-              AND hi.schemaVersion = ?
+              AND hi.schemaVersion <= ?
               AND (
                 sl.state IN ('indexing', 'unindexed') OR
                 (sl.state = 'failed' AND sl.updatedAt <= ?)
@@ -3019,13 +3032,23 @@ function selectPersistedCatchupCandidate(): SessionLocatorCatchupCandidate | nul
                      sl.sessionKey ASC
             LIMIT 1`,
         )
-        .get(...sqlParams(SCHEMA_VERSION - 1, retryBefore)) as SessionLocatorCatchupCandidate | undefined) ?? null
+        .get(...sqlParams(SCHEMA_VERSION, retryBefore)) as SessionLocatorCatchupCandidate | undefined) ?? null
     );
   } catch {
     return null;
   }
 }
 
+/**
+ * The cold lane picks sessions with no locator row at all, so it is deliberately
+ * NOT widened to the current version the way the persisted lane above is. Every
+ * session that has ever been read has a row, and a current index needs nothing
+ * doing, so admitting the current version here would enqueue a tenant's whole
+ * catalogue to write rows that say nothing -- the unbounded sweep #679 removed.
+ * Below the current version there is real work, and stranding it was the same
+ * defect: `< SCHEMA_VERSION` promotes the previous version and hands anything
+ * older to the foreground rebuild.
+ */
 function selectColdCatchupCandidate(): SessionLocatorCatchupCandidate | null {
   try {
     return (
@@ -3036,14 +3059,14 @@ function selectColdCatchupCandidate(): SessionLocatorCatchupCandidate | null {
              JOIN session_index si ON si.sessionId = hi.sessionId
              LEFT JOIN session_locator_state sl ON sl.sessionKey = si.sessionKey
             WHERE si.deletedAt IS NULL
-              AND hi.schemaVersion = ?
+              AND hi.schemaVersion < ?
               AND (sl.state IS NULL OR sl.state NOT IN ('ready', 'stale', 'failed'))
             ORDER BY CASE WHEN si.lastTextAt IS NULL THEN 1 ELSE 0 END,
                      si.lastTextAt DESC,
                      si.sessionKey ASC
             LIMIT 1`,
         )
-        .get(SCHEMA_VERSION - 1) as SessionLocatorCatchupCandidate | undefined) ?? null
+        .get(SCHEMA_VERSION) as SessionLocatorCatchupCandidate | undefined) ?? null
     );
   } catch {
     return null;
@@ -3125,6 +3148,11 @@ function runCatchupForCandidate(candidate: SessionLocatorCatchupCandidate): Sess
   if (!header) {
     return { status: "idle" };
   }
+  // A current index needs no walk: `buildFull` captures entryId and turnNo for
+  // every line it writes, so the offsets already hold everything `classifyLine`
+  // could extract. Settling the row is the whole of the work, and since #684
+  // widened the pickers this is the branch that drains a row the resolver or a
+  // watch left behind on a session that was never read again.
   if (header.schemaVersion === SCHEMA_VERSION) {
     markLocatorReadyBestEffort(candidate.sessionKey, header.itemCount);
     return {
