@@ -49,6 +49,28 @@ afterAll(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 });
 
+/**
+ * test-all.sh's summariser, lifted out of the script and written to a temp file
+ * so a test can run THE SAME code the battery runs. Reading it out of the shell
+ * script keeps them from drifting: if the block moves or is renamed, this throws
+ * rather than silently pinning a stale copy.
+ */
+let summariserCache: string | undefined;
+const summariserPath = (): string => {
+  if (summariserCache) return summariserCache;
+  const script = readFileSync(join(ROOT, "scripts/test-all.sh"), "utf8");
+  const start = script.indexOf('python3 - "$OUT/$name.log" <<\'PY\'');
+  const end = script.indexOf("\nPY\n", start);
+  if (start === -1 || end === -1) {
+    throw new Error("test-all.sh's summariser block was not found -- it moved, and this pin must follow it");
+  }
+  const body = script.slice(script.indexOf("\n", start) + 1, end);
+  const file = join(tempTree(), "summariser.py");
+  writeFileSync(file, body);
+  summariserCache = file;
+  return file;
+};
+
 const sh = (script: string, args: string[], cwd = ROOT, env?: Record<string, string>) =>
   execFileSync("bash", [script, ...args], {
     cwd,
@@ -191,46 +213,30 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
   });
 
   it("reads a lane's counts even when the lane writes them in colour", () => {
-    // This replaces a pin on the WORKAROUND. The workflow used to force
-    // NO_COLOR/FORCE_COLOR because vitest writes `\x1b[2m Test Files \x1b[22m
-    // ...`, so the line began with an ESCAPE rather than the space the row
-    // regex wanted, and every vitest lane came back NO-SUMMARY on the first CI
-    // battery while several had passed. That pin asserted the two env vars were
-    // present and said to delete it once the summariser stripped ANSI. a71617e60
-    // strips it, so the env vars are gone and this pins the CAUSE instead: run a
-    // real lane with colour FORCED ON and require parsed counts.
+    // Asserts the ANSI strip (a71617e60) against a CAPTURED fixture rather than
+    // a live lane. The previous version invoked search-indexer through
+    // test-all.sh, which coupled it twice: once to that lane's exit code (fixed
+    // in 77e73f431) and once to whether the JOB running this suite happens to
+    // have search-indexer's dependencies -- in CI run 33784096559 it did not,
+    // and 5 of its 8 files were red for want of better-sqlite3, zod and yaml.
+    // A pin about parsing must not depend on a foreign package being installed.
     //
-    // Pinning the workaround would have kept CI and the dev box on different
-    // output for as long as nobody revisited it, and left a second mechanism
-    // load-bearing without anyone remembering. search-indexer is the smallest
-    // lane that actually prints counts -- runtime-line collects nothing, so it
-    // never exercises the row regex at all.
-    // shAny(), because this pin is about PARSING and must not also depend on the
-    // lane passing. The first version used sh(), which throws on a non-zero
-    // exit; in CI run 33784096559 search-indexer was genuinely unhealthy (5 of 8
-    // files red), the runner threw, and this pin failed for a reason it never
-    // asserted. Using shFails() instead would have been the opposite error --
-    // it returns "" on success, and `not.toContain(...)` against "" passes
-    // vacuously.
-    //
-    // So: assert that a count line was PARSED, and say nothing about the verdict.
-    // The regex deliberately allows a failing lane -- what matters is that the
-    // summariser read numbers out of coloured output rather than reporting
-    // NO-SUMMARY, which is what it did before the ANSI strip landed.
-    const r = shAny(join(ROOT, "scripts/test-all.sh"), ["--no-lock", "--lanes=search-indexer"], ROOT, {
-      FORCE_COLOR: "3",
-      NO_COLOR: "",
-    });
-    // The lane's OWN row is what must carry counts. Asserting
-    // `not.toContain("NO-SUMMARY")` across the whole output was wrong for a
-    // third reason, found by forcing the lane to fail: the NOT CLEAN verdict
-    // line literally reads "...a non-zero exit or NO-SUMMARY", so the phrase is
-    // present in any run with a failing lane. The assertion has to look at the
-    // row, not the transcript.
-    const row = r.out.split("\n").find((line) => line.startsWith("=== search-indexer exit="));
-    expect(row, "the lane printed no row at all").toBeDefined();
-    expect(row).toMatch(/^=== search-indexer exit=\d+ files \d+\/\d+f tests \d+\/\d+f/);
-    expect(row).not.toContain("NO-SUMMARY");
+    // The fixture is the real thing: bytes copied from the CI job log that
+    // exposed the bug, where vitest wrote its summary through a TTY-detecting
+    // reporter. Keeping the escapes literal is the point -- a fixture with the
+    // colour stripped out would pass against the very parser that could not
+    // read the original.
+    const coloured = [
+      "\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m13 passed\u001b[39m\u001b[22m (13)",
+      "\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m107 passed\u001b[39m\u001b[22m (107)",
+    ].join("\n");
+    const log = join(tempTree(), "coloured-lane.log");
+    writeFileSync(log, `${coloured}\n`);
+
+    const summary = execFileSync("python3", [summariserPath(), log], {
+      encoding: "utf8",
+    }).trim();
+    expect(summary).toBe("files 13/0f tests 107/0f");
   });
 
   it("fails the job on the lane's own classification, not on a rederived verdict", () => {
