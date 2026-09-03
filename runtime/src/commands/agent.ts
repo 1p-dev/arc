@@ -50,7 +50,7 @@ import { lookupCachedContextTokens } from "../agents/context-cache.js";
 import { buildAgentRequestTimeContext, buildAgentTurnPromptWithTimeContext } from "../agents/current-time.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { FailoverError } from "../agents/failover-error.js";
-import { formatAgentInternalEventsForPrompt } from "../agents/internal-events.js";
+import { prependAgentInternalEventContext } from "../agents/internal-events.js";
 import { resolveAgentLaneDefaultTimeoutSeconds, resolveEmbeddedAgentRunTimeoutMs } from "../agents/lanes.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
@@ -305,17 +305,6 @@ async function persistSessionEntry(params: PersistSessionEntryParams): Promise<v
   if (ttAt) {
     log.info(`[turn-timing] persist-session-entry session=${ttTag(params.sessionKey)} ms=${Date.now() - ttAt}`);
   }
-}
-
-function prependInternalEventContext(body: string, events: AgentCommandOpts["internalEvents"]): string {
-  if (body.includes("OpenClaw runtime context (internal):")) {
-    return body;
-  }
-  const renderedEvents = formatAgentInternalEventsForPrompt(events);
-  if (!renderedEvents) {
-    return body;
-  }
-  return [renderedEvents, body].filter(Boolean).join("\n\n");
 }
 
 const EXTERNAL_TRANSCRIPT_USAGE = {
@@ -733,7 +722,7 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
   // the caller will short-circuit before an LLM turn instead of resending the
   // raw "/model ..." string as a user message on the freshly switched model.
   const isDirectiveOnly = modelDirective.hasDirective && !modelDirective.cleaned.trim();
-  const body = isDirectiveOnly ? "" : prependInternalEventContext(message || rawMessage, opts.internalEvents);
+  const body = isDirectiveOnly ? "" : prependAgentInternalEventContext(message || rawMessage, opts.internalEvents);
   if (!opts.to && !opts.sessionId && !opts.sessionKey && !opts.agentId) {
     throw new Error("Pass --to <E.164>, --session-id, or --agent to choose a session");
   }
