@@ -215,11 +215,17 @@ describe("whatsapp setup wizard", () => {
 
     expect(loginWebMock).not.toHaveBeenCalled();
     expect(harness.note).not.toHaveBeenCalledWith(
-      expect.stringContaining("openclaw channels login"),
+      expect.stringContaining("easy channels login"),
       "WhatsApp",
     );
   });
 
+  /**
+   * `easy channels login`: the note goes through `formatCliCommand`, whose
+   * default command name became `easy` with the rename. The negative pin above
+   * moves with it -- left on the retired spelling it would have passed for the
+   * wrong reason, matching nothing whatever the wizard said.
+   */
   it("shows follow-up login command note when not linked and linking is skipped", async () => {
     pathExistsMock.mockResolvedValue(false);
     const harness = createSeparatePhoneHarness({
@@ -231,7 +237,7 @@ describe("whatsapp setup wizard", () => {
     });
 
     expect(harness.note).toHaveBeenCalledWith(
-      expect.stringContaining("openclaw channels login"),
+      expect.stringContaining("easy channels login"),
       "WhatsApp",
     );
   });
