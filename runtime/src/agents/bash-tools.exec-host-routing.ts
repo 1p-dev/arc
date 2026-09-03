@@ -16,7 +16,7 @@
 // stated remedy was the other one's trigger:
 //
 //   exec                 -> "sandbox runtime is unavailable ... set tools.exec.host to gateway"
-//   exec host=runtime    -> "exec host not allowed ... configure tools.exec.host=sandbox"
+//   exec host=gateway    -> "exec host not allowed ... configure tools.exec.host=sandbox"
 //
 // That closed loop stalled a real job (issue #386, split from #371; instance
 // tenant.example.com, v0.3.142). The coordinator could not tell the dead end from a
@@ -132,7 +132,7 @@ function noExecutionRoute(params: {
  * Decide where an exec call runs, or why it cannot run.
  *
  * Order matters. The contradiction is checked FIRST, because it is reachable by
- * every shape of call -- with no host, with host=sandbox, or with host=runtime --
+ * every shape of call -- with no host, with host=sandbox, or with host=gateway --
  * and each of those would otherwise surface as a different generic refusal that
  * hides the single underlying cause.
  *
