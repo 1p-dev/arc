@@ -1,8 +1,16 @@
 import os from "node:os";
 import path from "node:path";
-import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
+import {
+  EASY_CONFIG_PATH_ENV,
+  EASY_STATE_DIR_ENV,
+  type EasyEnvAlias,
+  requireEasyEnvAlias,
+} from "../canon/env-names.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { isValidProfileName } from "./profile-utils.js";
+
+/** The `--dev` gateway port pair; the canon owns both spellings. */
+const EASY_GATEWAY_PORT_ENV = requireEasyEnvAlias("EASY_GATEWAY_PORT");
 
 export type CliProfileParseResult =
   | { ok: true; profile: string | null; argv: string[] }
@@ -98,6 +106,37 @@ function resolveProfileStateDir(
   return path.join(resolveRequiredHomeDir(env as NodeJS.ProcessEnv, homedir), `.openclaw${suffix}`);
 }
 
+/**
+ * The profile's one rule for a DERIVED default, applied to every value it
+ * fills so a third copy cannot drift off it (the `--dev` gateway port did:
+ * it read and wrote the Easy name alone, so a host-set
+ * `OPENCLAW_GATEWAY_PORT` was overridden rather than respected, and the
+ * bundled `device-pair` and `mattermost` extensions -- which still read the
+ * legacy spelling directly -- were left on the default port).
+ *
+ * An explicit value in EITHER spelling wins and is left exactly as found:
+ * copying a host-set legacy value onto the Easy name would mask the
+ * `[deprecated-env]` notice the straggler grep exists to find. A value the
+ * profile derives is written under BOTH spellings -- the Easy name keeps the
+ * canon's own read silent (a legacy-only write fired a false notice, R1/D1
+ * 2026-09-02), the legacy name keeps the not-yet-converted direct readers
+ * working. Returns the value in force either way.
+ */
+function fillDerivedDefault(
+  env: Record<string, string | undefined>,
+  name: EasyEnvAlias,
+  derive: () => string,
+): string {
+  const explicit = env[name.easy]?.trim() || env[name.legacy]?.trim();
+  if (explicit) {
+    return explicit;
+  }
+  const derived = derive();
+  env[name.easy] = derived;
+  env[name.legacy] = derived;
+  return derived;
+}
+
 export function applyCliProfileEnv(params: {
   profile: string;
   env?: Record<string, string | undefined>;
@@ -113,32 +152,13 @@ export function applyCliProfileEnv(params: {
   // Convenience only: fill defaults, never override explicit env values.
   env.EASY_PROFILE = profile;
 
-  // An explicit value in EITHER spelling is respected (the canon prefers the
-  // Easy name, so a legacy-spelled default here would silently lose to a
-  // host-set EASY_STATE_DIR and split state). Values the profile DERIVES are
-  // written under BOTH spellings: the Easy name keeps the canon's own read
-  // silent (a legacy-only pin fired a false [deprecated-env] notice, R1/D1
-  // 2026-09-02), the legacy name keeps not-yet-converted direct readers (the
-  // daemon service env snapshot among them) working. A host-set legacy value
-  // is left exactly as found -- copying it to the Easy name would mask the
-  // genuine deprecation notice the straggler grep exists to find.
-  const explicitStateDir =
-    env[EASY_STATE_DIR_ENV.easy]?.trim() || env[EASY_STATE_DIR_ENV.legacy]?.trim();
-  const stateDir = explicitStateDir || resolveProfileStateDir(profile, env, homedir);
-  if (!explicitStateDir) {
-    env[EASY_STATE_DIR_ENV.easy] = stateDir;
-    env[EASY_STATE_DIR_ENV.legacy] = stateDir;
-  }
+  const stateDir = fillDerivedDefault(env, EASY_STATE_DIR_ENV, () =>
+    resolveProfileStateDir(profile, env, homedir),
+  );
 
-  const explicitConfigPath =
-    env[EASY_CONFIG_PATH_ENV.easy]?.trim() || env[EASY_CONFIG_PATH_ENV.legacy]?.trim();
-  if (!explicitConfigPath) {
-    const configPath = path.join(stateDir, "openclaw.json");
-    env[EASY_CONFIG_PATH_ENV.easy] = configPath;
-    env[EASY_CONFIG_PATH_ENV.legacy] = configPath;
-  }
+  fillDerivedDefault(env, EASY_CONFIG_PATH_ENV, () => path.join(stateDir, "openclaw.json"));
 
-  if (profile === "dev" && !env.EASY_GATEWAY_PORT?.trim()) {
-    env.EASY_GATEWAY_PORT = "19001";
+  if (profile === "dev") {
+    fillDerivedDefault(env, EASY_GATEWAY_PORT_ENV, () => "19001");
   }
 }
