@@ -1334,6 +1334,47 @@
 @media (prefers-reduced-motion: reduce) {
   .easy-loader__bar { animation: none; transform: scaleY(0.8); opacity: 0.85; }
 }
+/* The new-chat greeting sweeping in left to right. A soft mask edge travels
+   across the line, so each letter surfaces as the edge passes it -- one after
+   another, in reading order -- while the text stays a single run of glyphs.
+   Splitting it into per-character spans would give the same beat but break
+   every kerning pair, which shows at display size on a serif. The mask is
+   250% wide with a 10% soft band, so the band is a quarter of the line: a
+   few letters emerging at once rather than a hard wipe or a slow dissolve.
+   540ms, inside the 600ms after which the hero drops its intro class. */
+@keyframes hero-sweep {
+  from { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
+  to   { -webkit-mask-position: 0% 0; mask-position: 0% 0; }
+}
+.hero-sweep {
+  -webkit-mask-image: linear-gradient(to right, #000 45%, transparent 55%);
+  mask-image: linear-gradient(to right, #000 45%, transparent 55%);
+  -webkit-mask-size: 250% 100%;
+  mask-size: 250% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  animation: hero-sweep 540ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-sweep { animation: none; -webkit-mask-image: none; mask-image: none; }
+}
+
+/* The three brand swooshes drawing themselves in on the new-chat hero. Each
+   line rises from the baseline under a clip that wipes upward, so it grows at
+   its true shape rather than being scaled into it -- scaling would flatten the
+   hook at the foot and spring it back. The stagger is shorter than the
+   duration, so the three overlap and read as one gesture. */
+@keyframes easy-swoosh-grow {
+  from { clip-path: inset(100% 0 0 0); }
+  to   { clip-path: inset(0 0 0 0); }
+}
+.easy-swoosh__line {
+  animation: easy-swoosh-grow 240ms cubic-bezier(0.33, 1.02, 0.58, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .easy-swoosh__line { animation: none; }
+}
+
 /* Solid black when hovering directly over the composer as a drop target */
 .dropzone-mesh[data-dragging] .composer-root:hover {
   border-color: hsl(var(--foreground)) !important;

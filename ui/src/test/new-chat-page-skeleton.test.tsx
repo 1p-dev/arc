@@ -32,8 +32,8 @@ describe("new chat page skeleton", () => {
     // The hero h1 alone, now that the tagline beneath it is parked: the old
     // reservation carried a 16px gap and a 20px line the page no longer draws.
     expect(container.querySelector('[data-layout-reservation="hero-copy"]')).toHaveClass(
-      "h-[39px]",
-      "sm:h-[53px]",
+      "h-[31px]",
+      "sm:h-[42px]",
     );
     expect(container.querySelector('[data-skeleton="composer"]')).toHaveClass("md:max-w-[795px]");
     const composerShell = container.querySelector('[data-skeleton="composer-shell"]');

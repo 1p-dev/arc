@@ -56,12 +56,14 @@ export function NewChatPageSkeleton() {
       <span className="sr-only">Loading new chat</span>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-none md:overflow-visible">
         <div className="w-full space-y-10 pb-10 pt-[15vh] md:pt-0">
-          {/* The hero h1 alone: 2.28rem x 1.08 and 3.2rem x 1.04. The quick-
-              switch agent strip that led this stack, and the tagline that added
-              a gap and a line under the h1, are parked (./parked). */}
+          {/* The hero h1 alone: 1.85rem x 1.06 and 2.55rem x 1.02. The brand
+              swooshes beside the greeting are shorter than its line box, so the
+              text still sets the row. The quick-switch agent strip that led this
+              stack, and the tagline that added a gap and a line under the h1,
+              are parked (./parked). */}
           <div
             data-layout-reservation="hero-copy"
-            className="h-[39px] w-full sm:h-[53px]"
+            className="h-[31px] w-full sm:h-[42px]"
             aria-hidden="true"
           />
         </div>

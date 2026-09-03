@@ -38,6 +38,7 @@ import {
   sidebarAgentSelectionAfterChatOpen,
 } from "@/lib/sidebar-agent-scope";
 import type { AgentEntry } from "@/monitors/agents";
+import { EasySwoosh } from "@/components/EasySwoosh";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
@@ -474,12 +475,15 @@ function AgentNamePicker({
     setOpen(false);
   };
 
-  // The name reads as a link inside the serif heading: a soft underline that
-  // brightens to brand-indigo on hover so it's clearly clickable.
+  // The name reads as a link inside the heading: a soft underline that
+  // brightens to brand-indigo on hover so it's clearly clickable. It holds that
+  // brightened state while the list is open (both the popover and the drawer
+  // trigger carry data-state), so the name stays visibly tied to the panel it
+  // opened instead of going cold the moment the pointer moves onto the list.
   const trigger = (
     <button
       type="button"
-      className="text-foreground underline decoration-2 decoration-foreground/25 underline-offset-[6px] transition-colors hover:text-brand-icon hover:decoration-brand-icon focus:outline-none"
+      className="text-foreground underline decoration-2 decoration-foreground/25 underline-offset-[6px] transition-colors hover:text-brand-icon hover:decoration-brand-icon data-[state=open]:text-brand-icon data-[state=open]:decoration-brand-icon focus:outline-none"
       title="Switch agent"
     >
       {name}
@@ -521,15 +525,20 @@ function AgentNamePicker({
 // Once the serif display font has loaded in this session, stay ready across
 // remounts. The home chat subtree remounts on agent/runtime changes; without a
 // sticky flag the title could flash back to the fallback font each time.
-let SERIF_READY = false;
+let HERO_FONT_READY = false;
 
 // Whether the hero's zoom/bounce entrance has already played this page load, so
 // the remount of the chat subtree doesn't replay it.
 let HERO_INTRO_DONE = false;
 
 /**
- * True once Instrument Serif is genuinely loaded, so the hero can stay hidden
- * until then and fade in without a fallback-font flash/reflow.
+ * True once the hero's display face is genuinely loaded, so the hero can stay
+ * hidden until then and fade in without a fallback-font flash/reflow.
+ *
+ * Newsreader loads with `display=swap`, which paints a fallback and then swaps
+ * -- a visible reflow at 2.8rem, and a serif swapping in over a fallback serif
+ * moves every word. This gate is what turns that into a clean fade, so it stays
+ * even though the face is no longer loaded with `display=block`.
  *
  * We poll `fonts.load()` until it returns a non-empty face set rather than
  * trusting `fonts.check()`: `check()` reports "true" when the @font-face is not
@@ -538,25 +547,25 @@ let HERO_INTRO_DONE = false;
  * face is registered AND loaded. Fails open after ~2.4s so the title can never
  * stay hidden (e.g. fonts blocked offline).
  */
-function useSerifReady(): boolean {
-  const [ready, setReady] = useState(SERIF_READY);
+function useHeroFontReady(): boolean {
+  const [ready, setReady] = useState(HERO_FONT_READY);
   useEffect(() => {
     if (ready) return;
     const fonts = typeof document !== "undefined" ? document.fonts : undefined;
     if (!fonts) {
-      SERIF_READY = true;
+      HERO_FONT_READY = true;
       setReady(true);
       return;
     }
     let cancelled = false;
     let tries = 0;
     const finish = () => {
-      SERIF_READY = true;
+      HERO_FONT_READY = true;
       if (!cancelled) setReady(true);
     };
     const attempt = () => {
       fonts
-        .load('1em "Instrument Serif"')
+        .load('400 1em "Newsreader"')
         .then((faces) => {
           if (cancelled) return;
           if (faces.length > 0 || ++tries > 60) {
@@ -608,27 +617,28 @@ export default function Dashboard() {
   // Cross-device agent usage (recency + frequency), recorded when a chat is
   // actually started. Ranks the quick-switch row + the agent selector.
   const { usage } = useAgentUsage();
-  // Hold the serif hero hidden until Instrument Serif is loaded, then fade it
+  // Hold the hero hidden until its display face is loaded, then fade it
   // in, so the font swap doesn't reflow the heading after first paint.
-  const serifReady = useSerifReady();
-  // Play the hero's zoom/bounce entrance once per page load. The chat subtree
+  const heroFontReady = useHeroFontReady();
+  // Play the hero's left-to-right sweep once per page load. The chat subtree
   // can remount as the agent selection settles, so gate on a module flag to
-  // stop the bounce replaying on the rebuilt hero.
+  // stop the sweep replaying on the rebuilt hero.
   const [playHeroIntro, setPlayHeroIntro] = useState(() => !HERO_INTRO_DONE);
   useEffect(() => {
-    if (!serifReady) return;
+    if (!heroFontReady) return;
     HERO_INTRO_DONE = true;
-    // The entrance is 500ms (animate-hero-pop, fill both). Once it has played,
-    // drop the class: the chat subtree remounts on every agent switch, and a
-    // rebuilt h1 carrying animate-hero-pop starts back at opacity 0 -- the
-    // "welcome vanishes then fades in again" beat of the agent-switch flash.
-    // After the flip the hero mounts with plain opacity-100. 600ms > the
-    // animation, so the live node just keeps its settled state.
+    // The sweep is 540ms (.hero-sweep, fill both). Once it has played, drop
+    // the class: the chat subtree remounts on every agent switch, and a
+    // rebuilt h1 carrying hero-sweep starts back behind the mask -- the
+    // "welcome vanishes then sweeps in again" beat of the agent-switch flash.
+    // After the flip the hero mounts with plain opacity-100, which also lifts
+    // the mask off the settled node. 600ms > the animation, so the live node
+    // just keeps its finished state.
     if (playHeroIntro) {
       const t = window.setTimeout(() => setPlayHeroIntro(false), 600);
       return () => window.clearTimeout(t);
     }
-  }, [serifReady, playHeroIntro]);
+  }, [heroFontReady, playHeroIntro]);
   const api = useJobsApi();
   const { status: gwStatus } = useGatewayStatus();
 
@@ -1173,22 +1183,44 @@ export default function Dashboard() {
               // the hero sits where it did relative to the composer.
               <div className="w-full space-y-10 pb-10 pt-[15vh] md:pt-0">
                 <HomeAnnouncementModal />
-                {/* Hero: big serif greeting with the current agent's name as a
-                    clickable, underlined picker. */}
+                {/* Hero: the three brand swooshes, then the big serif greeting
+                    with the current agent's name as a clickable, underlined
+                    picker. The swooshes are the ones trailing the "y" of the
+                    wordmark, not the bracket-and-bars easy-mark.svg, which
+                    stays where it is on agent avatars and the sidebar.
+
+                    Sized by height in `em` with the width left to follow, so it
+                    tracks the greeting across the breakpoint and through any
+                    later change to the type scale rather than needing its own
+                    pair of sizes to keep in step. Decorative here -- the
+                    sentence already says everything a screen reader needs -- so
+                    it is hidden rather than given alt text that would be read
+                    out before "How can". */}
                 <div className="w-full max-w-[795px] mx-auto px-3 text-center">
                   <h1 className={cn(
-                    "font-serif font-normal tracking-[-0.01em] text-foreground text-[2.28rem] leading-[1.08] sm:text-[3.2rem] sm:leading-[1.04]",
-                    !serifReady ? "opacity-0" : playHeroIntro ? "animate-hero-pop" : "opacity-100",
+                    // items-baseline, not items-center: a replaced element's baseline is its
+                    // bottom edge, so the swooshes sit ON the text baseline. Centring
+                    // aligned them to the middle of the line box instead, which includes
+                    // the descender space and floated them above the letters.
+                    "flex items-baseline justify-center gap-2 sm:gap-3",
+                    "font-display font-normal tracking-[-0.025em] text-[color-mix(in_srgb,hsl(var(--foreground))_92%,hsl(var(--background)))] text-[1.85rem] leading-[1.06] sm:text-[2.55rem] sm:leading-[1.02]",
+                    !heroFontReady ? "opacity-0" : playHeroIntro ? "hero-sweep" : "opacity-100",
                   )}>
-                    How can{" "}
-                    <AgentNamePicker
-                      agents={agents}
-                      selectedIndex={safeIndex}
-                      onSelect={handleAgentSelect}
-                      usage={usage}
-                      name={name}
-                    />{" "}
-                    help today?
+                    <EasySwoosh
+                      className="relative top-[1px] h-[0.62em] w-auto shrink-0 select-none"
+                      animate={heroFontReady && playHeroIntro}
+                    />
+                    <span>
+                      How can{" "}
+                      <AgentNamePicker
+                        agents={agents}
+                        selectedIndex={safeIndex}
+                        onSelect={handleAgentSelect}
+                        usage={usage}
+                        name={name}
+                      />{" "}
+                      help today?
+                    </span>
                   </h1>
                 </div>
               </div>

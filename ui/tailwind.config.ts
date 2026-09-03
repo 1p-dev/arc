@@ -20,10 +20,14 @@ export default {
        * which matches the SiGMA Figma typography exactly. */
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
-        /* Display serif for the homepage hero ("How can {agent} help today?").
-         * Instrument Serif is an elegant single-weight editorial face -- swap
-         * this one line (and the index.html font link) to change the look. */
-        serif: ['"Instrument Serif"', 'ui-serif', 'Georgia', 'Cambria', '"Times New Roman"', 'Times', 'serif'],
+        /* Display face for the homepage hero ("How can {agent} help today?").
+         * Newsreader is a contemporary text serif: moderate contrast, upright
+         * and warm, set at regular weight rather than the editorial display
+         * cut Instrument Serif gave. Variable on optical size, which the
+         * browser drives from the font-size, so the hero gets the display
+         * drawing without asking. Swap this line, the index.html link and the
+         * useHeroFontReady probe together to change the look. */
+        display: ['Newsreader', 'ui-serif', 'Georgia', 'Cambria', '"Times New Roman"', 'Times', 'serif'],
       },
       letterSpacing: {
         /* Figma applies a subtle negative tracking on Inter (~-0.02em across the
@@ -136,14 +140,6 @@ export default {
           "75%": { transform: "scale(0.96)" },
           "100%": { opacity: "1", transform: "scale(1)" },
         },
-        // Homepage hero entrance: a slight zoom up with a soft bounce, played
-        // once the serif font has loaded.
-        "hero-pop": {
-          "0%": { opacity: "0", transform: "scale(0.9)" },
-          "55%": { opacity: "1", transform: "scale(1.04)" },
-          "78%": { transform: "scale(0.99)" },
-          "100%": { opacity: "1", transform: "scale(1)" },
-        },
         // Continuous upward stream of chevrons (hover hint above the prompt
         // card). Translates by exactly one chevron step (icon 16px minus the
         // 8px overlap from -space-y-2) so the marquee loop is seamless.
@@ -168,7 +164,6 @@ export default {
         // Fade + slight overshoot bounce when the brand logo first paints.
         "logo-pop": "logo-pop 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) both",
         "card-bounce-in": "card-bounce-in 0.42s ease-out both",
-        "hero-pop": "hero-pop 0.5s ease-out both",
         "chevron-stream": "chevron-stream 0.4s linear infinite",
         "gateway-bounce-twist": "gateway-bounce-twist 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both",
       },
