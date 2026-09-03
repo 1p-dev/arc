@@ -1,0 +1,130 @@
+/**
+ * The per-attempt resolver over a stub config and the deterministic fake
+ * provider (router-testing: never a curated id). `easy-dev-fake/*` is
+ * uncurated, so its supported levels are the generic base list and its
+ * catalogue default is "off" for a non-reasoning model, which makes the clamp
+ * and the fall-through both observable.
+ */
+import { describe, expect, it } from "vitest";
+import type { EasyConfig } from "../config/config.js";
+import { resolveAttemptThinking } from "./thinking-resolution.js";
+
+const PROVIDER = "easy-dev-fake";
+const MODEL = "echo-32k";
+const KEY = `${PROVIDER}/${MODEL}`;
+const OTHER = `${PROVIDER}/echo-64k`;
+
+const base = { cfg: {} as EasyConfig, provider: PROVIDER, model: MODEL };
+
+describe("resolveAttemptThinking", () => {
+  it("answers from the catalogue when nothing else names a level", () => {
+    const result = resolveAttemptThinking(base);
+    expect(result.source).toBe("catalogue");
+    expect(result.level).toBe("off");
+    expect(result.requested).toBeUndefined();
+    expect(result.allowed).toContain("high");
+  });
+
+  it("reads the Effort tab's global and per-model defaults in that order", () => {
+    const global = { agents: { defaults: { thinkingDefault: "high" } } } as EasyConfig;
+    expect(resolveAttemptThinking({ ...base, cfg: global })).toMatchObject({ level: "high", source: "global-default" });
+
+    const perModel = {
+      agents: { defaults: { thinkingDefault: "high", models: { [KEY]: { params: { thinking: "medium" } } } } },
+    } as unknown as EasyConfig;
+    expect(resolveAttemptThinking({ ...base, cfg: perModel })).toMatchObject({
+      level: "medium",
+      source: "model-default",
+    });
+  });
+
+  it("puts the per-agent default above the per-model default and reads it only for that agent", () => {
+    const cfg = {
+      agents: {
+        defaults: { models: { [KEY]: { params: { thinking: "medium" } } } },
+        list: [{ id: "dev-fake-agent", thinkingDefault: "low" }],
+      },
+    } as unknown as EasyConfig;
+    expect(resolveAttemptThinking({ ...base, cfg, agentId: "dev-fake-agent" })).toMatchObject({
+      level: "low",
+      source: "agent-default",
+    });
+    expect(resolveAttemptThinking({ ...base, cfg, agentId: "someone-else" })).toMatchObject({
+      level: "medium",
+      source: "model-default",
+    });
+  });
+
+  it("takes the chain entry's level for the attempted model, by key, and reports the rule", () => {
+    const route = {
+      source: "rule",
+      matchedRuleId: "voice-tiers",
+      thinking: { [KEY]: "minimal", [OTHER]: "high" },
+    } as const;
+    const cfg = { agents: { list: [{ id: "a", thinkingDefault: "low" }] } } as unknown as EasyConfig;
+    expect(resolveAttemptThinking({ ...base, cfg, agentId: "a", route })).toMatchObject({
+      level: "minimal",
+      source: "entry",
+      routeSource: "rule",
+      ruleId: "voice-tiers",
+    });
+    // The fallback's own entry, when the fallback is the model being attempted.
+    expect(resolveAttemptThinking({ ...base, cfg, agentId: "a", route, model: "echo-64k" })).toMatchObject({
+      level: "high",
+      source: "entry",
+    });
+  });
+
+  it("falls through when the attempted model has no entry in the chain", () => {
+    const route = { source: "rule", matchedRuleId: "r", thinking: { [OTHER]: "high" } } as const;
+    expect(resolveAttemptThinking({ ...base, route })).toMatchObject({ level: "off", source: "catalogue" });
+    expect(resolveAttemptThinking({ ...base, route }).ruleId).toBeUndefined();
+  });
+
+  it("names the route tier for an entry on the default chain or a per-chat route", () => {
+    for (const source of ["default", "session"]) {
+      const result = resolveAttemptThinking({ ...base, route: { source, thinking: { [KEY]: "low" } } });
+      expect(result).toMatchObject({ level: "low", source: "entry", routeSource: source });
+      expect(result.ruleId).toBeUndefined();
+    }
+  });
+
+  it("lets the session inputs win in the ruled order", () => {
+    const route = { source: "rule", thinking: { [KEY]: "minimal" } } as const;
+    expect(resolveAttemptThinking({ ...base, route, session: "high" })).toMatchObject({
+      level: "high",
+      source: "session",
+    });
+    expect(resolveAttemptThinking({ ...base, route, session: "high", telephony: "off" })).toMatchObject({
+      level: "off",
+      source: "telephony",
+    });
+    expect(
+      resolveAttemptThinking({ ...base, route, session: "high", telephony: "off", explicit: "low" }),
+    ).toMatchObject({
+      level: "low",
+      source: "explicit",
+    });
+    expect(
+      resolveAttemptThinking({ ...base, route, session: "high", telephony: "off", explicit: "low", once: "medium" }),
+    ).toMatchObject({ level: "medium", source: "once" });
+  });
+
+  it("clamps to what the model supports and says what was asked for", () => {
+    // The fake provider is uncurated: its base list has no xhigh, so an entry
+    // at xhigh runs at the nearest supported level with the request recorded.
+    const route = { source: "rule", thinking: { [KEY]: "xhigh" } } as const;
+    const result = resolveAttemptThinking({ ...base, route });
+    expect(result.source).toBe("entry");
+    expect(result.requested).toBe("xhigh");
+    expect(result.level).not.toBe("xhigh");
+    expect(result.allowed).toContain(result.level);
+  });
+
+  it("ignores a configured level outside the vocabulary", () => {
+    const cfg = {
+      agents: { defaults: { thinkingDefault: "loud", models: { [KEY]: { params: { thinking: 42 } } } } },
+    } as unknown as EasyConfig;
+    expect(resolveAttemptThinking({ ...base, cfg })).toMatchObject({ level: "off", source: "catalogue" });
+  });
+});
