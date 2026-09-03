@@ -126,6 +126,29 @@ describe("Fold Sources service", () => {
     };
   });
 
+  /**
+   * Fold's own API takes an id OR a slug on every project route, and the slug
+   * is what a person and an agent both have to hand after indexing. Today the
+   * input validator refuses it before anything is opened, so the caller has to
+   * go and look the UUID up. Pinned here as the behaviour the slug support
+   * replaces, with the probe count as the evidence the refusal is a validation
+   * and not a failed open.
+   */
+  it("refuses a Fold project slug in place of the project ID", async () => {
+    const service = createFoldSourcesService(deps);
+
+    await expect(service.create({
+      project: PROJECT_ID,
+      displayName: "Customer handbook",
+      endpointUrl: "https://fold.example.com",
+      foldProjectId: "customer-handbook",
+    }, { actor: "ui" })).rejects.toMatchObject({
+      code: "fold_project_id_invalid",
+      message: "Enter the Fold project ID, not its name or slug.",
+    });
+    expect(deps.probeFoldProject).not.toHaveBeenCalled();
+  });
+
   it("normalises safe endpoints and refuses insecure remote URLs", () => {
     expect(normaliseFoldEndpoint("https://fold.example.com///")).toBe(
       "https://fold.example.com",

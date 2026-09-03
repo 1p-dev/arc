@@ -164,6 +164,26 @@ function seedLabelledMemorySource(): { projectId: string; indexedRoot: string } 
   return { projectId, indexedRoot };
 }
 
+/** A project indexed on the instance's OWN Fold: discovered by the catalogue
+ *  sync, so it carries the instance endpoint and its token var, and bound to no
+ *  Memory Space and no Workspace. The trigger chat's `test-p-map`. */
+function seedInstanceCatalogueProject(): string {
+  vi.stubEnv("FOLD_URL", "https://fold.instance.test");
+  const projectId = createProject({ name: "Instance catalogue" }).id;
+  upsertSource({
+    id: "fold:test-p-map",
+    type: "fold",
+    name: "test-p-map index",
+    config: {
+      slug: "test-p-map",
+      projectId: "44444444-4444-4444-8444-444444444444",
+      url: "https://fold.instance.test",
+      tokenVar: "FOLD_TOKEN",
+    },
+  });
+  return projectId;
+}
+
 const noProviders = {
   fold: 0,
   fts5: 0,
@@ -555,6 +575,45 @@ describe("context_search project source policy", () => {
 
       expect(output).toContain("not an explicitly added custom standalone Fold source");
       expect(getProjectSourceIds(projectA)).toEqual([]);
+    },
+  );
+
+  /**
+   * The instance's own Fold projects, as they stand before this lane.
+   *
+   * `syncSources` discovers every project on every endpoint the instance
+   * registers and writes it as a `fold:<slug>` row carrying that endpoint's URL
+   * and token var, so the credential is already resolvable. What hides it is
+   * the management snapshot's `isManual === true` filter: the policy never sees
+   * the row, and the two management verbs answer as though the project were a
+   * stranger's. These two cases pin that, endpoint and all, at the site the
+   * lane changes.
+   */
+  it("hides a project on the instance's own Fold endpoint from source management", async () => {
+    const projectId = seedInstanceCatalogueProject();
+    const sessionKey = "agent:main:aa:context-instance-catalogue";
+    setSessionProjectId(sessionKey, projectId);
+    const tool = createContextSearchTool("main", undefined, sessionKey);
+
+    const output = await tool.execute("call", { action: "sources" });
+
+    expect(output).toContain("0 visible");
+    expect(output).not.toContain("fold:test-p-map");
+    expect(output).not.toContain("test-p-map index");
+  });
+
+  it.each(["set_defaults", "add_defaults"] as const)(
+    "refuses to connect a project on the instance's own Fold endpoint through %s",
+    async (action) => {
+      const projectId = seedInstanceCatalogueProject();
+      const sessionKey = "agent:main:aa:context-instance-connect";
+      setSessionProjectId(sessionKey, projectId);
+      const tool = createContextSearchTool("main", undefined, sessionKey);
+
+      const output = await tool.execute("call", { action, sourceIds: ["fold:test-p-map"] });
+
+      expect(output).toContain("not an explicitly added custom standalone Fold source");
+      expect(getProjectSourceIds(projectId)).toEqual([]);
     },
   );
 
