@@ -120,22 +120,40 @@ export function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
   for (let r of results) {
     // Normalise path for dedup (strip line ranges)
     const normPath = r.path.replace(/:\d+(-\d+)?$/, "").trim();
-    // Normalise snippet for content-based dedup (first 60 chars, lowercase, no whitespace variance).
+    // Normalise the snippet for content-based dedup: lowercase, no whitespace
+    // variance, and the WHOLE snippet rather than an opening slice.
+    //
+    // It used to be the first 60 characters, which is a guess about identity
+    // rather than a fact (#677): two chunks of one document set, a boilerplate
+    // header, or one shared opening sentence across two files in a Memory Space
+    // all agree on 60 characters while being different results in different
+    // files. Keying on the whole snippet collapses only rows whose content
+    // really is the same.
+    //
     // Compaction histories are distinct operation records addressed by their
     // compaction-entry paths; repeated history prose must not collapse them.
     const snippetKey =
-      r.type === "compaction_report"
-        ? ""
-        : r.snippet
-          ? r.snippet.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 60)
-          : "";
+      r.type === "compaction_report" ? "" : r.snippet ? r.snippet.toLowerCase().replace(/\s+/g, " ").trim() : "";
 
-    // Snippet-based dedup: catches the "same content embedded in N different
-    // docs" case. Same-file pairs fall through to the path merge below (which
-    // preserves line ranges and sections); across different paths the copy
-    // carrying line info always survives -- providers push FTS5 hits before
-    // Fold hits, so dropping the later one blindly used to deterministically
-    // discard the Fold line ranges.
+    // Content dedup, and the whole rule it follows:
+    //
+    //   - same file: fall through to the path merge below, which preserves both
+    //     sides' line ranges and sections (`mergeSameFileResults`);
+    //   - different files, identical snippets (one boilerplate paragraph copied
+    //     into two documents): one row survives, the higher-scored one -- ties
+    //     go to the copy carrying line information, then to the incumbent. It
+    //     keeps its OWN path, span and score and wears the other's provider tag
+    //     and query provenance. That tag is what #676's accounting reads to
+    //     call a strand displayed, so a collapsed row is counted as
+    //     shown-and-merged rather than as trimmed away;
+    //   - different files whose snippets merely open the same way: two rows.
+    //     Two different files are not one result.
+    //
+    // The last clause is #677. Providers push FTS5 hits before Fold hits, so on
+    // an opening-sentence collision the Fold row was deterministically the one
+    // discarded: its score, path, snippet and sections went, only its provider
+    // name stayed behind on a row for a different file, and the fold interleave
+    // group could lose its only member while the tag survived.
     if (snippetKey && snippetKey.length >= 30) {
       const dup = snippetSeen.get(snippetKey);
       if (!dup) {
@@ -144,8 +162,11 @@ export function deduplicateResults(results: UnifiedResult[]): UnifiedResult[] {
         const dupNormPath = dup.path.replace(/:\d+(-\d+)?$/, "").trim();
         const samePath = normPath !== "" && dupNormPath === normPath;
         if (!samePath) {
-          if (hasLineInfo(r) && !hasLineInfo(dup)) {
-            // Replace the line-less copy with this one; keep its provider tag.
+          const dupScore = dup.score ?? -1;
+          const score = r.score ?? -1;
+          const incomingWins = score > dupScore || (score === dupScore && hasLineInfo(r) && !hasLineInfo(dup));
+          if (incomingWins) {
+            // Drop the incumbent copy and carry its provider tag onto this one.
             const dupKey = seenKeyByResult.get(dup);
             if (dupKey !== undefined) {
               seen.delete(dupKey);

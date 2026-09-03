@@ -385,6 +385,66 @@ describe("context_search accounts for every source it was asked for", () => {
     expect(result.text).toMatch(/^Not shown \(result cap\): tools/m);
   });
 
+  it("keeps the pinned source's own row when another file's snippet opens the same way", async () => {
+    // Issue #677, the accounting's blind spot. The content dedup used to key
+    // on the first 60 snippet characters, so a skills row (pushed before Fold)
+    // whose description opened with the same sentence absorbed the Fold hit:
+    // the Fold result object was discarded and only its provider name stayed,
+    // as `skills+fold:easy-docs`. The accounting below reads exactly that tag
+    // to decide a strand was displayed, so the loss showed up in no line at
+    // all -- not `No matches`, not `Not shown (result cap)`.
+    const projectId = seedHealthySource();
+    const opening = "The compiler accepts a build when every artifact resolves and the ledger agrees.";
+    // No line span on the Fold hit: that is the case the 2026-07-18
+    // `hasLineInfo` rescue cannot save, and the one #677 reports.
+    respond = () => ({
+      status: 200,
+      body: {
+        query: "q",
+        results: [
+          {
+            id: "hit-1",
+            title: "Configuration",
+            content: `${opening} The Fold copy then states the rule the reader wants.`,
+            score: 0.545,
+            combined_score: 0.681,
+            metadata: { file_path: "library/docs/technical/reference/configuration.md" },
+            created_at: new Date().toISOString(),
+          },
+        ],
+      },
+    });
+    contextSourceMocks.searchSkills.mockReturnValue([
+      {
+        name: "flow-compiler",
+        description: `${opening} The skill then explains how to run it.`,
+        tags: [],
+        tier: "deferred" as const,
+        path: "/skills/flow-compiler/SKILL.md",
+      },
+    ]);
+
+    const result = await handleSearchWithHits(
+      "main",
+      { query: "Flowdown compiler accepted build", sources: [SOURCE_ID] },
+      undefined,
+      projectId,
+    );
+
+    // Two files, two results. The Fold row is its own row -- not a tag on the
+    // skills row -- and it still carries the path and score Fold gave it.
+    const foldHits = result.hits.filter((hit) => hit.provider.split("+").includes("fold:easy-docs"));
+    expect(foldHits).toHaveLength(1);
+    expect(foldHits[0].provider).toBe("fold:easy-docs");
+    expect(foldHits[0].path).toBe("library/docs/technical/reference/configuration.md");
+    expect(foldHits[0].score).toBeCloseTo(0.681, 5);
+    expect(result.hits.some((hit) => hit.provider === "skills")).toBe(true);
+    // ...and the three accounting classes stay truthful: the strand was
+    // displayed, so it is neither empty nor trimmed.
+    expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
+    expect(result.text).not.toMatch(/^Not shown \(result cap\):.*fold:easy-docs/m);
+  });
+
   it("says the flows strand did not run when the session has no workspace", async () => {
     const projectId = seedHealthySource();
     respond = () => ({ status: 200, body: { query: "q", results: [] } });
