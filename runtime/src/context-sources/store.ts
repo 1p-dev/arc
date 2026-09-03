@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
+import { isInstanceFoldEndpoint } from "../knowledge/fold-instance-endpoints.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 
 const LEGACY_IMPORT_MARKER = "fold_sources_legacy_import_v1";
@@ -386,12 +387,33 @@ function requireSource(db: DatabaseSync, sourceId: string): FoldSourceRow {
   return row;
 }
 
+/** A source whose own fields may be edited: one somebody added by hand. */
 function requireManualSource(db: DatabaseSync, sourceId: string): FoldSourceRow {
   const row = requireSource(db, sourceId);
   if (row.is_manual !== 1) {
     throw new Error("fold_source_not_manual");
   }
   return row;
+}
+
+/**
+ * A source a project may hold a direct edge to.
+ *
+ * The edge table exists so that a Memory Space's or a Workspace's Fold index
+ * can never be connected as though it were an ordinary source, and that is what
+ * this refuses: a row nobody added by hand which sits on no endpoint of ours. A
+ * project on one of this instance's own Fold endpoints passes, because the
+ * instance discovered it and holds its credential -- there was never anything
+ * for a person to add by hand, and refusing it was the defect. Resource-derived
+ * rows are still kept out one layer up, in the source policy, which is the only
+ * place that can tell a Space's index from an ordinary project.
+ */
+function requireConnectableSource(db: DatabaseSync, sourceId: string): FoldSourceRow {
+  const row = requireSource(db, sourceId);
+  if (row.is_manual === 1 || isInstanceFoldEndpoint(row.endpoint_url)) {
+    return row;
+  }
+  throw new Error("fold_source_not_manual");
 }
 
 function manualConfig(
@@ -651,7 +673,7 @@ export function addProjectFoldSource(projectId: string, sourceId: string, priori
   db.exec("BEGIN IMMEDIATE");
   try {
     requireProject(db, projectId);
-    requireManualSource(db, sourceId);
+    requireConnectableSource(db, sourceId);
     db.prepare(
       `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
        VALUES (?, ?, ?, ?)
@@ -678,7 +700,7 @@ export function replaceProjectFoldSources(projectId: string, sourceIds: string[]
   try {
     requireProject(db, projectId);
     for (const sourceId of uniqueSourceIds) {
-      requireManualSource(db, sourceId);
+      requireConnectableSource(db, sourceId);
     }
     const existingRows = listExisting.all(projectId) as Array<{
       source_id: string;

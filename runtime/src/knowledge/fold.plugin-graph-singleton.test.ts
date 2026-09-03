@@ -20,10 +20,10 @@ import { resetFoldSourceCredentialStoreForTests } from "./fold-source-credential
  * second copy, so the proof loads the module by path in the loader's jiti.
  * Held in module scope each graph would get its own:
  *
- * - the endpoint config cache is read ONCE and never invalidated, so two
- *   caches read at two different moments means one graph can answer
- *   `isFoldConfigured()` true while the other answers false, for the same
- *   process, forever;
+ * - the endpoint config cache (now `fold-endpoint-url.ts`, re-exported here) is
+ *   read ONCE and never invalidated, so two caches read at two different
+ *   moments means one graph can answer `isFoldConfigured()` true while the
+ *   other answers false, for the same process, forever;
  * - the credential-store mutation queue would stop serialising, and two
  *   writers would race the vault for one source;
  * - the one-shot endpoint migration would run twice, scrubbing a config and a
@@ -130,12 +130,21 @@ describe("the Fold layer across the plugin loader's second graph", () => {
   });
 
   it("holds the cached client in one record", () => {
-    const sentinel = { client: null, configCache: undefined, sentinel: true };
+    const sentinel = { client: null, sentinel: true };
     const record = resolveGlobalSingleton(Symbol.for("easy.knowledge.fold-client.state"), () => sentinel);
 
     expect(record, "a second graph built its own client cache").not.toBe(sentinel);
-    // The config cache proved above lives in this same record, so one client is
-    // built per credential id for the whole process rather than per graph.
+  });
+
+  it("holds the endpoint config cache in one record", () => {
+    // The URL half of the client lives in `fold-endpoint-url.ts`, so that the
+    // cheap modules asking "is this endpoint ours" do not pull the client, its
+    // request gate and the credential graph. Its cache is the record the case
+    // above reads through both graphs, and it is one per process.
+    const sentinel = { configCache: undefined, sentinel: true };
+    const record = resolveGlobalSingleton(Symbol.for("easy.knowledge.fold-endpoint-url.state"), () => sentinel);
+
+    expect(record, "a second graph built its own endpoint config cache").not.toBe(sentinel);
     expect((record as { configCache?: { url: string | null } }).configCache).toEqual({
       url: "https://first.example/fold",
     });

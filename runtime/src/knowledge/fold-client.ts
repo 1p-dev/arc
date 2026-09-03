@@ -5,12 +5,11 @@
  * This client wraps the REST API exposed by a Fold instance.
  */
 
-import { readFileSync } from "node:fs";
-import { resolveEasyConfigPath } from "../canon/paths.js";
 import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../infra/request-gate.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { FOLD_EMBEDDING_UNAVAILABLE_CODE, FoldEmbeddingUnavailableError } from "./fold-embedding-outage.js";
 import { resolveDefaultFoldEndpointCredential } from "./fold-endpoint-credentials.js";
+import { getFoldBaseUrl, isFoldConfigured, resetFoldEndpointUrlCacheForTests } from "./fold-endpoint-url.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -936,52 +935,22 @@ export class FoldClient {
 // ---------------------------------------------------------------------------
 
 /**
- * The cached client and the once-read endpoint config, held on the process
- * rather than in module scope.
+ * The cached client, held on the process rather than in module scope.
  *
  * Plugin code reaches this module through `easy/plugin-sdk/easy-fold`, which
  * the plugin loader evaluates in its own graph. The per-endpoint search gate is
  * already process-wide (`getGate` keeps its registry on the global), so a split
  * would not double the concurrency bound -- that was checked rather than
- * assumed. What a split WOULD produce is two config caches, read at different
- * moments: one graph can answer `isFoldConfigured()` true while the other
- * answers false for the same process, and the two never reconcile because
- * neither ever re-reads.
+ * assumed. The endpoint config it used to hold beside the client now lives in
+ * `fold-endpoint-url.ts`, on a singleton of its own, for the same reason.
  */
 type FoldClientState = {
   client: { credentialId: string; client: FoldClient } | null;
-  configCache: { url: string | null } | undefined;
 };
 
 const state = resolveGlobalSingleton<FoldClientState>(Symbol.for("easy.knowledge.fold-client.state"), () => ({
   client: null,
-  configCache: undefined,
 }));
-
-function readFoldConfigFromEasy(): { url: string | null } {
-  if (state.configCache !== undefined) {
-    return state.configCache;
-  }
-  try {
-    // The config path is resolved by the canon, never spelled out: k8s and bare
-    // metal put it in different places. Read once and cached below, so an
-    // operator's edit needs a restart.
-    const raw = readFileSync(resolveEasyConfigPath(), "utf-8");
-    const parsed = JSON.parse(raw) as { fold?: { url?: unknown } };
-    const url = typeof parsed?.fold?.url === "string" && parsed.fold.url.trim() ? parsed.fold.url.trim() : null;
-    state.configCache = { url };
-  } catch {
-    state.configCache = { url: null };
-  }
-  return state.configCache;
-}
-
-function resolveFoldUrl(): string | null {
-  // The URL is non-secret routing metadata. Credential resolution and legacy
-  // token migration are owned by fold-endpoint-credentials.
-  const envUrl = process.env.FOLD_URL?.trim() || null;
-  return envUrl ?? readFoldConfigFromEasy().url;
-}
 
 export async function getFoldClient(): Promise<FoldClient | null> {
   const resolved = await resolveDefaultFoldEndpointCredential();
@@ -996,15 +965,6 @@ export async function getFoldClient(): Promise<FoldClient | null> {
   return client;
 }
 
-export function isFoldConfigured(): boolean {
-  return Boolean(resolveFoldUrl());
-}
-
-/** The resolved Fold endpoint URL (env-first, openclaw.json fallback),
- *  trailing-slash-normalised. Null when unconfigured. Lets callers compare a
- *  stored `fold_endpoint_url` against the endpoint the client actually talks
- *  to — healing a binding against the WRONG endpoint on multi-endpoint
- *  installs would corrupt it. */
 /**
  * Drop the cached client and the once-read config.
  *
@@ -1015,10 +975,11 @@ export function isFoldConfigured(): boolean {
  */
 export function resetFoldClientStateForTests(): void {
   state.client = null;
-  state.configCache = undefined;
+  resetFoldEndpointUrlCacheForTests();
 }
 
-export function getFoldBaseUrl(): string | null {
-  const url = resolveFoldUrl();
-  return url ? url.replace(/\/+$/, "") : null;
-}
+// The endpoint URL and the "is Fold configured at all" question live in
+// `fold-endpoint-url.ts` so that modules needing only the URL do not pull this
+// client, its request gate and the credential graph behind it. Re-exported
+// here because that is where every caller already looks for them.
+export { getFoldBaseUrl, isFoldConfigured };

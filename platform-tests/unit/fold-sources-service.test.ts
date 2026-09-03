@@ -28,6 +28,8 @@ describe("Fold Sources service", () => {
   let legacyCredentials: Set<string>;
   let links: Map<string, Set<string>>;
   let resourceDerivedSourceIds: Set<string>;
+  /** Endpoints this instance registers, so a slug there can be resolved. */
+  let instanceEndpoints: Set<string>;
   let deps: FoldSourcesServiceDependencies;
 
   beforeEach(() => {
@@ -36,6 +38,7 @@ describe("Fold Sources service", () => {
     legacyCredentials = new Set();
     links = new Map();
     resourceDerivedSourceIds = new Set();
+    instanceEndpoints = new Set(["https://fold.example.com"]);
     deps = {
       resolveProject: vi.fn(async (value) => {
         if (value === PROJECT_ID || value === "Testing") return PROJECT_ID;
@@ -110,6 +113,21 @@ describe("Fold Sources service", () => {
       deleteLegacyCredential: vi.fn(async (id) => {
         legacyCredentials.delete(id);
       }),
+      resolveInstanceFoldProject: vi.fn(async ({ endpointUrl, projectRef }) =>
+        instanceEndpoints.has(endpointUrl)
+          ? {
+              id: FOLD_PROJECT_ID,
+              slug: projectRef,
+              name: "Customer handbook",
+              provider: "github" as const,
+              root_path: "/srv/customer-handbook",
+              memory_count: 10,
+              include: ["**/*"],
+              exclude: [],
+              created_at: "2026-07-16T00:00:00.000Z",
+              updated_at: "2026-07-16T00:00:00.000Z",
+            }
+          : null),
       probeFoldProject: vi.fn(async (input) => ({
         id: input.foldProjectId,
         slug: "customer-handbook",
@@ -124,6 +142,58 @@ describe("Fold Sources service", () => {
       })),
       emitUpdated: vi.fn(async () => undefined),
     };
+  });
+
+  /**
+   * Fold's own API takes an id OR a slug on every project route, and the slug
+   * is what a person and an agent both have to hand after indexing. Today the
+   * input validator refuses it before anything is opened, so the caller has to
+   * go and look the UUID up. Pinned here as the behaviour the slug support
+   * replaces, with the probe count as the evidence the refusal is a validation
+   * and not a failed open.
+   */
+  it("resolves a slug to the durable project id before writing anything", async () => {
+    const service = createFoldSourcesService(deps);
+
+    const created = await service.create({
+      project: PROJECT_ID,
+      displayName: "Customer handbook",
+      endpointUrl: "https://fold.example.com",
+      foldProjectId: "customer-handbook",
+    }, { actor: "ui" });
+
+    expect(created.source.foldProjectId).toBe(FOLD_PROJECT_ID);
+    // The identity lookup and the probe both key on the resolved id, never the
+    // slug: a slug can be renamed out from under a stored row.
+    expect(deps.findSourceByIdentity).toHaveBeenCalledWith("https://fold.example.com", FOLD_PROJECT_ID);
+    expect(deps.probeFoldProject).toHaveBeenCalledWith(
+      expect.objectContaining({ foldProjectId: FOLD_PROJECT_ID }),
+    );
+  });
+
+  it("refuses a slug when the endpoint is not one this instance registers", async () => {
+    instanceEndpoints.clear();
+    const service = createFoldSourcesService(deps);
+
+    await expect(service.create({
+      project: PROJECT_ID,
+      displayName: "Customer handbook",
+      endpointUrl: "https://fold.example.com",
+      foldProjectId: "customer-handbook",
+    }, { actor: "ui" })).rejects.toMatchObject({ code: "fold_project_slug_unsupported" });
+    expect(deps.probeFoldProject).not.toHaveBeenCalled();
+  });
+
+  it("refuses a project name that is neither an id nor a slug", async () => {
+    const service = createFoldSourcesService(deps);
+
+    await expect(service.create({
+      project: PROJECT_ID,
+      displayName: "Customer handbook",
+      endpointUrl: "https://fold.example.com",
+      foldProjectId: "Customer Handbook",
+    }, { actor: "ui" })).rejects.toMatchObject({ code: "fold_project_id_invalid" });
+    expect(deps.probeFoldProject).not.toHaveBeenCalled();
   });
 
   it("normalises safe endpoints and refuses insecure remote URLs", () => {

@@ -10,6 +10,19 @@ export type ContextProjectRelation = "direct" | "inherited";
 export type ContextSourcePolicySource = {
   id: string;
   type: string;
+  /**
+   * The source was added by hand through `fold_sources`, rather than discovered
+   * by the catalogue sync. Absent means "assume added by hand": a caller that
+   * does not classify its sources gets the behaviour it had before instance
+   * projects became connectable.
+   */
+  custom?: boolean;
+  /**
+   * The source's Fold endpoint is one this instance registers, so the instance
+   * already holds a credential for it (`fold-instance-endpoints.ts`). This is
+   * what makes a project on our own Fold connectable without a captured key.
+   */
+  instanceEndpoint?: boolean;
 };
 
 /** A source explicitly connected to the effective project context. */
@@ -60,6 +73,7 @@ export type ContextSourceSelection =
 export type ContextSourceRejectionReason =
   | "unknown_source"
   | "unsupported_source_type"
+  | "source_not_manageable"
   | "memory_not_in_project"
   | "memory_auto_access_denied"
   | "memory_owned_by_another_agent"
@@ -76,7 +90,7 @@ export type ContextSourceRejection = {
 };
 
 export type ContextSourceProvenance = {
-  via: "project_connection" | "memory" | "workspace" | "management_catalogue";
+  via: "project_connection" | "memory" | "workspace" | "management_catalogue" | "instance_catalogue";
   projectRelation: ContextProjectRelation | null;
 };
 
@@ -156,6 +170,43 @@ export function memoryBindingInAutomaticScope(binding: ContextSourceMemoryBindin
     return true;
   }
   return !binding.ownerScoped;
+}
+
+/**
+ * Whether a project may list this source and connect it.
+ *
+ * Two kinds qualify. A source added by hand through `fold_sources` is the
+ * original kind: somebody entered an endpoint and a project and, for a foreign
+ * Fold, captured a credential. A project sitting on one of this instance's own
+ * Fold endpoints is the second: the catalogue sync already found it and the
+ * instance already holds the endpoint's token, so nothing is left to enter and
+ * refusing it only sent people round the houses (the trigger chat of
+ * 2026-09-03, where an agent indexed a repository on the tenant's own Fold and
+ * could not make `context_search` see it).
+ *
+ * Everything else -- a row discovered on an endpoint this instance no longer
+ * registers -- stays out of the management list, because there is no credential
+ * to open it with and no operator decision on record that it belongs here.
+ *
+ * This says nothing about Memory Space or Workspace sources: they are
+ * classified before this is consulted and follow their resource's access,
+ * ownership over membership, unchanged (issue #688).
+ */
+export function sourceManageableAsProjectConnection(source: ContextSourcePolicySource): boolean {
+  return managementProvenance(source) !== null;
+}
+
+/**
+ * How a management listing describes a connectable source. `instance_catalogue`
+ * takes precedence because "a project on this instance's own Fold" is the more
+ * specific fact and the one a caller acts on; the project relation travels
+ * beside it, so "connected" is still answered.
+ */
+function managementProvenance(source: ContextSourcePolicySource): "management_catalogue" | "instance_catalogue" | null {
+  if (source.instanceEndpoint === true) {
+    return "instance_catalogue";
+  }
+  return source.custom === false ? null : "management_catalogue";
 }
 
 function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string[] {
@@ -324,19 +375,26 @@ export function resolveEffectiveContextSources(input: ResolveEffectiveContextSou
     }
 
     const relation = projectSourceRelation(input.projectScope, sourceId);
+    if (management) {
+      // The connectable catalogue: what this project may list and tick. Being
+      // in it does not make a source effective -- that still takes a persisted
+      // project edge, which `relation` reports.
+      const via = managementProvenance(source);
+      if (!via) {
+        rejected.push({
+          sourceId,
+          reason: "source_not_manageable",
+          projectRelations: relation ? [relation] : [],
+        });
+        continue;
+      }
+      allow(allowedSourceIds, provenance, sourceId, { via, projectRelation: relation });
+      continue;
+    }
     if (relation) {
       allow(allowedSourceIds, provenance, sourceId, {
         via: "project_connection",
         projectRelation: relation,
-      });
-      continue;
-    }
-    if (management) {
-      // Ordinary registered sources are the connectable catalogue. This does
-      // not make them effective until management persists a project edge.
-      allow(allowedSourceIds, provenance, sourceId, {
-        via: "management_catalogue",
-        projectRelation: null,
       });
       continue;
     }

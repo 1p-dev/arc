@@ -150,7 +150,7 @@ export function createContextConnectionsTool(
     name: "context_connections",
     label: "Context Connections",
     description:
-      "Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and explicitly added standalone Fold sources apply to a project. Agent-owned and Memory-Space-owned Workspaces follow their owner and cannot be linked separately. Project default and ordinary standalone Workspaces are valid file areas without Fold; inspect reports not_attached and preview does not treat them as unavailable semantic sources. kind:sources never includes Fold bindings derived from Memory Spaces or Workspaces, or discovered catalogue entries. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied. unmanaged lists, instance-wide, the shared Memory Spaces and standalone Workspaces whose every connection grants use only: they refuse edits and deletion until one is raised to manage. It is read-only and takes an optional kind of workspaces or memory_spaces, plus query to narrow by resource name or id.",
+      "Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and standalone Fold sources apply to a project. Agent-owned and Memory-Space-owned Workspaces follow their owner and cannot be linked separately. Project default and ordinary standalone Workspaces are valid file areas without Fold; inspect reports not_attached and preview does not treat them as unavailable semantic sources. kind:sources covers standalone Fold sources: this instance's own Fold projects and any added with fold_sources. It excludes Memory Space and Workspace bindings, and projects on a Fold server this instance does not register. preview shows the exact effective context for an agent. Memory access follows project/global scope and canonical primary ownership; this tool does not create legacy per-agent Memory links. The current chat project is used unless project or all_current_projects is supplied. unmanaged lists, instance-wide, the shared Memory Spaces and standalone Workspaces whose every connection grants use only: they refuse edits and deletion until one is raised to manage. It is read-only and takes an optional kind of workspaces or memory_spaces, plus query to narrow by resource name or id.",
     parameters: {
       type: "object",
       properties: {
@@ -176,7 +176,7 @@ export function createContextConnectionsTool(
           type: "array",
           items: { type: "string" },
           description:
-            "Explicitly added standalone Fold Source ids only. Resource-derived and discovered catalogue sources are rejected.",
+            "Standalone Fold Source ids: this instance's own Fold projects, and sources added with fold_sources. Resource-derived sources, and projects on a Fold server this instance does not register, are rejected.",
         },
         membership_action: {
           type: "string",

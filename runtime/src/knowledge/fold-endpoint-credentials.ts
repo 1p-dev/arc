@@ -5,6 +5,7 @@ import { readConfigFileSnapshotForWrite, writeConfigFile } from "../config/io.js
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getVaultInstallationProfile } from "../vault/installation-profile.js";
 import { claimVaultMigration, completeVaultMigration, releaseVaultMigration } from "../vault/runtime.js";
+import { findInstanceFoldEndpoint } from "./fold-instance-endpoints.js";
 import { readFoldSourceCredential, setFoldSourceCredential } from "./fold-source-credentials.js";
 
 export type ResolvedFoldEndpointCredential = {
@@ -468,6 +469,22 @@ export async function resolveFoldEndpointCredential(params: {
   report.externallyManagedNames = [...new Set(report.externallyManagedNames)].toSorted();
   state.latestReport = report;
   return resolved;
+}
+
+/**
+ * The credential this instance holds for one of its OWN Fold endpoints.
+ *
+ * Null for a Fold belonging to somebody else: there is nothing to fall back on
+ * there, and a captured credential is the only way in. This is what lets a
+ * custom source pointing at our own sidecar open without a capture -- the
+ * instance is already authenticated to that endpoint, and asking an operator to
+ * paste a key we hold is how the trigger chat of 2026-09-03 dead-ended.
+ */
+export async function resolveFoldEndpointCredentialForUrl(
+  url: string | null | undefined,
+): Promise<ResolvedFoldEndpointCredential | null> {
+  const descriptor = findInstanceFoldEndpoint(url);
+  return descriptor ? resolveFoldEndpointCredential(descriptor) : null;
 }
 
 export async function resolveDefaultFoldEndpointCredential(): Promise<ResolvedFoldEndpointCredential | null> {

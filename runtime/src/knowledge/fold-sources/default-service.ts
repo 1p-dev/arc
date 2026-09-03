@@ -178,9 +178,26 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
     async probeFoldProject(input) {
       const { withFoldSourceCredential } = await import("../fold-source-credentials.js");
       const { FoldClient } = await import("../fold-client.js");
-      return withFoldSourceCredential(input.sourceId, input.credentialRef, input.projectId, (credential) =>
-        new FoldClient(input.endpointUrl, credential).getProject(input.foldProjectId),
+      const { resolveFoldEndpointCredentialForUrl } = await import("../fold-endpoint-credentials.js");
+      // A captured credential wins. Without one, an endpoint this instance
+      // registers is opened with the instance's own token, which is what makes
+      // a project on our own Fold addable with nothing to paste.
+      return withFoldSourceCredential(input.sourceId, input.credentialRef, input.projectId, async (credential) =>
+        new FoldClient(
+          input.endpointUrl,
+          credential || ((await resolveFoldEndpointCredentialForUrl(input.endpointUrl))?.token ?? ""),
+        ).getProject(input.foldProjectId),
       );
+    },
+
+    async resolveInstanceFoldProject({ endpointUrl, projectRef }) {
+      const { resolveFoldEndpointCredentialForUrl } = await import("../fold-endpoint-credentials.js");
+      const credential = await resolveFoldEndpointCredentialForUrl(endpointUrl);
+      if (!credential) {
+        return null;
+      }
+      const { FoldClient } = await import("../fold-client.js");
+      return new FoldClient(endpointUrl, credential.token).getProject(projectRef);
     },
 
     async emitUpdated(projectIds, payload) {

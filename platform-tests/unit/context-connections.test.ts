@@ -185,14 +185,20 @@ function makeHarness(options: {
     });
   }
   const sources = [
-    { id: "source-1", type: "fold" as const, name: "Source 1", description: null, custom: true, resourceDerived: false },
-    { id: "source-2", type: "fold" as const, name: "Source 2", description: null, custom: true, resourceDerived: false },
-    { id: "source-3", type: "fold" as const, name: "Source 3", description: null, custom: true, resourceDerived: false },
-    { id: "mem-source", type: "fold" as const, name: "Memory source", description: null, custom: true, resourceDerived: true },
-    { id: "mem-public", type: "fold" as const, name: "Public memory source", description: null, custom: false, resourceDerived: true },
-    { id: "mem-owned", type: "fold" as const, name: "Owned memory source", description: null, custom: false, resourceDerived: true },
-    { id: "ws-source", type: "fold" as const, name: "Workspace source", description: null, custom: false, resourceDerived: true },
-    { id: "unrelated", type: "fold" as const, name: "Discovered catalogue source", description: null, custom: false, resourceDerived: false },
+    { id: "source-1", type: "fold" as const, name: "Source 1", description: null, custom: true, resourceDerived: false, instanceEndpoint: false },
+    { id: "source-2", type: "fold" as const, name: "Source 2", description: null, custom: true, resourceDerived: false, instanceEndpoint: false },
+    { id: "source-3", type: "fold" as const, name: "Source 3", description: null, custom: true, resourceDerived: false, instanceEndpoint: false },
+    { id: "mem-source", type: "fold" as const, name: "Memory source", description: null, custom: true, resourceDerived: true, instanceEndpoint: false },
+    { id: "mem-public", type: "fold" as const, name: "Public memory source", description: null, custom: false, resourceDerived: true, instanceEndpoint: false },
+    { id: "mem-owned", type: "fold" as const, name: "Owned memory source", description: null, custom: false, resourceDerived: true, instanceEndpoint: false },
+    { id: "ws-source", type: "fold" as const, name: "Workspace source", description: null, custom: false, resourceDerived: true, instanceEndpoint: false },
+    // A project on a Fold server this instance does not register: discovered
+    // once, no credential of ours, still not connectable. The control for the
+    // instance row below.
+    { id: "unrelated", type: "fold" as const, name: "Discovered catalogue source", description: null, custom: false, resourceDerived: false, instanceEndpoint: false },
+    // A project on this instance's own Fold: discovered the same way, but the
+    // instance holds its endpoint's token, so it is listed and connectable.
+    { id: "instance-project", type: "fold" as const, name: "Instance project", description: null, custom: false, resourceDerived: false, instanceEndpoint: true },
   ];
   const memberships = new Map<string, string[]>([
     ["agent:main", ["p1"]],
@@ -543,7 +549,7 @@ describe("context connections service", () => {
     expect(state.sourceWrites).toHaveLength(0);
   });
 
-  it("lists only explicit custom sources and hides resource-derived bindings", async () => {
+  it("lists standalone and instance sources and hides resource-derived bindings", async () => {
     const { service } = makeHarness();
 
     const inspected = await service.inspect({
@@ -552,13 +558,39 @@ describe("context connections service", () => {
       membership: "all",
     }, { actor: "ui" });
 
+    // Ordered by name, so the instance project leads.
     expect(inspected.items.map((item) => item.id)).toEqual([
+      "instance-project",
       "source-1",
       "source-2",
       "source-3",
     ]);
     expect(inspected.items.map((item) => item.id)).not.toContain("mem-source");
     expect(inspected.items.map((item) => item.id)).not.toContain("unrelated");
+  });
+
+  it("connects a project on this instance's own Fold and still refuses another server's", async () => {
+    const { service, state } = makeHarness();
+
+    const result = await service.bulkUpdate({
+      project: "p1",
+      sourceIds: ["instance-project"],
+      membershipAction: "ensure",
+    }, { actor: "ui" });
+
+    expect(result.ok).toBe(true);
+    expect(state.sourceWrites).toEqual([
+      { projectId: "p1", sourceIds: ["source-1", "instance-project"] },
+    ]);
+
+    await expect(service.bulkUpdate({
+      project: "p1",
+      sourceIds: ["unrelated"],
+      membershipAction: "ensure",
+    }, { actor: "ui" })).rejects.toMatchObject({
+      code: "validation_failed",
+      issues: [expect.objectContaining({ code: "source_not_custom" })],
+    });
   });
 
   it("lists only standalone Workspaces and rejects owner-managed Workspace IDs", async () => {
@@ -1221,9 +1253,12 @@ describe("context connections adapters", () => {
     } as unknown as ContextConnectionsService;
     const tool = createContextConnectionsTool("main", "session", service, () => "p1");
 
-    expect(tool.description).toContain("explicitly added standalone Fold sources");
+    expect(tool.description).toContain("this instance's own Fold projects and any added with fold_sources");
     expect(tool.parameters.properties.source_ids.description).toContain(
-      "Resource-derived and discovered catalogue sources are rejected",
+      "this instance's own Fold projects, and sources added with fold_sources",
+    );
+    expect(tool.parameters.properties.source_ids.description).toContain(
+      "projects on a Fold server this instance does not register, are rejected",
     );
     const result = await tool.execute("call", {
       action: "bulk_update",
@@ -1273,8 +1308,10 @@ describe("context connections tool surface", () => {
   it("pins the tool identity and the prompt-visible byte counts", () => {
     expect(tool.name).toBe("context_connections");
     expect(tool.label).toBe("Context Connections");
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(1115);
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(2143);
+    // 1115 -> 1205 and 2143 -> 2232 when kind:sources grew to cover this
+    // instance's own Fold projects (fold-sources lane, 2026-09-03).
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(1205);
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(2232);
   });
 
   it("pins the parameter surface: names, order, enums and required", () => {

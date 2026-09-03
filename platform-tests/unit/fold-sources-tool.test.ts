@@ -153,6 +153,14 @@ describe("fold_sources agent tool", () => {
     expect(tool.description).toContain("explicit create may register");
     expect(tool.description).toContain("resource-derived sources");
     expect(tool.description).toContain("permanent native credential_ref");
+    // A project on this instance's own Fold needs no capture at all, which is
+    // the half of the boundary the description now has to carry.
+    expect(tool.description).toContain(
+      "A Fold endpoint this instance registers opens with the instance's own credential",
+    );
+    expect(tool.parameters.properties.fold_project_id.description).toContain(
+      "its slug is accepted and stored as the UUID it resolves to",
+    );
   });
 
   it("serves read and mutation RPCs without exposing service errors", async () => {

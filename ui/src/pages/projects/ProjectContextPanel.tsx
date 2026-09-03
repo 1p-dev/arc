@@ -329,6 +329,18 @@ export default function ProjectContextPanel({
         </TabsContent>
 
         <TabsContent value="fold-sources" className="mt-5">
+          <ProjectConnectionPanel
+            key={`fold-source-connections:${project.id}`}
+            projectId={project.id}
+            projectName={project.name}
+            kind="sources"
+            title="Fold Sources"
+            description="Fold projects this project can search. Projects indexed on this instance's own Fold appear here ready to connect; another server's Fold is added below and needs its own key."
+            applyBulkUpdate={applyBulkUpdate}
+            onRemove={setMembershipRemoval}
+            disabled={mutationPending}
+            pendingAction={pendingAction}
+          />
           <FoldSourcesPanel key={`fold-sources:${project.id}`} project={project} />
         </TabsContent>
 

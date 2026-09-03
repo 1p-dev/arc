@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { sourceManageableAsProjectConnection } from "../knowledge/context-source-resolver.js";
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
 import {
   CONTEXT_CONNECTION_ENTITY_KINDS,
@@ -83,6 +84,9 @@ export type ConnectionSourceRecord = {
   description: string | null;
   custom: boolean;
   resourceDerived: boolean;
+  /** The source sits on a Fold endpoint this instance registers, so it is
+   *  connectable with the instance's own credential and no capture. */
+  instanceEndpoint: boolean;
 };
 export type ConnectionProjectSkillRecord = {
   name: string;
@@ -598,7 +602,9 @@ export function createContextConnectionsService(
       ]);
       const linksById = new Map(sourceLinks.map((link) => [link.sourceId, link]));
       items = sources
-        .filter((source) => source.custom && !source.resourceDerived)
+        // The same predicate the source policy applies: added by hand, or a
+        // project on one of this instance's own Fold endpoints.
+        .filter((source) => sourceManageableAsProjectConnection(source) && !source.resourceDerived)
         .map((source) => {
           const state = linkMembership(linksById.get(source.id));
           return {
@@ -1175,10 +1181,12 @@ export function createContextConnectionsService(
           entityType: "source",
           entityId: sourceId,
         });
-      } else if (!sourceById.get(sourceId)?.custom) {
+      } else if (!sourceManageableAsProjectConnection(sourceById.get(sourceId)!)) {
         issues.push({
           code: "source_not_custom",
-          message: `Source ${sourceId} is not an explicitly added standalone Fold source.`,
+          message:
+            `Source ${sourceId} is not an explicitly added standalone Fold source, ` +
+            `and is not a project on this instance's own Fold.`,
           entityType: "source",
           entityId: sourceId,
         });

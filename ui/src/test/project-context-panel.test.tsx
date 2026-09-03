@@ -725,6 +725,25 @@ describe("Project Knowledge context connections", () => {
     expect(bulkCalls()).toHaveLength(0);
   });
 
+  /** The connectable Fold sources -- this instance's own indexed projects and
+   *  anything added by hand -- are ticked on the same tab that adds a foreign
+   *  one, so the operator connects without leaving the page. */
+  it("connects a standalone Fold source from the Fold Sources tab", async () => {
+    renderPanel("fold-sources");
+
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /External reference/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add selected" }));
+
+    await waitFor(() => expect(bulkCalls()).toHaveLength(1));
+    expect(bulkCalls()[0]?.[1]).toMatchObject({
+      project: project.id,
+      sourceIds: ["fold:external"],
+      membershipAction: "ensure",
+    });
+  });
+
   it("confirms a server-identified sandbox target before adding it to the project", async () => {
     state.requireSandboxConfirmation = true;
     renderPanel();

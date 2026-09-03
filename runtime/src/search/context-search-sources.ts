@@ -46,17 +46,19 @@ export const MEMORY_SYSTEMS_HINT =
 export function buildProjectSourceManagementSnapshot(agentId: string, projectId: string) {
   const sources = listSources();
   const resourceSourceIds = getContextSourceResourceSourceIds(sources);
-  const customSources = sources.filter((source) => source.isManual === true && !resourceSourceIds.has(source.id));
-  const customSourceIds = new Set(customSources.map((source) => source.id));
   const projectScope = buildProjectContextSearchScope(projectId, agentId);
-  const visible = resolveContextSearchSources(agentId, customSources, projectScope, {
+  // The whole catalogue goes to the policy, which is the one place that knows
+  // which of these a project may list: Memory Space and Workspace sources are
+  // rejected there as resource-derived, and so is a row on an endpoint this
+  // instance no longer registers. Filtering here first is how the instance's
+  // own projects went missing.
+  const visible = resolveContextSearchSources(agentId, sources, projectScope, {
     kind: "management-visible",
   });
   const visibleIds = new Set(visible.allowedSourceIds);
   return {
     sources,
     resourceSourceIds,
-    customSourceIds,
     projectScope,
     visible,
     visibleIds,
@@ -78,6 +80,7 @@ export async function handleSources(agentId: string, projectId?: string): Promis
   const selected = new Set(selectedSourceIds);
   const ownership = buildSourceAgentIndex();
   const ownSourceId = getAgentOwnFoldSourceId(agentId);
+  const onThisInstance = (sourceId: string) => visible.provenance[sourceId]?.via === "instance_catalogue";
 
   const lines: string[] = [];
   lines.push(
@@ -97,27 +100,33 @@ export async function handleSources(agentId: string, projectId?: string): Promis
   lines.push("  forge_templates | Token-match over the Forge gallery catalogue (bundled agent packs)");
   lines.push("  agents    | Live agent profile matching (existing team agents)");
   lines.push("");
-  lines.push("Custom standalone Fold sources (semantic/vector):");
+  lines.push("Standalone Fold sources (semantic/vector) -- this instance's own projects, and any added by hand:");
 
   const visibleSources = sources.filter((source) => visibleIds.has(source.id));
   if (visibleSources.length === 0) {
-    lines.push("  (none added -- use fold_sources to add a custom standalone source)");
+    lines.push("  (none -- index a project on this instance's Fold, or use fold_sources to add another server's)");
   } else {
     for (const s of visibleSources) {
       const marker = selected.has(s.id) ? "* " : "  ";
       const desc = s.description ? ` -- ${s.description}` : "";
-      const tags = describeSourceTags(s.id, ownSourceId, ownership);
+      const tags = describeSourceTags(s.id, ownSourceId, ownership, onThisInstance(s.id));
       lines.push(`  ${marker}${s.id}  | ${s.name}${desc}${tags}`);
     }
     lines.push("");
-    lines.push("Markers: * = connected to this project, (yours) = your agent-workspace's Fold project");
+    lines.push(
+      "Markers: * = connected to this project, (yours) = your agent-workspace's Fold project, " +
+        "(on this instance) = a project on this instance's own Fold, connectable with no API key",
+    );
   }
 
   lines.push("");
-  lines.push("Configure custom standalone Fold connections for this project (legacy action names):");
+  lines.push("Configure standalone Fold connections for this project (legacy action names):");
   lines.push('  set_defaults    -- replace connections -> { action: "set_defaults", sourceIds: ["fold:..."] }');
   lines.push('  add_defaults    -- append connections  -> { action: "add_defaults", sourceIds: ["fold:..."] }');
   lines.push('  remove_defaults -- drop connections    -> { action: "remove_defaults", sourceIds: ["fold:..."] }');
+  lines.push(
+    '  sync            -- re-read this instance\'s Fold projects, after indexing a new one -> { action: "sync" }',
+  );
   lines.push(MEMORY_SYSTEMS_HINT);
 
   return lines.join("\n");
@@ -127,15 +136,21 @@ export function describeSourceTags(
   sourceId: string,
   ownSourceId: string | null,
   ownership: Map<string, { agentId: string; workspaceName: string }>,
+  onThisInstance = false,
 ): string {
+  const tags: string[] = [];
   if (sourceId === ownSourceId) {
-    return "  (yours)";
+    tags.push("(yours)");
+  } else {
+    const owner = ownership.get(sourceId);
+    if (owner) {
+      tags.push(`(agent: ${owner.agentId})`);
+    }
   }
-  const owner = ownership.get(sourceId);
-  if (owner) {
-    return `  (agent: ${owner.agentId})`;
+  if (onThisInstance) {
+    tags.push("(on this instance)");
   }
-  return "";
+  return tags.length > 0 ? `  ${tags.join(" ")}` : "";
 }
 
 export async function handleSync(agentId: string, projectId?: string): Promise<string> {
@@ -261,8 +276,11 @@ export async function validateProjectSourceIds(
     if (snapshot.resourceSourceIds.has(sourceId)) {
       return [`${sourceId} (resource-derived sources are managed through project Memory Space/Workspace links)`];
     }
-    if (!snapshot.customSourceIds.has(sourceId)) {
-      return [`${sourceId} (not an explicitly added custom standalone Fold source)`];
+    if (!snapshot.visibleIds.has(sourceId)) {
+      return [
+        `${sourceId} (not an explicitly added custom standalone Fold source, ` +
+          `and not a project on this instance's own Fold)`,
+      ];
     }
     return [];
   });
@@ -359,6 +377,8 @@ export function formatSourceRejections(
   const reasonText: Record<EffectiveContextSources["rejected"][number]["reason"], string> = {
     unknown_source: "unknown source",
     unsupported_source_type: "unsupported source type",
+    source_not_manageable:
+      "a Fold project on a server this instance does not register; add it with fold_sources, with a key",
     memory_not_in_project: "backing Memory Space is outside the current project",
     memory_auto_access_denied: "Memory Space is not enabled for automatic search",
     memory_owned_by_another_agent:
@@ -392,7 +412,7 @@ export function formatProjectSourcesSummary(
 ): string {
   const ownership = buildSourceAgentIndex();
   const ownSourceId = getAgentOwnFoldSourceId(agentId);
-  const { sources, visibleIds } = buildProjectSourceManagementSnapshot(agentId, projectId);
+  const { sources, visible, visibleIds } = buildProjectSourceManagementSnapshot(agentId, projectId);
 
   const lines: string[] = [];
   lines.push(`context_search: ${heading}`);
@@ -408,7 +428,12 @@ export function formatProjectSourcesSummary(
       continue;
     }
     const desc = s.description ? ` -- ${s.description}` : "";
-    const tags = describeSourceTags(s.id, ownSourceId, ownership);
+    const tags = describeSourceTags(
+      s.id,
+      ownSourceId,
+      ownership,
+      visible.provenance[s.id]?.via === "instance_catalogue",
+    );
     lines.push(`  * ${s.id}  | ${s.name}${desc}${tags}`);
   }
   return lines.join("\n");

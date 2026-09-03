@@ -48,11 +48,23 @@ context_search({ action: "sources" })
 
 Run `context_search({ action: "sync" })` when a newly attached Fold project has not appeared in the catalogue yet.
 
+## A project indexed on this instance's own Fold
+
+A Fold project on this instance's own endpoint is a source the moment the catalogue has seen it, and searchable the moment a project connects it. Indexing alone does neither, so after indexing a repository or a folder:
+
+```text
+context_search({ action: "sync" })
+context_search({ action: "sources" })
+context_search({ action: "add_defaults", sourceIds: ["fold:<slug>"] })
+```
+
+`sync` re-reads this instance's Fold; the project then lists as `(on this instance)` and connects like any other standalone source. No API key is involved: the endpoint is this instance's own and its credential is already held. `context_connections({ action: "bulk_update", source_ids: [...], membership_action: "ensure" })` makes the same connection, and is the route when the operator is working through Project Knowledge.
+
 ## Manage connections
 
 Use `context_connections({ action: "bulk_update", ... })` for project membership and resource connection policy. Select targets with `agent_ids`, `memory_ids`, `workspace_ids`, and `source_ids`.
 
-Use `fold_sources` to list, create, update or delete explicitly added custom Fold sources. Its list excludes discovered catalogue sources and resource bindings. Explicit creation may register a discovered non-resource identity as custom. A source owned by a Memory Space or Workspace is always managed through that resource, even if an old row also marked it custom.
+Use `fold_sources` to list, create, update or delete explicitly added custom Fold sources. Its list excludes discovered catalogue sources and resource bindings. On an endpoint this instance registers, the instance's own credential opens the project, so nothing is captured and the project's slug is accepted in place of its UUID; the durable id is what gets stored. Another server's Fold needs a captured credential and its project UUID. Explicit creation may register a discovered non-resource identity as custom. A source owned by a Memory Space or Workspace is always managed through that resource, even if an old row also marked it custom.
 
 - `membership_action: "ensure"|"remove"` changes membership or a resource connection. For a standalone Fold source, it changes the project's direct source connection.
 - Ensuring a Memory Space or Workspace requires `link_policy: "use"|"manage"`. For Memory, `use` grants recall. For a Workspace, `use` grants file read/search/preview; semantic `context_search` also requires a Fold binding. `manage` also grants write/edit.
@@ -63,7 +75,7 @@ Use `fold_sources` to list, create, update or delete explicitly added custom Fol
 
 The service validates the complete batch before its first write. Global and inherited memberships, canonical owner resources and System agents are locked; passthrough is not manageable. A project connection targeting a sandboxed agent asks for `confirm_sandbox_targets`. Repeat the unchanged request with the requested confirmation only after the operator confirms.
 
-Standalone project connections are capped at eight. `bulk_update` rejects an addition which would exceed the cap before writing anything. Resource-derived Memory Space and Workspace sources do not consume or enter that editable list. `context_connections` source inspection and bulk updates expose only explicitly custom sources; catalogue-only source IDs are rejected.
+Standalone project connections are capped at eight. `bulk_update` rejects an addition which would exceed the cap before writing anything. Resource-derived Memory Space and Workspace sources do not consume or enter that editable list. `context_connections` source inspection and bulk updates cover the sources a project may connect: every project on this instance's own Fold, plus the ones added with `fold_sources`. A project on a Fold server this instance does not register is rejected until `fold_sources` registers it with its credential.
 
 The older `context_search` actions `set_defaults`, `add_defaults` and `remove_defaults` remain aliases for replacing, adding and removing the current project's standalone Fold connections. They do not change agent defaults and cannot manage resource-derived sources.
 
@@ -86,6 +98,7 @@ Moving a chat changes its effective context. Re-run `context_search` and reload 
 - Workspace `source_unavailable`: sync the source catalogue, inspect again, then use the owning Workspace/Fold repair path if it remains unavailable.
 - Canonical Agent Workspace missing its automatic Fold binding: use the Workspace/Fold management tools to repair that Agent corpus. Its primary Memory Space has a separate binding.
 - Registered source missing from one project: inspect first, then connect the standalone source to that project.
+- Newly indexed Fold project missing from `sources`: the catalogue has not re-read the instance's Fold. Run `context_search({ action: "sync" })`, which is also what `fold_index` work leaves for you to do.
 - Explicit source refused as "connected to project X, ...; this chat is in project Y": the source IS connected, but to another project the agent belongs to, while this chat resolves to a different project (often Default, when the chat has no project assignment). This is not a platform bug. Switch the chat with `project_current`, or connect the source to this project. Never record it as a fault: the availability check is session-project-scoped while the connection listing is agent-scoped, so the two can legitimately disagree.
 - Remote Fold unavailable: report the source and endpoint label. Credentials stay in the configured credential or environment reference and must never be copied into project rows or chat.
 
