@@ -11,8 +11,10 @@ import {
   parseModelRef,
   resolveConfiguredModelRef,
   resolveDefaultModelForAgent,
-  resolveThinkingDefault,
+  type ThinkLevel,
 } from "../agents/model-selection.js";
+import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
+import { resolveRoute } from "../agents/routing/router.js";
 import {
   getSubagentRunByChildSessionKey,
   getSubagentRunRelationshipIndex,
@@ -22,6 +24,8 @@ import {
   resolveSubagentSessionStatus,
 } from "../agents/subagent-registry.js";
 import type { SubagentRunRecord } from "../agents/subagent-registry.types.js";
+import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
+import type { ThinkingSource } from "../canon/thinking-precedence.js";
 import { type EasyConfig, loadConfig } from "../config/config.js";
 import {
   buildGroupDisplayName,
@@ -657,24 +661,60 @@ export function resolveSessionModelRef(
   return { provider, model };
 }
 
+export type SessionThinkingState = {
+  /** The level the winning source names, before the model clamp (what the chip shows). */
+  level: string;
+  /** The chat set its own level (tier "session" of the ladder). */
+  isOverride: boolean;
+  /** Which tier of the ladder answered (canon/thinking-precedence.ts). */
+  source: ThinkingSource;
+  /** When the level came from a chain entry on a rule: that rule. */
+  ruleId?: string;
+  /**
+   * The session's route's per-entry levels keyed by model, so the composer can
+   * show each picker row the level it would land on without a second call.
+   */
+  routeThinking?: Record<string, string>;
+};
+
+/**
+ * The effort state behind the composer chip, `whoami` and `sessions.patch`:
+ * the same ladder every attempt runs (agents/thinking-resolution.ts), with the
+ * chat's own level as the session input and the session's route resolved the
+ * way the runner resolves it, so a chain entry's level shows before it runs.
+ */
 export function resolveSessionThinkingState(params: {
   cfg: EasyConfig;
   entry?: SessionEntry;
   agentId?: string;
   catalog?: ModelCatalogEntry[];
-}): { level: string; isOverride: boolean } {
-  if (params.entry?.thinkingLevel !== undefined) {
-    return { level: params.entry.thinkingLevel, isOverride: true };
-  }
+  /** The session key, for the route: per-chat routes, activations and the key's scope. */
+  sessionKey?: string;
+}): SessionThinkingState {
   const { provider, model } = resolveSessionModelRef(params.cfg, params.entry, params.agentId);
+  const route = resolveRoute({
+    cfg: params.cfg,
+    context: {
+      agentId: params.agentId,
+      sessionId: params.sessionKey,
+      ...deriveRoutingContextFromSessionKey(params.sessionKey),
+    },
+  });
+  const resolved = resolveAttemptThinking({
+    cfg: params.cfg,
+    provider,
+    model,
+    catalog: params.catalog,
+    route,
+    agentId: params.agentId,
+    session: params.entry?.thinkingLevel as ThinkLevel | undefined,
+  });
   return {
-    level: resolveThinkingDefault({
-      cfg: params.cfg,
-      provider,
-      model,
-      catalog: params.catalog,
-    }),
-    isOverride: false,
+    level: resolved.requested ?? resolved.level,
+    isOverride: resolved.source === "session",
+    source: resolved.source,
+    ...(resolved.ruleId ? { ruleId: resolved.ruleId } : {}),
+    ...(route.thinking ? { routeThinking: route.thinking } : {}),
   };
 }
 

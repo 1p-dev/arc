@@ -1,4 +1,6 @@
 import { resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
+import type { ThinkLevel } from "../../agents/model-selection.js";
+import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { getChannelPlugin } from "../../channels/plugins/index.js";
 import type { ChannelId, ChannelThreadingToolContext } from "../../channels/plugins/types.js";
 import { normalizeAnyChannelId, normalizeChannelId } from "../../channels/registry.js";
@@ -119,6 +121,23 @@ export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
   };
 }
 
+/**
+ * The thinking level for one attempt of a queued run. A run that carries
+ * `attemptThinking` resolves per model through the one ladder
+ * (agents/thinking-resolution.ts), so a fallback candidate runs at its own
+ * chain entry's level; a run without it keeps the single level it was given.
+ */
+export function resolveRunAttemptThinkLevel(
+  run: FollowupRun["run"],
+  provider: string,
+  model: string,
+): ThinkLevel | undefined {
+  if (!run.attemptThinking) {
+    return run.thinkLevel;
+  }
+  return resolveAttemptThinking({ cfg: run.config, provider, model, ...run.attemptThinking }).level;
+}
+
 export function buildEmbeddedRunBaseParams(params: {
   run: FollowupRun["run"];
   provider: string;
@@ -142,7 +161,7 @@ export function buildEmbeddedRunBaseParams(params: {
     provider: params.provider,
     model: params.model,
     ...params.authProfile,
-    thinkLevel: params.run.thinkLevel,
+    thinkLevel: resolveRunAttemptThinkLevel(params.run, params.provider, params.model),
     verboseLevel: params.run.verboseLevel,
     reasoningLevel: params.run.reasoningLevel,
     execOverrides: params.run.execOverrides,

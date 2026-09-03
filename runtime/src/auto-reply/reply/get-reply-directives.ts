@@ -2,6 +2,7 @@ import { listAgentEntries } from "../../agents/agent-scope.js";
 import type { ExecToolDefaults } from "../../agents/bash-tools.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
+import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
 import type { SkillCommandSpec } from "../../agents/skills.js";
 import type { EasyConfig } from "../../config/config.js";
@@ -118,6 +119,8 @@ export async function resolveReplyDirectives(params: {
   defaultProvider: string;
   defaultModel: string;
   aliasIndex: ModelAliasIndex;
+  /** The route the defaults came from, for its per-entry thinking levels. */
+  route?: ResolvedRoute;
   provider: string;
   model: string;
   hasResolvedSentryModelOverride: boolean;
@@ -144,6 +147,7 @@ export async function resolveReplyDirectives(params: {
     commandAuthorized,
     defaultProvider,
     defaultModel,
+    route,
     provider: initialProvider,
     model: initialModel,
     hasResolvedSentryModelOverride,
@@ -415,6 +419,7 @@ export async function resolveReplyDirectives(params: {
     model,
     hasModelDirective: directives.hasModelDirective,
     hasResolvedSentryModelOverride,
+    route,
   });
   provider = modelState.provider;
   model = modelState.model;

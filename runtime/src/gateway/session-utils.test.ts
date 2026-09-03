@@ -460,7 +460,7 @@ describe("resolveSessionThinkingState", () => {
         },
         catalog,
       }),
-    ).toEqual({ level: "medium", isOverride: false });
+    ).toMatchObject({ level: "medium", isOverride: false, source: "model-default" });
   });
 
   test("preserves an explicit session effort override", () => {
@@ -476,7 +476,55 @@ describe("resolveSessionThinkingState", () => {
         },
         catalog,
       }),
-    ).toEqual({ level: "max", isOverride: true });
+    ).toMatchObject({ level: "max", isOverride: true, source: "session" });
+  });
+});
+
+describe("resolveSessionThinkingState reads the route's chain entries", () => {
+  // A chain entry's level (`provider/model[level]`) shows on the chip before it
+  // runs: the state resolves the session's route the way the runner does and
+  // looks the current model up in it. The chat's own level still wins.
+  const catalog: ModelCatalogEntry[] = [
+    { id: "echo-32k", name: "Echo 32k", provider: "easy-dev-fake" },
+    { id: "echo-64k", name: "Echo 64k", provider: "easy-dev-fake" },
+  ];
+
+  afterEach(() => {
+    resetModelFallbackFixture();
+  });
+
+  test("names the entry as the source and carries the route's map", () => {
+    seedRoutingDefaultChain(["easy-dev-fake/echo-32k[low]", "easy-dev-fake/echo-64k[medium]"]);
+    const state = resolveSessionThinkingState({
+      cfg: {} as EasyConfig,
+      entry: {
+        sessionId: "entry-session",
+        updatedAt: Date.now(),
+        providerOverride: "easy-dev-fake",
+        modelOverride: "echo-64k",
+      },
+      catalog,
+      sessionKey: "agent:main:main",
+    });
+    expect(state).toMatchObject({ level: "medium", isOverride: false, source: "entry" });
+    expect(state.routeThinking).toEqual({ "easy-dev-fake/echo-32k": "low", "easy-dev-fake/echo-64k": "medium" });
+  });
+
+  test("keeps the chat's own level above the entry", () => {
+    seedRoutingDefaultChain(["easy-dev-fake/echo-32k[low]"]);
+    const state = resolveSessionThinkingState({
+      cfg: {} as EasyConfig,
+      entry: {
+        sessionId: "own-level-session",
+        updatedAt: Date.now(),
+        providerOverride: "easy-dev-fake",
+        modelOverride: "echo-32k",
+        thinkingLevel: "high",
+      },
+      catalog,
+      sessionKey: "agent:main:main",
+    });
+    expect(state).toMatchObject({ level: "high", isOverride: true, source: "session" });
   });
 });
 

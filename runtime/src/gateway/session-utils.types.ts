@@ -102,6 +102,8 @@ export type SessionsPatchResult = SessionsPatchResultBase<SessionEntry> & {
     model?: string;
     thinkingLevel?: string;
     thinkingLevelIsOverride?: boolean;
+    /** Which tier of the thinking ladder answered (canon/thinking-precedence.ts). */
+    thinkingLevelSource?: string;
   };
   /** Present when a requested model switch was refused -- by the context-fit
    *  guard (`required`/`candidateContextWindow` set) or by the provider arm

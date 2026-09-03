@@ -1426,6 +1426,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       entry: applied.entry,
       agentId,
       catalog: await context.loadGatewayModelCatalog(),
+      sessionKey: target.canonicalKey ?? key,
     });
     const result: SessionsPatchResult = {
       ok: true,
@@ -1437,6 +1438,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         model: resolved.model,
         thinkingLevel: thinking.level,
         thinkingLevelIsOverride: thinking.isOverride,
+        thinkingLevelSource: thinking.source,
       },
       ...(applied.modelRefused
         ? {

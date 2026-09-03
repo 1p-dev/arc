@@ -7,6 +7,7 @@ import {
   resolveConfiguredModelRef,
   resolveHooksGmailModel,
 } from "../../agents/model-selection.js";
+import { resolveRoute, type ResolvedRoute } from "../../agents/routing/router.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { CronJob } from "../types.js";
 
@@ -34,6 +35,12 @@ export type ResolveCronModelSelectionResult =
       provider: string;
       model: string;
       warning?: string;
+      /**
+       * The route the default came from, carried for its per-entry thinking
+       * levels (`ResolvedRoute.thinking`): each attempt of the run resolves its
+       * own level from it (agents/thinking-resolution.ts).
+       */
+      route?: ResolvedRoute;
     }
   | {
       ok: false;
@@ -48,6 +55,10 @@ export async function resolveCronModelSelection(
     defaultProvider: DEFAULT_PROVIDER,
     defaultModel: DEFAULT_MODEL,
   });
+  // The same resolution `resolveConfiguredModelRef` is a thin wrapper over,
+  // asked again for the whole route so the per-entry thinking levels travel
+  // with the selection. Cached by the router, so this is a map lookup.
+  const route = resolveRoute({ cfg: params.cfgWithAgentDefaults, context: {} });
   let provider = resolvedDefault.provider;
   let model = resolvedDefault.model;
 
@@ -114,6 +125,7 @@ export async function resolveCronModelSelection(
           ok: true,
           provider,
           model,
+          route,
           warning: `cron: payload.model '${modelOverride}' not allowed, falling back to agent defaults`,
         };
       }
@@ -141,5 +153,5 @@ export async function resolveCronModelSelection(
     }
   }
 
-  return { ok: true, provider, model };
+  return { ok: true, provider, model, route };
 }
