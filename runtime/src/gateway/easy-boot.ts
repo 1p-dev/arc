@@ -558,22 +558,22 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
     }
   })();
 
-  // Fold binding heal + index safety net (roll-to-fix for the k8s
-  // memory-systems-never-index gap). Two sweeps:
+  // Fold binding heal + index report (roll-to-fix for the k8s
+  // memory-systems-never-index gap). Two passes:
   //   - runFoldBindingHealSweep: ONE-TIME per instance (persisted heal-version
   //     marker next to update-db.json) — verify-and-heal every memory-system
   //     binding + orphan-project sweep. Durable PVC corruption: heal once.
-  //   - runFoldEmptyIndexProbe: EVERY boot — cheap stats probe per fold-bound
-  //     project; queues one incremental reindex when an index is empty/behind
-  //     while source files exist. Guards against notifications missed while
-  //     the process was down.
+  //   - runFoldIndexReport: EVERY boot — reads each fold-bound project's stats
+  //     and logs what fold makes of the index, once per change of state. It
+  //     queues nothing: no automatic reindex may follow a health reading
+  //     (operator, 2026-09-03, #681).
   // Delayed 10s so core-agent memory provisioning (500ms) and the fold
   // backfill (3s) land first; sequential fold calls, never blocks boot.
   void (async () => {
     try {
       await new Promise((r) => setTimeout(r, 10_000));
       const mainWs = resolveDefaultAgentWorkspaceDirSync(cfg);
-      const { runFoldBindingHealSweep, runFoldEmptyIndexProbe, runFoldNoChunksHeal, waitForFold } =
+      const { runFoldBindingHealSweep, runFoldIndexReport, runFoldNoChunksHeal, waitForFold } =
         await import("../knowledge/fold-heal.js");
       // The fold container boots in parallel and is routinely ~20-30s behind
       // the runtime; sweeping before it answers turns the whole roll-to-fix
@@ -588,11 +588,11 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
       if (!sweep.ran && sweep.reason && sweep.reason !== "already_done") {
         log.info(`[fold-heal] binding sweep skipped (${sweep.reason})`);
       }
-      const probe = await bootTime("fold-heal:empty-index-probe", () => runFoldEmptyIndexProbe({ logger: log }));
-      if (probe.reindexed.length > 0 || probe.errors.length > 0) {
-        log.info(
-          `[fold-heal] empty-index probe: checked=${probe.checked} reindexed=${probe.reindexed.length} errors=${probe.errors.length}`,
-        );
+      const report = await bootTime("fold-heal:index-report", () =>
+        runFoldIndexReport({ mainWorkspace: mainWs, logger: log }),
+      );
+      if (report.errors.length > 0) {
+        log.info(`[fold-index] report: checked=${report.checked} errors=${report.errors.length}`);
       }
       // One-time no-chunks marker heal (pre-fold-0.5.50 backlog). Waits out
       // the first minute after boot — an unattended background pass, never

@@ -126,8 +126,10 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
         // Fold dedups index jobs: if one is already queued/running for this
         // project, our file list was DROPPED (the pre-existing job may not
         // cover it). Re-queue the batch so the changes land once the running
-        // job finishes; give up after MAX_RETRIES and let the boot-time
-        // empty-index probe catch anything that slipped through.
+        // job finishes. After MAX_RETRIES the batch is genuinely given up and
+        // said so in the warning below: no boot-time sweep picks it up any
+        // more, because nothing reindexes off a health reading (#681). The
+        // next change to those files, or an explicit rebuild, carries them.
         if (/already in progress/i.test(result.message ?? "")) {
           if (batch.retryCount >= MAX_RETRIES) {
             logger?.warn?.(

@@ -41,6 +41,24 @@ export type FoldProjectStats = {
    *  (e.g. tiny_file). Fold >= 0.5.50; absent on older servers. */
   files_skipped?: number;
   skipped_by_reason?: Record<string, number>;
+  /** Index completeness, and the only sound reading of it: how many of the
+   *  files fold found under the root it has actually indexed. Memory counts
+   *  cannot answer this — one file chunks to any number of memories, and a
+   *  skipped file yields none (1p-dev/fold#41). Absent on older
+   *  servers; never substitute a memory count for them. */
+  indexed_files?: number;
+  total_files?: number;
+  /** Files whose indexing failed (an embedding outage puts them here). */
+  failed_items?: number;
+};
+
+/** GET /status — the server-wide picture. Read defensively: the shape grows,
+ *  and older servers answer 404. `embeddings.available` is where a provider
+ *  quota outage shows up. */
+export type FoldServerStatus = {
+  status?: string;
+  version?: string;
+  embeddings?: { available?: boolean; reason?: string | null };
 };
 
 export type FoldMemory = {
@@ -447,6 +465,12 @@ export class FoldClient {
 
   async health(): Promise<FoldHealthResponse> {
     return this.request("GET", "/health");
+  }
+
+  /** Server-wide status, including whether embeddings can be made at all.
+   *  Reporting only: nothing in this runtime reacts to it by queueing work. */
+  async serverStatus(): Promise<FoldServerStatus> {
+    return this.request("GET", "/status");
   }
 
   // -- Projects -------------------------------------------------------------
