@@ -21,6 +21,7 @@ import {
   phoneLineWebhookCallbackId,
   registerPhoneLine,
   removePhoneLine,
+  updatePhoneLine,
 } from "./lines.js";
 import { readPhoneLineSecret } from "./secrets.js";
 
@@ -254,5 +255,80 @@ describe("checkPhoneLine", () => {
       ok: false,
       detail: NO_PUBLIC_URL_MESSAGE,
     });
+  });
+});
+
+describe("updatePhoneLine", () => {
+  it("changes each setting in place, validated as register validates it, and touches neither the key nor the webhook", async () => {
+    const receipt = await registerPhoneLine({
+      agentId: "main",
+      projectId: "project-1",
+      provider: "vapi",
+      numbers: ["+442079460000"],
+      control: vapiControl,
+    });
+    const before = receipt.line;
+    const keysBefore = listApiKeys();
+    const newControl = { ...vapiControl, headers: { "x-k": "v" } };
+    const result = updatePhoneLine({
+      lineId: before.lineId,
+      name: " desk ",
+      mode: "brain",
+      numbers: ["+442079460001", " +442079460001 "],
+      operatorNumbers: ["+447700900001"],
+      control: newControl,
+      flushToken: " <flush /> ",
+    });
+    // mode was already brain, so it is not reported as changed.
+    expect(result.changed).toEqual(["name", "numbers", "operatorNumbers", "control", "flushToken"]);
+    expect(result.line).toMatchObject({
+      lineId: before.lineId,
+      agentId: "main",
+      provider: "vapi",
+      mode: "brain",
+      name: "desk",
+      numbers: ["+442079460001"],
+      operatorNumbers: ["+447700900001"],
+      control: newControl,
+      flushToken: "<flush />",
+      apiKeyId: before.apiKeyId,
+      keyPrefix: before.keyPrefix,
+      keyVaultItemId: before.keyVaultItemId,
+      webhookSecretVaultItemId: before.webhookSecretVaultItemId,
+      createdAt: before.createdAt,
+    });
+    expect(result.line.updatedAt).toBeGreaterThanOrEqual(before.updatedAt);
+    expect(getPhoneLine(before.lineId)).toEqual(result.line);
+
+    // The same values again change nothing; mode alone can change too.
+    expect(updatePhoneLine({ lineId: before.lineId, flushToken: "<flush />", name: "desk" }).changed).toEqual([]);
+    expect(updatePhoneLine({ lineId: before.lineId, mode: "consult" }).changed).toEqual(["mode"]);
+    expect(getPhoneLine(before.lineId)?.mode).toBe("consult");
+
+    // null clears the name, the recipe and the token.
+    const cleared = updatePhoneLine({ lineId: before.lineId, name: null, control: null, flushToken: null });
+    expect(cleared.changed).toEqual(["name", "control", "flushToken"]);
+    expect(cleared.line).not.toHaveProperty("name");
+    expect(cleared.line).not.toHaveProperty("control");
+    expect(cleared.line).not.toHaveProperty("flushToken");
+    expect(getPhoneLine(before.lineId)).toEqual(cleared.line);
+
+    // Nothing minted, nothing revoked, nothing re-armed: the provider's key still resolves to the same row.
+    expect(listApiKeys()).toEqual(keysBefore);
+    const token = await readPhoneLineSecret(before.lineId, before.keyVaultItemId);
+    expect(resolveApiKeyByToken(token!)?.id).toBe(before.apiKeyId);
+    expect(listSubscriptions({ eventType: "webhook.fired", enabledOnly: true })).toHaveLength(1);
+    expect(listRegisteredCallbacks()).toEqual([phoneLineWebhookCallbackId(before.lineId)]);
+  });
+
+  it("refuses a bad mode, recipe, token, name or number set, and an unknown line, leaving the row as it was", async () => {
+    const { line } = await registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi" });
+    expect(() => updatePhoneLine({ lineId: line.lineId, mode: "loud" })).toThrow(/mode must be/);
+    expect(() => updatePhoneLine({ lineId: line.lineId, control: { actions: {} } })).toThrow(/control must be/);
+    expect(() => updatePhoneLine({ lineId: line.lineId, flushToken: 7 })).toThrow(/flushToken must be/);
+    expect(() => updatePhoneLine({ lineId: line.lineId, name: 7 })).toThrow(/name must be/);
+    expect(() => updatePhoneLine({ lineId: line.lineId, numbers: "not a list" })).toThrow(/numbers/);
+    expect(() => updatePhoneLine({ lineId: "line_missing", name: "x" })).toThrow(/No phone line "line_missing"/);
+    expect(getPhoneLine(line.lineId)).toEqual(line);
   });
 });

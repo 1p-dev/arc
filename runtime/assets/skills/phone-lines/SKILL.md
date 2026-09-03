@@ -70,6 +70,7 @@ There is no settings page for phone lines. Asking the assistant is the whole rou
 
 - `list` shows the registered lines: provider, numbers, which agent each is scoped to.
 - `register` creates a line and returns the model URL, the webhook URL, and the two vault references (`key.commandRef`, `webhookSecret.commandRef`) with the key's masked prefix. Use the URLs exactly as returned rather than rebuilding them from a domain you assume, and hand the secrets to the provider only through `easy-vault`. It needs a chat with an active project, which owns the two items.
+- `update` changes a line's settings in place: name, mode, numbers, operatorNumbers, the control recipe and the flush token. The key, the webhook secret, the line id, the agent and the provider stay, so the provider keeps working with what it was given; for those, remove the line and register it again. An empty `name` or `flushToken` clears it.
 - `remove` revokes the key, drops the webhook and deletes the two vault items. Do this the moment a key might have leaked; a leaked line key runs turns as the agent and spends the operator's money. A line registered before its secrets lived in the vault is refused on every turn with `phone_line_reregister`; `list` shows it as `re-register`. Remove it and register again.
 - `test` proves the line end to end before a real caller does.
 - `control` drives the live call through the stored recipe: speak, append a message, end.
@@ -123,7 +124,7 @@ For the key, POST the line key and the URL to Vapi's `/credential` endpoint thro
 { "type": "end-call" }
 ```
 
-Register the line with `flushToken: "<flush />"` as well. Vapi gathers the model's text into chunks of at least thirty characters at punctuation before it speaks them, so a short filler in its own say block waits, unspoken, through the tool call that follows it and is heard together with the answer; the bridge writes the token after each closed say block and Vapi speaks the block at once (its flush syntax, which needs `voice.chunkPlan.enabled` left at its default of `true`).
+Register the line with `flushToken: "<flush />"` as well (a line that already exists takes it through `phone_line update`, which keeps its key and webhook secret). Vapi gathers the model's text into chunks of at least thirty characters at punctuation before it speaks them, so a short filler in its own say block waits, unspoken, through the tool call that follows it and is heard together with the answer; the bridge writes the token after each closed say block and Vapi speaks the block at once (its flush syntax, which needs `voice.chunkPlan.enabled` left at its default of `true`).
 
 Vapi ends the call itself when the assistant speaks one of the assistant's `endCallPhrases`, so a goodbye that matches one ends the call before the bridge's `end` request arrives; that request is the fallback for a goodbye that does not match, and a `400 Not Active` answer to it means the call was already down, recorded as the agent hanging up.
 

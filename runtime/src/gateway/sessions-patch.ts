@@ -514,6 +514,7 @@ export async function applySessionsPatchToStore(params: {
         }
       }
       if (!modelRefused) {
+        const selectionBefore = `${next.providerOverride ?? ""}/${next.modelOverride ?? ""}`;
         applyModelOverrideToSessionEntry({
           entry: next,
           selection: {
@@ -524,6 +525,16 @@ export async function applySessionsPatchToStore(params: {
           ...(patch.initiatedBy ? { initiatedBy: patch.initiatedBy } : {}),
         });
         acceptedModelSelection = true;
+        // A swap to a different model drops the chat's own thinking level, so
+        // the new model runs at its routing entry's level or its defaults
+        // (operator ruling O3, 2026-09-04: "the effort level follows the
+        // default"). A patch that names a level alongside the model keeps
+        // that level; a patch naming the model the chat is already on
+        // changes nothing about effort.
+        const selectionAfter = `${next.providerOverride ?? ""}/${next.modelOverride ?? ""}`;
+        if (selectionAfter !== selectionBefore && !("thinkingLevel" in patch) && next.thinkingLevel !== undefined) {
+          delete next.thinkingLevel;
+        }
       }
     }
   }

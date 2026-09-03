@@ -37,7 +37,7 @@ And then there was memory. An assistant that forgets everything between conversa
 - **A preview pane beside the chat**, where documents, web pages and the browser appear as they are made. [The preview pane](docs/parts/preview-pane.md)
 - **Documents**: reports, letters, spreadsheets, presentations and PDFs, built by a document toolchain rather than pasted as text. [Make things](docs/can-do/make-things.md)
 - **Channels**: Telegram, WhatsApp, Slack, Discord, email and others, reaching the same agents with the same memory. [Channels](docs/parts/channels.md)
-- **Voice**: voice messages, spoken replies and live calls. [Voice](docs/parts/voice.md)
+- **Voice and telephony**: voice messages, spoken replies and live calls in the browser, and a real telephone number for any agent. It answers inbound calls and places outbound ones through a telephony provider, with every call transcribed into the chat as it happens. [Voice](docs/parts/voice.md)
 - **Skills and tools**: a catalogue of ready-made skills for the services you already use, tools agents install for themselves, and MCP servers. [Skills](docs/parts/skills.md)
 
 Each installation is a customer's own, with its own state, its own connected AI accounts and its own data.

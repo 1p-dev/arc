@@ -110,7 +110,7 @@ Failover exhausts every usable account on a provider before the chain moves to t
 
 - Admin > Agent Models (`/admin/models`) holds the default chain: the first entry answers and the rest are fallbacks. Edits save as you make them.
 - Admin > Agent Models > Advanced Routing (`/admin/models/routing`) holds first-match rules, and Simulate (`/admin/models/simulate`) resolves a request without sending it, naming the rule and the model that would win.
-- Admin > Agent Models > Effort (`/admin/models/effort`) sets the thinking default, globally and per model, across the installation. An explicit setting in a chat still wins.
+- Admin > Agent Models > Effort (`/admin/models/effort`) sets the thinking default, globally and per model, across the installation. A level written on a chain entry (`provider/model[high]`, on the Default tab, a rule or an agent's own chain) sits above those defaults and follows its entry through fallback; an explicit setting in a chat still wins over everything. The Simulate tab proves the level per entry.
 - Admin > Image Models (`/admin/images`) sets the image model, which is separate from the agent chain.
 
 The precedence between all of these is on [Models, providers and routing](../subsystems/models.md).
