@@ -88,10 +88,7 @@ beforeEach(() => {
   scheduleGatewaySigusr1RestartMock.mockReturnValue({ scheduled: true });
 });
 
-async function invokeUpdateRun(
-  params: Record<string, unknown>,
-  respond?: ((ok: boolean, response?: unknown) => void) | undefined,
-) {
+async function invokeUpdateRun(params: Record<string, unknown>, respond?: (ok: boolean, response?: unknown) => void) {
   const { updateHandlers } = await import("./update.js");
   const onRespond = respond ?? (() => {});
   await updateHandlers["update.run"]({

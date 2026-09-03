@@ -76,7 +76,7 @@ function nodeBuildConfig(config: UserConfig): UserConfig {
     // and class identifiers are mangled too (stack traces show mangled names).
     // This is for IP protection, not size. Set EASY_NO_MINIFY=1 for a readable
     // build when you need to debug a production stack trace.
-    minify: process.env.EASY_NO_MINIFY === "1" ? false : true,
+    minify: process.env.EASY_NO_MINIFY !== "1",
     inputOptions: buildInputOptions,
   };
 }

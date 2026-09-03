@@ -12,7 +12,7 @@ import type {
 } from "./types.js";
 import { DEFAULT_FLOW_SHAPE } from "./types.js";
 
-const KNOWN_FLOW_SHAPES: readonly FlowShape[] = ["state-machine", "agent", "llm-stepped"];
+const KNOWN_FLOW_SHAPES: ReadonlySet<FlowShape> = new Set(["state-machine", "agent", "llm-stepped"]);
 
 /**
  * Read the flow's declared shape from the optional `## Shape` section. The
@@ -23,7 +23,7 @@ const KNOWN_FLOW_SHAPES: readonly FlowShape[] = ["state-machine", "agent", "llm-
 function parseShape(body: string): FlowShape {
   for (const m of body.matchAll(/`([a-z-]+)`/gi)) {
     const token = m[1].toLowerCase() as FlowShape;
-    if (KNOWN_FLOW_SHAPES.includes(token)) {
+    if (KNOWN_FLOW_SHAPES.has(token)) {
       return token;
     }
   }
@@ -67,7 +67,7 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   // --- Collect ## sections (not ###) ---
   const sections: { title: string; start: number; end: number }[] = [];
   for (let i = 0; i < lines.length; i++) {
-    if (/^##\s+/.test(lines[i]) && !/^###/.test(lines[i])) {
+    if (/^##\s+/.test(lines[i]) && !lines[i].startsWith("###")) {
       sections.push({ title: lines[i].replace(/^##\s+/, "").trim(), start: i, end: -1 });
     }
   }

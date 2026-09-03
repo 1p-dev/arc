@@ -190,7 +190,7 @@ export const DEFAULT_ZONES: MemoryZone[] = [
   { path: "user", policy: "organize-once" },
 ];
 
-const ZONE_POLICIES: ZonePolicy[] = ["curated", "organize-once", "sharded", "untouched"];
+const ZONE_POLICIES: ReadonlySet<ZonePolicy> = new Set(["curated", "organize-once", "sharded", "untouched"]);
 
 /** The effective zones for a system: settings.zones if set, else DEFAULT_ZONES. */
 export function resolveZones(settings: MemorySystemSettings): MemoryZone[] {
@@ -213,7 +213,7 @@ function zoneForPath(settings: MemorySystemSettings, relPathUnderMemory: string)
             // path-comparison-allow: two zone-RELATIVE paths from one binding.
             target.startsWith(`${candidate.path}/`)),
       )
-      .sort(
+      .toSorted(
         (left, right) => (right.path === "*" ? -1 : right.path.length) - (left.path === "*" ? -1 : left.path.length),
       )[0] ?? null
   );
@@ -391,7 +391,7 @@ export function listCategoryDirs(systemRoot: string): string[] {
     return readdirSync(conceptsPath, { withFileTypes: true })
       .filter((e) => e.isDirectory() && !e.name.startsWith("."))
       .map((e) => e.name)
-      .sort();
+      .toSorted();
   } catch {
     return [];
   }
@@ -699,7 +699,7 @@ export function resolveNestedMemorySystemRoots(row: MemorySystemRow): string[] {
     }
   }
 
-  return [...nested].sort((left, right) => left.localeCompare(right));
+  return [...nested].toSorted((left, right) => left.localeCompare(right));
 }
 
 function assertMemorySystemPhysicalRootUnique(slug: string, systemRoot: string): void {
@@ -1087,16 +1087,12 @@ function parseZones(raw: unknown): MemoryZone[] | null {
     if (!z || typeof z !== "object") {
       continue;
     }
-    const path = normalizeZonePath((z as any).path);
-    const policy = (z as any).policy;
-    if (
-      !path ||
-      !ZONE_POLICIES.includes(policy) ||
-      (path === "*" && (policy !== "curated" || (z as any).mount !== undefined))
-    ) {
+    const path = normalizeZonePath(z.path);
+    const policy = z.policy;
+    if (!path || !ZONE_POLICIES.has(policy) || (path === "*" && (policy !== "curated" || z.mount !== undefined))) {
       continue;
     }
-    const mountRaw = (z as any).mount;
+    const mountRaw = z.mount;
     const mount = typeof mountRaw === "string" && mountRaw.trim() ? mountRaw.trim() : undefined;
     out.push(mount ? { path, policy, mount } : { path, policy });
   }
@@ -1121,7 +1117,7 @@ function parseZonesForSleep(raw: unknown): MemoryZone[] | null {
     const policy = value.policy;
     if (
       !path ||
-      !ZONE_POLICIES.includes(policy as ZonePolicy) ||
+      !ZONE_POLICIES.has(policy as ZonePolicy) ||
       (path === "*" && (policy !== "curated" || Object.prototype.hasOwnProperty.call(value, "mount")))
     ) {
       throw new Error("engram_sleep_zones_invalid");
@@ -1955,7 +1951,7 @@ function pendingInboxEntries(row: MemorySystemRow, excludedRoots: readonly strin
       }
       return snapshotPendingInboxEntry(safeEntry, entry.name);
     })
-    .sort((left, right) => left.name.localeCompare(right.name));
+    .toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
 /**
@@ -2021,7 +2017,7 @@ export function pendingWorkSnapshot(pending: PendingWork): string[] {
     ...pending.inboxEntries.map((entry) => `inbox:${entry.name}`),
     ...pending.organizeOnce.flatMap((zone) => zone.newFiles.map((name) => `zone:${zone.zone}:${name}`)),
     ...(pending.cleanupDue ? [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY] : []),
-  ].sort();
+  ].toSorted();
 }
 
 export function scanForMemorySystems(workspacePaths: string[]): ScanReport {

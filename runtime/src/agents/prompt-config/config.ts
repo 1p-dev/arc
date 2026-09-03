@@ -120,7 +120,7 @@ const USER_TOGGLEABLE_FILES = [
 ] as const;
 
 /** Files that are OFF by default (Easy core injects these but we strip them). */
-const DEFAULT_OFF_FILES: readonly string[] = ["SENTRY.md", "SOUL.md", "IDENTITY.md", "TOOLS.md"];
+const DEFAULT_OFF_FILES: ReadonlySet<string> = new Set(["SENTRY.md", "SOUL.md", "IDENTITY.md", "TOOLS.md"]);
 
 /**
  * Files that are ALWAYS stripped from bootstrap, regardless of config.
@@ -884,7 +884,7 @@ function defaultActiveConfig(_mode: "full" | "minimal"): PromptConfig {
     bootstrap: {
       // Only toggleable files appear in config. Always-loaded files are excluded (always on).
       // SOUL.md, IDENTITY.md, and TOOLS.md are off by default (force-disabled in bootstrap hook).
-      standard: Object.fromEntries(USER_TOGGLEABLE_FILES.map((f) => [f, !DEFAULT_OFF_FILES.includes(f)])),
+      standard: Object.fromEntries(USER_TOGGLEABLE_FILES.map((f) => [f, !DEFAULT_OFF_FILES.has(f)])),
       custom: [],
     },
     plugin: {
@@ -1482,12 +1482,16 @@ export function isBootstrapFileEnabled(config: PromptConfig, filename: string): 
   if ((ALWAYS_LOADED_FILES as readonly string[]).includes(filename)) {
     return true;
   }
-  const val = config.bootstrap.standard[filename];
+  // `standard` is a `Record<string, boolean>`, so the index read is typed `boolean`
+  // while a filename the config has never carried reads `undefined`. Say so, or the
+  // two branches below read to the compiler as though the key is always present.
+  const val: boolean | undefined = config.bootstrap.standard[filename];
   // Files in DEFAULT_OFF_FILES are off unless explicitly enabled
-  if (val === undefined && DEFAULT_OFF_FILES.includes(filename)) {
+  if (val === undefined && DEFAULT_OFF_FILES.has(filename)) {
     return false;
   }
-  return val !== false;
+  // A filename with no row is enabled; only an explicit `false` turns it off.
+  return val ?? true;
 }
 
 /** Get all enabled custom file paths from the config. */
