@@ -1236,7 +1236,7 @@ export default function Dashboard() {
                 ? "Edit this flow..."
                 : acpChatSession && renderSessionKey
                   ? `Message ${acpHarnessDisplayName(acpHarnessIdFromSessionKey(renderSessionKey))}...`
-                  : `Ask ${name} something...`
+                  : `Ask ${name}...`
           }
         />
       ) : selected ? (
