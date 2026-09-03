@@ -9,7 +9,18 @@ const SLACK_EXTERNAL_ARG_MENU_TOKEN_PATTERN = new RegExp(
 );
 const SLACK_EXTERNAL_ARG_MENU_TTL_MS = 10 * 60 * 1000;
 
-export const SLACK_EXTERNAL_ARG_MENU_PREFIX = "openclaw_cmdarg_ext:";
+/**
+ * Prefix of the `block_id` that carries an external-select menu's lookup token.
+ * Slack posts it and sends it back on every keystroke in the menu, so the
+ * reader takes either spelling and only the emitted one moves.
+ */
+export const SLACK_EXTERNAL_ARG_MENU_PREFIX = "easy_cmdarg_ext:";
+export const LEGACY_SLACK_EXTERNAL_ARG_MENU_PREFIX = "openclaw_cmdarg_ext:";
+
+const SLACK_EXTERNAL_ARG_MENU_PREFIXES = [
+  SLACK_EXTERNAL_ARG_MENU_PREFIX,
+  LEGACY_SLACK_EXTERNAL_ARG_MENU_PREFIX,
+] as const;
 
 export type SlackExternalArgMenuChoice = { label: string; value: string };
 export type SlackExternalArgMenuEntry = {
@@ -55,10 +66,16 @@ export function createSlackExternalArgMenuStore() {
       return token;
     },
     readToken(raw: unknown): string | undefined {
-      if (typeof raw !== "string" || !raw.startsWith(SLACK_EXTERNAL_ARG_MENU_PREFIX)) {
+      if (typeof raw !== "string") {
         return undefined;
       }
-      const token = raw.slice(SLACK_EXTERNAL_ARG_MENU_PREFIX.length).trim();
+      const prefix = SLACK_EXTERNAL_ARG_MENU_PREFIXES.find((candidate) =>
+        raw.startsWith(candidate),
+      );
+      if (!prefix) {
+        return undefined;
+      }
+      const token = raw.slice(prefix.length).trim();
       return SLACK_EXTERNAL_ARG_MENU_TOKEN_PATTERN.test(token) ? token : undefined;
     },
     get(token: string, now = Date.now()): SlackExternalArgMenuEntry | undefined {

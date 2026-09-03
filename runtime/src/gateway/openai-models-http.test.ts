@@ -72,15 +72,18 @@ describe("GET /v1/models", () => {
 
   it("lists agent selectors, because they are valid values for the same field", async () => {
     // A client reading this list to decide what it may send needs to see
-    // `openclaw:<id>`: it is accepted by the POST surfaces and is the remedy the
-    // refusal message recommends.
+    // `easy:<id>`: it is accepted by the POST surfaces and is the remedy the
+    // refusal message recommends. The `openclaw:<id>` spelling stays accepted
+    // on the way in (http-utils.ts) but is no longer what the listing teaches
+    // -- product gap 89.
     const res = await getModels();
     const body = (await res.json()) as { data?: Array<{ id?: string; owned_by?: string }> };
-    const agents = (body.data ?? []).filter((entry) => entry.owned_by === "openclaw");
+    const agents = (body.data ?? []).filter((entry) => entry.owned_by === "easy");
     expect(agents.length).toBeGreaterThan(0);
     for (const agent of agents) {
-      expect(agent.id).toMatch(/^openclaw:/);
+      expect(agent.id).toMatch(/^easy:/);
     }
+    expect((body.data ?? []).some((entry) => entry.id?.startsWith("openclaw:"))).toBe(false);
   });
 
   it("refuses an unauthenticated GET, the operator's question", async () => {

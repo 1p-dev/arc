@@ -5,7 +5,7 @@ import { normalizeMessageChannel } from "../utils/message-channel.js";
 
 /**
  * Agent an agent-less HTTP request falls back to. NEVER the main agent: a bare
- * completion (no `agent:<id>` / `openclaw:<id>` model and no x-easy-agent
+ * completion (no `agent:<id>` / `easy:<id>` model and no x-easy-agent
  * header) must not inherit main's system prompt, tools, and memory. The
  * passthrough agent runs the gateway's default model with none of that
  * overhead -- the correct home for, e.g., Fold's blank-model "defer to the
@@ -54,8 +54,14 @@ export function resolveAgentIdFromModel(model: string | undefined): string | und
     return undefined;
   }
 
+  // Three spellings, one meaning. `easy:<id>` is what `GET /v1/models`
+  // advertises; `openclaw:<id>` is accepted for good, because this string lives
+  // in third-party client configuration that nobody is going to migrate, and
+  // `agent:<id>` is the internal form. The slash variants come with the colon
+  // ones deliberately -- see `resolveQualifiedModelOverride` below, which must
+  // never see `easy/beta` and read it as provider "easy".
   const m =
-    raw.match(/^openclaw[:/](?<agentId>[a-z0-9][a-z0-9_-]{0,63})$/i) ??
+    raw.match(/^(?:easy|openclaw)[:/](?<agentId>[a-z0-9][a-z0-9_-]{0,63})$/i) ??
     raw.match(/^agent:(?<agentId>[a-z0-9][a-z0-9_-]{0,63})$/i);
   const agentId = m?.groups?.agentId;
   if (!agentId) {
@@ -75,9 +81,10 @@ export function resolveAgentIdFromModel(model: string | undefined): string | und
  *
  * An agent selector wins, and that is the whole reason this is a function rather
  * than a slash split at each call site. `resolveAgentIdFromModel` accepts
- * `openclaw:beta` AND `openclaw/beta`, so the slash form names an AGENT while
- * looking exactly like a qualified model to anything that only reads the shape.
- * Splitting first would route agent beta to a provider called "openclaw".
+ * `easy:beta` AND `easy/beta` (and the `openclaw` spellings it has always
+ * taken), so the slash form names an AGENT while looking exactly like a
+ * qualified model to anything that only reads the shape. Splitting first would
+ * route agent beta to a provider called "easy".
  *
  * A bare name with no slash is not an override either. `gpt-4` names no provider,
  * so it keeps falling through to the default agent as it always has, which is

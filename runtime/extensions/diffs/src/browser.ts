@@ -5,6 +5,7 @@ import { chromium } from "playwright-core";
 import type { EasyConfig } from "../api.js";
 import type { DiffRenderOptions, DiffTheme } from "./types.js";
 import { VIEWER_ASSET_PREFIX, getServedViewerAsset } from "./viewer-assets.js";
+import { ACCEPTED_VIEWER_READY_DATASET_KEYS } from "./viewer-ready-flags.js";
 
 const DEFAULT_BROWSER_IDLE_MS = 30_000;
 const SHARED_BROWSER_KEY = "__default__";
@@ -113,8 +114,11 @@ export class PlaywrightDiffScreenshotter implements DiffScreenshotter {
         });
         await page.setContent(injectBaseHref(params.html), { waitUntil: "load" });
         await page.waitForFunction(
-          () => {
-            if (document.documentElement.dataset.openclawDiffsReady === "true") {
+          // The keys are passed in rather than written inline: the bundle that
+          // raises the flag is built out of band, so which spelling arrives
+          // depends on when it was last built, and both are accepted.
+          (readyKeys: readonly string[]) => {
+            if (readyKeys.some((key) => document.documentElement.dataset[key] === "true")) {
               return true;
             }
             return [...document.querySelectorAll("[data-openclaw-diff-host]")].every((element) => {
@@ -123,6 +127,7 @@ export class PlaywrightDiffScreenshotter implements DiffScreenshotter {
               );
             });
           },
+          [...ACCEPTED_VIEWER_READY_DATASET_KEYS],
           {
             timeout: 10_000,
           },
