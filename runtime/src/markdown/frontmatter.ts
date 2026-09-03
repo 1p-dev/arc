@@ -49,28 +49,33 @@ function coerceYamlFrontmatterValue(value: unknown): ParsedYamlValue | undefined
   return undefined;
 }
 
-function parseYamlFrontmatter(block: string): Record<string, ParsedYamlValue> | null {
+type YamlFrontmatterResult = { values: Record<string, ParsedYamlValue>; droppedKeys: string[] } | { error: string };
+
+function parseYamlFrontmatter(block: string): YamlFrontmatterResult {
+  let parsed: unknown;
   try {
-    const parsed = YAML.parse(block, { schema: "core" }) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return null;
-    }
-    const result: Record<string, ParsedYamlValue> = {};
-    for (const [rawKey, value] of Object.entries(parsed as Record<string, unknown>)) {
-      const key = rawKey.trim();
-      if (!key) {
-        continue;
-      }
-      const coerced = coerceYamlFrontmatterValue(value);
-      if (!coerced) {
-        continue;
-      }
-      result[key] = coerced;
-    }
-    return result;
-  } catch {
-    return null;
+    parsed = YAML.parse(block, { schema: "core" }) as unknown;
+  } catch (err) {
+    return { error: err instanceof Error ? err.message.split("\n")[0] : String(err) };
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { error: "front matter is not a key/value mapping" };
+  }
+  const values: Record<string, ParsedYamlValue> = {};
+  const droppedKeys: string[] = [];
+  for (const [rawKey, value] of Object.entries(parsed as Record<string, unknown>)) {
+    const key = rawKey.trim();
+    if (!key) {
+      continue;
+    }
+    const coerced = coerceYamlFrontmatterValue(value);
+    if (!coerced) {
+      droppedKeys.push(key);
+      continue;
+    }
+    values[key] = coerced;
+  }
+  return { values, droppedKeys };
 }
 
 function extractMultiLineValue(
@@ -187,6 +192,41 @@ function extractFrontmatterBlock(content: string): string | undefined {
   return normalized.slice(4, endIndex);
 }
 
+/**
+ * What the reader made of a front-matter block, and what it had to give up.
+ *
+ * The reader never throws: a block that is not valid YAML falls through to the
+ * line reader, which hands every value back as raw text. A caller that wanted a
+ * scalar gets one either way, so the fallback is invisible -- but a structured
+ * read of `metadata:` then answers nothing and the settings inside it silently
+ * do not apply. `yamlError` is the only place that difference shows.
+ */
+export type FrontmatterDiagnostics = {
+  /** The text between the `---` fences; absent when the file carries no block. */
+  block?: string;
+  /** The YAML parser's first complaint, when the line reader had to take over. */
+  yamlError?: string;
+  /** Keys the mapping holds with no value (`always:` and nothing after it). Dropped. */
+  droppedKeys: string[];
+  /** What `parseFrontmatterBlock` returns for the same content. */
+  frontmatter: ParsedFrontmatter;
+};
+
+/** `parseFrontmatterBlock`, plus why the answer is what it is. Guards use this. */
+export function diagnoseFrontmatterBlock(content: string): FrontmatterDiagnostics {
+  const block = extractFrontmatterBlock(content);
+  if (!block) {
+    return { droppedKeys: [], frontmatter: {} };
+  }
+  const yamlParsed = parseYamlFrontmatter(block);
+  return {
+    block,
+    ...("error" in yamlParsed ? { yamlError: yamlParsed.error } : {}),
+    droppedKeys: "error" in yamlParsed ? [] : yamlParsed.droppedKeys,
+    frontmatter: parseFrontmatterBlock(content),
+  };
+}
+
 export function parseFrontmatterBlock(content: string): ParsedFrontmatter {
   const block = extractFrontmatterBlock(content);
   if (!block) {
@@ -195,12 +235,12 @@ export function parseFrontmatterBlock(content: string): ParsedFrontmatter {
 
   const lineParsed = parseLineFrontmatter(block);
   const yamlParsed = parseYamlFrontmatter(block);
-  if (yamlParsed === null) {
+  if ("error" in yamlParsed) {
     return lineFrontmatterToPlain(lineParsed);
   }
 
   const merged: ParsedFrontmatter = {};
-  for (const [key, yamlValue] of Object.entries(yamlParsed)) {
+  for (const [key, yamlValue] of Object.entries(yamlParsed.values)) {
     merged[key] = yamlValue.value;
     const lineEntry = lineParsed[key];
     if (!lineEntry) {
