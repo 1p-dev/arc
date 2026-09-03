@@ -315,8 +315,10 @@ async function runAgentTurnWithFallbackUnchecked(
         }),
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+        // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
         getProjectedInputMeasurement: fallbackCompaction.getProjectedInputMeasurement,
         activeCandidate: resolveSessionActiveModelCandidate(activeSessionEntryAtStart),
+        // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         run: (provider, model, runOptions) => {
           const resumesPersistedWholeCycle = didRetryTransientHttpError && fallbackAttemptIndex === 0 && turnPersisted;
@@ -445,6 +447,7 @@ async function runAgentTurnWithFallbackUnchecked(
                 onTurnPersisted: () => {
                   turnPersisted = true;
                 },
+                // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
                 onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
                 fallbackTransition: runOptions?.fallbackTransition,
                 allowGatewaySubagentBinding: true,
@@ -614,12 +617,12 @@ async function runAgentTurnWithFallbackUnchecked(
       fallbackModel = fallbackResult.model;
       fallbackAttempts = Array.isArray(fallbackResult.attempts)
         ? fallbackResult.attempts.map((attempt) => ({
-            provider: String(attempt.provider ?? ""),
-            model: String(attempt.model ?? ""),
-            error: String(attempt.error ?? ""),
-            reason: attempt.reason ? String(attempt.reason) : undefined,
+            provider: attempt.provider ?? "",
+            model: attempt.model ?? "",
+            error: attempt.error ?? "",
+            reason: attempt.reason ? attempt.reason : undefined,
             status: typeof attempt.status === "number" ? attempt.status : undefined,
-            code: attempt.code ? String(attempt.code) : undefined,
+            code: attempt.code ? attempt.code : undefined,
           }))
         : [];
 

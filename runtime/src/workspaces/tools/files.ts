@@ -16,14 +16,12 @@ import {
   WorkspaceDeleteFileInput,
   WorkspaceListFilesInput,
   WorkspaceMoveFileInput,
-  WorkspacePreviewInput,
   WorkspaceReadFileInput,
   WorkspaceSearchInput,
-  WorkspaceShowInput,
   WorkspaceWriteFileInput,
 } from "../../agents/tools/registry/tool-schemas.js";
 import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
-import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "../../jobs/store/jobs.js";
+import { updatePlanTimestampForWorkspace } from "../../jobs/store/jobs.js";
 import type { WorkspaceRef } from "../../orchestration/types.js";
 import { buildFileToolContent, isTextMime } from "../../plugin-sdk/tool-file-content.js";
 import {
@@ -33,16 +31,7 @@ import {
   formatPayloadBytes as formatBytes,
   recordFullRewrite,
 } from "../../plugin-sdk/tool-payload-bounds.js";
-import {
-  listAccessibleWorkspaces,
-  isPathWithinWorkspace,
-  requireWorkspaceBasePathAccess,
-  requireWorkspaceAccess,
-  requireWorkspaceFileAccess,
-  resolveWorkspaceCallerProjectId,
-  type WorkspaceAccessRequirement,
-  type WorkspaceCallerContext,
-} from "../access.js";
+import { type WorkspaceCallerContext } from "../access.js";
 import {
   deleteWorkspaceFile,
   listWorkspaceDirectory,
@@ -53,7 +42,7 @@ import {
   writeWorkspaceFileFromText,
   WORKSPACE_TOOL_INLINE_BYTE_LIMIT,
 } from "../files.js";
-import { ensureDefaultWorkspace, workspaceDelete, workspaceMountList, workspaceUpdate } from "../manager.js";
+import { ensureDefaultWorkspace, workspaceMountList } from "../manager.js";
 import { mountShadowConflict } from "../mount-shadow.js";
 import {
   flowdownCompilePlanLockMessage,

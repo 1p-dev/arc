@@ -2,7 +2,6 @@ import { Agent, type AgentMessage, type AgentTool, type StreamFn } from "@earend
 import { createAssistantMessageEventStream, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
 import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-agent/core/agent-session";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent/core/extensions/types";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
 import { DefaultResourceLoader } from "@earendil-works/pi-coding-agent/core/resource-loader";
 import { createAgentSession } from "@earendil-works/pi-coding-agent/core/sdk";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";

@@ -389,14 +389,14 @@ function compileChain(params: {
   const seen = new Set<string>();
   for (const [index, value] of params.models.entries()) {
     const resolved = resolveModelRefFromString({
-      raw: String(value ?? ""),
+      raw: value ?? "",
       defaultProvider: DEFAULT_PROVIDER,
       aliasIndex: params.aliasIndex,
     });
     if (!resolved) {
       announceOnce(params.cacheKey, `unparseable model ${JSON.stringify(value)}`, params.where);
       dropped.push({
-        ref: String(value ?? ""),
+        ref: value ?? "",
         reason: "unparseable",
         ...(index === 0 ? { wasPrimary: true as const } : {}),
       });

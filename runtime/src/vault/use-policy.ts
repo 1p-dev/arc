@@ -41,6 +41,7 @@ function uniqueStrings(values: readonly string[], label: string, maxLength: numb
     throw new Error(`Vault use policy ${label} must be an array`);
   }
   const normalized = [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+  // oxlint-disable-next-line no-control-regex -- a NUL or newline in a policy value is what this rejects.
   if (normalized.some((value) => value.length > maxLength || /[\r\n\0]/u.test(value))) {
     throw new Error(`Vault use policy ${label} is invalid`);
   }
@@ -100,6 +101,7 @@ function normalizeInjection(value: VaultHttpInjection): VaultHttpInjection {
     }
     case "path": {
       const marker = value.marker.trim();
+      // oxlint-disable-next-line no-control-regex -- a NUL or newline in a policy value is what this rejects.
       if (!marker || marker.length > 200 || /[\r\n\0/]/u.test(marker)) {
         throw new Error("Vault use policy path marker is invalid");
       }
@@ -107,6 +109,7 @@ function normalizeInjection(value: VaultHttpInjection): VaultHttpInjection {
     }
     case "json-pointer": {
       const pointer = value.pointer.trim();
+      // oxlint-disable-next-line no-control-regex -- a NUL or newline in a policy value is what this rejects.
       if (!pointer.startsWith("/") || pointer.length > 1000 || /[\r\n\0]/u.test(pointer)) {
         throw new Error("Vault use policy JSON pointer is invalid");
       }
@@ -176,8 +179,8 @@ function normalizeHttpPolicy(policy: VaultHttpUsePolicy): VaultHttpUsePolicy {
     ...(publicTargets.length > 0 ? { publicTargets } : {}),
     injection: normalizeInjection(policy.injection),
     envAliases,
-    allowPrivateNetwork: policy.allowPrivateNetwork,
-    allowSameOriginRedirects: policy.allowSameOriginRedirects,
+    allowPrivateNetwork: policy.allowPrivateNetwork === true,
+    allowSameOriginRedirects: policy.allowSameOriginRedirects === true,
     maxRequestBytes: boundedInteger(policy.maxRequestBytes, "request size", MAX_REQUEST_BYTES),
     maxResponseBytes: boundedInteger(policy.maxResponseBytes, "response size", MAX_RESPONSE_BYTES),
     responseMode: policy.responseMode,

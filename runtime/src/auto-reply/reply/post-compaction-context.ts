@@ -139,9 +139,7 @@ export async function readPostCompactionContext(
       ? "Critical rules from AGENTS.md:"
       : `Injected sections from AGENTS.md (${displayNames.join(", ")}):`;
 
-    return (
-      "[Post-compaction context refresh]\n\n" + `${prose}\n\n` + `${sectionLabel}\n\n${safeContent}\n\n${timeLine}`
-    );
+    return `[Post-compaction context refresh]\n\n${prose}\n\n${sectionLabel}\n\n${safeContent}\n\n${timeLine}`;
   } catch {
     return null;
   }

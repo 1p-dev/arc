@@ -431,11 +431,11 @@ export async function loadModelCatalog(params?: {
         metaByKey.set(key, mergeDefinedCatalogMetadata(metaByKey.get(key), entry));
       }
       for (const entry of entries) {
-        const id = String(entry?.id ?? "").trim();
+        const id = (entry?.id ?? "").trim();
         if (!id) {
           continue;
         }
-        const provider = String(entry?.provider ?? "").trim();
+        const provider = (entry?.provider ?? "").trim();
         if (!provider) {
           continue;
         }
@@ -447,7 +447,7 @@ export async function loadModelCatalog(params?: {
         // like kilocode keep the registry's label); the curated config name
         // only replaces a bare id-as-name (the injected-row case, e.g.
         // "gpt-5.5" -> "GPT-5.5").
-        const discoveredName = String(entry?.name ?? id).trim() || id;
+        const discoveredName = (entry?.name ?? id).trim() || id;
         const name = (discoveredName === id ? curated?.name : undefined) ?? discoveredName;
         const contextWindow =
           typeof entry?.contextWindow === "number" && entry.contextWindow > 0 ? entry.contextWindow : undefined;

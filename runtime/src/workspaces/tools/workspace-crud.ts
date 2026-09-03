@@ -4,23 +4,15 @@
  * consumer and no seam entry changed.
  */
 
-import {
-  jsonToolResult as ok,
-  jsonToolResultWithBlocks as okWithBlocks,
-  toolErrorResult as err,
-} from "../../agents/tools/registry/tool-result.js";
+import { jsonToolResult as ok, toolErrorResult as err } from "../../agents/tools/registry/tool-result.js";
 import { listProjectsForEntity } from "../../projects/store.js";
 import {
   listAccessibleWorkspaces,
-  isPathWithinWorkspace,
-  requireWorkspaceBasePathAccess,
   requireWorkspaceAccess,
-  requireWorkspaceFileAccess,
   resolveWorkspaceCallerProjectId,
-  type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../access.js";
-import { ensureDefaultWorkspace, workspaceDelete, workspaceMountList, workspaceUpdate } from "../manager.js";
+import { workspaceDelete, workspaceUpdate } from "../manager.js";
 
 // ---------------------------------------------------------------------------
 // workspace_list — list all workspaces

@@ -138,7 +138,8 @@ function readMarkerFromTranscriptTail(transcriptPath: string): string | undefine
 export function readLatestCompletedCompactionMarker(params: {
   sessionManager?: Pick<SessionManager, "getEntries">;
   transcriptPath?: string;
-}): string | "none" {
+  /** The marker, or the literal `"none"` when the transcript has no completed compaction. */
+}): string {
   if (params.sessionManager) {
     const entries = params.sessionManager.getEntries();
     for (let index = entries.length - 1; index >= 0; index--) {

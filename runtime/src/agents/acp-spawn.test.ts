@@ -88,6 +88,7 @@ const resolveAcpSpawnStreamLogPathSpy = vi.spyOn(acpSpawnParentStream, "resolveA
 // the loadSessionStore spy cannot seed parent entries for it. Tests that need
 // a parent delivery route must prime this seam. `SessionStore` is the same
 // object acp-spawn imports, so spying on its method intercepts the real read.
+// oxlint-disable-next-line typescript/unbound-method -- the double is a namespace object of free functions; there is no `this` to lose.
 const realSessionStoreGet = sessionConfig.SessionStore.get;
 const sessionStoreGetSpy = vi.spyOn(sessionConfig.SessionStore, "get");
 const isLabelTakenSpy = vi.spyOn(sessionConfig.SessionStore, "isLabelTaken");

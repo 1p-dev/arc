@@ -2063,15 +2063,6 @@ CHECKERS.M1 = (_flow, options) => {
 // Utility
 // ---------------------------------------------------------------------------
 
-function fileExistsRecursive(dir: string, filename: string): boolean {
-  try {
-    const entries = fs.readdirSync(dir, { recursive: true }) as string[];
-    return entries.some((e) => path.basename(e) === filename);
-  } catch {
-    return false;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // EP1 / EP2 / EP3 — Entry Point checkers
 // ---------------------------------------------------------------------------

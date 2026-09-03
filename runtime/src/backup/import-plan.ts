@@ -3,41 +3,17 @@
 // The immutable plan an apply is driven from: what maps to what, which
 // project each entity lands in, and which links follow.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
-import { DEFAULT_PROJECT_ID, assertProjectId, getProject, getProjectLink, listProjects } from "../projects/store.js";
+import { DEFAULT_PROJECT_ID, getProject, getProjectLink, listProjects } from "../projects/store.js";
 import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
 import { getApplier, hasApplier } from "./apply.js";
 import { readMasterManifest } from "./import-archive.js";
 import { importStagingDir } from "./import-staging.js";
 import type { EntityDiff, ImportResolution } from "./import-types.js";
 import { discoverTargetFoldSources } from "./import-validate.js";
-import {
-  isFoldProjectUuid,
-  isManifestGlobalLinkEntityType,
-  isMasterManifest,
-  isMasterManifestV2,
-  isMasterManifestV4,
-  isMasterManifestV5,
-  isMasterManifestV6,
-  isSupportedBackupSchemaVersion,
-  parseDepId,
-  validateManifestProjectIds,
-  type EntityType,
-  type ManifestEntity,
-  type ManifestProject,
-  type MasterManifest,
-  type MasterManifestV2,
-} from "./manifest.js";
+import { isMasterManifestV2, parseDepId, type MasterManifestV2 } from "./manifest.js";
 import { splitFlowId } from "./pack.js";
-import {
-  buildImportPlan,
-  proposeProjectMappings,
-  type ImportPlan,
-  type ProjectMappingProposal,
-  type TargetFoldSource,
-} from "./planner.js";
+import { buildImportPlan, proposeProjectMappings, type ImportPlan } from "./planner.js";
 import { getImport } from "./registry.js";
 export type { ImportPlan } from "./planner.js";
 

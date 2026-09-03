@@ -1,6 +1,7 @@
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { createEasyAuthHttpHandler, type EasyAuthHttpHandler } from "./easy-auth-http.js";
 import { createEasyAuthService, type EasyAuthService } from "./easy-auth-service.js";
 
@@ -60,7 +61,7 @@ async function dispatch(
     },
     end(chunk?: unknown) {
       if (chunk !== undefined && chunk !== null) {
-        responseBody += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk);
+        responseBody += Buffer.isBuffer(chunk) ? chunk.toString("utf8") : textFromUnknown(chunk);
       }
       ended = true;
       return this;

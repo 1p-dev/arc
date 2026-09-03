@@ -22,6 +22,7 @@ import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { getEasyBuildInfo } from "../../platform/build-info.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   beginUpdateWalkthrough,
   clearUpdateGate,
@@ -522,7 +523,7 @@ async function writeConfig(
     const failures: string[] = [];
     if (writeError) {
       failures.push(
-        `writeConfigFile failed after the write began: ${writeError instanceof Error ? writeError.message : String(writeError)}`,
+        `writeConfigFile failed after the write began: ${writeError instanceof Error ? writeError.message : textFromUnknown(writeError)}`,
       );
     }
     if (rootMismatch.changeCount > 0) {
@@ -549,7 +550,7 @@ async function writeConfig(
     completedResult = result;
     try {
       await releaseLock();
-    } catch (error) {
+    } catch {
       throw new WriteConfigFailure(
         "post_commit_lock_finalization_failed: config was written and applied, but the outer config lock could not be finalized; do not repeat the write blindly.",
         {
@@ -570,6 +571,7 @@ async function writeConfig(
     } catch (error) {
       if (operationError === undefined) {
         if (writeCompleted) {
+          // oxlint-disable-next-line no-unsafe-finally -- guarded on `operationError === undefined`, so no original error is replaced.
           throw new WriteConfigFailure(
             "post_commit_lock_finalization_failed: config was written and applied, but the outer config lock could not be finalized; do not repeat the write blindly.",
             {
@@ -579,6 +581,7 @@ async function writeConfig(
             },
           );
         }
+        // oxlint-disable-next-line no-unsafe-finally -- same guard: the try succeeded, so this is the only error there is.
         throw error;
       }
     }
@@ -1421,7 +1424,7 @@ export function createSiteAdminTool(sessionKey?: string) {
         }
 
         default:
-          return err("unknown_action", `Unknown action '${action}'`);
+          return err("unknown_action", `Unknown action '${textFromUnknown(action)}'`);
       }
     },
   };

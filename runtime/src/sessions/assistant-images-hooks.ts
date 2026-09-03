@@ -1,5 +1,3 @@
-// Moved out of `plugin/src/hooks/assistant-images.ts` by plugin-migration chunk 22, body verbatim
-// except the two caches, which sit on process-wide slots (see installAssistantImagesHook).
 import * as fs from "fs";
 import * as nodePath from "path";
 import {
@@ -20,6 +18,9 @@ import { classifyNotFound, type NotFoundCase } from "../agents/tools/policy/not-
 import { resolveWorkspaceIdForLocalPathSync } from "../jobs/model/coordination-context.js";
 import type { EasyPluginApi } from "../plugins/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+// Moved out of `plugin/src/hooks/assistant-images.ts` by plugin-migration chunk 22, body verbatim
+// except the two caches, which sit on process-wide slots (see installAssistantImagesHook).
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { type SavedAssistantImage, detectAssistantImages, saveAssistantImages } from "./assistant-images.js";
 
 /** Flatten a tool-result message body (+ runtime error) to scannable text for
@@ -193,7 +194,7 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
         );
       }
     } catch (err) {
-      api.logger.warn(`assistant-images: llm_output image save failed: ${err}`);
+      api.logger.warn(`assistant-images: llm_output image save failed: ${textFromUnknown(err)}`);
     }
   });
 

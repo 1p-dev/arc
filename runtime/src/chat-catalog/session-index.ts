@@ -6,6 +6,7 @@ import {
   getSessionProjectIds,
   setSessionProjectIds as setStoredSessionProjectIds,
 } from "../projects/store.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { CHAT_TRASH_TYPE, reconcileChatMissingFromRuntime, trashChatRestore } from "../trash/chat-trash.js";
 import { getChatCatalogDb as getDb } from "./store.js";
 
@@ -418,36 +419,36 @@ export function titleTextFromMessage(text: string): string {
 function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
   const unreadAgentCount = Math.max(0, Number(row.unreadAgentCount ?? 0));
   return {
-    sessionKey: String(row.sessionKey ?? ""),
-    sessionId: row.sessionId != null ? String(row.sessionId) : "",
-    agentId: row.agentId != null ? String(row.agentId) : "main",
-    projectId: row.projectId != null ? String(row.projectId) : DEFAULT_PROJECT_ID,
-    title: row.title != null ? String(row.title) : null,
+    sessionKey: textFromUnknown(row.sessionKey ?? ""),
+    sessionId: row.sessionId != null ? textFromUnknown(row.sessionId) : "",
+    agentId: row.agentId != null ? textFromUnknown(row.agentId) : "main",
+    projectId: row.projectId != null ? textFromUnknown(row.projectId) : DEFAULT_PROJECT_ID,
+    title: row.title != null ? textFromUnknown(row.title) : null,
     isPinned: row.isPinned === 1 || row.isPinned === true,
     isArchived: row.isArchived === 1 || row.isArchived === true,
     unread: unreadAgentCount > 0 || row.unread === 1 || row.unread === true,
     unreadAgentCount,
-    pinLabel: row.pinLabel != null ? String(row.pinLabel) : null,
-    kind: row.kind != null ? String(row.kind) : null,
-    model: row.model != null ? String(row.model) : null,
-    modelProvider: row.modelProvider != null ? String(row.modelProvider) : null,
+    pinLabel: row.pinLabel != null ? textFromUnknown(row.pinLabel) : null,
+    kind: row.kind != null ? textFromUnknown(row.kind) : null,
+    model: row.model != null ? textFromUnknown(row.model) : null,
+    modelProvider: row.modelProvider != null ? textFromUnknown(row.modelProvider) : null,
     messageCount: Number(row.messageCount ?? 0),
     durationMs: row.durationMs != null ? Number(row.durationMs) : null,
-    firstText: row.firstText != null ? String(row.firstText) : null,
-    lastText: row.lastText != null ? String(row.lastText) : null,
-    firstTextAt: row.firstTextAt != null ? String(row.firstTextAt) : null,
-    lastTextAt: row.lastTextAt != null ? String(row.lastTextAt) : null,
+    firstText: row.firstText != null ? textFromUnknown(row.firstText) : null,
+    lastText: row.lastText != null ? textFromUnknown(row.lastText) : null,
+    firstTextAt: row.firstTextAt != null ? textFromUnknown(row.firstTextAt) : null,
+    lastTextAt: row.lastTextAt != null ? textFromUnknown(row.lastTextAt) : null,
     inputTokens: Number(row.inputTokens ?? 0),
     outputTokens: Number(row.outputTokens ?? 0),
     totalTokens: Number(row.totalTokens ?? 0),
     lastTurnPromptTokens: Number(row.lastTurnPromptTokens ?? 0),
-    createdAt: String(row.createdAt ?? ""),
-    updatedAt: String(row.updatedAt ?? ""),
-    deletedAt: row.deletedAt != null ? String(row.deletedAt) : null,
-    handoffFromSessionKey: row.handoffFromSessionKey != null ? String(row.handoffFromSessionKey) : null,
-    handoffFromAgentId: row.handoffFromAgentId != null ? String(row.handoffFromAgentId) : null,
-    currentPreview: row.currentPreview != null ? String(row.currentPreview) : null,
-    titleSource: row.titleSource != null ? String(row.titleSource) : null,
+    createdAt: textFromUnknown(row.createdAt ?? ""),
+    updatedAt: textFromUnknown(row.updatedAt ?? ""),
+    deletedAt: row.deletedAt != null ? textFromUnknown(row.deletedAt) : null,
+    handoffFromSessionKey: row.handoffFromSessionKey != null ? textFromUnknown(row.handoffFromSessionKey) : null,
+    handoffFromAgentId: row.handoffFromAgentId != null ? textFromUnknown(row.handoffFromAgentId) : null,
+    currentPreview: row.currentPreview != null ? textFromUnknown(row.currentPreview) : null,
+    titleSource: row.titleSource != null ? textFromUnknown(row.titleSource) : null,
     titleSetByUser: row.titleSource === "user",
     titleSetByAuto: row.titleSource === "auto",
   };
@@ -654,7 +655,7 @@ export function sessionIndexMarkAllRead(opts?: { projectId?: string; agentId?: s
   const rows = getDb()
     .prepare(`SELECT sessionKey FROM session_index WHERE ${where}`)
     .all(...sqlParams(...bindings)) as Array<{ sessionKey: string }>;
-  const sessionKeys = rows.map((row) => String(row.sessionKey));
+  const sessionKeys = rows.map((row) => row.sessionKey);
   if (opts?.dryRun) {
     return { count: sessionKeys.length, sessionKeys: [] };
   }
@@ -1395,7 +1396,7 @@ export function sessionIndexGetUsage(sessionKey: string): SessionIndexUsageRow |
     return null;
   }
   return {
-    sessionId: row.sessionId != null ? String(row.sessionId) : "",
+    sessionId: row.sessionId != null ? textFromUnknown(row.sessionId) : "",
     inputTokens: normalizeTokenCount(row.inputTokens), // secret-scan-ok -- numeric usage count
     lastTurnPromptTokens: normalizeTokenCount(row.lastTurnPromptTokens), // secret-scan-ok -- numeric usage count
     contextProjectionSource:
@@ -1436,7 +1437,7 @@ export function sessionIndexCountsByKeys(keys: string[]): Record<string, number>
     .all(...sqlParams(...clean)) as { sessionKey: string; messageCount: number }[];
   const out: Record<string, number> = {};
   for (const row of rows) {
-    out[row.sessionKey] = Number(row.messageCount ?? 0);
+    out[row.sessionKey] = row.messageCount ?? 0;
   }
   return out;
 }
@@ -1495,7 +1496,7 @@ export function sessionIndexCount(
   const row = db.prepare(`SELECT COUNT(*) as cnt FROM session_index ${where}`).get(...sqlParams(...bindings)) as
     | { cnt: number }
     | undefined;
-  return Number(row?.cnt ?? 0);
+  return row?.cnt ?? 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -1550,7 +1551,7 @@ export function sessionIndexStats(): SessionIndexStats {
     .all() as Array<{ agentId: string; cnt: number }>;
   const byAgent: Record<string, number> = {};
   for (const row of agentRows) {
-    byAgent[row.agentId] = Number(row.cnt);
+    byAgent[row.agentId] = row.cnt;
   }
 
   return {
@@ -1558,9 +1559,9 @@ export function sessionIndexStats(): SessionIndexStats {
     active,
     deleted,
     pinned,
-    totalInputTokens: Number(tokenSums?.inp ?? 0),
-    totalOutputTokens: Number(tokenSums?.outp ?? 0),
-    totalTokens: Number(tokenSums?.tot ?? 0),
+    totalInputTokens: tokenSums?.inp ?? 0,
+    totalOutputTokens: tokenSums?.outp ?? 0,
+    totalTokens: tokenSums?.tot ?? 0,
     byAgent,
     oldestAt: oldest?.v ?? null,
     newestAt: newest?.v ?? null,
@@ -1619,16 +1620,16 @@ export function sessionIndexUsage(windowHours = 5): SessionUsageResult {
     windowHours,
     since,
     total: {
-      inputTokens: Number(totals?.inp ?? 0),
-      outputTokens: Number(totals?.outp ?? 0),
-      totalTokens: Number(totals?.tot ?? 0),
+      inputTokens: totals?.inp ?? 0,
+      outputTokens: totals?.outp ?? 0,
+      totalTokens: totals?.tot ?? 0,
     },
     byModel: rows.map((r) => ({
       model: r.model,
-      inputTokens: Number(r.inp),
-      outputTokens: Number(r.outp),
-      totalTokens: Number(r.tot),
-      sessionCount: Number(r.cnt),
+      inputTokens: r.inp,
+      outputTokens: r.outp,
+      totalTokens: r.tot,
+      sessionCount: r.cnt,
     })),
   };
 }
@@ -1669,8 +1670,8 @@ export function sessionIndexUsageWindows(windowsHours: number[], providerContain
     const row = stmt.get(...sqlParams(...bindings)) as { tot: number; cnt: number } | undefined;
     return {
       hours,
-      totalTokens: Number(row?.tot ?? 0),
-      sessionCount: Number(row?.cnt ?? 0),
+      totalTokens: row?.tot ?? 0,
+      sessionCount: row?.cnt ?? 0,
     };
   });
 }
@@ -1803,7 +1804,7 @@ export function sessionIndexRepairSessionIds(entries: SessionIndexSessionIdRepai
     const result = stmt.run(...sqlParams(entry.sessionId, entry.agentId ?? null, entry.sessionKey)) as {
       changes?: number;
     };
-    if (Number(result.changes ?? 0) > 0) {
+    if ((result.changes ?? 0) > 0) {
       updated++;
     } else {
       missing++;

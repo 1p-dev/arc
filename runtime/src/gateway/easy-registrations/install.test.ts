@@ -75,7 +75,7 @@ let result: { methodNames: string[] };
 let toolsBefore: number;
 let routesBefore: number;
 let servicesBefore: number;
-let hooksBefore: number;
+let _hooksBefore: number;
 
 beforeAll(async () => {
   for (const key of ENV_KEYS) {
@@ -97,7 +97,7 @@ beforeAll(async () => {
   toolsBefore = coreToolFactories().length;
   routesBefore = coreHttpRoutes().length;
   servicesBefore = coreServices().length;
-  hooksBefore = coreTypedHooks().length;
+  _hooksBefore = coreTypedHooks().length;
 
   const { installEasyRegistrations } = await import("./install.js");
   result = installEasyRegistrations({

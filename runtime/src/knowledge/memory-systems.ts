@@ -30,7 +30,7 @@ import {
   writeFileSync,
 } from "fs";
 import { randomUUID } from "node:crypto";
-import { join, basename, dirname, isAbsolute, relative, resolve, sep } from "path";
+import { join, dirname, isAbsolute, relative, resolve, sep } from "path";
 import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { getFoldSource } from "../context-sources/store.js";
 import {
@@ -190,7 +190,7 @@ export const DEFAULT_ZONES: MemoryZone[] = [
   { path: "user", policy: "organize-once" },
 ];
 
-const ZONE_POLICIES: ZonePolicy[] = ["curated", "organize-once", "sharded", "untouched"];
+const ZONE_POLICIES: ReadonlySet<ZonePolicy> = new Set(["curated", "organize-once", "sharded", "untouched"]);
 
 /** The effective zones for a system: settings.zones if set, else DEFAULT_ZONES. */
 export function resolveZones(settings: MemorySystemSettings): MemoryZone[] {
@@ -199,7 +199,9 @@ export function resolveZones(settings: MemorySystemSettings): MemoryZone[] {
 
 function zoneForPath(settings: MemorySystemSettings, relPathUnderMemory: string): MemoryZone | null {
   const target = normalizeZonePath(relPathUnderMemory.replace(/^[\\/]+/, ""));
-  if (!target) return null;
+  if (!target) {
+    return null;
+  }
   return (
     resolveZones(settings)
       .map((candidate) => ({ ...candidate, path: normalizeZonePath(candidate.path) }))
@@ -211,7 +213,7 @@ function zoneForPath(settings: MemorySystemSettings, relPathUnderMemory: string)
             // path-comparison-allow: two zone-RELATIVE paths from one binding.
             target.startsWith(`${candidate.path}/`)),
       )
-      .sort(
+      .toSorted(
         (left, right) => (right.path === "*" ? -1 : right.path.length) - (left.path === "*" ? -1 : left.path.length),
       )[0] ?? null
   );
@@ -277,9 +279,13 @@ const ROOT_CONTRACT_FILES = ["README.md", "READ.md", "WRITE.md"] as const;
  *  legacy root-level location falls back. Use this for READS. */
 export function accessJsonPath(systemRoot: string): string {
   const next = join(systemRoot, "system", "access.json");
-  if (existsSync(next)) return next;
+  if (existsSync(next)) {
+    return next;
+  }
   const legacy = join(systemRoot, "access.json");
-  if (existsSync(legacy)) return legacy;
+  if (existsSync(legacy)) {
+    return legacy;
+  }
   return next; // default to new location for writes when neither exists
 }
 
@@ -291,21 +297,37 @@ export function accessJsonWritePath(systemRoot: string): string {
 }
 
 export function contractFilesPresent(systemRoot: string): boolean {
-  if (!ROOT_CONTRACT_FILES.every((f) => existsSync(join(systemRoot, f)))) return false;
+  if (!ROOT_CONTRACT_FILES.every((f) => existsSync(join(systemRoot, f)))) {
+    return false;
+  }
   // access.json may live at <root>/system/access.json (new) or <root>/access.json (legacy)
-  if (existsSync(join(systemRoot, "system", "access.json"))) return true;
-  if (existsSync(join(systemRoot, "access.json"))) return true;
+  if (existsSync(join(systemRoot, "system", "access.json"))) {
+    return true;
+  }
+  if (existsSync(join(systemRoot, "access.json"))) {
+    return true;
+  }
   return false;
 }
 
 /** Returns true if the path looks like an engram v1 layout that needs upgrading. */
 export function isLegacyEngramCandidate(systemRoot: string): boolean {
-  if (!existsSync(systemRoot)) return false;
-  if (!existsSync(join(systemRoot, "memory.md"))) return false;
-  if (!isDir(join(systemRoot, "inbox"))) return false;
-  if (!isDir(join(systemRoot, "concepts"))) return false;
+  if (!existsSync(systemRoot)) {
+    return false;
+  }
+  if (!existsSync(join(systemRoot, "memory.md"))) {
+    return false;
+  }
+  if (!isDir(join(systemRoot, "inbox"))) {
+    return false;
+  }
+  if (!isDir(join(systemRoot, "concepts"))) {
+    return false;
+  }
   // If contract files are already there, it's been upgraded — not a candidate.
-  if (contractFilesPresent(systemRoot)) return false;
+  if (contractFilesPresent(systemRoot)) {
+    return false;
+  }
   return true;
 }
 
@@ -338,10 +360,14 @@ export function findEngramRoot(workspacePath: string): string | null {
     join(workspacePath, "engram"), // legacy / project repos
   ];
   for (const root of [foldWrapper, ...candidates]) {
-    if (isDir(root) && contractFilesPresent(root)) return root;
+    if (isDir(root) && contractFilesPresent(root)) {
+      return root;
+    }
   }
   for (const root of candidates) {
-    if (isLegacyEngramCandidate(root)) return root;
+    if (isLegacyEngramCandidate(root)) {
+      return root;
+    }
   }
   return null;
 }
@@ -358,12 +384,14 @@ export function listCategoryDirs(systemRoot: string): string[] {
     join(systemRoot, "concepts"),
   ];
   const conceptsPath = candidates.find((c) => isDir(c));
-  if (!conceptsPath) return [];
+  if (!conceptsPath) {
+    return [];
+  }
   try {
     return readdirSync(conceptsPath, { withFileTypes: true })
       .filter((e) => e.isDirectory() && !e.name.startsWith("."))
       .map((e) => e.name)
-      .sort();
+      .toSorted();
   } catch {
     return [];
   }
@@ -377,7 +405,9 @@ export function parseAccessJson(raw: string): { ok: true; value: AccessJson } | 
   } catch (e: any) {
     return { ok: false, error: `invalid JSON: ${e?.message ?? e}` };
   }
-  if (typeof parsed !== "object" || parsed === null) return { ok: false, error: "root must be an object" };
+  if (typeof parsed !== "object" || parsed === null) {
+    return { ok: false, error: "root must be an object" };
+  }
   const audience = parsed.audience;
   if (audience !== "internal" && audience !== "public") {
     return {
@@ -387,8 +417,12 @@ export function parseAccessJson(raw: string): { ok: true; value: AccessJson } | 
   }
   const owners = Array.isArray(parsed.owners) ? parsed.owners.filter((o: any) => typeof o === "string") : [];
   const agentsRaw = parsed.agents;
-  if (typeof agentsRaw !== "object" || agentsRaw === null) return { ok: false, error: "agents must be an object" };
-  if (!agentsRaw["*"]) return { ok: false, error: "agents must include a '*' fallback row" };
+  if (typeof agentsRaw !== "object" || agentsRaw === null) {
+    return { ok: false, error: "agents must be an object" };
+  }
+  if (!agentsRaw["*"]) {
+    return { ok: false, error: "agents must include a '*' fallback row" };
+  }
   const agents: Record<string, AccessJsonAgentEntry> = {};
   for (const [name, entry] of Object.entries(agentsRaw)) {
     const e: any = entry;
@@ -420,20 +454,30 @@ export function readContractFiles(systemRoot: string): {
   const read_md = readFileOrNull(join(systemRoot, "READ.md"));
   const write_md = readFileOrNull(join(systemRoot, "WRITE.md"));
   const accessRaw = readFileOrNull(accessJsonPath(systemRoot));
-  if (!accessRaw) return { readme_md, summary_md, read_md, write_md, access: null };
+  if (!accessRaw) {
+    return { readme_md, summary_md, read_md, write_md, access: null };
+  }
   const parsed = parseAccessJson(accessRaw);
-  if (!parsed.ok) return { readme_md, summary_md, read_md, write_md, access: null, accessError: parsed.error };
+  if (!parsed.ok) {
+    return { readme_md, summary_md, read_md, write_md, access: null, accessError: parsed.error };
+  }
   return { readme_md, summary_md, read_md, write_md, access: parsed.value };
 }
 
 /** First paragraph of README.md — the routing purpose. */
 export function purposeFromReadme(readme: string | null): string | null {
-  if (!readme) return null;
+  if (!readme) {
+    return null;
+  }
   const body = readme.replace(/^---[\s\S]*?---\n?/, ""); // strip frontmatter
   for (const para of body.split(/\n\s*\n/)) {
     const trimmed = para.trim();
-    if (trimmed.length === 0) continue;
-    if (trimmed.startsWith("#")) continue; // skip headings
+    if (trimmed.length === 0) {
+      continue;
+    }
+    if (trimmed.startsWith("#")) {
+      continue;
+    } // skip headings
     // Strip simple markdown for the routing purpose
     return truncateForModel(trimmed.replace(/[*_`]/g, ""), 280, { what: "summary" });
   }
@@ -445,7 +489,9 @@ export function purposeFromReadme(readme: string | null): string | null {
  *  the title; this just reads it. Existing systems' READMEs commonly lead
  *  with `##`, so matching H1-only would miss them. Null when no heading. */
 export function titleFromReadme(readme: string | null): string | null {
-  if (!readme) return null;
+  if (!readme) {
+    return null;
+  }
   const body = readme.replace(/^---[\s\S]*?---\n?/, ""); // strip frontmatter
   for (const line of body.split("\n")) {
     const m = /^#{1,6}\s+(.+?)\s*$/.exec(line);
@@ -462,15 +508,21 @@ export function titleFromReadme(readme: string | null): string | null {
  *  agent knows which system a hit came from. Null when absent (callers fall
  *  back to the longer `purpose`). */
 export function summaryFromReadme(readme: string | null): string | null {
-  if (!readme) return null;
+  if (!readme) {
+    return null;
+  }
   const body = readme.replace(/^---[\s\S]*?---\n?/, "");
   const lines = body.split("\n");
   for (let i = 0; i < lines.length; i++) {
     if (/^##\s+summary\s*$/i.test(lines[i].trim())) {
       for (let j = i + 1; j < lines.length; j++) {
         const t = lines[j].trim();
-        if (t.length === 0) continue;
-        if (t.startsWith("#")) break; // hit the next heading without content
+        if (t.length === 0) {
+          continue;
+        }
+        if (t.startsWith("#")) {
+          break;
+        } // hit the next heading without content
         return t.replace(/[*_`]/g, "");
       }
       return null;
@@ -483,7 +535,9 @@ export function summaryFromReadme(readme: string | null): string | null {
  * deliberately kept short by its writers, so consumers must not clip or
  * regenerate it. Only surrounding file whitespace is removed. */
 export function summaryFromSummaryDocument(summary: string | null): string | null {
-  if (summary === null) return null;
+  if (summary === null) {
+    return null;
+  }
   const content = summary.trim();
   return content || null;
 }
@@ -545,7 +599,9 @@ function rowFromDb(row: any): MemorySystemRow {
 }
 
 function safeJson<T>(raw: unknown, fallback: T): T {
-  if (typeof raw !== "string") return fallback;
+  if (typeof raw !== "string") {
+    return fallback;
+  }
   try {
     return JSON.parse(raw) as T;
   } catch {
@@ -580,7 +636,9 @@ function sameFsPath(left: string, right: string): boolean {
 function physicalMemorySystemRoot(systemRoot: string): string {
   try {
     const physical = realpathSync.native(resolve(systemRoot));
-    if (!statSync(physical).isDirectory()) throw new Error("not_directory");
+    if (!statSync(physical).isDirectory()) {
+      throw new Error("not_directory");
+    }
     return comparableFsPath(physical);
   } catch {
     throw new Error("memory_system_physical_root_unavailable");
@@ -595,7 +653,9 @@ function physicalMemorySystemRoot(systemRoot: string): string {
  */
 function targetRelativeRoot(root: string, candidate: string): string | null {
   const rel = relativeWithin(root, candidate);
-  if (!rel) return null;
+  if (!rel) {
+    return null;
+  }
   return rel.replaceAll("\\", "/");
 }
 
@@ -610,7 +670,9 @@ export function resolveNestedMemorySystemRoots(row: MemorySystemRow): string[] {
   const nested = new Set<string>();
 
   for (const candidate of listMemorySystems()) {
-    if (candidate.slug === row.slug) continue;
+    if (candidate.slug === row.slug) {
+      continue;
+    }
     const candidateLexical = comparableFsPath(candidate.system_root);
     let candidatePhysical: string | null = null;
     try {
@@ -620,8 +682,9 @@ export function resolveNestedMemorySystemRoots(row: MemorySystemRow): string[] {
       // lexical root is inside this target, preserve that boundary until the
       // row can be repaired and resolved physically.
       const lexicalRelative = targetRelativeRoot(targetLexical, candidateLexical);
-      if (lexicalRelative) nested.add(lexicalRelative);
-      else if (candidateLexical === targetLexical) {
+      if (lexicalRelative) {
+        nested.add(lexicalRelative);
+      } else if (candidateLexical === targetLexical) {
         throw new Error(`memory_system_physical_root_ambiguous:${candidate.slug}`);
       }
       continue;
@@ -631,17 +694,21 @@ export function resolveNestedMemorySystemRoots(row: MemorySystemRow): string[] {
       throw new Error(`memory_system_physical_root_ambiguous:${candidate.slug}`);
     }
     const physicalRelative = targetRelativeRoot(targetPhysical, candidatePhysical);
-    if (physicalRelative) nested.add(physicalRelative);
+    if (physicalRelative) {
+      nested.add(physicalRelative);
+    }
   }
 
-  return [...nested].sort((left, right) => left.localeCompare(right));
+  return [...nested].toSorted((left, right) => left.localeCompare(right));
 }
 
 function assertMemorySystemPhysicalRootUnique(slug: string, systemRoot: string): void {
   const proposedPhysical = physicalMemorySystemRoot(systemRoot);
   const proposedLexical = comparableFsPath(systemRoot);
   for (const candidate of listMemorySystems()) {
-    if (candidate.slug === slug) continue;
+    if (candidate.slug === slug) {
+      continue;
+    }
     const candidateLexical = comparableFsPath(candidate.system_root);
     if (candidateLexical === proposedLexical || sameFsPath(candidate.system_root, systemRoot)) {
       throw new Error(`memory_system_physical_root_conflict:${candidate.slug}`);
@@ -670,7 +737,9 @@ export function listPrimaryAgentMemorySystems(): MemorySystemRow[] {
  * this a zero-or-one relationship. */
 export function getPrimaryAgentMemorySystem(agentId: string): MemorySystemRow | null {
   const cleanAgentId = agentId.trim();
-  if (!cleanAgentId) return null;
+  if (!cleanAgentId) {
+    return null;
+  }
   const db = getDb();
   const row = db
     .prepare(
@@ -699,7 +768,9 @@ export function findMemorySystemBySystemRoot(systemRoot: string): MemorySystemRo
 
 export function getMemorySystemDetail(slug: string): MemorySystemDetail | null {
   const row = getMemorySystem(slug);
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
   const files = readContractFiles(row.system_root);
   return {
     ...row,
@@ -716,16 +787,22 @@ export function getMemorySystemDetail(slug: string): MemorySystemDetail | null {
  */
 export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
   const { slug, workspace_path, system_root } = input;
-  if (!slug) throw new Error("slug is required");
+  if (!slug) {
+    throw new Error("slug is required");
+  }
   if (!MEMORY_SYSTEM_SLUG_RE.test(slug)) {
     throw new Error(`invalid memory system slug: ${JSON.stringify(slug)}`);
   }
-  if (!system_root) throw new Error("system_root is required");
+  if (!system_root) {
+    throw new Error("system_root is required");
+  }
   if (!contractFilesPresent(system_root)) {
     throw new Error(`contract files missing at ${system_root} (need README.md, READ.md, WRITE.md, access.json)`);
   }
   const files = readContractFiles(system_root);
-  if (!files.access) throw new Error(`access.json invalid at ${system_root}: ${files.accessError ?? "unknown"}`);
+  if (!files.access) {
+    throw new Error(`access.json invalid at ${system_root}: ${files.accessError ?? "unknown"}`);
+  }
 
   const now = new Date().toISOString();
   const purpose = purposeFromReadme(files.readme_md);
@@ -837,7 +914,9 @@ export function deleteMemorySystem(slug: string): boolean {
   const db = getDb();
   const res = db.prepare("DELETE FROM memory_systems WHERE slug = ?").run(...sqlParams(slug));
   const deleted = (res.changes ?? 0) > 0;
-  if (deleted) deleteLinksForEntity("memory", slug);
+  if (deleted) {
+    deleteLinksForEntity("memory", slug);
+  }
   return deleted;
 }
 
@@ -848,10 +927,14 @@ export function deleteMemorySystem(slug: string): boolean {
  */
 export function updateAccessJson(slug: string, nextAccess: AccessJson, actor: string): MemorySystemRow {
   const row = getMemorySystem(slug);
-  if (!row) throw new Error(`memory system not found: ${slug}`);
+  if (!row) {
+    throw new Error(`memory system not found: ${slug}`);
+  }
   // Validate the new access.json shape using the same parser
   const validated = parseAccessJson(JSON.stringify(nextAccess));
-  if (!validated.ok) throw new Error(`invalid access.json: ${validated.error}`);
+  if (!validated.ok) {
+    throw new Error(`invalid access.json: ${validated.error}`);
+  }
 
   // Write access.json to its canonical location under <root>/system/.
   // Ensure the parent dir exists (older legacy systems may not have system/
@@ -865,8 +948,11 @@ export function updateAccessJson(slug: string, nextAccess: AccessJson, actor: st
   const systemDir = join(row.system_root, "system");
   const changelogPath = join(systemDir, "changelog.md");
   const entry = `- ${new Date().toISOString()} [${actor}] access.json edited\n`;
-  if (existsSync(changelogPath)) appendFileSync(changelogPath, entry);
-  else writeFileSync(changelogPath, `# Changelog\n\n${entry}`, "utf8");
+  if (existsSync(changelogPath)) {
+    appendFileSync(changelogPath, entry);
+  } else {
+    writeFileSync(changelogPath, `# Changelog\n\n${entry}`, "utf8");
+  }
 
   // Re-register so the DB row picks up the new access + any other drift
   return registerMemorySystem({
@@ -908,9 +994,13 @@ function rewriteReadmeTitle(readme: string, title: string): string {
  */
 export function setMemorySystemTitle(slug: string, title: string, actor: string): MemorySystemRow {
   const row = getMemorySystem(slug);
-  if (!row) throw new Error(`memory system not found: ${slug}`);
+  if (!row) {
+    throw new Error(`memory system not found: ${slug}`);
+  }
   const clean = title.replace(/[\r\n]+/g, " ").trim();
-  if (!clean) throw new Error("title cannot be empty");
+  if (!clean) {
+    throw new Error("title cannot be empty");
+  }
 
   const readmePath = join(row.system_root, "README.md");
   const existing = readFileOrNull(readmePath) ?? "";
@@ -920,8 +1010,11 @@ export function setMemorySystemTitle(slug: string, title: string, actor: string)
   mkdirSync(systemDir, { recursive: true });
   const changelogPath = join(systemDir, "changelog.md");
   const entry = `- ${new Date().toISOString()} [${actor}] title set to "${clean}"\n`;
-  if (existsSync(changelogPath)) appendFileSync(changelogPath, entry);
-  else writeFileSync(changelogPath, `# Changelog\n\n${entry}`, "utf8");
+  if (existsSync(changelogPath)) {
+    appendFileSync(changelogPath, entry);
+  } else {
+    writeFileSync(changelogPath, `# Changelog\n\n${entry}`, "utf8");
+  }
 
   return registerMemorySystem({
     slug,
@@ -971,7 +1064,9 @@ function settingsPath(systemRoot: string): string {
 /** Parse + validate settings.json `zones`. Drops malformed entries; returns
  *  null when none survive (caller falls back to DEFAULT_ZONES). */
 function normalizeZonePath(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== "string") {
+    return null;
+  }
   const normalized = raw.trim().replace(/\\/g, "/").replace(/\/+$/, "");
   if (!normalized || normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized) || normalized.includes("\0")) {
     return null;
@@ -984,19 +1079,20 @@ function normalizeZonePath(raw: unknown): string | null {
 }
 
 function parseZones(raw: unknown): MemoryZone[] | null {
-  if (!Array.isArray(raw)) return null;
+  if (!Array.isArray(raw)) {
+    return null;
+  }
   const out: MemoryZone[] = [];
   for (const z of raw) {
-    if (!z || typeof z !== "object") continue;
-    const path = normalizeZonePath((z as any).path);
-    const policy = (z as any).policy;
-    if (
-      !path ||
-      !ZONE_POLICIES.includes(policy) ||
-      (path === "*" && (policy !== "curated" || (z as any).mount !== undefined))
-    )
+    if (!z || typeof z !== "object") {
       continue;
-    const mountRaw = (z as any).mount;
+    }
+    const path = normalizeZonePath(z.path);
+    const policy = z.policy;
+    if (!path || !ZONE_POLICIES.has(policy) || (path === "*" && (policy !== "curated" || z.mount !== undefined))) {
+      continue;
+    }
+    const mountRaw = z.mount;
     const mount = typeof mountRaw === "string" && mountRaw.trim() ? mountRaw.trim() : undefined;
     out.push(mount ? { path, policy, mount } : { path, policy });
   }
@@ -1004,7 +1100,9 @@ function parseZones(raw: unknown): MemoryZone[] | null {
 }
 
 function parseZonesForSleep(raw: unknown): MemoryZone[] | null {
-  if (raw === undefined || raw === null) return null;
+  if (raw === undefined || raw === null) {
+    return null;
+  }
   if (!Array.isArray(raw) || raw.length === 0) {
     throw new Error("engram_sleep_zones_invalid");
   }
@@ -1019,13 +1117,15 @@ function parseZonesForSleep(raw: unknown): MemoryZone[] | null {
     const policy = value.policy;
     if (
       !path ||
-      !ZONE_POLICIES.includes(policy as ZonePolicy) ||
+      !ZONE_POLICIES.has(policy as ZonePolicy) ||
       (path === "*" && (policy !== "curated" || Object.prototype.hasOwnProperty.call(value, "mount")))
     ) {
       throw new Error("engram_sleep_zones_invalid");
     }
     const identity = path.toLowerCase();
-    if (seen.has(identity)) throw new Error("engram_sleep_zones_ambiguous");
+    if (seen.has(identity)) {
+      throw new Error("engram_sleep_zones_ambiguous");
+    }
     seen.add(identity);
     let mount: string | undefined;
     if (Object.prototype.hasOwnProperty.call(value, "mount")) {
@@ -1038,7 +1138,9 @@ function parseZonesForSleep(raw: unknown): MemoryZone[] | null {
   }
   for (const ancestor of zones) {
     const ancestorUntouched = !!ancestor.mount || ancestor.policy === "untouched";
-    if (!ancestorUntouched) continue;
+    if (!ancestorUntouched) {
+      continue;
+    }
     for (const descendant of zones) {
       if (
         // path-comparison-allow: two zone-RELATIVE paths from one policy list.
@@ -1067,7 +1169,9 @@ function parseSpaceIdentity(raw: unknown): Pick<MemorySystemSettings, "space_kin
 
 export function readSettings(systemRoot: string): MemorySystemSettings {
   const p = settingsPath(systemRoot);
-  if (!existsSync(p)) return DEFAULT_SETTINGS;
+  if (!existsSync(p)) {
+    return DEFAULT_SETTINGS;
+  }
   try {
     const raw = readFileSync(p, "utf8");
     const parsed = JSON.parse(raw);
@@ -1108,14 +1212,18 @@ export function readSettingsForSleep(systemRoot: string): MemorySystemSettings {
     "engram_sleep_settings_unsafe",
     "engram_sleep_settings_unreadable",
   );
-  if (!physicalPath) return DEFAULT_SETTINGS;
+  if (!physicalPath) {
+    return DEFAULT_SETTINGS;
+  }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(physicalPath, "utf8")) as unknown;
   } catch (error) {
-    if (error instanceof SyntaxError) throw new Error("engram_sleep_settings_invalid_json");
-    throw new Error("engram_sleep_settings_unreadable");
+    if (error instanceof SyntaxError) {
+      throw new Error("engram_sleep_settings_invalid_json", { cause: error });
+    }
+    throw new Error("engram_sleep_settings_unreadable", { cause: error });
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("engram_sleep_settings_invalid");
@@ -1145,7 +1253,9 @@ export function readSettingsForSleep(systemRoot: string): MemorySystemSettings {
 
 export function writeSettings(systemRoot: string, settings: MemorySystemSettings): void {
   const dir = join(systemRoot, "system");
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  if (!existsSync(dir)) {
+    mkdirSync(dir, { recursive: true });
+  }
   const canonical = {
     ...settings,
     ...parseSpaceIdentity(settings),
@@ -1157,7 +1267,9 @@ export function writeSettings(systemRoot: string, settings: MemorySystemSettings
  *  registerMemorySystem and by the sleep scheduler before deciding to fire. */
 export function applySettingsToRow(slug: string): void {
   const row = getMemorySystem(slug);
-  if (!row) return;
+  if (!row) {
+    return;
+  }
   const s = readSettings(row.system_root);
   const db = getDb();
   db.prepare(`
@@ -1187,11 +1299,6 @@ type PrimaryAgentMemoryCandidate = PrimaryAgentMemoryBackfillResult & {
   row: MemorySystemRow;
 };
 
-function comparablePath(value: string): string {
-  const absolute = resolve(value).replace(/[\\/]+$/, "");
-  return process.platform === "win32" ? absolute.toLocaleLowerCase() : absolute;
-}
-
 /**
  * Add canonical primary-agent metadata to legacy rows only when ownership is
  * unambiguous. Exact `<registered-agent-workspace>/memory` roots win. Known
@@ -1213,14 +1320,18 @@ export function backfillPrimaryAgentMemoryMetadata(): PrimaryAgentMemoryBackfill
     rows.filter((row) => row.space_kind === "agent" && row.owner_agent_id).map((row) => row.owner_agent_id as string),
   );
   for (const row of rows) {
-    if (row.space_kind !== "agent") continue;
+    if (row.space_kind !== "agent") {
+      continue;
+    }
     deleteLinksForEntity("memory", row.slug);
     deleteGlobalMemoryConnection(row.slug);
   }
   const candidatesByAgent = new Map<string, PrimaryAgentMemoryCandidate[]>();
 
   for (const row of rows) {
-    if (row.space_kind !== "shared") continue;
+    if (row.space_kind !== "shared") {
+      continue;
+    }
 
     const exactAgents = agentWorkspaces
       .filter(
@@ -1253,7 +1364,9 @@ export function backfillPrimaryAgentMemoryMetadata(): PrimaryAgentMemoryBackfill
       };
     }
 
-    if (!candidate || alreadyAssigned.has(candidate.owner_agent_id)) continue;
+    if (!candidate || alreadyAssigned.has(candidate.owner_agent_id)) {
+      continue;
+    }
     const entries = candidatesByAgent.get(candidate.owner_agent_id) ?? [];
     entries.push(candidate);
     candidatesByAgent.set(candidate.owner_agent_id, entries);
@@ -1266,9 +1379,13 @@ export function backfillPrimaryAgentMemoryMetadata(): PrimaryAgentMemoryBackfill
       selected.push(exact[0]);
       continue;
     }
-    if (exact.length > 1) continue;
+    if (exact.length > 1) {
+      continue;
+    }
     const aliases = entries.filter((entry) => entry.matched_by === "core-alias");
-    if (aliases.length === 1) selected.push(aliases[0]);
+    if (aliases.length === 1) {
+      selected.push(aliases[0]);
+    }
   }
 
   const updated: PrimaryAgentMemoryBackfillResult[] = [];
@@ -1318,7 +1435,9 @@ export function backfillMemoryRecallContracts(): MemoryRecallBackfillReport {
           "memory_recall_root_unsafe",
           "memory_recall_root_unreadable",
         );
-        if (!physicalRoot) throw new Error("memory_recall_root_missing");
+        if (!physicalRoot) {
+          throw new Error("memory_recall_root_missing");
+        }
         try {
           writeFileSync(join(physicalRoot, "RECALL.md"), newMemorySpaceRecallIndex(), {
             encoding: "utf8",
@@ -1326,7 +1445,9 @@ export function backfillMemoryRecallContracts(): MemoryRecallBackfillReport {
           });
           files.push("RECALL.md");
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+            throw error;
+          }
           readOptionalMemorySystemSleepRecall(row.system_root);
         }
       }
@@ -1338,13 +1459,17 @@ export function backfillMemoryRecallContracts(): MemoryRecallBackfillReport {
         "engram_sleep_contract_unsafe:READ.md",
         "engram_sleep_contract_unreadable:READ.md",
       );
-      if (!readPath) throw new Error("engram_sleep_contract_missing:READ.md");
+      if (!readPath) {
+        throw new Error("engram_sleep_contract_missing:READ.md");
+      }
       const read = readFileSync(readPath, "utf8");
       if (!/\bRECALL\.md\b/.test(read)) {
         writeFileSync(readPath, `${read.trimEnd()}\n\n${MEMORY_SPACE_RECALL_READ_GUIDANCE}\n`, "utf8");
         files.push("READ.md");
       }
-      if (files.length > 0) report.updated.push({ slug: row.slug, files });
+      if (files.length > 0) {
+        report.updated.push({ slug: row.slug, files });
+      }
     } catch (error) {
       report.errors.push({
         slug: row.slug,
@@ -1374,7 +1499,9 @@ export function inboxPath(systemRoot: string): string {
     join(systemRoot, "inbox"), // older legacy (engram root IS system root)
   ];
   for (const c of candidates) {
-    if (existsSync(c)) return c;
+    if (existsSync(c)) {
+      return c;
+    }
   }
   return candidates[0];
 }
@@ -1384,9 +1511,13 @@ export function inboxPath(systemRoot: string): string {
  * memory/inbox. Legacy Engram wrappers prefer engram/inbox, while the oldest
  * legacy shape uses inbox directly under the registered root. */
 export function memorySystemInboxPath(row: Pick<MemorySystemRow, "system_root" | "is_legacy_engram">): string {
-  if (!row.is_legacy_engram) return join(row.system_root, "memory", "inbox");
+  if (!row.is_legacy_engram) {
+    return join(row.system_root, "memory", "inbox");
+  }
   const wrapped = join(row.system_root, "engram", "inbox");
-  if (existsSync(wrapped)) return wrapped;
+  if (existsSync(wrapped)) {
+    return wrapped;
+  }
   return join(row.system_root, "inbox");
 }
 
@@ -1401,7 +1532,9 @@ export function readMemorySystemSleepContract(
     `engram_sleep_contract_unsafe:${fileName}`,
     `engram_sleep_contract_unreadable:${fileName}`,
   );
-  if (!physicalPath) throw new Error(`engram_sleep_contract_missing:${fileName}`);
+  if (!physicalPath) {
+    throw new Error(`engram_sleep_contract_missing:${fileName}`);
+  }
   try {
     return readFileSync(physicalPath, "utf8");
   } catch {
@@ -1420,7 +1553,9 @@ export function readOptionalMemorySystemSleepSummary(systemRoot: string): string
     `engram_sleep_contract_unsafe:${fileName}`,
     `engram_sleep_contract_unreadable:${fileName}`,
   );
-  if (!physicalPath) return null;
+  if (!physicalPath) {
+    return null;
+  }
   try {
     return readFileSync(physicalPath, "utf8");
   } catch {
@@ -1439,7 +1574,9 @@ export function readOptionalMemorySystemSleepRecall(systemRoot: string): string 
     `engram_sleep_contract_unsafe:${fileName}`,
     `engram_sleep_contract_unreadable:${fileName}`,
   );
-  if (!physicalPath) return null;
+  if (!physicalPath) {
+    return null;
+  }
   try {
     return readFileSync(physicalPath, "utf8");
   } catch {
@@ -1458,7 +1595,9 @@ export function readOptionalMemorySystemSleepNotes(systemRoot: string): string |
     `engram_sleep_contract_unsafe:${fileName}`,
     `engram_sleep_contract_unreadable:${fileName}`,
   );
-  if (!physicalPath) return null;
+  if (!physicalPath) {
+    return null;
+  }
   try {
     return readFileSync(physicalPath, "utf8");
   } catch {
@@ -1484,7 +1623,9 @@ export function foldIndexedRoot(systemRoot: string): string {
 
 export function countInboxFiles(memory: string | Pick<MemorySystemRow, "system_root" | "is_legacy_engram">): number {
   const p = typeof memory === "string" ? inboxPath(memory) : memorySystemInboxPath(memory);
-  if (!isDir(p)) return 0;
+  if (!isDir(p)) {
+    return 0;
+  }
   try {
     return readdirSync(p).filter((f) => !f.startsWith(".") && f.endsWith(".md")).length;
   } catch {
@@ -1505,7 +1646,9 @@ function listZoneFilesRel(
   ownsPath: (relativeToMemory: string) => boolean = () => true,
 ): string[] {
   const resolved = resolveZoneDirectory(systemRoot, memRoot, zonePath);
-  if (!resolved) return [];
+  if (!resolved) {
+    return [];
+  }
   const { zone, root } = resolved;
   const out: string[] = [];
   const walk = (dir: string, rel: string): void => {
@@ -1516,13 +1659,21 @@ function listZoneFilesRel(
       throw new Error(`engram_pending_zone_unreadable:${zone}`);
     }
     for (const e of entries) {
-      if (e.name.startsWith(".")) continue; // skip .organized.json + dot-dirs
+      if (e.name.startsWith(".")) {
+        continue;
+      } // skip .organized.json + dot-dirs
       const childRel = rel ? `${rel}/${e.name}` : e.name;
       const memoryRelative = `${zone}/${childRel}`;
-      if (!ownsPath(memoryRelative)) continue;
-      if (e.isDirectory()) walk(join(dir, e.name), childRel);
-      else if (e.isFile()) out.push(memoryRelative);
-      else throw new Error(`engram_pending_zone_entry_unsafe:${memoryRelative}`);
+      if (!ownsPath(memoryRelative)) {
+        continue;
+      }
+      if (e.isDirectory()) {
+        walk(join(dir, e.name), childRel);
+      } else if (e.isFile()) {
+        out.push(memoryRelative);
+      } else {
+        throw new Error(`engram_pending_zone_entry_unsafe:${memoryRelative}`);
+      }
     }
   };
   walk(root, "");
@@ -1547,7 +1698,9 @@ function resolveSafeExistingPath(
 ): string | null {
   const lexicalRoot = resolve(boundaryRoot);
   const lexicalCandidate = resolve(candidatePath);
-  if (!isContainedPath(lexicalRoot, lexicalCandidate)) throw new Error(unsafeCode);
+  if (!isContainedPath(lexicalRoot, lexicalCandidate)) {
+    throw new Error(unsafeCode);
+  }
   const relativePath = relative(lexicalRoot, lexicalCandidate);
   const segments = relativePath ? relativePath.split(sep).filter(Boolean) : [];
   let current = lexicalRoot;
@@ -1559,13 +1712,19 @@ function resolveSafeExistingPath(
       for (const segment of segments) {
         current = join(current, segment);
         finalStat = lstatSync(current);
-        if (finalStat.isSymbolicLink()) throw new Error(unsafeCode);
+        if (finalStat.isSymbolicLink()) {
+          throw new Error(unsafeCode);
+        }
       }
     }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    if ((error as Error).message === unsafeCode) throw error;
-    throw new Error(unreadableCode);
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return null;
+    }
+    if ((error as Error).message === unsafeCode) {
+      throw error;
+    }
+    throw new Error(unreadableCode, { cause: error });
   }
   if (!finalStat || (expectedType === "file" ? !finalStat.isFile() : !finalStat.isDirectory())) {
     throw new Error(unsafeCode);
@@ -1578,8 +1737,10 @@ function resolveSafeExistingPath(
     }
     return physicalCandidate;
   } catch (error) {
-    if ((error as Error).message === unsafeCode) throw error;
-    throw new Error(unreadableCode);
+    if ((error as Error).message === unsafeCode) {
+      throw error;
+    }
+    throw new Error(unreadableCode, { cause: error });
   }
 }
 
@@ -1592,7 +1753,9 @@ function resolveZoneDirectory(
   zonePath: string,
 ): { zone: string; root: string; lexicalRoot: string } | null {
   const zone = normalizeZonePath(zonePath);
-  if (!zone) throw new Error("engram_pending_zone_path_invalid");
+  if (!zone) {
+    throw new Error("engram_pending_zone_path_invalid");
+  }
   const lexicalMemoryRoot = resolve(memRoot);
   const lexicalZoneRoot = resolve(lexicalMemoryRoot, ...zone.split("/"));
   if (!isContainedPath(lexicalMemoryRoot, lexicalZoneRoot)) {
@@ -1610,9 +1773,17 @@ function resolveZoneDirectory(
 
 /** Collect every string value anywhere in a parsed JSON value (recursively). */
 function collectStringsDeep(v: unknown, out: Set<string>): void {
-  if (typeof v === "string") out.add(v);
-  else if (Array.isArray(v)) for (const x of v) collectStringsDeep(x, out);
-  else if (v && typeof v === "object") for (const x of Object.values(v)) collectStringsDeep(x, out);
+  if (typeof v === "string") {
+    out.add(v);
+  } else if (Array.isArray(v)) {
+    for (const x of v) {
+      collectStringsDeep(x, out);
+    }
+  } else if (v && typeof v === "object") {
+    for (const x of Object.values(v)) {
+      collectStringsDeep(x, out);
+    }
+  }
 }
 
 /** Read the set of already-handled paths from a zone's `.organized.json`
@@ -1623,7 +1794,9 @@ function collectStringsDeep(v: unknown, out: Set<string>): void {
  *  is empty; an existing invalid or unsafe manifest fails preflight. */
 function readOrganizedManifest(systemRoot: string, memRoot: string, zonePath: string): Set<string> {
   const resolved = resolveZoneDirectory(systemRoot, memRoot, zonePath);
-  if (!resolved) return new Set();
+  if (!resolved) {
+    return new Set();
+  }
   const p = join(resolved.lexicalRoot, ".organized.json");
   const physicalManifest = resolveSafeExistingPath(
     systemRoot,
@@ -1632,16 +1805,18 @@ function readOrganizedManifest(systemRoot: string, memRoot: string, zonePath: st
     `engram_pending_manifest_unsafe:${resolved.zone}`,
     `engram_pending_manifest_unreadable:${resolved.zone}`,
   );
-  if (!physicalManifest) return new Set();
+  if (!physicalManifest) {
+    return new Set();
+  }
   try {
     const set = new Set<string>();
     collectStringsDeep(JSON.parse(readFileSync(physicalManifest, "utf8")), set);
     return set;
   } catch (error) {
     if (error instanceof SyntaxError) {
-      throw new Error(`engram_pending_manifest_invalid:${resolved.zone}`);
+      throw new Error(`engram_pending_manifest_invalid:${resolved.zone}`, { cause: error });
     }
-    throw new Error(`engram_pending_manifest_unreadable:${resolved.zone}`);
+    throw new Error(`engram_pending_manifest_unreadable:${resolved.zone}`, { cause: error });
   }
 }
 
@@ -1692,8 +1867,12 @@ function snapshotPendingInboxEntry(
   } catch {
     throw new Error(unreadableCode);
   }
-  if (stat.isSymbolicLink() || !stat.isFile()) throw new Error(unsafeCode);
-  if (!Number.isSafeInteger(stat.size) || stat.size < 0) throw new Error(unreadableCode);
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error(unsafeCode);
+  }
+  if (!Number.isSafeInteger(stat.size) || stat.size < 0) {
+    throw new Error(unreadableCode);
+  }
   return { name, sizeBytes: stat.size };
 }
 
@@ -1703,15 +1882,21 @@ export const __testing = {
 
 function normaliseTargetRelativePath(value: string): string | null {
   const normalized = value.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
-  if (!normalized || normalized === ".") return null;
+  if (!normalized || normalized === ".") {
+    return null;
+  }
   const segments = normalized.split("/");
-  if (segments.some((segment) => !segment || segment === "." || segment === "..")) return null;
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    return null;
+  }
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 
 function targetPathIsExcluded(targetRelativePath: string, excludedRoots: readonly string[]): boolean {
   const target = normaliseTargetRelativePath(targetRelativePath);
-  if (!target) return false;
+  if (!target) {
+    return false;
+  }
   return excludedRoots.some((rootValue) => {
     const root = normaliseTargetRelativePath(rootValue);
     // path-comparison-allow: two already-normalised target-RELATIVE strings.
@@ -1729,7 +1914,9 @@ function targetRelativeMemoryPath(systemRoot: string, memoryRoot: string, memory
 function pendingInboxEntries(row: MemorySystemRow, excludedRoots: readonly string[]): PendingInboxEntry[] {
   const inbox = memorySystemInboxPath(row);
   const inboxRelative = relative(resolve(row.system_root), resolve(inbox)).replaceAll("\\", "/");
-  if (targetPathIsExcluded(inboxRelative, excludedRoots)) return [];
+  if (targetPathIsExcluded(inboxRelative, excludedRoots)) {
+    return [];
+  }
   const physicalInbox = resolveSafeExistingPath(
     row.system_root,
     inbox,
@@ -1737,7 +1924,9 @@ function pendingInboxEntries(row: MemorySystemRow, excludedRoots: readonly strin
     "engram_pending_inbox_unsafe",
     "engram_pending_inbox_unreadable",
   );
-  if (!physicalInbox) return [];
+  if (!physicalInbox) {
+    return [];
+  }
   let entries;
   try {
     entries = readdirSync(physicalInbox, { withFileTypes: true });
@@ -1747,7 +1936,9 @@ function pendingInboxEntries(row: MemorySystemRow, excludedRoots: readonly strin
   return entries
     .filter((entry) => !entry.name.startsWith(".") && entry.name.endsWith(".md"))
     .map((entry) => {
-      if (!entry.isFile()) throw new Error(`engram_pending_inbox_entry_unsafe:${entry.name}`);
+      if (!entry.isFile()) {
+        throw new Error(`engram_pending_inbox_entry_unsafe:${entry.name}`);
+      }
       const safeEntry = resolveSafeExistingPath(
         row.system_root,
         join(inbox, entry.name),
@@ -1755,10 +1946,12 @@ function pendingInboxEntries(row: MemorySystemRow, excludedRoots: readonly strin
         `engram_pending_inbox_entry_unsafe:${entry.name}`,
         `engram_pending_inbox_entry_unreadable:${entry.name}`,
       );
-      if (!safeEntry) throw new Error(`engram_pending_inbox_entry_unreadable:${entry.name}`);
+      if (!safeEntry) {
+        throw new Error(`engram_pending_inbox_entry_unreadable:${entry.name}`);
+      }
       return snapshotPendingInboxEntry(safeEntry, entry.name);
     })
-    .sort((left, right) => left.name.localeCompare(right.name));
+    .toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
 /**
@@ -1781,11 +1974,17 @@ export function memorySystemPendingWork(row: MemorySystemRow, excludedRoots: rea
   const organizeOnce: ZonePendingWork[] = [];
   for (const z of resolveZones(settings)) {
     const policy = z.mount ? "untouched" : z.policy;
-    if (policy !== "organize-once") continue;
+    if (policy !== "organize-once") {
+      continue;
+    }
     const zonePath = normalizeZonePath(z.path);
-    if (!zonePath) throw new Error("engram_pending_zone_path_invalid");
+    if (!zonePath) {
+      throw new Error("engram_pending_zone_path_invalid");
+    }
     const targetZonePath = targetRelativeMemoryPath(row.system_root, memRoot, zonePath);
-    if (targetPathIsExcluded(targetZonePath, excludedRoots)) continue;
+    if (targetPathIsExcluded(targetZonePath, excludedRoots)) {
+      continue;
+    }
     const present = listZoneFilesRel(
       row.system_root,
       memRoot,
@@ -1794,10 +1993,14 @@ export function memorySystemPendingWork(row: MemorySystemRow, excludedRoots: rea
         zoneForPath(settings, file)?.path === zonePath &&
         !targetPathIsExcluded(targetRelativeMemoryPath(row.system_root, memRoot, file), excludedRoots),
     );
-    if (present.length === 0) continue;
+    if (present.length === 0) {
+      continue;
+    }
     const manifest = readOrganizedManifest(row.system_root, memRoot, zonePath);
     const newFiles = present.filter((f) => !manifest.has(f));
-    if (newFiles.length > 0) organizeOnce.push({ zone: zonePath, newFiles });
+    if (newFiles.length > 0) {
+      organizeOnce.push({ zone: zonePath, newFiles });
+    }
   }
   return {
     inboxFiles,
@@ -1814,7 +2017,7 @@ export function pendingWorkSnapshot(pending: PendingWork): string[] {
     ...pending.inboxEntries.map((entry) => `inbox:${entry.name}`),
     ...pending.organizeOnce.flatMap((zone) => zone.newFiles.map((name) => `zone:${zone.zone}:${name}`)),
     ...(pending.cleanupDue ? [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY] : []),
-  ].sort();
+  ].toSorted();
 }
 
 export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
@@ -1826,7 +2029,9 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
   };
 
   for (const wsPath of workspacePaths) {
-    if (!isDir(wsPath)) continue;
+    if (!isDir(wsPath)) {
+      continue;
+    }
 
     // Engram
     const engramRoot = findEngramRoot(wsPath);
@@ -1888,10 +2093,16 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
     if (isDir(memoriesParent)) {
       try {
         for (const entry of readdirSync(memoriesParent, { withFileTypes: true })) {
-          if (!entry.isDirectory()) continue;
-          if (entry.name.startsWith(".")) continue;
+          if (!entry.isDirectory()) {
+            continue;
+          }
+          if (entry.name.startsWith(".")) {
+            continue;
+          }
           const systemRoot = join(memoriesParent, entry.name);
-          if (!contractFilesPresent(systemRoot)) continue;
+          if (!contractFilesPresent(systemRoot)) {
+            continue;
+          }
           // Slug-collision guard: when this slug is already registered at a
           // DIFFERENT root that still has its contract files, this dir is a
           // duplicate/orphaned copy (e.g. the abandoned first home left behind
@@ -1994,9 +2205,13 @@ function dirStatsRecursive(root: string): { files: number; bytes: number } {
 export function listTrashedMemorySystems(workspacePaths: string[]): TrashedMemorySystem[] {
   const out: TrashedMemorySystem[] = [];
   for (const wsPath of workspacePaths) {
-    if (!isDir(wsPath)) continue;
+    if (!isDir(wsPath)) {
+      continue;
+    }
     const trashRoot = join(wsPath, ".trash", "memory-systems");
-    if (!isDir(trashRoot)) continue;
+    if (!isDir(trashRoot)) {
+      continue;
+    }
     let entries: Array<{ name: string; isDirectory: () => boolean }>;
     try {
       entries = readdirSync(trashRoot, { withFileTypes: true }) as unknown as typeof entries;
@@ -2004,7 +2219,9 @@ export function listTrashedMemorySystems(workspacePaths: string[]): TrashedMemor
       continue;
     }
     for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
+      if (!entry.isDirectory()) {
+        continue;
+      }
       const dirPath = join(trashRoot, entry.name);
       const m = TRASH_DIR_NAME_RE.exec(entry.name);
       const slug = m?.groups?.slug ?? entry.name;
@@ -2032,9 +2249,15 @@ export function listTrashedMemorySystems(workspacePaths: string[]): TrashedMemor
   }
   // Newest first
   out.sort((a, b) => {
-    if (a.trashed_at && b.trashed_at) return b.trashed_at.localeCompare(a.trashed_at);
-    if (a.trashed_at) return -1;
-    if (b.trashed_at) return 1;
+    if (a.trashed_at && b.trashed_at) {
+      return b.trashed_at.localeCompare(a.trashed_at);
+    }
+    if (a.trashed_at) {
+      return -1;
+    }
+    if (b.trashed_at) {
+      return 1;
+    }
     return b.dir_name.localeCompare(a.dir_name);
   });
   return out;
@@ -2061,14 +2284,20 @@ export function backfillFoldBinding(): string[] {
       "SELECT slug, fold_project FROM memory_systems WHERE fold_project IS NOT NULL AND (fold_project_id IS NULL OR fold_project_id = '')",
     )
     .all() as Array<{ slug: string; fold_project: string }>;
-  if (rows.length === 0) return [];
+  if (rows.length === 0) {
+    return [];
+  }
 
   const updated: string[] = [];
   for (const r of rows) {
     const source = getFoldSource(`fold:${r.fold_project}`);
-    if (!source) continue;
+    if (!source) {
+      continue;
+    }
     const cfg = source.config as { projectId?: string; url?: string; tokenVar?: string };
-    if (!cfg.projectId) continue;
+    if (!cfg.projectId) {
+      continue;
+    }
     db.prepare(
       "UPDATE memory_systems SET fold_project_id = ?, fold_endpoint_url = ?, fold_token_var = ?, updated_at = ? WHERE slug = ?",
     ).run(...sqlParams(cfg.projectId, cfg.url ?? null, cfg.tokenVar ?? null, new Date().toISOString(), r.slug));
@@ -2088,12 +2317,18 @@ export function backfillFoldBinding(): string[] {
  * Returns the absolute path. Throws on any validation failure.
  */
 export function resolveTrashedMemorySystemPath(workspacePath: string, dirName: string): string {
-  if (!workspacePath || !dirName) throw new Error("workspace_path and dir_name are required");
+  if (!workspacePath || !dirName) {
+    throw new Error("workspace_path and dir_name are required");
+  }
   if (dirName.includes("/") || dirName.includes("\\") || dirName === ".." || dirName === ".") {
     throw new Error(`invalid dir_name: ${dirName}`);
   }
-  if (!isDir(workspacePath)) throw new Error(`workspace not found: ${workspacePath}`);
+  if (!isDir(workspacePath)) {
+    throw new Error(`workspace not found: ${workspacePath}`);
+  }
   const target = join(workspacePath, ".trash", "memory-systems", dirName);
-  if (!isDir(target)) throw new Error(`trashed entry not found: ${target}`);
+  if (!isDir(target)) {
+    throw new Error(`trashed entry not found: ${target}`);
+  }
   return target;
 }

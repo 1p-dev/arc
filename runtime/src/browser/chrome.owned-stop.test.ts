@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import type { RunningChrome } from "./chrome.js";
 
 vi.hoisted(() => {
@@ -60,7 +61,7 @@ async function withOwnedChromeCdpServer(params: {
   });
   wss.on("connection", (ws) => {
     ws.on("message", (raw) => {
-      const message = JSON.parse(raw.toString()) as { id: number; method: string };
+      const message = JSON.parse(textFromUnknown(raw)) as { id: number; method: string };
       processMocks.methods.push(message.method);
       const addr = server.address() as AddressInfo;
       const baseUrl = `http://127.0.0.1:${addr.port}`;

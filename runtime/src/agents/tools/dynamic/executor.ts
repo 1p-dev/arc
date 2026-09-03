@@ -14,6 +14,7 @@
 
 import { createHash, randomUUID } from "crypto";
 import { getOrchestrationDb as getDb, sqlParams } from "../../../easy-db/orchestration-store.js";
+import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { isAgentSandboxed } from "../../sandbox/sandboxed-agents.js";
 import { AliasTimeoutError, invokeAliasTarget, isAliasableTarget } from "./alias-targets.js";
 import type { DynamicToolDefinition, HttpMethod } from "./schema.js";
@@ -499,7 +500,7 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
   if (http.idempotency?.key_from && http.idempotency.key_from.length > 0) {
     const keySrc = http.idempotency.key_from
       .map((p) => lookupPath({ input: effectiveInput }, p))
-      .map((v) => (v === undefined ? "" : String(v)))
+      .map((v) => (v === undefined ? "" : textFromUnknown(v)))
       .join("|");
     // Hash to a fixed-length ASCII token before it becomes an HTTP header:
     // header values must be Latin-1 (ByteString), but key_from fields can carry

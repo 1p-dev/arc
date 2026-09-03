@@ -1,7 +1,7 @@
 import http from "node:http";
 import https from "node:https";
 import { bootTime } from "../infra/boot-profiler.js";
-import type { DomainEvent, DomainEventSink } from "../infra/domain-events/types.js";
+import type { DomainEventSink } from "../infra/domain-events/types.js";
 import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../infra/request-gate.js";
 import type { PluginLogger } from "../plugins/types.js";
 import {
@@ -717,7 +717,7 @@ export async function getSearchIndexerStatus(): Promise<SearchIndexerStatusResul
     );
     return {
       configured: true,
-      ok: payload?.ok,
+      ok: payload?.ok === true,
       url: config.url,
       version: payload?.version,
       indexName: payload?.indexName,

@@ -367,7 +367,7 @@ function nextAcceptedRevision(db: ReturnType<typeof getDb>, workspaceId: string,
       WHERE workspaceId = ? AND flowName = ? AND status = 'built'`,
     )
     .get(workspaceId, flowName) as { revision?: number | null } | undefined;
-  const previous = Number(row?.revision ?? 0);
+  const previous = row?.revision ?? 0;
   if (!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) {
     throw new Error("Cannot allocate the next accepted flow build revision.");
   }

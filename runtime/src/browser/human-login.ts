@@ -882,8 +882,7 @@ async function requestBrowserLoginControl(session: BrowserLoginSession): Promise
   }
   session.controlRequestSequence += 1;
   session.controlRequestedAt = Date.now();
-  const idempotencyKey =
-    `browser-control-request:${session.profile}:${session.startedAt}:` + `${session.controlRequestSequence}`;
+  const idempotencyKey = `browser-control-request:${session.profile}:${session.startedAt}:${session.controlRequestSequence}`;
   try {
     await browserLoginDeps.notifyControlRequest({
       sessionKey: agentSessionKey,
@@ -908,7 +907,7 @@ async function handBackBrowserLogin(session: BrowserLoginSession): Promise<{
     return { ok: true, profile: session.profile, resumed: false, notified: false };
   }
   session.handBackSequence += 1;
-  const idempotencyKey = `browser-handback:${session.profile}:${session.startedAt}:` + `${session.handBackSequence}`;
+  const idempotencyKey = `browser-handback:${session.profile}:${session.startedAt}:${session.handBackSequence}`;
   const agentSessionKey = session.agentSessionKey;
   const result = await finishBrowserLogin({
     profile: session.profile,
@@ -1088,8 +1087,8 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
   });
   upstream.on("response", (upstreamResponse) => {
     const statusCode = upstreamResponse.statusCode ?? 502;
-    const contentType = String(upstreamResponse.headers["content-type"] ?? "");
-    const contentEncoding = String(upstreamResponse.headers["content-encoding"] ?? "");
+    const contentType = upstreamResponse.headers["content-type"] ?? "";
+    const contentEncoding = upstreamResponse.headers["content-encoding"] ?? "";
     const shouldInjectBridge =
       parsed.suffix === "/vnc.html" &&
       statusCode >= 200 &&
@@ -1600,6 +1599,7 @@ async function stopDockerBrowserLoginContainer(
       try {
         remainingContainers = await run(docker, ["ps", "-aq", "--no-trunc", "--filter", `id=${containerId}`]);
       } catch (verifyError) {
+        // oxlint-disable-next-line preserve-caught-error -- the AggregateError already carries `cause` and both errors.
         throw new AggregateError(
           [stopError, removeError, verifyError],
           `Failed to stop or verify browser login container ${containerId}.`,
@@ -1608,6 +1608,7 @@ async function stopDockerBrowserLoginContainer(
       }
       const stillExists = remainingContainers.split(/\s+/).filter(Boolean).includes(containerId);
       if (stillExists) {
+        // oxlint-disable-next-line preserve-caught-error -- the AggregateError already carries `cause` and both errors.
         throw new AggregateError(
           [stopError, removeError],
           `Failed to stop browser login container ${containerId}; it is still present.`,

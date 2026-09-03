@@ -18,6 +18,7 @@
 
 import { truncateForModel } from "../../infra/truncate-for-model.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "../tools/policy/not-found.js";
 
 interface FailureRecord {
@@ -424,10 +425,10 @@ function summariseError(err: unknown): string {
     try {
       raw = JSON.stringify(err);
     } catch {
-      raw = String(err);
+      raw = textFromUnknown(err);
     }
   } else {
-    raw = String(err);
+    raw = textFromUnknown(err);
   }
   raw = raw.replace(/\s+/g, " ").trim();
   return truncateForModel(raw, 240, { what: "error" });

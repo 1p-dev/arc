@@ -460,7 +460,7 @@ describe("subagent announce timeout config", () => {
 
     const announce = findGatewayCall((call) => call.method === "agent" && call.expectFinal === true);
     expect(announce).toBeDefined();
-    expect(String((announce?.params as { message?: string })?.message ?? "")).toContain(
+    expect((announce?.params as { message?: string })?.message ?? "").toContain(
       "A later substantive summary that should be announced.",
     );
   });

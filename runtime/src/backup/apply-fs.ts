@@ -5,19 +5,10 @@
 // so a failed import can be rolled back.
 
 import { randomUUID } from "node:crypto";
-import {
-  copyFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-} from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { removeFlowBuildArtifactDirectory } from "../flowdown/builds/artifacts.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveWorkspaceBase } from "../workspaces/files.js";
 import type { ApplyContext } from "./apply-types.js";
 import type { EntityType } from "./manifest.js";
@@ -77,7 +68,7 @@ export function mappedId(ctx: ApplyContext, type: EntityType, sourceId: unknown)
 
 export function portableWorkspacePath(meta: Record<string, unknown>, targetId: string): string {
   const slug =
-    String(meta.slug ?? meta.name ?? "workspace")
+    textFromUnknown(meta.slug ?? meta.name ?? "workspace")
       .toLowerCase()
       .replace(/[^a-z0-9._-]+/g, "-")
       .replace(/^-+|-+$/g, "") || "workspace";

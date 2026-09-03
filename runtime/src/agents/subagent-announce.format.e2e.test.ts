@@ -14,7 +14,6 @@ import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createTestRegistry } from "../test-utils/channel-plugins.js";
 import * as piEmbeddedRuns from "./pi-embedded-runner/runs.js";
 import * as piEmbedded from "./pi-embedded.js";
-import { MID_TURN_RUNTIME_HEADER } from "./steering.js";
 import * as agentStep from "./tools/agent-step.js";
 
 type AgentCallRequest = { method?: string; params?: Record<string, unknown> };
@@ -1397,8 +1396,8 @@ describe("subagent announce formatting", () => {
       params?: { sessionKey?: string; message?: string };
     };
     expect(call?.params?.sessionKey).toBe("agent:main:main");
-    expect(String(call?.params?.message ?? "")).toContain("[Internal task completion event]");
-    expect(String(call?.params?.message ?? "")).toContain("BEGIN_UNTRUSTED_CHILD_RESULT");
+    expect(call?.params?.message ?? "").toContain("[Internal task completion event]");
+    expect(call?.params?.message ?? "").toContain("BEGIN_UNTRUSTED_CHILD_RESULT");
   });
 
   it("queues announce delivery with origin account routing", async () => {

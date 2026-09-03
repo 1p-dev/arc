@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import * as path from "node:path";
-import { isWithin, relativeWithin } from "../canon/paths.js";
+import { relativeWithin } from "../canon/paths.js";
 import { resolveMemorySystemFoldSourceId } from "../context-sources/service.js";
 import {
   MEMORY_SPACE_BASELINE_LOCK_PATHS,
@@ -72,10 +72,6 @@ function isTextMime(mimeType: string): boolean {
  * was written under the other spelling reported
  * `memory_workspace_not_registered` and Sleep refused to run.
  */
-function pathIsWithin(rootValue: string, targetValue: string): boolean {
-  return isWithin(rootValue, targetValue);
-}
-
 function rowForSelector(selector: MemorySpaceSelector): MemorySystemRow | null {
   if ("slug" in selector) {
     return getMemorySystem(selector.slug);

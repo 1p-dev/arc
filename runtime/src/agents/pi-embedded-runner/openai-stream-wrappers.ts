@@ -456,7 +456,7 @@ export function createOpenAICodexEffortWrapper(
     if (model.provider !== "openai-codex" || thinkingLevel !== "max") {
       return underlying(model, context, options);
     }
-    const spec = curatedEffortSpec("openai-codex", String(model.id ?? ""));
+    const spec = curatedEffortSpec("openai-codex", model.id ?? "");
     if (!spec) {
       // Uncurated codex model: pi-core already clamped to xhigh; leave it.
       return underlying(model, context, options);

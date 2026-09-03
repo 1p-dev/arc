@@ -72,6 +72,7 @@ export async function requireActiveNativeEngramTarget(
   }
 
   const coordinator = (dependencies.getCoordinator ?? getEngramCoordinator)();
+  // oxlint-disable-next-line typescript/await-thenable -- the declared type says sync, the value at run time is a promise (proven: removing it reddened the suite).
   const lease = await coordinator.beginOperation({ agentId, sessionKey });
   let released = false;
   const release = async () => {
@@ -79,6 +80,7 @@ export async function requireActiveNativeEngramTarget(
       return;
     }
     released = true;
+    // oxlint-disable-next-line typescript/await-thenable -- the declared type says sync, the value at run time is a promise (proven: removing it reddened the suite).
     await coordinator.endOperation(lease.id);
   };
 

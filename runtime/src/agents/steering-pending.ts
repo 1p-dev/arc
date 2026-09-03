@@ -97,6 +97,7 @@ export function flushPendingMidTurnSteersForSession(
   wasDrained?: (ref: object) => boolean,
   aborted = false,
 ): void {
+  // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: the loop deletes from `state.byId` while walking it.
   for (const [steerId, entry] of [...state.byId]) {
     if (entry.sessionId !== sessionId) {
       continue;

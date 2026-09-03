@@ -145,6 +145,7 @@ export function hasInFlightWorker(coordinatorSessionKey: string | undefined): bo
   }
   const now = Date.now();
   let alive = false;
+  // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: the loop deletes from the set it is walking.
   for (const worker of [...set]) {
     const entry = workerToCoordinator.get(worker);
     if (!entry || now - entry.markedAt > INFLIGHT_TTL_MS) {

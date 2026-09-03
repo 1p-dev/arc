@@ -76,6 +76,7 @@ beforeAll(async () => {
   ({ runEmbeddedPiAgent } = await import("./pi-embedded-runner/run.js"));
   ({ refreshOAuthProfileWithLock } = await import("./auth-profiles/profiles.js"));
   const runtimeCredentialUpdates = await import("./auth-profiles/runtime-credential-updates.js");
+  // oxlint-disable-next-line typescript/unbound-method -- a `__testing` handle on a module object, not a method with a receiver.
   resetRuntimeCredentialUpdates = runtimeCredentialUpdates.__testing.reset;
 });
 

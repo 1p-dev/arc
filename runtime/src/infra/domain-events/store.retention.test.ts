@@ -54,7 +54,7 @@ function rowCount(): number {
   const row = getOrchestrationDb().prepare("SELECT COUNT(*) as c FROM domain_events").get() as {
     c: number;
   };
-  return Number(row.c);
+  return row.c;
 }
 
 async function seed(count: number, createdAt: string): Promise<void> {
@@ -82,7 +82,7 @@ describe("pruneDomainEvents", () => {
     const maxAfter = await getLatestDomainEventSeq();
     expect(maxAfter).toBe(maxBefore);
     const minRow = getOrchestrationDb().prepare("SELECT MIN(seq) as s FROM domain_events").get() as { s: number };
-    expect(Number(minRow.s)).toBe(maxBefore - cap + 1);
+    expect(minRow.s).toBe(maxBefore - cap + 1);
   });
 
   it("returns 0 when the table is at or below cap", async () => {
@@ -120,7 +120,7 @@ describe("pruneDomainEvents", () => {
 
     // Every survivor is a fresh row.
     const minRow = getOrchestrationDb().prepare("SELECT MIN(seq) as s FROM domain_events").get() as { s: number };
-    expect(Number(minRow.s)).toBe(101);
+    expect(minRow.s).toBe(101);
   });
 
   it("takes the cap from EASY_DOMAIN_EVENT_CAP when the caller passes none", async () => {

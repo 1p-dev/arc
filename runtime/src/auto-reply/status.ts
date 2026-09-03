@@ -442,10 +442,7 @@ export function buildStatusMessage(args: StatusArgs): string {
     const embeddedProvider = runtimeModelRaw.slice(0, slashIndex).trim().toLowerCase();
     const fallbackMatchesRuntimeModel =
       initialFallbackState.active &&
-      runtimeModelRaw.toLowerCase() ===
-        String(entry?.fallbackNoticeActiveModel ?? "")
-          .trim()
-          .toLowerCase();
+      runtimeModelRaw.toLowerCase() === (entry?.fallbackNoticeActiveModel ?? "").trim().toLowerCase();
     const runtimeMatchesSelectedModel =
       runtimeModelRaw.toLowerCase() === (modelRefs.selected.label || "unknown").toLowerCase();
     // Legacy fallback sessions can persist provider-qualified runtime ids

@@ -1,3 +1,4 @@
+import nodePath from "node:path";
 /**
  * Trigger matching: does an inbound channel event match a flow's declared
  * trigger, is a subscription covered by an issued ingress contract, and what
@@ -15,7 +16,7 @@
  * flow_triggers_fire tool all canonicalise through it, so a flow's validator
  * sees one shape whatever fired it.
  */
-import nodePath from "node:path";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { verifyIssuedFlowActivationReadinessReport } from "../builds/readiness-registry.js";
 import { computeFlowSourceHash, getLatestSuccessfulFlowBuild } from "../builds/registry.js";
 import { findChannelByAddress } from "../runtime/contacts.js";
@@ -372,7 +373,7 @@ export function channelEventMatches(subscription: FlowTriggerSubscription, messa
   }
   if (Array.isArray(filter.from) && filter.from.length > 0 && !filter.from.includes("*")) {
     const allowedRaw = filter.from.filter((entry): entry is string => typeof entry === "string");
-    const sender = String(message.senderId ?? "");
+    const sender = textFromUnknown(message.senderId ?? "");
     const allowed = new Set(allowedRaw);
     if (!allowed.has(sender)) {
       // WhatsApp (and similar) deliver senderId as a JID (`<e164>@s.whatsapp.net`,

@@ -2016,13 +2016,7 @@ const MOONSHOT_K27_COST = { input: 0.95, output: 4, cacheRead: 0.19, cacheWrite:
 // Moonshot thinking is {type:"enabled"|"disabled"} (see moonshot-stream-
 // wrappers.ts). K2.6 is a plain on/off pair — it thinks on every turn while
 // enabled, so the pair is off/high, not off/adaptive.
-const MOONSHOT_BINARY_EFFORT: EffortSpec = {
-  levels: ["off", "high"],
-  binary: true,
-  native: "high",
-  default: "high",
-  note: "Thinks on every turn while enabled.",
-};
+
 // K2.7 Code: thinking is always on; sending disabled errors upstream. (Open
 // Platform K3 now takes reasoning_effort low/high/max -- see its inline spec.)
 const MOONSHOT_ALWAYS_ON_EFFORT: EffortSpec = {

@@ -66,6 +66,7 @@ function requiredSecret(value: unknown): string | undefined {
     return undefined;
   }
   const normalized = value.trim();
+  // oxlint-disable-next-line no-control-regex -- a NUL or newline in a token or scope is what this rejects.
   if (!normalized || normalized.length > 32 * 1024 || /[\r\n\0]/u.test(normalized)) {
     return undefined;
   }
@@ -77,6 +78,7 @@ function normalizedScopes(value: unknown): string[] | undefined {
     return undefined;
   }
   const scopes = value.map((scope) => (typeof scope === "string" ? scope.trim() : ""));
+  // oxlint-disable-next-line no-control-regex -- a NUL or newline in a token or scope is what this rejects.
   if (scopes.some((scope) => !scope || scope.length > 2_048 || /[\s\r\n\0]/u.test(scope))) {
     return undefined;
   }
@@ -229,8 +231,8 @@ function isExpectedPolicy(policy: VaultHttpUsePolicy, receiver: URL): boolean {
     policy.injection.type === "bearer" &&
     (header === undefined || header === "authorization") &&
     policy.envAliases.length === 0 &&
-    policy.allowPrivateNetwork &&
-    !policy.allowSameOriginRedirects
+    policy.allowPrivateNetwork === true &&
+    policy.allowSameOriginRedirects === false
   );
 }
 

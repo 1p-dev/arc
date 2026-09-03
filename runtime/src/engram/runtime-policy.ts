@@ -61,6 +61,11 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // The operator pressed "Clean up storage": the turn exists to measure and
   // reclaim, so a tool-free turn would be an agent that can only apologise.
   "storage-cleanup-requested",
+  // A telephone caller spoke. The turn exists so the agent can act for the
+  // caller (look something up, take a booking, leave a message) with its
+  // ordinary role-scoped tools. The request that starts it is non-owner, so
+  // the owner-only surface stays out of reach whatever the caller says.
+  "caller",
 ]);
 
 export function isEngramAgentId(agentId: string | undefined): boolean {

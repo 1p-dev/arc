@@ -467,7 +467,7 @@ function warnReportRevLookupFailed(error: unknown): void {
   console.warn(
     `[compaction-reports] report revision lookup failed; the session catalog is serving ` +
       `"${EMPTY_REPORT_REV}" and consumers will re-read reports per session until it recovers: ` +
-      `${error instanceof Error ? error.message : String(error)}`,
+      (error instanceof Error ? error.message : String(error)),
   );
 }
 
@@ -475,7 +475,7 @@ function warnReportRevLookupFailed(error: unknown): void {
 export const EMPTY_REPORT_REV = "0";
 
 function formatReportRev(row: ReportRevRow): string {
-  const total = Number(row.total ?? 0);
+  const total = row.total ?? 0;
   if (!Number.isFinite(total) || total <= 0) {
     return EMPTY_REPORT_REV;
   }

@@ -48,7 +48,7 @@ export function createZaiEffortWrapper(
     if (model.api !== "openai-completions" || model.provider !== "zai") {
       return underlying(model, context, options);
     }
-    const spec = curatedEffortSpec("zai", String(model.id ?? ""));
+    const spec = curatedEffortSpec("zai", model.id ?? "");
     if (!spec || spec.binary) {
       return underlying(model, context, options);
     }

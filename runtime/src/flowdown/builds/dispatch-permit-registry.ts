@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import type { FlowdownJobDispatchPermit, FlowdownPrebuildReadinessRecord } from "../../orchestration/types.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { verifyFlowdownJobDispatchPermit, type FlowdownOperatorPreflight } from "./operator-preflight.js";
 
 type StoredFlowdownDispatchPermit = FlowdownJobDispatchPermit & {
@@ -220,12 +221,12 @@ function getStoredFlowdownDispatchPermit(token: string): StoredFlowdownDispatchP
     capabilityReportDigest: String(row.capabilityReportDigest),
     capabilitiesReady: true,
     externalIngress: row.externalIngress === 1 || row.externalIngress === true,
-    readinessReportId: row.readinessReportId == null ? null : String(row.readinessReportId),
+    readinessReportId: row.readinessReportId == null ? null : textFromUnknown(row.readinessReportId),
     flowPath: String(row.flowPath),
     workspaceId: String(row.workspaceId),
     issuedAt: Number(row.issuedAt),
     consumedAt: row.consumedAt == null ? null : Number(row.consumedAt),
-    consumedByJobId: row.consumedByJobId == null ? null : String(row.consumedByJobId),
+    consumedByJobId: row.consumedByJobId == null ? null : textFromUnknown(row.consumedByJobId),
   };
 }
 

@@ -29,8 +29,6 @@ function endpoint(over: Partial<WebhookEndpoint> = {}): WebhookEndpoint {
   };
 }
 
-const EMPTY = Buffer.alloc(0);
-
 describe("ipAllowed", () => {
   it("allows all when the allowlist is empty/absent", () => {
     expect(ipAllowed("1.2.3.4", null)).toBe(true);

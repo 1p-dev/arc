@@ -258,7 +258,7 @@ export function recordEndpointFire(
     const db = getDb();
     db.prepare(
       `UPDATE webhook_endpoints SET fireCount = fireCount + 1, lastFiredAt = ?, lastError = ? WHERE id = ?`,
-    ).run(...sqlParams(nowMs, outcome.ok ? null : String(outcome.error ?? "error").slice(0, 2000), id));
+    ).run(...sqlParams(nowMs, outcome.ok ? null : (outcome.error ?? "error").slice(0, 2000), id));
     if (outcome.ok) {
       db.prepare(
         `UPDATE webhook_endpoints SET revokedAt = ?, revokedReason = 'one_shot_fired'

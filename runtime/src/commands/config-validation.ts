@@ -1,4 +1,3 @@
-import { formatCliCommand } from "../cli/command-format.js";
 import { type EasyConfig, readConfigFileSnapshot } from "../config/config.js";
 import { formatConfigIssueLines } from "../config/issue-format.js";
 import { buildPluginCompatibilityNotices, formatPluginCompatibilityNotice } from "../plugins/status.js";

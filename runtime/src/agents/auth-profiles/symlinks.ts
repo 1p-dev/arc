@@ -33,6 +33,7 @@ import {
   normaliseCanonicalAuthProfileStore,
   reconcileCanonicalAuthProfileStore,
 } from "../../migrations/filesystem-migrations.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { resolveAgentDir } from "../agent-scope.js";
 
 /** The plugin reached this through the seam's zero-arg alias; keep the shape. */
@@ -193,7 +194,9 @@ export function ensureAuthProfileSymlinks(
   try {
     normaliseCanonicalAuthProfileStore(target);
   } catch (err) {
-    log?.warn(`[auth-profiles-link] canonical store is unavailable; existing auth paths were left untouched: ${err}`);
+    log?.warn(
+      `[auth-profiles-link] canonical store is unavailable; existing auth paths were left untouched: ${textFromUnknown(err)}`,
+    );
     return { status: "deferred", reason: "canonical_unavailable" };
   }
 
@@ -230,7 +233,7 @@ export function ensureAuthProfileSymlinks(
       linked++;
     } catch (err) {
       failed++;
-      log?.warn(`[auth-profiles-link] failed to symlink ${filePath}: ${err}`);
+      log?.warn(`[auth-profiles-link] failed to symlink ${filePath}: ${textFromUnknown(err)}`);
     }
   }
 
@@ -271,7 +274,7 @@ export function migrateAuthProfilesToSingleStore(
   try {
     normaliseCanonicalAuthProfileStore(target);
   } catch (err) {
-    log?.warn(`[auth-single-store] canonical store is unreadable; migration deferred: ${err}`);
+    log?.warn(`[auth-single-store] canonical store is unreadable; migration deferred: ${textFromUnknown(err)}`);
     return { status: "deferred", reason: "canonical_unavailable" };
   }
 
@@ -304,7 +307,7 @@ export function migrateAuthProfilesToSingleStore(
         continue;
       }
       failedStores++;
-      log?.warn(`[auth-single-store] kept ${filePath} untouched; migration will retry: ${err}`);
+      log?.warn(`[auth-single-store] kept ${filePath} untouched; migration will retry: ${textFromUnknown(err)}`);
     }
   }
 
@@ -318,7 +321,7 @@ export function migrateAuthProfilesToSingleStore(
   try {
     reconcileCanonicalAuthProfileStore(target);
   } catch (err) {
-    log?.warn(`[auth-single-store] canonical metadata reconciliation deferred: ${err}`);
+    log?.warn(`[auth-single-store] canonical metadata reconciliation deferred: ${textFromUnknown(err)}`);
     return { status: "deferred", reason: "canonical_unavailable" };
   }
 
@@ -332,7 +335,9 @@ export function migrateAuthProfilesToSingleStore(
     fs.mkdirSync(agentsRoot, { recursive: true });
     fs.writeFileSync(marker, `migrated ${new Date().toISOString()}\n`, "utf-8");
   } catch (err) {
-    log?.warn(`[auth-single-store] migration done but marker write failed (will retry next boot): ${err}`);
+    log?.warn(
+      `[auth-single-store] migration done but marker write failed (will retry next boot): ${textFromUnknown(err)}`,
+    );
     return { status: "deferred", reason: "marker_unavailable" };
   }
   log?.info(

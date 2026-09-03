@@ -301,7 +301,9 @@ describe("listJobSessions", () => {
     seedSession({ id: "s2", taskId: "t1b", sessionKey: "agent:w1:1", agentId: "w1" });
 
     const workers = (await listJobSessions(JOB, "r1")).filter((r) => r.kind === "worker");
-    expect(workers.map((r) => r.taskId).toSorted()).toEqual(["t1", "t1b"]);
+    expect(
+      workers.map((r) => r.taskId).toSorted((a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0)),
+    ).toEqual(["t1", "t1b"]);
   });
 
   it("does not repeat the coordinator as a worker when it also claimed a task", async () => {

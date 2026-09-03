@@ -5,6 +5,7 @@ import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { publishSessionTranscriptAppend } from "../sessions/transcript-mutations.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   dropIndex,
   findRecordedTranscriptTruncation,
@@ -136,8 +137,8 @@ function appendWithCertificate(
     byteStart: from.size,
     byteEnd: to.size,
     appendSha256: options?.appendSha256 ?? createHash("sha256").update(bytes).digest("hex"),
-    entryId: String(entry.id ?? `entry-${generation}`),
-    entryType: String(entry.type ?? "message"),
+    entryId: textFromUnknown(entry.id ?? `entry-${generation}`),
+    entryType: textFromUnknown(entry.type ?? "message"),
   });
 }
 
@@ -514,7 +515,7 @@ describe("gateway chat history index forward cursor lineage", () => {
         after: initial.latestSeq,
         afterLineage: initial.lineage!,
       });
-      largestAllocation = Math.max(0, ...allocSpy.mock.calls.map(([size]) => Number(size)));
+      largestAllocation = Math.max(0, ...allocSpy.mock.calls.map(([size]) => size));
     } finally {
       allocSpy.mockRestore();
     }
@@ -575,7 +576,7 @@ describe("gateway chat history index forward cursor lineage", () => {
     let largestAllocation = 0;
     try {
       second = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
-      largestAllocation = Math.max(0, ...allocSpy.mock.calls.map(([size]) => Number(size)));
+      largestAllocation = Math.max(0, ...allocSpy.mock.calls.map(([size]) => size));
     } finally {
       allocSpy.mockRestore();
     }

@@ -106,7 +106,7 @@ describe("gateway config methods", () => {
 
       const current = await rpcReq<{ hash?: string; config?: Record<string, unknown> }>(requireWs(), "config.get", {});
       expect(current.ok).toBe(true);
-      const redactedRef = (current.payload?.config as { channels: { slack: { botToken: { id: string } } } }).channels
+      const redactedRef = (current.payload!.config as { channels: { slack: { botToken: { id: string } } } }).channels
         .slack.botToken;
       // Precondition: the snapshot really is redacted at the id.
       expect(redactedRef.id).not.toBe(ref.id);

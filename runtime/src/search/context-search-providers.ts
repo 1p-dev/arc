@@ -43,6 +43,7 @@ import {
   FOLD_SNIPPET_LENGTH,
   MAX_SESSION_RESULTS_PER_CHAT,
   SessionSearchLocator,
+  SourceNotSearchedError,
   UnifiedResult,
   projectScopeIncludesRuntimeHit,
   truncate,
@@ -504,6 +505,20 @@ export function foldSourceSlug(source: ContextSource): string {
   return config.slug?.trim() || source.name.trim();
 }
 
+/**
+ * The Fold project this source is searched against: the durable UUID when the
+ * row carries one, else whatever legacy reference it has. Empty when the source
+ * names none, which is one of the two ways a strand used to disappear.
+ *
+ * Exported because the answer names it when a source is queried and comes back
+ * empty: "searched project <ref>, nothing matched" is one step from the
+ * operator's own `POST /projects/<id>/search`, whereas "no results" is not.
+ */
+export function foldSourceProjectRef(source: ContextSource): string {
+  const config = source.config as { slug?: string; projectId?: string };
+  return source.foldProjectId ?? config.projectId ?? config.slug ?? "";
+}
+
 export async function searchFoldSource(
   source: ContextSource,
   query: string,
@@ -512,17 +527,23 @@ export async function searchFoldSource(
   before?: string,
   gateOpts?: GateRunOptions,
 ): Promise<UnifiedResult[]> {
+  // Both refusals below THROW rather than return an empty array. An empty
+  // array from here is the answer "Fold has nothing for that query", and a
+  // source that was never asked must never wear it: that is the silent drop of
+  // #676, where a pinned Memory Space produced no strand, no error, and a
+  // reported success. The fan-out turns these into a `not searched` line.
   const client = await getClientForSource(source);
   if (!client) {
-    return [];
+    throw new SourceNotSearchedError(
+      "no Fold client could be built for this source -- its endpoint credential is missing or unreadable",
+    );
   }
-  const config = source.config as { slug?: string; projectId?: string };
   const slug = foldSourceSlug(source);
   // Durable UUID wins so a Fold-side rename cannot silently break recall.
   // Legacy discovered rows may still have only the slug.
-  const foldProject = source.foldProjectId ?? config.projectId ?? config.slug ?? "";
+  const foldProject = foldSourceProjectRef(source);
   if (!foldProject) {
-    return [];
+    throw new SourceNotSearchedError("the source carries no Fold project id or slug to search");
   }
 
   // Fetch generously, then band-trim

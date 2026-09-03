@@ -3,6 +3,7 @@ import { chromium } from "playwright-core";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   getActiveBrowserAgentProfile,
   markBrowserAgentConnectionAttached,
@@ -94,7 +95,7 @@ export function findRecoveryClosedTarget(
 }
 
 export function isCdpAttachTimeoutError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error ?? "");
+  const message = error instanceof Error ? error.message : textFromUnknown(error ?? "");
   return message.includes("connectOverCDP") && message.includes("Timeout");
 }
 
@@ -315,9 +316,9 @@ export function ensurePageState(page: Page): PageState {
     });
     page.on("pageerror", (err: Error) => {
       state.errors.push({
-        message: err?.message ? String(err.message) : String(err),
-        name: err?.name ? String(err.name) : undefined,
-        stack: err?.stack ? String(err.stack) : undefined,
+        message: err?.message ? err.message : String(err),
+        name: err?.name ? err.name : undefined,
+        stack: err?.stack ? err.stack : undefined,
         timestamp: new Date().toISOString(),
       });
       if (state.errors.length > MAX_PAGE_ERRORS) {
@@ -641,7 +642,7 @@ async function pageTargetId(page: Page): Promise<string | null> {
     if (!info.ok) {
       return null;
     }
-    const targetId = String(info.value?.targetInfo?.targetId ?? "").trim();
+    const targetId = (info.value?.targetInfo?.targetId ?? "").trim();
     return targetId || null;
   } finally {
     session.value.detach().catch(() => {});
@@ -879,8 +880,8 @@ async function tryTerminateExecutionViaCdp(opts: { cdpUrl: string; targetId: str
     return;
   }
 
-  const target = pages.find((p) => String(p.id ?? "").trim() === opts.targetId);
-  const wsUrlRaw = String(target?.webSocketDebuggerUrl ?? "").trim();
+  const target = pages.find((p) => (p.id ?? "").trim() === opts.targetId);
+  const wsUrlRaw = (target?.webSocketDebuggerUrl ?? "").trim();
   if (!wsUrlRaw) {
     return;
   }

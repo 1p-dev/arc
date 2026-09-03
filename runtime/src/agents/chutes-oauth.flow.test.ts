@@ -40,7 +40,7 @@ describe("chutes-oauth", () => {
         expect(String(init?.headers && (init.headers as Record<string, string>)["Content-Type"])).toContain(
           "application/x-www-form-urlencoded",
         );
-        expect(String((init?.body as URLSearchParams).get("client_secret"))).toBe("client-secret");
+        expect(String((init!.body as URLSearchParams).get("client_secret"))).toBe("client-secret");
         return new Response(
           JSON.stringify({
             access_token: "at_123",

@@ -165,6 +165,7 @@ describe("cron governor deferral", () => {
     expect(job?.state.nextRunAtMs).toBe(now - 1_000);
 
     const { stop } = await import("./service/ops.js");
+    // oxlint-disable-next-line typescript/await-thenable -- the declared type says sync, the value at run time is a promise (proven: removing it reddened the suite).
     await stop(state);
     await store.cleanup();
   });

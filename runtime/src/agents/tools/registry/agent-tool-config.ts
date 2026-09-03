@@ -1,3 +1,7 @@
+import * as fs from "node:fs";
+import * as fsp from "node:fs/promises";
+import { easyStatePath } from "../../../canon/paths.js";
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 /**
  * Per-agent tool configuration persistence.
  *
@@ -14,10 +18,7 @@
  * cached entry. `setAgentToolConfig()` updates both cache and disk, and
  * writes nothing when the file already holds the entry it would store.
  */
-import * as fs from "node:fs";
-import * as fsp from "node:fs/promises";
-import { easyStatePath } from "../../../canon/paths.js";
-import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
+import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { ENGRAM_AGENT_ID } from "../../policy/system-agents.js";
 import { PLUGIN_STATE_BASENAME } from "../../registry/preload-skills.js";
 import { isKnownGroup, type ToolGroup } from "../policy/agent-groups.js";
@@ -210,7 +211,7 @@ export async function setAgentToolConfig(
     throw new Error("protected_system_agent");
   }
   if (!isKnownGroup(next.group)) {
-    throw new Error(`unknown tool group: ${next.group}`);
+    throw new Error(`unknown tool group: ${textFromUnknown(next.group)}`);
   }
   const entry: AgentToolConfig = {
     group: next.group,

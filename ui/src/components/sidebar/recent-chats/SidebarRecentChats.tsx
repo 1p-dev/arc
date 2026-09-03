@@ -54,6 +54,7 @@ import { useSidebarSessions } from "./useSidebarSessions";
 import { useChatPinning } from "./useChatPinning";
 import { useChatBulkActions } from "./useChatBulkActions";
 import { useChatSelectionGestures } from "./useChatSelectionGestures";
+import { useLiveTelephoneCallKeys } from "@/lib/telephony-call-store";
 import { renderChatRow as chatRow, type ChatRowContext } from "./ChatRow";
 import { PinnedChatsSection } from "./PinnedChatsSection";
 const PINS_DEFAULT = 6;
@@ -427,6 +428,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // Handed to useChatPinning, which runs above this line but only reads the map
   // inside its click handlers.
   availableSessionsRef.current = availableSessionsByKey;
+  // Chats with a live telephone call, published by the open chat's transcript.
+  const liveCallKeys = useLiveTelephoneCallKeys();
   const activeKeyLookup = useMemo(
     () => new Set([...activeSessionKeys].map((key) => key.toLowerCase())),
     [activeSessionKeys],
@@ -1155,7 +1158,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // indents a row nested inside a folder; day-group rows pass nothing.
   // Built once per render and handed to every row (see ChatRow).
   const chatRowContext: ChatRowContext = {
-    activeKey, activeKeyLookup, effectivePinnedKeys, selectedKeys, busyKeys,
+    activeKey, activeKeyLookup, liveCallKeys, effectivePinnedKeys, selectedKeys, busyKeys,
     draggedChatKeys, selectionMode, selectionActions, rename, menuClosedAtRef,
     folderActionFor, projectActionFor, canDragChat, beginChatDrag,
     setDraggedChatKeys, onMenuAction, openSession, beginSelectionMode,

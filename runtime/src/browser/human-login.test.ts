@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import type { BrowserTab } from "./client.js";
 import {
   __testing,
@@ -875,7 +876,7 @@ describe("human browser login", () => {
     });
     await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
     const gatewayPort = (gateway.address() as AddressInfo).port;
-    const requestUrl = `http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}` + "request-control";
+    const requestUrl = `http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}request-control`;
     try {
       const first = await fetch(requestUrl, { method: "POST" });
       expect(first.status).toBe(200);
@@ -1154,7 +1155,7 @@ describe("human browser login", () => {
     const upstream = createServer();
     const upstreamSockets = new WebSocketServer({ server: upstream });
     upstreamSockets.on("connection", (socket) => {
-      socket.on("message", (message) => socket.send(`upstream:${String(message)}`));
+      socket.on("message", (message) => socket.send(`upstream:${textFromUnknown(message)}`));
     });
     await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
     const upstreamPort = (upstream.address() as AddressInfo).port;
@@ -1185,7 +1186,7 @@ describe("human browser login", () => {
       client.send("hello");
       await expect(
         new Promise<string>((resolve, reject) => {
-          client.once("message", (message) => resolve(String(message)));
+          client.once("message", (message) => resolve(textFromUnknown(message)));
           client.once("error", reject);
         }),
       ).resolves.toBe("upstream:hello");

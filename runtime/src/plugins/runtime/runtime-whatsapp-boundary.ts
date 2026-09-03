@@ -140,7 +140,7 @@ function getLightExport<K extends keyof WhatsAppLightModule>(exportName: K): Non
   const loaded = loadWhatsAppLightModule();
   const value = loaded[exportName];
   if (value == null) {
-    throw new Error(`WhatsApp plugin runtime is missing export '${String(exportName)}'`);
+    throw new Error(`WhatsApp plugin runtime is missing export '${exportName}'`);
   }
   return value as NonNullable<WhatsAppLightModule[K]>;
 }
@@ -151,7 +151,7 @@ async function getHeavyExport<K extends keyof WhatsAppHeavyModule>(
   const loaded = await loadWhatsAppHeavyModule();
   const value = loaded[exportName];
   if (value == null) {
-    throw new Error(`WhatsApp plugin runtime is missing export '${String(exportName)}'`);
+    throw new Error(`WhatsApp plugin runtime is missing export '${exportName}'`);
   }
   return value as NonNullable<WhatsAppHeavyModule[K]>;
 }

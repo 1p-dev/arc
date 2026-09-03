@@ -64,7 +64,7 @@ function entityLabel(entity: FaultRow["entity"]): string {
 
 function describeFault(row: FaultRow, now: number): string {
   const remaining = Math.max(0, Math.round((row.expiresAt - now) / 1000));
-  const tail = row.ended ? theme.muted(`${row.ended}`) : theme.muted(`${remaining}s left`);
+  const tail = row.ended ? theme.muted(row.ended) : theme.muted(`${remaining}s left`);
   return `${row.id}  ${row.state}  ${entityLabel(row.entity)}  ${tail}  ${theme.muted(row.reason)}`;
 }
 

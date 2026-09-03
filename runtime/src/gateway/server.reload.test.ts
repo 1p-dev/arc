@@ -459,19 +459,6 @@ describe("gateway hot reload", () => {
     await fs.rm(resolveAuthStorePathForDisplay(), { force: true });
   }
 
-  async function expectOneShotSecretReloadEvents(params: {
-    applyReload: () => Promise<unknown> | undefined;
-    sessionKey: string;
-    expectedError: RegExp | string;
-  }) {
-    await expect(params.applyReload()).rejects.toThrow(params.expectedError);
-    const degradedEvents = drainSystemEvents(params.sessionKey);
-    expect(degradedEvents.some((event) => event.includes("[SECRETS_RELOADER_DEGRADED]"))).toBe(true);
-
-    await expect(params.applyReload()).rejects.toThrow(params.expectedError);
-    expect(drainSystemEvents(params.sessionKey)).toEqual([]);
-  }
-
   async function expectSecretReloadRecovered(params: {
     applyReload: () => Promise<unknown> | undefined;
     sessionKey: string;
@@ -516,7 +503,7 @@ describe("gateway hot reload", () => {
       });
       expect(
         (
-          options?.initialSourceConfig as {
+          options!.initialSourceConfig as {
             models?: { providers?: { openai?: { apiKey?: unknown } } };
           }
         ).models?.providers?.openai?.apiKey,

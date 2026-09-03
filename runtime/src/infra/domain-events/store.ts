@@ -1,14 +1,15 @@
 import { getOrchestrationDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { DomainEvent, DomainEventQuery, DomainEventRecord, DomainEventSink } from "./types.js";
 
 function rowToDomainEvent(row: Record<string, unknown>): DomainEventRecord {
   return {
     seq: Number(row.seq ?? 0),
-    type: String(row.type ?? "job.updated") as DomainEventRecord["type"],
-    scopeKey: String(row.scopeKey ?? ""),
-    entityType: String(row.entityType ?? "job") as DomainEventRecord["entityType"],
-    entityId: String(row.entityId ?? ""),
-    createdAt: String(row.createdAt ?? ""),
+    type: textFromUnknown(row.type ?? "job.updated") as DomainEventRecord["type"],
+    scopeKey: textFromUnknown(row.scopeKey ?? ""),
+    entityType: textFromUnknown(row.entityType ?? "job") as DomainEventRecord["entityType"],
+    entityId: textFromUnknown(row.entityId ?? ""),
+    createdAt: textFromUnknown(row.createdAt ?? ""),
     jobId: asOptionalString(row.jobId),
     workspaceId: asOptionalString(row.workspaceId),
     taskId: asOptionalString(row.taskId),
@@ -56,13 +57,13 @@ export async function appendDomainEvent(event: DomainEvent): Promise<number> {
     ) as { lastInsertRowid?: number | bigint };
 
   const raw = result.lastInsertRowid;
-  return typeof raw === "bigint" ? Number(raw) : Number(raw ?? 0);
+  return typeof raw === "bigint" ? Number(raw) : (raw ?? 0);
 }
 
 export async function listDomainEventsSince(query?: DomainEventQuery): Promise<DomainEventRecord[]> {
   const db = getOrchestrationDb();
-  const cursor = Number.isFinite(query?.cursor) ? Math.max(0, Number(query?.cursor ?? 0)) : 0;
-  const limit = Number.isFinite(query?.limit) ? Math.min(Math.max(1, Number(query?.limit ?? 100)), 500) : 100;
+  const cursor = Number.isFinite(query?.cursor) ? Math.max(0, query?.cursor ?? 0) : 0;
+  const limit = Number.isFinite(query?.limit) ? Math.min(Math.max(1, query?.limit ?? 100), 500) : 100;
   const typeList = Array.isArray(query?.types)
     ? query.types.filter((value) => typeof value === "string" && value.trim())
     : [];
@@ -171,7 +172,7 @@ export async function pruneDomainEvents(opts?: { cap?: number; minAgeMs?: number
       changes?: number | bigint;
     };
     const changesRaw = result.changes;
-    const changes = typeof changesRaw === "bigint" ? Number(changesRaw) : Number(changesRaw ?? 0);
+    const changes = typeof changesRaw === "bigint" ? Number(changesRaw) : (changesRaw ?? 0);
     total += changes;
     if (changes < PRUNE_BATCH) {
       break;

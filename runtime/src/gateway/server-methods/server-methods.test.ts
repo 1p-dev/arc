@@ -505,7 +505,7 @@ describe("exec approval handlers", () => {
     );
 
     const listRespond = vi.fn();
-    handlers["exec.approval.list"]({
+    void handlers["exec.approval.list"]({
       params: {},
       respond: listRespond as unknown as ExecApprovalListArgs["respond"],
       context: toExecApprovalRequestContext(context),

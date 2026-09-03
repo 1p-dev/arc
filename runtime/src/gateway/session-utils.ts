@@ -23,7 +23,6 @@ import {
 } from "../agents/subagent-registry.js";
 import type { SubagentRunRecord } from "../agents/subagent-registry.types.js";
 import { type EasyConfig, loadConfig } from "../config/config.js";
-import { resolveStateDir } from "../config/paths.js";
 import {
   buildGroupDisplayName,
   loadSessionStore,

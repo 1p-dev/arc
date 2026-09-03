@@ -19,6 +19,7 @@
 // only so it stays testable without a runtime.
 
 import * as http from "node:http";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { contextWindowFor, isDevFakeToolModel } from "./catalog.js";
 import {
   decideFailure,
@@ -624,7 +625,7 @@ function toolResultText(message: ChatMessage): string {
   try {
     return JSON.stringify(message.content);
   } catch {
-    return String(message.content);
+    return textFromUnknown(message.content);
   }
 }
 

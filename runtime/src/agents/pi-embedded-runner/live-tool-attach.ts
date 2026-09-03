@@ -225,7 +225,7 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
               toolCallId: callId,
               args: pending.args,
             });
-            const realResult = await (target.execute as (...callArgs: unknown[]) => unknown | Promise<unknown>)(
+            const realResult = await (target.execute as (...callArgs: unknown[]) => unknown)(
               ...withParams(args, preparedArgs),
             );
             log.info(

@@ -1514,7 +1514,7 @@ describe("agent event handler", () => {
     });
     const agentCalls = broadcast.mock.calls.filter(([event]) => event === "agent");
     expect(agentCalls).toHaveLength(1);
-    expect((agentCalls[0]?.[1] as { sessionKey?: string }).sessionKey).toBe("agent:main:main");
+    expect(agentCalls[0][1].sessionKey).toBe("agent:main:main");
     handler({
       runId: "run-main",
       seq: 2,
@@ -1524,6 +1524,6 @@ describe("agent event handler", () => {
     });
     const sessionsChanged = broadcastToConnIds.mock.calls.filter(([event]) => event === "sessions.changed");
     expect(sessionsChanged).toHaveLength(1);
-    expect((sessionsChanged[0]?.[1] as { sessionKey?: string }).sessionKey).toBe("agent:main:main");
+    expect(sessionsChanged[0][1].sessionKey).toBe("agent:main:main");
   });
 });

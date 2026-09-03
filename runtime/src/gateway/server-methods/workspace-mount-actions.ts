@@ -167,7 +167,7 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
         liveStatsAvailable,
         stats,
       });
-    } catch (error) {
+    } catch {
       // verify-43 removed the missing-id bind error from this catch; what is
       // left is a real fault, and better-sqlite3 and rclone both put paths and
       // driver text in `error.message`. The code carries the meaning.
@@ -219,7 +219,7 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
         };
       });
       respond(true, { runs });
-    } catch (error) {
+    } catch {
       respond(false, { error: "mount_history_failed", message: "Failed to read sync history." });
     }
   },
@@ -243,7 +243,7 @@ export const workspaceMountActionHandlers: GatewayRequestHandlers = {
       // mount's lastSync. The outcome lands in sync_operations either way.
       workspaceSyncAll({ workspaceId, jobId: workspaceId, mountId, forceResync: true }).catch(() => {});
       respond(true, { started: true, mountId });
-    } catch (error) {
+    } catch {
       respond(false, { error: "mount_resync_failed", message: "Failed to start resync." });
     }
   },

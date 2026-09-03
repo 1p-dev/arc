@@ -123,7 +123,7 @@ export function createAgentToAgentPolicy(cfg: EasyConfig, opts?: { requesterSand
       return true;
     }
     return allowPatterns.some((pattern) => {
-      const raw = String(pattern ?? "").trim();
+      const raw = (pattern ?? "").trim();
       if (!raw) {
         return false;
       }

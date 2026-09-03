@@ -123,7 +123,9 @@ function resolveTailTarget(pattern: string, cwd: string, workspaceRoot: string):
           entries = [];
         }
         for (const e of entries) {
-          if (re.test(e)) next.push(nodePath.join(base, e));
+          if (re.test(e)) {
+            next.push(nodePath.join(base, e));
+          }
         }
       } else {
         next.push(nodePath.join(base, seg));

@@ -20,6 +20,7 @@ import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { estimateBase64DecodedBytes } from "../media/base64.js";
 import { DEFAULT_INPUT_IMAGE_MAX_BYTES, DEFAULT_INPUT_IMAGE_MIMES } from "../media/input-files.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { recordClientUsage } from "./client-usage-store.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
@@ -208,7 +209,7 @@ function parseToolChoice(value: unknown): RawToolChoice | undefined {
 function resolveToolChoiceForApi(
   model: Pick<Model<Api>, "api" | "provider" | "id">,
   choice: RawToolChoice | undefined,
-): unknown | undefined {
+): unknown {
   if (!choice) {
     return undefined;
   }
@@ -361,7 +362,7 @@ function parseContent(params: {
     if (raw.type === "input_file") {
       throw new ProtocolRequestError(400, "File inputs are not supported by the raw endpoint.");
     }
-    throw new ProtocolRequestError(400, `Unsupported content part "${String(raw.type ?? "unknown")}".`);
+    throw new ProtocolRequestError(400, `Unsupported content part "${textFromUnknown(raw.type ?? "unknown")}".`);
   }
   return content;
 }

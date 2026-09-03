@@ -245,13 +245,13 @@ type EventDbRow = {
 };
 
 function toEventRow(row: EventDbRow): UsageEventRow {
-  const inputTokens = Number(row.input_tokens);
-  const outputTokens = Number(row.output_tokens);
-  const cacheReadTokens = Number(row.cache_read_tokens);
-  const cacheWriteTokens = Number(row.cache_write_tokens);
+  const inputTokens = row.input_tokens;
+  const outputTokens = row.output_tokens;
+  const cacheReadTokens = row.cache_read_tokens;
+  const cacheWriteTokens = row.cache_write_tokens;
   return {
-    id: Number(row.id),
-    ts: Number(row.ts),
+    id: row.id,
+    ts: row.ts,
     source: row.source,
     subjectId: row.subject_id,
     sessionKey: row.session_key,
@@ -262,13 +262,13 @@ function toEventRow(row: EventDbRow): UsageEventRow {
     cacheReadTokens,
     cacheWriteTokens,
     totalTokens: inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens,
-    costUsd: Number(row.cost_usd),
-    durationMs: row.duration_ms === null ? null : Number(row.duration_ms),
+    costUsd: row.cost_usd,
+    durationMs: row.duration_ms === null ? null : row.duration_ms,
     outcome: row.outcome,
-    streaming: Number(row.streaming) === 1,
-    toolCalls: Number(row.tool_calls ?? 0),
-    promptChars: row.prompt_chars === null ? null : Number(row.prompt_chars),
-    promptMsgs: row.prompt_msgs === null ? null : Number(row.prompt_msgs),
+    streaming: row.streaming === 1,
+    toolCalls: row.tool_calls ?? 0,
+    promptChars: row.prompt_chars === null ? null : row.prompt_chars,
+    promptMsgs: row.prompt_msgs === null ? null : row.prompt_msgs,
     promptSha: row.prompt_sha,
     preview: row.preview,
   };
@@ -351,7 +351,7 @@ export function listUsageEvents(query: UsageLogQuery = {}): UsageLogPage {
         ORDER BY ts DESC, id DESC
         LIMIT ? OFFSET ?`,
   ).all(...values, limit, skip) as EventDbRow[];
-  return { events: rows.map(toEventRow), total: Number(totalRow?.total ?? 0), limit, skip };
+  return { events: rows.map(toEventRow), total: totalRow?.total ?? 0, limit, skip };
 }
 
 type RollupDbRow = {
@@ -396,13 +396,13 @@ export function listUsageRollups(params: {
     source: row.source,
     subjectId: row.subject_id,
     model: row.model,
-    calls: Number(row.calls),
-    inputTokens: Number(row.input_tokens),
-    outputTokens: Number(row.output_tokens),
-    cacheReadTokens: Number(row.cache_read_tokens),
-    cacheWriteTokens: Number(row.cache_write_tokens),
-    costUsd: Number(row.cost_usd),
-    toolCalls: Number(row.tool_calls ?? 0),
+    calls: row.calls,
+    inputTokens: row.input_tokens,
+    outputTokens: row.output_tokens,
+    cacheReadTokens: row.cache_read_tokens,
+    cacheWriteTokens: row.cache_write_tokens,
+    costUsd: row.cost_usd,
+    toolCalls: row.tool_calls ?? 0,
   }));
 }
 
@@ -438,7 +438,7 @@ export function pruneUsageEvents(params?: { now?: number; retentionDays?: number
 
   let deletedByCeiling = 0;
   const countRow = usageStatement(`SELECT COUNT(*) AS total FROM usage_events`).get() as { total?: number } | undefined;
-  let excess = Number(countRow?.total ?? 0) - rowCeiling;
+  let excess = (countRow?.total ?? 0) - rowCeiling;
   while (excess > 0) {
     const batch = Math.min(excess, PRUNE_BATCH_ROWS);
     const result = usageStatement(

@@ -24,7 +24,6 @@ import {
   recordEngramProbationarySuccess,
   recordEngramSuspiciousFailure,
 } from "./store.js";
-import {} from "./types.js";
 import type { EngramRuntimeAdapter, EngramTargetBinding } from "./types.js";
 
 vi.mock("../easy-db/database.js", () => ({

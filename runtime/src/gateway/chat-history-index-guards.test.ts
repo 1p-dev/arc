@@ -62,7 +62,7 @@ function indexedRowCount(table: "chat_history_index" | "chat_history_offsets", s
   const row = getEasyDb().prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE sessionId = ?`).get(sessionId) as {
     count: number;
   };
-  return Number(row.count);
+  return row.count;
 }
 
 beforeEach(() => {
@@ -209,7 +209,7 @@ describe("chat history index guards", () => {
     const remaining = getEasyDb().prepare("SELECT COUNT(*) AS count FROM chat_history_index").get() as {
       count: number;
     };
-    expect(Number(remaining.count)).toBe(39);
+    expect(remaining.count).toBe(39);
   });
 
   it("keeps the row when the transcript cannot be READ, rather than assuming it is gone", async () => {

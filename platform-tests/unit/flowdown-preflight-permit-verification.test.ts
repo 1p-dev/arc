@@ -247,6 +247,14 @@ describe("verifyFlowdownJobDispatchPermit", () => {
   it.each([
     ["a version other than 1", { version: 2 as unknown as 1 }],
     ["capabilitiesReady that is not exactly true", { capabilitiesReady: 1 as unknown as true }],
+    // A permit is a CLAIM by the caller, so the gate reads `!== true` and not
+    // `!capabilitiesReady`: a truthy non-boolean is exactly what a hand-rolled
+    // or replayed permit carries, and `!x` would wave both of these through.
+    // The linter's safe-fix sweep (9bd964e96) made that rewrite and this suite
+    // caught it.
+    ["a truthy string capabilitiesReady", { capabilitiesReady: "yes" as unknown as true }],
+    ["the string \"false\" as capabilitiesReady", { capabilitiesReady: "false" as unknown as true }],
+    ["an object capabilitiesReady", { capabilitiesReady: {} as unknown as true }],
     ["a source hash that is not a sha-256", { sourceHash: "short" }],
     ["a review hash that is not a sha-256", { reviewHash: "short" }],
     ["a capability digest that is not a sha-256", { capabilityReportDigest: "short" }],

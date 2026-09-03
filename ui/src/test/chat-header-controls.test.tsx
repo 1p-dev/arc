@@ -125,6 +125,9 @@ vi.mock("@/monitors/hooks", () => ({
 import { ChatHeaderControls } from "@/components/assistant-ui/thread/ChatHeaderControls";
 import { NowContext } from "@/components/assistant-ui/thread/contexts";
 import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
+import { LIVE_CALL_BADGE_LABEL } from "@/components/chat/LiveCallBadge";
+import { publishTelephonyCalls, resetTelephonyCallStoreForTests } from "@/lib/telephony-call-store";
+import type { TelephonyCallRecord } from "@/lib/telephony-calls";
 
 function LocationProbe() {
   const location = useLocation();
@@ -574,5 +577,37 @@ describe("ChatHeaderControls", () => {
     expect(state.forkSession.mock.invocationCallOrder[0]).toBeLessThan(
       state.continueSession.mock.invocationCallOrder[0],
     );
+  });
+});
+
+describe("ChatHeaderControls live telephone call badge", () => {
+  const LIVE: TelephonyCallRecord = { callId: "call-1", direction: "inbound", provider: "vapi", ended: false };
+
+  // Unmount before the reset notifies, so no subscriber updates outside act.
+  afterEach(() => {
+    cleanup();
+    resetTelephonyCallStoreForTests();
+  });
+
+  it("shows the pulsing badge with its label while a telephone call is live on this chat", async () => {
+    publishTelephonyCalls(SESSION_KEY, { calls: new Map([[LIVE.callId, LIVE]]), live: LIVE });
+    renderControls();
+    await waitForSessionMeta();
+    const badge = document.querySelector("[data-live-call-badge]");
+    expect(badge).not.toBeNull();
+    expect(badge).toHaveTextContent("Live call");
+    expect(badge).toHaveTextContent(LIVE_CALL_BADGE_LABEL.toLowerCase());
+    expect(badge?.querySelector(".live-call-pulse")).not.toBeNull();
+  });
+
+  it("shows no badge once the call has ended, or for a call on another chat", async () => {
+    publishTelephonyCalls(SESSION_KEY, {
+      calls: new Map([[LIVE.callId, { ...LIVE, ended: true }]]),
+      live: null,
+    });
+    publishTelephonyCalls("agent:researcher:other", { calls: new Map([[LIVE.callId, LIVE]]), live: LIVE });
+    renderControls();
+    await waitForSessionMeta();
+    expect(document.querySelector("[data-live-call-badge]")).toBeNull();
   });
 });

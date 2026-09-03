@@ -33,16 +33,6 @@ function sql(value: unknown): SQLInputValue {
   return (value === undefined ? null : value) as SQLInputValue;
 }
 
-function toIso(d: Date | number | string): string {
-  if (typeof d === "string") {
-    return d;
-  }
-  if (typeof d === "number") {
-    return new Date(d).toISOString();
-  }
-  return d.toISOString();
-}
-
 function nowIso(): string {
   return new Date().toISOString();
 }

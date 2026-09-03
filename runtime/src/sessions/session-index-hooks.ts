@@ -15,6 +15,7 @@ import {
   emitSessionIndexUpdated,
 } from "../infra/domain-events/publishers.js";
 import type { EasyPluginApi } from "../plugins/types.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { recordSessionCompactionPolicy } from "./context-usage.js";
 import { derivePromptTokensFromRawUsage } from "./last-call-usage.js";
 import { loadSessionMeta, loadSessionMetaPoint } from "./session-files.js";
@@ -119,7 +120,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
       invalidateContextUsageCache(sessionKey);
       emitSessionIndexUpdated(sessionKey, { action: "session_start", agentId: ctx.agentId });
     } catch (err) {
-      api.logger.warn(`session-index: session_start failed: ${err}`);
+      api.logger.warn(`session-index: session_start failed: ${textFromUnknown(err)}`);
     }
   });
 
@@ -136,7 +137,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
       });
       emitSessionIndexUpdated(sessionKey, { action: "session_end", agentId: ctx.agentId });
     } catch (err) {
-      api.logger.warn(`session-index: session_end failed: ${err}`);
+      api.logger.warn(`session-index: session_end failed: ${textFromUnknown(err)}`);
     }
   });
 
@@ -154,7 +155,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
         source: "system",
       });
     } catch (err) {
-      api.logger.warn(`session-index: subagent label failed: ${err}`);
+      api.logger.warn(`session-index: subagent label failed: ${textFromUnknown(err)}`);
     }
   });
 
@@ -212,7 +213,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
         });
       }
     } catch (err) {
-      api.logger.warn(`session-index: before_message_write failed: ${err}`);
+      api.logger.warn(`session-index: before_message_write failed: ${textFromUnknown(err)}`);
     }
   });
 
@@ -233,7 +234,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
     try {
       sessionIndexSetModelProvider(sessionKey, model, provider);
     } catch (err) {
-      api.logger.warn(`session-index: llm_input model capture failed: ${err}`);
+      api.logger.warn(`session-index: llm_input model capture failed: ${textFromUnknown(err)}`);
     }
   });
 
@@ -305,7 +306,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
     try {
       await selfHealUsageTracking({ sessionKey, sessionId, agentId: ctx.agentId });
     } catch (err) {
-      api.logger.warn(`session-index: usage version check failed: ${err}`);
+      api.logger.warn(`session-index: usage version check failed: ${textFromUnknown(err)}`);
     }
     try {
       // Pass `undefined` (not 0) when we have no last-call figure so the column
@@ -337,7 +338,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
       });
       invalidateContextUsageCache(sessionKey);
     } catch (err) {
-      api.logger.warn(`session-index: llm_output failed: ${err}`);
+      api.logger.warn(`session-index: llm_output failed: ${textFromUnknown(err)}`);
     }
   });
 
@@ -367,7 +368,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
             : undefined,
       });
     } catch (err) {
-      api.logger.warn(`session-index: before_compaction emit failed: ${err}`);
+      api.logger.warn(`session-index: before_compaction emit failed: ${textFromUnknown(err)}`);
     }
   });
 
@@ -397,7 +398,7 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
       // re-fetch the reset segment after every compaction path.
       emitSessionIndexUpdated(sessionKey, { action: "after_compaction", agentId: ctx.agentId });
     } catch (err) {
-      api.logger.warn(`session-index: after_compaction failed: ${err}`);
+      api.logger.warn(`session-index: after_compaction failed: ${textFromUnknown(err)}`);
     }
   });
 }

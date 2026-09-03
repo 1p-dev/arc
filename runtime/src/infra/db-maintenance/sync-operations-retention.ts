@@ -145,7 +145,7 @@ export async function pruneSyncOperations(opts?: { cap?: number; minAgeMs?: numb
         changes?: number | bigint;
       };
       const changesRaw = result.changes;
-      const changes = typeof changesRaw === "bigint" ? Number(changesRaw) : Number(changesRaw ?? 0);
+      const changes = typeof changesRaw === "bigint" ? Number(changesRaw) : (changesRaw ?? 0);
       total += changes;
       if (changes < PRUNE_BATCH) {
         break;

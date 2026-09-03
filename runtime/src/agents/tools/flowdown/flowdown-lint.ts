@@ -469,7 +469,9 @@ function combinedSemanticStatus(
   challenge: LintResult[],
 ): Exclude<FlowdownSemanticLintStatus, "pending"> {
   const statuses = new Set([semanticStatus(primary), semanticStatus(challenge)]);
-  if (statuses.has("incomplete")) return "incomplete";
+  if (statuses.has("incomplete")) {
+    return "incomplete";
+  }
   if (statuses.has("fail")) {
     return "fail";
   }

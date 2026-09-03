@@ -12,6 +12,7 @@
  */
 
 import { resolveEasyCanonicalAuthDir as getCanonicalAuthDir } from "../../canon/paths.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { Logger } from "./account-identity.js";
 import { deleteAuthProfile } from "./profiles.js";
 import { loadAuthProfileStore } from "./store.js";
@@ -97,7 +98,7 @@ export async function retireSupersededDeadOriginProfile(params: {
     );
   } catch (err) {
     // Retirement is cleanup, never a reason to fail a successful reconnect.
-    params.log.warn(`[oauth-reconnect] could not retire ${origin}: ${err}`);
+    params.log.warn(`[oauth-reconnect] could not retire ${origin}: ${textFromUnknown(err)}`);
   }
 }
 

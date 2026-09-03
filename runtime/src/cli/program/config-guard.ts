@@ -83,7 +83,7 @@ export async function ensureConfigReady(params: {
     return;
   }
 
-  const [{ colorize, isRich, theme }, { shortenHomePath }, { formatCliCommand }] = await Promise.all([
+  const [{ colorize, isRich, theme }, { shortenHomePath }] = await Promise.all([
     import("../../terminal/theme.js"),
     import("../../utils.js"),
     import("../command-format.js"),
@@ -92,7 +92,6 @@ export async function ensureConfigReady(params: {
   const muted = (value: string) => colorize(rich, theme.muted, value);
   const error = (value: string) => colorize(rich, theme.error, value);
   const heading = (value: string) => colorize(rich, theme.heading, value);
-  const commandText = (value: string) => colorize(rich, theme.command, value);
 
   params.runtime.error(heading("Config invalid"));
   params.runtime.error(`${muted("File:")} ${muted(shortenHomePath(snapshot.path))}`);

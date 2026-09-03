@@ -45,7 +45,8 @@ export function turnClassForRun(requestedLane: string | undefined, globalLane: s
 }
 
 export function turnClassForGlobalLane(lane: string): TurnClass | null {
-  switch (lane) {
+  // The cast is erased; `default` is what actually handles a lane outside the enum.
+  switch (lane as CommandLane) {
     case CommandLane.Main:
       return "interactive";
     case CommandLane.Subagent:

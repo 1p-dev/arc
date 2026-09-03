@@ -441,7 +441,7 @@ function handleFail(params: Record<string, unknown>) {
       step: currentStep.name,
       failure: reason,
       flowErrorHandler: run.flow.onFlowError,
-      guidance: "No step-level ON ERROR. The flow-level error handler applies. " + "Follow its instructions.",
+      guidance: "No step-level ON ERROR. The flow-level error handler applies. Follow its instructions.",
       results: run.stepResults,
     });
   }

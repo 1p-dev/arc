@@ -5,7 +5,7 @@ import {
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { PROVIDER_LABELS } from "../infra/provider-usage.shared.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { appendBootSystemEntry, type appendSystemEntry } from "./system-entry.js";
+import { appendBootSystemEntry } from "./system-entry.js";
 
 const log = createSubsystemLogger("agents/auth");
 

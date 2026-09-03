@@ -814,9 +814,7 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
 
   const laneRaw = typeof opts.lane === "string" ? opts.lane.trim() : "";
   const timeoutSecondsRaw =
-    opts.timeout !== undefined
-      ? Number.parseInt(String(opts.timeout), 10)
-      : resolveAgentLaneDefaultTimeoutSeconds(laneRaw);
+    opts.timeout !== undefined ? Number.parseInt(opts.timeout, 10) : resolveAgentLaneDefaultTimeoutSeconds(laneRaw);
   if (timeoutSecondsRaw !== undefined && (Number.isNaN(timeoutSecondsRaw) || timeoutSecondsRaw < 0)) {
     throw new Error("--timeout must be a non-negative integer (seconds; 0 means no timeout)");
   }
@@ -2020,8 +2018,10 @@ async function agentCommandInternalAdmitted(
         // unchanged.
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+        // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
         getProjectedInputMeasurement: fallbackCompaction.getProjectedInputMeasurement,
         activeCandidate: resolveSessionActiveModelCandidate(sessionEntryForRun ?? sessionEntry),
+        // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         beforeCandidateDispatch: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
         run: (providerOverride, modelOverride, runOptions) => {
@@ -2052,6 +2052,7 @@ async function agentCommandInternalAdmitted(
               turnPersisted = true;
             },
             beforeSessionAccess: passthroughGeneration ? assertCurrentPassthroughGeneration : undefined,
+            // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
             onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
             preDispatchFallbackTransition: isFirstDispatchedCandidate ? preDispatchFallbackTransition : undefined,
             fallbackTransition: runOptions?.fallbackTransition,

@@ -1,5 +1,5 @@
 import { CHAT_CHANNEL_ALIASES } from "../canon/channel-ids.js";
-import { CHANNEL_IDS, CHAT_CHANNEL_ORDER, type ChatChannelId } from "./ids.js";
+import { CHAT_CHANNEL_ORDER, type ChatChannelId } from "./ids.js";
 import type { ChannelMeta } from "./plugins/types.js";
 import type { ChannelId } from "./plugins/types.js";
 export { CHANNEL_IDS, CHAT_CHANNEL_ORDER } from "./ids.js";
@@ -26,9 +26,7 @@ function listRegisteredChannelPluginEntries(): RegisteredChannelPluginEntry[] {
 
 function findRegisteredChannelPluginEntry(normalizedKey: string): RegisteredChannelPluginEntry | undefined {
   return listRegisteredChannelPluginEntries().find((entry) => {
-    const id = String(entry.plugin.id ?? "")
-      .trim()
-      .toLowerCase();
+    const id = (entry.plugin.id ?? "").trim().toLowerCase();
     if (id && id === normalizedKey) {
       return true;
     }

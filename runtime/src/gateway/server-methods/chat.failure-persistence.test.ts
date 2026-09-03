@@ -17,8 +17,8 @@ const state = vi.hoisted(() => ({
   migrateAndPruneGatewaySessionStoreKey: vi.fn(({ key }: { key: string }) => ({
     primaryKey: key,
   })),
-  updateSessionStore: vi.fn(
-    async (_storePath: string, update: (store: Record<string, unknown>) => Promise<unknown> | unknown) => update({}),
+  updateSessionStore: vi.fn(async (_storePath: string, update: (store: Record<string, unknown>) => unknown) =>
+    update({}),
   ),
 }));
 

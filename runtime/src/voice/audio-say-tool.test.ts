@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * The coverage the `audio_say` move owes: the tool had none.
  *
@@ -10,7 +11,7 @@
  * Doubled at the modules the tool imports, not at a seam: it is runtime code
  * now and reaches workspaces, domain events and the voice modules directly.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { textFromUnknown } from "../shared/unknown-text.js";
 
 const { ws, files, manager, events, config, credentials } = vi.hoisted(() => ({
   ws: { requireWorkspaceAccess: vi.fn() },
@@ -220,7 +221,7 @@ describe("the provider requests", () => {
     const headers = init!.headers as Record<string, string>;
     expect(headers["xi-api-key"]).toBe("provider-key");
     expect(headers.Authorization).toBeUndefined();
-    expect(JSON.parse(String(init!.body))).toEqual({
+    expect(JSON.parse(textFromUnknown(init!.body))).toEqual({
       text: "hello there",
       model_id: "eleven_turbo_v2_5",
     });
@@ -234,7 +235,7 @@ describe("the provider requests", () => {
     expect(url).toBe("https://api.openai.com/v1/audio/speech");
     const headers = init!.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer provider-key");
-    expect(JSON.parse(String(init!.body))).toEqual({
+    expect(JSON.parse(textFromUnknown(init!.body))).toEqual({
       model: "gpt-4o-mini-tts",
       voice: "nova",
       input: "hello there",
@@ -249,7 +250,7 @@ describe("the provider requests", () => {
       ttsBaseUrl: "https://proxy.internal/",
     });
     await run({ text: "hi", provider: "elevenlabs", voiceId: "v" });
-    expect(String(fetchMock.mock.calls[0][0])).toMatch(/^https:\/\/proxy\.internal\/v1\//);
+    expect(fetchMock.mock.calls[0][0]).toMatch(/^https:\/\/proxy\.internal\/v1\//);
   });
 
   it("surfaces the provider's own message on a failure", async () => {
@@ -318,7 +319,7 @@ describe("what it writes and what the UI is told", () => {
     // These exact attributes are what the web UI keys its compact player and
     // its autoplay gate on.
     expect(result.audioTag).toBe(
-      `<audio controls data-compact="1" data-autoplay="1" src="${result.workspaceUrl}"></audio>`,
+      `<audio controls data-compact="1" data-autoplay="1" src="${textFromUnknown(result.workspaceUrl)}"></audio>`,
     );
   });
 
@@ -331,7 +332,7 @@ describe("what it writes and what the UI is told", () => {
     });
     const result = await run({ text: "hi" });
     expect(result).toMatchObject({ compact: false });
-    expect(result.audioTag).toBe(`<audio controls src="${result.workspaceUrl}"></audio>`);
+    expect(result.audioTag).toBe(`<audio controls src="${textFromUnknown(result.workspaceUrl)}"></audio>`);
   });
 
   it("addresses the clip by workspace URL, and links it by basename", async () => {

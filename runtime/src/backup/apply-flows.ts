@@ -4,8 +4,8 @@
 // artifacts a flow carries and the trigger state it is restored with.
 
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import type { FlowArtifactSpec } from "../flowdown/builds/artifact-spec.js";
 import {
@@ -22,17 +22,14 @@ import {
   type FlowTriggerRuntimeState,
   type FlowTriggerSubscription,
 } from "../flowdown/store/trigger-registry.js";
-import { resolveWorkspaceBase } from "../workspaces/files.js";
 import {
-  parsePortableArtifactExecutableFiles,
   restoreLegacyArtifactCommandExecutable,
   restorePortableArtifactExecutableFiles,
   validateImportedFlowArtifactSpec,
 } from "./apply-artifacts.js";
 import { upsertRow } from "./apply-entities.js";
-import { assertUnder, copyTreeInto, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./apply-fs.js";
-import type { ApplyContext, EntityApplier } from "./apply-types.js";
-import type { EntityType, ManifestEntity } from "./manifest.js";
+import { assertUnder, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./apply-fs.js";
+import type { EntityApplier } from "./apply-types.js";
 import { flowArchiveSegment, splitFlowId, type PortableFlowTriggerState } from "./pack.js";
 import { restoreRedacted } from "./redact.js";
 
@@ -360,7 +357,7 @@ export const flowApplier: EntityApplier = {
               WHERE workspaceId = ? AND flowName = ? AND status = 'built'`,
           )
           .get(...sqlParams(workspaceId, flowName)) as { revision?: number | null } | undefined;
-        const previous = Number(row?.revision ?? 0);
+        const previous = row?.revision ?? 0;
         if (!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) {
           throw new Error("Cannot allocate the imported flow build revision.");
         }

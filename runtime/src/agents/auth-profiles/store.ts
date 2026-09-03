@@ -511,7 +511,7 @@ function applyLegacyStore(store: AuthProfileStore, legacy: LegacyAuthStore): voi
     if (cred.type === "api_key") {
       store.profiles[profileId] = {
         type: "api_key",
-        provider: String(cred.provider ?? provider),
+        provider: cred.provider ?? provider,
         key: cred.key,
         ...(cred.email ? { email: cred.email } : {}),
       };
@@ -520,7 +520,7 @@ function applyLegacyStore(store: AuthProfileStore, legacy: LegacyAuthStore): voi
     if (cred.type === "token") {
       store.profiles[profileId] = {
         type: "token",
-        provider: String(cred.provider ?? provider),
+        provider: cred.provider ?? provider,
         token: cred.token,
         ...(typeof cred.expires === "number" ? { expires: cred.expires } : {}),
         ...(cred.email ? { email: cred.email } : {}),
@@ -529,7 +529,7 @@ function applyLegacyStore(store: AuthProfileStore, legacy: LegacyAuthStore): voi
     }
     store.profiles[profileId] = {
       type: "oauth",
-      provider: String(cred.provider ?? provider),
+      provider: cred.provider ?? provider,
       access: cred.access,
       refresh: cred.refresh,
       expires: cred.expires,

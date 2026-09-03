@@ -30,7 +30,6 @@
 import type { OAuthRefreshFailureState, ProfileUsageStats } from "../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import type { AuthProfileFailureReason } from "./reason-policy.js";
 
 /**
  * Providers whose accounts bypass the transient auth-failure cooldowns
@@ -83,13 +82,15 @@ export type AccountAvailability =
       state: "cooled";
       kind: "usage" | "transient" | "refresh";
       until: number;
-      reason?: AuthProfileFailureReason | string;
+      /** An `AuthProfileFailureReason` where one is known, otherwise free text. */
+      reason?: string;
     }
   | {
       state: "disabled";
       source: "operator" | "agent" | "failure";
       until?: number;
-      reason?: AuthProfileFailureReason | string;
+      /** An `AuthProfileFailureReason` where one is known, otherwise free text. */
+      reason?: string;
       /** Only on `source: "agent"`: which agent turned it off. */
       by?: string;
     };

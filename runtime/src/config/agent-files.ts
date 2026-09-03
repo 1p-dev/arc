@@ -1111,6 +1111,7 @@ export function stageAgentEntryFileChanges(params: {
     try {
       rollback();
     } catch (rollbackError) {
+      // oxlint-disable-next-line preserve-caught-error -- the AggregateError already carries `cause` and both errors.
       throw new AggregateError([error, rollbackError], "failed to stage agent files and restore their prior state", {
         cause: rollbackError,
       });

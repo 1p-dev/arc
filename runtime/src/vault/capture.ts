@@ -104,6 +104,7 @@ type VaultAgentImportStoreOptions = VaultCaptureStoreOptions;
 
 function required(value: string, label: string, maxLength = 500): string {
   const normalized = value.trim();
+  // oxlint-disable-next-line no-control-regex -- a NUL or newline in a captured field is what this rejects.
   if (!normalized || normalized.length > maxLength || /[\r\n\0]/u.test(normalized)) {
     throw new Error(`Vault capture ${label} is invalid`);
   }

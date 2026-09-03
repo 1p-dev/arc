@@ -36,7 +36,6 @@ import {
 import { withJobLock } from "./job-mutex.js";
 import { hasProgressAfter, resumeTriggerStillApplies } from "./reconciliation.js";
 import type { OrchestratorResumeTrigger } from "./reconciliation.js";
-import { resumeJob } from "./resume.js";
 import { resetTask } from "./task-recovery.js";
 import {
   AGENT,

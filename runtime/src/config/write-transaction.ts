@@ -481,6 +481,7 @@ export async function withConfigWriteLease<T>(
     releaseTurn();
     scheduleQueueCleanup(canonicalPath, state);
     if (operationError === undefined && releaseError !== undefined) {
+      // oxlint-disable-next-line no-unsafe-finally -- guarded on the try having succeeded, so no original error is replaced.
       throw releaseError;
     }
   }

@@ -4,17 +4,15 @@
 // content comes from a service rather than from the orchestration store
 // alone.
 
-import { existsSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
 import { relativeWithin } from "../canon/paths.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { listContactLists } from "../flowdown/runtime/contacts.js";
 import { getMemorySystem, listMemorySystems } from "../knowledge/memory-systems.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { depId } from "./manifest.js";
 import { walkFilesAsync } from "./pack-files.js";
 import { flowArchiveSegment } from "./pack-flows.js";
-import type { EntityPacker, ListContext, ListedEntity, PackContext } from "./pack-types.js";
+import type { EntityPacker } from "./pack-types.js";
 import { redactSecrets } from "./redact.js";
 import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import { sha256Buffer } from "./zip-stream.js";
@@ -176,7 +174,7 @@ export const contactListPacker: EntityPacker = {
     return {
       type: "contactList",
       id,
-      name: String(list.name ?? id),
+      name: textFromUnknown(list.name ?? id),
       path,
       sha256: sha256Buffer(buf),
       bytes: buf.length,
@@ -226,9 +224,7 @@ export const scheduledTaskPacker: EntityPacker = {
   async list(selection) {
     const rows = await getScheduledTaskAdapter().list({ includeDisabled: true });
     const wanted = selection === "all" ? null : new Set(selection);
-    return rows
-      .filter((row) => !wanted || wanted.has(row.id))
-      .map((row) => ({ id: row.id, name: String(row.name ?? row.id) }));
+    return rows.filter((row) => !wanted || wanted.has(row.id)).map((row) => ({ id: row.id, name: row.name ?? row.id }));
   },
   deps(id) {
     const row = getScheduledTaskAdapter().getJob(id);
@@ -246,7 +242,7 @@ export const scheduledTaskPacker: EntityPacker = {
     return {
       type: "scheduledTask",
       id,
-      name: String(row.name ?? id),
+      name: row.name ?? id,
       path,
       sha256: sha256Buffer(buf),
       bytes: buf.length,

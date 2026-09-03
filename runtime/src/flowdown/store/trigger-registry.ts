@@ -460,7 +460,7 @@ export function recordFlowTriggerFire(params: {
 }): FlowTriggerSubscription {
   const now = Date.now();
   const current = getFlowTriggerState(params.subscription.id);
-  const fireCount = Number(current?.fireCount ?? params.subscription.fireCount ?? 0) + 1;
+  const fireCount = (current?.fireCount ?? params.subscription.fireCount ?? 0) + 1;
   const state = normaliseState(current?.state) ?? params.subscription.state;
   upsertFlowTriggerState({
     id: params.subscription.id,
@@ -807,7 +807,7 @@ function hydrateSubscription(params: {
     state: runtimeState,
     declaration: params.declaration,
     registeredAt,
-    fireCount: Number(state?.fireCount ?? 0),
+    fireCount: state?.fireCount ?? 0,
     lastFiredAt: state?.lastFiredAt ?? undefined,
     lastRunId: state?.lastRunId ?? undefined,
     lastError: state?.lastError ?? diagnostic,

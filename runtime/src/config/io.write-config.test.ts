@@ -122,7 +122,7 @@ describe("config io write", () => {
     // that replaces a live vault pointer with a string resolving to nothing.
     await withSuiteHome(async (home) => {
       const warn = vi.fn();
-      const { io, snapshot, configPath } = await writeConfigAndCreateIo({
+      const { io, configPath } = await writeConfigAndCreateIo({
         home,
         initialConfig: {
           channels: {

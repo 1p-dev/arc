@@ -1,4 +1,3 @@
-import * as os from "os";
 /**
  * THE FLIP (plugin-migration chunk 23): the team-orchestration plugin's
  * `register()` body, verbatim, run by the runtime itself.
@@ -35,7 +34,6 @@ import * as os from "os";
  * plugin/index.ts, comments included -- where a comment says "plugin", read
  * it as this flipped registration surface.
  */
-import * as nodePath from "path";
 import { loadAgentOwnershipCache } from "../../agents/sandbox/ownership.js";
 import { syncSystemAgentProjectPolicy } from "../../agents/tags/store.js";
 // The two ACP harness tools, now runtime-owned. oc_acp_test is the smoke test
@@ -128,6 +126,7 @@ import { onProjectsChanged } from "../../projects/events.js";
 import { installLlmCaptureHooks } from "../../sessions/llm-capture-hooks.js";
 import { installSessionIndexHooks } from "../../sessions/session-index-hooks.js";
 import { registerEasyVaultReferenceSources } from "../../vault/reference-sources.js";
+import { installTelephonyAtBoot } from "../../voice/telephony/boot.js";
 import { workspaceCallerContext } from "../../workspaces/access.js";
 import { registerCoreGatewayHandler } from "../server-methods.js";
 import { registerCoordinatorSpawnGuard } from "./coordinator-spawn-guard.js";
@@ -423,6 +422,10 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   registerContactsGatewayV4(api);
   registerWebhookVerbs(api);
   registerWebhookIngressRoute(api);
+  // Phone lines: the rows persist, the process state does not. Re-arm each
+  // line's webhook callback, the exit listener and the hang-up method, and
+  // bring the calls table and the registry back into agreement.
+  bootTimeSync("phone-lines:boot", () => installTelephonyAtBoot(api));
   startDispatcherV4(api);
 
   // §15 lifecycle: rehydrate the runs a restart interrupted (operator ruling,
@@ -443,7 +446,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // and pass through once boot winds down, so wrapping deferred work
   // announces a span that has not begun and then never records it. The sweep
   // logs its own elapsed time and how long it waited.
-  (async () => {
+  void (async () => {
     try {
       const { scheduleFlowRunRehydrationAfterBoot } = await import("../../flowdown/runtime/run-rehydration.js");
       const { hasActiveArtifact } = await import("../../flowdown/runtime/artifact-runner.js");
@@ -652,7 +655,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // is a pass-through once boot winds down, so wrapping deferred work would
   // announce a span that had not begun and then never record it. The sweep
   // logs its own elapsed time and how long it waited.
-  (async () => {
+  void (async () => {
     try {
       const { scheduleSandboxUsersReconcileAfterBoot } = await import("../../agents/sandbox/users-reconcile.js");
       await scheduleSandboxUsersReconcileAfterBoot({

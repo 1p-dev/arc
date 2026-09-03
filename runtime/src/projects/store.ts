@@ -25,11 +25,9 @@ import {
   type GlobalLinkEntityType,
   type Project,
   type ProjectAvatar,
-  type ProjectBrowserProfile,
   type ProjectGraphApplyInput,
   type ProjectGraphApplyResult,
   type ProjectGraphDroppedMembership,
-  type ProjectGraphGlobalLink,
   type ProjectGraphScope,
   type ProjectGraphSnapshot,
   type ProjectEntityType,
@@ -270,16 +268,16 @@ function rowToProject(row: ProjectRow): Project {
     updatedAt: row.updated_at,
     counts: {
       agent:
-        Number(row.agent_count ?? 0) +
+        (row.agent_count ?? 0) +
         systemAgentIds.size +
         1 + // passthrough is derived into every project
         (row.id === DEFAULT_PROJECT_ID ? DEFAULT_ONLY_SYSTEM_AGENT_IDS.size : 0),
-      workspace: Number(row.workspace_count ?? 0),
-      memory: Number(row.memory_count ?? 0),
-      job: Number(row.job_count ?? 0),
-      flow: Number(row.flow_count ?? 0),
-      scheduled_task: Number(row.scheduled_task_count ?? 0),
-      contact_list: Number(row.contact_list_count ?? 0),
+      workspace: row.workspace_count ?? 0,
+      memory: row.memory_count ?? 0,
+      job: row.job_count ?? 0,
+      flow: row.flow_count ?? 0,
+      scheduled_task: row.scheduled_task_count ?? 0,
+      contact_list: row.contact_list_count ?? 0,
     },
   };
 }
@@ -390,7 +388,9 @@ function insertLinks(
  */
 function strongestAccess(values: Iterable<ResourceAccessPolicy>): ResourceAccessPolicy {
   for (const value of values) {
-    if (value === "manage") return "manage";
+    if (value === "manage") {
+      return "manage";
+    }
   }
   return "use";
 }
@@ -1616,7 +1616,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
     name: nonEmpty(project.name, "project_name_required"),
     description: project.description?.trim() || null,
     avatar: normalizeProjectAvatar(project.avatar),
-    create: project.create,
+    create: project.create === true,
   }));
   const requestedMemberships = input.memberships.map((membership) => ({
     targetProjectId: assertProjectId(membership.targetProjectId),

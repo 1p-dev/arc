@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { API_KEY_TOKEN_PREFIX, type ApiKeyRecord, resolveApiKeyByToken, touchApiKeyUsage } from "./api-keys-store.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, isLocalDirectRequest, type ResolvedGatewayAuth } from "./auth.js";
 import { sendGatewayAuthFailure } from "./http-common.js";
@@ -14,7 +15,9 @@ export type GatewayRouteBearerAuthorization =
   | Readonly<{
       kind: "local-runtime-capability";
       capability: LocalRuntimeGatewayCapabilityMetadata;
-    }>;
+    }>
+  /** A telephony provider's line key (api-keys scope `phone-line`); admitted only where the route opts in. */
+  | Readonly<{ kind: "phone-line-key"; key: ApiKeyRecord }>;
 
 const GATEWAY_BEARER_AUTHORIZATION = Object.freeze({ kind: "gateway" } as const);
 
@@ -62,6 +65,13 @@ export async function authorizeGatewayRouteBearerRequestOrReply(params: {
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;
   allowAuthModeNone?: boolean;
+  /**
+   * Admit an `ek_` key carrying the `phone-line` scope as a line
+   * (voice/telephony). Off by default: every other route keeps refusing
+   * scoped keys, and a route that admits one must resolve the line itself
+   * and run the turn non-owner, which only /v1/chat/completions does.
+   */
+  acceptPhoneLineKey?: boolean;
 }): Promise<GatewayRouteBearerAuthorization | undefined> {
   const token = getBearerToken(params.req);
   const localRuntimeAuthorization = authorizeLocalRuntimeGatewayHttpOperation({
@@ -79,6 +89,19 @@ export async function authorizeGatewayRouteBearerRequestOrReply(params: {
   if (localRuntimeAuthorization.kind === "denied") {
     sendGatewayAuthFailure(params.res, { ok: false, reason: "unauthorized" });
     return undefined;
+  }
+
+  if (params.acceptPhoneLineKey && token?.startsWith(API_KEY_TOKEN_PREFIX)) {
+    const key = resolveApiKeyByToken(token);
+    if (key?.scopes.includes("phone-line")) {
+      try {
+        touchApiKeyUsage(key.id);
+      } catch {
+        // Metering never fails a request.
+      }
+      return Object.freeze({ kind: "phone-line-key", key } as const);
+    }
+    // Any other scoped key falls through and is refused as before.
   }
 
   const gatewayAuthorized = await authorizeGatewayBearerRequestOrReply(params);

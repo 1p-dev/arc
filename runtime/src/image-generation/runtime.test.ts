@@ -308,7 +308,7 @@ describe("image-generation runtime helpers", () => {
     // recorded, so the substitution is visible, not silent.
     expect(result.attempts).toHaveLength(1);
     expect(result.attempts[0]).toMatchObject({ provider: "openai" });
-    expect(String(result.attempts[0]?.error)).toMatch(/API key/i);
+    expect(result.attempts[0]?.error).toMatch(/API key/i);
   });
 
   it("skips providers that cannot honor requested parameters instead of generating wrong geometry", async () => {

@@ -24,6 +24,7 @@ import {
 import { createRestartIterationHook } from "../../process/restart-recovery.js";
 import { resetTurnBudgetRuntime } from "../../process/turn-budget.js";
 import type { RuntimeEnv } from "../../runtime.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 
 const gatewayLog = createSubsystemLogger("gateway");
 
@@ -332,7 +333,7 @@ export async function runGatewayLoop(params: {
         // forcing manual cleanup. (#35862)
         await releaseLockIfHeld();
         gatewayLog.error(
-          `gateway startup failed: ${errMsg}. ` + `Process will stay alive; fix the issue and restart.${errStack}`,
+          `gateway startup failed: ${errMsg}. Process will stay alive; fix the issue and restart.${errStack}`,
         );
       }
       starting = false;
@@ -340,13 +341,17 @@ export async function runGatewayLoop(params: {
         const queuedSignal = restartRequestedDuringStart;
         restartRequestedDuringStart = null;
         if (server) {
-          gatewayLog.info(`startup complete; applying restart requested during startup (${queuedSignal})`);
+          gatewayLog.info(
+            `startup complete; applying restart requested during startup (${textFromUnknown(queuedSignal)})`,
+          );
           // Runs the normal drain -> close -> iteration-hook sequence against the
           // server that just came up, so the draining flag is cleared again by
           // the next iteration like any other restart.
           request("restart", queuedSignal);
         } else {
-          gatewayLog.warn(`startup failed; dropping restart requested during startup (${queuedSignal})`);
+          gatewayLog.warn(
+            `startup failed; dropping restart requested during startup (${textFromUnknown(queuedSignal)})`,
+          );
         }
       }
       await new Promise<void>((resolve) => {

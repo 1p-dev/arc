@@ -103,7 +103,7 @@ function execText(command: string, args: string[], timeoutMs = 1200, maxBuffer =
       encoding: "utf8",
       maxBuffer,
     });
-    return String(output ?? "").trim() || null;
+    return (output ?? "").trim() || null;
   } catch {
     return null;
   }
@@ -644,7 +644,7 @@ export function readBrowserVersion(executablePath: string): string | null {
 }
 
 export function parseBrowserMajorVersion(rawVersion: string | null | undefined): number | null {
-  const match = String(rawVersion ?? "").match(CHROME_VERSION_RE);
+  const match = (rawVersion ?? "").match(CHROME_VERSION_RE);
   if (!match?.[1]) {
     return null;
   }

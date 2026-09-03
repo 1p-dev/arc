@@ -26,6 +26,7 @@ import * as path from "path";
 import { resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -185,7 +186,7 @@ async function moveToCompleted(update: PendingUpdate): Promise<void> {
     state.logger.info(`[updates] completed: ${update.type}/${update.filename} -> completed/${destFilename}`);
   } catch (err) {
     // File may already be moved (race) or missing after redeploy -- not critical
-    state.logger.warn(`[updates] failed to move ${update.filePath} to completed: ${err}`);
+    state.logger.warn(`[updates] failed to move ${update.filePath} to completed: ${textFromUnknown(err)}`);
   }
 }
 

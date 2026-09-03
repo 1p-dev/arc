@@ -50,12 +50,7 @@ import {
   applyTalkApiKey,
 } from "./defaults.js";
 import { restoreEnvVarRefs } from "./env-preserve.js";
-import {
-  type EnvSubstitutionWarning,
-  MissingEnvVarError,
-  containsEnvVarReference,
-  resolveConfigEnvVars,
-} from "./env-substitution.js";
+import { type EnvSubstitutionWarning, containsEnvVarReference, resolveConfigEnvVars } from "./env-substitution.js";
 import { applyConfigEnvVars } from "./env-vars.js";
 import { ConfigIncludeError, readConfigIncludeFileWithGuards, resolveConfigIncludes } from "./includes.js";
 import {
@@ -2208,6 +2203,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               try {
                 stagedAgentFiles?.rollback();
               } catch (rollbackError) {
+                // oxlint-disable-next-line preserve-caught-error -- the AggregateError already carries `cause` and both errors.
                 throw new AggregateError(
                   [error, rollbackError],
                   "config structural migration failed and staged agent files could not be restored",
@@ -2525,7 +2521,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
                 record.preservedKeys.length > 0 ? `preserved=${record.preservedKeys.join(",")}` : null,
               ].filter(Boolean);
               deps.logger.warn(
-                `agent-files: ${record.action} agents/${record.id}/agent.json ` + `(${[writer, ...detail].join(", ")})`,
+                `agent-files: ${record.action} agents/${record.id}/agent.json (${[writer, ...detail].join(", ")})`,
               );
             }
           };
@@ -2814,6 +2810,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               }
               if (rollbackError) {
                 await appendWriteAudit("failed", err);
+                // oxlint-disable-next-line preserve-caught-error -- the AggregateError already carries `cause` and both errors.
                 throw new AggregateError(
                   [err, rollbackError],
                   "config write failed and staged agent files could not be restored",

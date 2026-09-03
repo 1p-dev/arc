@@ -1,5 +1,6 @@
 import type { EasyConfig } from "../../config/config.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { listAgentIds } from "../agent-scope.js";
 
 /**
@@ -222,7 +223,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       // reflects this immediately.
       clearAgentProfileCache(agentId);
     } catch (err) {
-      api.logger.warn(`agent.profile.update: failed to persist profile: ${err}`);
+      api.logger.warn(`agent.profile.update: failed to persist profile: ${textFromUnknown(err)}`);
     }
 
     // Also persist preloadSkills to plugin-state.json for backwards compat
@@ -230,7 +231,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       try {
         await persistPreloadSkills(agentId, preloadSkills);
       } catch (err) {
-        api.logger.warn(`agent.profile.update: failed to persist preloadSkills: ${err}`);
+        api.logger.warn(`agent.profile.update: failed to persist preloadSkills: ${textFromUnknown(err)}`);
       }
     }
 

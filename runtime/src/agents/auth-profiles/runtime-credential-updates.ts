@@ -84,6 +84,7 @@ export function publishAuthProfileCredentialUpdate(params: {
   let updated = 0;
   let failed = 0;
 
+  // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: `onUpdate` can unsubscribe while the loop runs.
   for (const subscriber of [...state.subscribers]) {
     if (
       subscriber.storeIdentity !== params.storeIdentity ||

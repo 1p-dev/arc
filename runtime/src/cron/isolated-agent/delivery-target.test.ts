@@ -82,6 +82,7 @@ const DEFAULT_TARGET = {
 type SessionStoreMap = ReturnType<typeof loadSessionStore>;
 
 function setMainSessionEntry(entry?: SessionStoreMap[string]) {
+  // oxlint-disable-next-line typescript/unbound-method -- the double is a namespace object of free functions; there is no `this` to lose.
   vi.mocked(SessionStore.get).mockImplementation((_storePath, key) => (key === "agent:test:main" ? entry : undefined));
 }
 
@@ -351,6 +352,7 @@ describe("resolveDeliveryTarget", () => {
       },
       "agent:test:webchat:42": { sessionId: "chat-session", updatedAt: 2000 },
     };
+    // oxlint-disable-next-line typescript/unbound-method -- the double is a namespace object of free functions; there is no `this` to lose.
     vi.mocked(SessionStore.get).mockImplementation((_storePath, key) => entries[key]);
     vi.mocked(resolveMessageChannelSelection).mockClear();
 
@@ -384,6 +386,7 @@ describe("resolveDeliveryTarget", () => {
         lastTo: "bound-chat",
       },
     };
+    // oxlint-disable-next-line typescript/unbound-method -- the double is a namespace object of free functions; there is no `this` to lose.
     vi.mocked(SessionStore.get).mockImplementation((_storePath, key) => entries[key]);
 
     const result = await resolveDeliveryTarget(makeCfg({ bindings: [] }), AGENT_ID, {
@@ -413,6 +416,7 @@ describe("resolveDeliveryTarget", () => {
         lastTo: "thread-chat",
       },
     };
+    // oxlint-disable-next-line typescript/unbound-method -- the double is a namespace object of free functions; there is no `this` to lose.
     vi.mocked(SessionStore.get).mockImplementation((_storePath, key) => entries[key]);
 
     const result = await resolveDeliveryTarget(makeCfg({ bindings: [] }), AGENT_ID, {

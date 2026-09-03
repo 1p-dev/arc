@@ -44,6 +44,7 @@ import {
 } from "../../../flowdown/runtime/contacts.js";
 import type { ContactKind } from "../../../flowdown/runtime/types.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
+import { textFromUnknown } from "../../../shared/unknown-text.js";
 
 type ToolResult = { status: "ok"; [k: string]: unknown } | { status: "error"; error: string; message: string };
 
@@ -197,7 +198,7 @@ export function createContactsManageTool(workspaceId: string | undefined) {
       if (!workspaceId) {
         return err("no_workspace", "contacts_manage requires a workspace context.");
       }
-      const action = String(params.action ?? "");
+      const action = textFromUnknown(params.action ?? "");
       const listId = optString(params.listId) || MAIN_LIST_ID;
       switch (action) {
         case "contact.create":
@@ -256,7 +257,7 @@ export function createContactListsManageTool(_workspaceId: string | undefined, s
       },
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
-      const action = String(params.action ?? "");
+      const action = textFromUnknown(params.action ?? "");
       try {
         switch (action) {
           case "create": {

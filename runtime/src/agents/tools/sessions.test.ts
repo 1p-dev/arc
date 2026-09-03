@@ -67,7 +67,7 @@ function getFirstListedSession(result: SessionsListResult) {
 function expectWorkerTranscriptPath(result: SessionsListResult, params: { containsPath: string; sessionId: string }) {
   const session = getFirstListedSession(result);
   expect(session).toMatchObject({ key: "agent:worker:main" });
-  const transcriptPath = String(session?.transcriptPath ?? "");
+  const transcriptPath = session?.transcriptPath ?? "";
   expect(path.normalize(transcriptPath)).toContain(path.normalize(params.containsPath));
   expect(transcriptPath).toMatch(new RegExp(`${params.sessionId}\\.jsonl$`));
 }
@@ -84,7 +84,7 @@ async function withStubbedStateDir<T>(name: string, run: (stateDir: string) => P
 
 describe("sanitizeTextContent", () => {
   it("strips minimax tool call XML and downgraded markers", () => {
-    const input = 'Hello <invoke name="tool">payload</invoke></minimax:tool_call> ' + "[Tool Call: foo (ID: 1)] world";
+    const input = `Hello <invoke name="tool">payload</invoke></minimax:tool_call> [Tool Call: foo (ID: 1)] world`;
     const result = sanitizeTextContent(input).trim();
     expect(result).toBe("Hello  world");
     expect(result).not.toContain("invoke");

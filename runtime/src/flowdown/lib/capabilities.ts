@@ -1,4 +1,4 @@
-import type { ParsedFlow, CapabilityCheckResult, CapabilityReport, FlowRequirement } from "./types.js";
+import type { ParsedFlow, CapabilityCheckResult, CapabilityReport } from "./types.js";
 
 /**
  * Check whether a parsed flow's declared and implicit capabilities are

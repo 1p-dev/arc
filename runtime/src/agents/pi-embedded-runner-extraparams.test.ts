@@ -368,7 +368,7 @@ describe("applyExtraParamsToAgent", () => {
   }): string {
     let resolvedModelId = params.model.id;
     const baseStreamFn: StreamFn = (model) => {
-      resolvedModelId = String(model.id ?? "");
+      resolvedModelId = model.id ?? "";
       return {} as ReturnType<StreamFn>;
     };
     const agent = { streamFn: baseStreamFn };

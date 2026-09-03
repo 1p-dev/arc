@@ -82,8 +82,9 @@ function buildTranscriptFixture(entries: unknown[]): {
     const byteStart = offset;
     const byteLen = Buffer.byteLength(line, "utf8");
     offset += byteLen + 1; // + trailing newline
-    const kind = (entries[index] as { type?: string }).type === "compaction" ? "compaction" : "message";
-    return { byteStart, byteLen, kind: kind as "message" | "compaction" };
+    const kind: "message" | "compaction" =
+      (entries[index] as { type?: string }).type === "compaction" ? "compaction" : "message";
+    return { byteStart, byteLen, kind };
   });
   const transcriptPath = path.join(tempDir, `offsets-fixture-${Math.random().toString(36).slice(2)}.jsonl`);
   fs.writeFileSync(transcriptPath, `${lines.join("\n")}\n`, "utf8");

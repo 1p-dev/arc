@@ -5,9 +5,9 @@ import { homedir } from "node:os";
 import * as nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyAgentRuntimePrincipalEnv, buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
-import type { EasyPluginApi } from "../../plugins/types.js";
 import { secureAgentRuntimePrincipalId } from "../../runtime-principals/identity.js";
 import { ensureAgentRuntimePrincipal, type IsolatedAgentRuntimePrincipal } from "../../runtime-principals/provision.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { getVaultBrokerControl } from "../../vault/broker-control.js";
 import { getVaultInstallationProfile, type VaultInstallationProfile } from "../../vault/installation-profile.js";
 import { getVaultService } from "../../vault/runtime.js";
@@ -15,7 +15,7 @@ import type { VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultUseSession } from "../../vault/types.js";
 import type { FlowArtifactSpec } from "../builds/artifact-spec.js";
 import { assertFlowBuildArtifactIntegrity, isImmutableFlowBuildArtifactDirectory } from "../builds/artifacts.js";
-import type { FlowRun, FlowRunStatus, FlowShape } from "../lib/types.js";
+import type { FlowRun, FlowRunStatus } from "../lib/types.js";
 import { appendRuntimeEvent, applyTransition, createRun, getRun, newId } from "../store/runs.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./grants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./local-bridge.js";
@@ -487,8 +487,8 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
               : ""),
         );
       }
-      if (access !== undefined && (typeof access !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(String(access)))) {
-        faults.push(`access must be readonly or readwrite, got '${String(access)}'`);
+      if (access !== undefined && (typeof access !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(access))) {
+        faults.push(`access must be readonly or readwrite, got '${textFromUnknown(access)}'`);
       }
       for (const [field, value] of [
         ["bindingId", bindingId],
@@ -1216,6 +1216,7 @@ async function openFlowVaultInvocation(params: {
   const cleanup = () =>
     (cleanupPromise ??= (async () => {
       flowVaultInvocations.delete(params.run.id);
+      // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: `release` deletes from the bindings map it is walking.
       for (const name of [...bindings.keys()]) {
         await release(name);
       }

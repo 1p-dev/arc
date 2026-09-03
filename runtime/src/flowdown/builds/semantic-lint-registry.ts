@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { LintResult } from "../lib/types.js";
 
 export type FlowdownSemanticLintStatus = "pending" | "pass" | "fail" | "incomplete";
@@ -151,7 +152,7 @@ function storedRecord(row: Record<string, unknown>): FlowdownSemanticLintRecord 
   let results: LintResult[] = [];
   let resultsValid = false;
   try {
-    const parsed = JSON.parse(String(row.results ?? "[]"));
+    const parsed = JSON.parse(textFromUnknown(row.results ?? "[]"));
     if (Array.isArray(parsed)) {
       results = parsed as LintResult[];
       resultsValid = true;
@@ -173,7 +174,7 @@ function storedRecord(row: Record<string, unknown>): FlowdownSemanticLintRecord 
     workspaceId: String(row.workspaceId),
     status,
     results,
-    error: row.error == null ? null : String(row.error),
+    error: row.error == null ? null : textFromUnknown(row.error),
     createdAt: Number(row.createdAt),
     completedAt: row.completedAt == null ? null : Number(row.completedAt),
   };

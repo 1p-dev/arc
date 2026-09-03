@@ -17,7 +17,7 @@ export async function responseBodyViaPlaywright(opts: {
   body: string;
   truncated?: boolean;
 }> {
-  const pattern = String(opts.url ?? "").trim();
+  const pattern = (opts.url ?? "").trim();
   if (!pattern) {
     throw new Error("url is required");
   }

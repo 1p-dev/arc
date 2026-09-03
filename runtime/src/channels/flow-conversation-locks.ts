@@ -116,8 +116,8 @@ interface ConversationLockKey {
 function normaliseKey(key: ConversationLockKey): { channel: string; accountId: string; conversationId: string } {
   return {
     channel: key.channel.trim().toLowerCase(),
-    accountId: (key.accountId ?? "").toString().trim(),
-    conversationId: stripChannelPrefix(key.channel, key.conversationId.toString().trim()),
+    accountId: (key.accountId ?? "").trim(),
+    conversationId: stripChannelPrefix(key.channel, key.conversationId.trim()),
   };
 }
 

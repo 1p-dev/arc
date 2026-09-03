@@ -62,6 +62,7 @@ function requiredSecret(value: unknown): string | undefined {
     return undefined;
   }
   const normalized = value.trim();
+  // oxlint-disable-next-line no-control-regex -- a NUL or newline here is what this rejects.
   if (!normalized || normalized.length > 32 * 1024 || /[\r\n\0]/u.test(normalized)) {
     return undefined;
   }
@@ -76,6 +77,7 @@ function optionalEmail(value: unknown): string | undefined {
   if (
     !normalized ||
     normalized.length > 320 ||
+    // oxlint-disable-next-line no-control-regex -- a NUL or newline here is what this rejects.
     /[\r\n\0]/u.test(normalized) ||
     !/^[^@\s]+@[^@\s]+$/u.test(normalized)
   ) {
@@ -95,6 +97,7 @@ function normalizedScopes(value: unknown): string[] | undefined {
       (scope) =>
         !scope ||
         scope.length > 2_048 ||
+        // oxlint-disable-next-line no-control-regex -- a NUL or newline here is what this rejects.
         /[\s\r\n\0]/u.test(scope) ||
         (!scope.startsWith("https://") && !shortScopes.has(scope)),
     )

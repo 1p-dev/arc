@@ -144,7 +144,7 @@ export async function snapshotRoleViaPlaywright(opts: {
       : page.locator(":root");
 
   const ariaSnapshot = await locator.ariaSnapshot();
-  const built = buildRoleSnapshotFromAriaSnapshot(String(ariaSnapshot ?? ""), opts.options);
+  const built = buildRoleSnapshotFromAriaSnapshot(ariaSnapshot ?? "", opts.options);
   storeRoleRefsForTarget({
     page,
     cdpUrl: opts.cdpUrl,
@@ -172,7 +172,7 @@ export async function navigateViaPlaywright(opts: {
     return msg.includes("frame has been detached") || msg.includes("target page, context or browser has been closed");
   };
 
-  const url = String(opts.url ?? "").trim();
+  const url = (opts.url ?? "").trim();
   if (!url) {
     throw new Error("url is required");
   }

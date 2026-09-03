@@ -26,6 +26,7 @@ import {
   type OperatorChannelTarget,
 } from "../../../channels/operator/registry.js";
 import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../../channels/operator/store.js";
+import { textFromUnknown } from "../../../shared/unknown-text.js";
 
 const OperatorChannelConfigInput = {
   type: "object",
@@ -175,7 +176,7 @@ function coerceTarget(obj: Record<string, unknown>): OperatorChannelTarget {
     if (typeof v === "string") {
       out[k] = v;
     } else if (v != null) {
-      out[k] = String(v);
+      out[k] = textFromUnknown(v);
     }
   }
   return out;

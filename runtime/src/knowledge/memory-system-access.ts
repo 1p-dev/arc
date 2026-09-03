@@ -124,22 +124,23 @@ export function resolveMemorySystemAccess(input: ResolveMemorySystemAccessInput)
     const named = input.access.agents[agentId];
     // A named entry DECIDES, even all-false: an explicit `r: false` beats the
     // public `*` fallback (same precedence as jailReadAccess).
-    const publicFallback = named === undefined && input.access.audience === "public" && input.access.agents["*"]?.r;
+    const publicFallback =
+      named === undefined && input.access.audience === "public" && input.access.agents["*"]?.r === true;
     // The legacy owners overlay stays readable in the jail (jailReadAccess
     // honours it) but never writable.
     const ownerOverlay = input.access.owners.includes(agentId);
-    const read = ownerOverlay || named?.r || publicFallback;
+    const read = ownerOverlay || named?.r === true || publicFallback;
     return {
       read,
-      write: named?.w,
+      write: named?.w === true,
       // Search parity with the jail: sandbox_memory_search searches every
       // system the jail may READ, so search follows read here (an explicit
       // named `s` may narrow it, never widen it).
-      search: ownerOverlay || (named !== undefined ? named.s : read),
+      search: ownerOverlay || (named !== undefined ? named.s === true : read),
       primaryOwner: false,
       legacyNamedOverlay: named !== undefined && (named.r || named.w || named.s),
       legacyOwnerOverlay: ownerOverlay,
-      scope: read || named?.w ? "legacy" : "none",
+      scope: read || named?.w === true ? "legacy" : "none",
     };
   }
 
@@ -163,9 +164,9 @@ export function resolveMemorySystemAccess(input: ResolveMemorySystemAccessInput)
           : "none";
 
   return {
-    read: normalReadSearch || legacyOwnerOverlay || named?.r,
-    write: normalWrite || named?.w,
-    search: normalReadSearch || legacyOwnerOverlay || named?.s,
+    read: normalReadSearch || legacyOwnerOverlay || named?.r === true,
+    write: normalWrite || named?.w === true,
+    search: normalReadSearch || legacyOwnerOverlay || named?.s === true,
     primaryOwner,
     legacyNamedOverlay,
     legacyOwnerOverlay,

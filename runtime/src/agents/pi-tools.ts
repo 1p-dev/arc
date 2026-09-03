@@ -45,12 +45,7 @@ import {
 import { cleanToolSchemaForGemini, normalizeToolParameters } from "./pi-tools.schema.js";
 import { createSandboxedSearchTool } from "./pi-tools.search.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
-import {
-  OPERATOR_NOTIFY_TOOL_NAME,
-  requiredRuntimeToolNames,
-  TEAMMATE_TOOL_NAME,
-  TOOLS_LOAD_NAME,
-} from "./required-runtime-tools.js";
+import { requiredRuntimeToolNames } from "./required-runtime-tools.js";
 import type { SandboxContext } from "./sandbox.js";
 import { createToolFsPolicy, resolveToolFsConfig } from "./tool-fs-policy.js";
 import { applyToolPolicyPipeline, buildDefaultToolPolicyPipelineSteps } from "./tool-policy-pipeline.js";

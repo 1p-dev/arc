@@ -331,6 +331,7 @@ function boundedOwnerValue(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
+  // oxlint-disable-next-line no-control-regex -- stripping C0 controls and DEL out of a log line is the point.
   const normalized = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
   return normalized ? normalized.slice(0, EXEC_MEMORY_RESERVATION_OWNER_MAX_LENGTH) : undefined;
 }

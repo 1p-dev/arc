@@ -3,6 +3,7 @@ import { logVerbose, shouldLogVerbose } from "../globals.js";
 import { SafeOpenError, readLocalFileSafely } from "../infra/fs-safe.js";
 import { assertNoWindowsNetworkPath, safeFileURLToPath } from "../infra/local-file-access.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveUserPath } from "../utils.js";
 import { maxBytesForKind, type MediaKind } from "./constants.js";
 import { fetchRemoteMedia } from "./fetch.js";
@@ -403,7 +404,7 @@ export async function optimizeImageToJpeg(
 
   throw new Error(
     `Failed to optimize image: the source could not be decoded at any size or quality${
-      lastEncodeError ? ` (${String(lastEncodeError)})` : ""
+      lastEncodeError ? ` (${textFromUnknown(lastEncodeError)})` : ""
     }`,
     lastEncodeError ? { cause: lastEncodeError } : undefined,
   );

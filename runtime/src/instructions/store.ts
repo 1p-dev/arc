@@ -204,7 +204,6 @@ export async function readInstructionFile(target: InstructionFileTarget): Promis
 }
 
 export async function writeInstructionFile(input: WriteInstructionFileInput): Promise<InstructionFileContent> {
-  const scope = assertInstructionScope(input?.scope);
   const content = normalizeInstructionContent(input?.content);
   const bytes = Buffer.byteLength(content, "utf8");
   if (bytes > INSTRUCTION_FILE_MAX_BYTES) {

@@ -9,7 +9,11 @@ import { getEasyDb } from "../easy-db/database.js";
 // (easy-db/database.ts). The easy.db handle is shared, so a separate
 // store-path override would be redundant and is deliberately not exported.
 
-export type ApiKeyScope = "completions" | "history.read";
+// `phone-line`: the key a telephony provider presents on /v1/chat/completions
+// for one registered line (voice/telephony/lines.ts). The direct endpoint,
+// which refuses every other scoped key, accepts this scope as a line and
+// nothing else; the line row, not the key, says which agent answers.
+export type ApiKeyScope = "completions" | "history.read" | "phone-line";
 
 export type ApiKeyRecord = {
   id: string;
@@ -32,7 +36,7 @@ const API_KEY_ID_PREFIX = "ak_";
 const KEY_PREFIX_DISPLAY_LENGTH = 12;
 const LAST_USED_WRITE_THROTTLE_MS = 60_000;
 
-const KNOWN_SCOPES = new Set<string>(["completions", "history.read"]);
+const KNOWN_SCOPES = new Set<string>(["completions", "history.read", "phone-line"]);
 
 type ApiKeyRow = {
   id: string;
@@ -79,12 +83,12 @@ function toRecord(row: ApiKeyRow): ApiKeyRecord {
     name: row.name,
     keyPrefix: row.key_prefix,
     scopes: parseScopes(row.scopes_json),
-    createdAt: Number(row.created_at),
-    expiresAt: row.expires_at === null ? null : Number(row.expires_at),
-    revokedAt: row.revoked_at === null ? null : Number(row.revoked_at),
-    lastUsedAt: row.last_used_at === null ? null : Number(row.last_used_at),
-    useCount: Number(row.use_count),
-    storePreview: Number(row.store_preview ?? 1) === 1,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at === null ? null : row.expires_at,
+    revokedAt: row.revoked_at === null ? null : row.revoked_at,
+    lastUsedAt: row.last_used_at === null ? null : row.last_used_at,
+    useCount: row.use_count,
+    storePreview: (row.store_preview ?? 1) === 1,
   };
 }
 
@@ -99,7 +103,7 @@ export function createApiKey(input: { name: string; scopes?: ApiKeyScope[]; expi
   const scopes = input.scopes ?? ["completions"];
   for (const scope of scopes) {
     if (!KNOWN_SCOPES.has(scope)) {
-      throw new Error(`unknown API key scope: ${String(scope)}`);
+      throw new Error(`unknown API key scope: ${scope}`);
     }
   }
   const expiresAt = input.expiresAt ?? null;
@@ -236,7 +240,7 @@ export function resolveApiKeyByToken(token: string): ApiKeyRecord | null {
     if (row.revoked_at !== null) {
       return null;
     }
-    if (row.expires_at !== null && Number(row.expires_at) <= Date.now()) {
+    if (row.expires_at !== null && row.expires_at <= Date.now()) {
       return null;
     }
     return toRecord(row);

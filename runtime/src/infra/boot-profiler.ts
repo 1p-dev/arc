@@ -41,6 +41,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { getGate, gateWidthFromEnv } from "./request-gate.js";
 
 const MB = 1024 * 1024;
@@ -184,7 +185,7 @@ function samplerGC(st: ProfilerState, rssNow: number): void {
   try {
     gc();
   } catch (err) {
-    st.logger.warn?.(`[boot] gc threw: ${err}`);
+    st.logger.warn?.(`[boot] gc threw: ${textFromUnknown(err)}`);
     return;
   }
   const after = rssMb();

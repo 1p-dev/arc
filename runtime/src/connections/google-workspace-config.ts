@@ -90,6 +90,7 @@ export function optionalText(value: unknown, maxLength = 1_024): string | undefi
     return undefined;
   }
   const normalized = value.trim();
+  // oxlint-disable-next-line no-control-regex -- a NUL or newline in a config value is what this rejects.
   if (!normalized || normalized.length > maxLength || /[\0\r\n]/u.test(normalized)) {
     return undefined;
   }
@@ -104,6 +105,7 @@ export function optionalEmail(value: unknown): string | undefined {
   if (
     !normalized ||
     normalized.length > 320 ||
+    // oxlint-disable-next-line no-control-regex -- a NUL or newline in a config value is what this rejects.
     /[\0\r\n]/u.test(normalized) ||
     !/^[^@\s]+@[^@\s]+$/u.test(normalized)
   ) {

@@ -1,0 +1,391 @@
+import { describe, expect, it, vi } from "vitest";
+
+// The registry's transcript writer is doubled at the module the registry
+// imports; the resolver's own append goes through the injected dep below.
+vi.mock("../../gateway/system-entry.js", () => ({
+  appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true, messageId: "m" })),
+}));
+
+import type { VoiceSessionRecord } from "../sessions.js";
+import { endVoiceSession, getVoiceSession, startVoiceSession } from "../sessions.js";
+import type { PhoneLineRecord } from "./line-store.js";
+import {
+  LAST_REPLY_METADATA_KEY,
+  recordTelephonyReply,
+  resolveTelephonyTurn,
+  TELEPHONY_GREETING_TEXT,
+  type TelephonyResolverDeps,
+} from "./resolver.js";
+
+const line: PhoneLineRecord = {
+  lineId: "line_1",
+  agentId: "main",
+  provider: "vapi",
+  mode: "brain",
+  numbers: ["+442079460000"],
+  operatorNumbers: ["+447700900000"],
+  apiKeyId: "ak_1",
+  keyPrefix: "ek_",
+  legacyPlaintextSecret: false,
+  createdAt: 1,
+  updatedAt: 1,
+};
+
+function session(overrides: Partial<VoiceSessionRecord>): VoiceSessionRecord {
+  return {
+    agentId: "main",
+    callId: "vapi-1",
+    instanceId: "inst-1",
+    sessionKey: "agent:main:voice:vapi-1",
+    transport: "telephony",
+    startedAt: "",
+    updatedAt: "",
+    metadata: { lineId: "line_1", direction: "inbound", from: "+447700900123", to: "+442079460000", provider: "vapi" },
+    ...overrides,
+  };
+}
+
+/** A fake registry: every dep is a spy, and startVoiceSession echoes its input as a record. */
+function deps(overrides: Partial<TelephonyResolverDeps> = {}): TelephonyResolverDeps {
+  return {
+    now: () => 1_000,
+    getVoiceSession: vi.fn(() => undefined),
+    startVoiceSession: vi.fn((input) =>
+      session({
+        agentId: input.agentId,
+        callId: input.callId,
+        sessionKey: input.sessionKey,
+        transport: input.transport,
+        metadata: input.metadata,
+        instanceId: "inst-new",
+      }),
+    ),
+    touchVoiceSession: vi.fn(),
+    rebindVoiceSessionCall: vi.fn(),
+    updateVoiceSessionMetadata: vi.fn(),
+    hasActiveVoiceCall: vi.fn(() => false),
+    armVoiceSessionPreparationLease: vi.fn(),
+    appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true, messageId: "m1" })),
+    insertCall: vi.fn(),
+    bindCallProviderId: vi.fn(() => true),
+    stampCallTurn: vi.fn(() => true),
+    ...overrides,
+  };
+}
+
+function vapiBody(overrides: Record<string, unknown> = {}) {
+  return {
+    messages: [
+      { role: "system", content: "sys" },
+      { role: "assistant", content: "Hello, how can I help?" },
+      { role: "user", content: "I would like to book an appointment." },
+    ],
+    call: {
+      id: "vapi-1",
+      type: "inboundPhoneCall",
+      customer: { number: "+447700900123" },
+      phoneNumber: { number: "+442079460000" },
+      monitor: { controlUrl: "https://c.vapi.ai/vapi-1/control" },
+    },
+    ...overrides,
+  };
+}
+
+describe("resolveTelephonyTurn: first turn", () => {
+  it("refuses a request without a call id, naming where it looked", async () => {
+    const plan = await resolveTelephonyTurn({ line, body: { messages: [] }, deps: deps() });
+    expect(plan).toMatchObject({ kind: "refused", status: 400, code: "telephony_call_id_missing" });
+    expect(plan.kind === "refused" && plan.message).toContain("call.id");
+  });
+
+  it("gives an unknown caller a per-call chat, records the call and appends the started entry", async () => {
+    const d = deps();
+    const plan = await resolveTelephonyTurn({ line, body: vapiBody(), deps: d });
+    expect(plan.kind).toBe("turn");
+    if (plan.kind !== "turn") {
+      return;
+    }
+    expect(d.startVoiceSession).toHaveBeenCalledWith({
+      agentId: "main",
+      sessionKey: "agent:main:voice:vapi-1",
+      callId: "vapi-1",
+      transport: "telephony",
+      metadata: {
+        lineId: "line_1",
+        direction: "inbound",
+        from: "+447700900123",
+        to: "+442079460000",
+        provider: "vapi",
+        controlUrl: "https://c.vapi.ai/vapi-1/control",
+      },
+    });
+    expect(d.insertCall).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerCallId: "vapi-1",
+        lineId: "line_1",
+        sessionKey: "agent:main:voice:vapi-1",
+        transport: "telephony",
+        direction: "inbound",
+        from: "+447700900123",
+        to: "+442079460000",
+        startedAt: 1_000,
+        lastTurnAt: 1_000,
+      }),
+    );
+    expect(d.appendSystemEntryInSessionLane).toHaveBeenCalledTimes(1);
+    const started = vi.mocked(d.appendSystemEntryInSessionLane).mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(started).toMatchObject({
+      sessionKey: "agent:main:voice:vapi-1",
+      type: "mode-change",
+      rollupKey: "voice:call-state",
+      data: expect.objectContaining({
+        event: "call-started",
+        callId: "vapi-1",
+        transport: "telephony",
+        lineId: "line_1",
+        direction: "inbound",
+      }),
+    });
+    expect(String(started.text)).toMatch(/^Telephone call started: replies on this session are now spoken aloud\./);
+    expect(d.armVoiceSessionPreparationLease).toHaveBeenCalledWith(
+      expect.objectContaining({ callId: "vapi-1" }),
+      180_000,
+    );
+    expect(plan).toMatchObject({
+      sessionKey: "agent:main:voice:vapi-1",
+      agentId: "main",
+      callId: "vapi-1",
+      firstTurn: true,
+      greeting: false,
+      bargeIn: false,
+      message: "I would like to book an appointment.",
+    });
+    expect(plan.input).toMatchObject({
+      type: "caller",
+      text: "I would like to book an appointment.",
+      data: { callId: "vapi-1", from: "+447700900123" },
+    });
+    expect(plan.input.idempotencyKey).toMatch(/^caller:vapi-1:1:/);
+    expect(d.touchVoiceSession).not.toHaveBeenCalled();
+    expect(d.stampCallTurn).not.toHaveBeenCalled();
+  });
+
+  it("lands the operator's own number in the agent's main chat", async () => {
+    const d = deps();
+    const plan = await resolveTelephonyTurn({
+      line,
+      body: vapiBody({ call: { id: "vapi-2", type: "inboundPhoneCall", customer: { number: "+44 7700 900000" } } }),
+      deps: d,
+    });
+    expect(plan.kind === "turn" && plan.sessionKey).toBe("agent:main:main");
+    expect(d.startVoiceSession).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: "agent:main:main" }));
+  });
+
+  it("refuses a phone call into a chat that already has a live call, rather than merging", async () => {
+    const d = deps({
+      hasActiveVoiceCall: vi.fn(() => true),
+      getVoiceSession: vi.fn((lookup: { sessionKey?: string; callId?: string }) =>
+        lookup.sessionKey === "agent:main:main" ? session({ transport: "pipecat", callId: "browser-1" }) : undefined,
+      ),
+    });
+    const plan = await resolveTelephonyTurn({
+      line,
+      body: vapiBody({ call: { id: "vapi-3", customer: { number: "+447700900000" } } }),
+      deps: d,
+    });
+    expect(plan).toMatchObject({ kind: "refused", status: 409, code: "telephony_chat_busy" });
+    expect(plan.kind === "refused" && plan.message).toContain("transport pipecat");
+    expect(d.startVoiceSession).not.toHaveBeenCalled();
+    expect(d.appendSystemEntryInSessionLane).not.toHaveBeenCalled();
+  });
+
+  it("connects a prepared outbound call through its token, re-keying the chat's session to the provider's id", async () => {
+    const prepared = session({
+      callId: "ct_token",
+      sessionKey: "agent:main:main",
+      instanceId: "inst-prep",
+      metadata: { lineId: "line_1", direction: "outbound", from: "+442079460000", provider: "vapi" },
+    });
+    const d = deps({
+      getVoiceSession: vi.fn((lookup: { callId?: string }) => (lookup.callId === "ct_token" ? prepared : undefined)),
+      rebindVoiceSessionCall: vi.fn((params) =>
+        session({ ...prepared, callId: params.callId, metadata: { ...prepared.metadata, ...params.metadata } }),
+      ),
+    });
+    const plan = await resolveTelephonyTurn({
+      line,
+      body: vapiBody({
+        call: {
+          id: "vapi-out-1",
+          type: "outboundPhoneCall",
+          customer: { number: "+447700900555" },
+          phoneNumber: { number: "+442079460000" },
+          metadata: { callToken: "ct_token" },
+          monitor: { controlUrl: "https://c.vapi.ai/vapi-out-1/control" },
+        },
+        messages: [{ role: "system", content: "sys" }],
+      }),
+      deps: d,
+    });
+    expect(d.rebindVoiceSessionCall).toHaveBeenCalledWith({
+      sessionKey: "agent:main:main",
+      callId: "vapi-out-1",
+      metadata: {
+        direction: "outbound",
+        from: "+442079460000",
+        to: "+447700900555",
+        controlUrl: "https://c.vapi.ai/vapi-out-1/control",
+      },
+    });
+    expect(d.bindCallProviderId).toHaveBeenCalledWith({
+      callToken: "ct_token",
+      providerCallId: "vapi-out-1",
+      from: "+442079460000",
+      to: "+447700900555",
+      now: 1_000,
+    });
+    expect(d.startVoiceSession).not.toHaveBeenCalled();
+    expect(d.appendSystemEntryInSessionLane).toHaveBeenCalledTimes(1);
+    expect(plan).toMatchObject({ kind: "turn", sessionKey: "agent:main:main", firstTurn: true, greeting: true });
+    // The callee is the caller on an outbound call, so a later utterance carries their number.
+    expect(plan.kind === "turn" && plan.input.type).toBe("system-notice");
+  });
+
+  it("refuses a token or a call id that belongs to another line", async () => {
+    const other = session({ metadata: { lineId: "line_other", direction: "inbound", provider: "vapi" } });
+    const byToken = deps({
+      getVoiceSession: vi.fn((l: { callId?: string }) => (l.callId === "ct_x" ? other : undefined)),
+    });
+    expect(
+      await resolveTelephonyTurn({
+        line,
+        body: vapiBody({ call: { id: "new", metadata: { callToken: "ct_x" } } }),
+        deps: byToken,
+      }),
+    ).toMatchObject({ kind: "refused", status: 409, code: "telephony_token_on_other_line" });
+    const byCall = deps({ getVoiceSession: vi.fn(() => other) });
+    expect(await resolveTelephonyTurn({ line, body: vapiBody(), deps: byCall })).toMatchObject({
+      kind: "refused",
+      status: 409,
+      code: "telephony_call_on_other_line",
+    });
+  });
+});
+
+describe("resolveTelephonyTurn: every later turn", () => {
+  it("touches the session, stamps the call, re-arms the lease and runs only the newest utterance", async () => {
+    const live = session({});
+    const d = deps({ getVoiceSession: vi.fn(() => live), touchVoiceSession: vi.fn(() => live) });
+    const plan = await resolveTelephonyTurn({
+      line,
+      body: vapiBody({
+        messages: [
+          { role: "system", content: "sys" },
+          { role: "user", content: "first thing" },
+          { role: "assistant", content: "sure" },
+          { role: "user", content: "second thing" },
+        ],
+      }),
+      deps: d,
+    });
+    expect(d.touchVoiceSession).toHaveBeenCalledWith("agent:main:voice:vapi-1");
+    expect(d.stampCallTurn).toHaveBeenCalledWith("vapi-1", 1_000);
+    expect(d.armVoiceSessionPreparationLease).toHaveBeenCalledWith(live, 180_000);
+    expect(d.startVoiceSession).not.toHaveBeenCalled();
+    expect(d.insertCall).not.toHaveBeenCalled();
+    expect(d.appendSystemEntryInSessionLane).not.toHaveBeenCalled();
+    expect(plan).toMatchObject({ kind: "turn", firstTurn: false, greeting: false, message: "second thing" });
+    expect(plan.kind === "turn" && plan.input).toMatchObject({ type: "caller", text: "second thing" });
+    expect(plan.kind === "turn" && plan.input.idempotencyKey).toMatch(/^caller:vapi-1:2:/);
+  });
+
+  it("keeps a control URL the provider reports later", async () => {
+    const live = session({ metadata: { lineId: "line_1", direction: "inbound", provider: "vapi" } });
+    const d = deps({
+      getVoiceSession: vi.fn(() => live),
+      touchVoiceSession: vi.fn(() => live),
+      updateVoiceSessionMetadata: vi.fn(() => live),
+    });
+    await resolveTelephonyTurn({ line, body: vapiBody(), deps: d });
+    expect(d.updateVoiceSessionMetadata).toHaveBeenCalledWith("agent:main:voice:vapi-1", {
+      controlUrl: "https://c.vapi.ai/vapi-1/control",
+    });
+  });
+
+  it("treats a request with no user message as a greeting turn, not a 400", async () => {
+    const live = session({});
+    const d = deps({ getVoiceSession: vi.fn(() => live), touchVoiceSession: vi.fn(() => live) });
+    const plan = await resolveTelephonyTurn({
+      line,
+      body: vapiBody({ messages: [{ role: "system", content: "sys" }] }),
+      deps: d,
+    });
+    expect(plan).toMatchObject({ kind: "turn", greeting: true });
+    expect(plan.kind === "turn" && plan.input).toMatchObject({
+      type: "system-notice",
+      text: TELEPHONY_GREETING_TEXT,
+      data: { source: "telephony", event: "greeting", callId: "vapi-1" },
+    });
+  });
+
+  it("writes the voice interruption entry when the provider heard less than we said", async () => {
+    const live = session({
+      metadata: {
+        lineId: "line_1",
+        direction: "inbound",
+        provider: "vapi",
+        [LAST_REPLY_METADATA_KEY]: "One moment please, let me check that for you.",
+      },
+    });
+    const d = deps({ getVoiceSession: vi.fn(() => live), touchVoiceSession: vi.fn(() => live) });
+    const plan = await resolveTelephonyTurn({
+      line,
+      body: vapiBody({
+        messages: [
+          { role: "user", content: "can you check my booking" },
+          { role: "assistant", content: "One moment please," },
+          { role: "user", content: "actually, cancel it" },
+        ],
+      }),
+      deps: d,
+    });
+    expect(plan).toMatchObject({ kind: "turn", bargeIn: true });
+    expect(d.appendSystemEntryInSessionLane).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:voice:vapi-1",
+        type: "system-notice",
+        rollupKey: "voice:interrupted",
+        text: 'Caller interrupted the assistant while it was saying: "One moment please,"',
+        data: expect.objectContaining({ source: "voice", event: "interrupted", callId: "vapi-1" }),
+      }),
+    );
+
+    // Heard in full: no entry.
+    const heard = deps({ getVoiceSession: vi.fn(() => live), touchVoiceSession: vi.fn(() => live) });
+    const full = await resolveTelephonyTurn({
+      line,
+      body: vapiBody({
+        messages: [
+          { role: "assistant", content: "One moment please, let me check that for you." },
+          { role: "user", content: "thanks" },
+        ],
+      }),
+      deps: heard,
+    });
+    expect(full).toMatchObject({ kind: "turn", bargeIn: false });
+    expect(heard.appendSystemEntryInSessionLane).not.toHaveBeenCalled();
+  });
+});
+
+describe("recordTelephonyReply", () => {
+  it("keeps the last reply on the live session for the next turn's barge-in check", () => {
+    const sessionKey = `agent:main:voice:reply-${Math.random().toString(36).slice(2, 8)}`;
+    startVoiceSession({ sessionKey, callId: "reply-call", transport: "telephony" });
+    try {
+      recordTelephonyReply(sessionKey, "Certainly, one moment.");
+      expect(getVoiceSession({ sessionKey })?.metadata?.[LAST_REPLY_METADATA_KEY]).toBe("Certainly, one moment.");
+    } finally {
+      endVoiceSession({ sessionKey });
+    }
+  });
+});

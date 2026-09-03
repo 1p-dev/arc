@@ -66,6 +66,7 @@ export function observeTurnPersistence(params: {
     };
   }
 
+  // oxlint-disable-next-line typescript/unbound-method -- the saved method is invoked with `.call(params.sessionManager, ...)`.
   const originalAppend = params.sessionManager.appendMessage;
   const sessionFile = params.sessionManager.getSessionFile();
   const isFileBacked = params.sessionManager.isPersisted() && typeof sessionFile === "string" && sessionFile.length > 0;

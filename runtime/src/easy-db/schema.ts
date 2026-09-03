@@ -141,7 +141,7 @@ function reconcileFoldSourceIdentities(db: DatabaseSync): void {
     for (const row of db
       .prepare("SELECT source_id, COUNT(*) AS count FROM project_fold_sources GROUP BY source_id")
       .all() as Array<{ source_id: string; count: number }>) {
-      edgeCounts.set(row.source_id, Number(row.count));
+      edgeCounts.set(row.source_id, row.count);
     }
     const groups = new Map<string, SourceRow[]>();
     for (const row of normalizedRows) {

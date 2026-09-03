@@ -5,7 +5,7 @@
 // workspace packer that calls it: it is a rule about names, not about
 // workspaces, and the agent packer applies the same rule.
 
-import { lstatSync, readdirSync, statSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { yieldTick } from "./pack-types.js";

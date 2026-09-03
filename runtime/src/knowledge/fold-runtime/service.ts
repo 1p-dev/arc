@@ -326,7 +326,7 @@ export async function mapFoldRuntimeWithConcurrency<T, R>(
   concurrency: number,
   fn: (value: T, index: number) => Promise<R>,
 ): Promise<R[]> {
-  const output = new Array<R>(values.length);
+  const output = Array.from({ length: values.length }) as R[];
   let next = 0;
   const workers = Array.from({ length: Math.min(Math.max(1, concurrency), Math.max(1, values.length)) }, async () => {
     while (true) {

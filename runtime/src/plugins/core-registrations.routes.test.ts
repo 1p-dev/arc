@@ -1,3 +1,6 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createGatewayPluginRequestHandler } from "../gateway/server/plugins-http.js";
 /**
  * Core HTTP routes ride AFTER the active registry's routes (plugin-migration
  * chunk 23, ruling R1). Pinned: a core route serves through the plugins-http
@@ -6,9 +9,7 @@
  * it lives beside the registry, not on it, so an activating rebuild cannot
  * clear it.
  */
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { createGatewayPluginRequestHandler } from "../gateway/server/plugins-http.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { clearCoreHttpRoutesForTest, registerCoreHttpRoute } from "./core-registrations.js";
 import type { PluginRegistry } from "./registry.js";
 
@@ -20,7 +21,7 @@ function fakeReqRes(path: string): { req: IncomingMessage; res: ServerResponse; 
     statusCode: 0,
     setHeader: vi.fn(),
     end: (chunk?: unknown) => {
-      body = String(chunk ?? "");
+      body = textFromUnknown(chunk ?? "");
     },
   } as unknown as ServerResponse;
   return { req, res, sent: () => body };

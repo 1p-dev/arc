@@ -18,7 +18,7 @@ import {
   scanEasyConfigMigration,
   scanProviderEnvironmentMigration,
 } from "../../vault/migration/registry.js";
-import { VaultReferenceCheckError, type VaultItemReference } from "../../vault/references.js";
+import { VaultReferenceCheckError } from "../../vault/references.js";
 import {
   getVaultRuntimeStatus,
   getVaultService,

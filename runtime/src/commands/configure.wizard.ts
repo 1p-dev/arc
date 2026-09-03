@@ -1,6 +1,5 @@
 import fsPromises from "node:fs/promises";
 import nodePath from "node:path";
-import { formatCliCommand } from "../cli/command-format.js";
 import type { EasyConfig } from "../config/config.js";
 import { readConfigFileSnapshot, resolveGatewayPort, writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
@@ -264,7 +263,7 @@ async function promptWebToolsConfig(nextConfig: EasyConfig, runtime: RuntimeEnv)
           }),
           runtime,
         );
-        const key = String(keyInput ?? "").trim();
+        const key = (keyInput ?? "").trim();
 
         if (key || existingKey) {
           workingConfig = applySearchKey(workingConfig, providerChoice, (key || existingKey)!);
@@ -439,7 +438,7 @@ export async function runConfigureWizard(opts: ConfigureWizardParams, runtime: R
         }),
         runtime,
       );
-      workspaceDir = resolveUserPath(String(workspaceInput ?? "").trim() || DEFAULT_WORKSPACE);
+      workspaceDir = resolveUserPath((workspaceInput ?? "").trim() || DEFAULT_WORKSPACE);
       if (!snapshot.exists) {
         const indicators = ["MEMORY.md", "memory", ".git"].map((name) => nodePath.join(workspaceDir, name));
         const hasExistingContent = (
@@ -501,7 +500,7 @@ export async function runConfigureWizard(opts: ConfigureWizardParams, runtime: R
         }),
         runtime,
       );
-      gatewayPort = Number.parseInt(String(portInput), 10);
+      gatewayPort = Number.parseInt(portInput, 10);
     };
 
     if (opts.sections) {

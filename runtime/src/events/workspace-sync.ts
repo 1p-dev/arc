@@ -1,6 +1,7 @@
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
 import type { DomainEvent, DomainEventSink } from "../infra/domain-events/types.js";
 import type { PluginLogger } from "../plugins/types.js";
+import { redactGoogleWorkspaceDriveSecrets } from "../workspaces/google-workspace-drive.js";
 import { workspaceSyncAll } from "../workspaces/manager.js";
 
 type WorkspaceFileAction = "upload" | "mkdir" | "delete" | "rename" | "move";
@@ -120,9 +121,68 @@ function shouldTriggerSync(
   return true;
 }
 
+export type WorkspaceSyncOutcome = {
+  mountId: string;
+  status: string;
+  error?: string;
+};
+
+/**
+ * One line per mount that did not sync, in the order the pass returned them.
+ *
+ * `failed=1` on its own is unactionable: mai carried a mount failing every
+ * minute for the life of the process with nothing naming the mount or the
+ * reason (2026-09-03). The summary keeps its counts; this is what says WHICH
+ * mount and WHY.
+ */
+function describeUnhealthyMounts(results: readonly WorkspaceSyncOutcome[]): string {
+  return results
+    .filter((result) => result.status === "failed" || result.status === "skipped")
+    .map((result) => {
+      const reason = result.error?.trim();
+      return `${result.mountId} ${result.status}: ${reason ? redactGoogleWorkspaceDriveSecrets(reason, []) : "no reason recorded"}`;
+    })
+    .join("; ");
+}
+
+/**
+ * Report an unhealthy mount ONCE PER CHANGE OF STATE, not once per pass.
+ *
+ * The poll runs every minute for the life of the process, so a reason logged
+ * every pass is a reason nobody reads. A verdict is announced when it differs
+ * from the last one for that workspace, and recovery is announced too, so the
+ * journal carries the beginning and the end of the trouble and nothing between.
+ *
+ * The state lives here rather than on the scheduler entry because the entry is
+ * dropped the moment a pass goes idle (`cleanupEntryIfIdle`) and would forget
+ * the previous verdict before the next poll.
+ */
+export function createMountHealthReporter(logger?: PluginLogger): {
+  report: (workspaceId: string, results: readonly WorkspaceSyncOutcome[]) => void;
+} {
+  const lastUnhealthySummary = new Map<string, string>();
+  return {
+    report(workspaceId, results) {
+      const summary = describeUnhealthyMounts(results);
+      const previous = lastUnhealthySummary.get(workspaceId) ?? "";
+      if (summary === previous) {
+        return;
+      }
+      if (summary) {
+        lastUnhealthySummary.set(workspaceId, summary);
+        logger?.warn?.(`[workspace-sync] mount trouble workspace=${workspaceId} ${summary}`);
+        return;
+      }
+      lastUnhealthySummary.delete(workspaceId);
+      logger?.info?.(`[workspace-sync] every mount healthy again workspace=${workspaceId}`);
+    },
+  };
+}
+
 export function createWorkspaceSyncSink(logger?: PluginLogger): DomainEventSink {
   const config = resolveConfig();
   const entries = new Map<string, WorkspaceSyncEntry>();
+  const mountHealth = createMountHealthReporter(logger);
 
   function getOrCreateEntry(workspaceId: string): WorkspaceSyncEntry {
     const existing = entries.get(workspaceId);
@@ -209,6 +269,7 @@ export function createWorkspaceSyncSink(logger?: PluginLogger): DomainEventSink 
       logger?.info?.(
         `[workspace-sync] completed workspace=${workspaceId} mounts=${results.length} failed=${failed} skipped=${skipped} durationMs=${Date.now() - startedAt}`,
       );
+      mountHealth.report(workspaceId, results);
     } catch (error) {
       logger?.warn?.(
         `[workspace-sync] failed workspace=${workspaceId} durationMs=${Date.now() - startedAt} error=${error instanceof Error ? error.message : String(error)}`,

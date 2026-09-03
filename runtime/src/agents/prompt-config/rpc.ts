@@ -28,7 +28,6 @@ import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
 import { captureCacheKey, getLlmInputCache, loadCaptureFromDisk } from "./capture.js";
 import {
-  type AgentRoleHint,
   type PromptConfig,
   DEFAULT_CONFIGS,
   TOGGLEABLE_BOOTSTRAP_FILES,
@@ -322,7 +321,7 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
 
     // Toggleable bootstrap files -- only show files that exist on disk
     for (const filename of TOGGLEABLE_BOOTSTRAP_FILES) {
-      const enabled = config.bootstrap.standard[filename];
+      const enabled = config.bootstrap.standard[filename] !== false;
       let content: string | null = null;
       let chars = 0;
       try {

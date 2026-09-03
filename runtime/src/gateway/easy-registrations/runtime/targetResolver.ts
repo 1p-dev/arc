@@ -28,6 +28,7 @@ import { getContact, getPrimaryContact } from "../../../flowdown/runtime/contact
 import type { AskHumanTarget, Contact, ContactChannel, ResolvedTarget } from "../../../flowdown/runtime/types.js";
 import type { ConversationRef, SessionBindingRecord } from "../../../infra/outbound/session-binding-service.js";
 import type { EasyPluginApi } from "../../../plugins/types.js";
+import { textFromUnknown } from "../../../shared/unknown-text.js";
 
 // ---------------------------------------------------------------------------
 // Public result type
@@ -97,7 +98,7 @@ export async function resolveAskTarget(
       return {
         ok: false,
         code: "invalid_target",
-        message: `Unknown target kind: ${(target as { kind?: unknown }).kind}`,
+        message: `Unknown target kind: ${textFromUnknown((target as { kind?: unknown }).kind)}`,
       };
   }
 }
@@ -204,7 +205,7 @@ function resolveOperator(options: ResolveAskTargetOptions): TargetResolutionResu
     return {
       ok: true,
       pattern: "spawn_fresh",
-      reason: `No primary operator contact for ${scope}; ` + "spawning fresh mediator with no destination context.",
+      reason: `No primary operator contact for ${scope}; spawning fresh mediator with no destination context.`,
     };
   }
   return resolveContactToTarget(operator, options);

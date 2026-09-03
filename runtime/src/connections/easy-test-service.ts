@@ -193,6 +193,7 @@ function stateToken(value: string): string {
 }
 
 function secretText(value: unknown, label: string): string {
+  // oxlint-disable-next-line no-control-regex -- a NUL or newline in a credential is what this rejects.
   if (typeof value !== "string" || !value.trim() || value.length > 32 * 1_024 || /[\0\r\n]/u.test(value)) {
     throw new Error(`test service ${label} is invalid`);
   }
@@ -608,9 +609,7 @@ async function exchangeCode(input: {
   }
   if (!response.ok) {
     const code =
-      payload.error === "invalid_client" || payload.error === "invalid_grant"
-        ? String(payload.error)
-        : "token_exchange_failed";
+      payload.error === "invalid_client" || payload.error === "invalid_grant" ? payload.error : "token_exchange_failed";
     throw new Error(code);
   }
   secretText(payload.access_token, "access token");

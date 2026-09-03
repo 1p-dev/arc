@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cleanTitle, formatAge } from "@/components/session-helpers";
+import { useLiveTelephoneCall } from "@/lib/telephony-call-store";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -34,6 +35,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
 import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
 import {
@@ -125,6 +127,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   const { showInline, toggle: toggleSubagentChats } = useSubagentInline();
   const group = useSessionGroup(sessionKey);
   const meta = useSessionIndexEntry(sessionKey);
+  const liveCall = useLiveTelephoneCall(sessionKey);
 
   const [infoOpen, setInfoOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -322,6 +325,7 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
       data-testid="chat-header-controls"
       className="pointer-events-auto flex items-center rounded-xl border border-border/70 bg-background/90 p-1 shadow-sm backdrop-blur-sm"
     >
+      {liveCall ? <LiveCallBadge text="Live call" className="pl-2 pr-1.5" /> : null}
       {onOpenPreview && (
         <Button
           type="button"

@@ -11,14 +11,7 @@ import * as nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import { workspaceList } from "../../workspaces/manager.js";
-import {
-  isPlainObject,
-  parseKind,
-  parseRunStatus,
-  parseState,
-  readProviderManifest,
-  sha256,
-} from "./provider-manifest.js";
+import { parseKind, parseRunStatus, parseState, readProviderManifest, sha256 } from "./provider-manifest.js";
 import type {
   EmitFlowProviderEventParams,
   FlowProvider,
@@ -302,7 +295,7 @@ export function countFlowProviderEventsSince(params: {
        WHERE providerId = ? AND createdAt >= ? ${startedClause}`,
     )
     .get(params.providerId, params.sinceIso) as { count?: number } | undefined;
-  return Number(row?.count ?? 0);
+  return row?.count ?? 0;
 }
 
 export function createFlowProviderRun(params: {

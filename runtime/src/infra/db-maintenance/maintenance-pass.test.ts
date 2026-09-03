@@ -131,7 +131,7 @@ function count(table: "domain_events" | "sync_operations"): number {
   const row = getOrchestrationDb().prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as {
     n?: number;
   };
-  return Number(row?.n ?? 0);
+  return row?.n ?? 0;
 }
 
 describe("runDbMaintenance", () => {

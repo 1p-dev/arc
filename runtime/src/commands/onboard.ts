@@ -19,7 +19,7 @@ export async function setupWizardCommand(opts: OnboardOptions, runtime: RuntimeE
   if (opts.nonInteractive && isDeprecatedAuthChoice(originalAuthChoice)) {
     runtime.error(
       [
-        `Auth choice "${String(originalAuthChoice)}" is deprecated.`,
+        `Auth choice "${originalAuthChoice}" is deprecated.`,
         'Use "--auth-choice token" (Anthropic setup-token) or "--auth-choice openai-codex".',
       ].join("\n"),
     );

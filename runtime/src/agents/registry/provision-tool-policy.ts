@@ -7,17 +7,9 @@
  * only additions are the imports this file needs and the `export` keyword on
  * the constants `provision.ts` and `agent-entry-canon.ts` still read.
  */
-import * as fs from "fs/promises";
-import * as path from "path";
-import { easyStatePath, easyWorkspaceDir, resolveEasyConfigPath } from "../../canon/paths.js";
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
-import { getAgentVoiceConfig, setAgentVoiceConfig } from "../../voice/config.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
-import { writeAgentProfile } from "../agent-registry.js";
-import { ensureAuthProfileSymlink, isAuthSingleStore } from "../auth-profiles/symlinks.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
-import {} from "../prompt-config/config.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
 import {
   applyDynamicTools,
@@ -28,9 +20,6 @@ import {
 } from "../tools/policy/agent-groups.js";
 import { getAgentToolConfig } from "../tools/registry/agent-tool-config.js";
 import { type AgentRole } from "./agent-workspace-bootstrap.js";
-import {} from "./agent-workspace.js";
-import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
-import type { ProvisionLogger } from "./provision-types.js";
 
 const TOOLS_LOAD_NAME = "tools_load";
 const TEAMMATE_TOOL_NAME = "teammate";
@@ -94,7 +83,7 @@ function defaultGroupForRole(role: AgentRole, isDefault: boolean, isSandbox: boo
     if (!warnedUnknownRoles.has(key)) {
       warnedUnknownRoles.add(key);
       getTaggedLogger("agent-provision").warn(
-        { evt: "unknown-agent-role", agent: key, role: String(role), resolvedAs: "worker" },
+        { evt: "unknown-agent-role", agent: key, role: role, resolvedAs: "worker" },
         "role is not a known AgentRole (worker, coordinator, engram, passthrough); resolving its tools as worker",
       );
     }

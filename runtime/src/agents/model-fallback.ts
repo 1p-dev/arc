@@ -19,6 +19,7 @@ import {
 } from "../sessions/model-fit-check.js";
 import { resolveThreadSize, type ThreadMeasurement } from "../sessions/thread-size.js";
 import { formatRawAssistantErrorForUi } from "../shared/assistant-error-format.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { abortLogFields, makeAbortReason } from "./abort-reason.js";
 import {
@@ -112,7 +113,7 @@ export function shouldPromoteFallback(attempts: ReadonlyArray<{ reason?: string 
   if (!first) {
     return false;
   }
-  return STICKY_FALLBACK_REASONS.has(String(first.reason ?? "").trim());
+  return STICKY_FALLBACK_REASONS.has((first.reason ?? "").trim());
 }
 
 /**
@@ -249,9 +250,7 @@ export function formatFallbackAttemptReason(attempt?: {
   if (!attempt) {
     return "Selected model unavailable";
   }
-  const rawError = String(attempt.error ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const rawError = (attempt.error ?? "").replace(/\s+/g, " ").trim();
   if (rawError) {
     const error = formatRawAssistantErrorForUi(rawError)
       .replace(/^HTTP \d{3}:\s*/i, "")
@@ -697,7 +696,7 @@ function resolveImageFallbackCandidates(params: {
 
   const addRaw = (raw: string, opts?: { allowlist?: boolean }) => {
     const resolved = resolveModelRefFromString({
-      raw: String(raw ?? ""),
+      raw: raw ?? "",
       defaultProvider: params.defaultProvider,
       aliasIndex,
     });
@@ -747,8 +746,8 @@ function resolveFallbackCandidates(params: {
     : null;
   const defaultProvider = primary?.provider ?? DEFAULT_PROVIDER;
   const defaultModel = primary?.model ?? DEFAULT_MODEL;
-  const providerRaw = String(params.provider ?? "").trim() || defaultProvider;
-  const modelRaw = String(params.model ?? "").trim() || defaultModel;
+  const providerRaw = (params.provider ?? "").trim() || defaultProvider;
+  const modelRaw = (params.model ?? "").trim() || defaultModel;
   const normalizedPrimary = normalizeModelRef(providerRaw, modelRaw);
   const configuredPrimary = normalizeModelRef(defaultProvider, defaultModel);
   const aliasIndex = buildModelAliasIndex({
@@ -776,7 +775,7 @@ function resolveFallbackCandidates(params: {
     if (normalizedPrimary.provider !== configuredPrimary.provider) {
       const isConfiguredFallback = configuredFallbacks.some((raw) => {
         const resolved = resolveModelRefFromString({
-          raw: String(raw ?? ""),
+          raw: raw ?? "",
           defaultProvider,
           aliasIndex,
         });
@@ -790,7 +789,7 @@ function resolveFallbackCandidates(params: {
 
   for (const raw of modelFallbacks) {
     const resolved = resolveModelRefFromString({
-      raw: String(raw ?? ""),
+      raw: raw ?? "",
       defaultProvider,
       aliasIndex,
     });
@@ -817,7 +816,7 @@ const PROBE_STATE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_PROBE_KEYS = 256;
 
 function resolveProbeThrottleKey(provider: string, agentDir?: string): string {
-  const scope = String(agentDir ?? "").trim();
+  const scope = (agentDir ?? "").trim();
   return scope ? `${scope}${PROBE_SCOPE_DELIMITER}${provider}` : provider;
 }
 
@@ -974,7 +973,7 @@ function resolveCooldownDecision(params: {
     });
     const floorPhrase =
       `Provider ${params.candidate.provider} asked us not to retry before ` +
-      `${until !== null ? new Date(until).toISOString() : "its stated retry time"}`;
+      (until !== null ? new Date(until).toISOString() : "its stated retry time");
     return {
       type: "skip",
       reason,
@@ -1504,7 +1503,7 @@ export async function runWithModelFallback<T>(params: {
         const fitText = formatContextFit(requiredTokens, candidateContextWindow ?? 0);
         const error = compactionError
           ? `Skipped: ${fitText}; compaction failed: ${
-              compactionError instanceof Error ? compactionError.message : String(compactionError)
+              compactionError instanceof Error ? compactionError.message : textFromUnknown(compactionError)
             }`
           : `Skipped: ${fitText}`;
         attempts.push({

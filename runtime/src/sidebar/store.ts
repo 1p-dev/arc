@@ -293,8 +293,8 @@ function readFolderStats(options: SidebarChatListOptions, db: DatabaseSync): Sid
   return rows.map((row) => ({
     projectId: row.projectId,
     folderId: row.folderId,
-    chatCount: Number(row.chatCount),
-    unreadCount: Number(row.unreadCount),
+    chatCount: row.chatCount,
+    unreadCount: row.unreadCount,
   }));
 }
 

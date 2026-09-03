@@ -629,7 +629,7 @@ export function inspectSessionsDbNamespaceInventory(): SessionDbNamespaceInvento
     ).all() as Array<RawSessionInspectionRow & { agent_id: string }>;
     const grouped = new Map<string, RawSessionInspectionRow[]>();
     for (const row of rows) {
-      const namespace = String(row.agent_id);
+      const namespace = row.agent_id;
       const namespaceRows = grouped.get(namespace);
       const rawRow = { session_key: row.session_key, data_json: row.data_json };
       if (namespaceRows) {
@@ -768,7 +768,7 @@ export function dbReadEntryStrict(storePath: string, sessionKey: string): Sessio
       ? { state: "found", entry }
       : {
           state: "corrupt",
-          updatedAt: Number(row.updated_at),
+          updatedAt: row.updated_at,
           identity: corruptEntryIdentity(row.data_json),
         };
   } catch {
@@ -815,7 +815,7 @@ export function dbReadUpdatedAt(storePath: string, sessionKey: string): number |
   const row = stmt(s, `SELECT updated_at FROM sessions WHERE agent_id = ? AND session_key = ?`).get(ns, sessionKey) as
     | { updated_at: number }
     | undefined;
-  return row ? Number(row.updated_at) : undefined;
+  return row ? row.updated_at : undefined;
 }
 
 export function dbCountEntries(storePath: string): number {
@@ -825,7 +825,7 @@ export function dbCountEntries(storePath: string): number {
   }
   const ns = sessionStoreNamespace(storePath);
   const row = stmt(s, `SELECT COUNT(*) AS n FROM sessions WHERE agent_id = ?`).get(ns) as { n: number } | undefined;
-  return row ? Number(row.n) : 0;
+  return row ? row.n : 0;
 }
 
 /**
@@ -840,11 +840,10 @@ export function dbCountEntriesNewerThan(storePath: string, updatedAt: number): n
     return 0;
   }
   const ns = sessionStoreNamespace(storePath);
-  const row = stmt(s, `SELECT COUNT(*) AS n FROM sessions WHERE agent_id = ? AND updated_at > ?`).get(
-    ns,
-    Number(updatedAt),
-  ) as { n: number } | undefined;
-  return row ? Number(row.n) : 0;
+  const row = stmt(s, `SELECT COUNT(*) AS n FROM sessions WHERE agent_id = ? AND updated_at > ?`).get(ns, updatedAt) as
+    | { n: number }
+    | undefined;
+  return row ? row.n : 0;
 }
 
 /**
@@ -1133,7 +1132,7 @@ export function dbListTitlesAfterCursor(storePath: string, cursor: number, limit
     RawSessionTitleRow & { cursor: number; session_key: string }
   >;
   return rows.map((row) => ({
-    cursor: Number(row.cursor),
+    cursor: row.cursor,
     sessionKey: row.session_key,
     ...titleSnapshot(row),
   }));
@@ -1153,7 +1152,7 @@ export function dbUpsertEntry(storePath: string, sessionKey: string, entry: Sess
     return false;
   }
   const ns = sessionStoreNamespace(storePath);
-  stmt(s, UPSERT_SQL).run(ns, sessionKey, Number(entry.updatedAt ?? 0), serializeEntry(entry));
+  stmt(s, UPSERT_SQL).run(ns, sessionKey, entry.updatedAt ?? 0, serializeEntry(entry));
   return true;
 }
 
@@ -1205,7 +1204,7 @@ export function dbDeleteCorruptEntryExact(params: {
       return "missing";
     }
     if (
-      Number(row.updated_at) !== params.updatedAt ||
+      row.updated_at !== params.updatedAt ||
       corruptEntryIdentity(row.data_json) !== params.identity ||
       deserializeEntry(row.data_json)
     ) {
@@ -1243,7 +1242,7 @@ export function dbReplaceAllEntries(storePath: string, store: Record<string, Ses
       if (!entry) {
         continue;
       }
-      upsert.run(ns, sessionKey, Number(entry.updatedAt ?? 0), serializeEntry(entry));
+      upsert.run(ns, sessionKey, entry.updatedAt ?? 0, serializeEntry(entry));
     }
     // Delete rows that are no longer present in the map (handles maintenance
     // deletions + key renames performed by whole-map mutators).
@@ -1307,7 +1306,7 @@ export function dbListEntriesPage(storePath: string, opts: SessionListOptions = 
     } else {
       corruptRows.push({
         sessionKey: row.session_key,
-        updatedAt: Number(row.updated_at),
+        updatedAt: row.updated_at,
         identity: corruptEntryIdentity(row.data_json),
       });
     }

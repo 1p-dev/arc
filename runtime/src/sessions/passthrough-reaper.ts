@@ -331,7 +331,7 @@ function readMetadataIdentity(sessionKey: string): MetadataIdentityExpectation {
   return {
     catalogue: catalogue ?? null,
     trash,
-    childCount: Number(children.count),
+    childCount: children.count,
   };
 }
 

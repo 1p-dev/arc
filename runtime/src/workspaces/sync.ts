@@ -17,6 +17,7 @@ import type {
   WorkspaceRemote,
 } from "../orchestration/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { redactGoogleWorkspaceDriveSecrets, resolveGoogleWorkspaceDriveFs } from "./google-workspace-drive.js";
 import { bisyncSessionName } from "./mounts.js";
 import {
@@ -536,7 +537,7 @@ export async function rcloneRc<T>(
   if (!response.ok) {
     const message =
       typeof body === "object" && body && "error" in body
-        ? String((body as { error?: unknown }).error ?? "rclone_request_failed")
+        ? textFromUnknown((body as { error?: unknown }).error ?? "rclone_request_failed")
         : `rclone_http_${response.status}`;
     throw new Error(redactGoogleWorkspaceDriveSecrets(message, options.redactions ?? []));
   }
@@ -619,7 +620,9 @@ async function exchangeProviderToken(params: {
 
   const body = (await response.json()) as Record<string, unknown>;
   if (!response.ok) {
-    throw new Error(String(body.error_description ?? body.error ?? `token_exchange_failed_${response.status}`));
+    throw new Error(
+      textFromUnknown(body.error_description ?? body.error ?? `token_exchange_failed_${response.status}`),
+    );
   }
 
   const accessToken = body.access_token;
@@ -1053,7 +1056,7 @@ async function freshAccessToken(provider: OAuthProvider, tokenJson: string): Pro
   });
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok || typeof body.access_token !== "string" || body.access_token.length === 0) {
-    throw new Error(String(body.error_description ?? body.error ?? `token_refresh_failed_${response.status}`));
+    throw new Error(textFromUnknown(body.error_description ?? body.error ?? `token_refresh_failed_${response.status}`));
   }
   return body.access_token;
 }
@@ -1349,7 +1352,7 @@ function rcloneCliJobOptions(): Record<string, RcloneCommandOption> {
     checkers: String(config.Checkers),
     "list-cutoff": String(config.ListCutoff),
     "fast-list": Boolean(config.UseListR),
-    ...(config.BwLimit ? { bwlimit: String(config.BwLimit) } : {}),
+    ...(config.BwLimit ? { bwlimit: textFromUnknown(config.BwLimit) } : {}),
   };
 }
 
@@ -1766,7 +1769,7 @@ export async function refreshSyncOperation(
     }
     let errorText: string | null = null;
     if (!success) {
-      errorText = redactGoogleWorkspaceDriveSecrets(commandFailure ?? String(status.error ?? "sync_failed"), []);
+      errorText = redactGoogleWorkspaceDriveSecrets(commandFailure ?? status.error ?? "sync_failed", []);
       // The job error alone is often just "bisync aborted". The transfer
       // group's stats carry rclone's last real error (e.g. permission
       // denied on a path) -- append it while the group still exists.
@@ -1928,7 +1931,7 @@ export async function workspaceRemoteSize(params: {
       size = normaliseRemoteSize(JSON.parse(output) as unknown);
     } catch (error) {
       if (error instanceof SyntaxError) {
-        throw new Error("Google Drive returned an invalid folder size");
+        throw new Error("Google Drive returned an invalid folder size", { cause: error });
       }
       throw error;
     }

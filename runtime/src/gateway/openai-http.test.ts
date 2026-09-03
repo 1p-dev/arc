@@ -1,9 +1,18 @@
+import { request as httpRequest } from "node:http";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { readAbortReason } from "../agents/abort-reason.js";
 import { HISTORY_CONTEXT_MARKER } from "../auto-reply/reply/history.js";
 import { CURRENT_MESSAGE_MARKER } from "../auto-reply/reply/mentions.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { initializeGlobalHookRunner, resetGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
+import { StaticVaultKeyProvider } from "../vault/key-provider.js";
+import { closeVaultRuntimeForTests, setVaultRuntimeOptionsForTests } from "../vault/runtime.js";
+import { endVoiceSession, getVoiceSession, startVoiceSession } from "../voice/sessions.js";
+import { writeLegacyPlaintextSecretForTests } from "../voice/telephony/line-store.js";
+import { registerPhoneLine } from "../voice/telephony/lines.js";
+import { TELEPHONY_GREETING_TEXT } from "../voice/telephony/resolver.js";
+import { readPhoneLineSecret } from "../voice/telephony/secrets.js";
 import { createApiKey } from "./api-keys-store.js";
 import {
   clearLocalRuntimeGatewayCapabilitiesForTest,
@@ -1497,5 +1506,398 @@ describe("empty-turn reporting", () => {
       const { body } = await emptyTurnBody(result);
       expect(JSON.stringify(body)).not.toContain("No response from OpenClaw");
     }
+  });
+});
+
+describe("client disconnect", () => {
+  // The caller closing the connection is the only stop this surface has, and
+  // the run used to finish anyway (#523). These prove that the abort signal the
+  // handler puts on the ingress options fires with the structured reason when
+  // the caller drops, and stays quiet when the caller reads to the end.
+
+  function waitForAbort(signal: AbortSignal, timeoutMs: number): Promise<boolean> {
+    if (signal.aborted) {
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), timeoutMs);
+      signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          resolve(true);
+        },
+        { once: true },
+      );
+    });
+  }
+
+  /** A run that holds until its abort signal fires (or a safety timeout), keeping the signal. */
+  function holdRunUntilAborted(params: { delta?: string }) {
+    let signal: AbortSignal | undefined;
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const released = new Promise<"aborted" | "timed out">((resolve) => {
+      agentCommand.mockImplementationOnce((async (opts: { runId: string; abortSignal?: AbortSignal }) => {
+        signal = opts.abortSignal;
+        markStarted();
+        if (params.delta) {
+          emitAgentEvent({ runId: opts.runId, stream: "assistant", data: { delta: params.delta } });
+        }
+        const aborted = signal ? await waitForAbort(signal, 5_000) : false;
+        resolve(aborted ? "aborted" : "timed out");
+        return { payloads: [{ text: params.delta ?? "" }] };
+      }) as never);
+    });
+    return { started, released, signal: () => signal };
+  }
+
+  /** POST over a raw socket the test can drop mid-flight, which fetch cannot. */
+  function openDroppableRequest(port: number, body: unknown) {
+    let resolveFirstChunk!: (chunk: string) => void;
+    const firstChunk = new Promise<string>((resolve) => {
+      resolveFirstChunk = resolve;
+    });
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port,
+        path: "/v1/chat/completions",
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer secret" },
+      },
+      (res) => {
+        res.once("data", (chunk) => resolveFirstChunk(String(chunk)));
+        res.on("error", () => {});
+      },
+    );
+    // Dropping the socket resets it from our side; that error is the point.
+    req.on("error", () => {});
+    req.end(JSON.stringify(body));
+    return { firstChunk, drop: () => req.destroy() };
+  }
+
+  it("aborts the run with connection_lost when a streaming caller drops mid-turn", async () => {
+    agentCommand.mockClear();
+    const run = holdRunUntilAborted({ delta: "one moment" });
+    const client = openDroppableRequest(enabledPort, {
+      stream: true,
+      model: "openclaw",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    // The stream is live: a chunk reached the wire before the drop.
+    expect(await client.firstChunk).toContain("chat.completion.chunk");
+    client.drop();
+    expect(await run.released).toBe("aborted");
+    const signal = run.signal();
+    expect(signal?.aborted).toBe(true);
+    expect(readAbortReason(signal?.reason)).toBe("connection_lost");
+  });
+
+  it("aborts a non-streaming run when the caller drops before the answer", async () => {
+    agentCommand.mockClear();
+    const run = holdRunUntilAborted({});
+    const client = openDroppableRequest(enabledPort, {
+      model: "openclaw",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    await run.started;
+    client.drop();
+    expect(await run.released).toBe("aborted");
+    expect(readAbortReason(run.signal()?.reason)).toBe("connection_lost");
+  });
+
+  it("leaves the run alone when the caller reads the stream to the end", async () => {
+    agentCommand.mockClear();
+    let signal: AbortSignal | undefined;
+    agentCommand.mockImplementationOnce((async (opts: { runId: string; abortSignal?: AbortSignal }) => {
+      signal = opts.abortSignal;
+      return buildAssistantDeltaResult({ opts, emit: emitAgentEvent, deltas: ["hi"], text: "hi" });
+    }) as never);
+    const res = await postChatCompletions(enabledPort, {
+      stream: true,
+      model: "openclaw",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(await res.text()).toContain("[DONE]");
+    // Our own end() closes the response too; give that close a turn to land.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(signal).toBeDefined();
+    expect(signal?.aborted).toBe(false);
+  });
+});
+
+describe("telephony: a phone line's key on /v1/chat/completions", () => {
+  // A line is a key. These prove the resolver binds the provider's request to
+  // its chat, runs only the newest caller utterance as a typed `caller` entry
+  // on the voice surface as a non-owner, and leaves the browser path alone.
+  let lineKey: string;
+  let lineId: string;
+  let previousPublicUrl: string | undefined;
+
+  beforeAll(async () => {
+    previousPublicUrl = process.env.EASY_PUBLIC_URL;
+    process.env.EASY_PUBLIC_URL = "https://tenant.example.test";
+    setVaultRuntimeOptionsForTests({
+      dbPath: `${process.env.EASY_STATE_DIR ?? "."}/telephony-vault-${Date.now()}.db`,
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "telephony-e2e-key",
+        keys: { "telephony-e2e-key": Buffer.alloc(32, 11) },
+        protection: "memory",
+      }),
+    });
+    const receipt = await registerPhoneLine({
+      agentId: "main",
+      projectId: "project-e2e",
+      provider: "vapi",
+      numbers: ["+442079460000"],
+      operatorNumbers: ["+447700900000"],
+    });
+    lineId = receipt.line.lineId;
+    // The provider learns the key through the vault; the test plays the provider.
+    lineKey = (await readPhoneLineSecret(lineId, receipt.line.keyVaultItemId))!;
+    expect(JSON.stringify(receipt)).not.toContain(lineKey);
+  });
+
+  afterAll(() => {
+    closeVaultRuntimeForTests();
+    if (previousPublicUrl === undefined) {
+      delete process.env.EASY_PUBLIC_URL;
+    } else {
+      process.env.EASY_PUBLIC_URL = previousPublicUrl;
+    }
+  });
+
+  type CapturedOpts = {
+    sessionKey?: string;
+    runContext?: { routing?: { surface?: string; voiceMode?: boolean } };
+    senderIsOwner?: boolean;
+    message?: string;
+    inputSystemEntry?: { type: string; text: string; data?: Record<string, unknown> };
+  };
+
+  function captureRun(): { opts: () => CapturedOpts | undefined } {
+    let captured: CapturedOpts | undefined;
+    agentCommand.mockClear();
+    agentCommand.mockImplementationOnce((async (opts: CapturedOpts) => {
+      captured = opts;
+      return { payloads: [{ text: "Certainly." }] };
+    }) as never);
+    return { opts: () => captured };
+  }
+
+  function vapiBody(callId: string, customer: string, userTurns: string[]) {
+    const messages: Array<{ role: string; content: string }> = [{ role: "system", content: "You are the clinic." }];
+    for (const [index, turn] of userTurns.entries()) {
+      messages.push({ role: "user", content: turn });
+      if (index < userTurns.length - 1) {
+        messages.push({ role: "assistant", content: `reply ${index + 1}` });
+      }
+    }
+    return {
+      model: "easy",
+      messages,
+      call: {
+        id: callId,
+        type: "inboundPhoneCall",
+        customer: { number: customer },
+        phoneNumber: { number: "+442079460000" },
+      },
+    };
+  }
+
+  it("binds a stranger's call to a per-call chat and runs only the newest utterance as a caller entry", async () => {
+    const callId = `vapi-${Date.now()}-a`;
+    const first = captureRun();
+    const res = await postChatCompletions(
+      enabledPort,
+      vapiBody(callId, "+447700900123", ["Hello, is that the clinic?"]),
+      { authorization: `Bearer ${lineKey}` },
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    const opts = first.opts();
+    expect(opts).toMatchObject({
+      sessionKey: `agent:main:voice:${callId}`,
+      runContext: { routing: { surface: "voice", voiceMode: true } },
+      senderIsOwner: false,
+      message: "Hello, is that the clinic?",
+    });
+    expect(opts?.inputSystemEntry).toMatchObject({
+      type: "caller",
+      text: "Hello, is that the clinic?",
+      data: { callId, from: "+447700900123" },
+    });
+    expect(opts?.message).not.toContain(HISTORY_CONTEXT_MARKER);
+
+    // The provider resends the whole history; only the newest utterance runs.
+    const second = captureRun();
+    const again = await postChatCompletions(
+      enabledPort,
+      vapiBody(callId, "+447700900123", ["Hello, is that the clinic?", "I would like to book an appointment."]),
+      { authorization: `Bearer ${lineKey}` },
+    );
+    expect(again.status).toBe(200);
+    await again.text();
+    expect(second.opts()).toMatchObject({
+      sessionKey: `agent:main:voice:${callId}`,
+      message: "I would like to book an appointment.",
+    });
+    expect(second.opts()?.inputSystemEntry?.text).toBe("I would like to book an appointment.");
+    expect(getVoiceSession({ callId })?.transport).toBe("telephony");
+    endVoiceSession({ callId });
+  });
+
+  it("lands the operator's own number in the main chat, and refuses it while a browser call is live there", async () => {
+    const callId = `vapi-${Date.now()}-b`;
+    const run = captureRun();
+    const res = await postChatCompletions(enabledPort, vapiBody(callId, "+447700900000", ["It is me."]), {
+      authorization: `Bearer ${lineKey}`,
+    });
+    expect(res.status).toBe(200);
+    await res.text();
+    expect(run.opts()?.sessionKey).toBe("agent:main:main");
+    endVoiceSession({ callId });
+
+    startVoiceSession({ sessionKey: "agent:main:main", callId: `browser-${Date.now()}`, transport: "pipecat" });
+    try {
+      agentCommand.mockClear();
+      const refused = await postChatCompletions(
+        enabledPort,
+        vapiBody(`vapi-${Date.now()}-c`, "+447700900000", ["Hello again."]),
+        { authorization: `Bearer ${lineKey}` },
+      );
+      expect(refused.status).toBe(409);
+      const body = (await refused.json()) as { error: { code: string } };
+      expect(body.error.code).toBe("telephony_chat_busy");
+      expect(agentCommand).not.toHaveBeenCalled();
+    } finally {
+      endVoiceSession({ sessionKey: "agent:main:main" });
+    }
+  });
+
+  it("treats a request with no user message as a greeting turn", async () => {
+    const callId = `vapi-${Date.now()}-d`;
+    const run = captureRun();
+    const res = await postChatCompletions(enabledPort, vapiBody(callId, "+447700900124", []), {
+      authorization: `Bearer ${lineKey}`,
+    });
+    expect(res.status).toBe(200);
+    await res.text();
+    expect(run.opts()?.inputSystemEntry).toMatchObject({ type: "system-notice", text: TELEPHONY_GREETING_TEXT });
+    endVoiceSession({ callId });
+  });
+
+  it("strips [hangup] from what the provider speaks and ends the call after the goodbye", async () => {
+    const callId = `vapi-${Date.now()}-e`;
+    agentCommand.mockClear();
+    agentCommand.mockImplementationOnce((async (opts: { runId: string }) =>
+      buildAssistantDeltaResult({
+        opts,
+        emit: emitAgentEvent,
+        deltas: ["[[e:say]]Bye for ", "now.[[/e:say]] [hang", "up]"],
+        text: "[[e:say]]Bye for now.[[/e:say]] [hangup]",
+      })) as never);
+    const res = await postChatCompletions(
+      enabledPort,
+      { ...vapiBody(callId, "+447700900125", ["goodbye"]), stream: true },
+      { authorization: `Bearer ${lineKey}` },
+    );
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const content = parseSseDataLines(text)
+      .filter((d) => d !== "[DONE]")
+      .map((d) => JSON.parse(d) as { choices?: Array<{ delta?: { content?: string } }> })
+      .flatMap((c) => c.choices ?? [])
+      .map((choice) => choice.delta?.content)
+      .filter((v): v is string => typeof v === "string")
+      .join("");
+    expect(content).toBe("Bye for now.");
+    expect(text).not.toContain("[hangup]");
+    expect(text).not.toContain("e:say");
+    expect(getVoiceSession({ callId })?.transport).toBe("telephony");
+    // The goodbye plays first: 800 ms plus 60 ms a character, then the exit.
+    await new Promise((resolve) => setTimeout(resolve, 800 + 12 * 60 + 400));
+    expect(getVoiceSession({ callId })).toBeUndefined();
+  });
+
+  it("speaks only the say block and keeps the chat-only text out of the provider's stream", async () => {
+    const callId = `vapi-${Date.now()}-f`;
+    agentCommand.mockClear();
+    agentCommand.mockImplementationOnce((async (opts: { runId: string }) =>
+      buildAssistantDeltaResult({
+        opts,
+        emit: emitAgentEvent,
+        deltas: [
+          "[[e:say]]One moment, let me check.",
+          "[[/e:say]] Operator: the booking system",
+          " is slow this morning.",
+        ],
+        text: "[[e:say]]One moment, let me check.[[/e:say]] Operator: the booking system is slow this morning.",
+      })) as never);
+    const res = await postChatCompletions(
+      enabledPort,
+      { ...vapiBody(callId, "+447700900126", ["check my booking"]), stream: true },
+      { authorization: `Bearer ${lineKey}` },
+    );
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain("One moment, let me check.");
+    expect(text).not.toContain("Operator:");
+    expect(text).not.toContain("booking system");
+    endVoiceSession({ callId });
+  });
+
+  it("refuses a line registered before its secrets moved to the vault, until it is registered again", async () => {
+    const legacy = await registerPhoneLine({ agentId: "main", projectId: "project-e2e", provider: "vapi" });
+    const legacyKey = (await readPhoneLineSecret(legacy.line.lineId, legacy.line.keyVaultItemId))!;
+    writeLegacyPlaintextSecretForTests(legacy.line.lineId, "leaked-plaintext");
+    agentCommand.mockClear();
+    const res = await postChatCompletions(enabledPort, vapiBody(`vapi-${Date.now()}-legacy`, "+447700900127", ["hi"]), {
+      authorization: `Bearer ${legacyKey}`,
+    });
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("phone_line_reregister");
+    expect(body.error.message).toContain("Remove the line and register it again");
+    expect(agentCommand).not.toHaveBeenCalled();
+  });
+
+  it("refuses a request that carries no call id", async () => {
+    agentCommand.mockClear();
+    const res = await postChatCompletions(
+      enabledPort,
+      { model: "easy", messages: [{ role: "user", content: "hi" }] },
+      { authorization: `Bearer ${lineKey}` },
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("telephony_call_id_missing");
+    expect(agentCommand).not.toHaveBeenCalled();
+  });
+
+  it("leaves the browser voice path untouched: gateway token, voice surface, owner, history stuffed", async () => {
+    const run = captureRun();
+    const res = await postChatCompletions(
+      enabledPort,
+      {
+        model: "openclaw",
+        messages: [
+          { role: "user", content: "earlier" },
+          { role: "assistant", content: "ok" },
+          { role: "user", content: "now" },
+        ],
+      },
+      { "x-easy-routing-surface": "voice", "x-easy-transport": "voice" },
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    const opts = run.opts();
+    expect(opts?.inputSystemEntry).toBeUndefined();
+    expect(opts?.senderIsOwner).toBe(true);
+    expect(opts?.runContext?.routing?.surface).toBe("voice");
+    expect(opts?.message).toContain(HISTORY_CONTEXT_MARKER);
   });
 });

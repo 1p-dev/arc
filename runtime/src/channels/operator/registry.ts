@@ -27,6 +27,7 @@ import { randomBytes } from "node:crypto";
 import { getAgentProfile } from "../../agents/registry/profiles.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
 
 // ---------------------------------------------------------------------------
@@ -147,7 +148,7 @@ function stringify(obj: Record<string, unknown>): OperatorChannelTarget {
     if (typeof v === "string") {
       out[k] = v;
     } else if (v != null) {
-      out[k] = String(v);
+      out[k] = textFromUnknown(v);
     }
   }
   return out;

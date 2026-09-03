@@ -150,6 +150,7 @@ export async function openFlowProviderVaultInvocation(params: {
   const cleanup = () =>
     (cleanupPromise ??= (async () => {
       invocationMap().delete(params.run.id);
+      // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: the release and cleanup calls delete from the map being walked.
       for (const name of [...bindings.keys()]) {
         await release(name);
       }
@@ -246,6 +247,7 @@ export function registerFlowProviderVaultInvocationForTests(params: {
 }
 
 export async function clearFlowProviderVaultInvocationsForTests(): Promise<void> {
+  // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: the release and cleanup calls delete from the map being walked.
   for (const invocation of [...invocationMap().values()]) {
     await invocation.cleanup();
   }

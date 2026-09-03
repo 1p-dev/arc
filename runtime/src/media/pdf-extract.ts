@@ -59,7 +59,7 @@ export async function extractPdfContent(params: {
     // renders, not the raw content stream (see pdf-extract.test.ts).
     const textContent = await page.getTextContent();
     const pageText = textContent.items
-      .map((item) => ("str" in item ? String(item.str) : ""))
+      .map((item) => ("str" in item ? item.str : ""))
       .filter(Boolean)
       .join(" ");
     if (pageText) {

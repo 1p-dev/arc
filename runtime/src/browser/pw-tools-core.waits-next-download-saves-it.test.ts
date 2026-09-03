@@ -207,8 +207,8 @@ describe("pw-tools-core", () => {
     expect(typeof outPath).toBe("string");
     const expectedRootedDownloadsDir = path.resolve(path.join(path.sep, "tmp", "openclaw-preferred", "downloads"));
     const expectedDownloadsTail = `${path.join("tmp", "openclaw-preferred", "downloads")}${path.sep}`;
-    expect(path.dirname(String(outPath))).toBe(expectedRootedDownloadsDir);
-    expect(path.basename(String(outPath))).toMatch(/-file\.bin$/);
+    expect(path.dirname(outPath)).toBe(expectedRootedDownloadsDir);
+    expect(path.basename(outPath)).toMatch(/-file\.bin$/);
     expect(path.normalize(res.path)).toContain(path.normalize(expectedDownloadsTail));
     expect(tmpDirMocks.resolvePreferredEasyTmpDir).toHaveBeenCalled();
   });
@@ -220,10 +220,8 @@ describe("pw-tools-core", () => {
       suggestedFilename: "../../../../etc/passwd",
     });
     expect(typeof outPath).toBe("string");
-    expect(path.dirname(String(outPath))).toBe(
-      path.resolve(path.join(path.sep, "tmp", "openclaw-preferred", "downloads")),
-    );
-    expect(path.basename(String(outPath))).toMatch(/-passwd$/);
+    expect(path.dirname(outPath)).toBe(path.resolve(path.join(path.sep, "tmp", "openclaw-preferred", "downloads")));
+    expect(path.basename(outPath)).toMatch(/-passwd$/);
     expect(path.normalize(res.path)).toContain(
       path.normalize(`${path.join("tmp", "openclaw-preferred", "downloads")}${path.sep}`),
     );

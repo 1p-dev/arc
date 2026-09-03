@@ -23,7 +23,7 @@ export function registerMaintenanceCommands(program: Command) {
     .command("doctor")
     .description("Disabled: health checks are handled by the platform")
     .action(() => {
-      runCommandWithRuntime(defaultRuntime, async () => {
+      void runCommandWithRuntime(defaultRuntime, async () => {
         defaultRuntime.log(
           theme.warn(
             "openclaw doctor is disabled.\n" +

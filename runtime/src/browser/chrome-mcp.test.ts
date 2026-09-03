@@ -260,7 +260,9 @@ describe("chrome MCP page parsing", () => {
     markReady();
 
     await expect(tabsPromise).resolves.toHaveLength(2);
+    // oxlint-disable-next-line typescript/unbound-method -- the assertion is about the mock itself; binding it would assert on a different function.
     expect(first.client.callTool).not.toHaveBeenCalled();
+    // oxlint-disable-next-line typescript/unbound-method -- the assertion is about the mock itself; binding it would assert on a different function.
     expect(second.client.callTool).toHaveBeenCalledOnce();
     expect(factoryCalls).toBe(2);
   });

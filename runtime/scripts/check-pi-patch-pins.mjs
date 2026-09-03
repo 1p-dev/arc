@@ -50,6 +50,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse as parseYaml } from "yaml";
+import { textFromUnknown } from "../src/shared/unknown-text.js";
 import {
   applyUnifiedFilePatch,
   PI_CODING_AGENT_PATCH_CONTRACT,
@@ -136,7 +137,7 @@ export function verifyTargetHashes(patchText, options = {}) {
         // stayed behind, so the hunks no longer line up with the copy on disk.
         problems.push(
           `  ${relativePath}: the patch no longer lines up with the installed copy.\n` +
-            `    ${error instanceof Error ? error.message : error}\n` +
+            `    ${textFromUnknown(error instanceof Error ? error.message : error)}\n` +
             "    The payload for this file changed without its pristine/patched pair\n" +
             "    being re-stamped (or node_modules predates the change: `pnpm install`\n" +
             "    to rule that out, which fails closed with the actual hashes).",

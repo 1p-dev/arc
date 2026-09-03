@@ -1,3 +1,8 @@
+import * as fs from "fs/promises";
+import * as path from "path";
+import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
+import { resolveEasyConfigPath } from "../../canon/paths.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 /**
  * Agent provisioning -- ensures core agents exist on plugin startup.
  *
@@ -16,14 +21,9 @@
  * both, so every consumer and the `easy-agent-provision` seam are untouched --
  * see `agent-provision-export-surface.test.ts`, which pins that surface.
  */
-import * as fs from "fs/promises";
-import * as path from "path";
-import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
-import { easyStatePath, easyWorkspaceDir, resolveEasyConfigPath } from "../../canon/paths.js";
-import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "../../voice/config.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
-import { writeAgentProfile } from "../agent-registry.js";
 import { ensureAuthProfileSymlink, isAuthSingleStore } from "../auth-profiles/symlinks.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import {
@@ -42,13 +42,7 @@ import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 import { sameResolvedConfig, type ResolvedToolConfig } from "../tools/policy/agent-groups.js";
 import { bootstrapAgentWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
 import { resolveAgentWorkspaceDirSync, resolveDefaultAgentId } from "./agent-workspace.js";
-import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
-import {
-  WORKER_PLUGIN_TOOLS,
-  ensureOrdinaryAgentRuntimeTools,
-  isRetainedAgentToolPolicy,
-  resolveAgentTools,
-} from "./provision-tool-policy.js";
+import { WORKER_PLUGIN_TOOLS, isRetainedAgentToolPolicy, resolveAgentTools } from "./provision-tool-policy.js";
 import type { ProvisionDeps, ProvisionLogger } from "./provision-types.js";
 const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
 const FLOWDOWN_SKILL_HINTS = [
@@ -74,7 +68,6 @@ const FLOWDOWN_SKILL_HINTS = [
 ];
 
 import {
-  ALLOWED_AGENT_KEYS,
   AVATAR_FILENAME,
   CORE_AGENTS,
   type AgentDef,
@@ -82,7 +75,6 @@ import {
   agentWorkspaceDir,
   canonicaliseEngramAgentEntry,
   findAgent,
-  isCoreAgentId,
   persistCanonicalEngramProfile,
   stableStringify,
   stripUnknownAgentKeys,
@@ -169,7 +161,7 @@ async function copyAvatarToWorkspace(
     await fs.copyFile(src, dest);
     return true;
   } catch (err) {
-    log.warn(`agent-provision: failed to copy avatar ${assetFilename} to ${dest}: ${err}`);
+    log.warn(`agent-provision: failed to copy avatar ${assetFilename} to ${dest}: ${textFromUnknown(err)}`);
     return false;
   }
 }
@@ -214,7 +206,7 @@ async function copyAvatarToWorkspaceOverwrite(
     await fs.writeFile(dest, source);
     return true;
   } catch (err) {
-    log.warn(`agent-provision: failed to refresh avatar ${assetFilename} to ${dest}: ${err}`);
+    log.warn(`agent-provision: failed to refresh avatar ${assetFilename} to ${dest}: ${textFromUnknown(err)}`);
     return false;
   }
 }
@@ -238,7 +230,7 @@ function seedVoiceConfig(def: AgentDef, log: { info: (msg: string) => void; warn
     });
     log.info(`agent-provision: seeded voice config for '${def.id}' (${def.voice.ttsVoiceName})`);
   } catch (err) {
-    log.warn(`agent-provision: failed to seed voice config for '${def.id}': ${err}`);
+    log.warn(`agent-provision: failed to seed voice config for '${def.id}': ${textFromUnknown(err)}`);
   }
 }
 
@@ -312,7 +304,7 @@ export async function ensureDebuggerAgent(log: ProvisionLogger, deps: ProvisionD
     });
     log.info(`agent-provision: created 'debugger' (${result.filesWritten.length} files at ${workspace})`);
   } catch (err) {
-    log.warn(`agent-provision: failed to bootstrap debugger workspace: ${err}`);
+    log.warn(`agent-provision: failed to bootstrap debugger workspace: ${textFromUnknown(err)}`);
   }
 
   // Copy a suitable avatar
@@ -344,7 +336,7 @@ export async function ensureDebuggerAgent(log: ProvisionLogger, deps: ProvisionD
       log.info("agent-provision: wrote debugger agent to openclaw.json");
     }
   } catch (err) {
-    throw new Error(`Failed to write openclaw.json: ${err}`, { cause: err });
+    throw new Error(`Failed to write openclaw.json: ${textFromUnknown(err)}`, { cause: err });
   }
 }
 
@@ -446,7 +438,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
           await fs.mkdir(existingWorkspace, { recursive: true });
           await writePromptConfig(existingWorkspace, getDefaultConfig("engram"));
         } catch (err) {
-          log.warn(`agent-provision: failed to enforce Engram prompt config: ${err}`);
+          log.warn(`agent-provision: failed to enforce Engram prompt config: ${textFromUnknown(err)}`);
         }
         const refreshed = await copyAvatarToWorkspaceOverwrite(
           existingWorkspace,
@@ -460,7 +452,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         try {
           await persistCanonicalEngramProfile();
         } catch (err) {
-          log.warn(`agent-provision: failed to enforce Engram profile: ${err}`);
+          log.warn(`agent-provision: failed to enforce Engram profile: ${textFromUnknown(err)}`);
         }
         continue;
       }
@@ -491,7 +483,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
           role: def.role,
         });
       } catch (err) {
-        log.warn(`agent-provision: failed to ensure workspace files for '${def.id}': ${err}`);
+        log.warn(`agent-provision: failed to ensure workspace files for '${def.id}': ${textFromUnknown(err)}`);
       }
       if (!existing.identity || typeof existing.identity !== "object") {
         existing.identity = {};
@@ -519,7 +511,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         try {
           await ensureFlowdownCompilerPromptConfig(existingWorkspace, log);
         } catch (err) {
-          log.warn(`agent-provision: failed to enforce Flowdown compiler prompt config: ${err}`);
+          log.warn(`agent-provision: failed to enforce Flowdown compiler prompt config: ${textFromUnknown(err)}`);
         }
       } else if (def.id === "engram") {
         // engram landed as a core agent after the avatar was missing on
@@ -577,7 +569,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
       });
       log.info(`agent-provision: created '${def.id}' (${result.filesWritten.length} files at ${workspace})`);
     } catch (err) {
-      log.warn(`agent-provision: failed to bootstrap workspace for '${def.id}': ${err}`);
+      log.warn(`agent-provision: failed to bootstrap workspace for '${def.id}': ${textFromUnknown(err)}`);
     }
 
     // Symlink auth-profiles.json to the canonical file -- ONLY when single-store
@@ -588,7 +580,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         ensureAuthProfileSymlink(agDir);
         ensureAuthProfileSymlink(path.join(agDir, "agent"));
       } catch (err) {
-        log.warn(`agent-provision: failed to symlink auth-profiles for '${def.id}': ${err}`);
+        log.warn(`agent-provision: failed to symlink auth-profiles for '${def.id}': ${textFromUnknown(err)}`);
       }
     }
 
@@ -598,18 +590,18 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
       try {
         await ensureFlowdownCompilerPromptConfig(workspace, log);
       } catch (err) {
-        log.warn(`agent-provision: failed to enforce Flowdown compiler prompt config: ${err}`);
+        log.warn(`agent-provision: failed to enforce Flowdown compiler prompt config: ${textFromUnknown(err)}`);
       }
     } else if (def.id === "engram") {
       try {
         await writePromptConfig(workspace, getDefaultConfig("engram"));
       } catch (err) {
-        log.warn(`agent-provision: failed to enforce Engram prompt config: ${err}`);
+        log.warn(`agent-provision: failed to enforce Engram prompt config: ${textFromUnknown(err)}`);
       }
       try {
         await persistCanonicalEngramProfile();
       } catch (err) {
-        log.warn(`agent-provision: failed to enforce Engram profile: ${err}`);
+        log.warn(`agent-provision: failed to enforce Engram profile: ${textFromUnknown(err)}`);
       }
     }
     seedVoiceConfig(def, log);
@@ -739,7 +731,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         );
       }
     } catch (err) {
-      log.warn(`agent-provision: failed to migrate prompt-config for '${agent.id}': ${err}`);
+      log.warn(`agent-provision: failed to migrate prompt-config for '${agent.id}': ${textFromUnknown(err)}`);
     }
   }
 
@@ -839,7 +831,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         log.info("agent-provision: updated openclaw.json with core agents");
       }
     } catch (err) {
-      log.warn(`agent-provision: failed to write openclaw.json: ${err}`);
+      log.warn(`agent-provision: failed to write openclaw.json: ${textFromUnknown(err)}`);
     }
   }
 
@@ -858,7 +850,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
       log.info(`agent-provision: seeded main agent workspace at ${defaultWorkspace} (${seeded.join(", ")})`);
     }
   } catch (err) {
-    log.warn(`agent-provision: failed to seed main agent workspace: ${err}`);
+    log.warn(`agent-provision: failed to seed main agent workspace: ${textFromUnknown(err)}`);
   }
 
   // Seed main agent voice config
@@ -872,7 +864,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         });
         log.info("agent-provision: seeded voice config for main agent");
       } catch (err) {
-        log.warn(`agent-provision: failed to seed main voice config: ${err}`);
+        log.warn(`agent-provision: failed to seed main voice config: ${textFromUnknown(err)}`);
       }
     }
   }

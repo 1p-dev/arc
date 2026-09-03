@@ -65,7 +65,7 @@ export function toAIFriendlyError(error: unknown, selector: string): Error {
     (message.includes("to be visible") || message.includes("not visible"))
   ) {
     return new Error(
-      `Element "${selector}" not found or not visible. ` + `Run a new snapshot to see current page elements.`,
+      `Element "${selector}" not found or not visible. Run a new snapshot to see current page elements.`,
     );
   }
 

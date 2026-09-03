@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import type { FlowdownPrebuildReadinessRecord } from "../../orchestration/types.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { verifyFlowdownPrebuildReadinessRecord } from "./operator-preflight.js";
 
 export const FLOWDOWN_READINESS_JOB_CREATE_MAX_AGE_MS = 2 * 60 * 60_000;
@@ -123,7 +124,7 @@ export function getIssuedFlowReadinessReport(reportId: string): IssuedFlowReadin
     readyForActivation: row.readyForActivation === 1 || row.readyForActivation === true,
     buildId: typeof row.buildId === "string" && row.buildId ? row.buildId : null,
     sourceHash: String(row.sourceHash),
-    ingressContractDigest: String(row.ingressDigest ?? ""),
+    ingressContractDigest: textFromUnknown(row.ingressDigest ?? ""),
     flowPath: String(row.flowPath),
     workspaceId: String(row.workspaceId),
     generatedAt: String(row.generatedAt),

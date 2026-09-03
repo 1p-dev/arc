@@ -678,7 +678,7 @@ function scheduleSessionTitleReconcile(storePath: string): void {
     return;
   }
   titleReconcileScheduled.add(agentId);
-  const hash = [...agentId].reduce((sum, char) => (sum + char.charCodeAt(0)) % 500, 0);
+  const hash = Array.from(agentId).reduce((sum, char) => (sum + char.charCodeAt(0)) % 500, 0);
   const runSlice = () => {
     try {
       const result = reconcileSessionTitleCacheBatch(storePath);

@@ -144,12 +144,14 @@ const BUILTIN_API_MAP = new Map<Api, ProviderStreams>(BUILTIN_APIS);
  */
 export function getBuiltInApiProvider(api: Api): Pick<ProviderStreams, "stream" | "streamSimple"> | undefined {
   const streams = BUILTIN_API_MAP.get(api);
+  // oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
   return streams ? { stream: streams.stream, streamSimple: streams.streamSimple } : undefined;
 }
 
 export function registerBuiltInApiProviders(): void {
   for (const [api, streams] of BUILTIN_APIS) {
     if (!getApiProvider(api)) {
+      // oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
       registerApiProvider({ api, stream: streams.stream, streamSimple: streams.streamSimple });
     }
   }
@@ -305,19 +307,35 @@ export async function completeSimple<TApi extends Api>(
   return streamSimple(model, context, options).result();
 }
 
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamAnthropic = anthropicMessagesStreams.stream;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamSimpleAnthropic = anthropicMessagesStreams.streamSimple;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamAzureOpenAIResponses = azureOpenAIResponsesStreams.stream;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamSimpleAzureOpenAIResponses = azureOpenAIResponsesStreams.streamSimple;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamGoogle = googleGenerativeAIStreams.stream;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamSimpleGoogle = googleGenerativeAIStreams.streamSimple;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamGoogleVertex = googleVertexStreams.stream;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamSimpleGoogleVertex = googleVertexStreams.streamSimple;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamMistral = mistralConversationsStreams.stream;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamSimpleMistral = mistralConversationsStreams.streamSimple;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamOpenAICodexResponses = openAICodexResponsesStreams.stream;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamSimpleOpenAICodexResponses = openAICodexResponsesStreams.streamSimple;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamOpenAICompletions = openAICompletionsStreams.stream;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamSimpleOpenAICompletions = openAICompletionsStreams.streamSimple;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamOpenAIResponses = openAIResponsesStreams.stream;
+// oxlint-disable-next-line typescript/unbound-method -- pi-ai's `lazyApi` returns arrow functions, so there is no `this` to lose.
 export const streamSimpleOpenAIResponses = openAIResponsesStreams.streamSimple;

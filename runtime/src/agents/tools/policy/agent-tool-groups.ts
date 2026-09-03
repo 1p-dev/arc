@@ -387,6 +387,11 @@ export const TOOLS_ANY_ACTIVE = [
   // guarded shared graph surface for regular agents; older raw project-admin
   // tools stay operator-only in TOOLS_PROJECT_ADMIN via TOOLS_MANAGEMENT.
   ...TOOLS_PROJECTS,
+  // Telephone lines and live-call control. Loadable by any active agent
+  // because a line is scoped to the agent that registered it; register and
+  // remove refuse non-owner senders in-tool, and every other action answers
+  // honestly when the agent has no line (routing to the phone-lines skill).
+  "phone_line",
   "context_connections",
   "fold_sources",
   // Memory discovery stays self-serve. Search eligibility now follows the

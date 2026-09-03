@@ -4,9 +4,9 @@
 // skill, and an operator's NOTES.md refinement of a bundled system skill.
 // The roots all three resolve through live here too.
 
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../canon/paths.js";
 import {
   getProjectSkill,
@@ -17,10 +17,9 @@ import {
   type ProjectSkillRef,
 } from "../projects/skills-store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { depId } from "./manifest.js";
-import { isSecretPath, walkFiles, walkFilesAsync } from "./pack-files.js";
+import { isSecretPath, walkFilesAsync } from "./pack-files.js";
 import { EmptyEntityError } from "./pack-types.js";
-import type { EntityPacker, ListContext, ListedEntity, PackContext } from "./pack-types.js";
+import type { EntityPacker, ListedEntity } from "./pack-types.js";
 import { sha256Buffer } from "./zip-stream.js";
 
 export function projectSkillArchiveBase(ref: ProjectSkillRef): string {

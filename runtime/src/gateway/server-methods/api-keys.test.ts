@@ -82,7 +82,7 @@ describe("apikeys.create", () => {
     }
     const listed = call("apikeys.list", {});
     await listed.run();
-    expect((ok(listed.respond)?.[1] as { keys: unknown[] }).keys).toHaveLength(0);
+    expect((ok(listed.respond)![1] as { keys: unknown[] }).keys).toHaveLength(0);
   });
 
   it("returns the plaintext token once, a redacted record, and broadcasts", async () => {
@@ -120,20 +120,22 @@ describe("apikeys.list", () => {
     const { respond, run } = call("apikeys.list", {});
     await run();
     expect(ok(respond)?.[0]).toBe(true);
-    expect((ok(respond)?.[1] as { keys: unknown[] }).keys).toEqual([]);
+    expect((ok(respond)![1] as { keys: unknown[] }).keys).toEqual([]);
   });
 
   it("lists every key newest first, in the redacted record shape", async () => {
     const first = await createKey({ name: "first" });
     await createKey({ name: "second" });
     await createKey({ name: "third" });
-    const firstId = (ok(first.respond)?.[1] as { record: { id: string } }).record.id;
+    const firstId = (ok(first.respond)![1] as { record: { id: string } }).record.id;
     await call("apikeys.revoke", { id: firstId }).run(); // Revoked rows stay listed.
 
     const { respond, run } = call("apikeys.list", {});
     await run();
-    const { keys } = ok(respond)?.[1] as { keys: Array<Record<string, unknown>> };
-    expect(keys.map((key) => key["name"]).toSorted()).toEqual(["first", "second", "third"]);
+    const { keys } = ok(respond)![1] as { keys: Array<Record<string, unknown>> };
+    expect(
+      keys.map((key) => key["name"]).toSorted((a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0)),
+    ).toEqual(["first", "second", "third"]);
     expect(Number(keys[0]["createdAt"])).toBeGreaterThanOrEqual(Number(keys[1]["createdAt"]));
     expect(Number(keys[1]["createdAt"])).toBeGreaterThanOrEqual(Number(keys[2]["createdAt"]));
     for (const key of keys) {
@@ -162,7 +164,7 @@ describe("apikeys.list", () => {
 describe("apikeys.revoke", () => {
   it("revokes a key once and broadcasts; a second revoke errors", async () => {
     const created = await createKey();
-    const id = (ok(created.respond)?.[1] as { record: { id: string } }).record.id;
+    const id = (ok(created.respond)![1] as { record: { id: string } }).record.id;
 
     const revoked = call("apikeys.revoke", { id });
     await revoked.run();
@@ -193,7 +195,7 @@ describe("endpoints.list", () => {
     const { respond, run } = call("endpoints.list", {});
     await run();
     expect(ok(respond)?.[0]).toBe(true);
-    const { endpoints } = ok(respond)?.[1] as { endpoints: Array<Record<string, unknown>> };
+    const { endpoints } = ok(respond)![1] as { endpoints: Array<Record<string, unknown>> };
     expect(endpoints).toHaveLength(PROTOCOL_PROXY_ENDPOINTS.length);
     for (const [index, endpoint] of PROTOCOL_PROXY_ENDPOINTS.entries()) {
       const descriptor = endpoints[index];

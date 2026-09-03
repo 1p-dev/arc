@@ -1,3 +1,11 @@
+import fsSync from "node:fs";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { AGENT_FILE_SCHEMA_VERSION } from "../config/agent-files.js";
+import { clearConfigCache, clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../config/config.js";
+import { clearConfigSnapshotCache, setRuntimeConfigSnapshotRefreshHandler } from "../config/io.js";
+import type { EasyConfig } from "../config/types.js";
 // The fixture that reproduces the #664 class: a config writer running inside a
 // BOOTED gateway, where `loadConfig()` returns the runtime snapshot rather than
 // a tracked disk read.
@@ -20,14 +28,7 @@
 // arrangement, and a fixture this subtle drifts the moment it is copied: the
 // files-only layout, the per-run `lastTouchedAt` and the two-argument
 // `setRuntimeConfigSnapshot` are each load-bearing.
-import fsSync from "node:fs";
-import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import { AGENT_FILE_SCHEMA_VERSION } from "../config/agent-files.js";
-import { clearConfigCache, clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../config/config.js";
-import { clearConfigSnapshotCache, setRuntimeConfigSnapshotRefreshHandler } from "../config/io.js";
-import type { EasyConfig } from "../config/types.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { withEnvAsync } from "./env.js";
 
 /** The nine-key registration mai's `main` carried, in its exact shape. */
@@ -131,5 +132,5 @@ export async function withBootedGateway(
 export function respondRefusals(respond: { mock: { calls: unknown[][] } }): string[] {
   return respond.mock.calls
     .filter((call) => call[0] === false)
-    .map((call) => String((call[2] as { message?: unknown } | undefined)?.message ?? ""));
+    .map((call) => textFromUnknown((call[2] as { message?: unknown } | undefined)?.message ?? ""));
 }

@@ -43,13 +43,11 @@ export async function configureGatewayForSetup(opts: ConfigureGatewayOptions): P
     flow === "quickstart"
       ? quickstartGateway.port
       : Number.parseInt(
-          String(
-            await prompter.text({
-              message: "Gateway port",
-              initialValue: String(localPort),
-              validate: (value) => (Number.isFinite(Number(value)) ? undefined : "Invalid port"),
-            }),
-          ),
+          await prompter.text({
+            message: "Gateway port",
+            initialValue: String(localPort),
+            validate: (value) => (Number.isFinite(Number(value)) ? undefined : "Invalid port"),
+          }),
           10,
         );
 
@@ -228,11 +226,11 @@ export async function configureGatewayForSetup(opts: ConfigureGatewayOptions): P
         });
         password = resolved.ref;
       } else {
-        password = String(
+        password = (
           (await prompter.text({
             message: "Gateway password",
             validate: validateGatewayPasswordInput,
-          })) ?? "",
+          })) ?? ""
         ).trim();
       }
     }

@@ -7,13 +7,12 @@ import type {
   FlowHealingPolicy,
   StepKeywords,
   BodyLine,
-  KeywordEntry,
   TriggerDeclaration,
   FlowShape,
 } from "./types.js";
 import { DEFAULT_FLOW_SHAPE } from "./types.js";
 
-const KNOWN_FLOW_SHAPES: readonly FlowShape[] = ["state-machine", "agent", "llm-stepped"];
+const KNOWN_FLOW_SHAPES: ReadonlySet<FlowShape> = new Set(["state-machine", "agent", "llm-stepped"]);
 
 /**
  * Read the flow's declared shape from the optional `## Shape` section. The
@@ -24,7 +23,9 @@ const KNOWN_FLOW_SHAPES: readonly FlowShape[] = ["state-machine", "agent", "llm-
 function parseShape(body: string): FlowShape {
   for (const m of body.matchAll(/`([a-z-]+)`/gi)) {
     const token = m[1].toLowerCase() as FlowShape;
-    if (KNOWN_FLOW_SHAPES.includes(token)) return token;
+    if (KNOWN_FLOW_SHAPES.has(token)) {
+      return token;
+    }
   }
   return DEFAULT_FLOW_SHAPE;
 }
@@ -53,8 +54,12 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   if (headerLine >= 0) {
     for (let i = headerLine + 1; i < lines.length; i++) {
       const t = lines[i].trim();
-      if (!t) continue;
-      if (t.startsWith(">")) description = t.replace(/^>\s*/, "").trim();
+      if (!t) {
+        continue;
+      }
+      if (t.startsWith(">")) {
+        description = t.replace(/^>\s*/, "").trim();
+      }
       break;
     }
   }
@@ -62,7 +67,7 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   // --- Collect ## sections (not ###) ---
   const sections: { title: string; start: number; end: number }[] = [];
   for (let i = 0; i < lines.length; i++) {
-    if (/^##\s+/.test(lines[i]) && !/^###/.test(lines[i])) {
+    if (/^##\s+/.test(lines[i]) && !lines[i].startsWith("###")) {
       sections.push({ title: lines[i].replace(/^##\s+/, "").trim(), start: i, end: -1 });
     }
   }
@@ -103,7 +108,9 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   if (inputsSec) {
     for (let i = inputsSec.start + 1; i <= inputsSec.end; i++) {
       const m = lines[i].match(/^-\s+`([^`]+)`\s*[-\u2013\u2014]\s*(.*)/);
-      if (m) inputs.push({ name: m[1].trim(), description: m[2].trim() });
+      if (m) {
+        inputs.push({ name: m[1].trim(), description: m[2].trim() });
+      }
     }
   }
 
@@ -153,7 +160,9 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
         // Try backticks: - `term` - meaning
         m = lines[i].match(/^-\s+`([^`]+)`\s*[-\u2013\u2014]\s*(.*)/);
       }
-      if (m) assumptions.push({ term: m[1].trim(), meaning: m[2].trim(), line: i + 1 });
+      if (m) {
+        assumptions.push({ term: m[1].trim(), meaning: m[2].trim(), line: i + 1 });
+      }
     }
   }
 
@@ -169,7 +178,9 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
     const headers: { name: string; line: number }[] = [];
     for (let i = stepsSec.start + 1; i <= stepsSec.end; i++) {
       const m = lines[i].match(/^###\s+(.+?)\s*$/);
-      if (m) headers.push({ name: m[1].trim(), line: i });
+      if (m) {
+        headers.push({ name: m[1].trim(), line: i });
+      }
     }
 
     for (let j = 0; j < headers.length; j++) {
@@ -252,7 +263,9 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
             notesLine = bl.lineNum;
             notes = ""; // mark as "started"
             inNotes = true;
-            if (m[1].trim()) notesParts.push(m[1]);
+            if (m[1].trim()) {
+              notesParts.push(m[1]);
+            }
             continue;
           }
         }
@@ -309,7 +322,9 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
           inExample = true;
           continue;
         }
-        if (inExample) exampleCall = (exampleCall + "\n" + text).trim();
+        if (inExample) {
+          exampleCall = (exampleCall + "\n" + text).trim();
+        }
       } else if (/^-\s+/.test(line)) {
         inExample = false;
         rawBullets.push(line);
@@ -368,7 +383,9 @@ function parseHealingPolicy(body: string): FlowHealingPolicy {
 }
 
 function extractHealingGuidance(body: string, headingPatterns: RegExp[], labelPattern: RegExp): string {
-  if (!body.trim()) return "";
+  if (!body.trim()) {
+    return "";
+  }
   const lines = body.split("\n");
   const parts: string[] = [];
   let collecting = false;
@@ -378,15 +395,21 @@ function extractHealingGuidance(body: string, headingPatterns: RegExp[], labelPa
       collecting = headingPatterns.some((pattern) => pattern.test(heading[1].trim()));
       continue;
     }
-    if (collecting) parts.push(line);
+    if (collecting) {
+      parts.push(line);
+    }
   }
   const fromHeading = parts.join("\n").trim();
-  if (fromHeading) return fromHeading;
+  if (fromHeading) {
+    return fromHeading;
+  }
 
   for (const line of lines) {
     const cleaned = line.trim().replace(/^[-*]\s+/, "");
     const label = cleaned.match(labelPattern);
-    if (label && label[1]?.trim()) return label[1].trim();
+    if (label && label[1]?.trim()) {
+      return label[1].trim();
+    }
   }
   return "";
 }
@@ -414,7 +437,9 @@ function parseTriggerBlock(
       break;
     }
   }
-  if (fenceStart < 0) return { triggers: [] };
+  if (fenceStart < 0) {
+    return { triggers: [] };
+  }
 
   // Find matching closing fence.
   let fenceEnd = -1;
@@ -504,9 +529,13 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
 
   for (const { text: raw, lineNum } of bodyLines) {
     const rawTrimmed = raw.trim();
-    if (!rawTrimmed) continue;
+    if (!rawTrimmed) {
+      continue;
+    }
     const indent = raw.search(/\S/);
-    if (indent < 0) continue;
+    if (indent < 0) {
+      continue;
+    }
 
     // Normalise: strip markdown prefixes for keyword matching, keep originals for enforcement
     const blockquote = rawTrimmed.startsWith("> ");
@@ -620,14 +649,18 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
       // Start of line (after optional bullet/quote markers).
       const startRe = new RegExp(`^\\s*(?:-\\s+)?(?:>\\s+)?(?:\\*\\*)?${kwName}(?:\\*\\*)?\\b`, "i");
       const m1 = trimmed.match(startRe);
-      if (m1) return m1;
+      if (m1) {
+        return m1;
+      }
       // After an IF / ELSE IF / ELSE preamble on the same line.
       const afterBranchRe = new RegExp(
         `\\*\\*(?:IF|ELSE(?:\\s+IF)?|ELSE)\\*\\*[^*\\n]*?(?:,\\s+|\\s+)(?:\\*\\*)?${kwName}(?:\\*\\*)?\\b`,
         "i",
       );
       const m2 = trimmed.match(afterBranchRe);
-      if (m2) return m2;
+      if (m2) {
+        return m2;
+      }
       return null;
     };
     if (!isHandlerLine) {
@@ -638,24 +671,26 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
       const stopM = atKeywordPosition("STOP");
       if (stopM) {
         const styled = /STOP/.test(stopM[0]) || isBold("STOP");
-        if (styled)
+        if (styled) {
           kw.STOP.push({
             ...base,
             text: rawTrimmed,
             uppercase: /STOP/.test(stopM[0]),
             bold: isBold("STOP"),
           });
+        }
       }
       const retM = atKeywordPosition("RETURN");
       if (retM) {
         const styled = /RETURN/.test(retM[0]) || isBold("RETURN");
-        if (styled)
+        if (styled) {
           kw.RETURN.push({
             ...base,
             text: rawTrimmed,
             uppercase: /RETURN/.test(retM[0]),
             bold: isBold("RETURN"),
           });
+        }
       }
     }
 
@@ -671,7 +706,7 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
 
     // ---- Delegation keywords (anywhere) ----
     const rfM = trimmed.match(/RUN\s+FLOW:\s*(\S+)/i);
-    if (rfM)
+    if (rfM) {
       kw.RUN_FLOW.push({
         ...base,
         text: rawTrimmed,
@@ -679,9 +714,10 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
         uppercase: /RUN\s+FLOW:/.test(trimmed),
         bold: isBold("RUN FLOW:"),
       });
+    }
 
     const rsM = trimmed.match(/RUN\s+SKILL:\s*(\S+)/i);
-    if (rsM)
+    if (rsM) {
       kw.RUN_SKILL.push({
         ...base,
         text: rawTrimmed,
@@ -689,15 +725,17 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
         uppercase: /RUN\s+SKILL:/.test(trimmed),
         bold: isBold("RUN SKILL:"),
       });
+    }
 
     const rjM = trimmed.match(/RUN\s+JOB:\s*(.*)/i);
-    if (rjM)
+    if (rjM) {
       kw.RUN_JOB.push({
         ...base,
         text: rawTrimmed,
         uppercase: /RUN\s+JOB:/.test(trimmed),
         bold: isBold("RUN JOB:"),
       });
+    }
 
     // RUN HELPER: `name` [ (timeout 5m) ]
     const rscM = trimmed.match(/RUN\s+HELPER:\s*(\S+)(?:\s*\(([^)]+)\))?/i);
@@ -713,7 +751,7 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
     }
 
     const aoM = trimmed.match(/ASK\s+OPERATOR:\s*(.*)/i);
-    if (aoM)
+    if (aoM) {
       kw.ASK_OPERATOR.push({
         ...base,
         text: rawTrimmed,
@@ -721,6 +759,7 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
         uppercase: /ASK\s+OPERATOR:/.test(trimmed),
         bold: isBold("ASK OPERATOR:"),
       });
+    }
   }
 
   return kw;
@@ -748,20 +787,30 @@ export function toKebabCase(str: string): string {
 function extractRetryDelay(text: string): number | null {
   // "with a <N> <unit> gap|delay"
   const withMatch = text.match(/with\s+a?\s*(\d+)[\s-]*(second|minute|hour)s?\s+(?:gap|delay)/i);
-  if (withMatch) return retryUnitToMs(parseInt(withMatch[1], 10), withMatch[2]);
+  if (withMatch) {
+    return retryUnitToMs(parseInt(withMatch[1], 10), withMatch[2]);
+  }
 
   // "<N> <unit>s apart"
   const apartMatch = text.match(/(\d+)[\s-]*(second|minute|hour)s?\s+apart/i);
-  if (apartMatch) return retryUnitToMs(parseInt(apartMatch[1], 10), apartMatch[2]);
+  if (apartMatch) {
+    return retryUnitToMs(parseInt(apartMatch[1], 10), apartMatch[2]);
+  }
 
   return null;
 }
 
 function retryUnitToMs(n: number, unit: string): number {
   const u = unit.toLowerCase();
-  if (u === "second") return n * 1_000;
-  if (u === "minute") return n * 60_000;
-  if (u === "hour") return n * 3_600_000;
+  if (u === "second") {
+    return n * 1_000;
+  }
+  if (u === "minute") {
+    return n * 60_000;
+  }
+  if (u === "hour") {
+    return n * 3_600_000;
+  }
   return 0;
 }
 
@@ -771,14 +820,26 @@ function retryUnitToMs(n: number, unit: string): number {
  * Returns milliseconds or null when no timeout clause is present.
  */
 function extractScriptTimeout(modifier: string | undefined): number | null {
-  if (!modifier) return null;
+  if (!modifier) {
+    return null;
+  }
   const m = modifier.match(/timeout\s+(\d+)\s*(ms|s|m|h)\b/i);
-  if (!m) return null;
+  if (!m) {
+    return null;
+  }
   const n = parseInt(m[1], 10);
   const u = m[2].toLowerCase();
-  if (u === "ms") return n;
-  if (u === "s") return n * 1_000;
-  if (u === "m") return n * 60_000;
-  if (u === "h") return n * 3_600_000;
+  if (u === "ms") {
+    return n;
+  }
+  if (u === "s") {
+    return n * 1_000;
+  }
+  if (u === "m") {
+    return n * 60_000;
+  }
+  if (u === "h") {
+    return n * 3_600_000;
+  }
   return null;
 }

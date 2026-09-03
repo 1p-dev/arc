@@ -1,4 +1,3 @@
-import path from "node:path";
 import { isWithin } from "../canon/paths.js";
 import { resolveSessionProjectWorkspace, resolveWorkspaceByPath } from "./session-project-workspace.js";
 

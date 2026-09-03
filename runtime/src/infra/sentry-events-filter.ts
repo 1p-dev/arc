@@ -18,7 +18,7 @@ export function buildCronEventPrompt(
         `Handle this internally and reply ${SENTRY_TOKEN} when nothing needs user-facing follow-up.`
       );
     }
-    return "A scheduled cron event was triggered, but no event content was found. " + `Reply ${SENTRY_TOKEN}.`;
+    return `A scheduled cron event was triggered, but no event content was found. Reply ${SENTRY_TOKEN}.`;
   }
   if (!deliverToUser) {
     return (

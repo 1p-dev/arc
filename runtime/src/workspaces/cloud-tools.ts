@@ -25,13 +25,7 @@ import {
   WorkspaceCloudSyncInput,
 } from "../agents/tools/registry/tool-schemas.js";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
-import {
-  isOAuthProvider,
-  type OAuthProvider,
-  type SyncDirection,
-  type Workspace,
-  type WorkspaceRemote,
-} from "../orchestration/types.js";
+import { isOAuthProvider, type SyncDirection, type Workspace, type WorkspaceRemote } from "../orchestration/types.js";
 import {
   listAccessibleWorkspaces,
   requireWorkspaceAccess,

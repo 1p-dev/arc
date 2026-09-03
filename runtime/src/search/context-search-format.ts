@@ -108,7 +108,13 @@ export function formatResults(opts: {
   }>;
   /** Canonical display rows after cross-query aggregation. */
   results: UnifiedResult[];
+  /** Strands that did not run, each with its reason. */
   skipped: string[];
+  /** Strands that ran and matched nothing (#676). A Fold source carries the
+   *  project reference it was searched against. */
+  emptyStrands?: string[];
+  /** Strands that returned rows which no longer appear in the display (#676). */
+  droppedStrands?: string[];
   elapsed: number;
   agentId: string;
   /** Sub-searches shed by gate admission deadline (backend at capacity). */
@@ -286,6 +292,21 @@ export function formatResults(opts: {
       lines.push(multi ? `[query ${i + 1}] ${error}` : error);
       lines.push("");
     }
+  }
+
+  // Every strand the call asked for is accounted for here or above: it
+  // produced rows, it failed on an error line, it ran and matched nothing, or
+  // it never ran and says why. Before #676 a source could do none of those and
+  // the answer still read as a success.
+  if (opts.emptyStrands && opts.emptyStrands.length > 0) {
+    lines.push(`No matches: ${opts.emptyStrands.join(", ")}`);
+    lines.push("");
+  }
+  if (opts.droppedStrands && opts.droppedStrands.length > 0) {
+    lines.push(
+      `Not shown (result cap): ${opts.droppedStrands.join(", ")} -- matched, then trimmed. Raise \`limit\` or narrow \`sources\` to see them.`,
+    );
+    lines.push("");
   }
 
   // Skipped providers (shared across buckets)

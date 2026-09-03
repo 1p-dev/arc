@@ -104,7 +104,7 @@ export async function readCoordinatedMemoryStates(
 ): Promise<Map<string, CoordinatedMemoryState>> {
   const coordinatorBySlug = await readCoordinatorStates(slugs);
   const result = new Map<string, CoordinatedMemoryState>();
-  for (const slug of [...new Set(slugs.map((value) => value.trim()).filter(Boolean))]) {
+  for (const slug of new Set(slugs.map((value) => value.trim()).filter(Boolean))) {
     const row = requireMemorySystem(slug);
     const coordinated = coordinatorBySlug.get(row.slug);
     if (!coordinated) {

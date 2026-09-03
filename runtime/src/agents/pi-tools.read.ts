@@ -669,7 +669,7 @@ export function createEasyReadTool(base: AnyAgentTool, options?: EasyReadToolOpt
       const normalized = normalizeToolParams(params) ?? params;
       const record = normalized && typeof normalized === "object" ? (normalized as Record<string, unknown>) : undefined;
       assertRequiredParams(record, CLAUDE_PARAM_GROUPS.read, base.name);
-      const filePath = typeof record?.path === "string" ? String(record.path) : "<unknown>";
+      const filePath = typeof record?.path === "string" ? record.path : "<unknown>";
       let result;
       try {
         result = await executeReadWithAdaptivePaging({

@@ -8,7 +8,7 @@ import {
   resetCpuTestOverrideForTests,
   setCpuTestOverride,
 } from "./resource-cpu-test-override.js";
-import { getGovernorPosture, resetResourceGovernorForTests, startResourceGovernor } from "./resource-governor.js";
+import { resetResourceGovernorForTests } from "./resource-governor.js";
 import {
   getResourceMonitorSnapshot,
   resetResourceMonitorForTests,

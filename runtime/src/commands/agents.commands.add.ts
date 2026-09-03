@@ -180,7 +180,7 @@ export async function agentsAddCommand(
         },
       }));
 
-    const agentName = String(name ?? "").trim();
+    const agentName = (name ?? "").trim();
     const agentId = normalizeAgentId(agentName);
     if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
       runtime.error(`"${agentId}" is reserved. Choose another name.`);
@@ -209,7 +209,7 @@ export async function agentsAddCommand(
       initialValue: workspaceDefault,
       validate: (value) => (value?.trim() ? undefined : "Required"),
     });
-    const workspaceDir = resolveUserPath(String(workspaceInput ?? "").trim() || workspaceDefault);
+    const workspaceDir = resolveUserPath((workspaceInput ?? "").trim() || workspaceDefault);
     const agentDir = resolveAgentDir(cfg, agentId);
 
     let nextConfig = applyAgentConfig(cfg, {

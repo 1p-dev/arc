@@ -26,6 +26,7 @@ import { randomUUID } from "node:crypto";
 import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { type Contact, type ContactChannel, type ContactKind, type ContactList, type ContactRef } from "./types.js";
 
 /**
@@ -61,7 +62,7 @@ function rowToContact(row: Row, channels: ContactChannel[]): Contact {
   return {
     id: String(row.id),
     listId: (row.listId as string | null) ?? MAIN_LIST_ID,
-    workspaceId: String(row.workspaceId ?? DEFAULT_CONTACTS_WORKSPACE_ID),
+    workspaceId: textFromUnknown(row.workspaceId ?? DEFAULT_CONTACTS_WORKSPACE_ID),
     displayName: String(row.displayName),
     kind: String(row.kind) as ContactKind,
     isPrimary: Number(row.isPrimary) === 1,
@@ -109,7 +110,7 @@ function safeJson(value: unknown): Record<string, unknown> | unknown[] | null {
     return null;
   }
   try {
-    return JSON.parse(String(value));
+    return JSON.parse(textFromUnknown(value));
   } catch {
     return null;
   }
@@ -312,7 +313,9 @@ export function listContacts(filter: ListContactsFilter): Contact[] {
     contacts = contacts.filter((c) => {
       const have = new Set(c.tags);
       for (const t of required) {
-        if (!have.has(t)) return false;
+        if (!have.has(t)) {
+          return false;
+        }
       }
       return true;
     });
@@ -335,7 +338,7 @@ export function countContacts(filter: ListContactsFilter): number {
   const row = getDb()
     .prepare(`SELECT COUNT(*) AS n FROM contacts WHERE ${clauses.join(" AND ")}`)
     .get(...sqlParams(...args)) as { n?: number } | undefined;
-  return Number(row?.n ?? 0);
+  return row?.n ?? 0;
 }
 
 /**

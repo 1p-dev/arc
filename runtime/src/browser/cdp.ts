@@ -135,8 +135,8 @@ export async function captureScreenshot(
         contentSize?: { width?: number; height?: number };
       };
       const size = metrics?.cssContentSize ?? metrics?.contentSize;
-      const width = Number(size?.width ?? 0);
-      const height = Number(size?.height ?? 0);
+      const width = size?.width ?? 0;
+      const height = size?.height ?? 0;
       if (width > 0 && height > 0) {
         clip = { x: 0, y: 0, width, height, scale: 1 };
       }
@@ -181,7 +181,7 @@ export async function createTargetViaCdp(opts: {
       appendCdpPath(opts.cdpUrl, "/json/version"),
       1500,
     );
-    const wsUrlRaw = String(version?.webSocketDebuggerUrl ?? "").trim();
+    const wsUrlRaw = (version?.webSocketDebuggerUrl ?? "").trim();
     wsUrl = wsUrlRaw ? normalizeCdpWsUrl(wsUrlRaw, opts.cdpUrl) : "";
     if (!wsUrl) {
       throw new Error("CDP /json/version missing webSocketDebuggerUrl");
@@ -192,7 +192,7 @@ export async function createTargetViaCdp(opts: {
     const created = (await send("Target.createTarget", { url: opts.url })) as {
       targetId?: string;
     };
-    const targetId = String(created?.targetId ?? "").trim();
+    const targetId = (created?.targetId ?? "").trim();
     if (!targetId) {
       throw new Error("CDP Target.createTarget returned no targetId");
     }

@@ -1,4 +1,5 @@
 import { runFfmpeg, runFfprobe, type MediaExecOptions } from "../media/ffmpeg-exec.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 
 export const LONG_AUDIO_SEGMENT_MS = 10 * 60_000;
 export const LONG_AUDIO_OVERLAP_MS = 5_000;
@@ -29,7 +30,7 @@ type FfprobeAudioJson = {
 type MediaCommandRunner = (args: string[], options?: MediaExecOptions) => Promise<string>;
 
 function parsePositiveSeconds(value: unknown): number | undefined {
-  const parsed = typeof value === "number" ? value : Number.parseFloat(String(value ?? ""));
+  const parsed = typeof value === "number" ? value : Number.parseFloat(textFromUnknown(value ?? ""));
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 

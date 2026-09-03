@@ -26,6 +26,10 @@
 #                                    for 18 lanes on 2026-08-31. The old
 #                                    "45-60" was stale and people planned on it.)
 #   scripts/test-all.sh --list       # print the lanes and exit
+#
+#   PIN-ONLY: TEST_ALL_FAKE_LANE_RC=<lane>=<rc> with TEST_ALL_ALLOW_FAKE=1 forces
+#   a lane's exit code so the verdict branches can be pinned by running this
+#   script. Refused with exit 7 without the allow flag. Never set on a real run.
 #   scripts/test-all.sh --with-e2e   # also run the e2e lane (see E2E below)
 #
 # LOCKING: shares one machine with other agents, so it serialises through
@@ -50,6 +54,34 @@ DIRTY_NOTE=""
 STOP_FILE="${TEST_ALL_STOP:-$ROOT/.local/tmp/test-all.stop}"
 drifted=0
 OUT="${TEST_ALL_OUT:-$ROOT/.local/tmp/test-all-$(date -u +%Y%m%dT%H%M%SZ)}"
+
+# PIN-ONLY LANE FAILURE INJECTION. TEST_ALL_FAKE_LANE_RC=<lane>=<rc>[,<lane>=<rc>]
+# forces a lane's exit code, so the verdict-precedence branches can be pinned by
+# RUNNING this script rather than reading it as text. It exists because the branch
+# it pins -- failure beats partial -- was silently wrong for weeks precisely
+# because nothing ran it, and the only genuinely failing lanes on any given box
+# are slow and box-specific, so a pin built on them is green in one place and red
+# in another.
+#
+# REFUSED (exit 7, loudly) unless TEST_ALL_ALLOW_FAKE=1 is also set. The workflow
+# never sets it. A real battery that somehow inherits the variable STOPS rather
+# than reporting an invented result: a hook that can lie about a lane's exit code
+# is worth having only if it cannot be switched on by accident.
+FAKE_RC="${TEST_ALL_FAKE_LANE_RC:-}"
+if [ -n "$FAKE_RC" ] && [ "${TEST_ALL_ALLOW_FAKE:-0}" != "1" ]; then
+  echo "REFUSING: TEST_ALL_FAKE_LANE_RC is set but TEST_ALL_ALLOW_FAKE=1 is not." >&2
+  echo "  That hook forces a lane's exit code and exists for the verdict pins only." >&2
+  echo "  A real run must never carry it: unset it, or set the allow flag deliberately." >&2
+  exit 7
+fi
+# Announced on every run that uses it, so a log carrying fake exits cannot be
+# mistaken for evidence by someone reading only the table.
+[ -n "$FAKE_RC" ] && echo "test-all: FAKE LANE EXIT CODES ACTIVE (${FAKE_RC}) -- PIN RUN, NOT EVIDENCE"
+fake_rc_for() {
+  [ -n "$FAKE_RC" ] || return 1
+  printf '%s' "$FAKE_RC" | tr ',' '\n' \
+    | awk -F= -v l="$1" '$1 == l { print $2; f=1 } END { exit !f }'
+}
 WITH_E2E=0
 USE_LOCK=1
 GATE=0
@@ -295,6 +327,11 @@ run_all() {
     echo "=== ${name} START ==="
     ( cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
     local rc=$?
+    local forced_rc
+    if forced_rc=$(fake_rc_for "$name"); then
+      echo "=== ${name}: FAKE EXIT ${forced_rc} (was ${rc}) -- pin run ==="
+      rc="$forced_rc"
+    fi
     # Counts come from the raw log, summed across every summary a lane prints
     # (runtime's runner emits one per sub-lane; reading only the last reports
     # a single small sub-lane as the whole lane).
@@ -316,6 +353,19 @@ run_all() {
     summary=$(python3 - "$OUT/$name.log" <<'PY'
 import re, sys
 t = open(sys.argv[1], errors="replace").read()
+# STRIP ANSI BEFORE ANYTHING PARSES THIS. vitest colours its summary, so in a
+# coloured run the line is "\x1b[2m Test Files \x1b[22m \x1b[1m\x1b[32m13 passed" --
+# the label sits behind an escape and the counts behind two more. Every row regex
+# below then matches nothing and the lane reports NO-SUMMARY, which is never a
+# pass, so a perfectly green lane FAILS ITS JOB. That is what the first CI
+# Release battery did: every vitest lane NO-SUMMARY while every typecheck lane
+# passed, because the typecheck lanes count `error TS` and never come through here.
+#
+# Diagnosed wrong once, worth recording: I first blamed indentation and proposed
+# `^[ \t]*` in place of `^ +`. Tested against the captured CI line, BOTH fail --
+# the leading space was always there. The escape was the whole cause, and the fix
+# that "looked right" would have shipped and left CI exactly as broken.
+t = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", t)
 # Three bugs lived in this block, every one found by READING output rather
 # than by anything failing:
 #  1. `set(...)` deduplicated summaries, so 54 sub-lanes each reporting
@@ -401,6 +451,11 @@ PY
     echo "=== ${name} START ==="
     ( cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
     local rc=$? errs base verdict
+    local forced_rc
+    if forced_rc=$(fake_rc_for "$name"); then
+      echo "=== ${name}: FAKE EXIT ${forced_rc} (was ${rc}) -- pin run ==="
+      rc="$forced_rc"
+    fi
     # NOT `|| echo 0`: grep -c PRINTS 0 and EXITS 1 when nothing matches, so the
     # fallback appends a second line and errs becomes "0\n0", which then fails
     # every integer comparison below with "integer expression expected" -- i.e.
@@ -465,14 +520,31 @@ PY
   # describes the tree you started with, not the tree you tested.
   local sha_end dirty_end n_end
   sha_end=$(git -C "$ROOT" rev-parse --short HEAD)
-  dirty_end=$(git -C "$ROOT" status --porcelain | grep -v "^??" | awk "{print \$2}")
+  # CONTENT changes only set drift. A MODE-only change (git reports `M` for a
+  # chmod) cannot alter what a lane compiled or executed, and pnpm chmods files
+  # at install: on a fileMode-aware checkout that made every CI job print DRIFT
+  # and "NOT GATE EVIDENCE" over a run whose tree never moved. `git diff
+  # --numstat` prints `0\t0` for a mode-only change, which is the discriminator.
+  #
+  # Mode changes are still PRINTED, deliberately. They are not always inert -- an
+  # exec bit matters to a script that gets exec'd -- so the run says so and lets
+  # a reader judge, rather than either voiding the table or hiding the fact.
+  dirty_end=$(git -C "$ROOT" diff HEAD --numstat 2>/dev/null \
+    | awk '$1 != "0" || $2 != "0" {print $3}')
   n_end=$(printf "%s" "$dirty_end" | grep -c . || true)
+  mode_only=$(git -C "$ROOT" diff HEAD --numstat 2>/dev/null \
+    | awk '$1 == "0" && $2 == "0" {print $3}')
+  n_mode=$(printf "%s" "$mode_only" | grep -c . || true)
   if [ "$sha_end" != "$sha" ] || [ "${n_end:-0}" -gt 0 ]; then
     echo "DRIFT: tree at launch ${sha}, at finish ${sha_end}"
     [ "$sha_end" != "$sha" ] && git -C "$ROOT" log --oneline "${sha}..${sha_end}" | sed "s/^/  commit: /"
     [ "${n_end:-0}" -gt 0 ] && echo "$dirty_end" | sed "s/^/  dirty at finish: /"
+    [ "${n_mode:-0}" -gt 0 ] && echo "  mode-only at finish (does NOT set drift): ${n_mode} file(s)"
     echo "DRIFT: lanes did not all read the same tree -- results are per-lane true, not single-sha"
     drifted=1
+  fi
+  if [ "${n_mode:-0}" -gt 0 ] && [ "${n_end:-0}" -eq 0 ] && [ "$sha_end" = "$sha" ]; then
+    echo "MODE-ONLY: ${n_mode} file(s) differ by permission bits only; content and HEAD unchanged, so this is NOT drift"
   fi
   [ -n "${skipped_lanes:-}" ] && echo "SKIPPED LANES: ${skipped_lanes} -- their results must come from a named earlier run; this run does not cover them"
   [ -n "${stopped_early:-}" ] && echo "STOPPED EARLY: sentinel honoured before lane ${stopped_early} -- PARTIAL run, not gate evidence"
@@ -483,6 +555,22 @@ PY
     echo "RESULT: NOT GATE EVIDENCE -- the tree moved during the run (see DRIFT above)"
     return 3
   fi
+  # FAILURE BEATS PARTIAL (operator ruling, 2026-09-03). This block used to
+  # return PARTIAL before it looked at `failed`, so a run that both skipped lanes
+  # AND had a genuinely failing lane exited 5. In a per-job CI matrix every job
+  # skips every other lane, so EVERY job exited 5 whatever its own lane did. The
+  # table always showed the lane's exit, so no reader was misled -- but the exit
+  # code has to tell the truth on its own, because something will key on it.
+  # PARTIAL now means only "everything that ran passed, but not everything ran".
+  #
+  # NOTE a baseline-met typecheck lane does NOT reach here: `failed` is set for a
+  # tc lane only on NEW ERRORS (see the tc loop), so tc-tests sitting at its
+  # known 23 is not a failure and a full battery does not become NOT CLEAN.
+  if [ "$failed" != "0" ]; then
+    echo "RESULT: NOT CLEAN -- see the lanes above with a non-zero exit or NO-SUMMARY"
+    [ -n "${skipped_lanes:-}" ] && echo "  (lanes were also skipped: ${skipped_lanes} -- so this is not a full run either)"
+    return 1
+  fi
   if [ "$GATE" = "1" ] && [ -n "${skipped_lanes:-}" ]; then
     echo "RESULT: PARTIAL GATE -- lanes skipped by selection (${skipped_lanes}); combine with a named earlier run and state both shas"
     return 5
@@ -490,10 +578,6 @@ PY
   if [ "$GATE" = "1" ] && [ -n "${stopped_early:-}" ]; then
     echo "RESULT: NOT GATE EVIDENCE -- run stopped early, lanes were skipped"
     return 3
-  fi
-  if [ "$failed" != "0" ]; then
-    echo "RESULT: NOT CLEAN -- see the lanes above with a non-zero exit or NO-SUMMARY"
-    return 1
   fi
   # A stopped run must never say "clean". It skipped lanes; what it did not run
   # cannot have passed. Caught by testing this very sentinel: the first version

@@ -44,7 +44,7 @@ export async function assertBrowserNavigationAllowed(
     lookupFn?: LookupFn;
   } & BrowserNavigationPolicyOptions,
 ): Promise<void> {
-  const rawUrl = String(opts.url ?? "").trim();
+  const rawUrl = (opts.url ?? "").trim();
   if (!rawUrl) {
     throw new InvalidBrowserNavigationUrlError("url is required");
   }
@@ -90,7 +90,7 @@ export async function assertBrowserNavigationResultAllowed(
     lookupFn?: LookupFn;
   } & BrowserNavigationPolicyOptions,
 ): Promise<void> {
-  const rawUrl = String(opts.url ?? "").trim();
+  const rawUrl = (opts.url ?? "").trim();
   if (!rawUrl) {
     return;
   }

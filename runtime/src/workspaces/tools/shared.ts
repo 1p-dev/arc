@@ -7,17 +7,14 @@
 import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
 import { getFlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
-import { getJob, getJobIdForSession, updatePlanTimestampForWorkspace } from "../../jobs/store/jobs.js";
+import { getJob, getJobIdForSession } from "../../jobs/store/jobs.js";
 import type { WorkspaceRef } from "../../orchestration/types.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import {
-  listAccessibleWorkspaces,
   isPathWithinWorkspace,
   requireWorkspaceBasePathAccess,
-  requireWorkspaceAccess,
   requireWorkspaceFileAccess,
-  resolveWorkspaceCallerProjectId,
   type WorkspaceAccessRequirement,
   type WorkspaceCallerContext,
 } from "../access.js";

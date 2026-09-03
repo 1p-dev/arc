@@ -224,7 +224,7 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
       // key, mirroring ONBOARDING_SESSION_PATH). Landing there auto-sends a hidden
       // kickoff that opens the agent's first meeting. Relay it with the operator
       // copy; do NOT auto-open it -- the operator clicks when ready.
-      const welcomeMeeting = !!outcome.applied.welcomeMeeting;
+      const welcomeMeeting = outcome.applied.welcomeMeeting;
       let welcomeUrl: string | undefined;
       let welcomeProjectWarning: string | undefined;
       if (welcomeMeeting) {

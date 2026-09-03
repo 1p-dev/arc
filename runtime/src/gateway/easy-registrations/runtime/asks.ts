@@ -48,11 +48,6 @@ import { callAgent, validateJsonSchema } from "../flowRuntimeGateway.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import { parseSkillNames } from "./skills-injection.js";
 
-type GatewayHandler = (args: {
-  params?: Record<string, unknown>;
-  respond: (ok: boolean, payload?: unknown) => void;
-}) => Promise<void> | void;
-
 const DEFAULT_AGENT_HARD_MS = 5 * 60_000;
 const DEFAULT_FLOW_HARD_MS = 24 * 3600_000;
 const ACCEPTANCE_FIXTURE_DELIVERY_TIMEOUT_MS = 5_000;
@@ -511,18 +506,6 @@ async function getRunBrief(_api: EasyPluginApi, runId: string): Promise<RunBrief
 // ---------------------------------------------------------------------------
 // helpers (kept independent from verbs.ts to avoid cross-imports)
 // ---------------------------------------------------------------------------
-
-function wrap(handler: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {
-  return async ({ params, respond }) => {
-    try {
-      const payload = await handler(params ?? {});
-      respond(true, payload);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      respond(false, { error: "flow_runtime_error", message });
-    }
-  };
-}
 
 function requiredString(value: unknown, name: string): string {
   if (typeof value !== "string" || !value.trim()) {

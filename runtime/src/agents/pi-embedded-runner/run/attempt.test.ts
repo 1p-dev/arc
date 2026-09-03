@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../../config/config.js";
 import { readEngramBasePrompt } from "../../../engram/base-prompt.js";
 import { appendBootstrapPromptWarning } from "../../bootstrap-budget.js";

@@ -23,6 +23,9 @@ import {
   type SendMessageOptions,
 } from "@/hooks/useChatSync";
 import { convertToThreadMessages } from "@/lib/message-converter";
+import { indexTelephonyCalls } from "@/lib/telephony-calls";
+import { clearTelephonyCalls, publishTelephonyCalls } from "@/lib/telephony-call-store";
+import { TelephonyCallsContext, type TelephonyCallsContextValue } from "@/components/assistant-ui/thread/contexts";
 import type { RawChatMessage, ThreadMessageLike } from "@/lib/message-converter";
 import { chatDebug } from "@/lib/chat-debug";
 import { writeComposerDraft } from "@/lib/composer-drafts";
@@ -536,6 +539,21 @@ export function AgentRuntimeProvider({
     onInlineUserTurnRejected: handleInlineUserTurnRejected,
     applyQueuedSessionSettings,
   });
+
+  // The telephone calls in the loaded transcript, derived once here from the
+  // full loaded list (not the windowed slice, so a call started before the
+  // visible window still counts as live). The thread reads it from context;
+  // the sidebar row, the header badge and the composer hint read the same
+  // index by session key from the store.
+  const telephonyCalls = useMemo(() => indexTelephonyCalls(messages), [messages]);
+  const telephonyCallsCtx = useMemo<TelephonyCallsContextValue>(
+    () => ({ sessionKey: effectiveKey, index: telephonyCalls }),
+    [effectiveKey, telephonyCalls],
+  );
+  useEffect(() => {
+    publishTelephonyCalls(effectiveKey, telephonyCalls);
+  }, [effectiveKey, telephonyCalls]);
+  useEffect(() => () => clearTelephonyCalls(effectiveKey), [effectiveKey]);
 
   const targetNavigationKey = entryNavigationKey(entryNavigationTarget ?? null);
   const requestedNavigationKey = targetNavigationKey
@@ -1486,9 +1504,11 @@ export function AgentRuntimeProvider({
       <ChatCompactionBannerContext.Provider value={isCompacting && !readOnly}>
       <ChatAudioAutoplayTargetsContext.Provider value={audioAutoplayTargets}>
       <ChatAudioPlaybackEventsContext.Provider value={audioPlaybackEvents}>
+      <TelephonyCallsContext.Provider value={telephonyCallsCtx}>
         <AssistantRuntimeProvider runtime={runtime}>
           {children}
         </AssistantRuntimeProvider>
+      </TelephonyCallsContext.Provider>
       </ChatAudioPlaybackEventsContext.Provider>
       </ChatAudioAutoplayTargetsContext.Provider>
       </ChatCompactionBannerContext.Provider>

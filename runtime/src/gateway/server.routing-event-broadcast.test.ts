@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { WebSocket } from "ws";
 import { emitRouteEvent } from "../agents/routing/events.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { installGatewayTestHooks, onceMessage, startConnectedServerWithClient } from "./test-helpers.server.js";
 
 installGatewayTestHooks({ scope: "suite" });
@@ -35,7 +36,7 @@ describe("routing.event on the operator socket", () => {
   test("route.resolved never reaches a client; the table events still do", async () => {
     const seen: RoutingEventFrame[] = [];
     const collector = (data: WebSocket.RawData) => {
-      const frame = JSON.parse(data.toString()) as RoutingEventFrame;
+      const frame = JSON.parse(textFromUnknown(data)) as RoutingEventFrame;
       if (frame.type === "event" && frame.event === "routing.event") {
         seen.push(frame);
       }

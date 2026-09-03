@@ -15,6 +15,7 @@ import * as crypto from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
 
 /**
@@ -244,13 +245,15 @@ export function saveCapturedToDisk(
       const payload = JSON.stringify(data) + "\n";
       const agentLevelPath = nodePath.join(workspaceDir, CAPTURE_FILENAME);
       await fs.writeFile(agentLevelPath, payload, "utf-8").catch((err: unknown) => {
-        logger.warn(`[prompt-capture] failed to persist agent-level capture for ${agentId}: ${err}`);
+        logger.warn(`[prompt-capture] failed to persist agent-level capture for ${agentId}: ${textFromUnknown(err)}`);
       });
       if (data.sessionKey) {
         const sessionPath = sessionCapturePath(workspaceDir, data.sessionKey);
         await fs.mkdir(nodePath.dirname(sessionPath), { recursive: true }).catch(() => {});
         await fs.writeFile(sessionPath, payload, "utf-8").catch((err: unknown) => {
-          logger.warn(`[prompt-capture] failed to persist per-session capture for ${data.sessionKey}: ${err}`);
+          logger.warn(
+            `[prompt-capture] failed to persist per-session capture for ${data.sessionKey}: ${textFromUnknown(err)}`,
+          );
         });
       }
     })

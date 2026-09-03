@@ -211,7 +211,7 @@ export function registerDefaultAuthTokenSuite(): void {
           const res = await connectReq(ws, scenario.opts);
           expect(res.ok, scenario.name).toBe(scenario.expectConnectOk);
           if (!scenario.expectConnectOk) {
-            expect(res.error?.message ?? "", scenario.name).toContain(String(scenario.expectConnectError ?? ""));
+            expect(res.error?.message ?? "", scenario.name).toContain(scenario.expectConnectError ?? "");
             continue;
           }
           if (scenario.expectStatusOk !== undefined) {
@@ -424,7 +424,7 @@ export function registerDefaultAuthTokenSuite(): void {
         error?: { message?: string };
       }>(ws, (o) => (o as { type?: string }).type === "res" && (o as { id?: string }).id === "h-bad");
       expect(res.ok).toBe(false);
-      expect(String(res.error?.message ?? "")).toContain("invalid connect params");
+      expect(res.error?.message ?? "").toContain("invalid connect params");
 
       const closeInfo = await closeInfoPromise;
       expect(closeInfo.code).toBe(1008);

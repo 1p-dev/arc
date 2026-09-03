@@ -165,7 +165,7 @@ export async function resolveDeliveryTarget(
     const resolvedAccountId = normalizeAccountId(accountId);
     const configuredAllowFromRaw = resolveWhatsAppAccount({ cfg, accountId: resolvedAccountId }).allowFrom ?? [];
     const configuredAllowFrom = configuredAllowFromRaw
-      .map((entry) => String(entry).trim())
+      .map((entry) => entry.trim())
       .filter((entry) => entry && entry !== "*")
       .map((entry) => normalizeWhatsAppTarget(entry))
       .filter((entry): entry is string => Boolean(entry));

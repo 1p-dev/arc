@@ -294,7 +294,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
           ? params.filename.trim().replace(/\.mp3$/i, "")
           : "";
       const now = new Date();
-      const stamp = `${now.toISOString().slice(0, 19).replace(/[-:T]/g, "")}`;
+      const stamp = now.toISOString().slice(0, 19).replace(/[-:T]/g, "");
       const baseName = explicitFilename || `${stamp}-${slugify(text)}`;
       const relPath = `audio/${baseName}.mp3`;
 

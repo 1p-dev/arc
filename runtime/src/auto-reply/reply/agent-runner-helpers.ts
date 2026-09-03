@@ -23,7 +23,7 @@ function resolveCurrentVerboseLevel(params: VerboseGateParams): VerboseLevel | u
   }
   try {
     const entry = SessionStore.get(params.storePath, params.sessionKey);
-    return normalizeVerboseLevel(String(entry?.verboseLevel ?? ""));
+    return normalizeVerboseLevel(entry?.verboseLevel ?? "");
   } catch {
     // ignore store read failures
     return undefined;
@@ -32,7 +32,7 @@ function resolveCurrentVerboseLevel(params: VerboseGateParams): VerboseLevel | u
 
 function createVerboseGate(params: VerboseGateParams, shouldEmit: (level: VerboseLevel) => boolean): () => boolean {
   // Normalize verbose values from session store/config so false/"false" still means off.
-  const fallbackVerbose = normalizeVerboseLevel(String(params.resolvedVerboseLevel ?? "")) ?? "off";
+  const fallbackVerbose = normalizeVerboseLevel(params.resolvedVerboseLevel ?? "") ?? "off";
   return () => {
     return shouldEmit(resolveCurrentVerboseLevel(params) ?? fallbackVerbose);
   };

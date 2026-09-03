@@ -269,7 +269,7 @@ function buildSystemRunInvokeParams(params: {
       timeoutMs: params.timeoutMs,
       needsScreenRecording: params.needsScreenRecording,
     },
-    idempotencyKey: String(params.idempotencyKey ?? randomIdempotencyKey()),
+    idempotencyKey: params.idempotencyKey ?? randomIdempotencyKey(),
   };
   if (params.approvalPlan.agentId ?? params.fallbackAgentId) {
     (invokeParams.params as Record<string, unknown>).agentId = params.approvalPlan.agentId ?? params.fallbackAgentId;
@@ -302,22 +302,22 @@ export function registerNodesInvokeCommands(nodes: Command) {
       .option("--idempotency-key <key>", "Idempotency key (optional)")
       .action(async (opts: NodesRpcOpts) => {
         await runNodesCommand("invoke", async () => {
-          const nodeId = await resolveNodeId(opts, String(opts.node ?? ""));
-          const command = String(opts.command ?? "").trim();
+          const nodeId = await resolveNodeId(opts, opts.node ?? "");
+          const command = (opts.command ?? "").trim();
           if (!nodeId || !command) {
             const { error } = getNodesTheme();
             defaultRuntime.error(error("--node and --command required"));
             defaultRuntime.exit(1);
             return;
           }
-          const params = JSON.parse(String(opts.params ?? "{}")) as unknown;
-          const timeoutMs = opts.invokeTimeout ? Number.parseInt(String(opts.invokeTimeout), 10) : undefined;
+          const params = JSON.parse(opts.params ?? "{}") as unknown;
+          const timeoutMs = opts.invokeTimeout ? Number.parseInt(opts.invokeTimeout, 10) : undefined;
 
           const invokeParams: Record<string, unknown> = {
             nodeId,
             command,
             params,
-            idempotencyKey: String(opts.idempotencyKey ?? randomIdempotencyKey()),
+            idempotencyKey: opts.idempotencyKey ?? randomIdempotencyKey(),
           };
           if (typeof timeoutMs === "number" && Number.isFinite(timeoutMs)) {
             invokeParams.timeoutMs = timeoutMs;
@@ -336,7 +336,7 @@ export function registerNodesInvokeCommands(nodes: Command) {
       .description("Run a shell command on a node (mac only)")
       .option("--node <idOrNameOrIp>", "Node id, name, or IP")
       .option("--cwd <path>", "Working directory")
-      .option("--env <key=val>", "Environment override (repeatable)", (value: string, prev: string[]) => [
+      .option("--env <key=val>", "Environment override (repeatable)", (value: string, prev: string[] = []) => [
         ...prev,
         value,
       ])
@@ -361,7 +361,7 @@ export function registerNodesInvokeCommands(nodes: Command) {
             throw new Error("command required");
           }
 
-          const nodeQuery = String(opts.node ?? "").trim() || execDefaults?.node?.trim() || "";
+          const nodeQuery = (opts.node ?? "").trim() || execDefaults?.node?.trim() || "";
           if (!nodeQuery) {
             throw new Error("node required (set --node or tools.exec.node)");
           }

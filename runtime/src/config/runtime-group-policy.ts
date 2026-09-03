@@ -135,7 +135,7 @@ export function findGroupLikeAllowFromEntries(params: {
   }
   const configuredGroupIds = new Set<string>();
   for (const id of params.groupIds ?? []) {
-    const trimmed = String(id).trim();
+    const trimmed = id.trim();
     // "*" is a legitimate wildcard in the groups map, never a misplaced entry.
     if (trimmed && trimmed !== "*") {
       configuredGroupIds.add(trimmed.toLowerCase());

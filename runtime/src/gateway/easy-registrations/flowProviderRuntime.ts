@@ -1,12 +1,9 @@
-import * as nodeFs from "node:fs";
-import * as nodePath from "node:path";
 import {
   parseChannelAdapterProviderId,
   reconcileChannelProvidersOnce,
   setChannelAdapterEnabled,
   startChannelProviderReconciler,
 } from "../../flowdown/ingress/channel-provider-reconciler.js";
-import { getAllFlowTriggerSubscriptions } from "../../flowdown/list.js";
 import { registerFlowRuntimeLocalBridgeHandlers } from "../../flowdown/runtime/local-bridge.js";
 import {
   buildProviderApprovalSummary,
@@ -19,11 +16,8 @@ import {
   stopFlowProviderRun,
 } from "../../flowdown/runtime/provider-supervisor.js";
 import { getFlowProviderVaultBinding, releaseFlowProviderVaultBinding } from "../../flowdown/runtime/provider-vault.js";
-import { fireCompiledTrigger } from "../../flowdown/runtime/trigger-fire.js";
 import {
-  countFlowProviderEventsSince,
   deleteFlowProviderStateValue,
-  disableFlowProvider,
   disableFlowProviders,
   discoverFlowProviders,
   getFlowProvider,
@@ -31,19 +25,10 @@ import {
   getFlowProviderState,
   listFlowProviderEvents,
   listFlowProviders,
-  recordFlowProviderEvent,
   setFlowProviderState,
   setFlowProviderStateValue,
-  updateFlowProviderEventDispatch,
 } from "../../flowdown/store/provider-registry.js";
-import type {
-  FlowProvider,
-  FlowProviderEvent,
-  FlowProviderRun,
-  FlowProviderRunStatus,
-  FlowProviderState,
-} from "../../flowdown/store/provider-registry.js";
-import type { FlowTriggerSubscription } from "../../flowdown/store/trigger-registry.js";
+import type { FlowProviderRunStatus, FlowProviderState } from "../../flowdown/store/provider-registry.js";
 import type { EasyPluginApi } from "../../plugins/types.js";
 import { executeInstalledFlowRuntimeCredentialRequest } from "./flowRuntimeGateway.js";
 
@@ -325,7 +310,7 @@ export function registerFlowProviderGateway(api: EasyPluginApi): void {
 }
 
 function createFlowProviderBridgeHandlers(
-  api: EasyPluginApi,
+  _api: EasyPluginApi,
 ): Map<string, (params: Record<string, unknown>) => Promise<unknown>> {
   const executeCredentialRequest = async (params: Record<string, unknown>) => {
     const providerId = await requireProviderId(params.providerId);

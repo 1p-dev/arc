@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { createTeammateTool } from "./teammate-tool.js";
 
 const config = {
@@ -121,7 +122,7 @@ describe("teammate tool", () => {
         label: "some-label",
         message: "Hello",
       });
-      const startError = String((startWithLabel.details as { error?: unknown } | undefined)?.error ?? "");
+      const startError = textFromUnknown((startWithLabel.details as { error?: unknown } | undefined)?.error ?? "");
       expect(startError).toContain("start does not accept label");
       // The point of the fix: the refusal has to carry the way forward.
       expect(startError).toContain("set-label");
@@ -133,7 +134,7 @@ describe("teammate tool", () => {
         sessionKey: "agent:researcher:main",
         message: "Hello",
       });
-      const sendError = String((sendWithAgentId.details as { error?: unknown } | undefined)?.error ?? "");
+      const sendError = textFromUnknown((sendWithAgentId.details as { error?: unknown } | undefined)?.error ?? "");
       expect(sendError).toContain("send does not accept agentId");
       expect(sendError).toContain("action=start");
     });

@@ -58,7 +58,7 @@ function insertJob(id: string): void {
 
 function jobCount(): number {
   const row = getOrchestrationDb().prepare("SELECT COUNT(*) AS n FROM jobs").get() as { n: number };
-  return Number(row.n);
+  return row.n;
 }
 
 describe("orchestration store: where the file is", () => {

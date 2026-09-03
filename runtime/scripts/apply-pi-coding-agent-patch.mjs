@@ -529,6 +529,7 @@ function replacePreparedTargets(prepared, options) {
       removeFileIfPresent(entry.temporaryPath);
     }
     if (rollbackErrors.length > 0) {
+      // oxlint-disable-next-line preserve-caught-error -- the AggregateError already carries `cause` and both errors.
       throw new AggregateError(
         [error, ...rollbackErrors],
         "Pi patch failed and its original files could not be restored completely.",

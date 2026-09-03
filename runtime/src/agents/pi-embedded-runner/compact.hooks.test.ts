@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ENGRAM_COMPLETION_ONLY_SYSTEM_PROMPT } from "../../engram/runtime-policy.js";
 import { estimateCompactionImmutablePromptTokens } from "../compaction-boundaries.js";
 import { resolveCompactionCharsPerToken } from "../compaction.js";
@@ -35,7 +35,6 @@ import {
   sessionManagerRef,
   sessionMessages,
   sessionCompactImpl,
-  truncateSessionAfterCompactionMock,
   triggerInternalHook,
 } from "./compact.hooks.harness.js";
 

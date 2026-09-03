@@ -16,7 +16,8 @@ type DeliverCompactionWarning = (params: DeliverSessionInputParams) => Promise<D
 type CompactionWarningLogger = (message: string) => void;
 
 export type CompactionWarningGenerationParams = {
-  compactionMarker: string | "none";
+  /** The marker, or the literal `"none"`. */
+  compactionMarker: string;
   provider: string;
   model: string;
 };
@@ -87,7 +88,8 @@ function readAssistantPromptObservation(message: unknown):
 }
 
 export type CompactionWarningRuntimeState = {
-  compactionMarker: string | "none";
+  /** The marker, or the literal `"none"`. */
+  compactionMarker: string;
   generation: string;
   initialState: CompactionWarningMonitorInitialState;
 };
