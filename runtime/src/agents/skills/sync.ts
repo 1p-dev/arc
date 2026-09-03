@@ -1292,53 +1292,152 @@ async function mergeOrphanMainSkillsIntoIndex(retired: string[]): Promise<number
 }
 
 /**
- * Discover SKILL.md files in an agent's workspace directory.
- * Scans for any SKILL.md at depth 1-2 (e.g. skills/foo/SKILL.md or foo/SKILL.md).
+ * Walk an agent's workspace for SKILL.md files at depth 1-2 (e.g.
+ * skills/foo/SKILL.md or foo/SKILL.md).
+ *
+ * Siblings are read TOGETHER. The walk's cost on a loaded host is not the size
+ * of the tree, it is the number of awaits: each one hands the process back to
+ * the event loop, and on a tenant serving turns that trip costs tens of
+ * milliseconds rather than a tenth of one. Read one directory after another
+ * and a 135-directory workspace pays 135 of those trips; read each level at
+ * once and it pays one per level (#678).
+ *
+ * `Promise.all` keeps the order of the array it is given, so the flattened
+ * result is still the depth-first order the sequential walk produced, and
+ * first-one-wins deduplication picks the same entry it picked before.
  */
-export async function discoverWorkspaceSkills(workspaceDir: string): Promise<SearchableSkill[]> {
-  const results: SearchableSkill[] = [];
+async function scanWorkspaceSkills(workspaceDir: string): Promise<SearchableSkill[]> {
+  async function scanDir(dir: string, depth: number): Promise<SearchableSkill[]> {
+    if (depth > 2) return [];
+    let entries: { name: string; isDirectory: () => boolean }[];
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    const nested = await Promise.all(
+      entries.map(async (entry): Promise<SearchableSkill[]> => {
+        if (entry.name.startsWith(".")) return [];
+        const fullPath = path.join(dir, entry.name);
+        if (entry.name === "SKILL.md" && depth > 0) {
+          const content = await readFileOrNull(fullPath);
+          if (!content) return [];
+          return [
+            {
+              name: parseFrontmatterField(content, "name") || path.basename(dir),
+              description: parseFrontmatterField(content, "description") || "",
+              emoji: parseFrontmatterField(content, "emoji") || parseEmojiFromMetadata(content),
+              tags: parseArrayField(content, "tags"),
+              tier: parseFrontmatterField(content, "tier") === "deferred" ? "deferred" : "core",
+              path: fullPath,
+              isWorkspaceLocal: true,
+            },
+          ];
+        }
+        if (entry.isDirectory()) return await scanDir(fullPath, depth + 1);
+        return [];
+      }),
+    );
+
+    return nested.flat();
+  }
+
   // Workspace-local skills OVERRIDE globals with the same name. We dedup
   // against other workspace-local entries only -- collisions with the
   // global index are resolved in searchSkills() by dropping the global
   // entry when a workspace-local one wins.
   const seenLocal = new Set<string>();
+  const results: SearchableSkill[] = [];
+  for (const skill of await scanDir(workspaceDir, 0)) {
+    if (seenLocal.has(skill.name)) continue; // duplicate workspace-local entry
+    seenLocal.add(skill.name);
+    results.push(skill);
+  }
+  return results;
+}
 
-  // Scan for SKILL.md files up to 2 levels deep
-  async function scanDir(dir: string, depth: number): Promise<void> {
-    if (depth > 2) return;
-    let entries: { name: string; isDirectory: () => boolean }[];
-    try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (entry.name.startsWith(".")) continue;
-      const fullPath = path.join(dir, entry.name);
-      if (entry.name === "SKILL.md" && depth > 0) {
-        const content = await readFileOrNull(fullPath);
-        if (content) {
-          const name = parseFrontmatterField(content, "name") || path.basename(dir);
-          if (seenLocal.has(name)) continue; // duplicate workspace-local entry
-          seenLocal.add(name);
-          results.push({
-            name,
-            description: parseFrontmatterField(content, "description") || "",
-            emoji: parseFrontmatterField(content, "emoji") || parseEmojiFromMetadata(content),
-            tags: parseArrayField(content, "tags"),
-            tier: parseFrontmatterField(content, "tier") === "deferred" ? "deferred" : "core",
-            path: fullPath,
-            isWorkspaceLocal: true,
-          });
-        }
-      } else if (entry.isDirectory()) {
-        await scanDir(fullPath, depth + 1);
-      }
-    }
+type WorkspaceScanCacheEntry = {
+  skills: SearchableSkill[];
+  rootMtimeMs: number;
+  skillsDirMtimeMs: number | null;
+  expiresAt: number;
+};
+
+/**
+ * Per-workspace memo of the workspace-local skill scan.
+ *
+ * `searchSkills` runs on every `context_search` and every `skills_search`, and
+ * it used to re-walk the caller's whole workspace each time. On ai.host.example.com
+ * that made the `skills` strand miss its 2000 ms budget on every call while
+ * every other in-process strand answered in under 600 ms; the same walk over a
+ * BIGGER workspace on an idle host costs 48 ms. The scan is not expensive, the
+ * repetition is (#678).
+ *
+ * The prompt-build path reached the same conclusion for the same function --
+ * `discoverWorkspaceSkillsCached` in visibility.ts -- so this is the same gate:
+ * a stat of the workspace root and of `<workspace>/skills`, which is where a
+ * forge install or an operator writes one. A TTL sits behind the gate because a
+ * SKILL.md added inside an existing sub-directory changes neither of those
+ * mtimes, and a search that never notices a new skill is worse than one that
+ * notices it late.
+ *
+ * On a `Symbol.for` slot for the reason the search index is: the plugin loader
+ * compiles this module in a registry of its own, and two module-scoped Maps
+ * would mean each graph pays its own first walk of every workspace.
+ */
+const WORKSPACE_SCAN_CACHE_KEY = Symbol.for("easy.agents.skills.workspace-scan-cache");
+const WORKSPACE_SCAN_TTL_MS = 30_000;
+
+const workspaceScanCache = resolveGlobalSingleton(
+  WORKSPACE_SCAN_CACHE_KEY,
+  () => new Map<string, WorkspaceScanCacheEntry>(),
+);
+
+/** Drop the workspace scan memo: a runtime skills refresh, and tests. */
+export function clearWorkspaceSkillScanCache(): void {
+  workspaceScanCache.clear();
+}
+
+async function mtimeMsOrNull(target: string): Promise<number | null> {
+  try {
+    return (await fs.stat(target)).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Discover SKILL.md files in an agent's workspace directory, memoised per
+ * workspace. Two stats instead of a walk on the common path; see
+ * `workspaceScanCache` for what invalidates it.
+ */
+export async function discoverWorkspaceSkills(workspaceDir: string): Promise<SearchableSkill[]> {
+  const [rootMtimeMs, skillsDirMtimeMs] = await Promise.all([
+    mtimeMsOrNull(workspaceDir),
+    mtimeMsOrNull(path.join(workspaceDir, "skills")),
+  ]);
+  // No workspace on disk: the walk would return nothing, and caching that would
+  // only hide the directory appearing.
+  if (rootMtimeMs === null) return [];
+
+  const cached = workspaceScanCache.get(workspaceDir);
+  if (
+    cached &&
+    cached.rootMtimeMs === rootMtimeMs &&
+    cached.skillsDirMtimeMs === skillsDirMtimeMs &&
+    Date.now() < cached.expiresAt
+  ) {
+    return cached.skills;
   }
 
-  await scanDir(workspaceDir, 0);
-  return results;
+  const skills = await scanWorkspaceSkills(workspaceDir);
+  workspaceScanCache.set(workspaceDir, {
+    skills,
+    rootMtimeMs,
+    skillsDirMtimeMs,
+    expiresAt: Date.now() + WORKSPACE_SCAN_TTL_MS,
+  });
+  return skills;
 }
 
 /**
@@ -1591,6 +1690,9 @@ export async function refreshSkillIndex(
   // delete folders out from under a running agent).
   const loaded = await loadBundledSkillIndex(bundledRoots);
   const skills = await discoverSkills(log, bundledRoots, loaded);
+  // A refresh is the "pick up what was just installed" path, so the memo of
+  // every workspace's own skills goes with the index it feeds.
+  clearWorkspaceSkillScanCache();
   await syncSkillFiles(skills, log);
   await ensureSkillsEnabled(skills, log);
   buildSearchIndex(skills);

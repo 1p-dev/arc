@@ -119,9 +119,9 @@ describe("workspace skill scan (#678)", () => {
     await discoverWorkspaceSkills(workspaceDir);
 
     expect(walk.readdirs).toBe(EXPECTED_READDIRS);
-    // Three levels are read, so three rounds; the slack absorbs a level that
-    // resolves before its siblings are queued. A sequential walk of this
-    // fixture opens 243.
+    // One round per level, and a level opens before the last read of the
+    // level above has settled, so this fixture opens two; the slack is for a
+    // host that separates them. A sequential walk of it opens 243.
     expect(walk.rounds).toBeLessThanOrEqual(6);
   });
 
