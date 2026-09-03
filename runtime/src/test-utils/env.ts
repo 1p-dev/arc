@@ -1,4 +1,51 @@
 import path from "node:path";
+import { findEasyEnvAlias } from "../canon/env-names.js";
+
+/**
+ * Clearing a canon-paired name clears BOTH its spellings.
+ *
+ * A pair is one fact under two names, and `readEasyEnv` falls back to the
+ * OpenClaw spelling, so removing only one of them leaves the fact standing:
+ * the suite believes it isolated itself and did not. Setting is not mirrored
+ * -- the Easy name is the one the read sites prefer, so setting it is enough
+ * to decide the answer, while a value that must reach a bare `env.EASY_X`
+ * read has to be written under that name by the caller.
+ *
+ * A record that names both spellings itself is left exactly as written: that
+ * is how a compat-window fixture pins one spelling on purpose.
+ *
+ * This is the fault that put four `easy-rename-171-jump` cases red on
+ * 2026-09-03: the suite cleared `OPENCLAW_TEST_FAST` while `test-env.ts` sets
+ * `EASY_TEST_FAST`, which is the spelling `canon/config-path.ts` reads, so the
+ * fast-path short-circuit it meant to switch off stayed on and the resolver
+ * answered the old names.
+ */
+function withClearedPairTwins(
+  env: Record<string, string | undefined>,
+): Record<string, string | undefined> {
+  const expanded: Record<string, string | undefined> = { ...env };
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined) {
+      continue;
+    }
+    const pair = findEasyEnvAlias(key);
+    if (!pair) {
+      continue;
+    }
+    const twin = key === pair.easy ? pair.legacy : pair.easy;
+    if (twin in env) {
+      continue;
+    }
+    expanded[twin] = undefined;
+  }
+  return expanded;
+}
+
+/** Both spellings of a canon-paired name, so a scrub removes the whole fact. */
+export function easyEnvNamesToClear(name: string): string[] {
+  const pair = findEasyEnvAlias(name);
+  return pair ? [pair.easy, pair.legacy] : [name];
+}
 
 export function captureEnv(keys: string[]) {
   const snapshot = new Map<string, string | undefined>();
@@ -29,15 +76,26 @@ function applyEnvValues(env: Record<string, string | undefined>): void {
   }
 }
 
+/**
+ * The overrides a path-resolution fixture has to take out of the way. The
+ * three canon-paired names expand to both spellings, because the resolver
+ * falls back to the OpenClaw one: an Easy-only scrub left a developer's
+ * `OPENCLAW_STATE_DIR` answering inside a fixture that thought it had a bare
+ * home.
+ */
+const PATH_RESOLUTION_OVERRIDE_NAMES = [
+  "EASY_HOME",
+  "EASY_STATE_DIR",
+  "EASY_BUNDLED_PLUGINS_DIR",
+] as const;
+
 const PATH_RESOLUTION_ENV_KEYS = [
   "HOME",
   "USERPROFILE",
   "HOMEDRIVE",
   "HOMEPATH",
-  "EASY_HOME",
-  "EASY_STATE_DIR",
-  "EASY_BUNDLED_PLUGINS_DIR",
-] as const;
+  ...PATH_RESOLUTION_OVERRIDE_NAMES.flatMap(easyEnvNamesToClear),
+];
 
 function resolveWindowsHomeParts(homeDir: string): { homeDrive?: string; homePath?: string } {
   if (process.platform !== "win32") {
@@ -62,10 +120,10 @@ export function createPathResolutionEnv(
     ...process.env,
     HOME: resolvedHome,
     USERPROFILE: resolvedHome,
-    EASY_HOME: undefined,
-    EASY_STATE_DIR: undefined,
-    EASY_BUNDLED_PLUGINS_DIR: undefined,
   };
+  for (const name of PATH_RESOLUTION_OVERRIDE_NAMES.flatMap(easyEnvNamesToClear)) {
+    nextEnv[name] = undefined;
+  }
 
   const windowsHome = resolveWindowsHomeParts(resolvedHome);
   nextEnv.HOMEDRIVE = windowsHome.homeDrive;
@@ -113,9 +171,10 @@ export function captureFullEnv() {
 }
 
 export function withEnv<T>(env: Record<string, string | undefined>, fn: () => T): T {
-  const snapshot = captureEnv(Object.keys(env));
+  const values = withClearedPairTwins(env);
+  const snapshot = captureEnv(Object.keys(values));
   try {
-    applyEnvValues(env);
+    applyEnvValues(values);
     return fn();
   } finally {
     snapshot.restore();
@@ -126,9 +185,10 @@ export async function withEnvAsync<T>(
   env: Record<string, string | undefined>,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const snapshot = captureEnv(Object.keys(env));
+  const values = withClearedPairTwins(env);
+  const snapshot = captureEnv(Object.keys(values));
   try {
-    applyEnvValues(env);
+    applyEnvValues(values);
     return await fn();
   } finally {
     snapshot.restore();

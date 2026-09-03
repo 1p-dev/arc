@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { easyEnvNamesToClear } from "../src/test-utils/env.js";
 
 type RestoreEntry = { key: string; value: string | undefined };
 
@@ -19,6 +20,21 @@ const PROVIDER_API_KEY_ENV_KEYS = [
   "KIMI_API_KEY",
   "KIMICODE_API_KEY",
 ] as const;
+
+/**
+ * Names the isolation has to remove, expanded to BOTH spellings of a canon
+ * pair. `readEasyEnv` falls back to the OpenClaw spelling, so deleting the
+ * Easy name alone leaves a developer's `OPENCLAW_STATE_DIR` (or config path,
+ * or gateway port) answering inside every suite that believes it has a bare
+ * temp home. The pair table is the canon's; this file states no legacy
+ * literal of its own.
+ */
+const SCRUBBED_OVERRIDE_NAMES = [
+  "EASY_STATE_DIR",
+  "EASY_CONFIG_PATH",
+  "EASY_GATEWAY_PORT",
+  "EASY_BRIDGE_PORT",
+].flatMap(easyEnvNamesToClear);
 
 function restoreEnv(entries: RestoreEntry[]): void {
   for (const { key, value } of entries) {
@@ -87,12 +103,9 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
     { key: "XDG_DATA_HOME", value: process.env.XDG_DATA_HOME },
     { key: "XDG_STATE_HOME", value: process.env.XDG_STATE_HOME },
     { key: "XDG_CACHE_HOME", value: process.env.XDG_CACHE_HOME },
-    { key: "EASY_STATE_DIR", value: process.env.EASY_STATE_DIR },
-    { key: "EASY_CONFIG_PATH", value: process.env.EASY_CONFIG_PATH },
-    { key: "EASY_GATEWAY_PORT", value: process.env.EASY_GATEWAY_PORT },
+    ...SCRUBBED_OVERRIDE_NAMES.map((key) => ({ key, value: process.env[key] })),
     { key: "OPENCLAW_BRIDGE_ENABLED", value: process.env.OPENCLAW_BRIDGE_ENABLED },
     { key: "OPENCLAW_BRIDGE_HOST", value: process.env.OPENCLAW_BRIDGE_HOST },
-    { key: "EASY_BRIDGE_PORT", value: process.env.EASY_BRIDGE_PORT },
     { key: "OPENCLAW_CANVAS_HOST_PORT", value: process.env.OPENCLAW_CANVAS_HOST_PORT },
     { key: "OPENCLAW_TEST_HOME", value: process.env.OPENCLAW_TEST_HOME },
     { key: "TELEGRAM_BOT_TOKEN", value: process.env.TELEGRAM_BOT_TOKEN },
@@ -114,15 +127,15 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
   process.env.OPENCLAW_TEST_HOME = tempHome;
   process.env.EASY_TEST_FAST = "1";
 
-  // Ensure test runs never touch the developer's real config/state, even if they have overrides set.
-  delete process.env.EASY_CONFIG_PATH;
-  // Prefer deriving state dir from HOME so nested tests that change HOME also isolate correctly.
-  delete process.env.EASY_STATE_DIR;
-  // Prefer test-controlled ports over developer overrides (avoid port collisions across platform-tests/workers).
-  delete process.env.EASY_GATEWAY_PORT;
+  // Never touch the developer's real config/state, even with overrides set;
+  // derive the state dir from HOME so nested tests that change HOME isolate
+  // too; and prefer test-controlled ports over developer overrides (port
+  // collisions across platform-tests workers). Both spellings, always.
+  for (const key of SCRUBBED_OVERRIDE_NAMES) {
+    delete process.env[key];
+  }
   delete process.env.OPENCLAW_BRIDGE_ENABLED;
   delete process.env.OPENCLAW_BRIDGE_HOST;
-  delete process.env.EASY_BRIDGE_PORT;
   delete process.env.OPENCLAW_CANVAS_HOST_PORT;
   // Avoid leaking real GitHub/Copilot tokens into non-live test runs.
   delete process.env.TELEGRAM_BOT_TOKEN;
