@@ -3,6 +3,10 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { shouldBuildBundledCluster } from "./lib/optional-bundled-clusters.mjs";
 import {
+  PLUGIN_MANIFEST_FILENAMES,
+  resolvePluginManifestPathIn,
+} from "./lib/plugin-manifest-filenames.mjs";
+import {
   removeFileIfExists,
   removePathIfExists,
   writeTextFileIfChanged,
@@ -187,7 +191,7 @@ export function copyBundledPluginMetadata(params = {}) {
     }
 
     const pluginDir = path.join(extensionsRoot, dirent.name);
-    const manifestPath = path.join(pluginDir, "openclaw.plugin.json");
+    const manifestPath = resolvePluginManifestPathIn(pluginDir);
     const distPluginDir = path.join(distExtensionsRoot, dirent.name);
     const packageJsonPath = path.join(pluginDir, "package.json");
     const packageJson = fs.existsSync(packageJsonPath)
@@ -200,7 +204,17 @@ export function copyBundledPluginMetadata(params = {}) {
 
     sourcePluginDirs.add(dirent.name);
 
-    const distManifestPath = path.join(distPluginDir, "openclaw.plugin.json");
+    // The dist copy keeps the spelling the source carries. A rebuild over a
+    // dist tree written before an extension changed spelling would otherwise
+    // leave both names there, and a directory carrying both is exactly what
+    // the loader's preference rule has to arbitrate at boot.
+    const manifestFilename = path.basename(manifestPath);
+    const distManifestPath = path.join(distPluginDir, manifestFilename);
+    for (const staleName of PLUGIN_MANIFEST_FILENAMES) {
+      if (staleName !== manifestFilename) {
+        removeFileIfExists(path.join(distPluginDir, staleName));
+      }
+    }
     const distPackageJsonPath = path.join(distPluginDir, "package.json");
     if (!fs.existsSync(manifestPath)) {
       removePathIfExists(distPluginDir);

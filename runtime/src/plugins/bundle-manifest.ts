@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isRecord } from "../utils.js";
-import { DEFAULT_PLUGIN_ENTRY_CANDIDATES, PLUGIN_MANIFEST_FILENAME } from "./manifest.js";
+import { DEFAULT_PLUGIN_ENTRY_CANDIDATES, hasPluginManifestIn } from "./manifest.js";
 import type { PluginBundleFormat } from "./types.js";
 
 export const CODEX_BUNDLE_MANIFEST_RELATIVE_PATH = ".codex-plugin/plugin.json";
@@ -419,7 +419,9 @@ export function detectBundleManifestFormat(rootDir: string): PluginBundleFormat 
   if (fs.existsSync(path.join(rootDir, CLAUDE_BUNDLE_MANIFEST_RELATIVE_PATH))) {
     return "claude";
   }
-  if (fs.existsSync(path.join(rootDir, PLUGIN_MANIFEST_FILENAME))) {
+  // Either spelling of the manifest pair means this is an Easy-format plugin,
+  // not one of the third-party bundle formats.
+  if (hasPluginManifestIn(rootDir)) {
     return null;
   }
   if (

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { EASY_PLUGIN_MANIFEST_FILENAME } from "./lib/plugin-manifest-filenames.mjs";
 import { stageBundledPluginRuntime } from "./stage-bundled-plugin-runtime.mjs";
 
 const warningFilterKey = Symbol.for("openclaw.warning-filter");
@@ -89,7 +90,7 @@ fs.writeFileSync(
   "utf8",
 );
 fs.writeFileSync(
-  path.join(distPluginDir, "openclaw.plugin.json"),
+  path.join(distPluginDir, EASY_PLUGIN_MANIFEST_FILENAME),
   JSON.stringify(
     {
       id: pluginId,

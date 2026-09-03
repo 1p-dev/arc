@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { shouldBuildBundledCluster } from "./optional-bundled-clusters.mjs";
+import {
+  resolvePluginManifestFilenameIn,
+  resolvePluginManifestPathIn,
+} from "./plugin-manifest-filenames.mjs";
 
 const TOP_LEVEL_PUBLIC_SURFACE_EXTENSIONS = new Set([".ts", ".js", ".mts", ".cts", ".mjs", ".cjs"]);
 
@@ -82,7 +86,8 @@ export function collectBundledPluginBuildEntries(params = {}) {
     }
 
     const pluginDir = path.join(extensionsRoot, dirent.name);
-    const manifestPath = path.join(pluginDir, "openclaw.plugin.json");
+    // Either spelling of the manifest pair marks a bundled extension.
+    const manifestPath = resolvePluginManifestPathIn(pluginDir);
     if (!fs.existsSync(manifestPath)) {
       continue;
     }
@@ -95,6 +100,7 @@ export function collectBundledPluginBuildEntries(params = {}) {
 
     entries.push({
       id: dirent.name,
+      manifestFilename: resolvePluginManifestFilenameIn(pluginDir),
       hasPackageJson: packageJson !== null,
       packageJson,
       sourceEntries: Array.from(
@@ -125,8 +131,8 @@ export function listBundledPluginPackArtifacts(params = {}) {
   const entries = collectBundledPluginBuildEntries(params);
   const artifacts = new Set();
 
-  for (const { id, hasPackageJson, sourceEntries } of entries) {
-    artifacts.add(`dist/extensions/${id}/openclaw.plugin.json`);
+  for (const { id, manifestFilename, hasPackageJson, sourceEntries } of entries) {
+    artifacts.add(`dist/extensions/${id}/${manifestFilename}`);
     if (hasPackageJson) {
       artifacts.add(`dist/extensions/${id}/package.json`);
     }

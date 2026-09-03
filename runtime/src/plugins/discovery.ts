@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { resolveUserPath } from "../utils.js";
 import { detectBundleManifestFormat, loadBundleManifest } from "./bundle-manifest.js";
@@ -868,7 +869,7 @@ function discoverBundledMetadataInDirectory(params: {
       },
       packageDir: rootDir,
       bundledManifest: entry.manifest,
-      bundledManifestPath: path.join(rootDir, "openclaw.plugin.json"),
+      bundledManifestPath: resolvePluginManifestPathIn(rootDir),
     });
   }
 

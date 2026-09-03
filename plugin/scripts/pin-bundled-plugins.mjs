@@ -20,14 +20,29 @@
 import * as fs from "fs";
 import * as path from "path";
 
+/**
+ * The manifest filename pair, in preference order. Owned by the canon
+ * (runtime/src/canon/plugin-manifest-filename.ts) and copied here because this
+ * script runs at container boot, before any TypeScript exists; the canon's own
+ * test pins this copy by source. Easy-authored extensions carry
+ * "easy.plugin.json", the ones inherited from the upstream fork keep
+ * "openclaw.plugin.json", and BOTH have to be read here: an id whose manifest
+ * this cannot find drops out of the bundled-wins map silently, which is issue
+ * #76's shape all over again.
+ */
+const PLUGIN_MANIFEST_FILENAMES = ["easy.plugin.json", "openclaw.plugin.json"];
+
 export function readManifestId(dir) {
-  try {
-    const raw = fs.readFileSync(path.join(dir, "openclaw.plugin.json"), "utf-8");
-    const id = JSON.parse(raw)?.id;
-    return typeof id === "string" && id ? id : null;
-  } catch {
-    return null;
+  for (const filename of PLUGIN_MANIFEST_FILENAMES) {
+    try {
+      const raw = fs.readFileSync(path.join(dir, filename), "utf-8");
+      const id = JSON.parse(raw)?.id;
+      if (typeof id === "string" && id) return id;
+    } catch {
+      // Absent or unreadable under this spelling; try the next.
+    }
   }
+  return null;
 }
 
 /**

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
 
 type PluginManifestShape = {
   id?: unknown;
@@ -57,7 +58,9 @@ function readBundledPluginRecords(): BundledPluginRecord[] {
   for (const dirName of fs.readdirSync(EXTENSIONS_ROOT).toSorted()) {
     const rootDir = path.join(EXTENSIONS_ROOT, dirName);
     const packagePath = path.join(rootDir, "package.json");
-    const manifestPath = path.join(rootDir, "openclaw.plugin.json");
+    // Either spelling of the manifest pair: Easy-authored extensions carry
+    // easy.plugin.json, the inherited ones keep openclaw.plugin.json.
+    const manifestPath = resolvePluginManifestPathIn(rootDir);
     if (!fs.existsSync(packagePath) || !fs.existsSync(manifestPath)) {
       continue;
     }
@@ -111,7 +114,7 @@ describe("bundled plugin naming guardrails", () => {
 
     expect(
       mismatches,
-      `Bundled extension directory names should match openclaw.plugin.json:id. If a legacy exception is unavoidable, add it to DIR_ID_EXCEPTIONS with a comment.\nFound: ${mismatches.join(", ") || "<none>"}`,
+      `Bundled extension directory names should match the plugin manifest id. If a legacy exception is unavoidable, add it to DIR_ID_EXCEPTIONS with a comment.\nFound: ${mismatches.join(", ") || "<none>"}`,
     ).toEqual([]);
   });
 
@@ -144,7 +147,7 @@ describe("bundled plugin naming guardrails", () => {
 
     expect(
       mismatches,
-      `Bundled openclaw.channel.id values must match openclaw.plugin.json:id for the owning plugin.\nFound: ${mismatches.join(", ") || "<none>"}`,
+      `Bundled openclaw.channel.id values must match the plugin manifest id for the owning plugin.\nFound: ${mismatches.join(", ") || "<none>"}`,
     ).toEqual([]);
   });
 });
