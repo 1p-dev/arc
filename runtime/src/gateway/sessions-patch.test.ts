@@ -259,6 +259,71 @@ describe("gateway sessions patch", () => {
     expectPatchError(result, "invalid elevatedLevel");
   });
 
+  test("a swap to another model drops the chat's own thinking level (O3)", async () => {
+    const store: Record<string, SessionEntry> = {
+      [MAIN_SESSION_KEY]: {
+        providerOverride: "anthropic",
+        modelOverride: "claude-sonnet-4-6",
+        thinkingLevel: "high",
+      } as SessionEntry,
+    };
+    const entry = expectPatchOk(
+      await runPatch({
+        cfg: createAllowlistedAnthropicModelCfg(),
+        store,
+        patch: { key: MAIN_SESSION_KEY, model: "openai/gpt-5.2" },
+        loadGatewayModelCatalog: async () => [
+          { provider: "anthropic", id: "claude-sonnet-4-6", name: "sonnet" },
+          { provider: "openai", id: "gpt-5.2", name: "gpt" },
+        ],
+      }),
+    );
+    expect(entry.modelOverride).toBe("gpt-5.2");
+    expect(entry.thinkingLevel).toBeUndefined();
+  });
+
+  test("a swap that names a level alongside the model keeps that level", async () => {
+    const store: Record<string, SessionEntry> = {
+      [MAIN_SESSION_KEY]: {
+        providerOverride: "anthropic",
+        modelOverride: "claude-sonnet-4-6",
+        thinkingLevel: "high",
+      } as SessionEntry,
+    };
+    const entry = expectPatchOk(
+      await runPatch({
+        cfg: createAllowlistedAnthropicModelCfg(),
+        store,
+        patch: { key: MAIN_SESSION_KEY, model: "openai/gpt-5.2", thinkingLevel: "low" },
+        loadGatewayModelCatalog: async () => [
+          { provider: "anthropic", id: "claude-sonnet-4-6", name: "sonnet" },
+          { provider: "openai", id: "gpt-5.2", name: "gpt" },
+        ],
+      }),
+    );
+    expect(entry.modelOverride).toBe("gpt-5.2");
+    expect(entry.thinkingLevel).toBe("low");
+  });
+
+  test("re-picking the model the chat is already on keeps its thinking level", async () => {
+    const store: Record<string, SessionEntry> = {
+      [MAIN_SESSION_KEY]: {
+        providerOverride: "anthropic",
+        modelOverride: "claude-sonnet-4-6",
+        thinkingLevel: "high",
+      } as SessionEntry,
+    };
+    const entry = expectPatchOk(
+      await runPatch({
+        cfg: createAllowlistedAnthropicModelCfg(),
+        store,
+        patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-sonnet-4-6" },
+        loadGatewayModelCatalog: async () => [{ provider: "anthropic", id: "claude-sonnet-4-6", name: "sonnet" }],
+      }),
+    );
+    expect(entry.thinkingLevel).toBe("high");
+  });
+
   test("clears auth overrides when model patch changes", async () => {
     const store: Record<string, SessionEntry> = {
       "agent:main:main": {
