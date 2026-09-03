@@ -1,5 +1,5 @@
 import JSON5 from "json5";
-import { LEGACY_MANIFEST_KEYS, MANIFEST_KEY } from "../compat/legacy-names.js";
+import { readFrontmatterMetadataBlock } from "../canon/frontmatter-metadata-key.js";
 import { parseBooleanValue } from "../utils/boolean.js";
 
 export function normalizeStringList(input: unknown): string[] {
@@ -38,19 +38,9 @@ export function resolveEasyManifestBlock(params: {
   }
 
   try {
-    const parsed = JSON5.parse(raw);
-    if (!parsed || typeof parsed !== "object") {
-      return undefined;
-    }
-
-    const manifestKeys = [MANIFEST_KEY, ...LEGACY_MANIFEST_KEYS];
-    for (const key of manifestKeys) {
-      const candidate = (parsed as Record<string, unknown>)[key];
-      if (candidate && typeof candidate === "object") {
-        return candidate as Record<string, unknown>;
-      }
-    }
-    return undefined;
+    // Both spellings, canonical first: shipped files carry the Easy key, and a
+    // skill or hook authored anywhere else keeps its own (canon/frontmatter-metadata-key.ts).
+    return readFrontmatterMetadataBlock(JSON5.parse(raw));
   } catch {
     return undefined;
   }

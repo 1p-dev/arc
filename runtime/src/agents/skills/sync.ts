@@ -37,6 +37,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { newStemmer } from "snowball-stemmers";
+import { readFrontmatterMetadataBlock } from "../../canon/frontmatter-metadata-key.js";
 import {
   easyConfigHomePath,
   easyStatePath,
@@ -693,19 +694,19 @@ async function discoverSkills(
   return skills;
 }
 
-/** Try to extract emoji from metadata JSON: {"openclaw": {"emoji": "X"}} */
+/** Try to extract emoji from metadata JSON: {"easy": {"emoji": "X"}} (or the legacy key). */
 function parseEmojiFromMetadata(content: string): string | undefined {
   const metaRaw = parseFrontmatterField(content, "metadata");
   if (metaRaw) {
     try {
-      const meta = JSON.parse(metaRaw);
-      if (meta?.openclaw?.emoji) return meta.openclaw.emoji;
+      const emoji = readFrontmatterMetadataBlock(JSON.parse(metaRaw))?.emoji;
+      if (typeof emoji === "string" && emoji) return emoji;
     } catch {
       // multi-line or JSON5 metadata -- fall through to the regex below
     }
   }
   // Fallback: pull the emoji straight out of the frontmatter block, robust to
-  // multi-line / trailing-comma metadata (common in imported openclaw skills).
+  // multi-line / trailing-comma metadata (common in imported third-party skills).
   const fm = content.replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---/);
   const m = fm?.[1].match(/"emoji"\s*:\s*"([^"]+)"/);
   return m?.[1];
