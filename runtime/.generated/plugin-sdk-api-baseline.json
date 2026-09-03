@@ -254,7 +254,7 @@
           "kind": "type",
           "source": {
             "line": 32,
-            "path": "src/config/types.openclaw.ts"
+            "path": "src/config/types.easy.ts"
           }
         },
         {
@@ -335,7 +335,7 @@
           "kind": "type",
           "source": {
             "line": 32,
-            "path": "src/config/types.openclaw.ts"
+            "path": "src/config/types.easy.ts"
           }
         },
         {
@@ -434,7 +434,7 @@
           "kind": "type",
           "source": {
             "line": 32,
-            "path": "src/config/types.openclaw.ts"
+            "path": "src/config/types.easy.ts"
           }
         },
         {
@@ -2413,7 +2413,7 @@
           "exportName": "buildCommandsMessage",
           "kind": "function",
           "source": {
-            "line": 964,
+            "line": 965,
             "path": "src/auto-reply/status.ts"
           }
         },
@@ -2422,7 +2422,7 @@
           "exportName": "buildCommandsMessagePaginated",
           "kind": "function",
           "source": {
-            "line": 973,
+            "line": 974,
             "path": "src/auto-reply/status.ts"
           }
         },
@@ -2458,7 +2458,7 @@
           "exportName": "buildHelpMessage",
           "kind": "function",
           "source": {
-            "line": 844,
+            "line": 845,
             "path": "src/auto-reply/status.ts"
           }
         },
@@ -3424,7 +3424,7 @@
           "kind": "type",
           "source": {
             "line": 32,
-            "path": "src/config/types.openclaw.ts"
+            "path": "src/config/types.easy.ts"
           }
         },
         {
@@ -3532,7 +3532,7 @@
           "kind": "type",
           "source": {
             "line": 32,
-            "path": "src/config/types.openclaw.ts"
+            "path": "src/config/types.easy.ts"
           }
         },
         {
@@ -4501,7 +4501,7 @@
           "kind": "type",
           "source": {
             "line": 32,
-            "path": "src/config/types.openclaw.ts"
+            "path": "src/config/types.easy.ts"
           }
         },
         {
@@ -4573,7 +4573,7 @@
           "kind": "type",
           "source": {
             "line": 32,
-            "path": "src/config/types.openclaw.ts"
+            "path": "src/config/types.easy.ts"
           }
         },
         {
@@ -5106,7 +5106,7 @@
           "kind": "type",
           "source": {
             "line": 32,
-            "path": "src/config/types.openclaw.ts"
+            "path": "src/config/types.easy.ts"
           }
         },
         {
@@ -5555,7 +5555,7 @@
           "kind": "type",
           "source": {
             "line": 32,
-            "path": "src/config/types.openclaw.ts"
+            "path": "src/config/types.easy.ts"
           }
         },
         {
