@@ -29,6 +29,11 @@ const requiredPathGroups = [
   "dist/build-info.json",
   "dist/channel-catalog.json",
   "dist/control-ui/index.html",
+  // The sandbox provisioning CLI. `/usr/local/bin/sandbox-agent` is reconciled
+  // at boot against the copy this package ships, so a tarball without it leaves
+  // every bare-metal host on whatever CLI it last had -- silently, for months
+  // (#669 follow-up). Copied in by scripts/copy-sandbox-cli.ts.
+  "dist/sandbox-agent.sh",
   // Every pinned patch the postinstall driver applies, derived from the driver's
   // own manifest so a new patch cannot be added without the tarball carrying it.
   // That is the half of the two-place rule the pi-ai patch missed on 2026-09-02.
