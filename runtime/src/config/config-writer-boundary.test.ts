@@ -771,7 +771,7 @@ describe("production config writer boundary", () => {
   it("keeps boot and first-create scripts off non-exclusive canonical config writes", async () => {
     const dockerSetup = await readRepoSource("ops/deploy/docker-setup.mjs");
     const pinBundled = await readRepoSource("ops/deploy/pin-bundled-plugins.mjs");
-    const sandboxAgent = await readRepoSource("plugin/scripts/sandbox-agent.sh");
+    const sandboxAgent = await readRepoSource("runtime/scripts/sandbox-agent.sh");
     const podmanSetup = await readRepoSource("runtime/scripts/podman/setup.sh");
     const podmanRun = await readRepoSource("runtime/scripts/run-openclaw-podman.sh");
 
@@ -780,11 +780,11 @@ describe("production config writer boundary", () => {
       ["ops/deploy/docker-setup.mjs: raw canonical writer", dockerSetup, /\bwriteConfigFileAtomic\(CONFIG_FILE\b/u],
       ["ops/deploy/docker-setup.mjs: non-exclusive seed", dockerSetup, /\bcopyFileSync\(SEED_CONFIG,\s*CONFIG_FILE\b/u],
       ["ops/deploy/pin-bundled-plugins.mjs: raw canonical writer", pinBundled, /\bfs\.writeFileSync\(configFile\b/u],
-      ["plugin/scripts/sandbox-agent.sh: root create mutation", sandboxAgent, /\bwrite_openclaw_entry\s*\(\)/u],
-      ["plugin/scripts/sandbox-agent.sh: Python root write", sandboxAgent, /\bp\.write_text\(/u],
-      ["plugin/scripts/sandbox-agent.sh: Python root replacement", sandboxAgent, /\bos\.replace\(tmp,\s*p\)/u],
-      ["plugin/scripts/sandbox-agent.sh: direct agent-file unlink", sandboxAgent, /\baf\.unlink\(\)/u],
-      ["plugin/scripts/sandbox-agent.sh: inline registration rewrite", sandboxAgent, /c\["agents"\]\["list"\]/u],
+      ["runtime/scripts/sandbox-agent.sh: root create mutation", sandboxAgent, /\bwrite_openclaw_entry\s*\(\)/u],
+      ["runtime/scripts/sandbox-agent.sh: Python root write", sandboxAgent, /\bp\.write_text\(/u],
+      ["runtime/scripts/sandbox-agent.sh: Python root replacement", sandboxAgent, /\bos\.replace\(tmp,\s*p\)/u],
+      ["runtime/scripts/sandbox-agent.sh: direct agent-file unlink", sandboxAgent, /\baf\.unlink\(\)/u],
+      ["runtime/scripts/sandbox-agent.sh: inline registration rewrite", sandboxAgent, /c\["agents"\]\["list"\]/u],
       [
         "runtime/scripts/podman/setup.sh: non-exclusive first create",
         podmanSetup,
@@ -871,7 +871,7 @@ describe("production config writer boundary", () => {
   });
 
   it("keeps sandbox lifecycle OS-only while retaining shipped no-op flags", async () => {
-    const source = await readRepoSource("plugin/scripts/sandbox-agent.sh");
+    const source = await readRepoSource("runtime/scripts/sandbox-agent.sh");
 
     expect(source).toMatch(/--no-register\)\s+shift/u);
     expect(source).toMatch(/--no-unregister\)\s+shift/u);

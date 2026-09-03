@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const scriptPath = path.join(repoRoot, "plugin", "scripts", "sandbox-agent.sh");
+const scriptPath = path.join(repoRoot, "runtime", "scripts", "sandbox-agent.sh");
 const toolPath = path.join(repoRoot, "runtime", "src", "agents", "registry", "create.ts");
 
 /**

@@ -48,9 +48,9 @@ The one upgrader note on the legacy configuration and environment spellings live
 
 ## What is left under `plugin/`
 
-`plugin/package.json` is private and marked retired in its own `//` key. `plugin/scripts/` holds the container pre-flight tooling that runs before the runtime starts, plus the sandbox shell scripts the image copies; a guard test stops any of it resolving a path outside the package. `plugin/skills-lanonly/` parks four skills that need the operator's own local network, and nothing scans, syncs or indexes it.
+`plugin/package.json` is private and marked retired in its own `//` key. The container pre-flight that runs before the runtime starts lives in `ops/deploy/`, beside `start.sh` and shipped to `/app/deploy`; a guard test stops it resolving a path outside the runtime package. The sandbox shell helpers the image copies live in `runtime/scripts/`. `plugin/skills-lanonly/` parks four skills that need the operator's own local network, and nothing scans, syncs or indexes it.
 
-One migration seam outlived the move: `easy/plugin-sdk/easy-filesystem-migrations`, kept because `plugin/scripts/docker-setup.mjs` resolves it by bare specifier at container pre-flight. The rest of the plugin SDK under `runtime/src/plugin-sdk/` is the extension surface, not migration scaffolding: see [Plugin SDK and extensions](../runtime/plugins-and-extensions.md).
+One migration seam outlived the move: `easy/plugin-sdk/easy-filesystem-migrations`, kept because `ops/deploy/docker-setup.mjs` resolves it by bare specifier at container pre-flight. The rest of the plugin SDK under `runtime/src/plugin-sdk/` is the extension surface, not migration scaffolding: see [Plugin SDK and extensions](../runtime/plugins-and-extensions.md).
 
 ## Meeting a stale reference
 

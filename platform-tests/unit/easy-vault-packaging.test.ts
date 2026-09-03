@@ -85,7 +85,7 @@ describe("easy-vault packaging contract", () => {
   it("installs the runtime principal helper and supervises local SSH", () => {
     const dockerfile = read("Dockerfile");
     const start = read("ops/deploy/start.sh");
-    const helper = read("plugin/scripts/runtime-principal.sh");
+    const helper = read("runtime/scripts/runtime-principal.sh");
     const provision = read("runtime/src/runtime-principals/provision.ts");
     const registryValidator = helper.slice(
       helper.indexOf("validate_registry()"),
@@ -96,7 +96,7 @@ describe("easy-vault packaging contract", () => {
       'DEFAULT_RUNTIME_PRINCIPAL_CLI_PATH = "/usr/local/bin/runtime-principal"',
     );
     expect(dockerfile).toContain(
-      "COPY plugin/scripts/runtime-principal.sh /usr/local/bin/runtime-principal",
+      "COPY runtime/scripts/runtime-principal.sh /usr/local/bin/runtime-principal",
     );
     expect(dockerfile).toContain("node ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal");
     for (const runtimePackage of [
@@ -228,7 +228,7 @@ describe("easy-vault packaging contract", () => {
     expect(installer).toContain("validate_control_group");
     expect(installer).toContain('[[ "$GATEWAY_USER" != easy-vault ]]');
     expect(installer).toContain(
-      'RUNTIME_HELPER_SOURCE="${SCRIPT_DIR}/../plugin/scripts/runtime-principal.sh"',
+      'RUNTIME_HELPER_SOURCE="${SCRIPT_DIR}/../runtime/scripts/runtime-principal.sh"',
     );
     expect(installer).toContain("/usr/local/bin/.runtime-principal.new");
     expect(installer).not.toMatch(/ln -s\S* easy-vault \/usr\/local\/bin\/easy\b/u);

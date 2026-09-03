@@ -7,8 +7,8 @@ import { EASY_STATE_DIR_ENV } from "./canon/env-names.js";
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const startShPath = resolve(repoRoot, "..", "ops", "deploy", "start.sh");
 const dockerfilePath = resolve(repoRoot, "..", "Dockerfile");
-const runtimePrincipalPath = resolve(repoRoot, "..", "plugin", "scripts", "runtime-principal.sh");
-const sandboxAgentPath = resolve(repoRoot, "..", "plugin", "scripts", "sandbox-agent.sh");
+const runtimePrincipalPath = resolve(repoRoot, "scripts", "runtime-principal.sh");
+const sandboxAgentPath = resolve(repoRoot, "scripts", "sandbox-agent.sh");
 
 async function readStartSh(): Promise<string> {
   return await readFile(startShPath, "utf8");

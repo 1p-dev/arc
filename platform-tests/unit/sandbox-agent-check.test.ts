@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
-const sandboxScript = path.join(repoRoot, "plugin", "scripts", "sandbox-agent.sh");
+const sandboxScript = path.join(repoRoot, "runtime", "scripts", "sandbox-agent.sh");
 const windowsGitBash = "C:\\Program Files\\Git\\bin\\bash.exe";
 const bash = process.platform === "win32" && fs.existsSync(windowsGitBash) ? windowsGitBash : "bash";
 

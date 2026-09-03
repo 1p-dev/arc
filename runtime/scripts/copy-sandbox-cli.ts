@@ -22,20 +22,20 @@ export type SandboxCliAssetPath = {
  * mai's copy was three months stale and nothing said so).
  *
  * `dist/` is what `files` ships and what the image copies, so that is where it
- * goes, beside the chunk that reads it. The source stays in `plugin/scripts/`
- * next to `runtime-principal.sh`, which the Dockerfile and the bare-metal
- * deploy both install from there; one home for the pair, one copy for the
- * package.
+ * goes, beside the chunk that reads it. The source lives in `scripts/` next to
+ * `runtime-principal.sh`, which the Dockerfile and the bare-metal deploy both
+ * install from there; one home for the pair, one copy for the package.
  *
- * The source sits OUTSIDE this package, so the image's runtime-build stage --
- * which carries `runtime/` and nothing else -- copies it in at the same
- * relative position (`/plugin/scripts`, since the workdir is `/app`). Without
- * that line this step fails inside the image only, which is the deploy-40 /
- * #584 class of defect; it throws rather than skipping so that failure is loud.
+ * The source used to sit OUTSIDE this package, in the retired plugin package,
+ * which forced the image's runtime-build stage -- carrying `runtime/` and
+ * nothing else -- to copy it in at the same relative position. Forgetting that
+ * line failed inside the image only, the deploy-40 / #584 class of defect. It
+ * is package-internal now, so `COPY runtime/ ./` supplies it and the hazard is
+ * gone. The read still throws rather than skipping, so a miss stays loud.
  */
 export function getSandboxCliAssetPath(root = projectRoot): SandboxCliAssetPath {
   return {
-    source: path.resolve(root, "..", "plugin", "scripts", "sandbox-agent.sh"),
+    source: path.join(root, "scripts", "sandbox-agent.sh"),
     destination: path.join(root, "dist", "sandbox-agent.sh"),
   };
 }

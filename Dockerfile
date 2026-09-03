@@ -108,14 +108,12 @@ RUN --mount=type=cache,id=runtime-pnpm-store,target=/root/.local/share/pnpm/stor
 
 COPY runtime/ ./
 
-# The sandbox provisioning CLI, which the gateway ships as dist/sandbox-agent.sh
-# so bare-metal hosts have a delivery path at all (scripts/copy-sandbox-cli.ts,
-# #669 follow-up). Its home is plugin/scripts, beside runtime-principal.sh, and
-# this stage carries runtime/ alone -- so it is copied in at the same position
-# relative to the workdir the build step reads it from (/app/.. is /). Drop this
-# line and the step fails inside the image only, which is the deploy-40 / #584
-# class of defect.
-COPY plugin/scripts/sandbox-agent.sh /plugin/scripts/sandbox-agent.sh
+# (The sandbox provisioning CLI needs no COPY of its own any more. Its home is
+# runtime/scripts, beside runtime-principal.sh, so `COPY runtime/ ./` above
+# already puts it where scripts/copy-sandbox-cli.ts reads it from during
+# build:docker. While it lived outside the package this stage had to copy it in
+# at the right relative position, and forgetting that line failed inside the
+# image only -- the deploy-40 / #584 class of defect.)
 
 # Normalize extension paths now so runtime COPY preserves safe modes
 # without adding a second full extensions layer.
@@ -353,8 +351,8 @@ RUN chmod +x /usr/local/bin/claw-stream
 # Root-owned principal provisioning helpers. The gateway invokes only these
 # exact paths through passwordless sudo; agent processes never receive either
 # grant.
-COPY plugin/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent
-COPY plugin/scripts/runtime-principal.sh /usr/local/bin/runtime-principal
+COPY runtime/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent
+COPY runtime/scripts/runtime-principal.sh /usr/local/bin/runtime-principal
 RUN chmod 0755 /usr/local/bin/sandbox-agent /usr/local/bin/runtime-principal \
     && chown root:root /usr/local/bin/sandbox-agent /usr/local/bin/runtime-principal
 
