@@ -272,6 +272,12 @@ describe("the telephone call ended card", () => {
     expect(card.querySelector("[data-call-duration]")).toHaveTextContent("4:32");
   });
 
+  it("never reads as a clean end when the provider refused to hang up", () => {
+    renderEnded(endedIndex("provider-refused-hangup"), { ...PHONE_END, outcome: "provider-refused-hangup" });
+    const card = screen.getByRole("status");
+    expect(card).toHaveTextContent("Telephone call ended · 4:32 · Ended here; the provider refused to hang up");
+  });
+
   it("says just ended when the entry carries no outcome", () => {
     renderEnded(endedIndex());
     const card = screen.getByRole("status");

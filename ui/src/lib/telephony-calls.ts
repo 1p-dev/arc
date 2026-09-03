@@ -31,14 +31,17 @@ export const CALLER_UNKNOWN_NUMBER = "unknown number";
 const CALLER_LABEL_MAX_CHARS = 64;
 
 export type TelephonyCallDirection = "inbound" | "outbound";
-/** The runtime's TELEPHONY_OUTCOME_BY_REASON values (runtime/src/voice/telephony/exit.ts). */
+/** The runtime's TELEPHONY_OUTCOME_BY_REASON values plus TELEPHONY_OUTCOME_PROVIDER_REFUSED
+ *  (runtime/src/voice/telephony/exit.ts): the last one when we ended the call on our side but
+ *  the provider refused the end request, so the line may still be up. */
 export type TelephonyCallOutcome =
   | "caller-hung-up"
   | "agent-hung-up"
   | "operator-hung-up"
   | "idle"
   | "stale-at-boot"
-  | "unanswered";
+  | "unanswered"
+  | "provider-refused-hangup";
 
 type SystemEntryLike = { type: string; data?: Record<string, unknown> };
 
@@ -168,6 +171,9 @@ export function readCallOutcome(value: unknown): TelephonyCallOutcome | undefine
   if (key === "idle" || key === "idle-timeout" || key === "idle-lease" || key === "timeout") return "idle";
   if (key === "stale-at-boot" || key === "stale") return "stale-at-boot";
   if (key === "unanswered" || key === "no-answer" || key === "not-answered") return "unanswered";
+  if (key === "provider-refused-hangup" || key === "provider-refused" || key === "refused-hangup") {
+    return "provider-refused-hangup";
+  }
   return undefined;
 }
 
@@ -304,6 +310,9 @@ export function describeCallOutcome(outcome: TelephonyCallOutcome | undefined): 
       return "Ended when the runtime restarted";
     case "unanswered":
       return "Not answered";
+    case "provider-refused-hangup":
+      // Never a clean end: our side hung up, the provider would not.
+      return "Ended here; the provider refused to hang up";
     default:
       return undefined;
   }
