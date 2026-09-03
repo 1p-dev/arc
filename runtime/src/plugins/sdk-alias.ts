@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CLI_LAUNCHER_BASENAMES } from "../canon/cli-launcher.js";
 import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
 import { resolveEasyPackageRootSync } from "../infra/openclaw-root.js";
 
@@ -58,7 +59,11 @@ function hasTrustedOpenClawRootIndicator(params: {
     (typeof bin === "object" &&
       bin !== null &&
       GATEWAY_PACKAGE_NAMES.some((name) => typeof bin[name] === "string"));
-  const hasOpenClawEntrypoint = fs.existsSync(path.join(params.packageRoot, "openclaw.mjs"));
+  // Either launcher: `openclaw.mjs` is the shim beside `easy.mjs` today, and
+  // when it goes at the cut this indicator must not go with it.
+  const hasOpenClawEntrypoint = CLI_LAUNCHER_BASENAMES.some((launcher) =>
+    fs.existsSync(path.join(params.packageRoot, launcher)),
+  );
   return hasCliEntryExport || hasOpenClawBin || hasOpenClawEntrypoint;
 }
 

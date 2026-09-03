@@ -53,6 +53,9 @@ describe("resolveEasyDistDir", () => {
   });
 
   it("uses the package root when the resolved entry is outside dist", () => {
+    // Both launchers: `easy.mjs` is what the image runs since plan step 1.3,
+    // and `openclaw.mjs` is the shim beside it that older layouts still name.
+    expect(resolveEasyDistDir(() => "/app/easy.mjs")).toBe("/app/dist");
     expect(resolveEasyDistDir(() => "/app/openclaw.mjs")).toBe("/app/dist");
   });
 

@@ -1,4 +1,5 @@
 import * as nodePath from "node:path";
+import { EASY_CLI_LAUNCHER } from "../canon/cli-launcher.js";
 
 export type PackageResolver = (specifier: string) => string;
 
@@ -26,7 +27,7 @@ export function resolveEasyDistDir(
     }
   }
 
-  const entry = packageEntry ?? mainFilename ?? "/app/openclaw.mjs";
+  const entry = packageEntry ?? mainFilename ?? `/app/${EASY_CLI_LAUNCHER}`;
   const pathApi =
     /^[A-Za-z]:[\\/]/.test(entry) || entry.includes("\\") ? nodePath.win32 : nodePath.posix;
   const entryDir = pathApi.dirname(entry);
