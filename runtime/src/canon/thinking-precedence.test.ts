@@ -84,6 +84,45 @@ describe("resolveThinkingPrecedence", () => {
     });
   });
 
+  // The exhaustive table {971} asked for before v0.3.186: for every rung, it
+  // decides when it is the highest one present, and it loses to EVERY rung
+  // above it, one pair at a time. The progressive-delete walk above proves the
+  // descent; this proves the other direction, which is the one a reordering
+  // bug shows up in (a rung quietly moved above its neighbours still passes a
+  // descent-only test as long as the order is internally consistent).
+  describe("each rung decides only when everything above it is absent", () => {
+    for (const [index, row] of ORDER.entries()) {
+      const above = ORDER.slice(0, index);
+
+      it(`${row.source} wins with nothing above it`, () => {
+        const inputs: Partial<ThinkingPrecedenceInputs> = { catalogue: FULL.catalogue };
+        // Everything BELOW is present too, so winning is about rank, not about
+        // being the only value in the bag.
+        for (const lower of ORDER.slice(index)) {
+          inputs[lower.input] = FULL[lower.input];
+        }
+        expect(resolveThinkingPrecedence(inputs as ThinkingPrecedenceInputs)).toEqual({
+          level: FULL[row.input],
+          source: row.source,
+        });
+      });
+
+      for (const higher of above) {
+        it(`${row.source} loses to ${higher.source}`, () => {
+          const inputs: Partial<ThinkingPrecedenceInputs> = {
+            catalogue: FULL.catalogue,
+            [row.input]: FULL[row.input],
+            [higher.input]: FULL[higher.input],
+          };
+          expect(resolveThinkingPrecedence(inputs as ThinkingPrecedenceInputs)).toEqual({
+            level: FULL[higher.input],
+            source: higher.source,
+          });
+        });
+      }
+    }
+  });
+
   it("treats off as a level, not as an empty slot", () => {
     expect(resolveThinkingPrecedence({ entry: "off", agentDefault: "high", catalogue: "high" })).toEqual({
       level: "off",

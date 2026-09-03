@@ -121,6 +121,45 @@ describe("resolveAttemptThinking", () => {
     expect(result.allowed).toContain(result.level);
   });
 
+  it("clamps whichever rung won, not only an entry", () => {
+    // The clamp is the last step for every source ({971}: the ladder table
+    // must include it). xhigh is outside the fake provider's base list, so
+    // each rung that can carry it reports the same clamp under its own name.
+    const rungs = [
+      { inputs: { once: "xhigh" as const }, source: "once" },
+      { inputs: { explicit: "xhigh" as const }, source: "explicit" },
+      { inputs: { telephony: "xhigh" as const }, source: "telephony" },
+      { inputs: { session: "xhigh" as const }, source: "session" },
+      { inputs: { route: { source: "rule", thinking: { [KEY]: "xhigh" as const } } }, source: "entry" },
+      {
+        inputs: {
+          cfg: { agents: { list: [{ id: "a", thinkingDefault: "xhigh" }] } } as unknown as EasyConfig,
+          agentId: "a",
+        },
+        source: "agent-default",
+      },
+      {
+        inputs: {
+          cfg: {
+            agents: { defaults: { models: { [KEY]: { params: { thinking: "xhigh" } } } } },
+          } as unknown as EasyConfig,
+        },
+        source: "model-default",
+      },
+      {
+        inputs: { cfg: { agents: { defaults: { thinkingDefault: "xhigh" } } } as unknown as EasyConfig },
+        source: "global-default",
+      },
+    ];
+    for (const rung of rungs) {
+      const result = resolveAttemptThinking({ ...base, ...rung.inputs });
+      expect(`${rung.source}:${result.source}`).toBe(`${rung.source}:${rung.source}`);
+      expect(`${rung.source}:${result.requested}`).toBe(`${rung.source}:xhigh`);
+      expect(result.level).not.toBe("xhigh");
+      expect(result.allowed).toContain(result.level);
+    }
+  });
+
   it("ignores a configured level outside the vocabulary", () => {
     const cfg = {
       agents: { defaults: { thinkingDefault: "loud", models: { [KEY]: { params: { thinking: 42 } } } } },
