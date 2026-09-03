@@ -157,6 +157,19 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     expect(uploads?.length).toBe(2);
   });
 
+  it("runs the lanes without colour, so test-all.sh can read their counts", () => {
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    // Measured on run 33756180567: in Actions vitest writes
+    // `\x1b[2m Test Files \x1b[22m ...`, so the line starts with an ESCAPE and
+    // test-all.sh's `^ +Test Files` matches nothing -- every vitest lane came
+    // back NO-SUMMARY while several had passed. The dev box emits no colour for
+    // the same command, so switching it off makes CI's output identical to
+    // local's. DELETE THESE TWO once test-all.sh's summariser strips ANSI, and
+    // not before: this only covers tools that honour NO_COLOR.
+    expect(yaml).toContain('NO_COLOR: "1"');
+    expect(yaml).toContain('FORCE_COLOR: "0"');
+  });
+
   it("fails the job on the lane's own classification, not on a rederived verdict", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     expect(yaml).toContain("if: ${{ steps.lane.outputs.lane_status != 'pass' }}");
