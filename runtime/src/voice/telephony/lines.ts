@@ -30,6 +30,7 @@ import {
   type PhoneLineMode,
   type PhoneLineRecord,
   REREGISTER_MESSAGE,
+  updatePhoneLineSettings,
 } from "./line-store.js";
 import { deletePhoneLineSecrets, mintPhoneLineSecret, type MintedPhoneLineSecret } from "./secrets.js";
 import { handlePhoneLineWebhook } from "./webhook.js";
@@ -254,6 +255,102 @@ export async function registerPhoneLine(input: RegisterPhoneLineInput): Promise<
     key: { ...minted.key, prefix: `${key.record.keyPrefix}…` },
     webhookSecret: minted.webhookSecret,
   };
+}
+
+export const PHONE_LINE_UPDATABLE_FIELDS = [
+  "name",
+  "mode",
+  "numbers",
+  "operatorNumbers",
+  "control",
+  "flushToken",
+] as const;
+export type PhoneLineUpdatableField = (typeof PHONE_LINE_UPDATABLE_FIELDS)[number];
+
+/** What update cannot touch: changing any of these means removing the line and registering it again. */
+export const PHONE_LINE_FIXED_FIELDS = ["lineId", "agentId", "provider", "key", "webhookSecret"] as const;
+
+export type UpdatePhoneLineInput = {
+  lineId: string;
+  /** A field given replaces the stored one; `null` clears name, control or flushToken; absent leaves it alone. */
+  name?: unknown;
+  mode?: unknown;
+  numbers?: unknown;
+  operatorNumbers?: unknown;
+  control?: unknown;
+  flushToken?: unknown;
+};
+
+/**
+ * Change a line's settings in place. The key, the webhook secret, the line
+ * id, the agent and the provider stay, so the provider keeps working with
+ * what it was given (mai's line took the flush token this way rather than
+ * through a new key, 2026-09-04). Every field is validated exactly as
+ * register validates it, and nothing is re-armed: the subscription and its
+ * callback key on the line id, which does not change.
+ */
+export function updatePhoneLine(input: UpdatePhoneLineInput): {
+  line: PhoneLineRecord;
+  changed: PhoneLineUpdatableField[];
+} {
+  const current = getPhoneLine(input.lineId);
+  if (!current) {
+    throw new Error(`No phone line "${input.lineId}" is registered.`);
+  }
+  const next: PhoneLineRecord = { ...current };
+  const changed: PhoneLineUpdatableField[] = [];
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const apply = <K extends PhoneLineUpdatableField>(field: K, value: PhoneLineRecord[K] | undefined) => {
+    if (same(current[field], value)) {
+      return;
+    }
+    if (value === undefined) {
+      delete next[field];
+    } else {
+      next[field] = value;
+    }
+    changed.push(field);
+  };
+  if (input.name !== undefined) {
+    if (input.name !== null && typeof input.name !== "string") {
+      throw new Error("name must be a string.");
+    }
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    apply("name", name || undefined);
+  }
+  if (input.mode !== undefined) {
+    if (!isPhoneLineMode(input.mode)) {
+      throw new Error(`mode must be one of ${PHONE_LINE_MODES.join(", ")}.`);
+    }
+    apply("mode", input.mode);
+  }
+  if (input.numbers !== undefined) {
+    apply("numbers", cleanNumbers(input.numbers, "numbers"));
+  }
+  if (input.operatorNumbers !== undefined) {
+    apply("operatorNumbers", cleanNumbers(input.operatorNumbers, "operatorNumbers"));
+  }
+  if (input.control !== undefined) {
+    const control = input.control === null ? undefined : normalizeControlRecipe(input.control);
+    if (input.control !== null && !control) {
+      throw new Error(
+        `control must be { url, headers?, actions: { ${PHONE_LINE_CONTROL_ACTIONS.join(" | ")} } } with string headers.`,
+      );
+    }
+    apply("control", control);
+  }
+  if (input.flushToken !== undefined) {
+    apply("flushToken", cleanFlushToken(input.flushToken));
+  }
+  if (changed.length === 0) {
+    return { line: current, changed };
+  }
+  next.updatedAt = Date.now();
+  if (!updatePhoneLineSettings(next)) {
+    throw new Error(`No phone line "${input.lineId}" is registered.`);
+  }
+  log.info(`phone line ${input.lineId} updated (${changed.join(", ")}); key and webhook untouched`);
+  return { line: next, changed };
 }
 
 /** Revoke the key, drop the webhook subscription and its callback, delete the row, remove the vault items. */

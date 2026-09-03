@@ -28,9 +28,13 @@ import {
   checkPhoneLine,
   noPhoneLineMessage,
   PHONE_CALL_IDLE_LEASE_MS,
+  PHONE_LINE_FIXED_FIELDS,
+  PHONE_LINE_UPDATABLE_FIELDS,
   phoneLineUrls,
   registerPhoneLine,
   removePhoneLine,
+  updatePhoneLine,
+  type UpdatePhoneLineInput,
 } from "../../voice/telephony/lines.js";
 import { resolveVaultRefsInHeaders } from "../../voice/telephony/secrets.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
@@ -38,12 +42,12 @@ import { resolveActiveProjectId } from "../skills/resolution.js";
 import { type AnyAgentTool, jsonResult, readStringParam, ToolAuthorizationError, ToolInputError } from "./common.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./sessions-helpers.js";
 
-const PHONE_LINE_ACTIONS = ["list", "register", "remove", "test", "prepare", "control"] as const;
+const PHONE_LINE_ACTIONS = ["list", "register", "update", "remove", "test", "prepare", "control"] as const;
 
 const PhoneLineToolSchema = Type.Object({
   action: stringEnum([...PHONE_LINE_ACTIONS], {
     description:
-      "list the registered lines; register a line for this agent (mints its key, its webhook and its receipt, shown once); remove a line (revokes the key and the webhook); test a line's plumbing on this instance; prepare this chat for an outbound call and get the call token to put in the provider's call metadata; control the live call on this chat through the line's recipe.",
+      "list the registered lines; register a line for this agent (mints its key, its webhook and its receipt, shown once); update a line's settings in place (name, mode, numbers, operatorNumbers, control, flushToken; the key, the webhook secret and the provider stay); remove a line (revokes the key and the webhook); test a line's plumbing on this instance; prepare this chat for an outbound call and get the call token to put in the provider's call metadata; control the live call on this chat through the line's recipe.",
   }),
   line: Type.Optional(
     Type.String({
@@ -60,28 +64,30 @@ const PhoneLineToolSchema = Type.Object({
     description:
       "register: brain (the provider calls this agent's /v1 every turn; the default and the only mode implemented) or consult (reserved for a later route).",
   }),
-  name: Type.Optional(Type.String({ description: "register: a label for the line." })),
+  name: Type.Optional(
+    Type.String({ description: "register, update: a label for the line. update: an empty string clears it." }),
+  ),
   numbers: Type.Optional(
     Type.Array(Type.String(), {
-      description: "register: the line's own number(s) in E.164 form, for example +442079460000.",
+      description: "register, update: the line's own number(s) in E.164 form, for example +442079460000.",
     }),
   ),
   operatorNumbers: Type.Optional(
     Type.Array(Type.String(), {
       description:
-        "register: numbers that belong to the operator. A call from one of them joins this agent's main chat; any other caller gets a chat of their own.",
+        "register, update: numbers that belong to the operator. A call from one of them joins this agent's main chat; any other caller gets a chat of their own.",
     }),
   ),
   control: Type.Optional(
     Type.Record(Type.String({ minLength: 1, maxLength: 64 }), Type.Unknown(), {
       description:
-        'register: the control recipe: { "url": "{{controlUrl}}", "headers": {...}, "actions": { "say": {...}, "add-message": {...}, "end": {...} } }. Strings may carry {{controlUrl}}, {{callId}}, {{message}} and {{role}}, filled from the live call.',
+        'register, update: the control recipe: { "url": "{{controlUrl}}", "headers": {...}, "actions": { "say": {...}, "add-message": {...}, "end": {...} } }. Strings may carry {{controlUrl}}, {{callId}}, {{message}} and {{role}}, filled from the live call.',
     }),
   ),
   flushToken: Type.Optional(
     Type.String({
       description:
-        'register: the provider\'s token for "speak the buffered text now", written after each spoken block so a short filler is heard before the tool call that follows it. Vapi\'s is "<flush />". Leave unset for a provider without one.',
+        'register, update: the provider\'s token for "speak the buffered text now", written after each spoken block so a short filler is heard before the tool call that follows it. Vapi\'s is "<flush />". Leave unset for a provider without one; update: an empty string clears it.',
     }),
   ),
   controlAction: optionalStringEnum([...PHONE_LINE_CONTROL_ACTIONS], {
@@ -107,6 +113,7 @@ export type PhoneLineToolDependencies = {
   listPhoneLines: typeof listPhoneLines;
   getPhoneLine: typeof getPhoneLine;
   registerPhoneLine: typeof registerPhoneLine;
+  updatePhoneLine: typeof updatePhoneLine;
   removePhoneLine: typeof removePhoneLine;
   checkPhoneLine: typeof checkPhoneLine;
   phoneLineUrls: typeof phoneLineUrls;
@@ -125,6 +132,7 @@ const DEFAULT_DEPENDENCIES: PhoneLineToolDependencies = {
   listPhoneLines,
   getPhoneLine,
   registerPhoneLine,
+  updatePhoneLine,
   removePhoneLine,
   checkPhoneLine,
   phoneLineUrls,
@@ -274,6 +282,46 @@ export function createPhoneLineTool(
             key: { ref: receipt.key.ref, commandRef: receipt.key.commandRef, prefix: receipt.key.prefix },
             webhookSecret: { ref: receipt.webhookSecret.ref, commandRef: receipt.webhookSecret.commandRef },
             next: `Both secrets are vault items owned by you in this project; no value is shown here or anywhere. Give the provider modelUrl as its custom-LLM base URL (providers append /chat/completions) and the line key as its bearer through easy-vault, for example easy-vault env LINE_KEY='${receipt.key.commandRef}' sh -c 'curl ... -d "{\\"apiKey\\": \\"$LINE_KEY\\"}"'. Point its end-of-call events at webhookUrl and give it the webhook secret the same way ('${receipt.webhookSecret.commandRef}'). Never printf, echo or paste a secret; references only. The phone-lines skill has the full recipe.`,
+          });
+        }
+
+        case "update": {
+          requireOwner(options, "update", "it changes how this agent's line answers and is driven.");
+          const agentId = requireAgentId(options);
+          const line = resolveLine(params, agentId, dependencies);
+          const patch: UpdatePhoneLineInput = { lineId: line.lineId };
+          const name = readStringParam(params, "name", { allowEmpty: true });
+          if (name !== undefined) {
+            patch.name = name || null;
+          }
+          if (params.mode !== undefined) {
+            patch.mode = params.mode;
+          }
+          if (params.numbers !== undefined) {
+            patch.numbers = params.numbers;
+          }
+          if (params.operatorNumbers !== undefined) {
+            patch.operatorNumbers = params.operatorNumbers;
+          }
+          if (params.control !== undefined) {
+            patch.control = params.control;
+          }
+          const flushToken = readStringParam(params, "flushToken", { allowEmpty: true });
+          if (flushToken !== undefined) {
+            patch.flushToken = flushToken || null;
+          }
+          if (Object.keys(patch).length === 1) {
+            throw new ToolInputError(
+              `update needs at least one of ${PHONE_LINE_UPDATABLE_FIELDS.join(", ")}. ${PHONE_LINE_FIXED_FIELDS.join(", ")} cannot change: remove the line and register it again for those.`,
+            );
+          }
+          const result = dependencies.updatePhoneLine(patch);
+          const urls = dependencies.phoneLineUrls(result.line.lineId);
+          return jsonResult({
+            line: describeLine(result.line, dependencies),
+            ...(urls ? { modelUrl: urls.modelUrl, webhookUrl: urls.webhookUrl } : {}),
+            changed: result.changed,
+            fixed: `${PHONE_LINE_FIXED_FIELDS.join(", ")} cannot be updated: the provider keeps the key and the webhook secret it was given. To change those, remove the line and register it again.`,
           });
         }
 

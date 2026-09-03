@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { VoiceSessionRecord } from "../../voice/sessions.js";
 import type { PhoneLineRecord } from "../../voice/telephony/line-store.js";
+import type { PhoneLineUpdatableField } from "../../voice/telephony/lines.js";
 import { createPhoneLineTool, type PhoneLineToolDependencies } from "./phone-line-tool.js";
 
 const line: PhoneLineRecord = {
@@ -46,6 +47,7 @@ function deps(overrides: Partial<PhoneLineToolDependencies> = {}): PhoneLineTool
       },
     })),
     removePhoneLine: vi.fn(async () => ({ removed: true, line })),
+    updatePhoneLine: vi.fn(() => ({ line, changed: [] as PhoneLineUpdatableField[] })),
     resolveVaultRefsInHeaders: vi.fn(async (_lineId: string, headers?: Record<string, string>) => ({
       ...headers,
       resolved: "yes",
@@ -336,5 +338,55 @@ describe("phone_line control", () => {
         controlAction: "mute",
       }),
     ).rejects.toThrow(/controlAction: one of say, add-message, end/);
+  });
+});
+
+describe("phone_line update", () => {
+  it("changes the line's settings in place for the owner and says what cannot change, without the secrets", async () => {
+    const updated: PhoneLineRecord = { ...line, name: "desk", flushToken: "<flush />" };
+    const d = deps({
+      updatePhoneLine: vi.fn(() => ({ line: updated, changed: ["name", "flushToken"] as PhoneLineUpdatableField[] })),
+    });
+    const receipt = await run(createPhoneLineTool(owner, d), {
+      action: "update",
+      name: "desk",
+      mode: "brain",
+      numbers: ["+442079460000"],
+      operatorNumbers: ["+447700900000"],
+      control: line.control,
+      flushToken: "<flush />",
+    });
+    expect(d.updatePhoneLine).toHaveBeenCalledWith({
+      lineId: line.lineId,
+      name: "desk",
+      mode: "brain",
+      numbers: ["+442079460000"],
+      operatorNumbers: ["+447700900000"],
+      control: line.control,
+      flushToken: "<flush />",
+    });
+    expect(receipt).toMatchObject({
+      line: { lineId: line.lineId, name: "desk", flushToken: "<flush />", keyPrefix: "ek_abcdefghi…" },
+      modelUrl: "https://t.example.test/v1",
+      webhookUrl: `https://t.example.test/webhooks/${line.lineId}`,
+      changed: ["name", "flushToken"],
+    });
+    expect(String(receipt.fixed)).toContain("lineId, agentId, provider, key, webhookSecret cannot be updated");
+    expect(receipt).not.toHaveProperty("key");
+    expect(receipt).not.toHaveProperty("webhookSecret");
+    expect(JSON.stringify(receipt)).not.toMatch(/ek_[A-Za-z0-9_-]{20,}/);
+  });
+
+  it("clears the name and the token with an empty string, needs a field, and is the operator's alone", async () => {
+    const d = deps();
+    await run(createPhoneLineTool(owner, d), { action: "update", name: "", flushToken: "" });
+    expect(d.updatePhoneLine).toHaveBeenCalledWith({ lineId: line.lineId, name: null, flushToken: null });
+    await expect(run(createPhoneLineTool(owner, d), { action: "update" })).rejects.toThrow(
+      /update needs at least one of name, mode, numbers, operatorNumbers, control, flushToken/,
+    );
+    await expect(run(createPhoneLineTool(caller, d), { action: "update", name: "x" })).rejects.toThrow(
+      /restricted to the operator/,
+    );
+    expect(d.updatePhoneLine).toHaveBeenCalledTimes(1);
   });
 });

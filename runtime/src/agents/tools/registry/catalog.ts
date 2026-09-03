@@ -125,7 +125,7 @@ const OPENCLAW_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   {
     name: "phone_line",
     description:
-      "Give this agent a telephone number: register a phone line (a key plus a webhook for a telephony provider such as Vapi), list, test and remove lines, prepare a chat for an outbound call, and control the live call (say, add-message, end).",
+      "Give this agent a telephone number: register a phone line (a key plus a webhook for a telephony provider such as Vapi), list, test, update and remove lines, prepare a chat for an outbound call, and control the live call (say, add-message, end).",
   },
   {
     name: "oc_session_status",

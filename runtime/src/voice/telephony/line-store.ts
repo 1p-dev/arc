@@ -390,6 +390,32 @@ export function insertPhoneLine(record: PhoneLineRecord): void {
   );
 }
 
+/**
+ * Rewrite a line's settings in place: name, mode, numbers, operator numbers,
+ * control recipe, flush token, updated at. The key, the secrets, the agent
+ * and the provider stay as they are. False when no such line exists.
+ */
+export function updatePhoneLineSettings(record: PhoneLineRecord): boolean {
+  const s = requireStore();
+  const result = stmt(
+    s,
+    `UPDATE phone_lines
+       SET name = ?, mode = ?, numbers_json = ?, operator_numbers_json = ?, control_json = ?, flush_token = ?,
+           updated_at = ?
+     WHERE line_id = ?`,
+  ).run(
+    record.name ?? null,
+    record.mode,
+    JSON.stringify(record.numbers),
+    JSON.stringify(record.operatorNumbers),
+    record.control ? JSON.stringify(record.control) : null,
+    record.flushToken ?? null,
+    record.updatedAt,
+    record.lineId,
+  );
+  return Number(result.changes) > 0;
+}
+
 /** Test-only: make a row look like one written before the secrets moved to the vault. */
 export function writeLegacyPlaintextSecretForTests(lineId: string, value: string): void {
   const s = requireStore();

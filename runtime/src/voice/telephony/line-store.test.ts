@@ -20,6 +20,7 @@ import {
   REREGISTER_MESSAGE,
   setPhoneLinesDbPathForTests,
   stampCallTurn,
+  updatePhoneLineSettings,
   writeLegacyPlaintextSecretForTests,
 } from "./line-store.js";
 
@@ -189,5 +190,33 @@ describe("calls", () => {
     expect(stampCallTurn("vapi-1")).toBe(false);
     expect(endCallRecord({ providerCallId: "vapi-1" }, "idle")).toBe(false);
     expect(() => insertCall(call())).toThrow(/unavailable/);
+  });
+});
+
+describe("updating a line's settings", () => {
+  it("rewrites the mutable columns in place and leaves the key and the secrets alone", () => {
+    const record = line({ name: "old", flushToken: "<flush />" });
+    insertPhoneLine(record);
+    const next: PhoneLineRecord = {
+      ...record,
+      mode: "consult",
+      numbers: ["+442079460002"],
+      operatorNumbers: [],
+      control: { url: "{{controlUrl}}", actions: { end: { type: "end-call" } } },
+      updatedAt: 2_000,
+    };
+    delete next.name;
+    delete next.flushToken;
+    expect(updatePhoneLineSettings(next)).toBe(true);
+    const stored = getPhoneLine(record.lineId);
+    expect(stored).toEqual(next);
+    expect(stored).not.toHaveProperty("name");
+    expect(stored).not.toHaveProperty("flushToken");
+    expect(stored).toMatchObject({
+      apiKeyId: "ak_1",
+      keyVaultItemId: "item-key",
+      webhookSecretVaultItemId: "item-secret",
+    });
+    expect(updatePhoneLineSettings({ ...next, lineId: "line_missing" })).toBe(false);
   });
 });
