@@ -74,12 +74,26 @@ beforeAll(() => {
   // installs): the R1/D1 both-spellings test below depends on the LEGACY
   // config-path pin being the ambient one, with the Easy spelling absent.
   // This suite is tool-excluded (env-pair-authority) for exactly that reason.
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) {
+  //
+  // The agent-files gate is the one key that must carry the EASY spelling
+  // here, and the asymmetry is the canon's, not an oversight. Only the three
+  // PATH pairs are `resolvedByCanon` -- `canon/config-path.ts` reads those
+  // through `readEasyEnv`, so a legacy pin reaches them with no boot mapping.
+  // Every other pair, `EASY_AGENT_FILES` included, reaches its read site
+  // because `applyEasyEnvAliases` maps it at module evaluation, and that
+  // mapping is deliberately skipped under vitest so suites own their own
+  // environments. A legacy-only `OPENCLAW_AGENT_FILES` pin is therefore read
+  // by nothing here: the mode falls back to the vitest default "off", the
+  // per-agent files stop composing into `agents.list`, and every update_agent
+  // assertion in this file reds with `agent_not_found`. See
+  // `runtime/src/config/agent-files.env-spelling.test.ts` for the pin on both
+  // halves of that.
+  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "EASY_AGENT_FILES"]) {
     savedEnv[key] = process.env[key];
   }
   process.env.OPENCLAW_STATE_DIR = tempDir;
   process.env.OPENCLAW_CONFIG_PATH = path.join(tempDir, "openclaw.json");
-  process.env.OPENCLAW_AGENT_FILES = "only";
+  process.env.EASY_AGENT_FILES = "only";
   runtime.configPath = process.env.OPENCLAW_CONFIG_PATH;
   runtime.stateDir = tempDir;
 });
@@ -93,7 +107,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  process.env.OPENCLAW_AGENT_FILES = "only";
+  process.env.EASY_AGENT_FILES = "only";
   fs.rmSync(tempDir, { recursive: true, force: true });
   fs.mkdirSync(tempDir, { recursive: true });
   fs.writeFileSync(
@@ -122,7 +136,7 @@ beforeEach(() => {
   runtime.acquireConfigLock.mockResolvedValue(release);
   runtime.writeConfigFile.mockReset();
   runtime.writeConfigFile.mockImplementation(async (config) => {
-    if (runtime.mirrorAgents && process.env.OPENCLAW_AGENT_FILES !== "0") {
+    if (runtime.mirrorAgents && process.env.EASY_AGENT_FILES !== "0") {
       for (const agent of config.agents?.list ?? []) writeAgent(agent);
     }
     if (runtime.throwBeforeRoot) {
@@ -130,7 +144,7 @@ beforeEach(() => {
     }
     if (runtime.persistRoot) {
       const root = structuredClone(config);
-      if (root.agents && process.env.OPENCLAW_AGENT_FILES === "only") {
+      if (root.agents && process.env.EASY_AGENT_FILES === "only") {
         delete root.agents.list;
       }
       root.meta = {
@@ -280,7 +294,7 @@ describe("site_admin persisted write results", () => {
 
   for (const mode of ["0", "1"] as const) {
     it(`reports an exact agent path in ${mode === "0" ? "legacy" : "dual"} storage mode`, async () => {
-      process.env.OPENCLAW_AGENT_FILES = mode;
+      process.env.EASY_AGENT_FILES = mode;
       const root = JSON.parse(fs.readFileSync(runtime.configPath, "utf-8"));
       root.agents.list = [readAgent("main")];
       fs.writeFileSync(runtime.configPath, `${JSON.stringify(root, null, 2)}\n`);

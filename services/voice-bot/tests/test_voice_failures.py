@@ -36,7 +36,7 @@ def make_config(
             auth_secret=None,
         ),
         chat=ChatConfig(
-            target="openclaw",
+            target="easy",
             api_base_url="http://gateway.test/v1",
             api_key=None,
             default_model="test-model",

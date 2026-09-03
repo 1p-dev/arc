@@ -51,7 +51,7 @@ from pipecat.transports.websocket.fastapi import (
     FastAPIWebsocketParams,
 )
 
-from voice_bot.chat.openclaw import build_llm_service
+from voice_bot.chat.easy import build_llm_service
 from voice_bot.config import AppConfig
 from voice_bot.control.easy import EasyControlError, end_voice_session, start_voice_session, update_voice_config
 from voice_bot.failures import (
@@ -71,6 +71,7 @@ from voice_bot.turn_admission import (
     AssistantTurnActivity,
     TranscriptAdmissionProcessor,
 )
+from voice_bot.wire import TUNNEL_API_KEY, gateway_headers, is_easy_target
 
 
 logger = logging.getLogger(__name__)
@@ -578,13 +579,13 @@ class TranscriptFlushProcessor(FrameProcessor):
 
             transport = TunnelTransport(self._session.gateway_id, get_registry())
             client = AsyncOpenAI(
-                api_key="openclaw-tunnel",
+                api_key=TUNNEL_API_KEY,
                 base_url=f"http://tunnel.{self._session.gateway_id}/v1",
                 http_client=httpx.AsyncClient(transport=transport),
             )
 
             await client.chat.completions.create(
-                # Same rule as the spoken turn (see chat/openclaw.py): the agent
+                # Same rule as the spoken turn (see chat/easy.py): the agent
                 # form leaves the model to the router, a provider-qualified id
                 # would override it.
                 model=(
@@ -606,12 +607,7 @@ class TranscriptFlushProcessor(FrameProcessor):
                 ],
                 max_tokens=1,
                 stream=False,
-                extra_headers={
-                    "x-openclaw-session-key": self._session.session_key,
-                    "x-openclaw-agent-id": self._session.agent_id,
-                    "x-openclaw-transport": "voice",
-                    "x-easy-routing-surface": "voice",
-                },
+                extra_headers=gateway_headers(self._session),
             )
 
             self._state.mark_flushed(text_to_flush)
@@ -693,7 +689,7 @@ class SessionPhaseProcessor(FrameProcessor):
 class ContextResetProcessor(FrameProcessor):
     """Resets LLMContext to the system message after each assistant turn.
 
-    OpenClaw manages conversation history server-side via the session key.
+    Easy manages conversation history server-side via the session key.
     Pipecat must send only the system context + current user message each
     turn, not the accumulated history.  This processor resets the shared
     LLMContext once the assistant aggregator has finished processing the
@@ -1840,7 +1836,7 @@ async def _run_voice_session_pipeline(
 
     # Speed control: LLM can emit [speed:X.X] tags to change TTS speed mid-call.
     def _persist_speed(new_speed: float) -> None:
-        if config.chat.target == "openclaw" and session.gateway_id:
+        if is_easy_target(config.chat.target) and session.gateway_id:
             logger.info("persisting speed %.2f for agent %s", new_speed, session.agent_id)
             asyncio.ensure_future(
                 update_voice_config(session, {"ttsSpeed": new_speed})
@@ -2225,7 +2221,7 @@ async def run_voice_session(
 
         end_gateway = _read_end_gateway_policy()
         if (
-            config.chat.target == "openclaw"
+            is_easy_target(config.chat.target)
             and end_gateway
             and should_end_gateway_session is not None
         ):
@@ -2238,9 +2234,9 @@ async def run_voice_session(
             await asyncio.sleep(12.0)
             end_gateway = _read_end_gateway_policy()
 
-        if config.chat.target == "openclaw" and end_gateway:
+        if is_easy_target(config.chat.target) and end_gateway:
             await _end_gateway_session_safely(session)
-        elif config.chat.target == "openclaw":
+        elif is_easy_target(config.chat.target):
             logger.info(
                 "preserving Easy voice session for local cleanup session_key=%s",
                 session.session_key,

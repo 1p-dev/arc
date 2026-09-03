@@ -4,6 +4,7 @@ import type { ImageContent } from "../agents/command/types.js";
 import { describeFailoverError } from "../agents/failover-error.js";
 import { describeModelRefusalForHttp, isModelRefusedError } from "../agents/model-refused-error.js";
 import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
+import { ROUTING_SURFACE_HEADER, TRANSPORT_HEADER, readWireHeader } from "../canon/wire-headers.js";
 import { createDefaultDeps } from "../cli/deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpChatCompletionsConfig } from "../config/types.gateway.js";
@@ -45,6 +46,7 @@ import {
   getHeader,
   resolveGatewayRequestContext,
   resolveQualifiedModelOverride,
+  wireHeaderReader,
 } from "./http-utils.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
 import {
@@ -412,12 +414,12 @@ function resolveClientUsageTag(req: IncomingMessage): string {
 }
 
 // Model Router surface for this request. Authenticated internal callers (the
-// voice tunnel, extensions) declare themselves via x-easy-routing-surface;
+// voice tunnel, extensions) declare themselves via the routing-surface header;
 // otherwise Fold's client tag maps to "fold" and everything else is "api".
 const KNOWN_ROUTING_SURFACES = new Set(["ui", "fold", "cli", "voice", "extension", "api"]);
 
 function resolveRoutingSurface(req: IncomingMessage, clientTag: string): string {
-  const declared = getHeader(req, "x-easy-routing-surface")?.trim().toLowerCase();
+  const declared = getHeader(req, ROUTING_SURFACE_HEADER)?.trim().toLowerCase();
   if (declared && KNOWN_ROUTING_SURFACES.has(declared)) {
     return declared;
   }
@@ -1106,7 +1108,8 @@ export async function handleOpenAiHttpRequest(
   // continuation run's lifecycle start, so it is reliably readable at end
   // time and gone by the continuation's own end (unless re-armed by a
   // chained load).
-  const transportHeader = getHeader(req, "x-openclaw-transport")?.trim().toLowerCase() ?? "";
+  const transportHeader =
+    readWireHeader(wireHeaderReader(req), TRANSPORT_HEADER)?.toLowerCase() ?? "";
   const spanContinuations = transportHeader === "voice" && !proxyMode;
   if (spanContinuations) {
     logWarn(`openai-compat: voice stream open for ${sessionKey} (continuation spanning armed)`);

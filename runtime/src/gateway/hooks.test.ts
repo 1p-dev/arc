@@ -96,6 +96,34 @@ describe("gateway hooks helpers", () => {
     expect(result3).toBeUndefined();
   });
 
+  test("extractHookToken takes the Easy spelling of the token header", () => {
+    const easyOnly = {
+      headers: { "x-easy-token": "easy-header" },
+    } as unknown as IncomingMessage;
+    expect(extractHookToken(easyOnly)).toBe("easy-header");
+
+    // Both sent: the Easy value wins. A shipped skill still documents the
+    // legacy name, so both keep working.
+    const both = {
+      headers: { "x-easy-token": "easy-header", "x-openclaw-token": "legacy-header" },
+    } as unknown as IncomingMessage;
+    expect(extractHookToken(both)).toBe("easy-header");
+  });
+
+  test("extractHookToken takes the Easy spelling of the token header", () => {
+    const easyOnly = {
+      headers: { "x-easy-token": "easy-header" },
+    } as unknown as IncomingMessage;
+    expect(extractHookToken(easyOnly)).toBe("easy-header");
+
+    // Both sent: the Easy value wins. A shipped skill still documents the
+    // legacy name, so both keep working.
+    const both = {
+      headers: { "x-easy-token": "easy-header", "x-openclaw-token": "legacy-header" },
+    } as unknown as IncomingMessage;
+    expect(extractHookToken(both)).toBe("easy-header");
+  });
+
   test("normalizeWakePayload trims + validates", () => {
     expect(normalizeWakePayload({ text: "  hi " })).toEqual({
       ok: true,

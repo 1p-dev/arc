@@ -1,11 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
+import {
+  AGENT_HEADER,
+  AGENT_ID_HEADER,
+  MESSAGE_CHANNEL_HEADER,
+  SESSION_KEY_HEADER,
+  readWireHeader,
+} from "../canon/wire-headers.js";
 import { buildAgentMainSessionKey, normalizeAgentId } from "../routing/session-key.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
 
 /**
  * Agent an agent-less HTTP request falls back to. NEVER the main agent: a bare
- * completion (no `agent:<id>` / `easy:<id>` model and no x-easy-agent
+ * completion (no `agent:<id>` / `easy:<id>` model and no agent-id
  * header) must not inherit main's system prompt, tools, and memory. The
  * passthrough agent runs the runtime's default model with none of that
  * overhead -- the correct home for, e.g., Fold's blank-model "defer to the
@@ -33,14 +40,23 @@ export function getBearerToken(req: IncomingMessage): string | undefined {
   return token || undefined;
 }
 
+/** A `canon/wire-headers` reader over an incoming request. */
+export function wireHeaderReader(req: IncomingMessage): (name: string) => string | undefined {
+  return (name) => getHeader(req, name);
+}
+
 export function resolveAgentIdFromHeader(req: IncomingMessage): string | undefined {
-  // x-easy-* is the preferred header family (matches x-easy-routing-surface);
-  // the x-openclaw-* forms stay accepted for backward compatibility.
+  // Both spellings of both names, from `canon/wire-headers`. The precedence is
+  // the one this endpoint has always had and is deliberately by SPELLING, not
+  // by name: the whole Easy family before the whole legacy family, so a caller
+  // that has migrated is never overruled by a stale legacy header it forgot to
+  // stop sending.
+  const read = wireHeaderReader(req);
   const raw =
-    getHeader(req, "x-easy-agent-id")?.trim() ||
-    getHeader(req, "x-easy-agent")?.trim() ||
-    getHeader(req, "x-openclaw-agent-id")?.trim() ||
-    getHeader(req, "x-openclaw-agent")?.trim() ||
+    read(AGENT_ID_HEADER.easy)?.trim() ||
+    read(AGENT_HEADER.easy)?.trim() ||
+    read(AGENT_ID_HEADER.legacy)?.trim() ||
+    read(AGENT_HEADER.legacy)?.trim() ||
     "";
   if (!raw) {
     return undefined;
@@ -125,10 +141,7 @@ export function resolveSessionKey(params: {
   user?: string | undefined;
   prefix: string;
 }): string {
-  // Preferred x-easy-* form first; x-openclaw-* kept for backward compat.
-  const explicit =
-    getHeader(params.req, "x-easy-session-key")?.trim() ||
-    getHeader(params.req, "x-openclaw-session-key")?.trim();
+  const explicit = readWireHeader(wireHeaderReader(params.req), SESSION_KEY_HEADER);
   if (explicit) {
     return explicit;
   }
@@ -156,8 +169,7 @@ export function resolveGatewayRequestContext(params: {
 
   const messageChannel = params.useMessageChannelHeader
     ? (normalizeMessageChannel(
-        getHeader(params.req, "x-easy-message-channel") ??
-          getHeader(params.req, "x-openclaw-message-channel"),
+        readWireHeader(wireHeaderReader(params.req), MESSAGE_CHANNEL_HEADER),
       ) ?? params.defaultMessageChannel)
     : params.defaultMessageChannel;
 

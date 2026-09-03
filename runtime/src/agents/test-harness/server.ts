@@ -5,6 +5,12 @@ import {
   EASY_COMPACTION_REQUEST_OPEN_TAG,
   parseProvisionalCompactionEntryMarkers,
 } from "../compaction-prompt.js";
+import {
+  HARNESS_COOLDOWN_UNTIL_HEADER,
+  HARNESS_RUN_HEADER,
+  HARNESS_SCENARIO_HEADER,
+  HARNESS_SESSION_HEADER,
+} from "../../canon/wire-headers.js";
 import { testHarnessContextWindow } from "./catalog.js";
 import {
   TestHarnessState,
@@ -95,9 +101,9 @@ function headerValue(req: http.IncomingMessage, name: string): string | undefine
 
 function requestContext(req: http.IncomingMessage): RequestContext {
   return {
-    sessionId: headerValue(req, "x-easy-harness-session"),
-    runId: headerValue(req, "x-easy-harness-run"),
-    explicitScenarioId: headerValue(req, "x-easy-harness-scenario"),
+    sessionId: headerValue(req, HARNESS_SESSION_HEADER),
+    runId: headerValue(req, HARNESS_RUN_HEADER),
+    explicitScenarioId: headerValue(req, HARNESS_SCENARIO_HEADER),
   };
 }
 
@@ -1084,7 +1090,7 @@ function writeCooldown(
     ),
     {
       "retry-after": String(cooldown.retryAfterSeconds),
-      "x-easy-harness-cooldown-until": new Date(cooldown.until).toISOString(),
+      [HARNESS_COOLDOWN_UNTIL_HEADER]: new Date(cooldown.until).toISOString(),
     },
   );
 }

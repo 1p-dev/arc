@@ -90,10 +90,21 @@ describe("the exact bytes", () => {
     );
   });
 
-  it("without the note or a URL, with a Windows-style path normalised for the config check", () => {
+  // The minimal shape, and the exact bytes of the OTHER config-file phrase.
+  // This case used to pin a Windows-style state dir (`C:\state\`) against a
+  // forward-slash config path and expect "lives inside": the renderer folded
+  // every backslash to a slash before comparing, so the pair matched on any
+  // host. Since `510f33b4c` the question goes through the canon comparison
+  // API, which is platform-aware -- backslash is a separator on Windows and a
+  // legal filename character on POSIX -- so that fixture now answers "lives
+  // inside" on Windows and "explicit override" on Linux, and pinning either
+  // reds on the other platform. The separator normalisation itself is pinned
+  // where it belongs, in `runtime/src/infra/path-guards.test.ts`, and the
+  // spelling-aware branch in `runtime/src/canon/containment-guards-spelling.test.ts`.
+  it("without the note or a URL, with the config file outside the state dir", () => {
     const result = buildSystemPathPromptSections({
-      stateDir: "C:\\state\\",
-      configFile: "C:/state/openclaw.json",
+      stateDir: "/data/state",
+      configFile: "/etc/easy/openclaw.json",
       workspaceDir: "/workspaces/assistant",
     });
 
@@ -101,13 +112,30 @@ describe("the exact bytes", () => {
       [
         "## System paths",
         "",
-        "State dir (gateway runtime; read freely; do NOT write `openclaw.json` directly, use `site_admin` action=`update_config` or `update_agent`): `C:\\state\\`",
+        "State dir (gateway runtime; read freely; do NOT write `openclaw.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
         "  openclaw.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
         "",
-        "Config file (single source of truth, lives inside the state dir above): `C:/state/openclaw.json`",
+        "Config file (single source of truth, explicit override via EASY_CONFIG_PATH): `/etc/easy/openclaw.json`",
         "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
       ].join("\n"),
     );
+  });
+
+  // A trailing separator on the state dir is the normalisation this section
+  // does still owe every host, and it is platform-independent: the config file
+  // lives in the state dir whether or not the resolver handed the root back
+  // with a trailing slash.
+  it("still reads the config file as living in the state dir through a trailing separator", () => {
+    const result = buildSystemPathPromptSections({
+      stateDir: "/data/state/",
+      configFile: "/data/state/openclaw.json",
+      workspaceDir: "/workspaces/assistant",
+    });
+
+    expect(result.shared).toContain(
+      "Config file (single source of truth, lives inside the state dir above): `/data/state/openclaw.json`",
+    );
+    expect(result.shared).not.toContain("explicit override via EASY_CONFIG_PATH");
   });
 
   it("honours an explicit tools directory in every line that names it", () => {

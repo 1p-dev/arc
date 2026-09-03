@@ -325,7 +325,7 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
                 boot_mode="live",
                 auth_secret=None,
             ),
-            chat=replace(app_module.config.chat, target="openclaw"),
+            chat=replace(app_module.config.chat, target="easy"),
         )
         with (
             patch.object(app_module, "config", test_config),
@@ -367,7 +367,7 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
                 boot_mode="live",
                 auth_secret=None,
             ),
-            chat=replace(app_module.config.chat, target="openclaw"),
+            chat=replace(app_module.config.chat, target="easy"),
         )
         with (
             patch.object(app_module, "config", test_config),
@@ -555,7 +555,7 @@ class VoiceEndEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.session_id = "voice-bot-session-test"
         self.test_config = replace(
             app_module.config,
-            chat=replace(app_module.config.chat, target="openclaw"),
+            chat=replace(app_module.config.chat, target="easy"),
         )
 
     async def asyncTearDown(self):

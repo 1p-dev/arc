@@ -1,4 +1,5 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
+import { HARNESS_RUN_HEADER, HARNESS_SESSION_HEADER } from "../../canon/wire-headers.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { TEST_HARNESS_PROVIDER_ID } from "./catalog.js";
 
@@ -19,8 +20,8 @@ export function testHarnessContextHeaders(
 ): Record<string, string> {
   if (model.provider !== TEST_HARNESS_PROVIDER_ID) return {};
   return {
-    ...(context.sessionKey ? { "x-easy-harness-session": context.sessionKey } : {}),
-    ...(context.runId ? { "x-easy-harness-run": context.runId } : {}),
+    ...(context.sessionKey ? { [HARNESS_SESSION_HEADER]: context.sessionKey } : {}),
+    ...(context.runId ? { [HARNESS_RUN_HEADER]: context.runId } : {}),
   };
 }
 

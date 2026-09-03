@@ -4,6 +4,8 @@ import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from voice_bot.wire import EASY_CHAT_TARGET, gateway_token, normalise_chat_target
+
 
 def _load_local_env() -> None:
     env_path = Path(__file__).resolve().parents[2] / ".env"
@@ -93,9 +95,10 @@ class AppConfig:
 
 
 def load_config() -> AppConfig:
-    # 1.2 flip: EASY_* is canonical; the legacy spelling set by an existing
-    # deployment keeps working for the compat window (operator ruling 2026-09-01).
-    openclaw_gateway_token = os.getenv("EASY_GATEWAY_TOKEN") or os.getenv("OPENCLAW_GATEWAY_TOKEN")
+    # Both spellings, Easy first, from the one env helper in `wire.py`: this
+    # voice-bot is shared, so its environment can have been written by a
+    # deployment of any age.
+    easy_gateway_token = gateway_token()
 
     runtime = RuntimeConfig(
         host=os.getenv("VOICE_BOT_HOST", "0.0.0.0"),
@@ -107,9 +110,9 @@ def load_config() -> AppConfig:
     )
 
     chat = ChatConfig(
-        target=os.getenv("VOICE_CHAT_TARGET", "openclaw").strip().lower(),
+        target=normalise_chat_target(os.getenv("VOICE_CHAT_TARGET", EASY_CHAT_TARGET)),
         api_base_url=os.getenv("VOICE_CHAT_API_BASE_URL", "http://gateway:18789/v1").rstrip("/"),
-        api_key=(os.getenv("VOICE_CHAT_API_KEY") or openclaw_gateway_token or "").strip() or None,
+        api_key=(os.getenv("VOICE_CHAT_API_KEY") or easy_gateway_token or "").strip() or None,
         default_model=(os.getenv("VOICE_CHAT_DEFAULT_MODEL") or "").strip() or None,
     )
 

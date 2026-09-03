@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { listAgentIds, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import {
+  HOOK_TOKEN_HEADER,
+  IDEMPOTENCY_KEY_HEADER,
+  readWireHeader,
+} from "../canon/wire-headers.js";
 import { listChannelPlugins } from "../channels/plugins/index.js";
 import type { ChannelId } from "../channels/plugins/types.js";
 import type { EasyConfig } from "../config/config.js";
@@ -157,10 +162,7 @@ export function extractHookToken(req: IncomingMessage): string | undefined {
       return token;
     }
   }
-  const headerToken =
-    typeof req.headers["x-openclaw-token"] === "string"
-      ? req.headers["x-openclaw-token"].trim()
-      : "";
+  const headerToken = readWireHeader((name) => req.headers[name], HOOK_TOKEN_HEADER);
   if (headerToken) {
     return headerToken;
   }
@@ -275,7 +277,8 @@ export function resolveHookIdempotencyKey(params: {
 }): string | undefined {
   return (
     resolveOptionalHookIdempotencyKey(params.headers?.["idempotency-key"]) ||
-    resolveOptionalHookIdempotencyKey(params.headers?.["x-openclaw-idempotency-key"]) ||
+    resolveOptionalHookIdempotencyKey(params.headers?.[IDEMPOTENCY_KEY_HEADER.easy]) ||
+    resolveOptionalHookIdempotencyKey(params.headers?.[IDEMPOTENCY_KEY_HEADER.legacy]) ||
     resolveOptionalHookIdempotencyKey(params.payload.idempotencyKey)
   );
 }

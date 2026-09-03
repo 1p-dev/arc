@@ -121,7 +121,7 @@ describe("Flowdown compiler workflow skills", () => {
     const entry = readSkill("runtime/assets/skills/flowdown-compile/SKILL.md");
     const preflight = readSkill("runtime/assets/skill-data/flowdown-compiler-preflight/SKILL.md");
 
-    expect(entry).toContain("recorded execution-process error: <stable code or none>; gateway diagnostics: pass | block | unknown");
+    expect(entry).toContain("recorded execution-process error: <stable code or none>; runtime diagnostics: pass | block | unknown");
     expect(entry).toContain("say it *might* be a platform issue");
     expect(preflight).toContain("Do not label ownership or add a free-form cause");
     expect(`${entry}\n${preflight}`).not.toContain("platform-side");
