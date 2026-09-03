@@ -25,7 +25,20 @@
  * ── THINGS THAT COST A RUN WHEN THIS WAS DONE BY HAND ────────────────────
  *   * The dev server serves HTTPS with a self-signed certificate. Fetching
  *     http:// returns nothing at all and reads as "the server is dead" -- the
- *     log said it was fine. `rejectUnauthorized: false` and `https:` here.
+ *     log said it was fine. `rejectUnauthorized: false` for that certificate.
+ *   * AND THE SAME TRAP THE OTHER WAY ROUND (agency-agent#691). `ui/vite.config.ts`
+ *     serves HTTPS only when `dev-certs/_wildcard.localhost+1{,-key}.pem` are
+ *     present, and `dev-certs/` is GITIGNORED. So a machine that once ran
+ *     `mkcert` serves HTTPS and a fresh checkout serves HTTP -- and this check,
+ *     which hard-coded `https:`, then read a perfectly healthy server as dead:
+ *     "ready in 206 ms" followed by "did not serve / within 90s". It failed
+ *     that way on both Release batteries and in every lane worktree, and
+ *     passed in exactly one place: the one checkout that happens to hold two
+ *     untracked pem files from 2024. Measured at the same sha: the server
+ *     announced `Local: http://localhost:5219/`, `GET http://.../` answered
+ *     200 with 7,665 bytes, and `GET https://.../` failed the TLS handshake.
+ *     So the scheme is READ FROM THE SERVER'S OWN ANNOUNCEMENT rather than
+ *     assumed, and before it has printed one, both are tried.
  *   * A developer's own dev server is usually already up on this repo (:3248
  *     on the box this was written for). `--strictPort` on a distinct port so a
  *     collision FAILS rather than silently answering from someone else's
@@ -54,6 +67,7 @@
 import { spawn } from "node:child_process";
 import { readdirSync, rmSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import http from "node:http";
 import https from "node:https";
 
 const PORT = Number(process.env.DEV_BOOT_PORT || 5217);
@@ -200,9 +214,23 @@ async function stopAndWait() {
 // point can check whether a polite signal was obeyed.
 process.on("exit", () => { signalTree("SIGKILL"); });
 
-function get(path) {
+// ── WHICH SCHEME, ASKED RATHER THAN ASSUMED (#691) ───────────────────────
+// vite prints `➜  Local:   http://localhost:5217/` (or https), coloured, once
+// it is listening. That line is the only honest source for the scheme: it is
+// decided by whether ui/vite.config.ts found the gitignored dev certs, which
+// differs between one developer's checkout and every other environment.
+const stripAnsi = (text) => text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+/** The scheme this run settled on, for the verdict to name. */
+let scheme = null;
+function announcedScheme() {
+  const match = /Local:\s*(https?):\/\//i.exec(stripAnsi(log));
+  return match ? match[1] : null;
+}
+
+function requestOnce(protocol, path) {
+  const agent = protocol === "https" ? https : http;
   return new Promise((resolve) => {
-    const req = https.request(
+    const req = agent.request(
       { host: "127.0.0.1", port: PORT, path, method: "GET", rejectUnauthorized: false, timeout: 10_000 },
       (res) => { res.resume(); resolve(res.statusCode ?? 0); },
     );
@@ -210,6 +238,22 @@ function get(path) {
     req.on("timeout", () => { req.destroy(); resolve(0); });
     req.end();
   });
+}
+
+async function get(path) {
+  scheme = announcedScheme() ?? scheme;
+  if (scheme) return await requestOnce(scheme, path);
+  // Nothing announced yet -- the server may still be starting. Try both and
+  // keep whichever answers; a wrong guess here is what made a healthy server
+  // read as dead for two whole batteries.
+  for (const candidate of ["https", "http"]) {
+    const status = await requestOnce(candidate, path);
+    if (status) {
+      scheme = candidate;
+      return status;
+    }
+  }
+  return 0;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -277,8 +321,12 @@ if (ready) {
 // strict port through every later run.
 const childFate = await stopAndWait();
 if (!ready) {
+  // The scheme is in the message because its absence is what made this failure
+  // unreadable for two batteries: a healthy HTTP server probed over HTTPS
+  // reports exactly this line (#691).
+  const tried = scheme ? `over ${scheme}` : "over neither https nor http";
   failures.push(
-    `dev server did not serve / within ${READY_MS / 1000}s (child ${childFate})`,
+    `dev server did not serve / ${tried} within ${READY_MS / 1000}s (child ${childFate})`,
   );
 }
 
@@ -289,5 +337,5 @@ if (failures.length) {
   console.error(log.split("\n").slice(-25).join("\n"));
   process.exit(1);
 }
-console.log(`dev server booted on ${PORT} and served ${ROUTES.length} route(s)`);
+console.log(`dev server booted on ${scheme ?? "?"}://127.0.0.1:${PORT} and served ${ROUTES.length} route(s)`);
 process.exit(0);

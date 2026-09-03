@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { connect, createServer } from "node:net";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -166,4 +166,124 @@ describe("dev-server-boot-check cleans up the server it started", () => {
       }
     }
   }, 30_000);
+});
+
+/**
+ * The scheme the check probes must be the one the server is actually serving
+ * (agency-agent#691).
+ *
+ * `ui/vite.config.ts` serves HTTPS only when `dev-certs/_wildcard.localhost+1{,-key}.pem`
+ * exist, and `dev-certs/` is gitignored. So the dev server speaks HTTPS on a
+ * machine that once ran `mkcert` and HTTP everywhere else -- and the check,
+ * which hard-coded `https:`, read a perfectly healthy HTTP server as dead:
+ * "VITE ready in 206 ms" followed by "did not serve / within 90s". It failed
+ * that way on both Release batteries of 2026-09-03 and in every lane worktree,
+ * and passed in exactly one place, the one checkout holding two untracked pem
+ * files. Measured at the same sha: `GET http://127.0.0.1:5219/` answered 200
+ * with 7,665 bytes while `GET https://.../` failed the TLS handshake.
+ *
+ * The fixture is a PLAIN HTTP server that announces itself the way vite does.
+ * Against the hard-coded version it times out; against a check that reads the
+ * announcement it passes.
+ */
+async function writePlainHttpServer(): Promise<{ dir: string; argv: string[]; port: number }> {
+  const dir = mkdtempSync(join(tmpdir(), "dev-boot-http-"));
+  tempDirs.push(dir);
+  const port = await reserveFreePort();
+
+  // The check walks `<cwd>/src` for modules to request, so the fixture needs
+  // one. A single file also proves the module sweep ran over http.
+  mkdirSync(join(dir, "src"), { recursive: true });
+  writeFileSync(join(dir, "src", "main.ts"), "export const ok = true;\n", "utf8");
+
+  writeFileSync(
+    join(dir, "http-server.mjs"),
+    [
+      'import http from "node:http";',
+      "const port = Number(process.argv[2]);",
+      "http",
+      '  .createServer((_req, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end("<!doctype html>"); })',
+      '  .listen(port, "127.0.0.1", () => {',
+      "    // vite's own banner, colour and arrow included, because the scheme is",
+      "    // read out of exactly this line.",
+      '    console.log("\\n  \\u001b[32mVITE v5.4.19\\u001b[39m  \\u001b[2mready in\\u001b[22m 206 ms\\n");',
+      '    console.log("  \\u001b[32m\\u27a4\\u001b[39m  \\u001b[1mLocal\\u001b[22m:   \\u001b[36mhttp://localhost:" + port + "/\\u001b[39m");',
+      "  });",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+
+  return { dir, port, argv: [process.execPath, join(dir, "http-server.mjs")] };
+}
+
+describe("dev-server-boot-check probes the scheme the server is serving", () => {
+  it("passes against a plain HTTP dev server, the shape every fresh checkout has", async () => {
+    const { argv, dir, port } = await writePlainHttpServer();
+
+    const run = spawn(process.execPath, [checkScript], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        DEV_BOOT_PORT: String(port),
+        DEV_BOOT_READY_MS: "20000",
+        DEV_BOOT_SCAN_MS: "0",
+        DEV_BOOT_SERVER_CMD: JSON.stringify([...argv, String(port)]),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    for (const stream of [run.stdout, run.stderr]) {
+      stream?.setEncoding("utf8");
+      stream?.on("data", (chunk: string) => {
+        output += chunk;
+      });
+    }
+    const exitCode = await new Promise<number | null>((resolveExit) => {
+      run.on("exit", (code) => resolveExit(code));
+    });
+
+    expect(output).not.toContain("did not serve /");
+    expect(exitCode).toBe(0);
+    // The verdict names the scheme it settled on, so the next reader of a
+    // failure is not left guessing which one was tried.
+    expect(output).toContain(`dev server booted on http://127.0.0.1:${port}`);
+    expect(output).toContain("/ -> 200");
+    expect(output).toContain("1 ui modules requested, 0 failing");
+    expect(await isPortBound(port)).toBe(false);
+  }, 60_000);
+
+  it("still says which scheme it tried when nothing answers on either", async () => {
+    // The control: reading the announcement must not turn "no server" into a
+    // pass. This fixture prints no banner and never listens.
+    const dir = mkdtempSync(join(tmpdir(), "dev-boot-silent-"));
+    tempDirs.push(dir);
+    const port = await reserveFreePort();
+    writeFileSync(join(dir, "silent.mjs"), "setInterval(() => {}, 1000);\n", "utf8");
+
+    const run = spawn(process.execPath, [checkScript], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        DEV_BOOT_PORT: String(port),
+        DEV_BOOT_READY_MS: "3000",
+        DEV_BOOT_SCAN_MS: "0",
+        DEV_BOOT_SERVER_CMD: JSON.stringify([process.execPath, join(dir, "silent.mjs")]),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let output = "";
+    for (const stream of [run.stdout, run.stderr]) {
+      stream?.setEncoding("utf8");
+      stream?.on("data", (chunk: string) => {
+        output += chunk;
+      });
+    }
+    const exitCode = await new Promise<number | null>((resolveExit) => {
+      run.on("exit", (code) => resolveExit(code));
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("over neither https nor http");
+  }, 60_000);
 });
