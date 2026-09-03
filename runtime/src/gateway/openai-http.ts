@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { makeAbortReason } from "../agents/abort-reason.js";
 import type { ImageContent } from "../agents/command/types.js";
 import { describeFailoverError } from "../agents/failover-error.js";
 import { describeModelRefusalForHttp, isModelRefusedError } from "../agents/model-refused-error.js";
@@ -279,11 +280,14 @@ function buildAgentCommandInput(params: {
   provider?: string;
   model?: string;
   allowCatalogModelOverride?: boolean;
+  /** Fired when the caller disconnects before the turn finishes; the runner stops on it. */
+  abortSignal: AbortSignal;
 }) {
   return {
     message: params.prompt.message,
     extraSystemPrompt: params.prompt.extraSystemPrompt,
     images: params.prompt.images,
+    abortSignal: params.abortSignal,
     // Proxy mode forwards client tool definitions; the runner returns them as
     // pendingToolCalls (stopReason "tool_calls") instead of executing them.
     clientTools: params.clientTools && params.clientTools.length > 0 ? params.clientTools : undefined,
@@ -939,6 +943,37 @@ export async function handleOpenAiHttpRequest(
 
   const runId = `chatcmpl_${randomUUID()}`;
   const deps = createDefaultDeps();
+
+  // The caller going away is the only stop this surface has: a voice caller
+  // barging in, a phone provider cutting a turn short, an indexer timing out.
+  // Each closes the connection, and until #523 the run finished regardless --
+  // tool calls, model spend and the session lane all held for a reply nobody
+  // would receive. Abort it the way the agent RPC does
+  // (dispatchAgentRunFromGateway): one controller, its signal on the ingress
+  // options, aborted with a structured reason the runner persists.
+  //
+  // The disconnect signal is `res` closing while unfinished, NOT `req`
+  // "close": the body was consumed before this point, so on Node 22 the
+  // request has already auto-destroyed and emitted "close", and a listener
+  // attached here never fires (the handler this replaces was dead code).
+  // `res` "close" also follows our own end(), hence the writableEnded guard.
+  const runAbort = new AbortController();
+  let runSettled = false;
+  res.once("close", () => {
+    if (runSettled || runAbort.signal.aborted || res.writableEnded) {
+      return;
+    }
+    runAbort.abort(makeAbortReason("connection_lost", "caller disconnected before the turn finished"));
+    logWarn(`openai-compat: caller disconnected mid-turn; aborting run ${runId} on ${sessionKey}`);
+  });
+  const runAgent = async () => {
+    try {
+      return await agentCommandFromIngress(commandInput, defaultRuntime, deps);
+    } finally {
+      runSettled = true;
+    }
+  };
+
   const mergedExtraSystemPrompt =
     [prompt.extraSystemPrompt, proxyExtraSystemPrompt].filter(Boolean).join("\n\n") || undefined;
   const commandInput = buildAgentCommandInput({
@@ -957,11 +992,12 @@ export async function handleOpenAiHttpRequest(
     provider,
     model: modelOverride,
     allowCatalogModelOverride,
+    abortSignal: runAbort.signal,
   });
 
   if (!stream) {
     try {
-      const result = await agentCommandFromIngress(commandInput, defaultRuntime, deps);
+      const result = await runAgent();
       recordCompletionUsage(clientTag, result);
 
       // #489: the response says which model SERVED the turn, not which one the
@@ -1256,7 +1292,13 @@ export async function handleOpenAiHttpRequest(
     }
   });
 
-  req.on("close", () => {
+  res.on("close", () => {
+    if (closed) {
+      // Our own end(). The run-abort listener above skips it the same way.
+      return;
+    }
+    // The caller went away mid-stream: stop writing. The listener registered
+    // with the run aborts the turn itself.
     closed = true;
     if (continuationTimer) {
       clearTimeout(continuationTimer);
@@ -1267,7 +1309,7 @@ export async function handleOpenAiHttpRequest(
 
   void (async () => {
     try {
-      const result = await agentCommandFromIngress(commandInput, defaultRuntime, deps);
+      const result = await runAgent();
       recordCompletionUsage(clientTag, result);
 
       if (closed) {

@@ -1,4 +1,6 @@
+import { request as httpRequest } from "node:http";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { readAbortReason } from "../agents/abort-reason.js";
 import { HISTORY_CONTEXT_MARKER } from "../auto-reply/reply/history.js";
 import { CURRENT_MESSAGE_MARKER } from "../auto-reply/reply/mentions.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
@@ -1497,5 +1499,125 @@ describe("empty-turn reporting", () => {
       const { body } = await emptyTurnBody(result);
       expect(JSON.stringify(body)).not.toContain("No response from OpenClaw");
     }
+  });
+});
+
+describe("client disconnect", () => {
+  // The caller closing the connection is the only stop this surface has, and
+  // the run used to finish anyway (#523). These prove that the abort signal the
+  // handler puts on the ingress options fires with the structured reason when
+  // the caller drops, and stays quiet when the caller reads to the end.
+
+  function waitForAbort(signal: AbortSignal, timeoutMs: number): Promise<boolean> {
+    if (signal.aborted) {
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), timeoutMs);
+      signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          resolve(true);
+        },
+        { once: true },
+      );
+    });
+  }
+
+  /** A run that holds until its abort signal fires (or a safety timeout), keeping the signal. */
+  function holdRunUntilAborted(params: { delta?: string }) {
+    let signal: AbortSignal | undefined;
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const released = new Promise<"aborted" | "timed out">((resolve) => {
+      agentCommand.mockImplementationOnce((async (opts: { runId: string; abortSignal?: AbortSignal }) => {
+        signal = opts.abortSignal;
+        markStarted();
+        if (params.delta) {
+          emitAgentEvent({ runId: opts.runId, stream: "assistant", data: { delta: params.delta } });
+        }
+        const aborted = signal ? await waitForAbort(signal, 5_000) : false;
+        resolve(aborted ? "aborted" : "timed out");
+        return { payloads: [{ text: params.delta ?? "" }] };
+      }) as never);
+    });
+    return { started, released, signal: () => signal };
+  }
+
+  /** POST over a raw socket the test can drop mid-flight, which fetch cannot. */
+  function openDroppableRequest(port: number, body: unknown) {
+    let resolveFirstChunk!: (chunk: string) => void;
+    const firstChunk = new Promise<string>((resolve) => {
+      resolveFirstChunk = resolve;
+    });
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port,
+        path: "/v1/chat/completions",
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer secret" },
+      },
+      (res) => {
+        res.once("data", (chunk) => resolveFirstChunk(String(chunk)));
+        res.on("error", () => {});
+      },
+    );
+    // Dropping the socket resets it from our side; that error is the point.
+    req.on("error", () => {});
+    req.end(JSON.stringify(body));
+    return { firstChunk, drop: () => req.destroy() };
+  }
+
+  it("aborts the run with connection_lost when a streaming caller drops mid-turn", async () => {
+    agentCommand.mockClear();
+    const run = holdRunUntilAborted({ delta: "one moment" });
+    const client = openDroppableRequest(enabledPort, {
+      stream: true,
+      model: "openclaw",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    // The stream is live: a chunk reached the wire before the drop.
+    expect(await client.firstChunk).toContain("chat.completion.chunk");
+    client.drop();
+    expect(await run.released).toBe("aborted");
+    const signal = run.signal();
+    expect(signal?.aborted).toBe(true);
+    expect(readAbortReason(signal?.reason)).toBe("connection_lost");
+  });
+
+  it("aborts a non-streaming run when the caller drops before the answer", async () => {
+    agentCommand.mockClear();
+    const run = holdRunUntilAborted({});
+    const client = openDroppableRequest(enabledPort, {
+      model: "openclaw",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    await run.started;
+    client.drop();
+    expect(await run.released).toBe("aborted");
+    expect(readAbortReason(run.signal()?.reason)).toBe("connection_lost");
+  });
+
+  it("leaves the run alone when the caller reads the stream to the end", async () => {
+    agentCommand.mockClear();
+    let signal: AbortSignal | undefined;
+    agentCommand.mockImplementationOnce((async (opts: { runId: string; abortSignal?: AbortSignal }) => {
+      signal = opts.abortSignal;
+      return buildAssistantDeltaResult({ opts, emit: emitAgentEvent, deltas: ["hi"], text: "hi" });
+    }) as never);
+    const res = await postChatCompletions(enabledPort, {
+      stream: true,
+      model: "openclaw",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(await res.text()).toContain("[DONE]");
+    // Our own end() closes the response too; give that close a turn to land.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(signal).toBeDefined();
+    expect(signal?.aborted).toBe(false);
   });
 });
