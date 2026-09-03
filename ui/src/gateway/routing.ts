@@ -67,6 +67,12 @@ export type ResolvedRoute = {
   matchedRuleId?: string;
   /** Configured entries the winning chain lost at compile time (absent when none). */
   dropped?: RouteDroppedModel[];
+  /**
+   * The thinking level each chain entry carries (`provider/model[level]`, see
+   * lib/chainEntry.ts), keyed by `provider/model`; absent when no entry carries
+   * one. `fallbacks` stays the plain list of keys.
+   */
+  thinking?: Record<string, string>;
 };
 
 /** A routing_unavailable flag row: a model the router skips wherever it appears. */
