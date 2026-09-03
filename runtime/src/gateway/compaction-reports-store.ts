@@ -467,7 +467,7 @@ function warnReportRevLookupFailed(error: unknown): void {
   console.warn(
     `[compaction-reports] report revision lookup failed; the session catalog is serving ` +
       `"${EMPTY_REPORT_REV}" and consumers will re-read reports per session until it recovers: ` +
-      `${error instanceof Error ? error.message : String(error)}`,
+      (error instanceof Error ? error.message : String(error)),
   );
 }
 

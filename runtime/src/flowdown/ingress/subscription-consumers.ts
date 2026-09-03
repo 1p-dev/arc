@@ -163,6 +163,7 @@ export function parseConsumer(json: string): Consumer {
 export function unregisterCallbacksWithPrefix(prefix: string): number {
   let removed = 0;
   const registry = callbackRegistry();
+  // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: the loop deletes from the registry it is walking.
   for (const id of [...registry.keys()]) {
     if (id.startsWith(prefix)) {
       registry.delete(id);

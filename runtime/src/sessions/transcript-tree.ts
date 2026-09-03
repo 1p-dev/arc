@@ -631,6 +631,7 @@ export function planDelete(index: TranscriptIndex, removeSeqs: Set<number>): Del
 
   // Tool-result guard: a removed tool-calling assistant takes its toolResult
   // children with it so no orphaned tool result is left behind.
+  // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: the loop ADDS to `removedIds` and must only walk the original set.
   for (const id of [...removedIds]) {
     const e = id ? index.byId.get(id) : undefined;
     if (e?.hasToolCall) {

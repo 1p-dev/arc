@@ -1599,6 +1599,7 @@ async function stopDockerBrowserLoginContainer(
       try {
         remainingContainers = await run(docker, ["ps", "-aq", "--no-trunc", "--filter", `id=${containerId}`]);
       } catch (verifyError) {
+        // oxlint-disable-next-line preserve-caught-error -- the AggregateError already carries `cause` and both errors.
         throw new AggregateError(
           [stopError, removeError, verifyError],
           `Failed to stop or verify browser login container ${containerId}.`,
@@ -1607,6 +1608,7 @@ async function stopDockerBrowserLoginContainer(
       }
       const stillExists = remainingContainers.split(/\s+/).filter(Boolean).includes(containerId);
       if (stillExists) {
+        // oxlint-disable-next-line preserve-caught-error -- the AggregateError already carries `cause` and both errors.
         throw new AggregateError(
           [stopError, removeError],
           `Failed to stop browser login container ${containerId}; it is still present.`,

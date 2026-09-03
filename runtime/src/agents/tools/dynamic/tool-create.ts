@@ -228,7 +228,7 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
         verified: false,
         message: hotRegistered
           ? `Tool '${def.name}' registered but NOT LIVE: it stays invisible and unusable to its target agents until a tool_test passes (mandatory). ` +
-            `${missing.length ? "First register the missing secrets. " : ""}` +
+            (missing.length ? "First register the missing secrets. " : "") +
             `You MUST now (1) dry-run: tool_test { name: '${def.name}', input: <representative sample>, live: false } and check the resolved URL/headers/body, ` +
             `then (2) live-test: tool_test { ..., live: true } and check the projected response fields are what the agent needs. ` +
             `Fix any shape/parameter mismatch via tool_update and re-test. A passing test makes it live for its targets automatically.`

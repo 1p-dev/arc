@@ -249,7 +249,8 @@ describe("tool-call argument cap in the serialised source", () => {
     const original = callMessage({ content: body });
     cap([original], 2_000);
     const block = (original as { content: Array<{ arguments?: Record<string, unknown> }> }).content[0];
-    expect((block?.arguments?.content as string).length).toBe(10_000);
+    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the host type-checker needs it; only the linter's engine calls it redundant.
+    expect((block!.arguments!.content as string).length).toBe(10_000);
   });
 
   it("serialises the capped arguments into the compactor source", async () => {

@@ -387,7 +387,7 @@ export async function runCronIsolatedAgentTurn(params: {
     `[cron:${params.job.id} ${params.job.name}] (You are running as a scheduled task. ` +
     `To manage this job from inside the run -- count attempts for bounded retries, ` +
     `change your own cadence, or stop yourself when done -- load the cron-self-manage skill.) ` +
-    `${params.message}`.trim();
+    params.message.trim();
 
   // SECURITY: Wrap external hook content with security boundaries to prevent prompt injection
   // unless explicitly allowed via a dangerous config override.
@@ -578,8 +578,10 @@ export async function runCronIsolatedAgentTurn(params: {
         fallbacksOverride: payloadFallbacks ?? resolveAgentModelFallbacksOverride(params.cfg, agentId),
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+        // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
         getProjectedInputMeasurement: fallbackCompaction.getProjectedInputMeasurement,
         activeCandidate: activeCandidateForFallbackAdmission,
+        // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
         beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
         includeFallbackTransition: true,
         run: async (providerOverride, modelOverride, runOptions) => {
@@ -659,6 +661,7 @@ export async function runCronIsolatedAgentTurn(params: {
             onTurnPersisted: () => {
               turnPersisted = true;
             },
+            // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
             onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
             fallbackTransition: runOptions?.fallbackTransition,
             ...resolveCronCandidateAuthProfile(providerOverride),

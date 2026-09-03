@@ -45,7 +45,7 @@ function seedReport(params: { sessionKey: string; operationId: string; createdAt
 
 function invoke(params: Record<string, unknown>, client: GatewayRequestHandlerOptions["client"] = null) {
   const respond = vi.fn();
-  chatReportsHandlers["chat.reports.list"]({
+  void chatReportsHandlers["chat.reports.list"]({
     req: { id: "reports", type: "req", method: "chat.reports.list", params },
     params,
     client,

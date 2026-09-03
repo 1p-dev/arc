@@ -9,10 +9,8 @@ import { easyStatePath, easyWorkspaceDir } from "../../canon/paths.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
 import { writeAgentProfile } from "../agent-registry.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
-import {} from "../prompt-config/config.js";
 import { sameResolvedConfig, type ResolvedToolConfig } from "../tools/policy/agent-groups.js";
 import { type AgentRole } from "./agent-workspace-bootstrap.js";
-import {} from "./agent-workspace.js";
 import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
 
 export const AVATAR_FILENAME = "avatar.webp";

@@ -10,7 +10,6 @@
 import { getTaggedLogger } from "../../logging/tagged-log.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
-import {} from "../prompt-config/config.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
 import {
   applyDynamicTools,
@@ -21,7 +20,6 @@ import {
 } from "../tools/policy/agent-groups.js";
 import { getAgentToolConfig } from "../tools/registry/agent-tool-config.js";
 import { type AgentRole } from "./agent-workspace-bootstrap.js";
-import {} from "./agent-workspace.js";
 
 const TOOLS_LOAD_NAME = "tools_load";
 const TEAMMATE_TOOL_NAME = "teammate";

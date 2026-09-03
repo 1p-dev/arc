@@ -441,7 +441,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // and pass through once boot winds down, so wrapping deferred work
   // announces a span that has not begun and then never records it. The sweep
   // logs its own elapsed time and how long it waited.
-  (async () => {
+  void (async () => {
     try {
       const { scheduleFlowRunRehydrationAfterBoot } = await import("../../flowdown/runtime/run-rehydration.js");
       const { hasActiveArtifact } = await import("../../flowdown/runtime/artifact-runner.js");
@@ -650,7 +650,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   // is a pass-through once boot winds down, so wrapping deferred work would
   // announce a span that had not begun and then never record it. The sweep
   // logs its own elapsed time and how long it waited.
-  (async () => {
+  void (async () => {
     try {
       const { scheduleSandboxUsersReconcileAfterBoot } = await import("../../agents/sandbox/users-reconcile.js");
       await scheduleSandboxUsersReconcileAfterBoot({

@@ -220,7 +220,7 @@ describe("resource monitor disk sampling", () => {
       expect(pruneCalls).toHaveLength(1);
     });
     // Later ticks in the same day must not re-run it.
-    requestResourceDiskRefresh();
+    void requestResourceDiskRefresh();
     await vi.waitFor(() => {
       expect(getResourceMonitorSnapshot()?.disk).toBeTruthy();
     });

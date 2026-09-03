@@ -198,6 +198,7 @@ async function realpathOrNearestExistingAncestor(target: string, allowMissing: b
       try {
         const stat = await fs.lstat(candidate);
         if (stat.isSymbolicLink()) {
+          // oxlint-disable-next-line preserve-caught-error -- a new fact about the path, not a wrapping of the realpath failure.
           throw new Error("invalid_workspace_path");
         }
       } catch (lstatError) {
@@ -255,6 +256,7 @@ function realpathOrNearestExistingAncestorSync(target: string, allowMissing: boo
       try {
         const stat = fsSync.lstatSync(candidate);
         if (stat.isSymbolicLink()) {
+          // oxlint-disable-next-line preserve-caught-error -- a new fact about the path, not a wrapping of the realpath failure.
           throw new Error("invalid_workspace_path");
         }
       } catch (lstatError) {

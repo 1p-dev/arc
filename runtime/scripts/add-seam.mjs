@@ -342,7 +342,8 @@ function orphanedSeamNames(entrypoints) {
   // Budget files are the one seam-only artefact left (the sdk-mocks and the
   // ambient d.ts directories retired with the plugin).
   add(paths.budgetDir, /^([\w-]+)\.json$/);
-  return [...found].toSorted();
+  // The default string order, spelled out because the rule wants a comparator.
+  return [...found].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 function checkContext() {

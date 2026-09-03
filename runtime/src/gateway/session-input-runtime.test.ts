@@ -175,7 +175,7 @@ describe("gateway-bound session input authority", () => {
     const harness = createHarness();
     const params = connectionSetup();
     const scope = requestScope([ADMIN_SCOPE]);
-    delete (scope.client?.connect as { role?: string }).role;
+    delete (scope.client!.connect as { role?: string }).role;
 
     await withPluginRuntimeGatewayRequestScope(scope, () => harness.runtime.deliver(params));
 

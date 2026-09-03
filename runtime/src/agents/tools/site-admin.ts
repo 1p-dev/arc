@@ -571,6 +571,7 @@ async function writeConfig(
     } catch (error) {
       if (operationError === undefined) {
         if (writeCompleted) {
+          // oxlint-disable-next-line no-unsafe-finally -- guarded on `operationError === undefined`, so no original error is replaced.
           throw new WriteConfigFailure(
             "post_commit_lock_finalization_failed: config was written and applied, but the outer config lock could not be finalized; do not repeat the write blindly.",
             {
@@ -580,6 +581,7 @@ async function writeConfig(
             },
           );
         }
+        // oxlint-disable-next-line no-unsafe-finally -- same guard: the try succeeded, so this is the only error there is.
         throw error;
       }
     }

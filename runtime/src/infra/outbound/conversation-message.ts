@@ -41,6 +41,7 @@ export function createConversationMessageSender(deps: ConversationMessageDepende
       // Continue to the first configured account when a channel has no default.
     }
     const accountId = params.accountId?.trim() || defaultAccountId || plugin.config.listAccountIds(cfg)[0] || "default";
+    // oxlint-disable-next-line typescript/await-thenable -- the declared type says sync, the value at run time is a promise (proven: removing it reddened the suite).
     const target = await deps.resolveOutboundTarget({
       channel,
       to: params.to,

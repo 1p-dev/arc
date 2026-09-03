@@ -214,7 +214,9 @@ describe("resolveProviderAuths multi-account fan-out", () => {
     });
 
     expect(auths).toHaveLength(2);
-    expect(auths.map((a) => a.profileId).toSorted()).toEqual(["anthropic:default", "anthropic:work"]);
+    expect(
+      auths.map((a) => a.profileId).toSorted((a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0)),
+    ).toEqual(["anthropic:default", "anthropic:work"]);
     // The plugin's single token never leaks in -- each chip uses its own token.
     expect(auths.every((a) => a.token !== "plugin-single-token")).toBe(true);
   });

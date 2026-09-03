@@ -91,7 +91,11 @@ function serviceSummary(label: string, svc: BonjourService): string {
 }
 
 function isAnnouncedState(state: BonjourServiceState | "unknown") {
-  return state === "announced";
+  // Compared as text rather than against ciao's `ServiceState` member: naming the
+  // member needs a value import of @homebridge/ciao, and this file keeps that
+  // dependency type-only on purpose.
+  const text: string = state;
+  return text === "announced";
 }
 
 function handleCiaoUnhandledRejection(reason: unknown): boolean {

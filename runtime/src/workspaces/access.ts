@@ -416,7 +416,7 @@ export async function requireWorkspaceBasePathAccess(
     }
     const workspace = await workspaceGet(workspaceIdOrSlug.trim());
     if (!workspace) {
-      throw new Error("workspace_not_found_or_inaccessible");
+      throw new Error("workspace_not_found_or_inaccessible", { cause: workspaceError });
     }
     const jobConnection = jobBasePathConnection({ workspace, basePath, context });
     if (!jobConnection) {

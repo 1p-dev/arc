@@ -2203,6 +2203,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               try {
                 stagedAgentFiles?.rollback();
               } catch (rollbackError) {
+                // oxlint-disable-next-line preserve-caught-error -- the AggregateError already carries `cause` and both errors.
                 throw new AggregateError(
                   [error, rollbackError],
                   "config structural migration failed and staged agent files could not be restored",
@@ -2809,6 +2810,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               }
               if (rollbackError) {
                 await appendWriteAudit("failed", err);
+                // oxlint-disable-next-line preserve-caught-error -- the AggregateError already carries `cause` and both errors.
                 throw new AggregateError(
                   [err, rollbackError],
                   "config write failed and staged agent files could not be restored",

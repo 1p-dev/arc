@@ -2271,12 +2271,7 @@ function parseMarkerValue(
   return { level: typeof data.thinkingLevel === "string" ? data.thinkingLevel : undefined };
 }
 
-function reconstruct(
-  text: string,
-  seq: number,
-  kind: OffsetItemKind,
-  opts?: { thinkingLevel?: string },
-): unknown | null {
+function reconstruct(text: string, seq: number, kind: OffsetItemKind, opts?: { thinkingLevel?: string }): unknown {
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(text) as Record<string, unknown>;

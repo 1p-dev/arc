@@ -9,7 +9,7 @@ export const DEFAULT_EASY_AUTH_READINESS_PATH = "/tmp/gateway-ready.json";
 export const DEFAULT_EASY_AUTH_INTERNAL_SECRET_HEADER = "X-Internal-Secret";
 export const DEFAULT_EASY_AUTH_WARMUP_READ_TIMEOUT_MS = 750;
 
-export type EasyAuthReadinessReader = (path: string) => unknown | Promise<unknown>;
+export type EasyAuthReadinessReader = (path: string) => unknown;
 export type EasyAuthGatewayProbe = () => boolean | Promise<boolean>;
 export type EasyAuthHttpHandler = (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
 

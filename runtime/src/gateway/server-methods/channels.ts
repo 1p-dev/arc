@@ -503,7 +503,7 @@ export const channelsHandlers: GatewayRequestHandlers = {
     }
     for (const [channelId, record] of failedChannelPlugins) {
       channelsMap[channelId] = {
-        ...((channelsMap[channelId] as Record<string, unknown> | undefined) ?? {}),
+        ...(channelsMap[channelId] as Record<string, unknown> | undefined),
         configured: false,
         available: false,
         lastError: concisePluginError(record.error),

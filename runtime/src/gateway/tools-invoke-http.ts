@@ -513,7 +513,7 @@ export async function handleToolsInvokeHttpRequest(
           message:
             `${toolName}: missing required ` +
             `${missingRequired.length === 1 ? "parameter" : "parameters"}: ` +
-            `${missingRequired.join(", ")}`,
+            missingRequired.join(", "),
         },
       });
       return true;

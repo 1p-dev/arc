@@ -48,6 +48,7 @@ const { sockets, FakeWebSocket } = vi.hoisted(() => {
       return (this.handlers.get(event) ?? []).length;
     }
     emit(event: string, ...args: unknown[]): void {
+      // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: a handler may unsubscribe while it is being called.
       for (const handler of [...(this.handlers.get(event) ?? [])]) {
         handler(...args);
       }

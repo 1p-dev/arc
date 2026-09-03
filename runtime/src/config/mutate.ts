@@ -158,8 +158,10 @@ export async function mutateConfigFile<T>(
       // into a raw ECOMPROMISED error that invites the caller to write again.
       if (operationError === undefined) {
         if (writeCompleted) {
+          // oxlint-disable-next-line no-unsafe-finally -- guarded on `operationError === undefined`, so no original error is replaced.
           throw persistedLockFinalizationError(error);
         }
+        // oxlint-disable-next-line no-unsafe-finally -- same guard: the try succeeded, so this is the only error there is.
         throw error;
       }
     }

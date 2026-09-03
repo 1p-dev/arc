@@ -247,7 +247,8 @@ describe("transparent autoload", () => {
     expect(prepareArguments).toHaveBeenCalledOnce();
     expect(prepareArguments).toHaveBeenCalledWith({ q: "cats" });
     expect(execute).toHaveBeenCalledOnce();
-    expect((execute.mock.calls[0]?.[0] as { params?: unknown }).params).toEqual({
+    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the host type-checker needs it; only the linter's engine calls it redundant.
+    expect((execute.mock.calls[0]![0] as { params?: unknown }).params).toEqual({
       query: "cats",
     });
   });

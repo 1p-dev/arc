@@ -265,8 +265,10 @@ export function createFollowupRunner(params: {
           }),
           sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
           getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
+          // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
           getProjectedInputMeasurement: fallbackCompaction.getProjectedInputMeasurement,
           activeCandidate: resolveSessionActiveModelCandidate(activeSessionEntry),
+          // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
           beforeUndersizedCandidate: fallbackCompaction.beforeUndersizedCandidate,
           run: async (provider, model, runOptions) => {
             const isFallbackRetry = runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
@@ -323,6 +325,7 @@ export function createFollowupRunner(params: {
                 onTurnPersisted: () => {
                   turnPersisted = true;
                 },
+                // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
                 onProviderPromptTokens: fallbackCompaction.observeProviderPromptTokens, // secret-scan-ok -- token callback
                 fallbackTransition: runOptions?.fallbackTransition,
                 ...authProfile,

@@ -33,6 +33,7 @@ vi.mock("../config/sessions.js", () => ({
         }
         const current = storeState.entries[key];
         if (current) {
+          // oxlint-disable-next-line typescript/await-thenable -- the declared type says sync, the value at run time is a promise (proven: removing it reddened the suite).
           storeState.entries[key] = await updater(current);
         }
       },
@@ -235,6 +236,7 @@ describe("subagent-orphan-recovery", () => {
 
     // abortedLastRun flag should NOT be cleared on failure,
     // so the next restart can retry the recovery
+    // oxlint-disable-next-line typescript/unbound-method -- the assertion is about the mock itself; binding it would assert on a different function.
     expect(sessions.SessionStore.update).not.toHaveBeenCalled();
     expect(storeState.entries["agent:main:subagent:test-session-1"]?.abortedLastRun).toBe(true);
   });
@@ -286,7 +288,9 @@ describe("subagent-orphan-recovery", () => {
 
     // SessionStore.update should have been called AFTER successful resume
     // to clear the flag, and the stored entry should reflect it.
+    // oxlint-disable-next-line typescript/unbound-method -- the assertion is about the mock itself; binding it would assert on a different function.
     expect(sessions.SessionStore.update).toHaveBeenCalledOnce();
+    // oxlint-disable-next-line typescript/unbound-method -- the assertion is about the mock itself; binding it would assert on a different function.
     const [storePath, key] = vi.mocked(sessions.SessionStore.update).mock.calls[0];
     expect(storePath).toBe("/tmp/test-sessions.json");
     expect(key).toBe("agent:main:subagent:test-session-1");

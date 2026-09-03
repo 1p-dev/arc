@@ -163,6 +163,7 @@ async function spawnAndWire(
   try {
     const workspaceRoot = (await deps.resolveWorkspaceRoot?.(mount)) ?? cwd ?? process.cwd();
     const cleanEnv = buildCleanAgentChildEnvironment({ requestedEnv: app.env });
+    // oxlint-disable-next-line typescript/unbound-method -- an injected free function on a plain deps object, with a free function as the default.
     const prepared = await (deps.prepareLaunch ?? prepareAgentChildLaunch)({
       principalId: mount.ownerAgentId,
       argv: app.argv,

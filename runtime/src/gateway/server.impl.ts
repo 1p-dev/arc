@@ -448,6 +448,7 @@ export async function startGatewayServer(port = 18789, opts: GatewayServerOption
         ownership.release();
       },
     };
+    // oxlint-disable-next-line no-useless-catch -- kept as the anchor for the crash-only note below (#416).
   } catch (error) {
     // Startup can fail after plugins, timers or listeners are live. There is
     // deliberately no rollback handle (crash-only policy, #416): degradable

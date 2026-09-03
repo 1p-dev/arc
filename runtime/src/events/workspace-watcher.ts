@@ -343,7 +343,10 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
     const watcher = watchers.get(root);
     if (watcher) {
       try {
-        watcher.close();
+        // A teardown close failure is not actionable. It was already ignored when it
+        // threw synchronously; catching the rejection too keeps an async failure from
+        // reaching the process as an unhandled rejection.
+        watcher.close().catch(() => {});
       } catch {
         /* ignore */
       }
@@ -353,6 +356,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
   }
 
   function setupWatchers(workspaces: WorkspaceEntry[]): void {
+    // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: `stopWatcher` deletes from the map it is walking.
     for (const root of [...watchers.keys()]) {
       stopWatcher(root);
     }
@@ -520,6 +524,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
     stop() {
       unsubscribe();
       foldNotifier.stop();
+      // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: `stopWatcher` deletes from the map it is walking.
       for (const root of [...watchers.keys()]) {
         stopWatcher(root);
       }

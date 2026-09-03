@@ -280,6 +280,7 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
 
     /** Flush every pending batch immediately (test hook). */
     flushAll(): void {
+      // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: `flush` deletes from the batches map it is walking.
       for (const key of [...batches.keys()]) {
         flush(key);
       }

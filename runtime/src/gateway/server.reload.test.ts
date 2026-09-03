@@ -503,7 +503,7 @@ describe("gateway hot reload", () => {
       });
       expect(
         (
-          options?.initialSourceConfig as {
+          options!.initialSourceConfig as {
             models?: { providers?: { openai?: { apiKey?: unknown } } };
           }
         ).models?.providers?.openai?.apiKey,

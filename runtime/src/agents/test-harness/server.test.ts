@@ -131,14 +131,14 @@ describe("test harness catalogue and request context", () => {
       sessionKey: "agent:test:session",
       runId: "run-123",
     });
-    wrapped({ provider: TEST_HARNESS_PROVIDER_ID } as any, {} as any, { headers: { existing: "kept" } } as any);
+    void wrapped({ provider: TEST_HARNESS_PROVIDER_ID } as any, {} as any, { headers: { existing: "kept" } } as any);
     expect(underlying.mock.calls[0][2].headers).toEqual({
       existing: "kept",
       "x-easy-harness-session": "agent:test:session",
       "x-easy-harness-run": "run-123",
     });
 
-    wrapped({ provider: "anthropic" } as any, {} as any, undefined);
+    void wrapped({ provider: "anthropic" } as any, {} as any, undefined);
     expect(underlying.mock.calls[1][2]).toBeUndefined();
   });
 

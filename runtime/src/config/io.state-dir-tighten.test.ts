@@ -142,6 +142,7 @@ describe("config io state dir tighten", () => {
               const st = await fsSync.promises.stat(p);
               if (path.resolve(String(p)) === stateDirResolved) {
                 return {
+                  // oxlint-disable-next-line typescript/no-misused-spread -- the double copies the fields and re-adds the three methods it needs.
                   ...st,
                   mode: 0o040710,
                   isDirectory: () => true,

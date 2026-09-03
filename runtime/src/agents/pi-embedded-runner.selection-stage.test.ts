@@ -41,7 +41,7 @@ const originalFetch = globalThis.fetch;
 // The runner's own logger, imported AFTER the harness reset the module graph so
 // it is the same instance run.ts writes to.
 let runnerLog: typeof import("./pi-embedded-runner/logger.js").log;
-let warnSpy: ReturnType<typeof vi.spyOn> | undefined;
+let warnSpy: ReturnType<typeof vi.spyOn>;
 
 beforeAll(async () => {
   await loadEmbeddedRunner();

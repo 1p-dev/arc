@@ -1931,7 +1931,7 @@ export async function workspaceRemoteSize(params: {
       size = normaliseRemoteSize(JSON.parse(output) as unknown);
     } catch (error) {
       if (error instanceof SyntaxError) {
-        throw new Error("Google Drive returned an invalid folder size");
+        throw new Error("Google Drive returned an invalid folder size", { cause: error });
       }
       throw error;
     }

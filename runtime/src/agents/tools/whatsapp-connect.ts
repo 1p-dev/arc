@@ -133,6 +133,7 @@ async function getWhatsAppApi(): Promise<WhatsAppLoginApi | null> {
       // Dynamic import() for ESM modules (e.g. Easy dist on bare metal).
       // Use Function() to prevent esbuild from transforming the import.
       try {
+        // oxlint-disable-next-line typescript/no-implied-eval -- a bundler-proof dynamic import, not user input.
         const dynamicImport = new Function("p", "return import(p)") as (p: string) => Promise<any>;
         const mod = await dynamicImport(p);
         if (typeof mod.startWebLoginWithQr === "function" && typeof mod.waitForWebLogin === "function") {

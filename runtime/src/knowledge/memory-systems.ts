@@ -1221,9 +1221,9 @@ export function readSettingsForSleep(systemRoot: string): MemorySystemSettings {
     parsed = JSON.parse(readFileSync(physicalPath, "utf8")) as unknown;
   } catch (error) {
     if (error instanceof SyntaxError) {
-      throw new Error("engram_sleep_settings_invalid_json");
+      throw new Error("engram_sleep_settings_invalid_json", { cause: error });
     }
-    throw new Error("engram_sleep_settings_unreadable");
+    throw new Error("engram_sleep_settings_unreadable", { cause: error });
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("engram_sleep_settings_invalid");
@@ -1724,7 +1724,7 @@ function resolveSafeExistingPath(
     if ((error as Error).message === unsafeCode) {
       throw error;
     }
-    throw new Error(unreadableCode);
+    throw new Error(unreadableCode, { cause: error });
   }
   if (!finalStat || (expectedType === "file" ? !finalStat.isFile() : !finalStat.isDirectory())) {
     throw new Error(unsafeCode);
@@ -1740,7 +1740,7 @@ function resolveSafeExistingPath(
     if ((error as Error).message === unsafeCode) {
       throw error;
     }
-    throw new Error(unreadableCode);
+    throw new Error(unreadableCode, { cause: error });
   }
 }
 
@@ -1814,9 +1814,9 @@ function readOrganizedManifest(systemRoot: string, memRoot: string, zonePath: st
     return set;
   } catch (error) {
     if (error instanceof SyntaxError) {
-      throw new Error(`engram_pending_manifest_invalid:${resolved.zone}`);
+      throw new Error(`engram_pending_manifest_invalid:${resolved.zone}`, { cause: error });
     }
-    throw new Error(`engram_pending_manifest_unreadable:${resolved.zone}`);
+    throw new Error(`engram_pending_manifest_unreadable:${resolved.zone}`, { cause: error });
   }
 }
 

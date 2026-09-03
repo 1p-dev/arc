@@ -209,7 +209,7 @@ function parseToolChoice(value: unknown): RawToolChoice | undefined {
 function resolveToolChoiceForApi(
   model: Pick<Model<Api>, "api" | "provider" | "id">,
   choice: RawToolChoice | undefined,
-): unknown | undefined {
+): unknown {
   if (!choice) {
     return undefined;
   }

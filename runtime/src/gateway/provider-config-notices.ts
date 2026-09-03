@@ -249,7 +249,7 @@ export function formatInlineCredentialNotice(paths: readonly string[]): string {
     `openclaw.json holds ${paths.length} provider credential(s) in plain text: ` +
     `${listed}${tail}. This installation keeps its credentials in the encrypted vault, so ` +
     "these are outside it, and anything that can read the config file can read them. " +
-    `${RECONNECT_REMEDY}`
+    RECONNECT_REMEDY
   );
 }
 

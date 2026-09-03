@@ -1216,6 +1216,7 @@ async function openFlowVaultInvocation(params: {
   const cleanup = () =>
     (cleanupPromise ??= (async () => {
       flowVaultInvocations.delete(params.run.id);
+      // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: `release` deletes from the bindings map it is walking.
       for (const name of [...bindings.keys()]) {
         await release(name);
       }

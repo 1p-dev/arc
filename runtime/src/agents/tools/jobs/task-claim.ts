@@ -134,7 +134,7 @@ export async function claimTaskInternal(input: {
       message:
         `This session was retired${callerRun.endedAt ? ` at ${callerRun.endedAt}` : ""}` +
         ` and cannot claim task ${taskId}` +
-        `${callerRun.error ? `: ${callerRun.error}` : "."}` +
+        (callerRun.error ? `: ${callerRun.error}` : ".") +
         " A retired session is not revivable -- `job_resume` revives cancelled workers, not retired ones." +
         " Stop here and report this to the coordinator: the work needs a fresh worker" +
         " (`task_spawn_worker`), not this session.",

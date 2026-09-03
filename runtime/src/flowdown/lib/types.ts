@@ -16,8 +16,8 @@ export interface FlowInput {
 export type TriggerKind = "manual" | "cron" | "webhook" | "poller" | "event";
 
 export interface TriggerDeclaration {
-  /** The primitive kind. Unknown kinds fall through to T1 warnings. */
-  type: TriggerKind | string;
+  /** The primitive kind, a `TriggerKind` when known. Unknown kinds fall through to T1 warnings. */
+  type: string;
   /** 1-based line in the source file where the declaration starts. */
   line: number;
   /** Raw JSON object as authored, for primitive-specific validation. */

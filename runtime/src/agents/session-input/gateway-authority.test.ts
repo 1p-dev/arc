@@ -78,7 +78,7 @@ describe("trusted session input run authority", () => {
 
     let thrown: unknown;
     try {
-      service.deliver({
+      void service.deliver({
         sessionKey: "agent:ghost:subagent:stale",
         idempotencyKey: "stale-agent-delivery",
         input: { kind: "user", text: "do not dispatch" },
