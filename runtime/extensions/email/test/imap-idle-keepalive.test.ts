@@ -10,6 +10,14 @@
 // so the account reported "reconnecting" almost permanently and mail waited
 // for the next retry. A provider or a middlebox reaping the quiet connection
 // produces the same cycle from the other end, so both are covered.
+//
+// Real sockets, but no wall-clock margins. The monitor's clock is injected,
+// so a session's LENGTH is stated rather than slept, and the fake server ends
+// a session on command rather than on a timer. What is left waiting on real
+// time is only liveness -- did the reconnect happen, did the message arrive --
+// with ceilings far above the work. A busy box makes this suite slower, never
+// redder. (It flaked once in the release battery on 2026-09-03 under a load
+// average of ~4, when it still leaned on compressed timings.)
 
 import { afterEach, describe, expect, it } from "vitest";
 import { ImapMonitor, type ImapMonitorState } from "../src/inbound/imap-monitor.js";
@@ -71,9 +79,28 @@ function accountFor(
   };
 }
 
+type Clock = { now: () => number; advance: (ms: number) => void };
+
+/**
+ * The monitor's own clock. Every judgement it makes about how long a session
+ * watched goes through this, so a test can hand it a session length instead
+ * of sleeping and hoping. Nothing here waits on the clock -- retries and the
+ * stability timer still use real timers -- so advancing it is instant.
+ */
+function makeClock(): Clock {
+  let ms = 1_772_000_000_000;
+  return {
+    now: () => ms,
+    advance: (delta) => {
+      ms += delta;
+    },
+  };
+}
+
 type Harness = {
   server: FakeImapServer;
   monitor: ImapMonitor;
+  clock: Clock;
   delivered: number[];
   states: ImapMonitorState[];
 };
@@ -92,20 +119,17 @@ async function startWatching(opts: {
   idleCloseAfterMs: number;
   idleRefreshMs: number;
   socketTimeoutMs?: number;
-  closeAfterSelectedMs?: number;
   watchCycleFloorMs?: number;
 }): Promise<Harness> {
   const server = new FakeImapServer({
     user: "u",
     pass: "p",
     idleCloseAfterMs: opts.idleCloseAfterMs,
-    ...(opts.closeAfterSelectedMs === undefined
-      ? {}
-      : { closeAfterSelectedMs: opts.closeAfterSelectedMs }),
   });
   const address = await server.listen();
   const delivered: number[] = [];
   const states: ImapMonitorState[] = [];
+  const clock = makeClock();
   const monitor = new ImapMonitor(
     accountFor(address, { idleRefreshMs: opts.idleRefreshMs }),
     async (msg) => {
@@ -120,15 +144,26 @@ async function startWatching(opts: {
         opts.watchCycleFloorMs === undefined
           ? PRODUCTION_LIKE_POLICY
           : { ...PRODUCTION_LIKE_POLICY, watchCycleFloorMs: opts.watchCycleFloorMs },
+      now: clock.now,
       ...(opts.socketTimeoutMs === undefined ? {} : { socketTimeoutMs: opts.socketTimeoutMs }),
     },
   );
-  const harness: Harness = { server, monitor, delivered, states };
+  const harness: Harness = { server, monitor, clock, delivered, states };
   live = harness;
   await monitor.start();
-  await waitFor(() => server.commandLog.includes("IDLE"), 5_000);
+  await waitFor(() => server.idleCommands >= 1, "the first IDLE");
   return harness;
 }
+
+// The keep-alive suite is the one place that genuinely needs a window to be
+// exceeded, so it cannot be driven by the clock alone. It waits for keep-alive
+// round trips instead of sleeping: N of them are at least (N-1) refreshes
+// apart, which is a LOWER bound on elapsed time, so a busy box only ever
+// overshoots the window. The window sits ten refreshes away, not three, so
+// nothing short of a multi-second stall can close it early.
+const REFRESH_MS = 100;
+const WINDOW_MS = 10 * REFRESH_MS;
+const REFRESHES_PAST_WINDOW = 15;
 
 describe("ImapMonitor IDLE keep-alive (real imapflow over a socket)", () => {
   it("keeps watching across the client's own socket timeout and ingests mail that arrives after it", async () => {
@@ -137,15 +172,17 @@ describe("ImapMonitor IDLE keep-alive (real imapflow over a socket)", () => {
     // treated that as a lost connection, dropped the socket and backed off.
     const { server, delivered, states } = await startWatching({
       idleCloseAfterMs: 0,
-      idleRefreshMs: 200,
-      socketTimeoutMs: 700,
+      idleRefreshMs: REFRESH_MS,
+      socketTimeoutMs: WINDOW_MS,
     });
 
-    // Sit quiet for longer than the socket timeout, then deliver.
-    await sleep(1_600);
+    await waitFor(
+      () => server.idleCommands >= REFRESHES_PAST_WINDOW,
+      "enough keep-alives to outlast the socket timeout",
+    );
     server.append("Subject: after the timeout\r\nMessage-ID: <a@example.com>\r\n\r\nhello");
 
-    await waitFor(() => delivered.length === 1, 3_000);
+    await waitFor(() => delivered.length === 1, "the message to be ingested");
     expect(server.connectionsAccepted).toBe(1);
     expect(states.map((s) => s.phase)).not.toContain("reconnecting");
   });
@@ -153,16 +190,20 @@ describe("ImapMonitor IDLE keep-alive (real imapflow over a socket)", () => {
   it("keeps watching when the server reaps connections that go quiet", async () => {
     // The other end of the same cycle: a provider or middlebox drops a
     // connection that has sent nothing for a while. Re-issuing IDLE inside
-    // that window is what keeps it alive.
+    // that window is what keeps it alive, and every re-issue resets the
+    // server's reaper.
     const { server, delivered, states } = await startWatching({
-      idleCloseAfterMs: 700,
-      idleRefreshMs: 200,
+      idleCloseAfterMs: WINDOW_MS,
+      idleRefreshMs: REFRESH_MS,
     });
 
-    await sleep(1_600);
+    await waitFor(
+      () => server.idleCommands >= REFRESHES_PAST_WINDOW,
+      "enough keep-alives to outlast the reap window",
+    );
     server.append("Subject: after the reap window\r\nMessage-ID: <b@example.com>\r\n\r\nhello");
 
-    await waitFor(() => delivered.length === 1, 3_000);
+    await waitFor(() => delivered.length === 1, "the message to be ingested");
     expect(server.idleClosures).toBe(0);
     expect(server.connectionsAccepted).toBe(1);
     expect(states.map((s) => s.phase)).not.toContain("reconnecting");
@@ -177,9 +218,9 @@ describe("ImapMonitor IDLE keep-alive (real imapflow over a socket)", () => {
     });
 
     server.append("Subject: one\r\nMessage-ID: <c1@example.com>\r\n\r\nfirst");
-    await waitFor(() => delivered.length === 1, 3_000);
+    await waitFor(() => delivered.length === 1, "the first message");
     server.append("Subject: two\r\nMessage-ID: <c2@example.com>\r\n\r\nsecond");
-    await waitFor(() => delivered.length === 2, 3_000);
+    await waitFor(() => delivered.length === 2, "the second message");
 
     expect(server.connectionsAccepted).toBe(1);
     expect(states.map((s) => s.phase)).not.toContain("reconnecting");
@@ -190,50 +231,69 @@ describe("ImapMonitor session closes (real imapflow over a socket)", () => {
   it("treats a session the server ends on its own schedule as a cycle, not a failure", async () => {
     // Gmail closes a watched session at about thirty minutes whatever the
     // client is sending, and it closed a second one 91 seconds later on the
-    // same account. Neither is a fault, and neither is preventable from this
-    // side, so both have to reconnect without touching the retry ladder.
-    // Time-compressed: the server ends the session at four times the floor.
-    const { server, delivered, states } = await startWatching({
+    // same account. Neither is a fault and neither is preventable from this
+    // side, so both reconnect without touching the retry ladder.
+    //
+    // The session length is the monitor's clock, not the wall clock, and the
+    // server ends the session when this test says so. Nothing about the
+    // classification depends on how busy the machine is.
+    const { server, clock, delivered, states } = await startWatching({
       idleCloseAfterMs: 0,
       idleRefreshMs: 5_000,
-      closeAfterSelectedMs: 400,
-      watchCycleFloorMs: 100,
+      watchCycleFloorMs: 15_000,
     });
 
-    await waitFor(() => server.sessionClosures >= 3, 4_000);
-    server.append("Subject: after several sessions\r\nMessage-ID: <d@example.com>\r\n\r\nhello");
+    for (const sessionLengthMs of [30 * 60_000, 91_000, 15_001]) {
+      const watched = server.connectionsAccepted;
+      clock.advance(sessionLengthMs);
+      expect(server.endSelectedSessions()).toBe(1);
+      await waitFor(
+        () => server.connectionsAccepted === watched + 1,
+        `the reconnect after a ${sessionLengthMs}ms session`,
+      );
+      await waitFor(() => server.idleCommands >= watched + 1, "the new session to be watching");
+    }
 
-    await waitFor(() => delivered.length === 1, 3_000);
+    server.append("Subject: after several sessions\r\nMessage-ID: <d@example.com>\r\n\r\nhello");
+    await waitFor(() => delivered.length === 1, "the message to be ingested");
+
+    expect(server.sessionClosures).toBe(3);
+    expect(server.connectionsAccepted).toBe(4);
     expect(states.map((s) => s.phase)).not.toContain("reconnecting");
     expect(states.map((s) => s.phase)).not.toContain("cooldown");
   });
 
-  it("still escalates when the server closes faster than the floor", async () => {
+  it("still escalates when the server ends a session inside the floor", async () => {
     // The safety valve: a server that accepts the login and then drops the
     // connection at once is not cycling, it is broken, and it must still
-    // reach the bounded ladder rather than reconnecting forever.
-    const { states } = await startWatching({
+    // reach the bounded ladder rather than reconnecting for ever. The clock
+    // never moves, so the session measures as instantaneous.
+    const { server, states } = await startWatching({
       idleCloseAfterMs: 0,
       idleRefreshMs: 5_000,
-      closeAfterSelectedMs: 60,
-      watchCycleFloorMs: 5_000,
+      watchCycleFloorMs: 15_000,
     });
 
-    await waitFor(() => states.some((s) => s.phase === "reconnecting"), 4_000);
-    expect(states[0]?.failureCount).toBe(1);
+    expect(server.endSelectedSessions()).toBe(1);
+
+    await waitFor(() => states.some((s) => s.phase === "reconnecting"), "the escalation");
+    expect(states[0]).toMatchObject({ phase: "reconnecting", failureCount: 1 });
   });
 });
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function waitFor(pred: () => boolean, timeoutMs: number): Promise<void> {
+/**
+ * Wait for something the run makes true. Every ceiling here is a liveness
+ * bound rather than a timing assertion -- a slow box takes longer and still
+ * passes -- so they are deliberately far larger than the work needs.
+ */
+function waitFor(pred: () => boolean, what: string, timeoutMs = 20_000): Promise<void> {
   const start = Date.now();
   return new Promise((resolve, reject) => {
     const tick = () => {
       if (pred()) return resolve();
-      if (Date.now() - start > timeoutMs) return reject(new Error("waitFor timeout"));
+      if (Date.now() - start > timeoutMs) {
+        return reject(new Error(`timed out after ${Date.now() - start}ms waiting for ${what}`));
+      }
       setTimeout(tick, 10);
     };
     tick();
