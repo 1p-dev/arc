@@ -189,6 +189,7 @@ import { withEphemeralModelContent, withTrailingModelContext } from "../trailing
 import { recordSessionLoad, wrapStreamFnTurnTiming } from "../turn-timing.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
 import { flushPendingToolResultsAfterIdle } from "../wait-for-idle-before-flush.js";
+import { messageHasText, stripSilentAbortedTurn } from "./aborted-turn.js";
 import {
   dispatchAttemptPluginObservation,
   injectAttemptInboundSystemContext,
@@ -4120,6 +4121,24 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           log.warn(`llm_output hook failed: ${String(err)}`);
         },
       });
+
+      // A run cancelled before it said anything, for a caller that asked to
+      // discard such turns (a telephony provider cancels at every pause while
+      // the caller is still speaking): take the turn's own input entry and its
+      // empty aborted reply back out, so the chat shows nothing of it. A turn
+      // that had spoken keeps its partial reply.
+      if (aborted && !yieldAborted && params.discardAbortedTurnWithoutReply) {
+        const spoke = assistantTexts.some((text) => text.trim()) || messageHasText(lastAssistant);
+        if (!spoke) {
+          const removed = stripSilentAbortedTurn({
+            session: { agent: activeSession.agent, sessionManager },
+            inputIdempotencyKey: params.inputSystemEntry?.idempotencyKey,
+          });
+          log.info(
+            `silent aborted turn discarded: runId=${params.runId} input=${removed.input} assistant=${removed.assistant}`,
+          );
+        }
+      }
 
       return {
         aborted,

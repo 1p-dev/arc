@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { readAbortReason } from "../agents/abort-reason.js";
 import { HISTORY_CONTEXT_MARKER } from "../auto-reply/reply/history.js";
 import { CURRENT_MESSAGE_MARKER } from "../auto-reply/reply/mentions.js";
+import { cheapestCuratedChatModelForProvider } from "../catalog/curated-models.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { initializeGlobalHookRunner, resetGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
@@ -1674,6 +1675,11 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     sessionKey?: string;
     runContext?: { routing?: { surface?: string; voiceMode?: boolean } };
     senderIsOwner?: boolean;
+    thinkingOnce?: string;
+    discardAbortedTurnWithoutReply?: boolean;
+    allowModelOverride?: boolean;
+    provider?: string;
+    model?: string;
     message?: string;
     inputSystemEntry?: { type: string; text: string; data?: Record<string, unknown> };
   };
@@ -1731,6 +1737,17 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
       data: { callId, from: "+447700900123" },
     });
     expect(opts?.message).not.toContain(HISTORY_CONTEXT_MARKER);
+    // A phone turn never thinks, discards itself when cancelled before it
+    // spoke, and runs the provider's cheapest chat model when no voice route
+    // exists (a server-side override, so it needs the override permission).
+    expect(opts?.thinkingOnce).toBe("off");
+    expect(opts?.discardAbortedTurnWithoutReply).toBe(true);
+    if (opts?.model) {
+      expect(opts.allowModelOverride).toBe(true);
+      expect(opts.model).toBe(cheapestCuratedChatModelForProvider(opts.provider ?? ""));
+    } else {
+      expect(opts?.allowModelOverride).toBe(false);
+    }
 
     // The provider resends the whole history; only the newest utterance runs.
     const second = captureRun();
@@ -1788,6 +1805,65 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     await res.text();
     expect(run.opts()?.inputSystemEntry).toMatchObject({ type: "system-notice", text: TELEPHONY_GREETING_TEXT });
     endVoiceSession({ callId });
+  });
+
+  it("records what was spoken when the provider drops the stream mid-reply, so the next turn can see a barge-in", async () => {
+    const callId = `vapi-${Date.now()}-g`;
+    const said = "I can book that for you, one moment ok"; // 38 characters, the mai shape
+    agentCommand.mockClear();
+    let releaseRun!: () => void;
+    const held = new Promise<void>((resolve) => {
+      releaseRun = resolve;
+    });
+    agentCommand.mockImplementationOnce((async (opts: { runId: string; abortSignal?: AbortSignal }) => {
+      emitAgentEvent({ runId: opts.runId, stream: "assistant", data: { delta: `[[e:say]]${said}` } });
+      await Promise.race([
+        held,
+        new Promise((resolve) => opts.abortSignal?.addEventListener("abort", resolve, { once: true })),
+      ]);
+      return { payloads: [{ text: `[[e:say]]${said} and the rest that was never spoken.[[/e:say]]` }] };
+    }) as never);
+    // Collect SSE until the spoken text has reached the wire (the role chunk
+    // comes first, on its own or with the content).
+    let received = "";
+    let resolveSpoken!: () => void;
+    const spokenOnWire = new Promise<void>((resolve) => {
+      resolveSpoken = resolve;
+    });
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port: enabledPort,
+        path: "/v1/chat/completions",
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${lineKey}` },
+      },
+      (res) => {
+        res.on("data", (chunk) => {
+          received += String(chunk);
+          if (received.includes("I can book")) {
+            resolveSpoken();
+          }
+        });
+        res.on("error", () => {});
+      },
+    );
+    req.on("error", () => {});
+    req.end(JSON.stringify({ ...vapiBody(callId, "+447700900128", ["book me in"]), stream: true }));
+    try {
+      await Promise.race([
+        spokenOnWire,
+        new Promise((_resolve, reject) => setTimeout(() => reject(new Error("no spoken text on the wire")), 5_000)),
+      ]);
+      // The caller barges in: the provider cancels the request while still speaking.
+      req.destroy();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(getVoiceSession({ callId })?.metadata?.lastReplyText).toBe(said);
+    } finally {
+      releaseRun();
+      req.destroy();
+      endVoiceSession({ callId });
+    }
   });
 
   it("strips [hangup] from what the provider speaks and ends the call after the goodbye", async () => {

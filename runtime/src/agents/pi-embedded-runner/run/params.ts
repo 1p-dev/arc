@@ -162,6 +162,8 @@ export type RunEmbeddedPiAgentParams = {
   timeoutMs: number;
   runId: string;
   abortSignal?: AbortSignal;
+  /** See AgentCommandOpts.discardAbortedTurnWithoutReply. */
+  discardAbortedTurnWithoutReply?: boolean;
   /** Let the caller emit the terminal timeout only after profile/model fallback is exhausted. */
   deferAttemptTimeoutLifecycle?: boolean;
   shouldEmitToolResult?: () => boolean;

@@ -113,6 +113,15 @@ export type AgentCommandOpts = {
   deliveryTargetMode?: ChannelOutboundTargetMode;
   bestEffortDeliver?: boolean;
   abortSignal?: AbortSignal;
+  /**
+   * When the run is aborted before it produced any reply text, remove the
+   * turn's own transcript artefacts (its typed input entry and the empty
+   * aborted assistant message) instead of leaving them. A telephony provider
+   * cancels a turn at every pause while the caller is still speaking, so an
+   * ordinary call would otherwise litter the chat with abandoned partial
+   * utterances; a turn that had already spoken keeps its partial reply.
+   */
+  discardAbortedTurnWithoutReply?: boolean;
   /** Fires at session-lane enqueue when the turn must wait for running work (#481). */
   onQueued?: EnqueueCommandOptions["onQueued"];
   lane?: string;

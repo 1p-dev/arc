@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   CALL_ID_PATHS,
   callerUtteranceIdempotencyKey,
-  describeTelephonyRequestForDebug,
   detectBargeIn,
   firstString,
   isOperatorNumber,
@@ -53,17 +52,25 @@ describe("readTelephonyRequest", () => {
     expect(CALL_ID_PATHS.at(-1)).toBe("user");
     expect(readTelephonyRequest({ user: "u-1", call: { id: "c-1" } }).callIdPath).toBe("call.id");
     expect(readTelephonyRequest({ user: "u-1", callId: "c-2" })).toMatchObject({ callId: "c-2", callIdPath: "callId" });
+    expect(CALL_ID_PATHS[0]).toBe("call.id");
     expect(readTelephonyRequest({ user: "u-1" })).toMatchObject({ callId: "u-1", callIdPath: "user" });
     expect(readTelephonyRequest({ messages: [] }).callId).toBeUndefined();
     expect(firstString({ a: { b: "  " } }, ["a.b", "a.c"])).toBeUndefined();
   });
 
-  it("finds the prepare token wherever a provider carries it", () => {
+  it("finds the prepare token where Vapi carries it (call.metadata, captured on mai) or beside the call", () => {
     expect(readTelephonyRequest({ call: { metadata: { callToken: "ct_1" } } }).callToken).toBe("ct_1");
     expect(readTelephonyRequest({ metadata: { callToken: "ct_2" } }).callToken).toBe("ct_2");
     expect(
       readTelephonyRequest({ call: { assistantOverrides: { variableValues: { callToken: "ct_3" } } } }).callToken,
-    ).toBe("ct_3");
+    ).toBeUndefined();
+  });
+
+  it("reads the line's number from the top-level phoneNumber Vapi sends beside the call", () => {
+    expect(readTelephonyRequest({ call: { id: "c" }, phoneNumber: { number: "+442079460000" } }).lineNumber).toBe(
+      "+442079460000",
+    );
+    expect(readTelephonyRequest({ call: { id: "c", phoneNumber: { number: "+1" } } }).lineNumber).toBe("+1");
   });
 
   it("reads an outbound call, and treats a history ending in an assistant message as no utterance", () => {
@@ -109,22 +116,6 @@ describe("readTelephonyRequest", () => {
     );
     expect(request.utterance).toContain("part one");
     expect(request.utterance).toContain("part two");
-  });
-});
-
-describe("describeTelephonyRequestForDebug", () => {
-  it("names keys, paths and roles, never content", () => {
-    const line = describeTelephonyRequestForDebug(vapiBody());
-    expect(line).toContain("keys=[model,stream,messages,call]");
-    expect(line).toContain("call.keys=[id,type,customer,phoneNumber,monitor]");
-    expect(line).toContain("callId=call.id");
-    expect(line).toContain("callToken=none");
-    expect(line).toContain("controlUrl=call.monitor.controlUrl");
-    expect(line).toContain("roles=[system,assistant,user,assistant,user]");
-    expect(line).toContain("utterance=36chars");
-    expect(line).not.toContain("book an appointment");
-    expect(line).not.toContain("vapi-call-1");
-    expect(line).not.toContain("+4477");
   });
 });
 

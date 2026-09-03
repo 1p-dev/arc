@@ -690,6 +690,7 @@ function runAgentAttempt(params: {
     runId: params.runId,
     lane: params.opts.lane,
     abortSignal: combineModelFallbackAbortSignals(params.opts.abortSignal, params.candidateAbortSignal),
+    discardAbortedTurnWithoutReply: params.opts.discardAbortedTurnWithoutReply,
     deferAttemptTimeoutLifecycle: true,
     extraSystemPrompt: params.opts.extraSystemPrompt,
     clientMessageId: params.opts.clientMessageId,

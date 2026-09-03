@@ -2297,6 +2297,32 @@ export const CURATED = {
  * only on agentic flagships) this is a no-op; for specialist roles it correctly
  * yields an empty chain so the route falls through to the normal default.
  */
+/**
+ * The cheapest curated model a provider offers that can still hold a chat and
+ * drive tools: the row tagged `tokenUsage: "low"` (Haiku, Nano, Flash) when
+ * one exists, otherwise the lowest-priced dispatchable row. A telephone call
+ * with no voice route runs on this rather than on the chat's flagship
+ * (planning/voice/telephony-bridge.md, build step 8): speech turns are short
+ * and latency-bound, and the caller pays by the second. Undefined for a
+ * provider the catalogue does not know, so the caller keeps the chat's model.
+ */
+export function cheapestCuratedChatModelForProvider(provider: string): string | undefined {
+  const candidates = Object.values(CURATED)
+    .flat()
+    .filter((m) => m.provider === provider && m.api && !isDisabledModel(`${m.provider}/${m.id}`))
+    .filter((m) => {
+      const caps = effectiveCapabilities(m);
+      return caps.chat !== "unsupported" && caps.agentic !== "unsupported" && m.input.includes("text");
+    });
+  if (candidates.length === 0) {
+    return undefined;
+  }
+  const price = (m: CuratedModel) => (m.cost ? m.cost.input + m.cost.output : Number.POSITIVE_INFINITY);
+  const low = candidates.filter((m) => m.tokenUsage === "low");
+  const pool = low.length > 0 ? low : candidates;
+  return pool.toSorted((a, b) => price(a) - price(b))[0]?.id;
+}
+
 export function curatedModelsForRole(role: ModelRole): string[] {
   const out: string[] = [];
   for (const rows of Object.values(CURATED)) {

@@ -28,7 +28,7 @@ import { defaultRuntime } from "../runtime.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { scheduleTelephonyHangup } from "../voice/telephony/exit.js";
 import { getPhoneLineByApiKeyId, needsReregistration, REREGISTER_MESSAGE } from "../voice/telephony/line-store.js";
-import { describeTelephonyRequestForDebug } from "../voice/telephony/request.js";
+import { resolveTelephonyModelChoice } from "../voice/telephony/model.js";
 import { recordTelephonyReply, resolveTelephonyTurn, type TelephonyTurn } from "../voice/telephony/resolver.js";
 import { createSpokenStreamFilter, filterSpokenText } from "../voice/telephony/spoken-stream.js";
 import { noteGatewayInterruptedRun } from "./active-runs.js";
@@ -290,6 +290,10 @@ function buildAgentCommandInput(params: {
   abortSignal: AbortSignal;
   /** A telephone turn's typed input: the caller's words, never a plain user message. */
   inputSystemEntry?: InputSystemEntry;
+  /** One-shot thinking level for this run; a phone turn never thinks. */
+  thinkingOnce?: string;
+  /** See AgentCommandOpts.discardAbortedTurnWithoutReply. */
+  discardAbortedTurnWithoutReply?: boolean;
 }) {
   return {
     message: params.prompt.message,
@@ -297,6 +301,8 @@ function buildAgentCommandInput(params: {
     images: params.prompt.images,
     abortSignal: params.abortSignal,
     ...(params.inputSystemEntry ? { inputSystemEntry: params.inputSystemEntry } : {}),
+    ...(params.thinkingOnce ? { thinkingOnce: params.thinkingOnce } : {}),
+    ...(params.discardAbortedTurnWithoutReply ? { discardAbortedTurnWithoutReply: true } : {}),
     // Proxy mode forwards client tool definitions; the runner returns them as
     // pendingToolCalls (stopReason "tool_calls") instead of executing them.
     clientTools: params.clientTools && params.clientTools.length > 0 ? params.clientTools : undefined,
@@ -514,9 +520,15 @@ export function resolveOpenAiRequestExecutionContext(params: {
  * The execution context of a phone turn. Surface voice (the live-call routes,
  * the channel-voice force-load), the line's agent, the chat the resolver
  * chose, and non-owner whatever the caller says: caller ID routes, it does
- * not authenticate.
+ * not authenticate. The model is the voice route's when the operator set
+ * one; otherwise the provider's cheapest chat model rather than the chat's
+ * flagship (resolveTelephonyModelChoice), applied as a server-side override.
  */
-function telephonyExecutionContext(turn: TelephonyTurn): ReturnType<typeof resolveOpenAiRequestExecutionContext> {
+function telephonyExecutionContext(
+  turn: TelephonyTurn,
+  choice: ReturnType<typeof resolveTelephonyModelChoice>,
+): ReturnType<typeof resolveOpenAiRequestExecutionContext> {
+  const overriding = Boolean(choice.provider && choice.model);
   return {
     model: `agent:${turn.agentId}`,
     proxyMode: false,
@@ -525,10 +537,12 @@ function telephonyExecutionContext(turn: TelephonyTurn): ReturnType<typeof resol
     messageChannel: "webchat",
     routingSurface: "voice",
     senderIsOwner: false,
-    allowModelOverride: false,
-    provider: undefined,
-    modelOverride: undefined,
-    allowCatalogModelOverride: false,
+    // The override is the platform's choice, never the caller's: the request
+    // body's `model` is ignored on this path.
+    allowModelOverride: overriding,
+    provider: overriding ? choice.provider : undefined,
+    modelOverride: overriding ? choice.model : undefined,
+    allowCatalogModelOverride: overriding,
   };
 }
 
@@ -915,7 +929,7 @@ export async function handleOpenAiHttpRequest(
   // A phone call. The resolver binds the request to its chat (first turn or
   // continuation) and hands back the typed input; the rest of this handler
   // then runs it like any other turn, with the surface and authority below.
-  let telephony: TelephonyTurn | undefined;
+  let telephony: (TelephonyTurn & { thinkingOnce: string }) | undefined;
   if (handled.phoneLineKey) {
     const line = getPhoneLineByApiKeyId(handled.phoneLineKey.id);
     if (!line) {
@@ -934,10 +948,6 @@ export async function handleOpenAiHttpRequest(
       });
       return true;
     }
-    if (process.env.EASY_TELEPHONY_DEBUG === "1") {
-      // Capture aid for #523 (top-level keys and candidate paths only, never content).
-      logWarn(`openai-compat: telephony debug line=${line.lineId} ${describeTelephonyRequestForDebug(handled.body)}`);
-    }
     const plan = await resolveTelephonyTurn({ line, body: handled.body });
     if (plan.kind === "refused") {
       sendJson(res, plan.status, {
@@ -945,7 +955,7 @@ export async function handleOpenAiHttpRequest(
       });
       return true;
     }
-    telephony = plan;
+    telephony = { ...plan, thinkingOnce: resolveTelephonyModelChoice({ agentId: plan.agentId }).thinkingOnce };
   }
   // For shared-auth callers, a blank/omitted model means "defer to the runtime"
   // and routes to passthrough, never main. A local runtime capability instead
@@ -967,7 +977,7 @@ export async function handleOpenAiHttpRequest(
     modelOverride,
     allowCatalogModelOverride,
   } = telephony
-    ? telephonyExecutionContext(telephony)
+    ? telephonyExecutionContext(telephony, resolveTelephonyModelChoice({ agentId: telephony.agentId }))
     : resolveOpenAiRequestExecutionContext({
         req,
         requestedModel,
@@ -1075,6 +1085,8 @@ export async function handleOpenAiHttpRequest(
     allowCatalogModelOverride,
     abortSignal: runAbort.signal,
     inputSystemEntry: telephony?.input,
+    thinkingOnce: telephony?.thinkingOnce,
+    discardAbortedTurnWithoutReply: Boolean(telephony),
   });
 
   if (!stream) {
@@ -1423,6 +1435,18 @@ export async function handleOpenAiHttpRequest(
       continuationTimer = null;
     }
     unsubscribe();
+    // A barge-in on a phone call is exactly this path: the provider cancels
+    // the request while it is still speaking what we streamed. The next turn
+    // compares the provider's copy against what we said, so what was said
+    // must be recorded here too, not only on a clean close (mai, 2026-09-03:
+    // the interruption entry never landed because the aborted reply was never
+    // recorded). Nothing spoken leaves the previous reply in place.
+    if (spokenFilter && telephony) {
+      const spoken = spokenText + spokenFilter.finish();
+      if (spoken.trim()) {
+        recordTelephonyReply(telephony.sessionKey, spoken);
+      }
+    }
   });
 
   void (async () => {

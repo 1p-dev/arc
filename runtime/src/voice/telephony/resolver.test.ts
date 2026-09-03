@@ -328,6 +328,33 @@ describe("resolveTelephonyTurn: every later turn", () => {
     });
   });
 
+  it("writes the interruption entry for the shape mai captured: 38 spoken characters, 10 heard", async () => {
+    const said = "I can book that for you, one moment ok"; // 38 characters, as recorded after the stream dropped
+    expect(said).toHaveLength(38);
+    const live = session({
+      metadata: { lineId: "line_1", direction: "inbound", provider: "vapi", [LAST_REPLY_METADATA_KEY]: said },
+    });
+    const d = deps({ getVoiceSession: vi.fn(() => live), touchVoiceSession: vi.fn(() => live) });
+    const plan = await resolveTelephonyTurn({
+      line,
+      body: vapiBody({
+        messages: [
+          { role: "user", content: "book me in" },
+          { role: "assistant", content: said.slice(0, 10) },
+          { role: "user", content: "wait, tomorrow instead" },
+        ],
+      }),
+      deps: d,
+    });
+    expect(plan).toMatchObject({ kind: "turn", bargeIn: true });
+    expect(d.appendSystemEntryInSessionLane).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rollupKey: "voice:interrupted",
+        text: `Caller interrupted the assistant while it was saying: "${said.slice(0, 10)}"`,
+      }),
+    );
+  });
+
   it("writes the voice interruption entry when the provider heard less than we said", async () => {
     const live = session({
       metadata: {

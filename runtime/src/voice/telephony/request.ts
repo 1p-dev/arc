@@ -13,21 +13,20 @@ import { createHash } from "node:crypto";
 import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import type { TelephonyCallDirection } from "./entries.js";
 
-/** Where the provider's stable call id may sit; `user` is the last resort. */
-export const CALL_ID_PATHS = ["call.id", "callId", "call_id", "metadata.callId", "metadata.call_id", "user"] as const;
+// The paths below were confirmed on mai on 2026-09-03 (planning/voice/
+// telephony-bridge-log.md, Lane A step 8): one inbound call of nine turns and
+// one prepared outbound call of six. The captured path comes first in each
+// list; `user` stays as the fallback any OpenAI-compatible provider can set.
+/** Where the provider's stable call id sits (`call.id`, stable across every turn); `user` is the last resort. */
+export const CALL_ID_PATHS = ["call.id", "callId", "user"] as const;
 
-/** Where the call token minted by `phone_line prepare` may travel back to us. */
-export const CALL_TOKEN_PATHS = [
-  "call.metadata.callToken",
-  "metadata.callToken",
-  "call.assistantOverrides.metadata.callToken",
-  "call.assistantOverrides.variableValues.callToken",
-  "assistantOverrides.variableValues.callToken",
-] as const;
+/** Where the call token minted by `phone_line prepare` travels back to us. */
+export const CALL_TOKEN_PATHS = ["call.metadata.callToken", "metadata.callToken"] as const;
 
-export const CONTROL_URL_PATHS = ["call.monitor.controlUrl", "monitor.controlUrl", "controlUrl"] as const;
-export const CALLER_NUMBER_PATHS = ["call.customer.number", "customer.number", "call.from", "from"] as const;
-export const LINE_NUMBER_PATHS = ["call.phoneNumber.number", "phoneNumber.number", "call.to", "to"] as const;
+export const CONTROL_URL_PATHS = ["call.monitor.controlUrl", "monitor.controlUrl"] as const;
+export const CALLER_NUMBER_PATHS = ["call.customer.number", "customer.number"] as const;
+/** Captured at the top level, beside `call`, not inside it. */
+export const LINE_NUMBER_PATHS = ["phoneNumber.number", "call.phoneNumber.number"] as const;
 export const CALL_TYPE_PATHS = ["call.type", "type"] as const;
 
 export type TelephonyRequest = {
@@ -130,34 +129,6 @@ export function readTelephonyRequest(body: unknown): TelephonyRequest {
     userMessageCount: roles.filter((role) => role === "user").length,
     roles,
   };
-}
-
-/**
- * A diagnostic line that never carries content: the body's top-level keys,
- * which candidate paths resolved (by name), and the message roles. Gated by
- * EASY_TELEPHONY_DEBUG at the call site and removed once the capture lands.
- */
-export function describeTelephonyRequestForDebug(body: unknown): string {
-  const keys = isRecord(body) ? Object.keys(body).slice(0, 30).join(",") : typeof body;
-  const resolved = (label: string, paths: readonly string[]) => {
-    const hit = firstString(body, paths);
-    return `${label}=${hit ? hit.path : "none"}`;
-  };
-  const request = readTelephonyRequest(body);
-  const callKeys = isRecord(body) && isRecord(body.call) ? Object.keys(body.call).slice(0, 40).join(",") : "none";
-  return [
-    `keys=[${keys}]`,
-    `call.keys=[${callKeys}]`,
-    resolved("callId", CALL_ID_PATHS),
-    resolved("callToken", CALL_TOKEN_PATHS),
-    resolved("controlUrl", CONTROL_URL_PATHS),
-    resolved("caller", CALLER_NUMBER_PATHS),
-    resolved("line", LINE_NUMBER_PATHS),
-    `direction=${request.direction ?? "none"}`,
-    `roles=[${request.roles.join(",")}]`,
-    `utterance=${request.utterance ? `${request.utterance.length}chars` : "none"}`,
-    `lastAssistant=${request.providerLastAssistantText ? `${request.providerLastAssistantText.length}chars` : "none"}`,
-  ].join(" ");
 }
 
 function normalizeSpeech(text: string): string {
