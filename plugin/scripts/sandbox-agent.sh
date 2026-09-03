@@ -56,9 +56,13 @@
 #   SANDBOX_GID_MAX     default 21999
 #   SANDBOX_SHARES_ROOT default /var/sandbox/shares
 #   SANDBOX_KEY_DIR     explicit override; default is derived from the
-#                       runtime user's home: <gw-home>/.openclaw/sandbox-keys
+#                       runtime user's config home:
+#                       <gw-home>/.easy/sandbox-keys, or .openclaw on a host
+#                       that carries only the old name
 #   GATEWAY_USER        runtime uid check target; default $SUDO_USER,
 #                       falling back to $USER
+#   EASY_CONFIG_PATH    explicit config file (OPENCLAW_CONFIG_PATH accepted)
+#   EASY_STATE_DIR      explicit state dir  (OPENCLAW_STATE_DIR accepted)
 #
 # IDEMPOTENCE
 #   create/grant are safe to re-run. delete/revoke are no-ops when absent.
@@ -173,47 +177,182 @@ allocate_gid() {
   die "gid pool exhausted ($SANDBOX_GID_MIN..$SANDBOX_GID_MAX)"
 }
 
+# ── the config location, as the canon resolves it ────────────────────
+#
+# THE PAIR. Easy is renamed from OpenClaw, so every path below answers to two
+# spellings: the config file is `easy.json` or `openclaw.json`, and the config
+# home is `~/.easy` or `~/.openclaw`. On a migrated host the two names are ONE
+# entry (the first-boot alias migration links them); on a host installed since
+# the flip only the Easy name exists; on a 171-era host only the old one does.
+#
+# runtime/src/canon/config-path.ts owns the rule -- prefer the Easy name
+# wherever it exists, real or link, fall back to the old name otherwise -- and
+# this is the copy that census cannot reach, exactly like runtime-principal.sh's
+# canonical_path: bash, run as root, before any TypeScript exists. Keep the two
+# in step, or this helper reads a different file from the runtime it serves.
+#
+# #674: the detector below knew `openclaw.json` and `.openclaw` alone. It found
+# nothing on an install born on the Easy names, and every branch it gates then
+# behaved as if the host had no config at all. mai hid it, because there
+# `easy.json` is a link onto a real `openclaw.json`.
+EASY_CONFIG_FILENAME="easy.json"
+LEGACY_CONFIG_FILENAME="openclaw.json"
+EASY_STATE_DIRNAME=".easy"
+LEGACY_STATE_DIRNAME=".openclaw"
+
+# The canonical form of a path, for the split comparison below. `-m`, not `-f`:
+# `readlink -f` prints nothing when a component is missing and two empty strings
+# compare EQUAL, so a missing path would read as a match. runtime-principal.sh's
+# canonical_path is the same function for the same reason; this one returns
+# rather than dies, because detection is allowed to find nothing.
+canonical_path() {
+  local resolved
+  resolved=$(readlink -m -- "$1" 2>/dev/null) || return 1
+  [ -n "$resolved" ] || return 1
+  printf '%s' "$resolved"
+}
+
+# The split-tree valve, in shell (config-path.ts noteSplitSpelling). Two
+# distinct real entries are not an alias pair, and choosing the Easy one could
+# hand this helper a config the runtime never wrote, so the old name keeps
+# winning and one loud line names both -- the split gets found and fixed rather
+# than guessed at. The `[easy-name-split]` tag is the runtime's own, so one grep
+# of the journal finds both halves of the platform complaining.
+warn_split_spelling() {
+  warn "[easy-name-split] $1 and $2 are two different real entries, not an alias pair; keeping $1 as the live one. Remove or merge the unexpected $2 to converge on the Easy name."
+}
+
+# The canon's choice between an old-named path and its Easy twin
+# (config-path.ts preferEasySpelling). $1 is the existence test to apply: `-f`
+# for the config file, `-d` for the config home. Prints the winner and returns
+# 0; returns 1 when the Easy name is absent, so the caller carries on down its
+# own ladder.
+prefer_easy_spelling() {
+  local test_op="$1" old_path="$2" easy_path="$3"
+  [ "$test_op" "$easy_path" ] || return 1
+  [ "$test_op" "$old_path" ] || { printf '%s\n' "$easy_path"; return 0; }
+  if [ "$(canonical_path "$easy_path")" = "$(canonical_path "$old_path")" ]; then
+    printf '%s\n' "$easy_path"; return 0
+  fi
+  warn_split_spelling "$old_path" "$easy_path"
+  printf '%s\n' "$old_path"
+}
+
+# The state-dir override, either spelling (canon/env-names.ts
+# EASY_STATE_DIR_ENV: `EASY_STATE_DIR`, with `OPENCLAW_STATE_DIR` still
+# accepted). A container gets both from start.sh's boot mapping; a bare-metal
+# host or a direct `sudo sandbox-agent ...` gets only whichever the operator
+# set, so both are read here. Empty when neither is set.
+resolve_state_dir_override() {
+  local dir="${EASY_STATE_DIR:-${OPENCLAW_STATE_DIR:-}}"
+  printf '%s' "${dir%/}"
+}
+
+# The live config inside ONE directory: both filenames, the Easy one first.
+config_in_dir() {
+  local dir="${1%/}" easy_path legacy_path chosen
+  [ -n "$dir" ] || return 1
+  easy_path="$dir/$EASY_CONFIG_FILENAME"
+  legacy_path="$dir/$LEGACY_CONFIG_FILENAME"
+  if chosen=$(prefer_easy_spelling -f "$legacy_path" "$easy_path"); then
+    printf '%s' "$chosen"; return 0
+  fi
+  [ -f "$legacy_path" ] || return 1
+  printf '%s' "$legacy_path"
+}
+
+# The config home under ONE home directory: the Easy name when it exists (real,
+# or the migration's link onto the old one), else an existing old name, else the
+# Easy name as the fresh-install default. Mirrors config-path.ts
+# resolvePreferredConfigHome -- and it must, because this is the directory
+# `agent create` CREATES: `install -d` makes the parents, so minting
+# `<home>/.openclaw` beside a real `<home>/.easy` would hand the runtime's own
+# resolver a split tree and flip its config home at the next boot.
+resolve_config_home() {
+  local home="${1%/}" easy_dir legacy_dir preferred
+  easy_dir="$home/$EASY_STATE_DIRNAME"
+  legacy_dir="$home/$LEGACY_STATE_DIRNAME"
+  if preferred=$(prefer_easy_spelling -d "$legacy_dir" "$easy_dir"); then
+    printf '%s' "$preferred"; return 0
+  fi
+  [ -d "$legacy_dir" ] && { printf '%s' "$legacy_dir"; return 0; }
+  printf '%s' "$easy_dir"
+}
+
+# Both config-home spellings under one home, preferred first. Membership never
+# changes -- both names are always tried -- so only the ORDER carries the
+# preference and a config under either name is still found.
+config_home_order() {
+  local home="${1%/}" preferred easy_dir legacy_dir
+  [ -n "$home" ] || return 1
+  easy_dir="$home/$EASY_STATE_DIRNAME"
+  legacy_dir="$home/$LEGACY_STATE_DIRNAME"
+  preferred=$(resolve_config_home "$home")
+  if [ "$preferred" = "$legacy_dir" ]; then
+    printf '%s\n%s\n' "$legacy_dir" "$easy_dir"
+  else
+    printf '%s\n%s\n' "$easy_dir" "$legacy_dir"
+  fi
+}
+
+# The live config under ONE home directory: every config-home spelling, every
+# filename, first match wins.
+config_under_home() {
+  local home="${1%/}" dir chosen
+  [ -n "$home" ] || return 1
+  while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    if chosen=$(config_in_dir "$dir"); then
+      printf '%s' "$chosen"
+      return 0
+    fi
+  done < <(config_home_order "$home")
+  return 1
+}
+
 # ── agent ────────────────────────────────────────────────────────────
 
-# Detect openclaw.json path in priority order. NO hardcoded usernames:
-# this script runs on every deployment (bare-metal, docker, k8s tenants)
-# and the runtime user differs per host.
+# Detect the live config path in priority order. NO hardcoded usernames: this
+# script runs on every deployment (bare-metal, docker, k8s tenants) and the
+# runtime user differs per host. Every location is probed under both spellings
+# through the one pair of helpers above, so an Easy-named install, a migrated
+# link layout and a 171-era legacy-only install all resolve.
 detect_easy_config() {
-  if [ -n "${EASY_CONFIG_PATH:-}" ] && [ -f "$EASY_CONFIG_PATH" ]; then
-    echo "$EASY_CONFIG_PATH"; return 0
-  fi
-  if [ -n "${OPENCLAW_CONFIG:-}" ] && [ -f "$OPENCLAW_CONFIG" ]; then
-    echo "$OPENCLAW_CONFIG"; return 0
-  fi
-  if [ -n "${EASY_STATE_DIR:-}" ] && [ -f "${EASY_STATE_DIR%/}/openclaw.json" ]; then
-    echo "${EASY_STATE_DIR%/}/openclaw.json"; return 0
+  local explicit state_dir sudo_home home found
+  local matches=()
+  for explicit in "${EASY_CONFIG_PATH:-}" "${OPENCLAW_CONFIG_PATH:-}" "${OPENCLAW_CONFIG:-}"; do
+    if [ -n "$explicit" ] && [ -f "$explicit" ]; then
+      printf '%s' "$explicit"; return 0
+    fi
+  done
+  state_dir=$(resolve_state_dir_override)
+  if [ -n "$state_dir" ] && found=$(config_in_dir "$state_dir"); then
+    printf '%s' "$found"; return 0
   fi
   # Under sudo, the invoking user IS the runtime user -- probe their home.
   if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
-    local sudo_home; sudo_home=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6)
-    if [ -n "$sudo_home" ] && [ -f "$sudo_home/.openclaw/openclaw.json" ]; then
-      echo "$sudo_home/.openclaw/openclaw.json"; return 0
+    sudo_home=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6)
+    if [ -n "$sudo_home" ] && found=$(config_under_home "$sudo_home"); then
+      printf '%s' "$found"; return 0
     fi
   fi
   # Direct-root runs (no SUDO_USER): accept a UNIQUE runtime home on this
   # host. Ambiguity (two homes with configs) falls through to $HOME.
-  local matches=() home
   for home in /home/*/ /root/; do
-    [ -f "${home}.openclaw/openclaw.json" ] && matches+=("${home}.openclaw/openclaw.json")
+    found=$(config_under_home "$home") && matches+=("$found")
   done
-  [ "${#matches[@]}" -eq 1 ] && { echo "${matches[0]}"; return 0; }
+  [ "${#matches[@]}" -eq 1 ] && { printf '%s' "${matches[0]}"; return 0; }
   # Fall back to current user's home
-  [ -f "$HOME/.openclaw/openclaw.json" ] && { echo "$HOME/.openclaw/openclaw.json"; return 0; }
-  return 1
+  config_under_home "$HOME"
 }
 
 # Resolve the runtime user's HOME -- the anchor for sandbox-keys and the
-# identityFile/workspace paths written to openclaw.json. Under sudo $HOME
+# identityFile/workspace paths written to the config. Under sudo $HOME
 # is /root, so it must never be used directly: keys written there are
 # unreadable by the runtime (live failure shape: ssh-keygen "Saving key
 # ... Permission denied" during provisioning). Priority: SUDO_USER's home,
-# then the config owner's passwd home, then a legacy config grandparent when
-# it really is a .openclaw directory, then $HOME. Optional $1: an
+# then the config owner's passwd home, then a config grandparent when it really
+# is a config-home directory under either spelling, then $HOME. Optional $1: an
 # already-known config path, consulted before re-running detection.
 resolve_gateway_home() {
   local cfg="${1:-}"
@@ -230,18 +369,19 @@ resolve_gateway_home() {
       echo "$cfg_owner_home"; return 0
     fi
     cfg_parent=$(dirname "$cfg")
-    if [ "$(basename "$cfg_parent")" = ".openclaw" ]; then
-      dirname "$cfg_parent"; return 0
-    fi
+    case "$(basename "$cfg_parent")" in
+      "$EASY_STATE_DIRNAME"|"$LEGACY_STATE_DIRNAME") dirname "$cfg_parent"; return 0 ;;
+    esac
   fi
   echo "$HOME"
 }
 
-# Key dir: explicit SANDBOX_KEY_DIR env override wins; otherwise derive
-# from the runtime user's home. Optional $1: known config path.
+# Key dir: explicit SANDBOX_KEY_DIR env override wins; otherwise derive from the
+# runtime user's config home, under the spelling the runtime itself resolves.
+# Optional $1: known config path.
 resolve_key_dir() {
   if [ -n "$SANDBOX_KEY_DIR" ]; then echo "$SANDBOX_KEY_DIR"; return 0; fi
-  echo "$(resolve_gateway_home "${1:-}")/.openclaw/sandbox-keys"
+  echo "$(resolve_config_home "$(resolve_gateway_home "${1:-}")")/sandbox-keys"
 }
 
 # The sshd drop-in this script installs for one agent, on stdout. A function
@@ -351,8 +491,8 @@ cmd_agent_create() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --admin)         make_admin=1; shift ;;
-      # Accepted no-ops. Registration moved into the plugin, which writes
-      # openclaw.json itself, so the display name, emoji and tool profile are
+      # Accepted no-ops. Registration moved into the plugin, which writes the
+      # config file itself, so the display name, emoji and tool profile are
       # no longer this script's business. The plugin still SENDS them, and a
       # host running an older script still USES them, so both directions keep
       # working only if we swallow them here rather than reject them.
@@ -482,10 +622,15 @@ cmd_agent_delete() {
   fi
   sudo rm -rf "$home_dir"
   # Remove from the resolved sandbox-keys dir, plus the under-sudo $HOME
-  # location (/root) where older script versions could mint stray keys.
+  # locations (/root) where script versions could mint stray keys. Both
+  # config-home spellings: which one a run would have used depends on the host
+  # it ran on, so a sweep that knows only one leaves half the strays behind.
   local del_key_dir; del_key_dir=$(resolve_key_dir)
   sudo rm -f "$del_key_dir/$agent_id" "$del_key_dir/$agent_id.pub"
-  sudo rm -f "$HOME/.openclaw/sandbox-keys/$agent_id" "$HOME/.openclaw/sandbox-keys/$agent_id.pub" 2>/dev/null || true
+  local stray_home
+  for stray_home in "$HOME/$EASY_STATE_DIRNAME" "$HOME/$LEGACY_STATE_DIRNAME"; do
+    sudo rm -f "$stray_home/sandbox-keys/$agent_id" "$stray_home/sandbox-keys/$agent_id.pub" 2>/dev/null || true
+  done
 
   printf '{"agentId":"%s","user":"%s","deleted":true,"configStatus":"%s"}\n' \
     "$agent_id" "$user" "owned-by-runtime"
@@ -768,11 +913,13 @@ PY
 
 # Resolve one agent's effective SSH identity requirement as JSON. Agent files
 # live under the canonical state root, which may differ from dirname(cfg) when
-# the gateway-home config is a symlink into /data/state. Status is one of
-# required, skip, or config.
+# the gateway-home config is a symlink into /data/state. The state root comes
+# from the override under either spelling, so a bare-metal host that sets only
+# the legacy name is still read. Status is one of required, skip, or config.
 agent_sandbox_identity_status() {
   local cfg="$1" agent_id="$2" fallback_key_dir="$3" gateway_home="$4"
-  python3 - "$cfg" "$agent_id" "${EASY_STATE_DIR:-}" "$fallback_key_dir" "$gateway_home" 2>/dev/null <<'PY' \
+  local state_override; state_override=$(resolve_state_dir_override)
+  python3 - "$cfg" "$agent_id" "$state_override" "$fallback_key_dir" "$gateway_home" 2>/dev/null <<'PY' \
     || printf '%s\n' '{"status":"config","value":"unable to inspect sandbox configuration"}'
 import json
 import re
