@@ -1,3 +1,5 @@
+import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
+import { maskSecretShapes } from "../infra/redact-command-text.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
 
@@ -40,11 +42,20 @@ function readableReason(reason: string): string {
     .replace(/\s+/gu, " ");
 }
 
+/**
+ * The model still has to know which command finished, and must not be handed
+ * the secret it carried (#682). It gets the same rendering the approval request
+ * got -- redacted literals, masked token shapes, and the hash that names the
+ * command -- because both sides render deterministically from the same raw
+ * string. The echoed output is masked for token shapes only: stripping quoted
+ * literals is a command-line rule and would destroy structured output.
+ */
 export function buildExecApprovalFollowupPrompt(params: {
   command: string;
   result: ExecApprovalFollowupResult;
 }): string {
-  const { command, result } = params;
+  const { result } = params;
+  const command = renderExecApprovalCommandText(params.command);
   const lines =
     result.status === "completed"
       ? [
@@ -68,7 +79,7 @@ export function buildExecApprovalFollowupPrompt(params: {
                 : `Reason: ${readableReason(result.reason)}.`,
           ];
   if ("output" in result && result.output?.trim()) {
-    lines.push("", "Command output:", result.output.trim());
+    lines.push("", "Command output:", maskSecretShapes(result.output.trim()));
   }
   lines.push("", "Briefly tell the operator what happened and include useful output.");
   return lines.join("\n");
@@ -90,6 +101,9 @@ export async function sendExecApprovalFollowup(params: ExecApprovalFollowupParam
 
   const result = params.result;
   const event = result.status;
+  // `data` is as durable as the text and is read by the UI card, so it carries
+  // the rendering, never the raw command (#682).
+  const renderedCommand = renderExecApprovalCommandText(command);
   const hasExternalDelivery = Boolean(channel && to);
   const runtime = createPluginRuntime({ allowGatewaySessionInputBinding: true });
   await runtime.sessionInput.deliver({
@@ -107,7 +121,7 @@ export async function sendExecApprovalFollowup(params: ExecApprovalFollowupParam
         source: "exec-approval",
         event,
         approvalId: params.approvalId,
-        command,
+        command: renderedCommand,
         host: params.host,
         ...("reason" in result ? { reason: result.reason } : {}),
         ...("exitCode" in result && result.exitCode !== undefined ? { exitCode: result.exitCode } : {}),

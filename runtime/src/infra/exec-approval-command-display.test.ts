@@ -27,7 +27,11 @@ describe("resolveExecApprovalCommandDisplay", () => {
     });
   });
 
-  it("falls back to node systemRunPlan values and sanitizes preview text", () => {
+  // The `systemRunPlan` fallback is the one place this function still sees a
+  // RAW command, so #682 makes it render rather than echo. The `command` field
+  // above it was already rendered when the record was created and is only
+  // escaped again here.
+  it("renders the raw node systemRunPlan fallback and sanitizes preview text", () => {
     expect(
       resolveExecApprovalCommandDisplay({
         command: "",
@@ -42,7 +46,7 @@ describe("resolveExecApprovalCommandDisplay", () => {
         },
       }),
     ).toEqual({
-      commandText: 'python3 -c "print(1)"',
+      commandText: 'python3 -c "<redacted 8 chars>" [#5803c49d]',
       commandPreview: "print\\u{200B}(1)",
     });
   });

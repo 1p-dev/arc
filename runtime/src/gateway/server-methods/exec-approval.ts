@@ -1,4 +1,4 @@
-import { sanitizeExecApprovalDisplayText } from "../../infra/exec-approval-command-display.js";
+import { renderExecApprovalCommandText } from "../../infra/exec-approval-command-display.js";
 import type { ExecApprovalForwarder } from "../../infra/exec-approval-forwarder.js";
 import { DEFAULT_EXEC_APPROVAL_TIMEOUT_MS, type ExecApprovalDecision } from "../../infra/exec-approvals.js";
 import {
@@ -147,11 +147,15 @@ export function createExecApprovalHandlers(
         return;
       }
       const request = {
-        command: sanitizeExecApprovalDisplayText(effectiveCommandText),
+        // Rendered once, here, where the raw command enters the record (#682).
+        // Everything downstream -- the transcript entries below, the broadcast,
+        // the operator inbox, the channel forwarders -- reads these two fields,
+        // so this is the only place the redaction has to hold.
+        command: renderExecApprovalCommandText(effectiveCommandText),
         commandPreview:
           host === "node" || !approvalContext.commandPreview
             ? undefined
-            : sanitizeExecApprovalDisplayText(approvalContext.commandPreview),
+            : renderExecApprovalCommandText(approvalContext.commandPreview),
         commandArgv: host === "node" ? undefined : effectiveCommandArgv,
         envKeys: envBinding.envKeys.length > 0 ? envBinding.envKeys : undefined,
         systemRunBinding: systemRunBinding?.binding ?? null,

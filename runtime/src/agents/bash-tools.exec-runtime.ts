@@ -3,10 +3,12 @@ import path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { requireEasyEnvAlias } from "../canon/env-names.js";
+import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { type ExecHost } from "../infra/exec-approvals.js";
 import type { ExecMemoryClass } from "../infra/exec-memory-class.js";
 import { isDangerousHostEnvVarName } from "../infra/host-env-security.js";
 import { findPathKey, mergePathPrepend } from "../infra/path-prepend.js";
+import { maskSecretShapes } from "../infra/redact-command-text.js";
 import { DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB, type ExecMemoryBudget } from "../infra/resource-exec-budget.js";
 import { extractCronJobIdFromSessionKey } from "../routing/session-key.js";
 import type { ProcessSession } from "./bash-process-registry.js";
@@ -252,8 +254,13 @@ export function normalizeNotifyOutput(value: string) {
   return value.replace(/\s+/g, " ").trim();
 }
 
+/**
+ * Background exec completions put their tail output straight into the
+ * transcript with no approval anywhere in the path, so they are the same
+ * defect as #682's completion message and get the same masking.
+ */
 function compactNotifyOutput(value: string, maxChars = DEFAULT_NOTIFY_SNIPPET_CHARS) {
-  const normalized = normalizeNotifyOutput(value);
+  const normalized = maskSecretShapes(normalizeNotifyOutput(value));
   if (!normalized) {
     return "";
   }
@@ -350,11 +357,14 @@ export function buildApprovalPendingMessage(params: {
   host: "gateway" | "node";
   nodeId?: string;
 }) {
+  // This block is a tool result, so it is as durable as a system entry and the
+  // incident of #682 put the secret here too. Render, never echo.
+  const renderedCommand = renderExecApprovalCommandText(params.command);
   let fence = "```";
-  while (params.command.includes(fence)) {
+  while (renderedCommand.includes(fence)) {
     fence += "`";
   }
-  const commandBlock = `${fence}sh\n${params.command}\n${fence}`;
+  const commandBlock = `${fence}sh\n${renderedCommand}\n${fence}`;
   const lines: string[] = [];
   const warningText = params.warningText?.trim();
   if (warningText) {
