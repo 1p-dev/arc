@@ -8,7 +8,7 @@ Docker, at a named commit, with one command, against the real gateway.
 bash scripts/lock.sh run --for 60 test-runner "boot matrix" -- bash scripts/boot-matrix/run.sh
 ```
 
-That builds the image from the checked-out tree, boots each of the three shapes
+That builds the image from the checked-out tree, boots each of the four shapes
 twice, and prints a PASS/FAIL table. It exits non-zero if any check fails. The
 last line names the run directory, under `.local/boot-matrix/<stamp>-<sha>/`,
 which holds every log, snapshot and probe the verdicts were read from.
@@ -17,19 +17,21 @@ To rehearse a specific commit, check it out (a worktree is fine) and run the
 command from that tree: the run directory and the image tag are both keyed to
 `git rev-parse --short HEAD`.
 
-Useful flags: `--shape tenant171|fresh|baremetal` (one shape), `--no-build`
+Useful flags: `--shape tenant171|tenant-fresh|fresh|baremetal` (one shape, or a
+comma-separated list), `--no-build`
 (reuse an image already tagged for this sha), `--keep` (leave the fixtures and
 containers in place for inspection), `--out <dir>`, `--image <tag>`.
 
 A docker build is a heavy process on a shared box. Take the test-runner lock
 around the whole run, as above, and say how long you will hold it.
 
-## The three shapes
+## The four shapes
 
 | Shape | Models | Boots with |
 |---|---|---|
 | `tenant171` | A k8s tenant's PVC as it stood at v0.3.171, booting the current image | the shipped `CMD` (`sh /app/deploy/start.sh`) |
-| `fresh` | A brand-new tenant: both persistent roots empty | the shipped `CMD` |
+| `tenant-fresh` | A brand-new k8s tenant: the same two chart-owned roots, both empty | the shipped `CMD` |
+| `fresh` | A brand-new home-default install: one empty home, no path env | the gateway entry, `--allow-unconfigured` |
 | `baremetal` | A migrated bare-metal host: a real `~/.openclaw`, no path env, no mountpoint | the systemd-unit entry (`node /app/openclaw.mjs gateway`) |
 
 The two home-default shapes bind **loopback**. A non-loopback bind refuses to
@@ -65,11 +67,58 @@ config, every tenant-owned artefact byte-identical); zero `[easy-name-split]`
 and zero `[easyclaw-load-path]` notices; the second boot is a no-op (config
 byte-identical, no `Config overwrite` line, no new links, no Easy-named entry).
 
+### `tenant-fresh`
+
+`tenant171`'s layout with nothing in it: `/data/state` and
+`/home/node/.openclaw` are both empty bind mounts, and the state dir is
+env-pinned by the image. This is a tenant provisioned today, on its first boot.
+
+It asks a different question from `fresh`. On a tenant the container pre-flight
+(`plugin/scripts/docker-setup.mjs`) seeds a config from the shipped
+`/app/deploy` template **before the gateway runs**, so the name the pre-flight
+picks is the name the resolver then finds and agrees with for the life of the
+install. Until 2026-09-03 that name was hardcoded to the legacy one and a fresh
+tenant was born on it whatever the resolver would have chosen; the pre-flight
+now asks the canon through the `easy/plugin-sdk/state-paths` seam, and this
+shape is what proves it end to end.
+
+The mounted home keeps the name the **chart** gives it. A container cannot
+rename a mountpoint and the 1.1 ruling leaves that to infra, so what this shape
+asserts about the home is only that nothing new appeared beside it.
+
+Checks: the install is born on `/data/state/easy.json` with no `openclaw.json`
+beside it; the seeded config was actually read and converged (the retirement
+scrub dropped the template's `/app/team-orchestration` load path, which is the
+positive control proving the inspected file is the live one); the chart's
+mountpoint is untouched and no `~/.easy` appeared beside it; the chart-owned
+compatibility path still resolves to the live config; no other legacy-named
+entry is created anywhere in either root; zero `[easy-name-split]` and
+`[easyclaw-load-path]` notices; the second boot is a no-op.
+
+**The one legacy name a fresh tenant keeps, and why it is right.** The
+state-tree merge links `~/.openclaw/openclaw.json` at the state config once the
+seed exists (`decision=linked-missing-source` in `boot1.log`). That is the
+file-level form of the compatibility the 1.1 ruling requires on k8s: the chart
+hardcodes that exact path for the search-indexer
+(`SEARCH_INDEXER_OPENCLAW_CONFIG_PATH`), and it has to keep opening the live
+config after the rename. So it is asserted POSITIVELY -- a symlink whose
+realpath and inode are the Easy-named file's -- and excused from the stray scan
+only while it IS that link. A real file there is a tenant born on the legacy
+name in the home tree, and a missing link breaks the indexer; both still fail,
+and `check.test.sh` pins each.
+
+Approximation: the chart also pins the workspace directory
+(`OPENCLAW_WORKSPACE_DIR=/data/workspaces`), which this shape leaves unset, so
+workspaces land under the mounted home instead of a third root. That moves
+where the F5 exception below shows up; it changes no naming verdict.
+
 ### `fresh`
 
-Empty `/data/state` and `/home/node/.openclaw`. Checks: the install is born on
-`/data/state/easy.json` with no `openclaw.json` beside it; no legacy-named
-entry is created anywhere in either root; the second boot is a no-op.
+One empty `/home/node`, no path env at all. A brand-new install on a
+home-default layout, where the boot itself decides the names and the canon
+resolver's fresh-install default is the Easy one. Checks: the install is born on
+`~/.easy/easy.json` with no `~/.openclaw` at all; no legacy-named entry is
+created anywhere; the second boot is a no-op.
 
 One recorded exception is reported as **KNOWN**, never hidden: the
 per-workspace state directory is still named `.openclaw`

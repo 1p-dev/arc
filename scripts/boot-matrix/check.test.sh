@@ -79,12 +79,72 @@ for (const n of [1, 2, 3]) {
 }
 
 run_check() {
-  local dir="$1"
+  local dir="$1" shape="${2:-baremetal}"
   set +e
-  node "$HERE/lib/check.mjs" "$dir" baremetal > "$dir/out.txt" 2>&1
+  node "$HERE/lib/check.mjs" "$dir" "$shape" > "$dir/out.txt" 2>&1
   local rc=$?
   set -e
   echo "$rc"
+}
+
+# A complete, passing `tenant-fresh` evidence set: a brand-new k8s tenant whose
+# pre-flight seeded the Easy-named config into the env-pinned state dir, with
+# the chart's mountpoint left exactly as the chart named it.
+seed_tenant_fresh() {
+  local dir="$1"
+  rm -rf "$dir"
+  mkdir -p "$dir/tenant-fresh"
+  node -e '
+const fs = require("node:fs");
+const dir = process.argv[1] + "/tenant-fresh";
+const CONFIG = "/data/state/easy.json";
+const BYTES = "sha256:cccc";
+const configText = JSON.stringify(
+  { gateway: { mode: "local" }, plugins: { load: { paths: [] }, entries: {}, installs: {}, allow: [] } },
+  null,
+  2,
+);
+const probe = {
+  home: "/home/node",
+  resolvedStateDir: "/data/state",
+  entries: {
+    "/data/state": { path: "/data/state", kind: "dir", inode: "10" },
+    "/data/state/easy.json": { path: CONFIG, kind: "file", inode: "11" },
+    "/data/state/openclaw.json": { path: "/data/state/openclaw.json", kind: "absent" },
+    "/home/node/.openclaw": { path: "/home/node/.openclaw", kind: "dir", inode: "12" },
+    "/home/node/.easy": { path: "/home/node/.easy", kind: "absent" },
+    // The chart-owned compatibility path, linked at the live config by the
+    // state-tree merge. The search-indexer env hardcodes it.
+    "/home/node/.openclaw/openclaw.json": {
+      path: "/home/node/.openclaw/openclaw.json",
+      kind: "symlink",
+      linkTarget: CONFIG,
+      linkTargetIsRelative: false,
+      realpath: CONFIG,
+      inode: "11",
+    },
+  },
+  configBytes: { [CONFIG]: BYTES },
+  configText: { [CONFIG]: configText },
+};
+const before = JSON.parse(JSON.stringify(probe));
+before.entries["/data/state/easy.json"] = { path: CONFIG, kind: "absent" };
+delete before.configBytes[CONFIG];
+delete before.configText[CONFIG];
+const snapshot = {
+  "/data/state": { "easy.json": BYTES },
+  "/home/node/.openclaw": { workspaces: "dir", "openclaw.json": "link:/data/state/easy.json" },
+};
+fs.writeFileSync(`${dir}/probe-before.json`, JSON.stringify(before, null, 2));
+fs.writeFileSync(`${dir}/snapshot-before.json`, JSON.stringify({ "/data/state": {}, "/home/node/.openclaw": {} }, null, 2));
+for (const n of [1, 2, 3]) {
+  fs.writeFileSync(`${dir}/ready${n}.txt`, "ready=ready http=200 seconds=7 settled_after=30s\n");
+  fs.writeFileSync(`${dir}/state${n}.txt`, "0 true false\n");
+  fs.writeFileSync(`${dir}/boot${n}.log`, "boot log with no config write\n");
+  fs.writeFileSync(`${dir}/probe-after-boot${n}.json`, JSON.stringify(probe, null, 2));
+  fs.writeFileSync(`${dir}/snapshot-after-boot${n}.json`, JSON.stringify(snapshot, null, 2));
+}
+' "$dir"
 }
 
 # 1. The control: a complete, passing set passes. Without this row, every
@@ -135,6 +195,79 @@ seed "$TMP/writer"
 printf 'Config overwrite: /home/node/.easy/easy.json (writer=some-new-writer, sha256 a -> b, backup=x)\n' \
   >> "$TMP/writer/baremetal/boot3.log"
 expect "an unknown writer on the last boot fails" 1 "$(run_check "$TMP/writer")"
+
+# 4. The fresh-tenant criterion, with its own control. This is the row that
+#    would have caught the hardcoded seed name: a tenant born on the legacy
+#    config name must FAIL, and the passing set proves the checker is not
+#    failing for its own reasons.
+seed_tenant_fresh "$TMP/tenantfresh"
+expect "a fresh tenant born on the Easy name passes" 0 "$(run_check "$TMP/tenantfresh" tenant-fresh)"
+
+seed_tenant_fresh "$TMP/tenantlegacy"
+node -e '
+const fs=require("node:fs");
+for (const n of [1,2,3]) {
+  const f=`${process.argv[1]}/tenant-fresh/probe-after-boot${n}.json`;
+  const p=JSON.parse(fs.readFileSync(f,"utf8"));
+  const text=p.configText["/data/state/easy.json"];
+  const bytes=p.configBytes["/data/state/easy.json"];
+  p.entries["/data/state/easy.json"]={path:"/data/state/easy.json",kind:"absent"};
+  p.entries["/data/state/openclaw.json"]={path:"/data/state/openclaw.json",kind:"file",inode:"11"};
+  p.configText={"/data/state/openclaw.json":text};
+  p.configBytes={"/data/state/openclaw.json":bytes};
+  fs.writeFileSync(f,JSON.stringify(p,null,2));
+}
+const s=`${process.argv[1]}/tenant-fresh/snapshot-after-boot3.json`;
+const snap=JSON.parse(fs.readFileSync(s,"utf8"));
+snap["/data/state"]={"openclaw.json":"sha256:cccc"};
+fs.writeFileSync(s,JSON.stringify(snap,null,2));
+' "$TMP/tenantlegacy"
+expect "a fresh tenant born on the legacy config name fails" 1 "$(run_check "$TMP/tenantlegacy" tenant-fresh)"
+
+seed_tenant_fresh "$TMP/tenantalias"
+node -e '
+const fs=require("node:fs");const f=process.argv[1];
+const p=JSON.parse(fs.readFileSync(f,"utf8"));
+p.entries["/home/node/.easy"]={path:"/home/node/.easy",kind:"symlink",linkTarget:".openclaw",linkTargetIsRelative:true,inode:"12"};
+fs.writeFileSync(f,JSON.stringify(p,null,2));
+' "$TMP/tenantalias/tenant-fresh/probe-after-boot1.json"
+expect "an alias link created beside a chart mountpoint fails" 1 "$(run_check "$TMP/tenantalias" tenant-fresh)"
+
+# The compatibility link is excused from the stray scan only while it IS a link
+# onto the Easy config. A REAL file at that path is a tenant born on the legacy
+# name in the home tree, and a MISSING one breaks the chart's hardcoded
+# search-indexer path. Both must fail, or the exception becomes a hole.
+seed_tenant_fresh "$TMP/tenantrealfile"
+node -e '
+const fs=require("node:fs");const d=process.argv[1]+"/tenant-fresh";
+for (const n of [1,2,3]) {
+  const f=`${d}/probe-after-boot${n}.json`;
+  const p=JSON.parse(fs.readFileSync(f,"utf8"));
+  p.entries["/home/node/.openclaw/openclaw.json"]={path:"/home/node/.openclaw/openclaw.json",kind:"file",inode:"99"};
+  fs.writeFileSync(f,JSON.stringify(p,null,2));
+}
+const s=`${d}/snapshot-after-boot3.json`;
+const snap=JSON.parse(fs.readFileSync(s,"utf8"));
+snap["/home/node/.openclaw"]["openclaw.json"]="sha256:dddd";
+fs.writeFileSync(s,JSON.stringify(snap,null,2));
+' "$TMP/tenantrealfile"
+expect "a real legacy config file at the compatibility path fails" 1 "$(run_check "$TMP/tenantrealfile" tenant-fresh)"
+
+seed_tenant_fresh "$TMP/tenantnolink"
+node -e '
+const fs=require("node:fs");const d=process.argv[1]+"/tenant-fresh";
+for (const n of [1,2,3]) {
+  const f=`${d}/probe-after-boot${n}.json`;
+  const p=JSON.parse(fs.readFileSync(f,"utf8"));
+  p.entries["/home/node/.openclaw/openclaw.json"]={path:"/home/node/.openclaw/openclaw.json",kind:"absent"};
+  fs.writeFileSync(f,JSON.stringify(p,null,2));
+}
+const s=`${d}/snapshot-after-boot3.json`;
+const snap=JSON.parse(fs.readFileSync(s,"utf8"));
+delete snap["/home/node/.openclaw"]["openclaw.json"];
+fs.writeFileSync(s,JSON.stringify(snap,null,2));
+' "$TMP/tenantnolink"
+expect "a missing compatibility link fails" 1 "$(run_check "$TMP/tenantnolink" tenant-fresh)"
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

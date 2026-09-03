@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # The boot rehearsal matrix: prove in Docker that an existing tenant updates
-# to this commit seamlessly, that a fresh install is born on the Easy names,
-# and that a migrated bare-metal host keeps working through both spellings.
+# to this commit seamlessly, that a fresh install -- a k8s tenant or a
+# home-default box -- is born on the Easy names, and that a migrated bare-metal
+# host keeps working through both spellings.
 #
 #   bash scripts/boot-matrix/run.sh
 #
@@ -81,6 +82,18 @@ shape_setup() {
       # two mounts, and the state dir is env-pinned by the image itself
       # (ENV EASY_STATE_DIR=/data/state), so the Easy-name step is refused on
       # BOTH of its independent conditions.
+      MOUNTS=(-v "$fx/state:/data/state" -v "$fx/home:/home/node/.openclaw")
+      ENVS=(-e "OPENCLAW_CONFIG_DIR=/home/node/.openclaw")
+      ENTRY=()  # the shipped CMD: sh /app/deploy/start.sh
+      ROOTS=(/data/state /home/node/.openclaw)
+      ;;
+    tenant-fresh)
+      # A brand-new k8s tenant: tenant171's layout exactly, with both roots
+      # empty. The container pre-flight seeds the config here before the gateway
+      # runs, so this is the shape that proves which NAME a fresh tenant is born
+      # with. The state dir is env-pinned by the image and the home is a
+      # mountpoint, so the Easy-name alias step is refused on both of its
+      # independent conditions -- as it is on a real tenant.
       MOUNTS=(-v "$fx/state:/data/state" -v "$fx/home:/home/node/.openclaw")
       ENVS=(-e "OPENCLAW_CONFIG_DIR=/home/node/.openclaw")
       ENTRY=()  # the shipped CMD: sh /app/deploy/start.sh
@@ -240,7 +253,7 @@ run_shape() {
 }
 
 case "$SHAPES_ARG" in
-  all) SHAPES=(tenant171 fresh baremetal) ;;
+  all) SHAPES=(tenant171 tenant-fresh fresh baremetal) ;;
   *) IFS=',' read -r -a SHAPES <<< "$SHAPES_ARG" ;;
 esac
 

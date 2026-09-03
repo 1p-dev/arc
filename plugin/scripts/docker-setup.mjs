@@ -16,13 +16,16 @@
  *     agents/, state credentials, canvas/, cron/, identity/, sessions, etc.
  *     Workspaces, installed skills, canonical auth and legacy user-prompt
  *     credentials have intentional HOME/platform-resolved locations.
- *   - The config file openclaw.json lives INSIDE the state dir. openclaw resolves
- *     it as EASY_CONFIG_PATH ?? $EASY_STATE_DIR/openclaw.json ??
- *     $HOME/.openclaw/openclaw.json (openclaw/src/config/paths.ts).
+ *   - The config file lives INSIDE the state dir, and WHICH NAME it carries is
+ *     the canon's fact, not this script's: resolveContainerConfigFile() below
+ *     asks runtime/src/canon/config-path.ts through the
+ *     `easy/plugin-sdk/state-paths` seam. NEVER hardcode a config filename
+ *     here -- this script runs BEFORE the gateway, so the name it seeds is the
+ *     name the resolver then finds and agrees with for the life of the install.
  *   This script used to write the config under $HOME/.openclaw while the gateway
  *   read it from $EASY_STATE_DIR -- two divergent files. CONFIG_FILE below now
- *   mirrors openclaw's resolution; mergeStateTreesOnce() reconciles the legacy
- *   home path with the authoritative state copy once. NEVER hardcode
+ *   mirrors the gateway's resolution; mergeStateTreesOnce() reconciles the
+ *   legacy home path with the authoritative state copy once. NEVER hardcode
  *   $HOME/.openclaw/openclaw.json.
  */
 
@@ -40,17 +43,48 @@ import {
   runOneTimeFilesystemRecovery,
   writeJsonFileAtomic,
 } from "easy/plugin-sdk/easy-filesystem-migrations";
+import { EASY_CONFIG_FILENAME, resolveConfigFilenameIn } from "easy/plugin-sdk/state-paths";
 
 const HOME = process.env.HOME || "/home/node";
 const CONFIG_DIR = path.join(HOME, ".openclaw");
 const STATE_DIR = process.env.EASY_STATE_DIR || "/data/state";
-// The gateway (openclaw) resolves its config to $EASY_STATE_DIR/openclaw.json
-// (see openclaw src/config/paths.ts -> resolveCanonicalConfigPath, which honours
-// EASY_CONFIG_PATH then falls back to $EASY_STATE_DIR/openclaw.json).
-// docker-setup MUST read/write that SAME file. It historically wrote
-// $HOME/.openclaw/openclaw.json, which the gateway never reads when
-// EASY_STATE_DIR is set -- the root cause of the two divergent config trees.
-const CONFIG_FILE = process.env.EASY_CONFIG_PATH || path.join(STATE_DIR, "openclaw.json");
+
+/**
+ * WHICH CONFIG FILE THIS INSTALL USES.
+ *
+ * The rule belongs to the canon (runtime/src/canon/config-path.ts) and is
+ * reached here through the `state-paths` seam, so there is exactly one copy of
+ * it: an explicit EASY_CONFIG_PATH always wins; an install that already has an
+ * older-named config keeps that name; an install with no config at all is born
+ * on the Easy name.
+ *
+ * This runs BEFORE the gateway, and that is why it matters. The seed lands
+ * first, the gateway's own resolver then finds it and agrees with it -- so a
+ * hardcoded name here decides the name for the life of the install. Until
+ * 2026-09-03 this was `path.join(STATE_DIR, "<legacy>")`, and a fresh k8s
+ * tenant was therefore born on the legacy name whatever the resolver would have
+ * chosen.
+ *
+ * TWO roots are asked, not one. A container can hold an existing install's
+ * config in the state dir the gateway reads OR in the legacy $HOME/.openclaw
+ * tree that mergeStateTreesOnce() still reconciles from (the marker-less split
+ * shape, the 1.1 census's F3). An older name in EITHER means "existing
+ * install", and an existing install keeps its name -- renaming a live tenant's
+ * config on the boot after an upgrade is exactly what the plan's 1.1 ruling
+ * forbids.
+ */
+export function resolveContainerConfigFile(options = {}) {
+  const env = options.env ?? process.env;
+  const stateDir = options.stateDir ?? STATE_DIR;
+  const configDir = options.configDir ?? CONFIG_DIR;
+  if (env.EASY_CONFIG_PATH) return env.EASY_CONFIG_PATH;
+  const older = [stateDir, configDir]
+    .map((dir) => resolveConfigFilenameIn(dir, env))
+    .find((name) => name !== EASY_CONFIG_FILENAME);
+  return path.join(stateDir, older ?? EASY_CONFIG_FILENAME);
+}
+
+const CONFIG_FILE = resolveContainerConfigFile();
 // Legacy home-tree config path. Kept only so the one-time reconciliation can
 // preserve or promote it when needed, then leave a symlink for straggler readers.
 const HOME_CONFIG_FILE = path.join(CONFIG_DIR, "openclaw.json");

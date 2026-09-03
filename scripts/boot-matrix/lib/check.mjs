@@ -474,6 +474,151 @@ function checkFresh() {
   checkConvergence(shape, [probe1, probe2, probe3], "/home/node/.easy/easy.json");
 }
 
+// ── tenant-fresh ────────────────────────────────────────────────────
+/**
+ * A brand-new k8s tenant. The question this shape answers is not the resolver's
+ * -- it is the container PRE-FLIGHT's, which seeds a config from the shipped
+ * template before the gateway ever runs, and so decides the name the install
+ * carries for life.
+ *
+ * The mounted home keeps whatever name the CHART gives it: a container cannot
+ * rename a mountpoint, and the 1.1 ruling leaves that to infra. So the criteria
+ * are about the CONFIG FILE in the state dir, plus "nothing new appeared beside
+ * the mount".
+ */
+const COMPAT_CONFIG_LINK = "/home/node/.openclaw/openclaw.json";
+
+function checkTenantFresh() {
+  const shape = "tenant-fresh";
+  checkBoot(shape, 1);
+  checkBoot(shape, 2);
+  checkBoot(shape, 3);
+
+  const probe1 = readJson(shape, "probe-after-boot1.json");
+  const probe2 = readJson(shape, "probe-after-boot2.json");
+  const probe3 = readJson(shape, "probe-after-boot3.json");
+
+  const easyConfig = probe1?.entries?.["/data/state/easy.json"];
+  const legacyConfig = probe1?.entries?.["/data/state/openclaw.json"];
+  record(
+    shape,
+    "born-on-the-easy-name",
+    easyConfig?.kind === "file" && legacyConfig?.kind === "absent" ? "PASS" : "FAIL",
+    `/data/state/easy.json: ${easyConfig?.kind ?? "?"}; /data/state/openclaw.json: ${legacyConfig?.kind ?? "?"}`,
+    `${shape}/probe-after-boot1.json`,
+  );
+
+  // The seed was actually read and converged, so the file inspected above is
+  // the LIVE config and not an untouched copy of the template. The retirement
+  // scrub is the visible proof: the shipped seed still carries the retired
+  // `/app/team-orchestration` load path, and boot 1 has to drop it.
+  const converged = convergedConfig(probe1);
+  const plugins = converged.json?.plugins ?? {};
+  const paths = Array.isArray(plugins?.load?.paths) ? plugins.load.paths : [];
+  const scrubbed =
+    !paths.includes("/app/team-orchestration") &&
+    plugins?.entries?.["team-orchestration"] === undefined &&
+    plugins?.installs?.["team-orchestration"] === undefined &&
+    !(Array.isArray(plugins?.allow) && plugins.allow.includes("team-orchestration"));
+  record(
+    shape,
+    "boot1.seed-converged",
+    scrubbed && converged.file === "/data/state/easy.json" ? "PASS" : "FAIL",
+    `live config ${converged.file ?? "<none>"}; load.paths = ${JSON.stringify(paths)}; team-orchestration records: ${JSON.stringify(
+      {
+        entry: plugins?.entries?.["team-orchestration"],
+        install: plugins?.installs?.["team-orchestration"],
+        allow: plugins?.allow,
+      },
+    )}`,
+    `${shape}/probe-after-boot1.json`,
+  );
+
+  // The chart's mountpoint is untouched and nothing Easy-named appeared beside
+  // it: on a tenant the alias step is refused on both of its conditions, so a
+  // `~/.easy` here would be a real regression.
+  const chartHome = probe1?.entries?.["/home/node/.openclaw"];
+  const easyHome = probe1?.entries?.["/home/node/.easy"];
+  record(
+    shape,
+    "chart-mount.untouched",
+    chartHome?.kind === "dir" && easyHome?.kind === "absent" ? "PASS" : "FAIL",
+    `/home/node/.openclaw: ${chartHome?.kind ?? "?"} (the chart owns this name); /home/node/.easy: ${easyHome?.kind ?? "?"}`,
+    `${shape}/probe-after-boot1.json`,
+  );
+
+  // The chart-owned compatibility path still resolves. `mergeStateTreesOnce`
+  // links `~/.openclaw/openclaw.json` at the state config once the seed exists
+  // (`decision=linked-missing-source`), which is the file-level form of the
+  // compat the 1.1 ruling requires on k8s: the chart hardcodes that path for
+  // the search-indexer, and it must keep opening the live config after the
+  // rename. Asserted POSITIVELY -- a link onto the Easy-named file, same inode
+  // -- so the exception carved out of the stray scan below is earned, not
+  // assumed.
+  const compatLink = probe1?.entries?.[COMPAT_CONFIG_LINK];
+  const liveConfig = probe1?.entries?.["/data/state/easy.json"];
+  const compatOk =
+    compatLink?.kind === "symlink" &&
+    compatLink?.realpath === "/data/state/easy.json" &&
+    Boolean(liveConfig?.inode) &&
+    compatLink?.inode === liveConfig?.inode;
+  record(
+    shape,
+    "chart-compat-link.points-at-the-easy-config",
+    compatOk ? "PASS" : "FAIL",
+    `${COMPAT_CONFIG_LINK}: ${compatLink?.kind ?? "?"} -> ${compatLink?.linkTarget ?? "-"} (realpath ${compatLink?.realpath ?? "-"}, inode ${compatLink?.inode ?? "-"} vs the live config's ${liveConfig?.inode ?? "-"})`,
+    `${shape}/probe-after-boot1.json`,
+  );
+
+  // No legacy-named entry was CREATED anywhere in either root -- the same
+  // criterion the home-default `fresh` shape applies, with the same recorded
+  // F5 workspace exception plus the compatibility link above. The link is
+  // excused only while it IS a link onto the Easy config: a REAL file there is
+  // a tenant born on the legacy name in the home tree, and still fails.
+  const snap = readJson(shape, "snapshot-after-boot3.json") ?? {};
+  const strays = [];
+  const knownF5 = [];
+  for (const [root, entries] of Object.entries(snap)) {
+    for (const [rel, value] of Object.entries(entries)) {
+      if (!LEGACY_NAME.test(rel)) continue;
+      if (`${root}/${rel}` === COMPAT_CONFIG_LINK && value === "link:/data/state/easy.json") {
+        continue;
+      }
+      if (F5_EXCEPTION.test(rel)) knownF5.push(`${root}/${rel}`);
+      else strays.push(`${root}/${rel}`);
+    }
+  }
+  record(
+    shape,
+    "zero-legacy-names-in-state",
+    strays.length === 0 ? "PASS" : "FAIL",
+    strays.length === 0
+      ? `no legacy-named entry created beyond the compatibility link checked above (and the recorded F5 workspace exception: ${knownF5.length} path${knownF5.length === 1 ? "" : "s"})`
+      : `legacy-named entries created: ${JSON.stringify(strays)}`,
+    `${shape}/snapshot-after-boot3.json`,
+  );
+  if (knownF5.length > 0) {
+    record(
+      shape,
+      "known.F5-workspace-dot-openclaw",
+      "KNOWN",
+      `open since 2026-09-02, owned by the workspace-naming work: ${JSON.stringify(knownF5)}`,
+      `${shape}/snapshot-after-boot3.json`,
+    );
+  }
+
+  const notices = checkNoticeCounts(shape);
+  record(
+    shape,
+    "notices.zero-split-and-load-path",
+    notices.split === 0 && notices.loadPath === 0 ? "PASS" : "FAIL",
+    `[easy-name-split]: ${notices.split}, [easyclaw-load-path]: ${notices.loadPath}`,
+    `${shape}/boot1.log, ${shape}/boot2.log`,
+  );
+
+  checkConvergence(shape, [probe1, probe2, probe3], "/data/state/easy.json");
+}
+
 // ── baremetal ───────────────────────────────────────────────────────
 function checkBaremetal() {
   const shape = "baremetal";
@@ -555,7 +700,12 @@ function checkBaremetal() {
   checkConvergence(shape, [probe1, probe2, probe3], "/home/node/.easy/easy.json");
 }
 
-const runners = { tenant171: checkTenant171, fresh: checkFresh, baremetal: checkBaremetal };
+const runners = {
+  tenant171: checkTenant171,
+  "tenant-fresh": checkTenantFresh,
+  fresh: checkFresh,
+  baremetal: checkBaremetal,
+};
 for (const shape of shapes) {
   const runner = runners[shape];
   if (!runner) {
