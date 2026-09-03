@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
-import { __testing, createEasyTools } from "../openclaw-tools.js";
+import { __testing, createEasyTools } from "../easy-tools.js";
 
 afterEach(() => {
   __testing.setDepsForTest();

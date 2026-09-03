@@ -38,7 +38,7 @@ Boot is the one place where a schema failure is survivable. `runtime/src/config/
 
 ## Top-level sections
 
-The document type is `EasyConfig` in `runtime/src/config/types.openclaw.ts`, assembled from the `types.*.ts` modules beside it. Each section has a shipped `config-*` skill that an agent loads before writing it.
+The document type is `EasyConfig` in `runtime/src/config/types.easy.ts`, assembled from the `types.*.ts` modules beside it. Each section has a shipped `config-*` skill that an agent loads before writing it.
 
 | Section | Governs | Changed by |
 |---|---|---|

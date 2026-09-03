@@ -3,7 +3,7 @@ import {
   type SessionStoreSelectionOptions,
   type SessionStoreTarget,
 } from "../config/sessions.js";
-import type { EasyConfig } from "../config/types.openclaw.js";
+import type { EasyConfig } from "../config/types.easy.js";
 import type { RuntimeEnv } from "../runtime.js";
 export { resolveSessionStoreTargets, type SessionStoreSelectionOptions, type SessionStoreTarget };
 

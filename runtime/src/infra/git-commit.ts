@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveGitHeadPath } from "./git-root.js";
-import { resolveEasyPackageRootSync } from "./openclaw-root.js";
+import { resolveEasyPackageRootSync } from "./easy-root.js";
 
 const formatCommit = (value?: string | null) => {
   if (!value) {

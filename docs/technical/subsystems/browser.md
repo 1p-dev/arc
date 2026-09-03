@@ -14,7 +14,7 @@ A profile is an identity, not a password store: it remembers that a session is s
 
 ## The tool
 
-The runtime tool is `browser` (`runtime/src/agents/tools/browser-tool.ts`) and reaches agents as `oc_browser`, because `runtime/src/agents/openclaw-tools.ts` prefixes runtime tools with `oc_` unless they are on a short keep-list. Profile resolution: an explicit `profile` argument wins, then the session's Project default, then `easy`.
+The runtime tool is `browser` (`runtime/src/agents/tools/browser-tool.ts`) and reaches agents as `oc_browser`, because `runtime/src/agents/easy-tools.ts` prefixes runtime tools with `oc_` unless they are on a short keep-list. Profile resolution: an explicit `profile` argument wins, then the session's Project default, then `easy`.
 
 | Group | Actions |
 |---|---|

@@ -38,8 +38,8 @@ import {
   expectToolCalled,
   cleanupJob,
   createTestJob,
-} from "openclaw-test";
-import type { Trace } from "openclaw-test";
+} from "easy-test";
+import type { Trace } from "easy-test";
 
 let ctx: TestContext;
 const jobIds: string[] = [];

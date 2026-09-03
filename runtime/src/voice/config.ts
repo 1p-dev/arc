@@ -13,7 +13,7 @@ import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 import { resolveEasyConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
-import type { EasyConfig } from "../config/types.openclaw.js";
+import type { EasyConfig } from "../config/types.easy.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 const CONFIG_FILENAME = "voice-config.json";

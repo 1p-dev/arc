@@ -1,6 +1,6 @@
 import { loadConfig } from "../../config/config.js";
 import { extractDeliveryInfo } from "../../config/sessions.js";
-import { resolveEasyPackageRoot } from "../../infra/openclaw-root.js";
+import { resolveEasyPackageRoot } from "../../infra/easy-root.js";
 import {
   formatDoctorNonInteractiveHint,
   type RestartSentinelPayload,

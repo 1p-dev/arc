@@ -6,7 +6,7 @@ import type { EasyConfig } from "../config/types.js";
 import {
   POSIX_EASY_TMP_DIR,
   resolvePreferredEasyTmpDir,
-} from "../infra/tmp-openclaw-dir.js";
+} from "../infra/tmp-easy-dir.js";
 import { readLoggingConfig } from "./config.js";
 import type { ConsoleStyle } from "./console.js";
 import { resolveEnvLogLevelOverride } from "./env-log-level.js";

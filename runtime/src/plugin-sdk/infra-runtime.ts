@@ -47,7 +47,7 @@ export * from "../infra/secret-file.js";
 export * from "../infra/secure-random.js";
 export * from "../infra/system-events.js";
 export * from "../infra/system-message.ts";
-export * from "../infra/tmp-openclaw-dir.js";
+export * from "../infra/tmp-easy-dir.js";
 export * from "../infra/transport-ready.js";
 // Unified inbound-webhook registry (Plan 04): runtime-owned, surfaced to plugins
 // for read (webhook.list) + lifecycle (enable/disable, revoke). Deliberately a

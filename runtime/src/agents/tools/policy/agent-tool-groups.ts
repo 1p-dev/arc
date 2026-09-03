@@ -322,7 +322,7 @@ export const TOOLS_OC_MEDIA = [
 export const TOOLS_OC_CRON = ["oc_cron"];
 
 /** Easy inbound-webhook management (Plan 04). Operator-only -- main creates +
- *  manages agent-created webhooks. Name is unprefixed via the openclaw-tools
+ *  manages agent-created webhooks. Name is unprefixed via the easy-tools
  *  KEEP_NAMES list, so it is "webhook" (not "oc_webhook"). */
 export const TOOLS_OC_WEBHOOK = ["webhook"];
 

@@ -28,7 +28,7 @@ import {
   createTestContext,
   teardownTestContext,
   type TestContext,
-} from "openclaw-test";
+} from "easy-test";
 import { permanentlyDeleteTestChats } from "../helpers/chat-trash.js";
 
 const HARNESS_PROVIDER = "easy-test-harness";

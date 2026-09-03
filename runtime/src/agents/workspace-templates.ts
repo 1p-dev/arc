@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveEasyPackageRoot } from "../infra/openclaw-root.js";
+import { resolveEasyPackageRoot } from "../infra/easy-root.js";
 import { pathExists } from "../utils.js";
 
 const TEMPLATE_DIR_NAME = "bootstrap-templates";

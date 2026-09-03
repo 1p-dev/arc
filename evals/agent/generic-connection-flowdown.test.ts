@@ -18,7 +18,7 @@ import {
   type TestContext,
   type Trace,
   type TraceEvent,
-} from "openclaw-test";
+} from "easy-test";
 import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { permanentlyDeleteTestChats } from "../../platform-tests/helpers/chat-trash.js";

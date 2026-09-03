@@ -55,6 +55,6 @@
     // The RPC framework package type-checks itself with its own tsconfig
     // (npm run build). It sits here because platform-tests/ is its only consumer, not
     // because this lane owns its sources.
-    "openclaw-test/**"
+    "easy-test/**"
   ]
 }

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveStateDir } from "../paths.js";
-import type { EasyConfig } from "../types.openclaw.js";
+import type { EasyConfig } from "../types.easy.js";
 import { resolveStorePath } from "./paths.js";
 import {
   inspectSessionsDbNamespace,

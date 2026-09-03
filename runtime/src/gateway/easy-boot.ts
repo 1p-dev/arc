@@ -30,7 +30,7 @@ import * as fs from "fs/promises";
 import fsSync from "node:fs";
 import * as nodePath from "path";
 import type { PluginLogger } from "../plugins/types.js";
-import type { EasyConfig } from "../config/types.openclaw.js";
+import type { EasyConfig } from "../config/types.easy.js";
 import {
   composeAgentsIntoConfig,
   mutateConfigFile,

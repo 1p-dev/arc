@@ -14,7 +14,7 @@ const sessionMocks = getPwToolsCoreSessionMocks();
 const tmpDirMocks = vi.hoisted(() => ({
   resolvePreferredEasyTmpDir: vi.fn(() => "/tmp/openclaw"),
 }));
-vi.mock("../infra/tmp-openclaw-dir.js", () => tmpDirMocks);
+vi.mock("../infra/tmp-easy-dir.js", () => tmpDirMocks);
 let mod: typeof import("./pw-tools-core.js");
 
 describe("pw-tools-core", () => {

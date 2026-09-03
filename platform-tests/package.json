@@ -14,7 +14,7 @@
     "postinstall": "node scripts/link-evals-node-modules.mjs"
   },
   "dependencies": {
-    "openclaw-test": "file:openclaw-test"
+    "easy-test": "file:easy-test"
   },
   "devDependencies": {
     "@types/node": "^25.3.3",

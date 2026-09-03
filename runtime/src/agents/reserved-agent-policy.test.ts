@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EasyConfig } from "../config/types.openclaw.js";
+import type { EasyConfig } from "../config/types.easy.js";
 import { changesReservedEngramAgent } from "./reserved-agent-policy.js";
 
 const entry = {

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { resolvePreferredEasyTmpDir } from "./tmp-openclaw-dir.js";
+import { resolvePreferredEasyTmpDir } from "./tmp-easy-dir.js";
 
 export const MANAGED_EASY_TMP_SUBDIRECTORY = "managed";
 export const MANAGED_EASY_TMP_MAX_AGE_MS = 7 * 24 * 60 * 60_000;

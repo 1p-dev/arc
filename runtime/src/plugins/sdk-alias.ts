@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLI_LAUNCHER_BASENAMES } from "../canon/cli-launcher.js";
 import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
-import { resolveEasyPackageRootSync } from "../infra/openclaw-root.js";
+import { resolveEasyPackageRootSync } from "../infra/easy-root.js";
 
 type PluginSdkAliasCandidateKind = "dist" | "src";
 

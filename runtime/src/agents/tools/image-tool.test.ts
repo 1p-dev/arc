@@ -109,7 +109,7 @@ vi.mock("../pi-tools.abort.js", () => ({
   wrapToolWithAbortSignal: vi.fn((tool) => tool),
 }));
 
-vi.mock("../openclaw-tools.js", async () => {
+vi.mock("../easy-tools.js", async () => {
   const { createImageTool } = await import("./image-tool.js");
   return {
     createEasyTools: vi.fn((options?: MockEasyToolsOptions) => {

@@ -45,7 +45,7 @@ export type { GroupToolPolicyConfig, MarkdownTableMode } from "../config/types.j
 export { ToolPolicySchema } from "../config/zod-schema.agent-runtime.js";
 export { MarkdownConfigSchema } from "../config/zod-schema.core.js";
 export { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
-export { resolvePreferredEasyTmpDir } from "../infra/tmp-openclaw-dir.js";
+export { resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
 export { emptyPluginConfigSchema } from "../plugins/config-schema.js";
 export type { PluginRuntime } from "../plugins/runtime/types.js";
 export type { AnyAgentTool, EasyPluginApi } from "../plugins/types.js";
@@ -90,4 +90,4 @@ export const zalouserSetupWizard = zalouserSetup.setupWizard;
 // found no out-of-repo consumer; belt-and-braces only. They die at the cut
 // with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
 // the rename tool's identifier mode.
-export { resolvePreferredEasyTmpDir as resolvePreferredOpenClawTmpDir } from "../infra/tmp-openclaw-dir.js"; // EASY-ID-RENAME-ALIAS
+export { resolvePreferredEasyTmpDir as resolvePreferredOpenClawTmpDir } from "../infra/tmp-easy-dir.js"; // EASY-ID-RENAME-ALIAS

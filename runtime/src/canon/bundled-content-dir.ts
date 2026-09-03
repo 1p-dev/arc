@@ -36,7 +36,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { resolveEasyPackageRootSync } from "../infra/openclaw-root.js";
+import { resolveEasyPackageRootSync } from "../infra/easy-root.js";
 
 type Env = NodeJS.ProcessEnv;
 

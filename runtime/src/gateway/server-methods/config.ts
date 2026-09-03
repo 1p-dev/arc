@@ -28,7 +28,7 @@ import {
   type ConfigSchemaResponse,
 } from "../../config/schema.js";
 import { extractDeliveryInfo } from "../../config/sessions.js";
-import type { ConfigValidationIssue, EasyConfig } from "../../config/types.openclaw.js";
+import type { ConfigValidationIssue, EasyConfig } from "../../config/types.easy.js";
 import {
   formatDoctorNonInteractiveHint,
   type RestartSentinelPayload,

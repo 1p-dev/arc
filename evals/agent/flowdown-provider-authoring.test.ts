@@ -14,8 +14,8 @@ import {
   TraceCollector,
   expectToolCalled,
   expectToolNotCalled,
-} from "openclaw-test";
-import type { Trace } from "openclaw-test";
+} from "easy-test";
+import type { Trace } from "easy-test";
 import { getOrCreateSharedSmokeWorkspace } from "../../platform-tests/helpers/shared-workspace.js";
 import { testPrompt } from "../../platform-tests/helpers/test-prompt.js";
 

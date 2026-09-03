@@ -539,7 +539,7 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createToolsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => {
     // ctx.senderIsOwner: Easy passes the run's owner flag into the plugin
-    // tool context (openclaw-tools.ts). tools_load uses it to refuse owner-only
+    // tool context (easy-tools.ts). tools_load uses it to refuse owner-only
     // loads for a non-owner sender (e.g. a spawned subagent) up-front rather than
     // "loading" a name that can never dispatch.
     return createToolsLoadTool(ctx.sessionKey, ctx.agentId, ctx.senderIsOwner, {

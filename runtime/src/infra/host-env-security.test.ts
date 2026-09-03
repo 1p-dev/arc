@@ -12,7 +12,7 @@ import {
   sanitizeHostExecEnvWithDiagnostics,
   sanitizeSystemRunEnvOverrides,
 } from "./host-env-security.js";
-import { OPENCLAW_CLI_ENV_VALUE } from "./openclaw-exec-env.js";
+import { EASY_CLI_ENV_VALUE } from "./easy-exec-env.js";
 
 function getSystemGitPath() {
   if (process.platform === "win32") {
@@ -93,12 +93,12 @@ describe("sanitizeHostExecEnv", () => {
     });
 
     expect(env).toEqual({
-      EASY_CLI: OPENCLAW_CLI_ENV_VALUE,
+      EASY_CLI: EASY_CLI_ENV_VALUE,
       // The exec marker is set under both spellings for the compat window: a
       // tenant shell startup file reads whichever one it was written against
       // (R2, 2026-09-03). Composed from the canon, so the two names cannot
       // collapse into one under a mechanical flip.
-      [LEGACY_CLI_ENV_VAR]: OPENCLAW_CLI_ENV_VALUE,
+      [LEGACY_CLI_ENV_VAR]: EASY_CLI_ENV_VALUE,
       PATH: "/usr/bin:/bin",
       OK: "1",
     });
@@ -132,7 +132,7 @@ describe("sanitizeHostExecEnv", () => {
     });
 
     expect(env.PATH).toBe("/usr/bin:/bin");
-    expect(env.EASY_CLI).toBe(OPENCLAW_CLI_ENV_VALUE);
+    expect(env.EASY_CLI).toBe(EASY_CLI_ENV_VALUE);
     expect(env.BASH_ENV).toBeUndefined();
     expect(env.GIT_SSH_COMMAND).toBeUndefined();
     expect(env.GIT_EXEC_PATH).toBeUndefined();
@@ -161,7 +161,7 @@ describe("sanitizeHostExecEnv", () => {
     });
 
     expect(env.PATH).toBe("/usr/bin:/bin");
-    expect(env.EASY_CLI).toBe(OPENCLAW_CLI_ENV_VALUE);
+    expect(env.EASY_CLI).toBe(EASY_CLI_ENV_VALUE);
     expect(env.OK).toBe("1");
     expect(env.SHELLOPTS).toBeUndefined();
     expect(env.PS4).toBeUndefined();
@@ -180,7 +180,7 @@ describe("sanitizeHostExecEnv", () => {
     });
 
     expect(env.GOOD_KEY).toBe("ok");
-    expect(env.EASY_CLI).toBe(OPENCLAW_CLI_ENV_VALUE);
+    expect(env.EASY_CLI).toBe(EASY_CLI_ENV_VALUE);
     expect(env[" BAD KEY"]).toBeUndefined();
     expect(env["NOT-PORTABLE"]).toBeUndefined();
   });
@@ -197,7 +197,7 @@ describe("sanitizeHostExecEnv", () => {
     });
 
     expect(env.PATH).toBe("/custom/bin");
-    expect(env.EASY_CLI).toBe(OPENCLAW_CLI_ENV_VALUE);
+    expect(env.EASY_CLI).toBe(EASY_CLI_ENV_VALUE);
   });
 
   it("drops non-string inherited values while preserving non-portable inherited keys", () => {
@@ -213,8 +213,8 @@ describe("sanitizeHostExecEnv", () => {
     });
 
     expect(env).toEqual({
-      EASY_CLI: OPENCLAW_CLI_ENV_VALUE,
-      [LEGACY_CLI_ENV_VAR]: OPENCLAW_CLI_ENV_VALUE,
+      EASY_CLI: EASY_CLI_ENV_VALUE,
+      [LEGACY_CLI_ENV_VAR]: EASY_CLI_ENV_VALUE,
       PATH: "/usr/bin:/bin",
       GOOD: "1",
       "NOT-PORTABLE": "x",

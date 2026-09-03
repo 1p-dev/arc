@@ -14,7 +14,7 @@ import {
   teardownTestContext,
   TraceCollector,
   type TestContext,
-} from "openclaw-test";
+} from "easy-test";
 import { testPrompt } from "../../platform-tests/helpers/test-prompt.js";
 import { permanentlyDeleteTestChats } from "../../platform-tests/helpers/chat-trash.js";
 

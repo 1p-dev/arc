@@ -14,7 +14,7 @@ import {
 // The gate is runtime-owned and so is resolving the shipped notes (chunk 23);
 // the notes ship as a runtime asset since ruling R4.
 import { easyShippedUpdatesDirCandidates } from "../../runtime/src/update-gate/shipped-updates-dir.js";
-import { resolveEasyPackageRootSync } from "../../runtime/src/infra/openclaw-root.js";
+import { resolveEasyPackageRootSync } from "../../runtime/src/infra/easy-root.js";
 
 let tmpDir: string;
 // Private per test: the gate takes this directory as an argument, so nothing

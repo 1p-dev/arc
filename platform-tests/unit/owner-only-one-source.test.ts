@@ -27,7 +27,7 @@ import { createToolsLoadTool } from "../../runtime/src/agents/tools/policy/tools
  * `whatsapp_login` no longer comes back `unknown`.
  */
 
-// The runtime's own declarations (openclaw-tools.owner-authorization.test.ts
+// The runtime's own declarations (easy-tools.owner-authorization.test.ts
 // pins the constructors) plus the WhatsApp extension's login tool.
 const SEED = ["whatsapp_login", "cron", "gateway", "nodes", "connections", "channel_pairing", "webhook"];
 
