@@ -49,8 +49,12 @@ afterAll(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 });
 
-const sh = (script: string, args: string[], cwd = ROOT) =>
-  execFileSync("bash", [script, ...args], { cwd, encoding: "utf8" });
+const sh = (script: string, args: string[], cwd = ROOT, env?: Record<string, string>) =>
+  execFileSync("bash", [script, ...args], {
+    cwd,
+    encoding: "utf8",
+    env: env ? { ...process.env, ...env } : process.env,
+  });
 
 /** Runs a script expected to FAIL, and returns what it said while failing. */
 const shFails = (script: string, args: string[], cwd = ROOT, env?: Record<string, string>) => {
@@ -162,17 +166,31 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     expect(uploads?.length).toBe(2);
   });
 
-  it("runs the lanes without colour, so test-all.sh can read their counts", () => {
-    const yaml = readFileSync(WORKFLOW, "utf8");
-    // Measured on run 33756180567: in Actions vitest writes
-    // `\x1b[2m Test Files \x1b[22m ...`, so the line starts with an ESCAPE and
-    // test-all.sh's `^ +Test Files` matches nothing -- every vitest lane came
-    // back NO-SUMMARY while several had passed. The dev box emits no colour for
-    // the same command, so switching it off makes CI's output identical to
-    // local's. DELETE THESE TWO once test-all.sh's summariser strips ANSI, and
-    // not before: this only covers tools that honour NO_COLOR.
-    expect(yaml).toContain('NO_COLOR: "1"');
-    expect(yaml).toContain('FORCE_COLOR: "0"');
+  it("reads a lane's counts even when the lane writes them in colour", () => {
+    // This replaces a pin on the WORKAROUND. The workflow used to force
+    // NO_COLOR/FORCE_COLOR because vitest writes `\x1b[2m Test Files \x1b[22m
+    // ...`, so the line began with an ESCAPE rather than the space the row
+    // regex wanted, and every vitest lane came back NO-SUMMARY on the first CI
+    // battery while several had passed. That pin asserted the two env vars were
+    // present and said to delete it once the summariser stripped ANSI. a71617e60
+    // strips it, so the env vars are gone and this pins the CAUSE instead: run a
+    // real lane with colour FORCED ON and require parsed counts.
+    //
+    // Pinning the workaround would have kept CI and the dev box on different
+    // output for as long as nobody revisited it, and left a second mechanism
+    // load-bearing without anyone remembering. search-indexer is the smallest
+    // lane that actually prints counts -- runtime-line collects nothing, so it
+    // never exercises the row regex at all.
+    // sh(), not shFails(): this run SUCCEEDS, and shFails returns an empty
+    // string on success by design. Asserting `not.toContain("NO-SUMMARY")`
+    // against "" passes vacuously -- the same read-an-absence-as-evidence trap
+    // that hid a missing config file earlier today.
+    const out = sh(join(ROOT, "scripts/test-all.sh"), ["--no-lock", "--lanes=search-indexer"], ROOT, {
+      FORCE_COLOR: "3",
+      NO_COLOR: "",
+    });
+    expect(out).toMatch(/=== search-indexer exit=0 files \d+\/0f tests \d+\/0f/);
+    expect(out).not.toContain("NO-SUMMARY");
   });
 
   it("fails the job on the lane's own classification, not on a rederived verdict", () => {
