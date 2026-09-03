@@ -757,17 +757,20 @@ export function resolveAllowedModelRef(params: {
   return { ref: resolved.ref, key: status.key };
 }
 
-export function resolveThinkingDefault(params: {
-  cfg: EasyConfig;
-  provider: string;
-  model: string;
-  catalog?: ModelCatalogEntry[];
-}): ThinkLevel {
-  const _normalizedProvider = normalizeProviderId(params.provider);
-  const _modelLower = params.model.toLowerCase();
-  const configuredModels = params.cfg.agents?.defaults?.models;
-  const canonicalKey = modelKey(params.provider, params.model);
-  const legacyKey = legacyModelKey(params.provider, params.model);
+/**
+ * The Effort tab's per-model default for one model
+ * (`agents.defaults.models[ref].params.thinking`), read under the canonical
+ * key and the legacy spelling alike. One home: `resolveThinkingDefault` below
+ * and the per-attempt resolver (`thinking-resolution.ts`) both read it here.
+ */
+export function configuredThinkingDefaultForModel(
+  cfg: EasyConfig,
+  provider: string,
+  model: string,
+): ThinkLevel | undefined {
+  const configuredModels = cfg.agents?.defaults?.models;
+  const canonicalKey = modelKey(provider, model);
+  const legacyKey = legacyModelKey(provider, model);
   const perModelThinking =
     configuredModels?.[canonicalKey]?.params?.thinking ??
     (legacyKey ? configuredModels?.[legacyKey]?.params?.thinking : undefined);
@@ -781,6 +784,19 @@ export function resolveThinkingDefault(params: {
     perModelThinking === "max" ||
     perModelThinking === "adaptive"
   ) {
+    return perModelThinking;
+  }
+  return undefined;
+}
+
+export function resolveThinkingDefault(params: {
+  cfg: EasyConfig;
+  provider: string;
+  model: string;
+  catalog?: ModelCatalogEntry[];
+}): ThinkLevel {
+  const perModelThinking = configuredThinkingDefaultForModel(params.cfg, params.provider, params.model);
+  if (perModelThinking) {
     return perModelThinking;
   }
   const configured = params.cfg.agents?.defaults?.thinkingDefault;
