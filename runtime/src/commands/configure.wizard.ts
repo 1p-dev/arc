@@ -269,7 +269,7 @@ async function promptWebToolsConfig(
         note(
           [
             `${entry.label} works without an API key.`,
-            "OpenClaw enabled the plugin and selected it as your web_search provider.",
+            "Easy enabled the plugin and selected it as your web_search provider.",
             `Docs: ${entry.docsUrl ?? "https://docs.openclaw.ai/tools/web"}`,
           ].join("\n"),
           "Web search",
@@ -343,7 +343,7 @@ export async function runConfigureWizard(
   runtime: RuntimeEnv = defaultRuntime,
 ) {
   try {
-    intro(opts.command === "update" ? "OpenClaw update wizard" : "OpenClaw configure");
+    intro(opts.command === "update" ? "Easy update wizard" : "Easy configure");
     const prompter = createClackPrompter();
 
     const snapshot = await readConfigFileSnapshot();

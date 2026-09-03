@@ -1,7 +1,7 @@
 {
   "name": "@openclaw/irc",
   "version": "2026.3.22",
-  "description": "OpenClaw IRC channel plugin",
+  "description": "Easy IRC channel plugin",
   "type": "module",
   "dependencies": {
     "zod": "^4.4.3"

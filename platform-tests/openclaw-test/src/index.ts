@@ -1,5 +1,5 @@
 /**
- * openclaw-test -- test harness for OpenClaw gateway systems.
+ * openclaw-test -- test harness for Easy runtime systems.
  *
  * Provides WebSocket RPC, SSH server inspection, agent trace
  * collection, and assertion helpers for end-to-end testing.

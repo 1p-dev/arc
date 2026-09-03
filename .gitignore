@@ -45,7 +45,7 @@ dev-certs/
 # Claude Code local state
 .claude/
 
-# OpenClaw local config (symlinks to plugin/)
+# Easy local config (symlinks to plugin/)
 .openclaw/
 .local*
 

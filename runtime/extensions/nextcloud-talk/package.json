@@ -1,7 +1,7 @@
 {
   "name": "@openclaw/nextcloud-talk",
   "version": "2026.3.22",
-  "description": "OpenClaw Nextcloud Talk channel plugin",
+  "description": "Easy Nextcloud Talk channel plugin",
   "type": "module",
   "dependencies": {
     "zod": "^4.4.3"

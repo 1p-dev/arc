@@ -24,17 +24,17 @@ metadata:
 ---
 ```
 
-Core skills use `metadata.openclaw.always: true` rather than a `tier` field (OpenClaw convention).
+Core skills use `metadata.openclaw.always: true` rather than a `tier` field (Easy convention).
 
 ## Skill sources (precedence order)
 
-OpenClaw loads skills from six directories, highest precedence first:
+Easy loads skills from six directories, highest precedence first:
 
 1. **Workspace** -- `<agent-workspace>/skills/` (per-agent, operator-managed)
 2. **Project agents** -- project-level agent skill directories
 3. **Personal agents** -- `~/.agents/skills/`
 4. **Managed** -- `~/.openclaw/skills/managed/` (installed via package managers)
-5. **Bundled** -- shipped with OpenClaw itself
+5. **Bundled** -- shipped with Easy itself
 6. **Extra/plugin** -- `~/.openclaw/skills/` (synced by this plugin)
 
 A skill in a higher-precedence directory overrides one with the same name below it. Our plugin syncs skills to source 6 (extra/plugin).
@@ -78,7 +78,7 @@ The operator watches the review in a live chat session and can intervene.
 
 ## Child skills
 
-Some skills have sub-skills that live in `plugin/skill-data/` (not `plugin/skills/`). This avoids OpenClaw's recursive directory scanner picking them up as standalone skills. The parent skill routes to child skills internally.
+Some skills have sub-skills that live in `plugin/skill-data/` (not `plugin/skills/`). This avoids Easy's recursive directory scanner picking them up as standalone skills. The parent skill routes to child skills internally.
 
 Example: a research skill might have child skills for different research methodologies, each in `plugin/skill-data/research-methods/`.
 
@@ -109,7 +109,7 @@ plugin/
     frontend-design/   # Example deferred skill
     skill-marketplace/  # External skill registry management
     ...
-  skill-data/          # Child skills (not scanned by OpenClaw)
+  skill-data/          # Child skills (not scanned by Easy)
     ...
   src/
     skills-sync.ts     # Discovery, sync, search index

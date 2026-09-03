@@ -2,7 +2,7 @@
   "name": "@openclaw/duckduckgo-plugin",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw DuckDuckGo plugin",
+  "description": "Easy DuckDuckGo plugin",
   "type": "module",
   "openclaw": {
     "extensions": [

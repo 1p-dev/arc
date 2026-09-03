@@ -796,7 +796,7 @@ if prepare_easy_vault; then
 fi
 
 # ── Start runtime ───────────────────────────────────────────────────
-log "Starting OpenClaw gateway..."
+log "Starting Easy runtime..."
 # EASY_NO_RESPAWN disables the "full process restart" (spawn child +
 # exit parent) that the runtime uses by default on Linux.  With this flag,
 # SIGUSR1 triggers an in-process restart: the server tears down and

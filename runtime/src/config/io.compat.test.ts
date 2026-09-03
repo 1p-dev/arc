@@ -196,7 +196,7 @@ describe("config io paths", () => {
       io.loadConfig();
 
       expect(logger.warn).not.toHaveBeenCalledWith(
-        expect.stringContaining("Config was last written by a newer OpenClaw"),
+        expect.stringContaining("Config was last written by a newer Easy"),
       );
       expect(io.configPath).toBe(configPath);
     });
@@ -232,7 +232,7 @@ describe("config io paths", () => {
       io.loadConfig();
 
       expect(logger.warn).not.toHaveBeenCalledWith(
-        expect.stringContaining("Config was last written by a newer OpenClaw"),
+        expect.stringContaining("Config was last written by a newer Easy"),
       );
       expect(io.configPath).toBe(configPath);
     });

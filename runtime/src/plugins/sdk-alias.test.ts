@@ -387,7 +387,7 @@ describe("plugin sdk alias helpers", () => {
     expect(fs.realpathSync(resolved ?? "")).toBe(fs.realpathSync(fixture.srcFile));
   });
 
-  it("does not derive plugin-sdk subpaths from cwd fallback when package root is not an OpenClaw root", () => {
+  it("does not derive plugin-sdk subpaths from cwd fallback when package root is not an Easy root", () => {
     const fixture = createPluginSdkAliasFixture({
       packageName: "moltbot",
       trustedRootIndicators: false,
@@ -536,7 +536,7 @@ describe("plugin sdk alias helpers", () => {
     ]);
   });
 
-  it("does not resolve plugin-sdk alias files from cwd fallback when package root is not an OpenClaw root", () => {
+  it("does not resolve plugin-sdk alias files from cwd fallback when package root is not an Easy root", () => {
     const fixture = createPluginSdkAliasFixture({
       srcFile: "channel-runtime.ts",
       distFile: "channel-runtime.js",

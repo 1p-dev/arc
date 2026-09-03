@@ -32,7 +32,7 @@ export const EASY_CLI_LAUNCHER = "easy.mjs";
 
 /**
  * The launcher's OpenClaw name, kept as a shim that imports the Easy one. It
- * dies at the cut, with the rest of the OpenClaw compatibility surface.
+ * dies at the cut, with the rest of the Easy compatibility surface.
  */
 export const LEGACY_CLI_LAUNCHER = "openclaw.mjs";
 

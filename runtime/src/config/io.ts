@@ -1051,7 +1051,7 @@ function warnIfConfigFromFuture(cfg: EasyConfig, logger: Pick<typeof console, "w
   }
   if (shouldWarnOnTouchedVersion(VERSION, touched)) {
     logger.warn(
-      `Config was last written by a newer OpenClaw (${touched}); current version is ${VERSION}.`,
+      `Config was last written by a newer Easy (${touched}); current version is ${VERSION}.`,
     );
   }
 }

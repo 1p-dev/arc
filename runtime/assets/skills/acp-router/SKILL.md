@@ -1,6 +1,6 @@
 ---
 name: acp-router
-description: Route plain-language requests for Pi, Claude Code, Codex, OpenCode, Gemini CLI, Kimi, or ACP harness work through the OpenClaw ACP runtime. Covers secure per-harness authentication, runtime repair, and the isolated one-turn diagnostic path. For coding-agent thread requests, read this skill first, then use only the loaded ACP launcher for thread creation.
+description: Route plain-language requests for Pi, Claude Code, Codex, OpenCode, Gemini CLI, Kimi, or ACP harness work through the Easy ACP runtime. Covers secure per-harness authentication, runtime repair, and the isolated one-turn diagnostic path. For coding-agent thread requests, read this skill first, then use only the loaded ACP launcher for thread creation.
 user-invocable: false
 ---
 
@@ -10,7 +10,7 @@ When user intent is "run this in Pi/Claude Code/Codex/OpenCode/Gemini/Kimi (ACP 
 
 ## Intent detection
 
-Trigger this skill when the user asks OpenClaw to:
+Trigger this skill when the user asks Easy to:
 
 - run something in Pi / Claude Code / Codex / OpenCode / Gemini / Kimi
 - continue existing harness work
@@ -20,13 +20,13 @@ Trigger this skill when the user asks OpenClaw to:
 Required routing for coding-agent thread requests:
 
 - Before creating any thread for Pi/Claude/Codex/OpenCode/Gemini work, read this skill first in the same turn.
-- After reading, follow `OpenClaw ACP runtime path` below; do not use `message(action="thread-create")` for ACP harness thread spawn.
+- After reading, follow `Easy ACP runtime path` below; do not use `message(action="thread-create")` for ACP harness thread spawn.
 
 ## Mode selection
 
 Choose one of these paths:
 
-1. OpenClaw ACP runtime path: use `oc_sessions_spawn` for real work, persistent sessions and threads.
+1. Easy ACP runtime path: use `oc_sessions_spawn` for real work, persistent sessions and threads.
 2. Bounded diagnostic path: use `oc_acp_test` for one isolated smoke turn when checking setup or surfacing the harness's real error.
 
 Raw `exec` does not carry the ACP runtime's per-harness credential projection. Do not use raw `acpx`, a harness CLI, subagent runtime or PTY scraping as a fallback for managed harness work.
@@ -56,7 +56,7 @@ Do not pass `claw` to `oc_sessions_spawn` or `oc_acp_test`. Both now refuse it u
 
 Drive claw through `cli_mirror` instead, as the [claw-code](../claw-code/SKILL.md) skill describes. If a future claw release ships a real ACP adapter, it gets registered like any other harness and this entry goes away.
 
-## OpenClaw ACP runtime path
+## Easy ACP runtime path
 
 Required behavior:
 

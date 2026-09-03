@@ -8,7 +8,7 @@ A skill is a SKILL.md file in a named directory. It contains YAML frontmatter (n
 
 ## Skill sources
 
-OpenClaw loads skills from six directories, checked in precedence order (highest first):
+Easy loads skills from six directories, checked in precedence order (highest first):
 
 | Priority | Source | Path | What goes here |
 |----------|--------|------|----------------|
@@ -16,7 +16,7 @@ OpenClaw loads skills from six directories, checked in precedence order (highest
 | 2 | Project agents | Project's `agents/<name>/skills/` | Agent-specific skills in a project |
 | 3 | Personal agents | `~/.openclaw/agents/<name>/skills/` | Agent-specific skills (personal) |
 | 4 | Managed | `~/.openclaw/skills/` | Plugin-synced skills (this is where our plugin writes) |
-| 5 | Bundled | OpenClaw's built-in `skills/` | Ships with OpenClaw |
+| 5 | Bundled | Easy's built-in `skills/` | Ships with Easy |
 | 6 | Extra/Plugin | Extension directories | Discovered by recursive scan of extension dirs |
 
 A skill in a higher-priority source shadows one with the same name from a lower source. The plugin writes to priority 4 (`~/.openclaw/skills/`).
@@ -87,7 +87,7 @@ User: "Write a literature review on X"
 
 Some skills are children of a router skill (e.g. `gws-gmail-send` is a child of `google-workspace`). Children are:
 
-- Stored in `plugin/skill-data/` (not `plugin/skills/`) to avoid OpenClaw's recursive scanner adding them to the prompt
+- Stored in `plugin/skill-data/` (not `plugin/skills/`) to avoid Easy's recursive scanner adding them to the prompt
 - Synced to `~/.openclaw/skill-data/` at runtime
 - Excluded from the search index (the parent router handles discovery)
 - Referenced by their parent skill, which tells the agent which child to read
@@ -139,7 +139,7 @@ metadata:
 | `description` | Yes | One-line summary shown in prompt and search results |
 | `tier` | No | `core` (default) or `deferred` |
 | `tags` | No | Array of keywords for search relevance |
-| `metadata` | No | OpenClaw metadata (emoji, category, tool requirements) |
+| `metadata` | No | Easy metadata (emoji, category, tool requirements) |
 
 ## Per-agent skill preloading
 
@@ -180,7 +180,7 @@ A skill's accumulated lessons live in `NOTES.md` files keyed by skill name in ex
 
 ### Snapshot caching
 
-OpenClaw caches each agent's skill list in its session store (`~/.openclaw/agents/<name>/sessions/sessions.json` under `skillsSnapshot`). These snapshots survive gateway restarts and only refresh when `snapshotVersion` bumps (triggered by the file watcher). After removing or restructuring skills, clear snapshots manually and restart the gateway.
+Easy caches each agent's skill list in its session store (`~/.openclaw/agents/<name>/sessions/sessions.json` under `skillsSnapshot`). These snapshots survive gateway restarts and only refresh when `snapshotVersion` bumps (triggered by the file watcher). After removing or restructuring skills, clear snapshots manually and restart the gateway.
 
 ## Adding a new skill
 
@@ -206,7 +206,7 @@ plugin/
     skill-catalogue/SKILL.md # Core: generated at runtime, points to search
     literature-review/SKILL.md # Deferred: found via search
     ...
-  skill-data/                # Child skills (NOT discovered by OpenClaw scanner)
+  skill-data/                # Child skills (NOT discovered by Easy scanner)
     work-router/SKILL.md     # Child: exact-loaded execution-shape detail
     gws-gmail-send/SKILL.md  # Child of google-workspace
     gws-gmail-read/SKILL.md  # Child of google-workspace

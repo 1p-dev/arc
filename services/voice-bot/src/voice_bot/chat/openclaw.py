@@ -32,7 +32,7 @@ class TunnelLLMService(OpenAILLMService):
 def build_llm_service(session: SessionDescriptor, config: AppConfig) -> OpenAILLMService:
     if config.chat.target == "openclaw":
         if not session.gateway_id:
-            raise ValueError("gateway_id is required for OpenClaw voice sessions")
+            raise ValueError("gateway_id is required for Easy voice sessions")
 
         headers = {
             "x-openclaw-session-key": session.session_key,

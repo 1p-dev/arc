@@ -2,7 +2,7 @@
   "name": "@openclaw/github-copilot-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw GitHub Copilot provider plugin",
+  "description": "Easy GitHub Copilot provider plugin",
   "type": "module",
   "openclaw": {
     "extensions": [

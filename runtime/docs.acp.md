@@ -1,12 +1,12 @@
 # OpenClaw ACP Bridge
 
-This document describes how the OpenClaw ACP (Agent Client Protocol) bridge works,
+This document describes how the Easy ACP (Agent Client Protocol) bridge works,
 how it maps ACP sessions to Runtime sessions, and how IDEs should invoke it.
 
 ## Overview
 
 `openclaw acp` exposes an ACP agent over stdio and forwards prompts to a running
-OpenClaw Gateway over WebSocket. It keeps ACP session ids mapped to Runtime
+Easy Runtime over WebSocket. It keeps ACP session ids mapped to Runtime
 session keys so IDEs can reconnect to the same agent transcript or reset it on
 request.
 
@@ -20,7 +20,7 @@ Key goals:
 ## Bridge Scope
 
 `openclaw acp` is a Gateway-backed ACP bridge, not a full ACP-native editor
-runtime. It is designed to route IDE prompts into an existing OpenClaw Gateway
+runtime. It is designed to route IDE prompts into an existing Easy Runtime
 session with predictable session mapping and basic streaming updates.
 
 ## Compatibility Matrix
@@ -34,7 +34,7 @@ session with predictable session mapping and basic streaming updates.
 | Session modes                                                         | Partial     | `session/set_mode` is supported and the bridge exposes initial Gateway-backed session controls for thought level, tool verbosity, reasoning, usage detail, and elevated actions. Broader ACP-native mode/config surfaces are still out of scope. |
 | Session info and usage updates                                        | Partial     | The bridge emits `session_info_update` and best-effort `usage_update` notifications from cached Runtime session snapshots. Usage is approximate and only sent when Runtime token totals are marked fresh.                                        |
 | Tool streaming                                                        | Partial     | `tool_call` / `tool_call_update` events include raw I/O, text content, and best-effort file locations when Runtime tool args/results expose them. Embedded terminals and richer diff-native output are still not exposed.                        |
-| Per-session MCP servers (`mcpServers`)                                | Unsupported | Bridge mode rejects per-session MCP server requests. Configure MCP on the OpenClaw gateway or agent instead.                                                                                                                                     |
+| Per-session MCP servers (`mcpServers`)                                | Unsupported | Bridge mode rejects per-session MCP server requests. Configure MCP on the Easy runtime or agent instead.                                                                                                                                     |
 | Client filesystem methods (`fs/read_text_file`, `fs/write_text_file`) | Unsupported | The bridge does not call ACP client filesystem methods.                                                                                                                                                                                          |
 | Client terminal methods (`terminal/*`)                                | Unsupported | The bridge does not create ACP client terminals or stream terminal ids through tool calls.                                                                                                                                                       |
 | Session plans / thought streaming                                     | Unsupported | The bridge currently emits output text and tool status, not ACP plan or thought updates.                                                                                                                                                         |
@@ -65,7 +65,7 @@ session with predictable session mapping and basic streaming updates.
 ## How can I use this
 
 Use ACP when an IDE or tooling speaks Agent Client Protocol and you want it to
-drive a OpenClaw Gateway session.
+drive an Easy Runtime session.
 
 Quick steps:
 
@@ -142,7 +142,7 @@ To target a specific Runtime or agent:
 }
 ```
 
-In Zed, open the Agent panel and select “OpenClaw ACP” to start a thread.
+In Zed, open the Agent panel and select “Easy ACP” to start a thread.
 
 ## Execution Model
 

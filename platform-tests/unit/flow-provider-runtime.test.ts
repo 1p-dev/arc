@@ -232,7 +232,7 @@ function makeApi() {
       handlers.set(name, handler);
     },
     on() {
-      // Provider runtime tests do not exercise OpenClaw channel hooks.
+      // Provider runtime tests do not exercise Easy channel hooks.
     },
     runtime: {
       subagent: {

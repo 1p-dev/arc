@@ -2,7 +2,7 @@
   "name": "@openclaw/telegram",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw Telegram channel plugin",
+  "description": "Easy Telegram channel plugin",
   "type": "module",
   "dependencies": {
     "@grammyjs/runner": "^2.0.3",

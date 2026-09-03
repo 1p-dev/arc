@@ -2,7 +2,7 @@
   "name": "@openclaw/deepgram-provider",
   "version": "2026.3.14",
   "private": true,
-  "description": "OpenClaw Deepgram media-understanding provider",
+  "description": "Easy Deepgram media-understanding provider",
   "type": "module",
   "openclaw": {
     "extensions": [

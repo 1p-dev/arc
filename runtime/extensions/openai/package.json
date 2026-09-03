@@ -2,7 +2,7 @@
   "name": "@openclaw/openai-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw OpenAI provider plugins",
+  "description": "Easy OpenAI provider plugins",
   "type": "module",
   "openclaw": {
     "extensions": [

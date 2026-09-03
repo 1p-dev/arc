@@ -2,7 +2,7 @@
  * Why a turn produced no text.
  *
  * The OpenAI-compatible surfaces used to substitute the sentence "No response
- * from OpenClaw." for empty content and send it with a 200 and a normal
+ * from Easy." for empty content and send it with a 200 and a normal
  * finish reason, so a caller could not tell "the turn produced nothing" from
  * "the assistant said that sentence". Automations stored it as the reply
  * (#545). Operator ruling, verbatim: **"never fabricate prose"**.

@@ -2,7 +2,7 @@
   "name": "@openclaw/perplexity-plugin",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw Perplexity plugin",
+  "description": "Easy Perplexity plugin",
   "type": "module",
   "openclaw": {
     "extensions": [

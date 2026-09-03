@@ -190,7 +190,7 @@ describe("captureCacheKey", () => {
 describe("the in-memory cache", () => {
   it("is one Map, on the documented globalThis key", () => {
     // The hook path (agent runner) and the RPC path (server context) are
-    // separate closures in OpenClaw's plugin double-evaluation, so this Map has
+    // separate closures in Easy's plugin double-evaluation, so this Map has
     // to be reachable from both. The key is named in
     // engram/concepts/problems/openclaw-plugin-double-evaluation.md.
     expect(getLlmInputCache()).toBe(getLlmInputCache());

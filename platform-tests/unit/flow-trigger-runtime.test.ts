@@ -1523,7 +1523,7 @@ describe("flow trigger runtime", () => {
     expect(listRuns({ workspaceId: "ws_test", flowName: "trigger-stale" })).toHaveLength(0);
   });
 
-  it("normalises OpenClaw message_received event and context into Flowdown message shape", () => {
+  it("normalises Easy message_received event and context into Flowdown message shape", () => {
     const message = normaliseMessageReceivedEvent(
       {
         from: "telegram:sender-1",

@@ -2,7 +2,7 @@
   "name": "@openclaw/mistral-provider",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw Mistral provider plugin",
+  "description": "Easy Mistral provider plugin",
   "type": "module",
   "openclaw": {
     "extensions": [

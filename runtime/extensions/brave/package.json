@@ -2,7 +2,7 @@
   "name": "@openclaw/brave-plugin",
   "version": "2026.3.22",
   "private": true,
-  "description": "OpenClaw Brave plugin",
+  "description": "Easy Brave plugin",
   "type": "module",
   "openclaw": {
     "extensions": [

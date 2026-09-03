@@ -210,7 +210,7 @@ type OpenAiChatCompletionRequest = {
   user?: unknown;
   // Proxy mode (model === "proxy"): client-supplied tool definitions are
   // forwarded to the model and returned unexecuted as tool_calls, instead of
-  // running OpenClaw's server-side agent tool loop. See handleOpenAiHttpRequest.
+  // running Easy's server-side agent tool loop. See handleOpenAiHttpRequest.
   tools?: unknown;
   tool_choice?: unknown;
 };

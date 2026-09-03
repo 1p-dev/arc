@@ -1,7 +1,7 @@
 {
   "name": "@openclaw/zalouser",
   "version": "2026.3.22",
-  "description": "OpenClaw Zalo Personal Account plugin via native zca-js integration",
+  "description": "Easy Zalo Personal Account plugin via native zca-js integration",
   "type": "module",
   "dependencies": {
     "@sinclair/typebox": "0.34.48",

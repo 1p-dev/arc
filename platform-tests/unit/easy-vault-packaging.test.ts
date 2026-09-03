@@ -73,7 +73,7 @@ describe("easy-vault packaging contract", () => {
     expect(start).toContain("supervise_easy_vault &");
     expect(start).toContain("credential operations remain unavailable; restarting the broker");
     expect(start.indexOf("supervise_easy_vault &")).toBeLessThan(
-      start.indexOf('log "Starting OpenClaw gateway..."'),
+      start.indexOf('log "Starting Easy runtime..."'),
     );
     expect(start).toContain("normal gateway traffic continues");
     expect(start).not.toMatch(/su\s+[^\n]*node[^\n]*easy-vault/);

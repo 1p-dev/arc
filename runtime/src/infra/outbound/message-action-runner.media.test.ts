@@ -402,7 +402,7 @@ describe("runMessageAction media behavior", () => {
       }
     });
 
-    it("allows media paths under preferred OpenClaw tmp root", async () => {
+    it("allows media paths under preferred Easy tmp root", async () => {
       const tmpRoot = resolvePreferredEasyTmpDir();
       await fs.mkdir(tmpRoot, { recursive: true });
       const sandboxDir = await fs.mkdtemp(path.join(os.tmpdir(), "msg-sandbox-"));

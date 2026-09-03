@@ -114,7 +114,7 @@ export async function expectNoOrphanedContainers(ssh: GatewaySSH): Promise<void>
   );
   if (orphaned.length > 0) {
     throw new Error(
-      `Found ${orphaned.length} orphaned OpenClaw container(s): ${orphaned.map((c) => c.names).join(", ")}`,
+      `Found ${orphaned.length} orphaned Easy container(s): ${orphaned.map((c) => c.names).join(", ")}`,
     );
   }
 }

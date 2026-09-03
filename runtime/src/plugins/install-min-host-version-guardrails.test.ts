@@ -64,7 +64,7 @@ describe("install minHostVersion guardrails", () => {
       }
       expect(
         isAtLeast(minimum, baseline),
-        `${relativePath} should require at least OpenClaw ${MIN_HOST_VERSION_BASELINE}`,
+        `${relativePath} should require at least Easy ${MIN_HOST_VERSION_BASELINE}`,
       ).toBe(true);
     }
   });

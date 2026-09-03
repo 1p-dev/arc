@@ -1,7 +1,7 @@
 {
   "name": "openclaw-test",
   "version": "0.1.0",
-  "description": "Test harness for OpenClaw gateway -- WebSocket RPC, SSH server inspection, agent trace collection",
+  "description": "Test harness for Easy runtime -- WebSocket RPC, SSH server inspection, agent trace collection",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

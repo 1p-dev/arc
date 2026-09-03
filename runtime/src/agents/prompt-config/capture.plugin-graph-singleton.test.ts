@@ -14,7 +14,7 @@ import { captureCacheKey, getLlmInputCache, setLlmInputCapture } from "./capture
  * loader's second graph.
  *
  * The cache itself has been on `globalThis.__llmInputCache` since 2026-05-18
- * and stays there: OpenClaw evaluates the plugin separately for hooks (the
+ * and stays there: Easy evaluates the plugin separately for hooks (the
  * agent runner) and for runtime methods (the server context), so the
  * `llm_input` hook writes in one closure and the `prompt-config.system-prompt`
  * RPC reads in another. That key is named in
