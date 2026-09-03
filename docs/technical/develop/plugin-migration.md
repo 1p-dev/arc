@@ -38,7 +38,7 @@ The pin began as a capture of the plugin's own registration order. That capture 
 
 | Name | Where | Why it stays |
 |---|---|---|
-| `openclaw.plugin.json` | `PLUGIN_MANIFEST_FILENAME`, `runtime/src/plugins/manifest.ts` | Every plugin on disk carries this filename |
+| `openclaw.plugin.json` | `INHERITED_PLUGIN_MANIFEST_FILENAME`, `runtime/src/canon/plugin-manifest-filename.ts` | One half of the manifest filename pair. The loader reads both and prefers `easy.plugin.json`; extensions inherited from the fork keep the old name, and so does a third-party package that ships it |
 | The `openclaw` key in a plugin's `package.json` | `MANIFEST_KEY`, `runtime/src/compat/legacy-names.ts` | Same: it is read from packages the runtime does not own |
 | `<workspace>/.openclaw/extensions` | `runtime/src/plugins/roots.ts`, `WORKSPACE_STATE_DIRNAME` in `runtime/src/canon/paths.ts` | Workspace discovery root, present in existing workspaces |
 | `OPENCLAW_*` variables | `runtime/src/canon/env-names.ts` | Aliases mapped onto the `EASY_*` names, including `EASY_EXTENSIONS` and `EASY_BUNDLED_PLUGINS_DIR` |

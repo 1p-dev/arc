@@ -8,13 +8,15 @@ The shipped extensions live under `runtime/extensions/`, one directory each.
 
 | File | Required | What it carries |
 |---|---|---|
-| `openclaw.plugin.json` | yes | The manifest. `id` and `configSchema` are mandatory; `name`, `description`, `version`, `kind`, `channels`, `providers`, `skills`, `uiHints`, `enabledByDefault`, `providerAuthEnvVars` and `providerAuthChoices` are optional. |
+| `easy.plugin.json` | yes | The manifest. `id` and `configSchema` are mandatory; `name`, `description`, `version`, `kind`, `channels`, `providers`, `skills`, `uiHints`, `enabledByDefault`, `providerAuthEnvVars` and `providerAuthChoices` are optional. Extensions inherited from the upstream fork carry the same file as `openclaw.plugin.json`. |
 | `package.json` | for a packaged extension | The `openclaw.extensions` array lists the entry modules. Dependencies used only by the extension belong here, not in the root manifest. |
 | `index.ts` | yes | The entry module. It default-exports the object returned by `definePluginEntry({ id, name, description, configSchema?, kind?, register })`. |
 | `api.ts` or `runtime-api.ts` | convention | A local barrel that re-exports the SDK subpaths the extension uses, so the rest of the package imports one relative path. |
 | `skills/` | optional | Skill directories named in the manifest `skills` array, attached to agents only while the extension is enabled. |
 
-The manifest filename is fixed at `openclaw.plugin.json` and the `package.json` key at `openclaw` (`PLUGIN_MANIFEST_FILENAME` and `MANIFEST_KEY` in `runtime/src/plugins/manifest.ts`). Where a package lists no entries, discovery falls back to `index.ts`, `index.js`, `index.mjs` or `index.cjs`.
+The manifest has two accepted filenames and the loader reads both, preferring `easy.plugin.json`. Extensions written here carry the Easy name; the ones inherited from the upstream fork keep `openclaw.plugin.json`, because they are upstream's files and a third-party package ships whichever name its author wrote. The pair is a canon fact, owned by `runtime/src/canon/plugin-manifest-filename.ts` and reached from the plugins domain through `runtime/src/plugins/manifest.ts`. A new extension uses `easy.plugin.json`.
+
+The `package.json` key is `openclaw` (`MANIFEST_KEY` in `runtime/src/compat/legacy-names.ts`). Where a package lists no entries, discovery falls back to `index.ts`, `index.js`, `index.mjs` or `index.cjs`.
 
 `runtime/extensions/llm-task/` is the whole model in four files: a manifest with a config schema, a `package.json` naming `./index.ts`, an `api.ts` holding `export * from "easy/plugin-sdk/llm-task"`, and an entry module whose register body is one line.
 

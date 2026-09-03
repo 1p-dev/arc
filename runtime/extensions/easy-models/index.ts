@@ -1,6 +1,6 @@
 // Easy Models — plugin-owned curated catalogue PRUNING (suppress hooks).
 //
-// Registered as a proper provider plugin (its own openclaw.plugin.json
+// Registered as a proper provider plugin (its own easy.plugin.json
 // declaring the providers + their auth env vars) so openclaw's catalog-hook
 // resolution actually loads and iterates this plugin's registrations.
 //
