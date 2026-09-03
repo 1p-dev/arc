@@ -30,6 +30,7 @@ import {
   DEFAULT_UPSTREAM_TIMEOUT_MS,
   hasImages,
   isObject,
+  isSystemRole,
   normalizeToolSchema,
   optionalFiniteNumber,
   optionalPositiveInteger,
@@ -204,7 +205,7 @@ function chatMessagesToContext(params: { messages: unknown; model: Model<Api>; t
     }
     const role = requiredString(raw.role, `messages[${index}].role`);
     const timestamp = baseTimestamp + index;
-    if (role === "system" || role === "developer") {
+    if (isSystemRole(role)) {
       const content = parseContent({
         content: raw.content,
         budget,
@@ -382,7 +383,7 @@ function responsesInputToContext(params: {
       if (raw.type !== "message" && !role) {
         throw new ProtocolRequestError(400, `Unsupported Responses input item at index ${index}.`);
       }
-      if (role !== "system" && role !== "developer" && role !== "user" && role !== "assistant") {
+      if (!isSystemRole(role) && role !== "user" && role !== "assistant") {
         throw new ProtocolRequestError(400, `Unsupported Responses role "${String(role)}".`);
       }
       const content = parseContent({
@@ -391,7 +392,7 @@ function responsesInputToContext(params: {
         label: `input[${index}].content`,
         allowImages: role === "user",
       });
-      if (role === "system" || role === "developer") {
+      if (isSystemRole(role)) {
         const text = contentText(content).trim();
         if (text) {
           system.push(text);

@@ -18,6 +18,7 @@ import {
   assistantMessage,
   hasImages,
   isObject,
+  isSystemRole,
   normalizeToolSchema,
   optionalFiniteNumber,
   optionalPositiveInteger,
@@ -85,11 +86,15 @@ export function anthropicErrorBody(status: number, message: string): JsonObject 
 // -- Warnings ---------------------------------------------------------------
 
 /**
- * Every request feature this wire drops, and the name it is dropped under.
+ * Every request feature this wire drops, plus the one budget it warns about,
+ * and the name each is reported under.
  *
  * The names go on the response's `x-easy-proxy-unsupported` header and into
  * the log line, so a caller whose prompt caching silently stopped working can
- * see that it did. Stable strings: a client may match on them.
+ * see that it did. The header already carries more than losses on the strict
+ * endpoint, which announces `model-id-rewritten` there; `reasoning-budget`
+ * joins it as the other thing a caller cannot see for themselves. Stable
+ * strings: a client may match on them.
  */
 export const ANTHROPIC_DROPPED_FEATURES = {
   thinking: "thinking-blocks",
@@ -104,7 +109,18 @@ export const ANTHROPIC_DROPPED_FEATURES = {
   mcpServers: "mcp-servers",
   container: "container",
   parallelToolUse: "parallel-tool-use",
+  reasoningBudget: "reasoning-budget",
 } as const;
+
+/**
+ * Output tokens a reply needs once thinking has taken its share.
+ *
+ * On this wire `max_tokens` caps thinking and answer together, so a reasoning
+ * model handed a small cap can spend the whole of it thinking and return a
+ * perfectly valid 200 with nothing in it. The number is pi's own reserve in
+ * `adjustMaxTokensForThinking`: the floor below which an answer has no room.
+ */
+export const REASONING_OUTPUT_RESERVE_TOKENS = 1024;
 
 export type AnthropicDroppedFeature = (typeof ANTHROPIC_DROPPED_FEATURES)[keyof typeof ANTHROPIC_DROPPED_FEATURES];
 
@@ -271,12 +287,50 @@ function toolResultContent(
 }
 
 /**
+ * The instruction text of one message, whatever shape its content arrived in.
+ *
+ * Only text comes back: instruction is what the system prompt holds, and the
+ * internal form has nowhere to put an image that is not part of a turn.
+ */
+function instructionText(params: {
+  content: unknown;
+  budget: ImageBudget;
+  label: string;
+  dropped: DroppedFeatures;
+}): string {
+  if (typeof params.content === "string") {
+    return params.content.trim();
+  }
+  if (!Array.isArray(params.content)) {
+    throw new ProtocolRequestError(400, `${params.label} must be text or a content array.`);
+  }
+  return parseContentBlocks({
+    blocks: params.content,
+    budget: params.budget,
+    label: params.label,
+    dropped: params.dropped,
+    allowImages: false,
+  })
+    .filter((part): part is TextContent => part.type === "text")
+    .map((part) => part.text)
+    .join("\n\n")
+    .trim();
+}
+
+/**
  * An Anthropic conversation as the internal `Context`.
  *
- * The shapes differ in one structural way that matters: Anthropic puts tool
+ * The shapes differ in two structural ways that matter. Anthropic puts tool
  * results inside a user message, and the internal form gives each one its own
- * `toolResult` message. So a user turn carrying results is split -- one
+ * `toolResult` message, so a user turn carrying results is split -- one
  * message per result, in wire order, then whatever text and images remain.
+ *
+ * And instruction has one home here, the system prompt, while a client may put
+ * it in either the top-level `system` or a `system`-role message. Claude Code
+ * does the latter whenever it does not recognise the model id (#696), so both
+ * arrive at the same field: the top-level `system` first, then each folded
+ * message in wire order. Passing such a role on would be worse than useless,
+ * because every upstream family on this wire refuses it.
  */
 function anthropicMessagesToContext(params: {
   messages: unknown;
@@ -290,6 +344,7 @@ function anthropicMessagesToContext(params: {
   }
   const budget: ImageBudget = { count: 0, bytes: 0 };
   const messages: Message[] = [];
+  const instructions: string[] = [];
   const toolNames = new Map<string, string>();
   const baseTimestamp = Date.now();
 
@@ -300,6 +355,14 @@ function anthropicMessagesToContext(params: {
     const role = requiredString(raw.role, `messages[${index}].role`);
     const timestamp = baseTimestamp + index;
     const label = `messages[${index}].content`;
+    if (isSystemRole(role)) {
+      noteCacheControl(raw, params.dropped);
+      const text = instructionText({ content: raw.content, budget, label, dropped: params.dropped });
+      if (text) {
+        instructions.push(text);
+      }
+      continue;
+    }
     if (role !== "user" && role !== "assistant") {
       throw new ProtocolRequestError(400, `Unsupported message role "${role}".`);
     }
@@ -404,8 +467,9 @@ function anthropicMessagesToContext(params: {
   if (hasImages(messages) && !params.model.input.includes("image")) {
     throw new ProtocolRequestError(400, "The selected model does not accept image input.");
   }
+  const systemPrompt = [params.systemPrompt, ...instructions].filter(Boolean).join("\n\n");
   return {
-    ...(params.systemPrompt ? { systemPrompt: params.systemPrompt } : {}),
+    ...(systemPrompt ? { systemPrompt } : {}),
     messages,
     ...(params.tools ? { tools: params.tools } : {}),
   };
@@ -484,28 +548,32 @@ function parseAnthropicToolChoice(value: unknown, dropped: DroppedFeatures): Raw
  * An Anthropic thinking budget as the three-step effort dial every family here
  * understands. The thresholds are Anthropic's own documented budgets for a
  * light, a working and a deep think.
+ *
+ * The budget itself comes back beside the effort, because it is the only
+ * number in the request that says how much of `max_tokens` thinking intends to
+ * take, and the caller is the one who named it.
  */
-function parseThinkingEffort(value: unknown): "low" | "medium" | "high" | undefined {
+function parseThinking(value: unknown): { effort?: "low" | "medium" | "high"; budgetTokens?: number } {
   if (value === undefined || value === null) {
-    return undefined;
+    return {};
   }
   if (!isObject(value)) {
     throw new ProtocolRequestError(400, "`thinking` must be an object.");
   }
   if (value.type === "disabled") {
-    return undefined;
+    return {};
   }
   if (value.type === "adaptive") {
-    return "medium";
+    return { effort: "medium" };
   }
   if (value.type !== "enabled") {
     throw new ProtocolRequestError(400, `Unsupported \`thinking.type\` "${textFromUnknown(value.type ?? "unknown")}".`);
   }
-  const budget = optionalPositiveInteger(value.budget_tokens, "thinking.budget_tokens");
-  if (budget === undefined) {
-    return "medium";
+  const budgetTokens = optionalPositiveInteger(value.budget_tokens, "thinking.budget_tokens");
+  if (budgetTokens === undefined) {
+    return { effort: "medium" };
   }
-  return budget <= 4096 ? "low" : budget <= 16_384 ? "medium" : "high";
+  return { effort: budgetTokens <= 4096 ? "low" : budgetTokens <= 16_384 ? "medium" : "high", budgetTokens };
 }
 
 /** Body fields this wire accepts, drops with a warning, and does not read. */
@@ -539,6 +607,13 @@ export function parseAnthropicMessagesRequest(body: unknown, model: Model<Api>):
   }
   const tools = parseAnthropicTools(body.tools, dropped);
   const systemPrompt = parseSystem(body.system, dropped);
+  const thinking = parseThinking(body.thinking);
+  // A budget that cannot hold the thinking it asked for AND an answer is a
+  // 200 with nothing in it, which reads to the caller exactly like a model
+  // with nothing to say. Say so instead.
+  if (thinking.effort !== undefined && maxTokens < REASONING_OUTPUT_RESERVE_TOKENS + (thinking.budgetTokens ?? 0)) {
+    dropped.add(ANTHROPIC_DROPPED_FEATURES.reasoningBudget);
+  }
   return {
     requestedModel: requiredString(body.model, "model"),
     context: anthropicMessagesToContext({
@@ -551,7 +626,7 @@ export function parseAnthropicMessagesRequest(body: unknown, model: Model<Api>):
     stream: body.stream === true,
     maxTokens,
     temperature: optionalFiniteNumber(body.temperature, "temperature"),
-    reasoningEffort: parseThinkingEffort(body.thinking),
+    reasoningEffort: thinking.effort,
     toolChoice: parseAnthropicToolChoice(body.tool_choice, dropped),
     dropped: dropped.list(),
   };
@@ -567,6 +642,23 @@ export function anthropicStopReason(message: AssistantMessage): "end_turn" | "ma
     return "tool_use";
   }
   return "end_turn";
+}
+
+/**
+ * Did this reply run out of budget before it said anything?
+ *
+ * A reasoning model that spends the whole of `max_tokens` thinking answers 200
+ * with `stop_reason: max_tokens` and an empty text block, which is a valid
+ * reply and an invisible failure. The caller is told, on the same header the
+ * dropped features use.
+ */
+export function isEmptyMaxTokensReply(message: AssistantMessage): boolean {
+  if (anthropicStopReason(message) !== "max_tokens") {
+    return false;
+  }
+  return !message.content.some((part) =>
+    part.type === "toolCall" ? true : part.type === "text" && part.text.trim().length > 0,
+  );
 }
 
 /**
