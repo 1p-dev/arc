@@ -486,6 +486,8 @@ function checkFresh() {
  * are about the CONFIG FILE in the state dir, plus "nothing new appeared beside
  * the mount".
  */
+const COMPAT_CONFIG_LINK = "/home/node/.openclaw/openclaw.json";
+
 function checkTenantFresh() {
   const shape = "tenant-fresh";
   checkBoot(shape, 1);
@@ -545,15 +547,43 @@ function checkTenantFresh() {
     `${shape}/probe-after-boot1.json`,
   );
 
+  // The chart-owned compatibility path still resolves. `mergeStateTreesOnce`
+  // links `~/.openclaw/openclaw.json` at the state config once the seed exists
+  // (`decision=linked-missing-source`), which is the file-level form of the
+  // compat the 1.1 ruling requires on k8s: the chart hardcodes that path for
+  // the search-indexer, and it must keep opening the live config after the
+  // rename. Asserted POSITIVELY -- a link onto the Easy-named file, same inode
+  // -- so the exception carved out of the stray scan below is earned, not
+  // assumed.
+  const compatLink = probe1?.entries?.[COMPAT_CONFIG_LINK];
+  const liveConfig = probe1?.entries?.["/data/state/easy.json"];
+  const compatOk =
+    compatLink?.kind === "symlink" &&
+    compatLink?.realpath === "/data/state/easy.json" &&
+    Boolean(liveConfig?.inode) &&
+    compatLink?.inode === liveConfig?.inode;
+  record(
+    shape,
+    "chart-compat-link.points-at-the-easy-config",
+    compatOk ? "PASS" : "FAIL",
+    `${COMPAT_CONFIG_LINK}: ${compatLink?.kind ?? "?"} -> ${compatLink?.linkTarget ?? "-"} (realpath ${compatLink?.realpath ?? "-"}, inode ${compatLink?.inode ?? "-"} vs the live config's ${liveConfig?.inode ?? "-"})`,
+    `${shape}/probe-after-boot1.json`,
+  );
+
   // No legacy-named entry was CREATED anywhere in either root -- the same
   // criterion the home-default `fresh` shape applies, with the same recorded
-  // F5 workspace exception.
+  // F5 workspace exception plus the compatibility link above. The link is
+  // excused only while it IS a link onto the Easy config: a REAL file there is
+  // a tenant born on the legacy name in the home tree, and still fails.
   const snap = readJson(shape, "snapshot-after-boot3.json") ?? {};
   const strays = [];
   const knownF5 = [];
   for (const [root, entries] of Object.entries(snap)) {
-    for (const rel of Object.keys(entries)) {
+    for (const [rel, value] of Object.entries(entries)) {
       if (!LEGACY_NAME.test(rel)) continue;
+      if (`${root}/${rel}` === COMPAT_CONFIG_LINK && value === "link:/data/state/easy.json") {
+        continue;
+      }
       if (F5_EXCEPTION.test(rel)) knownF5.push(`${root}/${rel}`);
       else strays.push(`${root}/${rel}`);
     }
@@ -563,7 +593,7 @@ function checkTenantFresh() {
     "zero-legacy-names-in-state",
     strays.length === 0 ? "PASS" : "FAIL",
     strays.length === 0
-      ? `no legacy-named entry created (excluding the recorded F5 workspace exception: ${knownF5.length} path${knownF5.length === 1 ? "" : "s"})`
+      ? `no legacy-named entry created beyond the compatibility link checked above (and the recorded F5 workspace exception: ${knownF5.length} path${knownF5.length === 1 ? "" : "s"})`
       : `legacy-named entries created: ${JSON.stringify(strays)}`,
     `${shape}/snapshot-after-boot3.json`,
   );
