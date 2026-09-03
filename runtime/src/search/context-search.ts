@@ -420,6 +420,11 @@ export async function handleSearchWithHits(
   const ownSourceIds = [
     ...new Set(
       resourceSnapshot.memories
+        // search-scope-allow: this list is keyed on OWNERSHIP, through the
+        // resolver's own exported predicate, and it only ever ADDS the caller's
+        // own Spaces to a set the resolver has already decided. The
+        // `searchAccess` read is the fail-closed half: a Space the access
+        // policy will not search is not hoisted past the cap either.
         .filter((binding) => memoryBindingOwnedByCaller(binding) && binding.searchAccess)
         .map((binding) => binding.sourceId),
     ),

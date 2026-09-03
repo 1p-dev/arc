@@ -60,6 +60,11 @@ export function buildProjectSourceManagementSnapshot(agentId: string, projectId:
     projectScope,
     visible,
     visibleIds,
+    // search-scope-allow: the `sources` MANAGEMENT listing -- which standalone
+    // Fold sources this project has connected, ticked against what management
+    // may see. Already intersected with the resolver's own answer
+    // (`visibleIds`, a `management-visible` resolution), and Memory Spaces are
+    // excluded from `customSources` before any of this. Nothing searches it.
     selectedSourceIds: projectScope.foldSourceIds.filter((id) => visibleIds.has(id)),
   };
 }
