@@ -193,7 +193,12 @@ import { withEphemeralModelContent, withTrailingModelContext } from "../trailing
 import { recordSessionLoad, wrapStreamFnTurnTiming } from "../turn-timing.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
 import { flushPendingToolResultsAfterIdle } from "../wait-for-idle-before-flush.js";
-import { messageHasText, stripSilentAbortedTurn } from "./aborted-turn.js";
+import {
+  captureTurnInputBoundary,
+  messageHasText,
+  stripSilentAbortedTurn,
+  type TurnInputBoundary,
+} from "./aborted-turn.js";
 import {
   dispatchAttemptPluginObservation,
   injectAttemptInboundSystemContext,
@@ -3334,6 +3339,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
       let promptError: unknown = null;
       let promptErrorSource: "prompt" | "compaction" | null = null;
+      /** Where this turn's own rows begin, so a silent abort can find the row it appended. */
+      let turnInputBoundary: TurnInputBoundary | undefined;
       const prePromptMessageCount = activeSession.messages.length;
       try {
         const promptStartedAt = Date.now();
@@ -3690,6 +3697,13 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           if (dispatchFault) {
             throw dispatchFault.error;
           }
+
+          // The last point before this turn appends anything of its own. A
+          // phone turn's input is an ordinary user message with no idempotency
+          // key, so this position is how the silent-abort discard below
+          // recognizes the row this run appended (see aborted-turn.ts);
+          // nothing else reads it.
+          turnInputBoundary = captureTurnInputBoundary({ agent: activeSession.agent, sessionManager });
 
           // Only pass images option if there are actually images to pass
           // This avoids potential issues with models that don't expect the images parameter
@@ -4151,6 +4165,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           const removed = stripSilentAbortedTurn({
             session: { agent: activeSession.agent, sessionManager },
             inputIdempotencyKey: params.inputSystemEntry?.idempotencyKey,
+            ...(turnInputBoundary ? { turnInputBoundary } : {}),
           });
           log.info(
             `silent aborted turn discarded: runId=${params.runId} input=${removed.input} assistant=${removed.assistant}`,
