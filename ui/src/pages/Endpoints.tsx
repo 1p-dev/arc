@@ -43,15 +43,26 @@ import { ChevronDown, Copy, FlaskConical, Info, Loader2, PlugZap, RefreshCw } fr
 // ---------------------------------------------------------------------------
 
 type EndpointDescriptor = {
-  id: "openai";
+  id: string;
   label: string;
+  /** The protocol a caller speaks: which quickstart and env var apply. */
+  wire: "openai" | "anthropic";
+  /** Whether families other than this wire's own are accepted. */
+  translate: boolean;
   basePath: string;
-  completionsPath: string;
+  completionsPath?: string;
+  messagesPath?: string;
+  countTokensPath?: string;
   modelsPath: string;
   scope: string;
   enabled: boolean;
   modelCount: number;
 };
+
+/** The route a caller actually posts to, whichever protocol they speak. */
+function primaryPathFor(ep: EndpointDescriptor): string {
+  return ep.messagesPath ?? ep.completionsPath ?? ep.modelsPath;
+}
 
 
 // ---------------------------------------------------------------------------
@@ -81,11 +92,14 @@ function sdkBaseUrlFor(ep: EndpointDescriptor, origin: string): string {
 }
 
 /** Env var most coding agents read their base URL from (for the hint line). */
-function baseUrlEnvVar(_ep: EndpointDescriptor): string {
-  return "OPENAI_BASE_URL";
+function baseUrlEnvVar(ep: EndpointDescriptor): string {
+  return ep.wire === "anthropic" ? "ANTHROPIC_BASE_URL" : "OPENAI_BASE_URL";
 }
 
 function buildQuickstart(ep: EndpointDescriptor, origin: string): { curl: string; sdkLabel: string; sdk: string; agents: string; note?: string } {
+  if (ep.wire === "anthropic") {
+    return buildAnthropicQuickstart(ep, origin);
+  }
   return {
     curl: [
       `curl ${origin}${ep.completionsPath} \\`,
@@ -114,6 +128,53 @@ function buildQuickstart(ep: EndpointDescriptor, origin: string): { curl: string
   };
 }
 
+/**
+ * The Anthropic-wire quickstart.
+ *
+ * Claude Code takes the base URL and its own credential variable and needs
+ * nothing else, so that block comes first: it is the whole setup. The strict
+ * endpoint names Claude models plainly, the translating one names them
+ * provider/model, which is the difference a reader has to see.
+ */
+function buildAnthropicQuickstart(
+  ep: EndpointDescriptor,
+  origin: string,
+): { curl: string; sdkLabel: string; sdk: string; agents: string; note?: string } {
+  const messagesUrl = `${origin}${primaryPathFor(ep)}`;
+  const baseUrl = sdkBaseUrlFor(ep, origin);
+  return {
+    curl: [
+      `curl ${messagesUrl} \\`,
+      `  -H "Content-Type: application/json" \\`,
+      `  -H "x-api-key: ek_..." \\`,
+      `  -H "anthropic-version: 2023-06-01" \\`,
+      `  -d '{`,
+      `    "model": "<model>",`,
+      `    "max_tokens": 1024,`,
+      `    "messages": [{ "role": "user", "content": "Hello" }]`,
+      `  }'`,
+    ].join("\n"),
+    sdkLabel: "Anthropic SDK",
+    sdk: [
+      `import Anthropic from "@anthropic-ai/sdk";`,
+      ``,
+      `const client = new Anthropic({`,
+      `  baseURL: "${baseUrl}",`,
+      `  apiKey: "ek_...",`,
+      `});`,
+    ].join("\n"),
+    agents: [
+      `# Claude Code:`,
+      `export ANTHROPIC_BASE_URL="${baseUrl}"`,
+      `export ANTHROPIC_AUTH_TOKEN="ek_..."`,
+      `# Then run: claude`,
+    ].join("\n"),
+    note: ep.translate
+      ? "This endpoint serves every connected model family, so ids are qualified (provider/model) and features Anthropic has that the chosen family does not are dropped, named in an x-easy-proxy-unsupported response header."
+      : "This endpoint serves Claude models only, under their plain Anthropic ids, and forwards your request and its anthropic-beta headers to the provider unchanged.",
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Site assist
 // ---------------------------------------------------------------------------
@@ -127,7 +188,7 @@ const ENDPOINTS_ASSIST_DEF = defineAssist({
       "The assistant can explain the endpoints, quickstarts and keys. Creating and revoking keys is an operator-only security action; no agent action tool is wired for this page.",
   },
   summary:
-    "The LLM Endpoints page: OpenAI-compatible HTTP endpoints that give external apps direct access to every model " +
+    "The LLM Endpoints page: OpenAI-compatible and Anthropic-compatible HTTP endpoints that give external apps direct access to every model " +
     "connected to this installation. These are raw model streams, " +
     "not Easy agents or their sandboxed sessions. The endpoint card shows its base URL for SDKs and agents, the raw " +
     "endpoint paths, model count and a copy-paste quickstart; the table below manages the keys (create, expiry, revoke).",
@@ -201,11 +262,11 @@ export default function Endpoints() {
           title="LLM Endpoints"
           titleAction={(
             <AssistExplainButton
-              prompt="Explain LLM endpoints: what the OpenAI-compatible endpoint is for, and how to connect an external app to it."
+              prompt="Explain LLM endpoints: what the OpenAI-compatible and Anthropic-compatible endpoints are for, which to pick, and how to connect an external app or Claude Code to one."
               title="Help with LLM endpoints"
             />
           )}
-          description="OpenAI-compatible endpoints for external apps. They provide raw model streams from your registered providers, not Easy agents or their sandboxed sessions."
+          description="OpenAI-compatible and Anthropic-compatible endpoints for external apps. They provide raw model streams from your registered providers, not Easy agents or their sandboxed sessions."
           actions={
             <Button
               variant="outline"
@@ -308,7 +369,7 @@ function EndpointCard({
   onCopy: (text: string, label: string) => void;
 }) {
   const [showQuickstart, setShowQuickstart] = useState(false);
-  const completionsUrl = `${origin}${ep.completionsPath}`;
+  const completionsUrl = `${origin}${primaryPathFor(ep)}`;
   const modelsUrl = `${origin}${ep.modelsPath}`;
   const sdkBaseUrl = sdkBaseUrlFor(ep, origin);
   const qs = buildQuickstart(ep, origin);

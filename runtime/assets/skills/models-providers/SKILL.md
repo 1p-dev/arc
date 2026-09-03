@@ -131,13 +131,17 @@ service — see the `image-generation` skill.
 
 ## Calling Easy models from an external app
 
-When a user asks how to call this instance's models from their own app or script, point their OpenAI-compatible SDK at this base URL:
+When a user asks how to call this instance's models from their own app or script, point their SDK at the base URL for the protocol it speaks:
 
-- **OpenAI-compatible**: `<gateway-origin>/proxy/openai/v1` — `POST .../chat/completions`, `GET .../models`.
+- **OpenAI-compatible**: `<gateway-origin>/proxy/openai/v1` — `POST .../chat/completions`, `POST .../responses`, `GET .../models`. Model IDs are qualified `provider/model`.
+- **Anthropic-compatible, Claude models**: `<gateway-origin>/proxy/anthropic` — `POST .../v1/messages`, `POST .../v1/messages/count_tokens`, `GET .../v1/models`. Model IDs are the plain Anthropic ones. The request body and its `anthropic-beta` / `anthropic-version` headers reach the provider unchanged, so thinking, prompt caching, tool schema fields and betas all work. This is the one to give Claude Code: `ANTHROPIC_BASE_URL=<gateway-origin>/proxy/anthropic` with `ANTHROPIC_AUTH_TOKEN=ek_...`.
+- **Anthropic-compatible, any model**: `<gateway-origin>/proxy/anthropic-any` — the Anthropic wire in front of every family, with qualified `provider/model` IDs. Features the chosen family lacks are dropped and named in an `x-easy-proxy-unsupported` response header; server-side tools, documents and remote image URLs are refused rather than dropped. No `count_tokens`: only Anthropic models can be counted exactly, so a client counts through the messages route instead.
 
-Auth is a tenant API key (prefix `ek_`) with the `completions` scope, sent as `Authorization: Bearer ek_...`. Keys are created and revoked in the web UI at `/admin/api-keys` (under Security; they were on `/admin/endpoints` until 2026-08-18), with optional expiry; the full key is shown once at creation. You can explain all of this and link the page, but creating or revoking keys is operator-only in the UI.
+The Anthropic base URLs stop before `/v1` because those clients append `/v1/messages` themselves; the OpenAI one includes it because those clients append `/chat/completions`. Copy the base URL from Admin > LLM Endpoints rather than assembling it.
 
-The endpoint serves every model in Easy's runtime catalogue for which the tenant has provider credentials. `GET .../models` returns qualified `provider/model` IDs; send that exact ID in completion requests so Pi can select the provider and its native transport without ambiguity.
+Auth is a tenant API key (prefix `ek_`) with the `completions` scope, sent as `Authorization: Bearer ek_...` or `x-api-key: ek_...`, and it opens all three. Keys are created and revoked in the web UI at `/admin/api-keys` (under Security; they were on `/admin/endpoints` until 2026-08-18), with optional expiry; the full key is shown once at creation. You can explain all of this and link the page, but creating or revoking keys is operator-only in the UI.
+
+An endpoint serves the models in Easy's runtime catalogue for which the tenant holds a plain API key, and the strict Anthropic one serves only the Claude models among those. A tenant whose Anthropic access is a Claude subscription rather than an API key therefore has an empty strict endpoint: that is the boundary working, not a fault, because subscription credentials are never forwarded to an outside caller's request. Send model IDs exactly as `GET .../models` gives them.
 
 Pi owns the provider transport behind the OpenAI-compatible wire format, including Anthropic Messages, OpenAI Responses and Codex Responses. Provider errors are returned through the OpenAI-compatible response.
 

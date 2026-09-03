@@ -2,26 +2,33 @@
 
 This page is the reference behind [Use Easy from your own apps](../../guides/llm-endpoint.md); the capability it belongs to is [Build with it](../../can-do/build-with-it.md).
 
-The installation publishes one OpenAI-compatible HTTP surface for external software. A call reaches a model and nothing else: the runtime resolves the model, forwards the request through the provider's own transport and returns the answer in the wire format the caller expects. Nothing in the request touches an agent, a session, a project or a workspace.
+The installation publishes three HTTP surfaces for external software: one that speaks the OpenAI wire and two that speak the Anthropic Messages wire. A call reaches a model and nothing else: the runtime resolves the model, forwards the request through the provider's own transport and returns the answer in the wire format the caller expects. Nothing in the request touches an agent, a session, a project or a workspace.
 
 Admin > LLM Endpoints (`/admin/endpoints`) carries an early access notice, and this page carries it too: the surface works, but it is still in active development and should not yet be depended on for work that must not fail.
 
-## Base URL and paths
+## Base URLs and paths
 
-Everything is mounted under one prefix, defined once in `runtime/src/gateway/protocol-proxy-endpoints.ts` and read by both the HTTP layer and the `endpoints.list` runtime method, so the two cannot drift.
+Every surface is mounted under its own prefix, defined once in `runtime/src/gateway/protocol-proxy-endpoints.ts` and read by both the HTTP layer and the `endpoints.list` runtime method, so the two cannot drift. A descriptor carries two facts that decide everything else: `wire`, the protocol the caller speaks, and `translate`, whether families other than that wire's own are accepted.
 
-| Field | Value |
+| Descriptor | Base URL | Wire | Models |
+|---|---|---|---|
+| `OpenAI-compatible` | `https://<host>/proxy/openai/v1` | OpenAI | Every family, translated |
+| `Anthropic-compatible (Claude models)` | `https://<host>/proxy/anthropic` | Anthropic | Anthropic only, forwarded |
+| `Anthropic-compatible (any model)` | `https://<host>/proxy/anthropic-any` | Anthropic | Every family, translated |
+
+| Route | Path |
 |---|---|
-| Base URL | `https://<installation host>/proxy/openai/v1` |
 | Chat completions | `POST /proxy/openai/v1/chat/completions` |
 | Responses | `POST /proxy/openai/v1/responses` |
-| Model listing | `GET /proxy/openai/v1/models` |
-| Descriptor label | `OpenAI-compatible` |
-| Required key scope | `completions` |
+| Messages | `POST /proxy/anthropic/v1/messages`, `POST /proxy/anthropic-any/v1/messages` |
+| Token counting | `POST /proxy/anthropic/v1/messages/count_tokens` |
+| Model listing | `GET /proxy/openai/v1/models`, `GET /proxy/anthropic/v1/models`, `GET /proxy/anthropic-any/v1/models` |
 
-The base URL is the value an OpenAI-compatible client expects in its `baseURL` or `OPENAI_BASE_URL` setting, because those clients append `/chat/completions` themselves. Callers building their own requests use the full paths. Admin > LLM Endpoints shows the base URL, the completions and models paths, the number of reachable models and copyable examples, all built from the installation's own HTTP base URL.
+All three take the `completions` key scope.
 
-Any other path under the prefix answers 404. A path that matches with the wrong method answers 405 with an `Allow` header. The surface is served unless `gateway.http.endpoints.proxy.enabled` is set to `false`, which is the only switch it has.
+The base URL is the value a client expects in its `baseURL` setting. It carries `/v1` on the OpenAI surface, because those clients append `/chat/completions` themselves, and stops short of it on the Anthropic surfaces, because a client reading `ANTHROPIC_BASE_URL` appends `/v1/messages`. Callers building their own requests use the full paths. Admin > LLM Endpoints shows each base URL, its main route, the number of reachable models and copyable examples, all built from the installation's own HTTP base URL.
+
+A path is matched against the prefix plus a slash, so `/proxy/anthropic-any/...` never reaches the strict endpoint. Any other path under a prefix answers 404, in the caller's own protocol. A path that matches with the wrong method answers 405 with an `Allow` header. All three surfaces are served unless `gateway.http.endpoints.proxy.enabled` is set to `false`, which is the only switch they have.
 
 The endpoint sends no cross-origin headers, so it is a server-to-server surface: a browser page on another origin cannot call it directly.
 
@@ -231,9 +238,72 @@ A failure after the stream has started cannot change the status code, so it is d
 | Choices per request | 1 | Fixed in the endpoint |
 | Failed authentications | 10 per minute per client IP, then a 5 minute lockout | Runtime auth rate limiter |
 
-The image caps are counted across the whole request, not per message. The 120 second timeout also aborts the upstream call when the caller disconnects, so an abandoned request does not keep spending.
+The image caps are counted across the whole request, not per message. The 120 second timeout also aborts the upstream call when the caller disconnects, so an abandoned request does not keep spending. The Anthropic surfaces use idle timeouts rather than a whole-request ceiling, described in their own section above.
 
 There is no throughput rate limit, no per-key quota, no per-key model allowlist and no IP allowlist. A key that authenticates may call any model the listing shows, as often as the provider will answer. Budget the exposure through key expiry, one key per application, and the call log.
+
+## The Anthropic-compatible surfaces
+
+Two of the three speak the Anthropic Messages wire, and the difference between them is whether the request is translated. Both take the same `ek_` key with the `completions` scope, both answer errors as `{"type":"error","error":{"type":"...","message":"..."}}`, and both end a stream at `message_stop` rather than with an OpenAI `[DONE]` sentinel.
+
+### Strict: `/proxy/anthropic`
+
+Anthropic models only, and the request is forwarded rather than read. The body goes to the provider byte for byte, every `anthropic-*` request header goes with it unfiltered, and the reply -- status, content type, `retry-after`, `anthropic-ratelimit-*`, body and errors -- comes back unchanged.
+
+That is what a client depending on the full Anthropic feature set needs. Capabilities arrive as body fields paired with an `anthropic-beta` header, the pair travels together, and the set grows with every client release: a proxy holding an allow-list of the fields it has seen breaks the next capability on the release that introduces it. This surface holds no list. Thinking, prompt caching, tool schema fields, context management and betas that do not exist yet all pass through. Errors pass through for the same reason: a client's own retry logic reads the upstream's wording to decide which capability to disable, and an error wrapped in a gateway envelope defeats it even with the status preserved.
+
+Model ids are the plain Anthropic ones, `claude-sonnet-4-6` and the like, exactly as `GET /proxy/anthropic/v1/models` lists them. A qualified `provider/model` is accepted as the way to choose between two providers serving the same id; it is the one case where the body is edited, and only the `model` field, announced with `x-easy-proxy-unsupported: model-id-rewritten`. A model from another family answers 404 and points at the translating surface.
+
+`POST /proxy/anthropic/v1/messages/count_tokens` is forwarded to the provider's own counting route. It runs no inference, so it bills nothing and writes no call-log row.
+
+Which models this surface serves is decided by the same eligibility filter as everything else here: the provider must be authenticated with a plain API key. An installation whose only Anthropic access is a Claude subscription serves **no** models on this surface, and says so in the 404 rather than failing obscurely. That is deliberate. Subscription credentials are never forwarded to a caller's arbitrary payload.
+
+The upstream must answer within 60 seconds. After that there is no whole-request ceiling: a started reply may go quiet for up to five minutes at a time, because a long thinking pause is normal and the provider's own SSE pings carry it. A caller who disconnects aborts the upstream call.
+
+### Translating: `/proxy/anthropic-any`
+
+Every family the installation serves, behind the Anthropic wire. Model ids are qualified `provider/model`, as on the OpenAI surface, because a bare id is ambiguous across providers. Requests are converted to the internal form and replies rendered back.
+
+| Anthropic request | Becomes |
+|---|---|
+| `system`, string or text blocks | The system prompt, blocks joined in order |
+| `messages[].content` text and base64 images | Text and image content, under the same image caps as the OpenAI surface |
+| `tool_use` block on an assistant turn | A tool call |
+| `tool_result` block inside a user turn | Its own tool-result message, in wire order, named from the matching `tool_use` |
+| `tools[].input_schema` | The tool's parameter schema |
+| `tool_choice` `auto` / `any` / `tool` / `none` | The equivalent for the chosen model's provider |
+| `max_tokens`, `temperature` | The same |
+| `thinking.budget_tokens` | A low, medium or high effort ask, in the provider family's own vocabulary |
+| `stream` | Anthropic SSE |
+
+| Reply | Becomes |
+|---|---|
+| Assistant text | A `text` content block, or `text_delta` deltas when streaming |
+| A tool call | A `tool_use` block; streaming sends `content_block_start`, one whole `input_json_delta`, then `content_block_stop` |
+| Thinking | A `thinking` block and `thinking_delta` deltas |
+| Stop reason | `end_turn`, `max_tokens` or `tool_use` |
+| Token counts | `input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`, field for field |
+| Stream shape | `message_start`, content blocks, `message_delta` carrying the full usage, `message_stop` |
+
+A stream that has said nothing for fifteen seconds gets a `ping` event, because the internal stream has none of its own and a client gives up on silence.
+
+Nothing is dropped silently. A request feature this surface cannot carry is named in an `x-easy-proxy-unsupported` response header, a comma-separated sorted list, and in a debug log line: `cache-control`, `container`, `context-management`, `mcp-servers`, `metadata`, `output-config`, `parallel-tool-use`, `service-tier`, `stop-sequences`, `thinking-blocks`, `top-k`, `top-p`. A request with nothing to drop carries no such header.
+
+Anything whose loss would change what the model can do is refused with a 400 instead: a server-side tool (`web_search`, `code_execution` and the rest), `document`, `search_result` and `container_upload` content, server-tool result blocks, and remote image URLs. A model told it has a tool that will never execute waits for ever, which is worse than a clear refusal.
+
+`POST /proxy/anthropic-any/v1/messages/count_tokens` answers 404 with a message saying why. Only Anthropic's own models can be counted exactly, and a number produced any other way would be a guess presented as a measurement; the Anthropic gateway protocol treats the counting route as optional and a client that does not find one counts through the messages endpoint instead.
+
+### Pointing Claude Code at an installation
+
+```
+export ANTHROPIC_BASE_URL="https://<installation host>/proxy/anthropic"
+export ANTHROPIC_AUTH_TOKEN="ek_..."
+claude
+```
+
+Use the strict base URL. The translating one works, but Claude Code sends the full Anthropic feature set to any `ANTHROPIC_BASE_URL` gateway, so a translated path drops capabilities it did not have to.
+
+To have the `/model` picker offer the installation's models, set `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1`; discovery reads `GET /v1/models` under the base URL and keeps ids containing `claude` or `anthropic`.
 
 ## What a call cannot do
 
