@@ -242,6 +242,7 @@ export async function resolveTelephonyTurn(params: {
           direction: "outbound",
           ...numbers,
           ...(request.controlUrl ? { controlUrl: request.controlUrl } : {}),
+          ...(request.providerSpokeFirst ? { providerGreeted: true } : {}),
         },
       });
       if (!session) {
@@ -294,6 +295,10 @@ export async function resolveTelephonyTurn(params: {
           ...numbers,
           provider: line.provider,
           ...(request.controlUrl ? { controlUrl: request.controlUrl } : {}),
+          // The started marker's instruction block tells the model not to greet
+          // again when the provider already did (Vapi's firstMessage precedes
+          // the caller's first words in the first request).
+          ...(request.providerSpokeFirst ? { providerGreeted: true } : {}),
         },
       });
       try {
