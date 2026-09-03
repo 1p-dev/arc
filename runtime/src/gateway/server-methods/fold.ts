@@ -1,4 +1,8 @@
 import {
+  FOLD_EMBEDDING_UNAVAILABLE_MESSAGE,
+  isFoldEmbeddingUnavailableError,
+} from "../../knowledge/fold-embedding-outage.js";
+import {
   foldAttach,
   foldDetach,
   foldGetProject,
@@ -169,6 +173,12 @@ export const foldHandlers: GatewayRequestHandlers = {
       const result = await foldSearch(workspaceId, { query, limit, min_score, source });
       respond(true, result);
     } catch (error) {
+      // A provider outage is its own answer, not a search failure: Fold keeps
+      // the index and recovers by itself (1p-dev/fold#41).
+      if (isFoldEmbeddingUnavailableError(error)) {
+        respond(false, { error: "fold_embedding_unavailable", message: FOLD_EMBEDDING_UNAVAILABLE_MESSAGE });
+        return;
+      }
       respond(false, { error: "fold_search_failed", message: (error as Error).message });
     }
   },

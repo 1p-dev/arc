@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { resolveEasyConfigPath } from "../canon/paths.js";
 import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../infra/request-gate.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { FOLD_EMBEDDING_UNAVAILABLE_CODE, FoldEmbeddingUnavailableError } from "./fold-embedding-outage.js";
 import { resolveDefaultFoldEndpointCredential } from "./fold-endpoint-credentials.js";
 
 // ---------------------------------------------------------------------------
@@ -38,27 +39,76 @@ export type FoldProjectStats = {
   total_links: number;
   total_vectors: number;
   /** Files fold saw but deliberately did not index, with per-reason counts
-   *  (e.g. tiny_file). Fold >= 0.5.50; absent on older servers. */
+   *  (tiny_file, no_chunks, binary_file). Fold >= 0.5.50; absent on older
+   *  servers.
+   *
+   *  This route carries NO index completeness. `indexed_files`, `total_files`
+   *  and `failed_items` were added here in good faith for #681 and exist on no
+   *  version of Fold: the completeness numbers live on
+   *  `GET /projects/:id/status` (`FoldProjectStatus` below) and the per-file
+   *  failures on `GET /status/jobs`. Confirmed by fold's maintainer on
+   *  1p-dev/fold#41 and by the 0.5.54 source. Do not add them back. */
   files_skipped?: number;
   skipped_by_reason?: Record<string, number>;
-  /** Index completeness, and the only sound reading of it: how many of the
-   *  files fold found under the root it has actually indexed. Memory counts
-   *  cannot answer this — one file chunks to any number of memories, and a
-   *  skipped file yields none (1p-dev/fold#41). Absent on older
-   *  servers; never substitute a memory count for them. */
-  indexed_files?: number;
-  total_files?: number;
-  /** Files whose indexing failed (an embedding outage puts them here). */
-  failed_items?: number;
 };
 
-/** GET /status — the server-wide picture. Read defensively: the shape grows,
- *  and older servers answer 404. `embeddings.available` is where a provider
- *  quota outage shows up. */
+/**
+ * GET /projects/:id/status -- where a project's index completeness actually
+ * lives. Read defensively: the body is much larger than this, `filesystem` is
+ * null for a remote (github/gitlab) project, and servers before the route
+ * existed answer 404, which callers report as "not available on this Fold"
+ * rather than filling in from a memory count.
+ */
+export type FoldProjectStatus = {
+  project?: {
+    id?: string;
+    slug?: string;
+    name?: string;
+    provider?: string;
+    root_path?: string | null;
+  };
+  health?: {
+    status?: string;
+    accessible?: boolean;
+    issues?: string[];
+  };
+  filesystem?: {
+    /** False when the root is missing, or simply not mounted into the Fold
+     *  container -- the reference install's `coordinator` projects are the
+     *  live example. No amount of indexing fixes it. */
+    root_exists?: boolean;
+    fold_dir_exists?: boolean;
+    /** The denominator: files fold's own include/ignore globs match. */
+    indexable_files_estimate?: number;
+    /** The numerator: distinct files with a file-sourced memory. Accurate
+     *  from 0.5.54; earlier servers counted agent and git rows in too, so the
+     *  number was inflated. */
+    indexed_files_count?: number;
+    fold_dir_size_bytes?: number;
+  } | null;
+  indexing?: {
+    in_progress?: boolean;
+    current_job_id?: string | null;
+    /** Percent. Capped server-side from 0.5.54 only -- clamp it. */
+    progress?: number | null;
+    last_indexed_at?: string | null;
+  };
+};
+
+/** GET /status (authenticated) -- the server-wide picture. Read defensively:
+ *  the shape grows, and older servers answer 404. `status` reads "degraded"
+ *  while embeddings are failing, and `embeddings` is where a provider quota
+ *  outage shows up. The failure field is `error`, not `reason`. */
 export type FoldServerStatus = {
   status?: string;
   version?: string;
-  embeddings?: { available?: boolean; reason?: string | null };
+  embeddings?: {
+    available?: boolean;
+    /** Last all-provider failure message. */
+    error?: string | null;
+    /** Consecutive all-provider failures; resets on success. */
+    error_count?: number;
+  };
 };
 
 export type FoldMemory = {
@@ -142,11 +192,30 @@ export type FoldReindexResponse = {
   deduplicated: boolean;
 };
 
+/**
+ * A row from GET /status/jobs and GET /status/jobs/:id.
+ *
+ * `status` is pending | running | completed | failed | retry | cancelled |
+ * paused, and what each one MEANS is `fold-job-status.ts`'s job, not a
+ * caller's. `blocked_reason` is a column on fold's jobs table that 0.5.54 does
+ * not serialise; it is declared here so a later server's value is read rather
+ * than dropped, and `metadata` (fold's job payload) is the other place it
+ * could appear.
+ */
 export type FoldJobInfo = {
   id: string;
   job_type: string;
   status: string;
   project_id?: string | null;
+  project_name?: string | null;
+  /** Percent, server-computed. Capped from 0.5.54 only -- clamp it. */
+  progress?: number | null;
+  processed_items?: number | null;
+  total_items?: number | null;
+  /** Files this pass could not index. Permanent until the files change. */
+  failed_items?: number | null;
+  error?: string | null;
+  blocked_reason?: string | null;
   metadata?: Record<string, unknown>;
 };
 
@@ -539,6 +608,17 @@ export class FoldClient {
     return this.request("GET", `/projects/${encodeURIComponent(idOrSlug)}/stats`);
   }
 
+  /**
+   * The project's own status, and the only place index completeness lives:
+   * `filesystem.root_exists`, `filesystem.indexable_files_estimate`,
+   * `filesystem.indexed_files_count` and `indexing.*`. Servers older than the
+   * route answer 404 -- callers report that as "not available on this Fold"
+   * and never substitute a memory count for it (1p-dev/fold#41).
+   */
+  async getProjectStatus(idOrSlug: string): Promise<FoldProjectStatus> {
+    return this.request("GET", `/projects/${encodeURIComponent(idOrSlug)}/status`);
+  }
+
   async getProjectHealth(
     idOrSlug: string,
     usage?: {
@@ -577,6 +657,22 @@ export class FoldClient {
 
   async getJob(jobId: string): Promise<FoldJobInfo> {
     return this.request("GET", `/status/jobs/${encodeURIComponent(jobId)}`);
+  }
+
+  /**
+   * A project's recent jobs, newest first. This is where per-file indexing
+   * failures are reported (`failed_items`, with the detail in
+   * `GET /status/jobs/:id/logs`); no project-level route carries them.
+   */
+  async listJobs(
+    params: { project?: string; status?: string; limit?: number; offset?: number } = {},
+  ): Promise<{ jobs: FoldJobInfo[]; total: number }> {
+    return this.request("GET", "/status/jobs", undefined, {
+      project: params.project,
+      status: params.status,
+      limit: params.limit,
+      offset: params.offset,
+    });
   }
 
   /**
@@ -701,9 +797,29 @@ export class FoldClient {
       `fold-search:${this.baseUrl}`,
       gateWidthFromEnv("EASY_FOLD_SEARCH_CONCURRENCY", FOLD_SEARCH_CONCURRENCY_DEFAULT),
     );
-    return gate.run(opts ?? {}, (signal) =>
-      this.request("POST", `/projects/${encodeURIComponent(projectIdOrSlug)}/search`, params, undefined, signal),
+    return this.asEmbeddingOutage(
+      gate.run(opts ?? {}, (signal) =>
+        this.request("POST", `/projects/${encodeURIComponent(projectIdOrSlug)}/search`, params, undefined, signal),
+      ),
     );
+  }
+
+  /**
+   * Turn fold's typed embedding-outage answer into the named error every
+   * search surface prints. Done once, here, so no caller has to recognise a
+   * status code and an error string to say the honest thing (fold#41; fold's
+   * own issue #39 introduced the 503 for exactly this purpose). `instanceof`
+   * is safe in this file: the error was raised by this module.
+   */
+  private async asEmbeddingOutage<T>(pending: Promise<T>): Promise<T> {
+    try {
+      return await pending;
+    } catch (error) {
+      if (error instanceof FoldApiError && error.status === 503 && error.code === FOLD_EMBEDDING_UNAVAILABLE_CODE) {
+        throw new FoldEmbeddingUnavailableError(error.message);
+      }
+      throw error;
+    }
   }
 
   /**
@@ -722,8 +838,10 @@ export class FoldClient {
       `fold-search:${this.baseUrl}`,
       gateWidthFromEnv("EASY_FOLD_SEARCH_CONCURRENCY", FOLD_SEARCH_CONCURRENCY_DEFAULT),
     );
-    return gate.run(opts ?? {}, (signal) =>
-      this.request("POST", `/projects/${encodeURIComponent(projectIdOrSlug)}/context`, params, undefined, signal),
+    return this.asEmbeddingOutage(
+      gate.run(opts ?? {}, (signal) =>
+        this.request("POST", `/projects/${encodeURIComponent(projectIdOrSlug)}/context`, params, undefined, signal),
+      ),
     );
   }
 

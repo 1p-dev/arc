@@ -160,7 +160,7 @@ vi.mock("../context-sources/service.js", () => ({
 vi.mock("../knowledge/fold-heal.js", () => ({
   waitForFold: stepMocks.step("wait-for-fold", false),
   runFoldBindingHealSweep: stepMocks.step("fold-heal-sweep", { ran: false }),
-  runFoldIndexReport: stepMocks.step("fold-index-report", { checked: 0, reported: [], errors: [] }),
+  runFoldIndexReport: stepMocks.step("fold-index-report", { checked: 0, reported: [], rootMissing: [], errors: [] }),
   runFoldNoChunksHeal: stepMocks.step("fold-heal-chunks", { ran: false }),
 }));
 

@@ -39,6 +39,7 @@ import { truncateForModel } from "../infra/truncate-for-model.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { listSharesForAgent, getShare } from "../workspaces/sandbox.js";
 import { FoldClient, getFoldClient, type FoldSearchResult } from "./fold-client.js";
+import { FOLD_EMBEDDING_UNAVAILABLE_MESSAGE, isFoldEmbeddingUnavailableError } from "./fold-embedding-outage.js";
 import { resolveFoldEndpointCredential } from "./fold-endpoint-credentials.js";
 import { listMemorySystems, getMemorySystem, inboxPath, type MemorySystemRow } from "./memory-systems.js";
 
@@ -492,6 +493,29 @@ function truncateSectionSnippet(s: string): string {
   return clean.length > SECTION_SNIPPET_MAX ? `${clean.slice(0, SECTION_SNIPPET_MAX - 1)}…` : clean;
 }
 
+/**
+ * Why one granted system produced no hits, in the sandbox tool's own voice.
+ *
+ * Classified by error NAME, not `instanceof`: gate errors may cross bundle
+ * copies. Fold's embedding outage is its own class because "search failed:
+ * Fold API POST /projects/.../search failed (503)" tells an agent its
+ * knowledge base is broken, when in fact the index is intact and a provider
+ * quota will clear (1p-dev/fold#41, fold's issue #39).
+ */
+export function describeSandboxSearchFailure(reason: unknown): string {
+  const name = (reason as { name?: unknown } | null | undefined)?.name;
+  if (name === "GateSkippedError") {
+    return "search backend at capacity -- retry shortly";
+  }
+  if (name === "GateTimeoutError" || name === "TimeoutError") {
+    return "search timed out -- retry shortly";
+  }
+  if (isFoldEmbeddingUnavailableError(reason)) {
+    return `${FOLD_EMBEDDING_UNAVAILABLE_MESSAGE} -- the index is fine, semantic search is not answering right now.`;
+  }
+  return `search failed: ${reason instanceof Error ? reason.message : String(reason)}`;
+}
+
 async function searchOneSystem(row: MemorySystemRow, query: string, limit: number): Promise<SystemSearchOutcome> {
   const base: SystemSearchOutcome = {
     system: row.slug,
@@ -672,14 +696,13 @@ export function createSandboxMemorySearchTool(callerAgentId: string) {
             systems.push(outcome.value);
             continue;
           }
-          const name = (outcome.reason as { name?: unknown } | null)?.name;
-          const why =
-            name === "GateSkippedError"
-              ? "search backend at capacity -- retry shortly"
-              : name === "GateTimeoutError" || name === "TimeoutError"
-                ? "search timed out -- retry shortly"
-                : `search failed: ${outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)}`;
-          systems.push({ system: row.slug, title: row.title, audience: row.audience, hits: [], note: why });
+          systems.push({
+            system: row.slug,
+            title: row.title,
+            audience: row.audience,
+            hits: [],
+            note: describeSandboxSearchFailure(outcome.reason),
+          });
         }
 
         const totalHits = systems.reduce((n, s) => n + s.hits.length, 0);

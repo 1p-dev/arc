@@ -20,6 +20,7 @@ import {
   type FoldProjectStats,
   type FoldSearchResult,
 } from "./fold-client.js";
+import { readFoldJob, type FoldJobReading } from "./fold-job-status.js";
 import { reindexFoldProject, type FoldReindexActionResult } from "./fold-runtime/reindex.js";
 
 // Normalise a subdir param: strip leading/trailing slashes, reject "..", reject empty.
@@ -534,13 +535,26 @@ export function countFilesUnder(root: string, cap = 500): number {
 }
 
 export interface MemorySystemIndexOutcome {
-  status: "unbound" | "empty_source" | "indexed" | "reindex_queued" | "verified" | "verify_failed" | "error";
+  status:
+    | "unbound"
+    | "empty_source"
+    | "indexed"
+    | "reindex_queued"
+    | "verified"
+    /** Fold has the work and is holding it: paused for a provider outage it
+     *  resumes from by itself, or queued behind other jobs. Not a failure and
+     *  never a reason to queue anything again (#681, fold#41). */
+    | "waiting"
+    | "verify_failed"
+    | "error";
   /** Fold's own memory count for the project at the last observation (null
    *  when unreadable). */
   memory_count: number | null;
   /** Files found under the system's indexed root (capped scan). */
   source_files: number;
   job_id?: string | null;
+  /** How Fold reads the job this call queued, when it could be read. */
+  job?: FoldJobReading | null;
   error?: string;
 }
 
@@ -645,14 +659,42 @@ export async function ensureMemorySystemIndexed(
         return { status: "verified", memory_count: memoryCount, source_files, job_id: re.job_id ?? null };
       }
     }
+    // The count did not move inside the poll. Before calling that a failure,
+    // ask Fold what became of the job it was given: a PAUSED job is Fold
+    // holding the work for a provider outage and resuming from its own
+    // checkpoint when the provider recovers (fold#41, fold's issue #39), which
+    // is waiting, not failure, and emphatically not a reason to queue anything
+    // else (#681). A completed pass with failed_items is a real problem, and
+    // saying how many files failed is more use than the memory count alone.
+    let job: FoldJobReading | null = null;
+    if (re.job_id) {
+      try {
+        const info = await client.getJob(re.job_id);
+        job = info ? readFoldJob(info) : null;
+      } catch {
+        /* the job read is colour on a verdict we already have */
+      }
+    }
+    if (job?.waiting) {
+      return {
+        status: "waiting",
+        memory_count: memoryCount,
+        source_files,
+        job_id: re.job_id ?? null,
+        job,
+      };
+    }
+    const failedFiles =
+      job && job.failedItems > 0 ? ` Fold's last pass left ${job.failedItems} file(s) unindexed.` : "";
     return {
       status: "verify_failed",
       memory_count: memoryCount,
       source_files,
       job_id: re.job_id ?? null,
+      job,
       // What was checked, in the message, so nobody has to infer it: Fold's own
       // memory count for this project, and nothing about the file count.
-      error: `fold project '${projectRef}' still reports ${memoryCount ?? 0} memories after an incremental reindex was queued — checked Fold's memory count for the project (${source_files} source file(s) sit under the indexed root, which is context, not the test). Indexing may still be running (fold job ${re.job_id ?? "?"}), or the project root does not match the files`,
+      error: `fold project '${projectRef}' still reports ${memoryCount ?? 0} memories after an incremental reindex was queued — checked Fold's memory count for the project (${source_files} source file(s) sit under the indexed root, which is context, not the test). Indexing may still be running (fold job ${re.job_id ?? "?"}), or the project root does not match the files.${failedFiles}`,
     };
   } catch (err) {
     return {

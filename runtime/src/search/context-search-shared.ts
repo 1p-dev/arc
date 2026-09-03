@@ -10,6 +10,10 @@
 
 import { type FlowRuntimeHit } from "../flowdown/runtime-search.js";
 import { gateWidthFromEnv } from "../infra/request-gate.js";
+import {
+  FOLD_EMBEDDING_UNAVAILABLE_MESSAGE,
+  isFoldEmbeddingUnavailableError,
+} from "../knowledge/fold-embedding-outage.js";
 import { projectScopeIncludesFlow, type ProjectContextSearchScope } from "./context-search-scope.js";
 
 // ---------------------------------------------------------------------------
@@ -198,6 +202,39 @@ export class SourceNotSearchedError extends Error {
     super(message);
     this.name = "SourceNotSearchedError";
   }
+}
+
+/**
+ * The one line a strand gets when it did not return results, for every class
+ * of not-returning there is. Classified by error NAME, not `instanceof`: gate
+ * errors may cross bundle copies and an abort can surface as a DOMException.
+ *
+ * The classes are deliberately distinguishable in the text the model reads
+ * (#676: "ran and matched nothing", "never ran" and "failed" had collapsed
+ * into one silent absence). Fold's embedding outage is its own class for the
+ * same reason: `error: Fold API POST /projects/.../search failed (503)` reads
+ * as a broken index, and it is a provider quota that clears itself
+ * (1p-dev/fold#41, fold's issue #39).
+ */
+export function describeStrandFailure(label: string, reason: unknown, timeoutMs: number): string {
+  const name = (reason as { name?: unknown } | null | undefined)?.name;
+  if (name === "GateSkippedError") {
+    return `[${label}] skipped (search backend at capacity)`;
+  }
+  if (name === "TimeoutError" || name === "GateTimeoutError") {
+    return `[${label}] timed out (${timeoutMs}ms)`;
+  }
+  if (isFoldEmbeddingUnavailableError(reason)) {
+    return `[${label}] ${FOLD_EMBEDDING_UNAVAILABLE_MESSAGE}`;
+  }
+  const message = reason instanceof Error ? reason.message : String(reason);
+  if (name === "SourceNotSearchedError") {
+    // Asked for, never asked of the backend. Same `[label] ...` surface as a
+    // failure, because from the caller's side it is one: the source they
+    // requested contributed nothing and the reason is not "no matches".
+    return `[${label}] not searched: ${message}`;
+  }
+  return `[${label}] error: ${message}`;
 }
 
 export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {

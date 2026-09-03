@@ -563,10 +563,10 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
   //   - runFoldBindingHealSweep: ONE-TIME per instance (persisted heal-version
   //     marker next to update-db.json) — verify-and-heal every memory-system
   //     binding + orphan-project sweep. Durable PVC corruption: heal once.
-  //   - runFoldIndexReport: EVERY boot — reads each fold-bound project's stats
-  //     and logs what fold makes of the index, once per change of state. It
-  //     queues nothing: no automatic reindex may follow a health reading
-  //     (operator, 2026-09-03, #681).
+  //   - runFoldIndexReport: EVERY boot — reads each fold-bound project's
+  //     status and stats and logs what fold makes of the index, once per
+  //     change of state. It queues nothing: no automatic reindex may follow a
+  //     health reading (operator, 2026-09-03, #681).
   // Delayed 10s so core-agent memory provisioning (500ms) and the fold
   // backfill (3s) land first; sequential fold calls, never blocks boot.
   void (async () => {

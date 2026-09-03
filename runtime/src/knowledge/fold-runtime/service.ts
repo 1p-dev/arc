@@ -18,13 +18,16 @@ import {
   FoldApiError,
   getFoldBaseUrl,
   type FoldClient,
+  type FoldJobInfo,
   type FoldProject,
   type FoldProjectHealthResponse,
   type FoldProjectPauseDetails,
+  type FoldProjectStats,
   type FoldProjectTokenUsageDay,
   type FoldProjectTokenUsageRange,
   type FoldProjectTokenUsageTotals,
 } from "../fold-client.js";
+import { clampFoldProgress, pickFoldIndexingJob, readFoldJob, type FoldJobReading } from "../fold-job-status.js";
 import { listMemorySystems, type MemorySystemRow } from "../memory-systems.js";
 import { reindexFoldProject, type FoldReindexActionResult } from "./reindex.js";
 import { resolveCandidateProject, type FoldRuntimeReason } from "./resolve-candidate.js";
@@ -88,6 +91,11 @@ export type FoldRuntimeHealthItem = {
     files_skipped?: number;
     skipped_by_reason?: Record<string, number>;
   };
+  /** The job that describes this index right now, read the way fold#41 says
+   *  to read it: a paused job is WAITING, a completed job's `failed_items`
+   *  are permanent per-file failures, and progress never exceeds 100. Null
+   *  when the server would not list jobs for this project. */
+  last_job?: FoldJobReading | null;
   error?: FoldRuntimeItemError;
 };
 
@@ -285,6 +293,51 @@ export function aggregateFoldRuntimeUsage(items: readonly FoldRuntimeUsageItem[]
     daily: [...daily.values()].toSorted((a, b) => a.date.localeCompare(b.date)),
     included,
     unavailable,
+  };
+}
+
+/**
+ * Everything the health route has to say about ONE project, shaped once.
+ *
+ * Two facts live here rather than in each consumer. Fold's reported progress
+ * is clamped into 0..100: it capped the number server-side in 0.5.54 (its
+ * issue #32) but tenant sidecars still run 0.5.50 and 0.5.52, where a resumed
+ * job that re-walks checkpointed items reports more processed items than it
+ * has and a bar renders 137%. And the project's current or last job is read
+ * through `readFoldJob`, so a paused job reaches the UI as waiting rather than
+ * as a failure and a completed pass carries its `failed_items` instead of
+ * looking clean (fold#41).
+ */
+export function foldRuntimeHealthShape(input: {
+  health: FoldProjectHealthResponse;
+  stats: FoldProjectStats | null;
+  jobs: readonly FoldJobInfo[] | null;
+}): {
+  health: FoldProjectHealthResponse;
+  stats?: NonNullable<FoldRuntimeHealthItem["stats"]>;
+  last_job: FoldJobReading | null;
+} {
+  const { health, stats, jobs } = input;
+  const shapedHealth: FoldProjectHealthResponse = {
+    ...health,
+    indexing: { ...health.indexing, progress_percent: clampFoldProgress(health.indexing?.progress_percent) },
+  };
+  const job = pickFoldIndexingJob(jobs, health.indexing?.job_id ?? null);
+  return {
+    health: shapedHealth,
+    ...(stats
+      ? {
+          stats: {
+            total_memories: stats.total_memories,
+            total_links: stats.total_links,
+            memories_by_type: stats.memories_by_type,
+            memories_by_source: stats.memories_by_source,
+            ...(typeof stats.files_skipped === "number" ? { files_skipped: stats.files_skipped } : {}),
+            ...(stats.skipped_by_reason ? { skipped_by_reason: stats.skipped_by_reason } : {}),
+          },
+        }
+      : {}),
+    last_job: job ? readFoldJob(job) : null,
   };
 }
 
@@ -749,9 +802,16 @@ export class FoldRuntimeService {
         } satisfies FoldRuntimeHealthItem;
       }
       try {
-        const [health, statsResult] = await Promise.all([
+        // The jobs read is best-effort colour: per-file indexing failures are
+        // reported per JOB and nowhere else, so without it the UI cannot tell
+        // a clean pass from one that left files unindexed.
+        const [health, statsResult, jobsResult] = await Promise.all([
           target.client.getProjectHealth(target.project.id),
           target.client.getProjectStats(target.project.id).catch(() => null),
+          target.client
+            .listJobs({ project: target.project.id, limit: 5 })
+            .then((page) => page.jobs)
+            .catch(() => null),
         ]);
         return {
           runtime_id: target.runtime_id,
@@ -761,21 +821,7 @@ export class FoldRuntimeService {
             slug: health.project.slug,
             name: health.project.name,
           },
-          health,
-          ...(statsResult
-            ? {
-                stats: {
-                  total_memories: statsResult.total_memories,
-                  total_links: statsResult.total_links,
-                  memories_by_type: statsResult.memories_by_type,
-                  memories_by_source: statsResult.memories_by_source,
-                  ...(typeof statsResult.files_skipped === "number"
-                    ? { files_skipped: statsResult.files_skipped }
-                    : {}),
-                  ...(statsResult.skipped_by_reason ? { skipped_by_reason: statsResult.skipped_by_reason } : {}),
-                },
-              }
-            : {}),
+          ...foldRuntimeHealthShape({ health, stats: statsResult, jobs: jobsResult }),
         } satisfies FoldRuntimeHealthItem;
       } catch (error) {
         return {

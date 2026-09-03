@@ -13,8 +13,8 @@
  *    fresh one-time pass to every instance on the next image roll.
  *
  * 2. `runFoldIndexReport` — CATEGORY 1, every boot, REPORT ONLY. Reads each
- *    fold-bound project's stats and says what Fold makes of its index. It
- *    queues nothing, ever.
+ *    fold-bound project's status and stats and says what Fold makes of its
+ *    index. It queues nothing, ever.
  *
  * The marker is only written after a sweep that could actually talk to Fold —
  * a boot where Fold is down or unconfigured leaves the marker absent so the
@@ -39,7 +39,14 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
-import { FoldApiError, isFoldConfigured, getFoldClient, type FoldProjectStats } from "./fold-client.js";
+import {
+  FoldApiError,
+  isFoldConfigured,
+  getFoldClient,
+  type FoldProjectStats,
+  type FoldProjectStatus,
+} from "./fold-client.js";
+import { clampFoldProgress } from "./fold-job-status.js";
 import { foldPathEquals } from "./fold-manager.js";
 
 type Log = { info?: (msg: string) => void; warn?: (msg: string) => void };
@@ -66,6 +73,10 @@ export interface HealDb {
   /** Last index reading logged per project ref, so the boot report speaks
    *  once per CHANGE of state instead of once per boot. */
   indexReport?: Record<string, string>;
+  /** Per Fold VERSION: does this server answer GET /projects/:id/status? An
+   *  older server is probed once and then left alone until it is upgraded,
+   *  rather than collecting a 404 per project on every boot. */
+  foldProjectStatusSupport?: Record<string, boolean>;
 }
 
 export function healDbPath(mainWorkspace: string): string {
@@ -506,39 +517,99 @@ export async function runFoldNoChunksHeal(opts: {
 }
 
 export interface FoldIndexReportResult {
-  /** Fold-bound projects whose stats were read. */
+  /** Fold-bound projects whose status was read. */
   checked: number;
   /** Refs whose reading CHANGED since the last boot, so a line was logged. */
   reported: string[];
+  /** Projects whose root Fold cannot see. Named separately because no amount
+   *  of indexing fixes one: the root is missing, or it is not mounted into
+   *  the Fold container. */
+  rootMissing: string[];
   errors: Array<{ ref: string; error: string }>;
 }
 
-/** The short reading a boot line carries and the marker compares. `null` when
- *  this Fold reports no file counts at all (pre-0.5.5x), which is reported as
- *  such rather than filled in from a memory count. */
-function foldIndexReading(stats: FoldProjectStats): string | null {
-  const indexed = typeof stats.indexed_files === "number" ? stats.indexed_files : null;
-  const total = typeof stats.total_files === "number" ? stats.total_files : null;
-  if (indexed === null || total === null) {
-    return null;
+/** The indexing half of a project's line, and the part of its fingerprint
+ *  that is a STATE. The percentage is deliberately not in the fingerprint: a
+ *  job creeping from 30% to 55% between two boots is the same state, and
+ *  re-logging it would drown the change that matters. */
+function foldIndexingState(status: FoldProjectStatus): { key: string; text: string } {
+  const indexing = status.indexing ?? {};
+  if (indexing.in_progress === true) {
+    const job = indexing.current_job_id ?? "?";
+    const percent = clampFoldProgress(indexing.progress);
+    return {
+      key: `indexing:${job}`,
+      text: `indexing in progress (job ${job}${percent === null ? "" : `, ${percent}%`})`,
+    };
   }
-  const skipped = typeof stats.files_skipped === "number" ? stats.files_skipped : 0;
-  const failed = typeof stats.failed_items === "number" ? stats.failed_items : 0;
-  return `indexed ${indexed}/${total} file(s), ${skipped} skipped, ${failed} failed`;
+  if (indexing.last_indexed_at) {
+    return { key: `idle:${indexing.last_indexed_at}`, text: `last indexed ${indexing.last_indexed_at}` };
+  }
+  return { key: "idle:never", text: "never indexed" };
+}
+
+/**
+ * What this runtime says about one project's index, in Fold's own numbers.
+ *
+ * `indexed_files_count + files_skipped` should come to
+ * `indexable_files_estimate`; the remainder is the files that failed. Memory
+ * counts are deliberately absent: fold's maintainer confirmed on
+ * 1p-dev/fold#41 that files and memories are unrelated counts (a file
+ * chunks into several memories, a stub or binary file is skipped, a failed
+ * file yields none), so no inequality between them can be a health test.
+ */
+function foldProjectReading(
+  ref: string,
+  status: FoldProjectStatus,
+  stats: FoldProjectStats | null,
+): { fingerprint: string; line: string; rootMissing: boolean } {
+  const filesystem = status.filesystem ?? null;
+  const state = foldIndexingState(status);
+
+  if (filesystem?.root_exists === false) {
+    const root = status.project?.root_path;
+    return {
+      rootMissing: true,
+      fingerprint: "root-missing",
+      // Its own line, with no counts beside it. "11 of 0 files indexed" is not
+      // a fact about this index; it is a fact about a root Fold cannot see.
+      line: `[fold-index] ${ref}: root missing or not mounted; reindex cannot help${root ? ` (${root})` : ""}`,
+    };
+  }
+
+  const indexed = typeof filesystem?.indexed_files_count === "number" ? filesystem.indexed_files_count : null;
+  const estimate =
+    typeof filesystem?.indexable_files_estimate === "number" ? filesystem.indexable_files_estimate : null;
+  if (indexed === null || estimate === null) {
+    // A remote (github/gitlab) project has no `filesystem` block at all.
+    return {
+      rootMissing: false,
+      fingerprint: `no-file-counts|${state.key}`,
+      line: `[fold-index] ${ref}: fold reports no file counts for this project; ${state.text}`,
+    };
+  }
+
+  const skipped = typeof stats?.files_skipped === "number" ? stats.files_skipped : 0;
+  const failed = Math.max(0, estimate - indexed - skipped);
+  const counts =
+    `${indexed} of ${estimate} file(s) indexed, ${skipped} skipped` + (failed > 0 ? `, ${failed} failed` : "");
+  return {
+    rootMissing: false,
+    fingerprint: `${indexed}/${estimate}/${skipped}/${failed}|${state.key}`,
+    line: `[fold-index] ${ref}: ${counts}; ${state.text}`,
+  };
 }
 
 /**
  * Say what Fold makes of each index on this instance. REPORT ONLY: this
  * function queues no indexing work of any kind, and neither may anything that
- * reads its result (#681 — see the file header).
+ * reads its result (#681 -- see the file header).
  *
- * What it reads is Fold's own account of completeness — `indexed_files` and
- * `total_files` from `GET /projects/:id/stats`, with `files_skipped` and
- * `failed_items` beside them, plus `embeddings.available` from `GET /status`.
- * Memory counts are deliberately not used: fold's maintainer confirmed on
- * 1p-dev/fold#41 that files and memories are unrelated counts (a file
- * chunks to several memories, a stub file is skipped, a failed file yields
- * none), so no inequality between them can be a health test.
+ * It reads `GET /projects/:id/status` for completeness and the indexing state,
+ * `GET /projects/:id/stats` for `files_skipped`, and `GET /status` for whether
+ * the server can embed at all. A Fold without the project-status route (before
+ * 0.5.54) is reported as such, once per server version, rather than having a
+ * completeness invented for it.
  *
  * A line is logged once per CHANGE of state. The last reading per project
  * lives in the heal marker beside the sweep versions, so a steady index is
@@ -549,7 +620,7 @@ export async function runFoldIndexReport(opts: {
   logger?: Log;
 }): Promise<FoldIndexReportResult> {
   const { mainWorkspace, logger } = opts;
-  const result: FoldIndexReportResult = { checked: 0, reported: [], errors: [] };
+  const result: FoldIndexReportResult = { checked: 0, reported: [], rootMissing: [], errors: [] };
   if (!isFoldConfigured()) {
     return result;
   }
@@ -558,7 +629,8 @@ export async function runFoldIndexReport(opts: {
     return result;
   }
 
-  const previous = readHealDb(mainWorkspace)?.indexReport ?? {};
+  const before = readHealDb(mainWorkspace);
+  const previous = before?.indexReport ?? {};
   const current: Record<string, string> = {};
   const say = (key: string, fingerprint: string, line: string): void => {
     current[key] = fingerprint;
@@ -568,24 +640,55 @@ export async function runFoldIndexReport(opts: {
     result.reported.push(key);
     logger?.info?.(line);
   };
+  /** For a return to normal: record it, but only speak when we saw the
+   *  abnormal state. "Embeddings available" on a first boot is noise. */
+  const sayOnRecovery = (key: string, fingerprint: string, line: string): void => {
+    const seen = previous[key];
+    current[key] = fingerprint;
+    if (seen === undefined || seen === fingerprint) {
+      return;
+    }
+    result.reported.push(key);
+    logger?.info?.(line);
+  };
 
-  // -- Server-wide: can fold embed at all? ----------------------------------
+  // -- Server-wide: is fold healthy, and can it embed at all? ---------------
   // A provider quota outage shows here, and it explains every `failed` count
   // below. Older servers have no /status; silence is the honest answer then.
+  let version = "unknown";
   try {
     const status = await client.serverStatus();
+    if (typeof status?.version === "string" && status.version.trim()) {
+      version = status.version.trim();
+    }
+    if (status?.status === "degraded") {
+      say("server:status", "degraded", "[fold-index] fold server status: degraded");
+    } else if (typeof status?.status === "string" && status.status) {
+      sayOnRecovery("server:status", status.status, `[fold-index] fold server status: ${status.status}`);
+    }
     const available = status?.embeddings?.available;
     if (available === false) {
+      const detail = status.embeddings?.error?.trim();
       say(
         "server:embeddings",
         "unavailable",
-        "[fold-index] fold reports embeddings UNAVAILABLE — files that fail to embed stay unindexed until it recovers",
+        `[fold-index] fold reports embeddings UNAVAILABLE${detail ? ` (${detail})` : ""} -- files that fail to embed stay unindexed until it recovers`,
       );
     } else if (available === true) {
-      say("server:embeddings", "available", "[fold-index] fold reports embeddings available again");
+      sayOnRecovery("server:embeddings", "available", "[fold-index] fold reports embeddings available again");
     }
   } catch {
-    /* no /status on this server — nothing to report, nothing to invent */
+    /* no /status on this server -- nothing to report, nothing to invent */
+  }
+  if (version === "unknown") {
+    try {
+      const health = await client.health();
+      if (typeof health?.version === "string" && health.version.trim()) {
+        version = health.version.trim();
+      }
+    } catch {
+      /* unreachable between the two calls; the per-project reads will say so */
+    }
   }
 
   // -- Per-project readings --------------------------------------------------
@@ -605,32 +708,52 @@ export async function runFoldIndexReport(opts: {
     targets.push({ ref: `workspace:${w.name ?? w.id}`, projectRef: w.foldProjectId });
   }
 
+  // Whether this Fold answers GET /projects/:id/status at all, remembered per
+  // VERSION: an old server is probed once and then left alone until it is
+  // upgraded, instead of collecting a 404 per project on every boot.
+  const support: Record<string, boolean> = { ...before?.foldProjectStatusSupport };
+  let statusUnavailable = 0;
+
   // A 0.2.2 shared binding puts a memory system and its agent's workspace on
   // the SAME fold project; one project, one reading.
   const seen = new Set<string>();
-  let statsUnavailable = 0;
   for (const { ref, projectRef } of targets) {
     if (seen.has(projectRef)) {
       continue;
     }
     seen.add(projectRef);
     result.checked++;
+    if (support[version] === false) {
+      statusUnavailable++;
+      continue;
+    }
+    let status: FoldProjectStatus;
     try {
-      const reading = foldIndexReading(await client.getProjectStats(projectRef));
-      if (reading === null) {
-        statsUnavailable++;
+      status = await client.getProjectStatus(projectRef);
+    } catch (err) {
+      if (err instanceof FoldApiError && err.status === 404) {
+        // The route is missing, not the project: a project the runtime is
+        // bound to answers this route on every Fold that has it.
+        support[version] = false;
+        statusUnavailable++;
         continue;
       }
-      say(`project:${projectRef}`, reading, `[fold-index] ${ref}: ${reading}`);
-    } catch (err) {
       result.errors.push({ ref, error: err instanceof Error ? err.message : String(err) });
+      continue;
     }
+    support[version] = true;
+    const stats = await client.getProjectStats(projectRef).catch(() => null);
+    const reading = foldProjectReading(ref, status, stats);
+    if (reading.rootMissing) {
+      result.rootMissing.push(projectRef);
+    }
+    say(`project:${projectRef}`, reading.fingerprint, reading.line);
   }
-  if (statsUnavailable > 0) {
+  if (statusUnavailable > 0) {
     say(
-      "server:stats",
-      `unavailable:${statsUnavailable}`,
-      `[fold-index] stats unavailable on this Fold for ${statsUnavailable} project(s) — index completeness is not reported; upgrade fold for indexed_files/total_files`,
+      "server:project-status",
+      `unsupported:${version}:${statusUnavailable}`,
+      `[fold-index] project status unavailable on this Fold (${version}) for ${statusUnavailable} project(s) -- index completeness is not reported; upgrade Fold to 0.5.54 or later`,
     );
   }
 
@@ -639,6 +762,7 @@ export async function runFoldIndexReport(opts: {
     ...(existing ?? { foldMemoryHealVersion: 0 }),
     updatedAt: new Date().toISOString(),
     indexReport: current,
+    foldProjectStatusSupport: support,
   });
   return result;
 }

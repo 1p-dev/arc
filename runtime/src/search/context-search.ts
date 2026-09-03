@@ -72,6 +72,7 @@ import {
   DEFAULT_TOOLS_LIMIT,
   DEFAULT_TRIGGERS_LIMIT,
   UnifiedResult,
+  describeStrandFailure,
   searchCallBudgetMs,
   withTimeout,
 } from "./context-search-shared.js";
@@ -755,24 +756,10 @@ export async function handleSearchWithHits(
       buckets[bucketIdx].results.push(...outcome.value);
     } else {
       const reason = outcome.reason;
-      // Classify by error name, not instanceof: gate errors may cross bundle
-      // copies, and an abort can surface as a DOMException (not an Error).
-      const name = (reason as { name?: unknown } | null | undefined)?.name;
-      if (name === "GateSkippedError") {
+      if ((reason as { name?: unknown } | null | undefined)?.name === "GateSkippedError") {
         backpressureSkips++;
-        buckets[bucketIdx].errors.push(`[${label}] skipped (search backend at capacity)`);
-      } else if (name === "TimeoutError" || name === "GateTimeoutError") {
-        buckets[bucketIdx].errors.push(`[${label}] timed out (${searches[i].timeoutMs}ms)`);
-      } else if (name === "SourceNotSearchedError") {
-        // Asked for, never asked of the backend. Same `[label] ...` surface as
-        // a failure, because from the caller's side it is one: the source they
-        // requested contributed nothing and the reason is not "no matches".
-        const msg = reason instanceof Error ? reason.message : String(reason);
-        buckets[bucketIdx].errors.push(`[${label}] not searched: ${msg}`);
-      } else {
-        const msg = reason instanceof Error ? reason.message : String(reason);
-        buckets[bucketIdx].errors.push(`[${label}] error: ${msg}`);
       }
+      buckets[bucketIdx].errors.push(describeStrandFailure(label, reason, searches[i].timeoutMs));
     }
   }
 

@@ -1,6 +1,29 @@
 import { getFoldClient } from "./fold-client.js";
+import { readFoldJob, type FoldJobReading } from "./fold-job-status.js";
 import { FoldReindexActionError, reindexFoldProject } from "./fold-runtime/reindex.js";
 import { getMemorySystem } from "./memory-systems.js";
+
+/**
+ * What became of the job the rebuild just queued, in fold#41's terms: a
+ * PAUSED job is Fold holding the work for a provider outage and resuming it
+ * itself, not a failure and not something to queue again (#681); a completed
+ * pass carries the files it could not index. Best-effort -- the rebuild was
+ * queued whether or not this read succeeds, and the answer must say so.
+ */
+async function readQueuedJob(
+  client: { getJob: (jobId: string) => Promise<unknown> },
+  jobId: string | null | undefined,
+): Promise<FoldJobReading | null> {
+  if (!jobId) {
+    return null;
+  }
+  try {
+    const info = await client.getJob(jobId);
+    return info ? readFoldJob(info as Parameters<typeof readFoldJob>[0]) : null;
+  } catch {
+    return null;
+  }
+}
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -73,6 +96,7 @@ export function createMemorySystemRebuildFoldTool() {
           fold_project_id: row.fold_project_id,
           job_id: rebuild.job_id,
           job_status: rebuild.status,
+          job: await readQueuedJob(client, rebuild.job_id),
           requested_force: true,
           effective_force: true,
           deduplicated: rebuild.deduplicated,
