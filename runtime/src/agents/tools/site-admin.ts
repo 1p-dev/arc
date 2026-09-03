@@ -22,6 +22,7 @@ import { acquireConfigLock, composeAgentsIntoConfig } from "../../config/mutate.
 import { updateGateCurrentVersion } from "../../infra/boot-state.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { getEasyBuildInfo } from "../../platform/build-info.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   beginUpdateWalkthrough,
   clearUpdateGate,
@@ -522,7 +523,7 @@ async function writeConfig(
     const failures: string[] = [];
     if (writeError) {
       failures.push(
-        `writeConfigFile failed after the write began: ${writeError instanceof Error ? writeError.message : String(writeError)}`,
+        `writeConfigFile failed after the write began: ${writeError instanceof Error ? writeError.message : textFromUnknown(writeError)}`,
       );
     }
     if (rootMismatch.changeCount > 0) {
@@ -1421,7 +1422,7 @@ export function createSiteAdminTool(sessionKey?: string) {
         }
 
         default:
-          return err("unknown_action", `Unknown action '${action}'`);
+          return err("unknown_action", `Unknown action '${textFromUnknown(action)}'`);
       }
     },
   };

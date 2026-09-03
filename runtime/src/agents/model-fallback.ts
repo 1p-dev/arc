@@ -19,6 +19,7 @@ import {
 } from "../sessions/model-fit-check.js";
 import { resolveThreadSize, type ThreadMeasurement } from "../sessions/thread-size.js";
 import { formatRawAssistantErrorForUi } from "../shared/assistant-error-format.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { abortLogFields, makeAbortReason } from "./abort-reason.js";
 import {
@@ -1502,7 +1503,7 @@ export async function runWithModelFallback<T>(params: {
         const fitText = formatContextFit(requiredTokens, candidateContextWindow ?? 0);
         const error = compactionError
           ? `Skipped: ${fitText}; compaction failed: ${
-              compactionError instanceof Error ? compactionError.message : String(compactionError)
+              compactionError instanceof Error ? compactionError.message : textFromUnknown(compactionError)
             }`
           : `Skipped: ${fitText}`;
         attempts.push({

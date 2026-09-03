@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { textFromUnknown } from "../shared/unknown-text.js";
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
@@ -507,7 +508,7 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
     });
 
     globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
-      const url = String(input);
+      const url = textFromUnknown(input);
       if (url.includes("/copilot_internal/v2/token")) {
         return new Response(
           JSON.stringify({
@@ -551,7 +552,7 @@ describe("pinned pi-ai OAuth refresh-stage patch", () => {
     });
 
     globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
-      const url = String(input);
+      const url = textFromUnknown(input);
       if (url.endsWith("/v1/oauth")) {
         return new Response(
           JSON.stringify({

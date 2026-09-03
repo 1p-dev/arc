@@ -13,6 +13,7 @@ import {
   readSettings,
   registerMemorySystem,
 } from "../knowledge/memory-systems.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { upsertRow } from "./apply-entities.js";
 import { assertUnder, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./apply-fs.js";
 import type { EntityApplier } from "./apply-types.js";
@@ -133,7 +134,7 @@ export const contactListApplier: EntityApplier = {
       ctx.stagingDir,
       `contactLists/${flowArchiveSegment(entity.id)}/bundle.json`,
     );
-    if (String(bundle.list.id ?? "") !== entity.id) {
+    if (textFromUnknown(bundle.list.id ?? "") !== entity.id) {
       throw new Error(`contact list id mismatch: ${entity.id}`);
     }
     const db = getDb();
@@ -141,14 +142,14 @@ export const contactListApplier: EntityApplier = {
     const channelIdMap = new Map<string, string>();
     const targetAccountByChannelId = new Map<string, unknown>();
     for (const contact of bundle.contacts) {
-      const sourceId = String(contact.id ?? "");
+      const sourceId = textFromUnknown(contact.id ?? "");
       const existing = db.prepare("SELECT listId FROM contacts WHERE id = ?").get(...sqlParams(sourceId)) as
         | { listId: string }
         | undefined;
       contactIdMap.set(sourceId, existing && existing.listId !== targetId ? randomUUID() : sourceId);
     }
     for (const channel of bundle.channels) {
-      const sourceId = String(channel.id ?? "");
+      const sourceId = textFromUnknown(channel.id ?? "");
       const existing = db
         .prepare("SELECT listId, account FROM contact_channels WHERE id = ?")
         .get(...sqlParams(sourceId)) as { listId: string; account?: unknown } | undefined;
@@ -161,7 +162,7 @@ export const contactListApplier: EntityApplier = {
     db.prepare("DELETE FROM contacts WHERE listId = ?").run(...sqlParams(targetId));
     upsertRow("contact_lists", { ...bundle.list, id: targetId });
     for (const contact of bundle.contacts) {
-      const sourceId = String(contact.id ?? "");
+      const sourceId = textFromUnknown(contact.id ?? "");
       upsertRow("contacts", {
         ...contact,
         id: contactIdMap.get(sourceId) ?? sourceId,
@@ -169,8 +170,8 @@ export const contactListApplier: EntityApplier = {
       });
     }
     for (const channel of bundle.channels) {
-      const sourceId = String(channel.id ?? "");
-      const sourceContactId = String(channel.contactId ?? "");
+      const sourceId = textFromUnknown(channel.id ?? "");
+      const sourceContactId = textFromUnknown(channel.contactId ?? "");
       upsertRow("contact_channels", {
         ...channel,
         id: channelIdMap.get(sourceId) ?? sourceId,
@@ -185,7 +186,7 @@ export const contactListApplier: EntityApplier = {
         db.prepare("UPDATE contact_channels SET notifyVia = ? WHERE id = ?").run(
           ...sqlParams(
             channelIdMap.get(channel.notifyVia) ?? channel.notifyVia,
-            channelIdMap.get(String(channel.id ?? "")) ?? channel.id,
+            channelIdMap.get(textFromUnknown(channel.id ?? "")) ?? channel.id,
           ),
         );
       }

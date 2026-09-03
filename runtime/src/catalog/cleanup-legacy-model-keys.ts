@@ -12,6 +12,7 @@
 import { createRequire } from "node:module";
 import { easyStatePath as statePath } from "../canon/paths.js";
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 
 const require = createRequire(import.meta.url);
 
@@ -64,7 +65,7 @@ export async function cleanupLegacyModelKeys(params: {
         }
         for (const entry of agentsWithModel) {
           delete entry.model;
-          removed.push(`agents.list[${String(entry.id ?? "?")}].model`);
+          removed.push(`agents.list[${textFromUnknown(entry.id ?? "?")}].model`);
         }
         return removed;
         // Generous lock budget: boot writers queue on the shared config lock.

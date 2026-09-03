@@ -8,6 +8,7 @@ import { relativeWithin } from "../canon/paths.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { listContactLists } from "../flowdown/runtime/contacts.js";
 import { getMemorySystem, listMemorySystems } from "../knowledge/memory-systems.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { depId } from "./manifest.js";
 import { walkFilesAsync } from "./pack-files.js";
 import { flowArchiveSegment } from "./pack-flows.js";
@@ -173,7 +174,7 @@ export const contactListPacker: EntityPacker = {
     return {
       type: "contactList",
       id,
-      name: String(list.name ?? id),
+      name: textFromUnknown(list.name ?? id),
       path,
       sha256: sha256Buffer(buf),
       bytes: buf.length,

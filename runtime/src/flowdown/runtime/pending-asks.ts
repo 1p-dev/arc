@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import type { SQLInputValue } from "node:sqlite";
 import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { type AskKind, type PendingAsk, type PendingAskStatus } from "./types.js";
 
 // ---------------------------------------------------------------------------
@@ -33,9 +34,9 @@ function rowToAsk(row: Row): PendingAsk {
     hardDeadline: String(row.hardDeadline),
     extendedByMs: Number(row.extendedByMs),
     lastActivityAt: String(row.lastActivityAt),
-    resultPayload: row.resultPayload == null ? null : JSON.parse(String(row.resultPayload)),
+    resultPayload: row.resultPayload == null ? null : JSON.parse(textFromUnknown(row.resultPayload)),
     failureReason: (row.failureReason as string | null) ?? null,
-    metadata: row.metadata == null ? null : JSON.parse(String(row.metadata)),
+    metadata: row.metadata == null ? null : JSON.parse(textFromUnknown(row.metadata)),
     createdAt: String(row.createdAt),
     completedAt: (row.completedAt as string | null) ?? null,
   };

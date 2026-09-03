@@ -1,14 +1,15 @@
 import { getOrchestrationDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { DomainEvent, DomainEventQuery, DomainEventRecord, DomainEventSink } from "./types.js";
 
 function rowToDomainEvent(row: Record<string, unknown>): DomainEventRecord {
   return {
     seq: Number(row.seq ?? 0),
-    type: String(row.type ?? "job.updated") as DomainEventRecord["type"],
-    scopeKey: String(row.scopeKey ?? ""),
-    entityType: String(row.entityType ?? "job") as DomainEventRecord["entityType"],
-    entityId: String(row.entityId ?? ""),
-    createdAt: String(row.createdAt ?? ""),
+    type: textFromUnknown(row.type ?? "job.updated") as DomainEventRecord["type"],
+    scopeKey: textFromUnknown(row.scopeKey ?? ""),
+    entityType: textFromUnknown(row.entityType ?? "job") as DomainEventRecord["entityType"],
+    entityId: textFromUnknown(row.entityId ?? ""),
+    createdAt: textFromUnknown(row.createdAt ?? ""),
     jobId: asOptionalString(row.jobId),
     workspaceId: asOptionalString(row.workspaceId),
     taskId: asOptionalString(row.taskId),

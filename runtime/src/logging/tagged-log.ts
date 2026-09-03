@@ -23,6 +23,7 @@
 //   for hours in job 474d0ec4.
 
 import type { PluginLogger } from "../plugins/types.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 
 export type LogLevel = "info" | "warn" | "error";
 
@@ -56,7 +57,7 @@ function fmt(v: unknown): string {
   if (v === null || v === undefined) {
     return "";
   }
-  const s = String(v).replace(/\s+/g, " ").trim();
+  const s = textFromUnknown(v).replace(/\s+/g, " ").trim();
   if (s.length === 0) {
     return '""';
   }

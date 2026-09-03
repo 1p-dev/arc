@@ -32,6 +32,7 @@ import { resolveEasyBundledTemplatesDir } from "../canon/bundled-templates.js";
 import { easyConfigHomePath as configHomePath } from "../canon/paths.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -333,7 +334,7 @@ async function loadTemplatesFromDir(
       // (e.g. "AI Engineer"). Interpret that as `title` for back-compat;
       // leave `name` holding the same value so existing UI keeps rendering.
       // Operators personalise the friendly name at create time in the Forge.
-      const roleLabel = String(meta.title ?? meta.name ?? id);
+      const roleLabel = textFromUnknown(meta.title ?? meta.name ?? id);
       // Check for a co-located avatar image (<slug>.webp / .png / .jpg).
       // Skipped in lite mode -- the lite shape has no avatar.
       let avatarDataUrl: string | undefined;
@@ -356,21 +357,21 @@ async function loadTemplatesFromDir(
 
       templates.push({
         id,
-        name: String(meta.name ?? id),
+        name: textFromUnknown(meta.name ?? id),
         title: roleLabel,
-        domain: String(meta.domain ?? "general"),
-        description: String(meta.description ?? ""),
+        domain: textFromUnknown(meta.domain ?? "general"),
+        description: textFromUnknown(meta.description ?? ""),
         capabilities: toStringArray(meta.capabilities),
-        strengths: String(meta.strengths ?? meta.description ?? ""),
+        strengths: textFromUnknown(meta.strengths ?? meta.description ?? ""),
         antiPatterns: toStringArray(meta.antiPatterns),
-        emoji: String(meta.emoji ?? ""),
-        category: String(meta.category ?? "general"),
+        emoji: textFromUnknown(meta.emoji ?? ""),
+        category: textFromUnknown(meta.category ?? "general"),
         source,
         format: "simple",
         body: body.trim(),
-        sourceUrl: meta.source_url ? String(meta.source_url) : undefined,
-        sourceProject: meta.source_project ? String(meta.source_project) : undefined,
-        credit: meta.credit ? String(meta.credit) : undefined,
+        sourceUrl: meta.source_url ? textFromUnknown(meta.source_url) : undefined,
+        sourceProject: meta.source_project ? textFromUnknown(meta.source_project) : undefined,
+        credit: meta.credit ? textFromUnknown(meta.credit) : undefined,
         searchKeywords: (() => {
           const kw = toStringArray(meta.searchKeywords ?? meta.search_keywords);
           return kw.length > 0 ? kw : undefined;
@@ -676,11 +677,11 @@ async function loadPack(
   const { sections: roleSections, order: sectionOrder } = parseRoleSections(body);
 
   const sandboxFlag = meta.sandbox === true || meta.sandbox === "true";
-  const category = String(meta.category ?? (sandboxFlag ? "customer-facing" : "general"));
+  const category = textFromUnknown(meta.category ?? (sandboxFlag ? "customer-facing" : "general"));
   const credit = meta.credit
     ? typeof meta.credit === "object" && meta.credit !== null
       ? ((meta.credit as { author?: string }).author ?? "")
-      : String(meta.credit)
+      : textFromUnknown(meta.credit)
     : undefined;
   const creditObj =
     meta.credit && typeof meta.credit === "object" && meta.credit !== null
@@ -691,34 +692,35 @@ async function loadPack(
   // to `name` if a pack only has the old-style single field. The friendly
   // `name` in a pack is the suggested personal label (e.g. "Jake") --
   // operators can override it in the Forge.
-  const title = String(meta.title ?? meta.name ?? id);
+  const title = textFromUnknown(meta.title ?? meta.name ?? id);
   return {
     id,
-    name: String(meta.name ?? ""),
+    name: textFromUnknown(meta.name ?? ""),
     title,
-    domain: String(meta.domain ?? (sandboxFlag ? "support" : "general")),
-    description: String(meta.description ?? ""),
+    domain: textFromUnknown(meta.domain ?? (sandboxFlag ? "support" : "general")),
+    description: textFromUnknown(meta.description ?? ""),
     capabilities: toStringArray(meta.capabilities),
-    strengths: String(meta.strengths ?? meta.description ?? ""),
+    strengths: textFromUnknown(meta.strengths ?? meta.description ?? ""),
     antiPatterns: toStringArray(meta.antiPatterns ?? meta.anti_patterns),
-    emoji: String(meta.emoji ?? ""),
+    emoji: textFromUnknown(meta.emoji ?? ""),
     category,
     source,
     format: "pack",
     body,
-    sourceUrl: creditObj?.sourceUrl ?? creditObj?.source_url ?? (meta.source_url ? String(meta.source_url) : undefined),
+    sourceUrl:
+      creditObj?.sourceUrl ?? creditObj?.source_url ?? (meta.source_url ? textFromUnknown(meta.source_url) : undefined),
     sourceProject:
       creditObj?.sourceProject ??
       creditObj?.source_project ??
-      (meta.source_project ? String(meta.source_project) : undefined),
+      (meta.source_project ? textFromUnknown(meta.source_project) : undefined),
     credit,
     searchKeywords: (() => {
       const kw = toStringArray(meta.searchKeywords ?? meta.search_keywords);
       return kw.length > 0 ? kw : undefined;
     })(),
     sandbox: sandboxFlag,
-    channel: meta.channel ? String(meta.channel) : undefined,
-    owner: meta.owner ? String(meta.owner) : undefined,
+    channel: meta.channel ? textFromUnknown(meta.channel) : undefined,
+    owner: meta.owner ? textFromUnknown(meta.owner) : undefined,
     skills,
     tools,
     knowledge: knowledgeFiles.length > 0 ? knowledgeFiles : undefined,

@@ -37,6 +37,7 @@ import { withLoopbackGateway, type LoopbackGatewayClient } from "../../../gatewa
 import { emitSessionIndexUpdated } from "../../../infra/domain-events/publishers.js";
 import { loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "../../../sessions/session-files.js";
 import { readTranscript } from "../../../sessions/transcript-read.js";
+import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { getTrashItem } from "../../../trash/store.js";
 
 function ok(data: Record<string, unknown>) {
@@ -836,7 +837,7 @@ export function createSessionsBatchTool() {
                   key,
                   do: op.do,
                   ok: false,
-                  error: `unsupported op: ${op.do}`,
+                  error: `unsupported op: ${textFromUnknown(op.do)}`,
                 });
               }
             } catch (e) {

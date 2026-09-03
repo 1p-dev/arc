@@ -1,3 +1,6 @@
+import { createHash, randomBytes } from "node:crypto";
+import WebSocket from "ws";
+import { ROUTING_SURFACE_HEADER, isWireHeaderName } from "../canon/wire-headers.js";
 /**
  * The runtime's end of the shared voice-bot tunnel.
  *
@@ -7,9 +10,7 @@
  * streamed back, and `control.*` requests start, acknowledge, end and configure
  * calls through the same registry the `voice.*` RPCs use.
  */
-import { createHash, randomBytes } from "node:crypto";
-import WebSocket from "ws";
-import { ROUTING_SURFACE_HEADER, isWireHeaderName } from "../canon/wire-headers.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { setAgentVoiceConfig } from "./config.js";
 import { resolveVoiceCredentials } from "./credentials.js";
 import {
@@ -91,7 +92,7 @@ export class VoiceTunnelClient {
     try {
       this.ws = new WebSocket(url);
     } catch (err) {
-      this.logger.warn(`[voice-tunnel] connection failed: ${err}`);
+      this.logger.warn(`[voice-tunnel] connection failed: ${textFromUnknown(err)}`);
       this.scheduleReconnect();
       return;
     }
@@ -114,7 +115,7 @@ export class VoiceTunnelClient {
     });
 
     this.ws.on("close", (code: number, reason: Buffer) => {
-      this.logger.info(`[voice-tunnel] disconnected: code=${code} reason=${reason}`);
+      this.logger.info(`[voice-tunnel] disconnected: code=${code} reason=${textFromUnknown(reason)}`);
       this.authenticated = false;
       this.capabilities.clear();
       this.ws = null;
@@ -338,7 +339,7 @@ export class VoiceTunnelClient {
         this.send({ type: "stream_chunk", id: correlationId, data: chunk });
       }
     } catch (err) {
-      this.logger.warn(`[voice-tunnel] stream read error: ${err}`);
+      this.logger.warn(`[voice-tunnel] stream read error: ${textFromUnknown(err)}`);
     } finally {
       reader.releaseLock();
       this.send({ type: "stream_end", id: correlationId });

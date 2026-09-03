@@ -1,5 +1,6 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { materialisePack } from "../forge/pack-source.js";
 import { ForgePackOpenInput } from "./registry/tool-schemas.js";
 
@@ -40,7 +41,7 @@ export function createForgePackOpenTool() {
       "Open a BUNDLED PEK pack for reading/distilling (the 'hybrid' = synthesise-with-pack-inputs flow). Returns the pack's on-disk dir + a manifest (ROLE body, skill slugs + descriptions, welcome-pek presence). Read the skill bodies under <dir>/skills/<slug>/SKILL.md to seed `synthesise-peks` from an existing pack. Read-only: installs nothing, creates no agent. (A synthesised pack you just made is already a dir you can read directly -- use this for catalogue packs.)",
     parameters: ForgePackOpenInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const packId = String(params?.packId ?? "").trim();
+      const packId = textFromUnknown(params?.packId ?? "").trim();
       if (!packId) {
         return toolText({ ok: false, error: "missing_packId", message: "forge_pack_open requires a `packId`." });
       }

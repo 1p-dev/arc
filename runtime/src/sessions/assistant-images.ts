@@ -16,6 +16,7 @@
 import * as crypto from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
+import { textFromUnknown } from "../shared/unknown-text.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -181,7 +182,7 @@ export async function saveAssistantImages(params: {
         originalUrl: img.url,
       });
     } catch (err) {
-      params.logger?.warn(`assistant-images: failed to save image block ${img.blockIndex}: ${err}`);
+      params.logger?.warn(`assistant-images: failed to save image block ${img.blockIndex}: ${textFromUnknown(err)}`);
     }
   }
 

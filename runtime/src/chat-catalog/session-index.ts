@@ -6,6 +6,7 @@ import {
   getSessionProjectIds,
   setSessionProjectIds as setStoredSessionProjectIds,
 } from "../projects/store.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { CHAT_TRASH_TYPE, reconcileChatMissingFromRuntime, trashChatRestore } from "../trash/chat-trash.js";
 import { getChatCatalogDb as getDb } from "./store.js";
 
@@ -418,36 +419,36 @@ export function titleTextFromMessage(text: string): string {
 function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
   const unreadAgentCount = Math.max(0, Number(row.unreadAgentCount ?? 0));
   return {
-    sessionKey: String(row.sessionKey ?? ""),
-    sessionId: row.sessionId != null ? String(row.sessionId) : "",
-    agentId: row.agentId != null ? String(row.agentId) : "main",
-    projectId: row.projectId != null ? String(row.projectId) : DEFAULT_PROJECT_ID,
-    title: row.title != null ? String(row.title) : null,
+    sessionKey: textFromUnknown(row.sessionKey ?? ""),
+    sessionId: row.sessionId != null ? textFromUnknown(row.sessionId) : "",
+    agentId: row.agentId != null ? textFromUnknown(row.agentId) : "main",
+    projectId: row.projectId != null ? textFromUnknown(row.projectId) : DEFAULT_PROJECT_ID,
+    title: row.title != null ? textFromUnknown(row.title) : null,
     isPinned: row.isPinned === 1 || row.isPinned === true,
     isArchived: row.isArchived === 1 || row.isArchived === true,
     unread: unreadAgentCount > 0 || row.unread === 1 || row.unread === true,
     unreadAgentCount,
-    pinLabel: row.pinLabel != null ? String(row.pinLabel) : null,
-    kind: row.kind != null ? String(row.kind) : null,
-    model: row.model != null ? String(row.model) : null,
-    modelProvider: row.modelProvider != null ? String(row.modelProvider) : null,
+    pinLabel: row.pinLabel != null ? textFromUnknown(row.pinLabel) : null,
+    kind: row.kind != null ? textFromUnknown(row.kind) : null,
+    model: row.model != null ? textFromUnknown(row.model) : null,
+    modelProvider: row.modelProvider != null ? textFromUnknown(row.modelProvider) : null,
     messageCount: Number(row.messageCount ?? 0),
     durationMs: row.durationMs != null ? Number(row.durationMs) : null,
-    firstText: row.firstText != null ? String(row.firstText) : null,
-    lastText: row.lastText != null ? String(row.lastText) : null,
-    firstTextAt: row.firstTextAt != null ? String(row.firstTextAt) : null,
-    lastTextAt: row.lastTextAt != null ? String(row.lastTextAt) : null,
+    firstText: row.firstText != null ? textFromUnknown(row.firstText) : null,
+    lastText: row.lastText != null ? textFromUnknown(row.lastText) : null,
+    firstTextAt: row.firstTextAt != null ? textFromUnknown(row.firstTextAt) : null,
+    lastTextAt: row.lastTextAt != null ? textFromUnknown(row.lastTextAt) : null,
     inputTokens: Number(row.inputTokens ?? 0),
     outputTokens: Number(row.outputTokens ?? 0),
     totalTokens: Number(row.totalTokens ?? 0),
     lastTurnPromptTokens: Number(row.lastTurnPromptTokens ?? 0),
-    createdAt: String(row.createdAt ?? ""),
-    updatedAt: String(row.updatedAt ?? ""),
-    deletedAt: row.deletedAt != null ? String(row.deletedAt) : null,
-    handoffFromSessionKey: row.handoffFromSessionKey != null ? String(row.handoffFromSessionKey) : null,
-    handoffFromAgentId: row.handoffFromAgentId != null ? String(row.handoffFromAgentId) : null,
-    currentPreview: row.currentPreview != null ? String(row.currentPreview) : null,
-    titleSource: row.titleSource != null ? String(row.titleSource) : null,
+    createdAt: textFromUnknown(row.createdAt ?? ""),
+    updatedAt: textFromUnknown(row.updatedAt ?? ""),
+    deletedAt: row.deletedAt != null ? textFromUnknown(row.deletedAt) : null,
+    handoffFromSessionKey: row.handoffFromSessionKey != null ? textFromUnknown(row.handoffFromSessionKey) : null,
+    handoffFromAgentId: row.handoffFromAgentId != null ? textFromUnknown(row.handoffFromAgentId) : null,
+    currentPreview: row.currentPreview != null ? textFromUnknown(row.currentPreview) : null,
+    titleSource: row.titleSource != null ? textFromUnknown(row.titleSource) : null,
     titleSetByUser: row.titleSource === "user",
     titleSetByAuto: row.titleSource === "auto",
   };
@@ -1395,7 +1396,7 @@ export function sessionIndexGetUsage(sessionKey: string): SessionIndexUsageRow |
     return null;
   }
   return {
-    sessionId: row.sessionId != null ? String(row.sessionId) : "",
+    sessionId: row.sessionId != null ? textFromUnknown(row.sessionId) : "",
     inputTokens: normalizeTokenCount(row.inputTokens), // secret-scan-ok -- numeric usage count
     lastTurnPromptTokens: normalizeTokenCount(row.lastTurnPromptTokens), // secret-scan-ok -- numeric usage count
     contextProjectionSource:

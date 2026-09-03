@@ -28,6 +28,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { getEasyBuildInfo } from "../platform/build-info.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { closeEasyDb, setEasyDbPathForTests } from "./database.js";
 import {
   ensureOrchestrationSchema,
@@ -167,7 +168,7 @@ function readRecordedStoreVersion(db: DatabaseSync): RecordedStoreVersion {
     return { state: "absent" };
   }
 
-  const recorded = String(row.value);
+  const recorded = textFromUnknown(row.value);
   let parsed: unknown;
   try {
     parsed = JSON.parse(recorded);

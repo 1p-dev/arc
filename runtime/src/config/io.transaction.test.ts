@@ -13,6 +13,7 @@ import {
   clearSecretsRuntimeSnapshot,
   prepareSecretsRuntimeSnapshot,
 } from "../secrets/runtime.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { AGENT_FILE_SCHEMA_VERSION, writeAgentDeletionTombstone } from "./agent-files.js";
 import { clearConfigRecoveryAttempted } from "./io-recovery.js";
@@ -285,7 +286,7 @@ function createFsWithTempWriteHook(params: {
         return Reflect.get(target, property, receiver) as unknown;
       }
       return async (...args: Parameters<typeof fsSync.promises.writeFile>) => {
-        const destination = String(args[0]);
+        const destination = textFromUnknown(args[0]);
         const base = path.basename(destination);
         if (
           !injected &&
@@ -376,7 +377,7 @@ function createFsWithBackupTempFailure(params: { configPath: string; error: Erro
         return Reflect.get(target, property, receiver) as unknown;
       }
       return async (...args: Parameters<typeof fsSync.promises.writeFile>) => {
-        const destination = String(args[0]);
+        const destination = textFromUnknown(args[0]);
         const base = path.basename(destination);
         if (
           path.dirname(destination) === path.dirname(params.configPath) &&
@@ -2274,7 +2275,7 @@ describe("config transaction side-effect boundary", () => {
         let injected = false;
         const writeSpy = vi.spyOn(fsSync.promises, "writeFile").mockImplementation(async (...args) => {
           const result = await realWriteFile(...args);
-          const destination = String(args[0]);
+          const destination = textFromUnknown(args[0]);
           const base = path.basename(destination);
           if (
             !injected &&

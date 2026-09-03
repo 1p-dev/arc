@@ -11,6 +11,7 @@ import { getLatestSuccessfulFlowBuild } from "../flowdown/builds/registry.js";
 import { listFlows, type FlowSummary } from "../flowdown/list.js";
 import { getFlowProvider, listFlowProviders } from "../flowdown/store/provider-registry.js";
 import type { FlowTriggerRuntimeState } from "../flowdown/store/trigger-registry.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { depId } from "./manifest.js";
 import { loadWorkspace } from "./pack-entities.js";
 import { isSecretPath, walkFilesAsync } from "./pack-files.js";
@@ -321,7 +322,7 @@ export const flowProviderPacker: EntityPacker = {
     return {
       type: "flowProvider",
       id,
-      name: String(row.name ?? id),
+      name: textFromUnknown(row.name ?? id),
       path,
       sha256: sha256Buffer(buf),
       bytes: buf.length,

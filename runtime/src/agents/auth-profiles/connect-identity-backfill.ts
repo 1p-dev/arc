@@ -11,6 +11,7 @@
  */
 
 import { resolveEasyCanonicalAuthDir as getCanonicalAuthDir } from "../../canon/paths.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   ACCOUNT_PROVIDERS,
   accountBackfillAttempts,
@@ -89,7 +90,7 @@ async function backfillIdentitiesForConnect(
       }
     } catch (err) {
       log.warn(
-        `Connect-time identity backfill failed for ${pid}: ${err} -- leaving it unproven (the connect will get a new profile instead of overwriting it)`,
+        `Connect-time identity backfill failed for ${pid}: ${textFromUnknown(err)} -- leaving it unproven (the connect will get a new profile instead of overwriting it)`,
       );
     }
   }
@@ -106,7 +107,7 @@ export async function backfillIdentitiesForOAuthConnect(
     const store = loadAuthStore(getCanonicalAuthDir());
     await backfillIdentitiesForConnect(provider, account, store, log);
   } catch (err) {
-    log.warn(`OAuth identity backfill failed for ${provider}; continuing safely: ${err}`);
+    log.warn(`OAuth identity backfill failed for ${provider}; continuing safely: ${textFromUnknown(err)}`);
   }
 }
 

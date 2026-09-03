@@ -42,6 +42,7 @@ import {
   type ResolvedEntityLink,
 } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { getAgentWorkspaceIdSync } from "../workspaces/manager.js";
 import type { ProjectSearchMembership } from "./project-membership.js";
 
@@ -269,5 +270,5 @@ export function filterProjectSkillShadows(
   if (!projectSkillNames?.size) {
     return hits;
   }
-  return hits.filter((hit) => hit.type !== "skill" || !projectSkillNames.has(String(hit.skill_key ?? "")));
+  return hits.filter((hit) => hit.type !== "skill" || !projectSkillNames.has(textFromUnknown(hit.skill_key ?? "")));
 }

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { resolveEasyConfigPath as getConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { depId } from "./manifest.js";
 import { isSecretPath, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker, ListedEntity } from "./pack-types.js";
@@ -79,7 +80,7 @@ export const jobPacker: EntityPacker = {
     const deps = new Set<string>();
     // Workspaces referenced by the job (stored as JSON array of ids).
     try {
-      const ws = JSON.parse(String(bundle.job.workspaces ?? "[]")) as string[];
+      const ws = JSON.parse(textFromUnknown(bundle.job.workspaces ?? "[]")) as string[];
       for (const wid of ws) {
         if (wid) {
           deps.add(depId("workspace", wid));
@@ -114,7 +115,7 @@ export const jobPacker: EntityPacker = {
     return {
       type: "job",
       id,
-      name: String(bundle.job.title ?? id),
+      name: textFromUnknown(bundle.job.title ?? id),
       path,
       sha256: sha256Buffer(buf),
       bytes: buf.length,

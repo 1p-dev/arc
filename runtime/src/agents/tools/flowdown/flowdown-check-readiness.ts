@@ -44,6 +44,7 @@ import { listRuns as listFlowRuns } from "../../../flowdown/store/runs.js";
 import type { FlowTriggerSubscription } from "../../../flowdown/store/trigger-registry.js";
 import { withLoopbackGateway } from "../../../gateway/loopback/client.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../../../jobs/model/coordination-context.js";
+import { textFromUnknown } from "../../../shared/unknown-text.js";
 import type { WorkspaceCallerContext } from "../../../workspaces/access.js";
 import { resolveAgentFlowPath } from "./flowdown-lint.js";
 
@@ -678,7 +679,7 @@ function latestDurableNaturalIngressAt(params: {
       continue;
     }
     const triggeredBy = isPlainObject(run.triggeredBy) ? run.triggeredBy : {};
-    if (triggeredBy.kind !== "trigger" || !subscriptionIds.has(String(triggeredBy.ref ?? ""))) {
+    if (triggeredBy.kind !== "trigger" || !subscriptionIds.has(textFromUnknown(triggeredBy.ref ?? ""))) {
       continue;
     }
     const trigger = isPlainObject(run.inputs.trigger) ? run.inputs.trigger : {};

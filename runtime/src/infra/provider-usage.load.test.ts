@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { createProviderUsageFetch, makeResponse } from "../test-utils/provider-usage-fetch.js";
 import { loadProviderUsageSummary, resetProviderUsageSummaryCacheForTests } from "./provider-usage.load.js";
 import { ignoredErrors } from "./provider-usage.shared.js";
@@ -69,7 +70,9 @@ describe("provider-usage.load", () => {
     expect(summary.providers.find((provider) => provider.provider === "github-copilot")?.windows).toEqual([
       { label: "Chat", usedPercent: 20 },
     ]);
-    expect(mockFetch.mock.calls.some(([input]) => String(input).includes("cloudcode-pa.googleapis.com"))).toBe(false);
+    expect(mockFetch.mock.calls.some(([input]) => textFromUnknown(input).includes("cloudcode-pa.googleapis.com"))).toBe(
+      false,
+    );
     expect(summary.providers.find((provider) => provider.provider === "openai-codex")?.windows[0]?.label).toBe("3h");
     expect(summary.providers.find((provider) => provider.provider === "xiaomi")?.windows).toEqual([]);
   });

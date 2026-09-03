@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 /**
  * `agents.profiles` through the plugin harness: the registered handler, a
  * real openclaw.json on disk, the real wire builder. Only the registry and the
@@ -7,10 +11,7 @@
  * that one bolted `toolsConfig` and `provisionSkills` onto every row with no
  * way to ask for less, so the roster assertion below could not hold.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 
 const tmp = mkdtempSync(join(tmpdir(), "agents-profiles-"));
 const configPath = join(tmp, "openclaw.json");
@@ -153,7 +154,7 @@ describe("agents.profiles (through the plugin harness)", () => {
         name: String(row.agentId).toUpperCase(),
         domain: "general",
         role: "worker",
-        strengths: `${row.agentId} strengths`,
+        strengths: `${textFromUnknown(row.agentId)} strengths`,
       });
     }
   });
@@ -180,11 +181,14 @@ describe("agents.profiles (through the plugin harness)", () => {
     const profiles = res.data.profiles as Array<Record<string, unknown>>;
     expect(profiles.map((p) => p.agentId)).toEqual(AGENTS);
     for (const row of profiles) {
-      expect(row.provisionSkills).toEqual([`${row.agentId}-skill-1`, `${row.agentId}-skill-2`]);
+      expect(row.provisionSkills).toEqual([
+        `${textFromUnknown(row.agentId)}-skill-1`,
+        `${textFromUnknown(row.agentId)}-skill-2`,
+      ]);
       expect(row.toolsConfig).toMatchObject({ profile: "coding" });
       expect((row.toolsConfig as { alsoAllow: string[] }).alsoAllow).toHaveLength(40);
       expect(row.capabilities).toEqual(["one", "two"]);
-      expect(row.preloadSkills).toEqual([`${row.agentId}-preload`]);
+      expect(row.preloadSkills).toEqual([`${textFromUnknown(row.agentId)}-preload`]);
     }
   });
 });

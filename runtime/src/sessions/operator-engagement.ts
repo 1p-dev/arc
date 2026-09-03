@@ -27,6 +27,7 @@ import { isAbsolute, join } from "node:path";
 import { easyStatePath as statePath, resolveEasyStateDir as getStateDir } from "../canon/paths.js";
 import { sessionIndexGetLastExternalUserAt } from "../chat-catalog/session-index.js";
 import { SessionStore } from "../config/sessions.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 
 /**
  * Legacy list of prefixes that mark a user-role entry as a synthetic server
@@ -126,7 +127,7 @@ function timestampMsFromTranscriptLine(
 ): number | null {
   const record = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
   const ts = msg?.timestamp ?? msg?.createdAt ?? record.timestamp ?? record.createdAt;
-  const tsMs = typeof ts === "number" ? ts : ts ? new Date(String(ts)).getTime() : NaN;
+  const tsMs = typeof ts === "number" ? ts : ts ? new Date(textFromUnknown(ts)).getTime() : NaN;
   return Number.isNaN(tsMs) ? null : tsMs;
 }
 

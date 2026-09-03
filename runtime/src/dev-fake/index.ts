@@ -20,6 +20,7 @@ import { bootstrapAgentWorkspace } from "../agents/registry/agent-workspace-boot
 import { easyStatePath as statePath, easyWorkspaceDir as workspaceDirFor } from "../canon/paths.js";
 import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   DEV_FAKE_MODELS,
   DEV_FAKE_PROVIDER_ID,
@@ -162,7 +163,7 @@ export function applyDevFakeMutations(config: EasyConfig, enabled: boolean): boo
     // Prune any stale dev-fake-* agent that is no longer a current window
     // (e.g. the earlier singular `dev-fake`).
     for (let i = list.length - 1; i >= 0; i--) {
-      const id = String(list[i]?.id ?? "");
+      const id = textFromUnknown(list[i]?.id ?? "");
       if (isDevFakeAgentId(id) && !desiredIds.has(id)) {
         list.splice(i, 1);
         changed = true;
@@ -174,7 +175,7 @@ export function applyDevFakeMutations(config: EasyConfig, enabled: boolean): boo
       changed = true;
     }
     for (let i = list.length - 1; i >= 0; i--) {
-      if (isDevFakeAgentId(String(list[i]?.id ?? ""))) {
+      if (isDevFakeAgentId(textFromUnknown(list[i]?.id ?? ""))) {
         list.splice(i, 1);
         changed = true;
       }
@@ -250,7 +251,7 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): 
       (freshConfig) => {
         const config = freshConfig as EasyConfig;
         const beforeIds = new Set(
-          (config.agents?.list ?? []).map((entry) => String(entry?.id ?? "")).filter(isDevFakeAgentId),
+          (config.agents?.list ?? []).map((entry) => textFromUnknown(entry?.id ?? "")).filter(isDevFakeAgentId),
         );
         const before = structuredClone(config);
         // Both gates, in this order, and neither is redundant. The boolean
@@ -273,7 +274,7 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): 
         }
 
         const afterIds = new Set(
-          (config.agents?.list ?? []).map((entry) => String(entry?.id ?? "")).filter(isDevFakeAgentId),
+          (config.agents?.list ?? []).map((entry) => textFromUnknown(entry?.id ?? "")).filter(isDevFakeAgentId),
         );
         agentFileDeleteIds.splice(0, agentFileDeleteIds.length, ...[...beforeIds].filter((id) => !afterIds.has(id)));
         return true;

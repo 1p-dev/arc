@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   __testing,
   KimiCredentialValidationError,
@@ -70,7 +71,7 @@ describe("validateKimiProviderCredential", () => {
 
   it("identifies a pay-as-you-go key pasted into Kimi Code", async () => {
     const fetchFn = vi.fn(async (input: string | URL | Request) => {
-      const url = String(input);
+      const url = textFromUnknown(input);
       return new Response("", {
         status: url === __testing.KIMI_API_AI_BALANCE_URL ? 200 : 401,
       });
@@ -88,7 +89,7 @@ describe("validateKimiProviderCredential", () => {
     const fetchFn = vi.fn(
       async (input: string | URL | Request) =>
         new Response("", {
-          status: String(input) === __testing.KIMI_CODE_MODELS_URL ? 200 : 401,
+          status: textFromUnknown(input) === __testing.KIMI_CODE_MODELS_URL ? 200 : 401,
         }),
     );
 

@@ -26,6 +26,7 @@ import {
   restoreProjectsBackupState,
   setProjectDefaultWorkspace,
 } from "../projects/store.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
 import { extractAllToDir, readMasterManifest } from "./import-archive.js";
@@ -234,7 +235,7 @@ export async function applyImport(
     (value) => value !== "overwrite" && value !== "skip",
   );
   if (unsupportedResolution) {
-    throw new Error(`unsupported collision resolution: ${unsupportedResolution}`);
+    throw new Error(`unsupported collision resolution: ${textFromUnknown(unsupportedResolution)}`);
   }
   if (resolution.missingDeps !== "abort" && resolution.missingDeps !== "skip") {
     throw new Error(`unsupported missing-dependency resolution: ${String(resolution.missingDeps)}`);

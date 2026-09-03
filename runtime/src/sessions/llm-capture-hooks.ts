@@ -17,6 +17,7 @@ import {
 import { relativeWithin } from "../canon/paths.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import type { EasyPluginApi } from "../plugins/types.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { workspaceList } from "../workspaces/manager.js";
 
 /**
@@ -152,7 +153,7 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
         }
       }
     } catch (err) {
-      api.logger.warn(`[after_tool_call] error: ${err}`);
+      api.logger.warn(`[after_tool_call] error: ${textFromUnknown(err)}`);
     }
   });
 

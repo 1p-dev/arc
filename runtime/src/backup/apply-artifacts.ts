@@ -5,6 +5,7 @@
 
 import { chmodSync, lstatSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { assertUnder } from "./apply-fs.js";
 
 export function parsePortableArtifactExecutableFiles(artifact: Record<string, unknown>): string[] | null {
@@ -13,7 +14,7 @@ export function parsePortableArtifactExecutableFiles(artifact: Record<string, un
     return null;
   }
   if (version !== 2) {
-    throw new Error(`unsupported Flowdown artifact integrity version: ${String(version)}`);
+    throw new Error(`unsupported Flowdown artifact integrity version: ${textFromUnknown(version)}`);
   }
   if (!Array.isArray(artifact.executableFiles) || artifact.executableFiles.length > 4_096) {
     throw new Error("Flowdown v2 artifact executableFiles must be an array with at most 4096 entries");

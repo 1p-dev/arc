@@ -26,6 +26,7 @@ import type { FlowTriggerRuntimeState, FlowTriggerSubscription } from "../../flo
  * on 2026-08-30 and is reached through the seam.
  */
 import type { EasyPluginApi } from "../../plugins/types.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 
 /** A three-line generic guard, kept local rather than exported across the seam. */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -234,12 +235,12 @@ function registerFlowChannelMessageHook(api: EasyPluginApi): void {
             continue;
           }
           api.logger.info(
-            `[flowdown] natural_ingress reason=message_received channel=${encodeURIComponent(String(message.channel ?? "?"))} accountId=${encodeURIComponent(String(message.accountId ?? ""))} subscription=${encodeURIComponent(String(rawOutcome.subscriptionId ?? "?"))} run=${encodeURIComponent(String(rawOutcome.runId ?? "?"))}`,
+            `[flowdown] natural_ingress reason=message_received channel=${encodeURIComponent(textFromUnknown(message.channel ?? "?"))} accountId=${encodeURIComponent(textFromUnknown(message.accountId ?? ""))} subscription=${encodeURIComponent(textFromUnknown(rawOutcome.subscriptionId ?? "?"))} run=${encodeURIComponent(textFromUnknown(rawOutcome.runId ?? "?"))}`,
           );
         }
         if (matched > 0 || fired > 0) {
           api.logger.info(
-            `[flowdown] message_received channel=${message.channel ?? "?"} matched=${matched} fired=${fired}`,
+            `[flowdown] message_received channel=${textFromUnknown(message.channel ?? "?")} matched=${matched} fired=${fired}`,
           );
         } else if (total > 0) {
           // The bridge delivered an inbound and there ARE active channel.message
@@ -248,7 +249,7 @@ function registerFlowChannelMessageHook(api: EasyPluginApi): void {
           // looks identical to a dead bridge: the hook logs nothing at all. Surface
           // the near-miss so the gap is diagnosable from the tenant log. See #140.
           api.logger.info(
-            `[flowdown] message_received channel=${message.channel ?? "?"} chatId=${message.chatId ?? "?"} senderId=${message.senderId ?? "?"} matched=0 of ${total} active subscription(s)`,
+            `[flowdown] message_received channel=${textFromUnknown(message.channel ?? "?")} chatId=${textFromUnknown(message.chatId ?? "?")} senderId=${textFromUnknown(message.senderId ?? "?")} matched=0 of ${total} active subscription(s)`,
           );
         }
       } catch (err) {

@@ -57,6 +57,7 @@ import {
   readMidTurnTeamChatRecord,
   type TranscriptSeqEntryKind,
 } from "../sessions/transcript-records.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES,
   buildOversizedChatHistoryPlaceholder,
@@ -2198,7 +2199,9 @@ export function getSessionTranscriptStats(params: {
         GROUP BY kind`,
     )
     .all(...sqlParams(params.sessionId)) as Array<{ kind: unknown; count: unknown }>;
-  const countByKind = new Map(rows.map((row) => [String(row.kind ?? ""), Math.max(0, Number(row.count ?? 0))]));
+  const countByKind = new Map(
+    rows.map((row) => [textFromUnknown(row.kind ?? ""), Math.max(0, Number(row.count ?? 0))]),
+  );
   return {
     transcriptBytes: header.fileSize,
     itemCount: header.itemCount,

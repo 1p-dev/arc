@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   CUSTOM_PROXY_MODELS_CONFIG,
   installModelsConfigTestHooks,
@@ -52,7 +53,7 @@ describe("models-config write serialization", () => {
         if (inFlightWrites > maxInFlightWrites) {
           maxInFlightWrites = inFlightWrites;
         }
-        writtenPaths.push(String(args[0]));
+        writtenPaths.push(textFromUnknown(args[0]));
         await new Promise((resolve) => setTimeout(resolve, 20));
         try {
           return await originalWriteFile(...args);

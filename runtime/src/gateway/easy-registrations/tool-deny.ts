@@ -10,6 +10,7 @@
 
 import { CONFIG_FILENAME, EASY_CONFIG_FILENAME, LEGACY_CONFIG_FILENAMES } from "../../canon/config-path.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 
 /** Tools that should never be available to agents. */
 export const DENIED_TOOLS: string[] = [
@@ -128,7 +129,7 @@ export async function ensureToolsDenied(log: {
       log.info(`tool-deny: added [${outcome.join(", ")}] to tools.deny in config`);
     }
   } catch (err) {
-    log.warn(`tool-deny: config patch failed (non-fatal): ${err}`);
+    log.warn(`tool-deny: config patch failed (non-fatal): ${textFromUnknown(err)}`);
   }
 }
 

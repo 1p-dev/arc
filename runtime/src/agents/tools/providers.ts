@@ -6,6 +6,7 @@
  */
 
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { VaultRef } from "../../vault/types.js";
 import { modelRoutingKey, type RoutingUnavailableModel } from "./model-routing-status.js";
 
@@ -98,11 +99,11 @@ function openaiBaseUrl(raw: string): string {
 }
 
 function normalizeConnection(params: Record<string, unknown>) {
-  const isOllama = String(params.apiType ?? "openai").toLowerCase() === "ollama";
-  const raw = String(params.baseUrl ?? "")
+  const isOllama = textFromUnknown(params.apiType ?? "openai").toLowerCase() === "ollama";
+  const raw = textFromUnknown(params.baseUrl ?? "")
     .trim()
     .replace(/\/+$/, "");
-  const id = slugId(String(params.name ?? params.id ?? ""));
+  const id = slugId(textFromUnknown(params.name ?? params.id ?? ""));
   return {
     isOllama,
     id,
@@ -238,7 +239,7 @@ export function createProvidersTool() {
             });
           }
           case "discover": {
-            if (!String(params.baseUrl ?? "").trim()) {
+            if (!textFromUnknown(params.baseUrl ?? "").trim()) {
               return err("invalid_params", "discover needs baseUrl.");
             }
             const conn = normalizeConnection(params);
@@ -313,7 +314,7 @@ export function createProvidersTool() {
               if (entry.connectableByAgent !== true) {
                 return err(
                   "oauth_required",
-                  `${String(entry.label ?? knownId)} uses browser sign-in (OAuth) -- I can't complete that from chat. Ask the operator to connect it in Settings -> Providers.`,
+                  `${textFromUnknown(entry.label ?? knownId)} uses browser sign-in (OAuth) -- I can't complete that from chat. Ask the operator to connect it in Settings -> Providers.`,
                 );
               }
               const res = await withLoopbackGateway(async (client) => {
@@ -338,14 +339,14 @@ export function createProvidersTool() {
             }
 
             // (b) CUSTOM endpoint: name + baseUrl, live model discovery.
-            const name = String(params.name ?? "").trim();
+            const name = textFromUnknown(params.name ?? "").trim();
             if (!name) {
               return err(
                 "invalid_params",
                 "connect needs `provider` (a known id from action=available) or `name`+`baseUrl` (a custom endpoint).",
               );
             }
-            if (!String(params.baseUrl ?? "").trim()) {
+            if (!textFromUnknown(params.baseUrl ?? "").trim()) {
               return err("invalid_params", "connect (custom endpoint) needs baseUrl.");
             }
             const conn = normalizeConnection(params);

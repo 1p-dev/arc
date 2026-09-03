@@ -20,6 +20,7 @@
  */
 
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 
 function jsonText(data: unknown) {
@@ -158,7 +159,7 @@ export function createAgentProfileUpdateTool() {
         return jsonText({
           updated: false,
           error: "persist_failed",
-          message: `Writing profile.json failed (${e}), so nothing changed. Retry.`,
+          message: `Writing profile.json failed (${textFromUnknown(e)}), so nothing changed. Retry.`,
         });
       }
       // profile.json is the registry; drop the runtime's cached copy so the

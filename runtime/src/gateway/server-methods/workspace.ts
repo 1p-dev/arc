@@ -35,6 +35,7 @@ import type { FormProvider, OAuthProvider, SyncDirection } from "../../orchestra
 import { getGatewayConnectionsRuntime, getGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
 import { listGlobalLinks } from "../../projects/store.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import {
   copyWorkspacePath,
   crossMoveWorkspacePath,
@@ -110,7 +111,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     const { provider, jobId } = params as { provider: OAuthProvider; jobId?: string };
     try {
       if (!isOAuthProvider(provider)) {
-        respond(false, { error: "invalid_provider", message: `Unsupported provider: ${provider}` });
+        respond(false, { error: "invalid_provider", message: `Unsupported provider: ${textFromUnknown(provider)}` });
         return;
       }
       const result = await workspaceOAuthStart({ provider, jobId });

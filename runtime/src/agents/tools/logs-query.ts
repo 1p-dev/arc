@@ -2,6 +2,7 @@
 // the System Logs page. Easy owns file discovery and rollover reads; this
 // tool only parses records, applies diagnostic filters, and bounds its output.
 
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { toolErrorResult } from "./registry/tool-result.js";
 import { LogsQueryInput } from "./registry/tool-schemas.js";
 
@@ -197,7 +198,7 @@ function renderArgument(value: unknown): string | null {
   try {
     return JSON.stringify(value);
   } catch {
-    return String(value);
+    return textFromUnknown(value);
   }
 }
 

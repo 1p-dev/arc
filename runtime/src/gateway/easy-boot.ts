@@ -63,6 +63,7 @@ import type { PluginLogger } from "../plugins/types.js";
 import { reconcileAgentProjectLinks } from "../projects/entity-links.js";
 import { ensureProjectDefaults, registerProjectDefaultWorkspaceReconciler } from "../projects/setup.js";
 import { startPassthroughReaper } from "../sessions/passthrough-reaper.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { initUpdates } from "../update-gate/agent-updates.js";
 import { seedUpdateDbIfMissing } from "../update-gate/db.js";
 import { checkUpdateGate } from "../update-gate/gate.js";
@@ -324,7 +325,7 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
       const registeredProfiles = profilesForRegisteredAgents(persistedProfiles as AgentProfile[], registeredAgentIds);
       log.info(`[startup] ${registeredProfiles.length} registered agent profile(s) on disk`);
     } catch (err) {
-      log.warn(`[startup] profile hydration failed: ${err}`);
+      log.warn(`[startup] profile hydration failed: ${textFromUnknown(err)}`);
     } finally {
       markProfilesReady();
     }
@@ -389,7 +390,7 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
             throw error;
           }
           pluginDataMigration = true;
-          log.warn(`[startup] pluginData removal persisted but runtime refresh failed: ${error}`);
+          log.warn(`[startup] pluginData removal persisted but runtime refresh failed: ${textFromUnknown(error)}`);
         }
         if (pluginDataMigration !== SKIP_WRITE) {
           log.info("[startup] removed pluginData from openclaw.json");
@@ -430,7 +431,7 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
         }
         await bootTime("updates:init", () => initUpdates(allAgentIds, log));
       } catch (err) {
-        log.warn(`[workspace] agent workspace registration failed: ${err}`);
+        log.warn(`[workspace] agent workspace registration failed: ${textFromUnknown(err)}`);
       }
     })
     .catch(() => {});

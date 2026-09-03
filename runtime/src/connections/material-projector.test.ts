@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import type { VaultHttpUsePolicy } from "../vault/types.js";
 import {
   EASY_TEST_CONNECTION_RECEIVER_URL_ENV,
@@ -203,11 +204,11 @@ describe("Easy test service access token projection", () => {
     expect(first.toString("utf8")).toBe("temporary-test-token");
     expect(second.toString("utf8")).toBe("temporary-test-token");
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(String(fetch.mock.calls[0]?.[0])).toBe("http://127.0.0.1:19800/oauth/token");
+    expect(textFromUnknown(fetch.mock.calls[0]?.[0])).toBe("http://127.0.0.1:19800/oauth/token");
     const request = fetch.mock.calls[0]?.[1] as RequestInit;
     expect(request).toMatchObject({ method: "POST", redirect: "error" });
-    expect(String(request.body)).toContain("grant_type=refresh_token");
-    expect(String(request.body)).toContain("refresh_token=test-refresh-token"); // secret-scan-ok
+    expect(textFromUnknown(request.body)).toContain("grant_type=refresh_token");
+    expect(textFromUnknown(request.body)).toContain("refresh_token=test-refresh-token"); // secret-scan-ok
 
     first.fill(0);
     second.fill(0);

@@ -3,6 +3,7 @@ import { chromium } from "playwright-core";
 import { formatErrorMessage } from "../infra/errors.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   getActiveBrowserAgentProfile,
   markBrowserAgentConnectionAttached,
@@ -94,7 +95,7 @@ export function findRecoveryClosedTarget(
 }
 
 export function isCdpAttachTimeoutError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error ?? "");
+  const message = error instanceof Error ? error.message : textFromUnknown(error ?? "");
   return message.includes("connectOverCDP") && message.includes("Timeout");
 }
 

@@ -6,6 +6,7 @@ import {
   normalizeSystemEntryMeta,
   type SystemEntryAgentMessage,
 } from "../../../sessions/system-entry.js";
+import { textFromUnknown } from "../../../shared/unknown-text.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { isFailedAssistantMessage } from "../../session-transcript-repair.js";
 
@@ -23,7 +24,7 @@ function isCompletedAssistantBoundary(message: Record<string, unknown> | undefin
   if (message?.role !== "assistant") {
     return false;
   }
-  return !["error", "aborted", "toolUse"].includes(String(message.stopReason ?? ""));
+  return !["error", "aborted", "toolUse"].includes(textFromUnknown(message.stopReason ?? ""));
 }
 
 function isActionableTurnInput(message: Record<string, unknown> | undefined): boolean {

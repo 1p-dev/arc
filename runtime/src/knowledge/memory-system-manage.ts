@@ -23,6 +23,7 @@ import {
 } from "../engram/coordinator-bridge.js";
 import { emitMemorySystemsUpdated } from "../infra/domain-events/publishers.js";
 import { listGlobalMemoryAccesses } from "../projects/memory-access.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { validateLegacyMemoryAccessUpdate } from "./memory-system-access.js";
 import {
   contractFilesPresent,
@@ -50,7 +51,7 @@ function err(code: string, message: string) {
 function log(event: string, fields: Record<string, unknown> = {}): void {
   const parts: string[] = [`[memory-systems] ${event}`];
   for (const [k, v] of Object.entries(fields)) {
-    parts.push(`${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
+    parts.push(`${k}=${textFromUnknown(typeof v === "object" ? JSON.stringify(v) : v)}`);
   }
   console.log(parts.join(" "));
 }

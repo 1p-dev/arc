@@ -17,6 +17,7 @@ import * as path from "node:path";
 import { resolveEasyConfigPath as getConfigPath } from "../../canon/paths.js";
 import { writeLegacyConfigCopySync } from "../../config/legacy-config-copy.js";
 import { SKIP_WRITE, mutateConfigFile } from "../../config/mutate.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { Logger } from "./account-identity.js";
 import { findConfigFiles } from "./onboard-status.js";
 
@@ -129,7 +130,7 @@ export async function patchGatewayConfig(
         changed = true;
       }
     } catch (err) {
-      log.warn(`Failed to patch ${path.basename(configPath)}: ${err}`);
+      log.warn(`Failed to patch ${path.basename(configPath)}: ${textFromUnknown(err)}`);
     }
   }
   return changed;
@@ -149,6 +150,6 @@ export function flushAuthCaches(log: Logger): void {
   try {
     process.kill(process.pid, "SIGUSR2");
   } catch (err) {
-    log.warn(`Failed to send SIGUSR2: ${err}`);
+    log.warn(`Failed to send SIGUSR2: ${textFromUnknown(err)}`);
   }
 }

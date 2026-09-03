@@ -7,6 +7,7 @@
  * already succeeded.
  */
 
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { Logger } from "./account-identity.js";
 import type { AuthProfileStore as CoreAuthProfileStore } from "./types.js";
 
@@ -30,6 +31,6 @@ export async function projectCliCredentials(
       log.info(`[${harness}-cli] login projection skipped (${source}): ${res.reason}`);
     }
   } catch (err) {
-    log.warn(`[${harness}-cli] login projection failed (${source}), continuing: ${err}`);
+    log.warn(`[${harness}-cli] login projection failed (${source}), continuing: ${textFromUnknown(err)}`);
   }
 }

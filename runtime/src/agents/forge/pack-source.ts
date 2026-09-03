@@ -2,6 +2,7 @@ import { spawn } from "child_process";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { easyConfigHomePath } from "../../canon/paths.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { AgentSpec, PackSourceHandle } from "./agent-spec.js";
 
 /**
@@ -66,7 +67,7 @@ async function verifyUntrustedSkills(
     try {
       child = spawn("python3", [script, skillsDir], { stdio: ["ignore", "pipe", "pipe"] });
     } catch (e) {
-      reject(new PackVerifyError(`could not launch python3 security scanner: ${e}`));
+      reject(new PackVerifyError(`could not launch python3 security scanner: ${textFromUnknown(e)}`));
       return;
     }
     child.stdout.on("data", (d) => {

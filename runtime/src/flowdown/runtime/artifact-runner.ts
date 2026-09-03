@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { applyAgentRuntimePrincipalEnv, buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
 import { secureAgentRuntimePrincipalId } from "../../runtime-principals/identity.js";
 import { ensureAgentRuntimePrincipal, type IsolatedAgentRuntimePrincipal } from "../../runtime-principals/provision.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { getVaultBrokerControl } from "../../vault/broker-control.js";
 import { getVaultInstallationProfile, type VaultInstallationProfile } from "../../vault/installation-profile.js";
 import { getVaultService } from "../../vault/runtime.js";
@@ -487,7 +488,7 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
         );
       }
       if (access !== undefined && (typeof access !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(access))) {
-        faults.push(`access must be readonly or readwrite, got '${String(access)}'`);
+        faults.push(`access must be readonly or readwrite, got '${textFromUnknown(access)}'`);
       }
       for (const [field, value] of [
         ["bindingId", bindingId],

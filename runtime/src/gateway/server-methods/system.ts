@@ -5,6 +5,7 @@ import { getLastSentryEvent } from "../../infra/sentry-events.js";
 import { setSentryEnabled } from "../../infra/sentry-runner.js";
 import { enqueueSystemEvent, isSystemEventContextChanged } from "../../infra/system-events.js";
 import { listSystemPresence, updateSystemPresence } from "../../infra/system-presence.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { broadcastPresenceSnapshot } from "../server/presence-events.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -50,7 +51,7 @@ export const systemHandlers: GatewayRequestHandlers = {
           { label: "gateway-restart-touch" },
         );
       } catch (err) {
-        context.logGateway.warn(`gateway.restart: config touch failed: ${err}`);
+        context.logGateway.warn(`gateway.restart: config touch failed: ${textFromUnknown(err)}`);
       }
     }, 500);
   },

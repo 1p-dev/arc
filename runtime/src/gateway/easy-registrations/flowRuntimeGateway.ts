@@ -1,13 +1,3 @@
-/**
- * The half of the Flowdown runtime gateway that needs the plugin api:
- * `registerFlowRuntimeGateway` and the handler map it installs,
- * `injectMessageIntoSession`, `callAgent`, and the helpers only they use.
- *
- * Compiling, accepting and smoke-testing a build moved to
- * `runtime/src/flowdown/runtime/build-gateway.ts`. The names below are
- * re-exported because every caller has always bound them here; rule 10's
- * surface pin covers the whole list, so the split cannot quietly drop one.
- */
 import { randomUUID } from "crypto";
 import {
   claimConversationForRun,
@@ -59,6 +49,17 @@ import {
 } from "../../gateway/loopback/subagent-backend.js";
 import type { EasyPluginApi } from "../../plugins/types.js";
 import { projectMembershipSet } from "../../projects/store.js";
+/**
+ * The half of the Flowdown runtime gateway that needs the plugin api:
+ * `registerFlowRuntimeGateway` and the handler map it installs,
+ * `injectMessageIntoSession`, `callAgent`, and the helpers only they use.
+ *
+ * Compiling, accepting and smoke-testing a build moved to
+ * `runtime/src/flowdown/runtime/build-gateway.ts`. The names below are
+ * re-exported because every caller has always bound them here; rule 10's
+ * surface pin covers the whole list, so the split cannot quietly drop one.
+ */
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { openFlowRuntimeAgentSession } from "./flowRuntimeAgentSession.js";
 import { resolveStartInvocation, sourceDeclaresEntryPoint } from "./runtime/flowRunsTool.js";
 import { parseSkillNames, resolveSkillsForRun, buildSkillsPreamble } from "./runtime/skills-injection.js";
@@ -201,7 +202,7 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
   handlers.set("flow.builds.get", async (params) => {
     const build = getFlowBuild(requiredString(params.buildId, "buildId"));
     if (!build) {
-      throw new Error(`flow build not found: ${params.buildId}`);
+      throw new Error(`flow build not found: ${textFromUnknown(params.buildId)}`);
     }
     return { build };
   });

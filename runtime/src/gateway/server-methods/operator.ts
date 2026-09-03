@@ -1,3 +1,19 @@
+import {
+  askOperator,
+  cancelOperatorRequest,
+  claimOperatorRequestAction,
+  finaliseOperatorRequestAction,
+  getOperatorRequest,
+  listOperatorRequests,
+  normaliseChannelTargets,
+  releaseOperatorRequestAction,
+  respondToOperatorRequest,
+  type OperatorRequestAction,
+  type OperatorRequestSource,
+  type Urgency,
+} from "../../channels/operator/registry.js";
+import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../channels/operator/store.js";
+import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
 /**
  * `operator.*` -- the operator inbox's whole API surface: the bell, the reply
  * box, the one-click nudges, and the Communication settings page.
@@ -26,22 +42,7 @@
  * `projectId` is decorated onto every request the inbox reads, so the
  * project-scoped Activity view can filter without a second round trip.
  */
-import {
-  askOperator,
-  cancelOperatorRequest,
-  claimOperatorRequestAction,
-  finaliseOperatorRequestAction,
-  getOperatorRequest,
-  listOperatorRequests,
-  normaliseChannelTargets,
-  releaseOperatorRequestAction,
-  respondToOperatorRequest,
-  type OperatorRequestAction,
-  type OperatorRequestSource,
-  type Urgency,
-} from "../../channels/operator/registry.js";
-import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../channels/operator/store.js";
-import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 function withProjectId<
@@ -63,7 +64,7 @@ function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
     if (typeof v === "string") {
       out[k] = v;
     } else if (v != null) {
-      out[k] = String(v);
+      out[k] = textFromUnknown(v);
     }
   }
   return out;

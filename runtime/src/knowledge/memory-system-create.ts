@@ -31,6 +31,7 @@ import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js"
 import { deleteLinksForEntity } from "../projects/store.js";
 import { resolveCreationProjectIds } from "../projects/store.js";
 import { getProject, getSessionProjectId } from "../projects/store.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "../workspaces/manager.js";
 import {
   NEW_ENGRAM_SPACE_WRITE_MARKER,
@@ -71,7 +72,7 @@ function err(code: string, message: string) {
 function log(event: string, fields: Record<string, unknown> = {}): void {
   const parts: string[] = [`[memory-systems] ${event}`];
   for (const [k, v] of Object.entries(fields)) {
-    parts.push(`${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
+    parts.push(`${k}=${textFromUnknown(typeof v === "object" ? JSON.stringify(v) : v)}`);
   }
   console.log(parts.join(" "));
 }

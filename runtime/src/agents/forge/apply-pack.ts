@@ -1,6 +1,7 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { AgentSpec } from "./agent-spec.js";
 
 /** Minimal logger surface (matches `api.logger`). */
@@ -162,7 +163,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     const fullRole = `${identityHeader}${roleDefinition}`;
     await fs.writeFile(nodePath.join(workspaceDir, "ROLE.md"), fullRole + "\n", "utf-8");
   } catch (err) {
-    logger.warn(`[forge.commit] failed to write ROLE.md for ${newAgentId}: ${err}`);
+    logger.warn(`[forge.commit] failed to write ROLE.md for ${newAgentId}: ${textFromUnknown(err)}`);
   }
 
   // 2) Write KNOWLEDGE/ files (sandbox packs ship with a seed corpus).
@@ -186,7 +187,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
       await fs.mkdir(nodePath.dirname(absPath), { recursive: true });
       await fs.writeFile(absPath, file.content, "utf-8");
     } catch (err) {
-      logger.warn(`[forge.commit] failed to write ${rel} for ${newAgentId}: ${err}`);
+      logger.warn(`[forge.commit] failed to write ${rel} for ${newAgentId}: ${textFromUnknown(err)}`);
     }
   }
 
@@ -230,7 +231,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
       skills: mergedSkillsConfig,
     });
   } catch (err) {
-    logger.warn(`[forge.commit] failed to persist skills for ${newAgentId}: ${err}`);
+    logger.warn(`[forge.commit] failed to persist skills for ${newAgentId}: ${textFromUnknown(err)}`);
   }
 
   // 4) Tag the new agent. Fresh installs only seed Management +
@@ -269,7 +270,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
       setAgentTags(newAgentId, tags);
     }
   } catch (err) {
-    logger.warn(`[forge.commit] failed to tag ${newAgentId}: ${err}`);
+    logger.warn(`[forge.commit] failed to tag ${newAgentId}: ${textFromUnknown(err)}`);
   }
 
   // 5) Install the pack's bundled skills into the new agent's OWN
@@ -339,11 +340,11 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
               }
             }
           } catch (err) {
-            logger.warn(`[forge.commit] failed to normalise skill frontmatter for ${slug}: ${err}`);
+            logger.warn(`[forge.commit] failed to normalise skill frontmatter for ${slug}: ${textFromUnknown(err)}`);
           }
           installedSkills.push(slug);
         } catch (err) {
-          logger.warn(`[forge.commit] failed to install skill ${slug} for ${newAgentId}: ${err}`);
+          logger.warn(`[forge.commit] failed to install skill ${slug} for ${newAgentId}: ${textFromUnknown(err)}`);
         }
       }
       if (installedSkills.length > 0) {
@@ -355,11 +356,11 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
         try {
           await refreshSkillIndex(logger);
         } catch (err) {
-          logger.warn(`[forge.commit] failed to refresh skill index: ${err}`);
+          logger.warn(`[forge.commit] failed to refresh skill index: ${textFromUnknown(err)}`);
         }
       }
     } catch (err) {
-      logger.warn(`[forge.commit] pack skill install failed for ${newAgentId}: ${err}`);
+      logger.warn(`[forge.commit] pack skill install failed for ${newAgentId}: ${textFromUnknown(err)}`);
     }
   }
 
@@ -396,7 +397,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
         }
       }
     } catch (err) {
-      logger.warn(`[forge.commit] failed to write avatar for ${newAgentId}: ${err}`);
+      logger.warn(`[forge.commit] failed to write avatar for ${newAgentId}: ${textFromUnknown(err)}`);
     }
   }
 
@@ -420,7 +421,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
         logger.info(`[forge.commit] installed welcome-pek.md (first meeting) for ${newAgentId}`);
       }
     } catch (err) {
-      logger.warn(`[forge.commit] failed to install welcome-pek.md for ${newAgentId}: ${err}`);
+      logger.warn(`[forge.commit] failed to install welcome-pek.md for ${newAgentId}: ${textFromUnknown(err)}`);
     }
   }
 
@@ -450,7 +451,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
           logger.info(`[forge.commit] seeded USER.md owner facts for ${newAgentId}`);
         }
       } catch (err) {
-        logger.warn(`[forge.commit] failed to seed USER.md owner facts for ${newAgentId}: ${err}`);
+        logger.warn(`[forge.commit] failed to seed USER.md owner facts for ${newAgentId}: ${textFromUnknown(err)}`);
       }
     }
   }
@@ -484,7 +485,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
       }
     }
   } catch (err) {
-    logger.warn(`[forge.commit] failed to install example-prompts.md for ${newAgentId}: ${err}`);
+    logger.warn(`[forge.commit] failed to install example-prompts.md for ${newAgentId}: ${textFromUnknown(err)}`);
   }
 
   return {

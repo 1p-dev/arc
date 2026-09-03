@@ -22,6 +22,7 @@ import {
 } from "../../canon/paths.js";
 import { writeLegacyConfigCopySync } from "../../config/legacy-config-copy.js";
 import { SKIP_WRITE, mutateConfigFile } from "../../config/mutate.js";
+import { textFromUnknown } from "../../shared/unknown-text.js";
 import { deleteProviderVaultCredentials } from "../../vault/provider-credentials.js";
 import { accountBackfillAttempts } from "./account-identity.js";
 import type { Logger } from "./account-identity.js";
@@ -103,7 +104,7 @@ export async function handleOnboardAuthRemove(params: {
         log.info(`Removed env var ${envVar} from ${path.basename(canonicalPath)}`);
       }
     } catch (err) {
-      log.warn(`Failed to patch ${path.basename(canonicalPath)}: ${err}`);
+      log.warn(`Failed to patch ${path.basename(canonicalPath)}: ${textFromUnknown(err)}`);
     }
     // Legacy copies stay on the best-effort raw path (not the live config).
     for (const configPath of findLegacyConfigFiles(stateDir, canonicalPath)) {
@@ -116,7 +117,7 @@ export async function handleOnboardAuthRemove(params: {
           log.info(`Removed env var ${envVar} from ${path.basename(configPath)}`);
         }
       } catch (err) {
-        log.warn(`Failed to patch ${path.basename(configPath)}: ${err}`);
+        log.warn(`Failed to patch ${path.basename(configPath)}: ${textFromUnknown(err)}`);
       }
     }
 
@@ -162,7 +163,7 @@ export async function handleOnboardAuthRemove(params: {
         }
       }
     } catch (err) {
-      log.warn(`Failed to remove profile from ${agentDir}: ${err}`);
+      log.warn(`Failed to remove profile from ${agentDir}: ${textFromUnknown(err)}`);
       return {
         ok: false,
         error: `Could not remove ${profileId}: auth profile storage is unavailable. Provider configuration was left unchanged.`,
@@ -179,7 +180,7 @@ export async function handleOnboardAuthRemove(params: {
         profileIds: [profileId],
       });
     } catch (err) {
-      log.warn(`Auth profile removed; encrypted vault cleanup remains pending: ${err}`);
+      log.warn(`Auth profile removed; encrypted vault cleanup remains pending: ${textFromUnknown(err)}`);
     }
   }
   // Drop any in-memory backfill cooldown so a re-add re-collects immediately.
@@ -202,7 +203,7 @@ export async function handleOnboardAuthRemove(params: {
       log.info(`Removed profile ${profileId} from ${path.basename(canonicalConfigPath)}`);
     }
   } catch (err) {
-    log.warn(`Failed to patch ${path.basename(canonicalConfigPath)}: ${err}`);
+    log.warn(`Failed to patch ${path.basename(canonicalConfigPath)}: ${textFromUnknown(err)}`);
   }
   // Legacy copies stay on the best-effort raw path (not the live config).
   for (const configPath of findLegacyConfigFiles(stateDir, canonicalConfigPath)) {
@@ -216,7 +217,7 @@ export async function handleOnboardAuthRemove(params: {
         log.info(`Removed profile ${profileId} from ${path.basename(configPath)}`);
       }
     } catch (err) {
-      log.warn(`Failed to patch ${path.basename(configPath)}: ${err}`);
+      log.warn(`Failed to patch ${path.basename(configPath)}: ${textFromUnknown(err)}`);
     }
   }
 

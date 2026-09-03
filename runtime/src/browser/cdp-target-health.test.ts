@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   closeUnresponsivePageTargets,
   describeUnresponsiveTargets,
@@ -37,7 +38,7 @@ async function startFakeCdpBrowser(targets: FakeTarget[]): Promise<FakeBrowser> 
     socket.on("message", (raw) => {
       let msg: { id?: number; method?: string; params?: Record<string, unknown>; sessionId?: string };
       try {
-        msg = JSON.parse(String(raw));
+        msg = JSON.parse(textFromUnknown(raw));
       } catch {
         return;
       }
@@ -58,7 +59,7 @@ async function startFakeCdpBrowser(targets: FakeTarget[]): Promise<FakeBrowser> 
         return;
       }
       if (msg.method === "Target.attachToTarget") {
-        const targetId = String(msg.params?.targetId ?? "");
+        const targetId = textFromUnknown(msg.params?.targetId ?? "");
         const target = targets.find((t) => t.targetId === targetId);
         if (!target) {
           reply({});
@@ -86,7 +87,7 @@ async function startFakeCdpBrowser(targets: FakeTarget[]): Promise<FakeBrowser> 
         return;
       }
       if (msg.method === "Target.closeTarget") {
-        const targetId = String(msg.params?.targetId ?? "");
+        const targetId = textFromUnknown(msg.params?.targetId ?? "");
         closedTargetIds.push(targetId);
         reply({ success: true });
         return;

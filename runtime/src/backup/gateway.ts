@@ -5,6 +5,7 @@
 //   registerBackupGatewayMethods(api, { platformVersion });
 
 import { serveFilePath } from "../agents/tools/serve-file.js";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import { listAudit, type AuditAction } from "./audit.js";
 import { writeAudit } from "./audit.js";
 import { startExport } from "./export.js";
@@ -105,7 +106,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   api.registerGatewayMethod("backup.export.status", async ({ params, respond }) => {
-    const id = String(params?.exportId ?? "");
+    const id = textFromUnknown(params?.exportId ?? "");
     const rec = getExport(id);
     if (!rec) {
       respond(false, undefined, { code: "not_found", message: "export not found" });
@@ -142,7 +143,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // shared skills, system notes, jobs, flows, flow providers).
   api.registerGatewayMethod("backup.export.candidates", async ({ params, respond, context }) => {
     configureBackupRuntime(context);
-    const type = String(params?.type ?? "") as EntityType;
+    const type = textFromUnknown(params?.type ?? "") as EntityType;
     const scope = params?.scope as ExportScope | undefined;
     if (!scope) {
       respond(false, undefined, { code: "scope_required", message: "export scope is required" });
@@ -170,7 +171,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   api.registerGatewayMethod("backup.export.delete", async ({ params, respond, connection }) => {
-    const id = String(params?.exportId ?? "");
+    const id = textFromUnknown(params?.exportId ?? "");
     const rec = getExport(id);
     if (!rec) {
       respond(false, undefined, { code: "not_found", message: "export not found" });
@@ -184,7 +185,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
 
   api.registerGatewayMethod("backup.export.rerun", async ({ params, respond, connection, context }) => {
     configureBackupRuntime(context);
-    const id = String(params?.exportId ?? "");
+    const id = textFromUnknown(params?.exportId ?? "");
     const rec = getExport(id);
     if (!rec) {
       respond(false, undefined, { code: "not_found", message: "export not found" });
@@ -225,7 +226,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   api.registerGatewayMethod("backup.import.status", async ({ params, respond }) => {
-    const id = String(params?.importId ?? "");
+    const id = textFromUnknown(params?.importId ?? "");
     const rec = getImport(id);
     if (!rec) {
       respond(false, undefined, { code: "not_found", message: "import not found" });
@@ -236,7 +237,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
 
   api.registerGatewayMethod("backup.import.preview", async ({ params, respond, context }) => {
     configureBackupRuntime(context);
-    const id = String(params?.importId ?? "");
+    const id = textFromUnknown(params?.importId ?? "");
     try {
       const diff = await previewImport(id);
       respond(true, { diff });
@@ -250,7 +251,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
 
   api.registerGatewayMethod("backup.import.apply", async ({ params, respond, context }) => {
     configureBackupRuntime(context);
-    const id = String(params?.importId ?? "");
+    const id = textFromUnknown(params?.importId ?? "");
     const resolution = (params?.resolution ?? {
       perEntity: {},
       missingDeps: "abort",
@@ -268,7 +269,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
 
   api.registerGatewayMethod("backup.import.plan", async ({ params, respond, context }) => {
     configureBackupRuntime(context);
-    const id = String(params?.importId ?? "");
+    const id = textFromUnknown(params?.importId ?? "");
     const resolution = (params?.resolution ?? {
       perEntity: {},
       missingDeps: "abort",
@@ -284,7 +285,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   api.registerGatewayMethod("backup.import.cancel", async ({ params, respond, connection }) => {
-    const id = String(params?.importId ?? "");
+    const id = textFromUnknown(params?.importId ?? "");
     const rec = getImport(id);
     if (!rec) {
       respond(false, undefined, { code: "not_found", message: "import not found" });
