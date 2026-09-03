@@ -144,6 +144,7 @@ describe("phone_line register and remove", () => {
       numbers: ["+442079460000"],
       operatorNumbers: ["+447700900000"],
       control: line.control,
+      flushToken: "<flush />",
     });
     expect(d.registerPhoneLine).toHaveBeenCalledWith({
       agentId: "main",
@@ -154,6 +155,7 @@ describe("phone_line register and remove", () => {
       numbers: ["+442079460000"],
       operatorNumbers: ["+447700900000"],
       control: line.control,
+      flushToken: "<flush />",
     });
     expect(receipt).toMatchObject({
       modelUrl: "https://t.example.test/v1",

@@ -90,7 +90,10 @@ harness uses, and injects it. It picks, in order:
    `harness:claude`, `harness:gemini`, or a future `harness:kimi`). This is the
    text-keyed override — it works for ANY harness by name, no code change. Set it
    like any rule: `routing set_rule when:[{provider:"scope",value:"harness:codex"}]
-   models:["<a model from that harness's provider>"] role:"coding"`.
+   models:["<a model from that harness's provider>"] role:"coding"`. A level
+   written on that entry (`[xhigh]`) is the reasoning effort the harness runs
+   at, clamped to what the model can express; with no level, Codex runs at
+   high, the platform's resting effort for autonomous work.
 2. **Else the catalogue's recommended coding model** for the harness's own
    provider — but **only for subscription-billed harnesses** (Claude Code on the
    Anthropic OAuth account, Codex on the ChatGPT account; both plan-quota). A
@@ -220,7 +223,11 @@ Model quality and effort are separate controls. Higher effort cannot make a weak
 
 Within models that are genuinely eligible for the same lane, bias effort slightly upwards as capability falls. Give the less capable model about one meaningful supported step more than a stronger peer for equivalent work, for example `medium` to `high` or `high` to `xhigh`; use live capability grades and catalogue evidence rather than price or model-name intuition. Apply this after the workload's effort floor, and keep bounded utilities within their sensible range. This is compensation, not rescue: extra effort never admits a non-recommended or non-agentic model into an autonomous chain, and a model already at its highest level should be replaced when it still cannot do the work reliably.
 
-Route rules contain model chains only. Effort defaults are separate instance settings and follow this precedence: explicit chat/session override, per-model default, global default, agent-specific default, then catalogue default. Use `models` action `list` with `format: "full"` to read each candidate's supported `effort.levels`, catalogue default, and resolved `configuredEffort` (the compact default collapses these into a single `eff:` value); use action `effort_defaults` to distinguish the raw global and per-model settings. Never infer support from another model in the same family.
+Every entry in a chain may carry its own level, written in brackets after the model: `anthropic/claude-opus-4-8[high]`, `anthropic/claude-sonnet-5[medium]`. The level belongs to that entry and follows it: when the primary fails and the fallback answers, the fallback runs at the fallback's level, so a chain can pair a strong driver at high with a cheaper fallback at medium. An entry without brackets has no level of its own and the instance defaults decide. `off` is a level, offered where the model can genuinely switch reasoning off; on an always-on model it clamps to the lowest level the model has, and the write answers with an effort warning saying so.
+
+The order a turn's level is decided in: the chat's own level (the composer chip, `/think`, a switch on the session) wins; then the chain entry's level for the model being tried; then the per-agent default, the per-model default and the global default from the Effort tab; then the catalogue default; and the model's own list clamps last. A phone turn's forced off sits above the chat's own level for now.
+
+Read a model's levels before you name one, with `models` action `levels` (one model or several, without the whole catalogue); `format: "full"` on `list` shows the same surface per row, and `effort_defaults` shows the raw global and per-model settings. Never infer support from another model in the same family.
 
 Apply these effort lanes when designing or auditing routes:
 
@@ -230,7 +237,7 @@ Apply these effort lanes when designing or auditing routes:
 
 A per-model default applies everywhere that model runs, not only to one route. If one model serves both a cheap utility and a coordinator, keep the shared default safe for the coordinator and use a different suitable model for the utility. An explicit chat override is appropriate only for that chat; it is not a route-wide setting. When the requested route needs a different effort but changing the model default would affect other lanes, state the limitation and blast radius before writing.
 
-Treat an effort change as a separate write. Use `models` action `set_effort_default` with a model ref for a per-model default, or without one for the global default; pass `thinkingLevel: "default"` to clear it. Do not silently change instance effort when the operator asked only for a route change. For a routing setup or optimisation request, include the intended effort and its scope beside every proposed driver, then apply approved route and effort writes through their respective tools. After writing, simulate the route and read back `models` action `list` (`format: "full"` for the effort surface) plus `effort_defaults`; route simulation proves the chain, not its effective effort.
+An entry's level is the way to give one lane its own effort without touching the instance defaults: the same model can run at high on a coordinator's chain and at low on a chat-titles rule. Change an instance default only when the operator asked for that (`models` action `set_effort_default`, with a model ref for a per-model default or without one for the global; `thinkingLevel: "default"` clears it). For a routing setup or optimisation request, put the intended level on each proposed entry, then apply the approved write. After writing, simulate the route: the simulation returns an `effort` row per entry with the level it would run at and where that level came from (its own brackets, or which default), and the clamp when the model cannot express what was written, so a simulated chain proves its effort as well as its models.
 
 ## Set up or repair routing from live truth
 
@@ -300,7 +307,8 @@ or write tool policy).
   clears it).
 - `routing` action `set_rule` -- upsert any rule by `ruleId`: conditions in
   `when` (AND-chained `{provider, op?, value}` from the table above), chain in
-  `models`, optional `role` and `position` (0-based; first match wins).
+  `models` (each entry may end in its own thinking level in brackets), optional
+  `role` and `position` (0-based; first match wins).
 - `routing` action `remove_rule` -- delete rules by `ruleId`, or several at
   once with `ruleIds` (ONE call, one write). Never fire multiple routing
   writes in parallel in a single turn: the tool serialises them now, but a
@@ -315,7 +323,9 @@ or write tool policy).
 - `routing` action `set_chat` -- route the CALLING chat only.
 
 Every `set_*` result may carry a `warning` when the chain contains a
-NON-AGENTIC model (`capabilities.agentic: "limited"`). Take it seriously:
+NON-AGENTIC model (`capabilities.agentic: "limited"`), or an entry whose
+bracketed level the model cannot express (it says what the entry will run at).
+Take it seriously:
 relay it to the operator and do not route agents/jobs/flows at such a chain
 unless that narrow use is exactly what was asked (e.g. a coding-only route).
 The tool does not warn merely because an autonomous driver is non-recommended, so enforce the driver quality floor from the live catalogue yourself.
@@ -348,6 +358,13 @@ routing({ action: "set_rule", ruleId: "coding-scope",
   when: [{ provider: "scope", value: "coding" }],
   role: "coding",
   models: ["<recommended native-agentic coding model>", "<recommended native-agentic fallback>"] })
+
+// A strong driver at its highest supported level, a cheaper fallback one step
+// lower; each entry's level rides with it, so the fallback never inherits the
+// driver's:
+routing({ action: "set_rule", ruleId: "coordinator",
+  when: [{ provider: "agent", value: "coordinator" }],
+  models: ["<recommended native-agentic model>[xhigh]", "<recommended native-agentic fallback>[high]"] })
 
 // Make a rule fire before everything else:
 routing({ action: "set_rule", ruleId: "worker-jobs", when: [...], models: [...], position: 0 })

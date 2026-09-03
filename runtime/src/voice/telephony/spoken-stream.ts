@@ -15,6 +15,15 @@
  * before the tools run; and because a marker can straddle two chunks, only
  * what might be the start of one is held back.
  *
+ * Reaching the provider is not the same as being spoken. A provider chunks
+ * the stream into sentences of a minimum length before it speaks them (Vapi:
+ * thirty characters at a punctuation boundary, its chunkPlan), so a short
+ * opener in its own block sat unspoken through the tool call that followed
+ * it and was heard together with the answer (mai, 2026-09-04 00:28). The
+ * line's flush token is the provider's own "speak what you have now" (Vapi:
+ * `<flush />`, stripped before speech); written after each closed block that
+ * spoke something, it is on the wire, never in the spoken text.
+ *
  * Pure: `push` returns what may be forwarded now, `finish` flushes the rest.
  */
 
@@ -28,7 +37,9 @@ export type SpokenStreamState = {
   hangup: boolean;
   /** The last speed the agent set, if any. */
   speed?: number;
-  /** Characters forwarded to speech, for the hang-up grace estimate. */
+  /** What the provider speaks, markers, tags and flush tokens out; the barge-in check compares the provider's copy against it. */
+  spokenText: string;
+  /** Characters forwarded to speech (`spokenText.length`), for the hang-up grace estimate. */
   spokenChars: number;
   /** Characters kept for the chat only (outside any say block, tags aside). */
   chatOnlyChars: number;
@@ -36,7 +47,17 @@ export type SpokenStreamState = {
   sawSayBlock: boolean;
 };
 
+export type SpokenStreamOptions = {
+  /**
+   * The provider's token for "speak the buffered text now", written after
+   * each closed say block that spoke something. A line setting the setup
+   * skill fills (Vapi: `<flush />`); unset, nothing is added.
+   */
+  flushToken?: string;
+};
+
 export type SpokenStreamFilter = {
+  /** Forward what may go on the wire now: spoken text plus, after a closed block, the flush token. */
   push: (delta: string) => string;
   finish: () => string;
   readonly state: SpokenStreamState;
@@ -53,10 +74,19 @@ function isMarkerPrefix(text: string, markers: readonly string[]): boolean {
   return /^\[(?:s(?:p(?:e(?:e(?:d(?::\s*[0-9.]*\s*)?)?)?)?)?)?$/.test(text);
 }
 
-export function createSpokenStreamFilter(): SpokenStreamFilter {
-  const state: SpokenStreamState = { hangup: false, spokenChars: 0, chatOnlyChars: 0, sawSayBlock: false };
+export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): SpokenStreamFilter {
+  const state: SpokenStreamState = {
+    hangup: false,
+    spokenText: "",
+    spokenChars: 0,
+    chatOnlyChars: 0,
+    sawSayBlock: false,
+  };
+  const flushToken = options.flushToken?.trim() || undefined;
   let inside = false;
   let pending = "";
+  /** Whether the open block has spoken anything yet; a block that spoke nothing gets no flush token. */
+  let blockSpoke = false;
 
   /** Strip a control tag at the head of `text`, recording it. Returns its length, or 0. */
   const consumeTag = (text: string): number => {
@@ -75,14 +105,23 @@ export function createSpokenStreamFilter(): SpokenStreamFilter {
     return 0;
   };
 
-  const consume = (buffer: string, flush: boolean): { out: string; rest: string } => {
-    let out = "";
+  const consume = (buffer: string, flush: boolean): { wire: string; spoken: string; rest: string } => {
+    let wire = "";
+    let spoken = "";
     let cursor = 0;
+    const speak = (text: string) => {
+      if (!text) {
+        return;
+      }
+      wire += text;
+      spoken += text;
+      blockSpoke = true;
+    };
     while (cursor < buffer.length) {
       const open = buffer.indexOf("[", cursor);
       const plain = open === -1 ? buffer.slice(cursor) : buffer.slice(cursor, open);
       if (inside) {
-        out += plain;
+        speak(plain);
       } else {
         state.chatOnlyChars += plain.length;
       }
@@ -101,45 +140,58 @@ export function createSpokenStreamFilter(): SpokenStreamFilter {
         inside = !inside;
         if (inside) {
           state.sawSayBlock = true;
+          blockSpoke = false;
+        } else if (blockSpoke && flushToken) {
+          // The block is complete: tell the provider to speak it now rather
+          // than hold it for the sentence that may follow a tool call.
+          wire += flushToken;
         }
         cursor = open + marker.length;
         continue;
       }
       if (!flush && isMarkerPrefix(candidate, [marker, HANGUP_TAG])) {
         // Might be a marker or tag cut by the chunk boundary: hold it.
-        return { out, rest: candidate };
+        return { wire, spoken, rest: candidate };
       }
       // An ordinary bracket: it belongs to whichever side we are on.
       if (inside) {
-        out += "[";
+        speak("[");
       } else {
         state.chatOnlyChars += 1;
       }
       cursor = open + 1;
     }
-    return { out, rest: "" };
+    return { wire, spoken, rest: "" };
+  };
+
+  const record = (spoken: string) => {
+    state.spokenText += spoken;
+    state.spokenChars += spoken.length;
   };
 
   return {
     state,
     push(delta: string): string {
-      const { out, rest } = consume(pending + delta, false);
+      const { wire, spoken, rest } = consume(pending + delta, false);
       pending = rest;
-      state.spokenChars += out.length;
-      return out;
+      record(spoken);
+      return wire;
     },
     finish(): string {
-      const { out } = consume(pending, true);
+      const { wire, spoken } = consume(pending, true);
       pending = "";
-      state.spokenChars += out.length;
-      return out;
+      record(spoken);
+      return wire;
     },
   };
 }
 
-/** Split a whole reply at once (the non-streaming path). */
-export function filterSpokenText(text: string): { text: string; state: SpokenStreamState } {
-  const filter = createSpokenStreamFilter();
+/** Split a whole reply at once (the non-streaming path). `text` is the wire text; `state.spokenText` what is spoken. */
+export function filterSpokenText(
+  text: string,
+  options: SpokenStreamOptions = {},
+): { text: string; state: SpokenStreamState } {
+  const filter = createSpokenStreamFilter(options);
   const out = filter.push(text) + filter.finish();
   return { text: out, state: filter.state };
 }

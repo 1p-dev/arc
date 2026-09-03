@@ -60,6 +60,7 @@ describe("phone line store", () => {
     const record = line({
       name: "front desk",
       control: { url: "{{controlUrl}}", headers: { "x-t": "1" }, actions: { end: { type: "end-call" } } },
+      flushToken: "<flush />",
     });
     insertPhoneLine(record);
     expect(getPhoneLine(record.lineId)).toEqual(record);

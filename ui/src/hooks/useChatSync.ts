@@ -364,6 +364,10 @@ export interface UseChatSyncResult {
   sessionThinkingLevel: string | null;
   /** Whether the effective thinking level is an explicit session override. */
   sessionThinkingLevelIsOverride: boolean | null;
+  /** Which tier of the thinking ladder answered ("session", "entry", a default tier); null on old runtimes. */
+  sessionThinkingLevelSource: string | null;
+  /** The session's route: each chain entry's own thinking level keyed by provider/model; null when none. */
+  sessionRouteThinking: Record<string, string> | null;
   /** Session fast-mode override from the server, if set. */
   sessionFastMode: boolean | null;
   /** Transient fallback in effect: the selected model could not answer and
@@ -496,6 +500,10 @@ interface FetchHistoryResult {
   thinkingLevel: string | null;
   /** Whether thinkingLevel came from an explicit session override. */
   thinkingLevelIsOverride: boolean | null;
+  /** Which tier of the thinking ladder answered ("session", "entry", a default tier); null on old runtimes. */
+  thinkingLevelSource: string | null;
+  /** The session's route: each chain entry's own level keyed by provider/model; null when none. */
+  routeThinking: Record<string, string> | null;
   /** Session fast-mode override, if set. */
   fastMode: boolean | null;
   /** Transient fallback notice ("selected X, running on Y"); null when none. */
@@ -1005,6 +1013,8 @@ type ChatActivityPayload = {
   modelOverride?: string;
   thinkingLevel?: string;
   thinkingLevelIsOverride?: boolean;
+  thinkingLevelSource?: string;
+  routeThinking?: Record<string, string> | null;
   fastMode?: boolean;
   modelFallback?: unknown;
   autoContinuationPending?: unknown;
@@ -1038,6 +1048,8 @@ function historyResultFromPage(
   const thinkingLevel = typeof act?.thinkingLevel === "string" ? act.thinkingLevel : null;
   const thinkingLevelIsOverride =
     typeof act?.thinkingLevelIsOverride === "boolean" ? act.thinkingLevelIsOverride : null;
+  const thinkingLevelSource = typeof act?.thinkingLevelSource === "string" ? act.thinkingLevelSource : null;
+  const routeThinking = normalizeRouteThinking(act?.routeThinking);
   const fastMode = typeof act?.fastMode === "boolean" ? act.fastMode : null;
   const modelFallback = normalizeModelFallback(act?.modelFallback);
   const autoContinuationPending = normalizeAutoContinuationPending(act?.autoContinuationPending);
@@ -1052,11 +1064,23 @@ function historyResultFromPage(
     modelOverride,
     thinkingLevel,
     thinkingLevelIsOverride,
+    thinkingLevelSource,
+    routeThinking,
     fastMode,
     modelFallback,
     autoContinuationPending,
     sessionActivity,
   };
+}
+
+/** The route's per-entry levels as chat.activity reports them, or null. */
+function normalizeRouteThinking(value: unknown): Record<string, string> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const out: Record<string, string> = {};
+  for (const [key, level] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof level === "string" && level) out[key] = level;
+  }
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 function recordsMatchOpenWatermark(
@@ -1119,6 +1143,8 @@ async function fetchOpenedHistory(
       modelOverride: null,
       thinkingLevel: null,
       thinkingLevelIsOverride: null,
+      thinkingLevelSource: null,
+      routeThinking: null,
       fastMode: null,
       modelFallback: null,
       autoContinuationPending: null,
@@ -1187,6 +1213,8 @@ async function fetchHistoryLegacy(
       modelOverride: null,
       thinkingLevel: null,
       thinkingLevelIsOverride: null,
+      thinkingLevelSource: null,
+      routeThinking: null,
       fastMode: null,
       modelFallback: null,
       autoContinuationPending: null,
@@ -1202,6 +1230,8 @@ async function fetchHistoryLegacy(
     modelOverride?: string;
     thinkingLevel?: string;
     thinkingLevelIsOverride?: boolean;
+    thinkingLevelSource?: string;
+    routeThinking?: Record<string, string> | null;
     fastMode?: boolean;
     autoContinuationPending?: unknown;
     sessionActivity?: unknown;
@@ -1228,6 +1258,9 @@ async function fetchHistoryLegacy(
     typeof payload.thinkingLevelIsOverride === "boolean"
       ? payload.thinkingLevelIsOverride
       : null;
+  const thinkingLevelSource =
+    typeof payload.thinkingLevelSource === "string" ? payload.thinkingLevelSource : null;
+  const routeThinking = normalizeRouteThinking(payload.routeThinking);
   const fastMode = typeof payload.fastMode === "boolean" ? payload.fastMode : null;
   const autoContinuationPending = normalizeAutoContinuationPending(payload.autoContinuationPending);
   const sessionActivity = normalizeSessionActivity(payload.sessionActivity ?? payload.activity);
@@ -1242,6 +1275,8 @@ async function fetchHistoryLegacy(
     modelOverride,
     thinkingLevel,
     thinkingLevelIsOverride,
+    thinkingLevelSource,
+    routeThinking,
     fastMode,
     // Legacy chat.history predates the fallback notice field.
     modelFallback: null,
@@ -2624,6 +2659,8 @@ export function useChatSync(
   const [sessionThinkingLevelIsOverride, setSessionThinkingLevelIsOverride] = useState<
     boolean | null
   >(null);
+  const [sessionThinkingLevelSource, setSessionThinkingLevelSource] = useState<string | null>(null);
+  const [sessionRouteThinking, setSessionRouteThinking] = useState<Record<string, string> | null>(null);
   const [sessionFastMode, setSessionFastMode] = useState<boolean | null>(null);
   const [sessionModelFallback, setSessionModelFallback] = useState<SessionModelFallback | null>(
     null,
@@ -3466,6 +3503,8 @@ export function useChatSync(
       setModelOverride(result.modelOverride);
       setSessionThinkingLevel(result.thinkingLevel);
       setSessionThinkingLevelIsOverride(result.thinkingLevelIsOverride);
+      setSessionThinkingLevelSource(result.thinkingLevelSource);
+      setSessionRouteThinking(result.routeThinking);
       setSessionFastMode(result.fastMode);
       setSessionModelFallback(result.modelFallback);
 
@@ -7168,6 +7207,8 @@ export function useChatSync(
     modelOverride,
     sessionThinkingLevel,
     sessionThinkingLevelIsOverride,
+    sessionThinkingLevelSource,
+    sessionRouteThinking,
     sessionFastMode,
     sessionModelFallback,
     hasMoreOlder,

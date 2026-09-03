@@ -1,9 +1,12 @@
+import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { modelKey } from "../../agents/model-key.js";
+import { parseModelRef } from "../../agents/model-selection.js";
 import { diagnoseRoutingTable, newRoutingDiagnosticErrors } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { ROUTING_PREDICATE_PROVIDERS, type RoutingContext } from "../../agents/routing/providers.js";
 import { MODEL_ROLES } from "../../agents/routing/roles.js";
 import { primeRouterCatalog, resolveProviderFlagships, resolveRoute } from "../../agents/routing/router.js";
+import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import {
   activateRoute,
   deactivateRoute,
@@ -197,7 +200,7 @@ export const routingHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "routing.test": async ({ params, respond }) => {
+  "routing.test": async ({ params, respond, context }) => {
     if (!validateRoutingTestParams(params)) {
       respond(
         false,
@@ -214,11 +217,37 @@ export const routingHandlers: GatewayRequestHandlers = {
       // Make sure availability/capability data is primed so simulations match
       // live resolution (no-op when already primed).
       await primeRouterCatalog(cfg);
-      const route = resolveRoute({
-        cfg,
-        context: sanitizeContext((params as { context?: Record<string, unknown> }).context),
+      const routingContext = sanitizeContext((params as { context?: Record<string, unknown> }).context);
+      const route = resolveRoute({ cfg, context: routingContext });
+      // The effective thinking level of every chain entry, primary first,
+      // from the same ladder every attempt runs (agents/thinking-resolution.ts)
+      // with no chat-level input: a chat's own level would win over each row.
+      // Simulation therefore proves effort, not only the chain.
+      const catalog = await context?.loadGatewayModelCatalog?.();
+      const effort = [modelKey(route.primary.provider, route.primary.model), ...route.fallbacks].flatMap((raw) => {
+        const ref = parseModelRef(raw, DEFAULT_PROVIDER);
+        if (!ref) {
+          return [];
+        }
+        const resolved = resolveAttemptThinking({
+          cfg,
+          provider: ref.provider,
+          model: ref.model,
+          catalog,
+          route,
+          agentId: routingContext.agentId,
+        });
+        return [
+          {
+            model: raw,
+            level: resolved.level,
+            source: resolved.source,
+            ...(resolved.ruleId ? { ruleId: resolved.ruleId } : {}),
+            ...(resolved.requested ? { requested: resolved.requested } : {}),
+          },
+        ];
       });
-      respond(true, { route }, undefined);
+      respond(true, { route, effort }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

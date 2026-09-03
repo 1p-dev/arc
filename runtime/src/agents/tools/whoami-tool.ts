@@ -181,6 +181,9 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           // retained as a compatibility fallback for older runtimes.
           thinkingLevel: resolvedEffort?.thinkingLevel ?? usage?.thinkingLevel ?? null,
           thinkingLevelIsOverride: resolvedEffort?.isOverride ?? (usage?.thinkingLevel ? true : null),
+          // Which tier of the thinking ladder answered: session, entry (a routing
+          // chain entry's own level), agent-default, model-default, global-default, catalogue.
+          thinkingLevelSource: resolvedEffort?.source ?? null,
           fastMode: usage?.fastMode ?? null,
           contextWindow: usage?.contextWindow ?? null,
           contextPct: usage?.pct ?? null,

@@ -1204,9 +1204,12 @@ export async function handleOpenAiHttpRequest(
   let sawAssistantDelta = false;
   let closed = false;
   // A phone call's stream is spoken as it arrives: in-band tags come out
-  // before the provider hears them, buffered across chunk boundaries.
-  const spokenFilter = telephony ? createSpokenStreamFilter() : undefined;
-  let spokenText = "";
+  // before the provider hears them, buffered across chunk boundaries, and a
+  // closed say block is followed by the line's flush token when it has one,
+  // so the provider speaks the block now rather than with the sentence that
+  // follows the tool call (mai, 2026-09-04: the opener was heard with the
+  // answer). What was spoken is the filter's record, token and markers out.
+  const spokenFilter = telephony ? createSpokenStreamFilter({ flushToken: telephony.line.flushToken }) : undefined;
 
   // Voice transport: a run that ends after `tools_load` schedules an
   // auto-bump continuation -- a NEW run on the same session that carries the
@@ -1285,10 +1288,9 @@ export async function handleOpenAiHttpRequest(
           wroteRole = true;
           writeAssistantRoleChunk(res, { runId, model: chunkModel(runId) });
         }
-        spokenText += tail;
         writeAssistantContentChunk(res, { runId, model: chunkModel(runId), content: tail, finishReason: null });
       }
-      recordTelephonyReply(telephony.sessionKey, spokenText);
+      recordTelephonyReply(telephony.sessionKey, spokenFilter.state.spokenText);
       if (spokenFilter.state.hangup) {
         scheduleTelephonyHangup({ session: telephony.session, spokenChars: spokenFilter.state.spokenChars });
       }
@@ -1414,7 +1416,6 @@ export async function handleOpenAiHttpRequest(
         // Held back (a possible tag straddling this chunk) or a tag itself.
         return;
       }
-      spokenText += content;
 
       if (!wroteRole) {
         wroteRole = true;
@@ -1464,7 +1465,8 @@ export async function handleOpenAiHttpRequest(
     // the interruption entry never landed because the aborted reply was never
     // recorded). Nothing spoken leaves the previous reply in place.
     if (spokenFilter && telephony) {
-      const spoken = spokenText + spokenFilter.finish();
+      spokenFilter.finish();
+      const spoken = spokenFilter.state.spokenText;
       if (spoken.trim()) {
         recordTelephonyReply(telephony.sessionKey, spoken);
       }
@@ -1520,7 +1522,6 @@ export async function handleOpenAiHttpRequest(
 
           const wholeReply = agentResponseTextOrEmpty(result);
           const content = spokenFilter ? spokenFilter.push(wholeReply) : wholeReply;
-          spokenText += content;
 
           sawAssistantDelta = true;
           writeAssistantContentChunk(res, {
