@@ -31,13 +31,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Roboto:ital,wght@0,100..900;1,100..900&family=Manrope:wght@400..800&display=swap" rel="stylesheet" />
-    <!-- Instrument Serif (homepage hero) loads with display=block, NOT swap, so
-         the browser never paints a fallback for it: the text stays invisible
-         until the serif itself loads, then the hero fades it in (useSerifReady).
-         Keeping it separate from the swap families above avoids blocking body
-         text (Inter/Roboto/Manrope). -->
-    <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&display=block" rel="stylesheet" />
-
+    <!-- Newsreader (homepage hero). Variable on optical size and weight; the
+         optical axis is left to the browser, which picks the display cut at
+         hero sizes on its own. Kept in its own link so the hero's face cannot
+         delay body text if Google is slow. -->
+    <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,200..800&display=swap" rel="stylesheet" />
     <meta property="og:title" content="Easy" />
     <meta property="og:description" content="AI agent orchestration platform" />
     <meta property="og:type" content="website" />
