@@ -122,11 +122,23 @@ function headerValue(header: string | string[] | undefined): string | undefined 
   return firstNonEmptyString(header);
 }
 
+/**
+ * The hook-token header, in both spellings. A copy of the canon pair, not a
+ * second opinion: an extension is a tenant-disableable package that the
+ * plugin-SDK boundary lints cut off from `src/`, and no seam re-exports
+ * `src/canon/wire-headers.ts`, so the two names are spelled out here and
+ * pinned against the table by `src/canon/wire-headers.extension-parity.test.ts`.
+ *
+ * wire-header-allow: no import path from an extension to the canon table.
+ */
+const HOOK_TOKEN_HEADERS = ["x-easy-token", "x-openclaw-token"] as const;
+
 function extractTokenFromHeaders(req: IncomingMessage): string | undefined {
   const explicit =
     headerValue(req.headers["x-synology-token"]) ??
     headerValue(req.headers["x-webhook-token"]) ??
-    headerValue(req.headers["x-openclaw-token"]);
+    headerValue(req.headers[HOOK_TOKEN_HEADERS[0]]) ??
+    headerValue(req.headers[HOOK_TOKEN_HEADERS[1]]);
   if (explicit) return explicit;
 
   const auth = headerValue(req.headers.authorization);

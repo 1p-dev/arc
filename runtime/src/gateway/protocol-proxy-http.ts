@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isWireHeaderName } from "../canon/wire-headers.js";
 import type { EasyConfig } from "../config/config.js";
 import type { GatewayHttpProxyConfig } from "../config/types.gateway.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
@@ -156,9 +157,9 @@ export async function handleProtocolProxyHttpRequest(
   if (!authorization) {
     return true;
   }
-  const internalHeader = Object.keys(req.headers).find(
-    (name) => name.startsWith("x-easy-") || name.startsWith("x-openclaw-"),
-  );
+  // Both spellings, from `canon/wire-headers`: an Easy twin that slipped past
+  // this refusal would be a way to inject internal routing from outside.
+  const internalHeader = Object.keys(req.headers).find((name) => isWireHeaderName(name));
   if (internalHeader) {
     sendProtocolError(res, 400, "Internal Easy routing headers are not accepted.");
     return true;

@@ -699,7 +699,7 @@ The voice service is Python and reads its whole configuration from the environme
 | `VOICE_CHAT_API_BASE_URL` | Chat endpoint. | `http://gateway:18789/v1` |
 | `VOICE_CHAT_API_KEY` | Key for that endpoint. Falls back to the listener token. | unset |
 | `VOICE_CHAT_DEFAULT_MODEL` | Model, only used against a plain OpenAI-compatible endpoint. Against the runtime the Model Router picks per turn, so setting it overrides the operator's voice route. | unset |
-| `VOICE_CHAT_TARGET` | What the voice pipeline talks to. | `openclaw` |
+| `VOICE_CHAT_TARGET` | What the voice pipeline talks to. `openclaw` is accepted as an alias of the same target. | `easy` |
 | `VOICE_DEFAULT_AGENT_ID` | Agent a call is routed to. | `main` |
 | `VOICE_DEFAULT_LLM_MODEL` | Conversation model. | unset |
 | `VOICE_DEFAULT_LLM_PROVIDER` | Provider family for the conversation model. | `openai-compatible` |

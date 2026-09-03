@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.websockets import WebSocketDisconnect
 
 from voice_bot.config import AppConfig, build_config_summary, load_config
-from voice_bot.control.openclaw import (
+from voice_bot.control.easy import (
     EasyControlError,
     acknowledge_voice_session,
     end_voice_session,
@@ -33,6 +33,7 @@ from voice_bot.models import SessionDescriptor
 from voice_bot.tunnel.endpoint import tunnel_endpoint
 from voice_bot.tunnel.registry import get_registry
 from voice_bot.version import get_version
+from voice_bot.wire import is_easy_target
 
 config = load_config()
 
@@ -128,7 +129,7 @@ def _arm_pending_session_expiry(
                 return
             active_sessions.pop(session_id, None)
             if (
-                config.chat.target == "openclaw"
+                is_easy_target(config.chat.target)
                 and record.get("_end_gateway_session", True) is not False
             ):
                 try:
@@ -452,7 +453,7 @@ async def start_session(request: Request) -> dict[str, object]:
         (session.stt_credential_id or session.tts_credential_id)
         and (not session.stt_api_key or not session.tts_api_key)
     )
-    if config.chat.target == "openclaw" and (
+    if is_easy_target(config.chat.target) and (
         not prepared_session or needs_gateway_credentials
     ):
         try:
@@ -575,7 +576,7 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
         # preparation lease. Confirm either one only after the audio socket is
         # genuinely connected. Older runtimes reject control.ack with the
         # explicitly tolerated legacy 400 below.
-        if config.chat.target == "openclaw":
+        if is_easy_target(config.chat.target):
             try:
                 await acknowledge_voice_session(session)
             except EasyControlError as exc:
@@ -701,7 +702,7 @@ async def end_session(request: Request) -> dict[str, object]:
     # without ending the runtime session that the original call still owns.
     active_session["_end_gateway_session"] = end_gateway_session
 
-    if config.chat.target == "openclaw" and end_gateway_session:
+    if is_easy_target(config.chat.target) and end_gateway_session:
         try:
             await end_voice_session(session)
         except EasyControlError as exc:

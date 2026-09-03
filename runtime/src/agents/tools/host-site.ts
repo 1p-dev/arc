@@ -32,6 +32,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as crypto from "crypto";
 
+import { HOST_SITE_POST_TOKEN_HEADER } from "../../canon/wire-headers.js";
 import { writeFileAtomic } from "../../infra/atomic-write.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 import type { AppSpec, AppState, AppUrlBinding, SiteKind } from "./host-app/types.js";
@@ -656,10 +657,10 @@ export async function tryServeMountedSitePost(
     return true;
   }
 
-  const provided = req.headers?.["x-easy-post-token"];
+  const provided = req.headers?.[HOST_SITE_POST_TOKEN_HEADER];
   const headerToken = Array.isArray(provided) ? provided[0] : provided;
   if (typeof headerToken !== "string" || headerToken.length === 0) {
-    jsonError(res, 401, "missing_token", "X-Easy-Post-Token header required");
+    jsonError(res, 401, "missing_token", `${HOST_SITE_POST_TOKEN_HEADER} header required`);
     return true;
   }
   // Constant-time compare to avoid timing side-channels (overkill given the

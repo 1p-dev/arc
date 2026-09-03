@@ -5,6 +5,10 @@ import {
   resolveEasyStateDir,
 } from "../../canon/paths.js";
 import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
+import {
+  VAULT_IMPORT_CAPABILITY_HEADER,
+  VAULT_IMPORT_RUNTIME_HEADER,
+} from "../../canon/wire-headers.js";
 import { issueDeviceBootstrapToken } from "../../infra/device-bootstrap.js";
 import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
 import { resolveDefaultAgentId } from "../../vault/access.js";
@@ -67,8 +71,6 @@ const UPLOAD_ID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000;
 const MAX_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
-const VAULT_IMPORT_CAPABILITY_HEADER = "x-easy-vault-import-capability";
-const VAULT_IMPORT_RUNTIME_HEADER = "x-easy-vault-runtime-identity";
 
 // Backup-import upload allowlists. importId is an exportId-shaped token; the
 // filenames are exactly what runtime/src/backup/export.ts produces. Anything

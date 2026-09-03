@@ -11,6 +11,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import WebSocket from "ws";
 
+import { ROUTING_SURFACE_HEADER, isWireHeaderName } from "../canon/wire-headers.js";
 import { setAgentVoiceConfig } from "./config.js";
 import { resolveVoiceCredentials } from "./credentials.js";
 import {
@@ -271,19 +272,23 @@ export class VoiceTunnelClient {
     const url = `http://127.0.0.1:${this.gatewayPort}/v1/chat/completions`;
     const isStreaming = reqBody?.stream === true;
 
-    // Forward all x-openclaw-* headers plus auth.
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${this.gatewayToken}`,
-      // Model Router: voice-tunnel requests are live calls -- route them via
-      // the "voice" surface (latency-sensitive chains, post-call revert).
-      "x-easy-routing-surface": "voice",
-    };
+    // Forward the caller's Easy wire headers, in BOTH spellings. The shared
+    // voice-bot serves a whole cluster at once, so one process talks to old and
+    // new gateways and sends both twins of every header; a filter keyed on the
+    // legacy prefix alone would silently drop the Easy half.
+    const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(reqHeaders)) {
-      if (k.startsWith("x-openclaw-")) {
+      if (isWireHeaderName(k)) {
         headers[k] = v;
       }
     }
+    // Ours last, so a tunnel peer cannot override the surface or the auth by
+    // sending a header of the same name.
+    headers["Content-Type"] = "application/json";
+    headers.Authorization = `Bearer ${this.gatewayToken}`;
+    // Model Router: voice-tunnel requests are live calls -- route them via
+    // the "voice" surface (latency-sensitive chains, post-call revert).
+    headers[ROUTING_SURFACE_HEADER] = "voice";
 
     const response = await fetch(url, {
       method: "POST",

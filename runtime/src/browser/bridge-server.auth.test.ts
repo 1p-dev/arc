@@ -74,6 +74,13 @@ describe("startBrowserBridgeServer auth", () => {
     );
   });
 
+  it("accepts x-easy-password when authPassword is set", async () => {
+    await expectAuthFlow(
+      { authPassword: "secret-password" },
+      { "x-easy-password": "secret-password" },
+    );
+  });
+
   it("requires auth params", async () => {
     await expect(
       startBrowserBridgeServer({
