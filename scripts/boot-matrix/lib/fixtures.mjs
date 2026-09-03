@@ -46,7 +46,7 @@ function tenant171() {
 
   writeJson(path.join(state, "openclaw.json"), {
     // `gateway.mode: local` is what the shipped tenant seed
-    // (ops/deploy/openclaw.json) writes on a tenant's very first boot, so
+    // (ops/deploy/easy.json) writes on a tenant's very first boot, so
     // every live tenant carries it. Without it the runtime refuses to start
     // and the boot never reaches the reconcile.
     gateway: { mode: "local" },
