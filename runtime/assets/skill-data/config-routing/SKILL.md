@@ -90,7 +90,10 @@ harness uses, and injects it. It picks, in order:
    `harness:claude`, `harness:gemini`, or a future `harness:kimi`). This is the
    text-keyed override — it works for ANY harness by name, no code change. Set it
    like any rule: `routing set_rule when:[{provider:"scope",value:"harness:codex"}]
-   models:["<a model from that harness's provider>"] role:"coding"`.
+   models:["<a model from that harness's provider>"] role:"coding"`. A level
+   written on that entry (`[xhigh]`) is the reasoning effort the harness runs
+   at, clamped to what the model can express; with no level, Codex runs at
+   high, the platform's resting effort for autonomous work.
 2. **Else the catalogue's recommended coding model** for the harness's own
    provider — but **only for subscription-billed harnesses** (Claude Code on the
    Anthropic OAuth account, Codex on the ChatGPT account; both plan-quota). A

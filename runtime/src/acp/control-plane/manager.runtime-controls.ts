@@ -1,4 +1,5 @@
-import { resolveHarnessModel } from "../../agents/harness-model.js";
+import { resolveHarnessRoute } from "../../agents/harness-model.js";
+import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -64,10 +65,22 @@ export async function applyManagerRuntimeControls(params: {
   // recommended coding model for the harness's provider) — never a hardcoded id. Left unset
   // for per-token harnesses (gemini) without an operator route, so the harness keeps its
   // baked default rather than silently spending. The acpx layer normalises the ref format.
+  // The level written on that rule's chain entry (`provider/model[level]`)
+  // is the effort the harness runs at; clamped to what the model can express,
+  // the same clamp every attempt applies. Absent, the per-harness default below.
+  let routedThinking: string | undefined;
   if (!options.model) {
-    const resolvedModel = resolveHarnessModel(params.meta.agent, { cfg: params.cfg });
-    if (resolvedModel) {
-      options = { ...options, model: resolvedModel };
+    const routed = resolveHarnessRoute(params.meta.agent, { cfg: params.cfg });
+    if (routed) {
+      options = { ...options, model: routed.model };
+      if (routed.thinking) {
+        const slash = routed.model.indexOf("/");
+        routedThinking = reconcileThinkLevel({
+          level: routed.thinking,
+          provider: slash > 0 ? routed.model.slice(0, slash) : undefined,
+          model: slash > 0 ? routed.model.slice(slash + 1) : routed.model,
+        }).level;
+      }
     }
   }
   // Translate the model (router/catalogue ref OR an explicit per-session id) into the
@@ -88,7 +101,9 @@ export async function applyManagerRuntimeControls(params: {
           ...extras,
           // ACPX maps this compatibility key to the Codex adapter's
           // `reasoning_effort` option. Keep effort separate from the model ID.
-          thought_level: "high",
+          // The routed entry's own level when the operator wrote one; high,
+          // the platform's resting effort for autonomous work, otherwise.
+          thought_level: routedThinking ?? "high",
         },
       };
     }

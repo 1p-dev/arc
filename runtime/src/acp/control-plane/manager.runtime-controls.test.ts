@@ -1,4 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { flushRouterCaches } from "../../agents/routing/router.js";
+import { setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { AcpRuntime } from "../runtime/types.js";
 import { applyManagerRuntimeControls } from "./manager.runtime-controls.js";
@@ -111,5 +117,54 @@ describe("applyManagerRuntimeControls codex sandbox mode default", () => {
     });
 
     expect(setMode).not.toHaveBeenCalled();
+  });
+});
+
+describe("applyManagerRuntimeControls codex effort from the harness rule's entry", () => {
+  // The operator's `harness:codex` rule names the model; the level written on
+  // that chain entry (`provider/model[level]`) is the effort codex runs at,
+  // through the same `thought_level` key that carried the fixed "high". A
+  // fake model id, never a curated one (router-testing); the fake's levels are
+  // the base list, so "low" passes the clamp unchanged.
+  function freshStore(): void {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harness-effort-"));
+    setRoutingDbPathForTests(path.join(dir, "routing.db"));
+    setProvidersDbPathForTests(path.join(dir, "providers.db"));
+    flushRouterCaches();
+  }
+
+  afterEach(() => {
+    setRoutingDbPathForTests(null);
+    setProvidersDbPathForTests(null);
+    flushRouterCaches();
+  });
+
+  async function thoughtLevelFor(chain: string[]): Promise<unknown> {
+    freshStore();
+    writeRoutingTable({
+      rules: [{ id: "harness-codex", when: [{ provider: "scope", value: "harness:codex" }], use: { models: chain } }],
+    });
+    const { runtime, setConfigOption } = createControlRuntime();
+    await applyManagerRuntimeControls({
+      cfg,
+      sessionKey: handle.sessionKey,
+      runtime,
+      handle,
+      meta: codexMeta(),
+      getCachedRuntimeState: () => null,
+      platform: "linux",
+    });
+    const call = (setConfigOption.mock.calls as unknown as Array<[{ key: string; value: unknown }]>)
+      .map((args) => args[0])
+      .find((entry) => entry.key === "thought_level");
+    return call?.value;
+  }
+
+  it("runs codex at the entry's own level", async () => {
+    expect(await thoughtLevelFor(["openai-codex/fake-codex-model[low]"])).toBe("low");
+  });
+
+  it("keeps the platform's high when the entry carries no level", async () => {
+    expect(await thoughtLevelFor(["openai-codex/fake-codex-model"])).toBe("high");
   });
 });

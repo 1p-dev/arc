@@ -18,7 +18,7 @@ vi.mock("../catalog/curated-models.js", async (orig) => ({
   curatedModelsForRole: mocks.curatedModelsForRole,
 }));
 
-const { resolveHarnessModel } = await import("./harness-model.js");
+const { resolveHarnessModel, resolveHarnessRoute } = await import("./harness-model.js");
 const { resolveRoute, curatedModelsForRole } = mocks;
 
 const ruleRoute = (provider: string, model: string) => ({
@@ -94,5 +94,29 @@ describe("resolveHarnessModel", () => {
       throw new Error("boom");
     });
     expect(resolveHarnessModel("codex")).toBeUndefined();
+  });
+});
+
+describe("resolveHarnessRoute", () => {
+  beforeEach(() => {
+    resolveRoute.mockReset();
+    curatedModelsForRole.mockReset();
+  });
+
+  it("carries the level written on the rule's chain entry for the routed model", () => {
+    resolveRoute.mockReturnValue({
+      ...ruleRoute("openai-codex", "gpt-5.4"),
+      thinking: { "openai-codex/gpt-5.4": "low", "openai-codex/other": "high" },
+    });
+    expect(resolveHarnessRoute("codex")).toEqual({ model: "openai-codex/gpt-5.4", thinking: "low" });
+  });
+
+  it("carries no level when the rule's entry has none, or when the catalogue default answers", () => {
+    resolveRoute.mockReturnValue(ruleRoute("openai-codex", "gpt-5.4"));
+    expect(resolveHarnessRoute("codex")).toEqual({ model: "openai-codex/gpt-5.4" });
+
+    resolveRoute.mockReturnValue(defaultRoute());
+    curatedModelsForRole.mockReturnValue(["openai-codex/gpt-5.5"]);
+    expect(resolveHarnessRoute("codex")).toEqual({ model: "openai-codex/gpt-5.5" });
   });
 });

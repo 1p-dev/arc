@@ -1,7 +1,7 @@
 import { curatedModelsForRole } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { modelKey } from "./model-selection.js";
+import { modelKey, type ThinkLevel } from "./model-selection.js";
 import { resolveRoute } from "./routing/router.js";
 
 const log = createSubsystemLogger("agents/harness-model");
@@ -39,6 +39,21 @@ const HARNESS_MODEL_SPEC: Record<string, { provider: string; subscription: boole
  * format (e.g. codex requires `gpt-5.5[medium]`). Best-effort: never throws.
  */
 export function resolveHarnessModel(harness: string, opts?: { cfg?: EasyConfig }): string | undefined {
+  return resolveHarnessRoute(harness, opts)?.model;
+}
+
+/**
+ * The model AND the thinking level a coding harness should run at. The level
+ * is the one written on the chain entry that names the model in the operator's
+ * `harness:<name>` rule (`provider/model[level]`, canon/chain-entry.ts); a
+ * catalogue default carries no level, and the harness then keeps its own
+ * default effort. Same precedence and same best-effort contract as
+ * `resolveHarnessModel`, which is this function's model half.
+ */
+export function resolveHarnessRoute(
+  harness: string,
+  opts?: { cfg?: EasyConfig },
+): { model: string; thinking?: ThinkLevel } | undefined {
   try {
     // 1. Operator route on the text-keyed harness scope. Works for ANY harness — the
     //    three known ones AND any future/unknown acpx harness (kimi, opencode, …): an
@@ -51,7 +66,9 @@ export function resolveHarnessModel(harness: string, opts?: { cfg?: EasyConfig }
       // route.primary is the rule's first model (a ModelRef); route.fallbacks holds
       // ONLY the rest of the chain (chain.raw.slice(1)), so a single-model rule has
       // an empty fallbacks — read primary, not fallbacks[0].
-      return modelKey(route.primary.provider, route.primary.model);
+      const key = modelKey(route.primary.provider, route.primary.model);
+      const thinking = route.thinking?.[key];
+      return { model: key, ...(thinking ? { thinking } : {}) };
     }
     // 2. Catalogue auto-default — only for KNOWN harnesses, where we know the provider
     //    AND whether it's plan-billed. An unknown/future harness with no operator route
@@ -73,7 +90,7 @@ export function resolveHarnessModel(harness: string, opts?: { cfg?: EasyConfig }
     const recommended = curatedModelsForRole("coding").find((ref) => ref.startsWith(`${spec.provider}/`));
     if (recommended) {
       log.info("harness model: catalogue-recommended default", { harness, model: recommended });
-      return recommended;
+      return { model: recommended };
     }
     return undefined;
   } catch (err) {
