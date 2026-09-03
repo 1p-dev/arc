@@ -262,7 +262,8 @@ describe("resolveSingleWebhookTarget", () => {
     },
     {
       name: "async",
-      run: (targets, isMatch) => resolveSingleWebhookTargetAsync(targets, async (value) => await isMatch(value)),
+      run: (targets, isMatch) =>
+        resolveSingleWebhookTargetAsync(targets, async (value) => Boolean(await isMatch(value))),
     },
   ];
 

@@ -205,11 +205,12 @@ export async function syncManagedGroqCredential(
   let item: VaultStoredItem;
   let materialMatches = false;
   try {
-    materialMatches =
+    materialMatches = Boolean(
       target &&
       (await service.findItemsWithMaterial(managementContext, material)).some(
         (candidate) => candidate.id === target.id,
-      );
+      ),
+    );
     const metadata = managedGroqMetadata(target?.metadata, dependencies.now());
     if (!target) {
       item = await service.createItem(managementContext, {

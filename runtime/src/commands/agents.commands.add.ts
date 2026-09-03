@@ -53,7 +53,7 @@ export async function agentsAddCommand(
   const workspaceFlag = opts.workspace?.trim();
   const nameInput = opts.name?.trim();
   const hasFlags = params?.hasFlags === true;
-  const nonInteractive = opts.nonInteractive || hasFlags;
+  const nonInteractive = Boolean(opts.nonInteractive || hasFlags);
 
   if (nonInteractive && !workspaceFlag) {
     runtime.error("Non-interactive mode requires --workspace. Re-run without flags to use the wizard.");

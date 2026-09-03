@@ -301,7 +301,7 @@ export function evaluateBootSafeMode(opts?: { cfg?: EasyConfig; nowMs?: number; 
     // Sampled pressure is only admissible where a limit exists to be a
     // fraction of.
     const sampledPressure = canMeasurePressure && markerFresh && pressureFresh && markerPressured;
-    const probableOom = !sentinel && (kernelSaysKilled || sampledPressure);
+    const probableOom = !sentinel && (kernelSaysKilled || Boolean(sampledPressure));
 
     // Why we could not say, when we could not. "unknown" with no reason is the
     // silence this whole issue is about; naming the counter that was missing is

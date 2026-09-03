@@ -1508,7 +1508,7 @@ export async function workspaceSync(params: {
       // re-baselining -- the same probe and the same fail-safe as the mount path
       // (#559, finishing #556). `firstBisync` here is always inferred: this path
       // has no operator-forced re-baseline to protect.
-      let effectiveResync = firstBisync;
+      let effectiveResync = Boolean(firstBisync);
       if (effectiveResync && (await rcloneHasBisyncBaseline({ localPath, remoteFsPath: remotePath }))) {
         effectiveResync = false;
         // The row was written before the remote was resolved; keep it honest

@@ -1490,8 +1490,9 @@ export function isBootstrapFileEnabled(config: PromptConfig, filename: string): 
   if (val === undefined && DEFAULT_OFF_FILES.has(filename)) {
     return false;
   }
-  // A filename with no row is enabled; only an explicit `false` turns it off.
-  return val ?? true;
+  // A filename with no row is enabled; only an explicit `false` turns it off. Kept as a
+  // comparison, not `val ?? true`: a truthy non-boolean would be returned as itself.
+  return val !== false;
 }
 
 /** Get all enabled custom file paths from the config. */

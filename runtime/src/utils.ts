@@ -355,7 +355,7 @@ export function formatTerminalLink(label: string, url: string, opts?: { fallback
   const esc = "\u001b";
   const safeLabel = label.replaceAll(esc, "");
   const safeUrl = url.replaceAll(esc, "");
-  const allow = opts?.force === true ? true : opts?.force === false ? false : process.stdout.isTTY;
+  const allow = opts?.force === true ? true : opts?.force === false ? false : Boolean(process.stdout.isTTY);
   if (!allow) {
     return opts?.fallback ?? `${safeLabel} (${safeUrl})`;
   }

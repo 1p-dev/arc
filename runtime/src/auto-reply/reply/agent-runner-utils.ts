@@ -91,7 +91,7 @@ export const formatBunFetchSocketError = (message: string) => {
 };
 
 export const resolveEnforceFinalTag = (run: FollowupRun["run"], provider: string) =>
-  run.enforceFinalTag || isReasoningTagProvider(provider);
+  Boolean(run.enforceFinalTag || isReasoningTagProvider(provider));
 
 export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
   // Disable failover for passthrough provider tests so only the target
