@@ -58,7 +58,7 @@ describe("sandbox ssh helpers", () => {
 
     const configDir = session.configPath.slice(0, session.configPath.lastIndexOf("/"));
     expect(await fs.readFile(`${configDir}/identity`, "utf8")).toBe(
-      "-----BEGIN OPENSSH PRIVATE KEY-----\n" + "bGluZTE=\n" + "bGluZTI=\n" + "-----END OPENSSH PRIVATE KEY-----\n",
+      "-----BEGIN OPENSSH PRIVATE KEY-----\nbGluZTE=\nbGluZTI=\n-----END OPENSSH PRIVATE KEY-----\n",
     );
   });
 
@@ -75,7 +75,7 @@ describe("sandbox ssh helpers", () => {
 
     const configDir = session.configPath.slice(0, session.configPath.lastIndexOf("/"));
     expect(await fs.readFile(`${configDir}/identity`, "utf8")).toBe(
-      "-----BEGIN OPENSSH PRIVATE KEY-----\n" + "line-1\n" + "line-2\n" + "-----END OPENSSH PRIVATE KEY-----\n",
+      "-----BEGIN OPENSSH PRIVATE KEY-----\nline-1\nline-2\n-----END OPENSSH PRIVATE KEY-----\n",
     );
   });
 

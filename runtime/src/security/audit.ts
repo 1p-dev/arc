@@ -640,8 +640,7 @@ function collectGatewayConfigFindings(
         checkId: "gateway.trusted_proxy_no_proxies",
         severity: "critical",
         title: "Trusted-proxy auth enabled but no trusted proxies configured",
-        detail:
-          'gateway.auth.mode="trusted-proxy" but gateway.trustedProxies is empty. ' + "All requests will be rejected.",
+        detail: `gateway.auth.mode="trusted-proxy" but gateway.trustedProxies is empty. All requests will be rejected.`,
         remediation: "Set gateway.trustedProxies to the IP(s) of your reverse proxy.",
       });
     }

@@ -77,9 +77,7 @@ function resolveMatrixFlatStoreSelectionNote(cfg: EasyConfig, accountId: string)
   if (resolveConfiguredMatrixAccountIds(cfg).length <= 1) {
     return undefined;
   }
-  return (
-    `Legacy Matrix flat store uses one shared on-disk state, so it will be migrated into ` + `account "${accountId}".`
-  );
+  return `Legacy Matrix flat store uses one shared on-disk state, so it will be migrated into account "${accountId}".`;
 }
 
 export function resolveMatrixMigrationConfigFields(params: {

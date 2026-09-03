@@ -84,7 +84,7 @@ async function withStubbedStateDir<T>(name: string, run: (stateDir: string) => P
 
 describe("sanitizeTextContent", () => {
   it("strips minimax tool call XML and downgraded markers", () => {
-    const input = 'Hello <invoke name="tool">payload</invoke></minimax:tool_call> ' + "[Tool Call: foo (ID: 1)] world";
+    const input = `Hello <invoke name="tool">payload</invoke></minimax:tool_call> [Tool Call: foo (ID: 1)] world`;
     const result = sanitizeTextContent(input).trim();
     expect(result).toBe("Hello  world");
     expect(result).not.toContain("invoke");

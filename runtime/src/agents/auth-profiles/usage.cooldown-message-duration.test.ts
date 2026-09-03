@@ -37,7 +37,7 @@ describe("formatUsageCooldownMessage duration wording", () => {
 
   it("keeps the single-account sentence intact", () => {
     expect(message(25 * 60 * 1000, 1)).toBe(
-      "Your ChatGPT account (D1) hit its weekly usage limit; it is usable again in about " + "25 minutes (22:38 UTC).",
+      "Your ChatGPT account (D1) hit its weekly usage limit; it is usable again in about 25 minutes (22:38 UTC).",
     );
   });
 

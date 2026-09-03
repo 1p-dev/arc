@@ -2525,7 +2525,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
                 record.preservedKeys.length > 0 ? `preserved=${record.preservedKeys.join(",")}` : null,
               ].filter(Boolean);
               deps.logger.warn(
-                `agent-files: ${record.action} agents/${record.id}/agent.json ` + `(${[writer, ...detail].join(", ")})`,
+                `agent-files: ${record.action} agents/${record.id}/agent.json (${[writer, ...detail].join(", ")})`,
               );
             }
           };

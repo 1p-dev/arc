@@ -1395,8 +1395,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
               let lastTurnTotal: number | undefined;
               while (true) {
                 if (runLoopIterations >= MAX_RUN_LOOP_ITERATIONS) {
-                  const message =
-                    `Exceeded retry limit after ${runLoopIterations} attempts ` + `(max=${MAX_RUN_LOOP_ITERATIONS}).`;
+                  const message = `Exceeded retry limit after ${runLoopIterations} attempts (max=${MAX_RUN_LOOP_ITERATIONS}).`;
                   log.error(
                     `[run-retry-limit] sessionKey=${params.sessionKey ?? params.sessionId} ` +
                       `provider=${provider}/${modelId} attempts=${runLoopIterations} ` +

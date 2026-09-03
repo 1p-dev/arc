@@ -332,7 +332,7 @@ export async function runGatewayLoop(params: {
         // forcing manual cleanup. (#35862)
         await releaseLockIfHeld();
         gatewayLog.error(
-          `gateway startup failed: ${errMsg}. ` + `Process will stay alive; fix the issue and restart.${errStack}`,
+          `gateway startup failed: ${errMsg}. Process will stay alive; fix the issue and restart.${errStack}`,
         );
       }
       starting = false;

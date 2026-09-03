@@ -204,7 +204,7 @@ function resolveOperator(options: ResolveAskTargetOptions): TargetResolutionResu
     return {
       ok: true,
       pattern: "spawn_fresh",
-      reason: `No primary operator contact for ${scope}; ` + "spawning fresh mediator with no destination context.",
+      reason: `No primary operator contact for ${scope}; spawning fresh mediator with no destination context.`,
     };
   }
   return resolveContactToTarget(operator, options);

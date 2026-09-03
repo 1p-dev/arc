@@ -640,7 +640,7 @@ export async function summarizeInStagesV2(params: {
   if (summaryTokens > targetTokens) {
     // Never a failure -- recorded because an answer that keeps coming back long
     // means the target is wrong for this workload, not that the run went badly.
-    log.warn(`[compaction] summary exceeded its soft target: ` + `${summaryTokens} > ${targetTokens}. Preserved.`);
+    log.warn(`[compaction] summary exceeded its soft target: ${summaryTokens} > ${targetTokens}. Preserved.`);
   }
 
   return finaliseV2Checkpoint({

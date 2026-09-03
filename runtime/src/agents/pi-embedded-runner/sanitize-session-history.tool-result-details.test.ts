@@ -98,7 +98,7 @@ describe("sanitizeSessionHistory system messages", () => {
     expect(sanitized[0]?.role).toBe("user");
     expect(sanitized[0]).not.toHaveProperty("openclawSystem");
     expect(messageText(sanitized[0])).toBe(
-      `${SYSTEM_MESSAGE_MODEL_PREFIX}\n${SYSTEM_MESSAGE_MODEL_EXPLANATION}\n\n` + "Background platform context",
+      `${SYSTEM_MESSAGE_MODEL_PREFIX}\n${SYSTEM_MESSAGE_MODEL_EXPLANATION}\n\nBackground platform context`,
     );
   });
 

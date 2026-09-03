@@ -123,7 +123,7 @@ describe("CgroupReader v2", () => {
     const reader = v2Fixture();
     write(
       "cgroup/memory.pressure",
-      "some avg10=12.34 avg60=8.00 avg300=2.00 total=123456\n" + "full avg10=5.67 avg60=3.00 avg300=1.00 total=65432\n",
+      "some avg10=12.34 avg60=8.00 avg300=2.00 total=123456\nfull avg10=5.67 avg60=3.00 avg300=1.00 total=65432\n",
     );
     expect(reader.readMemoryPressure()).toEqual({ someAvg10: 12.34, fullAvg10: 5.67 });
   });

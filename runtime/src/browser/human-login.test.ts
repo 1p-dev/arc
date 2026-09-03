@@ -875,7 +875,7 @@ describe("human browser login", () => {
     });
     await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
     const gatewayPort = (gateway.address() as AddressInfo).port;
-    const requestUrl = `http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}` + "request-control";
+    const requestUrl = `http://127.0.0.1:${gatewayPort}${info.path.split("?")[0]}request-control`;
     try {
       const first = await fetch(requestUrl, { method: "POST" });
       expect(first.status).toBe(200);

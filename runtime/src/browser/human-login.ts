@@ -882,8 +882,7 @@ async function requestBrowserLoginControl(session: BrowserLoginSession): Promise
   }
   session.controlRequestSequence += 1;
   session.controlRequestedAt = Date.now();
-  const idempotencyKey =
-    `browser-control-request:${session.profile}:${session.startedAt}:` + `${session.controlRequestSequence}`;
+  const idempotencyKey = `browser-control-request:${session.profile}:${session.startedAt}:${session.controlRequestSequence}`;
   try {
     await browserLoginDeps.notifyControlRequest({
       sessionKey: agentSessionKey,
@@ -908,7 +907,7 @@ async function handBackBrowserLogin(session: BrowserLoginSession): Promise<{
     return { ok: true, profile: session.profile, resumed: false, notified: false };
   }
   session.handBackSequence += 1;
-  const idempotencyKey = `browser-handback:${session.profile}:${session.startedAt}:` + `${session.handBackSequence}`;
+  const idempotencyKey = `browser-handback:${session.profile}:${session.startedAt}:${session.handBackSequence}`;
   const agentSessionKey = session.agentSessionKey;
   const result = await finishBrowserLogin({
     profile: session.profile,

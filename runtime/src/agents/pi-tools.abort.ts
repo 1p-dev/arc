@@ -13,16 +13,13 @@ import type { AnyAgentTool } from "./pi-tools.types.js";
  * exactly that), while transient infrastructure aborts should.
  */
 const SYNTHETIC_ABORT_MESSAGES: Partial<Record<AbortReason, string>> = {
-  user_stop:
-    "Not run: the user stopped this response before this tool ran. " + "Do not re-run it unless the user asks.",
-  stop_command:
-    "Not run: the user sent a stop command before this tool ran. " + "Do not re-run it unless the user asks.",
+  user_stop: "Not run: the user stopped this response before this tool ran. Do not re-run it unless the user asks.",
+  stop_command: "Not run: the user sent a stop command before this tool ran. Do not re-run it unless the user asks.",
   superseded:
     "Not run: a newer user message replaced this request. " +
     "Address the latest message; re-run this tool only if it is needed for that.",
   request_timeout: "Not run: the response timed out before this tool ran. Re-run it if still needed.",
-  candidate_timeout:
-    "Not run: a fallback model attempt was canceled before this tool ran. " + "Re-run it if still needed.",
+  candidate_timeout: "Not run: a fallback model attempt was canceled before this tool ran. Re-run it if still needed.",
   compaction_timeout: "Not run: history compaction timed out before this tool ran. Re-run it if still needed.",
   connection_lost: "Not run: the connection dropped before this tool ran. Re-run it if still needed.",
 };

@@ -184,7 +184,7 @@ export function diskNoticeText(event: ResourceDiskAlertEvent): string {
         `${diskConsumersLine(event)}${diskSelfHelpNote(event)} Free space now, or open a chat with the main agent to clean up.`
       );
     case "high":
-      return `⚠️ Disk space running low: ${diskLine(event)}.` + `${diskConsumersLine(event)}${diskSelfHelpNote(event)}`;
+      return `⚠️ Disk space running low: ${diskLine(event)}.${diskConsumersLine(event)}${diskSelfHelpNote(event)}`;
     default:
       return `Disk usage elevated: ${diskLine(event)}.${diskConsumersLine(event)}`;
   }

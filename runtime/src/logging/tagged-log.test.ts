@@ -53,7 +53,7 @@ describe("the rendered line", () => {
       run: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
     });
     expect(lines[0].text).toBe(
-      "[orch] lvl=info evt=tick job=aaaaaaaa run=bbbbbbbb task=cccccccc " + "session=agent:main:aa:1 alpha=2 zeta=1",
+      "[orch] lvl=info evt=tick job=aaaaaaaa run=bbbbbbbb task=cccccccc session=agent:main:aa:1 alpha=2 zeta=1",
     );
   });
 
