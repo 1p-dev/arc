@@ -1,5 +1,5 @@
-import fs from "node:fs";
 import path from "node:path";
+import { resolvePathViaExistingAncestorSync } from "../../infra/boundary-path.js";
 import { withAuthStoreTransactionLock } from "./auth-store-transaction-lock.js";
 import { AUTH_STORE_LOCK_OPTIONS } from "./constants.js";
 
@@ -7,9 +7,25 @@ function compareLockIdentity(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+/**
+ * The alias-free identity of one auth store, whether or not the file exists.
+ *
+ * `fs.realpathSync` answers only for a path that is already there, and a
+ * per-agent `auth-profiles.json` is routinely absent (single-store agents keep
+ * no copy of their own). Falling back to the raw string then makes two
+ * spellings of the SAME file two identities: on an instance carrying both
+ * config-home names, `<home>/.openclaw/agents/<id>/agent/auth-profiles.json`
+ * and `<home>/.easy/agents/<id>/agent/auth-profiles.json` are one file behind
+ * a directory symlink, and the boot migration locks them one inside the other.
+ * The inner acquisition then waits on the SQLite lock the outer one already
+ * holds and the migration times out against itself (mai, 2026-09-03).
+ *
+ * Resolving through the nearest EXISTING ancestor gives the same answer as
+ * `realpath` for a file that is there and the right answer for one that is not.
+ */
 function resolveAuthProfileStorePathIdentity(authPath: string): string {
   try {
-    return fs.realpathSync(authPath);
+    return resolvePathViaExistingAncestorSync(authPath);
   } catch {
     return authPath;
   }

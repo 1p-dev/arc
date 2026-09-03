@@ -115,6 +115,63 @@ describe("withAuthProfileStorePathLocks", () => {
     expect(entered).toBe(true);
   });
 
+  // mai, 2026-09-03: `[auth-profiles] locked boot migration failed: auth store
+  // transaction lock timeout for /home/operator/.openclaw/agents/agent-test-1
+  // /agent/auth-profiles.json`. The instance carries both config-home spellings
+  // (`~/.openclaw` is a symlink onto `~/.easy`), the per-agent store is absent
+  // because single-store keeps no copy, and discovery reports both spellings.
+  it("collapses two spellings of a MISSING store behind a directory symlink to one identity", () => {
+    const root = createTempDir();
+    const realAgentDir = path.join(root, "real", "agents", "agent-test-1", "agent");
+    fs.mkdirSync(realAgentDir, { recursive: true });
+    fs.symlinkSync(path.join(root, "real"), path.join(root, "alias"));
+    const realSpelling = path.join(realAgentDir, "auth-profiles.json");
+    const aliasSpelling = path.join(root, "alias", "agents", "agent-test-1", "agent", "auth-profiles.json");
+    expect(fs.existsSync(realSpelling)).toBe(false);
+
+    const plan = __testing.buildAuthProfileStoreLockPlan([aliasSpelling, realSpelling]);
+
+    expect(plan).toEqual([path.join(fs.realpathSync(realAgentDir), "auth-profiles.json")]);
+  });
+
+  // The control for the case above: a genuinely different missing store keeps
+  // its own identity, so the collapse is alias resolution and not a blanket
+  // deduplication that would drop a store from the lock plan.
+  it("keeps distinct missing stores distinct", () => {
+    const root = createTempDir();
+    const first = path.join(root, "real", "agents", "one", "agent");
+    const second = path.join(root, "real", "agents", "two", "agent");
+    fs.mkdirSync(first, { recursive: true });
+    fs.mkdirSync(second, { recursive: true });
+
+    const plan = __testing.buildAuthProfileStoreLockPlan([
+      path.join(second, "auth-profiles.json"),
+      path.join(first, "auth-profiles.json"),
+    ]);
+
+    expect(plan).toHaveLength(2);
+  });
+
+  it("does not deadlock against itself when both spellings of a missing store are locked", async () => {
+    const root = createTempDir();
+    const realAgentDir = path.join(root, "real", "agents", "agent-test-1", "agent");
+    fs.mkdirSync(realAgentDir, { recursive: true });
+    fs.symlinkSync(path.join(root, "real"), path.join(root, "alias"));
+
+    let entered = false;
+    await withAuthProfileStorePathLocks({
+      authPaths: [
+        path.join(root, "alias", "agents", "agent-test-1", "agent", "auth-profiles.json"),
+        path.join(realAgentDir, "auth-profiles.json"),
+      ],
+      task: async () => {
+        entered = true;
+      },
+    });
+
+    expect(entered).toBe(true);
+  });
+
   it("rejects a relative path instead of locking a different working-directory identity", async () => {
     await expect(
       withAuthProfileStorePathLocks({ authPaths: ["auth-profiles.json"], task: async () => true }),
