@@ -11,7 +11,10 @@ describe("new chat page skeleton", () => {
     const { container } = render(<NewChatPageSkeleton />);
 
     expect(screen.getByRole("status", { name: "Loading new chat" })).toBeInTheDocument();
-    expect(container.querySelectorAll('[data-skeleton="agent-card"]')).toHaveLength(3);
+    // The quick-switch agent row is parked, so the skeleton must not reserve
+    // for it either -- a strip here would hand off to an empty band.
+    expect(container.querySelector('[data-skeleton="agent-strip"]')).not.toBeInTheDocument();
+    expect(container.querySelectorAll('[data-skeleton="agent-card"]')).toHaveLength(0);
     expect(container.querySelector('[data-skeleton="composer"]')).toBeInTheDocument();
     expect(container.querySelectorAll('[data-skeleton="prompt-card"]')).toHaveLength(3);
     expect(container.querySelector('[data-skeleton="mobile-quick-actions"]')).toHaveClass("md:hidden");
@@ -26,9 +29,11 @@ describe("new chat page skeleton", () => {
   it("preserves the main first-paint geometry", () => {
     const { container } = render(<NewChatPageSkeleton />);
 
-    expect(container.querySelector('[data-skeleton="agent-strip"]')).toHaveClass(
-      "max-w-[795px]",
-      "min-h-[56px]",
+    // The hero h1 alone, now that the tagline beneath it is parked: the old
+    // reservation carried a 16px gap and a 20px line the page no longer draws.
+    expect(container.querySelector('[data-layout-reservation="hero-copy"]')).toHaveClass(
+      "h-[39px]",
+      "sm:h-[53px]",
     );
     expect(container.querySelector('[data-skeleton="composer"]')).toHaveClass("md:max-w-[795px]");
     const composerShell = container.querySelector('[data-skeleton="composer-shell"]');
@@ -41,7 +46,7 @@ describe("new chat page skeleton", () => {
     expect(container.querySelector('[data-skeleton="composer-model"]')).not.toBeInTheDocument();
     expect(container.querySelector('[data-skeleton="composer-effort"]')).not.toBeInTheDocument();
     expect(container.querySelector('[data-skeleton="prompt-carousel"]')?.firstElementChild?.firstElementChild).toHaveClass(
-      "h-[72px]",
+      "h-[58px]",
     );
   });
 });
