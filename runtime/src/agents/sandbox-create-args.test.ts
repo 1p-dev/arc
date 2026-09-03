@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OPENCLAW_CLI_ENV_VALUE } from "../infra/easy-exec-env.js";
+import { EASY_CLI_ENV_VALUE } from "../infra/easy-exec-env.js";
 import { buildSandboxCreateArgs } from "./sandbox/docker.js";
 import type { SandboxDockerConfig } from "./sandbox/types.js";
 
@@ -119,7 +119,7 @@ describe("buildSandboxCreateArgs", () => {
         "--env",
         "LANG=C.UTF-8",
         "--env",
-        `EASY_CLI=${OPENCLAW_CLI_ENV_VALUE}`,
+        `EASY_CLI=${EASY_CLI_ENV_VALUE}`,
       ]),
     );
 
@@ -159,7 +159,7 @@ describe("buildSandboxCreateArgs", () => {
         "--env",
         "NODE_ENV=test",
         "--env",
-        `EASY_CLI=${OPENCLAW_CLI_ENV_VALUE}`,
+        `EASY_CLI=${EASY_CLI_ENV_VALUE}`,
       ]),
     );
   });
