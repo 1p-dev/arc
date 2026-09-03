@@ -82,7 +82,7 @@ or Gemini model. And its built-in default is often wrong for coding (e.g. acpx's
 default is a `gpt-*-codex` variant that ChatGPT-subscription accounts *reject*).
 
 **On the OpenClaw ACP runtime path (`sessions_spawn runtime:"acp"` — the default in
-`acp-router`), the gateway now resolves and injects the harness model automatically. You do
+`acp-router`), the runtime now resolves and injects the harness model automatically. You do
 NOT pass `--model`.** It picks (see `config-routing` → "Coding-harness model selection"):
 
 - the **catalogue's recommended coding model** for the harness's provider, for subscription-billed harnesses (Claude Code, Codex), translated to the harness's own ID (a bare Codex model ID plus a separate high-reasoning option, or Claude `opus`);
@@ -93,7 +93,7 @@ NOT pass `--model`.** It picks (see `config-routing` → "Coding-harness model s
 
 So for the normal ACP path: **just spawn it** — don't hardcode or set a model.
 
-**Only on the direct `acpx` CLI path** (telephone-game driving, no gateway control plane) do
+**Only on the direct `acpx` CLI path** (telephone-game driving, no runtime control plane) do
 you pick the model yourself. Even then **never hardcode an id** — read the catalogue
 (`models.list`), take the harness provider's **recommended + coding** model (flagship-first,
 graded), and pass it: `acpx claude --model <id>` / `acpx codex --model <id>` /

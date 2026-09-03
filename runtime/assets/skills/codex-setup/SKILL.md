@@ -54,7 +54,7 @@ oc_acpx_setup({ agent: "codex" })
 
 Idempotently turns on the acpx runtime + `acp` config via the sanctioned writer (never
 hand-edit `openclaw.json`). **Read its `nextStep`** — it says exactly what's left.
-A first-time enable needs a gateway restart, which the gateway schedules itself and
+A first-time enable needs a runtime restart, which the runtime schedules itself and
 defers while runs are in flight (up to 5 minutes): `backendRegistered: false` means
 "written, waiting for that restart", and ACP spawns fail until it lands. Wait for it
 (re-run setup until `backendRegistered: true`) before telling the user it works.
@@ -71,7 +71,7 @@ models.** Tell, don't quiz:
 On **yes**:
 - If their **openai-codex** OAuth isn't connected, walk them through connecting it
   (Settings → connect Codex / the OAuth flow). Connecting **auto-provisions** the Codex
-  login: the gateway projects the canonical `openai-codex` OAuth into `~/.codex/auth.json`
+  login: the runtime projects the canonical `openai-codex` OAuth into `~/.codex/auth.json`
   (deriving the required `account_id` + `id_token` from the access token — the Codex schema
   needs them). **No manual `codex login`.** Live-verified: ChatGPT Pro → `codex exec` runs.
 - If it's already connected, confirm and provision the login.
@@ -87,7 +87,7 @@ oc_acp_test({ agent: "codex" })
 
 - **PASS** (`ok: true`: a normal model reply AND `backendRegistered: true`) → done.
   Tell the user Codex is ready.
-- **`backendRegistered: false`** → the login works but the gateway has not loaded the
+- **`backendRegistered: false`** → the login works but the runtime has not loaded the
   ACP runtime yet (the restart from step 2 has not landed). Wait, then re-test. Not a pass.
 - **Auth error** → the login isn't valid; ask permission and have them **reconnect** their
   OpenAI/Codex account (re-provisions `~/.codex/auth.json`), then re-test.
@@ -96,7 +96,7 @@ oc_acp_test({ agent: "codex" })
 
 ## Running Codex non-interactively (after setup)
 
-Drive Codex non-interactively with `codex exec` (the gateway's own backend uses
+Drive Codex non-interactively with `codex exec` (the runtime's own backend uses
 `codex exec --json --sandbox workspace-write --skip-git-repo-check`):
 
 - **File writes need a write sandbox** — pass `--sandbox workspace-write` so Codex can

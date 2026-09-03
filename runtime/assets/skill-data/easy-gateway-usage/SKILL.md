@@ -5,7 +5,7 @@ metadata:
   openclaw:
     emoji: "🔌"
 tier: deferred
-tags: [gateway, usage, fold, memory, completions, providers, tokens]
+tags: [runtime, usage, fold, memory, completions, providers, tokens]
 disable-model-invocation: true
 ---
 
@@ -17,9 +17,9 @@ The provider menu includes a **Background services** section. It answers "what i
 - **Background services** show which Easy services are calling those models.
 - The [Fold page](/admin/fold) shows persisted Fold usage for each searchable-memory item.
 
-The header is a live in-memory gauge. Its one-hour and 24-hour figures only reach back to the last gateway restart, so it is not an accounting ledger. The Fold page and the `fold_status` tool read persisted per-item Fold usage; the Usage page is the wider provider and agent accounting view.
+The header is a live in-memory gauge. Its one-hour and 24-hour figures only reach back to the last runtime restart, so it is not an accounting ledger. The Fold page and the `fold_status` tool read persisted per-item Fold usage; the Usage page is the wider provider and agent accounting view.
 
-## What the completions gateway is
+## What the completions runtime is
 
 Easy exposes an OpenAI-compatible HTTP endpoint (`POST /v1/chat/completions`). It lets outside tools use Easy's configured language models instead of storing separate credentials. A request runs as a plain single-turn completion without agent tools.
 

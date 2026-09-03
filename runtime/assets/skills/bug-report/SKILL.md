@@ -39,7 +39,7 @@ Ask the operator to confirm one of these outcomes: the Admin panel offers no upd
 
 When an offered update is unapplied, do not simply refuse. Say in one or two plain sentences that the report has to wait until the update is on, because the support team works on the latest version and the fault may already be fixed in it. Then offer to run the update now, and if the operator agrees, hand over to the update workflow (the `main-update` skill). Keep everything gathered so far, and when the update is done, ask them to retry the failing action and pick the report up from where it stopped rather than starting again.
 
-Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish an Easy defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded gateway logs around the exact event time when logs are accessible; `logs_query` is that surface. Preserve that evidence when the fault still needs a person.
+Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish an Easy defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded runtime logs around the exact event time when logs are accessible; `logs_query` is that surface. Preserve that evidence when the fault still needs a person.
 
 ## Privacy rule: useful, minimal and approved
 
@@ -127,7 +127,7 @@ Add a separate `Technical evidence` section whenever an Easy tool, service, conn
 
 Record:
 
-- **Running version.** Copy the relevant Gateway, Fold, Voice or Search version from the current `Component versions` prompt block. A version recalled by the user is useful context but is not a verified running component version. For a UI-only fault, include the UI version only when it is actually displayed or supplied. Never infer a version from memory or a release note.
+- **Running version.** Copy the relevant Runtime, Fold, Voice or Search version from the current `Component versions` prompt block. A version recalled by the user is useful context but is not a verified running component version. For a UI-only fault, include the UI version only when it is actually displayed or supplied. Never infer a version from memory or a release note.
 - **Exact failure time.** Use ISO 8601 with `Z` or an explicit UTC offset. Copy it from the tool result, system entry or bounded log event. Record every relevant retry time when a repeated pattern matters.
 - **Failed surface.** Name the Easy tool or subsystem and the operation it was attempting.
 - **Exact failure.** Preserve the sanitised error text, error or status code, and observed outcome. Do not turn it into a diagnosis.

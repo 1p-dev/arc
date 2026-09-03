@@ -38,7 +38,7 @@ This runs against a live instance with real data on it. Hard stops, not preferen
 - **Work inside the testing project.** See Step 0: find it, create one if there is none, switch this chat into it, and name it in every brief. Never the Default Project and never an operator's working project.
 - **Never message a real person.** Only the operator's own handle, or a test destination they name in that same message.
 - **Never touch real credentials.** Create your own test entries and delete them. Never revoke, rotate or overwrite an operator secret, and never print a secret value into the report.
-- **Never roll, restart, resize or upgrade the instance**, and never clear safe mode. A gateway restart is a probe only when the operator agrees to it in that same message.
+- **Never roll, restart, resize or upgrade the instance**, and never clear safe mode. A runtime restart is a probe only when the operator agrees to it in that same message.
 - **Never fill the disk or deliberately OOM the container.** Overload probes exist, but they overload one turn's context, not the machine.
 - **A shakedown writes no memory.** Neither you nor any probe calls `save_memory`, writes a skill `NOTES.md`, or adds to an existing memory system or Engram inbox. A run generates exactly the kind of confident, wrong, single-pass "lesson" that memory is worst at holding, and it outlives the run on an instance people actually use. Every helper gets this as `no-notes`, loaded first thing, and a helper that writes memory invalidates its own session. The only permitted memory write is inside the Memory lane's own throwaway system, which that lane creates and deletes. Sweep for violations at the end rather than trusting the instruction: the one that actually happened here was written before anyone was told not to. A run driven from outside over RPC has no brief and no `no-notes` load, so every `chat.send` to a tenant agent states the rule itself, every message; a single message without it is a memory write.
 - **Everything you create carries the run tag and gets deleted.** See Step 6.
@@ -91,7 +91,7 @@ Three arguments the tools insist on and the table cannot show:
 - `channel_pairing` needs a `channel`, and takes only the external ones (`telegram`, `whatsapp`, `slack`). Read the configured set from `connections` and query pairing per channel, rather than asking it about webchat.
 - **Never call `oc_acpx_setup` during inventory.** Despite the name it enables the runtime and writes config, so it is a mutation, not a read. Inventory only asks which CLIs exist; whether a harness is *authenticated* is settled by the Coding lane's own `oc_acp_test`, which is the bounded read-only diagnostic for exactly that.
 
-**The gateway version has no tool.** Read it from the Settings UI or ask the operator, and record whatever you get. Never reach for the `gateway` tool to find it: that tool restarts the instance and rewrites its config, it carries no version action, and calling it during a shakedown breaks the safety envelope.
+**The runtime version has no tool.** Read it from the Settings UI or ask the operator, and record whatever you get. Never reach for the `gateway` tool to find it: that tool restarts the instance and rewrites its config, it carries no version action, and calling it during a shakedown breaks the safety envelope.
 
 **A version string is not a build.** It says which release this is, not which commits are inside it, and a fix landing minutes after the artefact was cut is absent from an instance that reports the version it was tagged with. Read `dist/build-info.json` for the `commit` and `builtAt`, and check the change you are testing against **that** commit rather than the tag. This has already cost a filed bug: a lane tested claim behaviour on an instance reporting the right version, on a build cut sixteen minutes before the fix for exactly that behaviour was committed, and reported the pre-fix conduct as a live defect. When you cannot read the build, say the version is unverified and treat any finding against recent work as provisional.
 
@@ -213,7 +213,7 @@ So every probe **writes its verdict to a file before it replies**:
 shakedown/<run-tag>/verdicts/<lane>.<n>.md
 ```
 
-in the scratch workspace, via `workspace_write_file`. The reply is a courtesy; the file is the record. This is what makes the run survive an interruption, a gateway restart, or a driver that runs out of turn.
+in the scratch workspace, via `workspace_write_file`. The reply is a courtesy; the file is the record. This is what makes the run survive an interruption, a runtime restart, or a driver that runs out of turn.
 
 You then collect by **reading that directory**, never by waiting on messages. Dispatch a wave, do your own driver work, and pick the verdicts up on your next pass. A wave is complete when every probe in it has a verdict file.
 
@@ -286,7 +286,7 @@ Four rules behind the verdict shape, each of which has cost a run before:
 ### Triage
 
 - **Rerun every `fail` exactly once**, in a fresh helper, with the identical brief. Same result twice is a fault. Different results is a flake, which is itself a finding -- report it as `degraded` with both outcomes, never as a pass.
-- **A gateway restart mid-run invalidates the lanes in flight.** A shared dev box gets deployed to while you work, and a restart strips already-loaded owner-only tools out of a running turn, so a lane reports `skip` for a capability the instance actually has. Check for restarts across the run window before you report; anything in flight at the time is re-run, not recorded.
+- **A runtime restart mid-run invalidates the lanes in flight.** A shared dev box gets deployed to while you work, and a restart strips already-loaded owner-only tools out of a running turn, so a lane reports `skip` for a capability the instance actually has. Check for restarts across the run window before you report; anything in flight at the time is re-run, not recorded.
 - **A "no verdict" fail is rerun only on a calm instance.** If `oc_resource_status` is clean and nothing else is queued, rerun it once. If the box is busy, say so and report it as `degraded` with the reason: a probe that never got a slot has told you nothing about the lane.
 - **Never rewrite a verdict.** If you disagree with a probe, rerun it or read its transcript with `oc_sessions_history({ sessionKey })`. Do not overrule it from the chair.
 - **Group by cause, not by lane.** Three lanes failing on "provider returned 429" is one provider fault, not three platform bugs. Check `logs_query` around the failure time before naming a mechanism.
@@ -328,7 +328,7 @@ Then the link to the full report, for the reader who wants it.
 Build it from `shakedown/<run-tag>/verdicts/`, which already holds one file per probe, and write it to `shakedown/<run-tag>/report.md` in the same workspace after every wave. The verdict files are the raw record and stay put; the report is the readable roll-up over them. Because both are on disk, an interrupted run can be resumed or reported by a different agent entirely.
 
 - **Verdict**, the same one you gave in chat, at the top.
-- **Header**: instance, gateway version, run tag, start time, scope from Step 3, and whether Step 2 saw the source tree.
+- **Header**: instance, runtime version, run tag, start time, scope from Step 3, and whether Step 2 saw the source tree.
 - **Scenarios**, before the lane scoreboard: the count, then one line for each that was not good.
 - **Scoreboard**: one row per probe -- lane, verdict, agent, `sessionKey`, evidence, one-line detail.
 - **Failures**, grouped by cause, each with its exact brief so it reproduces **and the `sessionKey` to open**. A failure without a session to inspect costs whoever picks it up an hour of re-deriving what the probe already saw.

@@ -154,7 +154,7 @@ What this does NOT cover: anyone with the URL can fetch the page (it's the opera
 
 - 256 KB max JSON body per post (text + data). For larger payloads, the page should `workspace_write_file` via a separate mechanism, then `Easy.reply` a pointer.
 - Multipart/file-upload POSTs are not supported on this endpoint. Encode small files as base64 in `data`, or use a separate upload path.
-- The mount is persistent across gateway restart. The post-token lives in `<stateDir>/site-mounts.json`.
+- The mount is persistent across runtime restart. The post-token lives in `<stateDir>/site-mounts.json`.
 
 ## Common shapes
 

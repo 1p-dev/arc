@@ -36,7 +36,7 @@ Do not use retired divergence scanners as an action source. They predate the gat
 | Runtime row and live transcript agree, but the chat still reads an old path | Confirm the identities, then use `oc_sessions_reload`. |
 | Runtime row exists, but it points at the wrong generation and the intended live JSONL header is verified | Use `oc_sessions_repoint`. This changes transcript identity, not arbitrary child relationships. |
 | Runtime row is missing and an untrashed live JSONL with the matching header is verified | Use `oc_sessions_adopt`. Verify catalogue import afterwards. |
-| The gateway catalogue row has an empty sessionId while SessionStore and the matching live JSONL agree | Run `oc_session_index_repair` with `apply: false`, review the exact proposals, then repeat with `apply: true`. |
+| The runtime catalogue row has an empty sessionId while SessionStore and the matching live JSONL agree | Run `oc_session_index_repair` with `apply: false`, review the exact proposals, then repeat with `apply: true`. |
 | Current JSONL is missing or only a reset stub, an exact `.reset.*` or `.deleted.*` archive is verified, and no Trash proof exists | Use the proposal from `oc_sessions_find_reset_stubs`, then `oc_sessions_restore_from_archive`. Pass the returned archive path rather than constructing one. |
 | A typed Trash item exists | Use `oc_sessions_restore_from_trash`. Restore and verify the complete parent-child subtree; never clear markers separately. |
 | Runtime and catalogue metadata remain for an exact transcript generation proven absent, with no recoverable archive or Trash item | Use `oc_sessions_delete({ key })` through its verified `alreadyAbsent` path. It cleans the stale tree without inventing a Trash item. |

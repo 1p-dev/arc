@@ -18,7 +18,7 @@ Provider CONNECTION (endpoint, api type, enabled, discovery, order) now lives in
 the gateway-owned **providers store** (`providers.db`), not `openclaw.json`. A
 config overlay re-injects each connected provider into `models.providers` for
 legacy readers -- always with `models: []`, because the model list comes from
-the gateway's baked-in **curated catalogue** (known brands) or **live
+the runtime's baked-in **curated catalogue** (known brands) or **live
 discovery** (custom endpoints), never a hand-written array. Provider API-key
 material lives in the encrypted Easy vault. Auth profiles retain account and
 failover metadata plus native vault references.
@@ -30,10 +30,10 @@ So the everyday jobs are no longer `models.*` config writes:
   `set_order`). See `ui-providers` and `heal-models-providers`.
 - **Pick which model an agent / surface uses** -> the `routing` tool. See
   `config-routing`.
-- **Add or re-grade a curated model** -> baked into the gateway build; you
+- **Add or re-grade a curated model** -> baked into the runtime build; you
   cannot do it on an instance. Escalate.
 
-The rest of this skill still matters for ONE case: a custom OpenAI-compatible provider whose connection block an existing installation inlined in config (the compatibility bridge mirrors its key into the vault but retains the legacy source until that consumer is deliberately converted), and for understanding the overlay. The strict-schema and `api`-enum rules below are what keep that inline block (and the overlay) from crash-looping the gateway -- the #63 lesson stands.
+The rest of this skill still matters for ONE case: a custom OpenAI-compatible provider whose connection block an existing installation inlined in config (the compatibility bridge mirrors its key into the vault but retains the legacy source until that consumer is deliberately converted), and for understanding the overlay. The strict-schema and `api`-enum rules below are what keep that inline block (and the overlay) from crash-looping the runtime -- the #63 lesson stands.
 
 ## Shape
 
@@ -111,7 +111,7 @@ If you want model selection (per agent, per surface, default chain), that is the
 
 ## `mode: "merge"` vs `"replace"`
 
-- `"merge"` (default): your providers overlay the gateway's built-in catalog. Matching provider ids preserve agent `models.json` `baseUrl` values; `apiKey` values are preserved only when the provider isn't SecretRef-managed in the current config/auth-profile context; matching model `contextWindow`/`maxTokens` take the higher value between explicit and implicit entries.
+- `"merge"` (default): your providers overlay the runtime's built-in catalog. Matching provider ids preserve agent `models.json` `baseUrl` values; `apiKey` values are preserved only when the provider isn't SecretRef-managed in the current config/auth-profile context; matching model `contextWindow`/`maxTokens` take the higher value between explicit and implicit entries.
 - `"replace"`: only your configured providers exist. The built-in catalog is gone. Use this only when you intentionally run a tightly curated subset.
 
 Default to `"merge"` unless the operator has asked for a pure custom catalog.
@@ -175,7 +175,7 @@ Provider/model changes apply on next reload. Hybrid reload mode tries to apply h
 
 ## If you broke it
 
-If the gateway is now in a restart loop after your write, the log will print:
+If the runtime is now in a restart loop after your write, the log will print:
 
 ```
 Config invalid

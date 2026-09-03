@@ -9,7 +9,7 @@ metadata:
     emoji: "🌐"
     always: false
 tier: core
-tags: [heal, hosting, hosting, autostart, supervisor, gateway, recovery, knowledge]
+tags: [heal, hosting, hosting, autostart, supervisor, runtime, recovery, knowledge]
 disable-model-invocation: true
 ---
 
@@ -32,16 +32,16 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
    `lastError`). `status` is one of `starting | running | crashed | failed |
    stopped`. **Read it with `hosting list`** (never open the file): the list
    reflects live status, pid, and `publicUrl`.
-2. **The process** -- the supervisor (in the plugin, in the gateway process)
+2. **The process** -- the supervisor (in the plugin, in the runtime process)
    holds the live child + a log ring buffer in memory. It **autostarts** every
-   permanent app on gateway boot (the container only relaunches the gateway, so
+   permanent app on runtime boot (the container only relaunches the runtime, so
    this in-process reconcile IS the autostart) and **respawns on crash** with
    backoff. It **caps** at 5 rapid crashes (each lasting < 60s) within 10 minutes:
    on the cap it sets `status: "failed"`, stops trying, and posts a notice to the
    owner. A `failed` app is **not** autostarted on the next boot.
-3. **The local port** -- the app binds `app.port` on the gateway host. The URL
+3. **The local port** -- the app binds `app.port` on the runtime host. The URL
    only works if the process is actually listening there.
-4. **The gateway URL binding** -- the public URL is `https://<app.urlBinding.domain>/`.
+4. **The runtime URL binding** -- the public URL is `https://<app.urlBinding.domain>/`.
    The domain is persisted; on boot the reconcile re-points the Easy Admin binding
    to the current port so the link survives the restart. This needs
    `EASY_ADMIN_API_URL` + `EASY_ADMIN_INSTANCE_TOKEN` in the environment.
@@ -63,10 +63,10 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
      it isn't listening on `app.port`. Go to step 2/3.
 2. **Process / logs**: `hosting logs { id }` -- the recent output usually names
    the cause (port already in use, missing dependency, crash stack, bad argv).
-3. **Port**: is anything listening on `app.port` on the gateway host? (Use the
+3. **Port**: is anything listening on `app.port` on the runtime host? (Use the
    localhost-HTTP / process checks from `heal-scan-evidence`.) Process up but not
    bound = the app's own port/config is wrong, not the platform.
-4. **Gateway binding**: `hosting list` says so directly. An entry whose URL is
+4. **Runtime binding**: `hosting list` says so directly. An entry whose URL is
    registered but routing nothing reports `publicUrlRouting: false` with a plain
    sentence naming what Easy Admin said, so this surface can no longer look
    healthy while the operator gets the platform's default page. When it says
@@ -103,7 +103,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 
 ## Guardrails
 
-- **Never hand-edit `site-mounts.json`.** It races the gateway's atomic writes
+- **Never hand-edit `site-mounts.json`.** It races the runtime's atomic writes
   and can corrupt unrelated entries. Drive everything through `hosting`.
 - **Never touch `openclaw.json`** for a hosting fault (a bad config change takes
   the whole platform down -- see the `heal-troubleshooting` skill's config rule).

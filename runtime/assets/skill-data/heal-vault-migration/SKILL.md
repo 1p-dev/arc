@@ -16,7 +16,7 @@ Use this when an existing provider, job, skill, flow, script or integration stil
 
 For an existing installation, a vault copy is a searchable bridge, not a cutover. Keep the customer-owned ENV/file source available to its old consumers and mark the item `Legacy (agent-readable)` until every consumer is known, converted and tested. Exact ENV names, saved credential names and safe file basenames belong in aliases; preserve every plausible alias and collision.
 
-Infrastructure-managed credentials are native, not legacy. For example, the gateway securely reconciles its supplied `GROQ_API_KEY`; agents must not migrate, project or request its material.
+Infrastructure-managed credentials are native, not legacy. For example, the runtime securely reconciles its supplied `GROQ_API_KEY`; agents must not migrate, project or request its material.
 
 ## Discover and assess
 

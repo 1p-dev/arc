@@ -16,7 +16,7 @@ bot means the wrong agent greets your users.
 
 Config mechanics live in `config-channels` (the `channels.telegram.*` schema)
 and `config-bindings` (routing rules). Read `config-safety` before any write:
-a malformed channels block can stop the gateway starting.
+a malformed channels block can stop the runtime starting.
 
 ## 1. The operator makes the bot
 
@@ -101,11 +101,11 @@ Without this the bot answers as the default agent. The binding must match on
 **`accountId`**, not just the channel, or it captures every Telegram account:
 
 `bindings` is a top-level ARRAY, so `site_admin`'s `update_config` cannot write
-it -- that action takes an object and merges. Use the gateway tool's root
+it -- that action takes an object and merges. Use the runtime tool's root
 merge-patch, which replaces the array:
 
 ```
-gateway({
+runtime({
   action: "config.patch",
   raw: JSON.stringify({ bindings: [
     ...existing,

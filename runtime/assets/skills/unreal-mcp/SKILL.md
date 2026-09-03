@@ -44,13 +44,13 @@ mcporter call --stdio "uv --directory /ABS/PATH/TO/unreal-mcp/Python run unreal_
 
 Use an **absolute** path to the repo's `Python/` dir. To stop repeating `--stdio`, register it once with `mcporter config add` (see the `mcporter` skill), then call it by name as `unrealMCP.<tool>`.
 
-**Optional — make the tools first-class for the native agent** (no per-call `mcporter`): persist the same stdio entry in the gateway's MCP config with the native `/mcp` command, which the agent then auto-loads and spawns:
+**Optional — make the tools first-class for the native agent** (no per-call `mcporter`): persist the same stdio entry in the runtime's MCP config with the native `/mcp` command, which the agent then auto-loads and spawns:
 
 ```
 /mcp set unrealMCP {"command":"uv","args":["--directory","/ABS/PATH/TO/unreal-mcp/Python","run","unreal_mcp_server.py"]}
 ```
 
-Use `/mcp set` (it writes config atomically) — never hand-edit `openclaw.json`; a truncated or invalid config crash-loops the gateway (see `config-safety`).
+Use `/mcp set` (it writes config atomically) — never hand-edit `openclaw.json`; a truncated or invalid config crash-loops the runtime (see `config-safety`).
 
 ## The tool surface
 

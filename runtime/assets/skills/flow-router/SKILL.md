@@ -147,12 +147,12 @@ For full explanations of these routes, read `easy-flows`.
 | New or edited `FLOW.md` | `flowdown` |
 | Lint/review/preview source | `flowdown` (run `flowdown_lint`; load `flowdown-lint` if you want to see the exact LLM-check rules the linter applies, including K2's "extract instructional content to a skill" check) |
 | Understand what the semantic linter checks before drafting (or to debug a K2 / C4 / Q1 warning) | `flowdown-lint` (the linter's own system prompt — same rules the LLM pass enforces) |
-| **Inbound channel-message flow** ("when I get a Telegram/Slack/email/etc. message, do X") | `flowdown` then `flowdown-compile`. The channel adapter **already exists** at the Easy channel layer; messages flow into the EventDispatcher as `channel.message:<channel>` events. Author the FLOW.md, compile it, done. **Do NOT run `provider-setup` for already-configured channels. Do NOT load `communication` (that's for outbound to the operator). Do NOT grep gateway internals for routing tables.** |
+| **Inbound channel-message flow** ("when I get a Telegram/Slack/email/etc. message, do X") | `flowdown` then `flowdown-compile`. The channel adapter **already exists** at the Easy channel layer; messages flow into the EventDispatcher as `channel.message:<channel>` events. Author the FLOW.md, compile it, done. **Do NOT run `provider-setup` for already-configured channels. Do NOT load `communication` (that's for outbound to the operator). Do NOT grep runtime internals for routing tables.** |
 | Compile into executable artifact | `flowdown-compile` |
 | Accept or run a build | `flowdown-compile` (creates a managed compile job that smokes and accepts), then `flowdown-tools` for inspection |
 | **Test a built flow with the user** ("test it", "try it", "let's check it", "is it doing the right thing") | `flow-test` (the testing-phase loop: run real cases grounded, show decisions + side effects in plain language, capture corrections to REVIEW.md + scenarios, patch + re-test, resumable) |
 | **Variant of a built flow with different config** ("same flow but for sales", "a copy with these settings") | `flow_instantiate` (forks to a new name with binding overrides in seconds; source untouched; the variant is its own first-class flow) |
-| Manage CLI, SDK, gateway methods, runs, providers, or diagnostics | `flowdown-tools` |
+| Manage CLI, SDK, runtime methods, runs, providers, or diagnostics | `flowdown-tools` |
 | **Flow needs an external service to call back** ("Stripe will tell me when the charge clears", "OAuth callback", "internal microservice ack", anything `webhook-then-approve`-shaped) | `flow-webhooks` (per-run one-shot URL at `/webhooks/{name}`). Distinct from `provider-setup` which configures persistent trigger sources, and from the `webhooks` skill which covers Easy's persistent agent-trigger hooks at `/hooks/<name>`. |
 | Set up a trigger source the workspace doesn't have yet (Zendesk webhook, custom poller, IMAP mailbox, etc.) | `provider-setup` |
 | Provider approval / activation | `provider-setup`, `flowdown-tools` |
@@ -173,4 +173,4 @@ If the route is ambiguous, read `easy-flows` first and make a recommendation ins
 - Do not activate providers from inference, silence, or dry-run success alone.
 - Do not skip the compiler LLM for runnable artifacts.
 - Do not load any per-kind worker skill (e.g. `flowdown-compiler-node`) in the operator session just to compile a flow. The operator session loads `flowdown-compile`, creates a background job, and the coordinator delegates to the `flowdown-compiler` agent.
-- Do not use shell gateway calls, long blocking compile waits, cron jobs, or background process polling in chat. Compile/recompile belongs in a job.
+- Do not use shell runtime calls, long blocking compile waits, cron jobs, or background process polling in chat. Compile/recompile belongs in a job.

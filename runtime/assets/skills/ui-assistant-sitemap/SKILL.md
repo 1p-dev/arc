@@ -21,7 +21,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Admin (`/admin`) | The second menu: everything the operator configures or supervises about the instance. Its own dark sidebar, always expanded, one group open at a time, with **Back to Easy** at the top. Overview lists every page | partial | `ui-admin` |
 | Admin > Branding (`/admin/branding`) | The instance's name, logo, app icon and colours: what everyone sees | partial | `ui-site` |
 | Admin > User (`/admin/user`) | The operator's own name, role and picture, plus the browser-local light/dark theme. Was a tab on Branding | partial | `ui-site` |
-| Admin > Gateway (`/admin/gateway`) | The running gateway: connection and live status, the Advanced and Development toggles, Flush Caches, the single Restart Gateway, and read-only component versions | partial | `ui-gateway` |
+| Admin > Runtime (`/admin/gateway`) | The running runtime: connection and live status, the Advanced and Development toggles, Flush Caches, the single Restart Runtime, and read-only component versions | partial | `ui-gateway` |
 | Admin > Providers (`/admin/providers`) | Connected AI services, signed-in accounts, provider order | partial | `ui-providers` |
 | Admin > Agent Models (`/admin/models`) | Model routing: Default, Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`) and Simulate (`/admin/models/simulate`), each its own route | full | `ui-models` |
 | Admin > Image Models (`/admin/images`) | The default image-generation model | partial | `ui-images` |

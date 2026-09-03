@@ -54,12 +54,12 @@ This safely + idempotently turns on the acpx runtime + `acp` config (via the
 sanctioned config writer — never hand-edit `openclaw.json`). **Read its `nextStep`**
 — it tells you exactly what's left (install the CLI, connect the account, or ready).
 
-Enabling acpx for the first time is a **restart-required** config change. The gateway
+Enabling acpx for the first time is a **restart-required** config change. The runtime
 schedules that restart itself and defers it while runs are in flight (up to 5 minutes).
-The result says where that stands: `backendRegistered` is whether the running gateway
+The result says where that stands: `backendRegistered` is whether the running runtime
 can serve `sessions_spawn runtime:"acp"` *right now*; `backendRegistered: false` with
 `restartRequired: true` means "written, waiting for the restart", and `restart` shows
-whether it is deferred and on how many operations. Tell the user, wait for the gateway
+whether it is deferred and on how many operations. Tell the user, wait for the runtime
 log line `acpx runtime backend ready` (or re-run setup until `backendRegistered: true`),
 and do not call it working before then. One `site_admin restart` is enough if none is
 pending; a second request joins the first rather than hurrying it.

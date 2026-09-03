@@ -160,7 +160,7 @@ What this means for the compiler:
   seeded at uidNext-1, only new arrivals processed). The compiler
   shouldn't set this field — it's an account-level config the operator
   controls.
-- Cursor survives restarts. A message that arrives while the gateway
+- Cursor survives restarts. A message that arrives while the runtime
   is down WILL be processed when it comes back up — regardless of
   whether anyone read the message in the meantime.
 - UIDVALIDITY changes (rare; Gmail rebuilds the mailbox) reset the
@@ -222,7 +222,7 @@ How to set it through the v5 primitives (`HumanConversation`):
   `subject` default — set it once when every message in that conversation
   shares a subject (e.g. a daily digest), and individual calls inherit it.
 - Subject precedence: per-call `opts.subject` → conversation `subject` →
-  (gateway fallback, see below).
+  (runtime fallback, see below).
 
 Two subject shapes, by direction:
 
@@ -238,11 +238,11 @@ Two subject shapes, by direction:
   replies) and `examples/race-asks` (reporter reply) for the pattern.
 
 Raw-verb sends (a flow that calls `rt.askHuman` directly, e.g. the race
-helper) set the subject via **`metadata.subject`** — the gateway's
+helper) set the subject via **`metadata.subject`** — the runtime's
 ask_human delivery reads it from there. `notify_human` takes a top-level
 `subject`.
 
-**Gateway fallback (defence in depth, not a substitute):** if a send
+**Runtime fallback (defence in depth, not a substitute):** if a send
 reaches the email adapter with no subject, the runtime now derives one
 from the first meaningful line of the body rather than emitting an empty
 subject. Rely on this only as a safety net — a flow that leans on it
@@ -290,7 +290,7 @@ For each email ingress, pass `channel: "email"`, the configured `accountId`, eve
 The email-specific fixes are:
 
 - account missing or disabled: return to the build chat to connect or enable the intended inbox;
-- account unhealthy or disconnected: use the report's bounded channel-status and gateway evidence before changing anything;
+- account unhealthy or disconnected: use the report's bounded channel-status and runtime evidence before changing anything;
 - sender denied: ask the operator to add the exact sender or an intentionally scoped pattern in the email settings;
 - self-loop denial: use a different sender address or a different kick-off route;
 - trigger near-miss: align `accountId`, `messageType`, sender and subject filters with the admitted event;
@@ -310,7 +310,7 @@ address, or kick off via a different channel.
 
 ## When delivery is unexplained
 
-Run `flowdown_check_readiness` first. It checks configured provider state, live channel status, adapter-owned admission and trigger compatibility, then uses bounded gateway evidence for the remaining gap. Do not reproduce its checks with raw database queries or unbounded log searches.
+Run `flowdown_check_readiness` first. It checks configured provider state, live channel status, adapter-owned admission and trigger compatibility, then uses bounded runtime evidence for the remaining gap. Do not reproduce its checks with raw database queries or unbounded log searches.
 
 If the report cannot isolate the cause, say it *might* be a platform issue and include the unknown check. Once the cause is known, name the precise mechanism. Never state the generic platform-issue label as fact.
 

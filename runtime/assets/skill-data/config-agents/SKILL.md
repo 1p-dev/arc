@@ -48,7 +48,7 @@ Used unless overridden per entry in `agents.list[]`. The full surface lives in `
 `fallbacks` chain) no longer pick the model. A one-shot, fail-open boot
 migration (`migrateLegacyRoutingIntoStore`) copies them into the routing store
 (`routing.db`) as the default chain plus one `agent-<id>` rule, after which the
-config keys are **deprecated and unread**. The gateway resolves the chat model
+config keys are **deprecated and unread**. The runtime resolves the chat model
 from the router, not from these keys. **Do not write them** -- set the model
 with the `routing` tool (`set_default`, `set_agent`, `set_rule`) and prove it
 with `simulate`. See `config-routing`.

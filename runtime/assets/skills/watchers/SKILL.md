@@ -44,7 +44,7 @@ echo "$!" > "$STATE_DIR/watch-<name>.pid"   # recoverable PID, not a discarded $
 
 - **Events that matter:** `close_write` (file written and closed -- the usual "it changed"), `delete`, `modify`, `moved_to` (atomic-rename saves, which many editors do, land as `moved_to`, not `modify`). Watch a directory for new files with `moved_to,create`.
 - **It does not survive a restart.** A `nohup` process lives in ephemeral space -- only the State directory and `~/.openclaw` persist across an image roll; the rest of home, `/tmp`, and running processes do not. So this shape is for "watch until the next event or the next restart, whichever comes first". If it must survive restarts, use Shape 2.
-- **Log and PID to the State directory,** not `/tmp` -- so you can find and kill the watcher later (`kill "$(cat "$STATE_DIR/watch-<name>.pid")"`) instead of orphaning it and spawning a second, double-firing copy on the next run. Resolve the State dir from your system prompt rather than hardcoding `~/.openclaw`: it is a separate mount on k8s tenants, and a sandboxed agent's home is not the gateway's home.
+- **Log and PID to the State directory,** not `/tmp` -- so you can find and kill the watcher later (`kill "$(cat "$STATE_DIR/watch-<name>.pid")"`) instead of orphaning it and spawning a second, double-firing copy on the next run. Resolve the State dir from your system prompt rather than hardcoding `~/.openclaw`: it is a separate mount on k8s tenants, and a sandboxed agent's home is not the runtime's home.
 
 ## Shape 2 -- durable poll watcher (survives restarts)
 
@@ -61,9 +61,9 @@ A shell command inside a scheduled run can also read **`$EASY_CRON_JOB_ID`** (in
 
 ## Triggers -- inbound webhooks (no flow needed)
 
-"Can something POST to us and trigger a notification?" Yes, and it does **not** require a flow. The gateway exposes `/hooks/*` (see the webhook automation docs), and a mapping (`hooks.mappings`) binds a stable inbound name to one of three actions:
+"Can something POST to us and trigger a notification?" Yes, and it does **not** require a flow. The runtime exposes `/hooks/*` (see the webhook automation docs), and a mapping (`hooks.mappings`) binds a stable inbound name to one of three actions:
 
-- **`notify`** -- the lightweight relay: render a message from the POST body and deliver it straight to a channel, **no agent turn**. This is the "POST here, message me" binding. The mapping carries `channel` + `to` (+ optional `accountId`) and a `messageTemplate` (or `textTemplate`) with `{{payload.field}}` placeholders; the gateway resolves the target and sends it. Use this when the payload is already a message and needs no reasoning -- it is far cheaper than spinning up an agent. The POST gets a real delivery verdict back (`200` only if it actually sent).
+- **`notify`** -- the lightweight relay: render a message from the POST body and deliver it straight to a channel, **no agent turn**. This is the "POST here, message me" binding. The mapping carries `channel` + `to` (+ optional `accountId`) and a `messageTemplate` (or `textTemplate`) with `{{payload.field}}` placeholders; the runtime resolves the target and sends it. Use this when the payload is already a message and needs no reasoning -- it is far cheaper than spinning up an agent. The POST gets a real delivery verdict back (`200` only if it actually sent).
 - **`agent`** (`POST /hooks/agent` or a mapping) -- run one isolated agent turn on the posted content and deliver the result (`deliver` + `channel` + `to`). Use when the inbound payload needs reasoning before it is worth a message.
 - **`wake`** (`POST /hooks/wake` or a mapping) -- drop a system event into the main session, optionally waking it now.
 
@@ -71,7 +71,7 @@ All are token-authed (`Authorization: Bearer` or `X-OpenClaw-Token`), POST-only,
 
 ## Not this
 
-The platform runs internal filesystem watchers (workspace, skills refresh, config reload). Those are gateway plumbing, not a user surface -- never reach for them to build a user's watcher, and do not confuse them with this.
+The platform runs internal filesystem watchers (workspace, skills refresh, config reload). Those are runtime plumbing, not a user surface -- never reach for them to build a user's watcher, and do not confuse them with this.
 
 ## Pointers
 

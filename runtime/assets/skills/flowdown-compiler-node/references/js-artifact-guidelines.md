@@ -124,7 +124,7 @@ Manual starts may pass any documented JSON object. Provider-triggered starts alw
 
 Generated artifacts must read provider event business data from `input.payload`. `input.trigger` is metadata only. Do not read provider fields such as `mailbox`, `from`, `subject`, webhook body, or source record ids from the input root unless the source flow explicitly defines a manual input shape.
 
-## Gateway and tool capabilities
+## Runtime and tool capabilities
 
 Generated JavaScript runs inside a Flowdown run. It does not inherit the
 operator chat's tool list. It should reach Easy through the `flowdown` CLI,

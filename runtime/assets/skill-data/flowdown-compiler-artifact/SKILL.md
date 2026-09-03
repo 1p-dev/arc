@@ -189,7 +189,7 @@ Include a human-style `reply` entry for each real human reply path so the actual
 
 An empty tape is valid for a branch that makes no asks. A case with two initial trigger entries, an invalid input object, mismatched channel/account, a completed `{ok:false}` result or a different successful result code must fail acceptance.
 
-The gateway gives each build attempt a fresh `FLOWDOWN_APP_DATA_DIR`. Cases within that attempt share it so deliberate duplicate and idempotency cases still work; later build attempts cannot inherit an earlier attempt's ledger. Use unique event IDs for unrelated cases and reuse one only when the expected branch is explicitly the duplicate path.
+The runtime gives each build attempt a fresh `FLOWDOWN_APP_DATA_DIR`. Cases within that attempt share it so deliberate duplicate and idempotency cases still work; later build attempts cannot inherit an earlier attempt's ledger. Use unique event IDs for unrelated cases and reuse one only when the expected branch is explicitly the duplicate path.
 
 Acceptance proves artifact behaviour under controlled input. It does not prove provider admission, an allowlist, public webhook reachability or real external delivery. Those remain readiness evidence.
 
@@ -232,7 +232,7 @@ Treat `triggers.subscriptions[].declaration` in the result as the canonical runt
 
 The accepted artifact is an immutable integrity-sealed snapshot of the exact staged bytes that passed this gate. Do not edit the snapshot or rely on later source-directory changes. Patch, instantiate, backup, start and resume paths verify the seal before reuse, and a new accepted revision is required for changed executable bytes.
 
-Do not open a hand-written gateway client, write build rows directly, start a synthetic flow as ingress proof, or register triggers through a second path.
+Do not open a hand-written runtime client, write build rows directly, start a synthetic flow as ingress proof, or register triggers through a second path.
 
 ## Frequent defects
 

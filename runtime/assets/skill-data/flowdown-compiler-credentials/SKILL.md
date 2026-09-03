@@ -17,13 +17,13 @@ The sealed workflow carries a `credentials` entry for each credential the build 
 
 A binding minted in a chat with `oc_vault request` is for that agent's own `exec` use: it belongs to the calling agent with proxy transport, and a flow run -- which opens as `flow:<workspace>:<name>` and needs structured transport -- can never open it. Flows bind what the seal carries.
 
-Artifacts never read credential files, raw key environment variables, vault values or gateway tokens. When the integration exists in the `connections` catalogue, declare the connected account and required capability with its stable, non-secret connection reference:
+Artifacts never read credential files, raw key environment variables, vault values or runtime tokens. When the integration exists in the `connections` catalogue, declare the connected account and required capability with its stable, non-secret connection reference:
 
 ```json
 { "credentials": [{ "name": "calendar", "connectionRef": { "source": "connection", "provider": "easy", "adapter": "google-workspace", "id": "connected-account-id" }, "capability": "calendar", "access": "readwrite" }] }
 ```
 
-The gateway translates that semantic declaration into an exact Vault destination policy and broker binding when the run starts. Durable agent/project assignment is the only credential approval; a run never creates a second purpose or destination approval. If assignment is missing, return the connection to the build chat, assign it once, then start the flow again. Do not replace the connection with a copied access token.
+The runtime translates that semantic declaration into an exact Vault destination policy and broker binding when the run starts. Durable agent/project assignment is the only credential approval; a run never creates a second purpose or destination approval. If assignment is missing, return the connection to the build chat, assign it once, then start the flow again. Do not replace the connection with a copied access token.
 
 For a long-tail service without a connection adapter, declare an opaque broker binding prepared from an existing durable assignment:
 
@@ -69,7 +69,7 @@ session-bound mediator), do this in the artifact:
    don't require touching artifact code.
 
 2. **Pass `config.skills` to `rt.callAgentText` / `rt.callAgentJson`
-   via the `skills` option.** The gateway resolves each name to its
+   via the `skills` option.** The runtime resolves each name to its
    SKILL.md body (active project → workspace → role → custom → global → child, same
    resolution order as `skills_load`) and auto-prepends the bodies as
    an instructional preamble before the bound agent reads your prompt.
@@ -94,7 +94,7 @@ session-bound mediator), do this in the artifact:
    there's nothing for the model to echo.
 
 3. **The body is loaded at RUNTIME, not compile time.** The artifact
-   just declares names; the gateway reads the live SKILL.md off disk
+   just declares names; the runtime reads the live SKILL.md off disk
    on every call. Edits to the skill take effect immediately — no
    recompile — and the artifact stays small. Don't template the body
    into the prompt at compile time and don't copy/paste the rules
@@ -105,7 +105,7 @@ session-bound mediator), do this in the artifact:
    is allowed. If you're here at compile time, the skill exists; don't
    second-guess it from the worker.
 
-5. **Skill resolution happens server-side.** The gateway loads the
+5. **Skill resolution happens server-side.** The runtime loads the
    SKILL.md bodies via `flow.runtime.skills.resolve` (active project → workspace
    → role → custom → global → child) and prepends them. The bound LLM does
    not need to call `skills_load` itself — the body is already in its

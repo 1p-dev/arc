@@ -34,4 +34,4 @@ Use it for any coding task you're handling yourself in the agent loop. For *whic
 
 ## The harnesses behind this
 
-`claw` — the bundled Rust agent in this gateway — *is* Claude Code's lineage and parity target. For bounded, mechanical, test-driven work, drive it via `claw-code` rather than hand-editing. For genuinely advanced work, the real Claude Code harness is one launch away through `acp-router` (`agentId: "claude"`). `coding-router` decides when to reach for each and makes sure the user is told.
+`claw` — the bundled Rust agent in this runtime — *is* Claude Code's lineage and parity target. For bounded, mechanical, test-driven work, drive it via `claw-code` rather than hand-editing. For genuinely advanced work, the real Claude Code harness is one launch away through `acp-router` (`agentId: "claude"`). `coding-router` decides when to reach for each and makes sure the user is told.

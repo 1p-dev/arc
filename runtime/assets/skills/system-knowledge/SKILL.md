@@ -34,7 +34,7 @@ Use `config.schema.lookup` (dot path) to inspect config before changes.
 
 **Allowed actions:** `config.get`, `config.patch` (partial merge + restart).
 
-**Do NOT use:** `gateway stop`, `gateway start`, `update.run`, `config.apply`. Only `config.patch` and gateway restart.
+**Do NOT use:** `gateway stop`, `gateway start`, `update.run`, `config.apply`. Only `config.patch` and runtime restart.
 
 Only make config changes when the operator explicitly asks.
 

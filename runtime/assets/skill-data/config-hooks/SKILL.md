@@ -99,7 +99,7 @@ hooks.gmail.includeBody                 -- include email body in event payload
 hooks.gmail.maxBytes
 hooks.gmail.renewEveryMinutes
 hooks.gmail.allowUnsafeExternalContent  -- same prompt-injection risk as above
-hooks.gmail.serve.{bind,port,path}      -- if the gateway hosts the receiver
+hooks.gmail.serve.{bind,port,path}      -- if the runtime hosts the receiver
 hooks.gmail.tailscale.mode              -- "off" | "serve" | "funnel"
 hooks.gmail.tailscale.path
 hooks.gmail.tailscale.target

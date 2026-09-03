@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Resources (web UI) -- resource monitor page
 
-`/admin/resources` shows the health of the operator's machine (their Easy instance). It is monitoring, not control: nothing on the page stops a process, closes a browser or changes a setting. The single action is **Clean up storage** in the Storage section, and even that deletes nothing by itself -- it asks the operator's agent to do the work. An **Explain more** button beside the title opens this side panel with the page's question already asked, in every state of the page -- live, on a gateway too old to monitor, or with monitoring switched off.
+`/admin/resources` shows the health of the operator's machine (their Easy instance). It is monitoring, not control: nothing on the page stops a process, closes a browser or changes a setting. The single action is **Clean up storage** in the Storage section, and even that deletes nothing by itself -- it asks the operator's agent to do the work. An **Explain more** button beside the title opens this side panel with the page's question already asked, in every state of the page -- live, on a runtime too old to monitor, or with monitoring switched off.
 
 What is on screen:
 

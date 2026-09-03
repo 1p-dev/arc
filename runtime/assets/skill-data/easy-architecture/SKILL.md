@@ -45,7 +45,7 @@ Forge a new agent with a focused role and a tight tool profile. Attach a handful
 Agents can save what they learn to the memory layer. Future sessions automatically find those memories via `context_search`, which fans out to Fold semantic search, full-text search, and skill stemming in one call. Teach once, know forever.
 
 ### Flow + user_prompt + vault
-Inside a flow, collect structured input via `user_prompt` (text / select / multi-select / file / secret). The browser sends secrets directly to the vault. Durable assignment lets the gateway prepare exact broker bindings for flow artefacts, so neither the model nor the generated process receives plaintext; temporary items and sessions retain their own expiry.
+Inside a flow, collect structured input via `user_prompt` (text / select / multi-select / file / secret). The browser sends secrets directly to the vault. Durable assignment lets the runtime prepare exact broker bindings for flow artefacts, so neither the model nor the generated process receives plaintext; temporary items and sessions retain their own expiry.
 
 ### Voice + flow handoff
 Ask the agent to do something over voice; it spawns a flow to handle the long-running work in the background and reads the outcome back to you when it's done.
@@ -71,5 +71,5 @@ If you are answering a user question and need depth on a specific subsystem, rea
 - Models and auth → `easy-models-auth`
 - Voice chat → `easy-voice`
 - Flowdown (readable source, compiler, runs, triggers, providers, UI) → `easy-flows`
-- Gateway RPCs that the UI uses → `easy-gateway`
+- Runtime RPCs that the UI uses → `easy-gateway`
 - Deploy / release at a high level → `easy-deploy`

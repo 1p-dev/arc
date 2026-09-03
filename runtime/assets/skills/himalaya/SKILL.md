@@ -43,7 +43,7 @@ Himalaya is a CLI email client that lets you manage emails from the terminal usi
 Do not run `himalaya account configure` or create password, OAuth, keyring or
 password-command fields from an agent shell. A shell agent could invoke the same
 credential source directly. For remote IMAP/SMTP, load `email-connect`: its
-trusted gateway integration accepts a native vault reference and never exposes
+trusted runtime integration accepts a native vault reference and never exposes
 the password to the agent. Himalaya may be used for local Notmuch mail, or after
 a dedicated broker adapter is reviewed and granted.
 

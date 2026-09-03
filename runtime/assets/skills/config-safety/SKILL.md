@@ -1,6 +1,6 @@
 ---
 name: config-safety
-description: "MANDATORY before any write to `openclaw.json` -- agent file-edit, `openclaw config set`, gateway `config.patch`/`config.apply` RPC, or any other path that mutates the config file. Read this skill AND the relevant `config-<section>` child skill BEFORE the write, not after. The schema is strict (`.strict()` zod on every section) -- one unknown key, one wrong enum value, and the gateway fails to start on next restart, taking the platform offline until someone with shell access edits the file by hand."
+description: "MANDATORY before any write to `openclaw.json` -- agent file-edit, `openclaw config set`, runtime `config.patch`/`config.apply` RPC, or any other path that mutates the config file. Read this skill AND the relevant `config-<section>` child skill BEFORE the write, not after. The schema is strict (`.strict()` zod on every section) -- one unknown key, one wrong enum value, and the runtime fails to start on next restart, taking the platform offline until someone with shell access edits the file by hand."
 tier: deferred
 tags: [config, openclaw, schema, validation, safety, providers, models]
 metadata:
@@ -16,10 +16,10 @@ Read this **before** writing to `openclaw.json`. After is too late.
 
 ## What "bad write" actually does
 
-The gateway re-reads `openclaw.json` on every restart and validates it against [openclaw/src/config/zod-schema.ts](../../../openclaw/src/config/zod-schema.ts). Every schema is `.strict()`. If validation fails:
+The runtime re-reads `openclaw.json` on every restart and validates it against [openclaw/src/config/zod-schema.ts](../../../openclaw/src/config/zod-schema.ts). Every schema is `.strict()`. If validation fails:
 
-1. Gateway exits with code 1, printing `Config invalid` + the failing path.
-2. Gateway startup and readiness probes fail. The deployment remains unavailable.
+1. Runtime exits with code 1, printing `Config invalid` + the failing path.
+2. Runtime startup and readiness probes fail. The deployment remains unavailable.
 3. The dashboard shows "Error: Upgrade failed" -- misleading. The pod is in CrashLoopBackOff because the file you wrote is unloadable.
 4. Recovery needs shell on the host: scale deploy to 0, mount the PVC in a fix-pod, hand-edit the JSON, scale back. The customer cannot self-heal.
 
@@ -28,9 +28,9 @@ This is GitHub issue [#63](https://github.com/agency-agent/agency-agent/issues/6
 ## The non-negotiables
 
 1. **Use the sanctioned writer.** `site_admin` (action `update_config` / `update_agent` / `batch`) validates against the schema, takes a lock, snapshots a backup, atomically rewrites, and returns the diff. It is the only writer that survives in v0.2.29+. Don't try to shell out to `openclaw config set` (that CLI isn't available in the container) and don't try to `write`/`edit` the file (deny rule).
-2. **Strict mode means unknown keys are fatal.** Every zod schema uses `.strict()`. If you add a property that isn't in the schema for that section, the gateway refuses to start. There is no "merge tolerant of extra fields" mode. The #63 case was exactly this: an `output` key on a model entry that the schema does not accept.
-3. **Enums are closed.** If a field has a fixed set of values (provider `api`, `gateway.bind`, `logging.level`, `queue.mode`, etc.) and you write a value outside the enum, the gateway refuses to start. Look up the enum in the child skill for that section before guessing.
-4. **Restart is implicit.** Most config changes apply via the reload watcher in hybrid mode -- if the change is "hot-safe" it applies in-process; otherwise the gateway restarts. Either way, expect a restart window. Tell the operator first.
+2. **Strict mode means unknown keys are fatal.** Every zod schema uses `.strict()`. If you add a property that isn't in the schema for that section, the runtime refuses to start. There is no "merge tolerant of extra fields" mode. The #63 case was exactly this: an `output` key on a model entry that the schema does not accept.
+3. **Enums are closed.** If a field has a fixed set of values (provider `api`, `gateway.bind`, `logging.level`, `queue.mode`, etc.) and you write a value outside the enum, the runtime refuses to start. Look up the enum in the child skill for that section before guessing.
+4. **Restart is implicit.** Most config changes apply via the reload watcher in hybrid mode -- if the change is "hot-safe" it applies in-process; otherwise the runtime restarts. Either way, expect a restart window. Tell the operator first.
 5. **Never inline secrets.** API keys, tokens, OAuth secrets, passwords: write a `SecretRef` (`{source, provider, id}`), never a raw string. The `config-secrets` child has the contract.
 6. **The platform you're running on is the one you can break.** If the platform goes down, you cannot restore it from inside the chat that was running on it. Your own session ends.
 
@@ -38,34 +38,34 @@ This is GitHub issue [#63](https://github.com/agency-agent/agency-agent/issues/6
 
 The sanctioned general config writer is `site_admin`. It takes a per-request lock, validates against the strict schema, snapshots the live file into `config-backups/<ts>.bak.json`, atomically rewrites the target (resolving the state-dir symlink), and returns the before -> after diff. Per-agent tool policy is the exception: operators manage it in **Agents > Advanced > Tools** through `agent.tools.set`, and `site_admin` rejects agent `tools` and `tools.*` fields. **Direct file writes to `openclaw.json` are blocked** at the tool layer (since v0.2.29).
 
-The actual config file path is shown in the System paths block of your system prompt -- you don't need to hardcode it, and it differs between k8s tenants (`EASY_STATE_DIR/openclaw.json`) and bare-metal installs (`~/.openclaw/openclaw.json`). Use `site_admin` actions and the gateway looks the file up correctly.
+The actual config file path is shown in the System paths block of your system prompt -- you don't need to hardcode it, and it differs between k8s tenants (`EASY_STATE_DIR/openclaw.json`) and bare-metal installs (`~/.openclaw/openclaw.json`). Use `site_admin` actions and the runtime looks the file up correctly.
 
 | Surface | When | Validation | Notes |
 |---|---|---|---|
 | `site_admin` action `update_config` | The default. Any agent-side config write. | Schema + lock + atomic + diff + auto-backup | Pass `section` (top-level key) + `updates` (shallow-merged, key by key, into that section). Returns the diff. **Cannot delete** -- see below. |
 | `site_admin` action `update_agent` | Editing one agent's identity, display or skills fields | Same as above, scoped to the matching `agents.list[]` entry | `agentId` + `updates` (e.g. `{name, "identity.emoji"}`). Per-agent tool policy is rejected; use Advanced > Tools. |
 | `site_admin` action `batch` | Several updates atomically | Same | Array of `update_agent` / `update_config` operations; all-or-nothing. |
-| Gateway `config.patch` RPC | Programmatic via WS (rare from agents) | Server-side; rate-limited 3/req; `acknowledged_skills_loaded: true` required | Root merge-patch (RFC 7386). Path-less. See "raw is a root merge-patch" below. |
+| Runtime `config.patch` RPC | Programmatic via WS (rare from agents) | Server-side; rate-limited 3/req; `acknowledged_skills_loaded: true` required | Root merge-patch (RFC 7386). Path-less. See "raw is a root merge-patch" below. |
 | `write` / `edit` / `apply_patch` on `openclaw.json` | **Blocked.** | n/a | The file path is in `tool-deny` since v0.2.29. Attempts return an error pointing back to `site_admin`. |
 
 ### Two ways direct file edits used to go wrong (background)
 
 `site_admin` is the writer because the Write/Edit tools did not preserve the rest of the file. Two failure modes drove the deny:
 
-1. **Partial content write** -- a fresh JSON document containing only the section the agent remembered, losing 30 KB of unrelated `agents`, `channels`, `bindings`, etc. that were in the file. Valid JSON but a different config. The gateway loads it; subtle parts of the system silently stop working. Recovery is a backup restore.
-2. **Trailing-garbage corruption** -- shorter content written over a longer file with a tool that does not truncate, OR two writers racing. The first N bytes are valid JSON ending in `}`, then leftover bytes from the previous content appear after the close. `JSON.parse` fails with `Unexpected non-whitespace character after JSON at position <N>`. The gateway used to crash-loop at boot; Easy's boot recovery now repairs this under the shared config transaction before any migration or plugin discovery. Recovery procedure for the manual case is still in the "Recovery" section below.
+1. **Partial content write** -- a fresh JSON document containing only the section the agent remembered, losing 30 KB of unrelated `agents`, `channels`, `bindings`, etc. that were in the file. Valid JSON but a different config. The runtime loads it; subtle parts of the system silently stop working. Recovery is a backup restore.
+2. **Trailing-garbage corruption** -- shorter content written over a longer file with a tool that does not truncate, OR two writers racing. The first N bytes are valid JSON ending in `}`, then leftover bytes from the previous content appear after the close. `JSON.parse` fails with `Unexpected non-whitespace character after JSON at position <N>`. The runtime used to crash-loop at boot; Easy's boot recovery now repairs this under the shared config transaction before any migration or plugin discovery. Recovery procedure for the manual case is still in the "Recovery" section below.
 
 Neither failure is caught by schema validation -- the document is well-formed JSON (or *almost* well-formed, in case 2). The schema only sees what survived the write. That's why `site_admin` validates *and* atomically rewrites.
 
 ### Required flag on `config.patch` / `config.apply` / `config.set` (G1 gate)
 
-The G1 gateway fork refuses any of these RPCs unless the params include `acknowledged_skills_loaded: true`. Refusal is the gateway's way of forcing you back through this skill router before a write. The error names the skills to load and the field to set; once you've loaded `nano-config-safety` -> `config-safety` -> the right `config-<section>` child, call again with the flag.
+The G1 runtime fork refuses any of these RPCs unless the params include `acknowledged_skills_loaded: true`. Refusal is the runtime's way of forcing you back through this skill router before a write. The error names the skills to load and the field to set; once you've loaded `nano-config-safety` -> `config-safety` -> the right `config-<section>` child, call again with the flag.
 
 Examples (agent side, via the `gateway` tool):
 
 ```
-gateway({ action: "config.patch", raw: "...", baseHash: "...", acknowledged_skills_loaded: true })
-gateway({ action: "config.apply", raw: "...", baseHash: "...", acknowledged_skills_loaded: true })
+runtime({ action: "config.patch", raw: "...", baseHash: "...", acknowledged_skills_loaded: true })
+runtime({ action: "config.apply", raw: "...", baseHash: "...", acknowledged_skills_loaded: true })
 ```
 
 Raw RPC (UI / direct WS) -- include the flag in `params`:
@@ -74,7 +74,7 @@ Raw RPC (UI / direct WS) -- include the flag in `params`:
 { method: "config.set", params: { raw, baseHash, acknowledged_skills_loaded: true } }
 ```
 
-The flag is not a substitute for the rest of this skill -- dry-run, operator confirmation, and per-section gotchas still apply. The flag only asserts that you've loaded the safety material; the gateway still rejects schema-invalid writes.
+The flag is not a substitute for the rest of this skill -- dry-run, operator confirmation, and per-section gotchas still apply. The flag only asserts that you've loaded the safety material; the runtime still rejects schema-invalid writes.
 
 ### `config.patch` / `config.apply` `raw` is a ROOT merge-patch -- there is no `path`
 
@@ -111,10 +111,10 @@ site_admin({ action: "update_config", section: "env", replace: true,
 
 `replace: true` exists for exactly this and is why it is dangerous: it drops every key you omit from that map, so build the value from a fresh read, never from memory.
 
-**A direct child of the section -- `channels.slack`, `channels.email` -- cannot be deleted by `update_config` at all.** There is no section-level replace: keys of the section you leave out of `updates` are always left alone, whatever `replace` is set to. Removing a whole channel therefore needs the gateway's root merge-patch, which deletes on null:
+**A direct child of the section -- `channels.slack`, `channels.email` -- cannot be deleted by `update_config` at all.** There is no section-level replace: keys of the section you leave out of `updates` are always left alone, whatever `replace` is set to. Removing a whole channel therefore needs the runtime's root merge-patch, which deletes on null:
 
 ```
-gateway({ action: "config.patch", raw: "{\"channels\":{\"slack\":null}}",
+runtime({ action: "config.patch", raw: "{\"channels\":{\"slack\":null}}",
           acknowledged_skills_loaded: true, baseHash: "<from config.get>" })
 ```
 
@@ -127,8 +127,8 @@ Whichever writer you use, verify the removal in the returned diff: `changeCount:
 If the operator hasn't already confirmed this specific change in this conversation:
 
 1. State exactly which path(s) you will write and the value(s). One line: `models.providers.foo.api: openai-completions`.
-2. State the restart impact ("the gateway will restart and reconnect").
-3. State the failure mode ("if this is wrong, the gateway won't start and recovery needs shell on the host").
+2. State the restart impact ("the runtime will restart and reconnect").
+3. State the failure mode ("if this is wrong, the runtime won't start and recovery needs shell on the host").
 4. Get explicit `yes` via `user_prompt` -- not a casual "ok?".
 5. **Only then** call `config.patch` / `openclaw config set` / file-edit.
 
@@ -159,15 +159,15 @@ Before any write, find the section you are touching and `skills_load skill="<chi
 | `auth` | `config-auth` | Auth profiles, failover order, billing cooldowns |
 | `env`, `ui`, `web`, `canvasHost`, `discovery`, `cron`, `update`, `wizard`, `meta` | `config-misc` | All other sections: small surfaces or system-managed |
 
-**`meta` and `wizard` are system-managed.** The gateway rewrites them on every config write. Don't touch them; the value will be overwritten and you'll only have introduced churn.
+**`meta` and `wizard` are system-managed.** The runtime rewrites them on every config write. Don't touch them; the value will be overwritten and you'll only have introduced churn.
 
 ## Per-section gotchas you must read before writing
 
 (Pulled from real failure modes. The child skill for each section has the full list.)
 
 - **`models.providers.*`** is `.strict()`. The `api` field must be one of `openai-completions`, `openai-responses`, `openai-codex-responses`, `anthropic-messages`, `google-generative-ai`, `github-copilot`, `bedrock-converse-stream`, `ollama`. Every model in `models[]` is also `.strict()` -- you can set `{id, name, api, reasoning, input, cost, contextWindow, maxTokens, headers, compat}` and **nothing else**. Adding `output` (the #63 case), `description`, `tags`, etc. fails the load.
-- **`gateway.bind: "custom"`** requires `gateway.customBindHost`. Together. Without the host, the gateway has nothing to bind to. Both go in one batch.
-- **`gateway.auth.mode`** changes can lock you out. If you set `"token"` without a working token, or `"trusted-proxy"` without a trustedProxies list, you can no longer authenticate to the gateway. Confirm the auth path works before the restart.
+- **`gateway.bind: "custom"`** requires `gateway.customBindHost`. Together. Without the host, the runtime has nothing to bind to. Both go in one batch.
+- **`gateway.auth.mode`** changes can lock you out. If you set `"token"` without a working token, or `"trusted-proxy"` without a trustedProxies list, you can no longer authenticate to the runtime. Confirm the auth path works before the restart.
 - **`agents.list[].id`** must remain stable. Bindings, approvals, session routing, and the dashboard all key off it. Renaming is a major migration, not a config edit.
 - **`channels.<provider>.token`** -- always a native vault reference, never a raw string. Capture it with a persistent `user_prompt` secret field and write only the returned `secretRef`; external ENV/file adapters are an explicit operator choice, not the default.
 - **`tools.elevated.enabled: true`** without a narrow `tools.elevated.allowFrom` exposes elevated actions to any sender in the channel. Pair them.
@@ -178,10 +178,10 @@ The full per-section gotcha list lives in each child skill.
 
 ## After a write
 
-1. If you used `config.patch` RPC -- the gateway already validated and applied. Done.
+1. If you used `config.patch` RPC -- the runtime already validated and applied. Done.
 2. If you used `openclaw config set` -- the CLI already validated. Done.
 3. If you direct-edited the file -- run `openclaw config validate --json` IMMEDIATELY. If `ok` is false, revert your edit before any restart.
-4. State to the operator: "Wrote `<path>`. Gateway is restarting -- if your UI shows reconnecting for more than ~60s, ping me to roll back."
+4. State to the operator: "Wrote `<path>`. Runtime is restarting -- if your UI shows reconnecting for more than ~60s, ping me to roll back."
 
 ## Source of truth
 
@@ -202,12 +202,12 @@ If this skill or its children disagree with the actual schema, the schema wins. 
 
 ## Recovery -- if it's already broken
 
-If the gateway is in CrashLoopBackOff because of a bad config write you just made:
+If the runtime is in CrashLoopBackOff because of a bad config write you just made:
 
 1. You probably cannot fix it through Easy -- Easy is no longer running.
-2. Tell the operator: "The write failed validation and the gateway won't start. Recovery needs shell access to the box: `ssh <host>` then edit `openclaw.json` and revert your last edit, then restart the gateway."
+2. Tell the operator: "The write failed validation and the runtime won't start. Recovery needs shell access to the box: `ssh <host>` then edit `openclaw.json` and revert your last edit, then restart the runtime."
 3. For k8s tenants: see the `k8s-tenant-fixes` skill's "fix-pod" PVC mount procedure.
-4. After recovery, identify what went wrong -- the gateway logs print the failing path verbatim.
+4. After recovery, identify what went wrong -- the runtime logs print the failing path verbatim.
 
 Do not retry the write. Find what the schema rejected first.
 
@@ -219,7 +219,7 @@ If the boot log shows `SyntaxError: Unexpected non-whitespace character after JS
 2. Find the last root-closing brace at column 0: `grep -n '^}' openclaw.json | head -1`. Take that line number L.
 3. `head -n L openclaw.json | node -e 'let d=""; process.stdin.on("data",c=>d+=c); process.stdin.on("end",()=>JSON.parse(d))'` -- if it parses without throwing, the head-L truncation is the recovery candidate.
 4. `head -n L openclaw.json > openclaw.json.fix && mv openclaw.json.fix openclaw.json`. Fix ownership (`chown 1000:1000`) and mode (`chmod 600`).
-5. Restart the agency-agent container (delete the pod for k8s). The gateway will boot and re-run any in-flight migrations.
+5. Restart the agency-agent container (delete the pod for k8s). The runtime will boot and re-run any in-flight migrations.
 
 The recovered file is the last consistent snapshot before the bad partial write. Any keys that existed *only* in the post-corruption tail are now gone -- if the operator was mid-edit, they may need to redo it.
 

@@ -75,7 +75,7 @@ Use this lifecycle:
 3. The coordinator applies a deterministic complexity gate. A simple flow goes to one coding worker, which writes the compact job-scoped `plan.md`, artifact, tests and manifest in one context. A complex flow gets one reasoning planner first, then the same coding worker. The build boundary runs every independent acceptance case and returns typed evidence; the coordinator verifies that evidence rather than repeating a prose code review.
 4. Run the accepted artifact in one of three ways:
    - **Trigger** — a natural event (cron tick, inbound webhook, channel message) fires its registered trigger; the runtime starts the artifact automatically. `flow_triggers_fire` can also fire a trigger manually.
-   - **Direct call** — flows with an `## Entry Point` section accept typed arguments. Invoke as `flow.runs.start("flow-name", {input: {arg1: "...", arg2: "..."}})`; the artifact branches on `rt.reason === "direct"` and runs against `validateEntryPointInput(rt.input)`. **What a declared schema actually guarantees:** `required`, `type`, `additionalProperties`, `enum`, `minimum`/`maximum`, `minLength`/`maxLength`, `minItems`, `uniqueItems`, `items.type`, and `default` applied for absent fields — one shared rule the gateway gate and the artifact both run, so a value either survives both or neither. `format` and nested object schemas are **declared but not enforced**: treat them as documentation. A compiled artifact carries a vendored copy of that rule and adopts a change to it on rebuild; the gateway gate in front of every start is what applies a change immediately.
+   - **Direct call** — flows with an `## Entry Point` section accept typed arguments. Invoke as `flow.runs.start("flow-name", {input: {arg1: "...", arg2: "..."}})`; the artifact branches on `rt.reason === "direct"` and runs against `validateEntryPointInput(rt.input)`. **What a declared schema actually guarantees:** `required`, `type`, `additionalProperties`, `enum`, `minimum`/`maximum`, `minLength`/`maxLength`, `minItems`, `uniqueItems`, `items.type`, and `default` applied for absent fields — one shared rule the runtime gate and the artifact both run, so a value either survives both or neither. `format` and nested object schemas are **declared but not enforced**: treat them as documentation. A compiled artifact carries a vendored copy of that rule and adopts a change to it on rebuild; the runtime gate in front of every start is what applies a change immediately.
    - **Resume** — paused asks resume automatically when their answer arrives; not something you invoke directly.
 
 If no accepted build exists, create a compile job first. If required bindings
@@ -136,7 +136,7 @@ sample, registers the provider, gets explicit operator approval, then
 activates. See `provider-setup` for the full ritual and PROVIDER.md
 shape.
 
-The Triggers tab in `/manage/flows/providers` shows the same provider evidence and approval checks, but it is not required for the workflow. The UI is a review surface; the gateway methods are the control surface.
+The Triggers tab in `/manage/flows/providers` shows the same provider evidence and approval checks, but it is not required for the workflow. The UI is a review surface; the runtime methods are the control surface.
 
 ## Operator-in-the-loop
 
@@ -206,7 +206,7 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 - `flowdown-compiler-architect` — selective discover-then-output pattern used only when a separate reasoning stage is justified
 - `flowdown-compiler-node` — the per-kind worker procedure for `kind: node` flows (writes artifact + manifest + notes, calls `flow_build`). Future kinds (Python, node-red, etc.) get sibling skills `flowdown-compiler-<kind>`.
 - `flowdown-compiler-system` — the compiler agent's persistent identity / mental model
-- `flowdown-tools` — concrete CLI and gateway method surface for Flowdown lifecycle operations
+- `flowdown-tools` — concrete CLI and runtime method surface for Flowdown lifecycle operations
 - `provider-setup` — operator-chat-led trigger source setup (any kind: webhook, poller, IMAP, channel-message, cron, listener)
 - `trigger-debugging` — diagnose "trigger isn't firing as expected"
 - `easy-orchestration` — how flows compose with jobs

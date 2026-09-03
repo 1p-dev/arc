@@ -1,6 +1,6 @@
 ---
 name: active-runs
-description: "How the gateway tracks in-flight agent runs and detects restarts that interrupted one, and how to inspect that state with the oc_active_runs tool. Load when a chat looks hung mid-response, a run seems to have vanished without an answer, the operator sees a 'gateway restarted' notice in their chat, or you need to confirm whether a restart abandoned a run."
+description: "How the runtime tracks in-flight agent runs and detects restarts that interrupted one, and how to inspect that state with the oc_active_runs tool. Load when a chat looks hung mid-response, a run seems to have vanished without an answer, the operator sees a 'runtime restarted' notice in their chat, or you need to confirm whether a restart abandoned a run."
 color: amber
 emoji: "🫀"
 vibe: A run that dies with the process leaves a fingerprint. Read the fingerprint instead of guessing.
@@ -17,10 +17,10 @@ disable-model-invocation: true
 
 ## What's available
 
-- **The in-flight set.** The gateway records every chat run it starts in a small
+- **The in-flight set.** The runtime records every chat run it starts in a small
   file, `$EASY_STATE_DIR/active-runs.json`, and removes it when the run ends
   (success, error, or abort). Each entry: `sessionKey`, `runId`, `startedAt`, and
-  the `instanceId` of the gateway process that started it. Each gateway process
+  the `instanceId` of the runtime process that started it. Each runtime process
   gets a fresh `instanceId` at boot.
 - **`oc_active_runs`** (toolset `sessions`) — read-only view of that set.
   Optional `sessionKey` param to filter to one conversation. Returns the entries
@@ -29,17 +29,17 @@ disable-model-invocation: true
   current-process view of genuinely live, stoppable conversations. It groups
   them by project, links to each chat, and has a **Stop agent** control that
   preserves the conversation and partial reply.
-- **The lazy restart notice.** When a session gets its next run, the gateway
+- **The lazy restart notice.** When a session gets its next run, the runtime
   checks the set for a leftover entry on that session from an older `instanceId`.
   That can only mean the previous run died with its process — a restart
-  interrupted it mid-response. The gateway then writes a `gateway-restart`
+  interrupted it mid-response. The runtime then writes a `gateway-restart`
   system entry into the transcript (the operator sees it as an in-line notice)
   and clears the stale entry. There is no boot-time scan; detection happens on
   the session's next turn.
 
 ## How to read the output
 
-- `distinctInstances > 1` — the gateway restarted while runs were in flight.
+- `distinctInstances > 1` — the runtime restarted while runs were in flight.
   Entries with the older instanceId are abandoned; each will surface its
   restart notice when its session is next used.
 - An entry whose `ageMs` is far beyond a normal turn (minutes for a chat that

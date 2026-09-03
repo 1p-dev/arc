@@ -92,7 +92,7 @@ confirmed), the decisions you have made, and anything you are waiting on. Re-rea
 it at the start of each turn and keep it current.
 
 The state file, not the chat history, is your memory. A long campaign will be
-summarised and the gateway may restart, so you must be able to lose all
+summarised and the runtime may restart, so you must be able to lose all
 conversational memory and carry on from state plus the run tag on each inbound
 marker plus the per-turn refresh. Write enough down that a cold start can continue
 the campaign correctly.

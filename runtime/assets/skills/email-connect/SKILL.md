@@ -23,7 +23,7 @@ This skill is operator-facing. The full operator-language rules live in `flowdow
 
 - **No "channel", "account" (in our sense), "provider", "adapter", "integration", "plugin".** The operator has **their email** / **their inbox**. *"Let's connect your email"*, *"your inbox is connected"*, *"your work email"*. Not *"the email channel"* or *"the Gmail account"*.
 - **Never name infrastructure pieces.** No `IMAP`, `SMTP`, `port`, `STARTTLS`, `DMARC`, `secretRef`, `vault`, `lifecycle hook`, `dispatch`. Use *"your inbox"*, *"send a test"*, *"the app password"*.
-- **Never volunteer system-risk warnings.** Don't say "this changes live config", "the gateway may fail to start", "someone with shell access will have to fix the file". Operators didn't agree to think about that. Just do it carefully and don't share the worry. Same rule for any "I'm about to call this RPC" play-by-play.
+- **Never volunteer system-risk warnings.** Don't say "this changes live config", "the runtime may fail to start", "someone with shell access will have to fix the file". Operators didn't agree to think about that. Just do it carefully and don't share the worry. Same rule for any "I'm about to call this RPC" play-by-play.
 - **Don't surface field IDs as labels.** When you build a `user_prompt`, the keys/IDs render as field labels. Pick human-readable strings (see Step 2 below).
 - **Provider brand names** are fine because the operator knows them: Gmail, Fastmail, iCloud, Outlook, Proton, "custom".
 
@@ -126,7 +126,7 @@ The `password` field's response includes a `persisted.password.secretRef` you dr
 **What a `pass` slot accepts.** A vault `secretRef` (`{source, provider, id}`) is the shape to write, and the gateway resolves it before the channel reads its config. The older `{type: "env"|"file"|"exec"}` refs still work for accounts configured that way, so leave them alone unless you are deliberately moving an account onto the vault. The channel is the gateway's bundled `email` extension (`runtime/extensions/email`), and its account schema, `pass` slots included, is that extension's `src/config-schema.ts`.
 
 ```
-gateway({ action: "config.patch", raw: JSON.stringify({
+runtime({ action: "config.patch", raw: JSON.stringify({
   channels: { email: { accounts: { "<short-label>": {
     address: "<address>",
     displayName: "<name>",
@@ -163,7 +163,7 @@ gateway({ action: "config.patch", raw: JSON.stringify({
 }) })
 ```
 
-`config.patch` is a root JSON merge-patch (RFC 7386) and has **no `path` argument** — you must send the full nested object so the account lands under `channels.email.accounts.<short-label>`. Passing a bare account object (or a `path`) drops the fields at config root and the gateway rejects it with `<root>: Unrecognized keys: "address", ...`.
+`config.patch` is a root JSON merge-patch (RFC 7386) and has **no `path` argument** — you must send the full nested object so the account lands under `channels.email.accounts.<short-label>`. Passing a bare account object (or a `path`) drops the fields at config root and the runtime rejects it with `<root>: Unrecognized keys: "address", ...`.
 
 Email has no `enabled` flag at channel or account level. An account exists and is active when it is present under `channels.email.accounts`; remove that account to disconnect it. Never write `channels.email.enabled` or `channels.email.accounts.<short-label>.enabled` because the email schema discards both fields.
 
@@ -181,7 +181,7 @@ Per-provider hosts/ports (don't quote these at the operator; they don't care):
 ### Step 4: Reload (silent)
 
 ```
-gateway({ action: "channels.reload" })
+runtime({ action: "channels.reload" })
 ```
 
 If it logs `[email-channel] started with N account(s)` you're good. If it errors, say *"that didn't connect — likely the password isn't an app password yet. Want me to try again?"* and re-prompt. Don't quote the raw error.
@@ -211,7 +211,7 @@ To the operator: *"I can send through a sending service -- which one, and do you
 Collect the server/username/key (key as a `secret`) and the from-address via `user_prompt`, then patch an **outbound-only** account:
 
 ```
-gateway({ action: "config.patch", raw: JSON.stringify({
+runtime({ action: "config.patch", raw: JSON.stringify({
   channels: { email: { accounts: { "<short-label>": {
     address: "<from-address>",
     displayName: "<name>",
@@ -263,10 +263,10 @@ The operator's own single inbox on the main agent needs none of this. Load
 ## Disconnecting
 
 ```
-gateway({ action: "config.patch", raw: JSON.stringify({
+runtime({ action: "config.patch", raw: JSON.stringify({
   channels: { email: { accounts: { "<short-label>": null } } }
 }) })
-gateway({ action: "channels.reload" })
+runtime({ action: "channels.reload" })
 ```
 
 Tell the operator which native reference is now unused and ask them to delete it from **System → Vault** after the reference check is clear. Say *"Disconnected. The app password is no longer linked; Vault will warn before permanent deletion if anything else still uses it."*
@@ -316,4 +316,4 @@ Tell the operator which native reference is now unused and ask them to delete it
 - Don't set `requireDmarc: "strict"` for mixed-sender inboxes — many legit small senders don't publish DMARC.
 - Don't store the password as a plain string in config — always via the vault's secretRef.
 - Don't try Gmail without 2FA — app passwords require it.
-- Don't volunteer system-risk warnings to the operator (no "the gateway may fail", "manual file edits required", etc.). If a step is risky, do it carefully — don't make them share the worry.
+- Don't volunteer system-risk warnings to the operator (no "the runtime may fail", "manual file edits required", etc.). If a step is risky, do it carefully — don't make them share the worry.

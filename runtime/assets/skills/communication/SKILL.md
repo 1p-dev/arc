@@ -218,20 +218,20 @@ The capability is satisfied iff the operator has at least one channel configured
 
 ## Connecting individual channels
 
-The operator-channel layer uses Easy's existing channel plugins. Load `config-channels` before setting up a channel or writing gateway `channels.*` config; it carries the shared credential and inbound-policy rules. Then load any specialist connect skill and follow it alongside those shared rules. Channel credentials do not go through `operator_channel_config`; once the account is credentialled, point `operator_channel_config` at it.
+The operator-channel layer uses Easy's existing channel plugins. Load `config-channels` before setting up a channel or writing runtime `channels.*` config; it carries the shared credential and inbound-policy rules. Then load any specialist connect skill and follow it alongside those shared rules. Channel credentials do not go through `operator_channel_config`; once the account is credentialled, point `operator_channel_config` at it.
 
 Supported channels on the current Easy build (others exist in the codebase but the runtime doesn't expose a send function to plugins):
 
 | Channel | Channel-plugin setup | Target to save in operator config |
 |---------|---------------------|-----------------------------------|
 | `in-app` | No setup -- always available | Nothing to configure; mirrored automatically on every send |
-| `telegram` | Configure a Telegram bot in the gateway config. Ask the operator for their Telegram chat id (DM `@userinfobot` on Telegram to find it). | `{ chat_id: "<numeric id>", label?: "…", account?: "<bot>" }` |
+| `telegram` | Configure a Telegram bot in the runtime config. Ask the operator for their Telegram chat id (DM `@userinfobot` on Telegram to find it). | `{ chat_id: "<numeric id>", label?: "…", account?: "<bot>" }` |
 | `slack` | **Read `slack-connect` first** for the guided workspace app, manifest and token setup | `{ user_id: "U0…", label?: "…", account?: "<workspace>" }` |
 | `whatsapp` | **Read the `whatsapp-connect` skill first** -- it walks through QR setup and security policy | `{ jid: "<number>@c.us", label?: "…", account?: "…" }` |
-| `signal` | Configure Signal account in the gateway config | `{ to: "<phone or UUID>", label?: "…" }` |
-| `discord` | Configure Discord account in the gateway config | `{ user_id: "…", label?: "…", account?: "…" }` |
+| `signal` | Configure Signal account in the runtime config | `{ to: "<phone or UUID>", label?: "…" }` |
+| `discord` | Configure Discord account in the runtime config | `{ user_id: "…", label?: "…", account?: "…" }` |
 | `imessage` | Requires a macOS/BlueBubbles bridge that exposes the iMessage channel plugin | `{ to: "<phone or Apple ID>", label?: "…" }` |
-| `line` | Configure LINE account in the gateway config | `{ user_id: "…", label?: "…" }` |
+| `line` | Configure LINE account in the runtime config | `{ user_id: "…", label?: "…" }` |
 | `email` | **Read the `email-connect` skill first** -- it walks through Gmail / Fastmail / iCloud / Outlook / Proton / custom IMAP+SMTP setup with app-password guidance and SecretRef-backed credentials | `{ to: "<address>", label?: "…", account?: "<accountId>" }` |
 
 If the operator says "set up X", first ask what they have ready (credentials, account, target id), then load `config-channels`. If a per-channel skill exists for X, such as `slack-connect`, `whatsapp-connect` or `email-connect`, load it before touching the config.
@@ -291,6 +291,6 @@ The in-app UI posts directly to `operator.respondToRequest` with the request ID.
 
 - Do not call `operator_ask` in a tight loop. It is a human interaction surface.
 - Do not use `operator_notify` for things that need a reply -- they will be lost.
-- Do not write directly to the `operator_requests` SQLite table. Use the tools / gateway methods.
+- Do not write directly to the `operator_requests` SQLite table. Use the tools / runtime methods.
 - Do not add visible request IDs or correlation markers to channel messages. The runtime uses delivery metadata and conversation-scoped pending state.
 - Do not fall back to `teammate` to reach the operator.

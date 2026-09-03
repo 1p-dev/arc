@@ -63,7 +63,7 @@ Use the narrowest pattern that captures the signal you need.
 
 ### OTel
 
-If you enable `otel.enabled: true`, the endpoint/auth must be ready. Bad endpoint causes export failures (logged) but doesn't brick the gateway. Mismatched protocol vs collector capability causes silent telemetry drops.
+If you enable `otel.enabled: true`, the endpoint/auth must be ready. Bad endpoint causes export failures (logged) but doesn't brick the runtime. Mismatched protocol vs collector capability causes silent telemetry drops.
 
 `sampleRate` of 0 = no traces sampled; 1 = all. Production typically sits between 0.05 and 0.2.
 

@@ -35,7 +35,7 @@ A recurring task spends tokens **every time it fires, and keeps firing until som
 
 ## Schedule and timing
 
-- **Set a timezone on any wall-clock schedule.** A `cron` schedule with no `schedule.tz` runs in the *gateway's* timezone (its `TZ` env or host OS default, often UTC or a datacentre zone), not the operator's and not necessarily UTC -- so a `0 9 * * *` "9am" briefing can land hours off with nothing in the schedule to explain it, and no error. For any "9am" / "every morning" / daily-or-weekly-at-a-time job, confirm the operator's zone and set `schedule.tz` to an explicit IANA name (e.g. `"Europe/London"`).
+- **Set a timezone on any wall-clock schedule.** A `cron` schedule with no `schedule.tz` runs in the *runtime's* timezone (its `TZ` env or host OS default, often UTC or a datacentre zone), not the operator's and not necessarily UTC -- so a `0 9 * * *` "9am" briefing can land hours off with nothing in the schedule to explain it, and no error. For any "9am" / "every morning" / daily-or-weekly-at-a-time job, confirm the operator's zone and set `schedule.tz` to an explicit IANA name (e.g. `"Europe/London"`).
 - **Top-of-hour expressions are auto-staggered 0-5 min.** A recurring top-of-hour expression (`0 * * * *`, `0 */2 * * *` -- minute `0` with a wildcard hour) fires at a deterministic per-job offset of 0-5 minutes past, to spread load across jobs. So a `:00` job runs at `:00`-`:05`; that is not a broken scheduler. If you need an exact on-the-hour fire, set `schedule.staggerMs: 0`. Fixed-hour expressions like `0 9 * * *` are not staggered.
 - **Catch-up after downtime is one replay, not a backfill.** A task that missed runs during an outage fires at most *once* on restart -- it does not run once per slot it missed. On startup up to 5 missed jobs run immediately (each a full turn), so a deploy or crash can cause a small one-off burst. If every individual occurrence must happen, that is a flow with its own state, not a scheduled task.
 - **Disabling clears the next-run time.** `enabled: false` does not pause-in-place: it drops the stored next-run time, and re-enabling computes a fresh next slot with no catch-up for runs missed while off. Disable/re-enable resumes cleanly forward, it does not recover the gap.
@@ -57,9 +57,9 @@ A recurring task spends tokens **every time it fires, and keeps firing until som
 
 `webhook` requires `delivery.to` to be an http(s) URL, and the POST runs through an SSRF guard: it blocks private, loopback, link-local and other special-use IPs plus cloud-metadata hosts (e.g. `metadata.google.internal`), checking both the literal host and where its DNS resolves, including across redirects. A blocked target is logged and the delivery is dropped, not sent. There is no positive *allowlist* though -- any reachable public endpoint is allowed -- so still point webhook jobs only at endpoints you control, and never let a webhook task's prompt emit secrets.
 
-## `announce` needs an explicit channel on multi-channel gateways
+## `announce` needs an explicit channel on multi-channel runtimes
 
-When `announce` cannot resolve a single destination -- the gateway has more than one outbound channel and `delivery.channel` is unset, or `channel: "last"` is used on a session with no previous channel -- **the task is refused when you create it**, with the resolver's own message:
+When `announce` cannot resolve a single destination -- the runtime has more than one outbound channel and `delivery.channel` is unset, or `channel: "last"` is used on a session with no previous channel -- **the task is refused when you create it**, with the resolver's own message:
 
 > "this task has nowhere to deliver: Channel is required when multiple channels are configured"
 
@@ -67,8 +67,8 @@ Read that as "name the channel", not "scheduling is broken". A task saved before
 
 What to do:
 
-1. Set `delivery.channel` explicitly for any `announce` job (e.g. `"discord"`, `"telegram"`, `"slack"`) unless the gateway has exactly one channel.
-2. If the user does not say which channel, check what is configured (gateway status) or ask.
+1. Set `delivery.channel` explicitly for any `announce` job (e.g. `"discord"`, `"telegram"`, `"slack"`) unless the runtime has exactly one channel.
+2. If the user does not say which channel, check what is configured (runtime status) or ask.
 3. `"last"` is only safe when the task's **own** bound conversation has a known previous channel. It means "the conversation this task belongs to", never "whatever the agent spoke in most recently": a task that names no channel and is bound to no conversation is refused rather than delivered somewhere unrelated.
 4. If a missing target should be tolerated rather than fail the run, set `delivery.bestEffort: true`.
 
@@ -78,14 +78,14 @@ What to do:
 
 **The web UI is not a reminder destination.** A reminder only works if it reaches the operator where they will actually notice it, and the web chat does not notify them -- there is no web push, so a reminder delivered "back to the web UI" goes unseen unless something else pings them. `webchat` is not an outbound `announce` channel either: a reminder raised in the web UI and `announce`d to the current web surface fails with the delivery-target error above (a real case -- the configured channels were `telegram, email`, and "the current channel" resolved to `webchat`, which is none of them). So when the operator asks for a reminder *from* the web UI and names no channel, **ask which messaging channel to ping them on** (telegram, email, …) -- never default to the web surface.
 
-**`"last"` also drifts when it does resolve.** On a multi-channel gateway it re-resolves every run to whatever channel and recipient last touched the bound session, so an unrelated inbound message on another channel between runs silently redirects the task (a Telegram job starts posting to Discord, or to a stale recipient) with no error: `status: ok`, delivered, wrong chat. For any recurring `announce` on a multi-channel gateway, pin `delivery.channel` **and** `delivery.to` explicitly; reserve `"last"` for single-channel gateways.
+**`"last"` also drifts when it does resolve.** On a multi-channel runtime it re-resolves every run to whatever channel and recipient last touched the bound session, so an unrelated inbound message on another channel between runs silently redirects the task (a Telegram job starts posting to Discord, or to a stale recipient) with no error: `status: ok`, delivered, wrong chat. For any recurring `announce` on a multi-channel runtime, pin `delivery.channel` **and** `delivery.to` explicitly; reserve `"last"` for single-channel gateways.
 
 ## Delivering to a person or channel
 
 Once `delivery.channel` is pinned, `delivery.to` is the recipient on that channel -- and the cron delivery path resolves it against the **channel/provider**, not the Easy address book. So `to` must be something that channel can address directly:
 
-- **Email** (`channel: "email"`): `to` is a raw address -- `name@example.com`, and you can comma- or semicolon-separate several. There is no separate subject field: with none given, the **first line of the run's output becomes the subject** (trimmed to ~78 chars), so write the task's prompt to lead with a real subject line, not a greeting. On a gateway with more than one email account, set `delivery.accountId` explicitly -- otherwise it sends from whichever account the cron path resolves (session-bound, agent-bound, or failing those the first configured account), which may be the wrong address.
-- **Telegram** (`channel: "telegram"`): `to` is a chat id or a peer the gateway already knows.
+- **Email** (`channel: "email"`): `to` is a raw address -- `name@example.com`, and you can comma- or semicolon-separate several. There is no separate subject field: with none given, the **first line of the run's output becomes the subject** (trimmed to ~78 chars), so write the task's prompt to lead with a real subject line, not a greeting. On a runtime with more than one email account, set `delivery.accountId` explicitly -- otherwise it sends from whichever account the cron path resolves (session-bound, agent-bound, or failing those the first configured account), which may be the wrong address.
+- **Telegram** (`channel: "telegram"`): `to` is a chat id or a peer the runtime already knows.
 
 **A saved contact's name does not resolve on this path.** The scheduled-task delivery path resolves `delivery.to` only against the channel/provider (raw addresses and channel id-like handles); it never consults the contacts directory. A bare name like `delivery.to: "Frank"` is **not rejected at resolution time** on this path -- for email it is passed through verbatim and then fails at send (not with a clean "Unknown target"); for channels that enforce an allow-list it fails with a channel-specific error. The contacts directory is reached only through the agent's own tools, and even there by **id**, not free-text name: `notify_human` / `ask_human` take `target:{kind:"contact", id:"..."}` or the list's primary operator (`target:{kind:"operator"}`). So to send a scheduled task to a saved person: look them up first via `contacts-manage`, take their address or handle for the chosen channel, and pass that raw value as `delivery.to`. If they are not in the directory, add them first with `contacts_manage` (`contact.create` + `channel.add`) -- see `contacts-manage` -- then deliver. (A bridge that resolves a saved name directly on this path is planned; until it lands, pass the raw address/handle.)
 
@@ -149,7 +149,7 @@ A run whose agent succeeded but whose message did not land is `status: "ok"` + `
 
 One more invisible case: a run that starts **more than ~3 hours after its scheduled time** (after downtime or a backlog) still runs the agent turn and bills it, then deliberately drops the delivery as stale -- `status: "ok"`, `deliveryStatus: "not-delivered"`, only a log line and no `deliveryError`. When a message goes missing after an outage, check `deliveryStatus` in run history, not just `status`.
 
-A job that fails **every** fire with a timeout (`durationMs` pinned at ~`timeoutSeconds`, `deliveryStatus: unknown`) while its agent actually produces a reply within seconds is not a slow task -- it is a finaliser wedged waiting on a subagent descendant left over from an earlier run. The gateway scopes each run's descendant wait to descendants that run spawned, and reaps stale never-ended records, so this should not recur; if a job is stuck this way, inspect its descendants with `oc_subagent_runs(requesterSessionKey: "agent:<agentId>:cron:<jobId>")` and look for an `ended: false` record flagged `likelyStuck`.
+A job that fails **every** fire with a timeout (`durationMs` pinned at ~`timeoutSeconds`, `deliveryStatus: unknown`) while its agent actually produces a reply within seconds is not a slow task -- it is a finaliser wedged waiting on a subagent descendant left over from an earlier run. The runtime scopes each run's descendant wait to descendants that run spawned, and reaps stale never-ended records, so this should not recur; if a job is stuck this way, inspect its descendants with `oc_subagent_runs(requesterSessionKey: "agent:<agentId>:cron:<jobId>")` and look for an `ended: false` record flagged `likelyStuck`.
 
 ## Failure alerts
 
@@ -160,8 +160,8 @@ A job that fails **every** fire with a timeout (`durationMs` pinned at ~`timeout
 For a single timed action, use schedule kind `"at"` with `deleteAfterRun: true` so the job removes itself **after a successful fire** (the **One-shot reminder** preset does this). On a *transient* error it retries with backoff first; on a permanent failure it is disabled but left in the list, not deleted -- so a failed one-shot can linger until you remove it.
 
 - **Timezone lives inside the `at` value, not `schedule.tz`.** An `at` schedule has no `tz` field (`schedule.tz` is silently ignored for `at`), and a bare datetime with no offset is read as **UTC** -- `"2026-06-22T15:00:00"` fires at 3pm UTC, and a bare date `"2026-06-22"` fires at midnight UTC. For "remind me at 3pm", confirm the operator's zone and bake an explicit offset into the value (`"2026-06-22T15:00:00+01:00"` for London) or convert their wall-clock time to UTC yourself before saving.
-- **A past `at` is rejected, not silently fired.** The gateway validates the instant: an `at` more than ~1 minute in the past is refused at creation with `schedule.at is in the past: <when> ... Current time: <now>` (and one more than 10 years ahead is refused as "too far in the future"). So a timezone slip that lands the time in the past surfaces as a clear error rather than a silent misfire -- but it also means a literal "remind me at 3pm" created at 3:05pm is rejected; when the operator's time has already passed today, compute the *next* occurrence (tomorrow's 3pm) yourself.
-- **An isolated `at` with no `delivery` defaults to `announce`.** A one-shot built as `isolated` + `agentTurn` with no `delivery` set gets `delivery.mode: "announce"` filled in, so on a multi-channel gateway it fails the run with `errorKind: "delivery-target"` for want of a channel. Decide the destination explicitly: `delivery: { mode: "none" }` if it should just run, `main` + `systemEvent` to nudge the chat, or pin `delivery.channel` + `delivery.to` to message someone.
+- **A past `at` is rejected, not silently fired.** The runtime validates the instant: an `at` more than ~1 minute in the past is refused at creation with `schedule.at is in the past: <when> ... Current time: <now>` (and one more than 10 years ahead is refused as "too far in the future"). So a timezone slip that lands the time in the past surfaces as a clear error rather than a silent misfire -- but it also means a literal "remind me at 3pm" created at 3:05pm is rejected; when the operator's time has already passed today, compute the *next* occurrence (tomorrow's 3pm) yourself.
+- **An isolated `at` with no `delivery` defaults to `announce`.** A one-shot built as `isolated` + `agentTurn` with no `delivery` set gets `delivery.mode: "announce"` filled in, so on a multi-channel runtime it fails the run with `errorKind: "delivery-target"` for want of a channel. Decide the destination explicitly: `delivery: { mode: "none" }` if it should just run, `main` + `systemEvent` to nudge the chat, or pin `delivery.channel` + `delivery.to` to message someone.
 - **`contextMessages` (0-10, default 0)** folds that many recent chat messages into a `systemEvent` reminder's text (and `systemEvent` only runs on `main`), so a later "remind me about the thing" still makes sense out of context.
 
 ## External content safety
@@ -181,10 +181,10 @@ Starting points -- always validate delivery before saving:
 
 ## Before saving
 
-1. Schedule is valid and in the intended zone: an `at` resolves to a **future** instant with its timezone baked into the value (a bare `at` is UTC; `schedule.tz` is ignored for `at`, and the gateway rejects an `at` more than ~1 min in the past or more than 10 years ahead); `every` has interval > 0; `cron` has a valid expression, and a wall-clock `cron` has `schedule.tz` set to the operator's zone (a tz-less schedule uses the gateway's zone).
+1. Schedule is valid and in the intended zone: an `at` resolves to a **future** instant with its timezone baked into the value (a bare `at` is UTC; `schedule.tz` is ignored for `at`, and the runtime rejects an `at` more than ~1 min in the past or more than 10 years ahead); `every` has interval > 0; `cron` has a valid expression, and a wall-clock `cron` has `schedule.tz` set to the operator's zone (a tz-less schedule uses the runtime's zone).
 2. **Recurring task:** the operator has been warned about the running cost, the interval is as long as the goal allows (not minute-level without a stated reason), and a `failureAlert` is set.
 3. **Destination and runner are pinned:** which agent runs it, and which channel + recipient (or `none`) receives the output.
-4. `announce`: `delivery.channel` is set (or the gateway has one channel, or `bestEffort` is on).
+4. `announce`: `delivery.channel` is set (or the runtime has one channel, or `bestEffort` is on).
 5. `webhook`: `delivery.to` is a valid http(s) URL.
 6. `systemEvent` is paired with `sessionTarget: "main"`.
 7. Removing a model/thinking pin: pass an explicit `payload.model: null` (or `payload.thinking: null`) -- omitting the field leaves it unchanged.

@@ -71,8 +71,8 @@ If the user replies **done** instead:
 - During a human login session, read-only inspection remains available. If an interaction is blocked, wait for hand-back or call `finish_login` after the person confirms they are done. Never start a second browser process against the same profile directory.
 - If the user clicked **Hand back** or closed the final remote Chromium tab, do not wait for a separate chat reply. The typed system update is the confirmation and instruction to continue.
 - If a `browser-control-request` system update arrives, call `start_login` for its named profile. This upgrades the existing observer in place; opening another preview creates needless confusion.
-- After a gateway or Easy restart, call `login_status`. If a retained handoff exists, end it with `finish_login` and `resumeAutomation:false`; otherwise start a fresh `observe` or `start_login` directly. Do not use plain `stop` solely as viewer recovery. Open the newly returned cache-busted preview. The profile's cleanly written cookies and site state remain persistent.
+- After a runtime or Easy restart, call `login_status`. If a retained handoff exists, end it with `finish_login` and `resumeAutomation:false`; otherwise start a fresh `observe` or `start_login` directly. Do not use plain `stop` solely as viewer recovery. Open the newly returned cache-busted preview. The profile's cleanly written cookies and site state remain persistent.
 
 ## Network shape
 
-The user connects over the tenant's normal HTTPS origin at `/v1/browser-login/...`; noVNC uses a WebSocket on the same path. The gateway proxies both to loopback services. VNC port 5900 and the random noVNC port stay internal, so deployments need only their existing public HTTPS/WSS port and existing `/v1` route to gateway port 18789.
+The user connects over the tenant's normal HTTPS origin at `/v1/browser-login/...`; noVNC uses a WebSocket on the same path. The runtime proxies both to loopback services. VNC port 5900 and the random noVNC port stay internal, so deployments need only their existing public HTTPS/WSS port and existing `/v1` route to runtime port 18789.

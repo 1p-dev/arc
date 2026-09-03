@@ -1,7 +1,7 @@
 ---
 name: heal-troubleshooting
 parent: heal
-description: General first response when something in Easy looks broken: classify UI, login, connection, external-service access, chat, provider, orchestration and gateway symptoms; try safe user-side checks; use known repair tools; and gate dangerous config changes.
+description: General first response when something in Easy looks broken: classify UI, login, connection, external-service access, chat, provider, orchestration and runtime symptoms; try safe user-side checks; use known repair tools; and gate dangerous config changes.
 metadata:
   openclaw:
     emoji: "\U0001F527"
@@ -29,9 +29,9 @@ Ask, or work out, one thing: **is this a user-visible glitch, or is the platform
 - "The AI isn't replying / a model errors on every message / a whole provider seems down" -- could be an upstream provider outage rather than our platform. Go to section 3a.
 - "I had a chat earlier and it's gone / the sidebar entry is there but clicking it opens nothing / I can't find a conversation I know I had" -- known fault class; safe repair tool exists. Go to section 4.
 - "A job says complete but workers are still running / stop didn't stop it / a coordinator spawned duplicates" -- orchestration fault. Use the `job-debugger` skill and the `job-debug` and `coordinator-control` toolsets; inspect `job_status` and `worker_list` before proposing a fix.
-- "A site/app I hosted is down / its public link 404s / the URL changed after a restart / it won't stay up" -- hosting fault. Load `heal-hosting` (the hosting registry, the autostart/respawn supervisor, the local port and the gateway URL binding); recover with the hosting tool.
-- "The reply just stopped mid-sentence and never finished / the chat shows a 'gateway restarted' notice / it's been 'thinking' for ages" -- in-flight run state. Load `active-runs` and inspect with `oc_active_runs` (toolset `sessions`) before proposing anything.
-- "The gateway won't start / the service is crashing / restart loops" -- serious service failure. Go to section 5 and inspect bounded gateway logs before assigning a cause.
+- "A site/app I hosted is down / its public link 404s / the URL changed after a restart / it won't stay up" -- hosting fault. Load `heal-hosting` (the hosting registry, the autostart/respawn supervisor, the local port and the runtime URL binding); recover with the hosting tool.
+- "The reply just stopped mid-sentence and never finished / the chat shows a 'runtime restarted' notice / it's been 'thinking' for ages" -- in-flight run state. Load `active-runs` and inspect with `oc_active_runs` (toolset `sessions`) before proposing anything.
+- "The runtime won't start / the service is crashing / restart loops" -- serious service failure. Go to section 5 and inspect bounded runtime logs before assigning a cause.
 
 Do not propose a fix until you have placed the symptom in one of these buckets.
 
@@ -51,8 +51,8 @@ Only **then** investigate the platform. Do not skip ahead to config.
 
 ## 3. Connection and service issues
 
-1. **Is the gateway reachable?** A WebSocket disconnect shows as "reconnecting..." or a greyed-out chat.
-2. **Has the gateway been restarted recently?** A restart drops open sessions; the UI should reconnect automatically but sometimes needs a page reload. A restart that interrupted a reply mid-response also leaves an in-line "gateway restarted" notice in that chat on its next turn -- to confirm or inspect abandoned runs, load the `active-runs` skill and use `oc_active_runs`.
+1. **Is the runtime reachable?** A WebSocket disconnect shows as "reconnecting..." or a greyed-out chat.
+2. **Has the runtime been restarted recently?** A restart drops open sessions; the UI should reconnect automatically but sometimes needs a page reload. A restart that interrupted a reply mid-response also leaves an in-line "runtime restarted" notice in that chat on its next turn -- to confirm or inspect abandoned runs, load the `active-runs` skill and use `oc_active_runs`.
 3. **Check the service registry** (`services.json` at the root of the State directory, or the legacy `~/.openclaw/services.json` on an instance that has not migrated it yet) and ask the operator whether anything else on the box was changed.
 4. **Network / VPN / firewall** on the operator's side -- a surprising amount of "it broke" is local network.
 
@@ -118,11 +118,11 @@ Before reaching for admin-level action, check whether the symptom matches a know
 
 ## 5. Potential platform failures
 
-Inspect bounded gateway logs around the failure and identify the precise mechanism before assigning a cause. `logs_query` is that surface: it reads the same Easy record stream as the System Logs page on every deployment type, so reach for it rather than a shell or a log path. Do it while the fault is fresh -- the rolling files are pruned after roughly a day and a container replacement loses them. A result carrying `truncated` or `rangeStartReached: false` means the scan never covered the window you asked for; that is missing evidence, not evidence of absence.
+Inspect bounded runtime logs around the failure and identify the precise mechanism before assigning a cause. `logs_query` is that surface: it reads the same Easy record stream as the System Logs page on every deployment type, so reach for it rather than a shell or a log path. Do it while the fault is fresh -- the rolling files are pruned after roughly a day and a container replacement loses them. A result carrying `truncated` or `rangeStartReached: false` means the scan never covered the window you asked for; that is missing evidence, not evidence of absence.
 
 Until that evidence exists, say only that it *might* be a platform issue. Never tell the operator that it is a platform issue or platform fault merely because the service symptom is severe or the remaining cause is unknown.
 
-**If the instance keeps restarting, or commands are refused for memory, load `resource-guard` before anything else.** It owns the memory decision and stops two wrong turns this section would otherwise invite: restarting the gateway does not reclaim memory on a hosted instance, and when Easy's own process holds the memory, cancelling the user's jobs costs work and frees nothing. Read `gatewayMemory.diagnosis` in `oc_resource_status` and follow its verdict. Repeated memory restarts can also leave the instance in a locked safe mode with background work held even after it comes back healthy -- the full-width red band above the top bar is the tell, and `resource-guard` carries the rules.
+**If the instance keeps restarting, or commands are refused for memory, load `resource-guard` before anything else.** It owns the memory decision and stops two wrong turns this section would otherwise invite: restarting the runtime does not reclaim memory on a hosted instance, and when Easy's own process holds the memory, cancelling the user's jobs costs work and frees nothing. Read `gatewayMemory.diagnosis` in `oc_resource_status` and follow its verdict. Repeated memory restarts can also leave the instance in a locked safe mode with background work held even after it comes back healthy -- the full-width red band above the top bar is the tell, and `resource-guard` carries the rules.
 
 At this point you may need admin-level action. Before you suggest any such action, read section 6.
 
@@ -132,13 +132,13 @@ At this point you may need admin-level action. Before you suggest any such actio
 
 ### What a bad config change does
 
-If a config change goes wrong, **the platform shuts down and does not come back.** The gateway fails to start, the UI cannot reach it (because the UI needs the gateway to be up), and the operator cannot fix it from inside Easy -- because Easy is no longer running. Recovery requires someone with shell access to the server to manually edit the config file on disk and restart the service. For most operators that means the system is down until an administrator is reached.
+If a config change goes wrong, **the platform shuts down and does not come back.** The runtime fails to start, the UI cannot reach it (because the UI needs the runtime to be up), and the operator cannot fix it from inside Easy -- because Easy is no longer running. Recovery requires someone with shell access to the server to manually edit the config file on disk and restart the service. For most operators that means the system is down until an administrator is reached.
 
 Treat every config change as a potentially **permanent system shutdown**. This is not an exaggeration for effect -- it is what actually happens.
 
 ### The rule: you may only change config if BOTH of these are true
 
-1. **Either** the operator has told you they are extremely technically advanced (they run infrastructure, they've edited gateway configs before, they know what a restart loop is), **or** the operator has told you an administrator has explicitly asked them to make this specific change.
+1. **Either** the operator has told you they are extremely technically advanced (they run infrastructure, they've edited runtime configs before, they know what a restart loop is), **or** the operator has told you an administrator has explicitly asked them to make this specific change.
 2. **And** the operator has, in this conversation, been shown the shutdown warning (below) and explicitly confirmed they want to proceed anyway.
 
 If either condition is not met: **do not change the config.** Not even a "small" change. Not even a "safe-looking" toggle. Not even if the operator is insisting. The rule exists because every config change looks safe until it isn't.
@@ -159,7 +159,7 @@ Before touching config, show the warning and get confirmation:
 
 Then, and only then:
 1. Name exactly what you will change and why (e.g. `some.dotted.path: oldValue → newValue`).
-2. Say this will restart the gateway.
+2. Say this will restart the runtime.
 3. Get explicit yes/no via `user_prompt` -- not a casual "ok?" in chat.
 4. Only on an explicit yes, call `config.patch`.
 

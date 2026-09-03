@@ -77,7 +77,7 @@ If a cron trigger isn't firing:
 - Read the `[flow-cron]` lines with `logs_query`. It is the log
   surface on every deployment type; container tenants have no
   systemd, so `journalctl` is not available there.
-- Restart the gateway if you suspect the scheduler crashed.
+- Restart the runtime if you suspect the scheduler crashed.
 
 ### channel.message triggers
 
@@ -125,7 +125,7 @@ Locks are **opt-in**. A flow's artifact takes a conversation lock only
 when it calls `channel_send` with `awaitReply: true` (or `lock: true`).
 That writes a row to `flow_conversation_locks` keyed on
 `(channel, accountId, conversationId)` and binds the conversation to
-this plugin via the gateway's session-binding system. While the lock is
+this plugin via the runtime's session-binding system. While the lock is
 active:
 
 - The plugin's `inbound_claim` hook returns `{ handled: true }` for
@@ -153,7 +153,7 @@ FROM flow_conversation_locks;
 If a chat is unexpectedly muzzled, look for an active row. The
 operator can wait for TTL expiry, or
 `DELETE FROM flow_conversation_locks WHERE conversationId = '...'`
-clears it immediately. Stale gateway bindings also need clearing
+clears it immediately. Stale runtime bindings also need clearing
 from `<State dir>/<channel>/thread-bindings-*.json` if the agent
 remains routed to the plugin after the DB row is gone.
 

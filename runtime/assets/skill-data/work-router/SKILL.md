@@ -195,7 +195,7 @@ A self-contained piece of work that runs on a clock (or once at a future time), 
 - A scheduled reminder or recurring nudge
 - "Every hour, check this feed and message me anything new"
 
-**Action:** read `cron-scheduling`, then use the `cron` tool. The skill covers delivery modes (`none` / `announce` / `webhook`), session targets (`isolated` for output-producing runs, `main` for nudges), and the rule that bites: `announce` needs an explicit `delivery.channel` when the gateway has more than one channel. No `job_create`, no compile/accept/run lifecycle.
+**Action:** read `cron-scheduling`, then use the `cron` tool. The skill covers delivery modes (`none` / `announce` / `webhook`), session targets (`isolated` for output-producing runs, `main` for nudges), and the rule that bites: `announce` needs an explicit `delivery.channel` when the runtime has more than one channel. No `job_create`, no compile/accept/run lifecycle.
 
 **The CRON <-> FLOW line.** Stay in CRON while the recurring work is one agent running one prompt. Cross to FLOW when either is true:
 - **Shape:** the work needs ordering (step 3 after step 2), state across steps, an approval gate, branching, or multi-party communication (message several people, collect, collate).
@@ -391,7 +391,7 @@ Use `user_prompt` with both options, one sentence each.
 
 - ANSWER tier -- just respond
 - INLINE tier with clear scope and low stakes
-- CRON tier when the operator explicitly asked for a simple scheduled task -- create it, but set `delivery.channel` explicitly if the gateway has more than one channel (see `cron-scheduling`)
+- CRON tier when the operator explicitly asked for a simple scheduled task -- create it, but set `delivery.channel` explicitly if the runtime has more than one channel (see `cron-scheduling`)
 - JOB tier when the request is unambiguously big and clearly belongs in the background (e.g. "spend the afternoon researching X and produce a report")
 - Running an existing flow that the operator explicitly asked to run
 - The operator has told you to "just get on with it" or shown a preference for autonomy

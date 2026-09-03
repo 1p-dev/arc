@@ -66,7 +66,7 @@ The tool reads the same rolling Easy JSONL log as `/admin/logs`, so the query be
 ### worker_list / worker_status
 
 Use the worker ledger when a job involved spawned workers, especially after a
-gateway restart or a false completion signal.
+runtime restart or a false completion signal.
 
 ```
 worker_list({jobId: "abc123", includeTerminal: true})

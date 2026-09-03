@@ -2,7 +2,7 @@
 name: hosting-router
 description: "Routes any 'put it on the internet / make it reachable / give it a public URL' request to the one skill that owns the lane. Use whenever the operator says host, deploy, publish, put online, go live, public link, public URL or custom domain. The key distinction is the operator's own self-service hosting through hosting and gateway-hosting, versus the platform-admin control plane."
 tier: core
-tags: [hosting, deploy, publish, routing, map, site, app, url, domain, online, gateway, host, public, go-live]
+tags: [hosting, deploy, publish, routing, map, site, app, url, domain, online, runtime, host, public, go-live]
 metadata:
   openclaw:
     emoji: "🌐"
@@ -21,7 +21,7 @@ If something already hosted is **down** -- the public link 404s after a restart,
 
 ## The rule that fixes the common failure
 
-**"Host my app" is the operator's own self-service hosting** through the `hosting` tool and per-tenant gateway hosting API. Only route to `easy-admin-api` when a platform **super-admin** holding a UAT is managing another tenant's custom-domain bindings. A normal "put my site online" never goes there.
+**"Host my app" is the operator's own self-service hosting** through the `hosting` tool and per-tenant runtime hosting API. Only route to `easy-admin-api` when a platform **super-admin** holding a UAT is managing another tenant's custom-domain bindings. A normal "put my site online" never goes there.
 
 ## Which skill owns what
 

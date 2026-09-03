@@ -261,10 +261,10 @@ Disconnecting a provider for good means removing `channels.<provider>`, which is
 - `updates: { slack: null }` -- nulls are ignored, never deleted. Refused with `no_op_update`.
 - `replace: true` with the other channels listed -- `replace` is per key of `updates`, not per section, so an omitted `slack` is simply left alone.
 
-Use the gateway's root merge-patch, which deletes on null (owner-only; needs the ack flag and a `baseHash` from `config.get`):
+Use the runtime's root merge-patch, which deletes on null (owner-only; needs the ack flag and a `baseHash` from `config.get`):
 
 ```
-gateway({ action: "config.patch", raw: "{\"channels\":{\"slack\":null}}",
+runtime({ action: "config.patch", raw: "{\"channels\":{\"slack\":null}}",
           acknowledged_skills_loaded: true, baseHash: "<from config.get>" })
 ```
 
@@ -302,7 +302,7 @@ A wrong guess hands one person another person's chat.
 Two neighbouring cases lose nothing, and are worth saying so the warning does not
 spread to them: re-adding an account under the SAME id continues its
 conversations, because removal never touches the session store and the key is
-unchanged; and a gateway upgrade changes no key segment at all.
+unchanged; and a runtime upgrade changes no key segment at all.
 
 To merely stop a channel without deleting it, set `enabled: false` (except email, which is account-presence based -- see Failure modes).
 

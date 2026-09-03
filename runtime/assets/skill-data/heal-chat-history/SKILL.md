@@ -1,6 +1,6 @@
 ---
 name: heal-chat-history
-description: "How Easy maps chats to transcript generations, which gateway stores are authoritative, how Trash proofs protect delete and restore, and which recovery tool fits missing, blank, diverged or deleted chat history. Load for missing history, stuck loading, vanished messages, duplicate chats, reset stubs, Trash restore or permanent-delete verification."
+description: "How Easy maps chats to transcript generations, which runtime stores are authoritative, how Trash proofs protect delete and restore, and which recovery tool fits missing, blank, diverged or deleted chat history. Load for missing history, stuck loading, vanished messages, duplicate chats, reset stubs, Trash restore or permanent-delete verification."
 color: emerald
 emoji: "🧷"
 vibe: Recover the proven transcript generation, preserve newer live generations, and never turn an uncertain probe into a deletion.
@@ -65,7 +65,7 @@ If a runtime row and catalogue row point to a transcript that is authoritatively
 
 A reset, `/new`, `/model` change or channel rotation can archive the previous JSONL and create a fresh generation under the same sessionKey. The runtime store, catalogue and cache can all agree on the fresh generation while the user sees a blank chat.
 
-The usual reset-stub signature is a small JSONL, a session header rooted in the gateway process directory, only gateway-injected directive acknowledgements, and a larger `.reset.<timestamp>` archive created at the same instant.
+The usual reset-stub signature is a small JSONL, a session header rooted in the runtime process directory, only gateway-injected directive acknowledgements, and a larger `.reset.<timestamp>` archive created at the same instant.
 
 Run `oc_sessions_find_reset_stubs`, inspect the proposed archive header and a few turns, then use `oc_sessions_restore_from_archive`. Do not use catalogue repair for a reset stub because its sessionId linkage is already valid.
 

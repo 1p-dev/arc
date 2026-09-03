@@ -1,6 +1,6 @@
 ---
 name: slack-connect
-description: "Guides Slack workspace connection, reconnection and repair in Easy. Use when the operator asks to connect or set up Slack, create the Slack app, update its manifest or scopes, rotate its tokens, fix missing_scope or not_in_channel, or asks whether Slack setup needs a gateway restart."
+description: "Guides Slack workspace connection, reconnection and repair in Easy. Use when the operator asks to connect or set up Slack, create the Slack app, update its manifest or scopes, rotate its tokens, fix missing_scope or not_in_channel, or asks whether Slack setup needs a runtime restart."
 tier: deferred
 tags: [slack, connect, setup, manifest, socket-mode, token, permissions, troubleshooting]
 metadata: { "openclaw": { "emoji": "🔌" } }
@@ -229,7 +229,7 @@ Load `config-bindings` for the `match` shapes and the silent-failure modes;
 
 ## Going live
 
-Saving Slack credentials or policy hot-reloads the Slack channel through the channel manager. It must not restart the whole gateway. Do not call `gateway restart` after a normal connect, reconnect or token change.
+Saving Slack credentials or policy hot-reloads the Slack channel through the channel manager. It must not restart the whole runtime. Do not call `gateway restart` after a normal connect, reconnect or token change.
 
 Refresh Slack status, then ask the operator to send a normal inbound DM and verify that Easy replies after pairing or allowlist admission. No mention is needed. Test workspace channels separately with an `@mention` in an allowed channel. Do not count an Easy-initiated outbound DM as an inbound-policy test. Once connected, load the `slack` skill for message actions.
 
@@ -244,7 +244,7 @@ Refresh Slack status, then ask the operator to send a normal inbound DM and veri
 | New scopes do not work | Use the app-specific **OAuth & Permissions** link to reinstall the app; changing the manifest does not update an existing installation by itself. |
 | Channel name does not resolve | Use the stable `C...` channel ID and confirm the app can see that channel. |
 | Outbound DM works but inbound DM gets no reply | Check `dmPolicy`. Complete the pending pairing, or use `allowlist` with the sender's stable `U...` ID. Do not change `groupPolicy`. |
-| Slack stays disabled after a token change | Refresh status and report the exact account error. Do not restart the gateway as a routine repair. |
+| Slack stays disabled after a token change | Refresh status and report the exact account error. Do not restart the runtime as a routine repair. |
 
 ## Advanced HTTP mode
 

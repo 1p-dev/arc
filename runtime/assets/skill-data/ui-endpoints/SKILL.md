@@ -35,7 +35,7 @@ The spend column on the API keys page says what a key has cost. The call log say
 - The excerpt is a short piece of the last user message and never any part of the answer. It is on by default and can be turned off per key by an operator; counts, cost and the prompt fingerprint are recorded either way.
 - Rows age out after a rolling window. The daily spend totals behind the API keys page and Admin > Usage are kept permanently, so an old figure stays readable after its individual calls have gone.
 
-If the page says the gateway does not support endpoints, the instance needs a newer gateway. A disabled endpoint or zero model count is a platform/provider configuration issue, not something an API key fixes.
+If the page says the runtime does not support endpoints, the instance needs a newer runtime. A disabled endpoint or zero model count is a platform/provider configuration issue, not something an API key fixes.
 
 ## Related places
 

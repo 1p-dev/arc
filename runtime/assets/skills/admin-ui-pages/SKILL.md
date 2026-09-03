@@ -1,6 +1,6 @@
 ---
 name: admin-ui-pages
-description: Complete directory of every page in the Easy web UI's Admin menu (/admin and its sub-routes) with what the operator does there and every sub-tab route. Load this when sending an operator to an Admin page that web-ui-pages does not list, or when you need a sub-tab route exactly. Triggers: admin page, admin route, where do I change this setting, providers page, vault page, alerts page, backups tab, engram settings, gateway restart, resources page.
+description: Complete directory of every page in the Easy web UI's Admin menu (/admin and its sub-routes) with what the operator does there and every sub-tab route. Load this when sending an operator to an Admin page that web-ui-pages does not list, or when you need a sub-tab route exactly. Triggers: admin page, admin route, where do I change this setting, providers page, vault page, alerts page, backups tab, engram settings, runtime restart, resources page.
 metadata:
   openclaw:
     emoji: "\U0001F5C2"
@@ -20,14 +20,14 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
-| `/admin` | Overview | The Admin landing page: instance name, gateway state and version, and a directory of every Admin page. |
+| `/admin` | Overview | The Admin landing page: instance name, runtime state and version, and a directory of every Admin page. |
 | `/admin/resources` | Resources | Live machine health: memory against the limit, CPU, a storage breakdown per disk, pressure state and history, managed browser processes and the heaviest processes. Read-only. |
 | `/admin/resources#memory` | Resources: Memory | The memory reading and its history graph. |
 | `/admin/resources#cpu` | Resources: CPU | CPU use, its core allowance, and throttling history. |
 | `/admin/resources#disk` | Resources: Storage | One bar per disk, split into what is filling it, with a legend and a cleanup offer. |
 | `/admin/resources#browser-processes` | Resources: Browser | Managed Chrome profiles, tabs, agent use and the ownership-proved process footprint. |
 | `/admin/resources#top-processes` | Resources: Top processes | The heaviest individual processes, plus Easy's own runtime split. |
-| `/admin/gateway` | Gateway | Connection details, session key and language, live status, the Advanced and Development toggles, Flush Caches, Restart Gateway, and component versions. |
+| `/admin/gateway` | Runtime | Connection details, session key and language, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
 | `/admin/branding` | Branding | The instance name and description, display logo, app icon and the three colours: what everyone sees. |
 | `/admin/user` | User | The operator's own name, role and picture, plus the browser-local light/dark theme. Was `/admin/branding/user`, which still redirects here. |
 | `/admin/usage` | Usage | Token and cost usage across providers, agents and sessions, with time-range filtering. Where the spend is going. |

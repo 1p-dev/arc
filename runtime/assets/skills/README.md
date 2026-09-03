@@ -51,7 +51,7 @@ The flow:
 
 Always load with `skills_load`, never the file-reading tool: `skills_load` resolves hidden `skill-data/` children and attaches each skill's `NOTES.md` (accumulated lessons); reading the path directly drops both.
 
-Search scores word overlap on name, description, and tags, with a bonus for name and tag hits. Short, distinctive names and a sharp description matter far more than length. The same index backs the `skills.search` gateway RPC the UI uses.
+Search scores word overlap on name, description, and tags, with a bonus for name and tag hits. Short, distinctive names and a sharp description matter far more than length. The same index backs the `skills.search` runtime RPC the UI uses.
 
 ## Frontmatter
 

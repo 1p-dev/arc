@@ -15,7 +15,7 @@ A clock is not an external service. A scheduled flow declares one manifest row, 
 
 Prefer webhooks when the service supports them. Use polling only when webhooks are unavailable or the operator chooses it for a recorded reason.
 
-The gateway owns authentication, replay protection, rate limits and request-size limits. Generated code receives only a validated event and uses `rt.credentials` for later provider calls. Never put a signing secret, broker capability, raw credential environment variable or credential file in generated code, notes, logs or emitted events.
+The runtime owns authentication, replay protection, rate limits and request-size limits. Generated code receives only a validated event and uses `rt.credentials` for later provider calls. Never put a signing secret, broker capability, raw credential environment variable or credential file in generated code, notes, logs or emitted events.
 
 ## Choose the real ingress boundary
 
@@ -41,7 +41,7 @@ It cannot establish a trusted provider identity or provider event type from arbi
 }
 ```
 
-`requireAuth` is `hmac` when a valid gateway vault reference backs signature verification, otherwise `path` for a path-capability route. Generic named-webhook activation does not support bearer authentication. If the flow needs to interpret a payload field such as `X-GitHub-Event`, validate it as untrusted business input inside the artifact; do not call it provider-certified scope.
+`requireAuth` is `hmac` when a valid runtime vault reference backs signature verification, otherwise `path` for a path-capability route. Generic named-webhook activation does not support bearer authentication. If the flow needs to interpret a payload field such as `X-GitHub-Event`, validate it as untrusted business input inside the artifact; do not call it provider-certified scope.
 
 ### Provider-backed webhook
 
@@ -49,7 +49,7 @@ Use a provider runtime or adapter when activation must certify an exact provider
 
 A generic route with `providerId`, or a provider/event-scoped subscription that is reachable only through the generic route, fails activation and is ignored at dispatch even if an older row is already active. Move it to the provider-backed runtime or narrow it honestly to the generic contract.
 
-Repository, organisation, tenant and installation access remain provider-registration policy. Record the narrow non-secret scope and stable registration ID; if the gateway cannot verify that scope, readiness stays `unknown` rather than guessing.
+Repository, organisation, tenant and installation access remain provider-registration policy. Record the narrow non-secret scope and stable registration ID; if the runtime cannot verify that scope, readiness stays `unknown` rather than guessing.
 
 ## Registration
 
@@ -63,7 +63,7 @@ Record returned registration IDs and cleanup instructions in `compilation-notes.
 external-webhook-registration:
   service: <service>
   transport: generic-named | provider-runtime | polling
-  endpoint-name: <exact gateway route name or provider subscription name>
+  endpoint-name: <exact runtime route name or provider subscription name>
   provider-id: <trusted provider id or null>
   events: [<exact event or *>]
   auth: path | hmac | provider-verifier
@@ -77,4 +77,4 @@ external-webhook-registration:
 
 Pass the exact webhook contract to `flowdown_check_readiness` during the operator-chat prebuild and again for post-build activation as directed by `flowdown-compiler-preflight`. An accepted artifact, a capability flag and a synthetic local POST each prove only part of the route.
 
-When delivery is missing, inspect bounded gateway evidence before considering a wider fault: external registration response, route/auth rejection, named-route observation, provider-runtime dispatch, trigger match and attributed run. Until evidence identifies the precise mechanism, say it *might* be a platform issue. Once known, name that mechanism; never state the generic platform-issue label as fact.
+When delivery is missing, inspect bounded runtime evidence before considering a wider fault: external registration response, route/auth rejection, named-route observation, provider-runtime dispatch, trigger match and attributed run. Until evidence identifies the precise mechanism, say it *might* be a platform issue. Once known, name that mechanism; never state the generic platform-issue label as fact.
