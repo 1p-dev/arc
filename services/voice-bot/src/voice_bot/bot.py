@@ -53,7 +53,7 @@ from pipecat.transports.websocket.fastapi import (
 
 from voice_bot.chat.openclaw import build_llm_service
 from voice_bot.config import AppConfig
-from voice_bot.control.openclaw import EasyControlError, end_voice_session, start_voice_session, update_voice_config
+from voice_bot.control.easy import EasyControlError, end_voice_session, start_voice_session, update_voice_config
 from voice_bot.failures import (
     VOICE_TERMINAL_CLOSE_CODE,
     VoiceFailure,

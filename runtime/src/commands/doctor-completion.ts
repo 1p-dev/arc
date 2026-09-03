@@ -16,7 +16,7 @@ import {
   resolveShellFromEnv,
   usesSlowDynamicCompletion,
 } from "../cli/completion-cli.js";
-import { resolveEasyPackageRoot } from "../infra/openclaw-root.js";
+import { resolveEasyPackageRoot } from "../infra/easy-root.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { note } from "../terminal/note.js";
 import type { DoctorPrompter } from "./doctor-prompter.js";

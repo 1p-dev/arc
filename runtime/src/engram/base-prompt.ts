@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveEasyPackageRootSync } from "../infra/openclaw-root.js";
+import { resolveEasyPackageRootSync } from "../infra/easy-root.js";
 
 const ENGRAM_BASE_PROMPT_FILENAME = "base-prompt.md";
 const ENGRAM_CLEANUP_PROMPT_FILENAME = "engram-clean.md";

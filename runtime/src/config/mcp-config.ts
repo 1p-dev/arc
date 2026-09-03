@@ -1,5 +1,5 @@
 import { readConfigFileSnapshot, readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
-import type { EasyConfig } from "./types.openclaw.js";
+import type { EasyConfig } from "./types.easy.js";
 import { validateConfigObjectWithPlugins } from "./validation.js";
 
 export type ConfigMcpServers = Record<string, Record<string, unknown>>;

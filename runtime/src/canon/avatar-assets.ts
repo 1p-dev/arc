@@ -27,7 +27,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveEasyPackageRootSync } from "../infra/openclaw-root.js";
+import { resolveEasyPackageRootSync } from "../infra/easy-root.js";
 
 const MODULE_PATH = path.normalize(fileURLToPath(import.meta.url));
 const RUNNING_FROM_SOURCE = MODULE_PATH.includes(`${path.sep}src${path.sep}canon${path.sep}`);

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveEasyPackageRootSync } from "../../infra/openclaw-root.js";
+import { resolveEasyPackageRootSync } from "../../infra/easy-root.js";
 
 function looksLikeSkillsDir(dir: string): boolean {
   try {

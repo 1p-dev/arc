@@ -40,8 +40,8 @@ vi.mock("../plugins/tools.js", async (importOriginal) => ({
   getPluginToolMeta: noPluginToolMeta,
 }));
 
-vi.mock("../agents/openclaw-tools.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../agents/openclaw-tools.js")>();
+vi.mock("../agents/easy-tools.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/easy-tools.js")>();
   const tools = [
     {
       name: "cron",

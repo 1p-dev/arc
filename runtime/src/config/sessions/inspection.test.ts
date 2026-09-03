@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
-import type { EasyConfig } from "../types.openclaw.js";
+import type { EasyConfig } from "../types.easy.js";
 import { inspectSessionStoreNamespacesSync } from "./inspection.js";
 import { resolveStorePath } from "./paths.js";
 import {

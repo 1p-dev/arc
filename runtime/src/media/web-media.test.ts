@@ -14,7 +14,7 @@ import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureEnv } from "../../test/helpers/extensions/env.js";
 import { resolveStateDir } from "../config/paths.js";
-import { resolvePreferredEasyTmpDir } from "../infra/tmp-openclaw-dir.js";
+import { resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
 import { mockPinnedHostnameResolution } from "../test-helpers/ssrf.js";
 import { optimizeImageToPng } from "./image-ops.js";
 

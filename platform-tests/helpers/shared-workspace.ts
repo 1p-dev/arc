@@ -1,4 +1,4 @@
-import type { GatewayTestClient } from "openclaw-test";
+import type { GatewayTestClient } from "easy-test";
 
 export const SHARED_SMOKE_WORKSPACE_NAME = "easy-smoke-tests";
 

@@ -221,7 +221,7 @@ export async function handleInlineActions(params: {
         resolveGatewayMessageChannel(ctx.Provider) ??
         undefined;
 
-      const { createEasyTools } = await import("../../agents/openclaw-tools.runtime.js");
+      const { createEasyTools } = await import("../../agents/easy-tools.runtime.js");
       const tools = createEasyTools({
         agentSessionKey: sessionKey,
         agentChannel: channel,

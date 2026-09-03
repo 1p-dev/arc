@@ -18,8 +18,8 @@ import {
   cleanupJob,
   createTestJob,
   saveTestPlan,
-} from "openclaw-test";
-import type { Trace } from "openclaw-test";
+} from "easy-test";
+import type { Trace } from "easy-test";
 import { testSuggestedTask } from "../../platform-tests/helpers/test-prompt.js";
 
 let ctx: TestContext;

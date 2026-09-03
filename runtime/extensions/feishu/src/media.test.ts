@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { resolvePreferredEasyTmpDir } from "../../../src/infra/tmp-openclaw-dir.js";
+import { resolvePreferredEasyTmpDir } from "../../../src/infra/tmp-easy-dir.js";
 
 const createFeishuClientMock = vi.hoisted(() => vi.fn());
 const resolveFeishuAccountMock = vi.hoisted(() => vi.fn());

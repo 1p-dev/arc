@@ -176,7 +176,7 @@ import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
 import { checkUpdateGate } from "../update-gate/gate.js";
 import { seedUpdateDbIfMissing } from "../update-gate/db.js";
 import { resolveEasyShippedUpdatesDir } from "../update-gate/shipped-updates-dir.js";
-import type { EasyConfig } from "../config/types.openclaw.js";
+import type { EasyConfig } from "../config/types.easy.js";
 
 const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 let root: string;

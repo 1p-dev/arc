@@ -1,6 +1,6 @@
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { isRegisteredAgentId, resolveSessionAgentId } from "../../agents/agent-scope.js";
-import type { EasyConfig } from "../../config/types.openclaw.js";
+import type { EasyConfig } from "../../config/types.easy.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import {
   isAcpSessionKey,

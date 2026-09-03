@@ -4,7 +4,7 @@ import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
-import { resolvePreferredEasyTmpDir } from "../infra/tmp-openclaw-dir.js";
+import { resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
 
 type BuildMediaLocalRootsOptions = {
   preferredTmpDir?: string;

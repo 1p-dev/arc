@@ -6,7 +6,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestContext, teardownTestContext, type TestContext } from "openclaw-test";
+import { createTestContext, teardownTestContext, type TestContext } from "easy-test";
 import { permanentlyDeleteTestChats } from "../../platform-tests/helpers/chat-trash.js";
 import { loadedSkillIndex, waitForSkillLoad } from "./helpers/skill-routing.js";
 

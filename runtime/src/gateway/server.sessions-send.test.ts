@@ -10,7 +10,7 @@ import {
   testState,
 } from "./test-helpers.js";
 
-const { createEasyTools } = await import("../agents/openclaw-tools.js");
+const { createEasyTools } = await import("../agents/easy-tools.js");
 
 installGatewayTestHooks({ scope: "suite" });
 

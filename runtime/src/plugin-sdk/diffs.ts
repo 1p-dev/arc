@@ -4,7 +4,7 @@
 export { definePluginEntry } from "./plugin-entry.js";
 export type { EasyConfig } from "../config/config.js";
 export { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
-export { resolvePreferredEasyTmpDir } from "../infra/tmp-openclaw-dir.js";
+export { resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
 export type {
   AnyAgentTool,
   EasyPluginApi,
@@ -18,4 +18,4 @@ export type {
 // found no out-of-repo consumer; belt-and-braces only. They die at the cut
 // with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
 // the rename tool's identifier mode.
-export { resolvePreferredEasyTmpDir as resolvePreferredOpenClawTmpDir } from "../infra/tmp-openclaw-dir.js"; // EASY-ID-RENAME-ALIAS
+export { resolvePreferredEasyTmpDir as resolvePreferredOpenClawTmpDir } from "../infra/tmp-easy-dir.js"; // EASY-ID-RENAME-ALIAS

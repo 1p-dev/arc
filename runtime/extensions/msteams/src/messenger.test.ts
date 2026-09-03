@@ -17,7 +17,7 @@ vi.mock("./graph-upload.js", async () => {
   };
 });
 
-import { resolvePreferredEasyTmpDir } from "../../../src/infra/tmp-openclaw-dir.js";
+import { resolvePreferredEasyTmpDir } from "../../../src/infra/tmp-easy-dir.js";
 import {
   type MSTeamsAdapter,
   type MSTeamsRenderedMessage,

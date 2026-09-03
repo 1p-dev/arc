@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.websockets import WebSocketDisconnect
 
 from voice_bot.config import AppConfig, build_config_summary, load_config
-from voice_bot.control.openclaw import (
+from voice_bot.control.easy import (
     EasyControlError,
     acknowledge_voice_session,
     end_voice_session,

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { agentFilesMode, type AgentFilesMode } from "../config/agent-files.js";
-import type { EasyConfig } from "../config/types.openclaw.js";
+import type { EasyConfig } from "../config/types.easy.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { listAgentTargetedBindings } from "../config/bindings.js";

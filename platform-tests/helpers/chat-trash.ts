@@ -1,4 +1,4 @@
-import type { GatewayTestClient } from "openclaw-test";
+import type { GatewayTestClient } from "easy-test";
 
 const CHAT_TRASH_TYPE = "chat" as const;
 const MAX_TREE_SYNC_ROUNDS = 8;

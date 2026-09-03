@@ -1,5 +1,5 @@
 import { formatCliCommand } from "../cli/command-format.js";
-import { resolveEasyPackageRoot } from "../infra/openclaw-root.js";
+import { resolveEasyPackageRoot } from "../infra/easy-root.js";
 import {
   checkUpdateStatus,
   compareSemverStrings,

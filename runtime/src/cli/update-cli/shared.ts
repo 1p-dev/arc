@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { EASY_CLI_LAUNCHER } from "../../canon/cli-launcher.js";
 import { GATEWAY_PACKAGE_NAMES } from "../../canon/env-names.js";
-import { resolveEasyPackageRoot } from "../../infra/openclaw-root.js";
+import { resolveEasyPackageRoot } from "../../infra/easy-root.js";
 import { readPackageName, readPackageVersion } from "../../infra/package-json.js";
 import { normalizePackageTagInput } from "../../infra/package-tag.js";
 import { trimLogTail } from "../../infra/restart-sentinel.js";

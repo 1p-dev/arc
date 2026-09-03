@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { EasyConfig } from "../config/config.js";
-import { resolvePreferredEasyTmpDir } from "../infra/tmp-openclaw-dir.js";
+import { resolvePreferredEasyTmpDir } from "../infra/tmp-easy-dir.js";
 import { createSafeAudioFixtureBuffer } from "./runner.test-utils.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 

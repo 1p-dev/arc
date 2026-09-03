@@ -28,7 +28,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { resolveEasyWorkspacesDir } from "../canon/paths.js";
-import type { EasyConfig } from "../config/types.openclaw.js";
+import type { EasyConfig } from "../config/types.easy.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
 
 let stateDir: string;

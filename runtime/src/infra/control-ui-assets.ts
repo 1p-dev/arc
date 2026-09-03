@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { isGatewayPackageName } from "../canon/env-names.js";
 import { runCommandWithTimeout } from "../process/exec.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
-import { resolveEasyPackageRoot, resolveEasyPackageRootSync } from "./openclaw-root.js";
+import { resolveEasyPackageRoot, resolveEasyPackageRootSync } from "./easy-root.js";
 
 const CONTROL_UI_DIST_PATH_SEGMENTS = ["dist", "control-ui", "index.html"] as const;
 

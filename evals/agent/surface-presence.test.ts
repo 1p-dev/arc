@@ -19,7 +19,7 @@ import {
   teardownTestContext,
   type TestContext,
   TraceCollector,
-} from "openclaw-test";
+} from "easy-test";
 
 let ctx: TestContext;
 

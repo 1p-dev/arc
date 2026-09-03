@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { POSIX_EASY_TMP_DIR } from "../infra/tmp-openclaw-dir.js";
+import { POSIX_EASY_TMP_DIR } from "../infra/tmp-easy-dir.js";
 
 type LoggerModule = typeof import("./logger.js");
 
@@ -25,9 +25,9 @@ async function importBrowserSafeLogger(params?: {
       throw new Error("resolvePreferredEasyTmpDir should not run during browser-safe import");
     });
 
-  vi.doMock("../infra/tmp-openclaw-dir.js", async () => {
-    const actual = await vi.importActual<typeof import("../infra/tmp-openclaw-dir.js")>(
-      "../infra/tmp-openclaw-dir.js",
+  vi.doMock("../infra/tmp-easy-dir.js", async () => {
+    const actual = await vi.importActual<typeof import("../infra/tmp-easy-dir.js")>(
+      "../infra/tmp-easy-dir.js",
     );
     return {
       ...actual,
@@ -47,7 +47,7 @@ async function importBrowserSafeLogger(params?: {
 describe("logging/logger browser-safe import", () => {
   afterEach(() => {
     vi.resetModules();
-    vi.doUnmock("../infra/tmp-openclaw-dir.js");
+    vi.doUnmock("../infra/tmp-easy-dir.js");
     Object.defineProperty(process, "getBuiltinModule", {
       configurable: true,
       value: originalGetBuiltinModule,

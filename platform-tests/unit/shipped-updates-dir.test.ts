@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { easyShippedUpdatesDirCandidates } from "../../runtime/src/update-gate/shipped-updates-dir.js";
-import { resolveEasyPackageRootSync } from "../../runtime/src/infra/openclaw-root.js";
+import { resolveEasyPackageRootSync } from "../../runtime/src/infra/easy-root.js";
 
 describe("the shipped release-notes directory", () => {
   it("names the repo's committed assets/version-updates in this source checkout", () => {

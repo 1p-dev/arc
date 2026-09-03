@@ -201,7 +201,7 @@ How the process is started, restarted and upgraded.
 | `OPENCLAW_AUTH_SINGLE_STORE` |  | Keep every agent's provider auth in one store instead of per-agent stores. | off | `runtime/src/agents/auth-profiles/paths.ts` |
 | `OPENCLAW_AUTH_STORE_READONLY` |  | Open the provider auth store read only, so a short-lived process cannot rewrite it. | off | `runtime/src/entry.ts` |
 | `OPENCLAW_BUNDLED_VERSION` |  | Version of the bundled extension set, reported beside the runtime version. |  | `runtime/src/version.ts` |
-| `OPENCLAW_CLI` |  | Marker set on the environment of a command the runtime runs, so a nested invocation can tell where it came from. |  | `runtime/src/infra/openclaw-exec-env.ts` |
+| `OPENCLAW_CLI` |  | Marker set on the environment of a command the runtime runs, so a nested invocation can tell where it came from. |  | `runtime/src/infra/easy-exec-env.ts` |
 | `OPENCLAW_LOG_PREFIX` |  | Prefix for the launchd log file names. | `gateway` | `runtime/src/daemon/launchd.ts` |
 | `OPENCLAW_NODE_EXTRA_CA_CERTS_READY` |  | Marker that the boot re-exec has already applied `NODE_EXTRA_CA_CERTS`. |  | `runtime/src/entry.respawn.ts` |
 | `OPENCLAW_NODE_OPTIONS_READY` |  | Marker that the boot re-exec has already applied `NODE_OPTIONS`. |  | `runtime/src/entry.respawn.ts` |

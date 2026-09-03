@@ -16,7 +16,7 @@ import {
 import {
   readEasyAgentDocuments,
   readEasySkillDocuments,
-} from "./sources/openclaw.js";
+} from "./sources/easy.js";
 import type { SearchIndexerConfig } from "./config.js";
 import {
   createGatewayHistoryReader,

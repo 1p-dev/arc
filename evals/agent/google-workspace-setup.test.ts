@@ -14,7 +14,7 @@ import {
   TraceCollector,
   type Trace,
   type TestContext,
-} from "openclaw-test";
+} from "easy-test";
 import { permanentlyDeleteTestChats } from "../../platform-tests/helpers/chat-trash.js";
 
 let ctx: TestContext;

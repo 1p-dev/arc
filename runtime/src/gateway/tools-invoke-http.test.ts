@@ -74,8 +74,8 @@ vi.mock("../plugins/tools.js", async (importOriginal) => ({
 
 // Perf: the real tool factory instantiates many tools per request; for these HTTP
 // routing/policy tests we only need a small set of tool names.
-vi.mock("../agents/openclaw-tools.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../agents/openclaw-tools.js")>();
+vi.mock("../agents/easy-tools.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/easy-tools.js")>();
   const toolInputError = (message: string) => {
     const err = new Error(message);
     err.name = "ToolInputError";
