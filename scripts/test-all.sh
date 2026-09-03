@@ -316,6 +316,19 @@ run_all() {
     summary=$(python3 - "$OUT/$name.log" <<'PY'
 import re, sys
 t = open(sys.argv[1], errors="replace").read()
+# STRIP ANSI BEFORE ANYTHING PARSES THIS. vitest colours its summary, so in a
+# coloured run the line is "\x1b[2m Test Files \x1b[22m \x1b[1m\x1b[32m13 passed" --
+# the label sits behind an escape and the counts behind two more. Every row regex
+# below then matches nothing and the lane reports NO-SUMMARY, which is never a
+# pass, so a perfectly green lane FAILS ITS JOB. That is what the first CI
+# Release battery did: every vitest lane NO-SUMMARY while every typecheck lane
+# passed, because the typecheck lanes count `error TS` and never come through here.
+#
+# Diagnosed wrong once, worth recording: I first blamed indentation and proposed
+# `^[ \t]*` in place of `^ +`. Tested against the captured CI line, BOTH fail --
+# the leading space was always there. The escape was the whole cause, and the fix
+# that "looked right" would have shipped and left CI exactly as broken.
+t = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", t)
 # Three bugs lived in this block, every one found by READING output rather
 # than by anything failing:
 #  1. `set(...)` deduplicated summaries, so 54 sub-lanes each reporting
@@ -465,14 +478,31 @@ PY
   # describes the tree you started with, not the tree you tested.
   local sha_end dirty_end n_end
   sha_end=$(git -C "$ROOT" rev-parse --short HEAD)
-  dirty_end=$(git -C "$ROOT" status --porcelain | grep -v "^??" | awk "{print \$2}")
+  # CONTENT changes only set drift. A MODE-only change (git reports `M` for a
+  # chmod) cannot alter what a lane compiled or executed, and pnpm chmods files
+  # at install: on a fileMode-aware checkout that made every CI job print DRIFT
+  # and "NOT GATE EVIDENCE" over a run whose tree never moved. `git diff
+  # --numstat` prints `0\t0` for a mode-only change, which is the discriminator.
+  #
+  # Mode changes are still PRINTED, deliberately. They are not always inert -- an
+  # exec bit matters to a script that gets exec'd -- so the run says so and lets
+  # a reader judge, rather than either voiding the table or hiding the fact.
+  dirty_end=$(git -C "$ROOT" diff HEAD --numstat 2>/dev/null \
+    | awk '$1 != "0" || $2 != "0" {print $3}')
   n_end=$(printf "%s" "$dirty_end" | grep -c . || true)
+  mode_only=$(git -C "$ROOT" diff HEAD --numstat 2>/dev/null \
+    | awk '$1 == "0" && $2 == "0" {print $3}')
+  n_mode=$(printf "%s" "$mode_only" | grep -c . || true)
   if [ "$sha_end" != "$sha" ] || [ "${n_end:-0}" -gt 0 ]; then
     echo "DRIFT: tree at launch ${sha}, at finish ${sha_end}"
     [ "$sha_end" != "$sha" ] && git -C "$ROOT" log --oneline "${sha}..${sha_end}" | sed "s/^/  commit: /"
     [ "${n_end:-0}" -gt 0 ] && echo "$dirty_end" | sed "s/^/  dirty at finish: /"
+    [ "${n_mode:-0}" -gt 0 ] && echo "  mode-only at finish (does NOT set drift): ${n_mode} file(s)"
     echo "DRIFT: lanes did not all read the same tree -- results are per-lane true, not single-sha"
     drifted=1
+  fi
+  if [ "${n_mode:-0}" -gt 0 ] && [ "${n_end:-0}" -eq 0 ] && [ "$sha_end" = "$sha" ]; then
+    echo "MODE-ONLY: ${n_mode} file(s) differ by permission bits only; content and HEAD unchanged, so this is NOT drift"
   fi
   [ -n "${skipped_lanes:-}" ] && echo "SKIPPED LANES: ${skipped_lanes} -- their results must come from a named earlier run; this run does not cover them"
   [ -n "${stopped_early:-}" ] && echo "STOPPED EARLY: sentinel honoured before lane ${stopped_early} -- PARTIAL run, not gate evidence"
