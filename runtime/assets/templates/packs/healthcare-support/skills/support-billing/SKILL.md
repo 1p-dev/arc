@@ -2,7 +2,7 @@
 name: support-billing
 parent: patient-support-core
 description: "Patient billing craft: EOB-is-not-a-bill, cost-sharing in plain words, the parts of the No Surprises Act that actually bite in 2026, and routing real disputes to financial counselling."
-metadata: {"openclaw": {"emoji": "💳", "always": false}}
+metadata: {"easy": {"emoji": "💳", "always": false}}
 disable-model-invocation: true
 ---
 

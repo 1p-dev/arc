@@ -1,7 +1,7 @@
 ---
 name: ops-meeting-facilitator
 description: "Meeting facilitation: agenda design, decision frameworks, and action item tracking."
-metadata: {"openclaw": {"emoji": "📝", "always": false}}
+metadata: {"easy": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

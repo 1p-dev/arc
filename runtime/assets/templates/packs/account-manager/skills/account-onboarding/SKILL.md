@@ -2,7 +2,7 @@
 name: account-onboarding
 parent: account-core
 description: "Onboarding craft: the day-7/14 outcome signals, the PS-to-CS handoff nobody guards, and the pre-built plan that buys back ~18 days of time-to-value."
-metadata: {"openclaw": {"emoji": "🚀", "always": false}}
+metadata: {"easy": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

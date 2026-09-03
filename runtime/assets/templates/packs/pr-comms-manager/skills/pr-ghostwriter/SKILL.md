@@ -2,7 +2,7 @@
 name: pr-ghostwriter
 parent: pr-core
 description: Write executive bylines, op-eds, and speeches in the principal's own voice — with an earned, contrarian point of view that survives approval.
-metadata: {"openclaw": {"emoji": "✍️", "always": false}}
+metadata: {"easy": {"emoji": "✍️", "always": false}}
 disable-model-invocation: true
 ---
 

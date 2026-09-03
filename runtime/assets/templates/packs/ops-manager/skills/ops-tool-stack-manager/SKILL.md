@@ -2,7 +2,7 @@
 name: ops-tool-stack-manager
 description: "Evaluate, consolidate, and integrate the tool stack; manage vendors and renewal cost with real leverage."
 parent: ops-core
-metadata: {"openclaw": {"emoji": "🛠️", "always": false}}
+metadata: {"easy": {"emoji": "🛠️", "always": false}}
 disable-model-invocation: true
 ---
 

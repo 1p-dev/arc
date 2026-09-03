@@ -1,7 +1,7 @@
 ---
 name: spatial-core
 description: "The always-applies visionOS operating method — the scene-type gate, the input contract, the comfort and frame-budget invariants every spatial build runs on, plus the router for this craft's branch PEKs."
-metadata: {"openclaw": {"emoji": "🥽", "always": false}}
+metadata: {"easy": {"emoji": "🥽", "always": false}}
 disable-model-invocation: true
 ---
 

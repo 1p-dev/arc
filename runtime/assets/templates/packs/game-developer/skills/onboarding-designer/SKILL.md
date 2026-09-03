@@ -2,7 +2,7 @@
 name: onboarding-designer
 parent: game-design-core
 description: "Engineer the first session as a measured funnel — scripted first win, depth taught not just controls, and a Zeigarnik hook that survives to session two."
-metadata: {"openclaw": {"emoji": "🚪", "always": false}}
+metadata: {"easy": {"emoji": "🚪", "always": false}}
 disable-model-invocation: true
 ---
 

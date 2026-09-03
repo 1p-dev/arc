@@ -2,7 +2,7 @@
 name: ttv-enablement
 parent: ttv-core
 description: "Role-based enablement and change management — persona learning paths, in-app guidance, and the ADKAR diagnosis that moves the people who must use it from trained to adopting toward the named first-value outcome."
-metadata: {"openclaw": {"emoji": "🎓", "always": false}}
+metadata: {"easy": {"emoji": "🎓", "always": false}}
 disable-model-invocation: true
 ---
 

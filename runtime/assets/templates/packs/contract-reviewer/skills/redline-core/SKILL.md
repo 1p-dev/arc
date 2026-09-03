@@ -1,7 +1,7 @@
 ---
 name: redline-core
 description: "The always-applies contract-review method — the not-legal-advice line, the locator and whole-document gates, the propose-first rule on any signature/send, and the order of work every review runs on, plus the router to the branch PEKs."
-metadata: {"openclaw": {"emoji": "📑", "always": false}}
+metadata: {"easy": {"emoji": "📑", "always": false}}
 disable-model-invocation: true
 ---
 

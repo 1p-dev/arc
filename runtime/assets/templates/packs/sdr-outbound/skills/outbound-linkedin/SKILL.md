@@ -2,7 +2,7 @@
 name: outbound-linkedin
 parent: outbound-core
 description: "Run LinkedIn as a relationship channel: warm with real engagement, connect with a no-pitch note, and earn the reply after the accept — not before it."
-metadata: {"openclaw": {"emoji": "💼", "always": false}}
+metadata: {"easy": {"emoji": "💼", "always": false}}
 disable-model-invocation: true
 ---
 

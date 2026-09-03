@@ -2,7 +2,7 @@
 name: intel-source-verifier
 parent: intel-core
 description: "Geolocate, date, and authenticate contested media to Admiralty grade, then preserve a chain of custody that survives challenge."
-metadata: {"openclaw": {"emoji": "🔎", "always": false}}
+metadata: {"easy": {"emoji": "🔎", "always": false}}
 disable-model-invocation: true
 ---
 

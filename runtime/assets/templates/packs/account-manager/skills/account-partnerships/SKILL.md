@@ -2,7 +2,7 @@
 name: account-partnerships
 parent: account-core
 description: "Partners as an expansion motion: recruit on ICP overlap, drive first deal in 30 days, run deal registration as customer-protection-plus-support, and measure sourced vs influenced."
-metadata: {"openclaw": {"emoji": "🤝", "always": false}}
+metadata: {"easy": {"emoji": "🤝", "always": false}}
 disable-model-invocation: true
 ---
 

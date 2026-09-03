@@ -2,7 +2,7 @@
 name: data-streaming
 parent: data-core
 description: "Kafka/Flink field notes: the LSO freeze, watermark stalls, EOS transaction-timeout data loss, and tiered DLQ retries pros learn the hard way."
-metadata: {"openclaw": {"emoji": "🌊", "always": false}}
+metadata: {"easy": {"emoji": "🌊", "always": false}}
 disable-model-invocation: true
 ---
 

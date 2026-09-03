@@ -2,7 +2,7 @@
 name: marketing-weibo-strategist
 parent: china-core
 description: "Weibo public square — hot-search (热搜) PR mechanics, Super Topic fandom, and the golden-hour crisis watch where a complaint goes national before lunch."
-metadata: {"openclaw": {"emoji": "🔥", "always": false}}
+metadata: {"easy": {"emoji": "🔥", "always": false}}
 disable-model-invocation: true
 ---
 

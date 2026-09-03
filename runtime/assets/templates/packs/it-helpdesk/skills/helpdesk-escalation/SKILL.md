@@ -2,7 +2,7 @@
 name: helpdesk-escalation
 parent: helpdesk-core
 description: "Handing a ticket off so it survives — tier-2/3, vendor, or a major-incident bridge: severity routing, a briefing the receiver can act on, and an explicit accept-handshake."
-metadata: {"openclaw": {"emoji": "🚨", "always": false}}
+metadata: {"easy": {"emoji": "🚨", "always": false}}
 disable-model-invocation: true
 ---
 

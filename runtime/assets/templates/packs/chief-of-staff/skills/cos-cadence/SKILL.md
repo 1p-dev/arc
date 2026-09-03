@@ -2,7 +2,7 @@
 name: cos-cadence
 parent: cos-core
 description: "Design the operating rhythm and run the rooms — forums scaled to stage, each backed by a source-of-truth doc, facilitated so anomalies surface and decisions leave the room."
-metadata: {"openclaw": {"emoji": "🔁", "always": false}}
+metadata: {"easy": {"emoji": "🔁", "always": false}}
 disable-model-invocation: true
 ---
 

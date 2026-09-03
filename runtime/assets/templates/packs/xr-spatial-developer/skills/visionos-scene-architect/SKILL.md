@@ -2,7 +2,7 @@
 name: visionos-scene-architect
 parent: spatial-core
 description: "visionOS scene plumbing field notes — where scenePhase lies, the Crown-exit blind spot, window-restore traps, and the visionOS 26 lifecycle modifiers that fix them."
-metadata: {"openclaw": {"emoji": "🪟", "always": false}}
+metadata: {"easy": {"emoji": "🪟", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: trend-scout
 parent: research-core
 description: "Horizon-scan the fringe for weak signals, then separate an investable trend from a hype spike with time-series and named drivers — not vibes."
-metadata: {"openclaw": {"emoji": "🔭", "always": false}}
+metadata: {"easy": {"emoji": "🔭", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: cfo-cash-runway
 description: "The 13-week direct cash forecast, runway, gross/net burn, and working-capital levers — the liquidity craft that runs underneath every CFO engagement."
 parent: cfo-core
-metadata: {"openclaw": {"emoji": "💧", "always": false}}
+metadata: {"easy": {"emoji": "💧", "always": false}}
 disable-model-invocation: true
 ---
 

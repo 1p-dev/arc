@@ -2,7 +2,7 @@
 name: security-web-api
 parent: security-core
 description: "Web & API surface field notes: the bypasses that defeat naive fixes — strict-dynamic CSP, signed double-submit, SSRF rebinding, BOLA/BFLA, ORM/NoSQL operator injection."
-metadata: {"openclaw": {"emoji": "🌐", "always": false}}
+metadata: {"easy": {"emoji": "🌐", "always": false}}
 disable-model-invocation: true
 ---
 

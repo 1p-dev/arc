@@ -2,7 +2,7 @@
 name: ai-evals-qa
 parent: ai-core
 description: "The eval evidence base: error analysis, validated judges, calibration, regression gates that survive non-determinism, drift without labels, and fairness audits that aren't noise."
-metadata: {"openclaw":{"emoji":"🔬","always":false}}
+metadata: {"easy":{"emoji":"🔬","always":false}}
 disable-model-invocation: true
 ---
 

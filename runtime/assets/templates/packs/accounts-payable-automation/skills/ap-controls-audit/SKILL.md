@@ -2,7 +2,7 @@
 name: ap-controls-audit
 parent: ap-core
 description: "Design the control fabric around an AP cycle: a real segregation-of-duties matrix, a delegation-of-authority approval grid, and a tamper-evident audit trail — so every run can survive an external audit."
-metadata: {"openclaw": {"emoji": "🔐", "always": false}}
+metadata: {"easy": {"emoji": "🔐", "always": false}}
 disable-model-invocation: true
 ---
 

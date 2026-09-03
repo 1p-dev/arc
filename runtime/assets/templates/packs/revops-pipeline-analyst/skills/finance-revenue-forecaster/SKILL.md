@@ -2,7 +2,7 @@
 name: finance-revenue-forecaster
 parent: pipeline-core
 description: "The forecast call itself — commit/best-case off back-tested category rates, the lockdown snapshot, slippage flow, and scenarios that survive one whale."
-metadata: {"openclaw": {"emoji": "📈", "always": false}}
+metadata: {"easy": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

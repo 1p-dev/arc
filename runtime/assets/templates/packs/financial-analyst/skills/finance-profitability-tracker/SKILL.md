@@ -2,7 +2,7 @@
 name: finance-profitability-tracker
 parent: finance-core
 description: "Margins, unit economics, cost allocation, LTV/CAC and project P&L — built on gross margin and cohorts, not revenue and averages."
-metadata: {"openclaw": {"emoji": "📊", "always": false}}
+metadata: {"easy": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: travel-itinerary-builder
 parent: travel-core
 description: "Day-by-day schedules that survive contact with reality: anchored, paced for real transit, and checked against live opening hours and jet-lag math."
-metadata: {"openclaw": {"emoji": "🗓️", "always": false}}
+metadata: {"easy": {"emoji": "🗓️", "always": false}}
 disable-model-invocation: true
 ---
 

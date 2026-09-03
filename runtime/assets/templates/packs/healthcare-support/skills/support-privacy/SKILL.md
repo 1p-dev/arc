@@ -2,7 +2,7 @@
 name: support-privacy
 parent: patient-support-core
 description: "HIPAA on the phone: verify by callback-on-file not caller-stated, the personal-rep abuse exception, and why a provider can't ask the reason for a confidential-comms request."
-metadata: {"openclaw": {"emoji": "🔒", "always": false}}
+metadata: {"easy": {"emoji": "🔒", "always": false}}
 disable-model-invocation: true
 ---
 

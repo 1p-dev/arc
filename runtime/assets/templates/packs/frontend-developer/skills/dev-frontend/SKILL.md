@@ -2,7 +2,7 @@
 name: dev-frontend
 parent: frontend-core
 description: "RSC/client boundary mechanics, server-tree data flow, and the state architecture that survives a real app — the non-obvious failure modes."
-metadata: {"openclaw": {"emoji": "⚛️", "always": false}}
+metadata: {"easy": {"emoji": "⚛️", "always": false}}
 disable-model-invocation: true
 ---
 

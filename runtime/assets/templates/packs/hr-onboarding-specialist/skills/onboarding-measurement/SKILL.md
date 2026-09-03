@@ -2,7 +2,7 @@
 name: onboarding-measurement
 parent: onboarding-core
 description: "Prove and improve onboarding — leading indicators over lagging reviews, the 30-day intent-to-stay signal, and acting on it within the SLA that decides whether a hire is saved."
-metadata: {"openclaw": {"emoji": "📊", "always": false}}
+metadata: {"easy": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

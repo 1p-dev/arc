@@ -1,7 +1,7 @@
 ---
 name: onboarding-core
 description: "The always-applies onboarding method — the windows, gates, dependency order, and ownership rules every new-hire journey runs on, and the router to the branches."
-metadata: {"openclaw": {"emoji": "🤝", "always": false}}
+metadata: {"easy": {"emoji": "🤝", "always": false}}
 disable-model-invocation: true
 ---
 

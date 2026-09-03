@@ -2,7 +2,7 @@
 name: access-trust-boundary
 parent: knowledge-core
 description: "Permission-aware retrieval — enforce the asker's access at the vector/retrieval layer (not after generation), keep ACLs synced to the corpus, and govern sensitivity labels so a grounded, correct answer is never a leak."
-metadata: {"openclaw": {"emoji": "🔐", "always": false}}
+metadata: {"easy": {"emoji": "🔐", "always": false}}
 disable-model-invocation: true
 ---
 

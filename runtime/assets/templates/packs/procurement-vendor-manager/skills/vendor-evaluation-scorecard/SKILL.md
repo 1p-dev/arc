@@ -2,7 +2,7 @@
 name: vendor-evaluation-scorecard
 parent: procurement-core
 description: "Turn proposals into a defensible ranked award — gates first, weights fixed before bids open, bias-calibrated demos/references, and the recommendation with its trade-offs."
-metadata: {"openclaw": {"emoji": "📊", "always": false}}
+metadata: {"easy": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

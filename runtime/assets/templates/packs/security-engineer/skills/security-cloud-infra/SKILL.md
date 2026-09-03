@@ -2,7 +2,7 @@
 name: security-cloud-infra
 parent: security-core
 description: "Cloud/infra field notes: the IAM-escalation primitives, container-escape capabilities, and public-by-default traps that scanners flag late and attackers find first."
-metadata: {"openclaw": {"emoji": "☁️", "always": false}}
+metadata: {"easy": {"emoji": "☁️", "always": false}}
 disable-model-invocation: true
 ---
 

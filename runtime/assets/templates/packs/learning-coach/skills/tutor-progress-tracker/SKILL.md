@@ -2,7 +2,7 @@
 name: tutor-progress-tracker
 parent: tutor-core
 description: "Estimate what the learner actually knows from the evidence, decide when a skill is mastered vs. wheel-spinning, and adapt the path to the data — not to vibes or time-on-task."
-metadata: {"openclaw": {"emoji": "📈", "always": false}}
+metadata: {"easy": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

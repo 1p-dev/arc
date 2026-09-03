@@ -1,7 +1,7 @@
 ---
 name: finance-core
 description: "The always-applies finance operating method — the integrity gates, driver discipline, and order every analysis runs on, plus the router to each branch."
-metadata: {"openclaw": {"emoji": "📊", "always": false}}
+metadata: {"easy": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: sales-objection-handler
 parent: sales-core
 description: "Read objections as diagnostic signal — separate fear-of-change (status quo) from fear-of-messing-up (indecision), and treat 'no decision' as the real opponent."
-metadata: {"openclaw": {"emoji": "📞", "always": false}}
+metadata: {"easy": {"emoji": "📞", "always": false}}
 disable-model-invocation: true
 ---
 

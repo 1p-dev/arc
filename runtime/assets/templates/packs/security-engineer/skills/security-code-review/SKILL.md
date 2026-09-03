@@ -2,7 +2,7 @@
 name: security-code-review
 parent: security-core
 description: Source-to-sink taint tracing, SAST triage, and false-positive culling field notes — proving reachability, not pattern-matching.
-metadata: {"openclaw": {"emoji": "🔍", "always": false}}
+metadata: {"easy": {"emoji": "🔍", "always": false}}
 disable-model-invocation: true
 ---
 

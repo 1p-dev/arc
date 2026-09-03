@@ -2,7 +2,7 @@
 name: analytics-dashboard-builder
 description: Build the reporting surface — decision-driving dashboards, low-noise alerts, and stakeholder-scoped views grounded in a governed metric layer.
 parent: ops-core
-metadata: {"openclaw": {"emoji": "📈", "always": false}}
+metadata: {"easy": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

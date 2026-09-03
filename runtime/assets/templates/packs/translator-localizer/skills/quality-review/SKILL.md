@@ -2,7 +2,7 @@
 name: quality-review
 parent: localization-core
 description: "QA, scoring, and post-editing — MQM/DQF error typology with severity penalties, ISO 18587 MTPE levels, back-translation/linguistic validation, and independent revision. Turns 'reads fine' into a defensible, auditable verdict."
-metadata: {"openclaw": {"emoji": "✅", "always": false}}
+metadata: {"easy": {"emoji": "✅", "always": false}}
 disable-model-invocation: true
 ---
 

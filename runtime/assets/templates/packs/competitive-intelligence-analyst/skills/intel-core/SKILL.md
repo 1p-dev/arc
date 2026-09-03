@@ -1,7 +1,7 @@
 ---
 name: intel-core
 description: "The always-applies competitive-intelligence method — the intelligence cycle, source grading, the anti-bias gate, and the router to each collection branch."
-metadata: {"openclaw": {"emoji": "📊", "always": false}}
+metadata: {"easy": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

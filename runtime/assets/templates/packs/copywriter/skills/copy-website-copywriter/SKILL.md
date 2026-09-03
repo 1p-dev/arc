@@ -2,7 +2,7 @@
 name: copy-website-copywriter
 description: Homepage and landing page copy — message hierarchy, hero clarity, and pages that pass the 5-second stranger test.
 parent: copy-core
-metadata: {"openclaw": {"emoji": "🌐", "always": false}}
+metadata: {"easy": {"emoji": "🌐", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: dev-api
 parent: dev-core
 description: "The contract mechanics for REST/GraphQL — versioning that won't trap you, cursor pagination that won't lie, error shapes and rate-limit signals clients can act on."
-metadata: {"openclaw": {"emoji": "🔗", "always": false}}
+metadata: {"easy": {"emoji": "🔗", "always": false}}
 disable-model-invocation: true
 ---
 

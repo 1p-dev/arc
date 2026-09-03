@@ -2,7 +2,7 @@
 name: backend-scalability
 parent: backend-core
 description: "Scaling against the measured bottleneck — load shedding before queues, cache-stampede control, shard-key hotspots, and why the connection pool falls first."
-metadata: {"openclaw": {"emoji": "📈", "always": false}}
+metadata: {"easy": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

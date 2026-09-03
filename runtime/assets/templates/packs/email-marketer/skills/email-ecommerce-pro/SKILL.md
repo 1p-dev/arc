@@ -2,7 +2,7 @@
 name: email-ecommerce-pro
 parent: email-core
 description: Revenue-flow mechanics for ecommerce — cart/browse abandonment, post-purchase, and winback, with the margin and deliverability traps practitioners only learn the hard way.
-metadata: {"openclaw": {"emoji": "🛒", "always": false}}
+metadata: {"easy": {"emoji": "🛒", "always": false}}
 disable-model-invocation: true
 ---
 

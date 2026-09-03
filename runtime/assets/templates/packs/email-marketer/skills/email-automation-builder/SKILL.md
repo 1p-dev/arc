@@ -2,7 +2,7 @@
 name: email-automation-builder
 parent: email-core
 description: Lifecycle flow logic — trigger/filter evaluation timing, consumption-cycle delays, and the deliverability traps that hide inside triggered sends.
-metadata: {"openclaw": {"emoji": "🔄", "always": false}}
+metadata: {"easy": {"emoji": "🔄", "always": false}}
 disable-model-invocation: true
 ---
 

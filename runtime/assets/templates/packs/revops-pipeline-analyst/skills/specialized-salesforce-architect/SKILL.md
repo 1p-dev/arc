@@ -2,7 +2,7 @@
 name: specialized-salesforce-architect
 parent: pipeline-core
 description: How Salesforce's opportunity schema actually shapes (and breaks) a pipeline — stage/forecast-category independence, the enforcement layer, and the field-hygiene signals that decide whether your numbers are real.
-metadata: {"openclaw":{"emoji":"☁️","always":false}}
+metadata: {"easy":{"emoji":"☁️","always":false}}
 disable-model-invocation: true
 ---
 

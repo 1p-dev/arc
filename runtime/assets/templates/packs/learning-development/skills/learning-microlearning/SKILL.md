@@ -2,7 +2,7 @@
 name: learning-microlearning
 parent: learning-core
 description: "Micro-learning, mobile, and just-in-time — design for retrieval at the edge of forgetting, not just shorter modules; know when a job aid beats a lesson."
-metadata: {"openclaw": {"emoji": "📱", "always": false}}
+metadata: {"easy": {"emoji": "📱", "always": false}}
 disable-model-invocation: true
 ---
 

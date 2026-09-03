@@ -2,7 +2,7 @@
 name: tutor-diagnostician
 parent: tutor-core
 description: "Find the learner's real current level — placement, prior-knowledge probes, prerequisite mapping, and misconception diagnosis — before any teaching plan is built."
-metadata: {"openclaw": {"emoji": "🔍", "always": false}}
+metadata: {"easy": {"emoji": "🔍", "always": false}}
 disable-model-invocation: true
 ---
 

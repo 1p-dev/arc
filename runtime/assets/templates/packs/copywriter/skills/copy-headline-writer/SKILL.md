@@ -2,7 +2,7 @@
 name: copy-headline-writer
 description: "Craft of the opener — headlines, leads, subject lines, and scroll-stopping hooks that earn the next line."
 parent: copy-core
-metadata: {"openclaw": {"emoji": "🎯", "always": false}}
+metadata: {"easy": {"emoji": "🎯", "always": false}}
 disable-model-invocation: true
 ---
 

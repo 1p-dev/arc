@@ -2,7 +2,7 @@
 name: copy-case-study-writer
 description: Mine, structure, and write case studies, testimonials, and proof that survive a skeptical buyer's scrutiny.
 parent: copy-core
-metadata: {"openclaw":{"emoji":"📋","always":false}}
+metadata: {"easy":{"emoji":"📋","always":false}}
 disable-model-invocation: true
 ---
 

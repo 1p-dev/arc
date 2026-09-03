@@ -2,7 +2,7 @@
 name: finance-valuation-analyst
 parent: finance-core
 description: "Value a business: DCF where ROIC (not growth) drives the terminal value, comps that survive the EV bridge, and a range reconciled against what the market already prices in."
-metadata: {"openclaw": {"emoji": "💵", "always": false}}
+metadata: {"easy": {"emoji": "💵", "always": false}}
 disable-model-invocation: true
 ---
 

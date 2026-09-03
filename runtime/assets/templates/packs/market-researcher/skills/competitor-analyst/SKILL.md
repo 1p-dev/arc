@@ -2,7 +2,7 @@
 name: competitor-analyst
 parent: research-core
 description: "Pick the framework the decision needs (Porter for industry, SWOT/positioning for a player) and feed it leading-indicator signals, not the marketing site."
-metadata: {"openclaw": {"emoji": "♟️", "always": false}}
+metadata: {"easy": {"emoji": "♟️", "always": false}}
 disable-model-invocation: true
 ---
 

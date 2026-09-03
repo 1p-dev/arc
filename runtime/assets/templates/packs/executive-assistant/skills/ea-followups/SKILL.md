@@ -2,7 +2,7 @@
 name: ea-followups
 parent: ea-core
 description: "Open-loop and commitment tracking — capturing every promise the moment it's made, nudging owners before the principal has to ask, and escalating stale items early on a defined ladder."
-metadata: {"openclaw": {"emoji": "🔁", "always": false}}
+metadata: {"easy": {"emoji": "🔁", "always": false}}
 disable-model-invocation: true
 ---
 

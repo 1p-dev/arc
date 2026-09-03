@@ -2,7 +2,7 @@
 name: concierge-recommendations
 parent: concierge-core
 description: "Build a sourced, constraint-matched shortlist a guest can act on — sequenced to their day, vetted against stale data, never a brochure list."
-metadata: {"openclaw": {"emoji": "🍽️", "always": false}}
+metadata: {"easy": {"emoji": "🍽️", "always": false}}
 disable-model-invocation: true
 ---
 

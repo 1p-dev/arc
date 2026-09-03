@@ -2,7 +2,7 @@
 name: contract-renewal-tracking
 parent: procurement-core
 description: "Owning the contract after signature: capturing the terms that bite, beating the auto-renewal trap with a notice-date calendar that fires early, treating renewal as a resourcing decision, and a real exit ramp."
-metadata: {"openclaw": {"emoji": "📅", "always": false}}
+metadata: {"easy": {"emoji": "📅", "always": false}}
 disable-model-invocation: true
 ---
 

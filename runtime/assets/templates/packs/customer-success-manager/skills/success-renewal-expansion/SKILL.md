@@ -2,7 +2,7 @@
 name: success-renewal-expansion
 parent: success-core
 description: "Renewal readiness and expansion earned off realised value — the 120/90/60/30-day motion, propensity reads, and reading NRR/GRR as lagging shadows you don't manage directly."
-metadata: {"openclaw": {"emoji": "📈", "always": false}}
+metadata: {"easy": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

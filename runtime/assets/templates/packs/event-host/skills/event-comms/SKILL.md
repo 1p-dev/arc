@@ -2,7 +2,7 @@
 name: event-comms
 parent: webinar-core
 description: "External PR around an event with press/partners: the embargo-vs-exclusive call, the 2026 pitch reality, and speaker media prep (distinct from the production dry run)."
-metadata: {"openclaw": {"emoji": "📋", "always": false}}
+metadata: {"easy": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

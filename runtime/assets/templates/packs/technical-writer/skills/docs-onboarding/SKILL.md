@@ -2,7 +2,7 @@
 name: docs-onboarding
 parent: docs-core
 description: "Onboarding a dev to an unfamiliar codebase: hypothesis-first repo maps and one traced spine, grounded in source and git history — facts only."
-metadata: {"openclaw": {"emoji": "🧭", "always": false}}
+metadata: {"easy": {"emoji": "🧭", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: intel-social-listener
 parent: intel-core
 description: "Mine social and community surfaces for unfiltered signal — founder/employee leaks and candid customer sentiment, with the 2026 archive/astroturf gotchas."
-metadata: {"openclaw": {"emoji": "📱", "always": false}}
+metadata: {"easy": {"emoji": "📱", "always": false}}
 disable-model-invocation: true
 ---
 

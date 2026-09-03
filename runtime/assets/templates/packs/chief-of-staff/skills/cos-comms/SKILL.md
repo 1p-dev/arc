@@ -2,7 +2,7 @@
 name: cos-comms
 parent: cos-core
 description: "Executive comms that survive a busy reader and a hostile room: the up-message, the board narrative, and the principal's talking points — past the textbook into what actually lands."
-metadata: {"openclaw": {"emoji": "📣", "always": false}}
+metadata: {"easy": {"emoji": "📣", "always": false}}
 disable-model-invocation: true
 ---
 

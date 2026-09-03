@@ -2,7 +2,7 @@
 name: product-strategy
 parent: product-core
 description: "Set direction the way operators actually do it: a real strategy kernel (not a goal stack), bets sequenced by leverage, OKRs that aren't theater, and a roadmap that argues for itself."
-metadata: {"openclaw": {"emoji": "🗺️", "always": false}}
+metadata: {"easy": {"emoji": "🗺️", "always": false}}
 disable-model-invocation: true
 ---
 

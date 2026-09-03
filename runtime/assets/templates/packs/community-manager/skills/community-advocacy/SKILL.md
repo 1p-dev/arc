@@ -2,7 +2,7 @@
 name: community-advocacy
 parent: community-core
 description: "Turn contributors into advocates — champion programs, UGC, referrals, and the feedback loop, scored on love×reach not follower count."
-metadata: {"openclaw": {"emoji": "🗣️", "always": false}}
+metadata: {"easy": {"emoji": "🗣️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: helpdesk-endpoint-network
 description: "Deep first-line diagnostics for endpoints, MDM enrolment, VPN, printers, and IdP/SSO connectivity — isolate the layer, read the right log, propose the fix."
 parent: helpdesk-core
-metadata: {"openclaw": {"emoji": "💻", "always": false}}
+metadata: {"easy": {"emoji": "💻", "always": false}}
 disable-model-invocation: true
 ---
 

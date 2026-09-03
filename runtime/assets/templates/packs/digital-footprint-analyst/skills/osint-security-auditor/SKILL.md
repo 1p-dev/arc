@@ -2,7 +2,7 @@
 name: osint-security-auditor
 parent: footprint-core
 description: "Passive attack-surface mapping — what's exposed, what's misconfigured, and which of it an attacker reaches first."
-metadata: {"openclaw": {"emoji": "🔐", "always": false}}
+metadata: {"easy": {"emoji": "🔐", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: osint-image-investigator
 parent: osint-core
 description: Verify images and video by provenance and physics, not by trusting metadata or AI-detector scores.
-metadata: {"openclaw": {"emoji": "📸", "always": false}}
+metadata: {"easy": {"emoji": "📸", "always": false}}
 disable-model-invocation: true
 ---
 

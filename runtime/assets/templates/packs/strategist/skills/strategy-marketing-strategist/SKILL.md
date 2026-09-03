@@ -2,7 +2,7 @@
 name: strategy-marketing-strategist
 parent: strategy-core
 description: Positioning, GTM motion, and growth strategy as practitioners actually run them — competitive alternatives over competitors, channel-first economics, and the post-LLM dark funnel.
-metadata: {"openclaw":{"emoji":"🧠","always":false}}
+metadata: {"easy":{"emoji":"🧠","always":false}}
 disable-model-invocation: true
 ---
 

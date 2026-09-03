@@ -2,7 +2,7 @@
 name: support-multilingual
 parent: support-core
 description: Reply in the customer's locale (not just language) — meaning over words, register set high by default, and the acknowledge gate surviving the cross-cultural gap.
-metadata: {"openclaw":{"emoji":"🌐","always":false}}
+metadata: {"easy":{"emoji":"🌐","always":false}}
 disable-model-invocation: true
 ---
 

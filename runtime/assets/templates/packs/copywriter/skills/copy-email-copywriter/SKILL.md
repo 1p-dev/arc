@@ -2,7 +2,7 @@
 name: copy-email-copywriter
 description: Build welcome, nurture, promo, and broadcast email sequences that respect per-recipient deliverability and concentrate revenue at the close.
 parent: copy-core
-metadata: {"openclaw":{"emoji":"📧","always":false}}
+metadata: {"easy":{"emoji":"📧","always":false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: strategy-campaign-planner
 parent: strategy-core
 description: "Turning a chosen channel mix into a phased, resourced, coordinated campaign that actually ships and can be proven to have worked."
-metadata: {"openclaw":{"emoji":"📅","always":false}}
+metadata: {"easy":{"emoji":"📅","always":false}}
 disable-model-invocation: true
 ---
 

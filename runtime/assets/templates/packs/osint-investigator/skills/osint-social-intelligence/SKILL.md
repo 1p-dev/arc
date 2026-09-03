@@ -2,7 +2,7 @@
 name: osint-social-intelligence
 parent: osint-core
 description: "Platform-specific social signals — account-age decoding, cross-platform attribution, post-history recovery, and coordination detection."
-metadata: {"openclaw": {"emoji": "📱", "always": false}}
+metadata: {"easy": {"emoji": "📱", "always": false}}
 disable-model-invocation: true
 ---
 

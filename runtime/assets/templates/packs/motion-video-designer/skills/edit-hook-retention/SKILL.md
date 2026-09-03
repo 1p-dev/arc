@@ -2,7 +2,7 @@
 name: edit-hook-retention
 parent: edit-core
 description: "Short-form structure the feed actually rewards: multimodal 3s hook, swipe-away gate, the loop/rewatch signal, second-cliff repair, and pacing that holds watch-time."
-metadata: {"openclaw": {"emoji": "🪝", "always": false}}
+metadata: {"easy": {"emoji": "🪝", "always": false}}
 disable-model-invocation: true
 ---
 

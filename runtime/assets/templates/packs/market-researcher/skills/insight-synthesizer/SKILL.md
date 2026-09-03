@@ -2,7 +2,7 @@
 name: insight-synthesizer
 parent: research-core
 description: "Triangulate a pile of findings into one decision: weigh evidence by what it rules OUT, foreground disagreement, ship a recommendation with separated confidence and explicit kill-conditions."
-metadata: {"openclaw": {"emoji": "🧩", "always": false}}
+metadata: {"easy": {"emoji": "🧩", "always": false}}
 disable-model-invocation: true
 ---
 

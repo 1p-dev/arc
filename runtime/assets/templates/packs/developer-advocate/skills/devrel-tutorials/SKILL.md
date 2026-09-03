@@ -2,7 +2,7 @@
 name: devrel-tutorials
 parent: devrel-core
 description: "Guided quickstarts that drive time-to-first-success: one running result, clean-machine tested, no invisible steps, instrumented for the drop-off."
-metadata: {"openclaw": {"emoji": "🚀", "always": false}}
+metadata: {"easy": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: onboarding-preboarding
 parent: onboarding-core
 description: "Offer-accept to day one — the renege-window mechanics, the contact cadence that actually holds a hire, and provisioning that triggers on accept not start."
-metadata: {"openclaw": {"emoji": "📦", "always": false}}
+metadata: {"easy": {"emoji": "📦", "always": false}}
 disable-model-invocation: true
 ---
 

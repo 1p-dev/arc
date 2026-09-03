@@ -2,7 +2,7 @@
 name: outbound-calling
 parent: outbound-core
 description: "Cold-call script structure that survives the first 10 seconds, using the 2025 data on what openers and objection turns actually book meetings."
-metadata: {"openclaw": {"emoji": "📞", "always": false}}
+metadata: {"easy": {"emoji": "📞", "always": false}}
 disable-model-invocation: true
 ---
 

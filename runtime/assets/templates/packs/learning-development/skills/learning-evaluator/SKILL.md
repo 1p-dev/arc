@@ -2,7 +2,7 @@
 name: learning-evaluator
 parent: learning-core
 description: "Training-effectiveness measurement: prove on-the-job behaviour change and business impact, not completion or smile-sheet scores."
-metadata: {"openclaw": {"emoji": "📈", "always": false}}
+metadata: {"easy": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

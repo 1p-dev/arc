@@ -2,7 +2,7 @@
 name: dev-security
 parent: dev-core
 description: "Non-obvious traps in authz, crypto, secrets, and vuln triage — the failures that survive code review."
-metadata: {"openclaw": {"emoji": "🔒", "always": false}}
+metadata: {"easy": {"emoji": "🔒", "always": false}}
 disable-model-invocation: true
 ---
 

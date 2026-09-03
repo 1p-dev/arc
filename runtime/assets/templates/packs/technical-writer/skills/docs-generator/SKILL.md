@@ -2,7 +2,7 @@
 name: docs-generator
 parent: docs-core
 description: "Code-built documents from data — PDF/PPTX/XLSX/DOCX, programmatic charts and templated output — and the silent-failure traps each library hides."
-metadata: {"openclaw": {"emoji": "📄", "always": false}}
+metadata: {"easy": {"emoji": "📄", "always": false}}
 disable-model-invocation: true
 ---
 

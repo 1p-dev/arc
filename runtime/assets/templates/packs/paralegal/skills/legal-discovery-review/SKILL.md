@@ -2,7 +2,7 @@
 name: legal-discovery-review
 parent: legal-core
 description: "Litigation doc review and e-discovery the way it actually breaks — TAR validation, modern-attachment families, privilege screening, and metadata-plus logs that survive challenge."
-metadata: {"openclaw":{"emoji":"🔍","always":false}}
+metadata: {"easy":{"emoji":"🔍","always":false}}
 disable-model-invocation: true
 ---
 

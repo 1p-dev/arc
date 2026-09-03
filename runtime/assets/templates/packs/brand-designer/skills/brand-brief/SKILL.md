@@ -2,7 +2,7 @@
 name: brand-brief
 parent: brand-core
 description: "Turn settled positioning into a one-page brief the work can be judged against — the single proposition, the insight with tension, and the kill criteria, not a fields-filled template."
-metadata: {"openclaw": {"emoji": "📝", "always": false}}
+metadata: {"easy": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

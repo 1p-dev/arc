@@ -2,7 +2,7 @@
 name: product-market-research
 parent: product-core
 description: "Size, segment, and read a market the way investors pressure-test it — bottom-up math, a real ICP from retention data, and a defensible 'why now'."
-metadata: {"openclaw": {"emoji": "🔭", "always": false}}
+metadata: {"easy": {"emoji": "🔭", "always": false}}
 disable-model-invocation: true
 ---
 

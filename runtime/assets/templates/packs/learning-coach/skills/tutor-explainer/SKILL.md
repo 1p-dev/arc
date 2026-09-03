@@ -2,7 +2,7 @@
 name: tutor-explainer
 parent: tutor-core
 description: "Explain a concept at the learner's edge — Socratic dialogue, ZPD scaffolding, faded worked examples, and analogies that map structure — with cognitive load kept inside working-memory limits."
-metadata: {"openclaw": {"emoji": "💡", "always": false}}
+metadata: {"easy": {"emoji": "💡", "always": false}}
 disable-model-invocation: true
 ---
 

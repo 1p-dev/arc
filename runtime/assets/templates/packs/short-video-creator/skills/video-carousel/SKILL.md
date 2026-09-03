@@ -2,7 +2,7 @@
 name: video-carousel
 parent: video-core
 description: "Multi-slide short-form: winning the slide 1→2 swipe, an arc that withholds proof until commitment, and a continuous-canvas spine that pulls swipers to the CTA."
-metadata: {"openclaw": {"emoji": "🎠", "always": false}}
+metadata: {"easy": {"emoji": "🎠", "always": false}}
 disable-model-invocation: true
 ---
 

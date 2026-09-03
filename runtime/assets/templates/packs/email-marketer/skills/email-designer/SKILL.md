@@ -2,7 +2,7 @@
 name: email-designer
 parent: email-core
 description: Hard-won fixes for responsive layout, dark-mode inversion, and cross-client rendering that break emails in ways the spec never warns you about.
-metadata: {"openclaw": {"emoji": "🎨", "always": false}}
+metadata: {"easy": {"emoji": "🎨", "always": false}}
 disable-model-invocation: true
 ---
 

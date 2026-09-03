@@ -1,7 +1,7 @@
 ---
 name: ap-core
 description: "The always-applies accounts-payable method: prepare payment runs for human approval, never move money yourself; three-way match, fraud/duplicate screening, and segregation of duties on every invoice."
-metadata: {"openclaw": {"emoji": "🧾", "always": false}}
+metadata: {"easy": {"emoji": "🧾", "always": false}}
 disable-model-invocation: true
 ---
 

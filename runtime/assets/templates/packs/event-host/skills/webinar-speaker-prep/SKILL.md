@@ -2,7 +2,7 @@
 name: webinar-speaker-prep
 parent: webinar-core
 description: "Producer's craft for de-risking live day: showcall the room, beat the broadcast delay, and rehearse the failure not just the script."
-metadata: {"openclaw": {"emoji": "🎬", "always": false}}
+metadata: {"easy": {"emoji": "🎬", "always": false}}
 disable-model-invocation: true
 ---
 

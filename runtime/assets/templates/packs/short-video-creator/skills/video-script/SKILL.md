@@ -2,7 +2,7 @@
 name: video-script
 parent: video-core
 description: "The hook-and-script craft: a curiosity gap built on a named specific, paid off at peak tension, and A/B openers that actually isolate the variable."
-metadata: {"openclaw": {"emoji": "✍️", "always": false}}
+metadata: {"easy": {"emoji": "✍️", "always": false}}
 disable-model-invocation: true
 ---
 

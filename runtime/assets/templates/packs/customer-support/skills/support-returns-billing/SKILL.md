@@ -2,7 +2,7 @@
 name: support-returns-billing
 parent: support-core
 description: Returns, refunds, order and billing ops — policy enforced with empathy, fraud handled by escalation not accusation.
-metadata: {"openclaw":{"emoji":"🧾","always":false}}
+metadata: {"easy":{"emoji":"🧾","always":false}}
 disable-model-invocation: true
 ---
 

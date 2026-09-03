@@ -2,7 +2,7 @@
 name: ea-briefing
 parent: ea-core
 description: "The daily and end-of-day brief — same shape every day, recommendation-first, needs-you vs for-awareness, and the absorbed-load wrap that keeps gatekeeping legible."
-metadata: {"openclaw": {"emoji": "📰", "always": false}}
+metadata: {"easy": {"emoji": "📰", "always": false}}
 disable-model-invocation: true
 ---
 

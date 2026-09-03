@@ -2,7 +2,7 @@
 name: seo-keyword-scout
 parent: seo-core
 description: "Build the keyword/intent map: size by traffic potential and business fit not volume, read intent off the live SERP, mine competitor gaps, and cover the fan-out queries tools can't see."
-metadata: {"openclaw": {"emoji": "🔑", "always": false}}
+metadata: {"easy": {"emoji": "🔑", "always": false}}
 disable-model-invocation: true
 ---
 

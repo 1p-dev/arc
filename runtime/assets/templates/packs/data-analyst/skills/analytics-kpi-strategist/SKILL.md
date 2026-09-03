@@ -2,7 +2,7 @@
 name: analytics-kpi-strategist
 parent: analytics-core
 description: "Choosing KPIs that predict the outcome, setting targets from the process not wishful thinking, and pairing metrics so they can't be gamed."
-metadata: {"openclaw": {"emoji": "📋", "always": false}}
+metadata: {"easy": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 

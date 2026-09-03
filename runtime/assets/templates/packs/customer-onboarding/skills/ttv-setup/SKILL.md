@@ -2,7 +2,7 @@
 name: ttv-setup
 parent: ttv-core
 description: "Provisioning, role-based config, SSO/SCIM, and API/webhook integrations — stand up a working sandbox shaped to the customer's use case before any production data, the propose-first way."
-metadata: {"openclaw": {"emoji": "⚙️", "always": false}}
+metadata: {"easy": {"emoji": "⚙️", "always": false}}
 disable-model-invocation: true
 ---
 

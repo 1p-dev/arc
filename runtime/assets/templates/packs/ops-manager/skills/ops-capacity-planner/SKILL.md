@@ -2,7 +2,7 @@
 name: ops-capacity-planner
 description: "Forecast workload, set defensible utilisation targets, and time scaling moves before utilisation tells you it's too late."
 parent: ops-core
-metadata: {"openclaw": {"emoji": "📊", "always": false}}
+metadata: {"easy": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

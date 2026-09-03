@@ -2,7 +2,7 @@
 name: content-auditor
 parent: content-core
 description: "Audit a content library at scale: detect decay from GSC/GA4 signals, decide prune/improve/consolidate/leave on real criteria, and handle removed URLs without bleeding equity."
-metadata: {"openclaw": {"emoji": "🗂️", "always": false}}
+metadata: {"easy": {"emoji": "🗂️", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: analytics-ga4-analyst
 parent: growth-core
 description: Reading the growth model out of GA4 — funnels, cohorts, and the divergences that make GA4's UI numbers lie unless you know where the bodies are buried.
-metadata: {"openclaw":{"emoji":"📈","always":false}}
+metadata: {"easy":{"emoji":"📈","always":false}}
 disable-model-invocation: true
 ---
 

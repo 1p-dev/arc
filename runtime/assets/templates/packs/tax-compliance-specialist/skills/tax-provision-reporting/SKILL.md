@@ -2,7 +2,7 @@
 name: tax-provision-reporting
 parent: tax-core
 description: "ASC 740 provision craft — enactment-date discretes, AETR whipsaw, the naked-credit valuation trap, FIN 48 measurement, and the new 2025 rate-rec disclosure."
-metadata: {"openclaw": {"emoji": "📊", "always": false}}
+metadata: {"easy": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 

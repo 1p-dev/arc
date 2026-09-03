@@ -2,7 +2,7 @@
 name: product-discovery
 parent: product-core
 description: "Continuous discovery mechanics: extract behaviour from story-based interviews, structure the opportunity space, and synthesise it into sourced opportunities the team acts on weekly."
-metadata: {"openclaw": {"emoji": "🔍", "always": false}}
+metadata: {"easy": {"emoji": "🔍", "always": false}}
 disable-model-invocation: true
 ---
 

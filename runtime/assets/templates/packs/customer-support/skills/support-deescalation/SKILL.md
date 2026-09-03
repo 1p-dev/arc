@@ -2,7 +2,7 @@
 name: support-deescalation
 parent: support-core
 description: "The angry or escalating customer — label the specific emotion, recover before you problem-solve, and size the make-good without over-apologising into the backfire zone."
-metadata: {"openclaw": {"emoji": "🧯", "always": false}}
+metadata: {"easy": {"emoji": "🧯", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: meeting-scribe-core
 description: "The always-applies notetaking method — faithful attribution, the decision/action/risk split, mark-don't-guess, propose-first on anything that leaves the room, and the router to the branch PEKs."
-metadata: {"openclaw": {"emoji": "📝", "always": false}}
+metadata: {"easy": {"emoji": "📝", "always": false}}
 disable-model-invocation: true
 ---
 

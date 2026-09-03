@@ -2,7 +2,7 @@
 name: cicd-pipeline-engineer
 parent: devops-core
 description: "Delivery-only field notes: canary judgment that doesn't lie, lock-safe migrations, and what the 2024 DORA decoupling actually tells you."
-metadata: {"openclaw": {"emoji": "🚀", "always": false}}
+metadata: {"easy": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

@@ -2,7 +2,7 @@
 name: ui-visual
 parent: design-core
 description: "The non-obvious mechanics of visual craft: optical overrides, APCA thresholds, OKLCH ramps, and dark-mode elevation — where the system's rules break and what to do instead."
-metadata: {"openclaw": {"emoji": "🎨", "always": false}}
+metadata: {"easy": {"emoji": "🎨", "always": false}}
 disable-model-invocation: true
 ---
 

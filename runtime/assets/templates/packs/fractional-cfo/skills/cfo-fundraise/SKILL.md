@@ -2,7 +2,7 @@
 name: cfo-fundraise
 parent: cfo-core
 description: "Fundraise prep — raise timing, the investor model, the data room, the metric narrative, and term-sheet literacy. The deep-dive when the founder is going out to raise."
-metadata: {"openclaw": {"emoji": "🚀", "always": false}}
+metadata: {"easy": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 

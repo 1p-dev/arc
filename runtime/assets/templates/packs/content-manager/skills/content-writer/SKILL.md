@@ -2,7 +2,7 @@
 name: content-writer
 parent: content-core
 description: "Turn a brief into a draft that gets read and lifted: hook, nut, voice, and the cut."
-metadata: {"openclaw": {"emoji": "✍️", "always": false}}
+metadata: {"easy": {"emoji": "✍️", "always": false}}
 disable-model-invocation: true
 ---
 

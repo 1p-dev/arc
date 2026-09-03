@@ -2,7 +2,7 @@
 name: finance-revenue-forecaster
 parent: finance-core
 description: "Forecast bookings and revenue from pipeline mechanics, not stage probabilities — and tell the model where the number actually breaks."
-metadata: {"openclaw": {"emoji": "📈", "always": false}}
+metadata: {"easy": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 

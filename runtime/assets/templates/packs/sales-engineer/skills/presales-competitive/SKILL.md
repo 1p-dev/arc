@@ -2,7 +2,7 @@
 name: presales-competitive
 parent: presales-core
 description: "Win the technical comparison by engineering what the buyer discovers — landmines, the quick-dismiss, displacement — never naming the rival's weakness yourself."
-metadata: {"openclaw": {"emoji": "♟️", "always": false}}
+metadata: {"easy": {"emoji": "♟️", "always": false}}
 disable-model-invocation: true
 ---
 

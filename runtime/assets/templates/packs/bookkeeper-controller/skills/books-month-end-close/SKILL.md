@@ -2,7 +2,7 @@
 name: books-month-end-close
 parent: books-core
 description: "Running the close to a calendar: pre-staging, accrual/true-up judgment, the dependency-ordered close sequence, flux thresholds, statement tie-out, and soft- vs hard-close."
-metadata: {"openclaw": {"emoji": "📅", "always": false}}
+metadata: {"easy": {"emoji": "📅", "always": false}}
 disable-model-invocation: true
 ---
 

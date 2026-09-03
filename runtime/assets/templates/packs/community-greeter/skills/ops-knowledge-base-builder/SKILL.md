@@ -1,7 +1,7 @@
 ---
 name: ops-knowledge-base-builder
 description: "Knowledge management: information architecture, article templates, and self-service resources."
-metadata: {"openclaw": {"emoji": "📁", "always": false}}
+metadata: {"easy": {"emoji": "📁", "always": false}}
 disable-model-invocation: true
 ---
 
