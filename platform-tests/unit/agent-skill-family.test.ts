@@ -54,12 +54,14 @@ describe("agent skill family", () => {
     // where forge sessions get their skills by name now.
     const builder = readFileSync(
       path.join(repoRoot, "runtime", "src", "agents", "prompt", "skill-injections.ts"), "utf8");
-    expect(builder).toContain('const forgeSkillNames = ["agent-router", "forge"]');
+    // Source pins tolerate the formatter's line breaks: the assertion is about
+    // the names, not the whitespace between them.
+    expect(builder).toMatch(/const forgeSkillNames = \[\s*"agent-router",\s*"forge",?\s*\]/);
     expect(builder).not.toContain('"create-agent"');
 
     const promptConfig = readFileSync(
       path.join(repoRoot, "runtime", "src", "agents", "prompt-config", "config.ts"), "utf8");
-    expect(promptConfig).toContain('main: ["agent-router"');
+    expect(promptConfig).toMatch(/main: \[\s*"agent-router"/);
   });
 
   it("retires every old name so installed copies get pruned", () => {
