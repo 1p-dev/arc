@@ -185,6 +185,83 @@ describe("ensureMemorySystemIndexed", () => {
     expect(foldMock.reindexProject).not.toHaveBeenCalled();
   });
 
+  // #676: the health test used to be "memories >= source files", which cannot
+  // be right. Chunking makes one file yield any number of memories, and Fold
+  // deliberately skips some files entirely, so a healthy index sat one memory
+  // short of its file count and the attach reported
+  // "index verification FAILED ... Search will find nothing until this is
+  // resolved" against an index that was answering searches at that moment.
+  it("treats a healthy index with fewer memories than files as indexed", async () => {
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    const { ensureMemorySystemIndexed } = await import("../../runtime/src/knowledge/fold-manager.js");
+
+    const root = path.join(stateDir, "ws-chunked", "memories", "kb-chunked");
+    seedContractFiles(root);
+    for (let i = 0; i < 3; i++) {
+      fs.writeFileSync(path.join(root, "memory", "inbox", `note-${i}.md`), "hello\n");
+    }
+    registerMemorySystem({
+      slug: "kb-chunked", workspace_path: path.join(stateDir, "ws-chunked"), system_root: root,
+      fold_project: "kb-chunked", fold_project_id: "chunked-1",
+    });
+
+    // Two memories for three files: one file was skipped (tiny_file), which is
+    // Fold working as designed. Both routes agree here, so the only thing
+    // under test is the comparison, not where the number came from.
+    foldMock.getProject.mockResolvedValue({ id: "chunked-1", slug: "kb-chunked", memory_count: 2 });
+    foldMock.getProjectStats.mockResolvedValue({ total_memories: 2 });
+    foldMock.reindexProject.mockResolvedValue({ job_id: "never", status: "queued", message: "" });
+
+    const out = await ensureMemorySystemIndexed("kb-chunked", { poll: true, timeoutMs: 200, pollIntervalMs: 10 });
+    expect(out.status).toBe("indexed");
+    expect(out.memory_count).toBe(2);
+    expect(out.source_files).toBe(3);
+    expect(foldMock.reindexProject).not.toHaveBeenCalled();
+  });
+
+  it("reads the count from Fold's project record, not from the stats route", async () => {
+    const { ensureMemorySystemIndexed } = await import("../../runtime/src/knowledge/fold-manager.js");
+    // The live divergence from #676: GET /projects/<id> says 155, /stats says
+    // 130. One index must not produce two verdicts -- the project record is
+    // the number Fold reports and the number the UI already shows.
+    foldMock.getProject.mockResolvedValue({ id: "chunked-1", slug: "kb-chunked", memory_count: 155 });
+    foldMock.getProjectStats.mockResolvedValue({ total_memories: 130 });
+
+    const out = await ensureMemorySystemIndexed("kb-chunked");
+    expect(out.memory_count).toBe(155);
+    expect(out.status).toBe("indexed");
+    expect(foldMock.getProjectStats).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the stats route when the project record carries no count", async () => {
+    const { ensureMemorySystemIndexed } = await import("../../runtime/src/knowledge/fold-manager.js");
+    // Older Fold servers, and the control that the reader above is doing the
+    // choosing rather than the project record simply always being present.
+    foldMock.getProject.mockResolvedValue({ id: "chunked-1", slug: "kb-chunked" });
+    foldMock.getProjectStats.mockResolvedValue({ total_memories: 7 });
+
+    const out = await ensureMemorySystemIndexed("kb-chunked");
+    expect(out.memory_count).toBe(7);
+    expect(out.status).toBe("indexed");
+  });
+
+  it("says what it checked when verification really fails", async () => {
+    const { ensureMemorySystemIndexed } = await import("../../runtime/src/knowledge/fold-manager.js");
+    foldMock.getProject.mockResolvedValue({ id: "chunked-1", slug: "kb-chunked", memory_count: 0 });
+    foldMock.getProjectStats.mockResolvedValue({ total_memories: 0 });
+    foldMock.reindexProject.mockResolvedValue({ job_id: "j4", status: "queued", message: "" });
+
+    const out = await ensureMemorySystemIndexed("kb-chunked", { poll: true, timeoutMs: 60, pollIntervalMs: 10 });
+    expect(out.status).toBe("verify_failed");
+    // The verdict is now "nothing indexed at all", which is the only state in
+    // which the caller's "search will find nothing" warning is true...
+    expect(out.error).toMatch(/still reports 0 memories/);
+    // ...and the message names the check rather than implying a relation
+    // between memory count and file count that chunking makes meaningless.
+    expect(out.error).toMatch(/checked/i);
+    expect(out.error).not.toMatch(/for 3 source file\(s\)/);
+  });
+
   it("does not reindex an empty source dir", async () => {
     const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const { ensureMemorySystemIndexed } = await import("../../runtime/src/knowledge/fold-manager.js");

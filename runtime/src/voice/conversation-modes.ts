@@ -198,7 +198,7 @@ export async function setSpeakBackMode(params: {
 
   const existing = modeState.speakBackBySession.get(sessionKey);
   const persisted = getPersistedSpeakBack(agentId, sessionKey);
-  const wasEnabled = persisted === true || (existing?.agentId === agentId && existing.pending);
+  const wasEnabled = persisted === true || (existing?.agentId === agentId && existing.pending === true);
   const activationId = cleanString(params.activationId) ?? existing?.activationId ?? randomUUID();
 
   if (params.enabled) {

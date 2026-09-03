@@ -535,7 +535,8 @@ export function countFilesUnder(root: string, cap = 500): number {
 
 export interface MemorySystemIndexOutcome {
   status: "unbound" | "empty_source" | "indexed" | "reindex_queued" | "verified" | "verify_failed" | "error";
-  /** Fold's total_memories at the last observation (null when unreadable). */
+  /** Fold's own memory count for the project at the last observation (null
+   *  when unreadable). */
   memory_count: number | null;
   /** Files found under the system's indexed root (capped scan). */
   source_files: number;
@@ -544,14 +545,52 @@ export interface MemorySystemIndexOutcome {
 }
 
 /**
+ * Fold's own memory count for a project.
+ *
+ * `GET /projects/<id>` is where Fold reports it, and it is the number the
+ * Memories UI and `memory_system_get` already show. The `/stats` route answers
+ * a different total for the same project on some servers (155 against 130 on a
+ * live tenant, #676), so reading the two in different places gave one index two
+ * verdicts. One reader, one number. `/stats` stays as the fallback for servers
+ * whose project record carries no count.
+ */
+async function readFoldMemoryCount(
+  client: { getProject: (ref: string) => Promise<FoldProject>; getProjectStats: (ref: string) => Promise<unknown> },
+  projectRef: string,
+): Promise<number | null> {
+  try {
+    const project = await client.getProject(projectRef);
+    if (typeof project?.memory_count === "number") {
+      return project.memory_count;
+    }
+  } catch {
+    // Fall through: an older server, or a transient project read. The stats
+    // route below still yields a verdict, and a failure there is reported.
+  }
+  const stats = (await client.getProjectStats(projectRef)) as { total_memories?: unknown } | undefined;
+  return typeof stats?.total_memories === "number" ? stats.total_memories : null;
+}
+
+/**
  * Make sure a memory system's fold project actually has an index, and say so.
  *
  * Local fold projects get NO initial scan at creation and (on k8s tenants)
  * fold's own file watcher is off, so a project can sit at 0 memories forever
- * while source files exist — the shipped attach never checked. This probes
- * project stats, queues an INCREMENTAL reindex when the index is empty (or
- * clearly behind the file count) and, when `poll` is set, waits bounded for
- * the count to move so callers can surface a real verdict instead of silence.
+ * while source files exist — the shipped attach never checked. This reads
+ * Fold's memory count for the project, queues an INCREMENTAL reindex when
+ * nothing at all is indexed and, when `poll` is set, waits bounded for the
+ * count to move so callers can surface a real verdict instead of silence.
+ *
+ * It does NOT compare the memory count with the file count. It used to, and
+ * that comparison cannot be a health test: chunking makes one file yield any
+ * number of memories, and Fold deliberately skips files it will not index
+ * (`files_skipped`, e.g. tiny_file). On the tenant in #676 a healthy index of
+ * 155 memories over 131 files was read as a failure and the attach told the
+ * operator "Search will find nothing until this is resolved" while search was
+ * answering. The only sound signal here is "nothing is indexed at all"; a
+ * partial index is a question for `files_skipped` (surfaced by
+ * `getMemorySystemFoldStatus`) and an explicit rebuild, not for a silent
+ * inequality.
  *
  * Never throws — failures come back as `status: "error"` so create/attach
  * flows stay usable when fold is down.
@@ -576,44 +615,44 @@ export async function ensureMemorySystemIndexed(
   const source_files = countFilesUnder(indexedRoot);
 
   try {
-    let stats = await client.getProjectStats(projectRef);
-    // total_memories counts sections/skip-markers — >= 1 per indexed file —
-    // so fewer memories than files means part of the tree never indexed
-    // (Linode `scout`: 14 files, 2 memories). An incremental reindex
-    // hash-skips the already-indexed files, so firing on this signal is
-    // cheap even when the gap is legitimate (e.g. empty files).
-    if (stats.total_memories > 0 && stats.total_memories >= source_files) {
-      return { status: "indexed", memory_count: stats.total_memories, source_files };
+    let memoryCount = await readFoldMemoryCount(client, projectRef);
+    // Anything indexed is an index. The reindex below fires on "nothing at
+    // all", which is the state this function exists for and the only one in
+    // which a caller may honestly say search will find nothing.
+    if (memoryCount !== null && memoryCount > 0) {
+      return { status: "indexed", memory_count: memoryCount, source_files };
     }
     if (source_files === 0) {
-      return { status: "empty_source", memory_count: stats.total_memories, source_files };
+      return { status: "empty_source", memory_count: memoryCount, source_files };
     }
 
     const re = await client.reindexProject(projectRef);
     if (!opts?.poll) {
-      return { status: "reindex_queued", memory_count: stats.total_memories, source_files, job_id: re.job_id ?? null };
+      return { status: "reindex_queued", memory_count: memoryCount, source_files, job_id: re.job_id ?? null };
     }
 
-    const startedAt = stats.total_memories;
+    const startedAt = memoryCount ?? 0;
     const deadline = Date.now() + (opts.timeoutMs ?? 20_000);
     const interval = opts.pollIntervalMs ?? 2_000;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, interval));
       try {
-        stats = await client.getProjectStats(projectRef);
+        memoryCount = await readFoldMemoryCount(client, projectRef);
       } catch {
         continue;
       }
-      if (stats.total_memories > startedAt) {
-        return { status: "verified", memory_count: stats.total_memories, source_files, job_id: re.job_id ?? null };
+      if (memoryCount !== null && memoryCount > startedAt) {
+        return { status: "verified", memory_count: memoryCount, source_files, job_id: re.job_id ?? null };
       }
     }
     return {
       status: "verify_failed",
-      memory_count: stats.total_memories,
+      memory_count: memoryCount,
       source_files,
       job_id: re.job_id ?? null,
-      error: `fold project '${projectRef}' still reports ${stats.total_memories} memories for ${source_files} source file(s) after an incremental reindex was queued — indexing may still be running (fold job ${re.job_id ?? "?"}), or the project root does not match the files`,
+      // What was checked, in the message, so nobody has to infer it: Fold's own
+      // memory count for this project, and nothing about the file count.
+      error: `fold project '${projectRef}' still reports ${memoryCount ?? 0} memories after an incremental reindex was queued — checked Fold's memory count for the project (${source_files} source file(s) sit under the indexed root, which is context, not the test). Indexing may still be running (fold job ${re.job_id ?? "?"}), or the project root does not match the files`,
     };
   } catch (err) {
     return {

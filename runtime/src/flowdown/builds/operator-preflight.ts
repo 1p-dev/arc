@@ -314,7 +314,7 @@ export function verifyFlowdownJobDispatchPermit(
   if (
     !permit ||
     permit.version !== 1 ||
-    !permit.capabilitiesReady ||
+    permit.capabilitiesReady !== true ||
     !/^[a-f0-9]{64}$/i.test(permit.sourceHash ?? "") ||
     !/^[a-f0-9]{64}$/i.test(permit.reviewHash ?? "") ||
     !/^[a-f0-9]{64}$/i.test(permit.capabilityReportDigest ?? "") ||

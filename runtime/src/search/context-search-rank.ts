@@ -369,7 +369,20 @@ export function allocateGroupedSessionResults(results: UnifiedResult[], limit: n
   return results.filter((result) => selected.has(result));
 }
 
-export function interleaveResults(results: UnifiedResult[]): UnifiedResult[] {
+/**
+ * Round-robin across providers, priority groups first.
+ *
+ * `priorityBases` names provider bases the caller explicitly asked for. They
+ * take the first slots of every round, because the round-robin hands one slot
+ * per group per round and the group order is the order the strands were
+ * pushed -- Fold is pushed last. On the tenant in #676 that arithmetic dropped
+ * the ONLY source the call named: five unpinned groups (fts5, skills, tools,
+ * flows, triggers) took the five slots of `limit: 5`, and the pinned Memory
+ * Space's single hit sat in the sixth group (measured on the tenant,
+ * 2026-09-03). A source the caller pinned is not a garnish to be trimmed by
+ * strands they did not ask for.
+ */
+export function interleaveResults(results: UnifiedResult[], priorityBases?: ReadonlySet<string>): UnifiedResult[] {
   // Group by base provider (fold:x -> fold, fts5:session -> fts5, etc.)
   const groups = new Map<string, UnifiedResult[]>();
   for (const r of results) {
@@ -386,7 +399,13 @@ export function interleaveResults(results: UnifiedResult[]): UnifiedResult[] {
 
   // Round-robin
   const out: UnifiedResult[] = [];
-  const groupArrays = [...groups.values()];
+  const groupArrays =
+    priorityBases && priorityBases.size > 0
+      ? // A stable sort, so groups keep their push order within each half.
+        [...groups.entries()]
+          .toSorted(([left], [right]) => Number(priorityBases.has(right)) - Number(priorityBases.has(left)))
+          .map(([, group]) => group)
+      : [...groups.values()];
   let idx = 0;
   while (groupArrays.some((g) => g.length > 0)) {
     const group = groupArrays[idx % groupArrays.length];

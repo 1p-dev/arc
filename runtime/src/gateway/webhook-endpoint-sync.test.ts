@@ -39,7 +39,7 @@ describe("reconcileWebhookEndpointsFromConfig (hooks enable/disable)", () => {
     const rows = listActiveEndpointsBySource("config");
     expect(rows.map((r) => r.name).toSorted()).toEqual(["agent", "thrivecart", "wake"]);
     // ...but no longer advertising themselves as live.
-    expect(rows.every((r) => !r.enabled)).toBe(true);
+    expect(rows.every((r) => r.enabled === false)).toBe(true);
     expect(rows.every((r) => r.revokedAt === null)).toBe(true);
   });
 
@@ -50,6 +50,6 @@ describe("reconcileWebhookEndpointsFromConfig (hooks enable/disable)", () => {
 
     // upsert leaves `enabled` untouched, so this only passes because the reconcile
     // switches the rows back on explicitly.
-    expect(listActiveEndpointsBySource("config").every((r) => r.enabled)).toBe(true);
+    expect(listActiveEndpointsBySource("config").every((r) => r.enabled === true)).toBe(true);
   });
 });

@@ -8,6 +8,31 @@
   },
   "rules": {
     "curly": "error",
+    // FIXERS TURNED OFF, NOT OPINIONS. Both rules below are correct about the
+    // declared types and wrong about this codebase's runtime, and both have an
+    // autofix that oxlint applies under plain `--fix`. The sweep in 9bd964e96
+    // ran that fixer over 1,049 files and the release battery found three
+    // behavioural regressions from these two rules alone. oxlint has no
+    // per-rule "report but do not fix" switch, so off is the only way to stop
+    // the fixer; turn one back on only alongside a way to review its edits.
+    //
+    // no-unnecessary-boolean-literal-compare rewrote `x === true` -> `x` and
+    // `x !== true` -> `!x` on operands the types call `boolean` and the runtime
+    // does not. `named?.r === true` on a Record index is `boolean` to the
+    // checker and `undefined` at runtime, so an access-control result started
+    // carrying undefined where false was expected (memory-system-access.ts, 8
+    // cases). And `permit.capabilitiesReady !== true` -> `!permit...` is not
+    // equivalent for a truthy non-boolean, so a permit claiming
+    // `capabilitiesReady: "yes"` passed a gate that had refused it
+    // (flowdown/builds/operator-preflight.ts).
+    "typescript/no-unnecessary-boolean-literal-compare": "off",
+    // no-useless-default-assignment removed `prev: string[] = []` from a
+    // commander option collector. The declared type says the default is
+    // unreachable; commander calls it with undefined on the first occurrence,
+    // so `easy nodes run --env K=V` threw "prev is not iterable"
+    // (cli/nodes-cli/register.invoke.ts). Any callback whose caller is not
+    // type-checked against us is the same hazard.
+    "typescript/no-useless-default-assignment": "off",
     "eslint-plugin-unicorn/prefer-array-find": "off",
     "eslint/no-await-in-loop": "off",
     "eslint/no-new": "off",

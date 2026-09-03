@@ -231,8 +231,8 @@ function isExpectedPolicy(policy: VaultHttpUsePolicy, receiver: URL): boolean {
     policy.injection.type === "bearer" &&
     (header === undefined || header === "authorization") &&
     policy.envAliases.length === 0 &&
-    policy.allowPrivateNetwork &&
-    !policy.allowSameOriginRedirects
+    policy.allowPrivateNetwork === true &&
+    policy.allowSameOriginRedirects === false
   );
 }
 

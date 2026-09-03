@@ -336,7 +336,7 @@ export function registerNodesInvokeCommands(nodes: Command) {
       .description("Run a shell command on a node (mac only)")
       .option("--node <idOrNameOrIp>", "Node id, name, or IP")
       .option("--cwd <path>", "Working directory")
-      .option("--env <key=val>", "Environment override (repeatable)", (value: string, prev: string[]) => [
+      .option("--env <key=val>", "Environment override (repeatable)", (value: string, prev: string[] = []) => [
         ...prev,
         value,
       ])

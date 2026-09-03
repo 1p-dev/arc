@@ -243,6 +243,18 @@ function gcRecentBridgedMessageIds(): void {
 }
 
 /**
+ * Whether the dispatcher refused because no flow provider is registered for
+ * this (channel, accountId) pair.
+ *
+ * `flowProviderRuntime`'s `requireProviderId` throws exactly this sentence, and
+ * a provider exists only once someone builds a flow that subscribes to the
+ * channel. Every other throw from the emit path is a real failure.
+ */
+export function isNoSuchFlowProvider(message: string): boolean {
+  return message.startsWith("provider not found: channel-message-");
+}
+
+/**
  * Bridge an inbound channel message into the flow dispatcher as a
  * `channel.message` event against the channel-adapter provider for
  * (channel, accountId). Returns `true` if at least one active flow
@@ -307,7 +319,16 @@ async function tryBridgeInboundToFlowDispatcher(api: EasyPluginApi, event: any, 
     }
     return matched;
   } catch (err) {
-    api.logger.warn(`[operator-channel] channel.message dispatch failed: ${(err as Error).message}`);
+    const message = (err as Error).message;
+    if (isNoSuchFlowProvider(message)) {
+      // Nobody has built a flow with a channel-message ingress for this
+      // channel and account, which is the ordinary case: webchat alone raised
+      // this warning on every inbound message on mai (2026-09-03). An absent
+      // subscription is "not claimed", not a dispatch failure.
+      api.logger.debug?.(`[operator-channel] no channel.message flow subscribed: ${message}`);
+      return false;
+    }
+    api.logger.warn(`[operator-channel] channel.message dispatch failed: ${message}`);
     return false;
   }
 }

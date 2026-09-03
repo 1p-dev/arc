@@ -1,0 +1,429 @@
+/**
+ * context_search source accounting -- issue #676.
+ *
+ * The defect: a pinned Fold source produced nothing and the tool reported
+ * success. The result was indistinguishable from "that Memory Space has
+ * nothing relevant", so an agent asked a documentation question, got nothing,
+ * and answered from inference.
+ *
+ * These pins state the contract the fix owes, for EVERY provider strand and
+ * not only Fold: a strand that ran and matched nothing says so; a strand that
+ * never ran says so with its reason; a strand that failed keeps the existing
+ * `[<label>] error:` surface; and a strand whose rows were dropped after the
+ * merge is named rather than vanishing. The three classes are distinguishable
+ * from each other in the text the model reads.
+ *
+ * The Fold half runs against a REAL local HTTP server through the REAL
+ * FoldClient, so the strand is exercised from `sources: ["fold:<slug>"]` all
+ * the way to the POST and back. Only `getClientForSource` is doubled, and only
+ * to point the client at the fixture (or to reproduce the "no client" branch).
+ */
+import { createServer, type Server } from "node:http";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const contextSourceMocks = vi.hoisted(() => ({
+  getClientForSource: vi.fn(),
+  searchTools: vi.fn(),
+  searchSkills: vi.fn(),
+  searchForgeTemplates: vi.fn(),
+}));
+
+vi.mock("../../runtime/src/context-sources/service.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/context-sources/service.js")>()),
+  getClientForSource: contextSourceMocks.getClientForSource,
+}));
+
+vi.mock("../../runtime/src/agents/tools/registry/catalog.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/registry/catalog.js")>()),
+  searchTools: contextSourceMocks.searchTools,
+}));
+
+vi.mock("../../runtime/src/agents/skills/sync.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/skills/sync.js")>()),
+  searchSkills: contextSourceMocks.searchSkills,
+}));
+
+// The Forge gallery is live and matches almost any prose, so left alone it
+// would make "this strand ran and matched nothing" untestable for the one
+// provider that never comes back empty.
+vi.mock("../../runtime/src/agents/forge/template-search.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/forge/template-search.js")>()),
+  searchForgeTemplates: contextSourceMocks.searchForgeTemplates,
+}));
+
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
+  withLoopbackGateway: vi.fn(),
+  connectGatewayClient: vi.fn(),
+  LoopbackGatewayClient: class {},
+}));
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
+  createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
+  createLoopbackGatewaySubagentBackend: async () => ({
+    run: async () => ({}),
+    close: async () => undefined,
+  }),
+  shouldFallbackToLoopbackSubagent: () => false,
+}));
+
+import { upsertSource } from "../../runtime/src/context-sources/service.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../runtime/src/easy-db/orchestration-store.js";
+import { FoldClient } from "../../runtime/src/knowledge/fold-client.js";
+import {
+  allocateGroupedSessionResults,
+  interleaveResults,
+} from "../../runtime/src/search/context-search-rank.js";
+import { type UnifiedResult } from "../../runtime/src/search/context-search-shared.js";
+import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
+import { handleSearchWithHits } from "../../runtime/src/search/context-search.js";
+import { createProject } from "easy/plugin-sdk/projects";
+
+const FOLD_PROJECT_ID = "c93e60a1-d579-4235-9e12-dd193b96d06d";
+const SOURCE_ID = "fold:easy-docs";
+
+let directory: string;
+let server: Server;
+let baseUrl: string;
+/** Every search body the fixture server received, so a case can prove the
+ *  strand reached the wire (or prove that it never did). */
+let requests: Array<{ project: string; body: Record<string, unknown> }>;
+/** What the next search answers with. A function so a case can vary it. */
+let respond: (project: string) => { status: number; body: unknown };
+
+/** One hit, shaped exactly like the live answer quoted in #676. */
+function oneHit(): { query: string; results: unknown[] } {
+  return {
+    query: "Flowdown compiler accepted build",
+    results: [
+      {
+        id: "hit-1",
+        title: "Configuration",
+        content: "The compiler accepts a build when every artifact resolves.",
+        snippet: "The compiler accepts a build when every artifact resolves.",
+        score: 0.545,
+        strength: 0.9995,
+        combined_score: 0.681,
+        metadata: { file_path: "library/docs/technical/reference/configuration.md" },
+        created_at: new Date().toISOString(),
+        line_start: 12,
+        line_end: 40,
+      },
+    ],
+  };
+}
+
+function seedMemorySpace(config: Record<string, unknown>): string {
+  const projectId = createProject({ name: "Docs project" }).id;
+  const systemRoot = join(directory, "easy-docs");
+  mkdirSync(join(systemRoot, "memory", "inbox"), { recursive: true });
+  const now = new Date().toISOString();
+  getDb()
+    .prepare(`INSERT INTO memory_systems (
+      slug, workspace_path, system_root, audience, purpose, categories, access_json,
+      fold_project, fold_project_id, is_legacy_engram, created_at, updated_at
+    ) VALUES (?, ?, ?, 'internal', NULL, '[]', ?, ?, ?, 0, ?, ?)`)
+    .run(
+      "easy-docs",
+      join(directory, "docs-workspace"),
+      systemRoot,
+      JSON.stringify({ audience: "internal", owners: [], agents: { "*": { r: true, w: true, s: true } } }),
+      "easy-docs",
+      FOLD_PROJECT_ID,
+      now,
+      now,
+    );
+  setProjectMemoryAccess({ projectId, memoryId: "easy-docs", linkPolicy: "use" });
+  // The name is the fallback slug when the config carries none, so the result
+  // tag reads `fold:easy-docs` in every case here.
+  upsertSource({ id: SOURCE_ID, type: "fold", name: "easy-docs", config });
+  return projectId;
+}
+
+/** The ordinary seeding: the source names the same Fold project the fixture
+ *  server answers for. */
+function seedHealthySource(): string {
+  return seedMemorySpace({ slug: "easy-docs", projectId: FOLD_PROJECT_ID });
+}
+
+beforeEach(async () => {
+  directory = mkdtempSync(join(tmpdir(), "context-search-accounting-"));
+  setEasyDbPathForTests(join(directory, "easy.db"));
+  setDbPathForTests(join(directory, "orchestration.db"));
+  requests = [];
+  respond = () => ({ status: 200, body: oneHit() });
+
+  server = createServer((req, res) => {
+    const match = /^\/projects\/([^/]+)\/search$/.exec(req.url ?? "");
+    if (!match || req.method !== "POST") {
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "not found" } }));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const project = decodeURIComponent(match[1]);
+      requests.push({ project, body: JSON.parse(Buffer.concat(chunks).toString("utf8")) });
+      const answer = respond(project);
+      res.writeHead(answer.status, { "content-type": "application/json" });
+      res.end(JSON.stringify(answer.body));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  contextSourceMocks.getClientForSource
+    .mockReset()
+    .mockImplementation(async () => new FoldClient(baseUrl, "fixture-token"));
+  contextSourceMocks.searchTools.mockReset().mockReturnValue([]);
+  contextSourceMocks.searchSkills.mockReset().mockReturnValue([]);
+  contextSourceMocks.searchForgeTemplates.mockReset().mockResolvedValue([]);
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  closeDb();
+  closeEasyDb();
+  setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe("context_search accounts for every source it was asked for", () => {
+  it("returns the Fold strand when the fixture answers -- the control for every case below", async () => {
+    const projectId = seedHealthySource();
+
+    const result = await handleSearchWithHits(
+      "main",
+      { query: "Flowdown compiler accepted build", sources: [SOURCE_ID] },
+      undefined,
+      projectId,
+    );
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0].project).toBe(FOLD_PROJECT_ID);
+    expect(result.text).toContain("[fold:easy-docs memory-space:easy-docs]");
+    expect(result.text).toContain("library/docs/technical/reference/configuration.md:12-40");
+  });
+
+  it("says the pinned source was searched and matched nothing", async () => {
+    const projectId = seedHealthySource();
+    respond = () => ({ status: 200, body: { query: "q", results: [] } });
+
+    const result = await handleSearchWithHits(
+      "main",
+      { query: "Flowdown compiler accepted build", sources: [SOURCE_ID] },
+      undefined,
+      projectId,
+    );
+
+    // It reached the wire...
+    expect(requests).toHaveLength(1);
+    // ...and the answer says so, naming the source and the Fold project that
+    // was actually queried -- the fact that turns "the space is empty" into
+    // "compare this project id with the one you think it is".
+    expect(result.text).toMatch(/^No matches: .*fold:easy-docs/m);
+    expect(result.text).toContain(FOLD_PROJECT_ID);
+    expect(result.text).not.toMatch(/^Skipped: .*fold:easy-docs/m);
+  });
+
+  it("distinguishes never-queried from queried-and-empty for the same pinned source", async () => {
+    const projectId = seedHealthySource();
+
+    // Keywords only: Fold is a semantic source and cannot run without `query`.
+    const result = await handleSearchWithHits(
+      "main",
+      { keywords: "flowdown compiler", sources: [SOURCE_ID] },
+      undefined,
+      projectId,
+    );
+
+    expect(requests).toHaveLength(0);
+    expect(result.text).toMatch(/^Skipped: .*fold:easy-docs/m);
+    expect(result.text).toMatch(/fold:easy-docs \([^)]*query[^)]*\)/);
+    // The two classes never collapse into one another.
+    expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
+  });
+
+  it("surfaces a source with no resolvable client instead of returning nothing", async () => {
+    const projectId = seedHealthySource();
+    contextSourceMocks.getClientForSource.mockResolvedValue(null);
+
+    const result = await handleSearchWithHits(
+      "main",
+      { query: "Flowdown compiler accepted build", sources: [SOURCE_ID] },
+      undefined,
+      projectId,
+    );
+
+    expect(requests).toHaveLength(0);
+    expect(result.text).toContain("[fold:easy-docs]");
+    expect(result.text).toMatch(/\[fold:easy-docs\] not searched: .*client/);
+    expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
+  });
+
+  it("surfaces a source with no Fold project reference instead of returning nothing", async () => {
+    // The source row names no project id and no slug -- the second way a
+    // strand used to return an empty array without having asked Fold anything.
+    // The Memory Space still resolves to it by the legacy `fold:<slug>` id.
+    const projectId = seedMemorySpace({});
+    getDb().prepare("UPDATE memory_systems SET fold_project_id = NULL WHERE slug = 'easy-docs'").run();
+
+    const result = await handleSearchWithHits(
+      "main",
+      { query: "Flowdown compiler accepted build", sources: [SOURCE_ID] },
+      undefined,
+      projectId,
+    );
+
+    expect(requests).toHaveLength(0);
+    expect(result.text).toMatch(/\[fold:easy-docs\] not searched: .*project/);
+  });
+
+  it("keeps surfacing a Fold failure through the existing error line", async () => {
+    const projectId = seedHealthySource();
+    respond = () => ({ status: 500, body: { error: { message: "embedding provider unavailable" } } });
+
+    const result = await handleSearchWithHits(
+      "main",
+      { query: "Flowdown compiler accepted build", sources: [SOURCE_ID] },
+      undefined,
+      projectId,
+    );
+
+    expect(result.text).toMatch(/\[fold:easy-docs\] error: /);
+    expect(result.text).toContain("embedding provider unavailable");
+    expect(result.text).not.toMatch(/^No matches: .*fold:easy-docs/m);
+  });
+
+  it("names every built-in strand that ran and matched nothing, not just Fold", async () => {
+    const projectId = seedHealthySource();
+    respond = () => ({ status: 200, body: { query: "q", results: [] } });
+
+    // A workspace, so the flows strand runs too and the census covers every
+    // provider named in the issue rather than only the ones that happen to be
+    // reachable from a session with none.
+    const result = await handleSearchWithHits(
+      "main",
+      { query: "nothing matches this at all", sources: [SOURCE_ID] },
+      directory,
+      projectId,
+    );
+
+    const line = /^No matches: (.*)$/m.exec(result.text)?.[1] ?? "";
+    for (const label of ["fts5", "skills", "tools", "flows", "triggers", "forge_templates", "agents"]) {
+      expect(line).toContain(label);
+    }
+    expect(line).toContain("fold:easy-docs");
+  });
+
+  it("keeps the pinned source's hit when unpinned strands fill the limit", async () => {
+    // The measured cause on the tenant (2026-09-03): `sources: ["fold:easy-docs"]`
+    // with `limit: 5`, five non-empty unpinned strands and one Fold hit. The
+    // round-robin hands one slot per provider group in PUSH order and Fold is
+    // pushed last, so the only source the call named was the one that fell
+    // outside the cap: five results, no fold strand, reported success.
+    // Reproduced here with the same arithmetic and fewer live providers -- two
+    // unpinned groups and a limit of two. The tenant's own six-group,
+    // five-slot shape is pinned directly on the interleave below.
+    const projectId = seedHealthySource();
+    contextSourceMocks.searchSkills.mockReturnValue(
+      Array.from({ length: 3 }, (_, index) => ({
+        name: `skill-${index}`,
+        description: `Skill ${index}`,
+        tags: [],
+        tier: "deferred" as const,
+        path: `/skills/skill-${index}/SKILL.md`,
+      })),
+    );
+    contextSourceMocks.searchTools.mockReturnValue([
+      { name: "one", source: "core", description: "A tool that matches." },
+      { name: "two", source: "core", description: "Another tool that matches." },
+    ]);
+
+    const result = await handleSearchWithHits(
+      "main",
+      { query: "Flowdown compiler accepted build", sources: [SOURCE_ID], limit: 2 },
+      undefined,
+      projectId,
+    );
+
+    expect(result.hits.some((hit) => hit.provider.includes("fold:easy-docs"))).toBe(true);
+    expect(result.text).toContain("[fold:easy-docs memory-space:easy-docs]");
+  });
+
+  it("names a strand whose rows were dropped by the result cap", async () => {
+    const projectId = seedHealthySource();
+    contextSourceMocks.searchTools.mockReturnValue([
+      { name: "one", source: "core", description: "A tool that matches." },
+      { name: "two", source: "core", description: "Another tool that matches." },
+    ]);
+
+    const result = await handleSearchWithHits(
+      "main",
+      { query: "Flowdown compiler accepted build", sources: [SOURCE_ID], limit: 1, providers: { tools: 2 } },
+      undefined,
+      projectId,
+    );
+
+    // One row survives, and it is the PINNED one. The strand that lost is
+    // named rather than vanishing, because "success with N results" is exactly
+    // the shape that hides a requested source -- the residual case the
+    // priority rule above cannot fix, when even the pinned rows exceed the cap.
+    expect(result.hits).toHaveLength(1);
+    expect(result.hits[0].provider).toContain("fold:easy-docs");
+    expect(result.text).toMatch(/^Not shown \(result cap\): tools/m);
+  });
+
+  it("says the flows strand did not run when the session has no workspace", async () => {
+    const projectId = seedHealthySource();
+    respond = () => ({ status: 200, body: { query: "q", results: [] } });
+
+    const result = await handleSearchWithHits(
+      "main",
+      { query: "flow that compiles", sources: [SOURCE_ID] },
+      undefined,
+      projectId,
+    );
+
+    expect(result.text).toMatch(/^Skipped: .*flows \(/m);
+  });
+});
+
+describe("the interleave gives a pinned source the first slot", () => {
+  /** One row per provider, in the order the fan-out pushes its strands. */
+  function tenantShape(): UnifiedResult[] {
+    return ["fts5", "skills", "tools", "flows", "triggers", "fold:easy-docs"].map((provider, index) => ({
+      provider,
+      path: `${provider}-hit`,
+      snippet: `${provider} hit`,
+      score: 0.5 - index * 0.01,
+    }));
+  }
+
+  it("evicts the pinned Fold row without the priority set -- the tenant's arithmetic", () => {
+    // Six non-empty groups, five slots, Fold pushed last. This is the shape
+    // measured on the tenant and the reason the answer read as a success with
+    // five results and no Fold strand.
+    const kept = allocateGroupedSessionResults(interleaveResults(tenantShape()), 5);
+    expect(kept.map((result) => result.provider)).toEqual(["fts5", "skills", "tools", "flows", "triggers"]);
+  });
+
+  it("keeps it when the caller pinned that source", () => {
+    const kept = allocateGroupedSessionResults(interleaveResults(tenantShape(), new Set(["fold"])), 5);
+    expect(kept.map((result) => result.provider)).toContain("fold:easy-docs");
+    // The unpinned strands keep their own order behind it; only the group the
+    // caller asked for moves.
+    expect(kept.map((result) => result.provider)).toEqual(["fold:easy-docs", "fts5", "skills", "tools", "flows"]);
+  });
+});

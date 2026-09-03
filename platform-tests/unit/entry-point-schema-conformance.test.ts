@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { validateInputAgainstSchema } from "../../runtime/src/gateway/easy-registrations/runtime/flowRunsTool.js";
 import { validateEntryPointInput } from "../../flowdown/runtime/js/helpers.mjs";
-import { checkEntryPointInput } from "../../flowdown/runtime/js/entry-point-schema.mjs";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import * as flowRuntimeRule from "../../flowdown/runtime/js/entry-point-schema.mjs";
+import * as gatewayRule from "../../runtime/src/flowdown/entry-point-schema.mjs";
+
+const { checkEntryPointInput } = flowRuntimeRule;
 
 /**
  * #584: the RPC gate, the artifact runtime and the UI prompt must agree about
@@ -22,8 +23,18 @@ import { join } from "node:path";
  * THE FLIP (chunk 23) added a second physical copy after all: the runtime
  * package cannot climb out of itself (the image ships it compiled, and the
  * no-escape ratchet models exactly that), so runtime carries
- * `src/flowdown/entry-point-schema.mjs` and this suite pins it BYTE-IDENTICAL
- * to the runtime's copy -- drift fails here before it can become #584 again.
+ * `src/flowdown/entry-point-schema.mjs` -- and this suite pins the two copies
+ * together so drift fails here before it can become #584 again.
+ *
+ * That pin USED to read both files as text and demand they were byte-identical.
+ * A source-text pin is coupled to whatever last formatted the file: the runtime
+ * copy is inside `runtime/`, the flow runtime's copy is not, so the 120-column
+ * oxfmt sweep reflowed one of them and the linter's safe-fix sweep (9bd964e96)
+ * added `curly` braces to it as well. Both left the rule behaving identically
+ * and the pin red. Re-pinning the new bytes would only re-arm the trap for the
+ * next sweep, so the pin now asserts what actually has to hold -- the same
+ * exported names, and the same answer on every case -- read through the
+ * modules' exports instead of their source text.
  */
 
 const SCHEMA = {
@@ -58,11 +69,63 @@ const CASES: Case[] = [
   { name: "an enum value that is allowed", input: { headcount: 4, menuTier: "premium" }, accept: true },
 ];
 
+const TYPE_MATRIX_VALUES: unknown[] = [
+  null,
+  undefined,
+  "",
+  "text",
+  0,
+  1,
+  2.5,
+  Number.NaN,
+  true,
+  false,
+  [],
+  ["a"],
+  {},
+  { a: 1 },
+];
+const TYPE_MATRIX_TYPES = ["string", "number", "integer", "boolean", "array", "object", "null", "future-keyword"];
+
 describe("the gateway copy of the Entry Point rule", () => {
-  it("is byte-identical to the runtime's", () => {
-    const runtime = readFileSync(join(__dirname, "../../flowdown/runtime/js/entry-point-schema.mjs"), "utf8");
-    const gateway = readFileSync(join(__dirname, "../../runtime/src/flowdown/entry-point-schema.mjs"), "utf8");
-    expect(gateway).toBe(runtime);
+  it("exports the same names as the flow runtime's copy", () => {
+    expect(Object.keys(gatewayRule).toSorted()).toEqual(Object.keys(flowRuntimeRule).toSorted());
+    expect(Object.keys(gatewayRule).toSorted()).toEqual([
+      "checkEntryPointInput",
+      "entryPointActualType",
+      "entryPointMatchesType",
+    ]);
+  });
+
+  it("answers identically on every conformance case, errors and defaults included", () => {
+    for (const c of CASES) {
+      expect(gatewayRule.checkEntryPointInput(c.input, SCHEMA), c.name).toEqual(
+        flowRuntimeRule.checkEntryPointInput(c.input, SCHEMA),
+      );
+    }
+  });
+
+  it("reports the same actual type and type match for every value/type pair", () => {
+    for (const value of TYPE_MATRIX_VALUES) {
+      expect(gatewayRule.entryPointActualType(value)).toBe(flowRuntimeRule.entryPointActualType(value));
+      for (const type of TYPE_MATRIX_TYPES) {
+        expect(gatewayRule.entryPointMatchesType(value, type), `${String(value)} as ${type}`).toBe(
+          flowRuntimeRule.entryPointMatchesType(value, type),
+        );
+      }
+    }
+  });
+
+  /**
+   * The control. Without it the three cases above would pass just as happily if
+   * the two imports resolved to ONE module, which is the failure mode a copy pin
+   * has: it proves the comparison can see a difference.
+   */
+  it("control: the comparison is between two distinct modules", () => {
+    expect(gatewayRule.checkEntryPointInput).not.toBe(flowRuntimeRule.checkEntryPointInput);
+    expect(gatewayRule.checkEntryPointInput({}, SCHEMA)).not.toEqual(
+      flowRuntimeRule.checkEntryPointInput({ headcount: 4 }, SCHEMA),
+    );
   });
 });
 

@@ -21,6 +21,7 @@ import { listProjectSkills, readProjectSkillsConfig } from "../projects/skills-s
 import { getSessionProjectId } from "../projects/store.js";
 import { formatError, formatResults } from "./context-search-format.js";
 import {
+  foldSourceProjectRef,
   foldSourceSlug,
   searchAgentsProvider,
   searchFlowsProvider,
@@ -480,10 +481,17 @@ export async function handleSearchWithHits(
     dynamicSourceIds = resolution.allowedSourceIds;
   }
   const foldSources: ContextSource[] = [];
+  // Sources the policy allowed but this fan-out cannot run. The policy rejects
+  // an unknown or non-Fold id before it gets here, so this list is normally
+  // empty -- it exists because "allowed, then quietly not searched" is the
+  // exact shape of #676 and must never be reachable without a line saying so.
+  const unusableSourceIds: string[] = [];
   for (const id of dynamicSourceIds) {
     const s = registeredSources.find((source) => source.id === id);
     if (s && s.type === "fold") {
       foldSources.push(s);
+    } else {
+      unusableSourceIds.push(id);
     }
   }
 
@@ -525,7 +533,13 @@ export async function handleSearchWithHits(
     }
   }
 
-  // Track skipped providers for time filtering (shared across both queries)
+  // Track skipped providers for time filtering (shared across both queries).
+  //
+  // Every entry here is a strand that will NOT run, with the reason. A strand
+  // the caller switched off (`providers.<name>: 0`) is not listed: that is the
+  // caller's own instruction, visible in their own parameters. Everything else
+  // is a decision this function made on their behalf, and #676 is what those
+  // decisions look like when they are not reported.
   const skipped: string[] = [];
   if (hasTimeFilter) {
     if (limits.skills > 0) {
@@ -545,6 +559,21 @@ export async function handleSearchWithHits(
     }
     if (limits.agents > 0) {
       skipped.push("agents (no timestamp support)");
+    }
+  }
+  if (limits.flows > 0 && !hasTimeFilter && !workspaceDir) {
+    skipped.push("flows (this session has no workspace)");
+  }
+  for (const id of unusableSourceIds) {
+    skipped.push(`${id} (not a registered Fold source)`);
+  }
+  if (foldSources.length > 0 && limits.fold > 0 && !params.query) {
+    // Semantic sources need the natural-language `query`; a keywords-only call
+    // never reaches Fold. The parameter documentation says so, but the ANSWER
+    // did not, so a caller who sent only `keywords` read an empty Fold strand
+    // as an empty Memory Space.
+    for (const source of foldSources) {
+      skipped.push(`${source.id} (no natural-language query -- semantic sources need \`query\`)`);
     }
   }
 
@@ -706,10 +735,23 @@ export async function handleSearchWithHits(
   );
 
   let backpressureSkips = 0;
+  /**
+   * Per strand label: did it run, and did it return anything? A label appears
+   * once per query bucket, so "ran empty" means every bucket that ran it came
+   * back with nothing. This is what separates the three honest answers -- ran
+   * and matched nothing, never ran, failed -- which #676 had collapsed into
+   * one silent absence.
+   */
+  const strandRan = new Set<string>();
+  const strandReturnedRows = new Set<string>();
   for (let i = 0; i < settled.length; i++) {
     const outcome = settled[i];
     const { bucketIdx, label } = searches[i];
     if (outcome.status === "fulfilled") {
+      strandRan.add(label);
+      if (outcome.value.length > 0) {
+        strandReturnedRows.add(label);
+      }
       buckets[bucketIdx].results.push(...outcome.value);
     } else {
       const reason = outcome.reason;
@@ -721,6 +763,12 @@ export async function handleSearchWithHits(
         buckets[bucketIdx].errors.push(`[${label}] skipped (search backend at capacity)`);
       } else if (name === "TimeoutError" || name === "GateTimeoutError") {
         buckets[bucketIdx].errors.push(`[${label}] timed out (${searches[i].timeoutMs}ms)`);
+      } else if (name === "SourceNotSearchedError") {
+        // Asked for, never asked of the backend. Same `[label] ...` surface as
+        // a failure, because from the caller's side it is one: the source they
+        // requested contributed nothing and the reason is not "no matches".
+        const msg = reason instanceof Error ? reason.message : String(reason);
+        buckets[bucketIdx].errors.push(`[${label}] not searched: ${msg}`);
       } else {
         const msg = reason instanceof Error ? reason.message : String(reason);
         buckets[bucketIdx].errors.push(`[${label}] error: ${msg}`);
@@ -747,14 +795,51 @@ export async function handleSearchWithHits(
       7 + foldSources.length * providerDefaults.fold,
       explicitProviderCaps.length > 0 ? explicitSum + agentsHeadroom : 0,
     );
+  // A source the caller PINNED goes to the front of the round-robin. Fold
+  // strands are pushed last, so five unpinned groups filled `limit: 5` and the
+  // one source the call actually named fell outside the cap -- the measured
+  // cause of #676 on the tenant. Only the explicit form gets this: an
+  // automatic project fan-out has asked for nothing in particular.
+  const pinnedProviderBases = params.sources && params.sources.length > 0 ? new Set(["fold"]) : undefined;
   for (const b of buckets) {
     const deduped = deduplicateResults(b.results);
-    b.results = allocateGroupedSessionResults(interleaveResults(deduped), perBucketLimit);
+    b.results = allocateGroupedSessionResults(interleaveResults(deduped, pinnedProviderBases), perBucketLimit);
   }
   const aggregatedResults = hasQuery2
     ? aggregateQueryBuckets(buckets.map((bucket) => bucket.results))
     : (buckets[0]?.results ?? []);
   const results = capSessionResultsPerChat(filterFoldFallbackResults(aggregatedResults));
+
+  // The two accounting lines the answer owes, in the order the strands ran.
+  //
+  // `emptyStrands` -- ran, returned nothing. A Fold source carries the project
+  // reference it was searched against, because that single fact turns "the
+  // Memory Space is empty" into a comparison the operator can make against
+  // their own `POST /projects/<ref>/search` in one step. It is exactly the
+  // check that would have named the #676 fault in seconds.
+  //
+  // `droppedStrands` -- returned rows that no longer appear anywhere in the
+  // displayed set. Merging keeps a provider's tag on the surviving row
+  // (`fts5+fold:x`), so this is only ever the result cap or a rank filter
+  // eating the last row a source contributed. Reporting overall success while
+  // that happens to a requested source is the defect, not the trimming.
+  const foldProjectRefById = new Map(foldSources.map((source) => [source.id, foldSourceProjectRef(source)]));
+  // A Fold strand is labelled by its SOURCE ID but tagged on a row by its
+  // slug, and the two are not always the same string (a manual source's id is
+  // `manual-fold:<name>`). Comparing the label against the displayed tags
+  // directly would report every such source as dropped on every search.
+  const providerTagByLabel = new Map(foldSources.map((source) => [source.id, `fold:${foldSourceSlug(source)}`]));
+  const displayedStrands = new Set(results.flatMap((result) => result.provider.split("+")));
+  const emptyStrands: string[] = [];
+  const droppedStrands: string[] = [];
+  for (const label of strandRan) {
+    if (!strandReturnedRows.has(label)) {
+      const projectRef = foldProjectRefById.get(label);
+      emptyStrands.push(projectRef ? `${label} (fold project ${projectRef})` : label);
+    } else if (!displayedStrands.has(providerTagByLabel.get(label) ?? label)) {
+      droppedStrands.push(label);
+    }
+  }
 
   const elapsed = Math.round(performance.now() - startTime);
 
@@ -762,6 +847,8 @@ export async function handleSearchWithHits(
     buckets,
     results,
     skipped,
+    emptyStrands,
+    droppedStrands,
     elapsed,
     agentId,
     backpressureSkips,
