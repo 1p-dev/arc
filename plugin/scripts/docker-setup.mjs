@@ -88,7 +88,7 @@ const CONFIG_FILE = resolveContainerConfigFile();
 // Legacy home-tree config path. Kept only so the one-time reconciliation can
 // preserve or promote it when needed, then leave a symlink for straggler readers.
 const HOME_CONFIG_FILE = path.join(CONFIG_DIR, "openclaw.json");
-const SEED_CONFIG = "/app/deploy/openclaw.json";
+const SEED_CONFIG = "/app/deploy/easy.json";
 const TEMPLATES_DIR = "/app/deploy/templates";
 const WORKSPACE_DIR = path.join(HOME, ".openclaw/workspaces/main");
 // File-credential coding-harness homes we keep durable across pod rolls (~/.<name> ->
