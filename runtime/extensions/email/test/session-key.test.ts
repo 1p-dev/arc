@@ -17,6 +17,7 @@ function account(overrides: Partial<ResolvedEmailAccount> = {}): ResolvedEmailAc
         pass: { type: "env", name: "X" },
         pollIntervalMs: 1000,
         useIdle: true,
+        idleRefreshMs: 120000,
         folder: "INBOX",
         processExisting: false,
       },

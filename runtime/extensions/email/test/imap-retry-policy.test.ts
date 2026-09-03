@@ -235,6 +235,16 @@ describe("decideImapRetry", () => {
     expect(DEFAULT_IMAP_RETRY_POLICY.stableAfterMs).toBe(5 * 60_000);
   });
 
+  it("treats two watched minutes as a healthy session", () => {
+    // A connection that lived this long and then ended cleanly was cycled by
+    // the provider, not lost, so it must not climb the ladder (#673). Keep it
+    // well under the idle cadence of any real provider.
+    expect(DEFAULT_IMAP_RETRY_POLICY.healthyUptimeMs).toBe(2 * 60_000);
+    expect(DEFAULT_IMAP_RETRY_POLICY.healthyUptimeMs).toBeLessThan(
+      DEFAULT_IMAP_RETRY_POLICY.stableAfterMs,
+    );
+  });
+
   it("enters cooldown at thirty minutes", () => {
     expect(DEFAULT_IMAP_RETRY_POLICY.cooldownThresholdMs).toBe(30 * 60_000);
   });

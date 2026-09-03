@@ -30,6 +30,17 @@ export type ImapRetryPolicy = {
   cooldownThresholdMs: number;
   jitterRatio: number;
   stableAfterMs: number;
+  /**
+   * How long a connection must have watched the folder for its loss to count
+   * as the provider cycling a connection rather than a failure. A session
+   * that logged in, opened the mailbox and held IDLE for this long has proved
+   * the account works, so when it ends cleanly with nothing in flight the
+   * monitor reconnects at once and the retry ladder stays where it is (#673).
+   * Wall-clock stability alone could not do this: a provider whose idle
+   * cadence matched `stableAfterMs` reset the episode a second too late every
+   * time, and the account read as permanently reconnecting.
+   */
+  healthyUptimeMs: number;
 };
 
 export type ImapRetryDecision =
@@ -77,6 +88,7 @@ export const DEFAULT_IMAP_RETRY_POLICY: Readonly<ImapRetryPolicy> = Object.freez
   cooldownThresholdMs: 30 * MINUTE,
   jitterRatio: 0.1,
   stableAfterMs: 5 * MINUTE,
+  healthyUptimeMs: 2 * MINUTE,
 });
 
 type ErrorLike = {

@@ -17,6 +17,7 @@ import {
   classifyImapFailure,
   decideImapRetry,
   safeImapDiagnosticCode,
+  type ImapFailureClassification,
   type ImapFailureKind,
   type ImapFailureStage,
   type ImapRetryPolicy,
@@ -90,7 +91,27 @@ export type ImapMonitorOptions = {
   now?: () => number;
   random?: () => number;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /**
+   * How long the IMAP socket may stay silent before the client breaks IDLE
+   * to check the connection. Pinned rather than inherited so the relationship
+   * with the account's `idleRefreshMs` is stated in one place: the refresh
+   * must land comfortably inside this, or the client breaks IDLE on its own
+   * schedule and the watch loop sees a connection that never settles (#673).
+   */
+  socketTimeoutMs?: number;
 };
+
+/**
+ * Matches ImapFlow's own default. The IDLE refresh has to stay under it.
+ */
+export const DEFAULT_IMAP_SOCKET_TIMEOUT_MS = 300_000;
+
+/**
+ * Floor on one turn of the watch loop. IDLE ending is normal and the loop
+ * re-enters it, so this is what stops a client that returns from IDLE
+ * immediately from spinning while the connection is still nominally alive.
+ */
+const IDLE_MIN_CYCLE_MS = 250;
 
 export interface ImapClient {
   connect(): Promise<void>;
@@ -161,6 +182,10 @@ export class ImapMonitor {
   private failureCount = 0;
   private failureStage: ImapFailureStage = "connect";
   private _draining = false;
+  // When the live connection finished opening its mailbox. A connection that
+  // watched for longer than the policy's healthy window and then ended with
+  // nothing in flight was cycled, not lost (#673).
+  private connectedAtMs: number | null = null;
   // In-memory cursor state. Always present; mirrors what the caller (if
   // any) has persisted via the cursorHooks. After a successful handler,
   // both this and the caller's store are updated.
@@ -262,6 +287,12 @@ export class ImapMonitor {
         await this.cancelStableReset();
         const error = toError(err);
         const classification = classifyImapFailure(error, this.failureStage);
+        if (this.isWatchCycle(classification)) {
+          // Not a failure. The `finally` below still closes and detaches the
+          // client; the loop then reconnects with no delay.
+          await this.reportWatchCycle();
+          continue;
+        }
         this.failureCount += 1;
         const decision = decideImapRetry({
           classification,
@@ -374,6 +405,7 @@ export class ImapMonitor {
         );
         retryDelayMs = decision.delayMs;
       } finally {
+        this.connectedAtMs = null;
         await this.cancelStableReset();
         if (this.client) {
           try {
@@ -401,6 +433,24 @@ export class ImapMonitor {
 
   private now(): number {
     return this.options.now?.() ?? Date.now();
+  }
+
+  private get socketTimeoutMs(): number {
+    const configured = this.options.socketTimeoutMs;
+    return configured !== undefined && configured > 0 ? configured : DEFAULT_IMAP_SOCKET_TIMEOUT_MS;
+  }
+
+  /**
+   * How often to break and re-issue IDLE, capped at half the socket timeout
+   * so two refreshes always fit inside one timeout window. Without that cap a
+   * configured refresh at or above the timeout would let the client break
+   * IDLE on its own schedule, which is the failure this exists to prevent.
+   */
+  private get idleRefreshMs(): number {
+    const inbound = this.account.inbound;
+    const configured = inbound?.mode === "imap" ? inbound.imap.idleRefreshMs : undefined;
+    const ceiling = Math.max(1, Math.floor(this.socketTimeoutMs / 2));
+    return Math.min(Math.max(1, configured ?? ceiling), ceiling);
   }
 
   private async sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -491,6 +541,56 @@ export class ImapMonitor {
     return this.running;
   }
 
+  /**
+   * Did a healthy, established connection simply end? Providers and
+   * middleboxes cycle long-lived IMAP connections on their own schedules, and
+   * before #673 every such cycle was counted as a transport failure: the
+   * backoff ladder climbed, the account reported "reconnecting", and mail
+   * waited for the next retry. A watch-stage transport loss on a connection
+   * that had been up past the policy's healthy window, with no drain in
+   * flight, is that cycle rather than a fault.
+   */
+  private isWatchCycle(classification: ImapFailureClassification): boolean {
+    if (classification.stage !== "watch" || classification.kind !== "transient") return false;
+    if (this._draining) return false;
+    if (this.connectedAtMs === null) return false;
+    return this.now() - this.connectedAtMs >= this.retryPolicy.healthyUptimeMs;
+  }
+
+  /**
+   * Close the retry episode a healthy session has just disproved, and say so
+   * once. A session this long is the account working, so the durable breaker
+   * clears here rather than waiting for the stability timer -- which a
+   * provider whose idle cadence matches `stableAfterMs` never let land.
+   */
+  private async reportWatchCycle(): Promise<void> {
+    const uptimeMs = this.connectedAtMs === null ? 0 : this.now() - this.connectedAtMs;
+    console.info(
+      `[imap-monitor] watch cycle account=${logToken(this.account.accountId)} uptimeMs=${uptimeMs}; reconnecting without backoff`,
+    );
+    if (this.failureCount === 0) return;
+    try {
+      await this.clearFailureState();
+    } catch (err) {
+      console.warn(
+        `[imap-monitor] retry state clear failed account=${logToken(this.account.accountId)}`,
+      );
+      this.hooks.onError?.(toError(err), this.account);
+    }
+    this.failureCount = 0;
+    this.hooks.onState?.(
+      {
+        phase: "stable",
+        failureKind: null,
+        failureCount: 0,
+        maxFailures: null,
+        nextRetryAt: null,
+        lastError: null,
+      },
+      this.account,
+    );
+  }
+
   private scheduleStableReset(client: ImapClient | null): void {
     if (!client || this.failureCount === 0) return;
     this.stabilityAbort?.abort();
@@ -571,6 +671,16 @@ export class ImapMonitor {
       secure: cfg.secure,
       auth: { user: cfg.user, pass: this.account.resolvedSecrets.inboundPass },
       logger: false,
+      socketTimeout: this.socketTimeoutMs,
+      // Break and re-issue IDLE on our own schedule, comfortably inside the
+      // socket timeout, so a quiet mailbox never goes silent long enough for
+      // the client, the provider or a middlebox to decide the connection is
+      // dead (#673).
+      maxIdleTime: this.idleRefreshMs,
+      // watch() is the only thing that enters IDLE. Left on, the client also
+      // idles by itself 15s after any command, and an IDLE we did not start
+      // makes our own idle() return immediately.
+      disableAutoIdle: true,
     });
     // Own the connection's async failure events BEFORE we connect, and keep
     // this.client pointed at it so teardown always closes it — even if
@@ -617,6 +727,7 @@ export class ImapMonitor {
       this.cursor = { lastProcessedUid: stored.lastProcessedUid, uidValidity };
     }
 
+    this.connectedAtMs = this.now();
     this.hooks.onConnect?.(this.account);
   }
 
@@ -722,19 +833,34 @@ export class ImapMonitor {
 
     try {
       if (cfg.useIdle) {
-        // idle() resolves when the server drops the connection or we call
-        // close(); the server sends EXISTS notifications during IDLE which
-        // trigger onExists above. A TLS reset, though, can fire as an async
-        // 'error'/'close' event WITHOUT rejecting idle() — so race idle()
-        // against connectionLost to guarantee we break out and reconnect.
-        const idleDone = client.idle();
-        // If idle() rejects after connectionLost already won the race, don't
-        // let that orphaned rejection surface as an unhandledRejection.
-        idleDone.catch(() => {});
-        await Promise.race([
-          idleDone,
-          this.connectionLost ?? new Promise<never>(() => {}),
-        ]);
+        // idle() resolves whenever IDLE ENDS, which is not the same as the
+        // connection going away: the keep-alive breaks it on purpose every
+        // `idleRefreshMs`, and so does any command we run — including a drain
+        // triggered by EXISTS. Treating that as a lost connection is what made
+        // a healthy account cycle every five minutes (#673), so re-enter IDLE
+        // instead. A connection that really has gone rejects `connectionLost`
+        // (an async 'error'/'close' that idle() never surfaces), and that
+        // rejection is what leaves this loop for the reconnect path.
+        while (this.running) {
+          const idleDone = client.idle();
+          // If idle() rejects after connectionLost already won the race, don't
+          // let that orphaned rejection surface as an unhandledRejection.
+          idleDone.catch(() => {});
+          const startedAt = this.now();
+          await Promise.race([
+            idleDone,
+            this.connectionLost ?? new Promise<never>(() => {}),
+          ]);
+          if (!this.running) break;
+          const elapsedMs = this.now() - startedAt;
+          if (elapsedMs < IDLE_MIN_CYCLE_MS) {
+            await this.sleep(IDLE_MIN_CYCLE_MS - elapsedMs, this.abort?.signal);
+            if (!this.running) break;
+          }
+          // IDLE was broken rather than lost: pick up anything that landed
+          // while it was down before going back to sleep.
+          await triggerDrain();
+        }
       } else {
         // Polling fallback.
         while (this.running) {

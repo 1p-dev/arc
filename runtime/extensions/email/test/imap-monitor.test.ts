@@ -25,6 +25,9 @@ const fastRetryPolicy = {
   cooldownThresholdMs: 30 * 60_000,
   jitterRatio: 0,
   stableAfterMs: 50,
+  // High on purpose: these suites assert the escalation ladder, so their
+  // connections must never qualify as a healthy watch cycle (#673).
+  healthyUptimeMs: 60_000,
 } as const;
 
 /**
@@ -51,6 +54,7 @@ function makeAccount(overrides: Partial<ResolvedEmailAccount["inbound"]> = {}): 
     pass: { type: "env" as const, name: "UNUSED" },
     pollIntervalMs: 50,
     useIdle: false, // easier to test polling path
+    idleRefreshMs: 120000,
     folder: "INBOX",
     processExisting: false,
   };
@@ -876,6 +880,130 @@ describe("ImapMonitor (idle path — connection guards)", () => {
     await waitFor(() => clients.length >= 2, 5000);
     await monitor.stop();
     expect(clients.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("ImapMonitor (idle path — watch cycles, #673)", () => {
+  function makeIdleAccount(imap: Record<string, unknown> = {}): ResolvedEmailAccount {
+    const account = makeAccount();
+    return {
+      ...account,
+      inbound: {
+        mode: "imap",
+        imap: { ...imapOf(account), useIdle: true, processExisting: false, ...imap },
+      },
+    } as ResolvedEmailAccount;
+  }
+
+  it("re-enters IDLE when it ends without the connection failing", async () => {
+    // The keep-alive breaks IDLE on purpose, and so does any command run on
+    // the connection. Before #673 either one ended watch() and tore down a
+    // healthy connection.
+    const clients: FakeImapClient[] = [];
+    const factory: ImapClientFactory = () => {
+      const c = new FakeImapClient();
+      clients.push(c);
+      return c;
+    };
+    const monitor = new ImapMonitor(makeIdleAccount(), async () => {}, {}, factory, {}, null, {
+      retryPolicy: fastRetryPolicy,
+    });
+    await monitor.start();
+    await waitFor(() => clients.length === 1 && clients[0].idleResolver !== null, 1000);
+
+    // End IDLE the way a broken-and-restarted IDLE does: resolve, no close.
+    clients[0].idleResolver?.();
+    clients[0].idleResolver = null;
+
+    // Same client, back in IDLE — no reconnect, no failure.
+    await waitFor(() => clients[0].idleResolver !== null, 2000);
+    await monitor.stop();
+    expect(clients.length).toBe(1);
+  });
+
+  it("reconnects at once after a healthy watch cycle, without growing the backoff", async () => {
+    const clients: FakeImapClient[] = [];
+    const states: string[] = [];
+    const factory: ImapClientFactory = () => {
+      const c = new FakeImapClient();
+      clients.push(c);
+      return c;
+    };
+    const monitor = new ImapMonitor(
+      makeIdleAccount(),
+      async () => {},
+      { onState: (state) => states.push(state.phase) },
+      factory,
+      {},
+      null,
+      {
+        // A five-second ladder, so any escalation would be plain to see.
+        retryPolicy: { ...fastRetryPolicy, transientDelaysMs: [5000], healthyUptimeMs: 20 },
+      },
+    );
+    await monitor.start();
+    await waitFor(() => clients.length === 1 && clients[0].idleResolver !== null, 1000);
+    // Past the healthy window, then the connection goes away.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    clients[0].emit("close");
+
+    // Reconnected immediately rather than after the five-second delay.
+    await waitFor(() => clients.length === 2, 1000);
+    await monitor.stop();
+    expect(states).not.toContain("reconnecting");
+  });
+
+  it("still escalates when the connection fails before the healthy window", async () => {
+    const clients: FakeImapClient[] = [];
+    const states: Array<{ phase: string; failureCount: number }> = [];
+    const factory: ImapClientFactory = () => {
+      const c = new FakeImapClient();
+      clients.push(c);
+      return c;
+    };
+    const monitor = new ImapMonitor(
+      makeIdleAccount(),
+      async () => {},
+      { onState: (state) => states.push({ phase: state.phase, failureCount: state.failureCount }) },
+      factory,
+      {},
+      null,
+      { retryPolicy: { ...fastRetryPolicy, healthyUptimeMs: 60_000 } },
+    );
+    await monitor.start();
+    await waitFor(() => clients.length === 1 && clients[0].idleResolver !== null, 1000);
+    clients[0].emit("close");
+
+    await waitFor(() => states.some((s) => s.phase === "reconnecting"), 2000);
+    await monitor.stop();
+    expect(states[0]).toEqual({ phase: "reconnecting", failureCount: 1 });
+  });
+
+  it("caps the IDLE refresh at half the socket timeout", async () => {
+    // A refresh at or above the socket timeout would let the client break
+    // IDLE on its own schedule, which is the whole defect.
+    const seen: Array<{ maxIdleTime?: number; socketTimeout?: number; disableAutoIdle?: boolean }> = [];
+    const factory: ImapClientFactory = (opts) => {
+      seen.push({
+        maxIdleTime: opts.maxIdleTime,
+        socketTimeout: opts.socketTimeout,
+        disableAutoIdle: opts.disableAutoIdle,
+      });
+      return new FakeImapClient();
+    };
+    const monitor = new ImapMonitor(
+      makeIdleAccount({ idleRefreshMs: 999_999 }),
+      async () => {},
+      {},
+      factory,
+      {},
+      null,
+      { retryPolicy: fastRetryPolicy, socketTimeoutMs: 1000 },
+    );
+    await monitor.start();
+    await waitFor(() => seen.length === 1, 1000);
+    await monitor.stop();
+    expect(seen[0]).toEqual({ maxIdleTime: 500, socketTimeout: 1000, disableAutoIdle: true });
   });
 });
 
