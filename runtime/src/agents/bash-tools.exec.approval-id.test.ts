@@ -479,7 +479,9 @@ describe("exec approvals", () => {
           type: "exec-approval",
           data: expect.objectContaining({
             event: "completed",
-            command: "echo ok",
+            // Rendered, never raw (#682): the redacted command plus the hash
+            // that ties this completion to its approval request.
+            command: "echo ok [#7d10fced]",
           }),
         }),
         delivery: expect.objectContaining({ deliver: false }),

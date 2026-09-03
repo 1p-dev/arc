@@ -639,7 +639,7 @@ describe("exec approval handlers", () => {
     const requested = broadcasts.find((entry) => entry.event === "exec.approval.requested");
     expect(requested).toBeTruthy();
     const request = (requested?.payload as { request?: Record<string, unknown> })?.request ?? {};
-    expect(request["command"]).toBe("/usr/bin/echo ok");
+    expect(request["command"]).toBe("/usr/bin/echo ok [#2a52ea23]");
     expect(request["commandPreview"]).toBeUndefined();
     expect(request["commandArgv"]).toBeUndefined();
     expect(request["cwd"]).toBe("/real/cwd");
@@ -677,7 +677,7 @@ describe("exec approval handlers", () => {
     const requested = broadcasts.find((entry) => entry.event === "exec.approval.requested");
     expect(requested).toBeTruthy();
     const request = (requested?.payload as { request?: Record<string, unknown> })?.request ?? {};
-    expect(request["command"]).toBe('./env sh -c "jq --version"');
+    expect(request["command"]).toBe('./env sh -c "<redacted 12 chars>" [#8301d96a]');
     expect(request["commandPreview"]).toBeUndefined();
     expect((request["systemRunPlan"] as { commandPreview?: string }).commandPreview).toBe("jq --version");
   });
@@ -704,7 +704,9 @@ describe("exec approval handlers", () => {
     const requested = broadcasts.find((entry) => entry.event === "exec.approval.requested");
     expect(requested).toBeTruthy();
     const request = (requested?.payload as { request?: Record<string, unknown> })?.request ?? {};
-    expect(request["command"]).toBe("bash safe\\u{200B}.sh");
+    // Since #682 the stored command is also redacted and hash-tagged; the
+    // node bindings below still carry the raw text the approval match compares.
+    expect(request["command"]).toBe("bash safe\\u{200B}.sh [#b413ac2f]");
     expect((request["systemRunPlan"] as { commandText?: string }).commandText).toBe("bash safe\u200B.sh");
   });
 

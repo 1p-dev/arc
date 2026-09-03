@@ -1,4 +1,5 @@
 import type { ExecApprovalRequestPayload } from "./exec-approvals.js";
+import { redactCommandText } from "./redact-command-text.js";
 
 // Escape invisible characters that can spoof approval prompts in common UIs.
 const EXEC_APPROVAL_INVISIBLE_CHAR_REGEX = /[\p{Cf}\u115F\u1160\u3164\uFFA0]/gu;
@@ -9,6 +10,20 @@ function formatCodePointEscape(char: string): string {
 
 export function sanitizeExecApprovalDisplayText(commandText: string): string {
   return commandText.replace(EXEC_APPROVAL_INVISIBLE_CHAR_REGEX, formatCodePointEscape);
+}
+
+/**
+ * The one way a command line becomes text a transcript, a card or a channel
+ * message may keep (#682). Redact first, then escape what is left, then name
+ * the command by hash so the request, the decision and the completion still
+ * refer to the same thing.
+ *
+ * Call this once, where the raw command enters the approval record; the
+ * renderers downstream read the stored value and must not render it again.
+ */
+export function renderExecApprovalCommandText(commandText: string): string {
+  const { text, hash } = redactCommandText(commandText);
+  return `${sanitizeExecApprovalDisplayText(text)} [#${hash}]`;
 }
 
 function normalizePreview(commandText: string, commandPreview?: string | null): string | null {
@@ -27,9 +42,14 @@ export function resolveExecApprovalCommandDisplay(request: ExecApprovalRequestPa
   commandText: string;
   commandPreview: string | null;
 } {
-  const commandTextSource =
-    request.command || (request.host === "node" && request.systemRunPlan ? request.systemRunPlan.commandText : "");
-  const commandText = sanitizeExecApprovalDisplayText(commandTextSource);
+  // `request.command` was rendered by `renderExecApprovalCommandText` when the
+  // record was created, so it is only escaped again here (idempotent) and never
+  // redacted twice. The `systemRunPlan` fallback is raw, so it is rendered.
+  const commandText = request.command
+    ? sanitizeExecApprovalDisplayText(request.command)
+    : request.host === "node" && request.systemRunPlan
+      ? renderExecApprovalCommandText(request.systemRunPlan.commandText)
+      : "";
   const previewSource =
     request.commandPreview ?? (request.host === "node" ? (request.systemRunPlan?.commandPreview ?? null) : null);
   return {
